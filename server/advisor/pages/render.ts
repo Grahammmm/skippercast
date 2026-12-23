@@ -100,6 +100,8 @@ export interface PageOptions {
   about?: PageAbout;
   /** The questions the body shows (questions.ts), repeated as FAQPage JSON-LD on an indexable page. */
   questions?: readonly PageQuestion[];
+  /** Dark on light, for a phone in the sun (a boat's page, K-26). */
+  light?: boolean;
   /** false: the Text Advisor is off (a charter fleet page, CF-33), so no chat island, and no call to action without a number. Default true. */
   advisor?: boolean;
   body: Html;
@@ -190,11 +192,11 @@ export function layout(page: PageOptions, settings: SiteSettings): string {
   // The bare address answers in the visitor's language (pageLanguage), so it is the default for other languages.
   const indexed = page.kind === 'port' || page.kind === 'species' || page.kind === 'index';
   const doc = html`<!doctype html>
-<html lang="${page.language}" prefix="og: https://ogp.me/ns#">
+<html lang="${page.language}"${page.light ? raw(' data-theme="light"') : ''} prefix="og: https://ogp.me/ns#">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="${page.light ? 'light' : 'dark'}">
 <title>${page.title}</title>
 <meta name="description" content="${page.description}">
 ${page.noindex ? raw('<meta name="robots" content="noindex">\n') : ''}<link rel="canonical" href="${canonical}">

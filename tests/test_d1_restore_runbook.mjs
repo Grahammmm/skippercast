@@ -84,7 +84,8 @@ test('runbook_covers_every_schema_table', () => {
     assert.ok(rule(name).includes(none), `${name} has no age rule`);
     assert.doesNotMatch(rule(name), /\b(90|365|180|30|730) days/, `${name} does not inherit another table's limit`);
   }
-  for (const name of tables.filter(t => t.startsWith('fleet_'))) assert.doesNotMatch(rule(name), /\b(90|365|180|30|730) days/, `${name} has no invented TTL`);
+  assert.match(rule('fleet_page_requests'), /90 days after it is closed/, 'the one fleet table with an age rule (K-26)');
+  for (const name of tables.filter(t => t.startsWith('fleet_') && t !== 'fleet_page_requests')) assert.doesNotMatch(rule(name), /\b(90|365|180|30|730) days/, `${name} has no invented TTL`);
 
   // Clear order: dependents before parents, d1_migrations last, families in the documented sequence.
   const drops = [...sqlOf(RUNBOOK, 'clear').matchAll(/EXISTS ([a-z_0-9]+);/g)].map(m => m[1]);

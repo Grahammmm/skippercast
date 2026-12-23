@@ -36,6 +36,34 @@ export const publicVesselSql = (alias = ''): string => {
   const p = alias ? `${alias}.` : '';
   return `${p}status='active' AND ${p}profile_status='listed' AND ${p}removal_requested_at IS NULL`;
 };
+
+/** How a yes can be given in writing. A yes by phone is a note, not one of these. */
+export const WRITTEN_HOW = ['letter', 'email', 'text message', 'signed paper'] as const;
+/** The consent statuses that are a yes. */
+export const YES_STATUSES = ['content-sharing', 'partner'] as const;
+const listed = (values: readonly string[]): string => values.map(v => `'${v}'`).join(',');
+
+/**
+ * SQL condition on the operator `o`: the owner said yes in writing to a page for the boat, and has not taken it back (K-17, K-26). All of it
+ * must be on record: the status, `profile` in the scope, `written_on` (a real day, not after the day it was recorded), `written_how`, and who
+ * recorded it. The admin form (server/fleet/admin/operators.ts) writes them.
+ */
+export const writtenYesSql = (o = 'o'): string => { const day = `json_extract(${o}.consent_scope_json,'$.written_on')`; return `${o}.consent_status IN (${listed(YES_STATUSES)}) AND ${o}.consent_revoked_at IS NULL AND ${o}.consent_recorded_by IS NOT NULL
+  AND CASE WHEN json_valid(${o}.consent_scope_json) THEN ${day} GLOB '20[0-9][0-9]-[01][0-9]-[0-3][0-9]' AND date(${day})=${day} AND ${day}<=substr(${o}.consent_recorded_at,1,10)
+    AND json_extract(${o}.consent_scope_json,'$.written_how') IN (${listed(WRITTEN_HOW)}) AND EXISTS (SELECT 1 FROM json_each(${o}.consent_scope_json,'$.scope') WHERE value='profile') END`; };
+
+/** SQL: this vessel `v` has a public page now. */
+export const hasPageSql = (v = 'v'): string => `(${publicVesselSql(v)} AND EXISTS (SELECT 1 FROM fleet_operators o WHERE o.id=${v}.operator_id AND ${writtenYesSql()}))`;
+
+/** True when the owner of a public registry vessel said yes in writing to its page. For an advisor boat, ask about the vessel it is linked to. */
+export async function writtenYes(db: D1Database, vesselId: string | null): Promise<boolean> {
+  return vesselId !== null && Boolean(await db.prepare(`SELECT 1 AS yes FROM fleet_vessels v WHERE v.id=? AND ${hasPageSql()}`).bind(vesselId).first());
+}
+
+/** SQL: the owner of the texting boat with this id took his yes back, or asked for the page to come down. Then its pictures are not served either. */
+export const takenBackSql = (boatId: string): string => `EXISTS (SELECT 1 FROM advisor_boats b JOIN fleet_vessels v ON v.id=b.fleet_vessel_id LEFT JOIN fleet_operators o ON o.id=v.operator_id
+  WHERE b.id=${boatId} AND (v.removal_requested_at IS NOT NULL OR o.consent_revoked_at IS NOT NULL))`;
+
 /** A fleet vessel slug (fleet_vessels.slug, as /go/ accepts it). */
 export const FLEET_SLUG = /^[a-z0-9](?:[a-z0-9-]{0,78}[a-z0-9])?$/;
 

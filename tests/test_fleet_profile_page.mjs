@@ -2,18 +2,11 @@
 // § 13, § 17). Offline: the real migrations in node:sqlite, synthetic vessels, example.com
 // URLs and 555-01XX phones only.
 //
-// Acceptance 1 is a snapshot: tests/fixtures/boat-page-snapshots/*.html are the advisor
-// boat pages rendered by the code on main before CF-33 (commit "Snapshot advisor boat pages
-// before CF-33"). With FLEET_ENABLED off (and with it on for a boat with no registry link)
-// the page must stay byte-identical. They live outside tests/fixtures/fleet/ because the
-// privacy scan there reads the JSON-LD keys ("@context", "@type") as Instagram mentions.
-// FE-55 regenerated them for the v2 tokens: two head lines (color-scheme, the tokens
-// stylesheet) were added and the text content is unchanged.
-// Regenerate only for an intended advisor page change:
-//   SNAPSHOT_WRITE=1 node --test tests/test_fleet_profile_page.mjs
+// K-26 took trips, fares, photos, the rating, catches and the class off the page, and closed it while FLEET_ENABLED is off;
+// tests/test_captain_pages.mjs has the page itself. Here: which facts may show, which boats, and at which address.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync, writeFileSync, mkdirSync} from 'node:fs';
+import {readFileSync} from 'node:fs';
 import {advisorDatabase, sqliteUnavailable, sayYes, WRITTEN_YES} from './_advisor_d1.mjs';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
@@ -55,33 +48,6 @@ function seedAdvisor(sql) {
 
 const get = (path, env, headers = {}) => worker.fetch(new Request(ORIGIN + path, {headers}), {ASSETS, ...env});
 
-// ---- Acceptance 1: advisor boat pages are byte-identical with FLEET_ENABLED off ----------
-const SNAPSHOTS = [
-  ['sea-example.en.html', '/boats/sea-example'],
-  ['sea-example.es.html', '/boats/sea-example?lang=es'],
-  ['gray-example.en.html', '/boats/gray-example'],
-];
-const snapshotUrl = name => new URL(`./fixtures/boat-page-snapshots/${name}`, import.meta.url);
-
-dbTest('acceptance 1: with FLEET_ENABLED off an advisor boat page is byte-identical to the pre-fleet snapshot', async () => {
-  const {sql, db} = advisorDatabase(); seedAdvisor(sql);
-  try {
-    if (process.env.SNAPSHOT_WRITE === '1') {
-      mkdirSync(new URL('./fixtures/boat-page-snapshots/', import.meta.url), {recursive: true});
-      for (const [name, path] of SNAPSHOTS) writeFileSync(snapshotUrl(name), await (await get(path, {...ADVISOR, DB: db})).text());
-    }
-    for (const [name, path] of SNAPSHOTS) {
-      const expected = readFileSync(snapshotUrl(name), 'utf8').replace('Morro Bay fishing report', 'Morro Bay fishing conditions').replace('Reporte de pesca de Morro Bay', 'Condiciones de pesca en Morro Bay');
-      // Off, a typo, and on for boats with no registry link (Gray Example is pending as well).
-      for (const env of [{...ADVISOR}, {...ADVISOR, FLEET_ENABLED: 'false'}, {...ADVISOR, FLEET_ENABLED: 'yes'}, {...ADVISOR, FLEET_ENABLED: 'true'}]) {
-        const response = await get(path, {...env, DB: db});
-        assert.equal(response.status, 200, path);
-        assert.equal(await response.text(), expected, `${path} with ${JSON.stringify(env.FLEET_ENABLED)}`);
-      }
-    }
-  } finally { sql.close(); }
-});
-
 // ---- Registry fixtures (synthetic) -------------------------------------------------------
 const VESSEL_AT = iso(NOW - 10 * DAY);
 const vessel = (sql, id, slug, name, extra = {}) => sql.prepare(`INSERT INTO fleet_vessels(id,region,slug,name,name_norm,operator_id,port_id,vessel_class,year_built,passengers_max,length_ft,
@@ -96,8 +62,8 @@ const fact = (sql, vesselId, field, value, {source = 'https://landing.example.co
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, vesselId, field, JSON.stringify(value), id.slice(-16), 'test', source, method, confidence, rights, at, at, at, superseded);
   return id;
 };
-const operator = (sql, id, consent, revoked = null, yes = WRITTEN_YES) => sql.prepare(`INSERT INTO fleet_operators(id,region,slug,name,consent_status,consent_scope_json,consent_revoked_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)`)
-  .run(id, 'CA', id, `Operator ${id}`, consent, yes, revoked, VESSEL_AT, VESSEL_AT);
+const operator = (sql, id, consent, revoked = null, yes = WRITTEN_YES) => sql.prepare(`INSERT INTO fleet_operators(id,region,slug,name,consent_status,consent_scope_json,consent_revoked_at,consent_recorded_by,consent_recorded_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
+  .run(id, 'CA', id, `Operator ${id}`, consent, yes, revoked, 'admin-example', VESSEL_AT, VESSEL_AT, VESSEL_AT);
 const offering = (sql, id, vesselId, name, priceCents, sourceIds, extra = {}) => sql.prepare(`INSERT INTO fleet_offerings(id,vessel_id,name,trip_type,duration_h,price_cents,price_basis,currency,departs_local,status,source_fact_ids_json,valid_to,updated_at)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, vesselId, name, extra.tripType ?? 'full-day', extra.hours ?? 10, priceCents, 'per-person', 'USD', extra.departs ?? '05:30',
   extra.status ?? 'active', JSON.stringify(sourceIds), extra.validTo ?? null, VESSEL_AT);
@@ -156,13 +122,11 @@ function seedAll() { const {sql, db} = advisorDatabase(); seedAdvisor(sql); seed
 const visible = page => page.replace(/<script[\s\S]*?<\/script>/g, ' ').replace(/<[^>]+>/g, ' ')
   .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ');
 
-dbTest('acceptance 1: with FLEET_ENABLED off a linked advisor boat is still byte-identical and registry slugs 404', async () => {
+dbTest('with FLEET_ENABLED off no boat has a page; with both flags off the whole prefix is dark', async () => {
   const {sql, db} = seedAll();
   try {
-    assert.equal(await (await get('/boats/sea-example', {...ADVISOR, DB: db})).text(), readFileSync(snapshotUrl('sea-example.en.html'), 'utf8').replace('Morro Bay fishing report', 'Morro Bay fishing conditions'));
-    for (const path of ['/boats/blue-example', '/boats/sea-example-charters']) assert.equal((await get(path, {...ADVISOR, DB: db})).status, 404, path);
-    // Both flags off: the whole prefix is dark, as before.
-    for (const path of ['/boats/sea-example', '/boats/blue-example']) {
+    for (const path of ['/boats/sea-example', '/boats/blue-example', '/boats/sea-example-charters']) {
+      for (const flag of [undefined, 'false', 'yes']) assert.equal((await get(path, {...ADVISOR, FLEET_ENABLED: flag, DB: db})).status, 404, path);
       const response = await get(path, {DB: db});
       assert.equal(response.status, 404, path);
       assert.equal((await response.json()).error, 'Not found', 'the gate\'s JSON 404, not a page');
@@ -170,7 +134,7 @@ dbTest('acceptance 1: with FLEET_ENABLED off a linked advisor boat is still byte
   } finally { sql.close(); }
 });
 
-dbTest('the registry profile: class, landing and port, length, offerings as listed, /go/ links, business phone, photo links, Google with attribution, dated sources', async () => {
+dbTest('the page: landing and port, length, /go/ links and the business phone; nothing links out past /go/', async () => {
   const {sql, db} = seedAll();
   try {
     const response = await get('/boats/blue-example', {...ADVISOR, ...FLEET, DB: db});
@@ -178,23 +142,14 @@ dbTest('the registry profile: class, landing and port, length, offerings as list
     const page = await response.text(), text = visible(page);
     assert.match(page, /<title>Blue Example: charter fishing boat · SkipperCast<\/title>/);
     assert.match(text, /Blue Example Pier Example Landing, Morro Bay · Morro Bay fishing conditions/);
-    assert.match(text, /About the boat Party boat 42 ft long Google : 4\.7 out of 5 · 128 reviews/);
-    assert.match(page, /<a href="https:\/\/www\.google\.com\/maps\/place\/\?q=place_id:ChIJexampleexample" rel="noopener nofollow">Google<\/a>/);
-    assert.match(text, /Full day rockfish · Full day · 10 h · departs 05:30 \$145 per person, as listed on landing\.example\.com on Sep 20, 2026/);
+    assert.match(text, /About the boat 42 ft long Book a trip/);
     assert.match(page, /<a href="\/go\/blue-example\?t=booking&amp;p=profile" rel="nofollow">Booking page<\/a>/);
     assert.match(page, /<a href="\/go\/blue-example\?t=website&amp;p=profile" rel="nofollow">Boat website<\/a>/);
-    assert.match(page, /<a href="tel:\+18055550142">Call \(805\) 555-0142<\/a>/);
-    assert.match(page, /<a href="https:\/\/photos\.example\.com\/blue\.jpg" rel="noopener nofollow">Photo: Pier Example Landing<\/a>/);
-    assert.ok(!/<img[^>]+photos\.example\.com/.test(page), 'registry photos are linked, never embedded');
-    assert.match(text, /Sources Details as published by the boat.* blue-example\.example\.com, checked Sep 23, 2026 .*landing\.example\.com, checked Sep 23, 2026 .*records\.example\.gov, checked Sep 23, 2026/);
-    // Acceptance 5: booking and website links go through /go/; the only direct links out are the Google attribution and the photo credit.
-    for (const [, href] of page.matchAll(/href="(https?:[^"]+)"/g)) {
-      const url = href.replace(/&amp;/g, '&');
-      assert.ok(url.startsWith('https://skippercast.com/') || url === PLACE || url === 'https://photos.example.com/blue.jpg', `unexpected direct link ${url}`);
-    }
-    assert.ok(!page.includes('book.example.com') && !page.includes('href="https://blue-example.example.com/'), 'stored booking and website URLs appear only behind /go/');
-    const es = visible(await (await get('/boats/blue-example?lang=es', {...ADVISOR, ...FLEET, DB: db})).text());
-    assert.match(es, /Sobre el barco Barco de grupo 42 pies de eslora Google : 4\.7 de 5 · 128 reseñas/);
+    assert.match(page, /<a href="tel:\+\d{11}">Call \(805\) 555-0142<\/a>/);
+    for (const [, href] of page.matchAll(/href="(https?:[^"]+)"/g))
+      assert.match(href, /^https:\/\/(?:skippercast\.com|[a-z.]*weather\.gov|(?:www\.)?ndbc\.noaa\.gov)\//, `unexpected direct link ${href}`);
+    for (const gone of ['Google', '4.7', 'Full day rockfish', '$145', 'photos.example.com', 'Party boat', 'landing.example.com', 'Sep 2']) assert.ok(!page.includes(gone), gone);
+    assert.match(visible(await (await get('/boats/blue-example?lang=es', {...ADVISOR, ...FLEET, DB: db})).text()), /Sobre el barco 42 pies de eslora/);
   } finally { sql.close(); }
 });
 
@@ -210,21 +165,6 @@ dbTest('acceptance 3: no AIS data, no noaa-planning-only, internal-only or low-c
         'Retired trip', 'Expired trip', 'Best trip ever', 'plain.jpg'])
         assert.ok(!page.includes(hidden) && !text.includes(hidden), `${hidden} must not render on ${path}`);
     }
-  } finally { sql.close(); }
-});
-
-dbTest('acceptance 4: the Google rating and count render only inside the 30-day window and only with the Google link', async () => {
-  const {sql, db} = seedAll();
-  try {
-    const stale = await (await get('/boats/stale-example', {...ADVISOR, ...FLEET, DB: db})).text();
-    assert.ok(!/Google/.test(visible(stale)) && !stale.includes('4.2') && !stale.includes('50 reviews'), 'a 40-day-old rating is not shown');
-    const nolink = await (await get('/boats/nolink-example', {...ADVISOR, ...FLEET, DB: db})).text();
-    assert.ok(!nolink.includes('4.9') && !/Google/.test(visible(nolink)), 'no attribution link, no rating');
-    // The window runs from the fact's retrieved_at: 29 days old still shows, 31 days old does not.
-    sql.prepare("UPDATE fleet_vessel_facts SET retrieved_at=? WHERE vessel_id='v-stale'").run(iso(NOW - 29 * DAY));
-    assert.match(visible(await (await get('/boats/stale-example', {...ADVISOR, ...FLEET, DB: db})).text()), /Google : 4\.2 out of 5 · 50 reviews/);
-    sql.prepare("UPDATE fleet_vessel_facts SET retrieved_at=? WHERE vessel_id='v-stale'").run(iso(NOW - 31 * DAY));
-    assert.ok(!(await (await get('/boats/stale-example', {...ADVISOR, ...FLEET, DB: db})).text()).includes('4.2'));
   } finally { sql.close(); }
 });
 
@@ -245,17 +185,17 @@ dbTest('acceptance 2: hidden, excluded, inactive, sold and removal-requested ves
   } finally { sql.close(); }
 });
 
-// K-17: each row is a yes the admin form can record today, or none at all. Not one of them is a written yes to a page.
+// K-17: each row is a yes that was recorded, or none at all. Not one of them is a written yes to a page.
 const NO_YES = {
   'no operator': null,
   'nothing asked': ['unknown', null, null],
   'said yes on the phone': ['content-sharing', null, JSON.stringify({scope: ['profile'], note: 'Said yes on the phone (synthetic).'})],
   'a partner, nothing in writing': ['partner', null, JSON.stringify({scope: ['profile', 'photos', 'offerings'], note: 'Met at the dock (synthetic).'})],
-  'in writing, for photos only': ['content-sharing', null, JSON.stringify({scope: ['photos'], note: 'Signed form (synthetic).', written_on: '2026-09-01'})],
+  'in writing, for photos only': ['content-sharing', null, JSON.stringify({scope: ['photos'], note: 'Signed form (synthetic).', written_on: '2026-09-01', written_how: 'signed paper'})],
   'in writing, then taken back': ['content-sharing', iso(NOW - DAY), WRITTEN_YES],
   'declined': ['declined', null, WRITTEN_YES],
   'a record that cannot be read': ['content-sharing', null, '{"scope":["profile"'],
-  'a day that is no day': ['content-sharing', null, JSON.stringify({scope: ['profile'], note: 'x', written_on: 'yes'})],
+  'a day that is no day': ['content-sharing', null, JSON.stringify({scope: ['profile'], note: 'x', written_on: 'yes', written_how: 'signed paper'})],
 };
 dbTest('no boat has a page before its owner said yes in writing: a registry boat and an advisor boat answer as an unknown boat does, and stay out of the sitemap', async () => {
   const {sql, db} = seedAll(), env = {...ADVISOR, ...FLEET, DB: db};
@@ -288,27 +228,25 @@ dbTest('no boat has a page before its owner said yes in writing: a registry boat
   } finally { sql.close(); }
 });
 
-dbTest('a linked advisor boat keeps its page and gains the registry cards, with /go/ built from the fleet vessel slug', async () => {
+dbTest('a linked advisor boat shows the registry vessel at its own address, with /go/ built from the vessel\'s slug; that address is the main one', async () => {
   const {sql, db} = seedAll();
   try {
     const page = await (await get('/boats/sea-example', {...ADVISOR, ...FLEET, DB: db})).text();
-    const before = readFileSync(snapshotUrl('sea-example.en.html'), 'utf8').replace('Morro Bay fishing report', 'Morro Bay fishing conditions');
-    // Everything up to the end of the advisor body is unchanged; the registry cards follow it.
-    const cut = before.indexOf('\n<section class="adv-cta"');
-    assert.ok(cut > 0 && page.startsWith(before.slice(0, cut)), 'the advisor part of the page is unchanged');
     assert.match(page, /<a href="\/go\/sea-example-charters\?t=booking&amp;p=profile" rel="nofollow">Booking page<\/a>/);
     assert.ok(!page.includes('/go/sea-example?'), '/go/ uses the fleet vessel slug, never the advisor boat slug');
     assert.ok(!page.includes('t=website'), 'a website with no displayable fact gets no link');
-    assert.match(visible(page), /About the boat Party boat/);
-    // The registry vessel's own page exists but stays out of search: the advisor page is the main one.
+    assert.ok(!page.includes('name="robots"'));
+    for (const own of ['vermilion', 'm-ok', 'seaexample_fishing', 'example.com/book"', "Gull's Landing", 'Gull&#39;s']) assert.ok(!page.includes(own), `${own}: what he texted us is not on the page`);
     assert.match(await (await get('/boats/sea-example-charters', {...ADVISOR, ...FLEET, DB: db})).text(), /<meta name="robots" content="noindex">/);
+    // A boat nobody has confirmed yet has no address of its own.
+    assert.equal((await get('/boats/gray-example', {...ADVISOR, ...FLEET, DB: db})).status, 404);
     // A hidden registry vessel takes the advisor page with it: the yes was for a boat that is now out of public.
     sql.prepare("UPDATE fleet_vessels SET profile_status='hidden' WHERE id='v-sea'").run();
     assert.equal((await get('/boats/sea-example', {...ADVISOR, ...FLEET, DB: db})).status, 404);
   } finally { sql.close(); }
 });
 
-dbTest('the gate passes with either flag: with only FLEET_ENABLED registry pages render without the advisor call to action, and advisor boats 404', async () => {
+dbTest('with only FLEET_ENABLED registry pages render without the advisor call to action, and advisor boats 404', async () => {
   const {sql, db} = seedAll();
   try {
     const response = await get('/boats/stale-example', {...FLEET, DB: db});
@@ -326,32 +264,11 @@ dbTest('the sitemap lists registry profiles only with FLEET_ENABLED, never linke
   const {sql, db} = seedAll();
   try {
     const off = await (await get('/sitemap-advisor.xml', {...ADVISOR, DB: db})).text();
-    assert.ok(off.includes('/boats/sea-example<') && !off.includes('stale-example'));
+    assert.ok(!off.includes('/boats/'), 'no page, so no address');
     const on = await (await get('/sitemap-advisor.xml', {...ADVISOR, ...FLEET, DB: db})).text();
     assert.match(on, /\/boats\/stale-example<\/loc>\n {4}<lastmod>2026-09-18<\/lastmod>/, 'the owner said yes');
     for (const out of ['sea-example-charters', 'removed-example', 'hidden-example'])
       assert.ok(!on.includes(`/boats/${out}<`), `${out} is not in the sitemap`);
-  } finally { sql.close(); }
-});
-
-dbTest('review fixes: prototype keys render nothing from Object, the review count needs the Google place URL, admin sources show as SkipperCast', async () => {
-  const {sql, db} = seedAll();
-  try {
-    vessel(sql, 'v-proto', 'proto-example', 'Proto Example', {vesselClass: 'constructor', operator: 'op-sharing'});
-    fact(sql, 'v-proto', 'vessel_class', 'constructor');
-    const src = fact(sql, 'v-proto', 'trip_types[].price_usd', 50, {source: 'https://landing.example.com/rates'});
-    offering(sql, 'o-proto', 'v-proto', 'Proto trip', 5000, [src], {tripType: 'constructor'});
-    fact(sql, 'v-proto', 'reputation.google_rating', 4.4, {source: PLACE, method: 'api', rights: 'api-terms', at: iso(NOW - DAY)});
-    fact(sql, 'v-proto', 'reputation.google_reviews', 77, {source: 'https://ratings.example.com/count', method: 'api', rights: 'api-terms', at: iso(NOW - DAY)});
-    fact(sql, 'v-proto', 'length_ft', 42, {source: 'admin:user-0123456789abcdef', method: 'admin', rights: 'facts-only', at: iso(NOW - 2 * DAY)});
-    const page = await (await get('/boats/proto-example', {...ADVISOR, ...FLEET, DB: db})).text(), text = visible(page);
-    assert.ok(!/function|native code|\[object/.test(text), 'no Object.prototype member is rendered');
-    assert.match(text, /Proto trip · constructor · 10 h/, 'an unknown trip type shows as stored');
-    assert.match(text, /Google : 4\.4 out of 5 Trips/, 'the count without the Google place URL is left out');
-    assert.ok(!text.includes('77 reviews') && !page.includes('ratings.example.com'));
-    assert.match(text, /42 ft long/);
-    assert.match(text, /SkipperCast, checked Sep 26, 2026/);
-    assert.ok(!page.includes('admin:') && !page.includes('user-0123456789abcdef'), 'an admin id never renders');
   } finally { sql.close(); }
 });
 

@@ -6,6 +6,7 @@
 // the vessels are invented names in a per-project region, never registry rows.
 import {createHash} from 'node:crypto';
 import type {Page} from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 import {test, expect, checkA11y} from './fixtures.ts';
 import {d1} from './d1.ts';
 
@@ -156,5 +157,113 @@ test('the fleet tabs and routes are hidden while the fleet is off', async ({page
   await page.route('**/api/admin/private/', route => route.request().method() === 'GET' ? route.fulfill({status: 200}) : route.continue());
   await page.reload();
   await expect(nav.getByRole('link', {name: 'Private pages'})).toBeVisible();
+  expect(pageErrors).toEqual([]);
+});
+
+/** A made-up operator with one boat and nothing on record about a yes. */
+async function ownerWithBoat(tag: string): Promise<{op: string; vessel: string; slug: string; name: string}> {
+  const op = `e2e-owner-${tag}`.padEnd(16, '0').toLowerCase(), vessel = hex(`k26:${tag}`), slug = `e2e-lantern-${tag}`.toLowerCase(), name = `Example Lantern ${tag}`, now = new Date().toISOString();
+  const facts = {length_ft: 42, passengers_max: 6, landing: 'Example Landing', booking_url: 'https://book.example.com/lantern', phone_business: '+18055550142'};
+  await d1(`INSERT INTO fleet_operators(id,region,slug,name,created_at,updated_at) VALUES('${op}','CA','${op}','Example Charters ${tag}','${now}','${now}');`
+    + `INSERT INTO fleet_vessels(id,region,slug,name,name_norm,operator_id,port_id,length_ft,passengers_max,booking_url,phone_business,status,profile_status,first_seen_at,last_seen_at,created_at,updated_at)
+      VALUES('${vessel}','CA','${slug}','${name}','${slug.toUpperCase()}','${op}','morro-bay',42,6,'${facts.booking_url}','${facts.phone_business}','active','listed','${now}','${now}','${now}','${now}');`
+    + Object.entries(facts).map(([field, value], i) => `INSERT INTO fleet_vessel_facts(id,vessel_id,field,value_json,value_key,source_id,source_url,method,confidence,rights,retrieved_at,first_seen_at,last_seen_at)
+      VALUES('${hex(`k26:${tag}:${i}`)}','${vessel}','${field}','${JSON.stringify(value)}','k','site','https://landing.example.com/','page',0.9,'facts-only','${now}','${now}','${now}');`).join(''));
+  return {op, vessel, slug, name};
+}
+/** For a phone in the sun: every word at 7:1 or more, no sideways scroll at 375 px. */
+async function readableOutside(page: Page): Promise<void> {
+  const {violations} = await new AxeBuilder({page}).withRules(['color-contrast-enhanced', 'target-size']).analyze();
+  expect(violations.flatMap(v => v.nodes.map(n => `${v.id}: ${n.html} ${n.failureSummary}`))).toEqual([]);
+  const size = page.viewportSize()!;
+  if (size.width < 500) await page.setViewportSize({width: 375, height: 812});
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  await page.setViewportSize(size);
+}
+
+// K-26: the page a captain sees before he says yes or no.
+test('a captain sees his draft, asks to remove it, says yes in writing, and a stranger can take the page down', async ({page, browser, baseURL, pageErrors}, info) => {
+  test.setTimeout(150_000);
+  const {op, vessel, slug, name} = await ownerWithBoat(word(`${info.project.name}-${info.repeatEachIndex}-${info.retry}`));
+  const visitor = await browser.newContext({baseURL: baseURL!}), stranger = await visitor.newPage(), status = async (path: string) => (await stranger.goto(path))?.status();
+  expect(await status(`/admin/drafts/${vessel}`)).toBe(404);
+  expect(await status(`/boats/${slug}`)).toBe(404);
+
+  await signInAsAdmin(page);
+  await page.goto(`/admin.html#fleet-operator/${op}`);
+  await page.getByRole('link', {name: `${name}: draft to show him`}).click();
+  await expect(page.getByRole('heading', {level: 1})).toHaveText(name);
+  await expect(page.getByText('Draft. Not published')).toBeVisible();
+  await expect(page.getByText('42 ft long')).toBeVisible();
+  await checkA11y(page, 'captain-draft', info.project.name);
+  await readableOutside(page);
+
+  // By keyboard alone: the link, the choice, the text, send.
+  const fix = page.getByRole('link', {name: 'Fix or remove this page'});
+  await fix.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', {level: 1})).toHaveText(`Fix or remove: ${name}`);
+  await checkA11y(page, 'captain-fix-form', info.project.name);
+  await readableOutside(page);
+  await page.getByRole('radio', {name: /Fix something/}).focus();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('Tab');
+  await expect(page.getByLabel(/What should change/)).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('alert')).toHaveText('Tell us what should change.');
+  await expect(page.getByRole('radio', {name: /Fix something/})).toBeChecked();
+  await page.getByLabel(/What should change/).fill('We carry five, not six.');
+  await page.getByRole('button', {name: 'Send'}).press('Enter');
+  await expect(page.getByRole('status')).toContainText('within 24 hours');
+
+  // The admin's list: the time left, then what was done.
+  await page.goto('/admin.html#fleet-requests');
+  const card = page.getByRole('article', {name: `Fix: ${name}`});
+  await expect(card).toContainText('We carry five, not six.');
+  await expect(card).toContainText(/23 h \d+ min left/);
+  await d1(`UPDATE fleet_page_requests SET due_at='2026-01-01T00:00:00.000Z' WHERE vessel_id='${vessel}';`);
+  await page.reload();
+  await expect(card).toContainText(/Late by/);
+  await checkA11y(page, 'fleet-requests', info.project.name);
+  await card.getByLabel('What was done').fill('Changed to five.');
+  await card.getByRole('button', {name: 'Close'}).press('Enter');
+  await expect(card).toContainText('Changed to five.');
+  await expect(card.getByLabel('What was done')).toHaveCount(0);
+
+  // His written yes. Without the day and how he gave it, the form does not go out.
+  await page.goto(`/admin.html#fleet-operator/${op}`);
+  await page.locator('#fleet-consent-status').selectOption('content-sharing');
+  await page.getByLabel('profile', {exact: true}).check();
+  await page.getByLabel('How consent was given or withdrawn').fill('Signed at the dock (synthetic).');
+  await page.getByRole('button', {name: 'Record consent'}).click();
+  expect(await status(`/boats/${slug}`)).toBe(404);
+  await page.getByLabel('How he gave it in writing').selectOption('signed paper');
+  await page.getByLabel('Day of the written yes').fill('2026-01-05');
+  await checkA11y(page, 'fleet-operator-consent', info.project.name);
+  await page.getByRole('button', {name: 'Record consent'}).click();
+  await expect(page.getByText('in writing on 2026-01-05 (signed paper)').first()).toBeVisible();
+
+  // A stranger finds the page and takes it down; only the admin puts it back.
+  expect(await status(`/boats/${slug}`)).toBe(200);
+  await expect(stranger.getByText('Draft. Not published')).toHaveCount(0);
+  await expect(stranger.getByRole('link', {name: 'Booking page'})).toHaveAttribute('href', `/go/${slug}?t=booking&p=profile`);
+  await checkA11y(stranger, 'captain-page', info.project.name);
+  await stranger.getByRole('link', {name: 'Fix or remove this page'}).click();
+  await stranger.getByRole('radio', {name: /Remove this page/}).check();
+  await stranger.getByRole('button', {name: 'Send'}).click();
+  await expect(stranger.getByRole('status')).toContainText('Your page is down.');
+  expect(await status(`/boats/${slug}`)).toBe(404);
+  await page.goto('/admin.html#fleet-requests');
+  const removal = page.getByRole('article', {name: `Remove: ${name}`});
+  await expect(removal).toContainText('Close the open request to remove it first.');
+  await removal.getByLabel('What was done').fill('Asked the owner: it was not him.');
+  await removal.getByRole('button', {name: 'Close'}).click();
+  await removal.getByLabel('Why the page may come back').fill('The owner wants it.');
+  await removal.getByRole('button', {name: 'Put the page back'}).click();
+  await expect(removal.getByText('The page is down.')).toHaveCount(0);
+  expect(await status(`/boats/${slug}`)).toBe(200);
+  await visitor.close();
   expect(pageErrors).toEqual([]);
 });

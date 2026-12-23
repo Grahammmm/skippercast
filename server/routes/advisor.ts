@@ -53,7 +53,7 @@ import {localDate} from '../advisor/answers/time.ts';
 import {verifyJobToken} from '../job-auth.ts';
 import type {JobClaims, JobScope} from '../job-auth.ts';
 import {deployment, build} from '../config.ts';
-import {body, budget} from '../http.ts';
+import {body, budget, formBody} from '../http.ts';
 import {mediaJobWork, mediaJobDone} from '../advisor/media.ts';
 // TA-S6: Meta's webhook (the inbox).
 import {handshake, readRawBody, verifyMetaSignature, parseMetaWebhook, classifyComment, inboxReady} from '../advisor/social/inbox.ts';
@@ -69,7 +69,11 @@ import {portPage, portPageKey, PORT_MAX_AGE} from '../advisor/pages/port.ts';
 import {speciesPage, speciesPageKey, SPECIES_MAX_AGE} from '../advisor/pages/species.ts';
 import {speciesIndexPage, portsIndexPage} from '../advisor/pages/index-pages.ts';
 import {IN_SEASON, inSeasonPage} from '../advisor/pages/season-status.ts';
-import {boatPage, BOAT_MAX_AGE} from '../advisor/pages/boat.ts';
+import {boatBehind, boatPage, draftBoat, fixPage, publishedBoat} from '../advisor/pages/boat.ts';
+import type {BoatPlace, FixView} from '../advisor/pages/boat.ts';
+import {addRequest, countSender, justRemoved, readForm, SENDER_DAY} from '../fleet/page-requests.ts';
+import {takenBackSql, writtenYes} from '../fleet/display.ts';
+import {adminUser} from '../middleware/admin.ts';
 import {sitemapXml, robotsTxt, SITEMAP_PATH, SITEMAP_MAX_AGE} from '../advisor/pages/sitemap.ts';
 import {barredPosts} from '../fleet/erase.ts';
 import type {PageLanguage} from '../../web/advisor/copy.ts';
@@ -387,7 +391,7 @@ advisorPublic.get('/media/:file', async c => {
   if (!media) return degradedUnavailable();
   const [, id, story, ext] = match as unknown as [string, string, string | undefined, string];
   if (story && ext !== 'jpg') return NOT_FOUND();
-  const row = await env.DB.prepare('SELECT kind,mime,r2_key,exif_stripped,publish_state,orientation,derived_at,derived_error FROM advisor_media WHERE id=?').bind(id)
+  const row = await env.DB.prepare(`SELECT kind,mime,r2_key,exif_stripped,publish_state,orientation,derived_at,derived_error FROM advisor_media WHERE id=? AND NOT ${takenBackSql('advisor_media.boat_id')}`).bind(id)
     .first<{kind: string; mime: string; r2_key: string; exif_stripped: number; publish_state: string; orientation: number | null; derived_at: string | null; derived_error: string | null}>();
   if (!row || !PUBLIC_STATES.has(row.publish_state)) return NOT_FOUND();
   if (ext === 'mp4') {
@@ -427,7 +431,7 @@ advisorPublic.get('/media/post/:post/:name', async c => {
   if (!/^[\w-]{1,64}$/.test(id) || !GRAPHIC_NAME.test(name) || !env.DB || !env.ADVISOR_MEDIA) return NOT_FOUND();
   const media = publicMedia(c, env.ADVISOR_MEDIA);
   if (!media) return degradedUnavailable();
-  const post = await env.DB.prepare('SELECT status FROM advisor_posts WHERE id=?').bind(id).first<{status: string}>();
+  const post = await env.DB.prepare(`SELECT status FROM advisor_posts WHERE id=? AND NOT ${takenBackSql('advisor_posts.boat_id')}`).bind(id).first<{status: string}>();
   if (!post || !GRAPHIC_PUBLIC_STATUSES.includes(post.status) || (await barredPosts(env.DB)).includes(id)) return NOT_FOUND();
   const key = await servableGraphic(env.DB, id, name);
   const object = key ? await media.get(key) : null;
@@ -737,12 +741,14 @@ export const flagsVersion = (env: Env, version: string): string =>
   (fleetSettings(env).enabled ? `${version}:fleet${advisorPublicOn(env) ? '' : '-solo'}` : version) + (publicPagesSettings(env).enabled ? `:public-pages${advisorPublicOn(env) ? '-advisor' : ''}` : '')
   + (advisorTextingOn(env) && !advisorPublicOn(env) ? ':texting' : '') + (offeredNumber(env) ? `:${offeredNumber(env)}` : '');
 
+const pageSettings = (env: Env) => ({...advisorSettings(env), enabled: advisorPublicOn(env), number: offeredNumber(env)});
+
 async function servePage(c: Context<AppEnv>, maxAge: number, render: Render): Promise<Response> {
   const env = c.env, url = new URL(c.req.url);
   const language = pageLanguage(url, c.req.header('accept-language'));
   // P2: during the private preview the pages render as with the advisor off (no chat or text call to action).
   // AGE-6621: with ADVISOR_TEXTING_OPEN they offer the number while someone answers it, still without the chat.
-  const settings = {...advisorSettings(env), enabled: advisorPublicOn(env), number: offeredNumber(env)};
+  const settings = pageSettings(env);
   // A browser asks again each time, so its copy cannot hide a number that was switched on since, or show one that was switched off
   // or changed. Only the edge keeps a page: its key names the number.
   const toBrowser = (response: Response): Response => {
@@ -805,12 +811,60 @@ advisorPublic.get('/species/:key', async c => {
   return servePage(c, SPECIES_MAX_AGE, (env, language, settings) => key ? speciesPage(env, key, language, settings, pagesDeps) : Promise.resolve(null));
 });
 
-advisorPublic.get('/boats/:slug', c => servePage(c, BOAT_MAX_AGE, (env, language, settings) => boatPage(env, c.req.param('slug'), language, settings, pagesDeps)));
+// K-26: a boat's page is made anew for each request and no cache keeps it, so a yes that is taken back, or a "remove", works from the next one on.
+advisorPublic.get('/boats/:slug', c => servePage(c, 0, async (env, language, settings) => {
+  const place = await publishedBoat(env, c.req.param('slug'));
+  return place && boatPage(env, place, language, settings, pagesDeps);
+}));
 
+/** "Fix or remove" (fleet/page-requests.ts): the form, and what it sends. */
+async function answerFix(c: Context<AppEnv>, place: BoatPlace): Promise<Response> {
+  const env = c.env, language = pageLanguage(new URL(c.req.url), c.req.header('accept-language'));
+  const show = (view: FixView, status = 200): Response => { c.set('ownForm', true); return pageResponse(fixPage(place, view, language, pageSettings(env)), {status, language}); };
+  if (c.req.method !== 'POST') return show({show: 'form'});
+  try { requireOrigin(c.req.raw, c.var.extraOrigins); } catch { return json({error: 'origin rejected'}, 403); }
+  let fields: URLSearchParams;
+  try { fields = await formBody(c.req.raw, 32768); } catch (error) { return show({show: 'form', fault: 'long'}, (error as Error).message === 'body too large' ? 413 : 400); }
+  const {form, fault} = readForm(fields), {kind} = form;
+  if (fault || !kind) return show({show: 'form', ...form, fault}, 400);
+  const now = Date.now(), sender = place.draft ? null : await countSender(env.DB!, clientIP(c.req.raw), now);
+  if (sender !== null && sender > SENDER_DAY) return show({show: 'enough'}, 429);
+  const cf = (c.req.raw as {cf?: Record<string, unknown>}).cf ?? {};
+  const from = [cf.city, cf.region, cf.country].filter(v => typeof v === 'string' && v).join(', ').slice(0, 120) || null;
+  await addRequest(env.DB!, place.vessel.id, {...form, kind}, {source: place.draft ? 'draft' : 'page', place: from, sender}, now);
+  return show({show: kind});
+}
+advisorPublic.on(['GET', 'POST'], '/boats/:slug/fix', async c => {
+  const env = c.env, slug = c.req.param('slug');
+  if (!env.DB) return json({error: 'This service is temporarily unavailable.'}, 503);
+  if (await overLimit(env.PUBLIC_LIMITER, 'advisor-page:' + clientIP(c.req.raw))) return tooManyRequests();
+  let place = await publishedBoat(env, slug);
+  // A second tap on "remove" finds the page down and gets the first one's answer.
+  if (!place && c.req.method === 'POST') { const behind = await boatBehind(env, slug); if (behind && await justRemoved(env.DB, behind.vessel.id, Date.now())) place = behind; }
+  if (place) return answerFix(c, place);
+  const language = pageLanguage(new URL(c.req.url), c.req.header('accept-language')), settings = pageSettings(env);
+  return pageResponse(notFoundPage(language, settings, new URL(c.req.url).pathname, settings.enabled), {status: 404, language});
+});
+
+// The draft of a boat's page, for the admin's own phone. Anybody else goes on to what an address that does not exist answers.
+advisorPublic.on(['GET', 'POST'], ['/admin/drafts/:id', '/admin/drafts/:id/fix'], async (c, next) => {
+  const env = c.env, fix = c.req.path.endsWith('/fix');
+  if (!fleetSettings(env).enabled || !env.DB || !await adminUser(c)) return next();
+  const place = await draftBoat(env, c.req.param('id'));
+  if (!place || (!fix && c.req.method !== 'GET')) return next();
+  if (fix) return answerFix(c, place);
+  // Published already: that page is the one to show.
+  if (await writtenYes(env.DB, place.vessel.id)) return new Response(null, {status: 302, headers: {Location: `/boats/${place.vessel.slug}`, 'Cache-Control': 'no-store'}});
+  const language = pageLanguage(new URL(c.req.url), c.req.header('accept-language'));
+  return pageResponse(await boatPage(env, place, language, pageSettings(env), pagesDeps), {language});
+});
+
+/** Moves with every change to a boat or its owner's yes, so a saved site map never lists a page that has come down. */
+const boatsVersion = async (db: D1Database): Promise<string> => (await db.prepare("SELECT coalesce((SELECT MAX(updated_at) FROM fleet_operators),'')||coalesce((SELECT MAX(updated_at) FROM fleet_vessels),'') AS v").first<{v: string}>())!.v;
 advisorPublic.get(SITEMAP_PATH, async c => {
   const env = c.env;
   if (!env.DB) return json({error: 'This service is temporarily unavailable.'}, 503);
-  const key = cacheKey(new URL(SITEMAP_PATH, c.req.url), {params: [], build: `${build()}:${flagsVersion(env, await pagesVersion(env.DB))}`});
+  const key = cacheKey(new URL(SITEMAP_PATH, c.req.url), {params: [], build: `${build()}:${flagsVersion(env, await pagesVersion(env.DB))}:${await boatsVersion(env.DB)}`});
   return cached(key, waitUntil(c), async () => ({response: new Response(await sitemapXml(env.DB!, advisorSettings(env).publicBase, {fleet: fleetSettings(env).enabled, advisor: advisorTextingOn(env), places: publicPagesSettings(env).enabled, weekly: publicPagesSettings(env).enabled}), {status: 200, headers: {
     'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': `public, max-age=${SITEMAP_MAX_AGE}`, 'X-Content-Type-Options': 'nosniff'}})}));
 });

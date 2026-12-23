@@ -55,6 +55,7 @@ Retention here is what the code does today, not a promise. "No automatic age-bas
 | `fleet_changes` | Detected changes to vessels. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. | `db/schema.ts` `fleet_changes` (no `DELETE` under `server/`) |
 | `fleet_outreach` | Private outreach notes and drafts. Never sent by code. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. A vessel removal request (`editVessel` with `removal_requested`) deletes every row of that vessel's operator in the same D1 batch as the removal date, including consent-change and status audit notes; the current consent stays on `fleet_operators`, and the deletion is operator-wide even when the operator has other listed vessels. | `db/schema.ts` `fleet_outreach`; `server/fleet/admin/vessels.ts` `editVessel`; `server/fleet/admin/operators.ts` |
 | `fleet_link_clicks` | Outbound link click counts per vessel, target, placement and day. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. | `db/schema.ts` `fleet_link_clicks` (no `DELETE` under `server/`) |
+| `fleet_page_requests` | What an owner asked to fix or remove on his boat's page, how to reach him, and what was done. | 90 days after it is closed; with the boat's erase. | `server/fleet/page-requests.ts` `clearClosed`, `server/fleet/erase.ts` |
 | `fleet_runs` | One row per pipeline step run or job call. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. | `db/schema.ts` `fleet_runs` (no `DELETE` under `server/`) |
 | `fleet_ais_watch` | MMSIs the listener watches and candidates. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. | `db/schema.ts` `fleet_ais_watch` (no `DELETE` under `server/`) |
 | `fleet_trips` | Derived port-to-port trips of watched vessels. | Not an age limit: replaced per MMSI, source and departure window each time the activity push reprocesses it. | `server/fleet/activity.ts` `activity` |
@@ -221,6 +222,7 @@ UNION ALL SELECT 'fleet_reviews' AS table_name, COUNT(*) AS row_count FROM fleet
 UNION ALL SELECT 'fleet_changes' AS table_name, COUNT(*) AS row_count FROM fleet_changes
 UNION ALL SELECT 'fleet_outreach' AS table_name, COUNT(*) AS row_count FROM fleet_outreach
 UNION ALL SELECT 'fleet_link_clicks' AS table_name, COUNT(*) AS row_count FROM fleet_link_clicks
+UNION ALL SELECT 'fleet_page_requests' AS table_name, COUNT(*) AS row_count FROM fleet_page_requests
 UNION ALL SELECT 'fleet_runs' AS table_name, COUNT(*) AS row_count FROM fleet_runs
 UNION ALL SELECT 'fleet_ais_watch' AS table_name, COUNT(*) AS row_count FROM fleet_ais_watch
 UNION ALL SELECT 'fleet_trips' AS table_name, COUNT(*) AS row_count FROM fleet_trips
@@ -291,6 +293,7 @@ DROP TABLE IF EXISTS fleet_vessel_facts;
 DROP TABLE IF EXISTS fleet_aliases;
 DROP TABLE IF EXISTS fleet_ais_watch;
 DROP TABLE IF EXISTS fleet_link_clicks;
+DROP TABLE IF EXISTS fleet_page_requests;
 DROP TABLE IF EXISTS fleet_changes;
 DROP TABLE IF EXISTS fleet_vessels;
 DROP TABLE IF EXISTS fleet_outreach;

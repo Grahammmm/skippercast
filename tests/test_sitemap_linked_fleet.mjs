@@ -35,7 +35,7 @@ const boatLocs = xml => locs(xml).filter(l => l.startsWith('/boats/'));
 
 function seed(rows) {
   const {sql, db} = advisorDatabase();
-  const operator = (id, consent, revoked = null, yes = WRITTEN_YES) => sql.prepare(`INSERT INTO fleet_operators(id,region,slug,name,consent_status,consent_scope_json,consent_revoked_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)`).run(id, 'morro-bay', id, id, consent, yes, revoked, T0, T0);
+  const operator = (id, consent, revoked = null, yes = WRITTEN_YES) => sql.prepare(`INSERT INTO fleet_operators(id,region,slug,name,consent_status,consent_scope_json,consent_revoked_at,consent_recorded_by,consent_recorded_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(id, 'morro-bay', id, id, consent, yes, revoked, 'admin-example', T0, T0, T0);
   const vessel = (id, op, {status = 'active', profile = 'listed', removal = null} = {}) => sql.prepare(`INSERT INTO fleet_vessels(id,region,slug,name,name_norm,operator_id,port_id,status,profile_status,removal_requested_at,first_seen_at,last_seen_at,created_at,updated_at) VALUES(?,?,?,?,?,?,'morro-bay',?,?,?,?,?,?,?)`)
     .run(id, 'morro-bay', id, id, id.toUpperCase(), op, status, profile, removal, T0, T0, T0, T0);
   const boat = (id, slug, status, vesselId) => sql.prepare(`INSERT INTO advisor_boats(id,slug,name,port,region,status,verified_at,fleet_vessel_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)`)
@@ -106,7 +106,7 @@ dbTest('fleet_disabled_and_empty_database_keep_existing_entries', withDb(linkedR
   const xml = await sitemapXml(db, ORIGIN, {fleet: false, advisor: false});
   assert.deepEqual(boatLocs(xml), [], 'no registry path with the fleet off');
   assert.ok(locs(xml).some(l => l.startsWith('/ports/')) && locs(xml).some(l => l.startsWith('/species/')));
-  assert.deepEqual(boatLocs(await sitemapXml(db, ORIGIN, {fleet: false, advisor: true})), ['/boats/adv-linked']);
+  assert.deepEqual(boatLocs(await sitemapXml(db, ORIGIN, {fleet: false, advisor: true})), [], 'a boat page needs the fleet too');
   const all = locs(await sitemapXml(db, ORIGIN, {fleet: true, advisor: false}));
   assert.equal(new Set(all).size, all.length, 'every loc is unique');
   const empty = advisorDatabase();

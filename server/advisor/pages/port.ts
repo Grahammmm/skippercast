@@ -119,7 +119,7 @@ async function recentSpecies(db: D1Database, port: string, date: string, languag
 const VERDICT = {nice: 'go', bumpy: 'maybe', rough: 'skip', unknown: 'unknown'} as const;
 const dayVerdict = (ride: keyof typeof VERDICT, visibilityAt?: number) =>
   ride === 'nice' && visibilityAt !== undefined ? 'maybe' : VERDICT[ride];
-const rangeLabel = (range: [number, number] | undefined | null) =>
+export const rangeLabel = (range: [number, number] | undefined | null) =>
   range && range[0] >= 0 ? range[0] === range[1] ? String(range[0]) : range.join('–') : null;
 
 function advisoryLead(weather: Awaited<ReturnType<typeof portWeather>>, t: PageCopy['portAdvisory'], list: Intl.ListFormat, earlier: boolean) {

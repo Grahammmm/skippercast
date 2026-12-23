@@ -10,6 +10,8 @@ import {fleetVesselHref} from './route.ts';
 const CONSENT = ['unknown', 'contacted', 'declined', 'content-sharing', 'partner'] as const;
 const OUTREACH = ['none', 'drafted', 'contacted', 'declined', 'replied', 'partner', 'do-not-contact'] as const;
 const SCOPES = ['profile', 'photos', 'catch-logs', 'offerings', 'social-posts'] as const;
+/** How a yes in writing can come (server/fleet/display.ts WRITTEN_HOW). */
+const WRITTEN = ['letter', 'email', 'text message', 'signed paper'] as const;
 const KINDS = ['note', 'draft', 'reply'] as const;
 const CHANNELS = ['email', 'phone', 'instagram', 'facebook', 'in-person', 'other'] as const;
 const COPY = {
@@ -20,6 +22,12 @@ const COPY = {
     social_presence: 'Social link on own site', ais_seen_30d: 'AIS seen in 30 days'} as Record<string, string>,
   contact: 'Contact', website: 'Website', phone: 'Business phone', email: 'Business email', recorded: (by: string, at: string) => `recorded by ${by}, ${at}`,
   scope: 'Scope', consentNote: 'How consent was given or withdrawn', saveConsent: 'Record consent', revoke: 'Revoke consent', saveStatus: 'Set status', statusNote: 'Why (optional)',
+  writtenOn: 'Day of the written yes', writtenHow: 'How he gave it in writing', notWritten: 'Not in writing',
+  writtenHelp: 'A page for the boat (“profile”) needs both. A yes by phone is a note: it can cover the rest, not a page.',
+  inWriting: (day: string, how: string): string => `in writing on ${day} (${how})`,
+  pages: 'Pages', openPage: (boat: string): string => `${boat}: published page`, openDraft: (boat: string): string => `${boat}: draft to show him`,
+  taps: 'Taps on the booking link', tapsNone: 'No taps counted yet.', month: 'Month (UTC)', boat: 'Boat', count: 'Taps',
+  tapsHelp: 'Each time somebody opened the booking link from our pages. It is not the number of people, calls or bookings.',
   log: 'Notes and drafts', logNone: 'Nothing logged yet.', kind: 'Kind', channel: 'Channel', body: 'Text', add: 'Add',
   neverSent: 'Drafts are never sent from here. Send it yourself, then log it as sent.', dnc: 'Do not contact: no new drafts.',
   approve: 'Approve', discard: 'Discard', logSent: 'Log as sent by owner', by: (by: string, at: string) => `${by}, ${at}`,
@@ -32,8 +40,8 @@ interface OperatorRow {id: string; name: string; outreach_status: string; consen
 interface Outreach {id: string; kind: string; channel: string | null; body: string; status: string; created_by: string; created_at: string; approved_by: string | null; approved_at: string | null}
 interface OperatorDetail {
   operator: {id: string; name: string; website: string | null; phone_business: string | null; email_business: string | null; consent_status: string;
-    consent_scope: {scope: string[]; note: string} | null; consent_recorded_at: string | null; consent_recorded_by: string | null; consent_revoked_at: string | null; outreach_status: string};
-  vessels: {id: string; name: string}[]; lead_score: Lead; outreach: Outreach[];
+    consent_scope: {scope: string[]; note: string; written_on?: string; written_how?: string} | null; consent_recorded_at: string | null; consent_recorded_by: string | null; consent_revoked_at: string | null; outreach_status: string};
+  vessels: {id: string; name: string; has_page: boolean}[]; taps: {month: string; vessel_id: string; name: string; count: number}[]; lead_score: Lead; outreach: Outreach[];
 }
 /** The nav and page-title label of the operator views (web/admin/app.tsx FLEET_PAGES). */
 export const OPERATORS_LABEL = COPY.heading;
@@ -100,9 +108,15 @@ export function FleetOperatorView({id}: {id: string}) {
         <dt>{COPY.contact}</dt><dd>{[op.website, op.phone_business, op.email_business].filter(Boolean).join(' · ') || '—'}</dd>
         <dt>{COPY.vessels}</dt><dd>{detail.vessels.map(v => <a key={v.id} href={fleetVesselHref(v.id)}>{v.name} </a>)}</dd>
         <dt>{COPY.consent}</dt><dd>{op.consent_status}{op.consent_scope?.scope.length ? ` · ${op.consent_scope.scope.join(', ')}` : ''}
+          {op.consent_scope?.written_on && op.consent_scope.written_how ? ` · ${COPY.inWriting(op.consent_scope.written_on, op.consent_scope.written_how)}` : ''}
           {op.consent_revoked_at ? ` (${COPY.revoked(when(op.consent_revoked_at))})` : ''}
           {op.consent_recorded_by ? ` · ${COPY.recorded(op.consent_recorded_by, when(op.consent_recorded_at))}` : ''}</dd>
+        <dt>{COPY.pages}</dt><dd>{detail.vessels.length ? <ul>{detail.vessels.map(v => <li key={v.id}><a href={`/admin/drafts/${v.id}`}>{(v.has_page ? COPY.openPage : COPY.openDraft)(v.name)}</a></li>)}</ul> : '—'}</dd>
       </dl>
+      <h2>{COPY.taps}</h2>
+      <p class="admin-hint">{COPY.tapsHelp}</p>
+      {detail.taps.length ? <table class="admin-counts" aria-label={COPY.taps}><thead><tr><th scope="col">{COPY.month}</th><th scope="col">{COPY.boat}</th><th scope="col">{COPY.count}</th></tr></thead>
+        <tbody>{detail.taps.map(t => <tr key={t.month + t.vessel_id}><th scope="row">{t.month}</th><td>{t.name}</td><td>{t.count}</td></tr>)}</tbody></table> : <p>{COPY.tapsNone}</p>}
       <ConsentForm key={op.consent_recorded_at} op={op} busy={busy} onSave={body => run(base, body)} />
       <StatusForm key={op.outreach_status} current={op.outreach_status} busy={busy} onSave={(status, note) => run(base, {outreach_status: status, ...(note ? {outreach_note: note} : {})})} />
       <h2>{COPY.log}</h2>
@@ -142,16 +156,25 @@ function StatusForm({current, busy, onSave}: {current: string; busy: boolean; on
 function ConsentForm({op, busy, onSave}: {op: OperatorDetail['operator']; busy: boolean; onSave: (body: Record<string, unknown>) => Promise<boolean>}) {
   const [status, setStatus] = useState(op.consent_status);
   const [scope, setScope] = useState<string[]>(op.consent_scope?.scope ?? []);
+  const [on, setOn] = useState(op.consent_scope?.written_on ?? '');
+  const [how, setHow] = useState(op.consent_scope?.written_how ?? '');
   const [note, setNote] = useState('');
+  const page = scope.includes('profile');
   const toggle = (s: string): void => setScope(all => all.includes(s) ? all.filter(x => x !== s) : [...all, s]);
   return (
-    <form class="admin-editor" onSubmit={e => { e.preventDefault(); void onSave({consent_status: status, consent_scope: scope, consent_note: note}); }}>
+    <form class="admin-editor" onSubmit={e => { e.preventDefault(); void onSave({consent_status: status, consent_scope: scope, consent_note: note, ...(on || how ? {written_on: on, written_how: how} : {})}); }}>
       <div class="admin-editor-row">
         <label for="fleet-consent-status">{COPY.consent}<select id="fleet-consent-status" value={status} onChange={e => setStatus(value(e))}>
           {CONSENT.map(s => <option key={s} value={s}>{s}</option>)}</select></label>
         <fieldset class="admin-targets"><legend>{COPY.scope}</legend>{SCOPES.map(s => (
           <label key={s} class="admin-check"><input type="checkbox" checked={scope.includes(s)} onChange={() => toggle(s)} />{s}</label>))}</fieldset>
       </div>
+      <div class="admin-editor-row">
+        <label for="fleet-consent-how">{COPY.writtenHow}<select id="fleet-consent-how" value={how} required={page || !!on} aria-describedby="fleet-consent-written" onChange={e => setHow(value(e))}>
+          <option value="">{COPY.notWritten}</option>{WRITTEN.map(w => <option key={w} value={w}>{w}</option>)}</select></label>
+        <label for="fleet-consent-on">{COPY.writtenOn}<input id="fleet-consent-on" type="date" value={on} required={page || !!how} aria-describedby="fleet-consent-written" onInput={e => setOn(value(e))} /></label>
+      </div>
+      <p id="fleet-consent-written" class="admin-hint">{COPY.writtenHelp}</p>
       <label for="fleet-consent-note">{COPY.consentNote}<input id="fleet-consent-note" type="text" required maxLength={2000} value={note} onInput={e => setNote(value(e))} /></label>
       <div class="admin-actions">
         <button type="submit" class="admin-button is-primary" disabled={busy}>{COPY.saveConsent}</button>

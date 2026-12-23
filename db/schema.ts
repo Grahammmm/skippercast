@@ -507,3 +507,12 @@ export const fleetLegalHolds=sqliteTable('fleet_legal_holds',{
   vesselId:text('vessel_id').primaryKey(),reason:text('reason').notNull(),beforeJson:text('before_json').notNull(),
   heldAt:text('held_at').notNull(),heldBy:text('held_by').notNull(),releasedAt:text('released_at'),releasedBy:text('released_by'),
 });
+
+// "Fix or remove" on a boat's page or its draft (server/fleet/page-requests.ts, K-26): a task due in 24 hours. what and reach are
+// the owner's own words, so a row goes with the boat's erase and 90 days after it is closed. place is the town and country the
+// request came from and sender_n which of that sender's requests of the day it was; no network address is stored.
+export const fleetPageRequests=sqliteTable('fleet_page_requests',{
+  id:text('id').primaryKey(),vesselId:text('vessel_id').notNull(),kind:text('kind').notNull(),what:text('what'),reach:text('reach'),
+  source:text('source').notNull(),place:text('place'),senderN:integer('sender_n'),
+  createdAt:text('created_at').notNull(),dueAt:text('due_at').notNull(),closedAt:text('closed_at'),closedBy:text('closed_by'),outcome:text('outcome'),
+},t=>[index('page_request_open').on(t.closedAt,t.dueAt),index('page_request_vessel').on(t.vesselId)]);

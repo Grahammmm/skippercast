@@ -417,7 +417,7 @@ test('removal_erases_all_operator_outreach_including_consent_history', {skip}, (
   try {
     addOperator(sql, OTHER_OPERATOR, 'other-landing');
     // A real consent change and a status change leave their audit notes through the operator route, plus drafts in each state.
-    assert.equal((await post(db, `/api/admin/fleet/operators/${OPERATOR}`, {consent_status: 'content-sharing', consent_scope: ['profile'], consent_note: 'Agreed by phone (synthetic).'})).status, 200);
+    assert.equal((await post(db, `/api/admin/fleet/operators/${OPERATOR}`, {consent_status: 'content-sharing', consent_scope: ['offerings'], consent_note: 'Agreed by phone (synthetic).'})).status, 200);
     assert.equal((await post(db, `/api/admin/fleet/operators/${OPERATOR}`, {outreach_status: 'contacted', outreach_note: 'Called.'})).status, 200);
     const draft = (await post(db, `/api/admin/fleet/operators/${OPERATOR}/outreach`, {kind: 'draft', channel: 'email', body: 'Draft (synthetic).'})).body.outreach.id;
     assert.equal((await post(db, `/api/admin/fleet/outreach/${draft}`, {action: 'approve'})).status, 200);
@@ -442,7 +442,7 @@ test('removal_erases_all_operator_outreach_including_consent_history', {skip}, (
     assert.equal(JSON.stringify(outreachOf(sql, OTHER_OPERATOR)), theirs, 'another operator outreach is untouched');
     assert.equal(JSON.stringify(sql.prepare('SELECT * FROM fleet_operators ORDER BY id').all()), operators, 'fleet_operators is byte-for-byte unchanged');
     assert.deepEqual(row(sql, `SELECT ${CONSENT_COLUMNS} FROM fleet_operators WHERE id=?`, OPERATOR), consentBefore);
-    assert.deepEqual(JSON.parse(consentBefore.consent_scope_json), {scope: ['profile'], note: 'Agreed by phone (synthetic).'});
+    assert.deepEqual(JSON.parse(consentBefore.consent_scope_json), {scope: ['offerings'], note: 'Agreed by phone (synthetic).'});
   } finally { sql.close(); }
 }));
 

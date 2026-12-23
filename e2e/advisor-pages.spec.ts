@@ -291,19 +291,15 @@ test('the species page shows the cues, the rules card and recent catches', async
   expect(pageErrors).toEqual([]);
 });
 
-test('the boat page shows the verified badge, the reports and the booking link; a pending boat says so', async ({page, pageErrors}, info) => {
+test('the boat page shows the registry boat with counted links, for a verified boat only', async ({page, pageErrors}, info) => {
   expect((await page.goto('/boats/e2e-example'))?.status()).toBe(200);
   await expect(page.locator('h1')).toHaveText('Sea Example');
-  await expect(page.getByText('Verified boat')).toBeVisible();
-  await expect(page.getByRole('region', {name: 'Reports, last 30 days'})).toContainText('edited');
-  await expect(page.getByRole('link', {name: 'Booking page'})).toHaveAttribute('href', 'https://example.com/book');
+  await expect(page.getByRole('region', {name: 'Official warnings'})).toBeVisible();
+  // Nothing he or a customer texted us: no reports, no link of his own.
+  for (const gone of ['Verified boat', 'vermilion', 'Virg']) await expect(page.getByText(gone)).toHaveCount(0);
+  await expect(page.locator('a[href^="https://example.com"]')).toHaveCount(0);
   await checkA11y(page, 'advisor-boat', info.project.name);
-
-  await page.goto('/boats/e2e-other-example');
-  await expect(page.getByText('Not verified yet')).toBeVisible();
-  await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex');
-  const missing = await page.goto('/boats/no-such-boat');
-  expect(missing?.status()).toBe(404);
+  for (const path of ['/boats/e2e-other-example', '/boats/no-such-boat']) expect((await page.goto(path))?.status(), path).toBe(404);
   expect(pageErrors).toEqual([]);
 });
 

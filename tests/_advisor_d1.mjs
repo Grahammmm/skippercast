@@ -38,11 +38,11 @@ export function advisorDatabase(file) {
   return {sql, db};
 }
 
-/** What fleet_operators.consent_scope_json holds once an owner said yes in writing to a page for the boat (server/advisor/pages/data.ts). */
-export const WRITTEN_YES = JSON.stringify({scope: ['profile'], note: 'Signed form (synthetic).', written_on: '2026-09-01'});
+/** What fleet_operators.consent_scope_json holds once an owner said yes in writing to a page for the boat (server/fleet/display.ts writtenYesSql). Who recorded it, and when, stand beside it. */
+export const WRITTEN_YES = JSON.stringify({scope: ['profile'], note: 'Signed form (synthetic).', written_on: '2026-09-01', written_how: 'signed paper'});
 /** An owner who said yes for an advisor boat: a made-up operator, and the registry vessel `yes-<boat id>` the boat is linked to. */
 export function sayYes(sql, boat, at = '2026-09-01T00:00:00Z') {
-  sql.prepare(`INSERT INTO fleet_operators(id,region,slug,name,consent_status,consent_scope_json,created_at,updated_at) VALUES(?,'CA',?,?,'content-sharing',?,?,?)`)
+  sql.prepare(`INSERT INTO fleet_operators(id,region,slug,name,consent_status,consent_scope_json,consent_recorded_by,created_at,updated_at,consent_recorded_at) VALUES(?,'CA',?,?,'content-sharing',?,'admin-example',?,?,'2026-09-01T00:00:00Z')`)
     .run(`owner-${boat}`, `owner-${boat}`, `Owner of ${boat}`, WRITTEN_YES, at, at);
   sql.prepare(`INSERT INTO fleet_vessels(id,region,slug,name,name_norm,operator_id,port_id,status,profile_status,first_seen_at,last_seen_at,created_at,updated_at)
       VALUES(?,'CA',?,?,?,?,'morro-bay','active','listed',?,?,?,?)`).run(`yes-${boat}`, `yes-${boat}`, `Example ${boat}`, `EXAMPLE ${boat}`, `owner-${boat}`, at, at, at, at);
@@ -51,7 +51,7 @@ export function sayYes(sql, boat, at = '2026-09-01T00:00:00Z') {
 /** Every registry boat without an operator gets a made-up one who said yes in writing. */
 export function ownersSaidYes(sql, at = '2026-09-01T00:00:00Z') {
   for (const {id} of sql.prepare('SELECT id FROM fleet_vessels WHERE operator_id IS NULL').all()) {
-    sql.prepare(`INSERT INTO fleet_operators(id,region,slug,name,consent_status,consent_scope_json,created_at,updated_at) VALUES(?,'CA',?,?,'content-sharing',?,?,?)`)
+    sql.prepare(`INSERT INTO fleet_operators(id,region,slug,name,consent_status,consent_scope_json,consent_recorded_by,created_at,updated_at,consent_recorded_at) VALUES(?,'CA',?,?,'content-sharing',?,'admin-example',?,?,'2026-09-01T00:00:00Z')`)
       .run(`owner-${id}`, `owner-${id}`, `Owner of ${id}`, WRITTEN_YES, at, at);
     sql.prepare('UPDATE fleet_vessels SET operator_id=? WHERE id=?').run(`owner-${id}`, id);
   }

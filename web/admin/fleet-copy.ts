@@ -66,7 +66,7 @@ export const FLEET_COPY = {
   publicHeading: 'Public profile',
   publicShown: (slug: string): string => `Public at /boats/${slug} when its facts pass the display rules.`,
   publicHidden: 'Off public pages: the profile is hidden or the vessel is inactive.',
-  removalRequested: (when: string): string => `Removal requested ${when}: off public pages, even if the profile is set to listed, until the request is cleared.`,
+  removalRequested: (when: string): string => `Removal requested ${when}: off public pages, even if the profile is set to listed, until you put the page back under “Fix or remove”.`,
   recordRemoval: 'Record a removal request',
   recordRemovalHelp: 'Use this when the operator asks for the boat to come down: it hides the profile and keeps the request date.',
   removalRecorded: 'Removal request recorded; the profile is hidden.',

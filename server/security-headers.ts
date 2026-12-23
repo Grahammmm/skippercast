@@ -60,6 +60,12 @@ export function secure(response: Response): Response {
   return out;
 }
 
+/** `response`, already secured, on a page whose plain form is sent back to this site (K-26). Everywhere else no form may be sent. */
+export function withOwnForm(response: Response): Response {
+  response.headers.set('Content-Security-Policy', CSP.replace("form-action 'none'", "form-action 'self'"));
+  return response;
+}
+
 /**
  * AGE-3645: the conditions widget (server/widget.ts) is the one document other sites may frame. In exchange its policy
  * allows nothing else: no script, connection, image, font or form, and only the widget's own inline sheet, by hash.

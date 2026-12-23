@@ -8,8 +8,7 @@ import {IN_SEASON_PATH, SEASONS} from './season-status.ts';
 import {activePortIds} from './port.ts';
 import {escapeHtml} from './render.ts';
 import {PLACE_PATHS, PLACES_UPDATED} from '../../places.ts';
-import {publicVesselSql} from '../../fleet/display.ts';
-import {writtenYesSql} from './data.ts';
+import {hasPageSql} from '../../fleet/display.ts';
 import {REPORTS, WEEKLY} from '../../weekly-report.ts';
 
 /** The newest day a season status was read: when those pages last changed. */
@@ -22,22 +21,18 @@ export const SITEMAP_PATH = '/sitemap-advisor.xml';
 const VERIFIED_LINK_EXCLUSION = "AND NOT EXISTS (SELECT 1 FROM advisor_boats b WHERE b.fleet_vessel_id=v.id AND b.status='verified')";
 
 /**
- * The sitemap's page paths: active ports, species, verified boats (newest report date as
- * lastmod; only with `advisor`, because /boats/* answers 404 for advisor boats while the advisor is off) and, with `fleet` (FLEET_ENABLED, CF-33), the registry profiles that may be
- * indexed. Both kinds only with the owner's written yes on record, as the page itself (data.ts writtenYesSql). With `advisor` on, a vessel a verified advisor boat links to is left out (that
+ * The sitemap's page paths: active ports, species, and, with `fleet` (FLEET_ENABLED), the boats' pages, all together in alphabetical order: verified advisor boats
+ * (only with `advisor`, because their addresses answer 404 while it is off) and the registry profiles that may be
+ * indexed. Both kinds only with the owner's written yes on record, as the page itself (display.ts writtenYesSql). With `advisor` on, a vessel a verified advisor boat links to is left out (that
  * boat's page is the main one and the registry page is noindex); with it off the boat's page
  * answers 404 and the registry page is indexable, so the linked vessel is listed.
  * `places` (PUBLIC_PAGES_ENABLED only) adds the English-only place pages.
  * `weekly` (PUBLIC_PAGES_ENABLED only) adds the weekly report and its archive, which are English only.
  */
 export async function sitemapEntries(db: D1Database, {fleet = false, advisor = true, places = false, weekly = false}: {fleet?: boolean; advisor?: boolean; places?: boolean; weekly?: boolean} = {}): Promise<{path: string; lastmod: string | null; english?: boolean}[]> {
-  const boats = !advisor ? [] : (await db.prepare(`SELECT b.slug, (SELECT MAX(r.report_date) FROM advisor_reports r WHERE r.boat_id=b.id AND r.status='published') AS lastmod
-      FROM advisor_boats b WHERE b.status='verified' AND EXISTS (SELECT 1 FROM fleet_vessels v JOIN fleet_operators o ON o.id=v.operator_id
-        WHERE v.id=b.fleet_vessel_id AND ${publicVesselSql('v')} AND ${writtenYesSql()}) ORDER BY b.slug LIMIT 5000`).all<{slug: string; lastmod: string | null}>()).results;
-  const vessels = fleet ? (await db.prepare(`SELECT v.slug, substr(v.updated_at,1,10) AS lastmod FROM fleet_vessels v JOIN fleet_operators o ON o.id=v.operator_id
-      WHERE ${publicVesselSql('v')} AND ${writtenYesSql()}
-        ${advisor ? VERIFIED_LINK_EXCLUSION : ''}
-      ORDER BY v.slug LIMIT 5000`).all<{slug: string; lastmod: string | null}>()).results : [];
+  const boats = !fleet ? [] : (await db.prepare(`${advisor ? `SELECT b.slug, substr(v.updated_at,1,10) AS lastmod FROM advisor_boats b JOIN fleet_vessels v ON v.id=b.fleet_vessel_id WHERE b.status='verified' AND ${hasPageSql()} UNION ALL ` : ''}
+      SELECT v.slug, substr(v.updated_at,1,10) AS lastmod FROM fleet_vessels v WHERE ${hasPageSql()} ${advisor ? VERIFIED_LINK_EXCLUSION : ''}
+      ORDER BY 1 LIMIT 5000`).all<{slug: string; lastmod: string | null}>()).results;
   return [
     {path: '/ports', lastmod: null},
     ...activePortIds().map(id => ({path: `/ports/${id}`, lastmod: null})),
@@ -47,7 +42,6 @@ export async function sitemapEntries(db: D1Database, {fleet = false, advisor = t
     ...(places ? PLACE_PATHS : []).map(path => ({path, lastmod: PLACES_UPDATED, english: true})),
     ...weekly ? [{path: WEEKLY, lastmod: REPORTS[0]!.generated_at.slice(0, 10), english: true}, ...REPORTS.map(r => ({path: `${WEEKLY}/${r.week}`, lastmod: r.generated_at.slice(0, 10), english: true}))] : [],
     ...boats.map(b => ({path: `/boats/${b.slug}`, lastmod: b.lastmod})),
-    ...vessels.map(v => ({path: `/boats/${v.slug}`, lastmod: v.lastmod})),
   ];
 }
 

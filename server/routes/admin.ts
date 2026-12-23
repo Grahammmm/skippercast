@@ -87,6 +87,7 @@ import {clickQuery, clickReport} from '../fleet/admin/clicks.ts';
 import {listFleetReviews, decideFleetReview} from '../fleet/admin/reviews.ts';
 import {listVessels, vesselDetail, editVessel, linkAdvisor} from '../fleet/admin/vessels.ts';
 import {confirmNumber, eraseVessel, legalDemand, listErasures, personReceipt, previewErase} from '../fleet/erase.ts';
+import {closeRequest, listRequests, putBack} from '../fleet/page-requests.ts';   // K-26
 // CF-32: fleet operators, outreach drafts (never sent) and the lead score.
 import {listOperators, operatorDetail, editOperator, listOutreach, addOutreach, decideOutreach} from '../fleet/admin/operators.ts';
 // CF-35: coverage and AIS health.
@@ -340,6 +341,11 @@ export function adminRoutes(deps: AdminDeps = {}): Hono<AppEnv> {
   admin.post('/api/admin/fleet/erasures/:id/confirm', async c => answer(await confirmNumber(c.env, c.req.param('id'), await body(c.req.raw, 1024), stamp())));
   admin.post('/api/admin/fleet/erasures/:id/receipt', async c => answer(await personReceipt(c.env, c.req.param('id'), await body(c.req.raw, 1024), stamp())));
   admin.post('/api/admin/fleet/vessels/:id', async c => answer(await editVessel(c.env.DB!, c.req.param('id'), await body(c.req.raw, 16384), c.var.owner, stamp())));
+
+  // ---- K-26: "fix or remove" from a boat's page ----
+  admin.get('/api/admin/fleet/page-requests', async c => json(await listRequests(c.env.DB!, stamp())));
+  admin.post('/api/admin/fleet/page-requests/:id', async c => answer(await closeRequest(c.env.DB!, c.req.param('id'), await body(c.req.raw, 8192), c.var.owner, stamp())));
+  admin.post('/api/admin/fleet/vessels/:id/put-back', async c => answer(await putBack(c.env.DB!, c.req.param('id'), await body(c.req.raw, 8192), c.var.owner, stamp())));
 
   // ---- CF-32: fleet operators and outreach (FLEET_ENABLED gate in routes/fleet.ts) ----
   const found = (out: unknown): Response => out ? json(out) : NOT_FOUND();

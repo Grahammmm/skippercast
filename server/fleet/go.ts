@@ -16,12 +16,11 @@
 // placement) when ANALYTICS is bound. Nothing about the visitor is stored: no
 // IP, user agent, referrer, cookie or user id. Counts are raw redirects, not
 // visitors. Gated by FLEET_ENABLED and the per-IP PUBLIC_LIMITER in routes/fleet.ts.
-import {writtenYes} from '../advisor/pages/data.ts';
 import type {Context} from 'hono';
 import {json} from '../http.ts';
 import {recordFleetClick} from '../analytics.ts';
 import {waitUntil} from '../routes/util.ts';
-import {publicVesselSql, safeTarget, displayableLink, type FactRow} from './display.ts';
+import {publicVesselSql, safeTarget, displayableLink, writtenYes, type FactRow} from './display.ts';
 import type {AppEnv, Env} from '../env.ts';
 
 export const TARGETS = ['booking', 'website'] as const;

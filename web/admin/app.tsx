@@ -28,6 +28,7 @@ import {FLEET_COPY} from './fleet-copy.ts';
 import {FleetReviewView} from './fleet-review.tsx';
 import {FleetVessels, FleetVesselView} from './fleet-vessels.tsx';
 import {FleetOperatorsView, FleetOperatorView, OPERATORS_LABEL} from './fleet-operators.tsx';   // CF-32
+import {FleetRequestsView, REQUESTS_LABEL} from './fleet-requests.tsx';   // K-26
 import {FLEET_COVERAGE_COPY} from './fleet-coverage-copy.ts';   // CF-35
 import {FleetCoverageView} from './fleet-coverage.tsx';
 import {FleetAisView} from './fleet-ais.tsx';
@@ -42,6 +43,7 @@ const FLEET_PAGES: Record<FleetView | FleetDetail, {label: string; render: (arg:
   'fleet-vessel': {label: FLEET_COPY.views['fleet-vessels'], render: id => <FleetVesselView key={id} id={id} />},   // CF-31
   'fleet-operators': {label: OPERATORS_LABEL, render: region => <FleetOperatorsView region={region} />},   // CF-32
   'fleet-operator': {label: OPERATORS_LABEL, render: id => <FleetOperatorView key={id} id={id} />},   // CF-32
+  'fleet-requests': {label: REQUESTS_LABEL, render: () => <FleetRequestsView />},   // K-26
   'fleet-coverage': {label: FLEET_COVERAGE_COPY.views['fleet-coverage'], render: region => <FleetCoverageView region={region} />},   // CF-35
   'fleet-ais': {label: FLEET_COVERAGE_COPY.views['fleet-ais'], render: region => <FleetAisView region={region} />},   // CF-35
   'fleet-labels': {label: LABELS_LABEL, render: region => <FleetLabelsView region={region} />},   // CF-48

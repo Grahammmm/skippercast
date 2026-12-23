@@ -109,6 +109,7 @@ export interface Variables {
   feeds: R2Bucket | null;             // FEEDS, metered, or null when unbound or degraded (server/cost-ceiling.ts)
   degraded: boolean;                  // past today's cost ceiling: no R2 reads, last-known copies
   embed: string | undefined;          // set only by routes/widget.ts: the policy of an answer other sites may frame
+  ownForm: true | undefined;          // set only for the "fix or remove" form (routes/advisor.ts): its page may send a form to us
   fleetJob: JobClaims;                // the verified job identity on /api/fleet/jobs/* (routes/fleet.ts requireFleetJob)
 }
 

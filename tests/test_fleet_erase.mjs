@@ -8,7 +8,7 @@ import {existsSync, readFileSync, readdirSync, mkdtempSync, rmSync} from 'node:f
 import {createHash} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
+import {advisorDatabase, sqliteUnavailable, WRITTEN_YES} from './_advisor_d1.mjs';
 import {withSessions} from './fixtures/test-sessions.mjs';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
@@ -44,6 +44,7 @@ function fill(sql, b) {
   insert(sql, 'fleet_reviews', {id: id32('review' + n), region: 'CA', kind: 'class', subject_id: b.id, candidate_json: JSON.stringify({name: b.name}), opened_at: T0});
   insert(sql, 'fleet_changes', {id: id32('change' + n), vessel_id: b.id, kind: 'renamed', before_json: JSON.stringify(b.alias), after_json: JSON.stringify(b.name), detected_at: T0});
   insert(sql, 'fleet_link_clicks', {vessel_id: b.id, target: 'website', placement: 'profile', day: '2026-10-01', count: 3});
+  insert(sql, 'fleet_page_requests', {id: id32('request' + n), vessel_id: b.id, kind: 'fix', what: `${b.name} carries six`, reach: 'owner@example.com', source: 'page', created_at: T0, due_at: NOW});
   insert(sql, 'fleet_ais_watch', {region: 'CA', mmsi: b.mmsi, vessel_id: b.id, match_method: 'fcc-uls', confidence: 1, status: 'watched', ais_name: b.name.toUpperCase(), ais_call_sign: b.cs, ...seen, updated_at: T0});
   insert(sql, 'fleet_trips', {id: b.trip, region: 'CA', vessel_id: b.id, mmsi: b.mmsi, departed_at: T0, local_date: '2026-10-01', season, source: 'aisstream', rights: 'internal-only', classifier_version: '1', computed_at: T0});
   insert(sql, 'fleet_segments', {id: id32('seg' + n), trip_id: b.trip, seq: 1, kind: 'drift-anchor', started_at: T0, ended_at: NOW});
@@ -67,7 +68,8 @@ function fill(sql, b) {
 function setup({both = true} = {}) {
   const {sql, db} = advisorDatabase();
   insert(sql, 'users', {id: ADMIN, created_at: T0, role: 'admin'});
-  insert(sql, 'fleet_operators', {id: OP, region: 'CA', slug: 'sea-example-sportfishing', name: 'Sea Example Sportfishing', lead_score_json: JSON.stringify({why: [{boat: A.name}]}), created_at: T0, updated_at: T0});
+  insert(sql, 'fleet_operators', {id: OP, region: 'CA', slug: 'sea-example-sportfishing', name: 'Sea Example Sportfishing', lead_score_json: JSON.stringify({why: [{boat: A.name}]}),
+    consent_status: 'content-sharing', consent_scope_json: WRITTEN_YES, consent_recorded_by: ADMIN, consent_recorded_at: T0, created_at: T0, updated_at: T0});
   insert(sql, 'fleet_outreach', {id: 'out-1', operator_id: OP, kind: 'note', body: `Spoke about ${A.name}`, created_by: ADMIN, created_at: T0});
   insert(sql, 'fleet_runs', {id: 'run-1:ingest', region: 'CA', step: 'ingest', sink: 'worker', started_at: T0, counts_json: JSON.stringify({renamed: [A.name]}), error: `slug: ${A.slug} already taken`});
   insert(sql, 'fleet_runs', {id: 'run-2:ingest', region: 'CA', step: 'ingest', sink: 'worker', started_at: T0, counts_json: JSON.stringify({renamed: [B.name]}), error: `slug: ${B.slug} already taken`});
@@ -609,7 +611,7 @@ test('third review, 3: while a restored boat is hidden the publishing cron refus
   for (const [id, lines] of [['held-2', [`${A.name}: 12 lingcod`]], ['other', ['12 lingcod']]]) {
     insert(sql, 'job_state', {key: 'advisor.graphic.' + id, value: JSON.stringify({status: 'done', lines, keys: {public: `advisor/posts/${id}/daily.jpg`}}), updated_at: T0}); bucket.store.set(`advisor/posts/${id}/daily.jpg`, 'x');
   }
-  post('other', {caption: `A calm day aboard ${B.name}`, scheduled_for: '2026-10-02T00:00:00.000Z'});
+  post('other', {boat_id: null, caption: `A calm day aboard ${B.name}`, scheduled_for: '2026-10-02T00:00:00.000Z'});
   await legalDemand(db, B.id, {reason: 'Letter'}, ADMIN, NOW);
   const before = Object.fromEntries([0, 1, 2, 3, 4, 5].map(i => ['held-' + i, row('held-' + i)])), site = social(env(db, bucket), t);
   const cron = () => quiet(async () => { const log = console.log, warn = console.warn; console.log = console.warn = () => {}; try { await deployed.scheduled({cron: '*/15 * * * *'}, site.env, {waitUntil() {}}); } finally { Object.assign(console, {log, warn}); } });
@@ -964,7 +966,7 @@ const weak = sql => { const get = (table, id, column) => sql.prepare(`SELECT ${c
 
 test('seventh review, 1: with nothing confirmed the boat loses only what its id, document or hull number proves, is shown nowhere, and each number is named until he confirms it', {skip}, async () => {
   const {sql, db, bucket} = setup(), e = env(db, bucket), C = id32('c'), before = weak(sql), shown = async slug => (await call(e, 'GET', `/boats/${slug}`)).status;
-  boat(sql, C, A.name, {slug: 'sea-example-3', state_reg: A.reg, profile_status: 'listed'}); radio(sql, 'WA', A.mmsi); radio(sql, 'CA', '366999080', {ais_call_sign: A.cs});
+  boat(sql, C, A.name, {slug: 'sea-example-3', state_reg: A.reg, profile_status: 'listed', operator_id: OP}); radio(sql, 'WA', A.mmsi); radio(sql, 'CA', '366999080', {ais_call_sign: A.cs});
   insert(sql, 'advisor_posts', {id: 'daily-1', kind: 'daily', region: 'morro-bay', boat_id: null, media_json: '[]', caption: `${A.name} did well`, targets_json: '[]', status: 'approved', created_by: 'x', created_at: T0, updated_at: T0});
   assert.equal(await shown('sea-example-3'), 200);
   const out = await erase(e, A, NOW, []), id = out.value.id; assert.equal(out.status, 'ok');

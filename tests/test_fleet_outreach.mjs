@@ -84,7 +84,7 @@ test('acceptance 1: no route or function sends a message: the modules import no 
     assert.doesNotMatch(imports, /channels?\/|consumer|publish|social\/|meta\.ts|send|sender|notify|email|twilio|whatsapp/i, `${file} imports a sending module`);
     assert.doesNotMatch(source, /\bfetch\s*\(|\bsend[A-Z]\w*\s*\(|\.send\s*\(|sendMessage|dispatchWorkflow/, `${file} calls a sender`);
   }
-  assert.deepEqual([...seen].map(f => f.slice(root.length + 1)).sort(), ['fleet/admin/operators.ts', 'fleet/leadscore.ts']);
+  assert.deepEqual([...seen].map(f => f.slice(root.length + 1)).sort(), ['advisor/answers/time.ts', 'fleet/admin/operators.ts', 'fleet/display.ts', 'fleet/leadscore.ts']);
 });
 
 test('lead score: weights from catalog/fleet/lead-score.json, parts, and missing inputs counted as zero', () => {
@@ -191,12 +191,12 @@ test('acceptance 4: consent changes record who and when, need a note, and revoca
     assert.equal((await post(db, path, {consent_status: 'content-sharing'})).status, 400, 'a note is required');
     assert.equal((await post(db, path, {consent_status: 'friends', consent_note: 'x'})).status, 400);
     assert.equal((await post(db, path, {consent_status: 'partner', consent_scope: ['billboards'], consent_note: 'x'})).status, 400);
-    const granted = await post(db, path, {consent_status: 'content-sharing', consent_scope: ['profile', 'photos'], consent_note: 'Email reply, synthetic.'});
+    const granted = await post(db, path, {consent_status: 'content-sharing', consent_scope: ['profile', 'photos'], consent_note: 'Email reply, synthetic.', written_on: '2026-01-02', written_how: 'email'});
     assert.equal(granted.status, 200, JSON.stringify(granted.body));
     const op = granted.body.operator;
     assert.equal(op.consent_status, 'content-sharing'); assert.equal(op.consent_recorded_by, ADMIN);
     assert.ok(Math.abs(Date.parse(op.consent_recorded_at) - Date.now()) < 60e3);
-    assert.deepEqual(op.consent_scope, {scope: ['profile', 'photos'], note: 'Email reply, synthetic.'});
+    assert.deepEqual(op.consent_scope, {scope: ['profile', 'photos'], note: 'Email reply, synthetic.', written_on: '2026-01-02', written_how: 'email'});
     assert.equal(op.consent_revoked_at, null);
     const revoked = await post(db, path, {revoke_consent: true, consent_note: 'Phoned to withdraw.'});
     assert.equal(revoked.status, 200);
@@ -206,7 +206,7 @@ test('acceptance 4: consent changes record who and when, need a note, and revoca
     const history = sql.prepare("SELECT body,created_by,status FROM fleet_outreach WHERE operator_id=? AND kind='note' ORDER BY created_at,body").all(OP_A).map(r => ({...r}));
     assert.equal(history.length, 2);
     assert.ok(history.every(h => h.created_by === ADMIN && h.status === 'logged'));
-    assert.match(history.map(h => h.body).join('\n'), /Consent unknown -> content-sharing; scope: profile, photos\. Email reply/);
+    assert.match(history.map(h => h.body).join('\n'), /Consent unknown -> content-sharing; scope: profile, photos; in writing on 2026-01-02 \(email\)\. Email reply/);
     assert.match(history.map(h => h.body).join('\n'), /Consent revoked \(was content-sharing\)\. Phoned to withdraw\./);
     assert.equal((await post(db, path, {unknown: 1})).status, 400);
   } finally { sql.close(); }

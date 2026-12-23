@@ -4,7 +4,7 @@
 //
 //   GET  /api/admin/fleet/operators              ?region= &outreach_status= &consent_status=   by lead score, 500 at most
 //   GET  /api/admin/fleet/operators/:id          operator, vessels, lead score with parts, outreach log
-//   POST /api/admin/fleet/operators/:id          {outreach_status?, outreach_note?, consent_status?, consent_scope?, consent_note?, revoke_consent?: true}
+//   POST /api/admin/fleet/operators/:id          {outreach_status?, outreach_note?, consent_status?, consent_scope?, consent_note?, written_on?, written_how?, revoke_consent?: true}
 //   GET  /api/admin/fleet/operators/:id/outreach the outreach log, newest first
 //   POST /api/admin/fleet/operators/:id/outreach {kind: note|draft|reply, channel?, body}
 //   POST /api/admin/fleet/outreach/:id           {action: approve|discard|log-sent}
@@ -16,10 +16,14 @@
 // and no approval or log of an old one. A consent change records who and when on
 // fleet_operators (consent_recorded_by, consent_recorded_at; consent_revoked_at on
 // withdrawal, read as no consent from the next request) and a logged note with the
-// before, after and how it was given, so the history survives the next change. An
+// before, after and how it was given, so the history survives the next change. A page for
+// the boat (`profile` in the scope) needs a yes in writing: its day and how it came (K-26,
+// display.ts writtenYesSql); a yes by phone is a note and can cover the rest. An
 // outreach status set by hand (do-not-contact included) and a draft logged as sent each
 // add a logged note too: its created_by and created_at say who and when.
 import {leadInputs, leadScore} from '../leadscore.ts';
+import {hasPageSql, WRITTEN_HOW, YES_STATUSES} from '../display.ts';
+import {localDate, realDate} from '../../advisor/answers/time.ts';
 import type {AdminOutcome} from '../../advisor/admin/skippers.ts';
 
 type SqlValue = string | number | null;
@@ -28,6 +32,7 @@ const HEX32 = /^[0-9a-f]{32}$/;
 const REGION = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?$/;
 export const OPERATOR_LIMIT = 500;
 export const OUTREACH_LIMIT = 200;
+const TAP_ROWS = 120;
 export const CONSENT_STATUSES = ['unknown', 'contacted', 'declined', 'content-sharing', 'partner'] as const;
 export const OUTREACH_STATUSES = ['none', 'drafted', 'contacted', 'declined', 'replied', 'partner', 'do-not-contact'] as const;
 export const CONSENT_SCOPES = ['profile', 'photos', 'catch-logs', 'offerings', 'social-posts'] as const;
@@ -48,6 +53,7 @@ const parse = (text: string | null): unknown => { if (text === null) return null
 const newId = (): string => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
 
 interface OperatorRow {id: string; region: string; consent_status: string; consent_scope_json: string | null; consent_revoked_at: string | null; outreach_status: string; [k: string]: unknown}
+interface Consent {scope?: unknown; written_on?: unknown; written_how?: unknown}
 const operatorRow = (db: D1Database, id: string): Promise<OperatorRow | null> =>
   OPERATOR_ID.test(id) ? db.prepare('SELECT * FROM fleet_operators WHERE id=?').bind(id).first<OperatorRow>() : Promise.resolve(null);
 
@@ -94,13 +100,16 @@ async function outreachLog(db: D1Database, id: string): Promise<unknown[]> {
 export async function operatorDetail(db: D1Database, id: string, now: string): Promise<Record<string, unknown> | null> {
   const row = await operatorRow(db, id);
   if (!row) return null;
-  const [vessels, inputs, outreach] = await Promise.all([
-    db.prepare('SELECT id,slug,name,port_id,vessel_class,status,profile_status,mmsi FROM fleet_vessels WHERE operator_id=? ORDER BY name_norm,id').bind(id).all(),
+  const [vessels, inputs, outreach, taps] = await Promise.all([
+    db.prepare(`SELECT v.id,v.slug,v.name,v.port_id,v.vessel_class,v.status,v.profile_status,v.mmsi,${hasPageSql()} AS has_page FROM fleet_vessels v WHERE v.operator_id=? ORDER BY v.name_norm,v.id`).bind(id).all<{has_page: number}>(),
     leadInputs(db, {sql: 'o.id=?', args: [id]}, now),
     outreachLog(db, id),
+    // The taps on each boat's booking link that /go/ counted (fleet_link_clicks), by UTC month.
+    db.prepare(`SELECT substr(c.day,1,7) AS month,v.id AS vessel_id,v.name,SUM(c.count) AS count FROM fleet_link_clicks c JOIN fleet_vessels v ON v.id=c.vessel_id
+      WHERE v.operator_id=? AND c.target='booking' GROUP BY 1,v.id ORDER BY 1 DESC,v.name_norm,v.id LIMIT ?`).bind(id, TAP_ROWS).all(),
   ]);
   const {consent_scope_json, ...operator} = row;
-  return {operator: {...operator, consent_scope: parse(consent_scope_json)}, vessels: vessels.results, lead_score: leadScore(inputs.get(id)!), outreach};
+  return {operator: {...operator, consent_scope: parse(consent_scope_json)}, vessels: vessels.results.map(v => ({...v, has_page: !!v.has_page})), lead_score: leadScore(inputs.get(id)!), outreach, taps: taps.results};
 }
 
 /** GET /api/admin/fleet/operators/:id/outreach. */
@@ -117,7 +126,7 @@ export async function editOperator(db: D1Database, id: string, input: Record<str
   const row = await operatorRow(db, id);
   if (!row) return {status: 'not-found'};
   for (const key of Object.keys(input))
-    if (!['outreach_status', 'outreach_note', 'consent_status', 'consent_scope', 'consent_note', 'revoke_consent'].includes(key)) return {status: 'invalid', error: `unknown field: ${key}`};
+    if (!['outreach_status', 'outreach_note', 'consent_status', 'consent_scope', 'consent_note', 'written_on', 'written_how', 'revoke_consent'].includes(key)) return {status: 'invalid', error: `unknown field: ${key}`};
   const sets: string[] = [], args: SqlValue[] = [], statements: D1PreparedStatement[] = [];
   if (input.outreach_status !== undefined) {
     if (!oneOf(OUTREACH_STATUSES, input.outreach_status)) return {status: 'invalid', error: `outreach_status: not one of ${OUTREACH_STATUSES.join(', ')}`};
@@ -128,7 +137,7 @@ export async function editOperator(db: D1Database, id: string, input: Record<str
       statements.push(note(db, id, `Outreach status ${row.outreach_status} -> ${input.outreach_status}.${why ? ' ' + why : ''}`, by, now));
     }
   } else if (input.outreach_note !== undefined) return {status: 'invalid', error: 'outreach_note goes with an outreach_status'};
-  const grant = input.consent_status !== undefined || input.consent_scope !== undefined, revoke = input.revoke_consent !== undefined;
+  const grant = ['consent_status', 'consent_scope', 'written_on', 'written_how'].some(key => input[key] !== undefined), revoke = input.revoke_consent !== undefined;
   if (revoke && input.revoke_consent !== true) return {status: 'invalid', error: 'revoke_consent must be true'};
   if (grant && revoke) return {status: 'invalid', error: 'record consent or revoke it, not both'};
   if (grant || revoke) {
@@ -141,11 +150,19 @@ export async function editOperator(db: D1Database, id: string, input: Record<str
     } else {
       const status = input.consent_status ?? row.consent_status;
       if (!oneOf(CONSENT_STATUSES, status)) return {status: 'invalid', error: `consent_status: not one of ${CONSENT_STATUSES.join(', ')}`};
-      const scope = input.consent_scope ?? (parse(row.consent_scope_json) as {scope?: unknown} | null)?.scope ?? [];
+      const yes = oneOf(YES_STATUSES, status), had = parse(row.consent_scope_json) as Consent | null;
+      // A change of the status alone keeps what he agreed to in writing. A no, or a yes he took back, does not.
+      const keeps = input.consent_scope === undefined && yes && !row.consent_revoked_at;
+      const scope = input.consent_scope ?? (yes || !Array.isArray(had?.scope) ? had?.scope : had.scope.filter(s => s !== 'profile')) ?? [];
+      const given = input.written_on !== undefined || input.written_how !== undefined ? input as Consent : keeps ? had : null;
+      const written = given?.written_on !== undefined || given?.written_how !== undefined ? {written_on: given.written_on, written_how: given.written_how} : null;
       if (!Array.isArray(scope) || !scope.every(s => oneOf(CONSENT_SCOPES, s)) || new Set(scope).size !== scope.length)
         return {status: 'invalid', error: `consent_scope: a list of ${CONSENT_SCOPES.join(', ')}`};
-      sets.push('consent_status=?', 'consent_scope_json=?', 'consent_revoked_at=NULL'); args.push(status, JSON.stringify({scope, note: how}));
-      statements.push(note(db, id, `Consent ${row.consent_status} -> ${status}; scope: ${scope.join(', ') || 'none'}. ${how}`, by, now));
+      if (written && !(typeof written.written_on === 'string' && realDate(written.written_on) && written.written_on <= localDate(Date.parse(now)))) return {status: 'invalid', error: 'written_on: the day he said yes in writing, as YYYY-MM-DD, not in the future'};
+      if (written && !oneOf(WRITTEN_HOW, written.written_how)) return {status: 'invalid', error: `written_how: not one of ${WRITTEN_HOW.join(', ')}`};
+      if (scope.includes('profile') && !(yes && written)) return {status: 'invalid', error: 'a page for the boat needs a yes in writing: the status content-sharing or partner, the day and how he gave it'};
+      sets.push('consent_status=?', 'consent_scope_json=?', 'consent_revoked_at=NULL'); args.push(status, JSON.stringify({scope, note: how, ...written}));
+      statements.push(note(db, id, `Consent ${row.consent_status} -> ${status}; scope: ${scope.join(', ') || 'none'}${written ? `; in writing on ${written.written_on} (${written.written_how})` : ''}. ${how}`, by, now));
     }
     sets.push('consent_recorded_at=?', 'consent_recorded_by=?'); args.push(now, by);
   } else if (input.consent_note !== undefined) return {status: 'invalid', error: 'consent_note goes with a consent change'};

@@ -13,6 +13,7 @@ export const VIEWS: readonly AdminView[] = ['queue', 'skippers', 'rules', 'posts
 export const FLEET_VIEWS = [
   'fleet-review', 'fleet-vessels',   // CF-31
   'fleet-operators',   // CF-32
+  'fleet-requests',   // K-26
   'fleet-coverage', 'fleet-ais',   // CF-35
   'fleet-labels',   // CF-48
 ] as const;

@@ -47,6 +47,7 @@
 import {body, json} from '../http.ts';
 import {degradedUnavailable, recordReads} from '../cost-ceiling.ts';
 import {randomId} from '../advisor/ids.ts';
+import {clearClosed} from './page-requests.ts';
 import type {AdminOutcome} from '../advisor/admin/skippers.ts';
 import {PAGES_VERSION_KEY, pagesVersionWrite} from '../advisor/intake/reports.ts';
 import {GRAPHIC_PREFIX} from '../advisor/media.ts';
@@ -69,7 +70,7 @@ const HOUR = 3600e3;
 export const RULES: Readonly<Record<string, string>> = {
   fleet_vessels: 'the boat, and any second row with the same document number or hull id, or with its confirmed state registration and nothing that says another boat',
   fleet_vessel_facts: 'its facts; its name goes out of a fact of another boat', fleet_aliases: 'its names; the same name as another boat\'s old one stays, and a person looks at it', fleet_offerings: 'its trips for sale; its name goes out of the text of any other',
-  fleet_departures: 'its dated trips, not one another boat runs for it; its name goes out of the text of any other', fleet_link_clicks: 'its click counts', fleet_changes: 'its changes; its name goes out of a change of another boat',
+  fleet_departures: 'its dated trips, not one another boat runs for it; its name goes out of the text of any other', fleet_link_clicks: 'its click counts', fleet_page_requests: 'what its owner asked to fix or remove; its name goes out of a request about another boat', fleet_changes: 'its changes; its name goes out of a change of another boat',
   fleet_reviews: 'reviews about it; its name goes out of a review of another boat', fleet_ais_watch: 'its radio numbers, and an unmatched one with its confirmed number or call sign; a rejected match, or a guess that sends another name, loses only the id; any other one waits for a person', fleet_trips: 'its trips, by boat; one of another boat under its radio number stays, and a person looks at it',
   fleet_segments: 'of its trips', fleet_events: 'its own', fleet_segment_labels: 'of its trips; its name goes out of the text of any other', fleet_trip_reports: 'of its trips and its own reports',
   fleet_aggregates: 'every cell of the seasons it was seen in; the processor builds them again without it',
@@ -142,7 +143,7 @@ const byBoat = `vessel_id IN (${HELD_BOATS})`, byTexting = `boat_id IN (${heldTe
 const byReview = `ref_id IN (${heldTexting} UNION ${heldOf('advisor_reports')} UNION ${heldOf('advisor_media')} UNION ${heldOf('advisor_posts')})`;
 /** Which rows belong to a boat under a legal demand. The erase of another boat leaves them exactly as they are. */
 const HELD_ROWS: Readonly<Record<string, string>> = {
-  fleet_vessel_facts: byBoat, fleet_aliases: byBoat, fleet_link_clicks: byBoat, fleet_changes: byBoat, fleet_ais_watch: byBoat, fleet_trips: byBoat, fleet_offerings: byBoat, fleet_departures: byBoat, fleet_events: byBoat,
+  fleet_vessel_facts: byBoat, fleet_aliases: byBoat, fleet_link_clicks: byBoat, fleet_page_requests: byBoat, fleet_changes: byBoat, fleet_ais_watch: byBoat, fleet_trips: byBoat, fleet_offerings: byBoat, fleet_departures: byBoat, fleet_events: byBoat,
   fleet_segments: byTrip, fleet_segment_labels: byTrip, fleet_trip_reports: `(${byTrip} OR (report_kind='advisor' AND report_ref IN (${heldOf('advisor_reports')})))`,
   fleet_reviews: `subject_id IN (${HELD_BOATS} UNION ${heldTexting})`, fleet_outreach: `operator_id IN (${heldOperators})`, fleet_operators: `id IN (${heldOperators})`,
   advisor_reports: byTexting, advisor_media: byTexting, advisor_posts: byTexting, advisor_crew: byTexting, advisor_report_edits: `report_id IN (${heldOf('advisor_reports')})`, advisor_post_stats: `post_id IN (${heldOf('advisor_posts')})`,
@@ -533,7 +534,7 @@ async function build(db: D1Database, who: Identity, list: DoNotCollect, confirm:
   // What people wrote about somebody else: only the name goes.
   const texts: Step[] = [];
   for (const [table, column, own, boat] of [['advisor_messages', 'body', null, 'NULL'], ['fleet_outreach', 'body', ofNotes, 'NULL'], ['advisor_posts', 'caption', ofBoat, 'NULL'], ['advisor_reports', 'notes', ofBoat, 'boat_id'], ['advisor_reviews', 'note', ofReview, 'NULL'],
-    ['fleet_offerings', 'name', vessel(), 'vessel_id'], ['fleet_departures', 'load_text', vessel(), 'vessel_id'], ['fleet_segment_labels', 'basis', ofTrip, '(SELECT t.vessel_id FROM fleet_trips t WHERE t.id=trip_id)']] as const) {
+    ['fleet_offerings', 'name', vessel(), 'vessel_id'], ['fleet_departures', 'load_text', vessel(), 'vessel_id'], ['fleet_page_requests', 'what', vessel(), 'vessel_id'], ['fleet_page_requests', 'reach', vessel(), 'vessel_id'], ['fleet_page_requests', 'outcome', vessel(), 'vessel_id'], ['fleet_segment_labels', 'basis', ofTrip, '(SELECT t.vessel_id FROM fleet_trips t WHERE t.id=trip_id)']] as const) {
     const rows = await all<{id: string; t: string; boat: string | null}>(db, `SELECT id,${column} AS t,${boat} AS boat FROM ${table} WHERE ${own ? `NOT coalesce((${own.sql}),0) AND ` : ''}EXISTS (SELECT 1 FROM json_each(?) w WHERE instr(lower(${column}),w.value)>0)`, ...own?.args ?? [], needles(words));
     unsure.push(...rows.filter(r => named.unsure(r.t)).map(r => `${table} ${r.id}`));
     if (table !== 'advisor_posts') for (const r of rows) tally(r.t, r.boat ? [r.boat] : []);   // a post is counted above
@@ -545,7 +546,7 @@ async function build(db: D1Database, who: Identity, list: DoNotCollect, confirm:
     {table: 'fleet_aggregates', where: {sql: `EXISTS (SELECT 1 FROM fleet_events e WHERE e.region=fleet_aggregates.region AND e.season=fleet_aggregates.season AND e.${vessel().sql})`, args: [J(V)]}},
     {table: 'fleet_events', where: vessel()}, {table: 'fleet_segments', where: ofTrip}, {table: 'fleet_trips', where: vessel()}, {table: 'fleet_ais_watch', where: IN(PLACE, guesses), set: 'vessel_id=NULL'}, {table: 'fleet_ais_watch', where: or(vessel(), and({sql: 'vessel_id IS NULL', args: []}, IN(PLACE, goes)))},
     {table: 'fleet_departures', where: vessel()}, {table: 'fleet_offerings', where: vessel()},
-    {table: 'fleet_vessel_facts', where: vessel()}, {table: 'fleet_aliases', where: vessel()}, {table: 'fleet_link_clicks', where: vessel()},
+    {table: 'fleet_vessel_facts', where: vessel()}, {table: 'fleet_aliases', where: vessel()}, {table: 'fleet_link_clicks', where: vessel()}, {table: 'fleet_page_requests', where: vessel()},
     {table: 'fleet_changes', where: vessel()}, {table: 'fleet_reviews', where: or(IN('subject_id', [...V, ...B]), and({sql: 'subject_id IS NULL', args: []}, IN('id', ofNobody)))},
     {table: 'fleet_outreach', where: ofNotes, newer: and(read.newer, {sql: 'operator_id NOT IN (SELECT value FROM json_each(?))', args: [J(lone)]})}, {table: 'fleet_legal_holds', where: vessel()},
     {table: 'advisor_review_events', where: within('review_id', 'advisor_reviews', ofReview)}, {table: 'advisor_reviews', where: ofReview}, {table: 'advisor_report_edits', where: ofReport},
@@ -1084,7 +1085,7 @@ export async function reapply(env: Env, now: string): Promise<number> {
 
 /** Paths that can show a boat. */
 const PUBLIC = /^\/(?:boats|ports|species|media|go)(?:\/|$)|^\/(?:sitemap|boats|ports)[^/]*$/;
-const SHOWS = /^\/(?:boats|ports|species|media|go|api\/(?:fleet|admin|advisor))(?:\/|$)|^\/(?:sitemap|boats|ports)[^/]*$/;
+const SHOWS = /^\/(?:boats|ports|species|media|go|admin\/drafts|api\/(?:fleet|admin|advisor))(?:\/|$)|^\/(?:sitemap|boats|ports)[^/]*$/;
 /**
  * Let through: provider webhooks that only store a message and queue it. Their own answer is a code that names no boat, and what answers
  * the person checks the list itself (queue in server/index.ts, dispatchInbound), so no text or STOP is refused while storage is down.
@@ -1116,6 +1117,7 @@ export async function restoredGuard(env: Env, path: string, at = Date.now(), deg
 export async function eraseCron(env: Env, at: number): Promise<{missing: number; open: number; overdue: number; finished: number} | null> {
   if (!env.DB) return null;
   const now = new Date(at).toISOString(), missing = await reapply(env, now);
+  await clearClosed(env.DB, at);
   await sweep(env, now);   // a row whose owner's document number a collector has learned since is that boat too
   return {missing, ...await settle(env, now)};
 }
