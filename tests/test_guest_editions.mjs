@@ -10,6 +10,7 @@ import {extname, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {addChartNames} from '../scripts/guest-chart-names.mjs';
 import {addGuestEditions, applyGuestDiff, compactEntry} from '../scripts/guest-editions.mjs';
+import {packLaunch} from '../scripts/guest-worker.mjs';
 import original from '../release/rebuild-a/server/edition.mjs';
 import {printEntry} from './helpers/guest-entry.mjs';
 
@@ -35,6 +36,7 @@ before(async () => {
   await addChartNames(dist);
   previous = (await import(pathToFileURL(entry) + '?previous')).default;
   ({entryText} = await addGuestEditions(dist));
+  await packLaunch(dist);
   edition = (await import(pathToFileURL(entry))).default;
 });
 after(async () => { if (dist) await rm(dist, {recursive: true, force: true}); });
@@ -828,7 +830,9 @@ test('the picker and language install with Trip and visited coastal search and e
   };
   runInNewContext(edition.sw,{self,caches,URL,Headers,Response,AbortSignal,AbortController,Blob,setTimeout,clearTimeout,fetch});
   let task;
+  store.set(scope+'how-we-score',new Response('Guide'));
   events.install({waitUntil:p=>{task=p;}});await task;
+  assert.ok(store.delete(scope) && store.delete(scope+'how-we-score'));
   assert.ok(added.includes(scope+file('app')));
   assert.ok(added.includes(scope+file('picker')));
   assert.ok(added.includes(scope+file('spanish')));
@@ -3038,6 +3042,66 @@ test('the offline copy waits for a slow line, and stops for a silent or endless 
   for(const last of [bytes('y'.repeat(30)),null,'gone'])
     assert.deepEqual(await save({gap:10,page:[[5000,true],[6000,last]]}),{...whole,at:6050,reads:1});
   assert.deepEqual(await save({gap:10,page:[[4000,true]]}),{...lost,at:14000,reads:0},'a silent page');
+});
+
+// J239: a release can go out after a worker's own file was read. The launch page the worker then asked for named the next
+// release's files, which it did not have, so the saved trip opened blank without a signal.
+test('a worker keeps the launch page of its own release, and stores it only beside every file it names',async t=>{
+  const {frontDoor}=await import('../release/rebuild-a/server/worker/front-door.mjs'),origin='https://skippercast.com';
+  const ASSETS={fetch:async()=>new Response('Guide',{headers:{'Content-Type':'text/html; charset=utf-8'}})};
+  const fill=async(key,entry)=>frontDoor({},edition,entry).fetch(new Request(origin+scope+key,{headers:{'Sec-Fetch-Mode':'same-origin',Accept:'*/*'}}),{ASSETS});
+  const start=(store,lost)=>{
+    const events={},asked=[];
+    const cache={match:async key=>store.get(key)?.clone(),put:async(key,response)=>{store.set(key,response.clone());},
+      // All or nothing, as in a browser. The next release already answers for the launch page.
+      addAll:async paths=>{
+        asked.push(...paths);
+        const got=await Promise.all(paths.map(async path=>{
+          if(path===lost)throw TypeError('Failed to fetch');
+          return [path,path===scope?new Response('The next release'):await fill(path.slice(scope.length),'candidate')];
+        }));
+        for(const [path,response] of got)store.set(path,response);
+      }};
+    const self={location:{origin},registration:{scope:origin+scope},addEventListener:(k,f)=>{events[k]=f;}};
+    runInNewContext(edition.sw,{self,caches:{open:async()=>cache},URL,Headers,Response,AbortSignal,fetch:async()=>new Response('The next release')});
+    return {events,asked};
+  };
+  const install=async(store,lost)=>{
+    const {events,asked}=start(store,lost);
+    let task;
+    events.install({waitUntil:p=>{task=p;}});
+    await task;
+    return asked;
+  };
+  const store=new Map(),asked=await install(store),page=store.get(scope),text=await page.clone().text();
+  assert.ok(!asked.includes(scope) && asked.includes(scope+file('app')));
+  // It is the page the site gives a worker of this release, with the same headers.
+  const served=await fill('','candidate');
+  assert.equal(text,await served.text());
+  for(const entry of ['candidate','bridge'])assert.deepEqual([...page.headers],[...(await fill('',entry)).headers],entry);
+  assert.match(page.headers.get('Content-Security-Policy'),/script-src 'self'/);
+  const named=[...text.matchAll(/(?:href|src)="([^"]+)"/g)].map(([,url])=>url).filter(url=>url.startsWith(scope));
+  assert.ok(named.includes(scope+file('app')));
+  for(const url of named)assert.ok(store.has(url),url);
+  // A file lost on the way fails the whole install. A saved copy in the same cache stays as it was.
+  const saved=new Map([[scope,new Response('Saved earlier')]]);
+  await assert.rejects(install(saved,scope+file('views')),/Failed to fetch/);
+  assert.deepEqual([...saved.keys()],[scope]);
+  assert.equal(await saved.get(scope).text(),'Saved earlier');
+  // If a phone drops the page later, a request for it brings the site's current one. That is shown and not stored.
+  store.delete(scope);
+  let answer;
+  start(store).events.fetch({request:{url:origin+scope,method:'GET',mode:'same-origin',headers:new Headers()},respondWith:p=>{answer=p;},waitUntil(){}});
+  assert.equal(await (await answer).text(),'The next release');
+  assert.ok(!store.has(scope));
+  // The build stops when the page and the file list disagree, or when the page is packed twice.
+  const trial=await mkdtemp(join(tmpdir(),'guest-launch-'));
+  t.after(()=>rm(trial,{recursive:true,force:true}));
+  await mkdir(join(trial,'server'));
+  const pack=async release=>{await writeFile(join(trial,'server/edition.mjs'),'export default '+JSON.stringify(release)+';\n');return packLaunch(trial);};
+  await assert.rejects(pack(edition),/Recheck the guest install/);
+  for(const name of ['app.0123456789abcdef.js',file('seabed')])
+    await assert.rejects(pack({...edition,html:edition.html.replaceAll(file('app'),name)}),{message:'The launch page needs a file that is not saved: '+name});
 });
 
 test('a returning launch reads its own forecast once, and a later warning still survives it',async()=>{
