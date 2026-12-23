@@ -2,12 +2,15 @@
 // (engine.ts alarmFor), and an opt-out in other words than STOP is never read from it (opt-out.ts), because a stopped person
 // gets no answer. Word lists: they miss about half of the hard phrasings, so the model is told to look too, and the STOP
 // confirmation names 911.
-// Things that go overboard every day: "dropped my phone overboard" is no call for help.
-const THING = '(?:hat|cap|phone|rod|reel|net|gaff|pliers|cooler|sunglasses|glasses|bucket|paddle|knife|box|keys|wallet|bait|chum|trash)';
+// Things that go overboard every day: "dropped my phone overboard" is no call for help. Rod is also a name, a cap a captain and a chum a friend.
+const THING = '(?:hat|phone|(?:my|the|a|our) rod|reel|net|gaff|pliers|cooler|sunglasses|glasses|bucket|paddle|knife|box|keys|wallet|bait|trash)';
+// "My son and his rod went overboard" is one, whatever else went.
+const SOMEONE = '(?:he|she|they|his|her|me and|and me|someone|somebody|people|man|woman|guy|girl|boy|kids?|child|children|baby|son|daughter|husband|wife|partner|dad|mom|father|mother|grandpa|grandma|brother|sister|cousin|uncle|aunt|friends?|buddy|buddies|crew|deckhand|captain|skipper|passenger|angler)';
 const OVERBOARD = `${THING}(?: (?:just |almost )?(?:went|fell|flew|blew|is|was))?`;
 // Someone in the water, a boat going down, or a cry for help. Not tackle such as a sinking fly line, nor a boat named for a saint (Socorro).
 export const DISTRESS = new RegExp([
   String.raw`\b(?:mayday|(?:boat|skiff|vessel|kayak|canoe)(?: is|['’]s)? sinking|we(?:['’]re| are) sinking|taking on water|(?<!\b${OVERBOARD} )overboard)\b`,
+  String.raw`^(?=[^]*\b${SOMEONE}\b)[^]*\boverboard\b`,
   String.raw`\b(?:we|boat|skiff|vessel|kayak|canoe|panga)(?: just| has| have)* capsized\b`,
   String.raw`\b(?:fell|swept|washed|knocked) off (?:(?:the|a|our|my|his|her|their) )?(?:boat|skiff|kayak|deck|jetty|pier|rocks?|cliff|breakwater)\b`,
   String.raw`\b(?:he|she|someone|somebody|friend|buddy|son|daughter|kid|child|husband|wife|dad|mom|brother|sister|man|woman|guy|passenger|deckhand)(?: just| has)* fell in(?:to)? the (?:water|ocean|sea|surf|harbor|bay)\b`,

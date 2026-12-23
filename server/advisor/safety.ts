@@ -15,11 +15,11 @@ const CARRIED_OUT = /\b(?:swept|pulled|dragged|carried) (?:out|away|offshore)\b(
 const RIP = /\b(?:rip (?:current|tide)s?|riptides?|corriente de resaca|la resaca me)\b/i;
 const IN_RIP = /\b(?:(?:caught|trapped|stuck) (?:in|by)\b(?! \d)|(?:pulled|dragged|swept|sucked) (?:me|him|her|us|them|out|away|under|offshore)\b|swim(?:ming|s|mer)?\b(?! ?bait)|escape|get out|dive under|tired|drowning|rescue|nadar|salir|rescatar|ahogando)\b|\b(?:atrap(?!amos|aron|an)|arrastr)/i;
 const PERSON = '(?:son|daughter|kid|child|girl|boy|friend|buddy|wife|husband|brother|sister|dad|mom|someone|somebody|swimmer|surfer|man|woman|guy)';
-// A person in one, not bait or a boat working a tide rip.
+// A person in one, not bait or a boat working a tide rip, nor a day on the charter boat Riptide.
 const CAUGHT_IN_RIP = new RegExp([
   String.raw`\b(?:caught|trapped|stuck|swimming|pulled|dragged|drowning) (?:in|by|into) (?:a|the) rip\b(?![- ]?rap)`,
   String.raw`\b(?:i am|i['’]?m|we are|we['’]?re|(?:he|she)(?: is|['’]?s)|they(?: are|['’]?re)|${PERSON} is) in (?:(?:a|the) rip(?: ?tide| current)|a rip)\b(?![- ]?rap)`,
-  String.raw`\brip(?: current| ?tide)? (?:got|has|took|is taking) (?:me|him|her|us|them|my ${PERSON})\b`,
+  String.raw`\brip(?: current| ?tide)? (?:got|has|took|is taking) (?:me|him|her|us|them|my ${PERSON})\b(?! (?:(?:out|to|on|our|my|a|the|some) )*(?:for|fishing|limits?|booked|scheduled|trip|charter|fish|rockfish|lings?|lingcod|salmon|halibut|tuna|crab\w*)\b)`,
 ].join('|'), 'i');
 // A question about a day to come is a forecast question, not a storm overhead.
 const PLANNING = /\b(?:forecast|tomorrow|weekend|(?:mon|tues|wednes|thurs|fri|satur|sun)day|next week|chance of|will there|any storms|pronóstico|mañana|fin de semana|lunes|martes|miércoles|jueves|viernes|sábado|domingo)\b|\bhabrá/i;
