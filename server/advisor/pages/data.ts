@@ -8,7 +8,7 @@ import {html, layout, countLines, countsText, shortDate, copyFor} from './render
 import type {Html, SiteSettings} from './render.ts';
 import type {PageCopy, PageLanguage} from '../../../web/advisor/copy.ts';
 import type {Env} from '../../env.ts';
-import {publicVesselSql, displayableFact, displayableLink, factValue} from '../../fleet/display.ts';
+import {publicVesselSql, hasPageSql, displayableFact, displayableLink, factValue} from '../../fleet/display.ts';
 import type {FactRow} from '../../fleet/display.ts';
 
 /** What a page read can be given in tests: the feed reader (data/feeds.ts) and the clock. */
@@ -94,13 +94,11 @@ export interface FleetVesselRow {
   id: string; region: string; slug: string; name: string; port_id: string | null; passengers_max: number | null; length_ft: number | null;
   website: string | null; booking_url: string | null; phone_business: string | null;
 }
-const VESSEL_COLUMNS = 'id,region,slug,name,port_id,passengers_max,length_ft,website,booking_url,phone_business';
+export const VESSEL_COLUMNS = 'id,region,slug,name,port_id,passengers_max,length_ft,website,booking_url,phone_business';
 
-/** A fleet vessel by slug or id, public or not. */
-export const fleetVessel = (db: D1Database, by: 'slug' | 'id', key: string, only = '1'): Promise<FleetVesselRow | null> =>
-  db.prepare(`SELECT ${VESSEL_COLUMNS} FROM fleet_vessels WHERE ${by === 'slug' ? 'slug' : 'id'}=? AND ${only}`).bind(key).first<FleetVesselRow>();
-/** A public fleet vessel by slug or id, else null (hidden, excluded, inactive, sold or removal requested). */
-export const publicFleetVessel = (db: D1Database, by: 'slug' | 'id', key: string): Promise<FleetVesselRow | null> => fleetVessel(db, by, key, publicVesselSql());
+/** The fleet vessel by slug or id if its page is published: public, with its owner's written yes. Else null. */
+export const publishedVessel = (db: D1Database, by: 'slug' | 'id', key: string): Promise<FleetVesselRow | null> =>
+  db.prepare(`SELECT ${VESSEL_COLUMNS} FROM fleet_vessels v WHERE v.${by === 'slug' ? 'slug' : 'id'}=? AND ${publicVesselSql('v')} AND ${hasPageSql()}`).bind(key).first<FleetVesselRow>();
 
 /** What the page shows of a vessel; every value already passed the display rules. */
 export interface FleetProfile {vessel: FleetVesselRow; landing: string | null; lengthFt: number | null; passengers: number | null; booking: URL | null; website: URL | null; phone: string | null}

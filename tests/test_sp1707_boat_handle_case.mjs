@@ -62,96 +62,30 @@ async function page(overrides = {}, {details = false, language = 'en', enabled =
   const {sql, db} = seed(overrides, details);
   try {
     // No ambient credentials or persistent bindings: only this synthetic D1 is usable.
-    const env = {DB: db, TEXT_ADVISOR_ENABLED: String(enabled), FLEET_ENABLED: 'false',
+    const env = {DB: db, TEXT_ADVISOR_ENABLED: String(enabled), FLEET_ENABLED: 'true',
       AI: blockedBinding, ADVISOR_MEDIA: listOnly, ADVISOR_QUEUE: blockedBinding,
       ASSETS: blockedBinding, ANALYTICS: blockedBinding};
     const response = await worker.fetch(new Request(`https://skippercast.com/boats/${fixture.slug}${language === 'es' ? '?lang=es' : ''}`), env);
     return {status: response.status, headers: response.headers, html: await response.text()};
   } finally { sql.close(); }
 }
-const anchors = html => [...html.matchAll(/<a href="https:\/\/www\.instagram\.com\/([^"/]+)\/" rel="noopener nofollow">([^<]+)<\/a>/g)];
-function contact(result, handle) {
-  assert.equal(result.status, 200);
-  const links = anchors(result.html);
-  assert.equal(links.length, 1, 'exactly one Instagram anchor');
-  assert.equal(links[0][1], handle, 'identity preserved in URL');
-  assert.ok(links[0][2].endsWith(`@${handle}`), 'identity preserved in visible label');
-  assert.match(result.html, /<section class="adv-card" aria-labelledby="book-title">/);
-}
 
-test('A1 primary regression: verified mixed-case-only contact renders', async () => {
-  const result = await page();
-  assert.equal(result.status, 200);
-  assert.equal(anchors(result.html).length, 1, 'SP1707_A1_MIXED_CASE_ANCHOR: stored mixed-case handle must render');
-  contact(result, fixture.instagram);
-  assert.match(result.html, /^<!doctype html>/);
-  assert.match(result.html, /adv-badge-verified/);
-});
-
-test('CONTROL healthy lowercase-only contact renders', async () => {
-  contact(await page({instagram: 'seaexample_fishing'}), 'seaexample_fishing');
-});
-
-test('A2 ASCII grammar and length boundaries preserve identity and withhold invalid handles', async t => {
-  assert.equal(fixture.valid_handles.at(-1).length, 30);
-  assert.equal(fixture.invalid_handles[2].length, 31);
-  for (const [index, handle] of fixture.valid_handles.entries()) {
-    await t.test(`valid synthetic handle ${index}`, async () => {
-      for (const language of ['en', 'es']) contact(await page({instagram: handle}, {language}), handle);
-    });
-  }
-  for (const [index, handle] of fixture.invalid_handles.entries()) {
-    await t.test(`invalid synthetic handle ${index}`, async () => {
-      const result = await page({instagram: handle});
-      assert.equal(result.status, 200);
-      assert.equal(anchors(result.html).length, 0);
-      assert.ok(!result.html.includes('instagram.com'));
-      assert.ok(!result.html.includes('id="book-title"'), 'no empty contact section');
-      assert.ok(!result.html.includes('<b>example</b>'));
-    });
+// K-26: the page shows the registry's facts only. What a captain texted us (handle, landing, booking link, phone, reports, photos) is not on it.
+test('no handle, valid or not, and nothing else he texted us reaches the page, in either language', async () => {
+  const typed = {booking_url: 'https://example.com/book', phone_public: '+180****0188'};
+  for (const language of ['en', 'es']) {
+    const none = await page({...typed, instagram: null}, {details: true, language});
+    assert.equal(none.status, 200);
+    for (const value of ['instagram.com', 'tel:', 'example.com/book', fixture.landing, 'sp1707-report', '/media/', '12 lingcod', 'Sep 27']) assert.ok(!none.html.includes(value), value);
+    for (const instagram of [fixture.instagram, ...fixture.valid_handles, ...fixture.invalid_handles])
+      assert.equal((await page({...typed, instagram}, {details: true, language})).html, none.html, 'the page is the same whatever the handle');
   }
 });
 
-test('A3 pending, rejected and disabled routes do not grant contact permission', async () => {
-  const hidden = {instagram: fixture.instagram, booking_url: 'https://example.com/book', phone_public: '+18055550188'};
-  const pending = await page({...hidden, status: 'pending'}, {details: true});
-  const noHandle = await page({...hidden, instagram: null, status: 'pending'}, {details: true});
-  assert.equal(pending.status, 200);
-  assert.equal(pending.html, noHandle.html, 'a valid handle has no pending-page effect');
-  assert.match(pending.html, /adv-badge-pending/);
-  assert.match(pending.html, /<meta name="robots" content="noindex">/);
-  for (const value of ['adv-badge-verified', 'instagram.com', 'tel:', 'example.com/book', fixture.landing, 'sp1707-report', '/media/sp1707-', '12 lingcod']) assert.ok(!pending.html.includes(value), value);
-  for (const status of ['rejected']) {
-    const result = await page({...hidden, status});
+test('a pending, a rejected and a switched-off boat have no page', async () => {
+  for (const [row, options] of [[{status: 'pending'}, {}], [{status: 'rejected'}, {}], [{}, {enabled: false}]]) {
+    const result = await page(row, options);
     assert.equal(result.status, 404);
-    assert.equal(result.headers.get('Cache-Control'), 'no-store');
-    assert.match(result.html, /<meta name="robots" content="noindex">/);
-    assert.match(result.html, /<h1>Page not found<\/h1>/);
-    assert.ok(!result.html.includes('adv-badge-verified') && !result.html.includes('instagram.com'));
-  }
-  assert.equal((await page(hidden, {enabled: false})).status, 404);
-});
-
-test('A4 other contacts, approved photos, escaping and reports remain unchanged', async () => {
-  const extra = {name: 'Example <script>alert("boat")</script>', landing: 'Example <landing>',
-    booking_url: 'https://example.com/book?a=1&b=2', phone_public: '+18055550188'};
-  const mixed = await page(extra, {details: true});
-  const lower = await page({...extra, instagram: fixture.instagram.toLowerCase()}, {details: true});
-  contact(mixed, fixture.instagram);
-  assert.equal(mixed.html.split(fixture.instagram).join(fixture.instagram.toLowerCase()), lower.html, 'entire page differs only in Instagram handle spelling');
-  assert.match(mixed.html, /href="https:\/\/example.com\/book\?a=1&amp;b=2" rel="noopener nofollow">Booking page/);
-  assert.match(mixed.html, /href="tel:\+18055550188">Call \(805\) 555-0188/);
-  for (const id of ['approved', 'posted']) assert.ok(mixed.html.includes(`/media/sp1707-${id}.jpg`));
-  assert.ok(!mixed.html.includes('sp1707-private'));
-  assert.ok(mixed.html.includes('Example &lt;credit&gt;'));
-  assert.ok(mixed.html.includes('&lt;script&gt;alert(&quot;boat&quot;)&lt;/script&gt;'));
-  assert.ok(!mixed.html.includes('<script>alert'));
-  assert.ok(mixed.html.includes('Example &lt;landing&gt;'));
-  assert.match(mixed.html, /Sun, Sep 27/);
-  assert.match(mixed.html, /adv-tag">edited/);
-  assert.match(mixed.html, /12 lingcod \(2 released\)/);
-  for (const booking_url of ['http://example.com/book', 'javascript:alert(1)', 'https://user:pass@example.com/book']) {
-    const result = await page({instagram: null, booking_url, phone_public: 'invalid'});
-    assert.ok(!result.html.includes('id="book-title"'), 'invalid other contacts remain withheld');
+    assert.ok(!result.html.includes('instagram.com'));
   }
 });

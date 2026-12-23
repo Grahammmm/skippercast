@@ -98,7 +98,7 @@ const ASSETS = {async fetch(request) {
 }};
 
 // The switches that decide which pages exist. 'default' is a site with none of them set.
-const SETUPS = {default: {}, texting: {TEXT_ADVISOR_ENABLED: 'true'}, 'public pages': {PUBLIC_PAGES_ENABLED: 'true'}, 'public pages and texting': {PUBLIC_PAGES_ENABLED: 'true', TEXT_ADVISOR_ENABLED: 'true'}};
+const SETUPS = {default: {}, texting: {TEXT_ADVISOR_ENABLED: 'true'}, 'public pages': {PUBLIC_PAGES_ENABLED: 'true'}, 'public pages and texting': {PUBLIC_PAGES_ENABLED: 'true', TEXT_ADVISOR_ENABLED: 'true', FLEET_ENABLED: 'true'}};
 
 /** The site in one of SETUPS: get(path) follows redirects like a browser and remembers the answer. */
 function site(setup) {
@@ -242,7 +242,7 @@ for (const setup of Object.keys(SETUPS).filter(name => name !== 'texting')) test
       assert.equal(listed.includes(canonicalOf(page)[0]), !secret, `${name} ${secret ? 'is' : 'is not'} in the sitemap`);
     }
     const pending = await web.get('/boats/example-pending');
-    assert.ok(!paths.includes('/boats/example-pending') && (advisor ? hidden(pending) : pending.status === 404));
+    assert.ok(!paths.includes('/boats/example-pending') && pending.status === 404);
     // llms.txt sends answer engines to the same pages.
     assert.deepEqual(await faultsOf(web, '/', all((await web.get('/llms.txt')).text, /\]\(([^)\s]+)\)/g)), []);
   } finally { globalThis.fetch = network; web.sql.close(); }
@@ -322,7 +322,7 @@ test('the script check finds a page that would ship without its script', {skip: 
     assert.deepEqual(await check({text: `<script src="${missing}" type="module"></script>`}, '/about'), [`${missing} answers 404`], 'attributes in the other order');
     assert.deepEqual(await check({text: '<script type="module" src="/about"></script>'}, '/about'), ['/about is not a script']);
     // The Worker's pages, with each of their scripts taken out of the build in turn.
-    for (const [path, name] of [['/ports/morro-bay', 'advisor/port.js'], ['/ports/morro-bay', 'advisor/chat.js'], ['/species/lingcod', 'advisor/chat.js'], ['/boats/example-verified', 'advisor/chat.js']]) {
+    for (const [path, name] of [['/ports/morro-bay', 'advisor/port.js'], ['/ports/morro-bay', 'advisor/chat.js'], ['/species/lingcod', 'advisor/chat.js']]) {   // a boat's page has no script (K-26)
       assert.ok(assets[name], `${name} is in the build`);
       globalThis.ADVISOR_ASSETS = assets;
       assert.deepEqual(await check(await site('public pages and texting').get(path), path), [], path);

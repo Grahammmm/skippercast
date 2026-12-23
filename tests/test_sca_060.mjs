@@ -66,7 +66,7 @@ test('enqueue failure waits for pruning, releases its claim and retries only on 
   const attempted = Promise.withResolvers();
   const DB = {
     prepare(query) {
-      if (!/^(SELECT|INSERT INTO job_state|DELETE FROM job_state)/.test(query)) return {bind() { return this; }};
+      if (!/^(SELECT|INSERT INTO job_state|DELETE FROM (?:job_state|fleet_page_requests))/.test(query)) return {bind() { return this; }};
       const stmt = sql.prepare(query);
       return {bind(...args) { return {
         async first() { return stmt.get(...args); },

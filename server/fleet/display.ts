@@ -64,6 +64,10 @@ export async function writtenYes(db: D1Database, vesselId: string | null): Promi
 export const takenBackSql = (boatId: string): string => `EXISTS (SELECT 1 FROM advisor_boats b JOIN fleet_vessels v ON v.id=b.fleet_vessel_id LEFT JOIN fleet_operators o ON o.id=v.operator_id
   WHERE b.id=${boatId} AND (v.removal_requested_at IS NOT NULL OR o.consent_revoked_at IS NOT NULL))`;
 
+/** Moves with every change to a boat or its owner's yes, so a saved site map never lists a page that has come down. */
+export const boatsVersion = async (db: D1Database): Promise<string> =>
+  (await db.prepare("SELECT coalesce((SELECT MAX(updated_at) FROM fleet_operators),'')||coalesce((SELECT MAX(updated_at) FROM fleet_vessels),'') AS v").first<{v: string}>())!.v;
+
 /** A fleet vessel slug (fleet_vessels.slug, as /go/ accepts it). */
 export const FLEET_SLUG = /^[a-z0-9](?:[a-z0-9-]{0,78}[a-z0-9])?$/;
 

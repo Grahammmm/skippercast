@@ -16,6 +16,8 @@
 import {randomId} from '../advisor/ids.ts';
 import {hash} from '../http.ts';
 import {hasPageSql} from './display.ts';
+import {VESSEL_COLUMNS} from '../advisor/pages/data.ts';
+import type {FleetVesselRow} from '../advisor/pages/data.ts';
 import type {AdminOutcome} from '../advisor/admin/skippers.ts';
 
 const HOUR = 3600e3, DAY = 24 * HOUR;
@@ -31,6 +33,10 @@ export interface PageRequest {kind: Kind; what: string; reach: string}
 /** What a form still lacks: which choice, what to change, or a text that is too long. */
 export type FormFault = 'kind' | 'what' | 'long';
 export interface Origin {source: 'page' | 'draft'; place: string | null; sender: number | null}
+
+/** A vessel whether it may be shown or not: for the admin's draft, and for the answer to a second tap on "remove". */
+export const anyVessel = (db: D1Database, by: 'slug' | 'id', key: string): Promise<FleetVesselRow | null> =>
+  db.prepare(`SELECT ${VESSEL_COLUMNS} FROM fleet_vessels WHERE ${by === 'slug' ? 'slug' : 'id'}=?`).bind(key).first<FleetVesselRow>();
 
 /** The form as sent, with its first fault. */
 export function readForm(fields: URLSearchParams): {form: Omit<PageRequest, 'kind'> & {kind: Kind | null}; fault: FormFault | null} {

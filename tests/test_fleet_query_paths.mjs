@@ -20,6 +20,8 @@ const CONSENT_READ = /^SELECT consent_status, ?consent_revoked_at FROM fleet_ope
 const CLASS = Object.freeze({
   'server/advisor/pages/data.ts': ['public', '/boats/<slug> profile: vessel via publicVesselSql, operator consent only'],
   'server/advisor/pages/sitemap.ts': ['public', 'sitemap.xml lists public vessel slugs'],
+  'server/fleet/display.ts': ['job', 'the display rules themselves: who has a page, whose yes was taken back; no contact columns'],
+  'server/fleet/page-requests.ts': ['admin', 'the admin list of "fix or remove", the draft of a boat, and the write that takes a page down'],
   'server/fleet/go.ts': ['public', '/go/<slug> outbound link redirect'],
   'server/fleet/erase.ts': ['job', 'erases one boat from every table: read by the admin, the cron and the receipts of the box, never by a public page; no contact columns'],
   'server/fleet/do-not-collect.ts': ['job', 'whether the registry has a vessel id already, before a job teaches the list that id; no other column'],
@@ -66,7 +68,7 @@ export function check(file, text, cls = CLASS, contact = CONTACT_READS, used = n
   if (!kind) return {found, errors: [`classify ${file} in CLASS (admin, job or public) before reading fleet tables`]};
   const errors = [];
   for (const {raw, sql} of found) {
-    if (kind === 'public' && !/\$\{publicVesselSql\(/.test(sql) && !(CONSENT_READ.test(sql) && !sql.includes('${')))
+    if (kind === 'public' && !/\$\{(?:publicVesselSql|hasPageSql)\(/.test(sql) && !(CONSENT_READ.test(sql) && !sql.includes('${')))
       errors.push(`${file}: public fleet read without publicVesselSql(): ${raw}`);
     if (kind === 'job' && /\bSELECT\b/i.test(sql) && CONTACT.test(sql) && !DNC_EXCLUDED.test(sql)) {
       const key = contactKey(file, raw);
@@ -95,7 +97,8 @@ test('every server fleet query is classified and public/job reads keep the priva
   assert.deepEqual(errors, []);
   for (const [file, [kind]] of Object.entries(CLASS))  // a broken scan cannot pass silently
     if (kind === 'public') assert.ok(perFile.get(file) >= 1, `scan found no statement in ${file}`);
-  assert.equal(perFile.get('server/fleet/display.ts'), 0, 'display.ts names the tables in comments only');
+  // hasPageSql counts as the filter because it holds it.
+  assert.match(readFileSync(join(ROOT, 'server/fleet/display.ts'), 'utf8'), /export const hasPageSql = [^\n]*`\(\$\{publicVesselSql\(v\)\} AND EXISTS/);
   assert.deepEqual(Object.keys(CONTACT_READS).filter(k => !used.has(k)), [], 'stale CONTACT_READS entry');
 });
 

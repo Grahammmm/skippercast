@@ -57,9 +57,9 @@ test('the advisor release omits the six raw inputs without losing their consumer
   const {sql, db} = advisorDatabase();
   t.after(() => sql.close());
   sql.exec(`INSERT INTO advisor_boats(id,slug,name,port,region,status,created_at,updated_at)
-    VALUES ('sca-095','synthetic-boat','Synthetic Boat','morro-bay','morro-bay','pending','2026-09-28','2026-09-28')`);
+    VALUES ('sca-095','synthetic-boat','Synthetic Boat','morro-bay','morro-bay','verified','2026-09-28','2026-09-28')`);
   sayYes(sql, 'sca-095');
-  const get = path => worker.fetch(new Request(new URL(path, ORIGIN)), {ASSETS, DB: db, TEXT_ADVISOR_ENABLED: 'true'});
+  const get = path => worker.fetch(new Request(new URL(path, ORIGIN)), {ASSETS, DB: db, TEXT_ADVISOR_ENABLED: 'true', FLEET_ENABLED: 'true'});
   async function getBytes(path) {
     const response = await get(path);
     assert.equal(response.status, 200, path);
@@ -97,7 +97,7 @@ test('the advisor release omits the six raw inputs without losing their consumer
     for (const [path, html] of documents) {
       const refs = resources(html, path);
       for (const file of portOnly) assert.equal(refs.includes(file), path.startsWith('/ports/'), path);
-      for (const ext of ['.js', '.css']) assert.ok(refs.some(ref => HASHED.test(ref) && extname(ref) === ext), `${path} needs a hashed ${ext}`);
+      for (const ext of path.startsWith('/boats/') ? ['.css'] : ['.js', '.css']) assert.ok(refs.some(ref => HASHED.test(ref) && extname(ref) === ext), `${path} needs a hashed ${ext}`);
       for (const ref of refs) {
         assert.ok(HASHED.test(ref) || ref === STABLE[0], `${path} links non-built resource ${ref}`);
         assert.ok((await getBytes(ref)).length, `${path} links empty resource ${ref}`);

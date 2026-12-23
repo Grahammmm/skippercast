@@ -72,7 +72,7 @@ import {IN_SEASON, inSeasonPage} from '../advisor/pages/season-status.ts';
 import {boatBehind, boatPage, draftBoat, fixPage, publishedBoat} from '../advisor/pages/boat.ts';
 import type {BoatPlace, FixView} from '../advisor/pages/boat.ts';
 import {addRequest, countSender, justRemoved, readForm, SENDER_DAY} from '../fleet/page-requests.ts';
-import {takenBackSql, writtenYes} from '../fleet/display.ts';
+import {boatsVersion, takenBackSql, writtenYes} from '../fleet/display.ts';
 import {adminUser} from '../middleware/admin.ts';
 import {sitemapXml, robotsTxt, SITEMAP_PATH, SITEMAP_MAX_AGE} from '../advisor/pages/sitemap.ts';
 import {barredPosts} from '../fleet/erase.ts';
@@ -859,8 +859,6 @@ advisorPublic.on(['GET', 'POST'], ['/admin/drafts/:id', '/admin/drafts/:id/fix']
   return pageResponse(await boatPage(env, place, language, pageSettings(env), pagesDeps), {language});
 });
 
-/** Moves with every change to a boat or its owner's yes, so a saved site map never lists a page that has come down. */
-const boatsVersion = async (db: D1Database): Promise<string> => (await db.prepare("SELECT coalesce((SELECT MAX(updated_at) FROM fleet_operators),'')||coalesce((SELECT MAX(updated_at) FROM fleet_vessels),'') AS v").first<{v: string}>())!.v;
 advisorPublic.get(SITEMAP_PATH, async c => {
   const env = c.env;
   if (!env.DB) return json({error: 'This service is temporarily unavailable.'}, 503);
