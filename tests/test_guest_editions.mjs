@@ -1776,7 +1776,10 @@ test('the dive map, the species picker, Trip and the picture give one target che
     const at=target=>({...map,...change,r:{...r,...change.r,style},target,diveLimit}),label=JSON.stringify([change.now||change,style,diveLimit]);
     for(const target of ['dungeness','salmon','lobster'])for(const key of ['list','1']){
       const content=String(cards(at(target),[{letter:'1',name:'Twin Lakes',x:1,y:1,order:0,reason:'Set your max depth',parking:'Lot',url:'https://example.com/'}],key).content);
-      assert.deepEqual([...content.matchAll(/<p class="score-cap">([^<]*)<\/p>/g)].map(m=>m[1]),[diveTarget(target),says].filter(Boolean),label);
+      // A notice leads the card and opens to its hours. Every other line stands under the target check.
+      const known=content.match(/<summary class="notice">[\s\S]*?<strong>([^<]*)<\/strong>/)?.[1];
+      assert.equal(known,at(target).r.warnings.length?says:undefined,label);
+      assert.deepEqual([...content.matchAll(/<p class="score-cap">([^<]*)<\/p>/g)].map(m=>m[1]),[diveTarget(target),!known && says].filter(Boolean),label);
       assert.equal(count(content,depth),0,label);
       assert.equal(count(content,'Health closure in the dated guide'),+(target==='dungeness'),label);
     }
@@ -1786,6 +1789,48 @@ test('the dive map, the species picker, Trip and the picture give one target che
     // Only the fish's own closure comes after the conditions.
     assert.equal(screenDive({...at('lingcod'),day:'2026-02-10'},style)||'',fits||'Check current groundfish limits first.',label);
   }
+});
+
+// A shared dive spot named the first notice only. The others were behind the map's date.
+test('a dive spot names every notice for its hours once, with the zones it covers, before the limit of the spot', async () => {
+  const {cards} = await load('dive'), {outlook, windowStart} = await load('day'), styleGuide = await load('conditions');
+  const [places, guide] = await Promise.all(['places', 'guide'].map(data)), region = 'san-pedro-orange-county', area = places.areas.find(a => a.region === region);
+  const day = '2026-12-24', slot = 10, start = windowStart(day, slot), now = start - 3600, end = start + 10800, LA = 'Los Angeles County Beaches', OC = 'Orange County Coastal';
+  const event = (name, times = {}) => ({name, from: now, until: end + 3600, expires: end + 3600, ...times}), restricted = 'Mapped restriction · check limits';
+  const open = (land, {sea = [], unread = false, key = '1', ...over} = {}) => {
+    const shore = [['CAZ366', LA], ['CAZ552', OC]].map(([zone, name]) => ({zone, name, checked: unread ? null : now, events: land[name] ?? []}));
+    const ctx = {places, place: places.ports.find(p => p.id === 'newport-beach'), area, guide, day, slot, now, styleGuide, mode: 'Spearfishing', target: 'kelp-bass', view: 'map', heat: true,
+      pack: {id: region, saved: now, buoys: [], points: {}, zones: area.zones.map((zone, i) => ({zone, checked: now, events: i ? [] : sea})), shore}, ...over};
+    const text = String(cards({...ctx, r: outlook(ctx)}, [{letter: '1', name: 'Cove', reason: restricted}], key).content);
+    const [, row = '', times = ''] = text.match(/<details data-notices><summary class="notice">([\s\S]*?)<\/summary>([\s\S]*)/) ?? [];
+    return {text, times, caps: [...text.matchAll(/class="score-cap">([^<]*)</g)].map(m => m[1]), lines: [...row.matchAll(/<(strong|small)>([\s\S]*?)<\/\1>/g)].map(m => m[2].replace(/<[^>]+>/g, ''))};
+  };
+  const advisory = 'Coastal Flood Advisory', warning = 'Coastal Flood Warning', stop = ' · no dive recommendation.';
+  // One name in two zones with different hours, and two notices for one zone.
+  const land = {[LA]: [event(advisory)], [OC]: [event(advisory, {from: start + 7200}), event(warning), event('High Surf Warning'), event('Wind Advisory', {from: end})]};
+  const named = [warning + stop, 'High Surf Warning', OC, advisory, LA + ' · ' + OC + ' from 12:00 pm'], spot = open(land);
+  assert.deepEqual([spot.lines, spot.caps], [named, []]);
+  assert.deepEqual(open(land, {key: 'list'}).lines, named);
+  // The same card has each notice's own zone and hours, and the ones for other hours.
+  for (const part of ['During this trip', '<strong>CAZ366</strong>', 'CAZ552 · ' + OC, 'Other times & regional notices (1)'.replace('&', '&amp;')]) assert.ok(spot.times.includes(part), part);
+  // A line about the target or the connection stood first and hid every known notice, or pushed the limit down.
+  const known = {[OC]: [event(warning)]}, one = [warning + stop, OC];
+  for (const [over, cap, more] of [[{target: 'lobster'}, /by hand only/, []], [{target: 'dungeness'}, /^Choose another target/, []], [{offline: true}, /^Offline\. Recheck/, ['Recheck marine bulletins']]]) {
+    const {text, lines, caps} = open(known, over);
+    assert.deepEqual(lines, [...one, ...more]);
+    assert.equal(caps.length, 1);
+    assert.match(caps[0], cap);
+    assert.ok(text.indexOf('<details data-notices>') < text.indexOf('<h3>' + restricted) && text.indexOf('<h3>' + restricted) < text.indexOf('score-cap'));
+    assert.equal(text.split('<h3>' + restricted).length, 2);
+  }
+  // An expired bulletin gives no hours. An unread coast is never quiet beside a marine alert.
+  assert.deepEqual(open({[OC]: [event(warning, {from: start + 3600, expires: now - 60})]}).lines, [warning + stop, OC + ' (Recheck)', 'Recheck marine bulletins']);
+  assert.deepEqual(open({}, {sea: [event('Small Craft Advisory', {until: start + 3600})], unread: true}).lines,
+    ['Small Craft Advisory' + stop, 'Marine waters until 11:00 am', 'Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.']);
+  const quiet = open({}), missing = open({}, {unread: true});
+  assert.deepEqual([quiet.lines, quiet.caps, quiet.times], [[], ['Set your maximum depth to filter chart readings.'], '']);
+  assert.ok(quiet.text.indexOf('score-cap') < quiet.text.indexOf('<h3>' + restricted));
+  assert.deepEqual([missing.lines, missing.caps], [[], ['Recheck marine bulletins before comparing.']]);
 });
 
 test('the score, its explanation and the map picker use the same forecast',async()=>{
