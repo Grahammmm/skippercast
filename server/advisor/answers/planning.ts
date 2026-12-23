@@ -31,7 +31,7 @@ import {advisorBarCheck, withBarHold} from './bar.ts';
 import type {Advisory, DayConditions, Window} from './conditions.ts';
 import {coversLanding, reportEvidence, CONFIDENCE_WORDS} from './confidence.ts';
 import type {Confidence, LandingReport} from './confidence.ts';
-import {boatSeasonGap, closedWindow, gearBan, lookupGateRules} from './rules.ts';
+import {boatSeasonGap, closedWindow, closedZone, gearBan, lookupGateRules} from './rules.ts';
 import type {Rule} from './rules.ts';
 import {dailyInputs} from './reports.ts';
 import {seasonDay} from './season-day.ts';
@@ -143,7 +143,8 @@ export async function tripConditions(input: ConditionsInput, opts: PlanningOptio
 // ---- season, activity, confidence -----------------------------------------------------------
 
 export type SeasonStatus = 'open' | 'limited' | 'closed' | 'no_rule';
-export interface Season {status: SeasonStatus; stale: boolean; source_name: string | null; source_url: string | null; checked: string | null; line: string; link: string}
+/** `also`: the source of a second limit the line names beside the deciding one. */
+export interface Season {status: SeasonStatus; stale: boolean; source_name: string | null; source_url: string | null; checked: string | null; also?: {source_name: string; source_url: string; checked: string}[]; line: string; link: string}
 
 export {closureOn} from './season-day.ts';
 
@@ -167,15 +168,20 @@ export async function seasonFor(db: D1Database, region: string, speciesKey: stri
   if (!row) return {status: 'no_rule', stale: false, source_name: null, source_url: null, checked: null, line: t(language, 'planning_season_none', {species: label, link}), link};
   const days = dates.map(d => seasonDay(rules, d, row)!);
   const values = days.map(d => d.value);
-  const status: SeasonStatus = values.includes(false) ? 'closed' : values.includes('limited') ? 'limited' : 'open';
+  // A health closure with no end date outranks the season: closed where it covers the region, limited where it covers part.
+  const zone = closedZone(rules, region);
+  const status: SeasonStatus = values.includes(false) || zone?.all ? 'closed' : zone || values.includes('limited') ? 'limited' : 'open';
   const stale = row.stale || days.some(d => d.stale);
   const key = status === 'closed' ? (stale ? 'planning_season_closed_stale' : 'planning_season_closed')
     : status === 'limited' ? (stale ? 'planning_season_limited_stale' : 'planning_season_limited')
     : (stale ? 'planning_season_open_stale' : 'planning_season_open');
   const limited = status === 'limited' ? days.find(d => d.value === 'limited')?.own : undefined;
-  const closure = !limited ? '' : gearBan(limited) ? limited.species_label : closureWords(closedWindow(limited) ?? boatSeasonGap(rules, limited)!, limited.species_label, language);
-  const cited = limited ?? (status === 'closed' ? days.find(d => d.value === false)!.own : row); // the row that decides the answer
-  return {status, stale, source_name: cited.source_name, source_url: cited.source_url, checked: cited.reviewed_at.slice(0, 10), line: t(language, key, {species: label, link, closure}), link};
+  const words = !limited ? '' : gearBan(limited) ? limited.species_label : closureWords(closedWindow(limited) ?? boatSeasonGap(rules, limited)!, limited.species_label, language);
+  // A partial health closure does not replace another limit on the open part (the crab trap ban to Jan 2): both are said.
+  const closure = status === 'limited' && zone ? [t(language, 'planning_zone_closure', {species: label, south: zone.south, north: zone.north}), words].filter(Boolean).join('; ') : words;
+  const cited = zone?.row ?? limited ?? (status === 'closed' ? days.find(d => d.value === false)!.own : row); // the row that decides the answer
+  const source = (r: Rule) => ({source_name: r.source_name, source_url: r.source_url, checked: r.reviewed_at.slice(0, 10)});
+  return {status, stale, ...source(cited), ...(limited && limited !== cited ? {also: [source(limited)]} : {}), line: t(language, key, {species: label, link, closure}), link};
 }
 
 /** The feed species a ladder is computed for: a region target as it is ('reef'), else the catalog key a report files it under (vermilion → rockfish). */

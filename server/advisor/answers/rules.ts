@@ -176,12 +176,27 @@ function coversRegion(row: Pick<RuleRow, 'area_notes'>, region: string): boolean
  * feed says it the other way round: "From 41°17.6′ N south to Cape Mendocino (40°10′ N), ...: closed until CDFW lifts" (#601).
  */
 const OPEN_CLOSURE = [/\bClosed for [^.]*?\((\d{2})°([\d.]+)['′] N\)[^.]*?\((\d{2})°([\d.]+)['′] N\) until CDFW lifts\b/, /\bFrom (\d{2})°([\d.]+)['′] N [^.]*?\((\d{2})°([\d.]+)['′] N\)[^.:]*: closed until CDFW lifts\b/];
-function openClosure(row: Pick<RuleRow, 'area_notes'>, region: string): boolean {
+function openClosure(row: Pick<RuleRow, 'area_notes'>, region: string): {all: boolean; south: string; north: string} | null {
   const said = OPEN_CLOSURE.map(words => words.exec(row.area_notes ?? '')).find(Boolean);
   const bounds = said ? (regionConfig(region) as {bounds?: unknown} | null)?.bounds : null;
-  if (!said || !Array.isArray(bounds)) return false;
-  const lat = [Number(said[1]) + Number(said[2]) / 60, Number(said[3]) + Number(said[4]) / 60];
-  return Number(bounds[1]) < Math.max(...lat) && Number(bounds[3]) > Math.min(...lat);
+  if (!said || !Array.isArray(bounds)) return null;
+  const ends = [[said[1]!, said[2]!], [said[3]!, said[4]!]].map(([deg, min]) => ({lat: Number(deg) + Number(min) / 60, words: `${deg}°${min}′ N`}));
+  const [low, high] = ends.sort((a, b) => a.lat - b.lat) as [typeof ends[0], typeof ends[0]];
+  const south = Number(bounds[1]), north = Number(bounds[3]);
+  if (!(south < high.lat && north > low.lat)) return null;
+  return {all: south >= low.lat - 1e-6 && north <= high.lat + 1e-6, south: low.words, north: high.words};
+}
+
+/**
+ * The undated closure one of these rows states over the region's waters, with that row: `all` when the whole region lies
+ * inside it (Humboldt Bay), else only part of it (Trinidad–Klamath, north of Reading Rock stays open).
+ */
+export function closedZone(rules: readonly Rule[], region: string): {row: Rule; all: boolean; south: string; north: string} | null {
+  const found = rules.flatMap(row => {
+    const zone = openClosure(row, region);
+    return zone ? [{row, ...zone}] : [];
+  });
+  return found.find(z => z.all) ?? found[0] ?? null;
 }
 
 /**
@@ -196,7 +211,7 @@ export async function lookupRules(db: D1Database, args: {region: string; species
   const today = localDate(args.now ?? Date.now());
   const rows = await rulesFor(db, {keys, region: args.region, jurisdiction: jurisdictionFor(args.region)});
   // A later season's row goes behind the current one, so a reader that takes the first row takes the current one.
-  return rows.filter(row => coversRegion(row, args.region)).sort((a, b) => Number(isLaterSeason(a)) - Number(isLaterSeason(b))).map(({id: _id, updated_by: _by, updated_at: _at, ...row}) => ({...row, stale: isStale(row, today) || openClosure(row, args.region), applies_as: group.includes(row.species_key) ? 'group' : 'species'}));
+  return rows.filter(row => coversRegion(row, args.region)).sort((a, b) => Number(isLaterSeason(a)) - Number(isLaterSeason(b))).map(({id: _id, updated_by: _by, updated_at: _at, ...row}) => ({...row, stale: isStale(row, today) || openClosure(row, args.region) !== null, applies_as: group.includes(row.species_key) ? 'group' : 'species'}));
 }
 
 /**
