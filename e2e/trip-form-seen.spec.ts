@@ -657,6 +657,28 @@ test('a finished account deletion is said once, also when he reloads the page hi
   await expect(status).toBeEmpty();
 });
 
+test('a finished account deletion is said once, also when he comes back to a page the browser kept', async ({page, v2}) => {
+  const {close, open, start, end, status, deleted} = await answers(page, v2), loaded = page.waitForEvent('load');
+  await start.account();
+  await close();
+  await end('account', true);
+  await page.waitForTimeout(200);
+  // He leaves and comes back before our reload: the kept page goes on where it was.
+  await page.evaluate(() => { for (const kind of ['pagehide', 'pageshow']) dispatchEvent(new PageTransitionEvent(kind, {persisted: true})); });
+  let said = 0;
+  await open();
+  await page.waitForTimeout(300);
+  if (await status.textContent() === deleted) said++;
+  await loaded;
+  for (let i = 0; i < 2; i++) {
+    await open();
+    await page.waitForTimeout(300);
+    if (await status.textContent() === deleted) said++;
+    await page.reload();
+  }
+  expect(said).toBe(1);
+});
+
 for (const how of ['blocked', 'full'] as const) test(`${how} storage stops neither the account deletion nor the reload`, async ({page, v2, pageErrors}) => {
   const {close, open, start, end, status} = await answers(page, v2);
   const refuse = (kind: string) => {
