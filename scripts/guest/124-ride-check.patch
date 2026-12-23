@@ -1,0 +1,92 @@
+--- a/views.js
++++ b/views.js
+@@ -626,9 +626,4 @@
+   if(ctx.view==='map')return shownPlan(ctx);
+ }
+-// Share the whole plotted trip.
+-export function shareSelection(ctx,forecast=false){
+-  return !forecast && ctx.view==='trip' && shownPlan(ctx)?
+-    {...ctx,view:'map',closeUp:undefined,mapCamera:undefined}:ctx;
+-}
+ // Allow only public trip fields.
+ export function planPath(ctx){
+@@ -646,10 +641,4 @@
+   return activePlan(ctx)?now>ctx.r.start:now>=ctx.r.start+10800;
+ }
+-export function offerTrip(ctx,dialog,paint){
+-  const trip=ctx.view==='trip' && shownPlan(ctx);
+-  if(trip || activePlan(ctx) || ctx.view==='map' && ctx.mode==='Boat' && ctx.closeUp && ctx.itinerary)
+-    return ctx.itinerary.offerBoat(ctx,dialog,paint,trip && shareSelection(ctx));
+-  paint(ctx);
+-}
+
+ function guestSave(ctx){
+@@ -781,5 +770,5 @@
+       `;
+       const name=tr(r.style?.label || (r.estimate?'Comfort estimate':'Comfort'));
+-      return sheet('Reading the scores',html`<h3 class="outlook-top">${name} <b>${value==null?tr('Check again'):value+'/10'}</b></h3>
++      return sheet('Reading the scores',html`<h3 class="outlook-top">${name} <b>${value==null?tr(ctx.mode==='Charter'?'Unavailable':'Check again'):value+'/10'}</b></h3>
+         <p class="caption">${shortDay(r.start)} · ${windowLabel(r.slot)} PT</p>${unfit(ctx)}${note(why?.comfortWhy)}
+         ${why && (r.comfort || r.estimate) && html`<p class="caption">${r.comfort?r.reason:tr('Some checks are missing. Confirm current marine alerts, the entrance and your return.')}</p>`}
+--- a/reasons.js
++++ b/reasons.js
+@@ -2,5 +2,5 @@
+ // finished rating and name only what set it. They never change a number, call
+ // a trip safe or promise fish. The app loads them after the first screen.
+-import {html,external,tr,hazard,decimal,mi,inches,mapName} from './ui.js';
++import {html,icon,external,tr,hazard,decimal,mi,inches,mapName} from './ui.js';
+ import {format,hour,hourLabel,inSentence,ashoreNotice} from './day.js';
+ import {weights} from './catalog/fishing-v1.js';
+@@ -59,4 +59,10 @@
+       'With {0}, the ride should feel {1}.',listed(parts),tr(word));
+   const poor=full=>bad.fog?tr('With {0}, heading out by boat is not recommended.',listed(bad.parts)):describe(bad,'rough',full);
++  // A Charter trip that a complete bulletin check would score says so first, with
++  // the check one tap away. A known alert, its advice and the caution stay below.
++  // An expired bulletin already asks for its own update.
++  if(!boat && score==null && !r.checked && !offline && r.start+10800>now && r.style.m && !warnings[0]?.expired &&
++    (warnings.length || r.compared || past(r,bumpy).parts.length))return html`<strong>${tr('Marine bulletins need a fresh check.')}</strong> ${warnings.length || !some?unrated(r.reason):poor(false)}
++    <br><button class="link" data-do="refresh">${icon('refresh',16)} ${tr('Check again')}</button>`;
+   // Without a score, a rough reading still counts. A quiet one proves nothing.
+   if(score==null)return r.start+10800<=now?unrated('Choose a future departure to compare conditions.'):warnings.length || !some?unrated(r.reason):
+--- a/sharing.js
++++ b/sharing.js
+@@ -2,5 +2,5 @@
+ import {coastArt} from './places.js';
+ import {hourLabel,shortDay,nowSec,dateKey,shift,weekday,windowStart} from './day.js';
+-import {sameTrip,sheet,tripSummary,activePlan,expiredPlan,planPath,windowPhase} from './views.js';
++import {sameTrip,sheet,tripSummary,shownPlan,activePlan,expiredPlan,planPath,windowPhase} from './views.js';
+
+ // Only public chart data. A mark is matched against the newly loaded,
+@@ -271,4 +271,16 @@
+     }};
+ }
++// Share the whole plotted trip.
++export function shareSelection(ctx,forecast=false){
++  return !forecast && ctx.view==='trip' && shownPlan(ctx)?
++    {...ctx,view:'map',closeUp:undefined,mapCamera:undefined}:ctx;
++}
++// Only the share menu needs these. It opens after this module has loaded.
++export function offerTrip(ctx,dialog,paint){
++  const trip=ctx.view==='trip' && shownPlan(ctx);
++  if(trip || activePlan(ctx) || ctx.view==='map' && ctx.mode==='Boat' && ctx.closeUp && ctx.itinerary)
++    return ctx.itinerary.offerBoat(ctx,dialog,paint,trip && shareSelection(ctx));
++  paint(ctx);
++}
+ export function menu(ctx,saved){
+   const {r,pin,now}=ctx;
+--- a/app.js
++++ b/app.js
+@@ -252,5 +252,5 @@
+     <button class="link" lang="en" data-do="english">Continue in English</button></main>`);
+ }).catch(fail);
+-const [{features,freshForecast,tripFor,lastLook},{shell,panel,planPath,activePlan,shownPlan,offerTrip,friendStamp,comparison,forecastResult,forecastClock,mapClock,linkLabel},
++const [{features,freshForecast,tripFor,lastLook},{shell,panel,planPath,activePlan,shownPlan,friendStamp,comparison,forecastResult,forecastClock,mapClock,linkLabel},
+   {nowSec,keepWarnings,firstWindow,outlook,mapChoices,substrate,watchKey,validRule,defaultRule,dateKey,shift,hour,slots,windowStart}]
+   =await planner;
+@@ -410,5 +410,5 @@
+     if(save)c.sharing?.mount(dialog,sharing);
+   };
+-  if(save)offerTrip(c,dialog,paint);
++  if(save)c.sharing.offerTrip(c,dialog,paint);
+   else paint(manual?sharing:c);
+   if (!dialog.open) dialog.showModal();

@@ -139,7 +139,7 @@ test('a shared course uses the original public patches after a ranking change', 
   assert.equal(read(list, start + 1), null);
 
   // A captain forwarding the day from Trip should see the same route as the crew.
-  const {shareSelection,planPath}=await load('views'), {address,restoreLink}=await load('sharing');
+  const {planPath}=await load('views'), {address,restoreLink,offerTrip,shareSelection}=await load('sharing');
   assert.doesNotMatch(planPath({...state,itinerary:copy,now:start-1}),/plan=/);
   const complete=restoreCourse(state,code,list,frame,start-1,()=>({comfort:9,checked:true,sea:1,wind:2,windFrom:0,waveFrom:90}));
   const trip={...state,view:'trip',itinerary:complete,now:start-1};
@@ -154,7 +154,7 @@ test('a shared course uses the original public patches after a ranking change', 
 
   // The crew can ask for B on its own. The default used to send the full course
   // when plotted and gave no way to include an unplotted day from the editor.
-  const {offerTrip}=await load('views'),{spotChoices}=await load('itinerary');
+  const {spotChoices}=await load('itinerary');
   const closeUp={letter:'B',x:311,y:519};
   for(const shown of [true,false]){
     const itinerary={...complete,shown};
@@ -322,7 +322,7 @@ test('the packaged Trip and chart still fit the guest JavaScript budgets',async 
   const trip=await size(scripts);
   const chart=await size([file('map')]);
   for(const name of ['app','day','views','places','connect'])assert.ok(trip.entries.includes(file(name)),name);
-  for(const name of ['spanish','picker','coast','coast-map','coast-dive','paddle','coast-names'])assert.ok(!trip.entries.includes(file(name)),name);
+  for(const name of ['spanish','picker','coast','coast-map','coast-dive','paddle','coast-names','sharing'])assert.ok(!trip.entries.includes(file(name)),name);
   for(const name of ['map','spots','depth']){
     assert.ok(chart.entries.includes(file(name)),name);
     assert.ok(!trip.entries.includes(file(name)),name);
@@ -330,6 +330,23 @@ test('the packaged Trip and chart still fit the guest JavaScript budgets',async 
   t.diagnostic('Trip JS '+trip.bytes+' B, chart JS '+chart.bytes+' B');
   assert.ok(trip.bytes<=61000,'Trip JavaScript: '+trip.bytes);
   assert.ok(chart.bytes<=38250,'Chart JavaScript: '+chart.bytes);
+});
+
+test('without the guest mark, Save trip and the trip link keep their own sheets and need no share menu', async t => {
+  const {panel}=await load('views'), {windowStart}=await load('day');
+  t.after(()=>{delete globalThis.location;});
+  globalThis.location=new URL('https://example.test'+scope);
+  const card={id:'reef-fish',name:'Reef fish'}, day='2026-12-18', start=windowStart(day,10);
+  // No sharing module here: a call into it would throw.
+  const ctx={place:{id:'morro-bay',name:'Morro Bay'},guide:{species:[card]},mode:'Boat',day,slot:10,target:card.id,view:'trip',heat:true,now:start-3600,r:{start,card},pin:null};
+  const save=String(panel('saveTrip',ctx)), link=String(panel('tripLink',ctx));
+  assert.match(save,/<h2 id="sheet-title">Save trip<\/h2>/);
+  for(const action of ['pinTrip','tripLink','syncTrip'])assert.ok(save.includes('data-do="'+action+'"'),action);
+  assert.doesNotMatch(save,/sharePlan|share-status/);
+  assert.match(link,/<h2 id="sheet-title">Trip link<\/h2>/);
+  assert.match(link,/place=morro-bay&(?:amp;)?lang=en#seeDay:trip:Boat:2026-12-18:10:reef-fish<\/textarea>/);
+  const pin={place:'morro-bay',name:'Morro Bay',start,slot:10,mode:'Boat',target:card.id,day};
+  assert.match(String(panel('saveTrip',{...ctx,pin})),/data-do="forgetPin"/);
 });
 
 test('a lettered pin says which spot it is, where it is and its score', async () => {
