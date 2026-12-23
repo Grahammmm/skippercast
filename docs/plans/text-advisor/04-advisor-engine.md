@@ -285,7 +285,7 @@ and the web chat route). Where the code differs from the text above:
     before it fetches a photo or starts the turn. Then the turn goes on as usual,
     so a wrong guess costs one text and not the answer.
   - It is always a text of its own, never part of an answer, and it is out before
-    anything else is said (`consumer.ts` `sayDanger`). So its row (key `danger`)
+    any answer (`consumer.ts` `sayDanger`). So its row (key `danger`)
     decides who sends it, also when two deliveries of one message run at the same
     time: a retry never repeats it, and while another delivery is still sending
     it, the answer waits (50 s at most). Refused: tried again, three times before

@@ -692,7 +692,7 @@ dbTest('an answer the model could not finish is never sent: the person gets the 
     seen(sql);
     const {value: result} = await quiet(() => run(env, contactRow(sql), inbound(sql, language === 'es' ? '¿es seguro salir con mi lancha hoy?' : 'is it safe to take my skiff out past the harbor mouth?'), {fetcher: api.fetcher}));
     assert.equal(api.remaining(), 0, name);
-    const sent = texts(result);
+    const sent = texts(result).filter(Boolean);   // an answer that only said 911 leaves its place empty
     assert.equal(sent.length, 1, name);
     if (typeof want === 'string') assert.equal(sent[0], want, name); else assert.match(sent[0], want, name);
     assert.equal(result.actions.filter(a => a.type === 'review_open').map(a => a.reason).join(), review ?? '', name);
@@ -732,7 +732,7 @@ dbTest('what the model says about 911 is never lost, however the turn ends', asy
   ]) {
     const {sql, env} = setup({contact: {language}, env: {ANTHROPIC_API_KEY: 'k'}}), api = fakeApi(responses);
     seen(sql);
-    const {value: result} = await quiet(() => run(env, contactRow(sql), inbound(sql, 'bilge pump cant keep up, stern is low'), {fetcher: api.fetcher}));
+    const {value: result} = await quiet(() => run(env, contactRow(sql), inbound(sql, language === 'es' ? 'la bomba no da abasto y la popa va muy baja' : 'bilge pump cant keep up, stern is low'), {fetcher: api.fetcher}));
     assert.equal(api.remaining(), 0, name);
     const all = result.actions.filter(a => a.type === 'send_text'), first = all.filter(a => a.key === 'danger'), rest = all.filter(a => !a.key && a.text);
     // The separate text stands last in the list, so a retry finds every other text at its place.

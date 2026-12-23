@@ -721,7 +721,7 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
     return done([{type: 'comment_reply', mode: 'public', text: reply}, ...kept], intent, {usage, model: settings.model});
   }
   // The model sends them to 911 (AGE-6621): an earlier step, the start of the answer, or a part of it that the length limit took off. The fixed
-  // text then goes out on its own, before the answer (consumer.ts onceOnly), so nothing that happens to the answer loses it. It stands
+  // text then goes out on its own, before the answer (consumer.ts sayDanger), so nothing that happens to the answer loses it. It stands
   // last here, and an answer that said nothing else keeps its place, so a retry finds every text under the same id.
   const besides = besidesEmergency(reply), opening = reply.split(/(?<=[.!?])\s/)[0]!;
   const help = turn.sentForHelp || besides !== reply.trim() || sendsForHelp(opening) || (sendsForHelp(whole) && !sendsForHelp(reply));

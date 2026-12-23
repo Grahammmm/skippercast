@@ -378,7 +378,7 @@ function contactPatch(fields: ContactFields): [string, string | null][] {
 const DANGER_KEYS = ['danger', 'danger-again', 'danger-last'] as const;
 
 /**
- * AGE-6621: the 911 text is out before anything else is said. It is always a text of its own, never part of an answer, so its row
+ * AGE-6621: the 911 text is out before any answer. It is always a text of its own, never part of an answer, so its row
  * decides who sends it, also when two deliveries of one message run at the same time:
  *   sent, or held while the relay is down -> done.
  *   being sent by another delivery        -> wait for the outcome, 50 s at most.
