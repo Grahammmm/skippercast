@@ -63,12 +63,13 @@ async function plan(t, side, data, {mode = 'Kayak', day = '2026-12-22', slot = 1
   try {
     for (const [key, value] of Object.entries(page)) Object.defineProperty(globalThis, key, {value, configurable: true, writable: true});
     if (spanish) ui.useSpanish(await import(pathToFileURL(join(root, sides.spanish))));
-    let reads = 0;
-    const open = () => openCoast({innerHTML: '', querySelector: () => box, querySelectorAll: () => []}, places, async path => {
+    let reads = 0, opened = 0;
+    // Only the plan opened last is on the page.
+    const open = (mine = ++opened) => openCoast({innerHTML: '', querySelector: () => box, querySelectorAll: () => []}, places, async path => {
       if (path.includes('/data/')) reads++;
       if (answer instanceof Error) throw answer;
       return structuredClone(await answer);
-    }, () => box.isConnected, () => {});
+    }, () => mine === opened && box.isConnected, () => {});
     let refresh = await open();
     await later?.(async (minutes, next = answer, onLine = true, how = 'tick') => {
       clock = now + minutes * 60; answer = next; page.navigator.onLine = onLine;
@@ -243,6 +244,18 @@ test('the newest check of a zone stands, also on another day of the plan and rig
       assert.ok(top((await tick(10, next)).html).includes(unchecked), JSON.stringify(broken));
     }});
   }
+  // The phone is back online while a read is still under way, and that read then brings the all-clear from before: it is asked again at once.
+  // So is the first read of a plan. One more read, not a row of them.
+  for (const how of ['tick', '2026-12-23']) await plan(t, 'after', clear, {later: async tick => {
+    let release; const {reads} = await tick(1), slow = tick(12, new Promise(resolve => { release = resolve; }), true, how);
+    await new Promise(resolve => setTimeout(resolve, 5));
+    await tick(12.1, later(posted, 12), true, 'online');
+    release(later(clear, 11)); await slow;
+    const page = await tick(12.2, later(posted, 12));
+    assert.match(top(page.html), /Coastal Flood Advisory/, how); assert.ok(!top(page.html).includes(unchecked), how);
+    assert.equal(page.reads, reads + 2, how);
+    assert.equal((await tick(20, later(posted, 20))).reads, reads + 2, 'then every ten minutes again');
+  }});
   // The phone is back online while a read is still under way, and that read then fails: the next one starts at once.
   await plan(t, 'after', clear, {later: async tick => {
     let fail; const {reads} = await tick(3), slow = new Promise((_, reject) => { fail = reject; });
