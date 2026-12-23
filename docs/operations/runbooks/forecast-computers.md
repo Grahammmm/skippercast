@@ -12,7 +12,7 @@
 - An older model run never replaces a newer one. Such a release is refused (`feed_release_refused` in the Worker's log, `R2 publish refused` in the computer's), and the next build starts from what is live.
 - Every quarter hour the Worker looks at the holder. The other computer gets the lease, if it reported in the last 10 minutes, when the holder
   - has been silent for 15 minutes and a build is 8 minutes late, or
-  - reports, but two builds are missing, or
+  - reports, but two builds are missing and nothing was published for an hour, or
   - has left the live feed older than 90 minutes.
 - The lease does not go back by itself. It stays until its new holder fails or an admin moves it.
 - Without a key in the Worker (`FEED_HOST_KEY_<NAME>`) all of this is off: the routes answer 404 and nothing can be published.

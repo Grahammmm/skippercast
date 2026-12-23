@@ -281,15 +281,18 @@ test('every order of two hosts, one of them slow, stopped at each point and back
 
 // ---- the set clock -----------------------------------------------------------------------------------------------------------------------------
 
-/** One made-up host with the rhythm of src/skippercast/feed_host.py: reports every five minutes, builds with a new lease and at :07 and :37. */
+/** One made-up host with the rhythm of src/skippercast/feed_host.py: reports every five minutes, builds with a new lease and at :07 and :37.
+ *  `layers`: the minutes its slow map layers take after the readings are out, with a new lease and then about hourly; they are published on their own. */
 class Host {
-  constructor(name, phase, build) { Object.assign(this, {name, phase, build, stopped: Infinity, lease: null, built: null, until: null, slot: false, broken: false}); }
+  constructor(name, phase, build, layers) { Object.assign(this, {name, phase, build, layers, layered: -Infinity, readings: true, stopped: Infinity, lease: null, built: null, until: null, slot: false, broken: false}); }
   async minute(world, now) {
     if (now > this.stopped) return;
     if (this.until !== null && now >= this.until) {
       const next = release(world.objects, 'conditions', this.name + now, RUN), base = generation(world.objects);
       this.until = null;
       if (!this.broken && (await commit(world.env, this.name, {prefix: 'conditions', generation: next, base, lease: this.building}, now)).ok) world.published.push([this.name, now]);
+      if (this.layers && this.readings && now - this.layered >= 55 * MINUTE) { this.readings = false; this.until = now + this.layers * MINUTE; }
+      else { if (!this.readings) this.layered = now; this.readings = true; }
     }
     if ((now / MINUTE - this.phase) % 5 === 0) { const a = await report(world.env, this.name, this.until === null ? 'waiting' : 'building', now); this.lease = a.holder ? a.lease : null; }
     if ([7, 37].includes(now / MINUTE % 60)) this.slot = true;
@@ -297,8 +300,8 @@ class Host {
   }
 }
 /** Two hosts from `start` on. `late`: how many minutes late Cloudflare's timer runs. `change(world, minute)` may stop or break one. */
-async function run(start, minutes, {phases = [0, 0], build = 15, late = 0, change = () => {}} = {}) {
-  const {env, objects} = fresh(), world = {env, objects, published: [], hosts: [new Host('alpha', phases[0], build), new Host('bravo', phases[1], build)], moves: []};
+async function run(start, minutes, {phases = [0, 0], build = 15, layers = 0, late = 0, change = () => {}} = {}) {
+  const {env, objects} = fresh(), world = {env, objects, published: [], hosts: [new Host('alpha', phases[0], build, layers), new Host('bravo', phases[1], build, layers)], moves: []};
   let lease = null;
   for (let m = 0; m <= minutes; m++) {
     const now = start + m * MINUTE;
@@ -349,11 +352,19 @@ test('the hours in which the clocks change are like any other', async () => {
 test('a holder that reports but publishes nothing loses the lease after two builds, and it does not swing back', async () => {
   const world = await run(T0, 12 * 60, {change(w, m) { if (m === 125) w.hosts[0].broken = true; }});
   assert.deepEqual(world.moves.map(([, to]) => to), ['bravo']);
-  assert.equal(world.moves[0][0], 165, 'the builds of :07 and :37 are missing at :45');
+  assert.equal(world.moves[0][0], 180, 'the builds of :07 and :37 are missing, and the last publication was an hour ago');
   // Alpha is well again, and bravo keeps the lease until it fails itself.
   const back = await run(T0, 12 * 60, {change(w, m) { if (m === 60) w.hosts[0].stopped = T0 + m * MINUTE; if (m === 200) w.hosts[0].stopped = Infinity; if (m === 500) w.hosts[1].stopped = T0 + m * MINUTE; }});
   assert.deepEqual(back.moves.map(([, to]) => to), ['bravo', 'alpha']);
   assert.ok(back.moves[1][0] > 500);
+});
+
+test('map layers that take 45 minutes don\'t cost a healthy holder its lease, whenever it took over', async () => {
+  // Measured on a real run: the readings are out after 16 minutes, the layers of all regions take about 45 more.
+  for (let stop = 0; stop < 60; stop += 3) {
+    const world = await run(T0, 9 * 60, {build: 16, layers: 45, change(w, m) { if (m === 120 + stop) w.hosts[0].stopped = T0 + m * MINUTE; if (m === 180 + stop) w.hosts[0].stopped = Infinity; }});
+    assert.deepEqual(world.moves.map(([, to]) => to), ['bravo'], `stop ${stop}: ${JSON.stringify(world.moves)}`);
+  }
 });
 
 test('the holder keeps the lease when the other one is not there, and through a slow build', async () => {
@@ -372,8 +383,9 @@ test('what decides: silence with a late build, two missing builds, an old feed, 
   assert.equal(say({renewed_at: now - 15 * MINUTE + 1}), null);
   assert.equal(say({renewed_at: now - 15 * MINUTE, published_at: now - 7 * MINUTE}), null, 'silent, but no build is due');
   assert.equal(say({renewed_at: now - MINUTE - 15 * MINUTE}, now, there, now - MINUTE), null, 'a build is late by 7 minutes');
-  assert.equal(say({published_at: now - 38 * MINUTE}), null, 'a build that went out in the minute of its slot');
-  assert.equal(say({published_at: now - 39 * MINUTE}), 'missed builds');
+  assert.equal(say({published_at: now - 59 * MINUTE}), null, 'the map layers may still be on their way');
+  assert.equal(say({published_at: now - 60 * MINUTE}), 'missed builds');
+  assert.equal(say({published_at: now - 61 * MINUTE}, now, there, now - MINUTE), null, 'only one build is late by 8 minutes');
   assert.equal(say({}, now - 90 * MINUTE), null);
   assert.equal(say({}, now - 90 * MINUTE - 1), 'old feed');
   assert.equal(say({}, NaN), 'old feed', 'a feed that cannot be read');

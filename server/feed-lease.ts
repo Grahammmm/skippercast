@@ -24,6 +24,8 @@ const NEEDED: Record<Prefix, string> = {conditions: 'latest.json', forecasts: 'i
 const MINUTE = 60000, HOUR = 60 * MINUTE;
 /** A build starts at these minutes of every hour, the same in every time zone and on the days the clocks change. */
 export const SLOTS = [7, 37];
+/** The slow map layers are published after the readings of the same build and take up to 45 minutes; nothing else is out in between. */
+export const LAYERS_MS = HOUR;
 export const SILENT_MS = 15 * MINUTE, LATE_MS = 8 * MINUTE, OLD_MS = 90 * MINUTE, PRESENT_MS = 10 * MINUTE;
 /** How long one call to R2 may take. */
 export const STORE_MS = 20000;
@@ -164,7 +166,7 @@ export type Reason = 'silent' | 'missed builds' | 'old feed';
 /** Whether the lease goes to another computer now, and to which. A new holder is judged from the moment it got the lease, so nothing swings back. */
 export function decide(lease: Lease, hosts: readonly HostRow[], feedAt: number, now: number): {to: string; why: Reason} | null {
   const last = Math.max(lease.since, lease.published_at ?? 0), missed = missedBuilds(last, now);
-  const why: Reason | null = missed >= 1 && now - lease.renewed_at >= SILENT_MS ? 'silent' : missed >= 2 ? 'missed builds'
+  const why: Reason | null = missed >= 1 && now - lease.renewed_at >= SILENT_MS ? 'silent' : missed >= 2 && now - last >= LAYERS_MS ? 'missed builds'
     : now - Math.max(lease.since, Number.isFinite(feedAt) ? feedAt : 0) > OLD_MS ? 'old feed' : null;
   const other = hosts.filter(row => row.host !== lease.holder && now - row.reported_at <= PRESENT_MS).sort((a, b) => b.reported_at - a.reported_at)[0];
   return why && other ? {to: other.host, why} : null;
