@@ -22,7 +22,7 @@ def main():
         token=json.load(response)['value']
     cursor=None;totals={k:0 for k in ('checked','changes','delivered','held','in_app')}
     for _ in range(100):
-        request=Request(url,data=json.dumps({'cursor':cursor}).encode(),headers={'Authorization':'Bearer '+token,'Content-Type':'application/json','User-Agent':client},method='POST')
+        request=Request(url,data=json.dumps({'cursor':cursor} if cursor else {}).encode(),headers={'Authorization':'Bearer '+token,'Content-Type':'application/json','User-Agent':client},method='POST')
         with urlopen(request,timeout=55) as response:result=json.load(response)
         for key in totals:totals[key]+=result[key]
         cursor=result['next_cursor']

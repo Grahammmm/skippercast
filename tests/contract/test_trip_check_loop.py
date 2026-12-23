@@ -6,8 +6,11 @@ import re
 import subprocess
 import tempfile
 import textwrap
+import io
 import unittest
+from unittest import mock
 
+from scripts import check_saved_trips
 from scripts.trip_check_loop import watch
 from tests._support import ROOT
 
@@ -439,6 +442,23 @@ class TokenScopeTests(unittest.TestCase):
         self.assertEqual(repr(workflow).count(narrow), 2)
         self.assertNotIn(broad, repr(stage))
         self.assertNotIn(broad, repr(workflow.get('env', {})))
+
+
+class PagesTest(unittest.TestCase):
+    def test_the_first_page_is_asked_for_without_a_cursor(self):
+        # The endpoint refuses any cursor that isn't text (tests/test_job_cursor.mjs).
+        sent, pages = [], [{'next_cursor': 'pat'}, {'next_cursor': 'stopped:0'}, {'next_cursor': None}]
+
+        def answer(request, timeout):
+            if request.data is None:
+                return io.BytesIO(json.dumps({'value': 'made-up'}).encode())
+            sent.append(json.loads(request.data))
+            return io.BytesIO(json.dumps({'checked': 1, 'changes': 0, 'delivered': 0, 'held': 0, 'in_app': 0, **pages[len(sent) - 1]}).encode())
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(check_saved_trips, 'urlopen', answer), mock.patch.dict(os.environ, {
+                'ACTIONS_ID_TOKEN_REQUEST_URL': 'https://example.test/?a=1', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN': 'made-up', 'GITHUB_STEP_SUMMARY': os.path.join(folder, 'summary')}):
+            check_saved_trips.main()
+        self.assertEqual(sent, [{}, {'cursor': 'pat'}, {'cursor': 'stopped:0'}])
 
 
 if __name__ == '__main__':
