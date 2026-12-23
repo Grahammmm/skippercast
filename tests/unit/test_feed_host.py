@@ -134,14 +134,14 @@ def test_only_the_holder_builds_and_a_new_lease_does_not_wait_for_the_slot():
     world.run(41)
     assert world.starts == []
     world.holder, world.lease = True, 2
-    world.run(20)
+    world.run(6)
     assert world.starts == [('10:45', 2)]
-    # It loses the lease and gets it back: that is a new lease, so it builds at once again.
+    # It loses the lease and gets it back before the next slot: that is a new lease, so it builds at once again.
     world.holder = False
-    world.run(12)
+    world.run(6)
     world.holder, world.lease = True, 4
     world.run(10)
-    assert world.starts[1:] == [('11:15', 4)]
+    assert world.starts[1:] == [('10:55', 4)]
 
 
 def test_it_reports_every_five_minutes_also_during_a_long_build():
