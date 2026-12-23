@@ -205,6 +205,20 @@ function failures(s:TripState):string[]{
 }
 /** What holds the trip at the entrance: the Coast Guard's restriction or missing report, then our own estimate. */
 const holding=(s:TripState)=>[...s.assessment.entrance?.blocks?[s.assessment.entrance.text]:[],...hazard(s)===null||s.warningsOnly?[]:[EN.hazardous(hourNames(s.zone).hour(hazard(s)!))]];
+const season=({assessment:a}:TripState,full:boolean)=>full&&a.rules?.length?EN.seasonFull(EN.season[a.legal]??EN.unconfirmed,a.rules.map(r=>r.replace(/\.$/,'')).join('; ')):EN.cdfw(EN.season[a.legal]??EN.unconfirmed);
+const cannot=(s:TripState)=>sentence(callWords({...s.assessment.call,result:null,passing:null,blocks:[]},hourNames(s.zone))[0]!);
+/**
+ * What a news text (new warning, restriction on the water, could not check) carries behind its news: everything known that speaks against the trip, in the
+ * order of `status`. Other warnings, what holds the entrance, a closed or unconfirmed season, an hour over a limit with its number, what could not be checked.
+ * What is only unknown or harmless is in the full form. `old`: the sentence of the other warnings. `told`: sentences the news has said, or that its text does not say.
+ */
+function against(s:TripState,room:Room,old:string[],told:string[]):string[]{
+  const {legal,call}=s.assessment,{words,nearing}=callParts(s,hourNames(s.zone)),list=call.passing===null?'':numbers(s,false).slice(0,room.numbers).join(', '),later=room.nears?nearing.map(sentence):[];
+  const result=s.warningsOnly||isPlain(s)?failures(s)
+    :call.result==='above'?[words[0]!+(list?': '+list:'')+'.',...words.slice(1).map(sentence),...later]
+    :call.result===null?[...words.map(sentence),...list?[sentence(list)]:[],...later]:[];
+  return [...old,...holding(s),...hazard(s)===null||s.warningsOnly?[]:[EN.harbor],...s.warningsOnly||legal==='reviewed season'||legal==='restricted'?[]:[season(s,false)],...result].filter(one=>!told.includes(one));
+}
 
 /** Everything after the trip's name, in the order warnings, withdrawn call, entrance, season, result. */
 function status(kind:MessageKind,s:TripState,{said=null,noOvernight=false}:MessageOptions,room:Room):string[]{
@@ -225,7 +239,7 @@ function status(kind:MessageKind,s:TripState,{said=null,noOvernight=false}:Messa
   const turn=!compare||call.result===null?'':down?wasWithin&&call.result!=='within-until'?EN.noLonger:EN.worse:better?EN.now:kind==='morning'&&still?EN.noChange:'';
   const same=kind==='morning'&&compare&&call.result===null&&!down&&!better&&still;
 
-  const season=a.legal==='reviewed season'?[]:[full&&a.rules?.length?EN.seasonFull(EN.season[a.legal]??EN.unconfirmed,a.rules.map(r=>r.replace(/\.$/,'')).join('; ')):EN.cdfw(EN.season[a.legal]??EN.unconfirmed)];
+  const seasons=a.legal==='reviewed season'?[]:[season(s,full)];
   const weather=[...s.fogAt===null?[]:[EN.fog(names.hour(s.fogAt))],...s.stormAt===null?[]:[EN.storm(names.hour(s.stormAt))]],signs=weather.length?[EN.weather(weather.join(', '))]:[];
 
   const {words,nearing}=callParts(s,names);
@@ -234,7 +248,7 @@ function status(kind:MessageKind,s:TripState,{said=null,noOvernight=false}:Messa
   const gaps=!finite(a.chop_limit)||plain?null:a.values.chop===null?EN.noChop:a.notes?.some(note=>/^chop not reported/i.test(note))?EN.chopGaps:null;
   const list=numbers(s,full).slice(0,room.numbers),figures=[...list,...room.chop&&gaps?[gaps]:[]].join(', ');
   // "No longer within your limits: ABOVE from about 9am, wind 17 kt": in one sentence, unless an entrance, a season or the weather stands between.
-  const between=holds.length+season.length+signs.length>0,apart=turn!==''&&turn!==EN.now&&turn!==EN.noChange&&between?[turn+'.']:[];
+  const between=holds.length+seasons.length+signs.length>0,apart=turn!==''&&turn!==EN.now&&turn!==EN.noChange&&between?[turn+'.']:[];
   const joined=apart.length?'':turn===EN.now?turn+' ':turn?turn+': ':'',main=down&&turn?words[0]!.replace(/ (?:to )?your limits/,''):words[0]!;
   const result=plain?[...words.slice(0,-1).map(sentence),...figures?[sentence(figures)]:[],notChecking(s)]
     :call.result===null?[...words.map(sentence),...figures?[sentence(figures)]:[],...room.nears?nearing.map(sentence):[]]
@@ -244,18 +258,18 @@ function status(kind:MessageKind,s:TripState,{said=null,noOvernight=false}:Messa
   const read=(x:BuoyReading)=>format(x.at,zone,{dateStyle:'short'})===format(now,zone,{dateStyle:'short'})?clock(x.at,zone):dayClock(x.at,zone);
   const buoy=kind!=='morning'?[]:!b||!seas(b).length&&!wind(b).length?[EN.noBuoy]:[full?EN.buoyFull(b.name,read(b),[...seas(b),...wind(b)].join(', ')):EN.buoy(read(b),(seas(b).length?seas(b):wind(b)).join(', '))];
   const blank=(a.not_judged??[]).map(k=>EN.names[k]).join(', '),aid=call.result!==null&&call.result!=='above';
-  const rules=(full||!plain&&(kind==='evening'||kind==='first'))&&room.rules&&!season.length&&s.reviewedAt!==null?[EN.rules(format(s.reviewedAt,zone,{month:'short',day:'numeric'}))]:[];
+  const rules=(full||!plain&&(kind==='evening'||kind==='first'))&&room.rules&&!seasons.length&&s.reviewedAt!==null?[EN.rules(format(s.reviewedAt,zone,{month:'short',day:'numeric'}))]:[];
   const end=night?[...aid?[EN.aid]:[],EN.noOvernight]:aid?[out||!full&&(kind==='morning'||call.result!=='within')?EN.aidNws:EN.aidNwsGo]:plain?[EN.nwsShort]:harbor.length&&!nws.length&&!full?[]:[out?EN.nwsShort:EN.nwsGo];
   // In the full form an earlier "within" or "close" that is now blocked is taken back in so many words.
   const earlier=said&&!plain?said.assessment.call.result:null,back=full&&call.result===null&&earlier!==null&&earlier!=='above';
-  return [...nws,...same?[EN.noChange+'.']:back?[EN.withdrawn]:[],...apart,...holds,...season,...signs,...result,...buoy,...stands,...entrance&&!entrance.estimate.judged&&hit===null?[EN.unjudged]:[],
+  return [...nws,...same?[EN.noChange+'.']:back?[EN.withdrawn]:[],...apart,...holds,...seasons,...signs,...result,...buoy,...stands,...entrance&&!entrance.estimate.judged&&hit===null?[EN.unjudged]:[],
     ...(a.notes?.includes('Fog not checked')||!hasNumbers(a))&&s.fogAt===null?[EN.fogUnchecked]:[],...full&&a.notes?.includes('Thunderstorms not checked')&&s.stormAt===null?[EN.stormUnchecked]:[],
     ...blank?[full?EN.blankFull(blank):EN.blank(blank)]:[],...s.period!==null&&s.period>=15?[EN.swell]:[],...rules,...harbor,...end];
 }
 
 /** The sentences of one message with this much room. */
 function sentences(kind:MessageKind,s:TripState,options:MessageOptions,room:Room):string[]{
-  const trip=tripWords(s),{call}=s.assessment,said=options.said??null,{full}=room,rest=()=>status(kind,s,options,room),unwatched=s.warningsOnly||isPlain(s);
+  const trip=tripWords(s),{call}=s.assessment,said=options.said??null,{full}=room,rest=()=>status(kind,s,options,room),unwatched=s.warningsOnly||isPlain(s),nws=s.notices.length?[EN.nws(noticeNames(s,s.notices,full))]:[];
   switch(kind){
     case 'stopped':return [EN.stopped(trip),EN.noMore,EN.read];
     case 'missed':{const m=options.missed??{which:'evening',remedy:null};return [EN.missed(EN[m.which],trip),EN.sorry,...m.remedy?[m.remedy]:[],EN.treat];}
@@ -263,24 +277,18 @@ function sentences(kind:MessageKind,s:TripState,options:MessageOptions,room:Room
       const fresh=newNotices(said,s),longer=longerNotices(said,s,s),old=s.notices.filter(n=>!fresh.includes(n)&&!longer.some(l=>l.event===n.event));
       const lasts=longer.map(n=>EN.lasts(noticeNames(s,[n],false),n.until===null?null:dayClock(n.until,s.zone))),lead=fresh.length?[EN.covers(noticeNames(s,fresh,false),new Set(fresh.map(n=>n.event)).size>1,trip),...lasts]:[...lasts,trip+'.'];
       if(full)return [...lead,...rest()];
-      const {words,nearing}=callParts(s,hourNames(s.zone));
-      return [...lead,...old.length?[EN.also(noticeNames(s,old,false))]:[],...holding(s),...unwatched?[...failures(s),notChecking(s),EN.read]:[...words.map(sentence),...room.nears?nearing.map(sentence):[],EN.read,EN.aid]];
+      return [...lead,...against(s,room,old.length?[EN.also(noticeNames(s,old,false))]:[],[]),...unwatched?[notChecking(s),EN.read]:[EN.read,EN.aid]];
     }
     case 'restriction':{const line=s.assessment.entrance!.text;return [trip+'.',line,...rest().filter(other=>other!==line)];}
     case 'restriction-out':{
-      const line=s.assessment.entrance!.text,others=full?rest():[...s.notices.length?[EN.nws(noticeNames(s,s.notices,false))]:[],...holding(s),...failures(s)];
-      return [...full?[trip+'.']:[],line,EN.harborOut,...others.filter(other=>other!==line&&other!==EN.harbor)];
+      const line=s.assessment.entrance!.text,told=[line,EN.harbor];
+      return full?[trip+'.',line,EN.harborOut,...rest().filter(other=>!told.includes(other))]:[line,EN.harborOut,...against(s,room,nws,[...told,cannot(s)])];
     }
     case 'could-not-check':{
-      // The failure is the news. What is in force comes right behind it; in the full form the entrance stands in the rest.
-      const force=[...s.notices.length?[EN.nws(noticeNames(s,s.notices,full))]:[],...full?[]:holding(s)];
-      if(s.warningsOnly)return [EN.couldNotWarnings(trip),...force,...full?rest():[notChecking(s),EN.read],EN.willTell];
       // An hour over a limit is said, also when others could not be checked.
-      if(call.result==='above'){
-        const {words,nearing}=callParts(s,hourNames(s.zone)),list=numbers(s,false).slice(0,room.numbers).join(', ');
-        return [EN.couldNotAll(trip),...force,...full?rest():[words[0]!+(list?': '+list:'')+'.',...words.slice(1).map(sentence),...room.nears?nearing.map(sentence):[],EN.read],EN.willTell];
-      }
-      return [EN.couldNot(trip,why(s)),...force,...isPlain(s)?full?rest():[notChecking(s),EN.read]:[EN.treat,...full?rest():[]],EN.willTell];
+      const above=call.result==='above'&&!s.warningsOnly,lead=s.warningsOnly?EN.couldNotWarnings(trip):above?EN.couldNotAll(trip):EN.couldNot(trip,why(s)),treat=above||unwatched?[]:[EN.treat];
+      if(full)return [lead,...nws,...treat,...rest(),EN.willTell];
+      return [lead,...against(s,room,nws,above?[]:[...failures(s),cannot(s)]),...unwatched?[notChecking(s)]:[],...treat.length?treat:[EN.read],EN.willTell];
     }
     case 'resumed':return [EN.again,trip+'.',...rest()];
     default:{

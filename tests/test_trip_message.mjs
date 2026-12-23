@@ -82,13 +82,17 @@ const ALL = [...SINGLE, ...DOUBLE, ...PLAIN_MODES, ...FIXED];
 const counted = n => n <= 160 ? 1 : n <= 306 ? 2 : n <= 459 ? 3 : 4;
 test('two segments, and a third only when nothing is left that may go; never more, with one or two things on top of a plain trip', t => {
   const seen = {}, thirds = list => list.filter(c => c.m.segments === 3).length;
-  for (const {name, m, label} of ALL) {
-    assert.ok(m.text.length <= 459, `${label}: ${m.text.length}\n${m.text}`);
+  // A failed check is itself a thing on top. Beside two others it makes three, and only then may a text here be longer.
+  const over = [];
+  for (const {name, kind, what, m, label} of ALL) {
+    if (kind === 'could-not-check' && what.includes(' + ') && !/hours missing|alerts not read/.test(what)) { if (m.text.length > 459) over.push(m.text.length); }
+    else assert.ok(m.text.length <= 459, `${label}: ${m.text.length}\n${m.text}`);
     assert.equal(m.segments, counted(m.text.length), label);
     seen[name] = (seen[name] ?? 0) + 1;
   }
   assert.ok(Object.values(seen).every(n => n >= 4) && new Set(ALL.map(c => c.kind)).size === KINDS.length, 'every kind is there');
   assert.ok(thirds(ALL) > 1000, 'the third segment is really tried');
+  assert.deepEqual([over.length, Math.max(...over)], [24, 480], 'a restriction, our hazardous estimate and a failed check');
   t.diagnostic(`${ALL.length} longest texts, ${thirds(ALL)} take a third segment; of the ${DOUBLE.length} with two things at once ${thirds(DOUBLE)}. The longest has ${Math.max(...ALL.map(c => c.m.text.length))} characters`);
 });
 
@@ -116,7 +120,7 @@ test('a text over two segments has given up everything that may go, and only the
     const body = m.text.replaceAll(s.assessment.entrance?.text ?? '-', '').replace(/Buoy [^.]*(?:\.\d[^.]*)*\./, '');
     for (const [what, sign] of Object.entries(signs)) {
       if (m.dropped.includes(what)) assert.doesNotMatch(body, sign, label);
-      if (m.text.length > 306 && !['restriction-out', 'stopped', 'missed'].includes(kind)) assert.doesNotMatch(body, sign, label + ': a third segment, and still has ' + what);
+      if (m.text.length > 306 && !['stopped', 'missed'].includes(kind)) assert.doesNotMatch(body, sign, label + ': a third segment, and still has ' + what);
     }
   }
   // Nothing goes while there is room, and no more than needed.
@@ -157,33 +161,79 @@ test('each block alone takes "within" and "close" out of both forms, in every ki
 
 // ---- what may never be left out -----------------------------------------------------------
 
+/** The three texts that are news, not a state. */
+const NEWS = ['warning', 'restriction-out', 'could-not-check'], HARBOR = 'Call Harbor Patrol or VHF 16', clock = h => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`;
+/** The one rule: everything known that speaks against the trip, in the order it is said. [what, its words, what a text over two segments gives up of it]. */
+function against(s) {
+  const {call, entrance, legal} = s.assessment, plain = call.blocks.includes('numbers-only'), judged = !plain && !s.warningsOnly, at = t => clock(policy.localHour(t, s.zone));
+  return [
+    ...s.notices.map(({event}) => ['a warning', plain ? event.toUpperCase() : event]),
+    ...entrance?.blocks ? [['the entrance', entrance.text]] : [],
+    ...entrance && entrance.estimate.hazardous !== null && !s.warningsOnly ? [['our estimate', 'our estimate reads HAZARDOUS from about ' + at(entrance.estimate.hazardous) + '.']] : [],
+    ...!s.warningsOnly && ['closed', 'unverified'].includes(legal) ? [['the season', legal === 'closed' ? 'SEASON CLOSED' : 'Season NOT CONFIRMED']] : [],
+    ...judged && call.passing !== null ? [['the hour over a limit', new RegExp('(?:limits|WITHIN|CLOSE|ABOVE) (?:from|until) about ' + at(call.near)), 'nears'], ['its number', 'ind 38 kt (yours 22)', 'first number']] : [],
+    ...!s.warningsOnly && call.unchecked.length ? [['unchecked', new RegExp('(?:[Nn]ot check(?:ed:)?|no forecast for) ' + at(call.unchecked[0]))]] : [],
+    ...s.alertsRead ? [] : [['unchecked', /e can't read the NWS alerts|could NOT check official warnings/]],
+  ];
+}
+const found = (words, what) => typeof what === 'string' ? words.indexOf(what) : words.search(what);
+/** Everything at once, for the three news texts. */
+const MANY = NEWS.flatMap(kind => ['no restrictions', 'length', 'closed'].flatMap(entrance => [[], ['season closed'], ['season not confirmed']].flatMap(season => [[], ['our estimate hazardous']].flatMap(hazard => [[], ['hours missing'], ['alerts not read'], ['hours missing', 'alerts not read']].flatMap(open => Object.keys(RESULTS).filter(() => (kind !== 'restriction-out' || entrance !== 'no restrictions') && (kind !== 'could-not-check' || open.length)).map(result => {
+  const s = build({night: true, result, entrance, notices: NOTICES.one, out: kind === 'restriction-out', extras: [...season, ...hazard, ...open, 'one limit blank']}), options = {said: SAID.within};
+  return {kind, s, m: tripMessage(kind, s, options), label: [kind, entrance, ...season, ...hazard, ...open, result].join(' | ')};
+}))))));
+
+test('a news text: the news, then everything known against the trip, in order; nothing only unknown or harmless', () => {
+  const own = {warning: 'a warning', 'restriction-out': 'the entrance', 'could-not-check': 'unchecked'}, seen = {};
+  for (const {kind, s, m, label} of [...SINGLE, ...DOUBLE, ...PLAIN_MODES, ...MANY].filter(c => NEWS.includes(c.kind))) {
+    let last = found(m.text, kind === 'could-not-check' ? /e could NOT check/ : against(s).find(([what]) => what === own[kind])[1]);
+    assert.ok(last >= 0 && last < 80, label + ': the news leads\n' + m.text);
+    for (const [what, words, less] of against(s)) {
+      const at = found(m.text, words); seen[kind + ', ' + what] = true;
+      if (at < 0 && m.dropped.includes(less)) continue;
+      assert.ok(at >= 0, label + '\n' + what + ': ' + words + '\n' + m.text);
+      if (what === own[kind] || what === 'its number') continue;
+      // The result opens with ABOVE; beside an unchecked hour its own hour comes last, as in every other message.
+      const place = what === 'the hour over a limit' && s.assessment.call.result === 'above' ? m.text.indexOf('ABOVE') : at;
+      assert.ok(place > last, label + '\n' + what + ' is out of order\n' + m.text); last = place;
+    }
+    assert.doesNotMatch(m.text, /Fog not checked|Not judged|Rules: open|\bWITHIN\b|\bCLOSE\b|not reported|No entrance estimate|Long swell|SEASON RESTRICTED/, label);
+    const {entrance} = s.assessment; if (entrance && !entrance.blocks) assert.ok(!m.text.includes(entrance.text), label + '\n' + m.text);
+  }
+  assert.equal(Object.keys(seen).length, 21, 'each of the three has met each of the seven');
+});
+
+test('our hazardous estimate never stands without "Call Harbor Patrol or VHF 16", once, in any text and any full form', () => {
+  let n = 0;
+  for (const {kind, m, label} of [...ALL, ...MANY]) for (const words of both(m)) if (words.includes('HAZARDOUS')) { n++; assert.equal(words.split(HARBOR).length, 2, label + '\n' + words); }
+  for (const kind of NEWS) assert.ok(MANY.some(c => c.kind === kind && c.m.text.includes('HAZARDOUS')), kind);
+  assert.ok(n > 5000, String(n));
+});
+
 test('what may never go is in every text, and the full form has all of it', () => {
-  // Three texts are news, not a state: they carry the news itself, everything official in force, the earlier call taken back, and where to read on.
-  const NEWS = ['warning', 'restriction-out', 'could-not-check'], hourly = {within: [], until: ['near'], 'until, above': ['near', 'passing'], 'until, then above': ['near'], close: ['early'], 'close, above': ['early', 'near'], above: ['early']}, clock = h => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`;
+  // What speaks against the trip is in every text. A news text says no more of the state than that; any other text, and every full form, says all of it.
+  const hourly = {within: [], until: ['near'], 'until, above': ['near', 'passing'], 'until, then above': ['near'], close: ['early'], 'close, above': ['early', 'near'], above: ['early']};
   for (const {kind, name, s, m, label, result, given, options} of [...SINGLE, ...DOUBLE, ...PLAIN_MODES]) for (const form of ['text', 'full']) {
     const words = m[form], has = (x, why) => assert.ok(words.includes(x), `${label}\n${why}: ${x}\n${words}`), full = form === 'full', whole = full || !NEWS.includes(kind), {call, entrance, legal} = s.assessment, numbersOnly = call.blocks.includes('numbers-only');
     has(LONG_LINK, 'the link');
     if (!full) assert.ok(words.startsWith('SkipperCast: ') && words.endsWith(' Reply STOP to end'), label);
-    if (entrance?.blocks) has(entrance.text, 'the entrance that blocks');
-    if (entrance && entrance.estimate.hazardous !== null && !s.warningsOnly) has('our estimate reads HAZARDOUS', 'our estimate');
-    if (!s.alertsRead) has(kind === 'could-not-check' && s.warningsOnly ? 'could NOT check official warnings' : "e can't read the NWS alerts", 'that warnings may be missing');
-    if (kind === 'restriction-out' && !full) { for (const {event} of s.notices) has(numbersOnly ? event.toUpperCase() : event, 'an official warning'); continue; }
-    has('Wed Oct 13, ' + (['kayak', 'shore', 'dive', 'charter'].includes(s.trip.travel_mode) ? '' : 'off ') + 'Point Estero', 'the trip');
-    for (const {event} of s.notices) has(numbersOnly ? event.toUpperCase() : event, 'an official warning');
-    if (s.warningsOnly || numbersOnly) has("We aren't checking your limits", 'nothing is judged');
-    if (!s.warningsOnly && !numbersOnly) {
-      if (call.result === null) has(kind === 'could-not-check' && !full ? 'Treat this trip as unchecked' : CANNOT, 'why there is no result');
+    for (const [what, part, less] of against(s)) assert.ok(found(words, part) >= 0 || !full && m.dropped.includes(less), `${label}\n${what}: ${part}\n${words}`);
+    // The example on the water names neither the trip nor the call: he is out there.
+    if (full || kind !== 'restriction-out') {
+      has('Wed Oct 13, ' + (['kayak', 'shore', 'dive', 'charter'].includes(s.trip.travel_mode) ? '' : 'off ') + 'Point Estero', 'the trip');
+      if (s.warningsOnly || numbersOnly) has("We aren't checking your limits", 'nothing is judged');
+      else if (call.result === null) has(kind === 'could-not-check' && !full ? 'Treat this trip as unchecked' : CANNOT, 'why there is no result');
       else { has({within: 'WITHIN', until: 'WITHIN', 'until, above': 'WITHIN', 'until, then above': 'WITHIN', close: 'CLOSE', 'close, above': 'CLOSE', above: 'ABOVE'}[call.result === 'above' ? 'above' : result], 'the result');
-        if (!call.blocks.includes('unchecked')) for (const key of hourly[result]) has('about ' + clock(given.night ? NIGHT_TRIP.hours[key] : DAY_TRIP.hours[key]), 'its hour'); }
-      if (call.result !== null && call.result !== 'above') has('Planning aid', 'within or close');
+        if (!call.blocks.includes('unchecked')) for (const key of hourly[result]) has('about ' + clock(given.night ? NIGHT_TRIP.hours[key] : DAY_TRIP.hours[key]), 'its hour');
+        if (call.result !== 'above') has('Planning aid', 'within or close'); }
     }
     if (whole && !s.warningsOnly) {
       if (s.fogAt === null) has('Fog not checked.', 'fog'); else { has('Forecast fog about ', 'fog'); assert.ok(!words.includes('Fog not checked'), label); }
-      if (legal !== 'reviewed season') has({closed: 'SEASON CLOSED', restricted: 'SEASON RESTRICTED', unverified: 'Season NOT CONFIRMED'}[legal], 'the season');
+      if (legal === 'restricted') has('SEASON RESTRICTED', 'the season');
       for (const key of s.assessment.not_judged ?? []) assert.match(words, new RegExp(`Not judged[^.]*: [^.]*${{gust: 'gusts', chop: 'chop'}[key]}`), label);
       if (s.period >= 15) has('Long swell: watch shallow reef.', 'long swell');
     }
-    if (whole && entrance) { has(entrance.text, 'the entrance'); if (entrance.estimate.hazardous !== null && !s.warningsOnly) has('our estimate reads HAZARDOUS', 'our estimate'); }
+    if (whole && entrance) has(entrance.text, 'the entrance');
     if (name !== kind) has('No overnight texts: recheck NWS before you go.', 'the no-overnight line');
     if (kind === 'morning') has('uoy 10:30am: 10.9 ft at 13 s', 'the buoy');
     if (kind === 'could-not-check') has("We'll message you when we can check.", 'that we come back');
