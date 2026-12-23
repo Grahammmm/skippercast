@@ -1,0 +1,1 @@
+- The guest app now says in a sentence or two why a trip has its comfort and fishing scores, from that trip's own wind, seas, visibility and alerts. Comfort comes first, and the full rules are under "How scores work". The scores themselves are unchanged.
