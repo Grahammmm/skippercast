@@ -287,6 +287,18 @@ dbTest('a text that may mean danger gets the 911 text first and once, whatever h
   await failing.dead(lost);
   assert.deepEqual(failing.handset, [help, noAnswer('en', 'apology', 'sms')]);
 
+  // One apology an hour, but a text that may mean danger gets its own: here its 911 text never arrives. Both ways to give up.
+  const sorry = noAnswer('en', 'apology', 'sms'), stuck = gate();
+  failing.twilio = async () => failing.tries.at(-1) === help ? reply(503, {code: 20500, status: 503}) : null;
+  for (const [body, wanted] of [[DANGER, [sorry]], [QUESTION, []]]) for (const late of [false, true]) {
+    failing.model = late ? async () => { await stuck.wait; return answer('Too late.'); } : async () => reply(500, {type: 'error'});
+    const from = failing.handset.length, id = await failing.text(body);
+    for (let attempt = 1; attempt <= (late ? 2 : MAX_ATTEMPTS); attempt++) await failing.run(id, attempt, late ? {turnTimeoutMs: 20} : {});
+    if (!late) await failing.dead(id);
+    assert.deepEqual(failing.handset.slice(from), late ? [t('en', 'still_working'), ...wanted] : wanted, `${body}, ${late ? 'too slow' : 'failing'}`);
+  }
+  stuck.open();
+
   const slow = await known(), never = gate();
   slow.model = async () => { await never.wait; return answer('Too late.'); };
   assert.equal(await slow.run(await slow.text(DANGER), 1, {turnTimeoutMs: 20}), 'retry');
@@ -320,7 +332,7 @@ dbTest('a text that may mean danger gets the 911 text first and once, whatever h
 
   // Refused (429): tried again before the answer, four times in all; then the queue tries again. Perhaps arrived (503): once more
   // under another key, three texts at most. No answer goes out before it does, and in the end the apology names 911.
-  const X = 429, sorry = noAnswer('en', 'apology', 'sms'), out = ['ack', help, KNOT], retries = n => Array(n).fill('retry');
+  const X = 429, out = ['ack', help, KNOT], retries = n => Array(n).fill('retry');
   for (const [results, wanted] of [
     [[X], out], [[X, X, X], out], [[X, X, X, X], ['retry', ...out]], [Array(16).fill(X), [...retries(4), sorry]],
     [[503], out], [[503, 503], out], [[X, X, 503], out], [[503, X], out], [[503, 503, X], out], [[503, 503, X, X, X], ['retry', ...out]], [[503, 503, 503], [...retries(4), sorry]],

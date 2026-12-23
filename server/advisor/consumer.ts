@@ -379,7 +379,7 @@ function contactPatch(fields: ContactFields): [string, string | null][] {
 const DANGER_KEYS = ['danger', 'danger-again', 'danger-last'] as const;
 
 /**
- * AGE-6621: the 911 text is out before anything else is said. It is always a text of its own, never part of an answer, so its row
+ * AGE-6621: the 911 text is out before any answer. It is always a text of its own, never part of an answer, so its row
  * decides who sends it, also when two deliveries of one message run at the same time:
  *   sent, or held while the relay is down -> done.
  *   being sent by another delivery        -> wait for the outcome, 50 s at most.
@@ -1112,7 +1112,7 @@ export async function consumeAdvisor(batch: MessageBatch<AdvisorMessage>, env: E
 }
 
 /**
- * The apology text, at most once per contact per hour: claimed atomically on
+ * The apology text, at most once per contact per hour, or per message that may mean danger: claimed atomically on
  * advisor_contacts.last_error_notice_at, then sent through the same idempotent
  * outbound row (key 'error'). Never to a stopped or blocked contact, and not
  * while replies are switched off.
@@ -1124,7 +1124,8 @@ async function apologise(env: Env, deps: ConsumerDeps, contact: AdvisorContactRo
   const now = clock(deps);
   const claim = await env.DB!.prepare('UPDATE advisor_contacts SET last_error_notice_at=? WHERE id=? AND (last_error_notice_at IS NULL OR last_error_notice_at<=?)')
     .bind(new Date(now).toISOString(), contact.id, new Date(now - ERROR_NOTICE_MS).toISOString()).run();
-  if (!claim.meta.changes) return false;
+  // Someone who may be in danger is told to call 911 again even within that hour: their 911 text may not have arrived (AGE-6621).
+  if (!claim.meta.changes && !await alarmFor({env, contact, message: row})) return false;
   return sendOnce(env, deps, contact, row.id, 'error', {text: noAnswer(contact.language, 'apology', row.channel)});
 }
 
