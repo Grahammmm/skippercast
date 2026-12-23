@@ -93,14 +93,14 @@ export async function entrance(call, fetcher = fetch, clock = () => new Date()) 
   const row = (await call('read the entrance report', `/accounts/{account}/d1/database/${database}/query`, {method: 'POST', body: {sql: ENTRANCE}}))?.[0]?.results?.[0];
   if (!row) refuse('the made-up Morro Bay trip is not there');
   const response = await fetcher(BARS, {redirect: 'error', signal: AbortSignal.timeout(20000), headers: {'User-Agent': 'SkipperCast-staging (+https://skippercast.com)'}}).catch(() => null);
-  const file = response?.ok ? await response.text() : '', now = clock();
+  const file = response?.ok ? await response.text().catch(() => null) : null, now = clock();
   // Shown as written, every entry of ours: server/bar-report.ts decides what counts, and a second reading here could only differ from it.
-  const entries = file.split('<barstatus>').slice(1).map(part => part.split('</barstatus>')[0]).filter(part => /<name>\s*morro bay/i.test(part));
+  const entries = (file ?? '').split('<barstatus>').slice(1).map(part => part.split('</barstatus>')[0]).filter(part => /<name>\s*morro bay/i.test(part));
   const shown = part => ['time', 'status', 'restrictions'].map(tag => `${tag} ${JSON.stringify(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(part)?.[1].slice(0, 300) ?? null)}`).join(', ');
   const pacific = at => new Intl.DateTimeFormat('en-US', {timeZone: 'America/Los_Angeles', dateStyle: 'short', timeStyle: 'long'}).format(at);
   const stored = text => { const r = JSON.parse(text ?? 'null'); return r ? `time ${JSON.stringify(pacific(r.at))}, status ${JSON.stringify(r.status)}, restrictions ${JSON.stringify(r.restrictions)}` : 'none'; };
   return ['The entrance report, to compare by eye',
-    ...entries.length ? entries.map(part => `weather.gov, read ${now.toISOString()}: ${shown(part)}`) : [`weather.gov, read ${now.toISOString()}: no entry of ours`],
+    ...entries.length ? entries.map(part => `weather.gov, read ${now.toISOString()}: ${shown(part)}`) : [file === null ? `weather.gov: could not be read at ${now.toISOString()}` : `weather.gov, read ${now.toISOString()}: no entry of ours`],
     `Staging, refresh begun ${row.read_at ?? 'never'}${row.missing ? ', our entry was missing' : ''}: ${stored(row.report)}`, `Staging, in force: ${stored(row.restriction)}`,
     `The trip's stored assessment of ${row.checked_at ?? 'never'} used: ${stored(row.used)}`,
     `The trip on ${row.date}, boat ${row.boat_length_ft ?? 'length not saved'}: ${row.status ?? 'not checked yet'}, may say ${row.result ?? 'nothing'}, blocked by ${row.blocks ?? 'none'}. ${row.entrance ?? 'No entrance line'}`].join('\n');

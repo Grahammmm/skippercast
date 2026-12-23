@@ -229,7 +229,8 @@ test('the entrance report is shown as weather.gov has it, as staging stored it, 
     'The trip\'s stored assessment of 2026-12-23T08:15:00.000Z used: time "12/22/26, 4:55:15 PM PST", status "Unmanned", restrictions null',
     'The trip on 2026-12-24, boat length not saved: within limits, may say nothing, blocked by ["coast-guard"]. ENTRANCE: made-up line.']);
   for (const sql of asked) assert.match(sql, /^SELECT [^;]*$/);
-  for (const other of [async () => new Response('', {status: 503}), async () => { throw Error('down'); }]) assert.match(await read(other), /: no entry of ours\n/);
+  for (const other of [async () => new Response('', {status: 503}), async () => { throw Error('down'); }]) assert.match(await read(other), /\nweather\.gov: could not be read at 2026-12-23T17:20:00\.000Z\n/);
+  assert.match(await read(async () => new Response('<barXML></barXML>')), /\nweather\.gov, read 2026-12-23T17:20:00\.000Z: no entry of ours\n/);
   assert.match(await read(good, [{...row, report: null, restriction: null, used: null, read_at: null}]), /refresh begun never: none\n.*in force: none\n.* used: none\n/);
   await assert.rejects(read(good, []), /made-up Morro Bay trip is not there/);
 });
