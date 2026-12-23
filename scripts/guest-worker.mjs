@@ -1,3 +1,6 @@
+import {readFile, writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+
 // The site keeps its own copy of the guest's service worker, so a change to the
 // app's source never reaches it by itself. These are the reviewed edits that
 // make it quick on a weak signal. Each one must match exactly once.
@@ -159,4 +162,41 @@ async function tell(last,answer){
       return small || fallback(saved,new Response('No saved copy',{status:503}));
 `);
   return sw;
+}
+
+// The launch page names one release's files, but its own address has no version.
+// A worker that asked for it while a release went out stored the next release's
+// page beside its own files, and the trip then opened blank without a signal.
+// So the worker brings its own page. Later releases keep the files it installs.
+// Run this last: it packs the page and checks the file list as they are served.
+export async function packLaunch(dist) {
+  const entry = join(dist,'server/edition.mjs');
+  const edition = JSON.parse((await readFile(entry,'utf8')).match(/^export default (.*);\n?$/)[1]);
+  const {scope,directory,staticFiles} = edition;
+  const at = (old, next) => {
+    if (edition.sw.split(old).length !== 2) throw Error('Recheck the guest install');
+    edition.sw = edition.sw.replace(old, () => next);
+  };
+  // The same bytes that the front door gives a worker's own request. Load it only here: it brings a large font table,
+  // which the browser tests' compiler cannot always read.
+  const {guestDocument} = await import('../release/rebuild-a/server/worker/share-card.mjs');
+  const page = guestDocument(edition.html,new URL('https://skippercast.com' + scope),directory,undefined,staticFiles);
+  const names = [...page.matchAll(/(?:href|src)="([^"]+)"/g)].filter(([,url]) => url.startsWith(scope)).map(([,url]) => url.slice(scope.length));
+  const saved = edition.sw.match(/^const shell = \[[^\]]*\];/m)?.[0];
+  if (!names.length || !saved) throw Error('Recheck the guest install');
+  for (const name of names) if (!saved.includes("'/" + name + "'")) throw Error('The launch page needs a file that is not saved: ' + name);
+  at('  event.waitUntil(caches.open(name).then(cache=>cache.addAll(shell.map(scoped))));\n', `  event.waitUntil(caches.open(name).then(async cache=>{
+    // Another release may be out by now. Its launch page would name files that are not here.
+    const launch=${JSON.stringify(page)};
+    await cache.addAll(shell.filter(path=>path!=='/').map(scoped));
+    // A guide has the site's headers for a page. Store the launch page last, when all it needs is here.
+    const headers=new Headers((await cache.match(scoped('/how-we-score'))).headers);
+    headers.delete('Content-Length');headers.delete('Content-Encoding');
+    await cache.put(scope,new Response(launch,{headers}));
+  }));
+`);
+  // Nor may a later request put the site's current page in that place.
+  at('      try { await cache.put(scoped(path),response.clone()); } catch { /* The response is usable',
+    "      if(path!=='/')try { await cache.put(scoped(path),response.clone()); } catch { /* The response is usable");
+  await writeFile(entry,'export default ' + JSON.stringify(edition) + ';\n');
 }

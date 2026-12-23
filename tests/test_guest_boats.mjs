@@ -10,6 +10,7 @@ import {addChartNames} from '../scripts/guest-chart-names.mjs';
 import {addGuestEditions,applyGuestDiff,guestEditionOrder} from '../scripts/guest-editions.mjs';
 import {addGuestBrand} from '../scripts/guest-brand.mjs';
 import {addGuestBoats,draftBoats} from '../scripts/guest-boats.mjs';
+import {packLaunch} from '../scripts/guest-worker.mjs';
 
 const kit=new URL('../release/rebuild-a/',import.meta.url);
 const drafts=new URL('../scripts/guest-boats/',import.meta.url);
@@ -140,6 +141,7 @@ test('the guest edition publishes local charter help and no named boat until its
     }
   });
   await addGuestBoats(dist);
+  await packLaunch(dist);
   const edition=await current(),{ports}=edition.directory;
   const keys=edition.staticFiles.filter(s=>s.startsWith('boats/'));
   const pages=['boats/all',...ports.map(p=>'boats/near-'+p.id)];

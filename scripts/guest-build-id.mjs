@@ -10,6 +10,7 @@ import {addChartNames} from './guest-chart-names.mjs';
 import {addGuestEditions} from './guest-editions.mjs';
 import {addGuestBrand} from './guest-brand.mjs';
 import {addGuestBoats} from './guest-boats.mjs';
+import {packLaunch} from './guest-worker.mjs';
 
 /** Every step from the reviewed kit to the guest app as published. */
 export async function addGuest(dist, made) {
@@ -18,6 +19,7 @@ export async function addGuest(dist, made) {
   await addGuestEditions(dist);
   await addGuestBrand(dist);
   await addGuestBoats(dist);
+  await packLaunch(dist);
 }
 
 /**

@@ -26,12 +26,14 @@ function hold(site: GuestOrigin, file: string): () => void {
   return () => { site.hold = null; go(); };
 }
 
-/** The worker of an earlier release: its own store, and an earlier app file than the page names. */
+/** The worker of a release before J239: its own store, an earlier app file than the page names, and no launch page of its own. */
 async function earlierWorker(): Promise<(source: string) => string> {
   const {staticFiles} = await guestEdition(), apps = staticFiles.filter(file => /^app\.\w{16}\.js$/.test(file));
   const [before, now] = apps.slice(-2);
   return source => {
-    const older = source.replace("'/" + now + "'", "'/" + before + "'").replace(/(const name = prefix \+ ')\w{16}/, '$1' + '0'.repeat(16));
+    const older = source.replace("'/" + now + "'", "'/" + before + "'").replace(/(const name = prefix \+ ')\w{16}/, '$1' + '0'.repeat(16))
+      .replace(/then\(async cache=>\{\n[\s\S]*?\n  \}\)\);/, 'then(cache=>cache.addAll(shell.map(scoped))));');
+    expect(older).toContain('cache.addAll(shell.map(scoped))');
     expect(older).toContain("'/" + before + "'");
     expect(older).not.toContain(now);
     return older;
@@ -279,6 +281,23 @@ test.describe('first saved trip', () => {
     const again = await context.newPage();
     await again.goto(address);
     await expect(again.locator('.snapshot .saving')).toHaveText(READY);
+    await visit.signal(false);
+    await opensOffline(visit, address, visit.day);
+    await opensOffline(visit, site.scope, visit.day);
+  });
+
+  // J239: the worker's file came from one release, and the launch page it then stored from the next. That page named an app
+  // file that was not stored. Now the worker brings its own page, so the first save is whole.
+  test('a trip saved while the next release goes out opens offline', async ({page, context, site}) => {
+    const {staticFiles} = await guestEdition(), [other, now] = staticFiles.filter(file => /^app\.\w{16}\.js$/.test(file)).slice(-2) as [string, string];
+    const arrive = hold(site, 'sw.js'), visit = await firstVisit(page, context, site), address = page.url();
+    // Every file is still served, as after a real release. Only the launch page names a different app.
+    site.launch = html => { expect(html).toContain(now); return html.replaceAll(now, other); };
+    arrive();
+    await visit.save();
+    await expect(visit.line).toHaveText(READY);
+    expect((await visit.notices()).map(n => n.text)).not.toContain(FAILED);
+    expect(site.requests.filter(url => url === site.scope), 'the worker has its own').toEqual([]);
     await visit.signal(false);
     await opensOffline(visit, address, visit.day);
     await opensOffline(visit, site.scope, visit.day);
