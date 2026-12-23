@@ -6,7 +6,7 @@
 -import {html,decimal,mi,external,row,fishName,tr,hazard} from './ui.js';
 -import {shortDay,nowSec,windowLabel,outlook} from './day.js';
 +import {html,decimal,mi,external,row,fishName,tr,hazard,icon} from './ui.js';
-+import {shortDay,nowSec,windowLabel,outlook,clock,ashoreNotice} from './day.js';
++import {shortDay,nowSec,windowLabel,outlook,clock} from './day.js';
  import * as styleGuide from './conditions.js';
  import {segments} from './shore.js';
  import {parkingNote} from './highlights.js';
@@ -36,7 +36,7 @@
 +  // Notices in a row for the same zones and hours share one line for them.
 +  return html`<details data-notices><summary class="notice">${icon('warning')}<span>${list.map(({title,key,zones},i)=>html`<strong>${title}</strong>${
 +    list[i+1]?.key!==key && html`<small>${zones.map((zone,j)=>html`${j>0 && ' · '}${zone}`)}</small>`}`)}${
-+    !r.checked && html`<small>${tr(r.landChecked || ashoreNotice(r.warnings)?'Recheck marine bulletins':
++    !r.checked && html`<small>${tr(r.landChecked?'Recheck marine bulletins':
 +      'Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.')}</small>`}</span>${icon('down',15)}</summary>${warnings(ctx)}</details>`;
 +}
  // What the bulletins, the hour and the water say, whatever the target.

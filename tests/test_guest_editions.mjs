@@ -1798,7 +1798,9 @@ test('a dive spot names every notice for its hours once, with the zones it cover
   const day = '2026-12-24', slot = 10, start = windowStart(day, slot), now = start - 3600, end = start + 10800, LA = 'Los Angeles County Beaches', OC = 'Orange County Coastal';
   const event = (name, times = {}) => ({name, from: now, until: end + 3600, expires: end + 3600, ...times}), restricted = 'Mapped restriction · check limits';
   const open = (land, {sea = [], unread = false, key = '1', ...over} = {}) => {
-    const shore = [['CAZ366', LA], ['CAZ552', OC]].map(([zone, name]) => ({zone, name, checked: unread ? null : now, events: land[name] ?? []}));
+    const shore = [['CAZ366', LA], ['CAZ552', OC], ['CAZ043', 'San Diego County Coastal Areas']].map(([zone, name]) => ({
+      zone, name, checked: unread === true || unread === zone ? null : now, events: land[name] ?? [],
+    }));
     const ctx = {places, place: places.ports.find(p => p.id === 'newport-beach'), area, guide, day, slot, now, styleGuide, mode: 'Spearfishing', target: 'kelp-bass', view: 'map', heat: true,
       pack: {id: region, saved: now, buoys: [], points: {}, zones: area.zones.map((zone, i) => ({zone, checked: now, events: i ? [] : sea})), shore}, ...over};
     const text = String(cards({...ctx, r: outlook(ctx)}, [{letter: '1', name: 'Cove', reason: restricted}], key).content);
@@ -1824,9 +1826,15 @@ test('a dive spot names every notice for its hours once, with the zones it cover
     assert.equal(text.split('<h3>' + restricted).length, 2);
   }
   // An expired bulletin gives no hours. An unread coast is never quiet beside a marine alert.
-  assert.deepEqual(open({[OC]: [event(warning, {from: start + 3600, expires: now - 60})]}).lines, [warning + stop, OC + ' (Recheck)', 'Recheck marine bulletins']);
+  assert.deepEqual(open({[OC]: [event(warning, {from: start + 3600, expires: now - 60})]}).lines, [warning + stop, OC + ' (Recheck)', 'Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.']);
   assert.deepEqual(open({}, {sea: [event('Small Craft Advisory', {until: start + 3600})], unread: true}).lines,
     ['Small Craft Advisory' + stop, 'Marine waters until 11:00 am', 'Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.']);
+  // A known land warning covers one zone only. A second zone still needs its own check.
+  for (const key of ['1', 'list']) {
+    const partial = open(known, {sea: [event('Small Craft Advisory')], unread: 'CAZ366', key});
+    assert.deepEqual(partial.lines, [...one, 'Small Craft Advisory', 'Marine waters',
+      'Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.']);
+  }
   const quiet = open({}), missing = open({}, {unread: true});
   assert.deepEqual([quiet.lines, quiet.caps, quiet.times], [[], ['Set your maximum depth to filter chart readings.'], '']);
   assert.ok(quiet.text.indexOf('score-cap') < quiet.text.indexOf('<h3>' + restricted));

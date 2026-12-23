@@ -123,7 +123,7 @@ test.describe('arriving at a shared Spearfishing spot', () => {
       notice('Coastal Flood Warning', {expires: OPENED - 60}), notice('High Surf Advisory'),
       notice('Wind Advisory', {until: TEN}), notice('High Surf Warning', {from: TEN + 3 * 3600})]});
     await arrive(page, link(scope, MONTEREY), MONTEREY);
-    expect(await lines(page)).toEqual(['High Surf Advisory' + STOP, COAST, 'Coastal Flood Warning', COAST + ' (Recheck)', 'Recheck marine bulletins']);
+    expect(await lines(page)).toEqual(['High Surf Advisory' + STOP, COAST, 'Coastal Flood Warning', COAST + ' (Recheck)', 'Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.']);
     await page.screenshot({path: info.outputPath('expired.png')});
     await row(page).click();
     await expect(card(page).getByText(/Bulletin expired Dec 18 at 5:59 am PT/)).toBeVisible();
@@ -136,6 +136,18 @@ test.describe('arriving at a shared Spearfishing spot', () => {
     const scope = await serve(page, MONTEREY, {}, {sea: [notice('Small Craft Advisory')], unread: ['CAZ530']});
     await arrive(page, link(scope, MONTEREY), MONTEREY);
     expect(await lines(page)).toEqual(['Small Craft Advisory' + STOP, 'Marine waters', 'Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.']);
+  });
+
+  test('a warning in one coastal zone cannot stand in for a missing check in another', async ({page}, info) => {
+    const scope = await serve(page, NEWPORT, {CAZ552: [notice('Coastal Flood Warning')]},
+      {sea: [notice('Small Craft Advisory')], unread: ['CAZ366']});
+    await arrive(page, link(scope, NEWPORT), NEWPORT);
+    expect(await lines(page)).toEqual(['Coastal Flood Warning' + STOP, NEWPORT.land.CAZ552, 'Small Craft Advisory', 'Marine waters',
+      'Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.']);
+    await expect(row(page)).toBeInViewport({ratio: 1});
+    await expect(card(page).getByRole('heading', {name: LIMIT})).toBeInViewport({ratio: 1});
+    expect(await sideScroll(page)).toBe(false);
+    await page.screenshot({path: info.outputPath('partial.png')});
   });
 
   test('offline the card still names every notice', async ({page, context}, info) => {
