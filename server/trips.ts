@@ -142,19 +142,21 @@ const openSince=()=>new Date(Date.now()-IN_FLIGHT_MS).toISOString();
  *   held or in-app     needs 'pending', and no push open or accepted     NO_OPEN_ATTEMPT, NOT_ACCEPTED
  *   report it missed   needs the same, and the trip's final still open   FINAL_OPEN (also ends the final, as held)
  *   read (the angler)  always wins and is never overwritten
+ * A trip that was stopped or removed while a check of it runs: making an event, opening one again and claiming a push each need the trip to be
+ * switched on, in the statement that writes. Only the `stopped` record (server/trip-page.ts) goes out for a trip that is off or gone.
  */
-/** SQL: the trip whose id is bound still exists, had no final delivered, and has no missed-final report. */
-const FINAL_OPEN="EXISTS (SELECT 1 FROM trips t WHERE t.id=? AND t.final_delivered_at IS NULL AND NOT EXISTS (SELECT 1 FROM alert_events m WHERE m.trip_id=t.id AND m.kind='missed-final'))";
+/** SQL: the trip whose id is bound is still watched, had no final delivered, and has no missed-final report. */
+const FINAL_OPEN="EXISTS (SELECT 1 FROM trips t WHERE t.id=? AND t.enabled=1 AND t.final_delivered_at IS NULL AND NOT EXISTS (SELECT 1 FROM alert_events m WHERE m.trip_id=t.id AND m.kind='missed-final'))";
 /** SQL: the event whose id is bound may be pushed. A final reported as missed may not, even once the angler has read it. */
 /** Two checks can overlap while one of them still goes from phone to phone. The newer event goes to every phone, so an older one must not follow it there. */
 const LATEST="NOT EXISTS (SELECT 1 FROM alert_events o JOIN alert_events n ON n.trip_id=o.trip_id AND n.id<>o.id AND (n.created_at>o.created_at OR (n.created_at=o.created_at AND n.rowid>o.rowid)) AND n.status<>'held' WHERE o.id=?)";
-const CLAIMABLE="EXISTS (SELECT 1 FROM alert_events e WHERE e.id=? AND e.status<>'held' AND NOT (e.kind='final' AND EXISTS (SELECT 1 FROM alert_events m WHERE m.trip_id=e.trip_id AND m.kind='missed-final')))";
+const CLAIMABLE="EXISTS (SELECT 1 FROM alert_events e WHERE e.id=? AND e.status<>'held' AND (e.kind='stopped' OR EXISTS (SELECT 1 FROM trips t WHERE t.id=e.trip_id AND t.enabled=1)) AND NOT (e.kind='final' AND EXISTS (SELECT 1 FROM alert_events m WHERE m.trip_id=e.trip_id AND m.kind='missed-final')))";
 /** SQL: no push of the event whose id is bound was accepted, whatever its row says yet. */
 const NOT_ACCEPTED="NOT EXISTS (SELECT 1 FROM delivery_receipts WHERE event_id=? AND status='accepted')";
 // A late success never turns a held event back: its trip has been reported as missed.
 const DELIVERED="UPDATE alert_events SET status='delivered',delivered_at=? WHERE id=? AND status NOT IN ('read','held','delivered')";
 /** SQL: the words stored with a day-before message have reached someone. */
-export const TOLD="last_assessment=CASE WHEN json_valid(last_assessment) THEN json_remove(last_assessment,'$.unsent') ELSE last_assessment END";
+export const TOLD="last_assessment=CASE WHEN json_valid(last_assessment) THEN json_remove(last_assessment,'$.unsent','$.before') ELSE last_assessment END";
 /** The event delivered, what it said (the next check compares with that) and, for a final or its missed report, that it is out: written together, so a check that stops halfway can't say it twice. */
 function recordDelivered(env:Env,event:AlertEventRow,now:number,said:string|null){
   const written=[db(env).prepare(DELIVERED).bind(new Date().toISOString(),event.id)];
@@ -170,9 +172,9 @@ const REOPEN_MS=30*60000;
  * day-before message and its missed report, which exclude each other.
  */
 async function reopen(env:Env,event:AlertEventRow,message:string,now:number):Promise<AlertEventRow>{
-  const held="(SELECT 1 FROM alert_events WHERE id=? AND status='held' AND created_at=?)",at=new Date(now).toISOString();
+  const held="(SELECT 1 FROM alert_events e JOIN trips t ON t.id=e.trip_id AND t.enabled=1 WHERE e.id=? AND e.status='held' AND e.created_at=?)",at=new Date(now).toISOString();
   const [,opened]=await db(env).batch([db(env).prepare('DELETE FROM delivery_receipts WHERE event_id=? AND EXISTS '+held).bind(event.id,event.id,event.created_at),
-    db(env).prepare("UPDATE alert_events SET status='pending',message=?,created_at=? WHERE id=? AND status='held' AND created_at=?").bind(message,at,event.id,event.created_at)]);
+    db(env).prepare("UPDATE alert_events SET status='pending',message=?,created_at=? WHERE id=? AND status='held' AND created_at=? AND EXISTS (SELECT 1 FROM trips t WHERE t.id=alert_events.trip_id AND t.enabled=1)").bind(message,at,event.id,event.created_at)]);
   return opened!.meta.changes?{...event,status:'pending',message,created_at:at}:event;
 }
 type Delivery='delivered'|'in-flight'|'none';
@@ -295,8 +297,10 @@ export function tripSpan(trip:TripRow,zone:string):{launch:number;end:number}|nu
   const minutes=(key:'depart'|'return_by')=>Number(JSON.parse(trip.plan!).window[key].slice(3))*60000;
   return {launch:times[0]!*1000+(hours.depart===hours.start?minutes('depart'):0),end:times.at(-1)!*1000+(hours.ret===hours.end?minutes('return_by'):0)};
 }
-/** `unsent`: the day-before message, or the report that it was missed, with these words has not reached anyone yet. */
-export type Checked=Assessment&{unsent?:boolean};
+/** `unsent`: the day-before message, or the report that it was missed, with these words has not reached anyone yet. `before`: what the last message that did reach someone said. */
+export type Checked=Assessment&{unsent?:boolean;before?:Checked};
+/** What the last message that reached someone said. Null: none did. */
+export const lastTold=(stored:Checked|null):Checked|null=>stored?.unsent?stored.before??null:stored;
 const ADVISED='Applicable marine advisory',RESTRICTED='Coast Guard entrance restriction';
 /** A warning that is known is said also when a zone could not be read or the forecast is missing. `previous` is what was last sent. */
 export function assess(trip:TripRow&{from?:number;overnight?:boolean},region:Region,intel:ExternalJSON,daily:ExternalJSON,zones:ZoneReading,bar:BarState|null,previous:Checked|null,now:number,seen?:SeenHour[]):Checked{
@@ -392,6 +396,7 @@ async function checkNow(env:Env,trip:TripRow,now:number,feeds:FeedCache):Promise
   const out=now>=span.launch,final=!said&&trip.date===tomorrow&&hour>=18;
   const [intel,daily,zones,bar]=await Promise.all([publicFeed(feeds,region.intelligence_feed),publicFeed(feeds,region.daily_feed),tripZones(env,region,region.forecast_points.find(p=>p.id===trip.point),trip.travel_mode,now,feeds),region.id==='morro-bay'?barState(env,feeds):null]);
   let previous:Checked|null=null;try{previous=JSON.parse(trip.last_assessment as string);}catch{}
+  const told=lastTold(previous);
   // The report that the day-before message was missed did not get out either: they have heard nothing, so the next check tells them everything.
   if(said&&previous?.unsent)previous=null;
   const assessment=assess(out?hoursAhead(trip,region.timezone,now):trip,region,intel,daily,zones,bar,previous,now);
@@ -403,7 +408,7 @@ async function checkNow(env:Env,trip:TripRow,now:number,feeds:FeedCache):Promise
   const message=alertMessage(trip,region,assessment,kind);
   const values=[id,trip.id,trip.owner,kind,message,new Date(now).toISOString()],words=JSON.stringify(assessment);
   // A day-before assessment, or its missed report, may be pushed at a later check with the words it has now: what it says is recorded with it.
-  const wording=()=>db(env).prepare('UPDATE trips SET last_assessment=? WHERE id=? AND EXISTS (SELECT 1 FROM alert_events WHERE id=? AND created_at=? AND message=?)').bind(JSON.stringify({...assessment,unsent:true}),trip.id,id,values[5],message);
+  const wording=()=>db(env).prepare('UPDATE trips SET last_assessment=? WHERE id=? AND EXISTS (SELECT 1 FROM alert_events WHERE id=? AND created_at=? AND message=?)').bind(JSON.stringify({...assessment,unsent:true,...(told?{before:told}:{})}),trip.id,id,values[5],message);
   // "Missed" is decided here, by what is stored now, in one transaction: with no attempt at the final open or accepted, a pending final
   // is held (deliver() claims nothing for a held event) and the report is written. Otherwise neither happens, so the
   // angler never gets both, whichever caller comes first.
@@ -412,7 +417,7 @@ async function checkNow(env:Env,trip:TripRow,now:number,feeds:FeedCache):Promise
     db(env).prepare("INSERT OR IGNORE INTO alert_events(id,trip_id,owner,kind,message,created_at) SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM alert_events WHERE id=? AND status<>'held') AND "+[NO_OPEN_ATTEMPT,NOT_ACCEPTED,FINAL_OPEN].join(' AND ')).bind(...values,finalId,finalId,openSince(),finalId,trip.id),wording()]))[1]!
     :final?(await db(env).batch([db(env).prepare('INSERT OR IGNORE INTO alert_events(id,trip_id,owner,kind,message,created_at) SELECT ?,?,?,?,?,? WHERE '+FINAL_OPEN).bind(...values,trip.id),wording()]))[0]!
     // Of two checks that overlap, the later one saw another forecast or a stale trip: it says nothing, and the next check compares with what was sent.
-    :await db(env).prepare("INSERT OR IGNORE INTO alert_events(id,trip_id,owner,kind,message,created_at) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM trips WHERE id=? AND last_assessment IS ?) AND NOT EXISTS (SELECT 1 FROM alert_events WHERE trip_id=? AND id<>? AND status='pending' AND created_at>?)")
+    :await db(env).prepare("INSERT OR IGNORE INTO alert_events(id,trip_id,owner,kind,message,created_at) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM trips WHERE id=? AND enabled=1 AND last_assessment IS ?) AND NOT EXISTS (SELECT 1 FROM alert_events WHERE trip_id=? AND id<>? AND status='pending' AND created_at>?)")
       .bind(...values,trip.id,trip.last_assessment,trip.id,id,new Date(now-IN_FLIGHT_MS).toISOString()).run();
   const created=Boolean(insert.meta.changes);
   let event=await db(env).prepare('SELECT * FROM alert_events WHERE id=?').bind(id).first<AlertEventRow>();
@@ -425,7 +430,9 @@ async function checkNow(env:Env,trip:TripRow,now:number,feeds:FeedCache):Promise
   }
   const sent=event.status==='pending'?await deliver(env,event,now,false,final||missed?null:words):'none';
   if(sent==='delivered')return {outcome:'delivered',created};
-  const receipt=(await db(env).prepare('SELECT status FROM alert_events WHERE id=?').bind(id).first<{status:string}>())!;
+  const receipt=await db(env).prepare('SELECT status FROM alert_events WHERE id=?').bind(id).first<{status:string}>();
+  // Removed in the app, with its trip, while this ran.
+  if(!receipt)return {outcome:'skipped',created};
   // Out before this check, and the trip did not record it.
   if((final||missed)&&['delivered','read'].includes(event.status))await db(env).prepare('UPDATE trips SET final_delivered_at=COALESCE(final_delivered_at,?) WHERE id=?').bind(new Date(now).toISOString(),trip.id).run();
   else if(!final&&!missed&&['delivered','read','in-app'].includes(event.status))await db(env).prepare('UPDATE trips SET last_assessment=? WHERE id=? AND last_assessment IS ?').bind(words,trip.id,trip.last_assessment).run();

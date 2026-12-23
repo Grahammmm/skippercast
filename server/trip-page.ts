@@ -1,12 +1,12 @@
 // The trip page's data (GET /t/{id}, PRODUCT 15.1): what a saved trip's page may say, the page's own id and the owner's cancel.
 // Reading it writes nothing and asks NWS nothing: the alerts and the bar report are what the 15-minute checks last kept.
 import {advisoryApplies,dateInZone,finite,tripHours,windowInstants} from './alert-policy.ts';
-import type {SeenHour} from './alert-policy.ts';
-import {assess,hoursAhead,tripSpan,WATCH_MS} from './trips.ts';
+import type {Assessment,SeenHour} from './alert-policy.ts';
+import {assess,hoursAhead,lastTold,tripSpan,WATCH_MS} from './trips.ts';
 import type {Checked} from './trips.ts';
 import {marineZone,storedZones} from './trip-zones.ts';
 import {storedBarState} from './bar-report-read.ts';
-import {says} from './bar-report.ts';
+import {entranceLine} from './bar-report.ts';
 import {readFeed} from './feeds.ts';
 import {db,hash} from './http.ts';
 import {deployment,regionById} from './config.ts';
@@ -77,18 +77,22 @@ const moment=(v:unknown):number|null=>typeof v==='string'&&Number.isFinite(Date.
 export type PageState='early'|'watching'|'over'|'stopped';
 export interface TripPageData {
   state:PageState; date:string; launch:number|null; end:number|null; overnight:boolean; zone:string; water:string; area:string; marineZone:string;
+  /** The last check. Null once the trip is over or stopped: only the last message is stored then, and when that went out can depend on the limits. */
   checkedAt:number|null; mode:string|null; numbersOnly:boolean;
-  /** As checked now. Null once the trip is over or stopped. */ now:{assessment:Checked;hours:SeenHour[];warnings:Warning[];alertsRead:boolean;forecastRead:boolean;boatRestricted:boolean}|null;
-  /** What was last sent. */ sent:Checked|null; buoy:BuoyReading|null; reviewedAt:number|null; withdrawn:boolean;
+  /** As checked now. Null once the trip is over or stopped. `entrance` and `heldForAll` are the same whatever the boat and the limits are. */
+  now:{assessment:Checked;hours:SeenHour[];warnings:Warning[];alertsRead:boolean;forecastRead:boolean;entrance:Assessment['entrance']|null;/** No boat and no limits could be called "within". */ heldForAll:boolean}|null;
+  /** What the last message that reached someone said. */ sent:Checked|null; buoy:BuoyReading|null; reviewedAt:number|null; withdrawn:boolean;
 }
 const parse=(text:string|null):Checked|null=>{try{const value=JSON.parse(text??'null');return value&&typeof value==='object'?value:null;}catch{return null;}};
 const WITHIN=new Set(['within','within-until']);
+/** When the trip ends, epoch ms. A date that has no such hour ends with its day. */
+const tripEnd=(trip:TripRow,zone:string,now:number):number=>tripSpan(trip,zone)?.end??(dateInZone(now,zone)>trip.date?0:now);
 
 export async function pageData(env:Env,trip:TripRow,region:Region,now:number):Promise<TripPageData>{
-  const point=region.forecast_points.find(p=>p.id===trip.point),span=tripSpan(trip,region.timezone),sent=parse(trip.last_assessment);
-  const state:PageState=!trip.enabled?'stopped':span&&now>span.end?'over':span&&now<span.launch-WATCH_MS?'early':'watching';
+  const point=region.forecast_points.find(p=>p.id===trip.point),span=tripSpan(trip,region.timezone),stored=parse(trip.last_assessment),sent=lastTold(stored);
+  const state:PageState=!trip.enabled?'stopped':now>tripEnd(trip,region.timezone,now)?'over':span&&now<span.launch-WATCH_MS?'early':'watching';
   const data:TripPageData={state,date:trip.date,launch:span?.launch??null,end:span?.end??null,overnight:trip.end_hour<=trip.start_hour,zone:region.timezone,
-    water:point?.name??region.name??region.id,area:region.name??region.id,marineZone:marineZone(region,point),checkedAt:moment(sent?.checked_at),mode:trip.travel_mode,numbersOnly:numbersOnly(trip),
+    water:point?.name??region.name??region.id,area:region.name??region.id,marineZone:marineZone(region,point),checkedAt:null,mode:trip.travel_mode,numbersOnly:numbersOnly(trip),
     now:null,sent,buoy:null,reviewedAt:null,withdrawn:false};
   if(state==='stopped')return data;
   data.buoy=await buoyReading(region,point,now);
@@ -97,7 +101,7 @@ export async function pageData(env:Env,trip:TripRow,region:Region,now:number):Pr
   const [intel,daily,zones,bar]=await Promise.all([read(region.intelligence_feed),read(region.daily_feed),storedZones(env,region,point,trip.travel_mode,now),region.id==='morro-bay'?storedBarState(env):null]);
   // Once out, only the hours still ahead, as the checks judge them.
   const judged=span&&now>=span.launch?hoursAhead(trip,region.timezone,now):trip,hours:SeenHour[]=[];
-  const assessment=assess(judged,region,intel,daily,zones,bar,sent,now,hours);
+  const assessment=assess(judged,region,intel,daily,zones,bar,stored,now,hours);
   const window=tripHours(judged),times=windowInstants(trip.date,region.timezone,window.start,window.end,(judged as {from?:number}).from);
   const warnings:Warning[]=zones.alerts.filter(a=>advisoryApplies(a,times.length?times[0]!*1000:null,times.length?times.at(-1)!*1000:null))
     .map(a=>({event:typeof a?.event==='string'?a.event:null,from:moment(a?.onset),until:moment(a?.ends)??moment(a?.expires)}));
@@ -105,10 +109,13 @@ export async function pageData(env:Env,trip:TripRow,region:Region,now:number):Pr
   data.reviewedAt=moment(daily?.regulations?.reviewed_at);
   // A shore trip never gets entrance lines.
   if(trip.travel_mode==='shore')delete assessment.entrance;
-  const restriction=bar?.restriction?says(bar.restriction):null;
+  // The line for a boat of no known length, and what holds even the longest one: what this boat's length does to it is part of the result.
+  const entrance=assessment.entrance?{...entranceLine(bar,null,now),estimate:assessment.entrance.estimate}:null;
+  const heldForAll=warnings.length>0||zones.unread||!hours.length||hours.some(h=>h.wind===null&&h.gust===null&&h.sea===null)
+    ||entrance!==null&&(entrance.estimate.hazardous!==null||entranceLine(bar,Infinity,now).blocks);
   data.now={assessment,hours,warnings:[...new Map(warnings.map(w=>[JSON.stringify(w),w])).values()],alertsRead:!zones.unread,
     forecastRead:hours.some(h=>h.wind!==null||h.gust!==null||h.sea!==null),
-    boatRestricted:assessment.entrance?.kind==='restricted'&&assessment.entrance.blocks&&typeof restriction==='object'};
+    entrance,heldForAll};
   if(state==='watching'&&!WITHIN.has(assessment.call?.result??'')){
     data.withdrawn=WITHIN.has(sent?.call?.result??'')||sent?.status==='within limits'
       ||Boolean(await db(env).prepare("SELECT 1 AS x FROM alert_events WHERE trip_id=? AND kind='retraction' AND status IN ('delivered','read','in-app') LIMIT 1").bind(trip.id).first());
@@ -116,22 +123,23 @@ export async function pageData(env:Env,trip:TripRow,region:Region,now:number):Pr
   return data;
 }
 
+/** SQL: the trip is switched on and has not ended. */
+const STILL_WATCHED='id=? AND owner=? AND enabled=1 AND ?<=?';
+const stillWatched=(trip:TripRow,now:number)=>[trip.id,trip.owner,now,tripEnd(trip,regionById(trip.region)?.timezone??PACIFIC,now)];
 /**
  * The record of a watch that was stopped before the trip ended: an alert event of kind `stopped`, still `pending`. K-08 sends it by push
- * and email. It goes in the same batch as whatever stops the watch, and writes nothing for a trip that is over or already stopped.
+ * and email. It goes in the same batch as whatever stops the watch, before it, and writes nothing for a trip that is over or already stopped.
  */
-export async function stoppedRecord(env:Env,trip:TripRow,now:number):Promise<D1PreparedStatement|null>{
-  const region=regionById(trip.region),zone=region?.timezone??PACIFIC,span=tripSpan(trip,zone);
-  if(span?now>span.end:dateInZone(now,zone)>trip.date)return null;
+export async function stoppedRecord(env:Env,trip:TripRow,now:number):Promise<D1PreparedStatement>{
+  const region=regionById(trip.region);
   const hour=(h:number)=>TRIP_COPY.en.clock(h,0).replace(' ','');
   const water=region?.forecast_points.find(p=>p.id===trip.point)?.name??trip.point;
   const message=`We've stopped watching ${shortDate(trip.date,'en')}, off ${water}, ${hour(trip.start_hour)}-${hour(trip.end_hour)}.`;
-  return db(env).prepare("INSERT OR IGNORE INTO alert_events(id,trip_id,owner,kind,message,created_at) SELECT ?,id,owner,'stopped',?,? FROM trips WHERE id=? AND owner=? AND enabled=1")
-    .bind(await hash(trip.id+':stopped'),message,new Date(now).toISOString(),trip.id,trip.owner);
+  return db(env).prepare("INSERT OR IGNORE INTO alert_events(id,trip_id,owner,kind,message,created_at) SELECT ?,id,owner,'stopped',?,? FROM trips WHERE "+STILL_WATCHED)
+    .bind(await hash(trip.id+':stopped'),message,new Date(now).toISOString(),...stillWatched(trip,now));
 }
 
-/** The owner stops the watch (the page's cancel, and K-08's confirm link). The trip is kept. */
+/** The owner stops the watch (the page's cancel, and K-08's confirm link). The trip is kept. One that has ended stays as it is. */
 export async function stopWatching(env:Env,trip:TripRow,now:number):Promise<void>{
-  const record=await stoppedRecord(env,trip,now);
-  await db(env).batch([...record?[record]:[],db(env).prepare("UPDATE trips SET enabled=0,status='cancelled',updated_at=? WHERE id=? AND owner=? AND enabled=1").bind(new Date(now).toISOString(),trip.id,trip.owner)]);
+  await db(env).batch([await stoppedRecord(env,trip,now),db(env).prepare("UPDATE trips SET enabled=0,status='cancelled',updated_at=? WHERE "+STILL_WATCHED).bind(new Date(now).toISOString(),...stillWatched(trip,now))]);
 }

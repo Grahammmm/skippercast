@@ -1,12 +1,14 @@
 // The trip page as HTML: works without JavaScript and loads none. It prints only the water, the hours and the numbers: never a spot,
 // coordinates, a name, a boat, an address, a limit or an account. Order (PRODUCT 6.2): warnings, a withdrawn call, the entrance, the
-// season, the result, then the numbers. The result and a withdrawn call print only for someone who has ticked the terms, and nothing
-// else on the page may depend on the trip's limits.
+// season, the result, then the numbers. The result, what the last message said and a withdrawn call print only for someone who has ticked
+// the terms, and nothing else on the page, no sentence, order or attribute, may depend on the trip's limits or the boat's length. The launch
+// shows in one thing: a trip from Port San Luis has no entrance section and is not held by one (PRODUCT 4.5).
 import {html,raw} from './advisor/pages/render.ts';
 import type {Html} from './advisor/pages/render.ts';
 import {callWords} from './trip-call.ts';
 import type {HourNames,TripCall} from './trip-call.ts';
 import {says} from './bar-report.ts';
+import type {Checked} from './trips.ts';
 import type {TripPageData} from './trip-page.ts';
 import {TRIP_COPY} from '../web/trip-page-copy.ts';
 import type {TripCopy,TripLanguage} from '../web/trip-page-copy.ts';
@@ -23,12 +25,15 @@ function words(zone:string,copy:TripCopy){
   const parts=new Intl.DateTimeFormat('en-US',{timeZone:zone,hour:'numeric',minute:'2-digit',hourCycle:'h23'});
   const clock=(at:number)=>{const p=Object.fromEntries(parts.formatToParts(at).map(x=>[x.type,x.value]));return copy.clock(Number(p.hour),Number(p.minute));};
   const day=(at:number)=>new Intl.DateTimeFormat(copy.locale,{timeZone:zone,weekday:'short',month:'short',day:'numeric'}).format(at);
+  const weekday=new Intl.DateTimeFormat(copy.locale,{timeZone:zone,weekday:'short'}),monthDay=new Intl.DateTimeFormat(copy.locale,{timeZone:zone,month:'short',day:'numeric'});
+  /** "Fri 11 am"; from six days back, where a weekday could be either of two, "Dec 14, 11 am". */
+  const recent=(at:number,now:number)=>now-at<6*24*3600000?`${weekday.format(at)} ${clock(at)}`:`${monthDay.format(at)}, ${clock(at)}`;
   const calendar=(date:string)=>new Intl.DateTimeFormat(copy.locale,{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'}).format(new Date(date+'T12:00:00Z'));
   /** Unix seconds: hours in a row read as one span. */
   const spans=(times:number[])=>{const out:[number,number][]=[];for(const t of times){const last=out.at(-1);if(last&&t-last[1]===3600)last[1]=t;else out.push([t,t]);}
     return out.map(([a,b])=>clock(a*1000)+(b>a?' – '+clock(b*1000):'')).join(', ');};
   const names:HourNames={hour:t=>clock(t*1000),hours:spans};
-  return {clock,day,calendar,spans,names,stamp:(at:number)=>`${day(at)}, ${clock(at)}`};
+  return {clock,day,recent,calendar,spans,names,stamp:(at:number)=>`${day(at)}, ${clock(at)}`};
 }
 
 const nwsLink=(copy:TripCopy,zone:string)=>html`<a href="https://forecast.weather.gov/MapClick.php?TextType=2&zoneid=${zone}" rel="noopener noreferrer">${copy.nws}</a>`;
@@ -41,13 +46,12 @@ ${list.length?html`<ul class="gap trip-warnings">${list}</ul>`:''}${!now||data.s
 <p>${nwsLink(copy,data.marineZone)}</p>`;
 }
 
-/** The Coast Guard's report in its own terms, and our estimate. The boat's length is never printed. */
+/** The Coast Guard's report in its own terms, always with its day, and our estimate. The same for a boat of any length. */
 function entrance(data:TripPageData,copy:TripCopy,say:ReturnType<typeof words>):Html|string{
-  const now=data.now,held=now?.assessment.entrance;
+  const now=data.now,held=now?.entrance;
   if(!now||!held)return '';
   const report=held.report;
-  // When the report is from an earlier day, the day goes with the time.
-  const guard=report?copy.guard(say.day(report.at)===say.day(Date.parse(now.assessment.checked_at))?say.clock(report.at):say.stamp(report.at)):'';
+  const guard=report?copy.guard(say.recent(report.at,Date.parse(now.assessment.checked_at))):'';
   const said=report?says(report):'nothing';
   let line=held.kind==='no-restrictions'?copy.noRestrictions(guard):held.kind==='none-yet-today'?copy.noneToday:copy.entranceUnread;
   if(held.kind==='restricted'&&report&&typeof said==='object'){
@@ -55,7 +59,7 @@ function entrance(data:TripPageData,copy:TripCopy,say:ReturnType<typeof words>):
   }
   const hazardous=held.estimate.hazardous;
   return html`<h2>${copy.entrance}</h2>
-<p${now.boatRestricted?raw(' class="gap"'):''}>${line}</p>${hazardous===null?'':html`<p class="gap">${copy.hazardous(say.clock(hazardous*1000))}</p>`}${held.estimate.judged?'':html`<p>${copy.unjudged}</p>`}`;
+<p${held.kind==='restricted'?raw(' class="gap"'):''}>${line}</p>${hazardous===null?'':html`<p class="gap">${copy.hazardous(say.clock(hazardous*1000))}</p>`}${held.estimate.judged?'':html`<p>${copy.unjudged}</p>`}`;
 }
 
 function season(data:TripPageData,copy:TripCopy,say:ReturnType<typeof words>):Html|string{
@@ -71,15 +75,16 @@ function season(data:TripPageData,copy:TripCopy,say:ReturnType<typeof words>):Ht
   return a.legal==='reviewed season'&&data.reviewedAt!==null?html`<h2>${copy.season}</h2><p>${copy.seasonOpen(say.day(data.reviewedAt))}</p>${link}`:'';
 }
 
-/** What could not be checked, what blocks a call, and what the forecast has that the limits don't judge. Everyone sees it. */
-function conditions(data:TripPageData,copy:TripCopy,say:ReturnType<typeof words>,saidBelow:boolean):Html|string{
+/** What could not be checked, what holds every trip, and what the forecast has that the limits don't judge. Everyone sees it. */
+function conditions(data:TripPageData,copy:TripCopy,say:ReturnType<typeof words>,ticked:boolean):Html|string{
   const now=data.now;
   if(!now||data.state==='early')return '';
-  const a=now.assessment,unchecked=a.call?.unchecked??[],lines:string[]=[];
+  // Hours that lack a number, not the hours that lack one with a limit: those tell which limits are blank.
+  const a=now.assessment,unchecked=now.hours.filter(h=>h.wind===null||h.gust===null||h.sea===null).map(h=>h.t),lines:string[]=[];
   if(!now.forecastRead)lines.push(copy.couldNotForecast);
   else if(unchecked.length)lines.push(copy.notChecked(say.spans(unchecked)));
-  // The same sentence whatever the trip's limits are. A ticked result that says it itself says it once.
-  if(a.call?.blocks.length&&!data.numbersOnly&&!saidBelow)lines.push(copy.cannot);
+  // Only what holds a trip of any boat and any limits. Once ticked, the result says it.
+  if(now.heldForAll&&!data.numbersOnly&&!ticked)lines.push(copy.cannot);
   const fog=now.hours.filter(h=>h.fog).map(h=>h.t),storm=now.hours.filter(h=>h.storm).map(h=>h.t);
   const notes=[...storm.length?[copy.storm(say.spans(storm))]:[],...fog.length?[copy.fog(say.spans(fog))]:[],...a.notes?.includes('Fog not checked')?[copy.fogUnchecked]:[],
     ...a.notes?.includes('Thunderstorms not checked')?[copy.stormUnchecked]:[],...a.swell_period?[copy.longSwell(Math.round(a.swell_period))]:[]];
@@ -91,11 +96,28 @@ function conditions(data:TripPageData,copy:TripCopy,say:ReturnType<typeof words>
 export interface Blank {wind:boolean;gust:boolean;sea:boolean}
 function resultWords(call:TripCall,copy:TripCopy,say:ReturnType<typeof words>,blank:Blank):Html{
   const missing=(['wind','gust','sea'] as const).filter(key=>blank[key]).map(key=>copy.blankNames[key]);
-  return html`${callWords(call,say.names,copy.phrases).map(line=>html`<p><strong>${line}</strong></p>`)}${missing.length?html`<p>${copy.blank(missing.join(', '))}</p>`:''}`;
+  const lines=callWords(call,say.names,copy.phrases);
+  // "Above" beside a warning or a restriction: both are said.
+  if(call.blocks.length&&!lines.includes(copy.phrases.cannot))lines.push(copy.phrases.cannot);
+  return html`${lines.map(line=>html`<p><strong>${line}</strong></p>`)}${missing.length?html`<p>${copy.blank(missing.join(', '))}</p>`:''}`;
 }
 
+/**
+ * What the last message said, when it is not what the page says now. A forecast that got better is not sent, so the page can be milder than the
+ * message that led here. An assessment stored before the hour rule has only its status.
+ */
+function lastMessage(sent:Checked|null,call:TripCall,copy:TripCopy,say:ReturnType<typeof words>,now:number):Html|string{
+  if(!sent)return '';
+  const p=copy.phrases,of=(c:TripCall)=>callWords(c,say.names,p).map(line=>line.replace(/\.$/,'')).join('. ');
+  const said=sent.call?of(sent.call):sent.status==='above limits'?p.above:sent.status==='within limits'?p.within:p.cannot;
+  return said===of(call)?'':html`<p class="gap">${copy.lastMessage(say.recent(Date.parse(sent.checked_at),now),said)}</p>`;
+}
+
+const one=(n:number|null)=>n===null?null:n.toFixed(1),whole=(n:number|null)=>n===null?null:String(Math.round(n));
+const highest=({sent}:TripPageData,copy:TripCopy):Html|string=>sent?.values?html`<p>${copy.highest(whole(sent.values.wind)??copy.noReading,whole(sent.values.gust)??copy.noReading,one(sent.values.sea)??copy.noReading)}</p>`:'';
+
 export interface ResultGate {ticked:boolean;asked:boolean;blank:Blank}
-function result(data:TripPageData,view:PageView,copy:TripCopy,say:ReturnType<typeof words>,gate:ResultGate):Html|string{
+function result(data:TripPageData,view:PageView,copy:TripCopy,say:ReturnType<typeof words>,gate:ResultGate,now:number):Html|string{
   const call=data.state==='watching'?data.now?.assessment.call:data.state==='over'?data.sent?.call:undefined;
   if(data.numbersOnly||!call)return '';
   if(!gate.ticked){
@@ -109,16 +131,13 @@ ${gate.asked?html`<p class="gap" role="alert">${copy.tickFirst}</p>`:''}<label c
 </form>`;
   }
   return html`<h2 id="result">${copy.result}</h2>
-<article>${data.state==='over'?html`<p>${copy.lastSent(say.stamp(Date.parse(data.sent!.checked_at)))}</p>`:''}${resultWords(call,copy,say,gate.blank)}
+<article>${data.state==='over'?html`<p>${copy.lastSent(say.stamp(Date.parse(data.sent!.checked_at)))}</p>`:lastMessage(data.sent,call,copy,say,now)}${resultWords(call,copy,say,gate.blank)}${data.state==='over'?highest(data,copy):''}
 <p>${copy.planningAid} ${nwsLink(copy,data.marineZone)}</p></article>`;
 }
 
-const one=(n:number|null)=>n===null?null:n.toFixed(1),whole=(n:number|null)=>n===null?null:String(Math.round(n));
 function numbers(data:TripPageData,copy:TripCopy,say:ReturnType<typeof words>):Html|string{
-  if(data.state==='over'){
-    const v=data.sent?.values;
-    return v?html`<h2>${copy.lastSent(say.stamp(Date.parse(data.sent!.checked_at)))}</h2><p>${copy.highest(whole(v.wind)??copy.noReading,whole(v.gust)??copy.noReading,one(v.sea)??copy.noReading)}</p>`:'';
-  }
+  // Which message was the last one, and so its numbers, can depend on the limits: with a result they stand in it, behind the tick.
+  if(data.state==='over')return data.numbersOnly&&data.sent?html`<h2>${copy.lastNumbers}</h2>${highest(data,copy)}`:'';
   const now=data.now;
   if(!now)return '';
   if(!now.forecastRead)return html`<h2>${copy.hourly}</h2><p>${copy.noForecast}</p>`;
@@ -183,7 +202,7 @@ const heading=(data:TripPageData,copy:TripCopy,say:ReturnType<typeof words>):Htm
 export interface TripPageOptions {gate:ResultGate;viewer:'owner'|'signed-out'|'signed-in';signIn:string|null;closes:string;now:number}
 export function tripPage(data:TripPageData,view:PageView,{gate,viewer,signIn,closes,now}:TripPageOptions):string{
   const copy=TRIP_COPY[view.language],say=words(data.zone,copy),url=`${view.origin}/t/${view.id}`,open=data.state==='early'||data.state==='watching';
-  const checked=html`<p class="small">${data.checkedAt===null?copy.neverChecked:copy.lastChecked(say.stamp(data.checkedAt))}</p>`;
+  const checked=!open?'':html`<p class="small">${data.checkedAt===null?copy.neverChecked:copy.lastChecked(say.stamp(data.checkedAt))}</p>`;
   const state=data.state==='stopped'?html`<div class="gap"><h2>${copy.stopped}</h2><p>${copy.stoppedText}</p></div>`:data.state==='over'?html`<p class="scope">${copy.over}</p>`
     :data.state==='early'?html`<p class="scope">${copy.early}</p>`:'';
   const notOwn=data.numbersOnly&&data.state!=='stopped'?html`<p class="gap">${data.mode==='kayak'?copy.kayak:copy.notOwnBoat}</p>`:'';
@@ -200,8 +219,8 @@ ${data.state==='stopped'?html`<p>${nwsLink(copy,data.marineZone)}</p>`:html`${da
 ${gate.ticked&&data.withdrawn&&!data.numbersOnly?html`<p class="gap"><strong>${copy.withdrawn}</strong></p>`:''}
 ${entrance(data,copy,say)}
 ${season(data,copy,say)}
-${conditions(data,copy,say,gate.ticked&&!data.numbersOnly&&data.now?.assessment.call!==undefined&&callWords(data.now.assessment.call,say.names,copy.phrases).includes(copy.phrases.cannot))}
-${result(data,view,copy,say,gate)}
+${conditions(data,copy,say,gate.ticked)}
+${result(data,view,copy,say,gate,now)}
 ${numbers(data,copy,say)}
 ${notOwn}
 ${buoy(data,copy,say,now)}`}

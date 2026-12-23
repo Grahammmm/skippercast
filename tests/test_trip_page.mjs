@@ -1,6 +1,7 @@
 // K-14, the trip page (GET /t/{id}): the real Worker app on a memory database, after the real 15-minute check has run on a simulated
 // clock (tests/helpers/trip-clock.mjs). Made-up people, forecast, warnings, bar reports and buoy readings.
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {bars, clock, HOUR, notice} from './helpers/trip-clock.mjs';
@@ -8,6 +9,7 @@ import {bars, clock, HOUR, notice} from './helpers/trip-clock.mjs';
 globalThis.SHELLS['/coast-readable.html'] = '/coast-readable.0123456789.html';
 const {app} = await import('../server/app.ts');
 const {tripPageLink} = await import('../server/trip-page.ts');
+const {checkTrip} = await import('../server/trips.ts');
 const {TRIP_TERMS} = await import('../web/trip-page-terms.ts');
 
 /** The readable shell as the build writes it: attributes before href, and the stylesheet under assets/. */
@@ -78,7 +80,7 @@ test('Opened signed out, it shows the numbers, official warnings, the buoy and t
   // The newest reading that says anything: 1.6 m at 8 s, half an hour old. Not the older 9 m one, not the empty newer one.
   assert.match(read, /Latest buoy reading Seas 5\.2 ft at 8 s, water 57 °F\. Diablo Canyon, read Fri, Apr 2, 11:30 am Pacific\./);
   assert.match(read, /Data credits .*National Weather Service.*European Centre for Medium-Range Weather Forecasts \(ECMWF\)/);
-  assert.match(read, /Coast Guard noon: no restrictions\./);
+  assert.match(read, /Coast Guard, Fri noon: no restrictions\./);
   assert.match(page.body, /sms:\?&amp;body=https%3A%2F%2Fskippercast\.com%2Ft%2F|sms:\?&body=https%3A%2F%2Fskippercast\.com%2Ft%2F/);
   assert.ok(page.body.includes(`readonly value="https://skippercast.com/t/${s.id}"`));
   assert.doesNotMatch(page.body, /<script/i);
@@ -271,9 +273,9 @@ test('removing a trip that is still ahead in the app leaves the same record; rem
 test('every kind of block is said to everyone, and no result says "within" or "close"', async t => {
   const cases = [
     ['an NWS advisory', {}, s => { s.alerts[ZONE] = [notice('Small Craft Advisory', ZONE, FRIDAY + 18 * HOUR, FRIDAY + 26 * HOUR)]; }, /Official warnings Small Craft Advisory from Sat, Apr 3, 6 am until Sat, Apr 3, 2 pm/],
-    ['every boat restricted', {boat_length_ft: 40}, s => { s.bar = bars(FRIDAY - HOUR, 'Restrictions', 'ALL'); }, /Coast Guard 11 am RESTRICTS all recreational boats at Morro Bay\./],
-    ['the bar closed', {}, s => { s.bar = bars(FRIDAY - HOUR, 'Closed', ''); }, /Coast Guard 11 am reports Morro Bay CLOSED\./],
-    ['a length we cannot read', {}, s => { s.bar = bars(FRIDAY - HOUR, 'Restrictions', 'SMALL CRAFT'); }, /We can't read which, so we count this one\./],
+    ['every boat restricted', {boat_length_ft: 40}, s => { s.bar = bars(FRIDAY - HOUR, 'Restrictions', 'ALL'); }, /Coast Guard, Fri 11 am: RESTRICTS all recreational boats at Morro Bay\./],
+    ['the bar closed', {}, s => { s.bar = bars(FRIDAY - HOUR, 'Closed', ''); }, /Coast Guard, Fri 11 am: reports Morro Bay CLOSED\./],
+    ['a length we cannot read', {}, s => { s.bar = bars(FRIDAY - HOUR, 'Restrictions', 'SMALL CRAFT'); }, /We can't read which, so we count every boat\./],
     ['our own estimate reads hazardous', {}, s => { s.sea = () => 16; }, /Our estimate reads hazardous at Morro Bay at 6 am\. Ask Harbor Patrol or VHF 16\./],
     ['the bar file out for a day', {}, s => { s.bar = null; }, /Entrance: not checked, call Harbor Patrol\./],
     ['hours neither model reaches', {}, s => { s.reach = 15; }, /Not checked: \d+ am|Not checked: /],
@@ -304,7 +306,7 @@ test('every kind of block is said to everyone, and no result says "within" or "c
     const out = text((await s.get()).body);
     assert.match(out, /Could not check the forecast\./);
     assert.match(out, /No forecast for this day yet\./);
-    assert.doesNotMatch((await s.get(s.path, {Cookie: TICK})).body, /WITHIN your|CLOSE to/);
+    assert.match(text((await s.get(s.path, {Cookie: TICK})).body), /said: WITHIN your limits all trip\. The result has changed since\. (?!.*(?:WITHIN your|CLOSE to)).*We can't call this trip/);
   });
   await t.test('a kayak trip has numbers and warnings only', async t => {
     const s = await world(t, {travel_mode: 'kayak'});
@@ -376,9 +378,11 @@ test('before 72 hours, out on the water, and after the trip', async t => {
     await s.run(at('2027-04-03T17:00:00Z'));
     s.set(at('2027-04-04T02:00:00Z'));
     const out = await s.get(), ticked = text((await s.get(s.path, {Cookie: TICK})).body);
-    assert.match(text(out.body), /This trip is over\. We have stopped checking it\..*What we last sent, .* Highest forecast then: wind 5 kt, gusts 7 kt, seas 2\.0 ft\./);
+    assert.match(text(out.body), /This trip is over\. We have stopped checking it\./);
+    // When the last message went out, and with which numbers, can depend on the limits.
+    assert.doesNotMatch(text(out.body), /last sent|Last checked|Highest forecast/);
     assert.doesNotMatch(out.body, ANSWERS);
-    assert.match(ticked, /WITHIN your limits all trip/);
+    assert.match(ticked, /What we last sent, .* WITHIN your limits all trip Highest forecast then: wind 5 kt, gusts 7 kt, seas 2\.0 ft\./);
     assert.doesNotMatch(ticked, /Stop watching|Official warnings/);
   });
 });
@@ -405,4 +409,205 @@ test('in Spanish when the phone asks for it, or the address does', async t => {
   assert.match(text((await s.get(`${s.path}?lang=es`, {Cookie: TICK})).body), /DENTRO de tus límites todo el viaje/);
   assert.equal((await s.post(`${s.path}/terms?lang=es`, undefined, {terms: TRIP_TERMS.version})).headers.get('Location'), `${s.path}?lang=es#result`);
   assert.match((await s.get('/t/AAAAAAAAAAAAAAAA', {'Accept-Language': 'es'})).body, /Aquí no hay ninguna página de viaje/);
+});
+
+/** Runs `act` once, just before the server sends the `nth` write that matches: what another request does in between. */
+function justBefore(s, pattern, act, nth = 1) {
+  const {prepare, batch} = s.env.DB;
+  let left = nth;
+  const due = async list => { if (left && list.some(q => pattern.test(q.query)) && !--left) await act(); };
+  s.env.DB.prepare = query => { const q = prepare(query), run = q.run; q.run = async () => { await due([q]); return run.call(q); }; return q; };
+  s.env.DB.batch = async list => { await due(list); return batch(list); };
+  return () => left === 0;
+}
+const secondPhone = s => s.sql.exec("INSERT INTO subscriptions(id,owner,endpoint,p256dh,auth,created_at) SELECT 'sub-pat-2',owner,endpoint||'-2',p256dh,auth,created_at FROM subscriptions WHERE id='sub-pat'");
+const FRIDAY_6PM = at('2027-04-03T01:00:00Z');
+
+test('a result that is not what the last message said stands beside that message, better or worse, in both languages', async t => {
+  const ticked = async (s, query = '') => text((await s.get(s.path + query, {Cookie: TICK})).body);
+  await t.test('better after the evening message: nothing is sent, and the page says both', async t => {
+    const s = await world(t, {}, {set: s => { s.wind = () => 15; }});
+    await s.run(FRIDAY_6PM);
+    assert.match(await ticked(s), /Result against the trip limits ABOVE your limits from about 6 am/, 'the same answer is said once');
+    const sent = s.said('pat').length;
+    s.wind = () => 5;
+    await s.run(FRIDAY_6PM + HOUR);
+    assert.equal(s.said('pat').length, sent, 'no new alert');
+    assert.match(await ticked(s), /Result against the trip limits Our last message, Fri 6 pm, said: ABOVE your limits from about 6 am\. The result has changed since\. WITHIN your limits all trip/);
+    assert.match(await ticked(s, '?lang=es'), /Nuestro último mensaje, vie 6 p\. m\., decía: POR ENCIMA de tus límites desde aprox\. 6 a\. m\. El resultado ha cambiado desde entonces\. DENTRO de tus límites todo el viaje/);
+    const before = await s.get();
+    assert.doesNotMatch(before.body, ANSWERS);
+    assert.doesNotMatch(before.body, /last message|has changed/);
+  });
+  await t.test('worse, before the next check has sent it', async t => {
+    const s = await world(t);
+    s.wind = () => 15;
+    assert.match(await ticked(s), /Our last message, Fri noon, said: WITHIN your limits all trip\. The result has changed since\. ABOVE your limits from about 6 am/);
+  });
+  await t.test('an evening message that reached nobody is not the last message', async t => {
+    const s = await world(t, {}, {set: s => { s.wind = () => 15; }});
+    s.wind = () => 5; s.pushStatus = 503;
+    await s.tick(FRIDAY_6PM);
+    assert.equal(s.stored('pat').unsent, true);
+    assert.match(await ticked(s), /Our last message, Fri noon, said: ABOVE your limits from about 6 am\. The result has changed since\. WITHIN/);
+    s.pushStatus = 201;
+    await s.tick(FRIDAY_6PM + HOUR / 4);
+    assert.deepEqual(['unsent' in s.stored('pat'), 'before' in s.stored('pat')], [false, false]);
+    assert.doesNotMatch(await ticked(s), /Our last message/);
+  });
+});
+
+test('a check that is under way sends nothing once the trip is stopped, switched off or removed; the stopped record still goes out', async t => {
+  const stops = {
+    'stopped on the page': async (s, owner) => assert.equal((await s.post(`${s.path}/cancel`, {'Sec-Fetch-Site': 'same-origin', Origin: 'null', Cookie: owner})).status, 303),
+    'removed in the app': async (s, owner) => assert.equal((await app.fetch(new Request('https://skippercast.com/api/trips', {method: 'DELETE', headers: {Cookie: owner, Origin: 'https://skippercast.com', 'Content-Type': 'application/json'}, body: JSON.stringify({id: 'trip-pat'})}), s.env)).status, 200),
+    'switched off': async s => s.sql.exec('UPDATE trips SET enabled=0'),
+  };
+  const gale = s => { s.alerts[ZONE] = [notice('Gale Warning', ZONE, FRIDAY, FRIDAY + 48 * HOUR)]; };
+  /** Each way an event is made: when the check runs, and what happened before it. */
+  const checks = {
+    'the first message': {options: {start: FRIDAY - 72 * HOUR}, when: FRIDAY},
+    'news': {when: FRIDAY + HOUR / 4, set: gale},
+    'the evening message': {when: FRIDAY_6PM},
+    'the report that it was missed': {when: at('2027-04-03T12:00:00Z')},
+    'news that is tried again': {when: FRIDAY + HOUR, pattern: /SET status='pending'/, async set(s) { gale(s); s.pushStatus = 400; await s.tick(FRIDAY + HOUR / 4); s.pushStatus = 201; }},
+  };
+  const kinds = s => s.said('pat').filter(e => e.kind !== 'stopped').map(e => [e.kind, e.status, e.created_at]);
+  for (const [check, {options, when, set, pattern = /INSERT OR IGNORE INTO alert_events/}] of Object.entries(checks)) {
+    const ready = async t => { const s = await world(t, {}, options), owner = await signIn(s, 'pat'); await set?.(s); return {s, owner}; };
+    await t.test(`${check}: sent when nobody stops it`, async t => {
+      const {s} = await ready(t), pushes = s.pushes.length;
+      await s.tick(when);
+      assert.equal(s.pushes.length, pushes + 1);
+    });
+    for (const [stop, act] of Object.entries(stops)) await t.test(`${check}, ${stop} between the read and the write`, async t => {
+      const {s, owner} = await ready(t), pushes = s.pushes.length, before = kinds(s);
+      const ran = justBefore(s, pattern, () => act(s, owner));
+      await s.tick(when);
+      assert.ok(ran(), 'the stop came in between');
+      assert.equal(s.pushes.length, pushes);
+      assert.deepEqual(kinds(s), stop === 'removed in the app' ? [] : before);
+      assert.deepEqual(events(s).map(e => e.status), stop === 'switched off' ? [] : ['pending']);
+      assert.deepEqual(s.dead, [], 'the check itself did not fail');
+    });
+  }
+  for (const [stop, act] of Object.entries(stops)) await t.test(`between two phones, ${stop}`, async t => {
+    const s = await world(t), owner = await signIn(s, 'pat');
+    secondPhone(s); gale(s);
+    const pushes = s.pushes.length, ran = justBefore(s, /INSERT OR IGNORE INTO delivery_receipts/, () => act(s, owner), 2);
+    await s.tick(FRIDAY + HOUR / 4);
+    assert.ok(ran());
+    assert.equal(s.pushes.length, pushes + 1, 'the first phone had it, the second does not get it');
+    assert.deepEqual(s.dead, []);
+  });
+  await t.test('a phone that failed is tried again for a stopped record, never for another message', async t => {
+    const s = await world(t), row = s.sql.prepare('SELECT * FROM trips').get();
+    await signIn(s, 'pat').then(owner => stops['stopped on the page'](s, owner));
+    s.sql.exec("DELETE FROM delivery_receipts; UPDATE alert_events SET status='delivered'");
+    for (const {id} of s.sql.prepare('SELECT id FROM alert_events').all()) s.sql.prepare("INSERT INTO delivery_receipts(id,event_id,subscription_id,status,attempt_at,http_status) VALUES(?,?,'sub-pat','failed',?,503)")
+      .run(createHash('sha256').update(id + ':sub-pat').digest('hex'), id, new Date(s.now).toISOString());
+    const pushes = s.pushes.length;
+    await checkTrip(s.env, row, s.now, new Map());
+    assert.equal(s.pushes.length, pushes + 1);
+    assert.deepEqual(s.sql.prepare("SELECT e.kind FROM delivery_receipts r JOIN alert_events e ON e.id=r.event_id WHERE r.status='accepted'").all().map(r => r.kind), ['stopped']);
+  });
+});
+
+test('outside the result the page is the same whatever the boat, the limits and the launch are, before and after the tick', async t => {
+  /** The page without its result and the note that takes an earlier one back. */
+  const outside = body => body.replace(/<h2 id="result">[\s\S]*?<\/(?:article|form)>/, '').replace(/<p class="gap"><strong>The earlier [^<]*<\/strong><\/p>/, '');
+  const same = async (s, rows, look = body => body) => {
+    const pages = [];
+    for (const row of rows) {
+      s.sql.prepare(`UPDATE trips SET ${Object.keys(row).map(k => k + '=?')}`).run(...Object.values(row));
+      const before = (await s.get()).body, after = (await s.get(s.path, {Cookie: TICK})).body;
+      assert.doesNotMatch(before, ANSWERS);
+      assert.match(after, /<h2 id="result">[\s\S]*<\/article>/);
+      pages.push([look(before), outside(look(after))]);
+    }
+    for (const page of pages.slice(1)) assert.deepEqual(page, pages[0]);
+    return pages[0].map(text);
+  };
+  const boats = [23, 30, 31, 40, null].map(boat_length_ft => ({boat_length_ft}));
+  const limits = [[30, 40, 10], [1, 1, .5], [7, 9, 2.5]].map(([wind_limit, gust_limit, sea_limit]) => ({wind_limit, gust_limit, sea_limit}));
+  for (const [name, words, held] of [['a length', '30 FT', false], ['every boat', 'ALL', true], ['no length we can read', 'SMALL CRAFT', true]]) await t.test('a restriction that names ' + name, async t => {
+    const s = await world(t, {}, {set: s => { s.bar = bars(FRIDAY - HOUR, 'Restrictions', words); }});
+    const [before] = await same(s, boats.flatMap(boat => limits.map(limit => ({...boat, ...limit}))));
+    assert.match(before, /Coast Guard, Fri 11 am: RESTRICTS/);
+    assert.equal(/We can't call this trip/.test(before), held, 'said to everyone only when it holds every boat');
+  });
+  await t.test('the restriction does hold the boat it names, once ticked', async t => {
+    const s = await world(t, {boat_length_ft: 40}, {set: s => { s.bar = bars(FRIDAY - HOUR, 'Restrictions', '30 FT'); }}), read = async () => text((await s.get(s.path, {Cookie: TICK})).body);
+    assert.match(await read(), /Result against the trip limits WITHIN your limits all trip/);
+    s.sql.exec('UPDATE trips SET boat_length_ft=30,last_assessment=NULL');
+    assert.match(await read(), /Result against the trip limits We can't call this trip within your limits/);
+    s.sql.exec('UPDATE trips SET wind_limit=1');
+    assert.match(await read(), /Result against the trip limits ABOVE your limits from about 6 am We can't call this trip within your limits/);
+  });
+  await t.test('a restriction, and no report file for a day', async t => {
+    const s = await world(t, {}, {start: FRIDAY - 24 * HOUR, set: s => { s.bar = bars(FRIDAY - 25 * HOUR, 'Restrictions', '30 FT'); }});
+    s.bar = null;
+    await s.tick(FRIDAY + HOUR);
+    const [before] = await same(s, boats);
+    assert.match(before, /Coast Guard, Thu 11 am: RESTRICTS boats 30 ft or less at Morro Bay\..*We can't call this trip/);
+  });
+  await t.test('an hour without sea height, with a sea limit and without', async t => {
+    // K-07 lets a limit be blank; this base's columns still refuse null, so a value that is not a number stands for it.
+    const s = await world(t, {}, {set: s => { s.sea = when => when < at('2027-04-03T15:00:00Z') ? null : 2; }});
+    const [before] = await same(s, [{sea_limit: 6}, {sea_limit: ''}]);
+    assert.match(before, /Not checked: 6 am – 7 am\./);
+  });
+  await t.test('the launch: only that a trip from Port San Luis has no entrance section', async t => {
+    const s = await world(t, {}, {set: s => { s.bar = bars(FRIDAY - HOUR, 'Restrictions', '30 FT'); }}), ramp = launch_point => ({launch_point});
+    const [morro] = await same(s, [ramp(null), ramp('morro-bay-public-launch')]), [luis] = await same(s, [ramp('port-san-luis-launch'), ramp('olde-port-beach')]);
+    assert.doesNotMatch(luis, /Morro Bay entrance|Coast Guard, /);
+    assert.equal(luis, morro.replace(/Morro Bay entrance Coast Guard, .*? at Morro Bay\. (?:Our own entrance estimate [^.]*\. )?/, ''));
+  });
+  await t.test('after the trip: a message in the night, which only the lower limits had, does not show', async t => {
+    const pages = [];
+    for (const wind_limit of [30, 12]) await t.test(`wind limit ${wind_limit}`, async t => {
+      const s = await world(t, {wind_limit, gust_limit: 35});
+      await s.run(FRIDAY_6PM);
+      const sent = s.said('pat').length;
+      s.wind = () => 15;
+      await s.run(FRIDAY_6PM + 4 * HOUR);
+      assert.equal(s.said('pat').length - sent, wind_limit === 12 ? 1 : 0);
+      s.set(at('2027-04-04T02:00:00Z'));
+      pages.push((await s.get()).body.replaceAll(s.id, 'ID'));
+      assert.match(text((await s.get(s.path, {Cookie: TICK})).body), wind_limit === 12 ? /What we last sent, Fri, Apr 2, 6:15 pm Pacific ABOVE/ : /What we last sent, Fri, Apr 2, 6 pm Pacific WITHIN/);
+    });
+    assert.equal(pages[1], pages[0]);
+  });
+});
+
+test('the Coast Guard line, the last check and the buoy always name their day', async t => {
+  await t.test('a report of the day before the trip, then the next morning', async t => {
+    const s = await world(t, {}, {set: s => { s.bar = bars(FRIDAY - HOUR, 'Restrictions', '30 FT'); }});
+    assert.match(text((await s.get()).body), /Last checked Fri, Apr 2, noon Pacific\..*Coast Guard, Fri 11 am: RESTRICTS boats 30 ft or less at Morro Bay\..*read Fri, Apr 2, 11:30 am Pacific\./);
+    assert.match(text((await s.get(s.path + '?lang=es')).body), /Última revisión: vie 2 de abr, mediodía.*Guardia Costera, vie 11 a\. m\.: RESTRINGE las embarcaciones de 30 pies o menos en Morro Bay\..*leída vie 2 de abr, 11:30 a\. m\./);
+    await s.run(at('2027-04-03T12:00:00Z'));
+    assert.match(text((await s.get()).body), /Coast Guard, Fri 11 am: RESTRICTS/);
+  });
+  await t.test('from six days back the date, because the weekday could be either of two', async t => {
+    const s = await world(t, {}, {set: s => { s.bar = bars(FRIDAY - 7 * 24 * HOUR, 'Restrictions', '30 FT'); }});
+    assert.match(text((await s.get()).body), /Coast Guard, Mar 26, noon: RESTRICTS/);
+  });
+});
+
+test('a trip that ended while the owner looked at the question is over, not stopped', async t => {
+  const END = at('2027-04-03T20:00:00Z'), same = {'Sec-Fetch-Site': 'same-origin', Origin: 'null'};
+  const s = await world(t), owner = await signIn(s, 'pat'), before = {...s.sql.prepare('SELECT * FROM trips').get()};
+  s.set(END - 60000);
+  assert.match((await s.get(`${s.path}/cancel`, {Cookie: owner})).body, /Yes, stop watching/);
+  s.set(END + 60000);
+  assert.equal((await s.post(`${s.path}/cancel`, {...same, Cookie: owner})).status, 303);
+  assert.deepEqual({...s.sql.prepare('SELECT * FROM trips').get()}, before);
+  assert.deepEqual(events(s), []);
+  const page = text((await s.get(s.path, {Cookie: owner})).body);
+  assert.match(page, /This trip is over\. We have stopped checking it\./);
+  assert.doesNotMatch(page, /We've stopped watching/);
+  // To its last minute it can be stopped.
+  s.set(END);
+  await s.post(`${s.path}/cancel`, {...same, Cookie: owner});
+  assert.deepEqual([trip(s).enabled, events(s).length], [0, 1]);
 });
