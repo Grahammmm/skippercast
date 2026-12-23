@@ -14,6 +14,9 @@
 //                       anything else            -> the offer lapses and the message goes on
 //   credit outstanding  a first name (1-4 words) or "anonymous" -> stored on advisor_media.credit
 //
+// While social posting is off (ADVISOR_SOCIAL_ENABLED) nothing can be posted, so nobody is asked to share
+// (AGE-6621): the ID comes alone, "Nice shot" offers only an ID, and a yes to an earlier offer shares nothing.
+//
 // No chat model call on any of these paths. A photo with a caption goes to the
 // model, which has identify_fish and share_angler_photo (the same code).
 import {t} from '../strings.ts';
@@ -118,7 +121,7 @@ async function idActions(f: FlowContext, row: MediaRow): Promise<{actions: Actio
   }
   const resolved = resolveLinks(result.answer.text, f.settings.publicBase);
   const actions: Action[] = [{type: 'send_text', text: capReply(resolved.text, resolved.links)}];
-  if (offerShare(result.answer, f.contact.role)) actions.push(say(f.settings, f.language, 'fishid_offer'), offeredState(row.id, f.now));
+  if (f.settings.socialEnabled && offerShare(result.answer, f.contact.role)) actions.push(say(f.settings, f.language, 'fishid_offer'), offeredState(row.id, f.now));
   return {actions, intent: `fishid.${result.answer.band}`};
 }
 
@@ -141,7 +144,8 @@ async function mediaTurn(f: FlowContext): Promise<EngineResult | null> {
   if (!row || !f.env.ADVISOR_MEDIA) {
     if (rejected) { advisorLog('info', 'advisor_media_upload_offered', {bytes: rejected.bytes}); return {actions: [await uploadAction(f, 'media_use_upload')], intent: 'media.upload_link'}; }
     const video = rows.find(r => r.kind === 'video');
-    if (video) return {actions: [say(f.settings, f.language, 'angler_video_offer'), offeredState(video.id, f.now)], intent: 'media.nice_shot'};
+    if (video) return {actions: f.settings.socialEnabled ? [say(f.settings, f.language, 'angler_video_offer'), offeredState(video.id, f.now)]
+      : [say(f.settings, f.language, 'media_received')], intent: 'media.nice_shot'};
     return null;
   }
   let c: Classification;
@@ -155,7 +159,7 @@ async function mediaTurn(f: FlowContext): Promise<EngineResult | null> {
   if (c.kind === 'fish') return idActions(f, row);
   // Not a fish photo (a deck, a sunset, a person): offer both, so assent alone isn't consent to share.
   if (decideHold(c)) advisorLog('info', 'advisor_angler_photo_person', {count: 1});
-  return {actions: [say(f.settings, f.language, 'fishid_nice_shot'), offeredState(row.id, f.now, true)], intent: 'media.nice_shot'};
+  return {actions: [say(f.settings, f.language, f.settings.socialEnabled ? 'fishid_nice_shot' : 'fishid_nice_shot_id'), offeredState(row.id, f.now, true)], intent: 'media.nice_shot'};
 }
 
 /**
@@ -170,23 +174,27 @@ export async function anglerFlow(f: FlowContext): Promise<EngineResult | null> {
   if (f.text) {
     const share = await readShare(f.db, f.contact.id, f.now);
     if (!share) return null;
-    const words = norm(f.text);
+    const words = norm(f.text), open = f.settings.socialEnabled;
     if (share.step === 'credit') {
       const credit = parseCredit(f.text);
       if (credit) return {actions: creditActions(f.settings, f.language, share.media_id, credit), intent: 'photo.credit'};
       f.carry.push({type: 'share_state', state: null});   // not a name: the photo stays queued without a credit
       return null;
     }
-    if (SHARE_WORDS.has(words) || (!share.id_offered && SHARE_YES.has(words))) {
+    if (open && (SHARE_WORDS.has(words) || (!share.id_offered && SHARE_YES.has(words)))) {
       const {actions} = await shareActions({db: f.db, settings: f.settings, contact: f.contact, mediaId: share.media_id, language: f.language, now: f.now});
       return {actions, intent: 'photo.share'};
     }
-    if (share.id_offered && SHARE_YES.has(words)) {
+    if (open && share.id_offered && SHARE_YES.has(words)) {
       return {actions: [say(f.settings, f.language, 'fishid_choose_action')], intent: 'photo.choose_action'};
     }
-    if (share.id_offered && ID_WORDS.test(words)) {
+    if (share.id_offered && (ID_WORDS.test(words) || (!open && SHARE_YES.has(words)))) {
       const [row] = await ownMedia(f.db, f.contact.id, [share.media_id]);
-      if (row && row.kind === 'image' && f.env.ADVISOR_MEDIA) return idActions(f, row);
+      if (row && row.kind === 'image' && f.env.ADVISOR_MEDIA) {
+        const id = await idActions(f, row);
+        // With no share offer to replace it, the answered ID offer ends here (kept when the photo could not be read).
+        return open || id.intent === 'fishid.unavailable' ? id : {...id, actions: [...id.actions, {type: 'share_state', state: null}]};
+      }
     }
     f.carry.push({type: 'share_state', state: null});    // anything else: the offer lapses (10 § TA-I3: "else ignore")
     return null;
