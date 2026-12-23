@@ -1880,7 +1880,8 @@ test('old modules survive and every active import is in the same offline shell',
     else assert.equal(hash, createHash('sha256').update(body).digest('hex').slice(0,16));
     if (file(id) !== entry) continue;
     assert.ok(edition.sw.includes("'/" + entry + "'"), entry);
-    for (const [, dep] of body.matchAll(/["']\.\/([\w./-]+\.js)["']/g)) {
+    for (const [, path] of body.matchAll(/["']\.\/([\w./-]+\.js)["']/g)) {
+      const dep = entry.slice(0,entry.lastIndexOf('/') + 1) + path; // A file in catalog/ names its neighbours.
       if (['dock.js','member.js'].includes(dep)) continue;
       assert.ok(edition.staticFiles.includes(dep), dep);
       assert.ok(edition.sw.includes("'/" + dep + "'"), dep);
