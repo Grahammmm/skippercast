@@ -25,7 +25,7 @@ async function guest(page: Page, change: (html: string) => string = html => html
     if (key === 'chain.css') return route.fulfill({contentType: 'text/css', body: `@import "${new URL(route.request().url()).search.slice(1)}";`});
     if (region && !staticFiles.includes(key)) {
       // A synthetic saved forecast (values invented) so every screen renders offline.
-      const point = {seaAt: start - 3600, windAt: start - 3600, hours: [0, 1, 2, 3, 4, 5].map(i => [start + i * 3600, 4, 6, 90, 2, 10, 2, 9, 9000])};
+      const point = {seaAt: start - 3600, windAt: start - 3600, second: {seaAt: start - 3600, windAt: start - 3600, missing: []}, hours: [0, 1, 2, 3, 4, 5].map(i => [start + i * 3600, 4, 6, 90, 2, 10, 2, 9, 9000])};
       return route.fulfill({json: {id: region[1], saved: start - 3600, points: {central: point, north: point, south: point}, buoys: [], zones: [], tides: {}}});
     }
     if (!staticFiles.includes(key)) return route.fulfill({status: 404});
