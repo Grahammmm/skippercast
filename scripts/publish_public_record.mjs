@@ -71,8 +71,9 @@ export async function save({root = '.', from, now = () => Date.now() / 1000, sh 
     const {head, seen} = load(root, git), read = now();
     check(root, git, head, seen);
     const saved = head ? dayFiles(git, head) : new Map();
-    // Without the branch SEEN, a call with an outcome was judged before and stands.
-    const before = seen ? dayFiles(git, seen) : new Set([...saved.keys()].filter(path => path.startsWith('outcomes/')).map(path => path.replace('outcomes/', 'calls/')));
+    // Without the branch SEEN, the copy on the data branch is the proof: this run hasn't written there yet, and an earlier one did only
+    // after it had read every call back or marked it late. An outcome proves nothing, a morning without a call has one too.
+    const copied = resolve(root, COPY, 'calls'), before = seen ? dayFiles(git, seen) : new Set(existsSync(copied) ? readdirSync(copied).map(name => 'calls/' + name) : []);
     // Found only now that its morning has begun: taken late by GitHub, or added by somebody afterwards.
     const unseen = [...saved.keys()].map(path => DAY_FILE.exec(path)).filter(m => m[1] === 'calls' && !before.has(m[0]) && read >= morningHours(m[2])[0] && !saved.has(`late/${m[2]}.json`)).map(m => m[2]);
     if (head && head !== seen && !unseen.length && !await push(head, SEEN)) continue;

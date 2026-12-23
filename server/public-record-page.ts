@@ -48,6 +48,12 @@ function morningRows(m: Morning): string {
   const head = `<tr><th scope="rowgroup" colspan="3" style="padding-top:var(--space-5)">${day(m.date)}${top.length ? `<br><span class="small">Buoys’ highest: ${top.join(', ')}</span>` : ''}${why ? `<br><span class="small">${why}</span>` : ''}</th></tr>`;
   return `<tbody data-state="${m.state}">${head}${called ? m.boats.map(b => `<tr><td>${b.wind}/${b.gust}/${b.sea}</td><td>${saidWords(b)}</td><td>${m.state === 'waiting' ? 'Waiting' : outcomeWords(b)}</td></tr>`).join('') : ''}</tbody>`;
 }
+/** What the mornings an advisory left out would have added. Those with too many readings missing are named, not counted as right. */
+function advisedWords({days: {advised}, advised: {judged, wrong}}: Summary): string {
+  const few = advised - judged, tooLittle = 'the buoys sent too little to tell';
+  if (!judged) return few ? ` On the ${few === 1 ? 'morning' : `${few} mornings`} when an advisory came after our call, ${tooLittle} if a call of ours would have been wrong.` : '';
+  return ` Had we scored the mornings when an advisory came after our call, at least one of our calls would have been wrong on ${wrong} of ${judged}.${few ? ` On ${few} more ${tooLittle}.` : ''}`;
+}
 
 /** A number stays on one line with its unit. */
 export const recordContent = (s: Summary): string => content(s).replace(/(\d) (am|pm|kt|ft)\b/g, '$1\u00a0$2');
@@ -62,7 +68,7 @@ function content(s: Summary): string {
 <h2>The count so far</h2>
 <p>${s.days.scored ? `${many(s.days.scored, 'morning')} scored since ${since}, four boats each.` : `No morning is scored yet. The record starts on ${since}.`}${enough ? '' : ` We give percentages once there are ${ENOUGH_MORNINGS}.`}</p>
 <div class="forecast-table-wrap" role="region" tabindex="0" aria-label="How often a call was wrong"><table><thead><tr><th scope="col">Call</th><th scope="col">Times wrong</th></tr></thead><tbody>${rows.map(([what, n]) => `<tr><th scope="row">${what}</th><td>${n}</td></tr>`).join('')}</tbody></table></div>
-<p>“Close” is shown below and not counted${s.close.calls ? `: ${many(s.close.calls, 'call')} so far` : ''}.${out.length ? ` Mornings not scored: ${list(out)}.` : ''}${s.days.advised ? ` Had we scored the mornings when an advisory came after our call, at least one of our calls would have been wrong on ${s.advised.wrong} of ${s.days.advised}.` : ''}</p>
+<p>“Close” is shown below and not counted${s.close.calls ? `: ${many(s.close.calls, 'call')} so far` : ''}.${out.length ? ` Mornings not scored: ${list(out)}.` : ''}${advisedWords(s)}</p>
 <h2>${s.mornings.length > 1 ? `The last ${s.mornings.length} mornings` : 'Morning by morning'}</h2>
 ${s.mornings.length ? `<p>10/15/5 means an invented boat with limits of 10 knots of wind, 15 knots of gusts and 5 feet of seas.</p>
 <div class="forecast-table-wrap" role="region" tabindex="0" aria-label="Each morning’s calls and buoy readings"><table><thead><tr><th scope="col">Limits</th><th scope="col">We said</th><th scope="col">The buoys</th></tr></thead>${s.mornings.map(morningRows).join('')}</table></div>` : '<p>The first morning will show here.</p>'}

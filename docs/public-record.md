@@ -95,7 +95,8 @@ A morning is scored when at least one boat has a call, `complete` is true, both 
 | --- | --- |
 | `from` | The first morning of the record |
 | `days` | Every morning from `from` to the latest that is over, by state. A morning is over at 1 pm |
-| `advised.wrong` | Of the `advised` mornings, those on which at least one call would have been wrong by the rules above. A morning whose `complete` is false is not among them |
+| `advised.judged` | The `advised` mornings whose `complete` is true. On the others the buoys sent too little to tell |
+| `advised.wrong` | Of the `advised.judged` mornings, those on which at least one call would have been wrong by the rules above |
 | `within.calls`, `within.wrong` | "Within" calls of the scored mornings, and how many were wrong for wind, gusts and seas |
 | `above.calls`, `above.wrong` | The same for "above" |
 | `close.calls` | "Close" calls of the scored mornings |
@@ -113,6 +114,7 @@ The counts cover every morning since the first, not only the 30 shown. A percent
 
 - **Before 6 am.** From 5:50 am on, no call is written and no push of one starts. A call that isn't on its way by then is dropped, and the day reads `late`. The rest still goes out.
 - **Read back.** After every push the run reads the branch again. If the clock then says it is before 6 am, or if there is no new call, it moves `public-record-seen` to that commit. GitHub could in theory take a push after we have stopped waiting for it. A later run then finds a call that no run saw before 6 am, and writes a `late` file for it. The same happens to a call that somebody adds by hand after its morning.
+- **Without the mark.** The very first run finds no `public-record-seen`, and it could be deleted later. Then a call whose morning has begun counts only if the copy on the `data` branch holds it. An earlier run made that copy, and only after it had read every call back or marked it late. A call that isn't in the copy reads `late`.
 - **Nothing changes unseen.** Every run first compares each file with the one that was first saved, on the branch and in the copy. It also checks that the commit in `public-record-seen` is still part of `public-record`. If a file is missing or differs, or the branch was set back, the run fails, says which, and publishes nothing. To repair it, restore the file as it was first saved, or put `public-record` back on the commit in `public-record-seen`.
 - **The summary.** Every run makes `summary.json` again from the day files. If the one on the branch, or the copy the site reads, was changed by hand, the next run replaces it and says so in its log. Until then the page shows the changed one: at most from the last run of an evening to 3 pm.
 - **The copy.** Every run also brings the `data` branch and R2 up to date, so a copy that failed is made good by the next one.
@@ -121,7 +123,7 @@ The counts cover every morning since the first, not only the 30 shown. A percent
 
 - Someone who changes `public-record`, `public-record-seen` and the copy in the same way leaves nothing for the next run to find.
 - If a run dies in the seconds between its push and the look back, and someone then sets `public-record` back before the next run, that call is gone without a word from us. GitHub's own [list of pushes](https://github.com/Grahammmm/skippercast/activity?ref=public-record) and the log of that run still show it.
-- Someone who deletes `public-record-seen` between an evening's last run and 3 pm makes that one call read `late`.
+- Someone who deletes `public-record-seen` makes a call read `late` if its copy had failed and no run has made it good since. Every other call keeps its score.
 
 It does nothing until the repository variable `PUBLIC_RECORD_FROM` holds the first morning, as `2027-01-22`. That call is written on the evening of January 21. The page answers 404 until then. To stop the job, empty the variable: the archive and the page stay.
 

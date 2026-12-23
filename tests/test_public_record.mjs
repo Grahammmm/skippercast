@@ -303,12 +303,19 @@ test('the page says on how many of the mornings an advisory left out a call of o
   const of = (...options) => summarize(dates[0], at, calls, calls.map((c, i) => outcome(c, options[i], later(c.date))));
   // 13 knots is wrong for the smallest boat alone. A morning is counted once, however many boats it was wrong for.
   const s = of({wind: 13}, {wind: 30}, {});
-  assert.deepEqual([s.days.advised, s.advised, s.within, s.days.scored], [3, {wrong: 2}, {calls: 0, wrong: {wind: 0, gust: 0, sea: 0}}, 0]);
+  assert.deepEqual([s.days.advised, s.advised, s.within, s.days.scored], [3, {judged: 3, wrong: 2}, {calls: 0, wrong: {wind: 0, gust: 0, sea: 0}}, 0]);
   assert.match(recordContent(s), /Had we scored the mornings when an advisory came after our call, at least one of our calls would have been wrong on 2 of 3\.<\/p>/);
-  assert.match(recordContent(of({}, {}, {})), /would have been wrong on 0 of 3\./);
-  // With too many readings missing nobody can say, as on any other morning.
-  assert.deepEqual(of({wind: 30, drop: m => m > 200}, {}, {}).advised, {wrong: 0});
-  assert.doesNotMatch(recordContent(record(3)), /Had we scored/);
+  assert.match(recordContent(of({}, {}, {})), /would have been wrong on 0 of 3\.<\/p>/);
+  // With too many readings missing nobody can say, as on any other morning: it is named and in neither number.
+  const gap = {wind: 30, drop: m => m > 200}, one = of(gap, {wind: 30}, {}), two = of(gap, {}, gap), none = of(gap, gap, gap);
+  assert.deepEqual([one, two, none].map(x => [x.days.advised, x.advised]), [[3, {judged: 2, wrong: 1}], [3, {judged: 1, wrong: 0}], [3, {judged: 0, wrong: 0}]]);
+  assert.match(recordContent(one), /would have been wrong on 1 of 2\. On 1 more the buoys sent too little to tell\.<\/p>/);
+  assert.match(recordContent(two), /would have been wrong on 0 of 1\. On 2 more the buoys sent too little to tell\.<\/p>/);
+  assert.match(recordContent(none), / On the 3 mornings when an advisory came after our call, the buoys sent too little to tell if a call of ours would have been wrong\.<\/p>/);
+  const single = summarize(dates[0], pacificHour(dates[0], 15), calls.slice(0, 1), [outcome(calls[0], gap, later(dates[0]))]);
+  assert.match(recordContent(single), / On the morning when an advisory came after our call, the buoys sent too little to tell if a call of ours would have been wrong\.<\/p>/);
+  for (const x of [none, single]) assert.doesNotMatch(recordContent(x), /Had we scored|\d of 0/);
+  assert.doesNotMatch(recordContent(record(3)), /Had we scored|too little to tell/);
 });
 
 test('alerts that can’t be read again hold the morning back, then it reads not scored', async t => {
@@ -434,6 +441,30 @@ test('a call that somebody adds after its morning reads late; without the branch
   assert.deepEqual([json('late/2027-01-22.json').date, counts()], ['2027-01-22', [1, 1, 4]]);
   git(origin, 'update-ref', '-d', 'refs/heads/public-record-seen'); await go();
   assert.deepEqual([counts(), git(origin, 'rev-parse', 'public-record-seen')], [[1, 1, 4], git(origin, 'rev-parse', 'public-record')]);
+});
+
+test('without the branch that marks what was seen, a call counts only when the copy an earlier run made holds it', async t => {
+  const world = {now: pacificHour('2027-01-22', 7), rows: buoys('2027-01-22')}, {go, origin, files, heads, meddle} = job(t, world), show = name => git(origin, 'show', 'public-record:' + name), json = name => JSON.parse(show(name));
+  const counts = () => { const s = json('summary.json'); return [s.days.late, s.days.scored, s.within.calls]; }, unmark = () => git(origin, 'update-ref', '-d', 'refs/heads/public-record-seen');
+  const at = async (now, date) => { world.now = now; world.rows = buoys(date); return go(); }, afternoon = date => at(pacificHour(date, 15), date);
+  // The very first run has no call, no outcome and no mark: one in the morning finds nothing due, one in the evening saves its call.
+  const before = heads(); assert.deepEqual([await go(), heads()], [0, before]);
+  const first = {now: evening('2027-01-22'), rows: buoys('2027-01-22')}, other = job(t, first); assert.equal(await other.go(), 1);
+  assert.equal(git(other.origin, 'rev-parse', 'public-record-seen'), git(other.origin, 'rev-parse', 'public-record'));
+  first.now = pacificHour('2027-01-22', 15); await other.go(); assert.equal(JSON.parse(git(other.origin, 'show', 'public-record:summary.json')).days.scored, 1);
+  // January 22 has an outcome and no call.
+  await afternoon('2027-01-22'); assert.deepEqual(json('outcomes/2027-01-22.json').boats, []);
+  await at(evening('2027-01-23'), '2027-01-23'); await afternoon('2027-01-23'); assert.deepEqual(counts(), [1, 1, 4]);
+  // Nothing but the mark is gone: not a byte of the record changes, and last night's call, still without an outcome, counts too.
+  const saved = git(origin, 'rev-parse', 'public-record'); unmark(); await go();
+  assert.deepEqual([git(origin, 'rev-parse', 'public-record'), git(origin, 'rev-parse', 'public-record-seen')], [saved, saved]);
+  await at(evening('2027-01-24'), '2027-01-24'); unmark(); await afternoon('2027-01-24'); assert.deepEqual(counts(), [1, 2, 8]);
+  // The mark is gone and somebody adds a call for the morning that had none.
+  meddle('public-record', dir => writeFileSync(join(dir, 'calls/2027-01-22.json'), readFileSync(join(dir, 'calls/2027-01-23.json'), 'utf8').replaceAll('2027-01-23', '2027-01-22'))); unmark(); await go();
+  assert.deepEqual([files('public-record').filter(name => name.startsWith('late/')), counts()], [['late/2027-01-22.json'], [1, 2, 8]]);
+  // An honest call that never got its copy has no proof left either.
+  world.dies = true; await assert.rejects(at(evening('2027-01-25'), '2027-01-25'), /the run died/); world.dies = false; unmark(); await afternoon('2027-01-25');
+  assert.deepEqual([json('late/2027-01-25.json').date, counts()], ['2027-01-25', [2, 2, 8]]);
 });
 
 test('a record that is set back before its copy was made stops the run', async t => {

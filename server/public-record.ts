@@ -203,8 +203,9 @@ export function makeOutcome(date: string, now: number, buoys: {'46011': BuoyRow[
 export type State = 'scored' | 'waiting' | 'missing' | 'advisory' | 'advised' | 'unchecked' | 'unread' | 'late';
 export interface Morning {date: string; state: State; written_at: string | null; read_at: string | null; advisories: string[]; highest: Record<Key, number | null> | null; missing_minutes: Record<Key, number> | null; why: string | null; boats: (BoatCall & Score)[]}
 export interface Summary {schema_version: 1; from: string; made_at: string; days: Record<State, number>;
-  /** Of the mornings an advisory after the call left out, those on which the rules would have found a call wrong. */
-  advised: {wrong: number};
+  /** Of the mornings an advisory after the call left out: those with enough readings to judge, and of these the ones on which the rules
+   * would have found a call wrong. */
+  advised: {judged: number; wrong: number};
   within: {calls: number; wrong: Record<Key, number>}; above: {calls: number; wrong: number}; close: {calls: number}; mornings: Morning[]}
 
 /** Everything the page shows, from the archive alone. Counts cover every morning since the first; `mornings` holds the last 30, newest
@@ -214,19 +215,19 @@ export function summarize(from: string, now: number, calls: CallFile[], outcomes
   // A later start never hides a morning that is already in the archive.
   const first = [from, ...callOf.keys(), ...outcomeOf.keys()].sort()[0]!, last = here.hour >= LAST_HOUR ? here.date : shift(here.date, -1);
   const mornings: Morning[] = [];
-  let advisedWrong = 0;
+  const advised = {judged: 0, wrong: 0};
   for (let date = first; date <= last; date = shift(date, 1)) {
     const call = callOf.get(date), outcome = outcomeOf.get(date), rows = outcome ? converted(outcome) : [], top = (k: Key) => higher(...rows.filter(r => r.what === k).map(r => r.value));
     const look = outcome && secondLook(outcome);
     const state: State = !call ? 'late' : call.boats.every(b => b.said === 'no call: advisory') ? 'advisory' : call.boats.every(b => b.said === 'could not check') ? 'unchecked' : !outcome ? 'waiting' : look === 'advised' ? 'advised' : !outcome.complete ? 'missing' : look === 'unread' ? 'unread' : 'scored';
-    if (state === 'advised' && outcome!.complete && call!.boats.some(b => scoreBoat(b, rows).outcome === 'wrong')) advisedWrong++;
+    if (state === 'advised' && outcome!.complete) { advised.judged++; if (call!.boats.some(b => scoreBoat(b, rows).outcome === 'wrong')) advised.wrong++; }
     mornings.push({date, state, written_at: call?.written_at ?? null, read_at: outcome?.read_at ?? null, advisories: [...new Set([...(call?.alerts.listed ?? []), ...(outcome?.alerts?.listed ?? [])].filter(a => a.counts).map(a => a.event ?? 'NWS alert'))],
       highest: outcome ? {wind: top('wind'), gust: top('gust'), sea: top('sea')} : null, missing_minutes: outcome?.missing_minutes ?? null, why: outcome?.why ?? null,
       boats: (call?.boats ?? []).map((boat, i) => ({...boat, ...(outcome?.boats[i] ?? {outcome: 'not scored', over: []})}))});
   }
   const scored = mornings.filter(m => m.state === 'scored').flatMap(m => m.boats), within = scored.filter(b => b.said === 'within' || b.said === 'within-until'), above = scored.filter(b => b.said === 'above' || b.said === 'close-then-above');
   const wrong = (k: Key) => within.filter(b => b.over.some(o => o.what === k)).length, days = (state: State) => mornings.filter(m => m.state === state).length;
-  return {schema_version: 1, from: first, made_at: iso(now), days: {scored: days('scored'), waiting: days('waiting'), missing: days('missing'), advisory: days('advisory'), advised: days('advised'), unchecked: days('unchecked'), unread: days('unread'), late: days('late')}, advised: {wrong: advisedWrong},
+  return {schema_version: 1, from: first, made_at: iso(now), days: {scored: days('scored'), waiting: days('waiting'), missing: days('missing'), advisory: days('advisory'), advised: days('advised'), unchecked: days('unchecked'), unread: days('unread'), late: days('late')}, advised,
     within: {calls: within.length, wrong: {wind: wrong('wind'), gust: wrong('gust'), sea: wrong('sea')}}, above: {calls: above.length, wrong: above.filter(b => b.outcome === 'wrong').length},
     close: {calls: scored.filter(b => b.said === 'close').length}, mornings: mornings.slice(-30).reverse()};
 }
