@@ -28,7 +28,7 @@ export function api(account, token, fetcher = fetch) {
 }
 
 /** The approved test account: the SHA-256 of its id. The id itself is written down nowhere public. '' while none is approved. */
-export const APPROVED = '';
+export const APPROVED = 'aed9d0e31bb63d2c263f48f51bcb85ae0ad84851a5f16dfb373f86f139a937e2';
 export const fingerprint = account => createHash('sha256').update(String(account)).digest('hex');
 /** Throws unless this is the approved account. While none is approved it only looks, says what the account holds, and stops. */
 export async function approve(account, call, count, pin = APPROVED) {

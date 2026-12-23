@@ -171,7 +171,7 @@ test('only the approved account passes, and any other is refused before Cloudfla
   const never = async () => { throw Error('asked'); };
   await approve(ACCOUNT, never, never, fingerprint(ACCOUNT));
   await assert.rejects(approve('c'.repeat(32), never, never, fingerprint(ACCOUNT)), /isn't the approved test account/);
-  assert.match(APPROVED, /^(?:[0-9a-f]{64})?$/); assert.equal(fingerprint(ACCOUNT).length, 64);
+  assert.match(APPROVED, /^[0-9a-f]{64}$/); await assert.rejects(approve(ACCOUNT, never, never), /isn't the approved test account/); assert.equal(fingerprint(ACCOUNT).length, 64);
 });
 
 test('R2 is stopped at half of its free month, whichever of the three it is', async () => {
