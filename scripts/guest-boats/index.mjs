@@ -13,7 +13,7 @@ const area=id=>list+'near-'+id;
 
 const gear='https://morrobaylanding.com/services-sportfishing/';
 
-function page(title,body,assets,image,returnTo,label,about='See the boat, plan the day and check costs with the operator.'){
+function page(title,body,assets,image,returnTo,label,about='See the boat, plan the day and check costs with the operator.',guide=false){
   return html`<!doctype html><html lang="en"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
     <meta name="theme-color" content="#f5f7f2"><meta name="robots" content="noindex">
@@ -26,7 +26,7 @@ function page(title,body,assets,image,returnTo,label,about='See the boat, plan t
     <link rel="stylesheet" href="${assets.css}"><script type="module" src="${assets.js}"></script>
     </head><body><header><nav aria-label="Charter guide">
       <a href="${returnTo}">${icon('back',20)}<img alt="SkipperCast" width="30" height="30" src="/art/mark.svg">${label}</a>
-      <button id="share" hidden>${icon('link',18)} Share</button></nav></header>
+      <button id="share"${guide && html` aria-describedby="share-note"`} hidden>${icon('link',18)} Share${guide && '\u00a0guide'}</button></nav></header>
     <main>${body}</main><div role="status" id="status"></div></body></html>`;
 }
 
@@ -211,7 +211,9 @@ const landings={
   ],
 };
 const about='Find local charter contacts for your port, then check dates and costs with the operator.';
-function localCharters(p,assets){
+// Share on these pages is anonymous, and says so before anyone taps it.
+const shareNote=html`<p class="small" id="share-note">Share guide sends only this page, never a trip or date.</p>`;
+function localCharters(p,assets,targets){
   const image='/art/coasts/'+p.id+'.webp';
   const heading=p.name+' charters';
   return page(heading,html`<div class="browse local">
@@ -220,22 +222,29 @@ function localCharters(p,assets){
     <h1>${heading}</h1>
     <p>We don’t list individual ${p.name} boats. Start with a local contact below.</p>
     <p>Check your date with the operator. Confirm the check-in time, gear and full fare before you pay.</p>
+    ${shareNote}
     <div class="grid">${landings[p.id].map(([name,detail,url])=>{
       const u=new URL(url);
       if(u.protocol!=='https:'||u.username||u.password||u.port||u.search||u.hash)throw Error('Check landing page');
       return html`<a class="card" href="${url}" rel="noopener noreferrer" target="_blank"><div>
         <h2>${name}</h2><small>${detail}</small><p>${u.hostname.replace(/^www\./,'')}</p></div>${icon('open',18)}</a>`;
     })}</div>
+    <section class="card" id="trip" aria-labelledby="trip-invite" data-port="${p.id}" data-targets="${targets.get(p.id)}" hidden><div>
+      <h2 id="trip-invite">Inviting a friend?</h2>
+      <p><strong>${p.name} · <span id="trip-when"></span></strong></p>
+      <p>This is the departure you have open. To send it, open the trip and choose Share there. Your friend gets the same port, day, time, style and fish.</p>
+      <a class="all" href="/?place=${p.id}">Open trip to share ${icon('arrow',16)}</a></div></section>
     <a class="all" href="/boats/all">See charters in other ports ${icon('arrow',16)}</a>
-  </div>`,assets,image,back(p.id),p.name,about);
+  </div>`,assets,image,back(p.id),p.name,about,true);
 }
 function charterPorts(ports,assets,targets){
   return page('Charters by port',html`<div class="browse local"><p class="eyebrow">SkipperCast · Charter guide</p>
     <h1>Charters by port</h1>
     <p>Choose a port to find local charter contacts. We don’t list individual boats.</p>
+    ${shareNote}
     <div class="grid">${ports.map(p=>html`<a class="card" data-port="${p.id}"
       data-targets="${targets.get(p.id)}" href="${area(p.id)}"><div><h2>${p.name}</h2><small>${p.group} Coast</small></div>${icon('next',18)}</a>`)}</div>
-  </div>`,assets,'/art/coasts/'+ports[0].id+'.webp','/?view=places','Choose port',about);
+  </div>`,assets,'/art/coasts/'+ports[0].id+'.webp','/?view=places','Choose port',about,true);
 }
 
 function collection(boats,p,assets,targets){
@@ -269,12 +278,12 @@ async function addAssets(set,script){
 }
 
 export async function charterPages(ports,set,species=[]){
-  const assets=await addAssets(set,'charters');
+  const assets=await addAssets(set,'charters'),targets=targetsFor(ports,species);
   for(const p of ports){
     if(!landings[p.id]?.length)throw Error('Add a local contact for '+p.id);
-    set(area(p.id),'.html',String(localCharters(p,assets)));
+    set(area(p.id),'.html',String(localCharters(p,assets,targets)));
   }
-  set(list+'all','.html',String(charterPorts(ports,assets,targetsFor(ports,species))));
+  set(list+'all','.html',String(charterPorts(ports,assets,targets)));
 }
 
 export async function boatPages(ports,set,species=[]){
