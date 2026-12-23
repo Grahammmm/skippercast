@@ -20,7 +20,10 @@ Each day file holds three tables:
   rows agree; otherwise the first row stays as it is. An exact duplicate changes nothing.
 
 A record goes to the file of the UTC day of its ``ts``. Which vessels are
-written is the listener's decision; the store only stores.
+written is the listener's decision, with one exception: ``write`` keeps nothing of a
+boat on the do-not-collect list (``do_not_collect``), and writes nothing at all
+without that list. An unwatched vessel that sends a listed name or call sign is
+refused from then on, and what it sent before is deleted.
 
 Retention (``thresholds.retention``: ``raw_days``, ``discovery_days``,
 ``static_days``) works by age in whole days: a day's ``positions`` are kept until
@@ -49,6 +52,7 @@ import sqlite3
 from typing import Callable, Iterable, Iterator, Mapping
 
 from ...paths import repo_root
+from .. import do_not_collect
 from .sources.base import AisPosition, AisStatic, valid_mmsi
 from .sources.open_waters import OpenWatersPosition, OpenWatersSource
 
@@ -175,6 +179,7 @@ class AisStore:
         self.root = Path(root)
         self.raw_dir = self.root / "raw"
         self.validation_dir = self.root / "validation"
+        self._barred: set[int] = set()   # vessels that sent a listed name or call sign
 
     @classmethod
     def for_region(cls, region: str, var: Path | None = None) -> "AisStore":
@@ -220,6 +225,7 @@ class AisStore:
 
         A repeated static key is enriched in the same transaction, as described at ``_insert_sql``.
         """
+        positions, discovery, statics = self._collectable(positions, discovery, statics)
         by_day: dict[date, dict[str, list[tuple]]] = defaultdict(lambda: defaultdict(list))
         for table, records, kind in (("positions", positions, self._position_record),
                                      ("discovery", discovery, self._position_record),
@@ -238,6 +244,29 @@ class AisStore:
                     conn.executemany(_insert_sql(table, self._position_columns), rows)
                     setattr(counts, table, getattr(counts, table) + conn.total_changes - before)
         return counts
+
+    def _collectable(self, positions: Iterable, discovery: Iterable, statics: Iterable) -> tuple[list, list, list]:
+        """The records of boats that are not on the do-not-collect list; raises without the list."""
+        home = next((p for p in (self.root, *self.root.parents) if p.name == "ais"), self.root)   # <FLEET_VAR>/<region>/ais
+        listed = do_not_collect.current(home.parent.name, home.parent.parent)
+        given = (list(positions), list(discovery), list(statics))
+        if not listed:
+            return given
+        named = {s.mmsi for s in given[2] if isinstance(s, AisStatic) and s.mmsi not in self._barred
+                 and listed.refuses(cs=s.call_sign, names=[s.name])}
+        if named:
+            from .watch import WatchFileError, read_watch
+            try:   # a watched vessel is matched to another boat in the registry: a namesake, not this one
+                named -= read_watch(home / "watch.json", home.parent.name).watched
+            except WatchFileError:
+                pass
+            self._barred |= named
+            for day in self.days() if named else ():
+                with closing(self.connect(day)) as conn, conn:
+                    for table in TABLES:
+                        conn.executemany(f"DELETE FROM {table} WHERE mmsi = ?", [(m,) for m in named])
+        kept = [[r for r in rows if r.mmsi not in self._barred and not listed.refuses(mmsi=str(r.mmsi))] for rows in given]
+        return kept[0], kept[1], kept[2]
 
     def read_positions(self, start_ms: int, end_ms: int, mmsis: Iterable[int] | None = None,
                        table: str = "positions") -> Iterator[AisPosition]:

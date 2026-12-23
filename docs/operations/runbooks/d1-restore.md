@@ -64,6 +64,10 @@ Retention here is what the code does today, not a promise. "No automatic age-bas
 | `fleet_segment_labels` | Validation labels on a trip's time range; they survive reprocessing. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement: an admin deletes one label, or an agent import replaces that labeller's labels on a trip. | `server/fleet/admin/labels.ts` `deleteLabel`, `importAgentLabels` |
 | `fleet_ais_hours` | Listener counters per region and UTC hour. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement; rows are upserted per region and hour. | `server/fleet/activity.ts` `heartbeat` |
 | `fleet_trip_reports` | Catch-log pairing of trips with reports. | Not an age limit: removed when a pairing no longer holds, or when its trip is replaced. | `server/fleet/pairing.ts` `advisorPrune`, `landingPrune`; `server/fleet/activity.ts` `activity` |
+| `fleet_do_not_collect` | Hashes that recognise a boat its owner had erased. Private: a short number can be guessed from its hash. | Never deleted: it is what keeps the boat from being collected again. | `server/fleet/do-not-collect.ts` |
+| `fleet_erasures` | One line per erased boat: when, by whom, how many rows, never which boat. | No automatic age-based deletion found in current code; kept as the record of the erase. | `server/fleet/erase.ts` |
+| `fleet_erasure_jobs` | Deadline and receipt of each store outside D1; storage keys and post ids until the receipt. | The detail is cleared with the receipt; the row stays. | `server/fleet/erase.ts` `settle` |
+| `fleet_legal_holds` | Boats under a legal demand, with the reason. Private. | A released hold goes with its boat; a current one blocks the erase. | `server/fleet/erase.ts` `legalDemand` |
 | `d1_migrations` | Wrangler's migration history. | Not an application retention job: kept until a whole-database restore or a migration-history change. | Wrangler (`$W d1 migrations`) |
 <!-- d1-restore:inventory:end -->
 
@@ -226,6 +230,10 @@ UNION ALL SELECT 'fleet_aggregates' AS table_name, COUNT(*) AS row_count FROM fl
 UNION ALL SELECT 'fleet_segment_labels' AS table_name, COUNT(*) AS row_count FROM fleet_segment_labels
 UNION ALL SELECT 'fleet_ais_hours' AS table_name, COUNT(*) AS row_count FROM fleet_ais_hours
 UNION ALL SELECT 'fleet_trip_reports' AS table_name, COUNT(*) AS row_count FROM fleet_trip_reports
+UNION ALL SELECT 'fleet_do_not_collect' AS table_name, COUNT(*) AS row_count FROM fleet_do_not_collect
+UNION ALL SELECT 'fleet_erasures' AS table_name, COUNT(*) AS row_count FROM fleet_erasures
+UNION ALL SELECT 'fleet_erasure_jobs' AS table_name, COUNT(*) AS row_count FROM fleet_erasure_jobs
+UNION ALL SELECT 'fleet_legal_holds' AS table_name, COUNT(*) AS row_count FROM fleet_legal_holds
 UNION ALL SELECT 'd1_migrations' AS table_name, COUNT(*) AS row_count FROM d1_migrations;
 ```
 <!-- d1-restore:counts:end -->
@@ -291,6 +299,10 @@ DROP TABLE IF EXISTS fleet_aggregates;
 DROP TABLE IF EXISTS fleet_ais_hours;
 DROP TABLE IF EXISTS fleet_runs;
 DROP TABLE IF EXISTS fleet_reviews;
+DROP TABLE IF EXISTS fleet_do_not_collect;
+DROP TABLE IF EXISTS fleet_erasures;
+DROP TABLE IF EXISTS fleet_erasure_jobs;
+DROP TABLE IF EXISTS fleet_legal_holds;
 DROP TABLE IF EXISTS delivery_receipts;
 DROP TABLE IF EXISTS alert_events;
 DROP TABLE IF EXISTS subscriptions;
@@ -355,6 +367,7 @@ Complete these steps under isolation, including after Time Travel or undo. Use o
 1. Start from the recovered table counts before applying privacy changes. For Time Travel, verify the chosen point and migration history and record the isolated counts. If the old schema cannot support the current removal procedures, stop and obtain a reviewed way to apply them before continuing. Compare each restored table against trustworthy current state by owner, stable record identity, relationships and field values. An absent row, revoked permission, removed link, cleared field or change of owner needs a decision even if counts match. Reconcile later changes and requests up to the cutover. Reject ambiguous matches. Preserve later redactions and withdrawals.
 2. Reapply every confirmed removal in scope. For accounts use the full batch in `server/routes/account.ts` for `DELETE /api/privacy`, including dependent rows and the authentication statements. For individual removals follow the matching owner-scoped operations for trips and dependent alerts and receipts (`DELETE /api/trips`), private logs (`DELETE /api/catch-log/:id`), spots (`DELETE /api/spots/:id`), subscriptions (`DELETE /api/subscription`) and passkeys. Check for broken links against the independent record. For example, a delivery receipt whose alert is missing can survive the standard account batch. Resolve these exceptions individually. Revoke restored sessions and challenges. Do not reactivate old delivery permissions.
 3. Reapply chat, photo and [former texting removals](#former-texting-test-inventory), including [notices about minors](#a-notice-about-someone-under-18). Check message content, attached files, links, report text, captions, moderation copies, caches, exports and pending jobs. `forgetContact` can leave detached reports and posts. Verify other stores and recipients separately. D1 does not restore media objects or retract messages. Do not reconnect deleted media or retry past sends.
+   **Erased charter boats** come back with an old copy, and the list that recognises them does not. `fleet/do-not-collect.json` in the `ADVISOR_MEDIA` bucket and `<FLEET_VAR>/<REGION>/do-not-collect.json` on the box hold the list. Never restore or delete either together with D1. When the restored database is connected, the Worker compares the two before the first page, API answer, queue message or scheduled job that can show or send anything about a boat: it puts the missing entries back, erases those boats again and opens new jobs for the other stores. If it cannot read the copy, those pages answer 503. Afterwards check in the admin's *Erased boats* list that each one is there again and finishes. If the box itself is restored from a backup, run `python -m skippercast.fleet erase --region CA --all` there before its timers start.
 4. Apply the current retention rules in `server/trips.ts` and `server/advisor/retention.ts` under isolation. Do not start delivery jobs to trigger cleanup. Repeat bounded passes until there is no eligible backlog. Verify expired data and every affected record, relation and copy are absent or correctly redacted. Check for new requests again before opening.
 5. Reconcile the original counts with the reviewed changes by table. Save the resulting expected counts privately for Verify. Record only the window, aggregate actions and verification result in the incident. If any action or interval remains unverified, keep the target offline and escalate to the owner.
 

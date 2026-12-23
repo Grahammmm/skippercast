@@ -23,11 +23,14 @@
 //       (disagreeing statics; no resolver rule reads them and profiles never show
 //       them), and review.open of kind `mmsi`. Validated and applied by
 //       registry.ts exactly as POST /api/fleet/jobs/registry would.
-//   200 {ok, rows, changed, ops?}; 400 {error} (or {error, errors} for ops) with nothing written.
+//     Rows and operations about a boat on the do-not-collect list are dropped and counted as
+//     `refused` (do-not-collect.ts).
+//   200 {ok, rows, changed, ops?, refused?}; 400 {error} (or {error, errors} for ops) with nothing written.
 import {body} from '../http.ts';
 import {ClientError} from '../errors.ts';
 import {applyRegistry, MAX_OPS, MAX_PARAMS, REGION, RUN_ID, validateRegistry} from './registry.ts';
 import type {OpFailure, Validated} from './registry.ts';
+import {loadList, screenOps} from './do-not-collect.ts';
 
 export const MAX_WATCH_BYTES = 1024 * 1024;
 export const MAX_ROWS = 500;
@@ -144,11 +147,14 @@ export async function watchUpdate(db: D1Database, request: Request): Promise<Res
     if (typeof runId !== 'string' || !RUN_ID.test(runId)) throw new Invalid('invalid run_id');
     if (r !== undefined && !Array.isArray(r)) throw new Invalid('rows must be an array');
     if (o !== undefined && !Array.isArray(o)) throw new Invalid('ops must be an array');
-    const given = (r ?? []) as unknown[], ops = (o ?? []) as unknown[];
+    const given = (r ?? []) as unknown[], sent = (o ?? []) as unknown[];
     if (given.length > MAX_ROWS) return {status: 413, body: {error: `at most ${MAX_ROWS} rows per request`}};
-    if (ops.length > MAX_OPS) return {status: 413, body: {error: `at most ${MAX_OPS} operations per request`}};
-    if (!given.length && !ops.length) throw new Invalid('nothing to do');
-    const rows = given.map((x, i) => checkRow(x, i, region));
+    if (sent.length > MAX_OPS) return {status: 413, body: {error: `at most ${MAX_OPS} operations per request`}};
+    if (!given.length && !sent.length) throw new Invalid('nothing to do');
+    const checked = given.map((x, i) => checkRow(x, i, region)), list = await loadList(db), rows: Row[] = [];
+    for (const x of checked) if (!await list.refuses({vessel: x.vessel_id as string | null, mmsi: x.mmsi as string, cs: x.ais_call_sign as string | null,
+      names: x.vessel_id && x.status === 'watched' ? [] : [x.ais_name as string | null]})) rows.push(x);
+    const screened = await screenOps(db, sent, list), ops = screened.ops, refusedN = checked.length - rows.length + screened.refused;
     if (new Set(rows.map(x => x.mmsi)).size !== rows.length) throw new Invalid('rows: an MMSI appears twice');
 
     // References: every vessel in this region; a watched row never contradicts the registry's MMSIs.
@@ -202,7 +208,7 @@ export async function watchUpdate(db: D1Database, request: Request): Promise<Res
         .bind(...part.flatMap(x => cols.map(c => c === 'updated_at' ? now : x[c] ?? null))));
     }
     const results = statements.length ? await db.batch(statements) : [];
-    const out: Record<string, unknown> = {ok: true, rows: rows.length, changed: results.reduce((n, x) => n + Number(x.meta?.changes ?? 0), 0)};
+    const out: Record<string, unknown> = {ok: true, rows: rows.length, changed: results.reduce((n, x) => n + Number(x.meta?.changes ?? 0), 0), ...(refusedN ? {refused: refusedN} : {})};
     if (validated?.ok) {
       const applied = await applyRegistry(db, {region, runId, ops}, validated.rows, now);
       out.ops = {count: ops.length, changed: applied.changed, counts: applied.counts};

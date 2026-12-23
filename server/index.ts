@@ -5,6 +5,7 @@ import {watchdog, liveFeed, startHourlyCheck} from './watchdog.ts';
 import {scheduleTripChecks, consumeTripChecks, consumeDeadLetters, TRIP_DLQ} from './trip-queue.ts';
 import type {TripCheckMessage} from './trip-queue.ts';
 import {scheduledPrune} from './trips.ts';
+import {eraseCron, restoredGuard} from './fleet/erase.ts';
 import {recordCron, recordQueueBatch} from './analytics.ts';
 import {consumeAdvisor, consumeAdvisorDeadLetters, ADVISOR_QUEUE_NAME, ADVISOR_DLQ_NAME} from './advisor/consumer.ts';
 import {advisorCron} from './advisor/cron.ts';
@@ -27,6 +28,7 @@ async function scheduled(controller: ScheduledController, env: Env, ctx: Executi
   useBucket(env);
   const started = Date.now(), feed = liveFeed();
   const failed = (part: string) => (error: unknown) => { console.error(`Cron ${part} failed`, {reason: String((error as Error)?.message).slice(0, 200)}); return null; };
+  const erase = await eraseCron(env, started).then(() => true).catch(failed('fleet erase'));   // server/fleet/erase.ts: first, so no post or text names an erased boat after a restore
   const run = Promise.all([
     watchdog(env, started, feed).catch(failed('watchdog')),
     scheduledPrune(env),
@@ -36,7 +38,7 @@ async function scheduled(controller: ScheduledController, env: Env, ctx: Executi
   ]).then(([dog, prune, trips, advisor, hourly]) => {
     recordCron(env, {cron: controller?.cron || '', watchdog: dog?.action ?? 'error', trips: trips?.action ?? 'error', prune, advisor, ms: Date.now() - started,
       owners: trips?.owners, feed_age_minutes: dog?.age_minutes});
-    if (!dog || prune === 'failed' || !trips || trips.action === 'enqueue-failed' || advisor === 'error' || !hourly) {
+    if (!dog || prune === 'failed' || !trips || trips.action === 'enqueue-failed' || advisor === 'error' || !hourly || !erase) {
       throw Error('cron run failed');
     }
   });
@@ -49,6 +51,7 @@ async function scheduled(controller: ScheduledController, env: Env, ctx: Executi
 async function queue(batch: MessageBatch<TripCheckMessage | AdvisorMessage>, env: Env): Promise<void> {
   useBucket(env);
   const started = Date.now();
+  if (await restoredGuard(env, '/api/advisor', started)) throw Error('the do-not-collect list cannot be checked');   // the queue delivers it again
   if (batch.queue === ADVISOR_DLQ_NAME) {
     const dead = await consumeAdvisorDeadLetters(batch as MessageBatch<AdvisorMessage>, env, {channelFor});
     recordQueueBatch(env, batch.queue, 'dead', {messages: batch.messages.length, checked: dead.failed, delivered: dead.apologies}, Date.now() - started);

@@ -27,6 +27,7 @@ from skippercast.fleet.ais.sources.base import AisPosition, bbox_of, valid_mmsi
 from skippercast.fleet.ais.sources.marinecadastre import CorruptDay, DayNotPublished, MalformedFile, MarineCadastreSource
 from skippercast.fleet.ais.store import ais_root
 from skippercast.fleet.config import load_region
+from skippercast.fleet.do_not_collect import load as load_list
 
 MAX_DAYS = 7
 MAX_LABELS = 5
@@ -124,6 +125,9 @@ def main(argv=None, source=None, out=None) -> int:
     try:
         targets = _targets(args.targets)
         region = load_region(args.region)
+        listed = load_list(region.id)
+        if any(listed.refuses(mmsi=str(m)) for m in targets.values()):
+            raise ValueError("the owner of a target had the boat erased; take it out of --targets")
         port_ids = [p.strip() for p in args.ports.split(",") if p.strip()]
         if not port_ids:
             raise ValueError("--ports is empty")

@@ -14,6 +14,7 @@ import {securityHeaders} from './middleware/security-headers.ts';
 import {context} from './middleware/context.ts';
 import {canonical} from './middleware/canonical.ts';
 import {costCeiling} from './cost-ceiling.ts';
+import {restoredGuard} from './fleet/erase.ts';
 import {requireUser} from './middleware/auth.ts';
 import {onError} from './middleware/error.ts';
 import {feeds} from './routes/feeds.ts';
@@ -47,6 +48,8 @@ import type {AppEnv} from './env.ts';
 export const app = new Hono<AppEnv>({getPath: request => new URL(request.url).pathname});
 
 app.use('*', metrics, requestId, securityHeaders, context, costCeiling, canonical);
+// A database restored from before a boat was erased is put right before anything that can show the boat answers (fleet/erase.ts).
+app.use('*', async (c, next) => await restoredGuard(c.env, c.var.path) ?? await next());
 // '/feeds' and '/api' without a trailing slash are ordinary site paths.
 app.all('/feeds', serveAsset);
 app.all('/api', serveAsset);

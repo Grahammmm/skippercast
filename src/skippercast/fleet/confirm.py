@@ -39,6 +39,7 @@ import sqlite3
 import sys
 from typing import Any, Callable, Iterable, Mapping
 
+from .do_not_collect import load as load_list
 from .ingest import load_snapshot
 from .resolve import Snapshot
 from .runs import fleet_var, new_run_id
@@ -222,6 +223,8 @@ def add(region: str, sink: str, vessel_id: str, mmsi: str, method: str, confirme
     row = {"vessel_id": vessel_id, "mmsi": mmsi, "method": method, "confirmed_on": when.isoformat(),
            "evidence_ref": _text(EVIDENCE, evidence_ref, "invalid evidence reference"), "withdrawn_on": None}
     _held(held, vessel_id, mmsi)
+    if load_list(region, var).refuses(vessel=vessel_id, mmsi=mmsi):
+        raise ConfirmError(NOT_HELD)
 
     def change(entries: list[dict]) -> tuple[list[dict], int]:
         old = next((e for e in entries if (e["vessel_id"], e["mmsi"]) == (vessel_id, mmsi)), None)

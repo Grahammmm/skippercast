@@ -392,6 +392,7 @@ class ProcessorTests(unittest.TestCase):
                     mock.patch.object(process, 'load_region', return_value=region), \
                     mock.patch.object(process, 'Worker', return_value=worker), mock.patch.object(process, 'hooks', return_value={}), \
                     mock.patch.object(process, 'ais_root', return_value=self.root), mock.patch('builtins.print'), \
+                    mock.patch('skippercast.fleet.erase.run', return_value={}), \
                     mock.patch.object(process.time, 'time', return_value=self.now / 1000):
                 (self.root / 'state.sqlite').unlink(missing_ok=True)
                 self.assertEqual(process.main(['--region', 'CA', *argv]), 0)

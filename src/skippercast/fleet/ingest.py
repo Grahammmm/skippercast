@@ -48,6 +48,7 @@ from urllib.request import Request
 from . import ops, profile
 from .adapters import Candidate, Departure, Fact, Offering, RunContext, get
 from .adapters.base import offering_name_norm
+from .do_not_collect import load as load_list, screen
 from .enrich import ENRICHERS, IMPORTERS
 from .resolve import ORDER, ResolverConfig, Snapshot, fingerprint, op_sort_key, resolve
 from .runs import completed_step_counts
@@ -225,7 +226,7 @@ def discover(ctx: RunContext, sink, adapters: Mapping[str, Any] | None = None) -
     complete = not skipped_work and not any(r["status"] in INCOMPLETE_STATUSES for r in report.values())
     doc = {"at": ops.iso(ctx.clock(), "at"), "complete": complete, "bindings": report, "gaps": gaps}
     (ctx.run_dir / "discover.json").write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    return {"candidates": write_jsonl(ctx.run_dir / "candidates.jsonl", rows), "bindings": len(report), "failed": failed,
+    return {"candidates": write_jsonl(ctx.run_dir / "candidates.jsonl", screen(ctx.region.id, rows)), "bindings": len(report), "failed": failed,
             "gaps": len(gaps)}
 
 
@@ -242,7 +243,7 @@ def resolve_step(ctx: RunContext, sink, load: Loader = load_snapshot) -> dict:
             row = {"vessel_id": op["id"], "name": op["name"], "port_id": op.get("port_id", old.get("port_id")),
                    "website": op.get("website", old.get("website"))}
             vessels.append({**row, **({"place_id": places[op["id"]]} if op["id"] in places else {})})
-    return {"vessels": write_jsonl(ctx.run_dir / "resolved.jsonl", vessels), "created": len(result.created),
+    return {"vessels": write_jsonl(ctx.run_dir / "resolved.jsonl", screen(ctx.region.id, vessels)), "created": len(result.created),
             "reviews": len(result.reviews), "skipped": len(result.skipped)}
 
 
@@ -408,7 +409,11 @@ def ingest_profiles(ctx: RunContext, sink, profiles: Path | str, load: Loader = 
     vessels = {v["id"]: v for v in snapshot.vessels}
     refused, skipped, chosen = [], [], {}
     files = sorted(folder.glob("*.json"))
+    listed = load_list(ctx.region.id)
     for path in files:
+        if listed.mentions(path.stem) or listed.in_page(path.read_bytes()):
+            refused.append({"file": "(not named)", "errors": ["its owner had this boat erased; delete the file"]})
+            continue
         candidate, errors = _read_profile(path, ctx.region.id, vessels, hosts, now[:19] + "Z")
         if candidate is None:
             refused.append({"file": path.name, "errors": errors[:50]})
@@ -445,6 +450,7 @@ def ingest_profiles(ctx: RunContext, sink, profiles: Path | str, load: Loader = 
     out, info = profile_ops(snapshot, docs, ResolverConfig.from_region(ctx.region), now) if docs else ([], {"held": 0, "skipped": []})
     out = sorted(out + requests, key=op_sort_key)
     held = info["held"] + len(pending)
+    out = screen(ctx.region.id, out, ops=True)
     write_jsonl(ctx.run_dir / "profiles-ops.jsonl", out)
     result = sink.apply(out) if out else {"ops": 0, "changed": 0, "counts": {}}
     report = {"at": now, "dir": str(folder), "files": len(files), "ingested": sorted(ingested), "pending": pending,
@@ -475,12 +481,13 @@ def ingest(ctx: RunContext, sink, load: Loader = load_snapshot, profiles: Path |
         return ingest_profiles(ctx, sink, profiles, load)
     listings = _jsonl(ctx.run_dir / "candidates.jsonl")
     listing_complete = _complete_listings(ctx.run_dir, len(listings))
-    candidates = [candidate_from_dict(d) for d in [*listings, *_jsonl(ctx.run_dir / "imported.jsonl")]]
+    candidates = [candidate_from_dict(d) for d in screen(ctx.region.id, [*listings, *_jsonl(ctx.run_dir / "imported.jsonl")])]
     snapshot, now = load(sink, ctx.region.id), ops.iso(ctx.clock(), "now")
     out, info = build_ops(snapshot, candidates, _jsonl(ctx.run_dir / "facts.jsonl"),
                           ResolverConfig.from_region(ctx.region), now)
     (ctx.run_dir / "ingest-snapshot.json").write_text(
         json.dumps({"now": now, "snapshot": snapshot_to_dict(snapshot)}, sort_keys=True, ensure_ascii=False), encoding="utf-8")
+    out = screen(ctx.region.id, out, ops=True)
     write_jsonl(ctx.run_dir / "ingest-ops.jsonl", out)
     result = sink.apply(out) if out else {"ops": 0, "changed": 0, "counts": {}}
     db = getattr(sink, "db", None)

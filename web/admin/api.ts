@@ -275,6 +275,7 @@ export interface FleetFact {
 }
 /** GET /api/admin/fleet/vessels/:id (vessels.ts vesselDetail). */
 export interface FleetVesselDetail {
+  legal_demand?: {reason: string; held_at: string} | null;
   vessel: Record<string, unknown> & {id: string; region: string; slug: string; name: string; status: string; profile_status: string;
     map_display_consent: string; removal_requested_at: string | null; completeness: number | null; pinned: string[]};
   fields: Record<string, {value: unknown; pinned: FleetPin; fact_id: string | null}>;
@@ -302,6 +303,17 @@ export const getFleetVessels = (filters: FleetVesselQuery, cursor?: string | nul
   getFleet('vessels', {...filters, cursor});
 export const getFleetVessel = (id: string): Promise<FleetVesselDetail> => getFleet(`vessels/${encodeURIComponent(id)}`);
 export const editFleetVessel = (id: string, edit: FleetVesselEdit): Promise<FleetVesselDetail> => postFleet(`vessels/${encodeURIComponent(id)}`, edit);
+
+// Erase a boat, or hide it under a legal demand (server/fleet/erase.ts).
+export interface ErasePreview {name: string; total: number; rows: Record<string, number>; operator_too: boolean; same_boat: {id: string; name: string}[];
+  look_alikes: {id: string; name: string; region: string}[]; outside: {store: string; who: string; hours: number; what: string}[]}
+export interface FleetErasure {id: string; requested_at: string; rows: number; finished_at: string | null; owner_text: string | null;
+  stores: {store: string; who: string; what: string; due_at: string; done_at: string | null; removed: number | null; overdue: boolean; posts?: string[]}[]}
+export const getErasePreview = (id: string): Promise<ErasePreview> => getFleet(`vessels/${encodeURIComponent(id)}/erase`);
+export const eraseFleetVessel = (id: string, name: string): Promise<FleetErasure> => postFleet(`vessels/${encodeURIComponent(id)}/erase`, {confirm_name: name, cannot_be_undone: true});
+export const setLegalDemand = (id: string, change: {reason: string} | {release: true}): Promise<{owner_text?: string}> => postFleet(`vessels/${encodeURIComponent(id)}/legal-demand`, change);
+export const getFleetErasures = (): Promise<{erasures: FleetErasure[]}> => getFleet('erasures');
+export const postEraseReceipt = (id: string, store: string, removed: number): Promise<unknown> => postFleet(`erasures/${encodeURIComponent(id)}/receipt`, {store, removed});
 
 /** True when a vessel can appear on public pages (server/fleet/display.ts): active, listed and no removal request (Q15). */
 export const vesselIsPublic = (v: {status: string; profile_status: string; removal_requested_at: string | null}): boolean =>

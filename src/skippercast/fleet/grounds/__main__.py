@@ -30,6 +30,7 @@ from typing import Any, Callable
 from urllib.robotparser import RobotFileParser
 
 from ... import http
+from .. import do_not_collect
 from ..runs import fleet_var
 from . import counts, depth, match, zones
 
@@ -137,6 +138,7 @@ def run_counts(args: argparse.Namespace, get: Callable[[str], http.Response],
         return {"status": "refused", "reason": "robots.txt disallows the count pages"}
     registry = match.load_registry(json.loads(Path(args.registry).read_text(encoding="utf-8")))
     region_port = region_port or region_port_lookup(args.region)
+    listed = do_not_collect.load(args.region)
     results = counts.collect(dates, get, can_fetch)
     stem = f"{dates[0]}_{dates[-1]}"
     out = _private_dir(Path(args.out) if args.out else fleet_var() / args.region / "grounds" / "counts")
@@ -146,6 +148,7 @@ def run_counts(args: argparse.Namespace, get: Callable[[str], http.Response],
     reused = match.reused_names([row for result in results for row in result.rows] + others, region_port)
     rows = [row for result in results for row in result.rows if row.state in (None, args.region)]
     out_of_region = sum(len(result.rows) for result in results) - len(rows)
+    rows = [row for row in rows if not listed.refuses(names=[row.boat_name, row.boat])]
     pairs = [(row, match.match(row, registry, region_port=region_port, reused=reused)) for row in rows]
     wanted = sorted({row.boat_slug for row, found in pairs if found.reason == "no-boat-length" and row.boat_slug})
     lengths, pages = boat_lengths(wanted, get, can_fetch, out / "boat-pages.json", today or date.today())
@@ -203,7 +206,7 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
     store = base / "counts" / "boat-pages.json"
     pages = json.loads(store.read_text(encoding="utf-8")) if store.is_file() else {}
     lengths = {slug: page["length_ft"] for slug, page in pages.items() if page.get("length_ft") is not None}
-    stored = read_rows(files)
+    stored = do_not_collect.screen(args.region, read_rows(files))
     ranges = (zones.parse_ranges(json.loads(Path(args.reach_table).read_text(encoding="utf-8")))
               if args.reach_table else zones.TRIP_RANGE_NM)
     rules = depth.parse_rules(json.loads(Path(args.depth_rules).read_text(encoding="utf-8")), args.group)
@@ -320,6 +323,7 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--min-boats and --min-owners are at least 3 (HOLDS H8)")
         base = Path(args.out) if args.out else fleet_var() / args.region / "grounds"
         session = http.Session(cache=_private_dir(base / "http-cache"))
+        do_not_collect.guard(session.cache, args.region)
         summary = run_zones(args, session.get)
         print(json.dumps(summary, indent=2, sort_keys=True))
         return 0 if summary.get("status") == "ok" else 1
@@ -327,6 +331,7 @@ def main(argv: list[str] | None = None) -> int:
     cache = _private_dir(base / "http-cache")
     session = http.Session(extra_hosts=[counts.HOST], min_interval={counts.HOST: max(args.interval, 2.0)},
                            cache=cache)
+    do_not_collect.guard(session.cache, args.region)
     summary = run_counts(args, session.get)
     print(json.dumps(summary, indent=2, sort_keys=True))
     return 0 if summary.get("status") == "ok" else 1

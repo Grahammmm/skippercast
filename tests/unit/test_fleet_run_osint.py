@@ -176,7 +176,8 @@ class Harness:
         self.environ = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.tmp),
                         "SKIPPERCAST_FLEET_VAR": str(self.var), "CLAUDE_CODE_OAUTH_TOKEN": "test-token-not-real",
                         "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "oidc-request", "ACTIONS_ID_TOKEN_REQUEST_URL": "https://oidc.example/",
-                        "GITHUB_TOKEN": "gh-token", "GOOGLE_PLACES_API_KEY": "places"}
+                        "GITHUB_TOKEN": "gh-token", "GOOGLE_PLACES_API_KEY": "places",
+                        "SKIPPERCAST_DO_NOT_COLLECT": str(ROOT / "tests/fixtures/fleet/do-not-collect/empty.json")}
 
     def plan(self, **behaviour):
         (self.bin / "plan.json").write_text(json.dumps(behaviour))

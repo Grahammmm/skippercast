@@ -39,6 +39,9 @@
 //   GET  /api/admin/fleet/vessels/:id
 //   POST /api/admin/fleet/vessels/:id   {fields?, unpin?, removal_requested?}   admin facts, pinned
 //   POST /api/admin/fleet/vessels/:id/link-advisor   {boat_id, unlink?: true}
+//   GET, POST /api/admin/fleet/vessels/:id/erase   {confirm_name, cannot_be_undone: true}   fleet/erase.ts
+//   POST /api/admin/fleet/vessels/:id/legal-demand   {reason} | {release: true}
+//   GET  /api/admin/fleet/erasures; POST /api/admin/fleet/erasures/:id/receipt   {store, removed}
 //   GET  /api/admin/fleet/operators  ?region= &outreach_status= &consent_status=   fleet/admin/operators.ts (CF-32): never sends
 //   GET|POST /api/admin/fleet/operators/:id, GET|POST /api/admin/fleet/operators/:id/outreach, POST /api/admin/fleet/outreach/:id
 //   GET  /api/admin/fleet/coverage     ?region=   fleet/admin/coverage.ts (CF-35)
@@ -83,6 +86,7 @@ import {clickQuery, clickReport} from '../fleet/admin/clicks.ts';
 // CF-30: fleet reviews and vessels.
 import {listFleetReviews, decideFleetReview} from '../fleet/admin/reviews.ts';
 import {listVessels, vesselDetail, editVessel, linkAdvisor} from '../fleet/admin/vessels.ts';
+import {eraseVessel, legalDemand, listErasures, personReceipt, previewErase} from '../fleet/erase.ts';
 // CF-32: fleet operators, outreach drafts (never sent) and the lead score.
 import {listOperators, operatorDetail, editOperator, listOutreach, addOutreach, decideOutreach} from '../fleet/admin/operators.ts';
 // CF-35: coverage and AIS health.
@@ -318,6 +322,14 @@ export function adminRoutes(deps: AdminDeps = {}): Hono<AppEnv> {
     return detail ? json(detail) : NOT_FOUND();
   });
   admin.post('/api/admin/fleet/vessels/:id/link-advisor', async c => answer(await linkAdvisor(c.env.DB!, c.req.param('id'), await body(c.req.raw, 1024), stamp())));
+  admin.get('/api/admin/fleet/vessels/:id/erase', async c => {
+    const preview = await previewErase(c.env.DB!, c.req.param('id'));
+    return preview ? json(preview) : NOT_FOUND();
+  });
+  admin.post('/api/admin/fleet/vessels/:id/erase', async c => answer(await eraseVessel(c.env, c.req.param('id'), await body(c.req.raw, 1024), c.var.owner, stamp())));
+  admin.post('/api/admin/fleet/vessels/:id/legal-demand', async c => answer(await legalDemand(c.env.DB!, c.req.param('id'), await body(c.req.raw, 4096), c.var.owner, stamp())));
+  admin.get('/api/admin/fleet/erasures', async c => json(await listErasures(c.env.DB!, stamp())));
+  admin.post('/api/admin/fleet/erasures/:id/receipt', async c => answer(await personReceipt(c.env, c.req.param('id'), await body(c.req.raw, 1024), stamp())));
   admin.post('/api/admin/fleet/vessels/:id', async c => answer(await editVessel(c.env.DB!, c.req.param('id'), await body(c.req.raw, 16384), c.var.owner, stamp())));
 
   // ---- CF-32: fleet operators and outreach (FLEET_ENABLED gate in routes/fleet.ts) ----

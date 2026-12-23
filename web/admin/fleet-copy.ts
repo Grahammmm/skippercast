@@ -141,3 +141,30 @@ export const FLEET_COPY = {
   opened: 'Opened',
   noneRecorded: 'None recorded.',
 } as const;
+
+/** Erase a boat, or hide it under a legal demand (./fleet-erase.tsx). */
+export const ERASE_COPY = {
+  heading: 'Erase this boat',
+  erase: (name: string): string => `Erase ${name}…`,
+  will: (name: string, rows: number): string => `This erases ${name}: ${rows} database rows, and everything below. It can’t be undone.`,
+  sameBoat: (name: string): string => `The second record of the same boat, ${name}`,
+  operatorToo: 'Its operator, who has no other boat here',
+  lookAlike: (name: string, region: string): string => `Stays: ${name} (${region}) looks alike but is another record. Check it first.`,
+  copies: 'Backups keep a copy for up to 90 days. If one is restored, the boat is erased again before any page shows it. Our programs won’t collect the boat again.',
+  typeName: (name: string): string => `Type ${name} to confirm`,
+  eraseForGood: 'Erase for good',
+  cancel: 'Cancel',
+  demand: 'We got a legal demand: hide only',
+  demandReason: 'Which demand, and from when',
+  demandHelp: 'This hides the boat and keeps every record. It can’t be erased until you release the demand.',
+  hideOnly: 'Hide and keep the records',
+  held: (when: string): string => `Under a legal demand since ${when}. Hidden, not erased.`,
+  release: 'Release the demand',
+  ownerText: 'Text for the owner. Send it yourself; nothing is sent from here.',
+  listHeading: 'Erased boats',
+  line: (at: string, rows: number, finished: string): string => `${at}: ${rows} rows, ${finished ? `finished ${finished}` : 'not finished'}`,
+  done: (at: string, removed: number): string => `cleared ${at} (${removed})`,
+  due: (at: string, late: boolean): string => (late ? `late, was due ${at}` : `due ${at}`),
+  removed: (what: string): string => `How many removed: ${what}`,
+  confirmStore: 'It’s cleared',
+};

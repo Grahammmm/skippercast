@@ -460,6 +460,33 @@ processor state (last processed time per MMSI, open trips, run log).
 | Outreach | until an admin deletes it; no age limit. A vessel's removal request (`removal_requested` on the admin vessel edit) deletes, in the same D1 batch as the removal date, every `fleet_outreach` row of that vessel's operator whatever its kind, status or age, including the consent-change and outreach-status audit notes. That is outreach erasure only: the operator's current consent (status, scope, who/when, revoked time) and outreach status stay on `fleet_operators`, and it is not a consent revocation or a do-not-contact change. It is operator-wide: if the operator has other listed vessels their outreach goes too, while only the requested vessel is hidden and dated. Other operators' rows, and a vessel with no operator, are untouched. A repeat request clears notes added since; unhiding does not bring rows back |
 | Run directories, HTTP cache (Hermes) | 90 days |
 
+**Erasing a boat (K-17).** When an owner asks, an admin erases the boat with one action that asks twice
+(`server/fleet/erase.ts`). One D1 batch deletes every row about it, blanks run details and scores that name
+it, writes an audit line (when, who, how many rows, never which boat) and opens a job with a deadline for each
+store outside D1. The erase is finished when every job has its receipt. A second boat of the operator keeps
+its rows; the operator row goes only with its last boat. `tests/test_fleet_erase.mjs` reads the schema and
+fails for a new table with a boat, MMSI or operator column until `RULES` says what an erase does with it.
+
+| Store outside D1 | Cleared by | Within |
+| --- | --- | --- |
+| Photos, their copies and data exports in private storage | the Worker | 1 hour |
+| Saved public pages, site map | expire; a new page version is used at once | 1 hour |
+| On the box: raw positions, processor state, labelled trips, the long-term archive, run files, imports, profiles, page copies, the practice registry, daily counts, the private map, schedules | `python -m skippercast.fleet erase`, run by every `ais process` run | 1 hour |
+| Older daily feeds with report rows, in feed storage and on the `data` branch | a person, with `fleet erase --feeds DIR` | 24 hours |
+| Our own social posts about the boat | a person | 24 hours |
+| D1 history 30 days, exports made before an update 90 days, click statistics 92 days, server logs 7 days, chats in which someone named the boat 180 days | nobody can edit these; they expire | |
+
+**Do not collect.** `fleet_do_not_collect` holds hashes of the boat's ids, numbers and names. The Worker checks
+it on every job write, and every collector checks the box's copy before it stores or sends anything and stops
+without it (`src/skippercast/fleet/do_not_collect.py`; both sides share
+`tests/fixtures/fleet/do-not-collect/cases.json`). A new name or radio number beside a listed document number is
+refused and added. A name alone refuses a row unless the row has a document number or hull id of its own. The
+hashes are private: a nine-digit number can be guessed from its hash. A copy in private storage and the one on
+the box survive a D1 restore, and the Worker compares before any page that can show a boat answers.
+
+**Legal demand.** A separate action with its own reason hides the boat and erases nothing. The erase, a removal
+request and relisting are refused for it (and the erase for the operator's other boats) until an admin releases it.
+
 ## 6. Source adapters
 
 ```python
@@ -1053,6 +1080,8 @@ are chunked under D1's statement and bound-parameter limits.
 `GET /api/admin/fleet/vessels`, `GET|POST /api/admin/fleet/vessels/:id`
 (admin facts, pin, `status`, `profile_status`),
 `POST /api/admin/fleet/vessels/:id/link-advisor`;
+`GET|POST /api/admin/fleet/vessels/:id/erase`, `POST /api/admin/fleet/vessels/:id/legal-demand`,
+`GET /api/admin/fleet/erasures`, `POST /api/admin/fleet/erasures/:id/receipt` (section 5, Retention);
 `GET /api/admin/fleet/operators`, `POST /api/admin/fleet/operators/:id`,
 `GET|POST /api/admin/fleet/operators/:id/outreach`,
 `POST /api/admin/fleet/outreach/:id` (approve, discard, log as sent by owner);

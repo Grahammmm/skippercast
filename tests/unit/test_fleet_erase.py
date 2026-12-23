@@ -1,0 +1,457 @@
+"""A boat its owner had erased leaves every file on the box and no collector keeps it again.
+
+``fleet/erase.py`` and ``fleet/do_not_collect.py`` (design.md section 5, Retention). One made-up boat and a second
+boat of the same operator are written into every kind of file the collectors keep, under a temporary FLEET_VAR.
+"""
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import importlib.util
+import json
+from pathlib import Path
+import sqlite3
+from types import SimpleNamespace
+
+import pytest
+
+from skippercast import http
+from skippercast.fleet import agent, cli, confirm, do_not_collect as dnc, erase, ingest
+from skippercast.fleet.adapters import Candidate, RunContext
+from skippercast.fleet.ais import archive, process, validate
+from skippercast.fleet.ais.process import State, VesselRef
+from skippercast.fleet.ais.sources.base import AisPosition, AisStatic
+from skippercast.fleet.ais.store import AisStore
+from skippercast.fleet.config import load_region
+from skippercast.fleet.grounds import __main__ as grounds, counts as day_counts
+from skippercast.fleet.ops import id32
+from skippercast.fleet.runs import Run
+from skippercast.fleet.sinks import SqliteSink, WorkerSink
+from skippercast.pipeline import collect
+from tests._support import FIXTURES, ROOT
+
+T0 = 1_791_190_800_000   # 2026-10-05T09:00:00Z
+AT = "2026-10-05T09:00:00.000Z"
+OP = "operator-example-0001"
+A = {"id": id32("CA:uscg:9900001"), "slug": "sea-example", "name": "Sea Example", "norm": "SEAEXAMPLE", "doc": "9900001", "mmsi": 366999001, "cs": "WZZ9901"}
+B = {"id": id32("CA:uscg:9900002"), "slug": "sea-example-ii", "name": "Sea Example II", "norm": "SEAEXAMPLE2", "doc": "9900002", "mmsi": 366999002, "cs": "WZZ9902"}
+NEW_MMSI = 366999555
+SUBJECT = "subject-example-01"
+KEYS = {dnc.key(k, v): (k, SUBJECT) for k, v in {"vessel": A["id"], "doc": A["doc"], "mmsi": str(A["mmsi"]), "cs": A["cs"], "name": A["name"]}.items()}
+WORDS = [A["id"], A["doc"], str(A["mmsi"]), A["cs"], "Sea Example\"", "Sea Example<", "SEA EXAMPLE\"", "sea-example\"", "sea-example.", "sea-example-sh", "Sea Example (", "SEAEXAMPLE\""]
+
+
+class FakeWorker:
+    """The Worker's list, open jobs and receipts; records every call."""
+
+    def __init__(self, keys=KEYS, stores=()):
+        self.keys, self.stores, self.calls, self.receipts = {k: list(v) for k, v in keys.items()}, list(stores), [], []
+
+    def get(self, path, **params):
+        self.calls.append(("GET", path))
+        return {"schema_version": 1, "keys": self.keys, "open": [{"erasure_id": "e1", "store": s, "due_at": AT} for s in self.stores]}
+
+    def post(self, path, body):
+        self.calls.append(("POST", path))
+        if path == "do-not-collect":
+            self.keys.update(body["keys"])
+            return {"added": len(body["keys"])}
+        self.receipts += body["receipts"]
+        self.stores = [s for s in self.stores if s not in {r["store"] for r in body["receipts"]}]
+        return {"done": len(body["receipts"])}
+
+
+@pytest.fixture
+def box(tmp_path, monkeypatch):
+    var = tmp_path / "fleet"
+    monkeypatch.delenv(dnc.ENV)
+    monkeypatch.setenv("SKIPPERCAST_FLEET_VAR", str(var))
+    monkeypatch.setenv("SKIPPERCAST_FLEET_ARCHIVE", str(tmp_path / "archive"))
+    dnc.add("CA", {})   # an empty list: collecting is allowed
+    return var
+
+
+def fix(boat, k=0):
+    return AisPosition(boat["mmsi"], T0 + k * 60_000, 35.0, -121.0, 5.0, 90.0, None, None, "PositionReport", "aisstream", T0 + k * 60_000)
+
+
+def static(boat, mmsi=None, name=None, call_sign=None):
+    return AisStatic(mmsi or boat["mmsi"], T0, name or boat["name"].upper(), call_sign, None, 30, 5, 5, 2, 2, "B", "aisstream")
+
+
+def write_json(path, doc):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(r) + "\n" for r in doc) if path.suffix == ".jsonl" else json.dumps(doc), encoding="utf-8")
+
+
+def fill(var: Path, tmp: Path) -> None:
+    """At least one row of both boats in every file a collector keeps."""
+    ca, ais = var / "CA", var / "CA" / "ais"
+    for store in (AisStore(ais), AisStore(ais / "backfill")):
+        store.write([fix(b, k) for b in (A, B) for k in range(3)], [fix(b, 9) for b in (A, B)], [static(b) for b in (A, B)])
+    archive.archive(AisStore(ais).raw_dir, tmp / "archive" / "CA")
+    archive.archive(AisStore(ais / "backfill").raw_dir, tmp / "archive" / "CA-backfill")
+    write_json(ais / "backfill" / "days" / "2026-10-05.json", {"mmsis": [A["mmsi"], B["mmsi"]], "schema_version": 1})
+    write_json(ais / "watch.json", {"schema_version": 1, "region": "CA", "generated_at": AT, "watched": [A["mmsi"], B["mmsi"]]})
+    state = State(ais / "state.sqlite")
+    for n, b in enumerate((A, B)):
+        state.set_resume(b["mmsi"], "aisstream", T0)
+        state.db.execute("INSERT INTO events VALUES(?,?,?,?,?,?)", (f"event{n}", b["mmsi"], "aisstream", T0, "2026", json.dumps({"vessel_id": b["id"]})))
+        state.db.execute("INSERT INTO cells VALUES(?,?,?)", (f"cell{n}", "2026", "x"))
+    state.close()
+    write_json(ais / "validation" / "labels.json", {"region": "CA", "trips": [{"id": id32(b["slug"]), "vessel_id": b["id"], "mmsi": str(b["mmsi"])} for b in (A, B)]})
+    write_json(ais / "validation" / "report.json", {"trips": 2})
+    for b in (A, B):
+        validate._copy(ais / "validation" / f"{id32(b['slug'])}.sqlite", [fix(b)])
+    write_json(ais / "sheets" / f"{id32('sheet')}.json", {"trip_id": id32("sheet"), "minutes": [[AT, 5]]})
+    run = ca / "runs" / "20261005T090000Z-aaaaaa"
+    write_json(run / "candidates.jsonl", [{"source_id": "s", "name": b["name"], "keys": {"uscg_doc": b["doc"]}, "facts": []} for b in (A, B)])
+    write_json(run / "ingest-ops.jsonl", [{"op": "vessel.upsert", "id": b["id"], "name": b["name"]} for b in (A, B)])
+    write_json(run / "ingest-snapshot.json", {"now": AT, "snapshot": {"vessels": [{"id": b["id"], "slug": b["slug"], "name": b["name"]} for b in (A, B)]}})
+    for b in (A, B):
+        write_json(run / "profiles" / f"{b['id']}.json", {"vessel_id": b["id"], "name": b["name"]})
+    (run / "summaries").mkdir()
+    (run / "summaries" / "batch-001.md").write_text(f"- {A['name']}\n", encoding="utf-8")
+    (ca / "inputs").mkdir()
+    (ca / "inputs" / "boats.csv").write_text("name,uscg_doc\n" + "".join(f"{b['name']},{b['doc']}\n" for b in (A, B)), encoding="utf-8")
+    write_json(ca / "confirmations" / "worker.json", {"version": 1, "entries": [{"vessel_id": b["id"], "mmsi": str(b["mmsi"])} for b in (A, B)]})
+    (ca / "http-cache").mkdir()
+    (ca / "http-cache" / "page.body").write_text(f"<b>{A['name']}</b>", encoding="utf-8")
+    practice = var.with_name("fleet-staging")
+    (practice / "staging").mkdir(parents=True)
+    (practice / "CA").mkdir()
+    sink = SqliteSink(practice / "staging" / "CA.sqlite", "CA", "20261005T090000Z-aaaaaa")
+    sink.apply([vessel_op(A), vessel_op(B)])
+    sink.close()
+    rows = [{"date": "2026-10-04", "boat": b["name"] + " (SH)", "boat_name": b["name"], "boat_slug": b["slug"] + "-sh"} for b in (A, B)]
+    write_json(ca / "grounds" / "counts" / "counts-2026-10-04_2026-10-04.jsonl", rows)
+    write_json(ca / "grounds" / "counts" / "boat-pages.json", {b["slug"] + "-sh": {"length_ft": 40, "checked": "2026-10-04"} for b in (A, B)})
+    write_json(ca / "grounds" / "zones" / "zones-x-rcgl.json", {"zones": [{"fleet": {"boats": 3}}]})
+    evidence = ca / "schedule-evidence" / "evidence.sqlite3"
+    evidence.parent.mkdir()
+    db = sqlite3.connect(evidence)
+    db.executescript("CREATE TABLE schedule_observations(trip_id TEXT, revision INTEGER, boat_name TEXT, boat_page_url TEXT);"
+                     "CREATE TABLE schedule_current(trip_id TEXT, revision INTEGER); CREATE TABLE ais_assessments(trip_id TEXT, evidence_json TEXT)")
+    for b in (A, B):
+        db.execute("INSERT INTO schedule_observations VALUES(?,?,?,?)", ("t-" + b["slug"], 1, b["name"], f"https://example.com/boats/{b['slug']}.php"))
+        db.execute("INSERT INTO schedule_current VALUES(?,1)", ("t-" + b["slug"],))
+        db.execute("INSERT INTO ais_assessments VALUES(?,?)", ("t-" + b["slug"], "{}"))
+    db.commit()
+    db.close()
+
+
+def vessel_op(b, **extra):
+    return {"op": "vessel.upsert", "id": b["id"], "slug": b["slug"], "name": b["name"], "name_norm": b["norm"], "uscg_doc": b["doc"], "mmsi": str(b["mmsi"]),
+            "first_seen_at": AT, "last_seen_at": AT, **extra}
+
+
+def contents(folder: Path) -> dict[str, str]:
+    """Every file as text; a SQLite file as its rows, plus its raw bytes for pages a delete left behind."""
+    out = {}
+    for path in sorted(p for p in folder.rglob("*") if p.is_file() and p.name != "do-not-collect.json" and p.suffix != ".lock"):
+        if path.suffix in (".sqlite", ".sqlite3"):
+            db = sqlite3.connect(path)
+            rows = [json.dumps(r) for (t,) in db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall() for r in db.execute(f'SELECT * FROM "{t}"')]
+            db.close()
+            out[str(path)] = "\n".join(rows) + path.read_bytes().decode("latin-1")
+        elif not path.name.endswith(("-wal", "-shm")):
+            out[str(path)] = path.read_text(encoding="utf-8")
+    return out
+
+
+def holding(folder: Path, words=WORDS) -> list[str]:
+    return [f"{path}: {w}" for path, text in contents(folder).items() for w in words if w in text]
+
+
+def test_every_store_on_the_box_is_cleared_and_the_other_boat_stays(box, tmp_path):
+    fill(box, tmp_path)
+    before = contents(tmp_path)
+    assert len({h.split(": ")[0] for h in holding(tmp_path)}) >= 17
+    worker = FakeWorker(stores=erase.STORES)
+    done = erase.run("CA", worker, settle=0)
+    assert {s: r["remaining"] for s, r in done["stores"].items()} == dict.fromkeys(erase.STORES, 0), done
+    assert all(r["removed"] for r in done["stores"].values()) and done["receipts"] == 5
+    assert holding(tmp_path) == []
+    after = contents(tmp_path)
+    for path, text in before.items():
+        if str(B["mmsi"]) in text or B["id"] in text or "t-" + B["slug"] in text or B["doc"] in text:
+            assert path in after and any(w in after[path] for w in (str(B["mmsi"]), B["id"], "t-" + B["slug"], B["doc"])), path
+    ais = box / "CA" / "ais"
+    assert len(list(AisStore(ais).read_positions(0, T0 * 2))) == 3
+    assert not list((ais / "sheets").iterdir()) and not list((box / "CA" / "grounds" / "zones").iterdir()), "built from the boat too"
+    state = State(ais / "state.sqlite")
+    assert state.aggregate_rebuilds() == {"2026": "grid"}, "the season's cells are counted again without it"
+    state.close()
+    assert not any(A["name"] in json.dumps(c) for c in done["stores"].values())
+    assert (box / "CA" / "do-not-collect.json").stat().st_mode & 0o777 == 0o600
+    assert dnc.load("CA", box.with_name("fleet-staging")).keys, "practice runs obey the list too"
+    assert erase.run("CA", worker, settle=0) == {"listed": len(KEYS), "open": 0, "receipts": 0}
+
+
+@pytest.mark.parametrize("broken", sorted(erase.STORES))
+def test_a_crash_or_an_unreadable_store_gives_no_receipt_and_the_next_run_finishes(box, tmp_path, monkeypatch, broken):
+    fill(box, tmp_path)
+    worker, real = FakeWorker(stores=erase.STORES), erase.STORES[broken]
+
+    def fails(root, listed, dry):
+        real(root, listed, dry)
+        raise OSError("disk")
+    monkeypatch.setitem(erase.STORES, broken, fails)
+    assert erase.run("CA", worker, settle=0)["stores"][broken]["remaining"] is None
+    assert worker.stores == [broken]
+
+    def dies(root, listed, dry):
+        raise KeyboardInterrupt
+    monkeypatch.setitem(erase.STORES, broken, dies)
+    with pytest.raises(KeyboardInterrupt):
+        erase.run("CA", worker, settle=0)
+    monkeypatch.setitem(erase.STORES, broken, real)
+    erase.run("CA", worker, settle=0)
+    assert worker.stores == [] and holding(tmp_path) == []
+
+
+def test_a_missing_archive_disk_is_not_a_clean_archive(box, tmp_path):
+    worker = FakeWorker(stores=["box-archive"])
+    assert erase.run("CA", worker, settle=0)["stores"]["box-archive"]["remaining"] is None
+    assert worker.stores == ["box-archive"]
+
+
+def test_a_static_report_gives_away_a_number_the_list_lacks(box, tmp_path):
+    AisStore(box / "CA" / "ais").write([], [fix({"mmsi": NEW_MMSI})], [static(A, NEW_MMSI)])
+    erase.run("CA", FakeWorker(stores=["box-ais"]), settle=0)
+    assert holding(tmp_path, [str(NEW_MMSI)]) == []
+
+
+def test_the_two_copies_of_the_list_make_each_other_whole(box):
+    dnc.add("CA", KEYS)
+    worker = FakeWorker(keys={})   # the database was restored from before the erase
+    erase.run("CA", worker, settle=0)
+    assert {k: tuple(v) for k, v in worker.keys.items()} == KEYS
+    extra = {dnc.key("mmsi", str(NEW_MMSI)): ("mmsi", SUBJECT)}
+    erase.run("CA", FakeWorker(keys={**KEYS, **extra}), settle=0)
+    assert dnc.load("CA").keys == {**KEYS, **extra}
+
+
+def test_a_restored_box_is_cleared_with_no_job_open(box, tmp_path):
+    fill(box, tmp_path)
+    erase.run("CA", FakeWorker(), settle=0, everything=True)
+    assert holding(tmp_path) == []
+
+
+def test_feeds_are_cleared_in_a_copy(box, tmp_path, capsys):
+    dnc.add("CA", KEYS)
+    feeds = tmp_path / "feeds"
+    write_json(feeds / "history" / "2026-09-01.json", {"reports": [{"boat": b["name"], "id": b["slug"]} for b in (A, B)]})
+    assert erase.main(["--region", "CA", "--feeds", str(feeds)]) == 0
+    assert json.loads((feeds / "history" / "2026-09-01.json").read_text())["reports"] == [{"boat": B["name"], "id": B["slug"]}]
+    assert A["name"] not in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- each collector is fed the boat again
+
+@pytest.fixture
+def listed(box):
+    dnc.add("CA", KEYS)
+    return box
+
+
+def test_no_list_no_collecting(box, tmp_path):
+    (box / "CA" / "do-not-collect.json").unlink()
+    ais = AisStore(box / "CA" / "ais")
+    for write in (lambda: ais.write([fix(B)]), lambda: dnc.screen("CA", [{}]), lambda: cli.run_step("discover", "CA"), dnc.load_any,
+                  lambda: process.Worker("https://example.com", token_source=lambda: "t").post("watch", {"region": "CA", "rows": [{}]})):
+        with pytest.raises(dnc.DoNotCollectError):
+            write()
+    (box / "CA" / "do-not-collect.json").write_text("{", encoding="utf-8")
+    with pytest.raises(dnc.DoNotCollectError):
+        ais.write([fix(B)])
+    assert not ais.raw_dir.exists()
+
+
+def test_the_ais_store_keeps_nothing_under_any_number(listed):
+    store = AisStore(listed / "CA" / "ais")
+    unnamed = {"mmsi": NEW_MMSI}
+    store.write([], [fix(unnamed, 1)])   # heard before it said its name
+    store.write([fix(A), fix(B)], [fix(A, 2), fix(unnamed, 2)], [static(A), static(B), static(A, NEW_MMSI), static(B, 366999777, "OTHER", A["cs"])])
+    store.write([], [fix(unnamed, 3), fix({"mmsi": 366999777}, 3)])
+    kept = [*store.read_positions(0, T0 * 2), *store.read_positions(0, T0 * 2, table="discovery"), *store.read_statics(0, T0 * 2)]
+    assert {r.mmsi for r in kept} == {B["mmsi"]}
+
+
+def test_a_watched_namesake_is_another_boat(listed):
+    store = AisStore(listed / "CA" / "ais")
+    write_json(store.root / "watch.json", {"schema_version": 1, "region": "CA", "generated_at": AT, "watched": [366999888]})
+    store.write([fix({"mmsi": 366999888})], [], [static(A, 366999888)])
+    assert len(list(store.read_positions(0, T0 * 2))) == 1
+
+
+class Discovery:
+    kind = "discover"
+
+    def __init__(self, found):
+        self.found = found
+
+    def discover(self, binding, ctx):
+        return self.found
+
+
+def test_a_registry_run_keeps_neither_the_boat_nor_its_new_name(listed):
+    region, run = load_region("CA"), Run("CA")
+    ctx = RunContext(region=region, net=None, run_dir=run.dir, clock=lambda: AT)
+    binding = next(b for b in region.enabled_sources() if b.adapter not in ingest.NOT_DISCOVERY)
+    found = [Candidate(binding.id, A["name"]), Candidate(binding.id, "Quiet Harbor", keys={"uscg_doc": A["doc"], "mmsi": str(NEW_MMSI)}),
+             Candidate(binding.id, B["name"], keys={"uscg_doc": B["doc"]})]
+    ingest.discover(ctx, None, {b.adapter: Discovery(found if b is binding else []) for b in region.enabled_sources()})
+    rows = [json.loads(x) for x in (run.dir / "candidates.jsonl").read_text().splitlines()]
+    assert {r["name"] for r in rows} == {B["name"]}
+    assert dnc.load("CA").refuses(mmsi=str(NEW_MMSI)) and dnc.load("CA").refuses(names=["Quiet Harbor"]), "the new name and number are listed now"
+    sink = SqliteSink(listed / "practice.sqlite", "CA", run.id)
+    fact = {"op": "fact.upsert", "vessel_id": A["id"], "field": "length_ft", "value_json": 40, "source_id": "osint", "source_url": "https://example.com/x",
+            "method": "page", "confidence": 1, "rights": "facts-only", "retrieved_at": AT}
+    sink.apply([vessel_op(A), fact, vessel_op(B), {"op": "run.record", "step": "ingest", "sink": "staging", "started_at": AT, "status": "ok", "counts_json": {"renamed": [A["name"]]}, "error": None}])
+    assert [r[0] for r in sink.db.execute("SELECT id FROM fleet_vessels")] == [B["id"]]
+    assert sink.db.execute("SELECT count(*) FROM fleet_vessel_facts").fetchone()[0] == 0
+    assert A["name"] not in str(sink.db.execute("SELECT * FROM fleet_runs").fetchall())
+    sink.close()
+
+
+def test_nothing_about_the_boat_is_sent(listed):
+    sent = []
+
+    class Reply:
+        def __enter__(self): return self
+        def __exit__(self, *_): return False
+        def read(self, *_): return b"{}"
+
+    def opener(request, timeout=0):
+        sent.append(request.data.decode())
+        return Reply()
+    WorkerSink("https://example.com", "CA", "20261005T090000Z-aaaaaa", lambda: 1, opener=opener, token_source=lambda: "t").apply([vessel_op(A), vessel_op(B)])
+    worker = process.Worker("https://example.com", opener=opener, token_source=lambda: "t")
+    worker.post("watch", {"region": "CA", "run_id": "r", "rows": [{"mmsi": str(b["mmsi"]), "vessel_id": b["id"]} for b in (A, B)], "ops": []})
+    trips = [{"id": "trip-" + b["slug"], "mmsi": str(b["mmsi"]), "vessel_id": b["id"]} for b in (A, B)]
+    worker.post("activity", {"region": "CA", "source": "aisstream", "replace": [{"mmsi": str(b["mmsi"])} for b in (A, B)], "trips": trips,
+                             "segments": [{"trip_id": t["id"]} for t in trips], "events": [{"trip_id": t["id"]} for t in trips]})
+    assert len(sent) == 3
+    for body in sent:
+        assert str(B["mmsi"]) in body and not any(w in body for w in WORDS) and '"trip-sea-example"' not in body
+    assert process.collectable("CA", {b["mmsi"]: VesselRef(b["id"], None, None) for b in (A, B)}).keys() == {B["mmsi"]}
+
+
+def test_a_profile_by_hand_a_plan_and_a_confirmation_are_refused(listed, tmp_path):
+    region, run = load_region("CA"), Run("CA")
+    ctx = RunContext(region=region, net=None, run_dir=run.dir, clock=lambda: AT)
+    folder = tmp_path / "profiles"
+    write_json(folder / f"{A['id']}.json", {"vessel_id": A["id"]})
+    write_json(folder / "note.json", {"boat": {"name": A["name"]}})
+    snapshot = ingest.Snapshot([{"id": b["id"], "name": b["name"], "uscg_doc": b["doc"], "status": "active"} for b in (A, B)], [], [], frozenset(), [])
+    counts = ingest.ingest_profiles(ctx, None, folder, load=lambda *_: snapshot, off_limits=())
+    assert counts["refused"] == 2
+    agent.plan_agent(ctx, None, load=lambda *_: snapshot)
+    assert holding(run.dir) == []
+    with pytest.raises(confirm.ConfirmError):
+        confirm.add("CA", "worker", A["id"], str(A["mmsi"]), confirm.METHODS[0], "2026-10-01", "ref", lambda: {A["id"]: str(A["mmsi"])})
+    assert not (listed / "CA" / "confirmations" / "worker.json").exists()
+
+
+def test_count_pages_and_page_copies_leave_it_out(listed, monkeypatch):
+    day = [day_counts.BoatDay("2026-10-04", "Example", b["name"] + " (SH)", b["name"], b["slug"], None, None, None, None, 5, "Full Day") for b in (A, B)]
+    monkeypatch.setattr(grounds.counts, "collect", lambda *_: [SimpleNamespace(date="2026-10-04", status="ok", rows=day, from_cache=False, error=None)])
+    monkeypatch.setattr(grounds, "robots_policy", lambda get: lambda url: True)
+    monkeypatch.setattr(grounds, "boat_lengths", lambda *_: ({}, {}))
+    registry = listed / "registry.json"
+    write_json(registry, {"snapshot": {"vessels": [], "operators": [], "reviews": [], "facts": [], "advisor_slugs": []}})
+    monkeypatch.setattr(grounds.match, "load_registry", lambda doc: [])
+    grounds.run_counts(argparse.Namespace(start="2026-10-04", end="2026-10-04", registry=str(registry), region="CA", out=None), None, region_port=lambda c: None)
+    rows = (listed / "CA" / "grounds" / "counts" / "counts-2026-10-04_2026-10-04.jsonl").read_text()
+    assert B["name"] in rows and A["name"] + " (SH)" not in rows
+
+    cache = dnc.guard(http.HTTPCache(listed / "CA" / "http-cache"), "CA")
+    headers = http.Headers([("ETag", "x")])
+    for n, page in enumerate((f"<li><a href='/boats/{A['slug']}.php'>Boat</a>", f"<td>{A['name']}</td>", f"<p>Come aboard the {A['name']} for a full day of fishing</p>", f"<td>{B['name']}</td>")):
+        cache.store(f"https://example.com/{n}", page.encode(), headers)
+    assert [cache.lookup(f"https://example.com/{n}") is not None for n in range(4)] == [False, False, False, True]
+
+
+def script(name):
+    spec = importlib.util.spec_from_file_location("erase_test_" + name, ROOT / "scripts" / "fleet" / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_schedule_collector_reads_neither_its_card_nor_its_page(listed, monkeypatch):
+    se = script("schedule_evidence")
+    index = "https://schedule.example.test/fleet.php"
+    binding = SimpleNamespace(id="synthetic", adapter="landing-pages", rights="facts-only", params={"url": index, "template": "t", "landing": "x"})
+    region = SimpleNamespace(id="CA", timezone="America/Los_Angeles", landings=[], ports=[], enabled_sources=lambda: [binding])
+    fetched = []
+
+    class Page:
+        def __init__(self, *_): self.times = {}
+        def fetch(self, url): return url, None
+
+        def boat(self, card, fleet_url):
+            fetched.append(card["name"])
+            pages[0].pages_reviewed += 1
+            return SimpleNamespace(departures=[], name=card["name"])
+    pages, session = [], se.CachedPageSession
+    monkeypatch.setattr(se, "CachedPageSession", lambda *a: pages.append(session(*a)) or pages[0])
+    monkeypatch.setattr(se, "_Page", Page)
+    monkeypatch.setattr(se, "fleet_entries", lambda *_: [{"name": b["name"], "link": f"https://schedule.example.test/boats/{b['slug']}.php"} for b in (A, B)]
+                        + [{"name": "Boat of the day", "link": f"https://schedule.example.test/boats/{A['slug']}.php"}])
+    monkeypatch.setattr(se.FleetSession, "for_region", lambda *_, **__: SimpleNamespace(skips=[]))
+    monkeypatch.setattr(se, "teck_client", lambda ctx: SimpleNamespace(get=lambda *_, **__: b"", requests=[]))
+    path = listed / "CA" / "schedule-evidence" / "evidence.sqlite3"
+    assert se.collect_run(region, path, listed, now=datetime(2026, 10, 12, 3, tzinfo=timezone.utc))["status"] == "ok"
+    db = sqlite3.connect(path)
+    assert [r[0] for r in db.execute("SELECT boat_name FROM source_pages")] == [B["name"]] and fetched == [B["name"]]
+    # A card kept from before the erase is not read either.
+    db.execute("INSERT INTO source_pages(source_id,page_url,boat_name,listing_order,last_listed_at) VALUES('synthetic','https://schedule.example.test/x',?,9,?)", (A["name"], AT))
+    db.commit()
+    db.close()
+    se.collect_run(region, path, listed, now=datetime(2026, 10, 12, 6, tzinfo=timezone.utc))
+    assert A["name"] not in fetched
+
+
+def test_the_agent_runner_and_the_by_hand_ais_check_leave_it_out(listed, tmp_path):
+    osint, nais = script("run_osint"), script("nais_presence")
+    run = Run("CA")
+    docs = agent.manifests("CA", run.id, run.dir, AT, [({"id": b["id"], "name": b["name"]}, []) for b in (A, B)])
+    path = run.dir / "manifests" / "batch-001.json"
+    write_json(path, docs[0])
+    assert [b["vessel_id"] for b in osint.load_manifest(path, "CA", run.id, run.dir)["boats"]] == [B["id"]]
+    assert A["id"] not in path.read_text(), "the session reads the file"
+    page = listed / "CA" / "http-cache" / "agent" / "page.html"
+    page.parent.mkdir(parents=True)
+    page.write_text(f"<h1>{A['name']}</h1>", encoding="utf-8")
+    osint.forget_listed("CA", run.dir)
+    assert not page.exists()
+    targets = tmp_path / "targets.json"
+    write_json(targets, {"A": A["mmsi"]})
+    with pytest.raises(SystemExit):
+        nais.main(["--region", "CA", "--from", "2026-10-01", "--to", "2026-10-01", "--targets", str(targets)])
+
+
+def test_the_daily_feed_drops_it_from_new_and_replayed_days(listed, box):
+    def sources():
+        return {f"catches-{d}": {"id": f"catches-{d}", "kind": "charter-reports", "status": "ok", "data": {"reports": [{"boat": b["name"]} for b in (A, B)]}} for d in ("new", "old")}
+    found = sources()
+    collect._without_listed_boats(found)
+    assert all(s["data"]["reports"] == [{"boat": B["name"]}] for s in found.values())
+    (box / "CA" / "do-not-collect.json").unlink()
+    found = sources()
+    collect._without_listed_boats(found)
+    assert all(s["data"] is None and s["status"] == "failed" for s in found.values())
+
+
+def test_the_worker_and_the_collectors_decide_alike():
+    cases = json.loads((FIXTURES / "fleet" / "do-not-collect" / "cases.json").read_text(encoding="utf-8"))
+    listed = dnc.DoNotCollect(cases["keys"])
+    for kind, value, key in cases["hashes"]:
+        assert dnc.key(kind, value) == key, (kind, value)
+    for case in cases["cases"]:
+        assert listed.refuses(**case["who"]) == case["refused"], case["why"]
+        listed.learned.clear()
+    for case in cases["mentions"]:
+        assert listed.mentions(case["value"]) == case["listed"], case["why"]

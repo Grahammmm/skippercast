@@ -81,6 +81,7 @@ if str(ROOT / "src") not in sys.path:
 
 from skippercast import http, validate  # noqa: E402
 from skippercast.fleet import profile  # noqa: E402
+from skippercast.fleet.do_not_collect import load as load_list, screen  # noqa: E402
 from skippercast.fleet.runs import RUN_ID, fleet_var  # noqa: E402
 
 CLAUDE_CODE_VERSION = "2.1.289"  # npm @anthropic-ai/claude-code; flags below verified against this version
@@ -302,6 +303,10 @@ def load_manifest(path: Path, region: str, run_id: str, run_dir: Path) -> dict:
         problems.append("no boats or invalid vessel_id")
     if problems:
         raise ValueError("; ".join(problems))
+    kept = screen(region, boats)   # type: ignore[arg-type]
+    if len(kept) != len(boats):   # type: ignore[arg-type]
+        doc = {**doc, "boats": kept}   # an owner had a boat erased since the plan; the session reads this file
+        path.write_text(json.dumps(doc, indent=2, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8")
     return doc
 
 
@@ -522,6 +527,15 @@ def run_batch(path: Path, doc: dict, ctx: dict, state: State) -> str | None:
     return status
 
 
+def forget_listed(region: str, run_dir: Path) -> None:
+    """Delete a page, profile or summary of this run that names a boat on the do-not-collect list."""
+    listed = load_list(region)
+    for folder in (run_dir / "profiles", run_dir / "summaries", run_dir.parents[1] / "http-cache" / "agent") if listed else ():
+        for path in folder.rglob("*") if folder.is_dir() else ():
+            if path.is_file() and (listed.mentions(path.stem) or listed.in_page(path.read_bytes())):
+                path.unlink()
+
+
 def run(region: str, run_id: str, *, claude: str = "claude", parallel: int = DEFAULT_PARALLEL,
         max_batches: int | None = None, timeout_min: float = DEFAULT_TIMEOUT_MIN, max_turns: int = DEFAULT_MAX_TURNS,
         deadline_min: float = DEFAULT_DEADLINE_MIN, auth_file: Path = DEFAULT_AUTH_FILE,
@@ -558,6 +572,9 @@ def run(region: str, run_id: str, *, claude: str = "claude", parallel: int = DEF
         except (OSError, ValueError, KeyError) as error:
             state.update(path.stem, status="failed", error=f"invalid manifest: {error}"[:300], finished_at=now())
             continue
+        if not doc["boats"]:
+            state.update(path.stem, status="done", boats=0, profiles=0, missing=[], finished_at=now())
+            continue
         if state.batches.get(path.stem, {}).get("status") == "done":
             # Older runners marked a batch done on file presence alone (or with files missing).
             missing = missing_boats(doc, run_dir, ctx["hosts"])
@@ -583,6 +600,7 @@ def run(region: str, run_id: str, *, claude: str = "claude", parallel: int = DEF
                 results = [future.result() for future in futures]
             unstarted |= {item[0].stem for item, result in zip(todo, results) if result is None}
             todo = [item for item, result in zip(todo, results) if result == "failed"]
+    forget_listed(region, run_dir)
     statuses = {p.stem: state.batches.get(p.stem, {}).get("status") for p in manifests}
     values = list(statuses.values())
     stopped = ctx["live"].reason or ("deadline" if ctx["deadline_hit"].is_set() else None)

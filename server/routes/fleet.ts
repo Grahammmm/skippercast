@@ -16,6 +16,8 @@
 //   GET /api/fleet/jobs/snapshot, POST /api/fleet/jobs/registry   CF-11 (server/fleet/jobs.ts)
 //   POST /api/fleet/jobs/activity, /heartbeat, GET /health         CF-45 (server/fleet/activity.ts)
 //   GET|POST /api/fleet/jobs/watch                                  CF-46 (server/fleet/watch.ts)
+//   GET|POST /api/fleet/jobs/do-not-collect                         the list every collector checks (server/fleet/do-not-collect.ts)
+//   POST /api/fleet/jobs/erasures                                   the box's erase receipts (server/fleet/erase.ts)
 //   GET /api/fleet/jobs/labels                                      CF-48 (server/fleet/admin/labels.ts labelledTrips)
 //   POST /api/fleet/jobs/labels                                     N7: an agent's proposed labels (labels.ts importAgentLabels)
 //   POST /api/fleet/jobs/labels/approve                             a second agent approves them (labels.ts approveAgentLabels)
@@ -42,6 +44,8 @@ import {rateLimit} from '../middleware/rate-limit.ts';
 import {fleetGo} from '../fleet/go.ts';
 import {activity, health, heartbeat} from '../fleet/activity.ts';
 import {watchList, watchUpdate} from '../fleet/watch.ts';
+import {addForJobs, listForJobs} from '../fleet/do-not-collect.ts';
+import {boxReceipts} from '../fleet/erase.ts';
 import {labelledTrips, importAgentLabels, approveAgentLabels} from '../fleet/admin/labels.ts';   // CF-48, N7
 import {decideAgentFleetReview, listAgentFleetReviews} from '../fleet/admin/reviews.ts';   // #3879
 import {ClientError} from '../errors.ts';
@@ -168,6 +172,21 @@ fleetRouter.get('/api/fleet/jobs/watch', async c => {
 fleetRouter.post('/api/fleet/jobs/watch', async c => {
   if (!c.env.DB) return UNAVAILABLE();
   const result = await watchUpdate(c.env.DB, c.req.raw);
+  return json(result.body, result.status);
+});
+fleetRouter.get('/api/fleet/jobs/do-not-collect', async c => {
+  if (!c.env.DB) return UNAVAILABLE();
+  const result = await listForJobs(c.env.DB);
+  return json(result.body, result.status);
+});
+fleetRouter.post('/api/fleet/jobs/do-not-collect', async c => {
+  if (!c.env.DB) return UNAVAILABLE();
+  const result = await addForJobs(c.env, c.req.raw);
+  return json(result.body, result.status);
+});
+fleetRouter.post('/api/fleet/jobs/erasures', async c => {
+  if (!c.env.DB) return UNAVAILABLE();
+  const result = await boxReceipts(c.env, c.req.raw, new Date().toISOString());
   return json(result.body, result.status);
 });
 fleetRouter.get('/api/fleet/jobs/labels', async c => {   // CF-48
