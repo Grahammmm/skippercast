@@ -19,7 +19,7 @@ import {readableDate} from '../dates.ts';
 import {weekendDigest, toText} from '../digest.ts';
 import {language, t, type Language, type StringId} from '../i18n.ts';
 import {loadRegs, regsData, type RulesRegion} from '../regs.ts';
-import {planRuleLine, ruleSpecies} from './PlanRules.tsx';
+import {planRuleLine, ruleSpecies, type PlanRuleLine} from './PlanRules.tsx';
 import {RuleReason} from './RuleReason.tsx';
 import type {BriefAlertSeed} from '../brief-alerts.ts';
 import {briefAlertPrefill} from './brief-alert-prefill.ts';
@@ -133,9 +133,11 @@ function SavedTripRules({trip, rules, lang, now}: {trip: SavedTrip; rules: Exclu
   // GET /api/trips is account-wide. Never apply this sheet's registry to a trip in another region.
   const other = trip.region && trip.region !== rules.region.id ? {id: trip.region} : null;
   const region: RulesRegion = other ?? rules.region;
-  const date = readableDate(trip.date, lang, region.timezone ?? DEFAULT_ZONE);
+  // An overnight trip fishes on two days: the stricter one is shown, a closed day before one that is not confirmed.
+  const rank = (line: PlanRuleLine) => line.kind === 'closed' ? 0 : line.kind === 'check' ? 1 : line.status === 'open' ? 3 : 2;
   return <>{[...new Set(tripTargets(trip).flatMap(ruleSpecies))].map(id => {
-    const line = planRuleLine(other ? null : rules.data, id, trip.date, region, now, lang);
+    const [{day, line}] = [...new Set([trip.date, lastDay(trip)])].map(day => ({day, line: planRuleLine(other ? null : rules.data, id, day, region, now, lang)})).sort((a, b) => rank(a.line) - rank(b.line)) as [{day: string; line: PlanRuleLine}];
+    const date = readableDate(day, lang, region.timezone ?? DEFAULT_ZONE);
     const status = line.kind === 'check' ? 'unknown' : line.status;
     return <p key={id} class="small" data-status={status}>
       <strong>{line.name}</strong> · <span class="app-mark-regs-badge" data-status={status}>{line.label}</span>{' '}

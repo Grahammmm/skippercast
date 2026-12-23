@@ -3,6 +3,7 @@
 //   mkdir -p var/ndbc && cd var/ndbc
 //   curl -O https://www.ndbc.noaa.gov/data/historical/stdmet/46011h2025.txt.gz -O https://www.ndbc.noaa.gov/data/historical/stdmet/46215h2025.txt.gz
 //   node scripts/build_buoy_mornings.mjs 2025 var/ndbc
+// tests/test_trip_form.mjs holds two months counted by hand from tests/fixtures/buoy-mornings. A new year needs that year's rows and a new count there.
 import {createHash} from 'node:crypto';
 import {readFileSync, writeFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';

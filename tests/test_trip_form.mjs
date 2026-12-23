@@ -81,6 +81,7 @@ test('acceptance: a Morro Bay trip needs a boat length, a Port San Luis trip doe
 });
 
 test('acceptance: each limit shows last year\'s mornings that met it, month by month, matching a hand count for one month', () => {
+  assert.equal(buoys.year, 2025, 'a table for a new year: put that year\'s rows into tests/fixtures/buoy-mornings and count them by hand again');
   // Another way than scripts/build_buoy_mornings.mjs: January is PST all month and June PDT, so 6 am to 1 pm is a fixed span of UTC hours (the fixture holds
   // only those rows), and the limit is turned into the buoy's own unit: 12 kt at 10 m is 5.6 m/s at the buoy, 15 kt 7.0 m/s, 6 ft 1.82 m.
   const count = (file, column, most, enough) => {
@@ -304,6 +305,10 @@ test('the weekend list gives a trip without limits its numbers, and says every w
     assert.match(line(row, assess(policy, [{...trip, ...row}, feed(), null])), /^NWS warnings could not be checked\. numbers only/, mode);
     assert.doesNotMatch(line(row, a), /NWS/);
   }
+  // What holds a boat or a kayak at the entrance comes right after the warnings; a restriction for smaller boats holds nobody and is not said here.
+  const held = {blocks: true, text: 'ENTRANCE: Coast Guard 11 am RESTRICTS boats 30 ft or less at Morro Bay (no length saved for yours).'}, kayak = {...BLANK, travel_mode: 'kayak', launch_point: form.MORRO_BAY_LAUNCH}, still = assess(policy, [{...trip, ...kayak}, feed()]);
+  assert.ok(line(kayak, {...still, warnings: ['Gale Warning'], entrance: held}).startsWith('NWS: Gale Warning. ' + held.text + ' numbers only'));
+  assert.doesNotMatch(line(kayak, {...still, entrance: {...held, blocks: false}}), /RESTRICTS/);
   const own = assess(policy, [trip, feed(), [{}]]);
   assert.match(line({}, {...own, warnings: ['Gale Warning']}), /^NWS: Gale Warning\. check incomplete/); assert.doesNotMatch(line({}, own), /Highest/, 'a trip with limits keeps its answer');
 });

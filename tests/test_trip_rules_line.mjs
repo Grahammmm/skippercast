@@ -109,6 +109,15 @@ test('three upcoming trips share one registry read, and each date drives its own
   assert.equal(urls.filter(url => url === DAILY).length, 1);
 });
 
+test('an overnight trip shows the stricter of its two days', async t => {
+  const night = {travel_mode: 'boat', start_hour: 20, end_hour: 5};
+  const {root} = await sheet(t, [trip('last', '2026-10-13', ['lingcod'], night), trip('open', '2026-10-12', ['lingcod'], night), trip('first', '2026-10-13', ['lingcod'])], Response.json(registry()));
+  await until(() => rows(root).length === 3);
+  const seen = rows(root).map(row => row.textContent);
+  assert.equal(seen.filter(text => /Lingcod · Closed Closed on Wed 14 Oct/.test(text)).length, 1, 'back on a day the season is closed');
+  assert.equal(seen.filter(text => /Lingcod · Open /.test(text)).length, 2, 'both days open, and a day trip on the last open day');
+});
+
 for (const [name, age, status, other] of [['Stale', 50], ['Overdue', 30], ['Unreviewed', 0, 'draft'], ['Another region’s', 0, 'reviewed', 'different']]) {
   test(`${name} rules never label a trip open`, async t => {
     const {root} = await sheet(t, [trip('a', '2026-10-13', ['lingcod'], other ? {region: other} : {})], Response.json(registry(age, status)));

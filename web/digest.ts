@@ -53,7 +53,7 @@ function statusWord(trip: DigestTrip, lang: Language): string {
   try {
     const assessment: unknown = JSON.parse(trip.last_assessment ?? 'null');
     if (assessment && typeof assessment === 'object' && !Array.isArray(assessment)) {
-      const {status, hazards, legal, rules, unchecked, notes: open, not_judged, warnings, alerts_unread, values} = assessment as Record<string, unknown>;
+      const {status, hazards, legal, rules, unchecked, notes: open, not_judged, warnings, alerts_unread, entrance, values} = assessment as Record<string, unknown>;
       if (typeof status === 'string' && status) {
         const {notes, complete} = storedNotes(hazards), season = storedNotes(rules), gaps = storedNotes(open), hours = storedNotes(unchecked == null ? unchecked : [unchecked]);
         const word = ![season, gaps, hours].every(list => list.complete) || !complete ? t(ASSESSMENT_WORD.unverified, lang)
@@ -61,7 +61,9 @@ function statusWord(trip: DigestTrip, lang: Language): string {
         const list = (notes: string[], between: string) => notes.map(note => note.replace(/\.$/, '')).join(between);
         // Warnings come before everything else. A list that can't be read is not "no warning".
         const nws = storedNotes(warnings), unread = !nws.complete || alerts_unread === true;
-        const warned = (nws.notes.length ? `NWS: ${nws.notes.join(', ')}. ` : '') + (unread ? t('digest.nws.unread', lang) + ' ' : '');
+        const warned = (nws.notes.length ? `NWS: ${nws.notes.join(', ')}. ` : '') + (unread ? t('digest.nws.unread', lang) + ' ' : '')
+          // Then what holds the boat at the entrance, in the Coast Guard line's own words. Our estimate is one of the stored notes below.
+          + (entrance && typeof entrance === 'object' && (entrance as {blocks?: unknown}).blocks === true && typeof (entrance as {text?: unknown}).text === 'string' ? (entrance as {text: string}).text + ' ' : '');
         const said = [
           ...status === 'numbers only' ? [highest(values, lang)] : [],
           ...season.notes.length ? [t(Object.hasOwn(SEASON_WORD, String(legal)) ? SEASON_WORD[legal as keyof typeof SEASON_WORD] : 'digest.unconfirmed', lang) + ' ' + list(season.notes, '; ')] : [],
