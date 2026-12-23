@@ -47,19 +47,4 @@ test.describe('guest links', () => {
     await page.goto(scope + '?place=unknown&lang=es');
     await expect(page.getByText('No encontramos ese lugar. Elige uno de la lista.')).toBeVisible();
   });
-
-  test('a fare for a day that is over is marked as past on a withheld draft', async ({page}) => {
-    await serveDraftBoats(page);
-    const fare = page.locator('a.card[href$="boats/avenger"] small').first();
-    await page.clock.setFixedTime(new Date('2026-12-20T07:30:00Z')); // Dec 19, 11:30 pm PT
-    await page.goto(scope + 'boats/all');
-    await expect(fare).toHaveText('Dec 19, 2026 · 6 hours · $93.42 per adult');
-    await page.clock.setFixedTime(new Date('2026-12-20T08:30:00Z')); // Dec 20, 12:30 am PT
-    await page.reload();
-    await expect(fare).toHaveText('6 hours · $93.42 per adult · Past fare, Dec 19, 2026');
-    await page.goto(scope + 'boats/avenger');
-    await expect(page.locator('#sample')).toHaveText('Dec 19, 2026 (past)');
-    // The order stays, so a shared link keeps its example. Only days that are over are marked.
-    await expect(page.locator('.options button small')).toHaveText(['Dec 19 · past', 'Dec 21', 'Dec 18 · past']);
-  });
 });

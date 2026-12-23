@@ -21,8 +21,8 @@ test('the port page shows aggregate species and seasons without trip details, wi
   const reports = page.locator('.adv-port-catches');
   await expect(reports).toContainText('Skippers reported Rockfish and Lingcod on recent trips out of Morro Bay');
   await expect(reports).not.toContainText(/45 vermilion|12 lingcod|2 released|Another boat/i);
-  await expect(page.locator('main')).not.toContainText(/Rita G|Sea Wolf/);
-  await expect(page.locator('a[href="/boats/e2e-rita-g"]')).toHaveCount(0);
+  await expect(page.locator('main')).not.toContainText(/Sea Example|Other Example/);
+  await expect(page.locator('a[href="/boats/e2e-example"]')).toHaveCount(0);
   await expect(page.getByRole('link', {name: 'Ask Fishing Friend'})).toHaveAttribute('href', '/chat.html');
   const ratings = page.locator('.adv-port-ratings div:visible');
   await expect(ratings).toHaveCount(2);
@@ -267,7 +267,7 @@ test('the species page shows the cues, the rules card and recent catches', async
   const recent = page.getByRole('region', {name: 'Recent catches, last 14 days'});
   await expect(recent.getByRole('link', {name: 'Morro Bay'})).toHaveAttribute('href', '/ports/morro-bay');
   await expect(recent.getByRole('table')).toHaveCount(0);
-  await expect(recent).not.toContainText(/Rita G|Sea Wolf|Kept|Released|Boats/);
+  await expect(recent).not.toContainText(/Sea Example|Other Example|Kept|Released|Boats/);
   await checkA11y(page, 'advisor-species', info.project.name);
 
   await page.goto('/species/rockfish?lang=es');
@@ -292,14 +292,14 @@ test('the species page shows the cues, the rules card and recent catches', async
 });
 
 test('the boat page shows the verified badge, the reports and the booking link; a pending boat says so', async ({page, pageErrors}, info) => {
-  expect((await page.goto('/boats/e2e-rita-g'))?.status()).toBe(200);
-  await expect(page.locator('h1')).toHaveText('Rita G');
+  expect((await page.goto('/boats/e2e-example'))?.status()).toBe(200);
+  await expect(page.locator('h1')).toHaveText('Sea Example');
   await expect(page.getByText('Verified boat')).toBeVisible();
   await expect(page.getByRole('region', {name: 'Reports, last 30 days'})).toContainText('edited');
   await expect(page.getByRole('link', {name: 'Booking page'})).toHaveAttribute('href', 'https://example.com/book');
   await checkA11y(page, 'advisor-boat', info.project.name);
 
-  await page.goto('/boats/e2e-sea-wolf');
+  await page.goto('/boats/e2e-other-example');
   await expect(page.getByText('Not verified yet')).toBeVisible();
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex');
   const missing = await page.goto('/boats/no-such-boat');

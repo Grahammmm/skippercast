@@ -1,4 +1,4 @@
-// SC1737-03: a dropped read (throw or timeout, 429, 5xx) of the charter-grounds, commercial AIS or shore file
+// SC1737-03: a dropped read (throw or timeout, 429, 5xx) of the shore file
 // is asked again when the layer is turned on again; a 404 or invalid file is remembered and never re-requested.
 // Offline: the committed Morro Bay files stand in for the network.
 import assert from 'node:assert/strict';
@@ -6,15 +6,12 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {isDeepStrictEqual} from 'node:util';
 import {signal} from '@preact/signals';
-import {NOTES, assetLoader, createCharterGrounds, groundsState} from '../web/map/charter-grounds.ts';
-import {AIS_NOTES, aisOn, aisState, createCommercialAis} from '../web/map/commercial-ais.ts';
+import {assetLoader} from '../web/map/asset-loader.ts';
 import {assessScreen, CHECKING} from '../web/map/habitat.ts';
 import {markData, markScreen} from '../web/map/marks.ts';
 import {readPalette} from '../web/map/palette.ts';
 import {createShore, shoreState, shoreURL} from '../web/map/shore.ts';
 import {configureStore, syncFromURL} from '../web/state.ts';
-/** Drawing tests bind the committed Morro grounds file as if it were published (the catch boundary withholds it on the site). */
-const PUBLISHED = () => false;
 
 const ROOT = new URL('..', import.meta.url);
 const json = path => JSON.parse(readFileSync(new URL(path, ROOT), 'utf8'));
@@ -85,88 +82,6 @@ test('assetLoader: concurrent calls share one read; a retry that succeeds is kep
 });
 
 /** Morro Bay with the Fleet entry on. */
-function fleetPage(t) {
-  globalThis.location = {href: 'https://s.test/map?region=morro-bay&layers=fleet'};
-  configureStore({v2: true, storage: null}); syncFromURL(location.href);
-  markScreen.value = READY;
-  markData.value = {region: {...REGION, id: 'morro-bay'}, atlas: null, survey: null, geology: null};
-  t.after(() => { markData.value = null; markScreen.value = CHECKING; aisOn.value = false; });
-}
-const fleet = on => syncFromURL(`https://s.test/map?region=morro-bay&layers=${on ? 'fleet' : 'seafloor'}`);
-
-test('grounds: a dropped read says failed; off then on asks once more and draws the grounds', async t => {
-  fleetPage(t);
-  const f = scripted('throw');
-  const grounds = createCharterGrounds({engine: engine(), fetchFn: f.fetchFn, page: () => location.href, palette: () => sentinel, withheld: PUBLISHED});
-  t.after(() => grounds.destroy());
-  await flush();
-  assert.equal(groundsState.value.note, NOTES.failed);
-  assert.equal(groundsState.value.drawn, 0);
-  fleet(false); await flush();
-  fleet(true); await flush();
-  assert.deepEqual(f.asked, [REGION.assets.charters, REGION.assets.charters], 'one new read');
-  assert.equal(groundsState.value.drawn, 2);
-  assert.equal(groundsState.value.note, '');
-  fleet(false); await flush();
-  fleet(true); await flush();
-  assert.equal(f.asked.length, 2, 'drawn grounds are not asked for again');
-});
-
-test('grounds: off and on while a dropped read is still out makes no second read', async t => {
-  fleetPage(t);
-  const gate = deferred(), f = scripted(gate.promise.then(() => 502));
-  const grounds = createCharterGrounds({engine: engine(), fetchFn: f.fetchFn, page: () => location.href, palette: () => sentinel, withheld: PUBLISHED});
-  t.after(() => grounds.destroy());
-  await flush();
-  fleet(false); await flush();
-  fleet(true); await flush();
-  assert.equal(f.asked.length, 1, 'the in-flight read is shared');
-  gate.resolve(); await flush();
-  assert.equal(groundsState.value.note, NOTES.failed);
-  fleet(false); await flush();
-  fleet(true); await flush();
-  assert.equal(f.asked.length, 2);
-  assert.equal(groundsState.value.drawn, 2);
-});
-
-test('grounds: after a 404 or an invalid file, off then on makes no request and the note stays', async t => {
-  for (const answer of [404, 'invalid']) {
-    fleetPage(t);
-    const f = scripted(answer);
-    const grounds = createCharterGrounds({engine: engine(), fetchFn: f.fetchFn, page: () => location.href, palette: () => sentinel, withheld: PUBLISHED});
-    await flush();
-    assert.equal(groundsState.value.note, NOTES.failed, `${answer}: failed`);
-    fleet(false); await flush();
-    fleet(true); await flush();
-    assert.equal(f.asked.length, 1, `${answer}: zero new requests`);
-    assert.equal(groundsState.value.note, NOTES.failed, `${answer}: note unchanged`);
-    grounds.destroy();
-  }
-});
-
-test('commercial AIS: a 429 says failed; option off then on asks once more and draws the cells; a 404 is not re-asked', async t => {
-  fleetPage(t);
-  const f = scripted(429);
-  const ais = createCommercialAis({engine: engine(), fetchFn: f.fetchFn, page: () => location.href, palette: () => sentinel});
-  t.after(() => ais.destroy());
-  aisOn.value = true; await flush();
-  assert.equal(aisState.value.note, AIS_NOTES.failed);
-  aisOn.value = false; await flush();
-  aisOn.value = true; await flush();
-  assert.deepEqual(f.asked, [REGION.assets.commercial_ais, REGION.assets.commercial_ais]);
-  assert.equal(aisState.value.drawn, 3);
-  ais.destroy();
-  const gone = scripted(404);
-  const again = createCommercialAis({engine: engine(), fetchFn: gone.fetchFn, page: () => location.href, palette: () => sentinel});
-  t.after(() => again.destroy());
-  await flush();
-  assert.equal(aisState.value.note, AIS_NOTES.failed);
-  fleet(false); await flush();
-  fleet(true); await flush();
-  assert.equal(gone.asked.length, 1, 'zero new requests after a 404');
-  assert.equal(aisState.value.note, AIS_NOTES.failed);
-});
-
 test('shore: a 503 draws nothing; leaving Shore and coming back asks once more and draws the runs; a 404 is not re-asked', async t => {
   const page = p => syncFromURL(`https://s.test/map?region=morro-bay&profile=${p}`);
   globalThis.location = {href: 'https://s.test/map?region=morro-bay&profile=shore'};

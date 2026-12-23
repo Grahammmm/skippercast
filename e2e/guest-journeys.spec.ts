@@ -136,7 +136,7 @@ test.describe('guest AAA journeys', () => {
     await page.goto(scope + `boats/endeavor#adults=3&rods=1&from=morro-bay%3ACharter%3A${DAY}%3A7%3Areef-fish`);
     const estimate = page.getByRole('region', {name: 'Trip estimate'});
     await expect(estimate.getByRole('heading', {name: 'Estimate for 3 adults'})).toBeVisible();
-    await estimate.getByText('Edit seats & gear').click();
+    await estimate.getByRole('spinbutton', {name: /^Quote in USD/}).fill('300');
     await expect(page.getByRole('spinbutton', {name: 'Adults'})).toHaveValue('3');
     await expect(page.getByRole('checkbox', {name: /^Rod & reel/})).toBeChecked();
     await expect(page.getByRole('combobox', {name: 'Rod rentals'})).toHaveValue('1');

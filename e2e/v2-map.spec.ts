@@ -1033,35 +1033,27 @@ test('Aerial draws NAIP tiles from the fixed USGS service only while chosen, lab
   expect(pageErrors).toEqual([]);
 });
 
-// FE-21: inside the Pecho Rock outline, 352 m from the nearest reef mark (45 px at zoom 14, clear of its 44 px target).
+// K-17: no charter report or vessel track is drawn for a visitor, so the Spots row has no option and the legend no fleet row.
 const PECHO_VIEW = '35.17586,-120.82186,14';
-// #3871: the charter grounds come from internal-only landing reports, so the site neither ships nor reads the file.
-test('Charter fleet on Morro reads no grounds file and says local charter reports are coming, offers commercial AIS 2024 and leaves when off', async ({page, pageErrors, v2}) => {
+test('Spots on Morro asks for no charter or vessel file, offers no option and switches off', async ({page, pageErrors, v2}) => {
   await holdCoastData(page);
-  const grounds: string[] = [];
-  page.on('request', request => { if (new URL(request.url()).pathname.endsWith('/charter-grounds.json')) grounds.push(request.url()); });
+  const asked: string[] = [];
+  page.on('request', request => { if (/charter-grounds|commercial-ais|ais-evidence/.test(new URL(request.url()).pathname)) asked.push(request.url()); });
   await v2.open('app', {region: 'morro-bay', presentation: 'chart', profile: 'boat', target: 'lingcod', view: PECHO_VIEW, layers: 'fleet'});
-  const chart = page.locator('.app-chart'), row = page.locator('.app-legend-fleet');
-  await expect(chart.locator('canvas.maplibregl-canvas')).toBeVisible();
+  await expect(page.locator('.app-chart canvas.maplibregl-canvas')).toBeVisible();
 
   // The phone's rail and legend are the sheet's layers panel; the full sheet shows both.
   await showLayers(page);
   if (narrow(page)) { await page.locator('.ui-sheet-handle').focus(); await page.keyboard.press('End'); }
-  await expect(row.locator('[data-reason="charter-grounds"]')).toHaveText('Local charter reports: coming soon');
-  await expect(row.locator('[data-stamp="charter-grounds"]')).toHaveCount(0);
-  await expect(row.locator('.app-swatch[data-layer="charter-grounds"]')).toHaveCount(0);
-  expect(grounds, 'the grounds file is never requested').toEqual([]);
-  const option = page.getByRole('checkbox', {name: 'Commercial AIS 2024'});
-  await expect(option).not.toBeChecked();
-  await expect(page.getByRole('checkbox', {name: /· admin$/}), 'FE-24: no activity layers for a visitor').toHaveCount(0);
-  await option.check();
-  await expect(row.locator('[data-reason="commercial-ais"]')).toHaveText('3 historical grid cells · Jul & Sep 2024 · depth unknown');
+  const spots = page.getByRole('button', {name: /^Spots/});
+  await expect(spots).toBeVisible();
+  await expect(page.locator('.app-legend-fleet')).toHaveCount(0);
+  await expect(page.locator('.app-rail-option')).toHaveCount(0);
   await sourcesLinkOnly(page);
   await v2.a11y('v2-map-fleet');
-
-  await page.getByRole('button', {name: /^Spots & charter activity/}).click();   // MB-13: the Charter fleet entry's menu name
+  await spots.click();   // MB-13: the row carries the `fleet` id
   await expect.poll(() => params(page).layers ?? '').not.toContain('fleet');
-  await expect(row).toHaveCount(0);
+  expect(asked, 'no charter or vessel file is requested').toEqual([]);
   expect(pageErrors).toEqual([]);
 });
 
@@ -1108,9 +1100,9 @@ test('an admin gets the fleet activity layers under Charter fleet; a stop opens 
   expect(pageErrors).toEqual([]);
 });
 
-// FE-53: the Fleet view. A visitor sees the grounds and the AIS 2024 option only; an admin (v1's access check answered as for
+// FE-53: the Fleet view. A visitor sees one sentence; an admin (v1's access check answered as for
 // both fleet flags on) gets v1's filter form, and a filter reaches the map API in v1's query.
-test('the Fleet view: grounds and AIS for a visitor; an admin\'s filters reach the map API', async ({page, pageErrors, v2}) => {
+test('the Fleet view: one sentence for a visitor; an admin\'s filters reach the map API', async ({page, pageErrors, v2}) => {
   await holdCoastData(page);
   const query = {region: 'morro-bay', presentation: 'chart', profile: 'boat', target: 'lingcod', view: 'fleet', layers: 'fleet'};
   await v2.open('app', query);
@@ -1118,9 +1110,8 @@ test('the Fleet view: grounds and AIS for a visitor; an admin\'s filters reach t
   const lift = async () => { if (narrow(page)) { await page.locator('.ui-sheet-handle').focus(); await page.keyboard.press('End'); } };
   await lift();
   await expect(view.getByRole('heading', {name: 'Fleet'})).toBeVisible();
-  await expect(view.getByRole('checkbox', {name: 'Show charter grounds'})).toBeChecked();
-  await expect(view.getByRole('checkbox', {name: 'Commercial AIS 2024'})).toBeVisible();
-  await expect(view.getByRole('checkbox')).toHaveCount(2);
+  await expect(view.getByRole('status')).toHaveText('This map doesn\'t show charter reports or vessel tracks.');
+  await expect(view.getByRole('checkbox')).toHaveCount(0);
   await expect(view.locator('form, select')).toHaveCount(0);
   await v2.a11y('v2-fleet-view');
 
@@ -1175,7 +1166,7 @@ test('?layers= restores the rail, a Fish ?layer= opens its entry, and a profile 
   await showLayers(page);
   // MB-13 (D5): Depth shading is always on, and Depth lines and Spots draw unless the list carries their off markers, so a link
   // from before the menu (no marker) shows all three on beside its own entries.
-  await expect.poll(() => pressedEntries(page)).toEqual(['Depth shading', 'Depth lines', 'Seafloor type', 'Spots & charter activity', 'Currents']);
+  await expect.poll(() => pressedEntries(page)).toEqual(['Depth shading', 'Depth lines', 'Seafloor type', 'Spots', 'Currents']);
   expect(params(page).current, 'the link names no source: its list turns on the forecast (#482)').toBeUndefined();
   await expect(page.locator('.app-legend-seafloor')).toBeVisible();
   await expect(page.locator('.app-legend-currents')).toBeVisible();
@@ -1188,13 +1179,13 @@ test('?layers= restores the rail, a Fish ?layer= opens its entry, and a profile 
   await page.locator('[aria-label="Profile"] button', {hasText: 'Shore'}).click();
   await expect.poll(() => params(page).profile).toBe('shore');
   expect(params(page).layers, 'a switch drops the link\'s list').toBeUndefined();
-  await expect.poll(() => pressedEntries(page)).toEqual(['Depth shading', 'Depth lines', 'Spots & charter activity']);   // MB-13 (D5): every profile opens with just the defaults
+  await expect.poll(() => pressedEntries(page)).toEqual(['Depth shading', 'Depth lines', 'Spots']);   // MB-13 (D5): every profile opens with just the defaults
   await page.locator('[aria-label="Profile"] button', {hasText: 'Boat'}).click();
-  await expect.poll(() => pressedEntries(page), 'Boat\'s own list (the link\'s) comes back').toEqual(['Depth shading', 'Depth lines', 'Seafloor type', 'Spots & charter activity', 'Currents']);
+  await expect.poll(() => pressedEntries(page), 'Boat\'s own list (the link\'s) comes back').toEqual(['Depth shading', 'Depth lines', 'Seafloor type', 'Spots', 'Currents']);
 
   await v2.open('app', {place: 'morro', layer: 'temperature'});
   await showLayers(page);
-  await expect.poll(() => pressedEntries(page), 'Fish\'s layer=temperature').toEqual(['Depth shading', 'Depth lines', 'Spots & charter activity', 'Water temp']);   // MB-13 (D5): the defaults beside the Fish layer
+  await expect.poll(() => pressedEntries(page), 'Fish\'s layer=temperature').toEqual(['Depth shading', 'Depth lines', 'Spots', 'Water temp']);   // MB-13 (D5): the defaults beside the Fish layer
   await expect(page.locator('.app-location')).toHaveAttribute('data-region', 'morro-bay');
   expect(pageErrors).toEqual([]);
 });
@@ -1211,7 +1202,7 @@ test('in 3D the Chart\'s entries and the base read "Chart only" and never toggle
     await expect(page.locator('.ui-rail-item', {hasText: name}).locator('.ui-rail-note'), name).toHaveText('Chart only');
   }
   await expect(railToggle(page, 'Currents'), 'Currents draw in the terrain too').toBeEnabled();
-  await expect(railToggle(page, 'Spots & charter activity'), 'FE-82: the charter grounds drape on the terrain').toBeEnabled();
+  await expect(railToggle(page, 'Spots'), 'FE-82: the spots drape on the terrain').toBeEnabled();
   await expect(page.locator('.app-legend-mpa'), 'FE-82: the protected areas drape on the terrain').toBeVisible();
   await expect(baseSelect(page)).toBeDisabled();
   await expect(page.locator('#app-rail-base-note')).toHaveText('Chart only');

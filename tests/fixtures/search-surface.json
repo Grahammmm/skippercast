@@ -19,7 +19,6 @@
     "https://skippercast.com/skill",
     "https://skippercast.com/widget",
     "https://skippercast.com/species-research.html",
-    "https://skippercast.com/commercial-ais.html",
     "https://skippercast.com/privacy",
     "https://skippercast.com/terms.html",
     "https://skippercast.com/licenses.html"
@@ -71,12 +70,6 @@
       "robots": [],
       "canonical": [
         "https://skippercast.com/species-research.html"
-      ]
-    },
-    "commercial-ais.html": {
-      "robots": [],
-      "canonical": [
-        "https://skippercast.com/commercial-ais.html"
       ]
     },
     "coast-readable.html": {

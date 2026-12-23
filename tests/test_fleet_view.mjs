@@ -120,13 +120,12 @@ test('the directory link shows only while the public port page answers, and send
   assert.deepEqual(await boatDirectory('morro-bay', null, answer(200), async () => { throw Error('offline'); }), []);
 });
 
-test('the view: grounds and the AIS 2024 option for everyone; the form, "inferred from movement" and boat names only for the admitted admin', async () => {
+test('the view: one sentence for a visitor; the form, "inferred from movement" and boat names only for the admitted admin', async () => {
   const out = join(await testDirectory(test, 'fleet-view-'), 'view.mjs');
   await build({stdin: {resolveDir: ROOT.pathname, loader: 'ts', contents: `
       export {Fleet} from './web/app/views/Fleet.tsx';
       export {Desktop} from './web/app/Desktop.tsx';
       export {activityAccess, activityChoices, activityOn} from './web/map/fleet.ts';
-      export {aisState} from './web/map/commercial-ais.ts';
       export * as state from './web/state.ts';
       export {render} from 'preact-render-to-string';
       export {h} from 'preact';`},
@@ -137,16 +136,13 @@ test('the view: grounds and the AIS 2024 option for everyone; the form, "inferre
   globalThis.location = {href: 'https://s.test/map?region=morro-bay&view=fleet&layers=fleet'};
   m.state.configureStore({v2: true, storage: null});
   m.state.syncFromURL(location.href);
-  m.aisState.value = {offered: true, drawn: 0, note: ''};
   const text = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 
   const visitor = m.render(m.h(m.Fleet));
   assert.match(visitor, /<div class="app-fleet"><h1 id="app-fleet-title">Fleet<\/h1>/);
-  assert.match(text(visitor), /Show charter grounds/);
-  assert.match(text(visitor), /Commercial AIS 2024/);
-  assert.match(visitor, /These are named areas from published trip records, not AIS-confirmed fishing positions\./);
-  assert.deepEqual([...visitor.matchAll(/type="checkbox"/g)].length, 2, 'the grounds and the AIS option only');
-  assert.doesNotMatch(visitor, /<form|<select|Boats out of|admin|vessel|Sea /i, 'no form, no directory link while it is off, no boat');
+  assert.match(text(visitor), /This map doesn['’&#39;]+t show charter reports or vessel tracks\./);
+  assert.doesNotMatch(visitor, /type="checkbox"/);
+  assert.doesNotMatch(visitor, /<form|<select|Boats out of|admin|Sea /i, 'no form, no directory link while it is off, no boat');
 
   m.activityAccess.value = true;
   m.activityChoices.value = CHOICES;

@@ -205,7 +205,7 @@ test('beach notice: an open beach with its "no advisory notes" line is no notice
 });
 
 test('fleet line: the daily feed\'s landing names pick the region\'s own trips, short names matching the publisher\'s ports', () => {
-  const reports = [{date: '2026-10-07', boat: 'Avenger', port: 'Morro Bay'}, {date: '2026-10-06', boat: 'Flying Fish', port: 'Avila Beach'},
+  const reports = [{date: '2026-10-07', boat: 'Fixture One', port: 'Morro Bay'}, {date: '2026-10-06', boat: 'Fixture Two', port: 'Avila Beach'},
     {date: '2026-10-07', boat: 'Elsewhere', port: 'Santa Cruz'}, {date: '2026-10-07', boat: 'Not Avila', port: 'Avilaville'}];
   assert.deepEqual(fleetLine(reports, ['Morro Bay', 'Avila'], 'America/Los_Angeles', now),
     {count: 2, port: 'Morro Bay & Avila Beach', text: '2 boats reported from Morro Bay & Avila Beach in the last 7 days', href: '/report'});
@@ -464,8 +464,8 @@ test('fleet_window_calendar_rollover_and_host_zone', {concurrency: false}, () =>
 
 test('fleet_window_preserves_ports_and_deduplication', () => offline(() => {
   const at = new Date('2026-03-09T07:30:00.000Z');
-  const reports = [trip('2026-03-03', 'Avenger'), trip('2026-03-09', 'Avenger'), trip('2026-03-05', 'Avenger'), // one boat, three eligible dates
-    trip('2026-03-04', 'Flying Fish', 'Avila Beach'), trip('2026-03-04', 'Elsewhere', 'Santa Cruz'), trip('2026-03-04', 'Not Avila', 'Avilaville'),
+  const reports = [trip('2026-03-03', 'Fixture One'), trip('2026-03-09', 'Fixture One'), trip('2026-03-05', 'Fixture One'), // one boat, three eligible dates
+    trip('2026-03-04', 'Fixture Two', 'Avila Beach'), trip('2026-03-04', 'Elsewhere', 'Santa Cruz'), trip('2026-03-04', 'Not Avila', 'Avilaville'),
     trip('2026-03-02', 'Too Old'), trip('2026-03-10', 'Tomorrow'), {date: '2026-03-04', boat: '', port: 'Morro Bay'}];
   assert.deepEqual(fleetLine(reports, ['Morro Bay', 'Avila'], LA, at),
     {count: 2, port: 'Morro Bay & Avila Beach', text: '2 boats reported from Morro Bay & Avila Beach in the last 7 days', href: '/report'});

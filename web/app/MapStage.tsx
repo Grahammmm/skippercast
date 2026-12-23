@@ -5,7 +5,7 @@
 // creates one stage while it is mounted and destroys it when it unmounts (a
 // layout change), which releases the terrain's WebGL context. The Chart's
 // run-time layers (FE-17's swell, FE-16's water temperature, FE-22's clouds, FE-23's
-// aerial base, CI6-13's depth contours, FE-21's charter grounds and commercial AIS, FE-24's admin fleet activity) are created with it; the swell reads a click first, since it draws above
+// aerial base, CI6-13's depth contours, FE-24's admin fleet activity) are created with it; the swell reads a click first, since it draws above
 // the water temperature.
 // FE-80: in 2D and 3D the terrain's zoom, reset and top view are the stage's own
 // buttons, styled as the Chart's MapLibre zoom group and placed where it sits.
@@ -16,11 +16,9 @@ import {Button, IconButton} from '../ui/Button.tsx';
 import {Chip} from '../ui/Chip.tsx';
 import type {Presentation} from '../coast-context.ts';
 import {aerialSoft, createAerial, createImageryStartup, createSharpStart} from '../map/aerial.ts';
-import {createCharterGrounds} from '../map/charter-grounds.ts';
 import {createShore} from '../map/shore.ts';
 import {chartFailed, createChart, markUnavailable, unavailable} from '../map/chart.ts';
 import {seafloorHeld, seafloorRough, seafloorState, seafloorUnpublished} from '../map/seafloor.ts';
-import {createCommercialAis} from '../map/commercial-ais.ts';
 import {createDepthContours} from '../map/depth-contours.ts';
 import {createClouds} from '../map/clouds.ts';
 import {createFleetActivity} from '../map/fleet.ts';
@@ -219,7 +217,7 @@ export function MapStage({children, clock}: {children?: ComponentChildren; clock
         layers: [engine => createChlorophyll({engine}), engine => createSwell({engine, zone, place}), engine => createContrast({engine, zone, place}), engine => createFronts({engine, place}), engine => createWind({engine, zone}), engine => createWaterTemp({engine, zone, place}), engine => createClouds({engine, zone}),
           engine => createStations({engine, zone, feed: () => dailyFeed.value}),
           engine => createAerial({engine: computed(() => aerialWaiting.value ? null : engine.value), offer: () => currentRegionInfo()?.aerial ?? null, sharp: () => sharp.ready.value}), engine => createDepthContours({engine, host: chartHost.current!}),
-          engine => createShore({engine}), engine => createCharterGrounds({engine}), engine => createCommercialAis({engine}), engine => createFleetActivity({engine, zone}),
+          engine => createShore({engine}), engine => createFleetActivity({engine, zone}),
           engine => createReach({engine, host: chartHost.current!}),
           engine => createPlanningRouteLayer({engine, host: chartHost.current!}),
           watchBottomRelief,

@@ -16,10 +16,6 @@ The layer contains original **0.01° cells**, about 0.9 km east–west by 1.1 km
 - Selection: ≥1 apparent fishing hour total per original cell, with ≥15 apparent minutes on each of at least two distinct dates. This is a transparent display filter, not a validated hotspot detector. Adjacent retained cells of equal gear type may be exactly unioned; gaps are never filled.
 - `dist/data/ais-evidence.json` records the expanded eleven-date audit. The broad Morro Bay outline is removed from the map.
 
-## Commercial raw-AIS leads that were withheld
-
-A NOAA broadcast name, KAI HONI II, is consistent with the commercial boat described by its seafood supplier in a [2022 first-party profile](https://gethookedseafood.com/blogs/fishermen-pages/california-king-salmon-david-and-garret-rose-trawler). The data show repeated offshore slow travel June 26–29. No 500 m cell meets a three-date/15-min-per-date dwell gate. One 1 km cell does, but native surveyed portions are about 231–245 ft MLLW with incomplete survey coverage. Identity is only a name/type/local-presence match; a successful independent MMSI-to-owner registry lookup was not obtained. It is **not published** as a charter stop or a depth-qualified recreational target. This is why speed alone should not be treated as fishing proof.
-
 ## Access and source limits
 
 - [NOAA/MarineCadastre official access documentation](https://github.com/ocm-marinecadastre/ais-vessel-traffic) supplies the current archive URLs and licensing. The inspected 2026 daily index still ends June 30, 2026. A file's modification date is not a vessel broadcast date.

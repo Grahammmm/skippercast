@@ -60,7 +60,7 @@ test('applying writes both values in a single replacement and makes one Back ent
 });
 
 // MB-13 (MAP-DESIGN-LOCK § 2.5, D5): the menu shows one field and one flow at a time, and Depth lines and
-// Spots & charter activity are the menu's own switches. A preset sets the condition rows only.
+// Spots are the menu's own switches. A preset sets the condition rows only.
 const fields = (ids) => ids.filter(id => m.FIELD_IDS.includes(id));
 // The Currents row is on while a source is chosen (rail.ts railOn), so the source counts as the currents flow.
 const flows = (ids, source) => [...new Set([...ids.filter(id => m.FLOW_IDS.includes(id)), ...source === 'off' ? [] : ['currents']])];

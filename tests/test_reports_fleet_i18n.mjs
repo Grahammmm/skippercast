@@ -33,8 +33,6 @@ async function load() {
       export {coastMarkup} from './web/app/CoastMarkup.tsx';
       export {slo} from './packages/coast/src/counties.ts';
       export {language} from './web/i18n.ts';
-      export {groundsState} from './web/map/charter-grounds.ts';
-      export {aisOn, aisState} from './web/map/commercial-ais.ts';
       export {activityChoices} from './web/map/fleet.ts';
       export * as state from './web/state.ts';
       export {render} from 'preact-render-to-string';
@@ -119,7 +117,6 @@ test('reports_en_es_en_real_renderer: the page body switches language and back w
     discussions: {status: 'degraded', checkedQueries: 3, totalQueries: 4, generatedAt: iso(3_600_000),
       candidates: [{url: 'https://forum.example/t/1', title: 'Fixture thread title', source: 'Fixture forum', published_at: iso(86_400_000), location_basis: ''}]},
     watch: {coast: 'Central', checked: false, items: [{name: 'Yellowtail', located: true, links: [{date: '2026-10-01', publisher: 'Fixture Pub', url: 'https://pub.example/1'}]}, {name: 'Lingcod', located: false, links: []}]},
-    charters: {audit: '2026-09-21', more: 2, rows: [{label: 'Fixture Rock', ground: 'Fixture Rock', trips: 3, boats: 1, latest: '2026-09-17', sources: [{date: '2026-09-17', boat: 'Fixture Boat', url: 'https://c.example/1'}]}]},
   };
   const props = {data, catches: {report: report(NINE), county: slo, now: NOW}};
   try {
@@ -129,8 +126,8 @@ test('reports_en_es_en_real_renderer: the page body switches language and back w
     const es = render(h(ReportsBody, props));
     language.value = 'en';
     same(before, render(h(ReportsBody, props)), 'English after es');
-    assert.ok(before.includes('Recent fishing evidence') && before.includes('Report counts are not catch rates or a popularity ranking.'));
-    for (const text of ['aria-label="Conteos de capturas de la flota"', 'Evidencia reciente de pesca', 'Conversaciones recientes', 'Seguimiento estacional', 'Dónde reportan pescar los chárteres locales',
+    assert.ok(before.includes('Recent fishing evidence'));
+    for (const text of ['aria-label="Conteos de capturas de la flota"', 'Evidencia reciente de pesca', 'Conversaciones recientes', 'Seguimiento estacional',
       'Evidencia de actividad reciente', '<strong>Baja</strong>', '3 viajes reportados · 3 barcos · 2 fechas con reportes.',
       'La confianza describe la evidencia de actividad reciente, no un pronóstico de tu captura ni una predicción a siete días. Fuente recopilada el 8 oct 2026.',
       '6 Lingcod reportados · 2 Lingcod liberados', 'Morro Bay: desembarque · lugar de pesca no reportado', 'Fuente</a>',
@@ -139,8 +136,6 @@ test('reports_en_es_en_real_renderer: the page body switches language and back w
       'Estos enlaces no están revisados. La fecha de publicación no es la fecha de pesca; la búsqueda no verifica una captura, especie ni posición de barco.',
       'Yellowtail · reportes recientes con ubicación; Lingcod.', 'La comprobación actual de fuentes no está disponible.',
       'El seguimiento es un motivo para revisar el agua y los reportes locales; no establece la presencia de peces.',
-      'Los capitanes nombraron «Fixture Rock» · 3 viajes reportados · 1 barco · último reporte 17 sept 2026', 'Reportes de origen: ', '2 más en la capa Flota del mapa.',
-      'Primero el reporte más reciente. Áreas reportadas en registros de viajes publicados; las paradas exactas se desconocen. Los conteos de reportes no son tasas de captura ni una clasificación de popularidad. Investigación revisada el 21 sept 2026.',
       'Seguir el informe costero (RSS)', 'Informe costero para leer'])
       assert.ok(es.includes(text), text);
     // Names, counts and links published by the sources are the same in both languages.
@@ -156,7 +151,7 @@ test('reports_en_es_en_real_renderer: the page body switches language and back w
 });
 
 test('reports_sections_fail_independently: each section unavailable or empty in Spanish, all five confidence reasons, 0/1/many counts', async () => {
-  const {EvidenceSection, DiscussionsSection, WatchSection, ChartersSection, evidenceFrom, evidenceCopy, rowCopy, countPhrase, language, render, h} = await load();
+  const {EvidenceSection, DiscussionsSection, WatchSection, evidenceFrom, evidenceCopy, rowCopy, countPhrase, language, render, h} = await load();
   try {
     language.value = 'es';
     for (const [Section, props, text] of [
@@ -167,8 +162,6 @@ test('reports_sections_fail_independently: each section unavailable or empty in 
       [DiscussionsSection, {discussions: {status: 'current', candidates: [], checkedQueries: 4, totalQueries: 4, generatedAt: 'nonsense'}}, 'Actualizado el fecha no disponible · 4/4'],
       [WatchSection, {watch: null}, 'El seguimiento estacional de esta costa no está disponible.'],
       [WatchSection, {watch: {coast: 'Central', checked: true, items: []}}, 'Central: ninguna especie en seguimiento.'],
-      [ChartersSection, {charters: null}, 'No hay evidencia chárter geográficamente específica publicada para esta región y especie objetivo.'],
-      [ChartersSection, {charters: {audit: '2026-09-21', more: 0, rows: []}}, 'No hay zonas chárter con reportes para esta especie objetivo.'],
     ]) assert.ok(render(h(Section, props)).includes(text), text);
     assert.ok(!render(h(WatchSection, {watch: {coast: 'Central', checked: true, items: []}})).includes('comprobación actual'), 'a checked watch has no unavailable suffix');
 
@@ -217,25 +210,25 @@ test('reports_locale_does_not_reload: switching language neither fetches, clears
   const fetchFn = async url => { asked.push(url); await gate; return {ok: false, status: 404, json: async () => ({})}; };
   try {
     language.value = 'en';
-    const opening = openReports('morro-bay', 'reef', null, fetchFn, NOW.getTime());
+    const opening = openReports('morro-bay', 'reef', fetchFn, NOW.getTime());
     await new Promise(r => setTimeout(r, 20));
     const during = asked.length;
     language.value = 'es';
-    await openReports('morro-bay', 'reef', null, fetchFn, NOW.getTime());
+    await openReports('morro-bay', 'reef', fetchFn, NOW.getTime());
     assert.equal(asked.length, during, 'switching while pending asks nothing more');
     release();
     await opening;
     assert.ok(reportsData.value && reportsData.value.key === 'morro-bay:reef', 'the pending load published once');
     // A fully settled load (no failed section) is kept for 30 minutes whatever the language.
     const good = {discussions: {status: 'current', candidates: [], checkedQueries: 1, totalQueries: 1}, evidence: {confidence: 'Low', reason: 'r', start: '2026-10-01', end: '2026-10-07', boats: 1, days: 1, trips: 1, generatedAt: '2026-10-08', rows: []},
-      watch: {coast: 'Central', checked: true, items: []}, charters: null};
+      watch: {coast: 'Central', checked: true, items: []}};
     const settled = {key: 'morro-bay:reef', data: good, loadedAt: NOW.getTime()};
     reportsData.value = settled;
     const count = asked.length;
     language.value = 'en';
-    await openReports('morro-bay', 'reef', null, fetchFn, NOW.getTime() + 60_000);
+    await openReports('morro-bay', 'reef', fetchFn, NOW.getTime() + 60_000);
     language.value = 'es';
-    await openReports('morro-bay', 'reef', null, fetchFn, NOW.getTime() + 120_000);
+    await openReports('morro-bay', 'reef', fetchFn, NOW.getTime() + 120_000);
     assert.equal(asked.length, count, 'no reload within the 30-minute window');
     assert.ok(reportsData.value === settled, 'same loaded object and key');
   } finally { language.value = 'en'; reportsData.value = null; }
@@ -250,57 +243,20 @@ test('reports_locale_does_not_reload: switching language neither fetches, clears
 
 test('fleet_public_es_and_admin_english: public controls and status follow the language; the admin part is exactly English', async () => {
   const m = await load();
-  const {Public, Admin, Fleet, ACTIVITY_OFF, language, state, groundsState, aisState, aisOn, activityChoices, render, h} = m;
+  const {Public, Admin, Fleet, ACTIVITY_OFF, language, state, activityChoices, render, h} = m;
   globalThis.location = {href: 'https://s.test/map?region=morro-bay&view=fleet&layers=fleet'};
   state.configureStore({v2: true, storage: null});
   state.syncFromURL(location.href);
   const PORTS = [{id: 'morro-bay', name: 'Morro Bay'}, {id: 'port-san-luis', name: 'Port San Luis'}];
   const text = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
   try {
-    aisState.value = {offered: false, drawn: 0, note: ''};
-    groundsState.value = {drawn: 0, note: '', audit: null};
     const view = (lang, ports = []) => { language.value = lang; return render(h(Public, {directory: ports})); };
 
-    // Layer on, nothing drawn yet: the layer's own English note stays whole, labelled in Spanish.
-    groundsState.value = {drawn: 0, note: 'Charter grounds are loading.', audit: null};
-    const enNote = view('en');
-    assert.ok(enNote.includes('Charter grounds are loading.') && enNote.includes('Show charter grounds') && !enNote.includes('Detalles'));
-    const esNote = view('es');
-    assert.ok(esNote.includes('Zonas chárter') && esNote.includes('Mostrar zonas chárter'));
-    assert.ok(esNote.includes('Detalles de la fuente (en inglés): <span lang="en">Charter grounds are loading.</span>'));
-    same(enNote, view('en'), 'English after es');
-
-    // Drawn 1 and many with the audit date; the audit value is the published one.
-    groundsState.value = {drawn: 1, note: '', audit: '2026-09-21'};
-    assert.ok(text(view('en')).includes('1 charter ground on the map · audited 2026-09-21'));
-    assert.ok(text(view('es')).includes('1 zona chárter en el mapa · revisadas 2026-09-21'));
-    groundsState.value = {drawn: 3, note: '', audit: null};
-    assert.ok(text(view('en')).includes('3 charter grounds on the map') && text(view('es')).includes('3 zonas chárter en el mapa'));
-
-    // Layer off.
-    state.syncFromURL('https://s.test/map?region=morro-bay&view=fleet&layers=seafloor');
-    assert.ok(text(view('en')).includes('Off. Turn it on to draw the grounds on the map.'));
-    assert.ok(text(view('es')).includes('Desactivadas. Actívalas para dibujar las zonas en el mapa.'));
-    state.syncFromURL('https://s.test/map?region=morro-bay&view=fleet&layers=fleet');
-
-    // The registry basis: the full Spanish sentence, with the research-only / not-proof caveats.
-    groundsState.value = {drawn: 3, note: '', audit: null};
-    const basis = view('es');
-    assert.ok(basis.includes('no posiciones de pesca confirmadas por AIS') && basis.includes('no límites chárter publicados'));
-    assert.ok(!basis.includes('Detalles de la fuente') || !basis.includes('These are named areas'), 'the registry sentence is not repeated in English');
-
-    // AIS: absent, offered but off, on with a runtime note.
-    assert.ok(!text(view('es')).includes('AIS comercial 2024'));
-    aisState.value = {offered: true, drawn: 0, note: 'AIS file is loading.'};
-    aisOn.value = false;
-    const aisOff = view('es');
-    assert.ok(aisOff.includes('AIS comercial 2024') && !aisOff.includes('AIS file is loading.'));
-    aisOn.value = true;
-    const aisLive = view('es');
-    assert.ok(aisLive.includes('Detalles de la fuente (en inglés): <span lang="en">AIS file is loading.</span>'));
-    assert.ok(aisLive.includes('muestra fechada, no una temporada continua ni una fuente en vivo de la flota') && aisLive.includes('no es prueba de pesca ni de capturas'));
-    assert.ok(text(view('en')).includes('Commercial AIS 2024') && view('en').includes('These two months are a dated sample'));
-    aisOn.value = false;
+    // One sentence, and nothing to switch on.
+    const none = view('en');
+    assert.ok(/This map doesn.+t show charter reports or vessel tracks\./.test(text(none)) && !none.includes('checkbox'));
+    assert.ok(text(view('es')).includes('Este mapa no muestra reportes de chárteres ni recorridos de embarcaciones.'));
+    same(none, view('en'), 'English after es');
 
     // Directory: absent, then present; port names stay as published.
     assert.ok(!view('es').includes('Directorio de barcos'));
@@ -319,15 +275,14 @@ test('fleet_public_es_and_admin_english: public controls and status follow the l
     same(adminEs, adminEn, 'admin markup is English in every language');
     assert.ok(adminEn.includes('Fleet activity · admin') && adminEn.includes('How fleet activity is inferred') && adminEn.includes(ACTIVITY_OFF));
   } finally {
-    language.value = 'en'; activityChoices.value = null; aisOn.value = false;
-    aisState.value = {offered: false, drawn: 0, note: ''}; groundsState.value = {drawn: 0, note: '', audit: null};
+    language.value = 'en'; activityChoices.value = null;
   }
 });
 
 test('copy_inventory_and_pin_negative_controls: every new id has en and es with equal placeholders; the files are covered; gaps fail', async () => {
   const vars = text => [...new Set([...text.matchAll(/\{(\w+)\}/g)].map(x => x[1]))].sort();
   const ids = Object.keys(catalogue.strings).filter(id => /^(?:reports\.|reportCatch\.|fleet\.public\.)/.test(id));
-  assert.ok(ids.length >= 80, 'the unit\'s ids are present');
+  assert.ok(ids.length >= 60, 'the unit\'s ids are present');
   for (const id of ids) {
     const {en, es} = catalogue.strings[id];
     assert.ok(typeof en === 'string' && en !== '' && typeof es === 'string' && es.trim() !== '', `${id} has en and es`);

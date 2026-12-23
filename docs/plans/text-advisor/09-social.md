@@ -404,7 +404,7 @@ public `.mp4` could carry a position (00 principle 7). Fixed:
   without the daily feed the word is left out, without the forecast the
   conditions line too. The caption is a template (`catalog/advisor/strings.json`
   `daily_post_*`, no model): "What's biting out of {place}, {date}:", one line
-  per boat ("Rita G: 45 vermilion, 12 lingcod for 22 anglers."), the conditions,
+  per boat ("Sea Example: 45 vermilion, 12 lingcod for 22 anglers."), the conditions,
   "Landing reports, last 7 days: {word}.", the call to action and the hashtags
   (region and species). The draft's id is `sha256('daily:<region>:<date>')[:32]`
   with the posting day's local date, `media_json` `[]`, targets Instagram and the

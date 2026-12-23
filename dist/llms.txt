@@ -23,7 +23,6 @@ Limits: SkipperCast is not for navigation; use official NOAA nautical charts and
 ## Research and limits
 
 - [Species research](https://skippercast.com/species-research.html): how bottom habitat, sea state and fishing method shape the search for Central California species, and what the evidence cannot predict
-- [Commercial vessel data](https://skippercast.com/commercial-ais.html): limits of the historical commercial vessel (AIS) data; apparent fishing activity does not confirm catches
 
 ## Optional
 
