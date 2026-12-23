@@ -313,15 +313,7 @@ test('an older request never changes the answer of a newer save', async ({page, 
     await expect(trips).toContainText('6:00–13:00');
   }
   const remove = trips.getByRole('button', {name: /^Delete/}).first();
-  // A delete is still open; a second save is refused, then the delete fails.
   const deletes: Route[] = [];
-  list.deletes = deletes;
-  await remove.click();
-  await expect.poll(() => deletes.length).toBe(1);
-  await saves(false);
-  await deletes[0]!.fulfill(late);
-  await settled();
-  await expect(status).toHaveText(REASON);
   // The delete is done, but the list after it fails when the next save has been answered.
   list.deletes = null;
   const after: Route[] = [];
@@ -336,8 +328,8 @@ test('an older request never changes the answer of a newer save', async ({page, 
   // Without a newer save, a failure is still said.
   list.deletes = deletes;
   await remove.click();
-  await expect.poll(() => deletes.length).toBe(2);
-  await deletes[1]!.fulfill(late);
+  await expect.poll(() => deletes.length).toBe(1);
+  await deletes[0]!.fulfill(late);
   await expect(status).toHaveText('Too late');
   // While the account is being deleted there is no newer save: that answer must be heard.
   let account: Route | undefined;
@@ -351,4 +343,145 @@ test('an older request never changes the answer of a newer save', async ({page, 
   await account!.fulfill(late);
   await expect(status).toHaveText('Too late');
   await expect(save).toBeEnabled();
+});
+
+/** The account's deletion, held until it is refused, and the ways to it. */
+async function account(page: Page, dialog: Locator) {
+  const asked: Route[] = [];
+  await page.route('**/api/privacy', r => { asked.push(r); });
+  const button = dialog.locator('[data-delete-account]'), yes = dialog.getByRole('button', {name: say('alerts.confirmYes', 'en')});
+  return {asked, button, yes, unfold: () => dialog.getByText(say('alerts.privacy.summary', 'en'), {exact: true}).click(),
+    refuse: async () => { await expect.poll(() => asked.length).toBeGreaterThan(0); await asked.shift()!.fulfill({status: 503, json: {error: 'Account kept'}}); }};
+}
+
+test('a save, a trip deletion and an account deletion wait for each other, so each failure is heard', async ({page, v2}) => {
+  const form = await sheet(page, v2, SIZES[0]!, 'en'), {dialog, save, status, list} = form, all = await account(page, dialog);
+  const remove = dialog.locator('#saved-trips').getByRole('button', {name: /^Delete/}).first();
+  await fill(form);
+  await save.click();
+  await form.answer(true);
+  await all.unfold();
+  // The question already stands open when he saves: it can't be confirmed, not even by a click that gets through.
+  await all.button.click();
+  await save.click();
+  await expect(save).toBeDisabled();
+  await expect(all.yes).toBeDisabled();
+  await expect(remove).toBeDisabled();
+  await all.yes.dispatchEvent('click');
+  await dialog.getByRole('button', {name: say('alerts.cancel', 'en'), exact: true}).click();
+  await expect(all.button).toBeDisabled();
+  await form.answer(false);
+  await expect(status).toHaveText(REASON);
+  expect(all.asked).toHaveLength(0);
+  await expect(all.button).toBeEnabled();
+  // A trip's deletion is open: neither of the others starts, and its failure is said.
+  const deletes: Route[] = list.deletes = [];
+  await remove.focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => deletes.length).toBe(1);
+  await expect(save).toBeDisabled();
+  await expect(all.button).toBeDisabled();
+  await deletes[0]!.fulfill({status: 503, json: {error: 'Trip kept'}});
+  await expect(status).toHaveText('Trip kept');
+  await expect(remove).toBeFocused();
+  // The account's deletion is open: the same.
+  await all.button.click();
+  await all.yes.click();
+  await expect(save).toBeDisabled();
+  await expect(remove).toBeDisabled();
+  await all.refuse();
+  await expect(status).toHaveText('Account kept');
+  // A request asked while Save was open, and refused after it, does not take the place of Save's answer.
+  let mark: Route | undefined;
+  await page.route('**/api/events/ack', r => { mark = r; });
+  await page.unroute('**/api/trips');
+  let post: Route | undefined;
+  await page.route('**/api/trips', r => { if (r.request().method() === 'POST') post = r; else void r.fulfill({json: {trips: [], events: [{id: 7, kind: 'day-before', status: 'pending', message: 'Made up'}]}}); });
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await menu(page, say('accountMenu.alertsAction', 'en'));
+  await dialog.locator('#alert-history summary').click();
+  await fill(form);
+  await save.click();
+  await dialog.getByRole('button', {name: say('alerts.markRead', 'en')}).click();
+  await expect.poll(() => !!post && !!mark).toBe(true);
+  await post!.fulfill({status: 400, json: {error: REASON}});
+  await expect(status).toHaveText(REASON);
+  await mark!.fulfill({status: 503, json: {error: 'Not marked'}});
+  await page.waitForTimeout(300);
+  await expect(status).toHaveText(REASON);
+});
+
+test('an answer that comes after the sheet closed is said once when it opens again, to the same person only', async ({page, v2}) => {
+  const form = await sheet(page, v2, SIZES[0]!, 'en'), {dialog, save, status, list} = form, all = await account(page, dialog);
+  const trips = dialog.locator('#saved-trips'), saved = say('alerts.status.saved', 'en').split('{trip}')[0]!;
+  let user = 'made-up-1';
+  await page.route('**/api/session', r => r.fulfill({json: {signIn: '/#account', signedIn: true, user: {id: user, display_name: 'Skipper'}, publicKey: null}}));
+  const close = async () => { await page.keyboard.press('Escape'); await expect(page.locator('#trip-alerts')).toHaveCount(0); };
+  const open = async () => { await menu(page, say('accountMenu.alertsAction', 'en')); await expect(trips).not.toBeEmpty(); };
+  const reopen = async () => { await close(); await open(); };
+  /** Ends the held request with the sheet closed; the page has the answer when this returns. */
+  const ends = async (path: string, end: () => Promise<unknown>) => { const got = page.waitForResponse(r => r.url().endsWith(path) && r.request().method() !== 'GET'); await end(); await (await got).finished(); await page.waitForTimeout(100); };
+  const send = async () => { await fill(form); await save.click(); await expect(save).toBeDisabled(); };
+  await reopen();
+
+  // A refused Save. The list can't be read when he comes back: that does not take its place.
+  await send();
+  await close();
+  await ends('/api/trips', () => form.answer(false));
+  list.fails = true;
+  await menu(page, say('accountMenu.alertsAction', 'en'));
+  await expect(status).toHaveText(REASON);
+  await page.waitForTimeout(300);
+  await expect(status).toHaveText(REASON);
+  expect(await seen(status)).toBe('seen');
+  list.fails = false;
+  await reopen();
+  await page.waitForTimeout(300);
+  await expect(status).toBeEmpty();
+
+  // He is back before the answer: Save still waits, nothing else starts, and the answer and the trip come to this sheet.
+  await send();
+  await reopen();
+  await expect(save).toBeDisabled();
+  await all.unfold();
+  await expect(all.button).toBeDisabled();
+  await form.answer(true);
+  await expect(status).toContainText(saved);
+  await expect(trips).toContainText('6:00–13:00');
+  await expect(save).toBeEnabled();
+
+  // A new Save clears it.
+  await send();
+  await expect(status).toBeEmpty();
+  await form.answer(true);
+  await expect(status).toContainText(saved);
+
+  // The account's deletion fails.
+  await all.button.click();
+  await all.yes.click();
+  await close();
+  await ends('/api/privacy', all.refuse);
+  await open();
+  await expect(status).toHaveText('Account kept');
+
+  // A trip's deletion fails.
+  const deletes: Route[] = list.deletes = [];
+  await trips.getByRole('button', {name: /^Delete/}).first().click();
+  await expect.poll(() => deletes.length).toBe(1);
+  await close();
+  await ends('/api/trips', () => deletes[0]!.fulfill({status: 503, json: {error: 'Trip kept'}}));
+  await open();
+  await expect(status).toHaveText('Trip kept');
+
+  // Someone else has signed in: not said to them, and not to the first person after them.
+  await send();
+  await close();
+  await ends('/api/trips', () => form.answer(false));
+  for (user of ['made-up-2', 'made-up-1']) {
+    await open();
+    await page.waitForTimeout(300);
+    await expect(status).toBeEmpty();
+    await close();
+  }
 });

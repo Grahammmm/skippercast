@@ -31,7 +31,7 @@ import {
   feedbackSummary, feedbackDate, type AlertEvent, type AlertNames, type CatchLogEntry, type Feedback, type RecapCatchLog, type RegionAlerts, type ReuseOmission, type SavedTrip, type TripPlanSummary,
 } from '../alerts.ts';
 
-type SessionAnswer = {signedIn?: boolean; signIn?: unknown; publicKey?: string | null};
+type SessionAnswer = {signedIn?: boolean; user?: {id?: string} | null; signIn?: unknown; publicKey?: string | null};
 type TripRegion = RegionAlerts & RulesRegion;
 type TripRules = {region: RulesRegion; data: unknown} | 'failed' | null;
 /** A status line kept as what it is, so a language change redraws it: a catalogue id of this sheet's own words, or text from outside (the server, the browser) shown as received. */
@@ -43,6 +43,10 @@ type Loaded =
 
 // Deletion outlives the sheet; keep its guard until failure or the successful reload.
 const deletingAccount = signal(false);
+/** A Save or a trip's deletion is on its way. Of these and the account's deletion one runs at a time, so no answer takes another's place. */
+const sendingTrip = signal(false);
+/** The answer of one of those three that came when its sheet was gone: said once, to the same person, by the next sheet. In this page only. */
+const kept = signal<{user: string | undefined; say: Say} | null>(null);
 /** The length he typed for his boat, which is a fact. Any other is a guess, or of unknown origin, and stays out; so do his limits there (rule 5.3). */
 const ownLength = (): string => {
   const saved = savedBoat() as {boat?: {loa_ft?: number | null}; length_from?: unknown} | null;
@@ -89,7 +93,7 @@ function SignedOut({href}: {href: string}) {
 }
 
 /** "Yes, delete everything" in the page under the button; Cancel or Escape keeps everything. */
-function ConfirmDelete({onConfirm, onCancel}: {onConfirm: () => void; onCancel: () => void}) {
+function ConfirmDelete({onConfirm, onCancel, disabled}: {onConfirm: () => void; onCancel: () => void; disabled: boolean}) {
   const id = useId(), box = useRef<HTMLDivElement>(null), lang = language.value;
   useEffect(() => { box.current?.querySelector<HTMLButtonElement>('button')?.focus(); }, []);
   return (
@@ -98,7 +102,7 @@ function ConfirmDelete({onConfirm, onCancel}: {onConfirm: () => void; onCancel: 
       <p id={id}>{t('alerts.confirm', lang)}</p>
       <div class="home-port-actions">
         <Button size="sm" onClick={onCancel}>{t('alerts.cancel', lang)}</Button>
-        <Button size="sm" class="account-destructive" onClick={onConfirm}>{t('alerts.confirmYes', lang)}</Button>
+        <Button size="sm" class="account-destructive" disabled={disabled} onClick={onConfirm}>{t('alerts.confirmYes', lang)}</Button>
       </div>
     </div>
   );
@@ -156,7 +160,7 @@ function SavedTripRules({trip, rules, lang, now}: {trip: SavedTrip; rules: Exclu
   })}</>;
 }
 
-export function SavedTrips({recaps, names, remove, useAgain, read = {loading: false, complete: true}, events = [], timeZone = DEFAULT_ZONE, regionId, rules = null}: {recaps: ReturnType<typeof tripRecaps>; names: AlertNames; remove: (id: string) => () => void; useAgain: (trip: SavedTrip) => void; read?: CatchRead; events?: AlertEvent[]; timeZone?: string; regionId?: string; rules?: TripRules}) {
+export function SavedTrips({recaps, names, remove, useAgain, read = {loading: false, complete: true}, events = [], timeZone = DEFAULT_ZONE, regionId, rules = null, busy = false}: {recaps: ReturnType<typeof tripRecaps>; names: AlertNames; remove: (id: string) => () => void; useAgain: (trip: SavedTrip) => void; read?: CatchRead; events?: AlertEvent[]; timeZone?: string; regionId?: string; rules?: TripRules; busy?: boolean}) {
   const lang = language.value, only = englishOnly(lang);
   const now = Date.now();
   const [calendarFailed, setCalendarFailed] = useState(false);
@@ -171,7 +175,7 @@ export function SavedTrips({recaps, names, remove, useAgain, read = {loading: fa
     const f = trip.forecast, n = (v: number | null) => v === null ? '–' : String(Math.round(v * 10) / 10);
     return <><br /><span class="small">{f ? `${f.wind === null && f.gust === null && f.sea === null ? t('alerts.early.none', lang) : t('alerts.early.now', lang, {wind: n(f.wind), gust: n(f.gust), sea: n(f.sea)})} ` : null}{t('alerts.early.start', lang)}</span></>;
   };
-  const deletion = (trip: SavedTrip) => <Button size="sm" variant="quiet" onClick={remove(trip.id)} aria-label={t('alerts.deleteAria', lang, {date: readableDate(trip.date, lang, timeZone), point: names.point.get(trip.point) ?? trip.point})}>{t('alerts.delete', lang)}</Button>;
+  const deletion = (trip: SavedTrip) => <Button size="sm" variant="quiet" disabled={busy} onClick={remove(trip.id)} aria-label={t('alerts.deleteAria', lang, {date: readableDate(trip.date, lang, timeZone), point: names.point.get(trip.point) ?? trip.point})}>{t('alerts.delete', lang)}</Button>;
   const again = (trip: SavedTrip) => <Button type="button" size="sm" variant="quiet" onClick={() => useAgain(trip)} aria-label={t('alerts.againAria', lang, {date: readableDate(trip.date, lang, timeZone), point: names.point.get(trip.point) ?? trip.point})}>{t('alerts.again', lang)}</Button>;
   const planOf = (trip: SavedTrip) => { const s = tripPlanSummary(trip, names, lang); return s ? <SavedPlan plan={s} lang={lang} /> : null; };
   const calendar = (trip: SavedTrip) => {
@@ -290,10 +294,10 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
     setPrefillNotes(prefill.notes);
     focusField('date');
   }, []);
-  const saving = useRef(false), [saveBusy, setSaveBusy] = useState(false);
+  const busy = sendingTrip.value || deletingAccount.value;
   const [reuse, setReuse] = useState<{omitted: ReuseOmission[]; date: string; copied: boolean} | null>(null);
   // Also unavailable while a Save POST is pending, so the button cannot be pressed twice (existing test pins disabled={unavailable}).
-  const unavailable = !region.forecast_points.length || !region.species.length || saveBusy || deletingAccount.value;
+  const unavailable = !region.forecast_points.length || !region.species.length || busy;
   /** After the next draw: the field, or the first answer while how they go is still open. It comes to the middle of the sheet with what stands under it. */
   const focusField = (name: DraftField) => { requestAnimationFrame(() => {
     const at = formRef.current?.querySelector<HTMLElement>(`[name="${name}"]`) ?? formRef.current?.querySelector<HTMLElement>('[name="travel_mode"]');
@@ -321,6 +325,8 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
   const saves = useRef(0), asked = saves.current;
   const tell = (say: Say) => { if (asked === saves.current) setStatus(say); };
   const fail = (error: unknown) => tell(sayError(error));
+  /** The answer of a Save or a deletion: what was asked before it came says nothing after it. Without a sheet to say it, it is kept. */
+  const settle = (say: Say) => { if (sheetOpen()) { ++saves.current; setStatus(say); } else kept.value = {user: session.user?.id, say}; };
   const reads = useRef(0), shown = useRef(0);
   const refresh = (failed: (error: unknown) => void = fail) => { const read = ++reads.current; return api<{trips: SavedTrip[]; events: AlertEvent[]}>('trips').then(answer => {
     if (!live.current || read < shown.current) return; // an older list never replaces a newer one
@@ -368,21 +374,35 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
     setProblem(wrong);
     if (wrong) { setStatus(null); focusField(wrong.field); return; }
     // Synchronous guard: a second submit before the first POST settles (a double tap) would create a second pending alert.
-    if (saving.current) return;
-    saving.current = true; ++saves.current; setSaveBusy(true);
+    if (sendingTrip.peek() || deletingAccount.peek()) return;
+    sendingTrip.value = true; ++saves.current;
     setStatus(null); // the same answer twice is said twice
     const trip = tripRequest(draft, region) as SavedTrip;
     try {
       await api('trips', {method: 'POST', body: JSON.stringify(trip)});
-      setStatus({id: 'alerts.status.saved', vars: lang => ({trip: `${readableDate(trip.date, lang, region.timezone)}, ${tripHours(trip, lang)}`})});
+      settle({id: 'alerts.status.saved', vars: lang => ({trip: `${readableDate(trip.date, lang, region.timezone)}, ${tripHours(trip, lang)}`})});
       void refresh(() => {}); // it is saved, whether or not the list can be read again
-    } catch (error) { setStatus(sayError(error)); } finally { saving.current = false; setSaveBusy(false); showFocus(); }
+    } catch (error) { settle(sayError(error)); } finally { sendingTrip.value = false; showFocus(); }
   };
   const act = (run: () => Promise<unknown>) => () => { run().catch(fail); };
-  const remove = (id: string) => act(async () => { await api('trips', {method: 'DELETE', body: JSON.stringify({id})}); void refresh(); });
+  const remove = (id: string) => async () => {
+    if (sendingTrip.peek() || deletingAccount.peek()) return;
+    const from = document.activeElement as HTMLElement | null;
+    sendingTrip.value = true;
+    try { await api('trips', {method: 'DELETE', body: JSON.stringify({id})}); void refresh(); } catch (error) { settle(sayError(error)); }
+    finally { sendingTrip.value = false; requestAnimationFrame(() => { if (document.activeElement === document.body) from?.focus({preventScroll: true}); }); }
+  };
   const ack = (id: AlertEvent['id']) => act(async () => { await api('events/ack', {method: 'POST', body: JSON.stringify({id})}); void refresh(); });
   // A native dialog closes before its queued close event unmounts the sheet.
   const sheetOpen = () => live.current && !!privacy.current?.closest('dialog[open]');
+  useEffect(() => {
+    const last = kept.value;
+    if (!last || !sheetOpen()) return;
+    kept.value = null;
+    if (last.user !== session.user?.id) return;
+    settle(last.say);
+    void refresh(() => {}); // the list may have been read before the trip was saved
+  }, [kept.value]);
   const exportRecords = async () => {
     if (!sheetOpen() || privacyWork.current || deletingAccount.peek()) return;
     const ctl = new AbortController();
@@ -408,7 +428,7 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
   };
   const deleteAll = async () => {
     const pending = privacyWork.current;
-    if (pending === 'deleting' || deletingAccount.peek()) return;
+    if (pending === 'deleting' || deletingAccount.peek() || sendingTrip.peek()) return;
     deletingAccount.value = true;
     privacyWork.current = 'deleting';
     pending?.abort();
@@ -416,13 +436,13 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
     setConfirming(false);
     try {
       await api('privacy', {method: 'DELETE'});
-      setStatus({id: 'alerts.status.deleted'});
+      settle({id: 'alerts.status.deleted'});
       setTimeout(() => location.reload(), 1200);
     } catch (error) {
       privacyWork.current = null;
       deletingAccount.value = false;
       setPrivacyBusy(null);
-      fail(error);
+      settle(sayError(error));
     }
   };
   const sendComfort = async (event: TargetedSubmitEvent<HTMLFormElement>) => {
@@ -486,7 +506,7 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
           <p style={{whiteSpace: 'pre-line'}}>{toText(digest, lang)}</p>
           <p class="small">{t('alerts.weekendNote', lang)}</p>
         </section> : null}
-        {trips ? <SavedTrips recaps={tripRecaps(trips.trips, trips.events, feedback ?? [], range.min, catchRead.entries, region.timezone)} names={names} remove={remove} useAgain={useAgain} read={catchRead} events={trips.events} timeZone={region.timezone} regionId={region.id} rules={rules} /> : <div id="saved-trips" />}
+        {trips ? <SavedTrips recaps={tripRecaps(trips.trips, trips.events, feedback ?? [], range.min, catchRead.entries, region.timezone)} names={names} remove={remove} useAgain={useAgain} read={catchRead} events={trips.events} timeZone={region.timezone} regionId={region.id} rules={rules} busy={busy} /> : <div id="saved-trips" />}
         {trips?.events.length ? (
           <details id="alert-history">
             <summary>{t('alerts.recent', lang, {n: trips.events.length})}</summary>
@@ -503,9 +523,9 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
           <summary>{t('alerts.privacy.summary', lang)}</summary>
           <p>{t('alerts.privacy.body', lang)}</p>
           <Button size="sm" disabled={privacyBusy !== null || deletingAccount.value} onClick={exportRecords}>{t('alerts.export', lang)}</Button>{' '}
-          <Button data-delete-account size="sm" disabled={confirming || deletingAccount.value} onClick={() => setConfirming(true)}>{t('alerts.deleteAccount', lang)}</Button>{' '}
+          <Button data-delete-account size="sm" disabled={confirming || busy} onClick={() => setConfirming(true)}>{t('alerts.deleteAccount', lang)}</Button>{' '}
           <a href="#account">{t('alerts.accountLink', lang)}</a>
-          {confirming ? <ConfirmDelete onConfirm={deleteAll} onCancel={keep} /> : null}
+          {confirming ? <ConfirmDelete onConfirm={deleteAll} onCancel={keep} disabled={busy} /> : null}
         </details>
       </details>
       <details id="comfort-feedback">

@@ -55,6 +55,7 @@ class Node {
   setAttribute(k, v) { this.attrs[k] = String(v); }
   removeAttribute(k) { delete this.attrs[k]; }
   addEventListener(type, fn) { (this.listeners ??= {})[type] = fn; } removeEventListener() {}
+  closest() { return this; } // the sheet stands in an open dialog
 }
 const all = (node, pred) => [...(pred(node) ? [node] : []), ...node.childNodes.flatMap(c => all(c, pred))];
 const rows = root => all(root, n => n.localName === 'p' && n.attrs['data-status']);
