@@ -104,6 +104,12 @@ function lacksWarning(old,next){
 }
 `);
 
+  // A page compares its own early reply with the last accepted copy.
+  at('    const saved = await checked(path,await cache.match(scoped(path)));\n    // Surveys belong',
+    `    const saved = await checked(path,await cache.match(scoped(path)));
+    if(req.headers?.has('X-SC-Accepted'))return saved || Response.error();
+    // Surveys belong`);
+
   // The page itself has three seconds before the saved copy opens (guest-editions.mjs).
   before("    event.respondWith((async()=>{\n      const live=fetch(req,{cache:'no-store'}).then(", '    event.waitUntil(early(url.searchParams));\n');
 

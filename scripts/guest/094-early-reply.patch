@@ -1,0 +1,30 @@
+--- a/app.js
++++ b/app.js
+@@ -722,15 +722,25 @@
+     if(!forSpecies)throw error;
+     return null;
+   });
+-  const forecast=load(regionURL(place.region),()=>{cached=true;},signal)
++  const url=regionURL(place.region),early=held.has(url);
++  const forecast=load(url,()=>{cached=true;},signal)
+     .catch(()=>recovery(place,choice.signal));
+   held.clear(); // Never answer a later choice or check with these.
+   const data=await Promise.all([guideRead,forecast,planner])
+     .catch(error=>{if (!choice.signal.aborted) throw error;});
++  // The early reply may have waited here while another tab accepted a newer
++  // forecast, or other warnings with the same one. Ask for that copy.
++  const other=early && await Promise.resolve(sw && sw.controller ?
++    fetch(url,{headers:{'X-SC-Accepted':'1'},signal}) : globalThis.caches?.match(url))
++    .then(r=>r?.json()).catch(()=>null);
+   if (choice.signal.aborted) return;
+   endChoice();
+   if (!data || serial!==generation) return;
+-  const [guide,pack]=data;
++  let [guide,pack]=data;
++  if(pack && other){
++    if(other.saved>pack.saved)cached=true; // Newer weather from a saved copy waits for the live check.
++    pack=keepWarnings(pack,other,nowSec());
++  }
+   if(!guide && forSpecies)return message('Couldn’t check the guide. Reconnect and choose the port again.');
+   // A new guide may have arrived since the directory. Refresh the list
+   // before saving a port or substituting another fish on a guided trip.

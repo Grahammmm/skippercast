@@ -2400,10 +2400,10 @@ test('a later warning survives in the copy saved on the phone, on reload and in 
       return json(net.next);
     }});
     // One page load or recheck. `next` is what the network has; null is offline.
-    const get=async next=>{
+    const get=async(next,headers)=>{
       net.next=next;
       let response,waits=[];
-      events.fetch({request:{url:origin+path,method:'GET',mode:'cors',cache:'no-cache'},respondWith:p=>{response=p;},waitUntil:p=>waits.push(p)});
+      events.fetch({request:{url:origin+path,method:'GET',mode:'cors',cache:'no-cache',headers:new Headers(headers)},respondWith:p=>{response=p;},waitUntil:p=>waits.push(p)});
       const reply=await response;await Promise.all(waits);
       return {held:reply.headers.has('X-SC-Saved'),names:names(await reply.json())};
     };
@@ -2452,6 +2452,8 @@ test('a later warning survives in the copy saved on the phone, on reload and in 
     const sw=boot(clear,true,full),when=[full,by,online].join(' ');
     if(by==='answer')assert.deepEqual(await sw.get(warned),{held:false,names:['Gale Warning']},when);
     else await sw.tell(warned);
+    // A page that compares its early reply gets the accepted copy itself, without a network read.
+    assert.deepEqual(await sw.get(clear,{'X-SC-Accepted':'1'}),{held:false,names:['Gale Warning']},when);
     if(full==='always')assert.equal(sw.store.size,0,when);
     else assert.deepEqual(names(await sw.saved()),['Gale Warning'],when);
     assert.deepEqual(await sw.get(online?clear:null),{held:!online,names:['Gale Warning']},when);

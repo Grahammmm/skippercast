@@ -1,0 +1,1 @@
+- A warning that reaches the phone through a second tab while a trip is opening is on its first card. The clear forecast could show for a moment.
