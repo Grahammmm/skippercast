@@ -78,6 +78,64 @@ def test_a_change_is_read_once_and_a_quote_that_is_not_on_the_page_is_marked(tmp
     assert [c['quote_on_page'] for c in proposal['changes']] == [True, False]
 
 
+def test_a_federal_rule_published_after_the_first_run_is_saved_once_for_a_person(tmp_path):
+    def rows(*numbers):
+        return {'results': [{'document_number': n, 'title': 'Groundfish inseason', 'action': 'Final rule.',
+                             'effective_on': '2027-01-01',
+                             'html_url': f'https://www.federalregister.gov/documents/{n}'} for n in numbers]}
+
+    def day(answer):
+        return triage(JURISDICTIONS, tmp_path, NOW, Official().receipt, Official().fetch, pause=lambda seconds: None,
+                      reader=lambda prompt: pytest.fail('a federal notice is never read by a model'),
+                      notices=lambda now, url: answer)
+
+    assert day(rows('2026-1'))['federal_notices'] == []  # already published when the watch began
+    [folder] = day(rows('2026-2', '2026-1'))['federal_notices']
+    assert json.loads((Path(folder) / 'proposal.json').read_text())['unread'] is True
+    assert json.loads((Path(folder) / 'meta.json').read_text())['url'].endswith('/2026-2')
+    assert day(rows('2026-2', '2026-1'))['federal_notices'] == []
+    for broken in (None, {'results': []}, rows('../x')):
+        result = day(broken)
+        assert result['federal_notices'] == [] and result['problems'][0].startswith('federal register: not read')
+    assert json.loads((tmp_path / 'federal-register.json').read_text()) == ['2026-1', '2026-2']
+
+
+def test_federal_rules_from_a_long_stop_are_all_saved_by_paging_back_to_a_recorded_one(tmp_path):
+    site = 'https://www.federalregister.gov/'
+    published = []  # newest first
+
+    def publish(first, last):
+        published[:0] = [{'document_number': f'2027-{n}', 'title': 't', 'action': 'a', 'effective_on': None,
+                          'html_url': f'{site}d/2027-{n}'} for n in range(last, first - 1, -1)]
+
+    def page(now, url):
+        start = int(url.rsplit('=', 1)[1]) if url.startswith(site + 'next') else 0
+        more = f'{site}next?at={start + 20}' if start + 20 < len(published) else None
+        return {'results': published[start:start + 20], 'next_page_url': more}
+
+    def day():
+        return triage(JURISDICTIONS, tmp_path, NOW, Official().receipt, Official().fetch, pause=lambda seconds: None,
+                      notices=page)
+
+    publish(1, 30)
+    assert day()['federal_notices'] == []  # the first run records one page and announces nothing
+    publish(31, 75)
+    saved = day()['federal_notices']
+    assert sorted(Path(folder).name for folder in saved) == sorted(f'fr-2027-{n}' for n in range(31, 76))
+    record = (tmp_path / 'federal-register.json').read_text()
+    publish(76, 96)  # 21 new, and an answer that lost its next page: not complete, so nothing is recorded
+    cut = triage(JURISDICTIONS, tmp_path, NOW, Official().receipt, Official().fetch, pause=lambda seconds: None,
+                 notices=lambda now, url: {'results': published[:20]})
+    assert cut['federal_notices'] == [] and 'federal register: not read' in cut['problems'][0]
+    assert (tmp_path / 'federal-register.json').read_text() == record
+    assert len(day()['federal_notices']) == 21
+    record = (tmp_path / 'federal-register.json').read_text()
+    publish(97, 320)  # more than the pages read: said, and nothing recorded as seen
+    result = day()
+    assert result['federal_notices'] == [] and 'federal register: not read' in result['problems'][0]
+    assert (tmp_path / 'federal-register.json').read_text() == record
+
+
 def test_a_run_reports_the_drafts_it_was_asked_to_open(tmp_path):
     official, asked = Official(NEW), []
 
