@@ -404,7 +404,7 @@ async function checkNow(env:Env,trip:TripRow,now:number,feeds:FeedCache):Promise
   const material={status:assessment.status,issues:assessment.issues,values:Object.fromEntries(Object.entries(assessment.values).map(([k,v])=>[k,v===null||k==='chop'&&!told?null:Math.round(v*10)/10])),...(assessment.hazards?.length?{hazards:assessment.hazards}:{}),...(assessment.rules?.length?{rules:assessment.rules}:{}),...(assessment.warnings?{warnings:assessment.warnings}:{}),...(open.length?{open}:{})};
   const id=await hash(trip.id+':'+(missed?'missed-final':final?'final':kind+':'+(previous?.checked_at||'first')+':'+JSON.stringify(material)));
   const message=alertMessage(trip,region,assessment,kind);
-  const values=[id,trip.id,trip.owner,kind,message,new Date(now).toISOString()],words=JSON.stringify(assessment);
+  const values=[id,trip.id,trip.owner,kind,message,new Date(now).toISOString()];
   // A day-before assessment, or its missed report, may be pushed at a later check with the words it has now: what it says is recorded with it.
   const wording=()=>db(env).prepare('UPDATE trips SET last_assessment=? WHERE id=? AND EXISTS (SELECT 1 FROM alert_events WHERE id=? AND created_at=? AND message=?)').bind(JSON.stringify({...assessment,unsent:true}),trip.id,id,values[5],message);
   // "Missed" is decided here, by what is stored now, in one transaction: with no attempt at the final open or accepted, a pending final
@@ -426,6 +426,8 @@ async function checkNow(env:Env,trip:TripRow,now:number,feeds:FeedCache):Promise
     await db(env).prepare('UPDATE trips SET final_delivered_at=COALESCE(final_delivered_at,?) WHERE id=?').bind(new Date(now).toISOString(),trip.id).run();
     return {outcome:'delivered',created:false};
   }
+  // An older message about the same gap may be the one that goes out: then the trip keeps the last chop number that was said, not the one of this check.
+  const words=JSON.stringify(told||event.message===message?assessment:{...assessment,values:{...assessment.values,chop:was??null},notes:[...new Set([...assessment.notes??[],CHOP_GAPS])]});
   const sent=event.status==='pending'?await deliver(env,event,now,false,final||missed?null:words):'none';
   if(sent==='delivered')return {outcome:'delivered',created};
   const receipt=(await db(env).prepare('SELECT status FROM alert_events WHERE id=?').bind(id).first<{status:string}>())!;
