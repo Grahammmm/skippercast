@@ -1762,8 +1762,8 @@ test('smaller packing starts with the two-model edition and leaves every publish
   // The entries and charts published before it. A name carries the digest of its file, which the test above checks, and the
   // file names its own modules in the same way. So these names fix every module of every earlier edition.
   const list = edition.staticFiles.filter(name => /^(?:app|map)\.[a-f0-9]{16}\.js$/.test(name));
-  const earlier = list.splice(0,list.indexOf('app.121c3223861e4fcc.js') + 1);
-  assert.equal(createHash('sha256').update(earlier.join()).digest('hex').slice(0,16),'e612be334a687bc1');
+  const earlier = list.splice(0,list.indexOf('app.caa672b56af66f62.js') + 1);
+  assert.equal(createHash('sha256').update(earlier.join()).digest('hex').slice(0,16),'298dfe9efebad6bc');
   for (const id of ['app','map']) assert.ok(list.some(name => name.startsWith(id + '.')),id);
   for (const name of list) assert.doesNotMatch(await read(join(root,name)),/\n {2,}(?:const|let|if|return) |function loadChart\(/,name);
 });

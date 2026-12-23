@@ -280,35 +280,35 @@
  
 --- a/views.js
 +++ b/views.js
-@@ -72,4 +72,6 @@
+@@ -74,4 +74,6 @@
      <span class="number">${n==null?html`<em>${tr('Unavailable')}</em>`:html`${n}<em>/10</em>`}</span><small>${tr(detail)}</small></button>`;
  }
 +// Both models feed the readings, so the older run dates them.
 +const oldestRun=p=>Math.min(p?.windAt,p?.seaAt,...[p?.second?.windAt,p?.second?.seaAt].filter(t=>t>0));
  function forecastIssue({pack,r,offline}) {
-   if (!pack) return 'No saved forecast';
-@@ -90,5 +92,5 @@
+   if (!pack) return navigator.onLine?'Forecast update failed':'No saved forecast';
+@@ -94,5 +96,5 @@
      <button data-do="refresh">${icon('refresh',16)} ${tr('Retry')}</button></div>${result}`;
    const issue = forecastIssue(ctx), held = !!issue;
 -  const oldest=Math.min(r.point?.windAt,r.point?.seaAt);
 +  const oldest=oldestRun(r.point);
    const showIssue = held && !inDecision && !(ctx.view==='port' && issue===r.title);
-   return html`<div class="snapshot ${held?'held':''}" data-saved="${String(ctx.regionReady)}">
-@@ -97,5 +99,5 @@
+   return html`${guideNote(ctx)}<div class="snapshot ${held?'held':''}" data-saved="${String(ctx.regionReady)}">
+@@ -101,5 +103,5 @@
          ${showIssue && html`<strong>${tr(issue)}</strong>`}
          ${tr(pack.recovery&&!ctx.offline?'Backup ·':r.forecastGap?'Checked':held?'Saved':'Forecast ·')} ${shortDay(pack.saved)} <time>${clock(pack.saved)} PT</time>
 -        ${!r.backup && oldest>0 && oldest<=ctx.now && html`<br>NOAA GFS · ${tr('oldest run {0}',age(oldest,ctx.now))}`}
 +        ${!r.backup && oldest>0 && oldest<=ctx.now && html`<br>NOAA GFS${r.point.second?.windAt && ' + ECMWF'} · ${tr('oldest run {0}',age(oldest,ctx.now))}`}
          <b class="ready-note">${tr('Trip & map saved offline')}</b></span></span>
        ${icon('info',16)}
-@@ -272,5 +274,5 @@
+@@ -277,5 +279,5 @@
  const age=(at,now)=>now-at<3600?tr('under 1h old'):tr('{0}h old',Math.floor((now-at)/3600));
  export function forecastClock(r,now){
 -  const oldest=Math.min(r?.point?.windAt,r?.point?.seaAt);
 +  const oldest=oldestRun(r?.point);
    const main=oldest>0?age(oldest,now):'';
    if(r?.backup)return (r.backupSaved||'')+r.backup.runs.map(run=>run.name+age(run.issued,now)).join();
-@@ -320,5 +322,7 @@
+@@ -325,5 +327,7 @@
      ${b.runs.map(run=>html`<p class="caption">${run.name} · ${stamp(run.issued)} · ${age(run.issued,now)}</p>`)}
      ${r.estimate?estimateNote(r):html`<p>${tr('For reference only. Check current marine bulletins.')}</p>`}
 -    <details><summary>${tr('ECMWF credit and limits')}</summary>
@@ -317,7 +317,7 @@
 +const ecmwfCredit=()=>html`<details><summary>${tr('ECMWF credit and limits')}</summary>
        <p lang="en">This service is based on data and products of the European Centre for Medium-Range Weather Forecasts (ECMWF).
        SkipperCast samples forecast points, converts units and shows peak values.
-@@ -327,6 +331,5 @@
+@@ -332,6 +336,5 @@
        <p lang="en">ECMWF accepts no liability for errors, omissions, availability or losses from use.
        ${external('https://apps.ecmwf.int/datasets/licences/general/','Full terms')}</p>
 -    </details></section>`;
@@ -325,7 +325,7 @@
 +    </details>`;
  export function trip(ctx) {
    const notice=marine(ctx);
-@@ -521,5 +524,9 @@
+@@ -529,5 +532,9 @@
    const r = ctx.r, ref=tideReference(ctx);
    const weather=html`
 -    <h3>${tr('Wind and seas')}</h3><p>${ctx.place.station} ${tr('· NOAA NCEP GFS wind')} ${r.point?.windAt?stamp(r.point.windAt):tr('unavailable')} ${tr('and GFS-Wave')} ${r.point?.seaAt?stamp(r.point.seaAt):tr('unavailable')}${tr('. Trip checks use one model family. SkipperCast forecast tiles.')}</p>
