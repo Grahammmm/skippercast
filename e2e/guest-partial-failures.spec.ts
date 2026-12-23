@@ -207,10 +207,10 @@ test.describe('guest app with one file slow or lost', () => {
     await expect(page.locator('html')).toHaveAttribute('data-copied', /~s1-B-/);
     const shared = new URL((await page.locator('html').getAttribute('data-copied'))!);
     expect(shared.origin).toBe(new URL(page.url()).origin);
-    // A copied link names this edition, or the home page so that it outlives the edition. Open it as it was sent, and
-    // always from the home page too. The redirect has no fragment, so the browser keeps the one in the link.
+    // Keep checking old links after the app starts copying the home address. The browser
+    // keeps the original fragment when the redirect has none.
     expect([scope, '/']).toContain(shared.pathname);
-    for (const path of new Set([shared.pathname, '/'])) {
+    for (const path of [scope, '/']) {
       const target = path === '/' ? await fromHome(shared.search) : path + shared.search;
       await page.route(SURVEY, lost);
       await page.goto('about:blank');
