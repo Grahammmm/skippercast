@@ -18,6 +18,17 @@ const areas = async (kind: 'habitat' | 'closed', change: (rings: number[][]) => 
   const file = JSON.parse(await readFile(join(import.meta.dirname, '../dist/client', scope, `maps/morro-bay.${kind}.json`), 'utf8'));
   return {...file, exclusions: {...file.exclusions, rings: change(file.exclusions.rings)}};
 };
+/** Where the built front door sends a visitor who opens the home page with this query. The local Worker has no guest entry at `/`. */
+const fromHome = async (search: string): Promise<string> => {
+  const {frontDoor} = await import(new URL('../dist/server/worker/front-door.mjs', import.meta.url).href);
+  const edition = await guestEdition();
+  const site = frontDoor({fetch() { throw Error('The shared link fell through to the older app'); }}, edition, 'candidate');
+  const sent = await site.fetch(new Request('https://skippercast.com/' + search, {headers: {Accept: 'text/html'}}));
+  expect(sent.status).toBe(302);
+  const target = sent.headers.get('Location');
+  expect(target).toBe(edition.scope + search);
+  return target;
+};
 /** Share of the chart's pixels that are the closed-area red wash: red well above green and blue. */
 const red = (page: Page) => page.locator('#chart').evaluate((node: HTMLCanvasElement) => {
   const {data} = node.getContext('2d')!.getImageData(0, 0, node.width, node.height);
@@ -195,18 +206,28 @@ test.describe('guest app with one file slow or lost', () => {
     await sheet.getByRole('button', {name: 'Copy link'}).click();
     await expect(page.locator('html')).toHaveAttribute('data-copied', /~s1-B-/);
     const shared = new URL((await page.locator('html').getAttribute('data-copied'))!);
-    await page.route(SURVEY, lost);
-    await page.goto('about:blank');
-    await page.goto(shared.pathname + shared.search + shared.hash);
-    await expect(chart(page)).toBeVisible();
-    await expect(panel).toContainText(NO_SURVEY);
-    await expect(sheet).toHaveCount(0);
-    await panel.getByRole('button', {name: 'Try again', exact: true}).click();
-    await expect(panel).toContainText(NO_SURVEY);
-    await page.unroute(SURVEY);
-    await panel.getByRole('button', {name: 'Try again', exact: true}).click();
-    await expect(spot).toBeVisible();
-    await expect(page).toHaveURL(/:halibut~s1-B-/);
+    expect(shared.origin).toBe(new URL(page.url()).origin);
+    // Keep checking old links after the app starts copying the home address. The browser
+    // keeps the original fragment when the redirect has none.
+    expect([scope, '/']).toContain(shared.pathname);
+    for (const path of [scope, '/']) {
+      const target = path === '/' ? await fromHome(shared.search) : path + shared.search;
+      await page.route(SURVEY, lost);
+      await page.goto('about:blank');
+      await page.goto(target + shared.hash);
+      await expect(chart(page), path).toBeVisible();
+      await expect(panel, path).toContainText(NO_SURVEY);
+      await expect(sheet, path).toHaveCount(0);
+      const second = page.waitForResponse(SURVEY);
+      await panel.getByRole('button', {name: 'Try again', exact: true}).click();
+      expect((await second).status(), path).toBe(503);
+      await expect(panel, path).toContainText(NO_SURVEY);
+      await expect(sheet, path).toHaveCount(0);
+      await page.unroute(SURVEY);
+      await panel.getByRole('button', {name: 'Try again', exact: true}).click();
+      await expect(spot, path).toBeVisible();
+      await expect(page, path).toHaveURL(url => url.hash === shared.hash);
+    }
   });
 
   test('a chart that goes blank stops saying its closed areas are shown', async ({page}) => {

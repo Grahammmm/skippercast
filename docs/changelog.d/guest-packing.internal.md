@@ -1,0 +1,1 @@
+- The guest entry ships with short names and the guest chart without its spaces, from the edition that compares two weather models on. Trip JavaScript goes from 60,020 to 58,384 bytes and chart JavaScript from 37,578 to 35,582. Files already published keep their address and their bytes.

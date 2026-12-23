@@ -2,7 +2,7 @@ import test, {after, before} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {brotliCompressSync,constants} from 'node:zlib';
-import {build, transform} from 'esbuild';
+import {build} from 'esbuild';
 import {cp, mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {runInNewContext} from 'node:vm';
@@ -11,16 +11,16 @@ import {pathToFileURL} from 'node:url';
 import {addChartNames} from '../scripts/guest-chart-names.mjs';
 import {addGuestEditions, applyGuestDiff, compactEntry} from '../scripts/guest-editions.mjs';
 import original from '../release/rebuild-a/server/edition.mjs';
+import {printEntry} from './helpers/guest-entry.mjs';
 
 const kit = new URL('../release/rebuild-a/', import.meta.url);
 const {scope} = original;
 const read = file => readFile(file, 'utf8');
 const data = async id => JSON.parse(await read(new URL('client' + scope + 'data/' + id + '.json', kit)));
-let dist, root, previous, edition;
+let dist, root, previous, edition, entryText;
 const file = (id, release = edition) => release.staticFiles.findLast(f => f.startsWith(id + '.') && f.endsWith('.js'));
 const load = (id, release) => import(pathToFileURL(join(root, file(id, release))));
-// The entry ships without its spaces. Print it again, so that a case can find and run one function of it.
-const printed = async () => (await transform(await read(join(root,file('app'))),{format:'esm',target:'es2022',charset:'utf8'})).code;
+const printed = async () => printEntry(entryText,await read(join(root,file('app'))));
 
 before(async () => {
   dist = await mkdtemp(join(tmpdir(), 'guest-edition-'));
@@ -34,7 +34,7 @@ before(async () => {
   });
   await addChartNames(dist);
   previous = (await import(pathToFileURL(entry) + '?previous')).default;
-  await addGuestEditions(dist);
+  ({entryText} = await addGuestEditions(dist));
   edition = (await import(pathToFileURL(entry))).default;
 });
 after(async () => { if (dist) await rm(dist, {recursive: true, force: true}); });
@@ -263,7 +263,7 @@ test('planned stops keep regional warnings, skip forecast gaps and link the name
   const events=[{name:'Gale Watch',from:start,until:back,expires:back}];
   function render(hours,card=reef,alerts=[]){
     const rating={station:'Reef',members:[{target:card.id,warnings:[],fishing:{score:5}}],factors:{},cap:10,score:5};
-    const pack={id:'test',saved:now,zones:[{zone:'a',checked:now,events:alerts}],points:{p:{windAt:now,seaAt:now,hours}}};
+    const pack={id:'test',saved:now,zones:[{zone:'a',checked:now,events:alerts}],points:{p:{windAt:now,seaAt:now,hours,second:{windAt:now,seaAt:now,missing:[]}}}};
     const ctx={pack,area,place,day,now,mode:'Boat',target:card.id,slot:10,mapGroup:card.id==='reef-fish'?'rock':'soft',guide:{species:[card]},r:{start,card}};
     const route=orderDay({start,back,speed:12},ramp,[mark],tripHours(ctx))[0];
     ctx.itinerary={key:itineraryKey(ctx),shown:true,ramp,route,speed:12};
@@ -862,7 +862,7 @@ test('a pending map retry survives an older controlling worker without taking cr
     const c={pack:{id:region,saved},regionReady:null};
     const attempt=runInNewContext(receiver+'\n'+send+`
       manual=>{storeRegion(c.pack.id);if(manual)saveNotice={attempt:saveId,text:''};}`,{
-      c,navigator:{serviceWorker:sw},guestOnly:true,location:{origin},URL,activePanel:null,
+      c,navigator:{serviceWorker:sw},guestOnly:true,front:false,location:{origin},URL,activePanel:null,
       tr:text=>text,message:t=>messages.push(t),window:{addEventListener(){}},
       document:{documentElement:{hasAttribute:()=>false},querySelectorAll:()=>[]}
     });
@@ -1709,7 +1709,7 @@ test('boat marks keep the first eligible patch in each area and load its explana
   assert.deepEqual(shortlist(cells.slice(3),207800).map(({x})=>x),[60]);
   assert.ok(cells.every(cell=>!cell.letter));
   assert.equal(edition.staticFiles.includes('dock.js'),false);
-  assert.ok((await read(join(root,file('map')))).includes("import('./"+file('spot-info')+"')"));
+  assert.ok((await read(join(root,file('map')))).replaceAll('"',"'").includes("import('./"+file('spot-info')+"')"));
   assert.equal(typeof (await load('spot-info')).options,'function');
 });
 
@@ -1756,6 +1756,16 @@ test('old modules survive and every active import is in the same offline shell',
   assert.equal(withheld, 25);
   assert.equal(edition.staticFiles.includes('member.js'), false);
   assert.match(await read(join(root,'how-we-score.html')), /Fishing outlook · 1 to 10/);
+});
+
+test('smaller packing starts with the two-model edition and leaves every published file alone', async () => {
+  // The entries and charts published before it. A name carries the digest of its file, which the test above checks, and the
+  // file names its own modules in the same way. So these names fix every module of every earlier edition.
+  const list = edition.staticFiles.filter(name => /^(?:app|map)\.[a-f0-9]{16}\.js$/.test(name));
+  const earlier = list.splice(0,list.indexOf('app.caa672b56af66f62.js') + 1);
+  assert.equal(createHash('sha256').update(earlier.join()).digest('hex').slice(0,16),'298dfe9efebad6bc');
+  for (const id of ['app','map']) assert.ok(list.some(name => name.startsWith(id + '.')),id);
+  for (const name of list) assert.doesNotMatch(await read(join(root,name)),/\n {2,}(?:const|let|if|return) |function loadChart\(/,name);
 });
 
 test('the new app loads its own stylesheet online and offline while guides keep their original CSS',async()=>{
@@ -1976,8 +1986,9 @@ test('guests read miles, feet and inches in every module, the guide and each tra
     assert.doesNotMatch(shown,metric,id);
   }
   assert.doesNotMatch(await read(join(root,'how-we-score.html')),metric);
-  const map = await read(join(root,file('map')));
-  assert.match(map,/\(meters\/1609\.344\)\.toFixed\(1\)\+' mi' : 10\*Math\.round\(meters\*\.3280840\)\+' ft'/);
+  // Run the scale label of the served chart.
+  const [, label] = (await read(join(root,file('map')))).match(/distanceLabel\s*=\s*([^;]+);/);
+  assert.deepEqual([1609.344*3,800,799,100].map(meters => runInNewContext(label,{meters})),['≈ 3.0 mi','≈ 0.5 mi','≈ 2620 ft','≈ 330 ft']);
   const {visibilityNotes} = await load('conditions');
   assert.match(String(visibilityNotes({lead:{rain:12.7,hours:72}})),/0\.5 in across 72 of 72 hours/);
 });
@@ -2032,7 +2043,7 @@ test('offline second tab can fall back to the earlier cached chart with its own 
   const unsafe='<b>name</b>';
   for(const chart of edition.staticFiles.filter(f=>/^map(?:\.[a-f0-9]{16})?\.js$/.test(f) && f!==file('map'))){
     const url=pathToFileURL(join(root,chart));
-    const ui=(await read(url)).match(/from '\.\/(ui(?:\.[a-f0-9]{16})?\.js)'/)[1];
+    const ui=(await read(url)).match(/from\s*['"]\.\/(ui(?:\.[a-f0-9]{16})?\.js)['"]/)[1];
     const {html:old}=await import(new URL(ui,url));
     assert.equal(await open(controller,{match:async name=>name===url.href}),await import(url));
     assert.equal(String(html`${old`<h3>${unsafe}</h3>`}`),'<h3>&lt;b&gt;name&lt;/b&gt;</h3>',chart);
@@ -2055,7 +2066,7 @@ test('the guest loads local conditions on demand and keeps the Port season desti
   const place=places.ports.find(p=>p.id==='morro-bay'),area=places.areas.find(a=>a.region===place.region);
   const day='2026-12-18',slot=7,start=windowStart(day,slot),now=start-3600,iso=n=>new Date(n*1000).toISOString();
   const event={name:'Small Craft Advisory',from:now,until:start+10800,expires:start+10800};
-  const point={windAt:now,seaAt:now,hours:[0,1,2].map(i=>[start+3600*i,4,6,90,26,10,20,19,9000]),
+  const point={windAt:now,seaAt:now,second:{windAt:now,seaAt:now,missing:[],coast:[]},hours:[0,1,2].map(i=>[start+3600*i,4,6,90,26,10,20,19,9000]),
     coast:[0,1,2].map(i=>[start+3600*i,4,6,0])};
   const pack={id:place.region,saved:now,points:{[place.point]:point},buoys:[],
     zones:area.zones.map(zone=>({zone,checked:now,events:[event]})),shore:[{zone:'CAZ340',checked:now,events:[]}]};
@@ -2075,6 +2086,15 @@ test('the guest loads local conditions on demand and keeps the Port season desti
   await new Promise(done=>styleGuide.load(place,'Shore',now,done));
   assert.equal(reads,1);
   assert.equal(outlook(ctx).comfortScore,10);
+  // A wind that no current ECMWF run was compared with counts as missing data, also in a pack from before the comparison.
+  const both=point.second;
+  for(const second of [{...both,coast:[start+3600]},{...both,windAt:now-19*3600},{...both,coast:undefined,missing:[start]},undefined]){
+    point.second=second;
+    assert.deepEqual([outlook(ctx).comfortScore,outlook(ctx).style.detail],[5,'Limited data']);
+  }
+  point.second={...both,coast:[start+3*3600]};
+  assert.equal(outlook(ctx).comfortScore,10,'an hour after the visit does not matter');
+  point.second=both;
   assert.equal(outlook({...ctx,mode:'Boat'}).comfortScore,1);
   assert.equal(outlook({...ctx,mode:'Spearfishing'}).comfortScore,1);
   for(const mode of ['Shore','Spearfishing']){
@@ -2108,7 +2128,7 @@ test('guest chart and its pins resolve the same cached depth reader without the 
   const name=file('depth');
   assert.match(name,/^depth\.[a-f0-9]{16}\.js$/);
   for(const id of ['spots','map']){
-    const text=await read(join(root,file(id)));
+    const text=(await read(join(root,file(id)))).replaceAll('"',"'");
     assert.ok(text.includes("'./"+name+"'"),id);
     assert.doesNotMatch(text,/data-hd-contours|\.\.\/tools\/|hdEnabled/);
   }
@@ -2363,7 +2383,7 @@ test('a later warning survives the service worker message, whatever its forecast
   const {keepWarnings}=await load('day'),origin='https://sc.test';
   const open=held=>{
     const events={},worker={scriptURL:origin+scope+'sw.js'},c={pack:held,cached:false,regionReady:true},drawn=[];
-    runInNewContext(receiver,{c,navigator:{serviceWorker:{controller:worker,addEventListener:(k,f)=>{events[k]=f;}},onLine:true},guestOnly:true,location:{origin},URL,
+    runInNewContext(receiver,{c,navigator:{serviceWorker:{controller:worker,addEventListener:(k,f)=>{events[k]=f;}},onLine:true},guestOnly:true,front:false,location:{origin},URL,
       activePanel:null,keepWarnings,nowSec:()=>T0,update:stamp=>drawn.push(stamp),tr:t=>t,message(){},window:{addEventListener(){}},
       document:{documentElement:{hasAttribute:()=>false},querySelectorAll:()=>[]}});
     return {c,drawn,send:(update,live=true)=>events.message({source:worker,data:{region:'morro-bay',saved:held.saved,update,live}})};
