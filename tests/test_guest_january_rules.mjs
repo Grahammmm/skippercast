@@ -116,3 +116,32 @@ test('the ten port guides and the Dungeness guide keep answers to 60 words and c
 test('the Pillar Point guide makes no December depth claim while the official pages disagree', () => {
   assert.doesNotMatch(text('ports/pillar-point'), /50-fathom/);
 });
+
+// Duet #669, page check: own address, and structured data that says only what the page shows. Bug caught: an answer edited on the
+// page but not in its structured data. The page spec keeps noindex pages out of the sitemap, so being absent from it is the pass.
+test('the ten port guides and the Dungeness guide name their own address and carry matching structured data', () => {
+  const plain = html => html.replace(/<(script|style|svg)\b[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]*>/g, ' ').replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"')
+    .replace(/\s+/g, ' ').trim().replace(/ (?=[.,;)])|(?<=\() /g, '');
+  const sitemap = readFileSync(new URL('../server/advisor/pages/sitemap.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(sitemap, /rebuild-a/);
+  const ports = JSON.parse(readFileSync(new URL('../catalog/home-ports.json', import.meta.url), 'utf8')).ports;
+  for (const page of [...['bodega-bay', 'crescent-city', 'dana-point', 'monterey', 'morro-bay', 'noyo-harbor', 'pillar-point', 'port-san-luis', 'shelter-cove', 'ventura'].map(port => `ports/${port}`), 'species/dungeness']) {
+    const html = readFileSync(new URL(`${edition}/${page}.html`, root), 'utf8'), url = `https://skippercast.com/rebuild-a/${edition}/${page}`;
+    assert.match(html, /<meta name="robots" content="noindex,nofollow,noarchive">/, page);
+    assert.deepEqual([...html.matchAll(/<link rel="canonical" href="([^"]*)">/g)].map(found => found[1]), [url]);
+    const blocks = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
+    assert.equal(blocks.length, 1, page);
+    const [main, trail, faq] = JSON.parse(blocks[0][1])['@graph'], heading = plain(html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/)[1]);
+    assert.deepEqual([main['@type'], trail['@type'], faq['@type']], [page.startsWith('ports/') ? 'WebPage' : 'Article', 'BreadcrumbList', 'FAQPage']);
+    assert.deepEqual([main.url, main.name, main.description], [url, heading, plain(html.match(/<meta name="description" content="([^"]*)">/)[1])]);
+    assert.deepEqual(trail.itemListElement.map(({position, name, item}) => [position, name, item]), [[1, 'SkipperCast', `https://skippercast.com/rebuild-a/${edition}/`], [2, heading, url]]);
+    const shown = [...html.matchAll(/<summary\b[^>]*>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/g)]
+      .map(([, question, answer]) => [plain(question), plain(answer.replace(/<p class="cite">[\s\S]*?<\/p>|<small\b[\s\S]*?<\/small>/g, ''))]);
+    assert.ok(shown.length >= 4, page);
+    assert.deepEqual(faq.mainEntity.map(entry => [entry['@type'], entry.acceptedAnswer['@type'], entry.name, entry.acceptedAnswer.text]), shown.map(([question, answer]) => ['Question', 'Answer', question, answer]));
+    if (page.startsWith('ports/')) {
+      const port = ports.find(({id}) => id === page.slice(6));
+      assert.deepEqual([main.about['@type'], main.about.name, main.about.geo.latitude, main.about.geo.longitude], ['Place', port.name, ...port.match.map(value => Number(value.toFixed(2)))]);
+    }
+  }
+});
