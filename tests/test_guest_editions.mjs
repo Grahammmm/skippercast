@@ -2684,10 +2684,11 @@ test('a returning launch reads its own forecast once, and a later warning still 
     const fetch=async req=>{
       if(typeof req!=='string')return new Promise(()=>{});
       reads.push(req.slice(scope.length));
+      if(net.held)return new Promise(done=>{if(req.includes('/data/'))net.held.push(pack=>done(Response.json(pack)));});
       if(!net.next)throw Error('Disconnected');
       return Response.json({...net.next,id:req.match(/([a-z-]+)\.json$/)[1]});
     };
-    runInNewContext(edition.sw,{self,caches,URL,Headers,Response,AbortSignal,fetch,clearTimeout(){},Date:class extends Date{static now(){return T0*1000;}},
+    runInNewContext(edition.sw,{self,caches,URL,Headers,Response,AbortSignal,AbortController,Blob,fetch,clearTimeout(){},Date:class extends Date{static now(){return T0*1000;}},
       setTimeout:(run,ms)=>kept.push({run,ms})});
     const launch=async()=>{
       events.fetch({request:{url:origin+scope+query,method:'GET',mode:'navigate'},waitUntil(){},respondWith(){}});
@@ -2701,7 +2702,11 @@ test('a returning launch reads its own forecast once, and a later warning still 
       const r=await reply;
       return {held:r.headers.has('X-SC-Saved'),names:names(await r.json())};
     };
-    return {launch,forecast,reads,kept,net};
+    const tell=async(page={})=>{
+      events.message({data:{region:'morro-bay',saved:page.saved,zones:page.zones},source:{postMessage(){}},waitUntil(){}});
+      await settle();
+    };
+    return {launch,forecast,tell,reads,kept,net};
   };
   // The page arrives after the forecast and shares the finished live read, warnings included.
   for(const [coasts,query] of [[['morro-bay'],''],[['morro-bay','san-diego'],'?place=morro-bay'],[['morro-bay'],'?place=port-san-luis']]){
@@ -2730,6 +2735,28 @@ test('a returning launch reads its own forecast once, and a later warning still 
   await v.launch();
   assert.deepEqual(await v.forecast(),{held:true,names:['Gale Warning']});
   assert.equal(v.reads.length,2);
+
+  // A first visit can still wait for its forecast while a save stores one and the next launch reads a clear one.
+  // A warning that then comes with that first answer, or from an open page, ends the sharing of the clear.
+  const clear=answer(T0-600,false),warned=[T0-7200,T0-3600,T0-9000].map(saved=>answer(T0-60,true,saved));
+  for(const [by,pack] of [...warned.map(pack=>['answer',pack]),['page',warned[0]]])for(const online of [true,false]){
+    const v=await visit([],''),held=v.net.held=[],first=v.forecast(),when=[by,pack.saved-T0,online].join(' ');
+    await settle();await v.tell();held[1](clear);await settle();
+    await v.launch();held[2](clear);await settle();
+    if(by==='page')await v.tell(pack);
+    else {held[0](pack);assert.deepEqual((await first).names,['Gale Warning'],when);}
+    Object.assign(v.net,{held:null,next:online?clear:null});
+    // Live only from a new read, unless its weather is older. Without one, the stored copy says so.
+    assert.deepEqual(await v.forecast(),{held:!online || pack.saved>clear.saved,names:['Gale Warning']},when);
+  }
+  // The other order: the launch's own clear arrives last and takes the warning along.
+  for(const pack of warned){
+    const v=await visit([],''),held=v.net.held=[],first=v.forecast();
+    await settle();await v.tell();held[1](clear);await settle();
+    await v.launch();held[0](pack);await first;held[2](clear);await settle();
+    Object.assign(v.net,{held:null,next:clear});
+    assert.deepEqual((await v.forecast()).names,['Gale Warning']);
+  }
 });
 
 test('each page names only scripts of this release, and those its first screen needs',async()=>{

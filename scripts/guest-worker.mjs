@@ -63,6 +63,13 @@ async function early(query){
 }
 `);
 
+  // Another answer, or a warning from an open page, can replace that read in the
+  // meantime. Stop sharing it then, even if the new one cannot be stored.
+  at('async function acceptForecast(cache,path,response) {', 'async function acceptForecast(cache,path,response,own) {');
+  at('const accepted=await acceptForecast(cache,path,response);\n      return accepted.ok', 'const accepted=await acceptForecast(cache,path,response,pending);\n      return accepted.ok');
+  before('    if(saved){\n      const next=await response.clone().json()', '    if(downloads.get(path)!==own)downloads.delete(path);\n');
+  before('    if(bulletins(kept)!==bulletins(held))await cache.put(', '    if(bulletins(kept)!==bulletins(held))downloads.delete(path);\n');
+
   // The page itself has three seconds before the saved copy opens (guest-editions.mjs).
   before("    event.respondWith((async()=>{\n      const live=fetch(req,{cache:'no-store'}).then(", '    event.waitUntil(early(url.searchParams));\n');
 
