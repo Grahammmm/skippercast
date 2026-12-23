@@ -795,6 +795,7 @@ test('the Shore card keeps access limits beside the forecast after the heading s
     ['p16',/Crystal Pier closed for repairs.*protected water/s],['p32',/Goleta Pier.*limited.*hoist is closed/s],
     ['g1702709',/Royal Palms lower beaches closed.*upper lot remain open/s],['g254159',/Point Dume access road closed to vehicles/],
     ['g238389',/Sacred Cove beaches closed/],['g224133',/Gerstle Cove boat launch closed.*no-take/s],
+    ['g227739',/Lovers Point–Julia Platt State Marine Reserve · no take.*Do not fish inside the reserve.*Edward-F-Ricketts-Lovers-Point-Julia-Platt/s],
     ['g1873509',/no beach or ocean access/],['p76',/Dec 18, 2026.*water contact.*100 yards.*Santa Monica Pier/s],
     ['p86',/Ventura Pier is closed beyond Beach House Fish/],['p69',/San Clemente Pier access unconfirmed/],
     ['p97',/Near or inside protected water/],['p71',/San Simeon Pier and the lower parking lot/]]){
