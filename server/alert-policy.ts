@@ -65,7 +65,8 @@ const planWindow=(trip:AlertTrip):{depart?:string;return_by?:string}=>{
 export function tripHours(trip:AlertTrip):{start:number;end:number;depart:number|null;ret:number|null}{
   const w=planWindow(trip),depart=w.depart==null?null:Number(w.depart.slice(0,2)),ret=w.return_by==null?null:Number(w.return_by.slice(0,2));
   // A return at or before the launch hour is the next day (the trip form saves such trips). This version reads the hours until midnight and says so (server/trips.ts assess).
-  const last=trip.end_hour<=trip.start_hour?23:trip.end_hour;
+  // With `from` they are the hours still ahead, and an ordinary trip's last hour stands alone there.
+  const last=trip.from===undefined&&trip.end_hour<=trip.start_hour?23:trip.end_hour;
   return {start:Math.min(trip.start_hour,depart??trip.start_hour),end:Math.max(last,ret??last),depart,ret};
 }
 /** The feed's own completed_at: finite, at most 3 h old and at most 1 h ahead. */
@@ -231,10 +232,10 @@ export function assessTrip(trip:AlertTrip,region:Region,intelligence:ExternalJSO
     ...(season.rules.length?{rules:season.rules}:{}),...(unchecked.length?{unchecked:hourSpans(unchecked,region.timezone)}:{}),...(notes.length?{notes}:{}),...(longest?{swell_period:longest}:{}),call:callOf(readings),...(entrance?{entrance}:{})};
 }
 
-const CHOP_GAPS='Chop not reported for every hour';
+export const CHOP_GAPS='Chop not reported for every hour';
 /** What an alert says was left open. */
 export const openPoints=(a:Assessment):string[]=>[...a.unchecked?['Not checked: '+a.unchecked]:[],...a.notes??[]];
-const everyChop=(a:Assessment):boolean=>finite(a.values?.chop)&&!a.notes?.includes(CHOP_GAPS);
+export const everyChop=(a:Assessment):boolean=>finite(a.values?.chop)&&!a.notes?.includes(CHOP_GAPS);
 
 export function alertDecision(previous:Assessment|null,current:Assessment,{final=false,missed=false}={}):string|null{
   if(missed)return 'missed-final';
