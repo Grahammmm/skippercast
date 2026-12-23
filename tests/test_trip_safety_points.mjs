@@ -214,3 +214,32 @@ test('the check started by hand: five phones and five alerts to push again leave
   for (let i = 0; i < 6; i++) { s.set(s.now + TICK); const {pages} = await run(); assert.ok(Math.max(...pages) <= 46, `database calls of each page: ${pages}`); }
   assert.equal(again(), 25, 'the next checks push the rest');
 });
+
+test('a trip that he changes after its launch, before the check of that hour comes: judged is the trip as it was', async t => {
+  const start = async (t, people) => { const s = world(t, pacific(FRI, 12), people); s.boat('pat', AVILA); await s.tick(); await s.tick(pacific(DAY, 4, 45)); s.set(pacific(DAY, 4, 50)); return s; };
+  // The run at 6:00 is lost, and at 6:05 he goes from the other harbor.
+  const change = async s => { await s.run(pacific(DAY, 5, 45)); s.set(pacific(DAY, 6, 5)); assert.equal((await call(s, 'pat', 'PATCH', '/api/trips', {id: 'trip-pat', launch_point: OWN.launch_point})).status, 200); };
+  const launch = s => s.sql.prepare("SELECT state,seen,at FROM safety_check WHERE which='launch'").all();
+  await t.test('a restriction at the entrance that was not his at 6:00 is no failure', async t => {
+    const s = await start(t, {pat: {}}); s.bar = bars(pacific(DAY, 4, 50), 'Restricted', 'Recreational:20 / Uninspected Passenger Vessels:20'); await change(s);
+    assert.deepEqual(launch(s).map(r => r.state), ['fine']); await s.tick(pacific(DAY, 6, 15)); assert.deepEqual(launch(s).map(r => r.state), ['fine']); assert.equal(s.stops().filter(r => /A trip began/.test(r.seen)).length, 0);
+  });
+  for (const [name, people] of [['by the schedule', {pat: {}}], ['by the free alerts', {pat: {channels: ['email']}}]]) await t.test('a warning that he was not told of is one: ' + name, async t => {
+    const s = await start(t, people); if (people.pat.channels) plugs.email = null;
+    assert.match(JSON.stringify([s.said('pat'), s.rows()]), /within/); s.alerts = {[ZONE]: [issued('Gale Warning', s.now)]}; s.deafen(); await change(s);
+    assert.deepEqual(launch(s).map(r => [r.state, r.at]), [['failed', pacific(DAY, 6, 5)]]); assert.match(launch(s)[0].seen, /NWS Gale Warning/); assert.equal(s.stops().length, 1);
+  });
+  await t.test('what can\'t be judged is written down, and he can change his trip all the same', async t => {
+    const s = await start(t, {pat: {}}); await s.run(pacific(DAY, 5, 45)); s.set(pacific(DAY, 6, 5)); plugs.memberOf = async () => { throw Error('Made up.'); };
+    assert.equal((await call(s, 'pat', 'PATCH', '/api/trips', {id: 'trip-pat', launch_point: OWN.launch_point})).status, 200); assert.deepEqual(s.checks().map(r => [r.which, r.state]), [['check', 'cannot']]);
+  });
+  await t.test('before the launch nothing is judged', async t => {
+    const s = await start(t, {pat: {}}); s.set(pacific(DAY, 5, 50)); assert.equal((await call(s, 'pat', 'PATCH', '/api/trips', {id: 'trip-pat', launch_point: OWN.launch_point})).status, 200); assert.deepEqual(launch(s), []);
+  });
+});
+
+test('two checks of one launch: the one that is done first holds, and a later one opens no stop beside it', async t => {
+  const s = world(t, pacific(FRI, 12)); s.boat('pat', AVILA); await s.tick(); await s.tick(pacific(DAY, 4, 45)); s.set(pacific(DAY, 4, 50)); s.alerts = {[ZONE]: [issued('Gale Warning', s.now)]}; s.deafen(); await s.run(pacific(DAY, 5, 45)); s.set(pacific(DAY, 6));
+  const id = await hash(`trip-pat:launch:${pacific(DAY, 6)}`), other = before(s, /INSERT OR IGNORE INTO safety_stop/, () => s.sql.prepare("INSERT INTO safety_check(id,trip_id,which,state,first_at,at,seen) VALUES(?,'trip-pat','launch','fine',?,?,'')").run(id, s.now, s.now));
+  await checkOwnerTrips(other, 'pat', s.now); assert.equal(s.sql.prepare('SELECT state FROM safety_check WHERE id=?').get(id).state, 'fine'); assert.deepEqual(s.stops(), []);
+});

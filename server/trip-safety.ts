@@ -232,8 +232,8 @@ export async function safetyChecks(env:Env,look:Looked):Promise<Stop|null>{
     // The same as before.
     const issued=v.state!=='fine'&&v.state!=='failed'&&v.issued?JSON.stringify(v.issued):null;
     if(!failure&&rows.some(r=>r.id===f.id&&r.state===v.state&&r.issued===issued))continue;
-    // One transaction: no failure without its stop. While one stands, a further failure is written under it.
-    if(failure)writes.push(db(env).prepare("INSERT OR IGNORE INTO safety_stop(id,kind,open,at,seen,trip_id) SELECT ?,'stopped','stopped',?,?,? WHERE NOT EXISTS (SELECT 1 FROM safety_stop WHERE open IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM safety_check WHERE id=? AND state='failed')")
+    // One transaction: no failure without its stop, and no stop for a check that another run has finished meanwhile. While one stands, a further failure is written under it.
+    if(failure)writes.push(db(env).prepare("INSERT OR IGNORE INTO safety_stop(id,kind,open,at,seen,trip_id) SELECT ?,'stopped','stopped',?,?,? WHERE NOT EXISTS (SELECT 1 FROM safety_stop WHERE open IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM safety_check WHERE id=? AND state IN ('failed','fine'))")
       .bind(crypto.randomUUID(),now,seen,trip.id,f.id));
     writes.push(db(env).prepare(`INSERT INTO safety_check(id,trip_id,which,state,first_at,at,seen,issued,source_late,stop_id) VALUES(?,?,?,?,?,?,?,?,?,${failure?'(SELECT id FROM safety_stop WHERE open IS NOT NULL ORDER BY kind LIMIT 1)':'NULL'})
       ON CONFLICT(id) DO UPDATE SET state=excluded.state,first_at=excluded.first_at,at=excluded.at,seen=excluded.seen,issued=excluded.issued,source_late=excluded.source_late,stop_id=excluded.stop_id WHERE safety_check.state NOT IN ('failed','fine')`)

@@ -98,6 +98,14 @@ async function watchOf(env:Env,owner:string,trips:TripRow[],now:number,feeds:Fee
     },
     async stopped(room=()=>true){for(const row of ended!.results as StoppedRow[]){if(!room())return;await tellStopped(env,row,member,channels,to,now);}}};
 }
+/**
+ * His trip is about to get other hours or another launch, after its launch hour: that hour is judged by the trip as it was, if no check has come to it yet.
+ * Whatever fails here is written down as with every check, and keeps nobody from changing his trip.
+ */
+export async function beforeChange(env:Env,trip:TripRow,now:number):Promise<void>{
+  const region=regions[trip.region],span=region?tripSpan(trip,region.timezone):null;if(!plugs.memberOf||!trip.enabled||!span||now<span.launch)return;
+  try{await (await memberWatch(env,trip.owner,[trip],now,new Map()))?.look(trip);}catch(error){console.error('The safety checks before a change could not be made',{reason:String((error as Error)?.message).slice(0,200)});}
+}
 interface Recipient {owner:string;subscriptions:SubscriptionRow[];/** What the safety checks have found of the trips at hand. */ checks:CheckRow[];/** The ways he has switched on: one without a sender is among them, push without a phone is not. */ ways:Channel[];/** The trips whose safety checks this run is done with. */ made:Set<string>;/** Grows with what this run sends, so the caps hold over his other trips. */ sent:Sent[];/** This run has asked for another check. */ left?:boolean}
 /** Until when another check may be sending for this trip, epoch ms. */
 const busyUntil=(to:Recipient,trip:string)=>Math.max(0,...to.sent.filter(r=>r.trip===trip&&r.sending).map(r=>r.sending!+SENDING_MS));

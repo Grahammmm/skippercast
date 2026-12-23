@@ -2,7 +2,7 @@
 import {Hono} from 'hono';
 import {earlyForecasts, validateTrip, validateTripPlan, watchChanged, PLAN_LIMITS, TOLD} from '../trips.ts';
 import {stoppedRecord} from '../trip-page.ts';
-import {membership, toldNow} from '../trip-members.ts';
+import {beforeChange, membership, toldNow} from '../trip-members.ts';
 import {plugs} from '../trip-plugs.ts';
 import {safetyStop} from '../trip-safety.ts';
 import {CALL_WITHDRAWN, dateInZone, saidResult, withheld} from '../alert-policy.ts';
@@ -64,6 +64,7 @@ trips.patch('/api/trips', async c => {
   const values = {launch_point: next.launch_point, targets: JSON.stringify(next.targets), plan: next.plan ? JSON.stringify(next.plan) : null, status: next.status};
   // Another launch or other hours: the watch starts anew, and what was said of the old ones is not compared with.
   const at = new Date().toISOString(), anew = watchChanged(row, {...row, ...Object.fromEntries(sent.map(k => [k, values[k]]))} as TripRow);
+  if (anew) await beforeChange(c.env, row, Date.parse(at));
   const write = d.prepare(`UPDATE trips SET ${[...sent.map(k => `${k}=?`), 'updated_at=?', ...anew ? ['saved_at=?'] : []].join(',')} WHERE id=? AND owner=? RETURNING *`).bind(...sent.map(k => values[k]), at, ...anew ? [at] : [], id, owner);
   // What a member was told of the old ones doesn't count for the new ones, also when he is no member at the next check.
   const saved = anew && plugs.memberOf ? (await d.batch<TripRow>([write, toldNow(c.env, '?', id), d.prepare('SELECT * FROM trips WHERE id=? AND owner=?').bind(id, owner)]))[2]!.results[0] : await write.first<TripRow>();
