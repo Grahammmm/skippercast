@@ -227,6 +227,15 @@ test('a new warning has its own tries, also when the texts of the one before it 
   assert.equal(new Set(got.map(m => m.key)).size, 2, 'the same news keeps its key'); assert.match(got[3].message.text, /Gale Warning/i);
 });
 
+test('a further hour that could not be checked has its own tries; a gap that only gets smaller has none', () => {
+  const noon = pacific(THU, 12), member = {...ANN, channels: ['text']}, sent = [row(pacific(THU, 11), 'first', {}, {channels: {text: 'accepted'}})], blind = (...hours) => ({at: Object.fromEntries(hours.map(h => [h, {wind: null, gust: null, sea: null}]))});
+  const run = later => follow(every(noon, noon + 3 * HOUR), at => at < noon + 75 * MINUTE ? blind(10, 11) : later, {sent, member, answer: () => 'failed'}).got;
+  const wider = run(blind(10, 11, 12)); assert.deepEqual(short(wider).slice(0, 4), ['12:00', '12:30', '13:00', '13:15'].map(time => `Thu ${time} could-not-check text`));
+  assert.deepEqual([wider.length, new Set(wider.map(m => m.key)).size], [6, 2]);
+  assert.equal(run(blind(10)).length, 3, 'one hour less is no news'); assert.equal(run(blind(10, 11)).length, 3);
+  assert.equal(run({...blind(10, 11), alertsRead: false}).length, 6, 'the alerts as well');
+});
+
 test('a text that failed late goes by push, also when the push of a later message failed', () => {
   const noon = pacific(THU, 12), first = row(pacific(THU, 11), 'first'), a = row(noon, 'warning', {notices: [SCA]}, {channels: {push: 'failed', email: 'accepted', text: 'failed'}});
   const later = push => row(noon + 5 * MINUTE, 'warning', {notices: [SCA, GALE]}, {channels: {push, email: 'accepted', text: 'accepted'}}), ask = push => short(follow([noon + 6 * MINUTE], () => ({notices: [SCA, GALE]}), {sent: [first, a, later(push)]}).got);
