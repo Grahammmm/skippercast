@@ -186,15 +186,6 @@ const build = (lang: Language): readonly LayerEntry[] => Object.freeze([
   entry({id: 'seafloor', label: copy('seafloor', 'label', lang), control: 'seafloor', presentations: ['chart'], sources: [SEAFLOOR_SOURCE],
     legend: [{label: copy('seafloor', 'legend0', lang), swatch: 'depth0'}, {label: copy('seafloor', 'legend1', lang), swatch: 'depth2'}, {label: copy('seafloor', 'legend2', lang), swatch: 'depth3'}],
     basis: copy('seafloor', 'basis', lang), task: 'FE-14'}),
-  // FE-21: v1's own sentences, verbatim (dist/charter-grounds.js; dist/commercial-ais.html), pinned by tests/test_fleet_public_layers.mjs.
-  // On the terrain the hatch reads as a faint fill of the same colour: the drape has no line pattern.
-  entry({id: 'charter-grounds', label: copy('charter-grounds', 'label', lang), control: 'fleet', presentations: ['chart', 'terrain'],
-    terrain: {kind: 'fill', color: 'amber', opacity: 0.15, outline: 'amber'}, sources: ['charter-grounds', 'charter-grounds-hatch'],
-    legend: [{label: copy('charter-grounds', 'legend0', lang), swatch: 'amber'}],
-    basis: copy('charter-grounds', 'basis', lang), task: 'FE-21'}),
-  entry({id: 'commercial-ais', label: copy('commercial-ais', 'label', lang), control: 'fleet', presentations: ['chart'], sources: ['commercial-ais'], attribution: t('layer.attr.ais', 'en'),
-    legend: [{label: copy('commercial-ais', 'legend0', lang), swatch: 'amber'}],
-    basis: copy('commercial-ais', 'basis', lang), task: 'FE-21'}),
   entry({id: 'fleet-heat', label: copy('fleet-heat', 'label', lang), control: 'fleet', presentations: ['chart'], gate: 'admin', sources: ['fleet-heat'],
     legend: [{label: copy('fleet-heat', 'legend0', lang), swatch: 'amber'}],
     basis: copy('fleet-heat', 'basis', lang), task: 'FE-24'}),
@@ -291,7 +282,7 @@ export function setRailNote(rail: RailId, note: string, copy?: readonly StatusPa
 /**
  * MB-13 (MAP-DESIGN-LOCK § 2, D5): Depth lines and the survey-derived spots draw unless the rail list carries these
  * markers, so a saved or linked list from before the menu keeps drawing both. A fresh profile's list is just the default
- * (`fleet`, the charter areas); nothing else is on at open.
+ * (`fleet`, which carries only the admin's activity layers); nothing else is on at open.
  */
 export const LINES_OFF = 'lines-off';
 export const SPOTS_OFF = 'spots-off';
@@ -314,7 +305,7 @@ export const depthLinesOn = (list: readonly string[]): boolean => !list.includes
 export const spotsOn = (list: readonly string[]): boolean => !list.includes(SPOTS_OFF);
 /** Depth lines on or off: only the marker changes. */
 export const withDepthLines = (list: readonly string[], on: boolean): string[] => inListOrder(on ? list.filter(x => x !== LINES_OFF) : [...list, LINES_OFF]);
-/** Spots & charter activity on or off together: the survey-derived spots (the marker) and the published charter areas (`fleet`). */
+/** Spots on or off: the survey-derived spots (the marker), with the `fleet` id that saved lists and links carry (only an admin's activity layers use it). */
 export const withSpots = (list: readonly string[], on: boolean): string[] =>
   inListOrder(on ? [...list.filter(x => x !== SPOTS_OFF), 'fleet'] : [...list.filter(x => x !== 'fleet'), SPOTS_OFF]);
 

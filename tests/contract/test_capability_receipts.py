@@ -1,4 +1,6 @@
-"""SC1952-11: the charter-grounds test receipt and the bite-evidence health receipt.
+"""SC1952-11: the bite-evidence health receipt, and the page that cites it and the charter test receipt.
+
+The dataset behind the charter receipt left the repository (K-17), so only its bytes and citation are checked.
 
 Offline: reads committed files only. No gh, no fetch, no clock-freshness threshold, no remote branch lookup.
 A pending or failed latest run and a degraded health file are valid observations; nothing here requires green CI.
@@ -20,65 +22,14 @@ BASELINE = '4bcc2be4620f2915e18eff4cd6f7b378ad9162dc'
 SHA40 = re.compile(r'^[0-9a-f]{40}$')
 SHA64 = re.compile(r'^[0-9a-f]{64}$')
 UTC = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$')
-DAY = re.compile(r'^\d{4}-\d{2}-\d{2}$')
-COUNTS = ('tests', 'pass', 'fail', 'cancelled', 'skipped', 'todo')
 RUN_FIELDS = ('databaseId', 'headSha', 'status', 'conclusion', 'createdAt', 'updatedAt', 'url', 'event', 'workflowName')
-CHARTER_FIELDS = ('schema_version', 'scope', 'ran_at', 'commit', 'command', 'node_version', 'exit_code', *COUNTS,
-                  'result', 'files', 'coverage')
 BITE_FIELDS = ('schema_version', 'scope', 'captured_at', 'repository_commit', 'workflow_file', 'run_query', 'run',
                'data_commit', 'health_path', 'health_sha256', 'generated_at', 'health_json')
-COVERAGE_FIELDS = ('audit_date', 'from', 'through', 'dates_checked', 'dates_available')
 WORKFLOW = '.github/workflows/daily-data.yml'
 
 
 def load(path):
     return json.loads((ROOT / path).read_text())
-
-
-def charter_problems(receipt, source_bytes):
-    """Every reason this charter receipt is not a faithful record; [] when it is faithful."""
-    problems = []
-    missing = [key for key in CHARTER_FIELDS if key not in receipt]
-    if missing:
-        return [f'missing fields {missing}']
-    if receipt['schema_version'] != 2 or receipt['scope'] != 'charter-grounds-test':
-        problems.append('wrong schema or scope')
-    if not UTC.match(str(receipt['ran_at'])):
-        problems.append('ran_at is not UTC')
-    if not SHA40.match(str(receipt['commit'])):
-        problems.append('commit is not a full sha')
-    if receipt['command'] != 'node --test tests/test_charters.mjs':
-        problems.append('wrong command')
-    counts = [receipt[key] for key in COUNTS]
-    if not all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in counts):
-        problems.append('counts must be non-negative integers')
-    else:
-        tests, passed, failed, cancelled, skipped, todo = counts
-        if passed + failed + cancelled + skipped + todo != tests:
-            problems.append('counts do not add up to tests')
-        clean = receipt['exit_code'] == 0 and tests > 0 and passed == tests and not (failed or cancelled or skipped or todo)
-        if receipt['result'] == 'pass' and not clean:
-            problems.append('result pass but run not clean')
-        if receipt['result'] not in ('pass', 'fail'):
-            problems.append('result must be pass or fail')
-        if receipt['result'] == 'fail' and clean:
-            problems.append('result fail but run clean')
-    files = receipt['files']
-    if (not isinstance(files, list) or len(files) != 1 or files[0].get('path') != 'dist/data/charter-grounds.json'
-            or files[0].get('sha256') != hashlib.sha256(source_bytes).hexdigest()):
-        problems.append('file hash does not bind the bundled charter-grounds.json')
-    source = json.loads(source_bytes)
-    coverage = receipt['coverage']
-    if not isinstance(coverage, dict) or sorted(coverage) != sorted(COVERAGE_FIELDS):
-        problems.append('coverage fields')
-    else:
-        stated = dict(source['coverage'])
-        stated['audit_date'] = source['audit_date']
-        if any(coverage[key] != stated.get(key) for key in COVERAGE_FIELDS):
-            problems.append('coverage differs from the dataset stated dates')
-        if not all(DAY.match(str(coverage[key])) for key in ('audit_date', 'from', 'through')):
-            problems.append('coverage dates must be YYYY-MM-DD')
-    return problems
 
 
 def bite_problems(receipt):
@@ -124,59 +75,6 @@ def bite_problems(receipt):
     if receipt['health_path'] != 'health.json':
         problems.append('wrong health path')
     return problems
-
-
-class CharterReceiptTest(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.source = (ROOT / 'dist' / 'data' / 'charter-grounds.json').read_bytes()
-        cls.receipt = load(CHARTER_RECEIPT)
-
-    def copy(self):
-        return copy.deepcopy(self.receipt)
-
-    def test_committed_receipt_is_faithful(self):
-        self.assertEqual(charter_problems(self.receipt, self.source), [])
-        self.assertEqual(self.receipt['commit'], BASELINE)
-        self.assertEqual(self.receipt['coverage']['from'], '2026-04-01')
-        self.assertEqual(self.receipt['coverage']['through'], '2026-09-20')
-
-    def test_wrong_hash_or_date_fails(self):
-        wrong = self.copy()
-        wrong['files'][0]['sha256'] = '0' * 64
-        self.assertTrue(charter_problems(wrong, self.source))
-        wrong = self.copy()
-        wrong['coverage']['through'] = '2026-11-04'  # rebased to capture time
-        self.assertTrue(charter_problems(wrong, self.source))
-        self.assertTrue(charter_problems(self.receipt, self.source + b' '))
-
-    def test_bad_counts_and_false_pass_fail(self):
-        for key, value in (('pass', 5), ('fail', -1), ('tests', 7), ('skipped', 1.0), ('todo', True)):
-            wrong = self.copy()
-            wrong[key] = value
-            self.assertTrue(charter_problems(wrong, self.source), key)
-        failing = self.copy()
-        failing.update({'pass': 5, 'fail': 1, 'exit_code': 1})
-        self.assertTrue(charter_problems(failing, self.source), 'pass claimed with a failure')
-        failing['result'] = 'fail'
-        self.assertEqual(charter_problems(failing, self.source), [], 'a truthful failure is recordable')
-        skipping = self.copy()
-        skipping.update({'pass': 5, 'skipped': 1})
-        self.assertTrue(charter_problems(skipping, self.source), 'pass claimed with a skip')
-
-    def test_missing_field_fails(self):
-        for key in CHARTER_FIELDS:
-            wrong = self.copy()
-            del wrong[key]
-            self.assertTrue(charter_problems(wrong, self.source), key)
-        wrong = self.copy()
-        del wrong['coverage']['dates_checked']
-        self.assertTrue(charter_problems(wrong, self.source))
-
-    def test_no_boat_or_schedule_data_in_receipt(self):
-        text = json.dumps(self.receipt)
-        for word in ('boat', 'vessel', 'schedule', 'trips', 'report_url'):
-            self.assertNotIn(word, text.lower())
 
 
 class BiteReceiptTest(unittest.TestCase):

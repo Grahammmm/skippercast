@@ -38,24 +38,19 @@ const limits={endeavor:40,avenger:49,'bent-rod':6,'black-pearl':25,
 
 const pricedGear=b=>b.booking==='https://morrobaylanding.fishingreservations.net/sales/';
 function estimate(b,withGear){
-  const example=b.examples?.[0];
-  const seat=example?.[3];
   return html`<div data-pending>
     <div><h2>Trip estimate</h2>
       <p>Confirm the date, group size and rental costs with ${b.desk}.</p></div>
     <p class="small">If the estimate doesn’t appear, reload with JavaScript enabled.</p>
   </div>
   <section class="quote" aria-label="Trip estimate" data-ready hidden>
-    ${example && html`<div class="options" role="group" aria-label="Example trips">${b.examples.map(([day,start,minutes,price])=>
-      html`<button type="button" data-day="${day}" data-start="${start}" data-duration="${minutes}" data-cents="${price}"
-        aria-pressed="false"><span>${minutes/60} hours<br><small>Dec ${day}</small></span></button>`)}</div>`}
     <div class="bill"><div><h2 id="estimate">Estimate your cost</h2>
       <span id="each"></span></div>
       <output id="total" aria-live="polite">Ask for fare</output></div>
     <p id="unpriced" hidden></p>
     <p class="small" id="split" hidden></p>
-    <p class="small">${seat?html`<span id="sample"></span> fare example. `:'Listed trips vary. '}Confirm seats, fees and changes with the operator.</p>
-    <details id="edit" ${seat?'':'open'}><summary>${seat?withGear?'Edit seats & gear':'Edit seats & extras':'Enter a quote'}</summary>
+    <p class="small">Listed trips vary. Confirm seats, fees and changes with the operator.</p>
+    <details id="edit" open><summary>Enter a quote</summary>
     ${b.id==='bent-rod' && html`<label class="entry">Length
       <select id="program"><option value="6">6 or 8 hours</option><option value="5">10 hours</option><option value="4">12 hours</option></select></label>`}
     <div class="seats"><label for="party">Adults</label>
@@ -68,9 +63,9 @@ function estimate(b,withGear){
       <label class="entry" hidden>Rod rentals<select id="rods"></select></label>
       <label><input id="tackle" type="checkbox"> Tackle <b>+$10 each</b></label>
       <label class="entry" hidden>Tackle kits<select id="kits"></select></label></div>`}
-    ${!seat && html`<label class="entry">Quote in USD <input type="number" min="0" step=".01" id="price" placeholder="Enter price" inputmode="decimal"></label>
+    <label class="entry">Quote in USD <input type="number" min="0" step=".01" id="price" placeholder="Enter price" inputmode="decimal"></label>
       <label class="entry">Quoted for
-        <select id="unit"><option value="boat">Your group</option><option value="adult" ${b.id==='patriot-newport'?'selected':''}>Each adult</option></select></label>`}
+        <select id="unit"><option value="boat">Your group</option><option value="adult" ${b.id==='patriot-newport'?'selected':''}>Each adult</option></select></label>
     ${!withGear && html`<p>Check gear availability and prices with the crew.</p>
       <button type="button" id="drop" hidden>Remove rental request</button>`}
     <label class="entry">Other costs for the group
@@ -83,7 +78,6 @@ function estimate(b,withGear){
 }
 
 function day(b){
-  const e=b.examples?.[0];
   return html`<section class="story"><div class="scene"><img src="/art/coasts/${b.port}.webp" alt="" loading="lazy" width="648" height="300"></div>
     <div class="inset"><p class="eyebrow">${b.place} · Example plan</p>
       <h2 id="duration">Your fishing day</h2>
@@ -93,12 +87,6 @@ function day(b){
         <li><b>On site</b><div><h3>Fish with the crew</h3><p>The trip includes travel both ways. Ask how much time you’ll have to fish.</p></div></li>
         <li><b id="end">Return</b><div><h3>Back at the dock</h3><p>Leave room for delays. Check fish cleaning costs before unloading.</p></div></li>
       </ol>
-      ${e && html`<details class="travel" data-ready hidden><summary>How much time is left to fish?</summary>
-        <label class="entry">Ride each way
-          <select id="ride"><option value="0">Choose time</option>
-          ${[30,45,60,75,90,120].map(n=>html`<option value="${n}">${n} min</option>`)}
-          </select></label>
-        <p id="remaining" aria-live="polite">Ask the crew for an estimate. Allow extra time for moving between spots.</p></details>`}
       <p class="note">The captain decides whether to sail and where to fish.</p>
     </div></section>`;
 }
@@ -111,8 +99,7 @@ function profile(b,assets){
       <img class="render" src="${hero}" alt="Illustration of ${b.name}" width="1000" height="500" fetchpriority="high">
       <div class="inset"><p class="eyebrow">${b.place} · ${b.desk}</p>
         <h1>${b.name}</h1>
-        ${b.examples?html`<p data-ready hidden><strong id="window"></strong> · <span id="length"></span></p>`:
-          html`<p>${b.id==='bent-rod'?'6–12 hours · Private charter':b.trips[0]}</p>`}
+        <p>${b.id==='bent-rod'?'6–12 hours · Private charter':b.trips[0]}</p>
         ${estimate(b,withGear)}
       </div>
     </section>
@@ -251,8 +238,8 @@ function collection(boats,p,assets,targets){
   const label=p?p.name+' area':'Charter boats';
   return page(label,html`<div class="browse"><p class="eyebrow">SkipperCast · Charter guide</p>
     <h1>${label}</h1>
-    <p><span data-pending>Browse the full list. If your group or fares don’t appear, reload with JavaScript enabled.</span>
-      <span data-ready hidden>Fare examples can be for different days. Check your date with the operator.</span></p>
+    <p><span data-pending>Browse the full list. If your group doesn’t appear, reload with JavaScript enabled.</span>
+      <span data-ready hidden>Check your date with the operator.</span></p>
     ${!p && html`<label class="entry" id="port-filter" hidden>Show boats at
       <select><option value="">All ports</option>${[...new Set(boats.map(b=>b.place))].sort().map(name=>html`<option>${name}</option>`)}</select></label>`}
     ${p && html`<a class="all" href="/boats/all">See all ports ${icon('arrow',16)}</a>`}
@@ -260,9 +247,8 @@ function collection(boats,p,assets,targets){
       data-targets="${targets.get(b.port)}" href="/boats/${b.id}">
       <img alt="" loading="lazy" src="/boats/${b.id}-mini.webp" width="240" height="120">
       <div><h2>${b.name}</h2><p>${b.place} · ${b.desk}</p>
-      <small>${b.examples?'Check dates with the operator':b.trips[0]}</small>
-      <small hidden data-cents="${b.examples?.[0][3]||0}" data-examples="${JSON.stringify(b.examples||[])}"
-        data-max="${limits[b.id]||99}" data-gear="${pricedGear(b)?1:0}"></small></div>
+      <small>${b.trips[0]}</small>
+      <small hidden data-max="${limits[b.id]||99}" data-gear="${pricedGear(b)?1:0}"></small></div>
       ${icon('next',18)}</a>`)}</div></div>`,assets,list+boats[0].id+'-boat.webp',p?back(p.id):'/?view=places',p?p.name:'Choose port');
 }
 

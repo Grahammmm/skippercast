@@ -106,7 +106,7 @@ body { background: var(--bg); color: var(--text); font: var(--weight-regular) va
 .app-gaps-more summary { display: list-item; min-height: var(--touch-min); padding-block: var(--space-2); cursor: pointer; }
 .app-gaps-more li + li { margin-top: var(--space-1); }
 .app-brief-links { display: flex; flex-direction: column; gap: 0; margin: 0; padding: 0; list-style: none; font-size: var(--text-13); }
-.app-brief-links a, .app-fleet-links a, .app-reports-footer a, .app-mark-regs a, .app-verdict-rules a { display: inline-flex; align-items: center; min-height: var(--touch-min); }
+.app-brief-links a, .app-reports-footer a, .app-mark-regs a, .app-verdict-rules a { display: inline-flex; align-items: center; min-height: var(--touch-min); }
 .app-local { color: var(--muted); }
 .app-brief-footer { margin-top: auto; padding-top: var(--space-3); border-top: 1px solid var(--line); color: var(--muted); font-size: var(--text-11); }
 .app-brief-footer a { display: inline-flex; align-items: center; min-height: var(--space-5); }
@@ -269,9 +269,6 @@ body { background: var(--bg); color: var(--text); font: var(--weight-regular) va
 .app-ring { display: inline-block; width: var(--space-3); height: var(--space-3); margin-right: var(--space-1); border: 2px solid var(--blue); border-radius: var(--radius-pill); vertical-align: middle; }
 .app-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .app-swatch[data-layer="fleet"] { background: var(--fleet); }
-/* FE-21: charter grounds as hatched dashed outlines; commercial AIS as a heat fill; the AIS option under the Charter fleet entry. */
-.app-swatch[data-layer="charter-grounds"] { box-sizing: border-box; border: 1px dashed var(--fleet); background: repeating-linear-gradient(135deg, var(--fleet) 0 1px, transparent 1px 4px); }
-.app-swatch[data-layer="commercial-ais"] { box-sizing: border-box; border: 1px solid var(--fleet); background: linear-gradient(90deg, color-mix(in srgb, var(--fleet) 15%, transparent), color-mix(in srgb, var(--fleet) 45%, transparent)); }
 .app-legend-fleet { flex-wrap: wrap; }
 .app-legend-sub { display: flex; align-items: center; gap: var(--space-2); color: var(--text); }
 /* FE-24: the Charter fleet options take the rail's width, never set it (contain), so four wrapped options do not widen the rail. */
@@ -431,7 +428,6 @@ body { background: var(--bg); color: var(--text); font: var(--weight-regular) va
 .app-fleet h2 { margin: var(--space-3) 0 0; }
 .app-fleet-check { padding: 0; font-size: var(--text-13); color: var(--text); }
 .app-fleet-basis { margin: 0; color: var(--muted); font-size: var(--text-11); }
-.app-fleet-links { margin: 0; padding: 0; list-style: none; }
 .app-fleet-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: var(--space-2); }
 .app-fleet-form > .app-fleet-check, .app-fleet-form > .app-empty, .app-fleet-actions { grid-column: 1 / -1; }
 .app-fleet-field { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; color: var(--muted); font-size: var(--text-11); }

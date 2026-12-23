@@ -7,7 +7,7 @@ Code: `server/advisor/intake/skippers.ts`, `intake/reports.ts`, the
 
 ## Becoming a skipper (SK-1)
 
-Trigger: the person says they run a boat ("I'm the captain of the Rita G",
+Trigger: the person says they run a boat ("I'm the captain of the Sea Example",
 "register my boat", "soy el capitán…") or the engine's `register_boat` tool
 is called, or an admin creates the boat and sends the invite.
 
@@ -68,6 +68,10 @@ team will reach out.
 
 ## The boat page (SK-5)
 
+No boat has a page before its owner said yes in writing and that yes is on record
+(K-17; `writtenYes` in `server/advisor/pages/data.ts`). Until then the address answers
+as an unknown boat's does, and signing up by text is not a yes to a page.
+
 `GET /boats/<slug>` (08 § pages): name, landing, port, verified badge, the
 last 30 days of reports as a table (date, trip, anglers, counts kept/released,
 "edited" marker when `version > 1`), the last 12 approved or posted photos
@@ -96,7 +100,7 @@ value is bumped on publish, edit and verification, which is the purge).
      (05 § corrections) instead of a new draft.
 3. Reply with the summary and ask for confirmation (unless `auto_publish`):
    ```
-   Rita G, Sat Oct 3, full day, 22 anglers:
+   Sea Example, Sat Oct 3, full day, 22 anglers:
    45 vermilion, 12 lingcod (2 released), 8 copper, 3 cabezon
    Reply Y to post, or tell me what to fix.
    ```

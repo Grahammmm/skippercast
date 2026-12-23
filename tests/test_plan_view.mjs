@@ -197,7 +197,7 @@ test('selector changes all three surfaces without stale prior target; URL plan r
   m.state.syncFromURL(m.state.withParams('https://s.test/map',{view:'plan'})); assert.equal(m.state.appView.value,'plan');
   m.state.syncFromURL('https://s.test/map?view=not-a-view'); assert.equal(m.state.appView.value,'coast');
   const nav = htmlOf(m,m.ViewNav);
-  assert.deepEqual([...nav.matchAll(/data-view="([^"]+)"/g)].map(x=>x[1]),['coast','conditions','history','fleet','reports']);
+  assert.deepEqual([...nav.matchAll(/data-view="([^"]+)"/g)].map(x=>x[1]),['coast','conditions','history','reports']);
 });
 test('UI-authored plan copy avoids prediction language while source warnings stay intact', () => {
   const source=readFileSync(new URL('../web/app/PlanView.tsx',import.meta.url),'utf8');

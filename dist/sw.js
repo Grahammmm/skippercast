@@ -66,10 +66,11 @@ const CATCH_KEY = [/^\/feeds\/data\/(?:regions\/[a-z0-9-]+\/)?(?:latest|history\
 function isCatchKey(url, origin) {
   try { const u = new URL(url); return HIDE_RESTRICTED_CATCH && u.origin === origin && CATCH_KEY.some(p => p.test(u.pathname)); } catch { return false; }
 }
-// Files the site no longer ships (server/catch-boundary.ts, same lists): boat names (AGE-5688, apart from the flag as there)
-// and charter catch reports. A copy saved earlier stays on the phone, but the worker answers "not found" itself, online or
+// Files the site no longer ships (server/catch-boundary.ts, same lists): vessel tracking (AGE-5688 and K-17, apart from the flag as
+// there) and charter catch reports. A copy saved earlier stays on the phone, but the worker answers "not found" itself, online or
 // not, so neither that copy nor the browser's HTTP cache brings it back.
-const WITHHELD_FILES = new Set(['/data/ais-evidence.json', ...(HIDE_RESTRICTED_CATCH ? ['/data/charter-grounds.json', '/data/daily-evidence.json'] : [])]);
+const WITHHELD_FILES = new Set(['/data/ais-evidence.json', '/data/commercial-ais-effort.geojson', '/data/commercial-ais-metadata.json',
+  '/commercial-ais.html', '/commercial-ais', ...(HIDE_RESTRICTED_CATCH ? ['/data/charter-grounds.json', '/data/daily-evidence.json'] : [])]);
 const isWithheldFile = (url, origin) => { const u = new URL(url); return u.origin === origin && WITHHELD_FILES.has(u.pathname); };
 /** True for a JSON object that carries no charter catch rows, catch context or catch source. */
 function catchFree(body) {

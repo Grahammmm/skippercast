@@ -79,7 +79,7 @@ The Central Coast boat-planning ceiling is 300 ft. No Morro Bay–Avila or Monte
 ## Withdrawn and limited claims
 
 - **Withdrawn September 27, 2026:** the MLLW/200 ft qualification of the 132 Morro Bay–Avila candidates. They keep exploratory terrain fits only ([coverage ledger](../archive/central-coast-coverage-and-accuracy.md)).
-- **No AIS-confirmed charter hotspots.** Purple labels mark two named charter vicinities backed by 31 published trips; outlines are approximate search water, not boat positions ([charter-grounds.md](../charter-grounds.md)). The `verified-charter-hotspots` capability is not ready in any region.
+- **No AIS-confirmed charter hotspots.** The map draws no charter layer. The `verified-charter-hotspots` capability is not ready in any region.
 - **No bite or catch probability** anywhere in the product.
 - **Forecast verification** compares collected forecasts with nearby buoys; more independent outcomes are needed before any calibration ([forecast-verification-quality.md](../forecast-verification-quality.md)).
 - **Outlines and drift lines:** outlines are partial habitat footprints, not reef boundaries; drift lines are optional alignments over structure, not safe approach or passage routes. Seafloor tile geometry is for display, not navigation or GPX boundaries.

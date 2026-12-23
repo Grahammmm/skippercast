@@ -39,7 +39,7 @@ export const BASELINE = 'scripts/copy-lint-baseline.json';
 /** Pages skipped entirely (legal text, owned by the owner and counsel). */
 export const LEGAL_PAGES = new Set(['dist/terms.html', 'dist/privacy.html', 'dist/licenses.html']);
 /** Pages that are themselves the "how we know" disclosure: method names allowed. */
-export const DISCLOSURE_PAGES = new Set(['dist/sources.html', 'dist/species-research.html', 'dist/commercial-ais.html']);
+export const DISCLOSURE_PAGES = new Set(['dist/sources.html', 'dist/species-research.html']);
 /** Modules whose strings are disclosures by definition. */
 // web/confidence.ts builds the badges' why text, shown only when a badge is opened.
 export const DISCLOSURE_MODULES = new Set(['web/disclaimers.ts', 'web/confidence.ts']);

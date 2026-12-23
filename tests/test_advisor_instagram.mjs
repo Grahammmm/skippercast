@@ -30,6 +30,7 @@ const {findOrCreateContact} = await import('../server/advisor/contacts.ts');
 const {igMessageParams} = await import('../server/advisor/social/meta.ts');
 const {adminHealth, subscribeWebhooks} = await import('../server/advisor/admin/health.ts');
 const {t} = await import('../server/advisor/strings.ts');
+const {linkPath} = await import('../server/advisor/links.ts');
 
 const dbTest = (name, fn) => test(name, {skip: sqliteUnavailable || false}, fn);
 const fixture = name => read(`./fixtures/advisor/meta/${name}.json`);
@@ -313,7 +314,7 @@ dbTest('every third DM reply ends with the "continue by text" line and the /text
 
 test('keywords: the first word in English or Spanish (after @mentions, any case, accents ignored); questions; commands are neither', () => {
   const cases = [['RIG', 'RIG', 'en'], ['rig please', 'RIG', 'en'], ['Rig 🎣🎣', 'RIG', 'en'], ['@skippercast @boat.example report', 'REPORT', 'en'], ['ID?', 'ID', 'en'],
-    ['BOATS', 'BOATS', 'en'], ['Aparejo para halibut', 'RIG', 'es'], ['Reporte', 'REPORT', 'es'], ['IDENTIFICAR', 'ID', 'es'], ['lanchas?', 'BOATS', 'es'], ['Especíe', 'ID', 'es']];
+    ['Aparejo para halibut', 'RIG', 'es'], ['Reporte', 'REPORT', 'es'], ['IDENTIFICAR', 'ID', 'es'], ['Especíe', 'ID', 'es']];
   for (const [text, key, language] of cases) {
     const m = inbox.matchKeyword(text);
     assert.deepEqual(m && [m.keyword.key, m.language], [key, language], text);
@@ -340,7 +341,9 @@ test('keyword replies carry the guide link and the text-us link, visit source ig
   assert.match(reply('Aparejo para halibut'), /^¡Gracias por preguntar! .*https:\/\/skippercast\.com\/species\/[\w-]*halibut[\w-]*\?s=ig .*https:\/\/skippercast\.com\/text\?s=ig$/);
   assert.match(reply('report avila'), /https:\/\/skippercast\.com\/ports\/port-san-luis\?s=ig /);
   assert.match(reply('Reporte'), /^Aquí .*\/ports\/morro-bay\?s=ig /);
-  assert.match(reply('boats'), /\/ports\/morro-bay\?s=ig#boats-title /);
+  // No public page has a list of boats, so no word promises one and no link body makes its address.
+  for (const word of ['boats', 'boat', 'barcos', 'lanchas']) assert.equal(inbox.matchKeyword(word), null, word);
+  assert.equal(linkPath('boats:morro-bay'), null); assert.equal(linkPath('port:morro-bay'), '/ports/morro-bay?s=txt');
   assert.match(reply('ID'), /\/chat\.html\?s=ig /);
 });
 

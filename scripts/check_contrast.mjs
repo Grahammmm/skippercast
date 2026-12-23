@@ -687,7 +687,9 @@ export const SURFACE_SOURCE_SHA256 = {
   // AGE-5688 replaces one brand icon color with the Cast Eye image radius.
   // No panel, legend or sheen paint changes, and cited CSS lines are unchanged.
   // K-23: app.css appends one .app-beach-notice rule at its end (coral on the brief panel, an existing reading-text pair above) and the 220 px sheet peek while it shows; the cited lines and every other role are unchanged. Rebound from the final bytes.
-  "appCss": "eda7db03a6f50920a8301c6b1d977578fff5b05661dbcbec983c8d52ba484621",
+  // K-17 drops only the charter-grounds and commercial-ais key swatches (and their comment); no panel, legend, text or sheen paint changes.
+  // K-17: app.css drops the .app-fleet-links list rule and its name in the 44px link-target rule; the list is gone. No paint or backing changed.
+  "appCss": "a79ae3ac3accaa854cb5e4005a0090ee68a9f5575df27ff3e4eba2f57f272786",
   // SCA-479: app.css drops only the earlier of two byte-identical phone account-trigger blocks (five lines, after the skip-link rules); the cited legend lines and every contrast role are unchanged. Rebound from the final bytes.
   // SC1407-15: one decorative dashed route swatch; existing text roles/backing unchanged. Later citations shift by one.
   // UXFIX-10 only appends a scoped .app-account[data-top] block at the end of app.css (the phone top-card account button: icon size, hidden label, open-state text/panel colour, z-index);
@@ -730,7 +732,8 @@ export const SURFACE_SOURCE_SHA256 = {
   // for screening review (a condition only, no new text or paint); no backing, opacity, token or threshold changed.
   // R8 t_961a3328 (legend warning first): the existing app-legend-note app-legend-warning line moves from the legend's foot to
   // just under its title (same text, same classes, same backing); no new text, backing, opacity, token or threshold changed.
-  "legendTsx": "370ba0ad726342718a6ff56277b14b24d4d9de4aa94e6d98f88f22dbc044b5d3"
+  // K-17 drops the public charter-grounds and commercial-ais key rows; the remaining rows keep their text roles and glass.
+  "legendTsx": "bee2b5550b851b21d56f270a2b2408b6b2e21d63515a012ca4bc945a769250dd"
 };
 export function checkSurfaceSource(sources) {
   const hashes = {}, results = [];

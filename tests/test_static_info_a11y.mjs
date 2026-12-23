@@ -48,7 +48,7 @@ test('credits are visible and the long reference sections keep their original li
   assert.match(intro, /Data used in this study were acquired, processed, archived, and distributed by the Seafloor Mapping Lab of California State University Monterey Bay\./);
   assert.match(intro, /OpenStreetMap contributors/);
   assert.match(intro, /ODbL/);
-  for (const id of ['grades', 'charter-reports', 'data-sources', 'depth-confidence', 'region-morro-bay'])
+  for (const id of ['grades', 'data-sources', 'depth-confidence', 'region-morro-bay'])
     assert.equal(sources.split('id="' + id + '"').length, 2, id);
   for (const id of ['software', 'server', 'fonts', 'data'])
     assert.equal(licenses.split('id="' + id + '"').length, 2, id);

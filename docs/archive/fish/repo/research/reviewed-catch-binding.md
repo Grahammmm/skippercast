@@ -16,8 +16,6 @@ The initial bounded public feed request returned HTTP200 and 1,388,319 bytes. It
 
 The actual new adapter collection at **2026-10-02T04:20:31.423Z** retained **19** independently matched dated reports, excluded **52** stale/failed/conflicting/invalid source records, and ignored three records outside the most recent thirty actual local days. Latest trip date remained **2026-09-28**. `landing-reports` outcome was explicitly `error` for the omitted subset while the valid facts remained available. Whole-feed/source-day age must be no more than72hours; old archived checks are not refreshed by downloading the containing feed.
 
-Example: September28 Avenger, Morro Bay, three-quarter-day trip,17anglers; reported categories copper rockfish2, lingcod8, rockfish138, red rockfish13. [Original dated source](https://www.socalfishreports.com/dock_totals/boats.php?date=2026-09-28). Original source-day retrieval: **2026-10-01T00:37:50Z**. Fish retrieval: **2026-10-02T04:20:31.423Z**. No trip time, catch position, depth, fishing duration or retention status was invented.
-
 The separate [recent-intelligence candidate feed](https://raw.githubusercontent.com/Grahammmm/skippercast/data/recent-intel.json) returned HTTP200 but only unreviewed Southern California candidates with catch/date/geometry null. It contributes no reviewed SLO catch facts.
 
 ## Adapter contract and gates

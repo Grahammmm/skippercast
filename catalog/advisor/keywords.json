@@ -21,12 +21,6 @@
       "string": "comment_id",
       "guide": "chat",
       "words": {"en": ["id", "identify"], "es": ["identificar", "identifica", "especie"]}
-    },
-    {
-      "key": "BOATS",
-      "string": "comment_boats",
-      "guide": "boats:{port}",
-      "words": {"en": ["boats", "boat"], "es": ["barcos", "barco", "lanchas", "botes"]}
     }
   ]
 }

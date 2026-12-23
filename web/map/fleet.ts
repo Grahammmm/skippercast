@@ -19,15 +19,15 @@
 // offers) is `activityChoices`, and is set only for a viewer the server admitted.
 //
 // Erasable syntax only: tests/test_fleet_layers_v2.mjs imports it by type stripping.
-import {computed, effect, signal} from '@preact/signals';
+import {computed, effect, signal, type ReadonlySignal} from '@preact/signals';
 import type * as MapLibre from 'maplibre-gl';
 import {appView, layers, region} from '../state.ts';
 import {session} from '../account.ts';
-import {ACTIVITY_LAYERS, fleetBefore, type Collection, type FleetLayerOptions} from './charter-grounds.ts';
+import {cloudLayerIds} from './clouds.ts';
 import type {ChartMark} from './coastline.ts';
 import type {Engine, MapView, Overlay} from './engine.ts';
 import {layerEntry} from './layers.ts';
-import {markData} from './marks.ts';
+import {MARK_PICK, markData} from './marks.ts';
 import {readPalette, type Palette} from './palette.ts';
 import {paintEdits} from './theme-restyle.ts';
 import {DEFAULT_ZONE} from '../zone.ts';
@@ -43,7 +43,11 @@ export const ACTIVITY = ['events', 'tracks', 'heat'] as const;
 export type Activity = typeof ACTIVITY[number];
 /** The registry entry for each option. */
 export const ACTIVITY_ENTRY: Readonly<Record<Activity, string>> = {heat: 'fleet-heat', tracks: 'fleet-tracks', events: 'fleet-events'};
+/** The layers, bottom to top: heat, tracks, dashed tracks, events. */
+export const ACTIVITY_LAYERS = ['fleet-heat', 'fleet-tracks', 'fleet-tracks-dashed', 'fleet-events'] as const;
 const [HEAT, TRACKS, TRACKS_DASHED, EVENTS] = ACTIVITY_LAYERS;
+/** § 9: fleet layers draw under the cloud frames, the marks, the selection and the coastline. */
+const fleetBefore = (): string[] => [...cloudLayerIds(), MARK_PICK];
 export {HEAT as FLEET_HEAT, TRACKS as FLEET_TRACKS, TRACKS_DASHED as FLEET_TRACKS_DASHED, EVENTS as FLEET_EVENTS};
 export const FLEET_SOURCE = {heat: 'fleet-heat', tracks: 'fleet-tracks', events: 'fleet-events'} as const;
 /** Line width and opacity by segment kind: fishing bold, transit and port faint, gaps dashed. */
@@ -54,6 +58,7 @@ export const SEGMENT_OPACITY: Readonly<Record<string, number>> = {'in-port': 0.3
 
 type Props = Record<string, unknown>;
 interface Feature {type: 'Feature'; geometry: {type: string; coordinates: unknown}; properties: Props}
+type Collection = {type: 'FeatureCollection'; features: Feature[]};
 export interface LayerResult {features: Feature[]; more: boolean; ignored: string[]; trips: number}
 
 /** Whether this viewer may see the activity options (v1's `fleetAccess` answered with the filters). */
@@ -153,7 +158,7 @@ export function activityMark(v1: V1, layer: Activity, p: Props, zone: string): C
     reading: `${minutes(p.dwell_min)} total dwell · ${p.vessels_n ?? '—'} boats · ${p.events_n ?? '—'} stops · ${dates}. ${v1.INFERRED}`};
 }
 
-export interface FleetActivityOptions extends FleetLayerOptions {zone?: () => string}
+export interface FleetActivityOptions {engine: ReadonlySignal<Engine | null>; fetchFn?: typeof fetch; page?: () => string; palette?: () => Palette; zone?: () => string}
 
 /** Draws the admin activity layers while the Fleet entry and an option are on; created with the Chart (web/map/chart.ts `layers`). */
 export function createFleetActivity({engine, fetchFn = (...a) => fetch(...a), palette = () => readPalette(), zone = () => DEFAULT_ZONE}: FleetActivityOptions) {
@@ -249,7 +254,7 @@ export function createFleetActivity({engine, fetchFn = (...a) => fetch(...a), pa
       const hide = hidePlanning.value, m = v1;
       const shown = hide ? Object.fromEntries(Object.entries(r.data).map(([name, x]) => [name, {...x, features: m.visibleFeatures(x.features, true) as Feature[]}])) : r.data;
       const data = activityCollections(v1, shown);
-      // § 9 draw order: above the charter grounds and commercial AIS, under the cloud frames and the marks.
+      // § 9 draw order: above the seafloor, under the cloud frames and the marks.
       if (!drawn || e !== drawnOn) e.setOverlay('fleet-activity', activityOverlay(palette(), data), fleetBefore());
       for (const name of ACTIVITY) e.setData(FLEET_SOURCE[name], data[name]);
       drawn = true; drawnOn = e;

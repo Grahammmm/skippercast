@@ -521,6 +521,8 @@ jobs:
         run: pnpm build
       - name: Every published script, style and page is fingerprinted and resolves
         run: node scripts/check_client.mjs
+      - name: No named boat beside a date, area, fare or count, in the repository or the built site
+        run: python scripts/check_boat_records.py --site dist/client
       - name: Production dependencies have no high or critical advisories
         # SC-09: a pull request that changes the package manifest, lock or workspace file is
         # audited before merge (no merge queue runs here). Other PRs skip it, because a new

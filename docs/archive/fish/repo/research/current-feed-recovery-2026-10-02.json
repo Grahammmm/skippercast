@@ -43,22 +43,7 @@
         "sourceCatalogUrl": "https://github.com/Grahammmm/skippercast/blob/a481da68923649db6fda277af4bd6f40813f6436/catalog/sources.json"
       }
     },
-    "addedTrips": [
-      {
-        "id": "6331ec9bdd1c3ab7",
-        "boat": "Flying Fish",
-        "tripDate": "2026-10-01",
-        "retrievedAt": "2026-10-02T16:38:50Z",
-        "sourceUrl": "https://www.socalfishreports.com/dock_totals/boats.php?date=2026-10-01"
-      },
-      {
-        "id": "ec3ab66884748631",
-        "boat": "Sunny Day",
-        "tripDate": "2026-10-01",
-        "retrievedAt": "2026-10-02T16:38:50Z",
-        "sourceUrl": "https://www.socalfishreports.com/dock_totals/boats.php?date=2026-10-01"
-      }
-    ],
+    "addedTrips": [],
     "allPriorTripFactsAndDatesPreserved": true,
     "matchesReviewedCatchAdapter": true,
     "nwsIssuedAt": "2026-10-02T12:41:28.000Z",

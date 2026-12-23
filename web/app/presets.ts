@@ -20,8 +20,8 @@ export const PRESETS = Object.freeze([
 ].map(p => Object.freeze(p)));
 
 /**
- * The menu's own switches, which no preset sets: Depth lines (off while the list has `lines-off`) and Spots & charter
- * activity (the `spots-off` marker and the published charter areas, `fleet`). Applying a preset keeps them as they are,
+ * The menu's own switches, which no preset sets: Depth lines (off while the list has `lines-off`) and Spots
+ * (the `spots-off` marker, with the `fleet` id saved lists carry). Applying a preset keeps them as they are,
  * and matching ignores them.
  */
 const SWITCHES: readonly string[] = [LINES_OFF, SPOTS_OFF, 'fleet'];
