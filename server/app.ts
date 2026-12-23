@@ -2,7 +2,7 @@
 // order registered, and the first route that answers ends the request.
 //
 //   metrics -> request-id -> security headers (+ renewed session cookie) -> context
-//   -> cost ceiling (metered R2, last-known copies when degraded) -> www redirect -> /feeds/ -> public /api/ (+ /api/telemetry) -> advisor (gated) -> fleet (gated) -> /api/auth/ -> /api/session
+//   -> cost ceiling (metered R2, last-known copies when degraded) -> www redirect -> /feeds/ -> public /api/ (+ /api/telemetry) -> advisor (gated) -> fleet (gated) -> /api/auth/ -> /api/email-link and /sign-in/ -> /api/session
 //   -> private gate (signed in, Origin, budget) -> private /api/ -> admin (role-gated) -> /api/ 404
 //   -> static assets and page shells
 //
@@ -29,7 +29,9 @@ import {jobs} from './routes/jobs.ts';
 import {advisorPublic} from './routes/advisor.ts';
 import {fleetRouter} from './routes/fleet.ts';
 import {auth} from './routes/auth.ts';
+import {emailLink} from './routes/email-link.ts';
 import {session, privacy} from './routes/account.ts';
+import {terms} from './routes/terms.ts';
 import {boat} from './routes/boat.ts';
 import {trips} from './routes/trips.ts';
 import {tripPages} from './routes/trip-page.ts';
@@ -69,10 +71,13 @@ app.route('/', advisorPublic);
 // Charter fleet: job routes now, admin and map later; 404 per request unless FLEET_ENABLED=true (routes/fleet.ts).
 app.route('/', fleetRouter);
 app.route('/', auth);
+// /api/email-link and /sign-in/<token>: sign-in by email link (routes/email-link.ts).
+app.route('/', emailLink);
 app.route('/', session);
 // Everything below needs a signed-in user.
 app.use('/api/*', requireUser);
 app.route('/', boat);
+app.route('/', terms);
 app.route('/', trips);
 app.route('/', catchLog);
 app.route('/', spots);

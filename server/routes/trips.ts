@@ -9,6 +9,8 @@ import {regions, regionById} from '../config.ts';
 import {json, body, db} from '../http.ts';
 import {ClientError} from '../errors.ts';
 import {usesMorroBayEntrance} from '../../web/trip-form.ts';
+import {assessmentUntilTicked, requireTerms, termsAccepted, untilTicked} from '../terms.ts';
+import {TRIP_TERMS} from '../../web/trip-page-terms.ts';
 import type {AppEnv} from '../env.ts';
 import type {AlertEventRow, TripRow} from '../types.ts';
 
@@ -19,11 +21,16 @@ export const RETIRED_AREA = "This trip's area is no longer offered; its plan can
 const parse = (text: string | null): unknown => { if (!text) return null; try { return JSON.parse(text); } catch { return null; } };
 // What is kept for the trip's page and the watch stays there.
 export const publicTrip = ({page_kept: _kept, saved_at: _saved, ...row}: TripRow) => ({...row, targets: parse(row.targets) ?? [row.species], plan: parse(row.plan)});
+// Both ways to save a trip ask for the terms first.
+trips.on(['POST', 'PATCH'], '/api/trips', requireTerms);
 trips.get('/api/trips', async c => {
-  const owner = c.var.owner, d = db(c.env);
+  const owner = c.var.owner, d = db(c.env), ticked = await termsAccepted(c.env, owner);
   const rows = (await d.prepare('SELECT * FROM trips WHERE owner=? ORDER BY date DESC LIMIT 50').bind(owner).all<TripRow>()).results, early = await earlyForecasts(rows);
   // `forecast` only on a trip that is not checked yet (more than 72 hours ahead). A `stopped` event is the record K-08 sends from, not a check.
-  return json({trips: rows.map(row => ({...publicTrip(row), ...(early.has(row.id) ? {forecast: early.get(row.id)} : {})})), events: (await d.prepare("SELECT id,trip_id,kind,message,status,created_at FROM alert_events WHERE owner=? AND kind<>'stopped' ORDER BY created_at DESC LIMIT 30").bind(owner).all()).results});
+  const events = (await d.prepare("SELECT id,trip_id,kind,message,status,created_at FROM alert_events WHERE owner=? AND kind<>'stopped' ORDER BY created_at DESC LIMIT 30").bind(owner).all<Pick<AlertEventRow, 'id' | 'trip_id' | 'kind' | 'message' | 'status' | 'created_at'>>()).results;
+  // Until the terms are ticked: everything but a "within" or "close", and `terms_needed` for the app to ask.
+  return json({trips: rows.map(row => ({...publicTrip(row), ...(ticked ? {} : {last_assessment: assessmentUntilTicked(row.last_assessment)}), ...(early.has(row.id) ? {forecast: early.get(row.id)} : {})})),
+    events: ticked ? events : events.map(e => ({...e, message: untilTicked(e.message)})), ...(ticked ? {} : {terms_needed: TRIP_TERMS.version})});
 });
 trips.post('/api/trips', async c => {
   const owner = c.var.owner, env = c.env;

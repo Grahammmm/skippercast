@@ -1,5 +1,5 @@
 // GET /t/{id}, the page every trip message opens (PRODUCT 15.1, 6.3). Anyone with the link reads it. Only two requests change anything,
-// both a form posted from the page itself: the terms tick (a cookie on that device) and the signed-in owner's cancel. A GET, a HEAD,
+// both a form posted from the page itself: the terms tick (on the account of someone signed in, else a cookie on that device) and the signed-in owner's cancel. A GET, a HEAD,
 // a link preview or a prefetch changes nothing.
 import {Hono} from 'hono';
 import type {Context} from 'hono';
@@ -12,6 +12,7 @@ import {origins} from '../config.ts';
 import {rateLimit} from '../middleware/rate-limit.ts';
 import {signInPath} from '../middleware/context.ts';
 import {shellResponse} from './assets.ts';
+import {acceptTerms,termsAccepted} from '../terms.ts';
 import {TRIP_TERMS} from '../../web/trip-page-terms.ts';
 import type {AppEnv} from '../env.ts';
 
@@ -25,11 +26,11 @@ tripPages.use('/t/*',rateLimit('PUBLIC_LIMITER','trip-page'),async(c,next)=>{
 });
 
 /** Never indexed, never kept by a shared cache. */
-const answer=(body:string,status:number,language:string,headers:Record<string,string>={}):Response=>new Response(body,{status,headers:{
+export const answer=(body:string,status:number,language:string,headers:Record<string,string>={}):Response=>new Response(body,{status,headers:{
   'Content-Type':'text/html; charset=utf-8','Content-Language':language,'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow',Vary:'Cookie, Accept-Language',...headers}});
 
 /** The stylesheet and icon of the site's readable pages. Without the shell the page still says everything, unstyled. */
-async function styles(c:Context<AppEnv>):Promise<string>{
+export async function styles(c:Context<AppEnv>):Promise<string>{
   try{
     const shell=await shellResponse(c,'/coast-readable.html');
     if(!shell.ok)return '';
@@ -53,7 +54,7 @@ const back=(v:PageView,headers:Record<string,string>={},extra=''):Response=>new 
  * A form posted from our own page. With no referrer a browser sends `Origin: null`, so its own word on where the request came from is
  * what counts; a browser that sends neither is refused.
  */
-function fromThisSite(request:Request,extra:Set<string>):boolean{
+export function fromThisSite(request:Request,extra:Set<string>):boolean{
   const site=request.headers.get('Sec-Fetch-Site');
   if(site!==null)return site==='same-origin';
   const origin=request.headers.get('Origin');
@@ -75,7 +76,7 @@ tripPages.get('/t/:id',guarded(async c=>{
   if(!found)return gone(c);
   const {trip,region}=found,v=await view(c),data=await pageData(c.env,trip,region,now),who=await c.var.identify();
   return answer(tripPage(data,v,{now,closes:lastOpenDay(trip),viewer:!who?'signed-out':who.id===trip.owner?'owner':'signed-in',signIn:signInPath(c.var.identityProvider),
-    gate:{ticked:ticked(c.req.raw),asked:new URL(c.req.url).searchParams.has('tick'),blank:{wind:!finite(trip.wind_limit),gust:!finite(trip.gust_limit),sea:!finite(trip.sea_limit)}}}),200,v.language);
+    gate:{ticked:who?await termsAccepted(c.env,who.id):ticked(c.req.raw),asked:new URL(c.req.url).searchParams.has('tick'),blank:{wind:!finite(trip.wind_limit),gust:!finite(trip.gust_limit),sea:!finite(trip.sea_limit)}}}),200,v.language);
 }));
 
 tripPages.post('/t/:id/terms',guarded(async c=>{
@@ -84,6 +85,8 @@ tripPages.post('/t/:id/terms',guarded(async c=>{
   const v=await view(c);
   const form=Number(c.req.header('content-length')??0)<=1024?await c.req.parseBody().catch(()=>null):null;
   if(form?.terms!==TRIP_TERMS.version)return back(v,{},`${v.query?v.query+'&':'?'}tick=1#result`);
+  const who=await c.var.identify();
+  if(who){await acceptTerms(c.env,who.id,v.language);return back(v,{},`${v.query}#result`);}
   return back(v,{'Set-Cookie':`${TERMS_COOKIE}=${TRIP_TERMS.version}; Max-Age=${365*86400}; Path=/; Secure; HttpOnly; SameSite=Lax`},`${v.query}#result`);
 }));
 

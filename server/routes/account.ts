@@ -2,6 +2,9 @@
 // complete deletion.
 import {Hono} from 'hono';
 import {exportAccount, deleteAccountStatements, clearCookie} from '../auth.ts';
+import {emailSender} from '../email.ts';
+import {exportEmail, forgetEmail} from '../email-sign-in.ts';
+import {closeTerms} from '../terms.ts';
 import {json, db} from '../http.ts';
 import {signInPath} from '../middleware/context.ts';
 import {advisorPublicOn} from '../advisor/gate.ts';
@@ -15,7 +18,9 @@ session.get('/api/session', async c => {
   const is_admin = owner ? await isAdminUser(c.env.DB, owner) : false;
   // SC0452-02: the same decision server/advisor/gate.ts makes for /chat.html, so the masthead needs no HEAD probe.
   // A visibility hint only: the gate stays the authority.
-  return json({signedIn: !!owner, publicKey: c.env.VAPID_PUBLIC_KEY || null, signIn, user: owner ? {id: owner, display_name: who!.display_name ?? null} : null, is_admin, advisor: advisorPublicOn(c.env)});
+  return json({signedIn: !!owner, publicKey: c.env.VAPID_PUBLIC_KEY || null, signIn, user: owner ? {id: owner, display_name: who!.display_name ?? null} : null, is_admin, advisor: advisorPublicOn(c.env),
+    // Only where a sender exists (server/email.ts): the account panel then offers email sign-in.
+    ...(signIn && emailSender(c.env) ? {email_link: true} : {})});
 });
 
 // SC1537-08: a notification device is exported as its push service host and created date only;
@@ -30,7 +35,7 @@ export const privacy = new Hono<AppEnv>();
 privacy.get('/api/privacy', async c => {
   const owner = c.var.owner, d = db(c.env);
   const devices = (await d.prepare('SELECT endpoint, created_at FROM subscriptions WHERE owner=? ORDER BY created_at DESC').bind(owner).all<{endpoint: unknown; created_at: unknown}>()).results.map(deviceRow);
-  return json({account: await exportAccount(d, owner), trips: (await d.prepare('SELECT * FROM trips WHERE owner=?').bind(owner).all()).results, feedback: (await d.prepare('SELECT * FROM comfort_feedback WHERE owner=?').bind(owner).all()).results, events: (await d.prepare('SELECT message,created_at,status FROM alert_events WHERE owner=?').bind(owner).all()).results, devices,
+  return json({account: {...await exportAccount(d, owner), ...await exportEmail(d, owner), terms: (await d.prepare('SELECT version,words,language,accepted_at FROM terms_acceptance WHERE account=? ORDER BY accepted_at').bind(owner).all()).results}, trips: (await d.prepare('SELECT * FROM trips WHERE owner=?').bind(owner).all()).results, feedback: (await d.prepare('SELECT * FROM comfort_feedback WHERE owner=?').bind(owner).all()).results, events: (await d.prepare('SELECT message,created_at,status FROM alert_events WHERE owner=?').bind(owner).all()).results, devices,
     // BF-catch-log: the private effort log, coordinates included, as the person entered it.
     catch_log: (await d.prepare('SELECT * FROM catch_log WHERE owner=? ORDER BY started_at, id').bind(owner).all()).results,
     // BF-saved-spots: the private saved places and their notes, as entered.
@@ -38,7 +43,7 @@ privacy.get('/api/privacy', async c => {
 });
 privacy.delete('/api/privacy', async c => {
   const owner = c.var.owner, d = db(c.env);
-  // Deleting records deletes the account too: its passkeys, sessions and user row.
-  await d.batch([d.prepare('DELETE FROM delivery_receipts WHERE event_id IN (SELECT id FROM alert_events WHERE owner=?)').bind(owner), ...['trips', 'subscriptions', 'alert_events', 'trip_message', 'trip_remedy', 'comfort_feedback', 'catch_log', 'saved_spots'].map(t => d.prepare(`DELETE FROM ${t} WHERE owner=?`).bind(owner)), ...deleteAccountStatements(d, owner)]);
+  // Deleting records deletes the account too: its passkeys, sessions, address, open email links and user row. Its terms ticks stay, under a random id.
+  await d.batch([d.prepare('DELETE FROM delivery_receipts WHERE event_id IN (SELECT id FROM alert_events WHERE owner=?)').bind(owner), ...['trips', 'subscriptions', 'alert_events', 'trip_message', 'trip_remedy', 'comfort_feedback', 'catch_log', 'saved_spots'].map(t => d.prepare(`DELETE FROM ${t} WHERE owner=?`).bind(owner)), ...forgetEmail(d, owner), closeTerms(d, owner), ...deleteAccountStatements(d, owner)]);
   const done = json({deleted: true, signedIn: false}); done.headers.append('Set-Cookie', clearCookie()); return done;
 });

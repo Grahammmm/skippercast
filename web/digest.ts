@@ -2,6 +2,7 @@
 import {statusLabel, type AlertNames, type SavedTrip} from './alerts.ts';
 import {t, type Language, type StringId} from './i18n.ts';
 import {isOvernight} from './trip-form.ts';
+import {EMAIL_COPY} from './account-email-copy.ts';
 
 type DigestTrip = SavedTrip & {enabled?: number; last_assessment?: string | null};
 export type WeekendDigest = {days: {date: string; lines: string[]}[]; empty: boolean};
@@ -57,6 +58,8 @@ function statusWord(trip: DigestTrip, lang: Language): string {
       if (typeof status === 'string' && status) {
         const {notes, complete} = storedNotes(hazards), season = storedNotes(rules), gaps = storedNotes(open), hours = storedNotes(unchecked == null ? unchecked : [unchecked]);
         const word = ![season, gaps, hours].every(list => list.complete) || !complete ? t(ASSESSMENT_WORD.unverified, lang)
+          // server/terms.ts: the result is held back until the terms are ticked.
+          : status === 'terms' ? EMAIL_COPY[lang].terms.result
           : Object.hasOwn(ASSESSMENT_WORD, status) ? t(ASSESSMENT_WORD[status as keyof typeof ASSESSMENT_WORD], lang) : statusLabel(status, lang);
         const list = (notes: string[], between: string) => notes.map(note => note.replace(/\.$/, '')).join(between);
         // Warnings come before everything else. A list that can't be read is not "no warning".

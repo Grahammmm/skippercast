@@ -36,6 +36,7 @@ export const MSG = {
   conflict: 'You already have 20 active trips. Delete an upcoming trip in Saved-trip alerts before saving another.',
   invalid: 'This trip could not be saved. Check its date, area, targets and limits, then try again.',
   auth: 'Sign in again to save trip alerts.',
+  terms: 'Accept the terms in Saved-trip alerts first, then save this trip again.',
   unknown: 'Could not confirm this trip was saved. Check Saved-trip alerts before trying again.',
   again: 'This plan is already saved. Change the plan, date or limits to save another.',
 } as const;
@@ -124,6 +125,7 @@ export function resultMessage(status: number, data: unknown): {ok: boolean; mess
   if (status === 201) return typeof id === 'string' && id ? {ok: true, message: MSG.done} : {ok: false, message: MSG.unknown};
   if (status === 409) return {ok: false, message: MSG.conflict};
   if (status === 400) return {ok: false, message: MSG.invalid};
+  if (status === 428) return {ok: false, message: MSG.terms};
   if (status === 401 || status === 403) return {ok: false, message: MSG.auth};
   return {ok: false, message: MSG.unknown};
 }
