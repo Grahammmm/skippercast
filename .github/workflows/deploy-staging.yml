@@ -69,6 +69,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.BP_TEST_CLOUDFLARE_ACCOUNT_ID }}
         run: |
           node scripts/staging/account.mjs address
+          node scripts/staging/account.mjs usage
           node scripts/staging/account.mjs prepare
       - name: Plan again with the real database, and check the file that will be deployed
         env:

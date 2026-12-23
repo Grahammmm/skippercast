@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {ADVISOR_SECRETS, TRIP_QUEUES, deployConfig} from '../scripts/wrangler_config.mjs';
 import {BUCKET, DATABASE, PRODUCTION, PRODUCTION_SETTINGS, QUEUES, WORKER, guard, guardEnvironment, guardSecrets, stagingConfig, stagingSecrets} from '../scripts/staging/plan.mjs';
-import {api, inspect, prepare} from '../scripts/staging/account.mjs';
+import {APPROVED, approve, counter, fingerprint, usage, api, inspect, prepare} from '../scripts/staging/account.mjs';
 import {STAGING_SECRETS} from '../server/staging.ts';
 
 const COMMIT = 'a'.repeat(40), ID = '12345678-1234-1234-1234-123456789abc', ACCOUNT = 'b'.repeat(32);
@@ -112,6 +112,7 @@ function account(holds = {}) {
     if (path === '/client/v4/zones') return state.zones ? answer(state.zones) : answer(null, 403);
     if (path === '/d1/database') return answer(state.databases.map(name => ({name, uuid: ID})));
     if (path === '/r2/buckets') return answer({buckets: state.buckets.map(name => ({name}))});
+    if (path === '/r2/metrics') return state.stored ? answer(state.stored) : answer(null, 403);
     if (path === '/queues') return answer(state.queues.map(queue_name => ({queue_name})));
     if (path === `/workers/scripts/${WORKER}/secrets`) return answer(state.secrets.map(name => ({name})));
     throw Error(`unexpected ${path}`);
@@ -152,3 +153,45 @@ test("a refusal by Cloudflare is one sentence that never repeats Cloudflare's te
   assert.throws(() => api(ACCOUNT, ''), /missing/);
   assert.equal((await inspect(account().call)).subdomain, 'made-up-test');
 });
+
+const size = (payloadSize, metadataSize = 0) => ({published: {payloadSize, metadataSize, objects: 1}, uploaded: {payloadSize: 0, metadataSize: 0, objects: 0}});
+const month = (list = null) => { const asked = []; return Object.assign(async since => { asked.push(since); return list && list.map(([actionType, requests]) => ({dimensions: {actionType}, sum: {requests}})); }, {asked}); };
+
+test('while no account is approved the first run only looks, tells what it found and stops', async () => {
+  const {call, writes} = account({stored: {standard: size(0), infrequentAccess: size(0)}});
+  await assert.rejects(approve(ACCOUNT, call, month(), ''), error => error.message.includes(`Fingerprint ${fingerprint(ACCOUNT)}. It holds Workers: 0, domains: this key may not look, databases: 0, buckets: 0, queues: 0. R2 this month: 0 bytes stored`)
+    && /nothing was made/.test(error.message) && !error.message.includes(ACCOUNT));
+  // What it can't read is said, and it stops all the same. Another account's things are named before that.
+  await assert.rejects(approve(ACCOUNT, account().call, month(), ''), /Fingerprint .*403 when asked to read how much R2 stores/);
+  await assert.rejects(approve(ACCOUNT, account({workers: ['shop']}).call, month(), ''), /it runs shop/);
+  assert.deepEqual(writes, []);
+});
+
+test('only the approved account passes, and any other is refused before Cloudflare is asked anything', async () => {
+  const never = async () => { throw Error('asked'); };
+  await approve(ACCOUNT, never, never, fingerprint(ACCOUNT));
+  await assert.rejects(approve('c'.repeat(32), never, never, fingerprint(ACCOUNT)), /isn't the approved test account/);
+  assert.match(APPROVED, /^(?:[0-9a-f]{64})?$/); assert.equal(fingerprint(ACCOUNT).length, 64);
+});
+
+test('R2 is stopped at half of its free month, whichever of the three it is', async () => {
+  const at = (stored, list) => usage(account({stored}).call, month(list), new Date('2026-12-23T06:00:00Z'));
+  const small = {standard: size(1000, 24), infrequentAccess: size(0)};
+  assert.match(await at(small), /^R2 this month: 1024 bytes stored of 10000000000 free\. This key may not count operations; the Worker itself stops at 100000 reads a day$/);
+  assert.match(await at(small, [['GetObject', 7], ['PutObject', 2], ['ListObjects', 1], ['DeleteObject', 900_000]]), /3 writes and lists of 1000000 free, 7 reads of 10000000 free$/);
+  await assert.rejects(at({standard: size(5e9), infrequentAccess: size(0)}), /at 50% of its free month \(bytes stored\)/);
+  await assert.rejects(at(small, [['PutObject', 300_000], ['SomethingNew', 200_000]]), /at 50% .*\(writes and lists\)/);
+  await assert.rejects(at(small, [['GetObject', 4e6], ['HeadObject', 1e6]]), /at 50% .*\(reads\)/);
+  await assert.rejects(at({standard: size(0), infrequentAccess: size(1)}), /never free/);
+  for (const stored of [{}, {standard: {}}]) await assert.rejects(at(stored), /doesn't say how much/);
+  const count = month(); await usage(account({stored: small}).call, count, new Date('2026-12-23T06:00:00Z')); assert.deepEqual(count.asked, ['2026-12-01T00:00:00Z']);
+});
+
+test("the count of operations is null when this key may not see it, and never repeats Cloudflare's text", async () => {
+  const from = (body, status = 200) => counter(ACCOUNT, 'made-up-token', async (url, {method, body: sent}) => { assert.equal(url, 'https://api.cloudflare.com/client/v4/graphql'); assert.equal(method, 'POST'); assert.equal(JSON.parse(sent).variables.account, ACCOUNT); return Response.json(body, {status}); })('2026-12-01T00:00:00Z');
+  const rows = [{sum: {requests: 1}, dimensions: {actionType: 'GetObject'}}], answer = list => ({data: {viewer: {accounts: list}}});
+  assert.deepEqual(await from(answer([{r2OperationsAdaptiveGroups: rows}])), rows);
+  for (const [body, status] of [[answer([])], [answer([{r2OperationsAdaptiveGroups: []}])], [{data: null, errors: [{message: 'private'}]}], [answer([{r2OperationsAdaptiveGroups: rows}]), 403]]) assert.equal(await from(body, status), null);
+});
+
+test('refused: another ceiling on R2 reads', () => refused(c => { c.vars.COST_CEILING_R2_READS_PER_DAY = '300000'; }, /R2 reads stop at 100000 a day/));

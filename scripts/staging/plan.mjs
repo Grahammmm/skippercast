@@ -16,6 +16,8 @@ export const WORKER = 'skippercast-staging';
 export const DATABASE = 'skippercast-staging';
 export const BUCKET = 'skippercast-feeds-staging';
 export const QUEUES = Object.freeze(['skippercast-trip-checks-staging', 'skippercast-trip-checks-dlq-staging']);
+/** R2 reads a day before the Worker degrades (server/cost-ceiling.ts): at most 3.1 of the 10 million free ones a month. */
+export const READS_A_DAY = '100000';
 export const OUT = 'wrangler.staging.json';   // generated; gitignored
 export const NO_DATABASE = '00000000-0000-0000-0000-000000000000';
 const root = new URL('../../', import.meta.url);
@@ -73,6 +75,7 @@ export function guard(config, databaseId) {
   if (!isDeepStrictEqual(config.triggers, {crons: ['*/15 * * * *']})) refuse('the only timer is every 15 minutes');
   only('variable', Object.keys(config.vars ?? {}), STAGING_VARS);
   if (config.vars.BOAT_LOOKUP_ENABLED !== 'false') refuse('the paid boat lookup stays off');
+  if (config.vars.COST_CEILING_R2_READS_PER_DAY !== READS_A_DAY) refuse(`R2 reads stop at ${READS_A_DAY} a day`);
   if (!/^[0-9a-f]{40}$/.test(config.vars.STAGING_COMMIT ?? '')) refuse('the commit is not a full one');
   return config;
 }
@@ -90,7 +93,7 @@ export function stagingConfig(commit, databaseId, text = read('wrangler.jsonc'))
     queue.queue += '-staging';
     if (queue.dead_letter_queue) queue.dead_letter_queue += '-staging';
   }
-  config.vars = {...config.vars, BOAT_LOOKUP_ENABLED: 'false', STAGING_COMMIT: commit};
+  config.vars = {...config.vars, BOAT_LOOKUP_ENABLED: 'false', COST_CEILING_R2_READS_PER_DAY: READS_A_DAY, STAGING_COMMIT: commit};
   return guard(config, databaseId);
 }
 

@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 // The staging account (docs/staging.md): checks that the test key opens the test account and nothing else, then
 // makes staging's database, bucket and queues if they are missing. All checks come before the first write.
+//   node scripts/staging/account.mjs usage          stops when R2 is at half of its free month
 //   node scripts/staging/account.mjs prepare        prints the database id (and writes id= to GITHUB_OUTPUT)
 //   node scripts/staging/account.mjs address        prints staging's address (hidden in a public job log)
 // Reads the account and token from CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN, which the workflow fills
 // from BP_TEST_*. Prints names only.
+import {createHash} from 'node:crypto';
 import {appendFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
-import {BUCKET, DATABASE, PRODUCTION, QUEUES, Refused, WORKER, guardEnvironment, guardSecrets} from './plan.mjs';
+import {BUCKET, DATABASE, PRODUCTION, QUEUES, READS_A_DAY, Refused, WORKER, guardEnvironment, guardSecrets} from './plan.mjs';
 
 const refuse = text => { throw new Refused(`Staging refused: ${text}`); };
 
@@ -25,6 +27,44 @@ export function api(account, token, fetcher = fetch) {
   };
 }
 
+/** The approved test account: the SHA-256 of its id. The id itself is written down nowhere public. '' while none is approved. */
+export const APPROVED = '';
+export const fingerprint = account => createHash('sha256').update(String(account)).digest('hex');
+/** Throws unless this is the approved account. While none is approved it only looks, says what the account holds, and stops. */
+export async function approve(account, call, count, pin = APPROVED) {
+  if (pin && fingerprint(account) === pin) return;
+  if (pin) refuse("this isn't the approved test account");
+  const {holds} = await inspect(call), r2 = await usage(call, count).catch(error => error instanceof Refused ? error.message : `R2: unexpected ${error.name}`);
+  refuse(`no test account is approved yet, so nothing was made. Fingerprint ${fingerprint(account)}. It holds ${Object.entries(holds).map(([what, n]) => `${what}: ${n}`).join(', ')}. ${r2}`);
+}
+
+/** R2's free month. Above it Cloudflare bills the card on the account, so test runs stop at half. */
+export const FREE = Object.freeze({'bytes stored': 10e9, 'writes and lists': 1e6, reads: 10e6});
+const READS = ['HeadBucket', 'HeadObject', 'GetObject', 'UsageSummary', 'GetBucketEncryption', 'GetBucketLocation', 'GetBucketCors', 'GetBucketLifecycleConfiguration'];
+const COSTLESS = ['DeleteObject', 'DeleteBucket', 'AbortMultipartUpload'];
+/** This month's R2 operations by kind, or null when this key may not see them (it needs Account Analytics, read). */
+export function counter(account, token, fetcher = fetch) {
+  const query = 'query($account:string!,$since:Time!){viewer{accounts(filter:{accountTag:$account}){r2OperationsAdaptiveGroups(limit:10000,filter:{datetime_geq:$since}){sum{requests}dimensions{actionType}}}}}';
+  return async since => {
+    const response = await fetcher('https://api.cloudflare.com/client/v4/graphql', {method: 'POST', redirect: 'error',
+      headers: {Authorization: ['Bearer', token].join(' '), 'Content-Type': 'application/json'}, body: JSON.stringify({query, variables: {account, since}})});
+    const answer = await response.json().catch(() => null), rows = answer?.data?.viewer?.accounts?.[0]?.r2OperationsAdaptiveGroups;
+    return response.ok && !answer.errors?.length && rows?.length ? rows : null;
+  };
+}
+const sizes = value => Object.entries(value ?? {}).flatMap(([key, inner]) => typeof inner === 'object' ? sizes(inner) : /^(?:payload|metadata)Size$/.test(key) && Number.isFinite(inner) ? [inner] : []);
+const sum = list => list.reduce((a, b) => a + b, 0);
+/** One sentence about this month's use of R2. Throws at half of anything free, and when the storage can't be read. */
+export async function usage(call, count, now = new Date()) {
+  const stored = await call('read how much R2 stores', '/accounts/{account}/r2/metrics'), standard = sizes(stored?.standard);
+  if (!standard.length) refuse("R2 doesn't say how much it stores");
+  if (sum(sizes(stored.infrequentAccess))) refuse('R2 holds files in the storage class that is never free');
+  const rows = await count(`${now.toISOString().slice(0, 7)}-01T00:00:00Z`), of = kinds => sum(rows.filter(r => kinds(r.dimensions?.actionType)).map(r => r.sum?.requests ?? 0));
+  const used = {'bytes stored': sum(standard), ...rows && {'writes and lists': of(kind => !READS.includes(kind) && !COSTLESS.includes(kind)), reads: of(kind => READS.includes(kind))}};
+  for (const [what, n] of Object.entries(used)) if (n >= FREE[what] / 2) refuse(`R2 is at ${Math.floor(100 * n / FREE[what])}% of its free month (${what}). Test runs stop at 50%`);
+  return `R2 this month: ${Object.entries(used).map(([what, n]) => `${n} ${what} of ${FREE[what]} free`).join(', ')}${rows ? '' : `. This key may not count operations; the Worker itself stops at ${READS_A_DAY} reads a day`}`;
+}
+
 /** Everything the account holds that staging cares about. Reads only; throws if it isn't the test account. */
 export async function inspect(call) {
   const subdomain = (await call('read the account\'s workers.dev name', '/accounts/{account}/workers/subdomain', {may: [404]}))?.subdomain;
@@ -34,8 +74,8 @@ export async function inspect(call) {
   const other = workers.filter(id => !id.endsWith('-staging'));
   if (other.length) refuse(`this isn't the test account: it runs ${other.slice(0, 5).join(', ')}`);
   // The test token has no domain rights, so a refusal here is expected.
-  const zones = await call('list domains', '/zones?account.id={account}', {may: [400, 401, 403]}) ?? [];
-  if (zones.length) refuse(`this isn't the test account: it holds the domain ${zones[0].name}`);
+  const zones = await call('list domains', '/zones?account.id={account}', {may: [400, 401, 403]});
+  if (zones?.length) refuse(`this isn't the test account: it holds the domain ${zones[0].name}`);
   const databases = await call('list databases', '/accounts/{account}/d1/database?per_page=1000');
   const buckets = (await call('list buckets', '/accounts/{account}/r2/buckets?per_page=1000')).buckets.map(b => b.name);
   const queues = (await call('list queues', '/accounts/{account}/queues?per_page=100')).map(q => q.queue_name);
@@ -43,7 +83,8 @@ export async function inspect(call) {
   if (live.length) refuse(`this isn't the test account: it holds production's ${live.join(', ')}`);
   // A key typed into the dashboard stays through every deploy, so it is looked for each time.
   if (workers.includes(WORKER)) guardSecrets((await call('list the staging Worker\'s keys', `/accounts/{account}/workers/scripts/${WORKER}/secrets`)).map(s => s.name));
-  return {subdomain, database: databases.find(d => d.name === DATABASE)?.uuid, bucket: buckets.includes(BUCKET), queues: QUEUES.filter(q => queues.includes(q))};
+  const holds = {Workers: workers.length, domains: zones ? 0 : 'this key may not look', databases: databases.length, buckets: buckets.length, queues: queues.length};
+  return {subdomain, holds, database: databases.find(d => d.name === DATABASE)?.uuid, bucket: buckets.includes(BUCKET), queues: QUEUES.filter(q => queues.includes(q))};
 }
 
 /** Makes what is missing, after every check has passed. Returns the database id. */
@@ -59,15 +100,17 @@ export async function prepare(call, log = console.log) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     guardEnvironment(process.env);
-    const call = api(process.env.CLOUDFLARE_ACCOUNT_ID, process.env.CLOUDFLARE_API_TOKEN), command = process.argv[2];
+    const keys = [process.env.CLOUDFLARE_ACCOUNT_ID, process.env.CLOUDFLARE_API_TOKEN], call = api(...keys), count = counter(...keys), command = process.argv[2];
+    await approve(keys[0], call, count);
     const output = line => { if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, line + '\n'); else console.log(line); };
-    if (command === 'prepare') output(`id=${await prepare(call)}`);
+    if (command === 'usage') console.log(await usage(call, count));
+    else if (command === 'prepare') output(`id=${await prepare(call)}`);
     else if (command === 'address') {
       const {subdomain} = await inspect(call);
       // The repository's job logs are public and staging's address isn't: GitHub hides it from here on.
       if (process.env.GITHUB_ACTIONS === 'true') console.log(`::add-mask::${subdomain}`);
       output(`site=https://${WORKER}.${subdomain}.workers.dev`);
-    } else refuse('use prepare or address');
+    } else refuse('use usage, prepare or address');
   } catch (error) {
     // Anything but our own sentence could repeat a value, so only its kind is shown.
     console.error(`::error::${error instanceof Refused ? error.message : `Staging stopped: unexpected ${error.name}`}`);

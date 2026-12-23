@@ -3,9 +3,12 @@
 The repository is public, so the contract is that no pull request can reach the test account's keys and that this
 workflow can never read a production one.
 """
+import json
 import os
 import re
 import subprocess
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 import yaml
@@ -61,6 +64,8 @@ def test_each_guard_comes_before_the_first_write():
     order = [index(text) for text in ('actions/checkout', 'plan.mjs plan "$GITHUB_SHA" 00000000', 'pnpm install',
                                       '--dry-run', 'account.mjs prepare', 'plan.mjs check', 'migrations apply', 'read_back.sh')]
     assert order == sorted(order) and len(set(order)) == len(order)
+    account = STEPS[index('account.mjs prepare')]['run']
+    assert account.index('mjs address') < account.index('mjs usage') < account.index('mjs prepare')
     writes = STEPS[index('migrations apply')]['run']
     assert writes.index('migrations apply') < writes.index('deploy --config') < writes.index('seed.sql')
     # Every Wrangler call uses the checked file.
@@ -78,3 +83,57 @@ def test_a_missing_key_stops_it_before_checkout_with_one_sentence(have, code):
                           capture_output=True, text=True, check=False)
     assert done.returncode == code
     assert len(done.stdout.splitlines()) == code and done.stdout.count('.') == code
+
+
+COMMIT = 'a' * 40
+
+
+@pytest.fixture
+def site():
+    """Staging and the live site as one made-up server: `run` is what each says its forecast run is."""
+    run = {'/feeds/conditions/latest.json': 'run-1', '/live': 'run-1'}
+
+    class Answer(BaseHTTPRequestHandler):
+        def do_GET(self):
+            path = self.path.split('?')[0]
+            if path in run:
+                body, kind = json.dumps({'run_id': run[path], 'generated_at': '2026-12-23T05:44:35Z'}), 'application/json'
+            elif path == '/deploy.json':
+                body, kind = json.dumps({'staging': True, 'commit': COMMIT}), 'application/json'
+            elif path == '/api/session':
+                body, kind = '{}', 'application/json'
+            else:
+                body, kind = 'Disallow: /' if path == '/robots.txt' else '<p data-staging>', 'text/html'
+            self.send_response(200)
+            self.send_header('Content-Type', kind)
+            self.send_header('X-Robots-Tag', 'noindex, nofollow')
+            self.end_headers()
+            self.wfile.write(body.encode())
+
+        def log_message(self, *_):
+            pass
+
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Answer)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f'http://localhost:{server.server_port}', run
+    server.shutdown()
+    server.server_close()
+
+
+def read_back(address):
+    return subprocess.run(['bash', str(ROOT / 'scripts/staging/read_back.sh'), address, COMMIT], capture_output=True, text=True, check=False,
+                          env={'PATH': os.environ['PATH'], 'STAGING_RETRY_SLEEP': '0', 'STAGING_LIVE_FEED': address + '/live'})
+
+
+def test_the_read_back_passes_only_with_the_live_sites_own_forecast(site):
+    address, run = site
+    done = read_back(address)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert 'the same run as skippercast.com' in done.stdout
+    # A made-up forecast left in staging's bucket, with a good date in it, is no proof. Neither is one without a run.
+    for planted in ('made-up', None):
+        run['/feeds/conditions/latest.json'] = planted
+        done = read_back(address)
+        assert done.returncode == 1
+        assert "its forecast isn't the live site's" in done.stdout
+    assert 'STAGING_LIVE_FEED' not in TEXT

@@ -20,9 +20,11 @@ A second SkipperCast for testing, on a separate, free Cloudflare account that ho
 ## How it works
 
 - `scripts/staging/plan.mjs` makes the config with the same code as the live deploy, then checks it against a written list. A production name, a route, a domain, an unknown binding, key or variable is refused.
-- `scripts/staging/account.mjs` checks the account before anything is made in it: every Worker there must end in `-staging`, there must be no domain, and it must not be the live account. Then it makes the database, the bucket and the queues if they are missing.
+- `scripts/staging/account.mjs` checks the account before anything is made in it: it must be the approved one (the SHA-256 of its id stands in that file), every Worker there must end in `-staging`, there must be no domain, and it must not be the live account. Then it makes the database, the bucket and the queues if they are missing.
 - `server/staging.ts` wraps the live Worker's code, which is not changed. The code sees only the bindings and keys on the list, so a sending key typed into the dashboard has no effect. A feed file in staging's own bucket is used first; without one, the live site's public copy is read. Writes go to staging's own bucket.
 - Every page carries the line "Test copy. Not for trip planning." Every answer, and `robots.txt`, tells search engines to stay away.
+
+**What R2 may use.** The test account has a card on file, and above R2's free month (10 GB, 1 million writes and lists, 10 million reads) Cloudflare bills it. So before every deploy `account.mjs usage` reads what is stored and stops at 50%. It also stops at 50% of the operations when its key may count them, which needs the right **Account Analytics, read**. Without that right the Worker's own limit holds: 100,000 reads a day, at most 3.1 million a month. The Worker itself writes nothing to the bucket. Keep test files small and delete them after the test.
 
 Because staging's own bucket is read first, a forecast file saved there for a test hides the live one until it is deleted.
 
@@ -35,8 +37,9 @@ These steps need the test account and its keys.
 3. Check that the account's token can edit Workers scripts, D1, R2 **and Queues**.
 4. Check that the six names are in the repository's secrets (names only): `gh secret list --repo Grahammmm/skippercast | grep BP_TEST_`. Expect `BP_TEST_CLOUDFLARE_ACCOUNT_ID`, `BP_TEST_CLOUDFLARE_API_TOKEN`, `BP_TEST_PHONE_HASH_KEY`, `BP_TEST_LINK_SIGNING_KEY`, `BP_TEST_SESSION_SIGNING_KEY` and `BP_TEST_TEST_CALLER_KEY`.
 5. Start the branch from this one: `git fetch origin && git push origin origin/claude/k-24-staging:refs/heads/staging`.
-6. Follow the run named **Deploy the staging copy**: `gh run list --repo Grahammmm/skippercast --workflow deploy-staging.yml --limit 1`. It ends green only when the address answers with that commit.
-7. Get the address from the test account's dashboard, under **Workers & Pages**, `skippercast-staging`. The job log hides it, because the log is public.
+6. **The first run only looks.** While `APPROVED` in `scripts/staging/account.mjs` is empty, the run stops with one sentence: the account's fingerprint, how many Workers, databases, buckets and queues it holds, and what R2 has used. It makes nothing. A new test account holds nothing, or only things that end in `-staging`. If that is so, put the fingerprint in `APPROVED`, have it reviewed, and push to `staging` again. From then on any other account is refused.
+7. Follow the run named **Deploy the staging copy**: `gh run list --repo Grahammmm/skippercast --workflow deploy-staging.yml --limit 1`. It ends green only when the address answers with that commit.
+8. Get the address from the test account's dashboard, under **Workers & Pages**, `skippercast-staging`. The job log hides it, because the log is public.
 
 Then prove the two things only a real account can show:
 
@@ -51,6 +54,10 @@ Then prove the two things only a real account can show:
 | "has no workers.dev name yet" | Step 1. |
 | Cloudflare answered 403 when asked to list or make a queue | The token has no right to Queues. Step 3. |
 | Cloudflare answered 403 when asked to list buckets | R2 isn't switched on, or the token has no right to it. Steps 2 and 3. |
+| "no test account is approved yet" | Step 6. |
+| "this isn't the approved test account" | The stored key opens another account than the one that was approved. Stop. Nothing was made. |
+| "R2 is at ...% of its free month" | Delete test files in the staging bucket, or wait for the next month. Don't raise the limit: above the free month it costs money. |
+| "its forecast isn't the live site's" | A test file named `conditions/latest.json` is still in the staging bucket. Delete it and run again. |
 | "this isn't the test account", "this is the live account" | The stored key opens the wrong account. Stop. Nothing was made. Its owner stores the right one. |
 | "Staging refused: ..." with a name | That name isn't on the list. If a feature really needs it, add it to the list in `server/staging.ts` or `scripts/staging/plan.mjs` in that feature's pull request. |
 

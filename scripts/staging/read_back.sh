@@ -25,9 +25,15 @@ for path in / /map /privacy; do
 done
 echo 'Every page read says it is a test copy and turns search engines away.'
 [[ "$(get "$SITE/robots.txt")" == *'Disallow: /'* ]] || fail 'robots.txt lets search engines in'
-feed=$(get "$SITE/feeds/conditions/latest.json") || fail "the live forecast feed can't be read"
-jq -e '.generated_at // .completed_at' <<<"$feed" >/dev/null || fail "the live forecast feed isn't readable"
-echo 'It reads the live forecast feed.'
+# The same run as the live site's own, or a test file in staging's bucket could pass for it. A new run can come out in between.
+for attempt in $(seq 1 6); do
+  feed=$(get "$SITE/feeds/conditions/latest.json" | jq -r '.run_id // empty') || fail "the forecast feed can't be read"
+  live=$(get "${STAGING_LIVE_FEED:-https://skippercast.com/feeds/conditions/latest.json}" | jq -r '.run_id // empty') || fail "the live site's feed can't be read, so there is nothing to compare with"
+  if [ -n "$feed" ] && [ "$feed" = "$live" ]; then break; fi
+  [ "$attempt" -lt 6 ] || fail "its forecast isn't the live site's: a test file in staging's bucket hides it, or the live feed doesn't come through"
+  sleep "${STAGING_RETRY_SLEEP:-20}"
+done
+echo 'It reads the live forecast feed: the same run as skippercast.com.'
 session=$(get "$SITE/api/session") || fail "/api/session isn't served"
 jq -e '(.publicKey // "") == ""' <<<"$session" >/dev/null || fail 'it holds a push key, so it could message a phone'
 echo 'It has no key to message anyone.'
