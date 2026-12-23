@@ -96,18 +96,22 @@ test.describe('guest app on a weak signal', () => {
     onlyLost(pageErrors);
   });
 
-  // The page has read the last accepted copy, and has not drawn it yet. Then the worker takes in the warning.
-  test('a warning that arrives while the accepted copy is on its way is there from the first card on', async ({page, pageErrors}) => {
+  // The page has read the last accepted copy and not drawn it. The worker takes in the warning then: it waits for the
+  // page, and the page lets it go first. No message from the worker arrives here at all.
+  test('a warning that arrives while the page compares is there from the first card on', async ({page, pageErrors}) => {
     await watchCards(page);
     await page.addInitScript(url => {
-      const container = navigator.serviceWorker, source = {scriptURL: location.origin + url, postMessage() {}}, ask = window.fetch;
-      Object.defineProperty(container, 'controller', {value: source});
+      const {locks} = navigator, ask = window.fetch;
+      let stored: object | undefined;
+      Object.defineProperty(navigator.serviceWorker, 'controller', {value: {scriptURL: location.origin + url, postMessage() {}}});
       window.fetch = async (path, init) => {
         const reply = await ask(path, init);
         if (!new Headers(init?.headers).has('X-SC-Accepted')) return reply;
+        if (stored) return Response.json(stored);
         const pack = await reply.json(), at = pack.zones[0].checked, gale = {name: 'Gale Warning', from: at, until: at + 86400, expires: at + 86400};
         const update = {...pack, zones: pack.zones.map((zone: object) => ({...zone, checked: at + 60, events: [gale]}))};
-        container.dispatchEvent(Object.assign(new Event('message'), {source, data: {region: pack.id, update, live: true}}));
+        void locks.request('forecast:' + path, () => { stored = update; });
+        for (let i = 0; i < 200 && !stored && !(await locks.query()).pending?.length; i++) await new Promise(next => setTimeout(next, 5));
         return Response.json(pack);
       };
     }, (await guestEdition()).scope + 'sw.js');

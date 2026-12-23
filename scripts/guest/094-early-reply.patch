@@ -1,74 +1,62 @@
 --- a/app.js
 +++ b/app.js
-@@ -133,6 +133,9 @@
-   if (activePanel==='sources') show('sources');
+@@ -134,6 +134,25 @@
  }
  const bulletins=pack=>JSON.stringify([pack?.zones,pack?.shore]);
-+// The last forecast the worker reported for each region, for a place that is opening.
-+/** @type {Map<string,any>} */
-+const told=new Map();
  const sw=!document.documentElement.hasAttribute('data-preview') && navigator.serviceWorker;
++// The worker accepts forecasts under this lock. Compare inside it and let go in
++// the next task, when the caller has drawn: a new warning is then in this
++// answer or reaches the drawn page. The worker waits five seconds.
++const settle=(region,pack)=>new Promise(done=>{
++  const url=regionURL(region),name='forecast:'+url,{locks}=navigator;
++  const from=nowSec(),signal=AbortSignal.timeout(3000);
++  const look=async held=>{
++    const last=await Promise.resolve(sw && sw.controller ?
++      fetch(url,{headers:{'X-SC-Accepted':'1'},signal}) : globalThis.caches?.match(url))
++      .then(r=>r?.json()).catch(()=>null);
++    const waits=(await locks?.query())?.pending?.some(l=>l.name===name);
++    const late=!held || signal.aborted || nowSec()>from+3;
++    if(waits && !late)return void ask(); // Let that answer in first.
++    done({pack:last && pack?keepWarnings(pack,last,nowSec()):pack,late});
++    await new Promise(next=>setTimeout(next));
++  };
++  const ask=()=>locks?locks.request(name,{mode:'shared',signal},()=>look(true)).catch(()=>look(false)):look(true);
++  ask();
++});
  let setup, ahead;
  if (sw) {
-@@ -142,13 +145,14 @@
-   });
-   sw.addEventListener('message',({data,source})=>{
-     if(guestOnly && source!==sw.controller)return;
--    if (!c.pack || data?.region!==c.pack.id) return;
-     // Even an older attempt may carry a newer warning.
--    const next=data.update;
-+    const next=data?.update;
-     if(next){
-       const worker=sw.controller;
-       if(!worker || source!==worker || worker.scriptURL!==new URL('/rebuild-a/9ba2424af790d98fda2a/sw.js',location.origin).href ||
--        next.id!==c.pack.id || !Number.isSafeInteger(next.saved))return;
-+        next.id!==data.region || !Number.isSafeInteger(next.saved))return;
-+      told.set(next.id,next);
-+      if(next.id!==c.pack?.id)return;
-       // The same or older weather can still bring a later warning.
-       const held=c.pack;
-       c.pack=keepWarnings(next,held,nowSec());
-@@ -162,6 +166,7 @@
-       update(true);
-       return;
-     }
-+    if (!c.pack || data?.region!==c.pack.id) return;
-     if(data.saved===c.pack.saved && (data.attempt!=null || !saveNotice))offlineSave(data.ready===true,data.attempt);
-   });
-   setup=new Promise(done=>window.addEventListener('load',()=>sw.register('/rebuild-a/9ba2424af790d98fda2a/sw.js').then(done,()=>{}), {once:true}));
-@@ -711,6 +716,7 @@
-   const serial=++generation;
-   endChoice();
-   const choice=placing=new AbortController();
-+  told.clear();
-   closePanel();
-   stopMap?.();
-   root.setAttribute('aria-busy','true');
-@@ -732,15 +738,26 @@
-     lost=error;
-     return null;
-   });
--  const forecast=load(regionURL(place.region),()=>{cached=true;},signal)
-+  const url=regionURL(place.region),early=held.has(url);
-+  const forecast=load(url,()=>{cached=true;},signal)
-     .catch(()=>recovery(place,choice.signal));
+   // The guest worker may take control later.
+@@ -737,10 +756,13 @@
    held.clear(); // Never answer a later choice or check with these.
    const data=await Promise.all([guideRead,forecast,planner])
      .catch(error=>{if (!choice.signal.aborted) throw error;});
-+  // The early reply may have waited here while another tab accepted a newer
-+  // forecast, or other warnings with the same one. Ask for that copy.
-+  const other=early && await Promise.resolve(sw && sw.controller ?
-+    fetch(url,{headers:{'X-SC-Accepted':'1'},signal}) : globalThis.caches?.match(url))
-+    .then(r=>r?.json()).catch(()=>null);
++  // The answer may have waited here while another tab took in a newer one.
++  const {pack,late}=await settle(place.region,data?.[1]);
    if (choice.signal.aborted) return;
    endChoice();
    if (!data || serial!==generation) return;
-   let [guide,pack]=data;
-+  // A warning can still arrive after that copy was read.
-+  for(const next of [other,told.get(place.region)])if(pack && next){
-+    if(next.saved>pack.saved)cached=true; // Newer weather from a saved copy waits for the live check.
-+    pack=keepWarnings(pack,next,nowSec());
-+  }
+-  let [guide,pack]=data;
++  let [guide,answer]=data;
++  cached||=late || pack?.saved!==answer?.saved; // Newer weather from a saved copy waits for the live check.
    if(!guide && forSpecies)return message('Couldn’t check the guide. Reconnect and choose the port again.');
    // Weather and alerts stand without the fish guide. Its rules, access and
    // catch notes stay out, and the page says so.
+@@ -1321,7 +1343,9 @@
+     if(bulletins(c.pack)!==seen)update(true);
+   }
+   if(!pack && active() && (check.refresh || !check.save && !check.quiet))pack=await recovery(place);
++  const settled=await settle(place.region,pack);
+   if (!active()) return;
++  pack=settled.pack;
+   checking=undefined;
+   const held=c.pack,before=bulletins(held);
+   // An answer with older weather can still carry the later bulletins. It is a
+@@ -1332,7 +1356,7 @@
+     if(held.saved!==asked?.saved)return;
+     pack=null;
+   }
+-  if (!pack) {
++  if (!pack || settled.late) {
+     if(!c.cached){c.cached=true;update();}
+     if(check.refresh||check.save)showForecastResult(
+       (check.save?'Couldn’t check or save.':'Couldn’t check here.')+' Try again when connected.');

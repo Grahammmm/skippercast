@@ -2411,7 +2411,7 @@ test('a later warning survives in the copy saved on the phone, on reload and in 
   const origin='https://sc.test',path=scope+'data/morro-bay.json',json=body=>Response.json(body);
   const boot=(stored,locks,full)=>{
     const events={},store=new Map(stored?[[path,json(stored)]]:[]),net={next:null},told=[];
-    const self={location:{origin},registration:{scope:origin+scope},clients:{matchAll:async()=>[{postMessage:m=>told.push([names(m.update),m.live])}]},navigator:locks?{locks:{request:(_,run)=>run()}}:{},addEventListener:(k,f)=>{events[k]=f;}};
+    const self={location:{origin},registration:{scope:origin+scope},clients:{matchAll:async()=>[{postMessage:m=>told.push([names(m.update),m.live])}]},navigator:locks?{locks:{request:(_,{signal},run)=>signal && locks==='stuck'?Promise.reject(Error('Timeout')):run()}}:{},addEventListener:(k,f)=>{events[k]=f;}};
     const refuse=()=>full==='always' || full && store.has(path);
     const caches={open:async()=>({match:async key=>store.get(key)?.clone(),delete:async key=>store.delete(key),
       put:async(key,r)=>{if(refuse())throw Error('Quota');store.set(key,r.clone());}})};
@@ -2436,7 +2436,8 @@ test('a later warning survives in the copy saved on the phone, on reload and in 
     return {get,tell,net,store,heard:()=>told.splice(0),saved:()=>store.get(path).clone().json()};
   };
   const clear=answer(T0-600,false),warned=answer(T0-60,true);
-  for(const locks of [true,false]){
+  // A page that hangs with the lock in its hand holds nobody up for good.
+  for(const locks of [true,false,'stuck']){
     // Every open page hears of a new warning once, live or from a saved copy, and of nothing else.
     for(const [next,live] of [[warned,true],[answer(T0-60,true,T0-9000),false],[answer(T0-60,true,T0-3600),true]]){
       const sw=boot(clear,locks);
