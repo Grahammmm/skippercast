@@ -59,7 +59,7 @@ class ForecastRunManifest(unittest.TestCase):
     def test_manifest_logs_and_unchanged_stdout(self):
         out, err = self.run_main('--run-manifest', 'runs/forecast-build.json')
         index = json.loads(out)  # publish_forecasts.sh still captures the index from stdout
-        self.assertEqual(index['models']['ecmwf_wam'], {'status': 'failed', 'kept_previous': True,
+        self.assertEqual(index['models']['ecmwf_wam'], {'status': 'failed', 'kept_previous': True, 'input_at': '2026-09-28T15:00:00Z',
                                                         'issue': 'no complete cycle published in the last 48 hours'})
         records = [json.loads(line) for line in err.splitlines()]
         self.assertTrue(all(r['job'] == 'forecast-build' and r['run_id'] == '4242' for r in records))
