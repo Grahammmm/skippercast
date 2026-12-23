@@ -1023,10 +1023,10 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
     }
   }
 
-  // The first try failed, and the model may be down for minutes: say so now, and where to go in danger (AGE-6621). Not when no
+  // A try failed, and the model may be down for minutes: say so now, once, and where to go in danger (AGE-6621). Not when no
   // other try follows (runInline, so in the web chat), in public, or to someone who opted out.
   const stillWorking = async (): Promise<void> => {
-    if ((message.attempts ?? 1) > 1 || deps.redelivers === false || contact.status !== 'active' || isStop(row) || row.channel === 'instagram_comment') return;
+    if (deps.redelivers === false || contact.status !== 'active' || isStop(row) || row.channel === 'instagram_comment') return;
     out.sends += Number(await sendOnce(env, deps, contact, id, 'still-working', {text: t(contact.language, 'still_working')}));
   };
   const handler = deps.handler ?? warmUpHandler;

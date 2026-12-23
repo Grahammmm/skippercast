@@ -248,6 +248,16 @@ dbTest('a model that keeps failing: the first failure says so and names 911, eve
     assert.deepEqual(l.handset, [wait, sorry, wait, sorry]);
     assert.match(wait, /In danger\? Call 911\./);
   }
+  // That text is refused, or the first tries went to a photo that would not load: it goes out with the next failure, once.
+  for (const tries of [[1, 2, 3], [2, 3]]) {
+    const l = line();
+    await l.known();
+    l.model = async () => reply(500, {type: 'error'});
+    l.twilio = async () => tries.length === 3 && l.tries.length === 1 ? reply(429, {code: 20001, status: 429}) : null;
+    const question = await l.text(QUESTION);
+    for (const attempt of tries) assert.equal(await l.run(question, attempt), 'retry');
+    assert.deepEqual([l.handset, l.tries.length], [[t('en', 'still_working')], tries.length - 1], String(tries));
+  }
 });
 
 // 04 § As built: a spent time budget ends the turn with "Let me check on that and get back to you.", how to stop, and a model_timeout review.
@@ -641,6 +651,14 @@ dbTest('while the 911 text waits for the relay, nothing else of its turn goes ou
   assert.deepEqual(alone.handset, []);
   await alone.tick();
   assert.deepEqual(alone.handset, [help]);
+
+  // The same when only the model sees the danger.
+  const unseen = await mac(true), steps = [reply(200, {stop_reason: 'tool_use', content: [{type: 'text', text: 'Call 911 now.'}, {type: 'tool_use', id: 't1', name: 'get_rules', input: {species: 'lingcod'}}]}), answer(AID)];
+  unseen.model = async () => steps.shift();
+  await unseen.caught(null, 'the old hull is coming apart out here');
+  assert.deepEqual(unseen.handset, []);
+  await unseen.tick();
+  assert.deepEqual(unseen.handset, [help, AID]);
 
   // A text to somebody else about the same message, such as the owner's notice, neither waits for it nor carries it.
   const owner = await mac(true), about = await owner.caught();

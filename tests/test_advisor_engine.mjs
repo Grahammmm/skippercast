@@ -727,6 +727,7 @@ dbTest('what the model says about 911 is never lost, however the turn ends', asy
     ['a review for a person', [use('Call 911 now.', 'escalate', {reason: 'needs_human'}), reply('end_turn', say('I passed this on.'))], [help], 'needs_human'],
     ['its first sentence', [reply('end_turn', say(`Call 911 now. ${SEAS}`))], [help, `Call 911 now. ${SEAS}`]],
     ['its last sentence, cut off by the length limit', [reply('end_turn', say(`${long}Call 911 now.`))], [help, long]],
+    ['control: paused too often', Array(4).fill(reply('pause_turn', say('One moment. '))), ['Let me check on that and get back to you. In danger? Call 911. Reply STOP to end all texts.'], 'cut_off'],
     ['control: an ordinary lookup', [use('Checking the bar for you.'), seas], [SEAS]],
     ['control: the lookup too many', [looking, looking, looking, looking, use('Still looking.')], ['Let me check on that and get back to you. In danger? Call 911. Reply STOP to end all texts.'], 'tool_loop'],
   ]) {
