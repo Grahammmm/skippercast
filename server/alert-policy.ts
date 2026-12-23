@@ -197,12 +197,16 @@ export function assessTrip(trip:AlertTrip,region:Region,intelligence:ExternalJSO
   const hazards=[...first?[`Long-period swell (${Number(first.height.toFixed(1))} ft at ${Math.round(first.period)} s) at ${hourWords(localHour(first.t,region.timezone))}; surge and entrance conditions need a separate check.`]:[],...tripBarNotes(trip,region,intelligence,daily,now)];
   // What was not looked at, once some of the trip was.
   const notes=unchecked.length===times.length?[]:[...open.fog?['Fog not checked']:[],...open.storm?['Thunderstorms not checked']:[],...open.period?['Swell period not reported']:[],
-    ...open.chop&&values.chop!==null?['Chop not reported for every hour']:[],...longest?['Long swell: watch shallow reef']:[]];
+    ...open.chop&&values.chop!==null?[CHOP_GAPS]:[],...longest?['Long swell: watch shallow reef']:[]];
   const season=tripRules(trip,region,rules,times,now);
   return {status,legal:season.legal,values,...(limits.chop===null?{}:{chop_limit:limits.chop}),...(legs?{legs}:{}),issues:[...new Set(issues)],checked_at:new Date(now).toISOString(),
     runs:Object.fromEntries(Object.entries(models).map(([id,m]:[string,ExternalJSON])=>[id,m.meta?.last_run_initialisation_time??null])),...(hazards.length?{hazards}:{}),
     ...(season.rules.length?{rules:season.rules}:{}),...(unchecked.length?{unchecked:hourSpans(unchecked,region.timezone)}:{}),...(notes.length?{notes}:{}),...(longest?{swell_period:longest}:{})};
 }
+
+const CHOP_GAPS='Chop not reported for every hour';
+/** What an alert says was left open. Not the chop note: from run to run the wave model names a chop for more or for fewer hours. */
+export const openPoints=(a:Assessment):string[]=>[...a.unchecked?['Not checked: '+a.unchecked]:[],...(a.notes??[]).filter(note=>note!==CHOP_GAPS)];
 
 export function alertDecision(previous:Assessment|null,current:Assessment,{final=false,missed=false}={}):string|null{
   if(missed)return 'missed-final';
@@ -212,6 +216,8 @@ export function alertDecision(previous:Assessment|null,current:Assessment,{final
   if(previous.status!==current.status||JSON.stringify(previous.issues)!==JSON.stringify(current.issues))return 'update';
   if(previous.legal!==current.legal||JSON.stringify(previous.rules??[])!==JSON.stringify(current.rules??[]))return 'update';
   if(JSON.stringify(previous.hazards??[])!==JSON.stringify(current.hazards??[]))return 'update';
+  // A gap that opens, or that is about other hours now, is news. One that closes is not: the last alert was only the more careful one.
+  const told=openPoints(previous);if(openPoints(current).some(point=>!told.includes(point)))return 'update';
   const limits:Record<keyof Values,number>={wind:2,gust:3,sea:.5,chop:.5};
   return (Object.keys(limits) as (keyof Values)[]).some(k=>{const a=previous.values?.[k],b=current.values[k];
     // From run to run the wave model names a chop for more or for fewer hours. A chop number that comes or goes is no news by itself.

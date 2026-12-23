@@ -98,6 +98,26 @@ test('what_was_not_looked_at_is_said_and_changes_nothing_else', () => {
   assert.ok(!('notes' in check(trip, set(intelligence(), 'gfs_global', 'weather_code', 9, null))));
 });
 
+test('a_gap_that_opens_or_moves_is_news_and_a_note_that_goes_away_is_not', () => {
+  const gap = (hours, i = intelligence()) => { for (const h of hours) set(i, WIND, 'wind_speed_10m', h, null); return check(trip, i); };
+  // The same reason, the same highest values: only the hours nobody could read are others.
+  const nine = gap([9]), more = gap([8, 9]), other = gap([10]);
+  assert.deepEqual([nine.issues, nine.values], [more.issues, more.values]);
+  assert.deepEqual([alertDecision(nine, more), alertDecision(nine, other), alertDecision(nine, gap([9]))], ['update', 'update', null]);
+  // Also when the answer is "above" both times.
+  const over = hours => gap(hours, set(intelligence(), 'gfs_global', 'wind_speed_10m', 7, 16));
+  assert.deepEqual([over([]).status, over([9]).status], ['above limits', 'above limits']);
+  assert.deepEqual([alertDecision(over([]), over([9])), alertDecision(over([9]), over([8, 9])), alertDecision(over([9]), over([]))], ['update', 'update', 'update'], 'when every hour can be read again its reason goes, and that was news before');
+  // What was not looked at, beside an answer that stays the same.
+  for (const [models, key] of [['gfs_global', 'visibility'], [WIND, 'weather_code'], [WAVE, 'wave_period']]) {
+    const open = check(trip, set(intelligence(), models, key, 9, null));
+    assert.equal(open.notes.length, 1, key); assert.equal(open.status, 'within limits');
+    assert.deepEqual([alertDecision(check(trip), open), alertDecision(open, open), alertDecision(open, check(trip))], ['update', null, null], key);
+  }
+  const boat = {...trip, boat_sea: 1}, some = check(boat, set(intelligence(), 'ncep_gfswave016', 'wind_wave_height', 9, null));
+  assert.deepEqual([some.notes, alertDecision(check(boat), some)], [['Chop not reported for every hour'], null], 'the wave model names chop for more or fewer hours from run to run');
+});
+
 test('fishing_rules_never_change_the_conditions_answer', () => {
   const species = {rockfish: {source_ids: ['a'], windows: [{start: '2026-01-01', end: '2027-12-31'}]}}, base = {...rules, species, sources: {a: {approved_content_sha256: 'x'}}};
   const page = {status: 'unchanged', source_status: 'ok', content_sha256: 'x', data_retrieved_at: new Date(now).toISOString()};
