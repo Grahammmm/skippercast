@@ -123,7 +123,14 @@ def test_federal_rules_from_a_long_stop_are_all_saved_by_paging_back_to_a_record
     saved = day()['federal_notices']
     assert sorted(Path(folder).name for folder in saved) == sorted(f'fr-2027-{n}' for n in range(31, 76))
     record = (tmp_path / 'federal-register.json').read_text()
-    publish(76, 300)  # more than the pages read: said, and nothing recorded as seen
+    publish(76, 96)  # 21 new, and an answer that lost its next page: not complete, so nothing is recorded
+    cut = triage(JURISDICTIONS, tmp_path, NOW, Official().receipt, Official().fetch, pause=lambda seconds: None,
+                 notices=lambda now, url: {'results': published[:20]})
+    assert cut['federal_notices'] == [] and 'federal register: not read' in cut['problems'][0]
+    assert (tmp_path / 'federal-register.json').read_text() == record
+    assert len(day()['federal_notices']) == 21
+    record = (tmp_path / 'federal-register.json').read_text()
+    publish(97, 320)  # more than the pages read: said, and nothing recorded as seen
     result = day()
     assert result['federal_notices'] == [] and 'federal register: not read' in result['problems'][0]
     assert (tmp_path / 'federal-register.json').read_text() == record

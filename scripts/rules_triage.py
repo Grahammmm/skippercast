@@ -135,8 +135,8 @@ def fetch_notices(now, url):
 
 
 def _notice_rows(fetch, now, seen, pause):
-    """Newest first, page by page until one already recorded, so that a long stop loses none. The first run
-    reads one page."""
+    """Newest first, page by page until one already recorded, so that a long stop loses none. Only that ends
+    the read: an answer that stops short of it raises. The first run reads one page."""
     rows, url = [], FEDERAL_REGISTER
     for _ in range(MAX_NOTICE_PAGES):
         answer = fetch(now, url)
@@ -148,11 +148,13 @@ def _notice_rows(fetch, now, seen, pause):
         if not page:  # the search has years of matches: none means it broke, not that nothing was published
             raise ValueError('no documents')
         rows += page
-        url = answer.get('next_page_url')
-        if seen is None or not url or any(row['document_number'] in seen for row in page):
+        if seen is None or any(row['document_number'] in seen for row in page):
             return rows
+        url = answer.get('next_page_url')
+        if not url:
+            break
         pause(PAUSE_SECONDS)
-    raise ValueError('no recorded document within the pages read')
+    raise ValueError('no recorded document reached')
 
 
 def save_notices(archive, fetch, now, pause):
