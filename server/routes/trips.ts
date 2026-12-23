@@ -70,7 +70,7 @@ trips.patch('/api/trips', async c => {
     const before = await beforeChange(c.env, row, Date.parse(at)); if (before === 'changed') return again();
     if (before === 'not judged') return json({error: "This trip can't be changed right now. Try again in a minute."}, 503);
   }
-  const write = d.prepare(`UPDATE trips SET ${[...sent.map(k => `${k}=?`), 'updated_at=?', ...anew ? ['saved_at=?'] : []].join(',')} WHERE id=? AND owner=?${held ? ' AND saved_at IS ?' : ''} RETURNING *`).bind(...sent.map(k => values[k]), at, ...anew ? [at] : [], id, owner, ...held ? [row.saved_at ?? null] : []);
+  const write = d.prepare(`UPDATE trips SET ${[...sent.map(k => `${k}=?`), 'updated_at=?', ...anew ? ['saved_at=?'] : []].join(',')} WHERE id=? AND owner=?${held ? ' AND saved_at IS ? AND launch_point IS ? AND plan IS ?' : ''} RETURNING *`).bind(...sent.map(k => values[k]), at, ...anew ? [at] : [], id, owner, ...held ? [row.saved_at ?? null, row.launch_point ?? null, row.plan ?? null] : []);
   // What a member was told of the old ones doesn't count for the new ones, also when he is no member at the next check.
   const done = anew && plugs.memberOf ? await d.batch<TripRow>([write, toldNow(c.env, '?', id), d.prepare('SELECT * FROM trips WHERE id=? AND owner=?').bind(id, owner)]) : null, saved = done ? done[0]!.meta.changes ? done[2]!.results[0] : null : await write.first<TripRow>();
   if (!saved && held) return again();

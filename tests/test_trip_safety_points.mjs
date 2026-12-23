@@ -249,6 +249,16 @@ test('a trip that he changes after its launch, before the check of that hour com
     s.set(pacific(DAY, 5, 5)); s.bar = bars(s.now, 'Restricted', 'Recreational:20 / Uninspected Passenger Vessels:20'); s.deafen(); await s.run(pacific(DAY, 5, 45)); s.set(pacific(DAY, 6, 5));
     assert.equal(await beforeChange(s.env, read, s.now), 'changed'); assert.deepEqual(launch(s), []); await s.tick(pacific(DAY, 6, 15)); assert.deepEqual(launch(s).map(r => r.state), ['failed']);
   });
+  await t.test('in the last minute before the launch a change waits: it could be written after it', async t => {
+    for (const [at, status] of [[pacific(DAY, 5, 58), 200], [pacific(DAY, 5, 59) + 1, 503], [pacific(DAY, 6) - 1, 503], [pacific(DAY, 6), 200]]) await t.test(new Date(at).toISOString(), async t => {
+      const s = await start(t, {pat: {}}); s.set(at); assert.equal((await patch(s, OWN.launch_point)).status, status); assert.equal(launch(s).length, at < pacific(DAY, 6) ? 0 : 1); assert.equal(stands(s), status === 200 ? OWN.launch_point : AVILA.launch_point);
+    });
+  });
+  await t.test('two changes in one millisecond are two versions', async t => {
+    const s = await start(t, {pat: {}}), {env} = s; s.env = before({env}, /UPDATE trips SET launch_point/, () => s.sql.prepare("UPDATE trips SET launch_point=? WHERE id='trip-pat'").run(OWN.launch_point));
+    assert.equal((await patch(s, AVILA.launch_point)).status, 409); assert.equal(stands(s), OWN.launch_point);
+    const read = s.sql.prepare("SELECT * FROM trips WHERE id='trip-pat'").get(); assert.equal(await beforeChange(env, {...read, launch_point: AVILA.launch_point}, s.now), 'changed');
+  });
   await t.test('before the launch nothing is judged', async t => {
     const s = await start(t, {pat: {}}); s.set(pacific(DAY, 5, 50)); assert.equal((await call(s, 'pat', 'PATCH', '/api/trips', {id: 'trip-pat', launch_point: OWN.launch_point})).status, 200); assert.deepEqual(launch(s), []);
   });

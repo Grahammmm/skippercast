@@ -100,15 +100,16 @@ async function watchOf(env:Env,owner:string,trips:TripRow[],now:number,feeds:Fee
 }
 /**
  * His trip is about to get other hours or another launch. After its launch hour that hour is judged first, by the trip as it was, if no check has come to it yet.
- * `changed`: it is no longer the trip that was read. `not judged`: it could not be done now, and the change has to wait, or nobody could judge that hour any more.
+ * `changed`: it is no longer the trip that was read. `not judged`: it could not be done now, and the change has to wait, or nobody could judge that hour any more. In the
+ * last minute before the launch it waits too: it could be written after it.
  */
 export async function beforeChange(env:Env,read:TripRow,now:number):Promise<'judged'|'changed'|'not judged'>{
   try{
     const trip=await db(env).prepare('SELECT * FROM trips WHERE id=? AND owner=?').bind(read.id,read.owner).first<TripRow>();
-    if(!trip||trip.saved_at!==read.saved_at)return 'changed';
-    const region=regions[trip.region],span=region?tripSpan(trip,region.timezone):null;if(!trip.enabled||!span||now<span.launch)return 'judged';
+    if(!trip||trip.saved_at!==read.saved_at||trip.launch_point!==read.launch_point||trip.plan!==read.plan)return 'changed';
+    const region=regions[trip.region],span=region?tripSpan(trip,region.timezone):null;if(!trip.enabled||!span||now<span.launch-60000)return 'judged';
     const watch=await memberWatch(env,trip.owner,[trip],now,new Map());
-    return !watch||await watch.look(trip)?'judged':'not judged';
+    return !watch||now>=span.launch&&await watch.look(trip)?'judged':'not judged';
   }catch(error){console.error('The safety checks before a change could not be made',{reason:String((error as Error)?.message).slice(0,200)});return 'not judged';}
 }
 interface Recipient {owner:string;subscriptions:SubscriptionRow[];/** What the safety checks have found of the trips at hand. */ checks:CheckRow[];/** The ways he has switched on: one without a sender is among them, push without a phone is not. */ ways:Channel[];/** The trips whose safety checks this run is done with. */ made:Set<string>;/** Those of them whose result could not be written down. */ unwritten:Set<string>;/** Grows with what this run sends, so the caps hold over his other trips. */ sent:Sent[];/** This run has asked for another check. */ left?:boolean}
