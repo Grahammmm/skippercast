@@ -15,8 +15,9 @@ globalThis.DEPLOYMENT = read('../deployments/production.json');
 globalThis.SHELLS = {'/': '/index.0123456789.html'};
 globalThis.BUILD_ID = 'build-test';
 const {default: worker} = await import('../server/index.ts');
-const {consumeAdvisor, consumeAdvisorDeadLetters, releaseHeld, ADVISOR_QUEUE_NAME, ADVISOR_DLQ_NAME} = await import('../server/advisor/consumer.ts');
+const {consumeAdvisor, consumeAdvisorDeadLetters, releaseHeld, resumeUnchecked, ADVISOR_QUEUE_NAME, ADVISOR_DLQ_NAME} = await import('../server/advisor/consumer.ts');
 const {engineHandler} = await import('../server/advisor/engine.ts');
+const {channelFor} = await import('../server/advisor/channels/index.ts');
 const {createTwilio} = await import('../server/advisor/channels/twilio.ts');
 const {HANDOFF_MS, stopWaitKey} = await import('../server/advisor/channels/claim.ts');
 const {flowKey} = await import('../server/advisor/intake/skippers.ts');
@@ -851,19 +852,41 @@ dbTest('review 8: storage down longer than the retries: the text waits, and is a
   await l.deliver(next, ADVISOR_DLQ_NAME); assert.deepEqual([l.row(next).status, l.queue.at(-1), l.queue.length], ['queued', next, 4]);
 });
 
-dbTest('review 8: a text that waited more than an hour gets one apology, also while storage is still down; other failures are failures as before', async t => {
-  const l = await storageDown(t), age = (id, minutes) => l.sql.prepare('UPDATE advisor_messages SET created_at=? WHERE id=?').run(iso(Date.now() - minutes * MINUTE), id);
+dbTest('second review, 6: a text that waited more than an hour is not lost: one apology, it goes on waiting, and is answered once when storage is back', async t => {
+  const l = await storageDown(t), age = (id, minutes) => l.sql.prepare('UPDATE advisor_messages SET created_at=? WHERE id=?').run(iso(Date.now() - minutes * MINUTE), id), sorry = noAnswer('en', 'apology', 'sms');
   await l.post(l.params(QUESTION)); await l.post(l.params(QUESTION));
   const [old, fresh] = l.queue;
   for (const id of [old, fresh]) await assert.rejects(l.deliver(id), UNCHECKED);
   age(old, 61); age(fresh, 58);
   await assert.rejects(l.cron(), /cron run failed/); await assert.rejects(l.cron(), /cron run failed/);
-  assert.deepEqual([l.row(old).status, l.row(fresh).status, l.handset, l.asked], ['failed', 'queued', [noAnswer('en', 'apology', 'sms')], 0]);
-  l.down = false; await l.cron();
-  assert.deepEqual(l.queue, [old, fresh, fresh]); await l.deliver(fresh);
-  assert.equal(l.row(old).body, QUESTION, 'the text is kept'); assert.equal(l.handset.length, 2);
+  assert.deepEqual([l.row(old).status, l.row(fresh).status, l.handset, l.asked], ['queued', 'queued', [sorry], 0], 'the apology closes nothing');
+  await l.deliver(old, ADVISOR_DLQ_NAME); assert.equal(l.row(old).status, 'queued', 'a dead letter after the apology closes nothing either');
+  await assert.rejects(l.deliver(old), UNCHECKED); await l.deliver(old, ADVISOR_DLQ_NAME); age(old, 60 * 9);
+  l.sql.exec('UPDATE advisor_contacts SET last_error_notice_at=NULL'); await assert.rejects(l.cron(), /cron run failed/);
+  assert.deepEqual([l.row(old).status, l.handset], ['queued', [sorry]], 'nine hours later: no second apology for the same text');
+  l.down = false; await l.cron(); await l.cron();
+  assert.deepEqual(l.queue, [old, fresh, old, fresh]); for (const id of [old, fresh, old, fresh]) await l.deliver(id);
+  assert.deepEqual([l.row(old).status, l.row(old).body, l.row(old).error, l.row(fresh).status], ['done', QUESTION, null, 'done']); assert.deepEqual(l.handset, [sorry, 'Sea Example is going out.', 'Sea Example is going out.'], 'each text has its one answer');
   // A turn that failed by itself is a dead letter like any other.
   await l.post(l.params(QUESTION)); const own = l.queue.at(-1); await l.deliver(own, ADVISOR_DLQ_NAME); assert.equal(l.row(own).status, 'failed');
+});
+
+dbTest('second review, 6: a stop between any two steps leaves the waiting text where the next run finds it', async t => {
+  for (const down of [true, false]) for (let at = 0; ; at++) {
+    const l = await storageDown(t); await l.post(l.params(QUESTION)); const [id] = l.queue; await assert.rejects(l.deliver(id), UNCHECKED);
+    l.sql.prepare('UPDATE advisor_messages SET created_at=? WHERE id=?').run(iso(Date.now() - 61 * MINUTE), id);
+    l.down = down;
+    // The Worker stops for good at write number `at` of this run: nothing after it is written either.
+    const db = l.env.DB, queue = l.env.ADVISOR_QUEUE; let n = 0, hit = false; const write = async go => { if (n++ < at) return go(); hit = true; throw Error('stopped'); };
+    const wrap = s => ({plain: s, bind(...a) { s.bind(...a); return this; }, first: () => s.first(), all: () => s.all(), run: () => write(() => s.run())});
+    const stops = {...l.env, DB: {prepare: q => wrap(db.prepare(q)), batch: q => write(() => db.batch(q.map(x => x.plain)))}, ...(queue ? {ADVISOR_QUEUE: {send: m => write(() => queue.send(m))}} : {})};
+    await quiet(() => resumeUnchecked(stops, {channelFor, handler: engineHandler}, !down).catch(() => {}));
+    assert.ok(['queued', 'processing'].includes(l.row(id).status), `write ${at}: not closed`); assert.ok(/^list-unchecked/.test(l.row(id).error ?? '') || l.queue.length > 1, `write ${at}: noted, or in the queue again`);
+    l.down = false; await l.cron(); for (const m of l.queue.slice(1)) await l.deliver(m);
+    assert.equal(l.row(id).status, 'done', `write ${at}`); assert.equal(l.handset.filter(x => x === 'Sea Example is going out.').length, 1, `write ${at}: one answer`); assert.ok(l.handset.length <= 2, `write ${at}: one apology at most`);
+    t.mock.restoreAll();
+    if (!hit) { assert.ok(at >= 3, `${at} writes`); break; }
+  }
 });
 
 dbTest('review 8: an opt-out counts at once and through the whole outage', async t => {

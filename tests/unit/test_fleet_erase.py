@@ -425,6 +425,74 @@ def test_review_7_a_file_no_program_can_search_is_never_clean(box):
     assert worker.receipts[0]["undecided"] == 1 and by_hand(box) == {("box-registry", "page.png"): 1} and (folder / "page.png").exists()
 
 
+# ---------------------------------------------------------------- the second independent review (AGE-7726)
+
+ROW = {"boat": A["name"], "count": 3}
+
+
+@pytest.mark.parametrize("name, before, after, asked", [   # after None: the file goes. The file's own name is one of the places.
+    ("Sea Example.txt", "Sea Example landed fish\nSea Example II 9 lingcod\nCall Pat at noon\n", "[erased boat] landed fish\nSea Example II 9 lingcod\nCall Pat at noon\n", 1),
+    ("Sea Example.txt", "Call Pat at noon\n", "Call Pat at noon\n", 1),
+    ("sea-example.md", "# Sea Example\nTwo engines.\n", None, 0),
+    ("9900001.log", "Crew list: Pat\n", "Crew list: Pat\n", 1),
+    ("sea-example.json", [ROW], None, 0),
+    ("sea-example.json", {"rows": [ROW]}, None, 0),
+    ("sea-example.json", [ROW, {"note": "call Pat"}], [{"note": "call Pat"}], 1),
+    ("sea-example.json", {"length_ft": 40}, {"length_ft": 40}, 1),
+    ("sea-example.jsonl", [ROW, {"boat": B["name"], "count": 9}], [{"boat": B["name"], "count": 9}], 1),
+    (A["id"] + ".json", {"vessel_id": A["id"], "offerings": [{"id": id32("offer"), "name": "Full day"}]}, None, 0),
+    (A["id"] + ".json", {"vessel_id": A["id"], "near": [{"mmsi": str(B["mmsi"]), "name": B["name"]}]}, {"vessel_id": A["id"], "near": [{"mmsi": str(B["mmsi"]), "name": B["name"]}]}, 2),
+    ("sea-example.csv", "name,count\nSea Example,3\n", None, 0),
+    ("sea-example.csv", "date,count\n2026-10-04,3\n", "date,count\n2026-10-04,3\n", 1),
+])
+def test_second_review_1_what_is_in_a_file_named_after_the_boat_decides(box, name, before, after, asked):
+    path = box / "CA" / "reports" / name
+    write_json(path, before) if not isinstance(before, str) else (path.parent.mkdir(parents=True), path.write_text(before, encoding="utf-8"))
+    worker = FakeWorker(stores=["box-registry"])
+    done = erase.run("CA", worker, settle=0)["stores"]["box-registry"]
+    left = None if not path.exists() else path.read_text(encoding="utf-8") if isinstance(after, str) else [json.loads(x) for x in path.read_text().splitlines()] if path.suffix == ".jsonl" else json.loads(path.read_text())
+    assert left == after and (done["remaining"], done["undecided"]) == (0, asked)
+    assert by_hand(box) == ({("box-registry", name): asked} if asked else {}) and worker.receipts[0]["undecided"] == asked
+
+
+def test_second_review_1_a_database_named_after_the_boat(box):
+    folder = box / "CA" / "reports"
+    folder.mkdir()
+    for name, boats in (("sea-example.sqlite", (A,)), ("sea-example.db", (A, B))):
+        db = sqlite3.connect(folder / name)
+        db.execute("CREATE TABLE boats(name TEXT, uscg_doc TEXT)")
+        db.executemany("INSERT INTO boats VALUES(?,?)", [(b["name"], b["doc"]) for b in boats])
+        db.commit()
+        db.close()
+    done = erase.run("CA", FakeWorker(stores=["box-registry"]), settle=0)["stores"]["box-registry"]
+    db = sqlite3.connect(folder / "sea-example.db")
+    assert db.execute("SELECT name FROM boats").fetchall() == [(B["name"],)] and not (folder / "sea-example.sqlite").exists()
+    db.close()
+    assert (done["remaining"], done["undecided"]) == (0, 1) and by_hand(box) == {("box-registry", "sea-example.db"): 1}
+
+
+@pytest.mark.parametrize("name", ["Sea Example of the Far North", "Sea Example of the Far North Bay II", " ".join("ABCDEFGHJKLMNOPQRSTU"), " ".join(["Example"] * 15)])
+def test_second_review_7_a_long_name_is_found_inside_a_sentence(box, name):
+    assert len(name.split()) >= 6 and len(name) <= dnc.MAX_NAME
+    keys = {dnc.key(k, v): (k, SUBJECT) for k, v in (("name", name), ("doc", A["doc"]), ("vessel", A["id"]))}
+    folder = box / "CA" / "reports"
+    folder.mkdir()
+    (folder / "note.txt").write_text(f"We met the {name} at noon and went home\n", encoding="utf-8")
+    write_json(folder / "rows.json", [{"boat": B["name"], "uscg_doc": B["doc"], "note": f"tied up beside the {name} at noon"}])
+    worker = FakeWorker(keys=keys, stores=["box-registry"])
+    done = erase.run("CA", worker, settle=0)["stores"]["box-registry"]
+    assert (folder / "note.txt").read_text() == "We met the [erased boat] at noon and went home\n"
+    assert json.loads((folder / "rows.json").read_text())[0]["note"] == "tied up beside the [erased boat] at noon"
+    assert (done["removed"], done["remaining"], done["undecided"]) == (2, 0, 0) and worker.receipts[0]["undecided"] == 0
+    listed = dnc.DoNotCollect(keys)
+    assert listed._prose(f"We met the {name} at noon and went home") and listed.in_page(f"<p>Come aboard the {name} for a day</p>".encode()), "nor does a collector keep such a page"
+
+
+def test_second_review_7_a_short_name_after_the_is_found_as_before():
+    listed = dnc.DoNotCollect({dnc.key("name", "Halibut"): ("name", SUBJECT)})
+    assert listed._prose("we went out aboard the Halibut today") and not listed._prose("we went out for some halibut today")
+
+
 # ---------------------------------------------------------------- each collector is fed the boat again
 
 @pytest.fixture
@@ -449,11 +517,36 @@ def test_no_list_no_collecting(box, tmp_path):
 def test_the_ais_store_keeps_nothing_under_any_number(listed):
     store = AisStore(listed / "CA" / "ais")
     unnamed = {"mmsi": NEW_MMSI}
-    store.write([], [fix(unnamed, 1)])   # heard before it said its name
-    store.write([fix(A), fix(B)], [fix(A, 2), fix(unnamed, 2)], [static(A), static(B), static(A, NEW_MMSI), static(B, 366999777, "OTHER", A["cs"])])
+    store.write([], [fix(unnamed, 1)])   # heard before it said its call sign
+    store.write([fix(A), fix(B)], [fix(A, 2), fix(unnamed, 2)], [static(A), static(B), static(A, NEW_MMSI, call_sign=A["cs"]), static(B, 366999777, "OTHER", A["cs"])])
     store.write([], [fix(unnamed, 3), fix({"mmsi": 366999777}, 3)])
     kept = [*store.read_positions(0, T0 * 2), *store.read_positions(0, T0 * 2, table="discovery"), *store.read_statics(0, T0 * 2)]
     assert {r.mmsi for r in kept} == {B["mmsi"]}
+
+
+def test_second_review_the_listener_deletes_nothing_for_a_name_alone(listed):
+    store, unknown, by_hand_path = AisStore(listed / "CA" / "ais"), {"mmsi": NEW_MMSI}, listed / "CA" / erase.BY_HAND
+    times = lambda s: [(r.ts - T0) // 60_000 for r in s.read_positions(0, T0 * 2, table="discovery")]
+    store.write([], [fix(unknown, 1)])
+    store.write([], [fix(unknown, 2)], [static(A, NEW_MMSI)])
+    assert times(store) == [1] and not list(store.read_statics(0, T0 * 2)), "what is stored stays, nothing new comes in under that name"
+    assert json.loads(by_hand_path.read_text())["radios"] == [NEW_MMSI] and by_hand_path.stat().st_mode & 0o777 == 0o600
+    again = AisStore(listed / "CA" / "ais")   # the listener starts again; the radio has not said its name yet
+    again.write([], [fix(unknown, 3)])
+    assert times(again) == [1]
+    assert erase.run("CA", FakeWorker(), settle=0)["radios"] == 1 and json.loads(by_hand_path.read_text())["radios"] == [NEW_MMSI], "a run of the erase keeps it on the list"
+    again.write([], [fix(unknown, 4)], [static(A, NEW_MMSI, "OTHER")])
+    assert times(again) == [1, 4], "under another name it is collected"
+    again.write([], [fix(unknown, 5)], [static(A, NEW_MMSI)])
+    write_json(store.root / "watch.json", {"schema_version": 1, "region": "CA", "generated_at": AT, "watched": [NEW_MMSI]})   # a namesake: the registry says so
+    again.write([], [fix(unknown, 6)], [static(A, NEW_MMSI)])
+    assert times(again) == [1, 4, 6]
+    erase.run("CA", FakeWorker(), settle=0)
+    assert not by_hand_path.exists()
+    by_hand_path.write_text("{", encoding="utf-8")
+    with pytest.raises(dnc.DoNotCollectError):
+        AisStore(listed / "CA" / "ais").write([], [fix(unknown, 7)])
+    assert by_hand_path.read_text() == "{"
 
 
 def test_a_watched_namesake_is_another_boat(listed):

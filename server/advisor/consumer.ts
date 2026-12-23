@@ -1075,8 +1075,11 @@ async function apologise(env: Env, deps: ConsumerDeps, contact: AdvisorContactRo
 
 /** AGE-7726: the error on a stored text whose turn could not start because the list of erased boats could not be checked (fleet/erase.ts). */
 export const UNCHECKED = 'list-unchecked';
-/** Such a text is answered when the check works again, but not when it is older than this: then its sender gets the apology. */
+/** The same, and its sender has had the apology for the delay. */
+export const UNCHECKED_TOLD = 'list-unchecked-told';
+/** Such a text is answered when the check works again, however long that takes. After this time its sender gets one apology, and the text goes on waiting. */
 export const UNCHECKED_MAX_MS = 60 * 60000;
+const WAITS = `error IN ('${UNCHECKED}','${UNCHECKED_TOLD}')`;
 
 /** Note that these stored texts wait for the check. Their status stays; the next turn that starts clears the note. */
 export async function leaveUnchecked(env: Env, ids: readonly unknown[]): Promise<void> {
@@ -1087,23 +1090,29 @@ export async function leaveUnchecked(env: Env, ids: readonly unknown[]): Promise
 /**
  * The texts that wait for the check: from the cron, and after a dead letter. With `works` each goes to the queue again (or gets its
  * turn here when there is no queue) and loses its note after that, so a stop in between sends it twice, never not at all; the turn
- * itself answers once. One older than an hour goes the way of a dead letter, also while the check still fails: the apology names no boat.
+ * itself answers once. The sender of one older than an hour gets the apology, also while the check still fails: it names no boat. The
+ * text keeps waiting: only its note changes, and only after the apology, which goes out once for a text (sendOnce) and once an hour for a person.
  */
 export async function resumeUnchecked(env: Env, deps: ConsumerDeps, works: boolean, now: number = clock(deps)): Promise<{again: number; late: number}> {
   const out = {again: 0, late: 0};
   if (!env.DB || !env.ADVISOR_MEDIA) return out;   // without the bucket there is no check
-  const db = env.DB, noted = "direction='in' AND status IN ('queued','processing') AND error=?";
-  const rows = (await db.prepare(`SELECT id,created_at FROM advisor_messages WHERE ${noted} ORDER BY created_at,id LIMIT 100`).bind(UNCHECKED).all<{id: string; created_at: string}>()).results;
-  const late = rows.filter(r => Date.parse(r.created_at) < now - UNCHECKED_MAX_MS), clear = (id: string, error: string | null) => db.prepare(`UPDATE advisor_messages SET error=? WHERE id=? AND ${noted}`).bind(error, id, UNCHECKED).run();
-  for (const {id} of late) await clear(id, 'list-unchecked-late');
-  if (late.length) await consumeAdvisorDeadLetters({queue: ADVISOR_DLQ_NAME, messages: late.map(({id}) => ({body: {message_id: id}})), ackAll() {}} as unknown as MessageBatch<AdvisorMessage>, env, deps);
-  out.late = late.length;
-  for (const {id} of works ? rows.filter(r => !late.includes(r)) : []) {
+  const db = env.DB, noted = `direction='in' AND status IN ('queued','processing') AND ${WAITS}`;
+  const note = (id: string, error: string | null) => db.prepare(`UPDATE advisor_messages SET error=? WHERE id=? AND ${noted}`).bind(error, id).run();
+  const late = (await db.prepare(`SELECT * FROM advisor_messages WHERE ${noted} AND error=? AND created_at<? ORDER BY created_at,id LIMIT 100`).bind(UNCHECKED, new Date(now - UNCHECKED_MAX_MS).toISOString()).all<AdvisorMessageRow>()).results;
+  for (const row of late) {
+    try {
+      const contact = await db.prepare('SELECT * FROM advisor_contacts WHERE id=?').bind(row.contact_id).first<AdvisorContactRow>();
+      if (contact && !isStop(row) && await apologise(env, deps, contact, row)) out.late++;
+      await note(row.id, UNCHECKED_TOLD);
+    } catch (error) { advisorLog('error', 'advisor_unchecked_apology_failed', {reason: reason(error)}); }   // the next run tries again
+  }
+  const rows = works ? (await db.prepare(`SELECT id FROM advisor_messages WHERE ${noted} ORDER BY created_at,id LIMIT 100`).all<{id: string}>()).results : [];
+  for (const {id} of rows) {
     if (env.ADVISOR_QUEUE) await env.ADVISOR_QUEUE.send({message_id: id}); else await runInline(env, id, deps);
-    await clear(id, null);
+    await note(id, null);
     out.again++;
   }
-  if (rows.length) advisorLog('info', 'advisor_unchecked', {waiting: rows.length, ...out});
+  if (late.length || rows.length) advisorLog('info', 'advisor_unchecked', {...out});
   return out;
 }
 
@@ -1120,7 +1129,7 @@ export async function consumeAdvisorDeadLetters(batch: MessageBatch<AdvisorMessa
       const id = message.body?.message_id;
       if (typeof id !== 'string' || !ID.test(id)) continue;
       const row = await inbound(env.DB, id);
-      if (!row || !['queued', 'processing'].includes(row.status) || row.error === UNCHECKED) continue;
+      if (!row || !['queued', 'processing'].includes(row.status) || row.error === UNCHECKED || row.error === UNCHECKED_TOLD) continue;
       await finishRevoke(env, deps, row);
       if (!await setStatus(env.DB, id, 'failed', ['queued', 'processing'], row.error ?? 'dead-letter')) continue;
       failed++;

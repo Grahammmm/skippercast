@@ -29,16 +29,18 @@ import re
 from typing import Any, Iterable, Iterator, Mapping
 from urllib.parse import unquote, urlsplit
 
-from .normalize import name_norm
+from .normalize import name_norm, roman_to_int
 
 __all__ = ["DoNotCollect", "DoNotCollectError", "KINDS", "add", "current", "guard", "key", "list_path", "load", "load_any", "screen",
            "screen_body", "sync"]
 
 ENV = "SKIPPERCAST_DO_NOT_COLLECT"
+BY_HAND = "erase-by-hand.json"   # in the region's folder: what only a person can decide
 KINDS = ("vessel", "doc", "reg", "hin", "mmsi", "cs", "name", "operator")
 DOCUMENTED, PERMANENT = ("doc", "reg", "hin"), ("doc", "hin")
 STRONG = (*DOCUMENTED, "vessel", "mmsi", "cs")
 SCHEMA_VERSION = 1
+MAX_NAME = 120   # characters of a boat's name in the registry (server/fleet/registry.ts vessel.upsert)
 _HEX32, _SLUG = re.compile(r"[0-9a-f]{32}"), re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)+")
 _CODE, _URL = re.compile(r"[A-Za-z0-9 .-]{3,24}"), re.compile(r"https?://\S+")
 _WORD = re.compile(r"[^\W_]+(?:['’][^\W_]+)*")
@@ -78,6 +80,20 @@ def key(kind: str, value: str) -> str:
     return hashlib.sha256(f"do-not-collect|{kind}|{_normal(kind, value)}".encode()).hexdigest()
 
 
+def _phrases(words: list[str], i: int) -> list[str]:
+    """The comparison form of words i, i to i+1, and so on, as far as one name may reach."""
+    out, before, length, first = [], "", -1, int(words[i].lower() == "the")   # a leading "the" is not part of the name
+    for n, word in enumerate(words[i:i + MAX_NAME]):
+        length += len(word) + 1
+        if length > MAX_NAME:
+            break
+        plain = name_norm(re.sub(r"['’]s$", "", word))
+        number = roman_to_int(plain) if n > first else None   # a numeral at the end: "Sea Example II" is SEAEXAMPLE2
+        out.append(before + (plain if number is None else str(number)))
+        before += name_norm(word) if n >= first else ""
+    return out
+
+
 def chunks(page: str) -> set[str]:
     """The texts and links of a page."""
     parts = {c.strip(" #*-\t") for c in re.split(r"[<>\"\n\r|]+|(?<=[\s=])'|'(?=[\s/>])", page)}
@@ -102,6 +118,11 @@ class DoNotCollect:
             return None
         found = self.keys.get(key(kind, str(value))) or self.learned.get(key(kind, str(value)))
         return found[1] if found and found[0] == kind else None
+
+    def _is_name(self, plain: str) -> bool:
+        """``_subject`` for a name that is in its comparison form already."""
+        digest = hashlib.sha256(f"do-not-collect|name|{plain}".encode()).hexdigest() if plain and self.keys else ""
+        return (self.keys.get(digest) or self.learned.get(digest) or ("",))[0] == "name"
 
     def refuses(self, *, names: Iterable[str | None] = (), **who: Any) -> bool:
         """True when a row about this boat may not be kept. ``who`` holds values by kind (``doc``, ``mmsi``, ...)."""
@@ -182,7 +203,7 @@ class DoNotCollect:
         pages = [m for m in _URL.finditer(text) if self._page(m.group().rstrip(").,;'\""))]
         out = [(m.start(), m.end(), True) for m in pages]
         words = [(m.group(), m.start(), m.end()) for m in _WORD.finditer(text) if not any(p.start() <= m.start() < p.end() for p in pages)]
-        cased = any(c.islower() for c in text) and any(c.isupper() for c in text)
+        cased, spoken = any(c.islower() for c in text) and any(c.isupper() for c in text), [w for w, _, _ in words]
 
         def gap(i: int) -> str:
             """What stands before word i, when that can hold one name together: blanks, or one hyphen ("sea-example-ii"); else ''."""
@@ -195,15 +216,15 @@ class DoNotCollect:
             return between in "-_" or word.lower() not in _BESIDE | _BOAT and (word[0].isupper() or not cased)
         i = 0
         while i < len(words):
-            step = 1
-            for n in range(min(5, len(words) - i), 0, -1) if words[i][0].lower() != "the" else ():   # "the" is not part of a name
+            step, names = 1, _phrases(spoken, i) if words[i][0].lower() != "the" else []   # "the" is not part of a name
+            for n in range(len(names), 0, -1):
                 start, end = words[i][1], words[i + n - 1][2]
                 phrase = re.sub(r"['’]s$", "", " ".join(w for w, _, _ in words[i:i + n]))   # "the Sea Example's crew"
                 plain = _plain(phrase)
                 if n <= 3 and len(plain) >= 6 and any(c.isdigit() for c in plain) and any(
                         self._subject(k, phrase) for k in ("doc", "reg", "hin", "cs", *(("mmsi", "vessel") if n == 1 else ()))):
                     out.append((start, end, True))
-                elif self._subject("name", phrase):
+                elif self._is_name(names[n - 1]):
                     ahead, behind = gap(i), gap(i + n)
                     before, after = words[i - 1][0] if ahead else "", words[i + n][0] if behind else ""
                     last = not gap(i + n + 1)
@@ -251,18 +272,14 @@ class DoNotCollect:
 
     def _prose(self, text: str) -> bool:
         """A name inside a sentence. A short label is not prose: "Example II" and "Example Sportfishing" are not "Example"."""
-        words = [(m.group(), m.end()) for m in _WORD.finditer(text)]
+        words = [m.group() for m in _WORD.finditer(text)]
         if len(words) < 6:
             return False
         for i in range(len(words)):
-            for n in range(1, 6):
-                phrase = " ".join(w for w, _ in words[i:i + n])
-                if i + n > len(words) or (n == 1 and len(phrase) < 8):
-                    continue
-                following = words[i + n][0] if i + n < len(words) else ""
-                if not _NUMERAL.fullmatch(following) and self._subject("name", phrase):
+            for n, name in enumerate(_phrases(words, i), 1):
+                if self._is_name(name) and not (n == 1 and len(words[i]) < 8) and not _NUMERAL.fullmatch("".join(words[i + n:i + n + 1])):
                     return True
-        return any(self._subject(k, w) for w, _ in words if len(w) >= 7 and any(c.isdigit() for c in w) for k in ("mmsi", "doc", "reg", "hin", "cs", "vessel"))
+        return any(self._subject(k, w) for w in words if len(w) >= 7 and any(c.isdigit() for c in w) for k in ("mmsi", "doc", "reg", "hin", "cs", "vessel"))
 
     def keep(self, rows: Iterable[Any]) -> list[Any]:
         """The rows that may be stored, as given. What one row teaches (``learned``) holds for the rows before it too."""
@@ -372,6 +389,37 @@ def add(region: str, keys: Mapping[str, Iterable[str]], var: Path | None = None)
                 json.dump({"schema_version": SCHEMA_VERSION, "keys": {k: list(v) for k, v in sorted(merged.items())}}, handle)
             os.chmod(path, 0o600)
     return merged
+
+
+def by_hand(path: Path, *, files: list[dict] | None = None, radios: Iterable[int] = (), matched: Iterable[int] = ()) -> frozenset[int]:
+    """The person's list (0600): ``files`` takes the place of the files on it, ``radios`` are added. The radio numbers on it.
+
+    A number is one that sends a listed name and is matched to no boat: this boat, or another one with the same name. It goes off the
+    list when the registry has ``matched`` it to a boat. A list that cannot be read stops the caller; it is never written over."""
+    from .ingest import _atomic_output
+    radios = set(radios)
+    if files is None and not radios:
+        return _by_hand_radios(path)[1]
+    with _locked(path):
+        doc, known = _by_hand_radios(path)
+        new = {"schema_version": 1, "files": doc.get("files", []) if files is None else files, "radios": sorted((known | radios) - set(matched))}
+        if not new["files"] and not new["radios"]:
+            path.unlink(missing_ok=True)
+        elif new != doc:
+            with _atomic_output(path, lambda fd: os.fdopen(fd, "w", encoding="utf-8")) as handle:
+                json.dump(new, handle, indent=1, ensure_ascii=False)
+            os.chmod(path, 0o600)
+    return frozenset(new["radios"])
+
+
+def _by_hand_radios(path: Path) -> tuple[dict, frozenset[int]]:
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        return doc, frozenset(int(m) for m in doc.get("radios", []))
+    except FileNotFoundError:
+        return {}, frozenset()
+    except (AttributeError, TypeError, ValueError):
+        raise DoNotCollectError(f"the list for a person is unreadable: {path}") from None
 
 
 def screen(region: str, rows: Iterable[Any], *, ops: bool = False) -> list[Any]:

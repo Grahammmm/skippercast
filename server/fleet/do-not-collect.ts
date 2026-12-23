@@ -92,6 +92,13 @@ export class DoNotCollect {
     for (const kind of kinds) if (await this.subjectOf(kind, kind === 'name' ? s.replace(/^[a-z0-9]+(-[a-z0-9]+)+$/, slug => slug.replace(/-/g, ' ')) : s)) return true;
     return false;
   }
+
+  /** A JSON value with `gone` in the place of every text, number or key that mentions a listed boat. */
+  async without(value: unknown, gone: string): Promise<unknown> {
+    if (Array.isArray(value)) return Promise.all(value.map(v => this.without(v, gone)));
+    if (value && typeof value === 'object') return Object.fromEntries(await Promise.all(Object.entries(value).map(async ([k, v]) => [await this.mentions(k) ? gone : k, await this.without(v, gone)])));
+    return await this.mentions(value) ? gone : value;
+  }
 }
 const decode = (part: string): string => { try { return decodeURIComponent(part); } catch { return part; } };
 

@@ -462,10 +462,13 @@ processor state (last processed time per MMSI, open trips, run log).
 
 **Erasing a boat (K-17).** When an owner asks, an admin erases the boat with one action that asks twice
 (`server/fleet/erase.ts`). One D1 batch deletes every row about it, blanks run details and scores that name
-it, takes its name out of what people wrote about somebody else (chats, notes, posts about several boats), writes an audit line (when, who, how many rows, never which boat) and opens a job with a deadline for each
+it, takes its name out of what people wrote about somebody else (chats, notes, posts about several boats) and out of the change log,
+facts and reviews of other boats, which stay, writes an audit line (when, who, how many rows, never which boat) and opens a job with a deadline for each
 store outside D1. The erase is finished when every job has its receipt. A second boat of the operator keeps
 its rows; the operator row goes only with its last boat. Of the notes on the operator only those about the erased boat alone go; one that
-also names another boat of his loses the name, and one that names no boat goes with his last boat. `tests/test_fleet_erase.mjs` reads the schema and
+also names another boat of his loses the name, and one that names no boat goes with his last boat. A text is changed only while it still
+says what was read. One that somebody edits meanwhile is read again, three times; after that the erase stays open with the line "notes and
+messages that somebody changed" and the cron goes on. An unmatched radio that only sends the boat's name stays, and a person signs for it. `tests/test_fleet_erase.mjs` reads the schema and
 fails for a new table with a boat, MMSI or operator column until `RULES` says what an erase does with it.
 
 | Store outside D1 | Cleared by | Within |
@@ -483,7 +486,9 @@ known). A run signs for its own region only, and the store is done with the last
 a listed number takes the row, and so does a listed name with no number beside it; in another boat's row only the name goes. A listed name
 beside a number the list lacks, a name that can be part of a longer one or a common word, and a file no program can search are left as they
 are, counted in the receipt and listed with their path in `<FLEET_VAR>/<REGION>/erase-by-hand.json`. That store stays open until a person
-has looked and signs for it in the admin.
+has looked and signs for it in the admin. A file named after the boat is judged by what is in it: it goes when only the boat's records
+were in it, and else it is on that list. The radio listener deletes nothing for a name alone: it stops writing that number while it sends
+the name, and puts the number on the same list, where it stays until the registry has matched it to a boat.
 
 **Do not collect.** `fleet_do_not_collect` holds hashes of the boat's ids, numbers and names. The Worker checks
 it on every job write, and every fleet collector checks the box's copy before it stores or sends anything and stops
@@ -492,10 +497,12 @@ without it (`src/skippercast/fleet/do_not_collect.py`; both sides share
 without one, and its forum reader (`scripts/collect_recent_intel.py`) does not check the list yet. A new name or radio number beside a listed document number is
 refused and added. A name alone refuses a row unless the row has a document number or hull id of its own. The
 hashes are private: a nine-digit number can be guessed from its hash. A copy in private storage and the one on
-the box survive a D1 restore, and the Worker compares before any page that can show a boat answers. After a restore the missing hashes go back
-only when the boats are erased again, so a failure in between leaves the pages closed (503) and the next request or cron tries again. The
-advisor's scheduled work waits for the same check. A text that comes in meanwhile is stored and answered when the check works again, within
-an hour; after that its sender gets the apology.
+the box survive a D1 restore, and the Worker compares the hashes themselves at every request that can show a boat. So those pages need private
+storage: while it is down they answer 503. After a restore the boats are erased again first. A mark in `job_state` (`fleet.erase.sweep`) is
+written before the first change and goes when all of it is done; while it is there the pages stay closed (503) and the next request or cron
+goes on. A boat that may not be erased then, because its operator has another boat under a legal demand, is hidden, and a line in the list of
+erased boats waits for the lawyer; the first cron after the release erases it. The advisor's scheduled work waits for the same check. A text
+that comes in meanwhile is stored and answered once when the check works again, however late; after an hour its sender gets one apology.
 
 **Legal demand.** A separate action with its own reason hides the boat and erases nothing. The erase, a removal
 request and relisting are refused for it (and the erase for the operator's other boats) until an admin releases it. Erasing a boat of somebody

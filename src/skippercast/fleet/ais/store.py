@@ -22,8 +22,12 @@ Each day file holds three tables:
 A record goes to the file of the UTC day of its ``ts``. Which vessels are
 written is the listener's decision, with one exception: ``write`` keeps nothing of a
 boat on the do-not-collect list (``do_not_collect``), and writes nothing at all
-without that list. An unwatched vessel that sends a listed name or call sign is
-refused from then on, and what it sent before is deleted.
+without that list. An unwatched vessel that sends a listed call sign is
+refused from then on, and what it sent before is deleted. One that only sends a
+listed name can be a namesake: nothing stored is deleted, nothing more is written
+while it sends that name, and its number goes on the list for a person
+(``erase-by-hand.json``), which also keeps it refused after a restart. When the
+registry has matched the number to a boat, it is that boat's and is written again.
 
 Retention (``thresholds.retention``: ``raw_days``, ``discovery_days``,
 ``static_days``) works by age in whole days: a day's ``positions`` are kept until
@@ -179,7 +183,8 @@ class AisStore:
         self.root = Path(root)
         self.raw_dir = self.root / "raw"
         self.validation_dir = self.root / "validation"
-        self._barred: set[int] = set()   # vessels that sent a listed name or call sign
+        self._barred: set[int] = set()   # vessels that sent a listed call sign
+        self._namesakes: set[int] | None = None   # vessels that send a listed name and may be another boat; None: the list is not read yet
 
     @classmethod
     def for_region(cls, region: str, var: Path | None = None) -> "AisStore":
@@ -252,20 +257,30 @@ class AisStore:
         given = (list(positions), list(discovery), list(statics))
         if not listed:
             return given
-        named = {s.mmsi for s in given[2] if isinstance(s, AisStatic) and s.mmsi not in self._barred
-                 and listed.refuses(cs=s.call_sign, names=[s.name])}
-        if named:
+        statics = [s for s in given[2] if isinstance(s, AisStatic)]
+        signed = {s.mmsi for s in statics if s.mmsi not in self._barred and listed.refuses(cs=s.call_sign)}
+        by_hand = home.parent / do_not_collect.BY_HAND
+        if self._namesakes is None:
+            self._namesakes = set(do_not_collect.by_hand(by_hand))
+        named = {s.mmsi for s in statics if s.name and s.mmsi not in self._barred and listed.refuses(names=[s.name])}
+        if signed or named or self._namesakes:
             from .watch import WatchFileError, read_watch
             try:   # a watched vessel is matched to another boat in the registry: a namesake, not this one
-                named -= read_watch(home / "watch.json", home.parent.name).watched
+                watched = read_watch(home / "watch.json", home.parent.name).watched
             except WatchFileError:
-                pass
-            self._barred |= named
-            for day in self.days() if named else ():
+                watched = frozenset()
+            signed, named = signed - watched, named - watched - signed
+            self._barred |= signed
+            for day in self.days() if signed else ():
                 with closing(self.connect(day)) as conn, conn:
                     for table in TABLES:
-                        conn.executemany(f"DELETE FROM {table} WHERE mmsi = ?", [(m,) for m in named])
-        kept = [[r for r in rows if r.mmsi not in self._barred and not listed.refuses(mmsi=str(r.mmsi))] for rows in given]
+                        conn.executemany(f"DELETE FROM {table} WHERE mmsi = ?", [(m,) for m in signed])
+            if named - self._namesakes:
+                do_not_collect.by_hand(by_hand, radios=named - self._namesakes)
+            # Refused while it sends that name: a vessel that says another one now is collected again.
+            self._namesakes = (self._namesakes - watched - {s.mmsi for s in statics if s.name}) | named
+        refused = self._barred | self._namesakes
+        kept = [[r for r in rows if r.mmsi not in refused and not listed.refuses(mmsi=str(r.mmsi))] for rows in given]
         return kept[0], kept[1], kept[2]
 
     def read_positions(self, start_ms: int, end_ms: int, mmsis: Iterable[int] | None = None,

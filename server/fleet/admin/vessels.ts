@@ -27,7 +27,7 @@ import {checkVesselColumn} from '../registry.ts';
 import {pinnedNames} from '../jobs.ts';
 import {tripActivityClaims} from '../activity.ts';
 import {loadList} from '../do-not-collect.ts';
-import {holdOf} from '../erase.ts';
+import {comesBackHidden, holdOf} from '../erase.ts';
 import type {AdminOutcome} from '../../advisor/admin/skippers.ts';
 import {validId} from '../../advisor/admin/skippers.ts';
 
@@ -271,6 +271,8 @@ export async function editVessel(db: D1Database, id: string, input: EditInput, b
   // A boat under a legal demand stays hidden and keeps its operator's notes (erase.ts).
   if ((removal || edit.cols.profile_status === 'listed' || (edit.cols.map_display_consent ?? 'none') !== 'none') && await holdOf(db, id))
     return {status: 'conflict', error: 'this boat is under a legal demand: it stays hidden and nothing about it is deleted'};
+  if ((edit.cols.profile_status === 'listed' || (edit.cols.map_display_consent ?? 'none') !== 'none') && await comesBackHidden(db, id))
+    return {status: 'conflict', error: 'this boat was erased and came back with an old copy of the database: it stays hidden until it can be erased again'};
   // An import by hand obeys the do-not-collect list too: no other row may become an erased boat.
   const c = edit.cols as Record<string, string | null>;
   if (Object.keys(c).length && await (await loadList(db)).refuses({doc: c.uscg_doc, reg: c.state_reg, hin: c.hull_id, mmsi: c.mmsi, cs: c.call_sign, names: [c.name]}))

@@ -15,7 +15,10 @@ Pictures and PDFs cannot be searched: those under ``osint/`` are a person's job 
 listed name and no number at all. In another boat's row only the name goes. A listed name beside a number the list lacks (a
 namesake, or the boat under a new number?), a name that may be part of a longer one or a common word, and a file no program
 can search stay as they are: they are counted in the receipt, which then clears nothing, and listed with their path in
-``<FLEET_VAR>/<region>/erase-by-hand.json`` (0600) for the person who signs for that store in the admin.
+``<FLEET_VAR>/<region>/erase-by-hand.json`` (0600) for the person who signs for that store in the admin. A file named after the
+boat is judged by what is in it, like any other: it goes when nothing but this boat's records was in it, and else it is on that
+list, for its name says the boat. The radio listener puts numbers there too (``ais/store.py``): they stay until the registry has matched
+them to a boat.
 
 ==================  =========================================================================================
 ``box-ais``         all of ``ais/``: raw day files (the listener's, Open Waters', the backfill's and its day records),
@@ -54,7 +57,7 @@ from .do_not_collect import DoNotCollect, DoNotCollectError
 __all__ = ["BY_HAND", "STORES", "clear", "main", "run", "scrub_json", "scrub_sqlite"]
 
 SETTLE_SECONDS = 5.0   # longer than the listener's batch: rows it had queued under the old list are on disk before the first look
-BY_HAND = "erase-by-hand.json"
+BY_HAND = do_not_collect.BY_HAND
 GONE = "[erased boat]"
 _DROP: Any = object()
 _SIDECARS = ("-wal", "-shm", "-journal")
@@ -108,6 +111,8 @@ class _Look:
 
     def _row(self, row: Mapping[str, Any], other: bool, own: frozenset[str], item: bool) -> Any:
         whose = self.listed.whose(row)
+        if whose == "listed" and any(_numbered(v, self.listed) for k, v in row.items() if k not in ("keys", "facts")):
+            whose = "ask"   # the record of another boat stands inside it
         if whose == "listed":
             return _DROP
         if whose == "ask":
@@ -169,32 +174,35 @@ def _remove(path: Path, listed: DoNotCollect, dry: bool) -> int:
 
 
 def _numbered(value: Any, listed: DoNotCollect) -> bool:
-    """True when a row somewhere in it has a number of a boat that is not on the list."""
+    """True when a row somewhere in it has a number of a boat that is not on the list. An ``id`` is a boat's only beside a ``slug``."""
     if isinstance(value, list):
         return any(_numbered(v, listed) for v in value)
     if not isinstance(value, Mapping):
         return False
-    return listed.whose({k: v for k, v in value.items() if not isinstance(v, str) or k not in do_not_collect.NAMES}) == "other" or any(_numbered(v, listed) for v in value.values())
+    row = {k: v for k, v in value.items() if (not isinstance(v, str) or k not in do_not_collect.NAMES) and (k != "id" or "slug" in value)}
+    return listed.whose(row) == "other" or any(_numbered(v, listed) for v in value.values())
 
 
-def _named(path: Path, listed: DoNotCollect) -> str | None:
-    """What a file's own name says: "number" or "name" of the boat, or "ask"."""
-    whole = listed.whole(path.stem)
-    if whole and (whole != "name" or len(re.findall(r"[^\W_]+", path.stem)) > 1):
-        return whole
-    return "ask" if whole or listed.found(_spaced(path.stem)) else None
+def _nothing(value: Any) -> bool:
+    """True for lists and rows with no value left in them."""
+    return isinstance(value, (list, Mapping)) and all(map(_nothing, value.values() if isinstance(value, Mapping) else value))
+
+
+def _named(path: Path, listed: DoNotCollect) -> bool:
+    """True when a file's own name says the boat, or may say it. What is in it decides whether it goes."""
+    return bool(listed.whole(path.stem) or listed.found(_spaced(path.stem)))
 
 
 def scrub_json(path: Path, listed: DoNotCollect, dry: bool) -> int:
-    """A JSON or JSON-lines file; one that is the boat's own record, or named after it and about no other boat, goes whole."""
+    """A JSON or JSON-lines file; one that is the boat's own record goes whole, and so does one named after it with nothing else in it."""
     text = path.read_text(encoding="utf-8")
     lines = path.suffix == ".jsonl"
     rows = [json.loads(line) for line in text.splitlines() if line.strip()] if lines else json.loads(text)
     look, named = _Look(listed), _named(path, listed)
     kept = look.scrub(rows)
-    if kept is _DROP or named == "number" or named == "name" and not _numbered(rows, listed):
+    if kept is _DROP or named and look.gone and not look.asked and _nothing(kept):
         return _remove(path, listed, dry)
-    _ask(path, listed, look.asked + bool(named))
+    _ask(path, listed, look.asked + named)
     if look.gone and not dry:
         _write(path, "".join(json.dumps(r, sort_keys=True, ensure_ascii=False) + "\n" for r in kept) if lines
                else json.dumps(kept, indent=1, sort_keys=True, ensure_ascii=False) + "\n")
@@ -203,7 +211,7 @@ def scrub_json(path: Path, listed: DoNotCollect, dry: bool) -> int:
 
 def scrub_csv(path: Path, listed: DoNotCollect, dry: bool) -> int:
     rows = list(csv.reader(io.StringIO(path.read_text(encoding="utf-8-sig"), newline="")))
-    look, kept = _Look(listed), []
+    look, kept, named = _Look(listed), [], _named(path, listed)
     head = [] if not rows or any(listed.whole(c) or listed.found(c) for c in rows[0]) else rows[0]   # else the first row is a boat
     for n, row in enumerate(rows):
         if n == 0 and head:
@@ -223,7 +231,9 @@ def scrub_csv(path: Path, listed: DoNotCollect, dry: bool) -> int:
             look.gone += 1
         else:
             kept.append([new.get(f, "") for f in fields])
-    _ask(path, listed, look.asked + bool(_named(path, listed)))
+    if named and look.gone and not look.asked and len(kept) == bool(head):
+        return _remove(path, listed, dry)   # only the boat's rows were in it
+    _ask(path, listed, look.asked + named)
     if look.gone and not dry:
         out = io.StringIO(newline="")
         csv.writer(out, lineterminator="\n").writerows(kept)
@@ -234,8 +244,6 @@ def scrub_csv(path: Path, listed: DoNotCollect, dry: bool) -> int:
 def scrub_text(path: Path, listed: DoNotCollect, dry: bool) -> int:
     """A page copy that names the boat goes whole. In any other text an entry for the boat goes, and elsewhere only its name."""
     body, named, look = path.read_bytes(), _named(path, listed), _Look(listed)
-    if named in ("name", "number"):
-        return _remove(path, listed, dry)
     if b"\0" in body[:1000]:
         _ask(path, listed, 1)   # no program can search it
         return 0
@@ -245,7 +253,7 @@ def scrub_text(path: Path, listed: DoNotCollect, dry: bool) -> int:
             return _remove(path, listed, dry)
         for chunk in do_not_collect.chunks(text):
             look.text(chunk)
-        _ask(path, listed, look.asked + bool(named))
+        _ask(path, listed, look.asked + named)
         return 0
     kept, section = [], 0
     for line in text.splitlines(keepends=True):
@@ -270,7 +278,7 @@ def scrub_text(path: Path, listed: DoNotCollect, dry: bool) -> int:
             kept.append(new)
     if look.gone and not "".join(kept).strip():
         return _remove(path, listed, dry)
-    _ask(path, listed, look.asked + bool(named))
+    _ask(path, listed, look.asked + named)
     if look.gone and not dry:
         _write(path, "".join(kept))
     return look.gone
@@ -337,7 +345,13 @@ def scrub_sqlite(path: Path, listed: DoNotCollect, dry: bool) -> int:
                 if gone:
                     db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
                     db.execute("VACUUM")   # the old pages, not only the rows
-    _ask(path, listed, look.asked + bool(_named(path, listed)))
+        empty = gone and not look.asked and not any(db.execute(f'SELECT 1 FROM "{t}" LIMIT 1').fetchone() for t in tables)
+    named = _named(path, listed)
+    if named and empty and not dry:   # only the boat's rows were in it
+        for side in _SIDECARS:
+            path.with_name(path.name + side).unlink(missing_ok=True)
+        return gone + _remove(path, listed, dry)
+    _ask(path, listed, look.asked + named)
     return gone
 
 
@@ -558,12 +572,7 @@ def _watched(root: Path) -> frozenset[int]:
 
 def _by_hand(root: Path, places: dict[str, dict[Path, int]]) -> None:
     """The list for a person: which file of which store, and how many places in it."""
-    path, rows = root / BY_HAND, [{"store": store, "path": str(p), "places": n} for store, found in places.items() for p, n in sorted(found.items())]
-    if rows:
-        _write(path, json.dumps({"schema_version": 1, "files": rows}, indent=1, ensure_ascii=False) + "\n")
-        os.chmod(path, 0o600)
-    else:
-        path.unlink(missing_ok=True)
+    do_not_collect.by_hand(root / BY_HAND, files=[{"store": store, "path": str(p), "places": n} for store, found in places.items() for p, n in sorted(found.items())], matched=_watched(root))
 
 
 def clear(root: Path, listed: DoNotCollect, stores: Iterable[str]) -> dict[str, dict]:
@@ -593,8 +602,10 @@ def run(region: str, worker: Any, *, var: Path | None = None, everything: bool =
         do_not_collect.add(name, listed.keys, practice)
     jobs = [j for j in open_jobs if j.get("store") in STORES and region in (j.get("regions") or ())]
     result: dict[str, Any] = {"listed": len(listed.keys), "open": len(jobs), "receipts": 0}
+    if radios := do_not_collect.by_hand(var / region / BY_HAND):
+        result["radios"] = len(radios)   # numbers a person still has to decide about
     if not listed or not (jobs or everything):
-        (var / region / BY_HAND).unlink(missing_ok=True)   # everything on it is signed for
+        _by_hand(var / region, {})   # every file on it is signed for
         return result
     sleep(settle)
     result["stores"] = clear(var / region, listed, STORES if everything else sorted({j["store"] for j in jobs}))
