@@ -774,6 +774,16 @@ dbTest('"Still working" and the apology never overtake the 911 text: held, refus
   unread.broken = unread.twilio = null;
   assert.deepEqual(await unread.since(() => unread.tick()), [help]);
 
+  // Another delivery is still with the model when the apology goes in its place: its answer follows at once, without the 911 text.
+  const behind = await start(false), asking = gate(), told = gate();
+  refusing(behind, 99);
+  const slower = behind.go(1, 'answers', async () => { asking.open(); await told.wait; });
+  await asking.wait;
+  await behind.end();
+  told.open();
+  await slower;
+  assert.deepEqual(behind.handset, [sorry, AID]);
+
   // The AI is not told later that the person got a 911 text which the apology replaced.
   const next = await start(false), asked911 = [];
   refusing(next, 99);
