@@ -16,7 +16,7 @@ import {sourceStation,stationClock} from '../web/station-label.ts';
 import {shortDate} from './advisor/pages/render.ts';
 import {FT_PER_M,KN_PER_MS} from './units.js';
 import {TRIP_COPY} from '../web/trip-page-copy.ts';
-import {TERMS_NOW} from './records.ts';
+import {lateTold,TERMS_NOW} from './records.ts';
 import type {Env} from './env.ts';
 import type {ExternalJSON,ForecastPoint,Region,TripRow} from './types.ts';
 
@@ -93,8 +93,9 @@ const WITHIN=new Set(['within','within-until']);
 export interface Told {words:string;within:boolean;at:number}
 /** The last message that reached someone: pushed, or in the app. One that nobody was pushed went out when it was put in the app, not when it was read. */
 async function lastTold(env:Env,trip:TripRow):Promise<Told|null>{
-  const row=await db(env).prepare("SELECT message,CASE WHEN status='in-app' OR status='read' AND NOT EXISTS (SELECT 1 FROM delivery_receipts r WHERE r.event_id=e.id AND r.status='accepted') THEN created_at ELSE COALESCE(delivered_at,created_at) END AS went_out FROM alert_events e WHERE owner=? AND trip_id=? AND kind<>'stopped' AND status IN ('delivered','read','in-app') ORDER BY went_out DESC,created_at DESC,rowid DESC LIMIT 1")
-    .bind(trip.owner,trip.id).first<{message:string;went_out:string}>(),said=row&&saidResult(row.message);
+  const [usual,[late]]=await Promise.all([db(env).prepare("SELECT message,CASE WHEN status='in-app' OR status='read' AND NOT EXISTS (SELECT 1 FROM delivery_receipts r WHERE r.event_id=e.id AND r.status='accepted') THEN created_at ELSE COALESCE(delivered_at,created_at) END AS went_out FROM alert_events e WHERE owner=? AND trip_id=? AND kind<>'stopped' AND status IN ('delivered','read','in-app') ORDER BY went_out DESC,created_at DESC,rowid DESC LIMIT 1")
+    .bind(trip.owner,trip.id).first<{message:string;went_out:string}>(),lateTold(db(env),trip.owner,trip.id)]);
+  const row=late&&(!usual||late.went_out>usual.went_out)?late:usual,said=row&&saidResult(row.message);
   return said?{...said,at:Date.parse(row.went_out)}:null;
 }
 /** When the trip ends, epoch ms. A date that has no such hour ends with its day. */
@@ -135,7 +136,8 @@ export async function pageData(env:Env,trip:TripRow,region:Region,now:number):Pr
     entrance,heldForAll};
   if(state==='watching'&&!WITHIN.has(assessment.call?.result??'')){
     data.withdrawn=data.told?.within
-      ||Boolean(await db(env).prepare("SELECT 1 AS x FROM alert_events WHERE trip_id=? AND kind='retraction' AND status IN ('delivered','read','in-app') LIMIT 1").bind(trip.id).first());
+      ||Boolean(await db(env).prepare("SELECT 1 AS x FROM alert_events WHERE trip_id=? AND kind='retraction' AND status IN ('delivered','read','in-app') LIMIT 1").bind(trip.id).first())
+      ||(await lateTold(db(env),trip.owner,trip.id)).some(m=>m.kind==='retraction');
   }
   return data;
 }

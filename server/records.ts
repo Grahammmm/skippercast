@@ -110,6 +110,9 @@ export const lateReceipt=(d:D1Database,receipt:string,event:{id:string;trip_id:s
 export const lateEvent=(d:D1Database,event:{id:string;trip_id:string;created_at:string},status:'delivered'|'read',at:string):Statement=>
   d.prepare("UPDATE kept_records SET body=json_set(body,'$.status',?,'$.delivered_at',COALESCE(json_extract(body,'$.delivered_at'),?)) WHERE trip_id=? AND source='alert_events' AND json_extract(body,'$.id')=? AND json_extract(body,'$.created_at')=? AND (json_extract(body,'$.status') NOT IN ('read','delivered') AND NOT (json_extract(body,'$.status')='held' AND json_extract(body,'$.kind')='final') OR ?='read') AND NOT EXISTS (SELECT 1 FROM alert_events WHERE id=? AND created_at=?)")
     .bind(status,at,event.trip_id,event.id,event.created_at,status,event.id,event.created_at);
+/** The attempts of a trip in his list that did arrive, though their yes came after they were tried again: newest first, by when they went. */
+export const lateTold=async(d:D1Database,owner:string,trip:string)=>(await d.prepare("SELECT json_extract(body,'$.kind') AS kind,json_extract(body,'$.message') AS message,json_extract(body,'$.created_at') AS went_out FROM kept_records WHERE account=? AND trip_id=? AND source='alert_events' AND json_extract(body,'$.kind')<>'stopped' AND json_extract(body,'$.status') IN ('delivered','read') ORDER BY went_out DESC,rowid DESC")
+  .bind(owner,trip).all<{kind:string;message:string;went_out:string}>()).results;
 const dropRecords=(d:D1Database,owner:string,trip:string|null):Statement[]=>[...TRIP_RECORDS].reverse().map(r=>
   d.prepare(`DELETE FROM ${r.table} WHERE rowid IN (SELECT x.rowid FROM ${r.from} WHERE ${r.owner}=?${trip===null?'':` AND ${r.trip}=?`})`).bind(owner,...trip===null?[]:[trip]));
 

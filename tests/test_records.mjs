@@ -400,6 +400,21 @@ test('an old message that did arrive leaves the open one open, and what it said 
   });
 });
 
+test('the trip page quotes an attempt that arrived late, unless a newer message is out, and takes it back when it no longer holds', async t => {
+  const {pageData} = await import('../server/trip-page.ts'), {regionById} = await import('../server/config.ts');
+  for (const newer of [false, true]) await t.test(newer ? 'a newer one is out' : 'none is', async t => {
+    const s = world(t), p = s.person('pat'); await p.save(); s.phone('pat'); s.wind = () => 20; await s.tick(s.now + QUARTER);
+    const page = async () => { const trip = s.sql.prepare('SELECT * FROM trips').get(), {told, withdrawn} = await pageData(s.env, trip, regionById(trip.region), s.now); return {told, withdrawn}; }, first = (await page()).told;
+    s.wind = () => 5; const old = slowPush(); s.pushStatus = 400; const done = s.tick(s.now + QUARTER); await old.sent; const sentAt = s.now; await s.tick(s.now + QUARTER); await s.tick(s.now + QUARTER);
+    assert.deepEqual((await page()).told, first, 'nothing newer has arrived');
+    if (newer) { s.pushStatus = 201; await s.tick(s.now + 2 * QUARTER); assert.equal(s.rows('alert_events').at(-1).status, 'delivered'); }
+    const before = (await page()).told; old.answer(201); await done; const {told} = await page();
+    if (newer) return assert.deepEqual(told, before);
+    assert.equal(told.within, true); assert.notEqual(told.words, first.words); assert.ok(Math.abs(told.at - sentAt) < QUARTER, 'when it went, not when its answer came');
+    s.wind = () => 20; assert.equal((await page()).withdrawn, true);
+  });
+});
+
 test('a late answer of an older message does not say that its words were the last ones', async t => {
   await t.test('a newer message is out', async t => {
     const s = world(t), p = s.person('pat'); await p.save(); s.phone('pat'); const old = slowPush(), done = s.tick(s.now + QUARTER); await old.sent;
