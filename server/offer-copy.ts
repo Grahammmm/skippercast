@@ -1,5 +1,5 @@
 // The words of the offer (K-11), in both languages. Only the server reads them: they come with the page, never with the app.
-// Every sentence PRODUCT 11.1 and 11.2 ask for is here. No price, no date and no number of seats is: they come from TRIP_OFFER (server/offer.ts).
+// Every sentence the offer has to say is here. No price, no date and no number of seats is: they come from TRIP_OFFER (server/offer.ts).
 import type {Plan} from './offer.ts';
 import type {WHY} from './offer.ts';
 

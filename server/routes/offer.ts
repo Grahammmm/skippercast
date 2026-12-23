@@ -73,7 +73,7 @@ const to=(path:string,trip:string,language:Language):Response=>new Response(null
 
 const dollars=(price:number,copy:OfferCopy)=>new Intl.NumberFormat(copy.locale,{style:'currency',currency:'USD',minimumFractionDigits:Number.isInteger(price)?0:2}).format(price);
 const price=(plan:Plan,copy:OfferCopy):Html=>html`<p><strong>${copy.price(dollars(plan.price,copy),plan.plan)}</strong> ${copy.covers[plan.plan](typeof plan.ends==='number'?String(plan.ends):new Intl.DateTimeFormat(copy.locale,{dateStyle:'long',timeZone:'UTC'}).format(Date.parse(plan.ends+'T12:00:00Z')))}</p>`;
-/** What every offer says (PRODUCT 11.1, 11.2). */
+/** What every offer says. */
 const honest=(copy:OfferCopy):Html=>html`<h2>${copy.know}</h2>
 <ul><li>${copy.ways[plugs.text?'texts':plugs.email?'email':'push']}</li><li>${copy.early}</li><li>${copy.not}</li><li>${copy.aid}</li></ul>`;
 const go=(offer:Offer,plan:Plan,trip:TripRow,language:Language,words:string):Html=>html`<p><a class="button" href="${offer.consent}?${new URLSearchParams({plan:plan.plan,trip:trip.id,lang:language}).toString()}">${words}</a></p>`;

@@ -13,7 +13,7 @@ import type {TripRow} from './types.ts';
 
 /**
  * `as before`: saved before the limits, or there are none. `free`: official warnings, entrance restrictions and "could not check", nothing else.
- * `unwatched`: saved while he had cover that has ended, and not his next trip (PRODUCT 12.6). `numbers only`: kayak, shore, dive, charter, or no limit set, whoever saves it.
+ * `unwatched`: saved while he had cover that has ended, and not his next trip. `numbers only`: kayak, shore, dive, charter, or no limit set, whoever saves it.
  */
 export type Cover='as before'|'member'|'exempt'|'first free trip'|'free'|'unwatched'|'numbers only';
 export interface Person {
