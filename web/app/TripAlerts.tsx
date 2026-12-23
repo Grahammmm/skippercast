@@ -45,8 +45,23 @@ type Loaded =
 const deletingAccount = signal(false);
 /** A Save or a trip's deletion is on its way. Of these and the account's deletion one runs at a time, so no answer takes another's place. */
 const sendingTrip = signal(false);
-/** The answer of one of those three that came when its sheet was gone: said once, to the same person, by the next sheet. In this page only. */
+/** The answer of one of those three that came when its sheet was gone: said once, to the same person, by the next sheet. In this page only.
+ *  A trip that was deleted has no words: the next sheet only reads the list again. */
 const kept = signal<{user: string | undefined; say: Say} | null>(null);
+/** The account is deleted and nobody has read so: the page reloads, so this one plain mark, with nothing about the person, waits in the tab. */
+const DELETED_KEY = 'skippercast-account-deleted-v1';
+let reloading: ReturnType<typeof setTimeout> | undefined;
+/** Leaves time to read the answer. */
+const reloadSoon = () => { clearTimeout(reloading); reloading = setTimeout(() => location.reload(), 1200); };
+/** Whether the mark was there; it is gone now. Read in the page that is still to reload, the reload waits for the reader. */
+const takeDeleted = (): boolean => {
+  try {
+    if (!sessionStorage.getItem(DELETED_KEY)) return false;
+    sessionStorage.removeItem(DELETED_KEY);
+  } catch { return false; /* storage blocked */ }
+  if (deletingAccount.peek()) reloadSoon();
+  return true;
+};
 /** The length he typed for his boat, which is a fact. Any other is a guess, or of unknown origin, and stays out; so do his limits there (rule 5.3). */
 const ownLength = (): string => {
   const saved = savedBoat() as {boat?: {loa_ft?: number | null}; length_from?: unknown} | null;
@@ -78,7 +93,8 @@ async function load(regionId: string): Promise<Loaded> {
 }
 
 function SignedOut({href}: {href: string}) {
-  const lang = language.value;
+  const lang = language.value, line = useRef<HTMLParagraphElement>(null), [deleted, setDeleted] = useState(false);
+  useEffect(() => { if (line.current?.closest('dialog[open]') && takeDeleted()) setDeleted(true); }, []);
   return (
     <>
       <details class="insight-card" open>
@@ -88,6 +104,7 @@ function SignedOut({href}: {href: string}) {
         <p class="small">{t('alerts.out.public', lang)}</p>
       </details>
       <p class="small"><a href={href}>{t('alerts.out.link', lang)}</a>{t('alerts.out.feedback', lang)}</p>
+      <p id="alert-status" role="status" ref={line}>{deleted ? t('alerts.status.deleted', lang) : ''}</p>
     </>
   );
 }
@@ -389,19 +406,21 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
     if (sendingTrip.peek() || deletingAccount.peek()) return;
     const from = document.activeElement as HTMLElement | null;
     sendingTrip.value = true;
-    try { await api('trips', {method: 'DELETE', body: JSON.stringify({id})}); void refresh(); } catch (error) { settle(sayError(error)); }
+    try { await api('trips', {method: 'DELETE', body: JSON.stringify({id})}); if (sheetOpen()) void refresh(); else settle(null); } catch (error) { settle(sayError(error)); }
     finally { sendingTrip.value = false; requestAnimationFrame(() => { if (document.activeElement === document.body) from?.focus({preventScroll: true}); }); }
   };
   const ack = (id: AlertEvent['id']) => act(async () => { await api('events/ack', {method: 'POST', body: JSON.stringify({id})}); void refresh(); });
   // A native dialog closes before its queued close event unmounts the sheet.
   const sheetOpen = () => live.current && !!privacy.current?.closest('dialog[open]');
   useEffect(() => {
+    if (!sheetOpen()) return;
+    takeDeleted(); // said below, or it was the account before this one
     const last = kept.value;
-    if (!last || !sheetOpen()) return;
+    if (!last) return;
     kept.value = null;
     if (last.user !== session.user?.id) return;
-    settle(last.say);
-    void refresh(() => {}); // the list may have been read before the trip was saved
+    if (last.say) settle(last.say);
+    void refresh(last.say ? () => {} : fail); // the list may have been read before the trip was saved or deleted
   }, [kept.value]);
   const exportRecords = async () => {
     if (!sheetOpen() || privacyWork.current || deletingAccount.peek()) return;
@@ -436,8 +455,9 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
     setConfirming(false);
     try {
       await api('privacy', {method: 'DELETE'});
+      reloadSoon();
+      if (!sheetOpen()) try { sessionStorage.setItem(DELETED_KEY, '1'); } catch { /* storage blocked or full */ }
       settle({id: 'alerts.status.deleted'});
-      setTimeout(() => location.reload(), 1200);
     } catch (error) {
       privacyWork.current = null;
       deletingAccount.value = false;

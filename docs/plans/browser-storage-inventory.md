@@ -2,7 +2,7 @@
 
 | Finding | What it means | Evidence |
 | --- | --- | --- |
-| Most entries have no app-set expiry | Choices survive reloads; resetting a field often writes a default or empty value instead of deleting the key. The three session keys last at most the browser's page session unless consumed sooner. | R1 |
+| Most entries have no app-set expiry | Choices survive reloads; resetting a field often writes a default or empty value instead of deleting the key. The four session keys last at most the browser's page session unless consumed sooner. | R1 |
 | One legacy key is read but no longer written | Old tide-station picks move to the new per-region key only after the new write succeeds. | `web/tide-stations.ts:27–52`; R2 |
 | Neither My data download reads browser storage | The device log and regional planner drafts are not the account catch log or saved trip alerts. | `dist/advisor/my-data.js:25–51`, `server/routes/account.ts:29–43`; R4 |
 
@@ -42,6 +42,7 @@ Source: locally staged `origin/main`, `26aa28ab1ce4e883c0850cdb7f1243c4ed48c07e`
 | `skippercast-tide-station-v1.<region>` | Local | None now (legacy). | One 7-digit NOAA ID (`web/tide-stations.ts:15,20,35–37`). | Only the migration fallback, when v2 is absent (`web/tide-stations.ts:30–37`). | `v1` before region | None; removal attempted after v2 write, not if that write fails (`web/tide-stations.ts:38–46`). |
 | `skippercast-account-return` | Session | `web/account.ts:87–88`, legacy wrapper `dist/account.js:1245` | Prior URL hash or fallback `#`/`#guide`; no explicit length cap (`web/account.ts:14–16,87–88`). | Account close/exit paths (`dist/account.js:281,855`). | None | Page session; both readers attempt removal after read. |
 | `skippercast-first-use-boat` | Session | `web/boat-ask.ts:19` | Fixed string `ask`; indicates landing asked map to show the optional boat fields. | `takeAsk` on first-run map mount (`web/boat-ask.ts:29–38`, `web/app/FirstRun.tsx:105–107`). | None | Page session; consumed and removed best effort. |
+| `skippercast-account-deleted-v1` | Session | `deleteAll` in `web/app/TripAlerts.tsx` | One character, `1`: an account was deleted while its sheet was closed. No ID, name or time. | `takeDeleted` when the next alerts sheet opens, after the reload (`web/app/TripAlerts.tsx`); blocked or full storage is ignored. | `v1` | Page session; removed when read. |
 | `skippercast-flyover-v1` | Session | `web/map/flyover.ts:77`, called from `web/map/chart.ts:185` | One character, `1` (seen). | Flyover admission (`web/map/flyover.ts:71–72,89`). | `v1` | Page session; no app removal found. |
 
 For shared state keys the literal names are listed in `web/state.ts:58–74`. `preferences.ts` in the table means `packages/coast/src/coast3d/preferences.ts`. The standalone `initHomePort`, `initFirstRun` and coast `browserPreferences` / `saveBrowserPreferences` have no production caller outside their definitions/wrappers in this tree (symbol search below). The account still imports `PRESETS`/`savePreset` from the first-run module (`web/account.ts:140–151`), and the landing and planner use the home keys via their own paths; this is not evidence that the old wizard still runs.

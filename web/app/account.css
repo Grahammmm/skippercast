@@ -87,8 +87,9 @@
 .app-alerts .trip-turns { display: grid; grid-template-columns: minmax(0, 1fr); }
 .app-alerts .trip-turns > * { grid-area: 1 / 1; }
 .app-alerts [data-off] { visibility: hidden; }
-/* What a request answered stays at the foot of the sheet until its own place, under the buttons, comes into view. */
-.app-alerts #alert-status:not(:empty) { position: sticky; bottom: calc(-1 * var(--space-5)); z-index: 1; padding-block: var(--space-2) var(--space-4); border-top: 1px solid var(--line-strong); background: var(--panel); }
+/* What a request answered stays on the screen: at the foot of the sheet above its own place, under the buttons, and at the top below it (the trips, the account's deletion). */
+.app-alerts #alert-status:not(:empty) { position: sticky; top: 0; bottom: calc(-1 * var(--space-5)); z-index: 1; padding-block: var(--space-2) var(--space-4); border-block: 1px solid var(--line-strong); background: var(--panel); }
+.app-alerts #alert-status ~ * :is(button, a, summary) { scroll-margin-top: 6rem; }
 .app-alerts #save-alert :is(button, input, select) { scroll-margin-bottom: 10rem; }
 /* A limit with its months takes the whole row. */
 .app-alerts .trip-question > div:has(.trip-mornings) { grid-column: 1 / -1; }

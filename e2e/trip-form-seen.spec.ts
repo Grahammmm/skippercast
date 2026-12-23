@@ -485,3 +485,116 @@ test('an answer that comes after the sheet closed is said once when it opens aga
     await close();
   }
 });
+
+/** Signed in as a made-up skipper with one saved trip, and the ways to start, end and hear the three requests. */
+async function answers(page: Page, v2: V2) {
+  const form = await sheet(page, v2, SIZES[0]!, 'en'), {dialog, save, status, list, posts} = form, all = await account(page, dialog);
+  const trips = dialog.locator('#saved-trips'), deletes: Route[] = [], who = {id: 'made-up-1' as string | null};
+  await page.route('**/api/session', r => r.fulfill({json: who.id ? {signIn: '/#account', signedIn: true, user: {id: who.id, display_name: 'Skipper'}, publicKey: null} : {signIn: '/#account', signedIn: false, user: null, publicKey: null}}));
+  const close = async () => { await page.keyboard.press('Escape'); await expect(page.locator('#trip-alerts')).toHaveCount(0); };
+  const open = async () => {
+    await menu(page, say('accountMenu.alertsAction', 'en'));
+    if (who.id) await expect(trips).not.toBeEmpty(); else await expect(dialog.getByText(say('alerts.out.title', 'en'), {exact: true})).toBeVisible();
+  };
+  await fill(form);
+  await save.click();
+  await form.answer(true);
+  await close();
+  await open();
+  const start = {
+    save: async () => { await fill(form); await save.click(); await expect(save).toBeDisabled(); },
+    trip: async () => { list.deletes = deletes; await trips.getByRole('button', {name: /^Delete/}).click(); await expect.poll(() => deletes.length).toBe(1); },
+    account: async () => { await all.unfold(); await all.button.click(); await all.yes.click(); await expect.poll(() => all.asked.length).toBe(1); },
+  };
+  /** The page has the answer when this returns. */
+  const end = async (request: keyof typeof start, ok: boolean) => {
+    const got = page.waitForResponse(r => /\/api\/(trips|privacy)$/.test(r.url()) && r.request().method() !== 'GET');
+    if (request === 'save') await form.answer(ok);
+    else {
+      if (ok) { posts.length = 0; if (request === 'account') who.id = null; }
+      await (request === 'trip' ? deletes : all.asked).shift()!.fulfill(ok ? {json: {deleted: true}} : {status: 503, json: {error: request === 'trip' ? 'Trip kept' : 'Account kept'}});
+    }
+    await (await got).finished();
+    await page.waitForTimeout(100);
+  };
+  return {close, open, start, end, status, trips, who, deleted: say('alerts.status.deleted', 'en')};
+}
+
+// Every request, by its answer, by where the sheet is when the answer comes: what he sees, once.
+for (const request of ['save', 'trip', 'account'] as const) for (const ok of [true, false]) for (const at of ['open', 'closed', 'closed and open again'] as const) {
+  test(`one answer: ${{save: 'Save', trip: "a trip's deletion", account: "the account's deletion"}[request]}, ${ok ? 'yes' : 'no'}, sheet ${at}`, async ({page, v2}) => {
+    const {close, open, start, end, status, trips, deleted} = await answers(page, v2), rows = trips.getByRole('button', {name: /^Delete/});
+    await start[request]();
+    if (at !== 'open') await close();
+    if (at === 'closed and open again') { await open(); await expect(rows).toHaveCount(1); }
+    const loaded = request === 'account' && ok ? page.waitForEvent('load') : null;
+    await end(request, ok);
+    if (loaded && at === 'closed') await loaded;
+    if (at === 'closed') await open();
+
+    if (!ok) await expect(status).toHaveText({save: REASON, trip: 'Trip kept', account: 'Account kept'}[request]);
+    else if (request === 'save') await expect(status).toContainText(say('alerts.status.saved', 'en').split('{trip}')[0]!);
+    else if (request === 'account') await expect(status).toHaveText(deleted);
+    else await expect(trips).toHaveText(say('alerts.none', 'en'));
+    if (request !== 'trip' || !ok) expect(await seen(status)).toBe('seen');
+    if (request !== 'account' || !ok) await expect(rows).toHaveCount(ok ? {save: 2, trip: 0}[request as 'save' | 'trip'] : 1);
+
+    // Said once: neither the next sheet nor the page after the reload says it again.
+    if (loaded && at !== 'closed') await loaded; else await close();
+    await open();
+    await page.waitForTimeout(300);
+    await expect(status).toBeEmpty();
+  });
+}
+
+test('a finished account deletion crosses the reload as one plain mark, for the signed-out sheet only', async ({page, v2}) => {
+  const {close, open, start, end, status, who, deleted} = await answers(page, v2);
+  const stored = () => page.evaluate(() => JSON.stringify({...sessionStorage}));
+  const before = await stored(), loaded = page.waitForEvent('load');
+  await start.account();
+  await close();
+  await end('account', true);
+  await loaded;
+  expect(JSON.parse(await stored())).toEqual({...JSON.parse(before), 'skippercast-account-deleted-v1': '1'});
+  // Someone is signed in when the next sheet opens: it is not their account, and the mark goes.
+  who.id = 'made-up-2';
+  await open();
+  await page.waitForTimeout(300);
+  await expect(status).toBeEmpty();
+  expect(await stored()).not.toContain('account-deleted');
+  await expect(page.getByText(deleted)).toHaveCount(0);
+});
+
+test('a sheet opened between the account deletion and the reload says it, with time to read it, and not again', async ({page, v2}) => {
+  const {close, open, start, end, status, deleted} = await answers(page, v2), loaded = page.waitForEvent('load');
+  await start.account();
+  await close();
+  await end('account', true);
+  await page.waitForTimeout(500);
+  await open();
+  await expect(status).toHaveText(deleted);
+  await page.waitForTimeout(900); // the reload was due by now
+  await expect(status).toHaveText(deleted, {timeout: 1});
+  await loaded;
+  await open();
+  await page.waitForTimeout(300);
+  await expect(status).toBeEmpty();
+});
+
+for (const how of ['blocked', 'full'] as const) test(`${how} storage stops neither the account deletion nor the reload`, async ({page, v2, pageErrors}) => {
+  const {close, open, start, end, status, deleted} = await answers(page, v2);
+  await page.evaluate(kind => {
+    if (kind === 'blocked') Object.defineProperty(window, 'sessionStorage', {get() { throw new DOMException('Denied', 'SecurityError'); }});
+    else Storage.prototype.setItem = () => { throw new DOMException('Full', 'QuotaExceededError'); };
+  }, how);
+  const loaded = page.waitForEvent('load');
+  await start.account();
+  await close();
+  await open();
+  await end('account', true);
+  await expect(status).toHaveText(deleted); // and not the storage's own error
+  await loaded;
+  await open();
+  await expect(status).toBeEmpty();
+  expect(pageErrors).toEqual([]);
+});
