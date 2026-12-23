@@ -40,10 +40,12 @@ export interface BoatCall {wind: number; gust: number; sea: number; said: Said; 
 export interface CallFile {schema_version: 1; date: string; written_at: string; hours: string[]; forecast: ForecastRow[];
   alerts: {zones: {zone: string; read_at: string; read: boolean; why?: string}[]; listed: {zone: string; event: string | null; onset: string | null; ends: string | null; expires: string | null; sent: string | null; counts: boolean}[]}; boats: BoatCall[]}
 export type BuoyRow = {t: number} & Partial<Record<Key, number | null>>;
+/** An NWS message that names hours of the morning, as read afterwards. `until` is when a newer one took its place. */
+interface LaterAlert {zone: string; event: string | null; type: string | null; sent: string | null; onset: string | null; ends: string | null; expires: string | null; until: string | null; counts: boolean}
 interface Over {what: Key; value: number; at: string}
 export interface Score {outcome: 'right' | 'wrong' | 'not counted' | 'not scored'; over: Over[]}
 export interface OutcomeFile {schema_version: 1; date: string; read_at: string; readings: {'46011': [at: string, wind: number | null, gust: number | null][]; '46215': [at: string, sea: number | null][]};
-  missing_minutes: Record<Key, number>; complete: boolean; boats: Score[]}
+  missing_minutes: Record<Key, number>; complete: boolean; why?: string; alerts: {zones: {zone: string; read_at: string; read: boolean; why?: string}[]; listed: LaterAlert[]} | null; boats: Score[]}
 
 const known = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
 export const iso = (t: number): string => new Date(t * 1000).toISOString().slice(0, 19) + 'Z';
@@ -85,6 +87,23 @@ export function alertCounts(alert: unknown, start: number, end: number): boolean
   const onset = alertTime(a.onset), ends = alertTime(a.ends), over = ends === undefined ? alertTime(a.expires) : ends;
   return onset === null || over === null || (onset === undefined || onset <= end) && (over === undefined || over >= start);
 }
+const text = (v: unknown) => typeof v === 'string' && v ? v : null;
+const fields = (v: unknown) => (typeof v === 'object' && v || {}) as Record<string, unknown>;
+const zoneRow = (z: ZoneRead) => ({zone: z.zone, read_at: iso(z.read_at), read: Array.isArray(z.alerts), ...(z.failed ? {why: z.failed} : {})});
+/** The messages about the morning in NWS's archive, which holds every one of the last seven days, also those that were replaced or
+ * cancelled. One counts when it stood during the morning: sent by 1 pm, no cancellation, and not replaced by 6 am. NWS's
+ * `replacedAt` can name a much later message than the first that took its place, so the messages that refer to it are asked too. */
+function laterAlerts({zone, alerts}: ZoneRead, start: number, end: number): LaterAlert[] {
+  const all = (alerts ?? []).map(fields), sent = all.map(a => alertTime(a.sent));
+  return (alerts ?? []).flatMap((alert, i) => {
+    if (!alertCounts(alert, start, end)) return [];
+    const a = all[i]!, at = sent[i], id = text(a.id), next = sent.filter((_, j) => id !== null && Array.isArray(all[j]!.references) && (all[j]!.references as unknown[]).some(r => fields(r).identifier === id));
+    const ended = [alertTime(a.replacedAt), ...next].filter(known), until = ended.length ? Math.min(...ended) : null;
+    return [{zone, event: text(a.event), type: text(a.messageType), sent: text(a.sent), onset: text(a.onset), ends: text(a.ends), expires: text(a.expires), until: until === null ? null : iso(until), counts: a.messageType !== 'Cancel' && !(known(at) && at > end) && !(until !== null && until <= start)}];
+  });
+}
+/** What the second look at the alerts says about a morning: `unread` as long as a zone could not be read and no other has an advisory. */
+export const secondLook = ({alerts}: Pick<OutcomeFile, 'alerts'>): 'advised' | 'unread' | 'clear' => alerts?.listed.some(a => a.counts) ? 'advised' : alerts?.zones.some(z => !z.read) ? 'unread' : 'clear';
 const higher = (...values: (number | null | undefined)[]): number | null => { const have = values.filter(known).filter(n => n >= 0); return have.length ? Math.max(...have) : null; };
 
 /** The file of one evening. Throws when it is not that evening any more: a call is never written once its morning has begun. */
@@ -106,8 +125,7 @@ export function makeCall(date: string, now: number, models: ModelRead[], zones: 
   const used = forecast.filter(m => m.used), of = (key: Key, i: number) => higher(...used.map(m => m[key]?.[i]));
   const readings = hours.map((t, i): HourReading => { const wind = of('wind', i), gust = of('gust', i); return {t, wind, gust: gust === null ? null : higher(gust, wind), sea: of('sea', i), chop: null}; });
   const reads = ZONES.map(zone => zones.find(z => z.zone === zone) ?? {zone, read_at: now, alerts: null, failed: 'not read'});
-  const text = (v: unknown) => typeof v === 'string' && v ? v : null;
-  const listed = reads.flatMap(({zone, alerts}) => (alerts ?? []).map(alert => { const a = (typeof alert === 'object' && alert || {}) as Record<string, unknown>;
+  const listed = reads.flatMap(({zone, alerts}) => (alerts ?? []).map(alert => { const a = fields(alert);
     return {zone, event: text(a.event), onset: text(a.onset), ends: text(a.ends), expires: text(a.expires), sent: text(a.sent), counts: alertCounts(alert, start, end)}; }));
   const advised = listed.some(a => a.counts), alertsRead = reads.every(z => Array.isArray(z.alerts));
   const boats = BOATS.map((limits): BoatCall => {
@@ -116,12 +134,13 @@ export function makeCall(date: string, now: number, models: ModelRead[], zones: 
     return {...limits, said: advised ? 'no call: advisory' : !alertsRead ? 'could not check' : call.result ?? 'could not check', near: call.near === null ? null : iso(call.near), passing: call.passing === null ? null : iso(call.passing)};
   });
   return {schema_version: 1, date, written_at: iso(now), hours: hours.map(iso), forecast,
-    alerts: {zones: reads.map(z => ({zone: z.zone, read_at: iso(z.read_at), read: Array.isArray(z.alerts), ...(z.failed ? {why: z.failed} : {})})), listed}, boats};
+    alerts: {zones: reads.map(zoneRow), listed}, boats};
 }
 
 // ---- what the buoys read -----------------------------------------------------------
 
-/** One NDBC realtime file as rows in time order, in the units NDBC printed. Throws on a file it doesn't recognise. */
+/** One NDBC realtime file as rows in time order, in the units NDBC printed. Two rows with the same time that differ are no reading,
+ * whichever comes first. Throws on a file it doesn't recognise. */
 export function stationRows(text: string, station: '46011' | '46215'): BuoyRow[] {
   const lines = text.split('\n').map(line => line.trim().split(/\s+/)), head = lines[0] ?? [], units = lines[1] ?? [];
   const columns = KEYS.filter(k => BUOYS[k].station === station).map(k => ({k, i: head.indexOf(BUOYS[k].column)}));
@@ -131,7 +150,9 @@ export function stationRows(text: string, station: '46011' | '46215'): BuoyRow[]
     if (!/^\d{4}$/.test(cells[0]!) || cells.length !== head.length) continue;
     const t = Date.UTC(Number(cells[0]), Number(cells[1]) - 1, Number(cells[2]), Number(cells[3]), Number(cells[4])) / 1000;
     const value = (i: number) => { const n = Number(cells[i]); return cells[i] === 'MM' || !Number.isFinite(n) || n < 0 || n >= 99 ? null : n; };
-    if (known(t) && !rows.has(t)) rows.set(t, {t, ...Object.fromEntries(columns.map(({k, i}) => [k, value(i)]))});
+    if (!known(t)) continue;
+    const twin = rows.get(t);
+    rows.set(t, {t, ...Object.fromEntries(columns.map(({k, i}) => [k, twin && twin[k] !== value(i) ? null : value(i)]))});
   }
   if (!rows.size) throw Error('No readings in the NDBC file for ' + station);
   return [...rows.values()].sort((a, b) => a.t - b.t);
@@ -152,12 +173,14 @@ const highest = (rows: Over[], bar: (key: Key) => number, until: number): Over[]
 /** Was the call right? "Within" answers for the hours before the one it named, "above" for the whole morning, "close" for nothing. */
 export function scoreBoat(boat: BoatCall, rows: Over[]): Score {
   const {said} = boat, within = said === 'within' || said === 'within-until';
-  if (said === 'no call: advisory' || said === 'could not check') return {outcome: 'not scored', over: []};
+  if (uncalled(boat)) return {outcome: 'not scored', over: []};
   const over = highest(rows, k => boat[k] + (within ? ALLOWED[k] : 0), said === 'within-until' ? seconds(boat.near!) : Infinity);
   return {outcome: said === 'close' ? 'not counted' : (over.length > 0) === within ? 'wrong' : 'right', over};
 }
-/** The file of one afternoon, every reading from 6 am to 1 pm included. `call` is null when that evening left no call. */
-export function makeOutcome(date: string, now: number, buoys: {'46011': BuoyRow[]; '46215': BuoyRow[]}, call: CallFile | null): OutcomeFile {
+const uncalled = (boat: BoatCall) => boat.said === 'no call: advisory' || boat.said === 'could not check';
+/** The file of one afternoon, every reading from 6 am to 1 pm included. `call` is null when that evening left no call. `zones` holds
+ * the alerts as read again after the morning: an advisory that came overnight leaves the morning out, and so do alerts nobody could read. */
+export function makeOutcome(date: string, now: number, buoys: {'46011': BuoyRow[]; '46215': BuoyRow[]}, call: CallFile | null, zones: ZoneRead[]): OutcomeFile {
   const hours = morningHours(date), start = hours[0]!, end = hours.at(-1)!;
   if (now <= end) throw Error('The morning of ' + date + ' is not over');
   const during = (rows: BuoyRow[]) => rows.filter(r => r.t >= start && r.t <= end);
@@ -165,32 +188,40 @@ export function makeOutcome(date: string, now: number, buoys: {'46011': BuoyRow[
   const readings: OutcomeFile['readings'] = {'46011': wind.map(r => [iso(r.t), r.wind ?? null, r.gust ?? null]), '46215': sea.map(r => [iso(r.t), r.sea ?? null])};
   const missing_minutes = Object.fromEntries(KEYS.map(k => [k, missingMinutes((k === 'sea' ? sea : wind).filter(r => known(r[k])).map(r => r.t), start, end, BUOYS[k].every)])) as Record<Key, number>;
   const complete = KEYS.every(k => missing_minutes[k] <= MISSING_ALLOWED), rows = converted({readings});
-  return {schema_version: 1, date, read_at: iso(now), readings, missing_minutes, complete, boats: (call?.boats ?? []).map(boat => complete ? scoreBoat(boat, rows) : {outcome: 'not scored', over: []})};
+  // A morning without a single call has nothing to score, so its alerts don't matter any more.
+  const reads = ZONES.map(zone => zones.find(z => z.zone === zone) ?? {zone, read_at: now, alerts: null, failed: 'not read'});
+  const alerts = call && !call.boats.every(uncalled) ? {zones: reads.map(zoneRow), listed: reads.flatMap(z => laterAlerts(z, start, end))} : null, scored = complete && secondLook({alerts}) === 'clear';
+  const gone = Object.values(buoys).some(list => list.length && list[0]!.t > end);
+  return {schema_version: 1, date, read_at: iso(now), readings, missing_minutes, complete, ...(gone ? {why: 'read too late: the buoy file no longer reached back to this morning'} : {}), alerts,
+    boats: (call?.boats ?? []).map(boat => scored ? scoreBoat(boat, rows) : {outcome: 'not scored', over: []})};
 }
 
 // ---- the page's numbers ------------------------------------------------------------
 
-export type State = 'scored' | 'waiting' | 'missing' | 'advisory' | 'unchecked' | 'late';
-export interface Morning {date: string; state: State; written_at: string | null; read_at: string | null; advisories: string[]; highest: Record<Key, number | null> | null; missing_minutes: Record<Key, number> | null; boats: (BoatCall & Score)[]}
+/** `advised`: an advisory that came after the call. `unread`: the alerts could not be read again. */
+export type State = 'scored' | 'waiting' | 'missing' | 'advisory' | 'advised' | 'unchecked' | 'unread' | 'late';
+export interface Morning {date: string; state: State; written_at: string | null; read_at: string | null; advisories: string[]; highest: Record<Key, number | null> | null; missing_minutes: Record<Key, number> | null; why: string | null; boats: (BoatCall & Score)[]}
 export interface Summary {schema_version: 1; from: string; made_at: string; days: Record<State, number>;
   within: {calls: number; wrong: Record<Key, number>}; above: {calls: number; wrong: number}; close: {calls: number}; mornings: Morning[]}
 
-/** Everything the page shows, from the archive alone. Counts cover every morning since the first; `mornings` holds the last 30, newest first. */
+/** Everything the page shows, from the archive alone. Counts cover every morning since the first; `mornings` holds the last 30, newest
+ * first. A morning comes in when it is over, at 1 pm: a call for a morning still ahead would read like advice. */
 export function summarize(from: string, now: number, calls: CallFile[], outcomes: OutcomeFile[]): Summary {
   const callOf = new Map(calls.map(c => [c.date, c])), outcomeOf = new Map(outcomes.map(o => [o.date, o])), here = pacific(now);
   // A later start never hides a morning that is already in the archive.
-  const first = [from, ...callOf.keys(), ...outcomeOf.keys()].sort()[0]!, last = [here.hour >= FIRST_HOUR ? here.date : shift(here.date, -1), ...callOf.keys()].sort().at(-1)!;
+  const first = [from, ...callOf.keys(), ...outcomeOf.keys()].sort()[0]!, last = here.hour >= LAST_HOUR ? here.date : shift(here.date, -1);
   const mornings: Morning[] = [];
   for (let date = first; date <= last; date = shift(date, 1)) {
     const call = callOf.get(date), outcome = outcomeOf.get(date), rows = outcome ? converted(outcome) : [], top = (k: Key) => higher(...rows.filter(r => r.what === k).map(r => r.value));
-    const state: State = !call ? 'late' : call.boats.every(b => b.said === 'no call: advisory') ? 'advisory' : call.boats.every(b => b.said === 'could not check') ? 'unchecked' : !outcome ? 'waiting' : outcome.complete ? 'scored' : 'missing';
-    mornings.push({date, state, written_at: call?.written_at ?? null, read_at: outcome?.read_at ?? null, advisories: [...new Set((call?.alerts.listed ?? []).filter(a => a.counts).map(a => a.event ?? 'NWS alert'))],
-      highest: outcome ? {wind: top('wind'), gust: top('gust'), sea: top('sea')} : null, missing_minutes: outcome?.missing_minutes ?? null,
+    const look = outcome && secondLook(outcome);
+    const state: State = !call ? 'late' : call.boats.every(b => b.said === 'no call: advisory') ? 'advisory' : call.boats.every(b => b.said === 'could not check') ? 'unchecked' : !outcome ? 'waiting' : look === 'advised' ? 'advised' : !outcome.complete ? 'missing' : look === 'unread' ? 'unread' : 'scored';
+    mornings.push({date, state, written_at: call?.written_at ?? null, read_at: outcome?.read_at ?? null, advisories: [...new Set([...(call?.alerts.listed ?? []), ...(outcome?.alerts?.listed ?? [])].filter(a => a.counts).map(a => a.event ?? 'NWS alert'))],
+      highest: outcome ? {wind: top('wind'), gust: top('gust'), sea: top('sea')} : null, missing_minutes: outcome?.missing_minutes ?? null, why: outcome?.why ?? null,
       boats: (call?.boats ?? []).map((boat, i) => ({...boat, ...(outcome?.boats[i] ?? {outcome: 'not scored', over: []})}))});
   }
   const scored = mornings.filter(m => m.state === 'scored').flatMap(m => m.boats), within = scored.filter(b => b.said === 'within' || b.said === 'within-until'), above = scored.filter(b => b.said === 'above' || b.said === 'close-then-above');
   const wrong = (k: Key) => within.filter(b => b.over.some(o => o.what === k)).length, days = (state: State) => mornings.filter(m => m.state === state).length;
-  return {schema_version: 1, from: first, made_at: iso(now), days: {scored: days('scored'), waiting: days('waiting'), missing: days('missing'), advisory: days('advisory'), unchecked: days('unchecked'), late: days('late')},
+  return {schema_version: 1, from: first, made_at: iso(now), days: {scored: days('scored'), waiting: days('waiting'), missing: days('missing'), advisory: days('advisory'), advised: days('advised'), unchecked: days('unchecked'), unread: days('unread'), late: days('late')},
     within: {calls: within.length, wrong: {wind: wrong('wind'), gust: wrong('gust'), sea: wrong('sea')}}, above: {calls: above.length, wrong: above.filter(b => b.outcome === 'wrong').length},
     close: {calls: scored.filter(b => b.said === 'close').length}, mornings: mornings.slice(-30).reverse()};
 }

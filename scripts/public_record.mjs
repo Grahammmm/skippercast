@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Keep the public record (docs/public-record.md): from 6 pm to 6 am Pacific the call for the coming morning, from 3 pm what the buoys
-// read. Does whatever is due and not yet there, so a run that starts late, or twice, changes nothing that is written.
+// read and whether an advisory came after the call. Does whatever is due and not yet there, so a run that starts late, or twice,
+// changes nothing that is written. scripts/publish_public_record.mjs runs it for the job and publishes.
 //   node scripts/public_record.mjs --archive <folder> --from 2027-01-22
 // Writes only under <folder>: calls/<date>.json and outcomes/<date>.json once each, and summary.json, which is made from them.
 import {appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync} from 'node:fs';
@@ -8,12 +9,16 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {parseArgs} from 'node:util';
 import {answer} from '../server/model-api.js';
-import {MODELS, ZONES, iso, makeCall, makeOutcome, morningDue, morningHours, pacific, shift, stationRows, summarize} from '../server/public-record.ts';
+import {MODELS, ZONES, iso, makeCall, makeOutcome, morningDue, morningHours, pacific, secondLook, shift, stationRows, summarize} from '../server/public-record.ts';
 
 const TILES = 'https://raw.githubusercontent.com/Grahammmm/skippercast/forecasts';
-const ALERTS = 'https://api.weather.gov/alerts/active/zone/';
+const ALERTS = 'https://api.weather.gov/alerts/active/zone/', ALERT_ARCHIVE = 'https://api.weather.gov/alerts?zone=';
 const NDBC = 'https://www.ndbc.noaa.gov/data/realtime2/';
-const HOUR = 3600, NDBC_DAYS = 44; // NDBC keeps 45 days in these files
+const HOUR = 3600;
+// NWS's archive holds seven days and answers an older date with an empty list, not an error. Five leave room for the messages before the morning.
+const ALERT_DAYS = 5;
+/** No call is written in the last two minutes before 6 am: it still has to be pushed before the morning begins. */
+const TO_PUSH = 120;
 const AGENT = {'User-Agent': 'SkipperCast-public-record (+https://github.com/Grahammmm/skippercast)'};
 
 async function fetchBody(url) {
@@ -48,6 +53,18 @@ async function readZone(zone, get) {
   return feed.features.map(f => f?.properties ?? null);
 }
 
+/** Every message about a zone in the last seven days, also those that were replaced or cancelled. The list comes in pages. */
+async function readArchive(zone, get) {
+  const messages = [];
+  for (let url = ALERT_ARCHIVE + zone, page = 0; url; page++) {
+    const feed = await get(url), next = feed?.pagination?.next ?? null;
+    if (feed?.type !== 'FeatureCollection' || !Array.isArray(feed.features) || next !== null && !String(next).startsWith('https://api.weather.gov/alerts?') || page > 20) throw Error('NWS archive not recognized');
+    messages.push(...feed.features.map(f => f?.properties ?? null));
+    url = next;
+  }
+  return messages;
+}
+
 /** `now` gives unix seconds, `get` the body of an address (text for .txt, otherwise JSON). Returns whether the folder changed. */
 export async function run({archive, from, now = () => Date.now() / 1000, get = fetchBody, waits = [10, 30, 60], log = console.log}) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from ?? '') || shift(from, 0) !== from) throw Error('--from needs the first morning, as 2027-01-22');
@@ -63,19 +80,23 @@ export async function run({archive, from, now = () => Date.now() / 1000, get = f
     const models = await Promise.all(MODELS.map(m => patiently(() => readModel(m, get, now()), waits).catch(error => ({model: m.id, failed: reason(error)}))));
     const zones = await Promise.all(ZONES.map(zone => patiently(() => readZone(zone, get), waits).then(alerts => ({zone, read_at: now(), alerts}), error => ({zone, read_at: now(), alerts: null, failed: reason(error)}))));
     const written = now();
-    if (written >= morningHours(morning)[0]) log(`No call: late. The morning of ${morning} began while the sources were read.`);
+    if (written >= morningHours(morning)[0] - TO_PUSH) log(`No call: late. The morning of ${morning} begins before a call could be published.`);
     else { write('calls', makeCall(morning, written, models, zones)); changed = true; }
   }
 
   const calls = new Map(load('calls').map(c => [c.date, c])), today = pacific(now()).date, due = [];
-  for (let date = [from, shift(today, -NDBC_DAYS)].sort().at(-1); date <= today; date = shift(date, 1)) if (now() >= morningHours(date).at(-1) + 2 * HOUR && !existsSync(path('outcomes', date))) due.push(date);
+  // From the first morning on, however long ago: one the buoy files no longer reach back to is written as missing, not left waiting.
+  for (let date = [from, ...calls.keys()].sort()[0]; date <= today; date = shift(date, 1)) if (now() >= morningHours(date).at(-1) + 2 * HOUR && !existsSync(path('outcomes', date))) due.push(date);
   if (due.length) {
     try {
+      const recent = date => now() < morningHours(date)[0] + ALERT_DAYS * 24 * HOUR, unread = failed => ZONES.map(zone => ({zone, read_at: now(), alerts: null, failed}));
+      const zones = due.some(date => recent(date) && calls.has(date)) ? await Promise.all(ZONES.map(zone => patiently(() => readArchive(zone, get), waits).then(alerts => ({zone, read_at: now(), alerts}), error => ({zone, read_at: now(), alerts: null, failed: reason(error)})))) : unread('not needed');
       const [wind, sea] = await Promise.all(['46011', '46215'].map(id => patiently(async () => stationRows(await get(`${NDBC}${id}.txt`), id), waits)));
       for (const date of due) {
-        const file = makeOutcome(date, now(), {'46011': wind, '46215': sea}, calls.get(date) ?? null);
+        const file = makeOutcome(date, now(), {'46011': wind, '46215': sea}, calls.get(date) ?? null, recent(date) ? zones : unread(`${ALERT_DAYS} days have passed`));
         // Readings can arrive late, and this file is written once. A morning with a gap waits a day before it is called missing.
         if (!file.complete && now() < morningHours(date).at(-1) + 24 * HOUR) { log(`${date}: readings missing (${JSON.stringify(file.missing_minutes)} minutes); reading again until tomorrow.`); continue; }
+        if (secondLook(file) === 'unread' && recent(date)) { log(`::warning title=Public record::${date}: the alerts could not be read again; not scored until they are.`); continue; }
         write('outcomes', file); changed = true;
       }
     } catch (error) { log(`::warning title=Public record::The buoys could not be read (${reason(error)}). The next run tries again.`); }

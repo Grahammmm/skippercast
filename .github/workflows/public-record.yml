@@ -1,10 +1,11 @@
 name: Public record of evening calls
 
 # K-16: each evening the call for four boats, each afternoon what the buoys read (docs/public-record.md).
-# Publishes data/public-record/. Off until the repository variable PUBLIC_RECORD_FROM holds the first
-# morning, as 2027-01-22: its call is written the evening before. Empty the variable to stop.
+# Saves each file on the branch public-record, which keeps its history, and publishes a copy as
+# data/public-record/. Off until the repository variable PUBLIC_RECORD_FROM holds the first morning, as
+# 2027-01-22: its call is written the evening before. Empty the variable to stop.
 # Times are Pacific, so nothing moves when the clocks change. GitHub starts schedules late, so the
-# hourly freshness check also starts this run (feed-freshness.yml). A run with nothing due writes nothing.
+# hourly freshness check also starts this run (feed-freshness.yml). A run with nothing due only checks the copy.
 on:
   schedule:
     - cron: "5,35 18-20 * * *"
@@ -25,46 +26,32 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      contents: write  # pushes the data branch
-    env:
-      FROM: ${{ vars.PUBLIC_RECORD_FROM }}
+      contents: write  # pushes the public-record and data branches
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The call comes from the site's own hour rule and forecast sampler, which run on Node.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
-      - name: Load the published data branch
-        run: bash scripts/publish_branch_snapshot.sh --load data var/published
-      - name: Write what is due
-        id: record
-        run: node scripts/public_record.mjs --archive var/published/public-record --from "$FROM"
+      # Stops here, with nothing published, when a saved call is missing or was changed.
+      - name: Write what is due and save it
+        id: save
+        env:
+          FROM: ${{ vars.PUBLIC_RECORD_FROM }}
+        run: node scripts/publish_public_record.mjs save --from "$FROM"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: steps.record.outputs.changed == 'true'
+        if: steps.save.outputs.calls != '0'
         with:
           python-version: "3.13"
           cache: pip
           cache-dependency-path: requirements-publish.txt
       - name: Install the R2 publisher
-        if: steps.record.outputs.changed == 'true'
+        if: steps.save.outputs.calls != '0'
         run: python -m pip install -r requirements-publish.txt
-      - name: Publish to the data branch
-        if: steps.record.outputs.changed == 'true'
+      # On every run, not only after a change: the site reads R2, and a copy that failed is made good by the next run.
+      - name: Copy it to the data branch and R2
+        if: steps.save.outputs.calls != '0'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.R2_PUBLISH_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          # Other jobs publish the same branch with a lease. On a lost race, reload their commit and write again what is
-          # still due: after 6 am the script refuses, so a call can't be published for a morning that has begun.
-          for attempt in 1 2 3; do
-            python scripts/withhold_catch.py var/published && \
-            python scripts/data_branch_census.py var/published || exit 1
-            if bash scripts/publish_branch_snapshot.sh data var/published "Public record of evening calls"; then
-              bash scripts/publish_branch_r2.sh var/published data
-              exit 0
-            fi
-            sleep $((attempt * 20))
-            bash scripts/publish_branch_snapshot.sh --load data var/published
-            node scripts/public_record.mjs --archive var/published/public-record --from "$FROM"
-          done
-          exit 1
+        run: node scripts/publish_public_record.mjs copy

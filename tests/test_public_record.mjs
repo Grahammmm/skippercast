@@ -2,13 +2,15 @@
 // tests/fixtures/hour-rule/replay.json go through the archive and must give the hour rule's own counts and the same wrong calls.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {advisoryApplies, windowInstants} from '../server/alert-policy.ts';
 import {BOATS, BUOYS, MODELS, ZONES, alertCounts, iso, makeCall, makeOutcome, morningDue, morningHours, pacific, pacificHour, scoreBoat, shift, stationRows, summarize} from '../server/public-record.ts';
 import {recordContent, recordHtml, saidWords} from '../server/public-record-page.ts';
 import {run} from '../scripts/public_record.mjs';
+import {copy, save} from '../scripts/publish_public_record.mjs';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const MORNINGS = JSON.parse(read('./fixtures/hour-rule/replay.json')), KEYS = ['wind', 'gust', 'sea'], ZONE = 'America/Los_Angeles', HOUR = 3600;
@@ -31,7 +33,7 @@ function buoys(date, {wind = 5, gust = 6, sea = 2, set = [], drop = () => false}
   for (const list of Object.values(out)) list.sort((a, b) => a.t - b.t);
   return out;
 }
-const outcome = (file, options) => makeOutcome(file.date, morningHours(file.date).at(-1) + 2 * HOUR, buoys(file.date, options), file);
+const outcome = (file, options, zones = NO_ALERTS) => makeOutcome(file.date, morningHours(file.date).at(-1) + 2 * HOUR, buoys(file.date, options), file, zones);
 /** NDBC's own text for a list of rows, newest first, as the realtime files are. */
 function ndbc(rows, columns) {
   const head = '#YY MM DD hh mm WDIR WSPD GST WVHT DPD', units = '#yr mo dy hr mn degT m/s m/s m sec';
@@ -47,7 +49,7 @@ test('the archive of 120 real mornings gives the hour rule’s counts and the sa
   for (const {date, noaa, ecmwf} of MORNINGS) {
     const file = makeCall(date, evening(date), reads(date, noaa, ecmwf), NO_ALERTS);
     writeFileSync(join(dir, 'calls', date + '.json'), JSON.stringify(file));
-    writeFileSync(join(dir, 'outcomes', date + '.json'), JSON.stringify(makeOutcome(date, morningHours(date).at(-1) + 2 * HOUR, {46011: wind, 46215: sea}, file)));
+    writeFileSync(join(dir, 'outcomes', date + '.json'), JSON.stringify(makeOutcome(date, morningHours(date).at(-1) + 2 * HOUR, {46011: wind, 46215: sea}, file, NO_ALERTS)));
   }
   const load = kind => readdirSync(join(dir, kind)).sort().map(name => JSON.parse(readFileSync(join(dir, kind, name), 'utf8'))), calls = load('calls'), outcomes = load('outcomes');
   const count = {};
@@ -69,7 +71,7 @@ test('the archive of 120 real mornings gives the hour rule’s counts and the sa
   assert.deepEqual({wind: wrong.wind, gust: wrong.gust, sea: wrong.sea}, {wind: 6, gust: 2, sea: 0}, 'the wrong calls the replay names');
   // April 12 lacks 70 minutes at 46011, so its four boats are in no count.
   assert.deepEqual(outcomes.filter(o => !o.complete).map(o => [o.date, o.missing_minutes]), [['2026-04-12', {wind: 70, gust: 70, sea: 0}]]);
-  assert.deepEqual(s.days, {scored: 119, waiting: 0, missing: 1, advisory: 0, unchecked: 0, late: 0});
+  assert.deepEqual(s.days, {scored: 119, waiting: 0, missing: 1, advisory: 0, advised: 0, unchecked: 0, unread: 0, late: 0});
   assert.equal(s.within.calls + s.above.calls + s.close.calls, 119 * 4);
   assert.equal(s.mornings.length, 30);
 });
@@ -86,7 +88,7 @@ test('one hour of missing readings is allowed, 61 minutes are not', () => {
   assert.equal(outcome(file, {drop: m => m > 340}).complete, false);
   assert.equal(outcome(file, {drop: () => true}).missing_minutes.sea, 390);
   const rows = buoys(file.date); for (const r of rows[46011].slice(10, 18)) r.gust = null;
-  const gustless = makeOutcome(file.date, pacificHour(file.date, 15), rows, file);
+  const gustless = makeOutcome(file.date, pacificHour(file.date, 15), rows, file, NO_ALERTS);
   assert.deepEqual([gustless.missing_minutes, gustless.complete], [{wind: 0, gust: 80, sea: 0}, false]);
   assert.equal(summarize(file.date, pacificHour(file.date, 15), [file], [late]).days.missing, 1);
 });
@@ -147,7 +149,7 @@ test('what could not be read is never guessed', () => {
   const night = makeCall(date, now + 5 * HOUR, fine.map((m, i) => i ? m : {...m, ready: now + 3 * HOUR}), NO_ALERTS);
   assert.deepEqual([said(night)[0], night.forecast[0].used, night.forecast[0].why], ['could not check', false, 'newer than the evening forecast']);
   assert.equal(said(makeCall(date, now + 5 * HOUR, fine, NO_ALERTS))[0], 'within', 'a late run that still finds the evening forecast');
-  assert.equal(summarize(date, now, [call(date, flat(5), [])], []).days.unchecked, 1);
+  assert.equal(summarize(date, pacificHour(date, 15), [call(date, flat(5), [])], []).days.unchecked, 1);
 });
 
 test('a call is refused from 6 am on, and that day reads late', () => {
@@ -155,7 +157,8 @@ test('a call is refused from 6 am on, and that day reads late', () => {
   assert.throws(() => call('2027-01-25', flat(5), NO_ALERTS, start), /No call: late/);
   assert.throws(() => call('2027-01-25', flat(5), NO_ALERTS, evening('2027-01-25') - HOUR), /Too early/);
   assert.equal(said(call('2027-01-25', flat(5), NO_ALERTS, start - 1))[0], 'within');
-  const s = summarize('2027-01-24', start + HOUR, [call('2027-01-24', flat(5))], []);
+  assert.deepEqual(summarize('2027-01-24', start + HOUR, [call('2027-01-24', flat(5))], []).mornings.map(m => m.date), ['2027-01-24'], 'a morning comes in when it is over');
+  const s = summarize('2027-01-24', pacificHour('2027-01-25', 13), [call('2027-01-24', flat(5))], []);
   assert.deepEqual(s.mornings.map(m => [m.date, m.state]), [['2027-01-25', 'late'], ['2027-01-24', 'waiting']]);
   assert.match(recordContent(s), /No call: late\./);
   // A start date moved later can't take a bad morning out.
@@ -177,6 +180,8 @@ function sources(world) {
   return async url => {
     world.asked = (world.asked ?? 0) + 1;
     if (world.down?.test(url)) throw Error('HTTP 503');
+    // The archive of all messages comes in pages. What the test put there stands on the second one.
+    if (url.includes('api.weather.gov/alerts?')) return {type: 'FeatureCollection', features: (url.includes('cursor') ? world.archive ?? [] : [{id: 'old', event: 'Marine Weather Statement'}]).map(properties => ({properties})), pagination: url.includes('cursor') ? null : {next: url + '&cursor=x'}};
     if (url.includes('api.weather.gov')) return {type: 'FeatureCollection', features: (world.alerts ?? []).map(properties => ({properties}))};
     if (url.endsWith('46011.txt')) return ndbc(world.rows[46011], ['wind', 'gust']);
     if (url.endsWith('46215.txt')) return ndbc(world.rows[46215], ['sea']);
@@ -197,6 +202,7 @@ test('an evening and the next afternoon, and nothing twice', async t => {
   world.now = evening('2027-01-22');
   assert.equal(await go(), true);
   const first = file('calls/2027-01-22.json'), saved = JSON.parse(first);
+  assert.deepEqual(JSON.parse(file('summary.json')).mornings, [], 'the call is saved, and not on the page before its morning is over');
   assert.deepEqual([said(saved), saved.written_at, saved.forecast.map(m => m.used)], [Array(4).fill('within'), iso(world.now), Array(4).fill(true)]);
   assert.deepEqual([saved.forecast[0].wind[0], saved.forecast[2].sea[0]], [3.9, 1.64], 'knots and feet, as the site samples them');
   world.now += HOUR; world.wind = 20; world.asked = 0;
@@ -222,6 +228,7 @@ test('before the first evening, on a late start and on a failed source', async t
   const saved = JSON.parse(file('calls/2027-01-23.json'));
   assert.deepEqual([said(saved)[0], saved.alerts.zones.map(z => z.read), saved.alerts.zones[1].why], ['could not check', [true, false], 'HTTP 503']);
   assert.equal(JSON.parse(file('summary.json')).mornings.find(m => m.date === '2027-01-22').state, 'late');
+  assert.equal(has('outcomes/2027-01-22.json'), true);
   world.now = evening('2027-01-24'); world.down = undefined; world.torn = true; await go();
   assert.equal(said(JSON.parse(file('calls/2027-01-24.json')))[0], 'could not check', 'a manifest and a tile from different runs');
   await assert.rejects(go('January 22'), /first morning/);
@@ -250,6 +257,157 @@ test('an unfamiliar buoy file is refused, and MM is no reading', () => {
   assert.deepEqual(stationRows(text.replace(' 7 ', ' 99.0 '), '46011')[0].wind, null);
 });
 
+test('an advisory that came after the call leaves the morning out, shown with what we said', () => {
+  const date = '2027-01-25', start = morningHours(date)[0], end = morningHours(date).at(-1), file = call(date, flat(5));
+  const small = {id: 'a', event: 'Small Craft Advisory', messageType: 'Alert', sent: iso(start - 4 * HOUR), onset: iso(start + HOUR), ends: iso(end + HOUR), expires: iso(end), references: []};
+  const newer = (at, more = {}) => ({...small, id: 'b', messageType: 'Update', sent: iso(at), references: [{identifier: 'a'}], ...more});
+  const with_ = (...alerts) => outcome(file, {wind: 30}, [{zone: 'PZZ645', read_at: end + HOUR, alerts: []}, {zone: 'PZZ670', read_at: end + HOUR, alerts}]), counts = (...alerts) => with_(...alerts).alerts.listed.map(a => a.counts);
+  const result = with_(small), s = summarize(date, pacificHour(date, 15), [file], [result]);
+  assert.deepEqual([said(file)[0], result.complete, result.boats.map(b => b.outcome)], ['within', true, Array(4).fill('not scored')]);
+  assert.deepEqual([s.days.advised, s.days.scored, s.within.calls, s.within.wrong.wind, s.mornings[0].advisories], [1, 0, 0, 0, ['Small Craft Advisory']]);
+  assert.match(recordContent(s), /An advisory came after our call\. The National Weather Service posted Small Craft Advisory\. Not scored\.[\s\S]*Within all trip<\/td><td>Not scored/);
+  assert.match(recordContent(s), /Mornings not scored: 1 with an advisory that came after our call\./);
+  // It has to have stood during the morning: not one that was cancelled or moved to the afternoon before 6 am, nor one sent after 1 pm.
+  assert.deepEqual(counts(small, newer(start - HOUR, {messageType: 'Cancel'})), [false, false]);
+  assert.deepEqual(counts(small, newer(start - HOUR, {onset: iso(end + HOUR), ends: iso(end + 5 * HOUR)})), [false]);
+  assert.deepEqual(counts({...small, replacedAt: iso(start - HOUR)}), [false]);
+  assert.deepEqual(counts({...small, sent: iso(end + 60)}), [false]);
+  assert.deepEqual([counts(small, newer(start + 2 * HOUR, {messageType: 'Cancel'})), counts({...small, sent: iso(end - 60), onset: iso(end - 60)}), counts(null), counts({...small, event: 'Marine Weather Statement'})], [[true, false], [true], [true], []]);
+  // `replacedAt` names the last message of a chain, the reference the next one.
+  assert.deepEqual(counts({...small, replacedAt: iso(end)}, newer(start - HOUR, {messageType: 'Cancel'})), [false, false]);
+  // With one zone unread nobody knows. An advisory in the other one still settles it.
+  const half = alerts => outcome(file, {}, [{zone: 'PZZ670', read_at: end + HOUR, alerts}]);
+  assert.deepEqual([half([]), half([small])].map(o => summarize(date, pacificHour(date, 15), [file], [o]).mornings[0].state), ['unread', 'advised']);
+  assert.equal(half([]).boats[0].outcome, 'not scored');
+});
+
+test('alerts that can’t be read again hold the morning back, then it reads not scored', async t => {
+  const world = {now: evening('2027-01-22'), rows: buoys('2027-01-22')}, {go, file, has} = start(t, world);
+  await go(); world.now = pacificHour('2027-01-22', 15); world.down = /weather\.gov\/alerts\?/; await go();
+  assert.equal(has('outcomes/2027-01-22.json'), false);
+  assert.deepEqual(JSON.parse(file('summary.json')).mornings.map(m => m.state), ['waiting']);
+  // Back within five days: read, and the overnight advisory counts.
+  const other = start(t, world), night = {id: 'a', event: 'Gale Warning', messageType: 'Alert', sent: '2027-01-22T06:00:00Z', onset: '2027-01-22T17:00:00Z', ends: '2027-01-23T05:00:00Z'};
+  world.down = undefined; world.now = evening('2027-01-22'); await other.go(); world.now = pacificHour('2027-01-25', 15); world.archive = [night]; await other.go('2027-01-22');
+  assert.deepEqual([JSON.parse(other.file('outcomes/2027-01-22.json')).alerts.listed[0].counts, JSON.parse(other.file('summary.json')).days.advised], [true, 1]);
+  // Later NWS answers with an empty list. That is not "no advisory".
+  world.archive = []; world.now = pacificHour('2027-01-27', 6); await go();
+  const late = JSON.parse(file('outcomes/2027-01-22.json')), s = JSON.parse(file('summary.json'));
+  assert.deepEqual([late.alerts.zones.map(z => [z.read, z.why]), late.boats[0].outcome, s.days.unread, s.days.scored], [Array(2).fill([false, '5 days have passed']), 'not scored', 1, 0]);
+  assert.match(recordContent(s), /The weather alerts for this morning could not be read again afterwards\. Not scored\./);
+});
+
+test('two buoy rows with the same time that differ are no reading, whichever comes first', () => {
+  const rows = [{t: 1800000000, wind: 7, gust: 9}, {t: 1800000600, wind: 7, gust: 9}], text = ndbc(rows, ['wind', 'gust']), lines = text.trimEnd().split('\n'), row = lines[2], higher = row.replace(' 7 ', ' 12 ');
+  assert.notEqual(row, higher);
+  const wind = (...more) => { const list = stationRows([...lines.slice(0, 2), ...more, lines[3]].join('\n'), '46011'); return [list.length, list.at(-1).wind, list.at(-1).gust]; };
+  assert.deepEqual([wind(row, higher), wind(higher, row), wind(row, higher, row)], Array(3).fill([2, null, 9]));
+  assert.deepEqual(wind(row, row), [2, 7, 9], 'the same row twice is one reading');
+  // Seven such pairs in a row are more than an hour without a reading.
+  const date = '2027-01-25', good = buoys(date), mixed = ndbc(good[46011].flatMap((r, i) => i > 5 && i < 13 ? [r, {...r, wind: r.wind + 9}] : [r]), ['wind', 'gust']);
+  assert.deepEqual(makeOutcome(date, pacificHour(date, 15), {...good, 46011: stationRows(mixed, '46011')}, call(date, flat(5)), NO_ALERTS).missing_minutes, {wind: 70, gust: 0, sea: 0});
+});
+
+test('after an outage longer than the buoy files reach back, the morning reads missing with its reason', async t => {
+  const world = {now: evening('2027-01-22'), rows: buoys('2027-01-22')}, {go, file} = start(t, world);
+  await go(); world.now = pacificHour('2027-03-20', 15); world.rows = buoys('2027-03-20'); await go();
+  const lost = JSON.parse(file('outcomes/2027-01-22.json')), s = JSON.parse(file('summary.json'));
+  assert.deepEqual([lost.complete, lost.why, lost.readings['46011'].length], [false, 'read too late: the buoy file no longer reached back to this morning', 0]);
+  assert.deepEqual([s.days.missing, s.days.waiting, s.days.scored], [1, 0, 0]);
+  const page = recordContent(summarize('2027-01-22', pacificHour('2027-01-22', 15), [JSON.parse(file('calls/2027-01-22.json'))], [lost]));
+  assert.match(page, /Buoy readings missing\. We read the buoys too late/); assert.match(page, /Mornings not scored: 1 with buoy readings missing\./);
+});
+
+// ---- publishing, on a throwaway repository -----------------------------------------
+
+process.env.GIT_CONFIG_GLOBAL = '/dev/null'; process.env.GIT_CONFIG_NOSYSTEM = '1';
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']}).trim();
+/** An origin and a shallow checkout of it, as the job has. `world.r2` is what the site reads: the commit it was last given, unless `world.r2down`. */
+function job(t, world) {
+  const dir = folder(t), origin = join(dir, 'origin.git'), seed = join(dir, 'seed'), root = join(dir, 'checkout');
+  git(dir, 'init', '-q', '--bare', '-b', 'main', origin); git(dir, 'init', '-q', '-b', 'main', seed); mkdirSync(join(seed, 'scripts'));
+  copyFileSync(new URL('../scripts/publish_branch_snapshot.sh', import.meta.url), join(seed, 'scripts/publish_branch_snapshot.sh'));
+  git(seed, 'add', '-A'); git(seed, 'commit', '-qm', 'one'); git(seed, 'push', '-q', 'file://' + origin, 'main');
+  git(dir, 'clone', '-q', '--depth', '1', 'file://' + origin, root);
+  const sh = (command, ...args) => {
+    if (command === 'python') return;
+    if (!args[0].endsWith('publish_branch_r2.sh')) { if (args[1] === 'data') world.beforeCopy?.(); return execFileSync(command, args, {cwd: root, stdio: 'pipe'}); }
+    if (world.r2down) throw Error('R2 upload failed');
+    world.r2 = git(join(root, 'var/published'), 'rev-parse', 'HEAD');
+  };
+  const go = async () => { const calls = await save({root, from: '2027-01-22', now: () => world.now, sh, wait: async () => {}, waits: [], get: sources(world), log: line => world.onLog?.(line)}); if (calls) await copy({root, sh, wait: async () => {}}); return calls; };
+  const files = branch => git(origin, 'ls-tree', '-r', '--name-only', branch).split('\n'), heads = () => git(origin, 'for-each-ref', '--format=%(refname) %(objectname)');
+  /** Somebody else's commit: `change` gets the files of the branch. */
+  const meddle = (branch, change, ...push) => { const other = mkdtempSync(join(dir, 'other-')); git(other, 'clone', '-q', '-b', branch, 'file://' + origin, '.'); change(other); git(other, 'add', '-A'); git(other, 'commit', '-qm', 'meddle', '--allow-empty'); git(other, 'push', '-q', ...push, 'origin', 'HEAD:' + branch); };
+  return {go, origin, files, heads, meddle};
+}
+
+test('a call whose push slips past 6 am is not published; the outcome beside it is', async t => {
+  const world = {now: evening('2027-01-22'), rows: buoys('2027-01-22')}, {go, origin, files} = job(t, world);
+  await go();
+  world.now = pacificHour('2027-01-23', 6) - 600;
+  let written = 0; world.onLog = line => { if (/^Wrote calls/.test(line)) { written++; world.now = pacificHour('2027-01-23', 6) + 5; } };
+  await go();
+  assert.equal(written, 1, 'the call was written at 5:50');
+  for (const [branch, at] of [['public-record', ''], ['data', 'public-record/']]) assert.deepEqual(files(branch), ['calls/2027-01-22.json', 'outcomes/2027-01-22.json', 'summary.json'].map(name => at + name), branch);
+  assert.ok(!git(origin, 'log', '--format=%s', '--name-only', 'public-record').includes('calls/2027-01-23'), 'not in the history either');
+  world.now = pacificHour('2027-01-23', 15); world.rows = buoys('2027-01-23'); await go();
+  assert.equal(JSON.parse(git(origin, 'show', 'public-record:summary.json')).days.late, 1);
+  // One that is already on the branch stays, also when the copy comes after 6 am.
+  const other = {now: pacificHour('2027-01-22', 6) - 600, rows: buoys('2027-01-22')}, second = job(t, other);
+  other.beforeCopy = () => { other.now = pacificHour('2027-01-22', 6) + 60; };
+  await second.go();
+  assert.ok(second.files('data').includes('public-record/calls/2027-01-22.json'));
+});
+
+test('a saved call that was changed or removed stops the run, and nothing is published', async t => {
+  const world = {now: evening('2027-01-22'), rows: buoys('2027-01-22')}, {go, origin, files, heads, meddle} = job(t, world), name = 'calls/2027-01-22.json';
+  await go(); world.now = evening('2027-01-23'); await go();
+  const good = git(origin, 'show', 'public-record:' + name) + '\n', head = git(origin, 'rev-parse', 'public-record');
+  world.now = evening('2027-01-24');
+  const refused = async words => { const before = heads(); await assert.rejects(go(), words); assert.equal(heads(), before, 'nothing was pushed'); };
+  const put = (dir, file, body) => writeFileSync(join(dir, file), body);
+  // On the record itself: changed, then removed. Both stay in its history, and restoring the file is the repair.
+  meddle('public-record', dir => put(dir, name, good.replaceAll('"within"', '"above"'))); await refused(/nothing is published: calls\/2027-01-22\.json was changed after it was saved/);
+  meddle('public-record', dir => rmSync(join(dir, name))); await refused(/calls\/2027-01-22\.json is gone/);
+  meddle('public-record', dir => put(dir, name, good));
+  // On the copy alone.
+  meddle('data', dir => put(dir, 'public-record/' + name, good.replaceAll('"within"', '"above"'))); await refused(/calls\/2027-01-22\.json differs on the data branch/);
+  meddle('data', dir => put(dir, 'public-record/' + name, good));
+  assert.equal(await go(), 3, 'once restored, the record goes on');
+  // Another writer saves a call for the same morning first: that one stays, and ours is not pushed over it.
+  const race = {now: evening('2027-01-22'), rows: buoys('2027-01-22')}, third = job(t, race); await third.go();
+  race.now = evening('2027-01-23'); race.onLog = line => { if (/^Wrote calls/.test(line)) { race.onLog = undefined; third.meddle('public-record', dir => put(dir, 'calls/2027-01-23.json', good.replaceAll('2027-01-22', '2027-01-23').replaceAll('"within"', '"above"'))); } };
+  await third.go();
+  assert.deepEqual([said(JSON.parse(git(third.origin, 'show', 'public-record:calls/2027-01-23.json')))[0], git(third.origin, 'log', '--format=%s', '-1', 'public-record~1')], ['above', 'meddle']);
+  // The record set back to an older commit: its own history looks whole, the copy gives it away. The other way round is repaired.
+  meddle('public-record', dir => git(dir, 'reset', '-q', '--hard', head), '--force'); await refused(/calls\/2027-01-24\.json is on the data branch and not in the record/);
+  const second = {now: evening('2027-01-22'), rows: buoys('2027-01-22')}, again = job(t, second);
+  await again.go(); const old = git(again.origin, 'rev-parse', 'data'); second.now = evening('2027-01-23'); await again.go();
+  git(again.origin, 'update-ref', 'refs/heads/data', old); await again.go();
+  assert.ok(again.files('data').includes('public-record/calls/2027-01-23.json'));
+  assert.ok(files('data').includes('public-record/' + name));
+});
+
+test('when the copy for the site fails, the next run makes it good with nothing new to write', async t => {
+  const world = {now: evening('2027-01-22'), rows: buoys('2027-01-22'), r2down: true}, {go, origin, files, meddle} = job(t, world);
+  await assert.rejects(go(), /R2 upload failed/);
+  assert.equal(world.r2, undefined);
+  const saved = git(origin, 'rev-parse', 'public-record');
+  world.r2down = false; world.now += HOUR; await go();
+  assert.deepEqual([world.r2, git(origin, 'rev-parse', 'public-record')], [git(origin, 'rev-parse', 'data'), saved]);
+  // Another job publishes the data branch in between: its file and ours both stay.
+  let once = true; world.now = evening('2027-01-23');
+  world.beforeCopy = () => { if (once) { once = false; meddle('data', dir => writeFileSync(join(dir, 'latest.json'), '{}')); } };
+  await go();
+  assert.deepEqual(files('data').filter(name => !name.includes('outcomes')), ['latest.json', 'public-record/calls/2027-01-22.json', 'public-record/calls/2027-01-23.json', 'public-record/summary.json']);
+});
+
+test('before the first evening nothing is published at all', async t => {
+  const world = {now: evening('2027-01-22') - 3 * 24 * HOUR, rows: buoys('2027-01-22')}, {go, heads} = job(t, world), before = heads();
+  assert.deepEqual([await go(), heads()], [0, before]);
+});
+
 // ---- the page ----------------------------------------------------------------------
 
 const days = n => Array.from({length: n}, (_, i) => shift('2027-01-22', i));
@@ -269,12 +427,20 @@ test('no percentage before 30 mornings', () => {
 
 test('the page says where its numbers come from and nothing it may not say', () => {
   const html = recordHtml(record(12), read('../dist/coast-readable.html'), 'https://skippercast.com');
-  for (const words of ['not at anyone’s launch', '46011', '46215', '1.093', 'Copyright © 2027 European Centre for Medium-Range Weather Forecasts', 'creativecommons.org/licenses/by/4.0', 'does not accept any liability', 'docs/public-record.md', 'data/public-record', 'content="noindex"']) assert.ok(html.includes(words), words);
+  for (const words of ['not at anyone’s launch', '46011', '46215', '1.093', 'Copyright © 2027 European Centre for Medium-Range Weather Forecasts', 'creativecommons.org/licenses/by/4.0', 'does not accept any liability', 'docs/public-record.md', 'commits/public-record', 'content="noindex"']) assert.ok(html.includes(words), words);
   const words = recordContent(record(12)).replace(/<[^>]*>/g, ' ');
   assert.doesNotMatch(words, /\b(safe|safely|safety|reliable|proven|accurate|trusted|guarantee|clear|price|free|member|subscribe|sign up|\$)\b/i);
   assert.equal(recordHtml(record(1), '<main></main>', 'https://skippercast.com'), null);
   assert.deepEqual([{said: 'within', near: null, passing: null}, {said: 'within-until', near: iso(pacificHour('2027-01-22', 11)), passing: iso(pacificHour('2027-01-22', 13))}, {said: 'within-until', near: iso(pacificHour('2027-01-22', 11)), passing: iso(pacificHour('2027-01-22', 11))}, {said: 'close', near: iso(pacificHour('2027-01-22', 7)), passing: null}].map(saidWords),
     ['Within all trip', 'Within until 11 am, above from 1 pm', 'Within until 11 am, then above', 'Close from 7 am']);
+});
+
+test('the boats are called invented first, and a call shows only once its morning is over', () => {
+  const calls = ['2027-01-22', '2027-01-23'].map(date => call(date, flat(5))), at = now => summarize('2027-01-22', now, calls, [outcome(calls[0])]);
+  assert.match(recordContent(at(evening('2027-01-23'))), /^<h1>[^<]*<\/h1>\n<p>The four boats on this page are invented\. /);
+  assert.deepEqual([evening('2027-01-23'), pacificHour('2027-01-23', 13) - 1, pacificHour('2027-01-23', 13)].map(now => at(now).mornings.map(m => m.date)), [['2027-01-22'], ['2027-01-22'], ['2027-01-23', '2027-01-22']]);
+  assert.doesNotMatch(recordContent(at(evening('2027-01-23'))), /Jan 23/);
+  assert.match(recordContent(at(evening('2027-01-23'))), /It shows here once that morning is over\./);
 });
 
 test('/record answers 404 until the first call is published, then the page', async () => {
@@ -294,6 +460,10 @@ test('the job is off without its variable and keeps Pacific time', () => {
   const job = read('../.github/workflows/public-record.yml'), hourly = read('../.github/workflows/feed-freshness.yml');
   assert.match(job, /if: github\.ref == 'refs\/heads\/main' && vars\.PUBLIC_RECORD_FROM != ''/);
   assert.equal(job.match(/- cron:/g).length, job.match(/timezone: America\/Los_Angeles/g).length);
+  assert.match(job, /publish_public_record\.mjs save --from "\$FROM"/);
+  // The copy runs on every run that has a call, not only after a change, and only it holds the R2 key.
+  assert.match(job, /Copy it to the data branch and R2\n\s+if: steps\.save\.outputs\.calls != '0'\n[\s\S]*publish_public_record\.mjs copy/); assert.doesNotMatch(job, /outputs\.changed/);
+  assert.equal(job.slice(0, job.indexOf('Copy it to')).includes('secrets.'), false);
   assert.match(hourly, /if: always\(\) && vars\.PUBLIC_RECORD_FROM != ''[\s\S]{0,300}gh workflow run public-record\.yml --ref main/);
   assert.deepEqual([MODELS.length, BOATS.map(b => Object.values(b).join('/'))], [4, ['10/15/5', '12/18/6', '15/20/8', '18/25/8']]);
   assert.equal(scoreBoat({...BOATS[0], said: 'could not check', near: null, passing: null}, []).outcome, 'not scored');
