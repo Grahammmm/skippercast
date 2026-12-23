@@ -1,5 +1,5 @@
 // General charter pages keep the visitor's own outing in the address and
-// offer a plain link to share. They name no boat and store nothing.
+// share only a plain link to the guide. They name no boat and store nothing.
 const share=document.getElementById('share'),status=document.getElementById('status');
 const folder=new URL('.',location.href).pathname;
 const links=[...document.querySelectorAll('a[href]')].filter(a=>a.origin===location.origin).map(a=>[a,a.getAttribute('href')]);
@@ -14,11 +14,30 @@ function tidy(){
     history.replaceState(history.state,'',location.pathname+location.search+(rest.length?'#'+rest.join('&'):''));
 }
 
+// A departure is shared from Trip, never from here. Point there only while the
+// one in this address is still to come, at this port and for a fish it has.
+// Trip accepts seven days on the California calendar.
+const invite=document.getElementById('trip');
+const pacific=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hourCycle:'h23'});
+let trip;
+function offerTrip(){
+  if(!invite)return;
+  const [,port,when='',fish]=trip||[],[mode,day,hour]=when.split(':');
+  const now=Object.fromEntries(pacific.formatToParts(new Date()).map(p=>[p.type,p.value]));
+  const today=Date.parse([now.year,now.month,now.day].join('-'));
+  const ahead=Array.from({length:7},(_,i)=>new Date(today+i*864e5).toISOString().slice(0,10)).indexOf(day);
+  const open=port===invite.dataset.port && invite.dataset.targets.split(' ').includes(fish) && (ahead>0 || ahead===0 && +hour>+now.hour);
+  if(open)document.getElementById('trip-when').textContent=[
+    new Date(day).toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'}),
+    (hour%12||12)+(hour<12?' am':' pm')+' PT',mode].join(' · ');
+  invite.hidden=!open;
+}
+
 // Each link returns to its original address before a new outing applies.
 function openLink(){
   tidy();
   const from=new URLSearchParams(location.hash.slice(1)).getAll('from');
-  const trip=from.length===1 && from[0].match(/^([a-z-]{1,48}):((?:Boat|Shore|Charter|Spearfishing):20\d\d-\d\d-\d\d:(?:7|10|13)):([a-z-]{1,48})$/);
+  trip=from.length===1 && from[0].match(/^([a-z-]{1,48}):((?:Boat|Shore|Charter|Spearfishing):20\d\d-\d\d-\d\d:(?:7|10|13)):([a-z-]{1,48})$/);
   for(const [a,href] of links){
     a.setAttribute('href',href);
     if(!trip)continue;
@@ -28,9 +47,10 @@ function openLink(){
       const next=a.dataset.port||port;
       const target=next===port || a.dataset.targets.split(' ').includes(fish)?fish:'reef-fish';
       a.hash='from='+[next,when,target].join(':');
-    }else if(url.searchParams.get('view')==='port' && url.searchParams.get('place')===port)
-      a.hash='seeDay:port:'+when+':'+fish;
+    }else if(url.searchParams.get('place')===port)
+      a.hash='seeDay:'+(url.searchParams.get('view')||'trip')+':'+when+':'+fish;
   }
+  offerTrip();
 }
 
 const announce=message=>{
@@ -46,12 +66,12 @@ share.onclick=async()=>{
   }
   try{
     await navigator.clipboard.writeText(url);
-    announce('Link copied');
+    announce('Guide link copied. No trip or date included.');
   }catch{
     document.getElementById('link-copy')?.remove();
     const box=document.createElement('textarea');
     box.id='link-copy';
-    box.setAttribute('aria-label','Link to copy');
+    box.setAttribute('aria-label','Guide link to copy');
     box.value=url;
     share.after(box);
     box.addEventListener('blur',()=>box.remove(),{once:true});
@@ -63,3 +83,7 @@ share.onclick=async()=>{
 openLink();
 share.hidden=false;
 addEventListener('hashchange',openLink);
+// A page left open, or reopened with Back, can outlast its departure.
+addEventListener('pageshow',offerTrip);
+document.addEventListener('visibilitychange',offerTrip);
+setInterval(offerTrip,60000);

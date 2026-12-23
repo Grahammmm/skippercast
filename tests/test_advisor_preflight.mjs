@@ -41,7 +41,7 @@ function deployment(overrides = {}) {
     '/text': [302, '', {location: 'sms:+15555550100?&body=hi'}],
     '/privacy.html': [200, '<h2>Text messages</h2><p>We do not sell your mobile number. We do not sell or share your SMS opt-in data with third parties for marketing purposes. We delete message text after 180 days and photos after 90 days. Message frequency varies. Message and data rates may apply.</p>'],
     '/terms.html': [200, '<h2>Text messages</h2><p>Message frequency varies. Message and data rates may apply. Reply STOP to opt out, HELP for help. Carriers are not liable for delayed messages. See our privacy policy.</p>'],
-    '/ports/morro-bay': [200, '<html>'], '/species/rockfish': [200, '<html>'],
+    '/ports/morro-bay': [200, '<a href="sms:+1" data-advisor-cta>'], '/species/rockfish': [200, '<a href="sms:+1" data-advisor-cta>'],
     ...overrides,
   };
   const requests = [];
@@ -116,6 +116,11 @@ test('what fails: advisor off, no session, replies off on live, stale rules, too
   assert.equal(statusOf(dark, '5', 'Replies'), 'pass');
 });
 
+test('the dark stage wants the number hidden on the pages: a text sent then gets no answer', async () => {
+  const hidden = async pages => statusOf(await runPreflight({base: BASE, cookie: SESSION, stage: 'dark', fetcher: deployment(pages).fetcher, root: checkout(), now: NOW}), '19', 'hide the number');
+  assert.deepEqual([await hidden({}), await hidden({'/ports/morro-bay': [200, ''], '/species/rockfish': [200, '']})], ['fail', 'pass']);
+});
+
 // Contract (AGE-6621): the check goes green on a Twilio number with Instagram off, and never while a texter would get no answer,
 // a dead link, or a reply from another number.
 test('a Twilio launch: ready without the Mac relay or Meta; every missing piece fails by name', async () => {
@@ -134,6 +139,7 @@ test('a Twilio launch: ready without the Mac relay or Meta; every missing piece 
     ['links and the signature use another address', health(h => { h.texting.public_base = `${BASE}/old`; }), /^4 .*ADVISOR_PUBLIC_BASE.*\/old$/],
     ['the preview caps are still set', health(h => { h.caps.llm.limit = 60; }), /^8 /],
     ['port pages are private', {'/ports/morro-bay': [404, '']}, /^19 .*\/ports\/morro-bay 404/],
+    ['nobody can find the number', {'/ports/morro-bay': [200, '<html>']}, /^19 .*button on \/ports\/morro-bay$/],
     ['species pages are private', {'/species/rockfish': [404, '']}, /^19 .*\/species\/rockfish 404/],
     ['the terms page says nothing about texts', {'/terms.html': [200, '<p>Terms</p>']}, /^15 Terms page.*missing: text messages, message frequency, message and data rates, STOP, HELP, carriers not liable, privacy policy$/],
     ['the terms page has the words, but not about texts', {'/terms.html': [200, '<p>Message frequency varies. Message and data rates may apply. STOP HELP. Carriers are not liable. Privacy policy.</p>']}, /^15 Terms page.*missing: text messages$/],
