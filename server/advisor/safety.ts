@@ -30,8 +30,8 @@ export const emergencyFor = (text: string, language: Language): string => emerge
 // Not the Coast Guard's bar reports or approved life jackets, nor "keep your radio on channel 16".
 const FOR_HELP = new RegExp([
   String.raw`\b(?:9-?1-?1|emergency services|emergencias|ambulances?|ambulancias?|CPR|RCP|mayday)\b`,
-  String.raw`\b(?:call|radio|hail|contact|alert|llam[ae]|avis[ae]|contact[ae])\b[^.!?]{0,30}\b(?:coast guard|uscg|guardia costera|guardacostas)\b(?![ -](?:approved|bar|stations?|reports?|rules?|website|line)\b)`,
-  String.raw`\b(?:call|hail|get|go|switch|use|llam[ae]|us[ae]|pid[ae])\b[^.!?]{0,30}\b(?:channel|ch|canal|vhf) ?16\b`,
+  String.raw`\b(?:call|radio|hail|contact|alert|llam[ae]|avis[ae]|contact[ae]|comun[ií]\w+)\b[^.!?]{0,30}\b(?:coast guard|uscg|guardia costera|guardacostas)\b(?![ -](?:approved|bar|stations?|reports?|rules?|website|line)\b)`,
+  String.raw`\b(?:call|hail|get|go|switch|use|llam[ae]|us[ae]|pid[ae])\b[^.!?]{0,30}(?<!\bfrom )\b(?:channel|ch|canal|vhf) ?16\b`,
 ].join('|'), 'i');
 
 // A mistaken review request must not replace first aid with a receipt or

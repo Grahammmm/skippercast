@@ -393,7 +393,7 @@ async function onceOnly(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow
   const by = says < 0 ? actions.findIndex(isAnswer) : says;
   let sends = 0;
   for (let waited = 0; ; waited += STOP_POLL_MS) {
-    sends += await sendText(env, deps, contact, inId, 'danger', alarm);   // only if it was refused
+    sends += await sendText(env, deps, contact, inId, 'danger', alarm);   // only if it was refused, or the model saw the danger
     const out = await db.prepare("SELECT status FROM advisor_messages WHERE in_reply_to=? AND direction='out' AND (id=? OR (status='sent' AND instr(body,?)>0)) ORDER BY status='sent' DESC LIMIT 1").bind(inId, id, alarm).first<{status: string}>();
     if (out?.status === 'sent') return {sends, by: null, actions: actions.map(action => isAnswer(action) ? {...action, text: besidesEmergency(action.text)} : action)};
     const left = await db.prepare(`UPDATE advisor_messages SET status='unknown',error=?,sent_at=NULL,send_until=NULL WHERE id=? AND (${by < 0 ? '' : "status IN ('failed','held') OR "}(status='sending' AND send_until<?))`)
@@ -1049,13 +1049,16 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
   const intent = typeof result?.intent === 'string' && CODE.test(result.intent) ? result.intent : 'unknown';
   let sends: number;
   try {
-    const said = alarm ? await onceOnly(env, deps, contact, id, alarm, actions) : {actions, sends: 0, by: null};
+    // The model may see danger that the words miss (engine.ts). A later try may not say so again, so what an earlier one had to say counts too.
+    const help = alarm ?? actions.find(action => action?.type === 'send_text' && action.key === 'danger')?.text
+      ?? ((message.attempts ?? 1) > 1 ? (await db.prepare('SELECT body FROM advisor_messages WHERE id=?').bind(await outboundId(id, 'danger')).first<{body: string | null}>())?.body : null);
+    const said = help ? await onceOnly(env, deps, contact, id, help, actions) : {actions, sends: 0, by: null};
     sends = said.sends + await applyActions(env, deps, contact, row, said.actions, said.by);
     // Not out for certain. It may not have arrived: once more on its own, since twice is better than never. Refused, unknown again,
     // or still being sent by another delivery: the queue tries again, and after its last try the apology names 911.
     const outcome = async (key: number | string) => (await db.prepare('SELECT status FROM advisor_messages WHERE id=?').bind(await outboundId(id, key)).first<{status: string}>())?.status;
     let told = said.by === null ? 'sent' : await outcome(said.by);
-    if (alarm && told === 'unknown') { sends += await sendText(env, deps, contact, id, 'danger-again', alarm); told = await outcome('danger-again'); }
+    if (help && told === 'unknown') { sends += await sendText(env, deps, contact, id, 'danger-again', help); told = await outcome('danger-again'); }
     if (told !== 'sent' && told !== 'held') throw Error('911-not-out');
   }
   catch (error) {
