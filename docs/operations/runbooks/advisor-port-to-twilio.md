@@ -160,6 +160,6 @@ Paste-ready text for the brand and campaign forms (step 0). It describes the lau
 
 The engine's `help` command ([04 § Stage 1](../../plans/text-advisor/04-advisor-engine.md#stage-1-commands-and-language-no-model-call)) lists what you can ask, STOP, "forget me" and a link; 04 does not fix the exact words. Use this text both as Twilio's HELP auto-reply and as the engine's help reply (TA-E1), and change both together:
 
-> SkipperCast fishing texts: conditions, rules, catch reports, fish IDs. Msg frequency varies. Msg & data rates may apply. Reply STOP to opt out, FORGET ME to erase your data. Help: skippercast.com
+> SkipperCast fishing texts: conditions, rules, catch reports, fish IDs. In danger? Call 911. Msg frequency varies. Msg & data rates may apply. Reply STOP to opt out, FORGET ME to erase your data. Help: skippercast.com
 
 The engine's STOP reply ([04 § Stage 1](../../plans/text-advisor/04-advisor-engine.md#stage-1-commands-and-language-no-model-call)) is "SkipperCast: you're unsubscribed and won't get more texts. Reply START to resubscribe. In an emergency, call 911." Twilio sends its own STOP confirmation on SMS; if Twilio forwards STOP, the engine's own confirmation is refused with 21610, which only re-applies the stop (03 § Twilio adapter).

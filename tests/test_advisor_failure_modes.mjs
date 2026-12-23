@@ -707,7 +707,7 @@ dbTest('a model that keeps failing: the first failure says so and names 911, eve
     assert.equal(await l.run(question, 1), 'ack', 'a stray copy is dropped');
     assert.equal(l.handset.length, 2);
     // Still down a minute later: the next text is not met with silence (AGE-6621).
-    const next = await l.text('bilge pump cant keep up, stern is low');
+    const next = await l.text('we hit something and she is listing hard to port');   // the word check misses it
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) await l.run(next, attempt);
     await l.dead(next);
     assert.deepEqual(l.handset, [wait, sorry, wait, sorry]);

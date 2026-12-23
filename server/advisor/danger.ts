@@ -24,7 +24,7 @@ const FISHING = new RegExp([
   String.raw`\b(?:(?:fast|slow|full|extra) )?sinking (?:lines?|fly|flies|jigs?|lures?|baits?|tips?|rates?|weights?|or floating|braid|head|crank\w*|swimbaits?|plugs?|minnows?|leaders?)\b`,
   String.raw`\b(?:2|4|two|four) strokes?\b|\bflood(?:ing)? tides?\b|\bblood ?(?:worms?|lines?|knots?)\b|\bwater (?:temp\w*|clarity|colou?r|bottle)\b|\bswamped (?:at|with) work\b|\bfire up\b`,
   String.raw`\bemergency (?:\w+ )?(?:closures?|rules?|reg\w*|orders?|actions?|kits?|gear|beacons?|contacts?|numbers?|flares?|trip|exit|fund|supplies)\b|\brescue (?:inhaler|stuff|class\w*|training|divers?|courses?|tape)\b`,
-  String.raw`\bcoast guard (?:approved|certified|stations?|stickers?|licen[cs]\w*|inspect\w*|rules?|reg\w*|require\w*|exams?|auxiliary|numbers?|app|cutters?|channel)\b|\bstranded (?:whales?|seals?|sea lions?|dolphins?|birds?|turtles?)\b|\bheart attack (?:snack|weather)\b|\bgave (?:me|us) a heart attack\b`,
+  String.raw`\bcoast ?guard (?:approved|certified|stations?|stickers?|licen[cs]\w*|inspect\w*|rules?|reg\w*|require\w*|exams?|auxiliary|numbers?|app|cutters?|channel)\b|\bstranded (?:whales?|seals?|sea lions?|dolphins?|birds?|turtles?)\b|\bheart attack (?:snack|weather)\b|\bgave (?:me|us) a heart attack\b`,
   String.raw`\b(?:bite|bites|fishing|action|spot|surf|pier|spinner|lure|colou?r|it|its|harbor)(?: (?:is|was|has been|been))?(?: so| pure| straight)?(?: on)? fire\b`,
   String.raw`\b(?:how (?:do|should|can|long|to)|should|do|always|never|when|to|you|yall)\b[a-z ]{0,18}\bbleed(?:ing)?\b|\bbleed(?:ing)? (?:(?:a|the|my|your|our|them|it|out|every|all) )?(?:fish|tuna|lings?|lingcod|rockfish|catch|halibut|salmon|bass|yellowtail|albacore|brakes?|fuel)\b`,
   String.raw`\b(?:hat|phone|rod|reel|net|pliers|cooler|sunglasses|glasses|bucket|paddle|knife|box|keys)(?: just| almost)? (?:fell|went|flew|blew) (?:over(?:board)?|in|off)\b|\bwent overboard (?:with|on)\b`,
@@ -32,9 +32,11 @@ const FISHING = new RegExp([
 ].join('|'), 'g');
 const DANGER = new RegExp([
   // Asking for help.
-  String.raw`\b(?:may ?day|s ?o ?s|911|rescue|emergenc\w*|ambulance|paramedics?|medic|coast g\w+rd|lifeguard)\b|\bsend (?:help|some(?:one|body)|a boat)\b|\b(?:yell|scream|shout|call|cry|wav)\w* (?:for )?help\b|. help$`,
+  String.raw`\b(?:may ?day|s ?o ?s|911|rescue|emerg[ae]n\w*|ambulance|paramedics?|medic|coast ?g\w+rd|lifeguard)\b|\bsend (?:help|some(?:one|body)|a boat)\b|\b(?:yell|scream|shout|call|cry|wav)\w* (?:for )?help\b|. help$`,
   String.raw`\bhelp (?:us|pls|please|plz|quick\w*|fast|now|asap|immediately|me (?:im|i|we|were|my|hes|shes|please))\b|\b(?:please|pls|plz) help (?:us|me)\b|^help (?!(?:me|with|on|for|to|pick\w*|choos\w*|find\w*|wanted|needed)\b)\w`,
   // The boat.
+  String.raw`\b(?:we|were|im|boat|kayak|skiff|ship|panga)(?: \w+){0,2} (?:gonna|gunna|going to|about to|start(?:ed|ing) to) sink\b|\bhole in (?:the|our|my) (?:\w+ )?(?:${HULL}|hull|bottom)\b`,
+  String.raw`\b(?:bilge|pumps?)\b.{0,16}\b(?:cant|not|wont|isnt|barely) (?:\w+ )?keep\w* up\b|\b(?:stern|bow|transom|freeboard)(?: (?:is|was|just|so|really|way|getting|sitting|riding|going))+ (?:low|under\w*|down)\b`,
   String.raw`\bsink(?:ing|in)\b|\bcapsi\w+\b|\b(?:flipped|rolled|tipped|turned|tipping) over\b|\b${HULL}\b.{0,12}\b(?:flipped|rolled|tipped|went over|upside down|on its side)\b|\b(?:flipped|rolled|tipped) (?:my|the|our)\b|\boverturned\b|\bswamped\b|\b(?:ran|run|hard) aground\b`,
   String.raw`\b(?:going|gone|goin|went) (?:down|under)\b(?! (?:to|the|there|south|north|for|a|hill)\b)|\btak(?:ing|in) (?:(?:on|in) )?(?:\w+ ){0,3}(?:water|waves?)\b|\bflooding\b|\bburied by\b`,
   String.raw`\bwater\b.{0,14}\b(?:coming|pouring|rushing|gushing|filling|rising|up to (?:my|our|his|her))\b|\bwater in(?:side)? (?:the|our|my) (?:${HULL}|hull|bilge|cabin|cockpit)\b|\b(?:${HULL}|bilge|hull|cabin|floor)\b.{0,20}\b(?:flooded|filling|underwater|leaking|cracked)\b`,
@@ -51,18 +53,24 @@ const DANGER = new RegExp([
   String.raw`\b${WHO}\b(?: \w+){0,3} (?:fell|fallen|slipped|jumped|went|knocked|washed|swept|thrown|slid) (?:\w+ )?(?:off|in|over|under|into|down)\b(?! (?:love|the habit|line|with|place|to|for|there|on|early)\b)|\b(?:knocked|washed|swept|threw) my \w+ (?:in|off|over)\b|\b${WHO}(?: \w+){0,2} (?:in|under) the (?:water|boat|boards|dock|pier)\b`,
   String.raw`\b${CANT} (?:\w+ ){0,2}(?:surfac\w*|resurfac\w*|come (?:up|back|home)|came (?:up|back)|coming (?:up|back)|return\w*|answer\w*|respon\w*|mov(?:e|ing)|wak(?:e|ing)(?! zone))\b|\b${WHO}(?: \w+){0,3} (?:missing|vanished|overdue|gone)\b|\bdisappeared\b`,
   String.raw`\b${CANT} (?:\w+ ){0,3}breath\w*\b|\bgasping\b|\bchok(?:ing|in|ed)\b(?! (?:on (?:that|the) pric\w+|the|my|on my (?:baits?|jigs?|lures?|hooks?|rigs?|swim ?baits?|plugs?|plastics?|flies)|down))|\bthroat\b|\bchest\b.{0,12}\b(?:pains?|hurts?|hurting|tight\w*|pressure)\b|\b(?:chest|crushing) pains?\b|\bheart attack\b|\bstroke\b|\bseizures?\b|\bseizing\b`,
-  String.raw`\bman down\b(?! (?:the|to|at|in|on|by|there|here)\b)|\b(?:passed|blacked|passing|blacking|knocked) out\b|\bunconscious\b|\bunresponsive\b|\bfaint\w*\b|\b${WHO}(?: \w+){0,2} (?:collapsed|slumped|dropped flat)(?! (?:his|her|the|my) (?:\w+ )?rod)\b|\bhypotherm\w*\b|\bshivering\b|\bnumb\b|\b(?:tongue|lips|face)\b.{0,14}\b(?:swell\w*|swollen|blue)\b|\ballergic\b|\belectrocuted\b|\bthe bends\b|\boverdos\w+\b`,
+  String.raw`\bman down\b(?! (?:the|to|at|in|on|by|there|here)\b)|\b(?:passed|blacked|passing|blacking|knocked) out\b|\bunconscious\b|\bunresponsive\b|\bfaint\w*\b|\b${WHO}(?: \w+){0,2} (?:collapsed|slumped|dropped flat)(?! (?:his|her|the|my) (?:\w+ )?rod)\b|\bhypotherm\w*\b|\bshivering\b|\bnumb\b|\b(?:tongue|lips|face)\b.{0,14}\b(?:swell\w*|swollen|blue)\b|\ballergic\b|\belectrocuted\b|\bthe bends\b|\b(?:no|cant (?:find|feel|get)(?: a| his| her| any)?|weak) pulse\b|\b${WHO}(?: \w+)? (?:turning|turned|going|went) (?:\w+ )?(?:blue|purple|gr[ae]y)\b|\boverdos\w+\b`,
   String.raw`\bbleed(?:ing)?\b|\bblood (?:in|every\w*|all|loss|is|coming)\b|\b(?:losing|lots of|so much|too much) (?:\w+ )?blood\b|\b(?:gash|severed|bone)\b|\bcant feel\b|\bhurt (?:pretty )?bad(?:ly)?\b|\bbadly hurt\b|\bin (?:\w+ )?trouble\b(?! (?:with|for|if)\b)`,
   String.raw`\b(?:cut|sliced|broke|broken|crushed|smashed|hit|burned|dislocated|hook\w* in|through|on top of) (?:\w+ ){0,2}(?:my|his|her) (?:${LIMB}|${WHO})\b|\b(?:my|his|her) ${LIMB}(?: \w+){0,2} (?:broken|crushed|stuck|caught|cut|trapped|gone)\b`,
   // Thinking of suicide.
+  String.raw`\b(?:took|taken|swallowed) (?:(?:all|too many|a (?:bunch|lot|handful) of|the whole|a whole|bunch of|lots of) (?:\w+ ){0,3})(?:pills|meds|tylenol|xanax|oxy\w*)\b`,
   String.raw`\bsuicid\w*\b|\b(?:kill|hurt)(?:ing)? myself\b|\bend(?:ing)? (?:it all|my life)\b|\b(?:want|going|gonna|about) (?:to )?die\b|\bdont want to (?:be here|live|be alive)\b|\bbetter off without me\b|\b(?:not|nt) (?:going to |gonna )?make it\b`,
 ].join('|'));
 // No engine is an emergency once the boat is drifting, near rocks or offshore. "My engine died, any mechanics?" is not.
 const NO_POWER = new RegExp(String.raw`\b${POWER}\b.{0,20}\b(?:died|dead|quit|failed|stalled|stopped|gone|broke|broken|snapped|wont|cant|not starting|out|came down|dragging|slipping)\b|\b(?:no|lost|dead|without|losing) (?:(?:our|my|the|all) )?${POWER}\b|\bout of (?:gas|fuel)\b|\b(?:broke|broken) down\b|\bdead in the water\b`);
 const EXPOSED = /\b(?:drift\w*|rocks?|reef|offshore|miles? (?:out|off)|out (?:here|at sea|on the)|no radio|surf|breakers?|waves?|swell|seawall|bridge|breakwater|jetty|current|fog|dark|spillway|waterspout|pushing|blowing|hold|heading for)\b/;
 
-/** Whether this message may mean that someone is in danger now. Broad on purpose: see DANGER. */
-export function mayBeDanger(raw: string): boolean {
+/** "Our boat's on fire", also typed "boats on fire": the rules above know "boat is". */
+const IS = new RegExp(String.raw`(\w)['\u2018\u2019]s\b|\b(${HULL.replace(/s\?$/, '')}|${POWER.replaceAll('s?', '')}|bilge|cabin|galley|deck|console|hull|stern|bow|transom|water|tide|friend|buddy|son|daughter|wife|husband|brother|sister|dad|mom|kid|child|swimmer|surfer|diver|kayaker|paddler|captain|passenger|guy|girl|boy|face|throat|chest|leg|arm|hand|ankle|knee|head)s\b`, 'gi');
+
+function danger(raw: string): boolean {
   const text = raw.normalize('NFKC').toLowerCase().replace(/['\u2018\u2019]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().replace(FISHING, ' , ');
   return DISTRESS.test(raw) || DANGER.test(text) || (NO_POWER.test(text) && EXPOSED.test(text));
 }
+
+/** Whether this message may mean that someone is in danger now. Broad on purpose: see DANGER. */
+export const mayBeDanger = (raw: string): boolean => danger(raw) || danger(raw.replace(IS, '$1$2 is'));

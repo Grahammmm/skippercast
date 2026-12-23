@@ -56,6 +56,7 @@ test('the welcome carries the 10DLC promise once; HELP is the runbook wording, w
 test('HELP names SkipperCast, STOP and a contact; the STOP reply says how to return; every opt-out line reads the same', () => {
   for (const l of LANGUAGES) {
     assert.match(t(l, 'help'), /^SkipperCast\b.*\bSTOP\b.*skippercast\.com$/, l);
+    assert.match(t(l, 'help'), /911/, 'somebody in trouble may text the one word "help"');
     assert.match(t(l, 'stop_done'), /\bSTART\b/, l);
   }
   const optOut = Object.entries(STRINGS).filter(([, entry]) => entry.en.includes('STOP to opt out'));
@@ -283,7 +284,7 @@ test('the compliance texts cost no more SMS segments than before AGE-6621', () =
     const [one, many] = GSM.test(text) ? [160, 153] : [70, 67];
     return text.length <= one ? 1 : Math.ceil(text.length / many);
   };
-  const most = {help: [2, 4], welcome: [2, 4], terms_ask: [2, 6], terms_remind: [1, 3], terms_minor: [1, 3], stop_done: [1, 1], forget_ask: [1, 2]};
+  const most = {help: [2, 5], welcome: [2, 4], terms_ask: [2, 6], terms_remind: [1, 3], terms_minor: [1, 3], stop_done: [1, 1], forget_ask: [1, 2]};
   for (const [key, limits] of Object.entries(most)) LANGUAGES.forEach((l, i) => assert.ok(segments(t(l, key)) <= limits[i], `${key}.${l}: ${segments(t(l, key))} segments`));
   // A limit or an apology still fits one text with "Reply STOP to end all texts." after it.
   for (const key of ['capped', 'global_cap', 'tool_loop', 'not_understood', 'warming_up', 'apology']) {
