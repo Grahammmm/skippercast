@@ -146,7 +146,8 @@ test('verdict source outside agreement additions is unchanged', async () => {
   for (const [now, before] of [["import {airAlert, beachAlert, bySeriousness} from '../../packages/coast/src/alert-order.ts';\n", "import {bySeriousness} from '../../packages/coast/src/alert-order.ts';\n"],
     [/\/\*\* K-23: the line it adds[^\n]*\nexport const LAND_CHECK_MISSING = [^\n]*\n/, ''], [/  \/\*\* K-23: what a trip from the beach reads[^\n]*\n  readonly notices\?: string;\n/, ''], [/\/\*\* K-23: every surf, beach and coastal flood notice[\s\S]*?\n\}\n\n/, ''],
     [/  \/\/ A freeze or cold notice[^\n]*\n  const notices = [^\n]*\n  const others = [^\n]*\n/, ''], ['return {...first, verdict: ', 'return {verdict: '], ['return {...first, verdict,', 'return {verdict,'], ['if (others.length) limit = alertSentence(others,', 'if (alert) limit = alertSentence(brief.alerts,'],
-    [/  if \(brief\.missing\.includes\(LAND_CHECK_MISSING\)\) reasons[^\n]*\n/, ''], ['else if (!others.length && ', 'else if (!alert && ']]) {
+    [/  if \(brief\.missing\.includes\(LAND_CHECK_MISSING\)\) reasons[^\n]*\n/, ''], ['else if (!others.length && ', 'else if (!alert && '],
+    ['import {hazardEndMs, hazardStartMs} from', 'import {hazardStartMs} from'], [/  \/\/ The hours of a notice that is over by the hour asked about[^\n]*\n  const from = new Date\([^\n]*\n/, ''], ['brief.sunset, from);', 'brief.sunset, now);']]) {
     assert.notEqual(source.search(now instanceof RegExp ? now : now.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), -1, String(now)); source = source.replace(now, before);
   }
   // AGE-5688: only the alert sentence changed: the most serious alert leads, with its start when it is later.
