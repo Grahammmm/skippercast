@@ -220,7 +220,7 @@ export function beachNotices(brief: Pick<Brief, 'alerts' | 'missing' | 'date'> &
   const starts = new Map<string, number>();
   // An unreadable start counts as in effect. Two zones can carry one notice: the earlier start stands for both.
   for (const a of brief.alerts) if (beachAlert(a.event)) starts.set(a.event, Math.min(starts.get(a.event) ?? Infinity, hazardStartMs(a) || -Infinity));
-  const named = [...starts].map(([event, from]) => (from > nowMs && local(from, tz).date === brief.date ? c.alertFrom(event, c.clock(from, tz)) : c.alert(event, '')).trim());
+  const named = [...starts].map(([event, from]) => (from > nowMs ? c.alertFrom(event, (local(from, tz).date === brief.date ? c.clock : c.dayClock)(from, tz)) : c.alert(event, '')).trim());
   const ended = new Map<string, {end: number; now: boolean}>();
   for (const a of brief.over ?? []) if (!starts.has(a.event)) {
     const had = ended.get(a.event);

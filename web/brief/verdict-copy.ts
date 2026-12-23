@@ -67,6 +67,7 @@ export function verdictCopy(lang: Language = 'en', u: Units = units.value) {
   // Numbers arrive already rounded as strings (r0, r1, up1); Spanish only swaps the decimal mark.
   const n = (value: string | number): string => lang === 'es' ? num(Number(value), lang, 3) : String(value);
   const clock = (ms: number, tz: string): string => lang === 'es' ? localClock(ms, tz, lang) : englishClock(ms, tz);
+  const dayClock = (ms: number, tz: string): string => `${new Intl.DateTimeFormat(localeOf(lang), {weekday: 'short', timeZone: tz}).format(ms)} ${clock(ms, tz)}`;
   const wind = (kt: number): string => n(r0(kt * wu.factor));
   const ft1 = (ft: number): string => n(r1(metres ? ft * M_PER_FT : ft));
   /** A seas maximum: rounded UP in the shown unit, so a converted maximum is never below the value the window rule used. */
@@ -144,7 +145,9 @@ export function verdictCopy(lang: Language = 'en', u: Units = units.value) {
     /** An alert that has not started: "Gale Warning from 8 pm." */
     alertFrom: (event: string, start: string): string => `${event} ${t('conditions.alert.from', lang, {start})}.`,
     /** A notice in force now, with the day and hour it ends: "High Surf Advisory in effect now, until Wed 3 am." */
-    alertNow: (event: string, end: number, tz: string, now = true): string => say(now ? 'alertNow' : 'alertUntil', {event, end: `${new Intl.DateTimeFormat(localeOf(lang), {weekday: 'short', timeZone: tz}).format(end)} ${clock(end, tz)}`}),
+    alertNow: (event: string, end: number, tz: string, now = true): string => say(now ? 'alertNow' : 'alertUntil', {event, end: dayClock(end, tz)}),
+    /** A clock with its weekday, for an hour on another day than the brief's: "Tue 9 pm". */
+    dayClock,
     noAlertCheck: (): string => say('noAlertCheck'),
     noLandCheck: (): string => say('noLandCheck'),
     landMissing: (): string => say('landMissing'),

@@ -71,7 +71,7 @@ export async function store(cache: Cache | null, key: Request, response: Respons
  * Serve key from the edge cache, or produce() it and store 200s.
  * `extra` responses produced alongside (same upstream read) are stored too.
  */
-export interface Produced {response: Response; extra?: [Request, Response][]; /** false: answer with it, but leave the stored copy alone. */ keep?: boolean}
+export interface Produced {response: Response; extra?: [Request, Response][]}
 export async function cached(key: Request, ctx: WaitUntil, produce: () => Promise<Produced>,
   onMiss?: () => Promise<Response | null>): Promise<Response> {
   const cache = edgeCache();
@@ -83,8 +83,8 @@ export async function cached(key: Request, ctx: WaitUntil, produce: () => Promis
   // limit on origin reads, say); a response from it is returned as is.
   const refused = onMiss ? await onMiss() : null;
   if (refused) return refused;
-  const {response, extra = [], keep = true} = await produce();
-  if (cache && keep && response.status === 200) {
+  const {response, extra = []} = await produce();
+  if (cache && response.status === 200) {
     await store(cache, key, response.clone(), ctx);
     for (const [otherKey, other] of extra) await store(cache, otherKey, other, ctx);
   }

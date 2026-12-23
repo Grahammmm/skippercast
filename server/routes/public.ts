@@ -3,10 +3,10 @@ import {Hono} from 'hono';
 import type {Context} from 'hono';
 import {readFeed} from '../feeds.ts';
 import {CATCH_CACHE_NAMESPACE} from '../catch-boundary.ts';
-import {edgeCache, cached, cacheKey, clientIP, overLimit, tooManyRequests} from '../edge-cache.ts';
+import {cached, cacheKey, clientIP, overLimit, tooManyRequests} from '../edge-cache.ts';
 import {regionById, build, PUBLIC_TTL} from '../config.ts';
 import {json} from '../http.ts';
-import {landAlerts} from '../land-alerts.ts';
+import {heldLand, readLand} from '../land-alerts.ts';
 import {waitUntil} from './util.ts';
 import type {AppEnv} from '../env.ts';
 import type {ExternalJSON} from '../types.ts';
@@ -99,27 +99,20 @@ async function dailyPart(c: Context<AppEnv>): Promise<Response> {
   }, async () => (await overLimit(c.env?.PUBLIC_LIMITER, 'daily:' + clientIP(c.req.raw)) ? tooManyRequests() : null));
 }
 
-/** When the read behind a land-alerts answer began, in epoch milliseconds. */
-const LAND_READ_AT = 'X-SC-Read-At';
-// The beach and coastal land-zone notices for one region (K-23), read from NWS at most once a minute per edge.
-// A check that failed is a 503 and is never stored, so the page can say it was not checked.
-publicApi.get('/api/land-alerts', c => {
-  const url = new URL(c.req.url), region = regionById(url.searchParams.get('region'));
+// The beach and coastal land-zone notices for one region (K-23), read from NWS at most once a minute per Worker instance.
+// A check that failed is a 503, so the page can say it was not checked. No copy is stored at the edge or in the browser.
+publicApi.get('/api/land-alerts', async c => {
+  const region = regionById(new URL(c.req.url).searchParams.get('region'));
   if (!region) return json({error: 'Unknown region'}, 404);
-  const key = cacheKey(url, {params: ['region'], build: build()});
-  return cached(key, waitUntil(c), async () => {
-    const began = Date.now(), zones = await landAlerts(region.id);
-    // Two reads can overlap. One that began later and is stored already wins: a slow all-clear never replaces a newer warning.
-    const held = await edgeCache()?.match(key).catch(() => undefined);
-    if (held && Number(held.headers.get(LAND_READ_AT)) > began) return {response: held, keep: false};
-    if (!zones) return {response: json({error: 'Land alert check unavailable'}, 503)};
-    const response = json({schema_version: 1, region_id: region.id, zones});
-    // The lifetime counts from the start of the read, so no stored answer is ever older than a minute; one with an unchecked zone, half that.
-    const left = (zones.every(z => z.checked !== null) ? 60 : 30) - Math.floor((Date.now() - began) / 1000);
-    response.headers.set(LAND_READ_AT, String(began));
-    response.headers.set('Cache-Control', left > 0 ? `public, max-age=${left}, s-maxage=${left}` : 'no-store');
-    return {response, keep: left > 0};
-  }, async () => (await overLimit(c.env?.PUBLIC_LIMITER, 'land-alerts:' + clientIP(c.req.raw)) ? tooManyRequests() : null));
+  let zones = heldLand(region.id);
+  if (!zones) {
+    if (await overLimit(c.env?.PUBLIC_LIMITER, 'land-alerts:' + clientIP(c.req.raw))) return tooManyRequests();
+    zones = await readLand(region.id);
+  }
+  if (!zones) return json({error: 'Land alert check unavailable'}, 503);
+  const response = json({schema_version: 1, region_id: region.id, zones});
+  response.headers.set('Cache-Control', 'no-store');
+  return response;
 });
 
 publicApi.get('/api/forecast', c => regionalFeed(c));

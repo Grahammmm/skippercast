@@ -146,6 +146,19 @@ test('a notice that ends after sunrise is over for a later hour, and the hours i
   }
 });
 
+test('a notice that starts tonight and covers tomorrow gives its start, with the day, until it has started', () => {
+  const from = Date.parse('2026-12-23T05:00:00Z'), until = Date.parse('2026-12-24T20:00:00Z');   // Tue 9 pm to Thu noon
+  const land = now => ({zones: [{...clear.zones[0], checked: now / 1000 - 60, events: [{name: HSA, from: from / 1000, until: until / 1000, expires: until / 1000}]}], failed: false});
+  const morning = Date.parse('2026-12-23T17:00:00Z'), later = new Date(from + 3.6e6);
+  for (const profile of BEACH) {
+    const before = regional(profile, land(NOW), {at: morning}).verdict;
+    assert.ok(before.limit.startsWith(`${HSA} from Tue 9 pm. `), `${profile}: ${before.limit}`);
+    assert.equal(before.verdict, 'rough', profile);
+    assert.ok(regional(profile, land(NOW)).verdict.limit.startsWith(`${HSA} from 9 pm. `), profile);
+    assert.ok(regional(profile, land(later), {at: morning, now: later}).verdict.limit.startsWith(`${HSA} in effect. `), profile);
+  }
+});
+
 test('after the bulletin expires at 9 pm the advisory still leads until the hazard ends at 3 am', () => {
   const now = new Date('2026-12-23T06:00:00Z'), land = {...sloLand, zones: sloLand.zones.map(z => ({...z, checked: now / 1000 - 60}))};
   for (const profile of BEACH) assert.match(morro(profile, land, {at: now.getTime(), now}).verdict.limit, /^High Surf Advisory in effect\. Coastal Flood Advisory in effect\. /, profile);
@@ -202,7 +215,7 @@ test('Boat reads the same with any land reading or none', () => {
   }
 });
 
-test('/api/land-alerts answers a region from one NWS read a minute and never stores a failed one', async () => {
+test('/api/land-alerts answers a region from one NWS read a minute, and never from a failed one or a stored copy', async () => {
   const json = path => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
   Object.assign(globalThis, {REGIONS: {'morro-bay': json('../regions/morro-bay/region.json'), 'southern-california': json('../regions/southern-california/region.json')}, DEPLOYMENT: json('../deployments/production.json'), SHELLS: {}, BUILD_ID: 'b1'});
   const {default: worker} = await import('../server/index.ts');
@@ -219,14 +232,15 @@ test('/api/land-alerts answers a region from one NWS read a minute and never sto
     up = true;
     const first = await get('morro-bay'), body = await first.json();
     await Promise.all(pending);
-    assert.deepEqual([first.status, first.headers.get('Cache-Control'), body.schema_version, body.region_id, body.zones[0].name], [200, 'public, max-age=60, s-maxage=60', 1, 'morro-bay', 'San Luis Obispo County Beaches']);
+    assert.deepEqual([first.status, first.headers.get('Cache-Control'), body.schema_version, body.region_id, body.zones[0].name], [200, 'no-store', 1, 'morro-bay', 'San Luis Obispo County Beaches']);
     assert.deepEqual(body.zones[0].events.map(e => e.name).filter(name => /Freeze|Cold/.test(name)), []);
-    assert.equal((await get('morro-bay')).headers.get('X-SC-Cache'), 'hit');
+    assert.deepEqual((await (await get('morro-bay')).json()).zones, body.zones);
     assert.equal(reads, 2);
+    assert.equal(stored.size, 0);
   } finally { globalThis.fetch = originalFetch; globalThis.caches = originalCaches; }
 });
 
-test('/api/land-alerts: a slow older all-clear never replaces a newer warning, and a partial answer is kept half as long', async () => {
+test('/api/land-alerts: a slow older all-clear never replaces a newer warning, and a partial answer is kept half as long', async t => {
   // The worker keeps the regions it was first imported with, in the test above.
   const {default: worker} = await import('../server/index.ts');
   const originalFetch = globalThis.fetch, originalCaches = globalThis.caches, stored = new Map(), pending = [], waiting = [];
@@ -234,9 +248,12 @@ test('/api/land-alerts: a slow older all-clear never replaces a newer warning, a
   const nws = keep => { const saved = JSON.parse(SLO); return answer(JSON.stringify({...saved, updated: new Date(Date.now() - 5000).toISOString(), features: keep ? saved.features : []}), Date.now() / 1000 - 1); };
   const get = region => worker.fetch(new Request(`https://skippercast.com/api/land-alerts?region=${region}`), {}, {waitUntil: p => pending.push(p)});
   const names = body => body.zones.flatMap(z => z.events.map(e => e.name));
+  // Past the minute for which the test above left a reading.
+  const real = Date.now; let ahead = 120_000;
+  t.mock.method(Date, 'now', () => real() + ahead);
   try {
     globalThis.fetch = () => new Promise(resolve => waiting.push(resolve));
-    const until = async n => { while (waiting.length < n) await new Promise(r => setTimeout(r, 2)); };
+    const until = async n => { for (let i = 0; waiting.length < n && i < 500; i++) await new Promise(r => setTimeout(r, 2)); };
     const older = get('morro-bay'); await until(1); await new Promise(r => setTimeout(r, 5));
     const newer = get('morro-bay'); await until(2);
     waiting[1](nws(true));
@@ -244,13 +261,18 @@ test('/api/land-alerts: a slow older all-clear never replaces a newer warning, a
     waiting[0](nws(false));
     assert.ok(names(await (await older).json()).includes(HSA), 'the older request answers with the newer reading'); await Promise.all(pending);
     const kept = await get('morro-bay');
-    assert.equal(kept.headers.get('X-SC-Cache'), 'hit'); assert.ok(names(await kept.json()).includes(HSA));
+    assert.equal(waiting.length, 2, 'no third read'); assert.ok(names(await kept.json()).includes(HSA)); assert.equal(stored.size, 0);
 
-    let first = true;
-    globalThis.fetch = async () => { if (first) { first = false; return new Response('', {status: 503}); } return nws(false); };
+    let first = true, reads = 0;
+    globalThis.fetch = async () => { reads++; if (first) { first = false; return new Response('', {status: 503}); } return nws(false); };
     const partial = await get('southern-california'), body = await partial.json();
     assert.equal(partial.status, 200); assert.ok(body.zones.some(z => z.checked === null) && body.zones.some(z => z.checked !== null));
-    assert.equal(partial.headers.get('Cache-Control'), 'public, max-age=30, s-maxage=30');
+    const once = reads;
+    ahead += 29_000; await get('southern-california'); assert.equal(reads, once);
+    ahead += 2_000; assert.ok((await (await get('southern-california')).json()).zones.every(z => z.checked !== null)); assert.ok(reads > once);
+    const twice = reads;
+    ahead += 58_000; await get('southern-california'); assert.equal(reads, twice);
+    ahead += 3_000; await get('southern-california'); assert.ok(reads > twice);
     // The page that gets this answer asks again after a minute, not after ten.
     regionSignal.value = 'southern-california'; profileSignal.value = 'shore';
     const start = 1_900_000_000_000, ask = async () => Response.json(body);
