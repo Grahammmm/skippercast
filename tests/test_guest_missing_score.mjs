@@ -30,6 +30,8 @@ after(async () => { if (dist) await rm(dist, {recursive: true, force: true}); })
 const NOW = Date.parse('2026-12-18T14:00:00Z') / 1000;
 // time, wind, gust, direction, seas, sea period, swell, swell period, visibility
 const DAYS = {calm: [4, 6, 90, 2, 10, 2, 9, 20000], bumpy: [12, 18, 300, 5, 9, 4, 11, 12000], rough: [22, 30, 310, 9, 9, 8, 13, 9000], 'long swell': [3, 5, 90, 3, 17, 3, 17, 20000], fog: [3, 5, 90, 2, 8, 2, 9, 600]};
+// Both models were read for every hour. Without this a shore or dive day counts as limited, stops at 4, and a rise above it would not show.
+const SECOND = {windAt: NOW, seaAt: NOW, missing: [], coast: []};
 const COLUMNS = {wind: 1, gust: 2, seas: 4, 'sea period': 5, swell: 6, 'swell period': 7, visibility: 8};
 
 test('no missing reading, alone or with others, scores an hour above the full reading', async () => {
@@ -53,7 +55,7 @@ test('no missing reading, alone or with others, scores an hour above the full re
 async function trip(mode, target, values, change = () => {}) {
   const places = await data('places'), guide = await data('guide'), {outlook} = await load('day'), {styleGuide = await load('conditions')} = {};
   const place = places.ports.find(p => p.id === 'morro-bay'), hours = Array.from({length: 12}, (_, i) => [NOW + i * 3600, ...values]);
-  const point = {seaAt: NOW, windAt: NOW, hours, coast: hours.map(([t, wind, gust]) => [t, wind, gust, 0])};
+  const point = {seaAt: NOW, windAt: NOW, second: SECOND, hours, coast: hours.map(([t, wind, gust]) => [t, wind, gust, 0])};
   const pack = {id: place.region, saved: NOW, points: {[place.point]: point}, buoys: [], tides: {},
     zones: places.areas.find(a => a.region === place.region).zones.map(zone => ({zone, checked: NOW, events: []})), shore: []};
   change(pack, point);
@@ -92,7 +94,7 @@ async function coastal(mode, spot, feed, values, change = () => {}) {
   const name = edition.staticFiles.findLast(f => f.startsWith('conditions.') && f.endsWith('.js')), fetched = globalThis.fetch;
   const styleGuide = await import(pathToFileURL(join(root, name)).href + '?copy=' + ++copies);
   const area = places.areas.find(a => a.region === 'morro-bay'), place = spot ? reference(places, lookup(spot)).place : places.ports.find(p => p.id === 'morro-bay');
-  const hours = Array.from({length: 13}, (_, i) => [NOW + i * 3600, ...values]), point = {seaAt: NOW, windAt: NOW, hours, coast: hours.map(([t, wind, gust]) => [t, wind, gust, 0])};
+  const hours = Array.from({length: 13}, (_, i) => [NOW + i * 3600, ...values]), point = {seaAt: NOW, windAt: NOW, second: SECOND, hours, coast: hours.map(([t, wind, gust]) => [t, wind, gust, 0])};
   const pack = {id: 'morro-bay', saved: NOW, points: {[place.point]: point}, buoys: [], tides: {}, zones: area.zones.map(zone => ({zone, checked: NOW, events: []})), shore: []};
   change(point);
   globalThis.fetch = async () => feed ? new Response(JSON.stringify(feed), {headers: {'content-type': 'application/json'}}) : new Response('', {status: 503});
