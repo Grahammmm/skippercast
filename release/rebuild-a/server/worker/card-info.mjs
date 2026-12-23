@@ -2,6 +2,7 @@
 // rating, warning, catch, person, note or destination from a link.
 import {targets,ramps,totals,pacific} from './card-data.mjs';
 import {landZones} from './regions.mjs';
+import {metrics} from './card-type.mjs';
 
 const hour=3600,months='Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
 const weekdays='Sun Mon Tue Wed Thu Fri Sat'.split(' ');
@@ -140,12 +141,28 @@ export function details(input){
   return {place:name,badge,fish,date,order,subject,detail,title,description};
 }
 
-// Most serious first, the order of packages/coast/src/alert-order.ts for the marine names listed below.
-const serious=['Storm Warning','Gale Warning','Hazardous Seas Warning','Coastal Flood Warning','High Surf Warning',
-  'Small Craft Advisory','Coastal Flood Advisory','High Surf Advisory','Storm Watch','Gale Watch','Hazardous Seas Watch',
-  'Coastal Flood Watch','High Surf Watch'];
-// Another name is shown only as "Marine alert" or "Coastal alert". It may be the worst one, so it leads.
-const rank=name=>serious.indexOf(name);
+// The alert names a picture may print, most serious first: the order of packages/coast/src/alert-order.ts.
+const serious=['Tsunami Warning','Hurricane Force Wind Warning','Special Marine Warning','Storm Warning','Tsunami Advisory',
+  'Tsunami Watch','Gale Warning','Hazardous Seas Warning','Coastal Flood Warning','High Surf Warning',
+  'Small Craft Advisory','Coastal Flood Advisory','High Surf Advisory','Hurricane Force Wind Watch','Storm Watch','Gale Watch',
+  'Hazardous Seas Watch','High Wind Watch','Coastal Flood Watch','High Surf Watch','Beach Hazards Statement'];
+// Another name is shown only as "Marine alert" or "Coastal alert". It may be the worst one, so only a Tsunami Warning leads it.
+const rank=name=>name==='Tsunami Warning'?-2:serious.indexOf(name);
+
+// Break an English alert list between names. Type is 32 px and a full line may shrink to 30 px, never less.
+// A longer list fills up to three lines from the last, which shares its row with skippercast.com.
+const fits=(s,px)=>Array.from(s,c=>metrics[32][c][5]).reduce((a,b)=>a+b,0)*30/32<=px;
+function wrap(parts){
+  const line=parts.join(' · '),lines=[];
+  if(fits(line,745))return line;
+  for(let i=parts.length;i--;){
+    // The last line never takes the whole list: the lead then has a line of its own.
+    const longer=parts[i]+' · '+lines[0],room=lines.length>1?1090:i?780:0;
+    if(lines.length && fits(longer,room))lines[0]=longer;
+    else lines.unshift(parts[i]);
+  }
+  return lines.length<4 && lines.join('\n');
+}
 
 const recent=(at,now,h)=>Number.isFinite(at) && at<=now && now-at<=h*hour;
 const number=(n,max)=>Number.isFinite(n) && n>=0 && n<=max;
@@ -173,11 +190,9 @@ export function outlook(input,pack,now,verified=pack){
       if(!(Number.isFinite(e.from) && Number.isFinite(e.until) && included(e.from) && e.until>at && e.from<e.until))continue;
       const live=recent(z.checked,now,6) && z.checked<=verified.saved && Number.isFinite(e.expires) && e.expires>now;
       if(!live){expired=true;continue;}
-      const name=['Small Craft Advisory','Gale Watch','Gale Warning','Storm Watch','Storm Warning',
-        'Hazardous Seas Warning','Hazardous Seas Watch',...land.length?['Coastal Flood Advisory','Coastal Flood Watch',
-        'Coastal Flood Warning','High Surf Advisory','High Surf Watch','High Surf Warning']:[]].includes(e.name)?e.name:
-        land.includes(z.zone)?'Coastal alert':'Marine alert';
-      alerts.push({from:e.from,name});
+      // Coastal names belong to trips that read land zones. In Spanish, a name missing from the table above stays general.
+      const named=serious.includes(e.name) && (land.length || !/^(Coastal Flood|High Surf|High Wind|Beach Hazards) /.test(e.name)) && (!es || Object.hasOwn(spanish,e.name));
+      alerts.push({from:e.from,name:named?e.name:land.includes(z.zone)?'Coastal alert':'Marine alert'});
     }
   }
   if(alerts.length){
@@ -187,8 +202,16 @@ export function outlook(input,pack,now,verified=pack){
         (expired?' · Revisa las alertas':names.length===1?' · Vuelve a revisar antes de salir':'');
       return {alert:true,note:note.length>85?shore?'Varias alertas costeras · Revisa todas las horas':'Varias alertas marinas · Revisa todas las horas':note};
     }
-    const note=names.join(' · ')+(expired?' · Recheck alerts':names.length===1?' · Recheck before leaving':'');
-    return {alert:true,note:note.length>58?shore?'Multiple coastal alerts · Recheck all hours':'Multiple marine alerts · Recheck all hours':note};
+    // No room for every name: keep the most serious and say there are more. The trip lists them all.
+    // An expired bulletin always leaves a recheck cue. It gets shorter before a name gives way, but never goes.
+    const cues=expired?[['Recheck alerts'],['Recheck']]:[names.length===1?['Recheck before leaving']:[]];
+    for(let n=names.length;n;n--){
+      const more=n<names.length?['More alerts']:[];
+      for(const cue of cues){
+        const note=wrap([...names.slice(0,n),...more,...cue]);
+        if(note)return {alert:true,note};
+      }
+    }
   }
   if(expired)return {alert:true,note:es?shore?'Vuelve a revisar la última alerta costera':'Vuelve a revisar la última alerta marina':
     shore?'Recheck the last coastal alert':'Recheck the last marine alert'};
