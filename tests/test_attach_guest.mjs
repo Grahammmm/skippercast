@@ -51,27 +51,32 @@ test('a new build needs no new kit, and a mixed one is refused before anything i
   assert.match(await readFile(join(dist, 'client/sw.js'), 'utf8'), /startsWith\('\/rebuild-a\/'\)\) return null/);
 });
 
-test('a second build in the same folder stops before it writes anything', {timeout: 120000}, async t => {
+test('a second build in the same folder stops before it writes anything', {timeout: 60000}, async t => {
   const root = await mkdtemp(join(tmpdir(), 'two-builds-')), lock = join(root, 'dist.lock'), region = join(root, 'regions/slow/region.json');
   const script = fileURLToPath(new URL('../scripts/build-worker.mjs', import.meta.url));
-  const build = () => {
+  const tick = () => wait(20, null, {signal: t.signal});   // ends with the test
+  const runs = [], build = () => {
     const child = spawn(process.execPath, [script], {cwd: root}), run = {child, text: '', ended: once(child, 'close')};
     child.stderr.on('data', chunk => { run.text += chunk; });
+    runs.push(run);
     return run;
   };
   // The first build stays in the middle of its work: this region is a pipe that nobody writes to.
   await mkdir(dirname(region), {recursive: true});
   assert.equal(spawnSync('mkfifo', [region]).status, 0);
+  t.after(async () => {
+    for (const {child, ended} of runs) { child.kill('SIGKILL'); await ended; }
+    await rm(root, {recursive: true, force: true});
+  });
   const first = build();
-  t.after(async () => { first.child.kill('SIGKILL'); await first.ended; await rm(root, {recursive: true, force: true}); });
-  while (!existsSync(lock)) { assert.equal(first.child.exitCode, null, first.text); await wait(20); }
+  while (!existsSync(lock)) { assert.equal(first.child.exitCode, null, first.text); await tick(); }
   const second = build();
   assert.equal((await second.ended)[0], 1);
   assert.match(second.text, /Another build is writing dist/);
   assert.deepEqual((await readdir(root)).sort(), ['dist.lock', 'regions'], 'nothing written, and the first build keeps its lock');
   // Stopped, a build leaves the folder free. So does one that fails.
   first.child.kill('SIGTERM');
-  while (existsSync(lock)) await wait(20);
+  while (existsSync(lock)) await tick();
   await rm(region);
   const third = build();
   assert.equal((await third.ended)[0], 1);
