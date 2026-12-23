@@ -61,9 +61,11 @@ function statusWord(trip: DigestTrip, lang: Language): string {
         const list = (notes: string[], between: string) => notes.map(note => note.replace(/\.$/, '')).join(between);
         // Warnings come before everything else. A list that can't be read is not "no warning".
         const nws = storedNotes(warnings), unread = !nws.complete || alerts_unread === true;
+        const gate = (entrance && typeof entrance === 'object' ? entrance : {}) as {blocks?: unknown; text?: unknown; estimate?: {hazardous?: unknown} | null};
         const warned = (nws.notes.length ? `NWS: ${nws.notes.join(', ')}. ` : '') + (unread ? t('digest.nws.unread', lang) + ' ' : '')
-          // Then what holds the boat at the entrance, in the Coast Guard line's own words. Our estimate is one of the stored notes below.
-          + (entrance && typeof entrance === 'object' && (entrance as {blocks?: unknown}).blocks === true && typeof (entrance as {text?: unknown}).text === 'string' ? (entrance as {text: string}).text + ' ' : '');
+          // Then the entrance: what the Coast Guard says holds the boat, in that line's own words, and our estimate, which is read at the ramp and not at the trip's water.
+          + (gate.blocks === true && typeof gate.text === 'string' ? gate.text + ' ' : '')
+          + (typeof gate.estimate?.hazardous === 'number' ? t('digest.entrance.estimate', lang) + ' ' : '');
         const said = [
           ...status === 'numbers only' ? [highest(values, lang)] : [],
           ...season.notes.length ? [t(Object.hasOwn(SEASON_WORD, String(legal)) ? SEASON_WORD[legal as keyof typeof SEASON_WORD] : 'digest.unconfirmed', lang) + ' ' + list(season.notes, '; ')] : [],

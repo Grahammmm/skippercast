@@ -2636,6 +2636,7 @@
 "digest.values":"Máximo: viento {wind}, ráfagas {gust}, oleaje {sea}",
 "digest.value.none":"sin dato",
 "digest.nws.unread":"No se pudieron comprobar los avisos del NWS.",
+"digest.entrance.estimate":"Nuestra estimación: entrada de Morro Bay peligrosa durante este viaje.",
 "digest.blank":" (sin evaluar por no tener límite: {names})",
 "digest.name.wind":"viento",
 "digest.name.gust":"ráfagas",

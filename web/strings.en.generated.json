@@ -2636,6 +2636,7 @@
 "digest.values":{"en":"Highest: wind {wind}, gusts {gust}, seas {sea}"},
 "digest.value.none":{"en":"not available"},
 "digest.nws.unread":{"en":"NWS warnings could not be checked."},
+"digest.entrance.estimate":{"en":"Our estimate: hazardous at the Morro Bay entrance during this trip."},
 "digest.blank":{"en":" ({names} not judged: no limit set)"},
 "digest.name.wind":{"en":"wind"},
 "digest.name.gust":{"en":"gusts"},

@@ -309,6 +309,10 @@ test('the weekend list gives a trip without limits its numbers, and says every w
   const held = {blocks: true, text: 'ENTRANCE: Coast Guard 11 am RESTRICTS boats 30 ft or less at Morro Bay (no length saved for yours).'}, kayak = {...BLANK, travel_mode: 'kayak', launch_point: form.MORRO_BAY_LAUNCH}, still = assess(policy, [{...trip, ...kayak}, feed()]);
   assert.ok(line(kayak, {...still, warnings: ['Gale Warning'], entrance: held}).startsWith('NWS: Gale Warning. ' + held.text + ' numbers only'));
   assert.doesNotMatch(line(kayak, {...still, entrance: {...held, blocks: false}}), /RESTRICTS/);
+  // Our estimate is read at the ramp. It is said also when the trip's own water has no note about it, after the Coast Guard's line.
+  const {hazards: _, ...quiet} = still, rough = {...held, estimate: {hazardous: NOW / 1000, judged: true}}, ours = lang => say('digest.entrance.estimate', lang);
+  assert.ok(line(kayak, {...quiet, entrance: rough}).startsWith(`${held.text} ${ours('en')} numbers only`)); assert.ok(line(kayak, {...quiet, entrance: {...rough, blocks: false}}, 'es').startsWith(ours('es') + ' solo números'));
+  assert.ok(!line(kayak, {...quiet, entrance: {...rough, estimate: {hazardous: null, judged: false}}}).includes(ours('en')));
   const own = assess(policy, [trip, feed(), [{}]]);
   assert.match(line({}, {...own, warnings: ['Gale Warning']}), /^NWS: Gale Warning\. check incomplete/); assert.doesNotMatch(line({}, own), /Highest/, 'a trip with limits keeps its answer');
 });
