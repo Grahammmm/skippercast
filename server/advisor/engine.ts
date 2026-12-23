@@ -61,7 +61,7 @@ import {ANGLER_FLOWS, readShare} from './intake/anglers.ts';
 // TA-A1: the plain "what's biting" pre-router and the day's answer in the situation brief.
 import {DAILY_FLOWS, storedDaily} from './answers/reports.ts';
 import {capReply, rulesGuard, stripMarkdown} from './reply.ts';
-import {claimedAction, emergency, emergencyDuringReview, emergencyFor, previewReference, protectiveAction} from './safety.ts';
+import {besidesEmergency, claimedAction, emergency, emergencyDuringReview, emergencyFor, previewReference, protectiveAction, sendsForHelp} from './safety.ts';
 import {mayBeDanger} from './danger.ts';
 // TA-A2: the advisory backstop on planning turns.
 import {leadsWithAdvisory} from './answers/planning.ts';
@@ -290,15 +290,20 @@ export interface ModelTurn {
   advisory?: {line: string; events: string[]} | null;
   /** The model called stop_texts: the person asked for the texts to end (AGE-6621). */
   stop?: boolean;
+  /** A step sent the person to 911, or said help was called, and `text` may not say so: it is only a finished last step's (AGE-6621). */
+  sentForHelp?: boolean;
 }
+// A reply the model finished, or a step it goes on from. Anything else (max_tokens, refusal, a full context window) is cut off.
+const FINISHED = new Set(['end_turn', 'stop_sequence', 'tool_use', 'pause_turn']);
 
 /**
  * Claude with tools: at most MAX_TOOL_ROUNDS executed tool rounds; a fifth
  * tool_use is not executed (outcome 'tool_loop'). pause_turn continues the
  * assistant turn (as lookupBoat does) up to MAX_PAUSES times. 429/529 are
  * retried once after 2 s; any other HTTP error throws (the consumer retries
- * the message). A response stopped at MAX_TOKENS ends the loop with outcome
- * 'cut_off'. The 30 s budget ends it with outcome 'budget'; the
+ * the message), unless an earlier step sent the person to 911. A response the
+ * model did not finish (MAX_TOKENS, a refusal, one pause too many) ends the loop
+ * with outcome 'cut_off'. Only a finished answer gives a text. The 30 s budget ends it with outcome 'budget'; the
  * consumer's hard-stop signal aborts it with an error.
  */
 export async function modelTurn(args: {env: Env; settings: AdvisorSettings; system: unknown[]; messages: ApiMessage[]; tools: readonly AdvisorTool[];
@@ -312,8 +317,9 @@ export async function modelTurn(args: {env: Env; settings: AdvisorSettings; syst
   // No temperature, top_p or top_k: the default model returns a 400 for them.
   const request = {model: settings.model, max_tokens: MAX_TOKENS, system: args.system, tools: claudeTools(tools), messages};
   const toolsCalled: string[] = [], actions: Action[] = [];
-  let usableRules = false, rounds = 0, pauses = 0, lastText = '', carry = '';
+  let usableRules = false, rounds = 0, pauses = 0, lastText = '', carry = '', sentForHelp = false;
   let advisory: ModelTurn['advisory'] = null;
+  const end = (outcome: ModelTurn['outcome']): ModelTurn => ({text: outcome === 'ok' ? lastText : '', toolsCalled, usableRules, actions, outcome, advisory, sentForHelp});
 
   async function call(): Promise<ApiResponse> {
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -352,15 +358,18 @@ export async function modelTurn(args: {env: Env; settings: AdvisorSettings; syst
       const optOut = uses.find(use => use.name === 'stop_texts');
       if (optOut && !(await dispatchTool(optOut.name!, optOut.input, ctx, tools)).isError) return {text: '', toolsCalled: [...toolsCalled, optOut.name!], usableRules, actions: [], outcome: 'ok', stop: true};
       // An answer cut off at the limit: its text may stop mid-sentence and its tool call may be incomplete, so runTurn sends neither.
-      if (data.stop_reason === 'max_tokens') return {text: raw.trim(), toolsCalled, usableRules, actions, outcome: 'cut_off', advisory};
+      const answered = data.stop_reason !== 'pause_turn' && (data.stop_reason !== 'tool_use' || !uses.length) && FINISHED.has(data.stop_reason ?? 'end_turn');
+      if (!answered) sentForHelp ||= sendsForHelp(raw);
+      if (!FINISHED.has(data.stop_reason ?? 'end_turn')) return end('cut_off');
       if (raw.trim()) lastText = raw.trim();
       if (data.stop_reason === 'pause_turn' && pauses < MAX_PAUSES) {
         pauses++; carry = raw;
         messages.push({role: 'assistant', content});
         continue;
       }
-      if (data.stop_reason !== 'tool_use' || !uses.length) return {text: lastText, toolsCalled, usableRules, actions, outcome: 'ok', advisory};
-      if (rounds >= MAX_TOOL_ROUNDS) return {text: lastText, toolsCalled, usableRules, actions, outcome: 'tool_loop', advisory};
+      if (answered) return end('ok');
+      if (data.stop_reason === 'pause_turn') return end('cut_off');
+      if (rounds >= MAX_TOOL_ROUNDS) return end('tool_loop');
       rounds++;
       const results: unknown[] = [];
       for (const use of uses) {
@@ -377,7 +386,8 @@ export async function modelTurn(args: {env: Env; settings: AdvisorSettings; syst
       messages.push({role: 'assistant', content}, {role: 'user', content: results});
     }
   } catch (error) {
-    if (error instanceof BudgetSpent) return {text: lastText, toolsCalled, usableRules, actions, outcome: 'budget', advisory};
+    if (error instanceof BudgetSpent) return end('budget');
+    if (sentForHelp && !signal?.aborted) return end('cut_off');   // the 911 text now, not another try in 20 s
     throw error;
   }
 }
@@ -650,16 +660,15 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   const actions: Action[] = [...welcomeFirst(), ...languageUpdate];
   let intent = intentOf(turn, tools);
   let reply = stripMarkdown(turn.text);
-  // Half an answer can lose its warning (AGE-6621): none of it is sent, first aid included. One that was sending the person to 911, or
-  // said help was called, becomes the fixed text; any other the check-back line below, also when the model had asked for a review.
-  const cutOff = turn.outcome === 'cut_off';
-  if (cutOff) reply = claimedAction(reply) === 'dispatch' || emergencyDuringReview(reply, language) ? emergency[language] : '';
+  // Half an answer can lose its warning (AGE-6621): modelTurn gives none of it, first aid included. If it was sending the person to 911, or
+  // said help was called, they get the fixed text; if not, the check-back line below, also when the model had asked for a review.
+  const finished = turn.outcome === 'ok';
   // The model cannot issue receipts, even after a successful dispatchTool:
   // the consumer hasn't written the review yet. Never acknowledge a fallback
   // review (timeout, rule guard), a failed call, or an unrelated action.
   const claim = claimedAction(reply);
-  const reviewing = !cutOff && (claim === 'review' || turn.toolsCalled.includes('escalate'));
-  const urgent = claim === 'dispatch' ? emergency[language] : reviewing && emergencyDuringReview(reply, language);
+  const reviewing = finished && (claim === 'review' || turn.toolsCalled.includes('escalate'));
+  const urgent = claim === 'dispatch' ? emergency[language] : reviewing && (emergencyDuringReview(reply, language) ?? (turn.sentForHelp ? emergency[language] : null));
   if (urgent) {
     reply = urgent;
   } else if (reviewing) {
@@ -675,9 +684,9 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
     else if (reason === 'prompt_injection' || reason === 'refused') reply = t(language, 'refusal');
     else reply = language === 'es' ? 'No puedo confirmar una revisión interna.' : "I can't confirm an internal review.";
   }
-  if (turn.outcome !== 'ok') {
-    // A fifth tool_use, or the 30 s budget: the last text if any, else "let me check" and a review (04). A cut-off answer: the same, without its text.
-    if (!reply) reply = noAnswer(language, 'tool_loop', message.channel);
+  if (!finished) {
+    // A fifth tool_use, the 30 s budget or a cut-off answer: "let me check" and a review (04), unless they are sent to 911 below.
+    if (!turn.sentForHelp) reply = noAnswer(language, 'tool_loop', message.channel);
     actions.push({type: 'review_open', kind: 'conversation', refId: message.id, reason: turn.outcome === 'budget' ? 'model_timeout' : turn.outcome});
   }
   // TA-I1: a tool that texted for itself (register_boat's question) needs no filler when the model added nothing.
@@ -686,7 +695,7 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
     return done(actions, intent, {usage, model: settings.model});
   }
   if (!reply && comment) return done(actions.filter(a => a.type === 'review_open' || a.type === 'contact_update'), 'comment.unanswered', {usage, model: settings.model});
-  if (!reply) reply = noAnswer(language, 'not_understood', message.channel);
+  if (!reply && !turn.sentForHelp) reply = noAnswer(language, 'not_understood', message.channel);
   if (!turn.usableRules) {
     const guarded = rulesGuard(reply, language);
     if (guarded.fired) {
@@ -697,11 +706,11 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   }
   // TA-A2 (AD-4): a deterministic backstop like the rules guard: when the turn's conditions had an advisory and the
   // reply does not lead with it, the advisory line goes first.
-  if (turn.advisory && !leadsWithAdvisory(reply, turn.advisory.events)) {
+  if (turn.advisory && reply && !leadsWithAdvisory(reply, turn.advisory.events)) {
     reply = `${turn.advisory.line} ${reply}`;
     advisorLog('warn', 'advisor_advisory_backstop', {intent, events: turn.advisory.events.length});
   }
-  const resolved = resolveLinks(reply, settings.publicBase);
+  const whole = reply, resolved = resolveLinks(reply, settings.publicBase);
   reply = LIST_INTENTS.has(intent) ? resolved.text : capReply(resolved.text, resolved.links);
   if ([REFUSAL_EN, ABUSE_EN, ...both('refusal'), ...both('abuse_stop')].some(line => reply.startsWith(line))) intent = 'refused';
   // TA-S6: a comment's answer is one public reply; only reviews and the stored language go with it.
@@ -711,7 +720,12 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
     if (intent === 'refused' || turn.outcome !== 'ok') return done(kept, 'comment.unanswered', {usage, model: settings.model});
     return done([{type: 'comment_reply', mode: 'public', text: reply}, ...kept], intent, {usage, model: settings.model});
   }
-  actions.push({type: 'send_text', text: reply}, ...turn.actions);
+  // The model sends them to 911 (AGE-6621): an earlier step, the start of the answer, or a part of it that the length limit took off. The fixed
+  // text then goes out on its own, before the answer (consumer.ts sayDanger), so nothing that happens to the answer loses it. It stands
+  // last here, and an answer that said nothing else keeps its place, so a retry finds every text under the same id.
+  const besides = besidesEmergency(reply), opening = reply.split(/(?<=[.!?])\s/)[0]!;
+  const help = turn.sentForHelp || besides !== reply.trim() || sendsForHelp(opening) || (sendsForHelp(whole) && !sendsForHelp(reply));
+  actions.push({type: 'send_text', text: help ? besides : reply}, ...turn.actions, ...(help ? [{...textAction(settings, emergencyFor(text, language)), key: 'danger'} as Action] : []));
   return done(actions, intent, {usage, model: settings.model});
 }
 

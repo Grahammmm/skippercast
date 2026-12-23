@@ -699,8 +699,8 @@
       "es": "{a} o {b}"
     },
     "still_working": {
-      "en": "Still working on that, one moment",
-      "es": "Sigo con eso, un momento"
+      "en": "Still working on that, one moment. In danger? Call 911.",
+      "es": "Sigo con eso, un momento. ¿En peligro? Llama al 911."
     },
     "apology": {
       "en": "Sorry, something went wrong on my end. Please send that again. In danger? Call 911.",

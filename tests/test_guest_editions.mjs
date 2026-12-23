@@ -1616,6 +1616,76 @@ test('a crab spot keeps the guide in the sheet, the share menu and the picture',
   }
 });
 
+test('the dive map, the species picker, Trip and the picture give one target check, and it never hides a warning',async()=>{
+  const {diveTarget}=await load('source-links'),{cards,screenDive}=await load('dive'),{copy}=await load('share-image');
+  const {panel,trip,tripSummary}=await load('views'),{outlook,windowStart}=await load('day'),{tripCatalog}=await load('places');
+  const styleGuide=await load('conditions'),[places,guide]=await Promise.all(['places','guide'].map(data));
+  guide.species=tripCatalog(guide.species,true);
+  const day='2026-12-27',slot=10,now=windowStart(day,slot)-4*86400,words='Choose another target for spearfishing.';
+  const read=(target,mode,port='santa-cruz',events=[])=>{
+    const place=places.ports.find(p=>p.id===port),area=places.areas.find(a=>a.region===place.region);
+    const point={windAt:now,seaAt:now,hours:Array.from({length:120},(_,i)=>[now+i*3600,4,6,90,2,10,2,9,9000])};
+    const pack={id:place.region,saved:now,points:{[place.point]:point},buoys:[],zones:area.zones.map(zone=>({zone,checked:now,events})),
+      shore:[{zone:'CAZ529',checked:now,events:[]}]};
+    const ctx={places,place,area,guide,pack,day,slot,now,target,mode,view:'trip',heat:true,styleGuide:mode==='Boat'?undefined:styleGuide};
+    return {...ctx,r:outlook(ctx)};
+  };
+  const count=(text,part)=>String(text).split(part).length-1;
+  // Every fish of the catalog, in every style: only the three the dive map rejects, and only for a diver.
+  for(const {id} of [...guide.species,{id:'salmon'}])for(const mode of ['Shore','Spearfishing','Boat','Charter'])
+    assert.equal(!!diveTarget(id,mode),mode==='Spearfishing' && ['lobster','dungeness','salmon'].includes(id),id+' '+mode);
+  const gale={name:'Gale Warning',from:now,until:now+9*86400,expires:now+9*86400};
+  for(const [target,mode] of [['dungeness','Spearfishing'],['halibut','Spearfishing'],['dungeness','Boat'],['dungeness','Shore']])for(const events of [[],[gale]]){
+    const ctx=read(target,mode,'santa-cruz',events),shown=target==='dungeness' && mode==='Spearfishing',label=[target,mode,events.length].join(' ');
+    for(const sheet of [trip(ctx),tripSummary('Santa Cruz',ctx.r.start,slot,mode,ctx.r.card),panel('scores',ctx)])assert.equal(count(sheet,words),+shown,label);
+    const options=String(panel('target',ctx)).match(/<button class="option"[\s\S]*?<\/button>/g);
+    for(const option of options)assert.equal(option.includes(words),mode==='Spearfishing' && /setTarget:(dungeness|salmon|lobster)"/.test(option),label);
+    const picture=copy(ctx);
+    assert.equal(picture.unfit||'',shown?words:'',label);
+    assert.equal(!!picture.guide,target==='dungeness',label);
+    if(mode==='Spearfishing')assert.equal(/Gale Warning/.test(picture.message),!!events.length,label);
+    else continue;
+    for(const key of ['list','1']){
+      const content=String(cards(ctx,[{letter:'1',name:'Twin Lakes',x:1,y:1,order:0,reason:'Set your max depth',parking:'Lot',url:'https://example.com/'}],key).content);
+      assert.equal(count(content,words),+shown,label);
+      assert.equal(count(content,'Gale Warning · no dive recommendation.'),events.length,label);
+      assert.equal(count(content,'Health closure in the dated guide'),+shown,label);
+    }
+  }
+  // The seafloor alone names no fish, and neither does the yearly port picture.
+  const map={...read('dungeness','Spearfishing'),view:'map'};
+  assert.equal(copy(map).unfit,words);
+  assert.ok(!copy({...map,heat:false}).unfit);
+  assert.equal(screenDive({...map,target:'lobster'},{}),diveTarget('lobster'));
+  // Beside a rejected target stands what the water says, with a depth set or not. It asks for no depth. A target that fits still does.
+  const calm={grid:{name:'Reef'},feet:1,period:8,wind:4,gust:6},r={...map.r,warnings:[],checked:true,recent:true};
+  const depth='Set your maximum depth to filter chart readings.',missing='Local conditions incomplete. Compare chart details only.';
+  const exposed='Exposed conditions · no dive recommendation.',started='Window started. Choose a future departure.';
+  for(const [change,style,says] of [
+    [{},calm,''],
+    [{offline:true},calm,'Offline. Recheck conditions before comparing.'],
+    [{r:{warnings:[gale]}},calm,'Gale Warning · no dive recommendation.'],
+    [{r:{checked:false}},calm,'Recheck marine bulletins before comparing.'],
+    [{now:r.start},calm,started],
+    [{r:{recent:false}},calm,missing],[{},undefined,missing],[{},{...calm,grid:undefined},missing],[{},{...calm,partial:true},missing],
+    [{},{...calm,feet:3},exposed],[{},{...calm,feet:1.5,period:14},exposed],[{},{...calm,wind:11},exposed],[{},{...calm,gust:16},exposed],
+    [{},{...calm,lead:{rain:3,hours:8}},'Check visibility in person before comparing.']
+  ])for(const diveLimit of [undefined,20]){
+    const at=target=>({...map,...change,r:{...r,...change.r,style},target,diveLimit}),label=JSON.stringify([change.now||change,style,diveLimit]);
+    for(const target of ['dungeness','salmon','lobster'])for(const key of ['list','1']){
+      const content=String(cards(at(target),[{letter:'1',name:'Twin Lakes',x:1,y:1,order:0,reason:'Set your max depth',parking:'Lot',url:'https://example.com/'}],key).content);
+      assert.deepEqual([...content.matchAll(/<p class="score-cap">([^<]*)<\/p>/g)].map(m=>m[1]),[diveTarget(target),says].filter(Boolean),label);
+      assert.equal(count(content,depth),0,label);
+      assert.equal(count(content,'Health closure in the dated guide'),+(target==='dungeness'),label);
+    }
+    const early=[at().offline,at().r.warnings.length,!at().r.checked,at().now>=r.start].some(Boolean);
+    const fits=diveLimit || early?says:depth;
+    assert.equal(screenDive(at('halibut'),style)||'',fits,label);
+    // Only the fish's own closure comes after the conditions.
+    assert.equal(screenDive({...at('lingcod'),day:'2026-02-10'},style)||'',fits||'Check current groundfish limits first.',label);
+  }
+});
+
 test('the score, its explanation and the map picker use the same forecast',async()=>{
   const {panel}=await load('views');
   const styleGuide=await load('conditions');

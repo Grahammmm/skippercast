@@ -103,6 +103,13 @@ headers and `pause_turn` handling as `lookupBoat`):
   `conversation` review opens with reason `cut_off` (AGE-6621), also when the
   model had asked for a review itself. If it was sending the person to 911, or
   said help was called, they get the fixed emergency text, never its first aid.
+  The same for every other way the API stops before the end (`refusal`, a full
+  context window).
+- The reply is the text of a finished last step. When the model sends the person
+  to 911 or the Coast Guard in a step before it, in the first sentence of the
+  reply or in a part that the length limit takes off, the fixed emergency text
+  goes out on its own before the reply, also when the API then fails (AGE-6621;
+  key `danger`, see "Someone in trouble").
 - No `temperature`: Claude Sonnet 5 returns a 400 for it.
 - Loop: at most 4 tool rounds, 30 s total; a fifth `tool_use` is not
   executed: the last text is the reply or, if none, "Let me check on that and
@@ -284,15 +291,17 @@ and the web chat route). Where the code differs from the text above:
     it, the answer waits (50 s at most). Refused: tried again, three times before
     the answer. May have arrived (a 5xx, or its sender died): once more under the
     next key (`danger-again`, `danger-last`), since twice is better than never.
-    Still not out: no answer goes and no "Still working", and the queue tries the
-    message again. After its last try the 911 text is tried before the apology;
-    refused again, the apology goes in its place, since it names 911, also when
-    they had one within the hour. It claims the 911 text's row first, so no cron
-    tick or other delivery sends that meanwhile, and once the apology is out the
-    row is `dropped`. When the apology is refused, or may not have arrived, the
-    911 text is tried again. While the relay is down both wait, in this order.
-    An answer that says the same text, as the prompt asks, is sent without it.
-    The web chat shows it with the answer, when the turn ends.
+    Still not out: no answer goes and the queue tries the message again. The
+    person gets "Still working" in that same try, as after a failed model call.
+    That text and the apology wait for one more round of tries of the 911 text;
+    refused again, they go without it, since both name 911. Each claims the 911
+    text's row first, so no cron tick or other delivery sends that meanwhile.
+    Once the apology is out the row is `dropped`. After "Still working", or when
+    the apology is refused or may not have arrived, the 911 text is tried again.
+    While the relay is down the answer and the apology wait behind it, and
+    "Still working" is not sent. An answer that says the same text, as the prompt
+    asks, is sent without it. The web chat shows it with the answer, when the
+    turn ends.
   - The clear cases (`protectiveAction`: a call for help, a person carried out by
     a rip current, a storm over a small boat) end the turn with fixed text (NWS
     steps, or 911 and VHF channel 16), intent `safety` and no model call.

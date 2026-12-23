@@ -27,6 +27,13 @@ export const besidesEmergency = (reply: string): string => FIXED.reduce((rest, f
 /** The 911 text, in Spanish for a Spanish call for help whatever language is stored. */
 export const emergencyFor = (text: string, language: Language): string => emergency[language === 'es' || SPANISH.test(text) ? 'es' : 'en'];
 
+// Not the Coast Guard's bar reports or approved life jackets, nor "keep your radio on channel 16".
+const FOR_HELP = new RegExp([
+  String.raw`\b(?:9-?1-?1|emergency services|emergencias|ambulances?|ambulancias?|CPR|RCP|mayday)\b`,
+  String.raw`\b(?:call|radio|hail|contact|alert|llam[ae]|avis[ae]|contact[ae]|comun[ií]\w+)\b[^.!?]{0,30}\b(?:coast guard|uscg|guardia costera|guardacostas)\b(?![ -](?:approved|bar|stations?|reports?|rules?|website|line)\b)`,
+  String.raw`\b(?:call|hail|get|go|switch|use|llam[ae]|us[ae]|pid[ae])\b[^.!?]{0,30}(?<!\bfrom )\b(?:channel|ch|canal|vhf) ?16\b`,
+].join('|'), 'i');
+
 // A mistaken review request must not replace first aid with a receipt or
 // make it wait for a database write. Validate the whole sequence of instructions:
 // a rate or a conditional stopping point is advice, not a response time.
@@ -37,8 +44,10 @@ export function emergencyDuringReview(reply: string, language: Language): string
       && /^(?:start|begin|continue) CPR(?: at 100(?: to |[-–])120 compressions per minute)?[.!]?$/i.test(cpr)
       && (followUp === undefined || /^continue until (?:help arrives|(?:first responders|paramedics|EMTs) arrive)[.!]?$/i.test(followUp)))
       || /^llama (?:al 911|a una ambulancia|a emergencias)(?: ahora| de inmediato)?(?: e |[.!] )inicia (?:la )?RCP[.!]?$/i.test(reply)) return reply;
-  return /\b(?:9-?1-?1|emergency services|emergencias|ambulances?|ambulancias?|CPR|RCP)\b/i.test(reply) ? emergency[language] : null;
+  return FOR_HELP.test(reply) ? emergency[language] : null;
 }
+/** Whether a reply sends the person to 911 or the Coast Guard, or says that help was called. */
+export const sendsForHelp = (reply: string): boolean => claimedAction(reply) === 'dispatch' || emergencyDuringReview(reply, 'en') !== null;
 
 // Fixed, conditional advice, not a forecast or a determination of where the caller is.
 // https://www.weather.gov/safety/ripcurrent-surviving and /safety/safeboating-during
