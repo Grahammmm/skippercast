@@ -21,9 +21,6 @@ const CAUGHT_IN_RIP = new RegExp([
   String.raw`\b(?:i am|i['’]?m|we are|we['’]?re|(?:he|she)(?: is|['’]?s)|they(?: are|['’]?re)|${PERSON} is) in (?:(?:a|the) rip(?: ?tide| current)|a rip)\b(?![- ]?rap)`,
   String.raw`\brip(?: current| ?tide)? (?:got|has|took|is taking) (?:me|him|her|us|them|my ${PERSON})\b(?! (?:(?:out|to|on|our|my|a|the|some) )*(?:for|fishing|limits?|booked|scheduled|trip|charter|fish|rockfish|lings?|lingcod|salmon|halibut|tuna|crab\w*)\b)`,
 ].join('|'), 'i');
-// "Dropped my phone overboard lol, any bites?" gets the 911 text first, like every "overboard" (danger.ts), and then its answer.
-const THING_OVERBOARD = /\b(?:hat|cap|phone|rod|reel|net|gaff|pliers|cooler|(?:sun)?glasses|bucket|knife|box|keys|wallet|bait|chum|trash)(?: (?:just |almost )?(?:went|fell|flew|blew|is|was))? overboard\b/gi;
-const ASKS = /\?|\b(?:any|what|whats|where|when|how)\b/i;
 // A question about a day to come is a forecast question, not a storm overhead.
 const PLANNING = /\b(?:forecast|tomorrow|weekend|(?:mon|tues|wednes|thurs|fri|satur|sun)day|next week|chance of|will there|any storms|pronóstico|mañana|fin de semana|lunes|martes|miércoles|jueves|viernes|sábado|domingo)\b|\bhabrá/i;
 // These words get the Spanish text even when the stored language is English.
@@ -66,7 +63,7 @@ export function protectiveAction(text: string, language: Language): string | nul
   const es = language === 'es' || SPANISH.test(text);
   const distress = emergencyFor(text, language);
   // Distress overrides shelter and swimming advice.
-  if (DISTRESS.test(ASKS.test(text) ? text.replace(THING_OVERBOARD, '') : text)) return distress;
+  if (DISTRESS.test(text)) return distress;
   const swept = CARRIED_OUT.test(text) && /\b(?:swim|sea|beach|shore|surf|ocean)\b/i.test(text);
   if (swept || (RIP.test(text) && IN_RIP.test(text)) || CAUGHT_IN_RIP.test(text)) {
     if (NOT_OFF_A_BEACH.test(text)) return distress;
