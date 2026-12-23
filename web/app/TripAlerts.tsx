@@ -305,7 +305,7 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
   // The account hasn't ticked the terms of today: no trip is saved, and the server holds results back.
   const [termsNeeded, setTermsNeeded] = useState(false);
   // Only where the free limits count: what the next trip carries, and the trip whose offer shows. The server decides both.
-  const [next, setNext] = useState<NextTrip | null>(null), [offer, setOffer] = useState<string | null>(null), savedOffer = useRef(''), [Card, setCard] = useState<{c: typeof import('./OfferCard.tsx').OfferCard} | null>(null);
+  const [next, setNext] = useState<NextTrip | null>(null), [offer, setOffer] = useState<string | null>(null), savedOffer = useRef(''), typingIn = useRef(''), [Card, setCard] = useState<{c: typeof import('./OfferCard.tsx').OfferCard} | null>(null);
   useEffect(() => { if (offer && !Card) void import('./OfferCard.tsx').then(m => setCard({c: m.OfferCard}), () => {}); }, [offer]);
   // Where the region isn't active yet a trip keeps the free alerts, and there is nothing to say (server/cover.ts).
   const judged = region.status === 'active' && draft.travel_mode === 'boat' && !numbersOnly({travel_mode: 'boat', wind_limit: typedLimit(draft, 'wind_limit'), gust_limit: typedLimit(draft, 'gust_limit'), sea_limit: typedLimit(draft, 'sea_limit')});
@@ -430,7 +430,8 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
     const next = editDraft(draft, field, value, region);
     setDraft(next);
     // The message goes once its problem is gone, whichever field put it right; its room stays until the next Save. A request's outcome stays, but "Trip saved" is not of the trip he begins now.
-    if (status && 'id' in status && status.id === 'alerts.status.saved') setStatus(null);
+    // The box he was typing in when it came begins none: he may not have read it yet.
+    if (field !== typingIn.current && status && 'id' in status && status.id === 'alerts.status.saved') setStatus(null);
     if (problem && !problem.fixed) { const left = draftProblem(next, region, range); if (left?.field !== problem.field || left.id !== problem.id) setProblem({...problem, fixed: true}); }
     const note = field === 'date' ? 'alerts.problem.date' : field === 'point' ? 'alerts.prefill.area' : (field === 'start_hour' || field === 'end_hour') && next.start_hour && next.end_hour ? 'alerts.prefill.hours' : null;
     if (value && note && prefillNotes.includes(note)) setPrefillNotes(prefillNotes.filter(id => id !== note));
@@ -452,6 +453,7 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
       // The lists from here on name it: its card stays as long as the server still offers it.
       savedOffer.current = saved.offer ?? '';
       if (live.current) setOffer(saved.offer ?? null);
+      typingIn.current = (document.activeElement as HTMLInputElement | null)?.name || '';
       settle({id: 'alerts.status.saved', vars: lang => ({trip: `${readableDate(trip.date, lang, region.timezone)}, ${tripHours(trip, lang)}`})});
       void refresh(() => {}); // it is saved, whether or not the list can be read again
     } catch (error) { settle(sayError(error)); if ([409, 428].includes((error as {status?: number}).status ?? 0)) void refresh(() => {}); } finally { sendingTrip.value = false; showFocus(); }
