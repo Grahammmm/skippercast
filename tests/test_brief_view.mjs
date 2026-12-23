@@ -296,7 +296,7 @@ test('#473: the brief reads the daily data feed (reports, tides) with the condit
 test('#473: the fleet line counts the region\'s trips by its landing names, not its display name', async () => {
   const {briefFrom} = await load();
   const feed = {...montereyDaily, region_id: 'morro-bay', landing_names: ['Morro Bay', 'Avila'],
-    reports: [{date: '2026-10-07', boat: 'Avenger', port: 'Morro Bay'}, {date: '2026-10-07', boat: 'Flying Fish', port: 'Avila Beach'}]};
+    reports: [{date: '2026-10-07', boat: 'Fixture One', port: 'Morro Bay'}, {date: '2026-10-07', boat: 'Fixture Two', port: 'Avila Beach'}]};
   const brief = briefFrom(sources({info: MORRO_INFO, feed}), NOW);
   assert.equal(brief.fleet?.text, '2 boats reported from Morro Bay & Avila Beach in the last 7 days');
 });

@@ -20,11 +20,11 @@ const now = '2030-05-10T18:15:00Z';
 // blobs and working-tree bytes. Changed inputs must fail before browser launch.
 export const marksManifest = {
   base: 'ca695254b65dc0c1313f09c7427f98a78ab09c74',
-  // #4469 adds only two reference files to chart_files and their contour_reference pins.
+  // K-17 only sets the charters, ais_evidence and commercial_ais assets to null; the atlas and mpa fields are unchanged.
   // Qualify the exact replacement as well as the existing index for rollback.
-  pairedRegion: ['6b5391ea99e4246e5d4100bffb5774752293980c', 'bac385dcbff97bf729056b867111c3ce3e36777e5443388af8519c41833870fa'],
+  pairedRegion: ['17963b5384cccfdf475ee305bb6dbdb2c1f34dc8', 'fe000292166333031a4cbe3a2d264881bbc2a6bedaafd33255426cbdb2709e2a'],
   files: {
-    [`dist${region}`]: ['7aa807d9f5b9d13bf4f3ceb8b82acdae9f223ac1', '6bcac86a827ca62a805c1c61bda1f6f1973a1551d5ede42f522c232b978ea466'],
+    [`dist${region}`]: ['6b5391ea99e4246e5d4100bffb5774752293980c', 'bac385dcbff97bf729056b867111c3ce3e36777e5443388af8519c41833870fa'],
     [`dist${startup}`]: ['ded9d01953b483b50b1c4330660169efb1864fd0', '6677776dec9044c55ae3bed983e4d66a246a5af362963083751d9a86cd8a9e2a'],
     [`dist${full}`]: ['11d0b970c67f374c0d31ee58a7628b38b0195989', '57e35ad2430f6ca48a9d79e4da4fa2db8ce88ab93758e8565d3d2565ec7529dd'],
     // MB-13 re-pin: marks.ts adds only the menu's Spots gate (spotsOn over the rail list) on the marks and density sources.

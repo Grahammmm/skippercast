@@ -1,0 +1,52 @@
+# Places a boat's name may stand beside a date, area, fare or count: path, code, reason, with tabs between.
+# The code comes from the text, so a changed line needs a new look. scripts/check_boat_records.py prints it.
+scripts/guest-boats/list.json	344df3b9250f	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
+scripts/guest-boats/list.json	1da2817436af	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
+scripts/guest-boats/list.json	bf37a621205b	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
+scripts/guest-boats/list.json	84ceab08159e	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
+scripts/guest-boats/list.json	eafa03868db6	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
+scripts/guest-boats/list.json	774c9555800a	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
+scripts/guest-boats/list.json	4aa90a9cdb84	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
+scripts/guest-boats/list.json	326a29c84d68	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
+scripts/guest-boats/list.json	b07a98fb7a5a	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
+scripts/guest-boats/list.json	c9849a755cba	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
+scripts/guest-boats/list.json	b1c047d32d4f	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
+scripts/guest-boats/list.json	b156039d4006	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
+scripts/guest-boats/list.json	f23c3b5fea52	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
+scripts/guest-boats/list.json	068ea7614e8a	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
+scripts/guest-boats/list.json	d5af4e29ac50	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
+scripts/guest-boats/list.json	e1232836a525	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
+scripts/guest-boats/list.json	71080ce44f13	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
+scripts/guest-boats/list.json	85c415286fd9	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
+scripts/guest-boats/list.json	7c7259832f39	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
+scripts/guest-boats/list.json	f81bedf0c919	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
+scripts/guest-boats/list.json	bc9f44df414a	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
+scripts/guest-boats/list.json	3b73cde5f151	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
+scripts/guest-boats/list.json	d3deb963b07b	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
+scripts/guest-boats/list.json	86cdd96d8b68	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
+scripts/guest-boats/list.json	e7d88f6f382f	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
+scripts/guest-boats/list.json	17d35dacf46c	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
+scripts/guest-boats/list.json	fc176d76d30d	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
+scripts/guest-boats/list.json	37f3b55d7394	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
+scripts/guest-boats/list.json	0dc9d3131704	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
+scripts/guest-boats/list.json	5a97f56ea7c9	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
+scripts/guest-boats/list.json	48f0c5c19b7f	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
+scripts/guest-boats/list.json	ed635e6564c4	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
+scripts/guest-boats/list.json	6505fafa9168	Withheld boat profile, never built: the operator's own trip menu and the day it was read. No trip, fare or catch. Owner to decide (K-17).
+# Found by the shape of a record (a boat field beside a date, area, fare or count). Each name was read and is invented.
+tests/fixtures/fleet/psix/inspections.json	5adbdeb5376e	Invented inspection record; the name itself says PRETEND. Tests that a business name is not read as a vessel.
+tests/fixtures/sp1301_event_segment/request.json	56a9ee15bf5e	Invented vessels, named after the test (SP1301 Alpha, Bravo) with invented events.
+tests/fixtures/sp1301_event_segment/request.json	74d4386d6568	Invented vessels, named after the test (SP1301 Alpha, Bravo) with invented events.
+tests/fixtures/sp1301_event_segment/request.json	930aa646b328	Invented vessels, named after the test (SP1301 Alpha, Bravo) with invented events.
+tests/fixtures/sp1301_event_segment/request.json	9987aff0a93d	Invented vessels, named after the test (SP1301 Alpha, Bravo) with invented events.
+tests/fixtures/sp1301_event_segment/request.json	b653c75f2ea9	Invented vessels, named after the test (SP1301 Alpha, Bravo) with invented events.
+tests/fixtures/sp1809_trips_future/scenarios.json	76401899aaab	Invented boats named Alpha and Beta, at an Example Landing, for the trip list test.
+tests/fixtures/sp1809_trips_future/scenarios.json	da76a834ac31	Invented boats named Alpha and Beta, at an Example Landing, for the trip list test.
+tests/test_brief_model.mjs	02fc91080937	Invented row. Its name only says that it is not from this port, which is what the test checks.
+tests/test_brief_model.mjs	8868b441836d	Invented row. Its name only says that it is not from this port, which is what the test checks.
+tests/test_private_api.mjs	8e9f19157e8a	A visitor's own small boat in a trip alert, invented for the test. Not a charter boat.
+tests/test_reports_calendar.mjs	01911e4660e5	Invented row. Its name says whether its date is a real calendar day, which is what the test checks.
+tests/test_reports_calendar.mjs	7c78d4abb996	Invented row. Its name says whether its date is a real calendar day, which is what the test checks.
+tests/test_sp1602_report_unknown_counts.mjs	5993ba70638e	The text DO NOT DISCLOSE in place of a name: the test checks that the page leaves it out.
+tests/unit/test_fleet_match.py	bc9f9e13489b	Invented short form of the made-up Sea Example, for the alias test.
+tests/unit/test_fleet_schedule_evidence.py	9178e6bbce79	Invented row called Another Boat, for a cancelled day in the schedule test.

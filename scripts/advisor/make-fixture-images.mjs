@@ -34,7 +34,7 @@ export const IMAGES = {
   'count-board.png': `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="192">
   <rect x="0" y="0" width="256" height="192" fill="#8a6a44"/>
   <rect x="8" y="8" width="240" height="176" fill="#23402f"/>
-  <text x="18" y="18" font-size="14" fill="#f2f2e8">RITA G  10/03</text>
+  <text x="18" y="18" font-size="14" fill="#f2f2e8">SEA EXAMPLE 10/03</text>
   <line x1="18" y1="38" x2="238" y2="38" stroke="#f2f2e8" stroke-width="2"/>
   <text x="18" y="48" font-size="14" fill="#f2f2e8">ANGLERS 22</text>
   <text x="18" y="72" font-size="14" fill="#f2f2e8">VERMILION 45</text>

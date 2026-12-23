@@ -721,13 +721,12 @@ test('get_species: catalog claims with sources, look-alike cues, the group, and 
   assert.equal(es.lookalikes[0].cues.at(-1), 'mandíbula inferior lisa');
 });
 
-test('public grounds: every allowlisted name joins its offline scoring ground and carries no coordinate', () => {
-  const labels = new Map(read('../dist/data/charter-grounds.json').grounds.map(g => [g.id, g.label]));
+test('public grounds: every allowlisted name has its scoring id and carries no coordinate', () => {
   const allow = read('../catalog/advisor/public-grounds.json');
   for (const [region, list] of Object.entries(allow.regions)) {
     assert.ok(REGIONS[region] || region === 'morro-bay', region);
     for (const g of list) {
-      assert.equal(labels.get(g.charter_ground_id), g.name);
+      assert.ok(g.name && g.charter_ground_id, 'a name and an id');
       assert.ok(['reef', 'bank', 'edge'].includes(g.kind));
       assert.doesNotMatch(JSON.stringify(g), COORD, g.name);
       assert.equal(g.general_depth_ft.length, 2);

@@ -9,7 +9,7 @@ import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {advisorAssetPaths, buildClient} from '../scripts/client-build.mjs';
 import {BUILD_PLACEHOLDER} from '../scripts/precache.mjs';
-import {advisorDatabase} from './_advisor_d1.mjs';
+import {advisorDatabase, sayYes} from './_advisor_d1.mjs';
 
 const DIST = fileURLToPath(new URL('../dist/', import.meta.url));
 const ORIGIN = 'https://skippercast.test';
@@ -58,6 +58,7 @@ test('the advisor release omits the six raw inputs without losing their consumer
   t.after(() => sql.close());
   sql.exec(`INSERT INTO advisor_boats(id,slug,name,port,region,status,created_at,updated_at)
     VALUES ('sca-095','synthetic-boat','Synthetic Boat','morro-bay','morro-bay','pending','2026-09-28','2026-09-28')`);
+  sayYes(sql, 'sca-095');
   const get = path => worker.fetch(new Request(new URL(path, ORIGIN)), {ASSETS, DB: db, TEXT_ADVISOR_ENABLED: 'true'});
   async function getBytes(path) {
     const response = await get(path);

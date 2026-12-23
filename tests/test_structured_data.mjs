@@ -7,7 +7,7 @@ import {WEEKLY_PATHS} from '../server/weekly-report.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
+import {advisorDatabase, sqliteUnavailable, sayYes, WRITTEN_YES} from './_advisor_d1.mjs';
 import ports from '../catalog/home-ports.json' with {type: 'json'};
 import speciesPages from '../catalog/advisor/species-pages.json' with {type: 'json'};
 
@@ -54,9 +54,10 @@ function seed() {
   const {sql, db} = advisorDatabase();
   const boat = (id, slug, status) => sql.prepare(`INSERT INTO advisor_boats(id,slug,name,port,region,status,verified_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)`).run(id, slug, slug, 'morro-bay', 'morro-bay', status, status === 'verified' ? T0 : null, T0, T0);
   boat('b1', 'sea-example', 'verified'); boat('b2', 'gray-example', 'pending');
+  for (const id of ['b1', 'b2']) sayYes(sql, id);
   sql.prepare(`INSERT INTO advisor_reports(id,boat_id,region,port,report_date,trip_type,anglers,counts_json,source,status,verified,version,published_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .run('r1', 'b1', 'morro-bay', 'morro-bay', '2026-09-27', 'full-day', 5, '[]', 'count-text', 'published', 1, 1, T0, T0, T0);
-  const operator = (id, consent) => sql.prepare(`INSERT INTO fleet_operators(id,region,slug,name,consent_status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)`).run(id, 'morro-bay', id, id, consent, T0, T0);
+  const operator = (id, consent) => sql.prepare(`INSERT INTO fleet_operators(id,region,slug,name,consent_status,consent_scope_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)`).run(id, 'morro-bay', id, id, consent, WRITTEN_YES, T0, T0);
   operator('op-yes', 'content-sharing'); operator('op-no', 'unknown');
   const vessel = (id, op) => sql.prepare(`INSERT INTO fleet_vessels(id,region,slug,name,name_norm,operator_id,port_id,status,profile_status,first_seen_at,last_seen_at,created_at,updated_at) VALUES(?,?,?,?,?,?,'morro-bay','active','listed',?,?,?,?)`).run(id, 'morro-bay', id, id, id.toUpperCase(), op, T0, T0, T0, T0);
   vessel('fleet-yes', 'op-yes'); vessel('fleet-no', 'op-no');
@@ -90,12 +91,12 @@ dbTest('entries: ports of active regions and species always; boats only while th
   const withAdvisor = await text({...PUB, ...ADV}), adv = locs(withAdvisor).map(l => l.replace(ORIGIN, ''));
   assert.deepEqual(adv.filter(l => l.startsWith('/boats/')), ['/boats/sea-example'], 'verified boats only');
   assert.match(withAdvisor, /boats\/sea-example<\/loc>\n    <lastmod>2026-09-27<\/lastmod>/);
-  assert.deepEqual((await text({...PUB, FLEET_ENABLED: 'true'})).match(/boats\/[a-z-]+<\/loc>/g), ['boats/fleet-yes</loc>'], 'consenting vessel only, and no advisor boat');
+  assert.deepEqual((await text({...PUB, FLEET_ENABLED: 'true'})).match(/boats\/[a-z0-9-]+<\/loc>/g), ['boats/fleet-yes</loc>', 'boats/yes-b1</loc>', 'boats/yes-b2</loc>'], 'vessels with a yes only, and no advisor boat');
   const everything = await text({...PUB, ...ADV, FLEET_ENABLED: 'true'}), all = locs(everything);
   assert.equal(new Set(all).size, all.length, 'every loc is unique');
   assert.ok(all.every(l => l.startsWith('https://')) && all.length < 50000);
   const english = PLACE_PATHS.length + WEEKLY_PATHS.length; // place pages and the weekly report are English only
-  assert.equal(all.length, activePorts.length + SPECIES_PAGE_KEYS.length + 5 + english);
+  assert.equal(all.length, activePorts.length + SPECIES_PAGE_KEYS.length + 6 + english);
   const both = all.length - english;
   assert.equal((everything.match(/hreflang="en"/g) || []).length, both); assert.equal((everything.match(/hreflang="es" href="[^"]+\?lang=es"/g) || []).length, both);
   for (const block of everything.split('<url>').slice(1)) if (/\/(?:ports|species)\//.test(block))

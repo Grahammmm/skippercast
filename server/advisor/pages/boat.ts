@@ -6,20 +6,23 @@
 // posted photos through /media/<id>.jpg with their credit, the booking link or
 // phone, the Instagram link and the call to action.
 //
+// K-17: no boat has a page before its owner said yes in writing and that yes is on record (data.ts writtenYes). Without it the
+// address answers as an unknown boat's does. An advisor boat's yes is the one of the registry vessel it is linked to: signing up
+// by text, or a yes to its photos on social media, is not a yes to a page.
+//
 // CF-33 (docs/plans/charter-fleet/design.md § 13): with FLEET_ENABLED on, a public
 // registry vessel (active, listed, no removal request) gets a profile at its own slug,
 // and a verified advisor boat linked to one (advisor_boats.fleet_vessel_id) gains the
 // registry cards. Only displayable facts render (server/fleet/display.ts): no AIS data,
 // no `noaa-planning-only` or `internal-only` fact, nothing under 0.6 confidence; the
 // Google rating and count only inside their 30-day window, with the Google link; links
-// out go through /go/. A registry-only page is noindex until its operator consents.
-// With FLEET_ENABLED off an advisor boat's page is byte-identical to before.
+// out go through /go/. With FLEET_ENABLED off an advisor boat's page is byte-identical to before.
 import {addDays, localDate, PACIFIC} from '../answers/time.ts';
 import {regionConfig} from '../data/regions.ts';
 import {portName} from '../links.ts';
 import {html, raw, layout, copyFor, longDate} from './render.ts';
 import type {Html, SiteSettings} from './render.ts';
-import {publicPhotos, reportsTable, publicFleetVessel, fleetProfile} from './data.ts';
+import {publicPhotos, reportsTable, publicFleetVessel, fleetProfile, writtenYes} from './data.ts';
 import type {FleetProfile, PageDeps, ReportRow} from './data.ts';
 import {advisorPublicOn, advisorTextingOn} from '../gate.ts';
 import {fleetSettings} from '../../fleet/settings.ts';
@@ -44,7 +47,7 @@ const httpsUrl = (value: string | null): string | null => {
 };
 
 /**
- * The page, or null for an unknown slug or a rejected boat. The route's gate passes when
+ * The page, or null for an unknown slug, a rejected boat or a boat whose owner has not said yes in writing. The route's gate passes when
  * either flag is on (CF-33): advisor boats are looked up only while texting is on,
  * registry vessels (and a linked advisor boat's registry section) only while FLEET_ENABLED is.
  */
@@ -58,6 +61,7 @@ export async function boatPage(env: Env, slug: string, language: PageLanguage, s
       .bind(slug).first<BoatRow>()
     : null;
   if (!boat) return fleetOn ? registryPage(db, slug, language, settings, now, boatsOn, advisor) : null;
+  if (!await writtenYes(db, boat.fleet_vessel_id)) return null;
   const verified = boat.status === 'verified';
   const port = portName(boat.port) ?? boat.port, lang = language === 'es' ? '?lang=es' : '';
   // With texting beside the private chat the port pages have their own switch (pagesGate): no link to a closed one (AGE-6621).
@@ -111,15 +115,15 @@ ${instagram ? html`<li><a href="https://www.instagram.com/${instagram}/" rel="no
   const registry = vessel ? fleetSections(await fleetProfile(db, vessel, now), language) : null;
   return layout({language, kind: 'boat', path: `/boats/${boat.slug}`, title: `${copy.boatTitle(boat.name)} · SkipperCast`, description: copy.boatDescription(boat.name, port),
     image: photos[0]?.url ?? null, crumbs: [{name: copy.boats, path: null}, {name: boat.name, path: `/boats/${boat.slug}`}], region: boat.region,
-    noindex: false, advisor, body: registry ? html`${body}\n${registry}` : body}, settings);
+    noindex: false, advisor, body: registry?.value ? html`${body}\n${registry}` : body}, settings);
 }
 
 // ---- CF-33: the charter fleet registry profile (charter-fleet design § 13) ----------------
 
-/** A registry-only page: a public fleet vessel by slug, else null. noindex until its operator consents. */
+/** A registry-only page: a public fleet vessel by slug whose owner said yes in writing, else null. */
 async function registryPage(db: D1Database, slug: string, language: PageLanguage, settings: SiteSettings, now: number, boatsOn: boolean, advisor: boolean): Promise<string | null> {
   const vessel = await publicFleetVessel(db, 'slug', slug);
-  if (!vessel) return null;
+  if (!vessel || !await writtenYes(db, vessel.id)) return null;
   const copy = copyFor(language), profile = await fleetProfile(db, vessel, now);
   const port = portName(vessel.port_id), lang = language === 'es' ? '?lang=es' : '';
   // A vessel the team linked to a verified advisor boat has that boat's page as its main page: this one stays out of search.
@@ -133,7 +137,7 @@ ${fleetSections(profile, language)}`;
   return layout({language, kind: 'boat', path: `/boats/${vessel.slug}`, title: `${copy.fleetTitle(vessel.name)} · SkipperCast`,
     description: copy.fleetDescription(vessel.name, port ?? vessel.region), image: null,
     crumbs: [{name: copy.boats, path: null}, {name: vessel.name, path: `/boats/${vessel.slug}`}], region: vessel.region,
-    noindex: !profile.consented || Boolean(linked), advisor, body}, settings);
+    noindex: Boolean(linked), advisor, body}, settings);
 }
 
 const decimal = (n: number): string => String(Math.round(n * 10) / 10);

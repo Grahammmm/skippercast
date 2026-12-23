@@ -402,17 +402,13 @@ test('survey outline joins the trip and downloads checked GPX; Morro requests no
   expect(Math.abs(Number(lat) - at.latitude)).toBeLessThan(0.0005);
   expect(Math.abs(Number(lon) - at.longitude)).toBeLessThan(0.0005);
   await page.getByRole('button', {name: 'Close the trip plan'}).click();
-  // Morro's charter grounds are withheld (internal-only catch rows), so no ground is drawn here; the charter card's
-  // non-export rule is covered by tests/test_gpx_handoff.mjs with a synthetic published ground.
-  await stubLiveFeeds(page); const surveyRequests: string[] = [], groundRequests: string[] = [];
+  await stubLiveFeeds(page); const surveyRequests: string[] = [];
   page.on('request', r => {
     if (/survey-habitat/.test(r.url())) surveyRequests.push(r.url());
-    if (/charter-grounds\.json/.test(r.url())) groundRequests.push(r.url());
   });
   expect(JSON.parse(await readFile('dist/regions/morro-bay/region.json', 'utf8')).assets.survey_habitat).toBeUndefined();
   await v2.open('app', {...AREA, target: 'lingcod', view: '35.17586,-120.82186,14', layers: 'fleet'});
   expect(surveyRequests, 'a region without published survey outlines requests none').toEqual([]);
-  expect(groundRequests, 'a withheld charter-grounds file is never requested').toEqual([]);
   expect(pageErrors).toEqual([]);
 });
 

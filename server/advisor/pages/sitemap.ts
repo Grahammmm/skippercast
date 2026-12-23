@@ -9,6 +9,7 @@ import {activePortIds} from './port.ts';
 import {escapeHtml} from './render.ts';
 import {PLACE_PATHS, PLACES_UPDATED} from '../../places.ts';
 import {publicVesselSql} from '../../fleet/display.ts';
+import {writtenYesSql} from './data.ts';
 import {REPORTS, WEEKLY} from '../../weekly-report.ts';
 
 /** The newest day a season status was read: when those pages last changed. */
@@ -23,8 +24,7 @@ const VERIFIED_LINK_EXCLUSION = "AND NOT EXISTS (SELECT 1 FROM advisor_boats b W
 /**
  * The sitemap's page paths: active ports, species, verified boats (newest report date as
  * lastmod; only with `advisor`, because /boats/* answers 404 for advisor boats while the advisor is off) and, with `fleet` (FLEET_ENABLED, CF-33), the registry profiles that may be
- * indexed: public vessels whose operator consented (content-sharing or partner, not
- * revoked). With `advisor` on, a vessel a verified advisor boat links to is left out (that
+ * indexed. Both kinds only with the owner's written yes on record, as the page itself (data.ts writtenYesSql). With `advisor` on, a vessel a verified advisor boat links to is left out (that
  * boat's page is the main one and the registry page is noindex); with it off the boat's page
  * answers 404 and the registry page is indexable, so the linked vessel is listed.
  * `places` (PUBLIC_PAGES_ENABLED only) adds the English-only place pages.
@@ -32,9 +32,10 @@ const VERIFIED_LINK_EXCLUSION = "AND NOT EXISTS (SELECT 1 FROM advisor_boats b W
  */
 export async function sitemapEntries(db: D1Database, {fleet = false, advisor = true, places = false, weekly = false}: {fleet?: boolean; advisor?: boolean; places?: boolean; weekly?: boolean} = {}): Promise<{path: string; lastmod: string | null; english?: boolean}[]> {
   const boats = !advisor ? [] : (await db.prepare(`SELECT b.slug, (SELECT MAX(r.report_date) FROM advisor_reports r WHERE r.boat_id=b.id AND r.status='published') AS lastmod
-      FROM advisor_boats b WHERE b.status='verified' ORDER BY b.slug LIMIT 5000`).all<{slug: string; lastmod: string | null}>()).results;
+      FROM advisor_boats b WHERE b.status='verified' AND EXISTS (SELECT 1 FROM fleet_vessels v JOIN fleet_operators o ON o.id=v.operator_id
+        WHERE v.id=b.fleet_vessel_id AND ${publicVesselSql('v')} AND ${writtenYesSql()}) ORDER BY b.slug LIMIT 5000`).all<{slug: string; lastmod: string | null}>()).results;
   const vessels = fleet ? (await db.prepare(`SELECT v.slug, substr(v.updated_at,1,10) AS lastmod FROM fleet_vessels v JOIN fleet_operators o ON o.id=v.operator_id
-      WHERE ${publicVesselSql('v')} AND o.consent_status IN ('content-sharing','partner') AND o.consent_revoked_at IS NULL
+      WHERE ${publicVesselSql('v')} AND ${writtenYesSql()}
         ${advisor ? VERIFIED_LINK_EXCLUSION : ''}
       ORDER BY v.slug LIMIT 5000`).all<{slug: string; lastmod: string | null}>()).results : [];
   return [

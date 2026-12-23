@@ -22,7 +22,7 @@ export function railEntries(lang: Language = 'en'): readonly RailEntry[] {
     {id: 'chlorophyll', label: c('chlorophyll').label, icon: 'map', basis: c('chlorophyll').basis},
     {id: 'swell', label: t('rail.swell.label', lang), icon: 'wave', basis: `${c('swell').basis} ${c('wind').basis}`},
     {id: 'stations', label: c('stations').label, icon: 'target', basis: c('stations').basis},
-    {id: 'fleet', label: t('rail.fleet.label', lang), icon: 'fleet', basis: t('rail.fleet.basis', lang)},
+    {id: 'fleet', label: t('rail.fleet.label', lang), icon: 'fleet', basis: c('marks').basis},
     {id: 'clouds', label: c('clouds').label, icon: 'cloud', basis: c('clouds').basis},
   ];
 }

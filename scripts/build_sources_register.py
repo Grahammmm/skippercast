@@ -73,7 +73,7 @@ RUNTIME_SERVICE_INFO = {
 HELD_NEEDS = {'kelp': 'KELP-3'}
 
 # Layer names for region asset kinds. Presentation only: an unknown kind falls back to its own words.
-LAYER_NAMES = {'ais_evidence': 'AIS evidence', 'commercial_ais': 'Commercial AIS', 'bottom_index': 'Bottom views',
+LAYER_NAMES = {'bottom_index': 'Bottom views',
                'survey_habitat': 'Survey habitat', 'search_plans': 'Search plans', 'protected_areas': 'Protected areas',
                'daily_evidence': 'Daily evidence', 'target_qualification': 'Target qualification',
                'regional_context': 'Regional context'}

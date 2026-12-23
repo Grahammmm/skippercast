@@ -3,8 +3,8 @@
 // stays mounted, so the coast report it loads is the one the catch cards
 // read). Sections: fleet catch cards (packages/coast `catchSheet` through
 // CoastMarkup, eight at most, with v1's reported / retained / released
-// labels), recent fishing evidence, recent discussions, the seasonal watch and
-// charter evidence (web/reports.ts), then the coast report feed and page.
+// labels), recent fishing evidence, recent discussions and the seasonal watch
+// (web/reports.ts), then the coast report feed and page.
 // Every row carries its date and source link; nothing ranks places, scores a
 // catch or shows publisher prose or photos.
 import type {ComponentChildren} from 'preact';
@@ -15,7 +15,7 @@ import type {CatchState} from '../../../packages/coast/src/ui/catches.ts';
 import {coastReport} from '../../coast-data.ts';
 import {PROFILE_TABLE} from '../../profile.ts';
 import {profile, region, species} from '../../state.ts';
-import type {Charters, Evidence, EvidenceNotAvailable, ReportsData, Watch} from '../../reports.ts';
+import type {Evidence, EvidenceNotAvailable, ReportsData, Watch} from '../../reports.ts';
 import {regionInfo} from '../region-info.ts';
 import {DEFAULT_ZONE} from '../../zone.ts';
 import {CoastMarkup, isSafeCatchState} from '../CoastMarkup.tsx';
@@ -29,22 +29,20 @@ let pending: {key: string} | null = null;
 /** Settled sections older than this are read again when the view reopens. */
 export const REPORTS_MAX_AGE_MS = 30 * 60_000;
 
-/** True when settled sections are old or one of them failed (no charter source is not a failure). */
-export function needsReload(entry: {data: ReportsData; loadedAt?: number}, charters: string | null, now: number): boolean {
+/** True when settled sections are old or one of them failed. */
+export function needsReload(entry: {data: ReportsData; loadedAt?: number}, now: number): boolean {
   const {data, loadedAt} = entry;
   return !(now - (loadedAt ?? NaN) < REPORTS_MAX_AGE_MS) || data.discussions.status === 'unavailable'
-    || data.evidence === null || data.watch === null || (charters !== null && data.charters === null);
+    || data.evidence === null || data.watch === null;
 }
-// Preserve source-less keys used by existing preloaded Reports consumers.
-const reportsKey = (id: string | null, target: string, charters: string | null): string =>
-  charters === null ? `${id}:${target}` : JSON.stringify([id, target, charters]);
+const reportsKey = (id: string | null, target: string): string => `${id}:${target}`;
 
-/** Load per region, target and charter source, again when `needsReload`; only the current request may publish. */
-export async function openReports(id: string, target: string, charters: string | null, fetchFn: typeof fetch = fetch, now = Date.now()): Promise<void> {
-  const key = reportsKey(id, target, charters);
+/** Load per region and target, again when `needsReload`; only the current request may publish. */
+export async function openReports(id: string, target: string, fetchFn: typeof fetch = fetch, now = Date.now()): Promise<void> {
+  const key = reportsKey(id, target);
   if (pending?.key === key) return;
   const settled = reportsData.peek();
-  if (settled?.key === key && !needsReload(settled, charters, now)) {
+  if (settled?.key === key && !needsReload(settled, now)) {
     // Returning to settled data also supersedes a different pending load.
     pending = null;
     return;
@@ -53,7 +51,7 @@ export async function openReports(id: string, target: string, charters: string |
   pending = request;
   try {
     const {loadReports} = await import('../../reports.ts');
-    const data = await loadReports({region: id, species: target, charters}, fetchFn);
+    const data = await loadReports({region: id, species: target}, fetchFn);
     // The old value stays on screen until this read publishes.
     if (pending === request) reportsData.value = {key, data, loadedAt: now};
   } finally { if (pending === request) pending = null; }
@@ -130,26 +128,6 @@ export function WatchSection({watch}: {watch: Watch | null}) {
   );
 }
 
-export function ChartersSection({charters, timeZone = DEFAULT_ZONE}: {charters: Charters | null; timeZone?: string}) {
-  const lang = language.value;
-  if (!charters) return <p>{t('reports.charters.none', lang)}</p>;
-  return (
-    <>
-      {charters.rows.length ? (
-        <ul class="app-reports-list">
-          {charters.rows.map(r => (
-            <li key={r.label}>{r.label}<small>{t('reports.charters.ground', lang, {ground: r.ground, trips: countPhrase('trips', r.trips, lang), boats: countPhrase('boats', r.boats, lang), date: reportDay(r.latest, lang, timeZone)})}</small>
-              {r.sources.length ? <small>{r.sources.map((source, i) => <span key={`${source.url}:${source.date}:${source.boat}:${i}`}>{i ? ' · ' : t('reports.charters.sources', lang)}<Out href={source.url}>{reportDay(source.date, lang, timeZone)} · {source.boat}</Out></span>)}</small> : null}
-            </li>
-          ))}
-        </ul>
-      ) : <p>{t('reports.charters.empty', lang)}</p>}
-      {charters.more ? <p class="app-reports-small">{t('reports.charters.more', lang, {n: charters.more})}</p> : null}
-      <p class="app-reports-small">{t('reports.charters.caveat', lang, {date: reportDay(charters.audit, lang, timeZone)})}</p>
-    </>
-  );
-}
-
 const Section = ({id, title, children}: {id: string; title: string; children: ComponentChildren}) =>
   <section class="app-reports-section" aria-labelledby={`reports-${id}`}><h2 id={`reports-${id}`}>{title}</h2>{children}</section>;
 
@@ -164,7 +142,6 @@ export function ReportsBody({data, catches, timeZone = DEFAULT_ZONE}: {data: Rep
           <Section id="evidence" title={t('reports.section.evidence', lang)}><EvidenceSection evidence={data.evidence} timeZone={timeZone} /></Section>
           <Section id="discussions" title={t('reports.section.discussions', lang)}><DiscussionsSection discussions={data.discussions} timeZone={timeZone} /></Section>
           <Section id="watch" title={t('reports.section.watch', lang)}><WatchSection watch={data.watch} /></Section>
-          <Section id="charters" title={t('reports.section.charters', lang)}><ChartersSection charters={data.charters} timeZone={timeZone} /></Section>
         </>
       ) : <p role="status">{t('reports.loading', lang)}</p>}
       <footer class="app-reports-footer">
@@ -177,15 +154,15 @@ export function ReportsBody({data, catches, timeZone = DEFAULT_ZONE}: {data: Rep
 
 export function Reports({now = new Date()}: {now?: Date} = {}) {
   const id = region.value, info = regionInfo.value, target = species.value ?? PROFILE_TABLE[profile.value].defaultTarget, lang = language.value;
-  const charters = info?.id === id ? info.charters ?? null : null, timeZone = info?.id === id ? info.timezone : DEFAULT_ZONE;
-  useEffect(() => { if (id) void openReports(id, target, charters).catch(() => {}); }, [id, target, charters]);
+  const timeZone = info?.id === id ? info.timezone : DEFAULT_ZONE;
+  useEffect(() => { if (id) void openReports(id, target).catch(() => {}); }, [id, target]);
   const loaded = reportsData.value, report = coastReport.value?.data, county = report ? counties[report.countyId] : undefined;
   return (
     <article class="app-reports" aria-labelledby="reports-title" data-view="reports">
       <span class="ui-eyebrow">{t('reports.eyebrow', lang)}</span>
       <h1 id="reports-title">{t('reports.title', lang)}</h1>
       <p class="app-deck">{t('reports.deck', lang)}</p>
-      <ReportsBody timeZone={timeZone} data={loaded?.key === reportsKey(id, target, charters) ? loaded.data : null} catches={report && county ? {report, county, now} : null} />
+      <ReportsBody timeZone={timeZone} data={loaded?.key === reportsKey(id, target) ? loaded.data : null} catches={report && county ? {report, county, now} : null} />
     </article>
   );
 }

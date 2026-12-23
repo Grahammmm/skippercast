@@ -5,6 +5,8 @@
 
 .app-account { position: relative; }
 .app-account-trigger[aria-expanded="true"] { color: var(--text); background: var(--panel-2); }
+/* K-17: while the masthead can wrap, the trigger keeps to the right edge, so its panel (right: 0) never opens past the left one. */
+@media (min-width: 1024px) and (max-width: 1279px) { .app-masthead > .app-account { margin-left: auto; } }
 /* RF2345-7: at 1024-1179px the masthead account trigger is icon-sized; the label stays in the accessible name. */
 @media (min-width: 1024px) and (max-width: 1179px) {
   .app-masthead > .app-account:not([data-inline]) > .app-account-trigger {

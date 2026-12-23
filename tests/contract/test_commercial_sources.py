@@ -56,9 +56,7 @@ SENTINELS = {
 }
 
 # (asset, source) pairs where the asset only cites the source in prose.
-SENTINEL_EXCEPTIONS = {
-    ('data/ais-evidence.json', 'gfw-effort'): 'research note links the GFW archive; no GFW records are included',
-}
+SENTINEL_EXCEPTIONS = {}
 
 CSUMB_RELEASES = ['usgs-point-buchon', 'usgs-morro-bay', 'usgs-point-estero']
 
@@ -69,9 +67,6 @@ ASSET_SOURCES = {
     'data/atlas.json': CSUMB_RELEASES,
     'data/habitat-regions.json': CSUMB_RELEASES,
     'regions/morro-bay/bottom/index.json': CSUMB_RELEASES,
-    'data/charter-grounds.json': ['landing-reports', 'operator-identities', 'cdfw-mpas', 'ecfr-security', *CSUMB_RELEASES],
-    'data/ais-evidence.json': ['noaa-ais', 'operator-identities'],
-    'data/commercial-ais-effort.geojson': ['gfw-effort'],
     'data/daily-evidence.json': ['mur-sst', 'modis-chlorophyll', 'ioos-hfr', 'ndbc-buoys', 'noaa-tides', 'nws-weather',
                                  'cdfw-rules', 'cdfw-mpas', 'harbor-authority', 'landing-reports'],
     'data/protected-areas.geojson': ['cdfw-mpas'],
@@ -116,21 +111,18 @@ REGISTER_ROW = 'docs/legal/data-rights-register.md#'
 STARTUP_COPIES = ('atlas-marks.json', 'search-plan-index.json', 'shoreline-overview.geojson', 'poster.svg', 'regulations-startup.json')
 
 KNOWN_BLOCKERS = {
-    'gfw-effort': (REGISTER_ROW + 'b2--global-fishing-watch-cc-by-nc', '2026-09-28', {
-        'data/commercial-ais-effort.geojson',
-    }),
     'usgs-point-buchon': (REGISTER_ROW + 'b3--csumb-co-produced-seafloor-data', '2026-09-28', {
-        'data/atlas.json', 'data/habitat-regions.json', 'data/charter-grounds.json',
+        'data/atlas.json', 'data/habitat-regions.json',
         'regions/morro-bay/bottom/index.json', 'regions/morro-bay/search-plans.json', 'regions/morro-bay/search-plan-index.json',
         'regions/morro-bay/atlas-marks.json',  # #617: the map's startup copies carry their originals' sources
     }),
     'usgs-morro-bay': (REGISTER_ROW + 'b3--csumb-co-produced-seafloor-data', '2026-09-28', {
-        'data/atlas.json', 'data/habitat-regions.json', 'data/charter-grounds.json',
+        'data/atlas.json', 'data/habitat-regions.json',
         'regions/morro-bay/bottom/index.json', 'regions/morro-bay/search-plans.json', 'regions/morro-bay/search-plan-index.json',
         'regions/morro-bay/atlas-marks.json',  # #617: the map's startup copies carry their originals' sources
     }),
     'usgs-point-estero': (REGISTER_ROW + 'b3--csumb-co-produced-seafloor-data', '2026-09-28', {
-        'data/atlas.json', 'data/habitat-regions.json', 'data/charter-grounds.json',
+        'data/atlas.json', 'data/habitat-regions.json',
         'regions/morro-bay/bottom/index.json', 'regions/morro-bay/search-plans.json', 'regions/morro-bay/search-plan-index.json',
         'regions/morro-bay/atlas-marks.json',  # #617: the map's startup copies carry their originals' sources
         'regions/cambria-san-simeon/survey-habitat.geojson', 'regions/cambria-san-simeon/search-plans.json', 'regions/cambria-san-simeon/search-plan-index.json',
@@ -150,7 +142,7 @@ KNOWN_BLOCKERS = {
         'runtime:dist/chart-map.js', 'runtime:server/security-headers.ts',
     }),
     'landing-reports': (REGISTER_ROW + 'b7--landing-report-facts-publisher-permission-required', '2026-11-28', {
-        'data/charter-grounds.json', 'data/daily-evidence.json',
+        'data/daily-evidence.json',
     }),
 }
 

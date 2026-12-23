@@ -25,7 +25,6 @@ Dated audit, rollout, source-request and review records live in [archive/](archi
 | [forecast-workflow.md](forecast-workflow.md) | Operator or agent review from forecast evidence to an assessment |
 | [species-search-plans.md](species-search-plans.md) | Per-species map shortlists and how they are built |
 | [fishing-strategies.md](fishing-strategies.md) | Reviewed starter methods for each target species |
-| [charter-grounds.md](charter-grounds.md) | Charter-reported fishing grounds (purple labels) and their limits |
 | [seabed-views.md](seabed-views.md) | Measured bottom relief and depth views for reef targets |
 | [chartplotter-export.md](chartplotter-export.md) | Exporting a GPX day plan and offline notes |
 | [inavx.md](inavx.md) | Importing a day plan into iNavX |

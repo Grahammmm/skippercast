@@ -1,3 +1,5 @@
+// AGE-7726: the charter and vessel layers left the map, the rail and Reports, with two swatch rules in app.css.
+// The Reports catch text, backgrounds, roles and thresholds are untouched, so this test applies unchanged.
 // AGE-5688: Masthead uses an empty-alt Cast Eye image at the compass size.
 // Only the .app-brand image radius replaces its old icon color. The Reports
 // catch text, backgrounds, roles and contrast thresholds still apply unchanged.
@@ -243,7 +245,7 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // SC1922-08: Masthead.tsx's FreshnessDot gains a Refresh Button and a status line inside the chip, beside the unchanged age span; BODY09 mounts Reports/CatchCards, never Masthead. No token, catch markup or catch paint change (the CSS is the app.css chip rule and appended block, bound below). Rebind only Masthead.tsx.
   // SC-NEXT-01: inject the unchanged app reader into the shared notice; BODY09 never mounts Masthead.
   // No markup, CSS, token, paint, contrast assertion or threshold changes; refresh only this source hash.
-  "web/app/Masthead.tsx": "91a43564a013a92b237a8a18198af309a75e2687eee3b46d2a6cdfa2ea9ff3d0",
+  "web/app/Masthead.tsx": "777c7622bfacbfedff0c7b494206e49eeeee03cf97e7ec5503c7fe82c5fde41f",
   // BF-helm-mode (layer presets, Helm view): LayerRail.tsx imports Presets.tsx and renders it in the rail header after
   // LookFor. BODY09 mounts Reports, not the rail; Presets.tsx imports no CSS (helm.css is linked from dist/app.html,
   // every rule under html.helm). contrast(), assertions and thresholds are untouched. Rebind only LayerRail.tsx.
@@ -258,7 +260,7 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // Gap 3 (terrain-only regions): LayerRail.tsx shows Depth lines / Seafloor type off with a catalogue note where the region publishes no contour file or seafloor (existing disabled state). No CSS, token or catch markup change. Rebind only the hash.
   // Gap 3 follow-up (held seafloor): LayerRail.tsx also shows Seafloor type off with a catalogue note while the region's seafloor publication is held (existing disabled state). No CSS, token or catch markup change. Rebind only the hash.
   // SC2137-04: the Currents source select localizes option text only. BODY09 mounts Reports, not the rail; no CSS, token or catch markup change.
-  "web/app/LayerRail.tsx": "cc755e53e8883f55369b2bec3d224bd375c67917539b7dddb9bc355245b9c2fa",
+  "web/app/LayerRail.tsx": "2a9f6d3d28cca9253137f77fe31eb8690b1dce5180a7aaf28186d8e90727f29b",
   // SC-MAIN-FLAKE (#1400, contours drawn signal): MapStage.tsx only passes host: chartHost.current! to
   // createDepthContours, which sets data-contours-drawn on that host only with the exact ?diagnostics=1 parameter.
   // No class, colour, token or paint change; BODY09 mounts Reports/CatchCards, never MapStage. contrast(),
@@ -299,7 +301,7 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // MSK-2: MapStage only passes the relief look and nearshore flags to the legend; Reports never mounts it. Rebind only MapStage.tsx.
   // Gap 3 (terrain-only regions): MapStage.tsx stops dimming the depth colours when the region has no seafloor publication (a condition, Chart only). BODY09 mounts Reports, never MapStage; no CSS, token or catch markup change. Rebind only the hash.
   // Gap 3 follow-up (held seafloor): MapStage.tsx also stops dimming the depth colours while the region's seafloor publication is held (a condition, Chart only). BODY09 never mounts MapStage; no CSS, token or catch markup change. Rebind only the hash.
-  "web/app/MapStage.tsx": "3ee0cbd6a98104bf948bc769b47730984607a1a350e9f7ec7ce2a9e46520d618",
+  "web/app/MapStage.tsx": "3d68368dd77ec9a85e7b378957812d31bf49d5a2930dc4454f56d13f29771f8a",
   // MGL-15: web/tokens.css adds only map-only roles (--map-*, --hab-*, --mark-ring) with the four habitat classes' own colours; no chrome token, Reports catch colour or backdrop changed.
   // MB-05: light map-only colours and habitat opacity change; Reports catch text and backing do not use these roles.
   // MB-20: only light-theme overlay roles (--flow*, --mpa-fill/line, --swell-0..3, --contrast-1/2) change; Reports catch text and backing do not use them.
@@ -352,7 +354,7 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // R8 t_febd442e (phone status column): only the phone .app-presentation top offset (layout only; the Reports catch sheet mounts no map stage); no catch paint, backing or threshold changes. Rebound from the final bytes.
   // AGE-3645 app.css adds only .map-entry and its descendants. The static entry in dist/app.html
   // is removed before mount in main.tsx and is absent from Reports and CatchCards.
-  "web/app/app.css": "9d199855bf34760aaa3051a54d51ccda653607a1105eab0a9b9f6457ff3ff4af",
+  "web/app/app.css": "f75820ac7cf6e7430cb21047179a86cb5e5aad080ea09a3548202760064a061d",
   // SCA-479: app.css deletes only the earlier of two byte-identical phone account-trigger blocks (the .app-account[data-top] rules); the surviving copy is unchanged, the Reports catch sheet mounts no account menu, and no catch paint or backing changes. Rebound from the final bytes.
   // SC1407-15: decorative route swatch only; no Reports count paint/backing or threshold change.
   // UXFIX-10: app.css appends only a scoped .app-account[data-top] block (the phone top-card account button: icon size, visually hidden label, open-state colour, z-index while its panel is open); the Reports catch sheet mounts no account menu, so no catch paint or backing changes. Rebound from the final bytes.
@@ -390,7 +392,7 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // same <p>); CatchCards, catch markup, styles, paint and contrast thresholds are unchanged. Rebind only the hash.
   // AGE-6673: Reports.tsx imports regionInfo from region-info.ts, where it is defined, not through App.tsx. No markup, style, paint or
   // threshold change. Rebind only the hash.
-  "web/app/views/Reports.tsx": "fbbdff3f596a2dd99765d215582f9ec5539b54ea30666573bda357cbb32a8e8c",
+  "web/app/views/Reports.tsx": "2a7ce15f4b56dc0a5974b20f1ff8981941da3b646dd8acd20f82a8792bb4aaa3",
   "web/app/CoastMarkup.tsx": "3d318379ff1194b26f68adadb523db08c21829ff71cf5e7cfe2ac903821f0efc",
   "packages/coast/src/ui/catches.ts": "a25442909c360171a11e5087f629de8cec94a358fc7bff877adce9dffbc0999f",
   "packages/coast/src/counties.ts": "975f2de9b300bf290841cabb061478080b2b61cf44154c83484a2ea9c1851ba2",
@@ -478,7 +480,8 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // AGE-2481 (phone Look for face): check_contrast.mjs changes only the appCss surface hash and its comment (app.css adds only the scoped .app-rail-look/.app-rail-pick/.app-rail-face rules on existing text roles); contrast() and every gate are unchanged. Rebound from the final bytes.
   // AGE-3645 changes only the appCss binding and its applicability note. The contrast
   // calculation, rendered catch input, assertions and thresholds remain unchanged.
-  "scripts/check_contrast.mjs": "0a79d5c4308defc3cfab9bd54d229f904aba02f486126e492c49ec04edce58e5",
+  // K-17: only the app.css and Legend.tsx source pins and their notes change; no contrast rule, threshold or case does.
+  "scripts/check_contrast.mjs": "3ad6df5e1b724c157152eabccc295b614589887c25edd0dfc00fac67b9bea00e",
   // SC1407-15: only appCss/Legend surface hashes, shifted citations and applicability comments change; contrast() and all gates unchanged.
   // SCA-479: check_contrast.mjs changes only the appCss surface hash and its comment; contrast() is untouched. Rebound from the final bytes.
   // UXFIX-10: check_contrast.mjs changes only the appCss surface hash and its comment; contrast() is untouched. Rebound from the final bytes.

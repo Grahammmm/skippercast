@@ -66,9 +66,7 @@ The original personal atlas remains a separate edition. Permission uncertainty i
 
 ## Published charter trip reports
 
-The [charter-ground register](charter-grounds.md) documents three named grounds from 45 single-ground trips in a 601-trip, 173-day public-report sample (April 1–September 20, 2026). Sources are landing-reported facts on SoCalFishReports, with the provider relationship linked from operator pages. The public JSON includes concise date/boat/ground/species facts and source references, not copied articles, media or raw pages. No permission to republish the publisher's expressive material is claimed.
-
-Search outlines are new editorial geographic interpretations clipped to the reviewed USGS depth grids and dated closures; they are not the publisher's fishing boundaries or exact charter stops. Underlying public-domain and CDFW data retain their existing terms and attribution. These outlines are separate from the withheld DS1091 layer. The layer does not add an AIS bonus or change any terrain grade.
+The published charter layer, its dataset and its register left the repository in December 2026 (K-17). No public page or file here ties a named boat to a date, area, fare or count, and `scripts/check_boat_records.py` fails when one does.
 
 ## AIS evidence
 
@@ -85,9 +83,7 @@ The expanded September 20 audit screened eight complete 2026 UTC-day broadcast f
 
 Exact normalized-name screening found zero matches to the researched local fleet. No local sportfishing charter identity has been verified, so **no target is labeled an AIS-confirmed charter hotspot**. Missing or changed names and reception gaps can hide trips. Eight dates are not a season census, and absent matches do not establish absent charter activity. A vessel position, speed, or AIS fishing category alone does not prove fishing effort or catch success.
 
-The [AIS research summary](../dist/data/ais-evidence.json), kept in the repository and withheld from the public site because it names vessels, includes the sample dates, original daily archive URLs, retrieval times, aggregate counts, integrity hashes, screened names, and limitations. At retrieval, the [checked 2026 daily index](https://noaaocm.blob.core.windows.net/ais/csv2/csv2026/index.html) listed broadcasts through June 30. Later file modification dates do not extend that broadcast coverage; other NOAA products may have different availability. Raw nationwide archives and regional vessel trajectories are not bundled in this release.
-
-Operator descriptions for three other local vessel names did not support classifying those name leads as recreational bottom-fishing activity. The linked official operator pages and the identity caveat are in the research summary. Sparse 2018–2024 PMEL inventory samples are useful only as identity leads; at most one retained position per vessel per UTC day cannot reconstruct stops. Geographic extraction from 2024/2025 monthly track files did not complete and contributes no local track evidence.
+The audit file behind these counts named vessels and left the repository in December 2026 (K-17).
 
 A proposed repeated-visit screen would first require independent vessel/MMSI and sportfishing-role verification, then full-trip review, reporting-gap checks, suitable legal habitat, and slow bouts of at least 15 minutes on at least three distinct dates with no gap over 10 minutes. This is an unimplemented research heuristic, not proof of fishing or catch. AIS remains a separate evidence layer and contributes no points to the terrain score.
 

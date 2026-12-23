@@ -6,7 +6,7 @@
 // target, so the route is no open redirect. `t` picks which stored URL and `p`
 // only labels the placement in the count. Unknown slug, a vessel that is not
 // public (display.ts publicVesselSql: `status='active'`, `profile_status='listed'`,
-// no removal request), no URL for `t`, a stored URL that is not plain https, or one that no
+// no removal request), no written yes of its owner (K-17), no URL for `t`, a stored URL that is not plain https, or one that no
 // current displayable fact (display.ts displayableLink: exact value, field, rights,
 // confidence, not AIS, not superseded) still supports → 404. UTM tags are appended, keeping every existing
 // parameter (and any utm_* already there) as stored.
@@ -16,6 +16,7 @@
 // placement) when ANALYTICS is bound. Nothing about the visitor is stored: no
 // IP, user agent, referrer, cookie or user id. Counts are raw redirects, not
 // visitors. Gated by FLEET_ENABLED and the per-IP PUBLIC_LIMITER in routes/fleet.ts.
+import {writtenYes} from '../advisor/pages/data.ts';
 import type {Context} from 'hono';
 import {json} from '../http.ts';
 import {recordFleetClick} from '../analytics.ts';
@@ -64,7 +65,8 @@ export async function fleetGo(c: Context<AppEnv>, now: () => Date = () => new Da
   if (!env.DB) return json({error: 'This service is temporarily unavailable.'}, 503);
   const vessel = await env.DB.prepare(`SELECT id,region,website,booking_url FROM fleet_vessels
     WHERE slug=? AND ${publicVesselSql()}`).bind(slug).first<VesselLink>();
-  if (!vessel) return NOT_FOUND();
+  // No boat has a page without its owner's written yes (K-17), so an old saved link to its site answers as an unknown boat's does.
+  if (!vessel || !await writtenYes(env.DB, vessel.id)) return NOT_FOUND();
   // The profile's rule, applied again at click time: the stored URL must still be backed by a
   // current, displayable fact for the same field carrying exactly that value. An old link whose
   // fact was superseded or never qualified answers 404 and counts nothing.

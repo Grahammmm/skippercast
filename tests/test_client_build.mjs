@@ -416,14 +416,12 @@ test('the real site builds and passes the client check (static data directories 
   // AGE-5688: outside the guest app, no built page or llms.txt names a boat or links its operator, trip or audit without the
   // owner's written approval. The names come from the repository's own lists; a finding reports the file and list row only.
   const boats = JSON.parse(await readFile(new URL('../scripts/guest-boats/list.json', import.meta.url), 'utf8'));
-  const audit = JSON.parse(await readFile(join(DIST, 'data/ais-evidence.json'), 'utf8')), leads = audit.other_name_leads_reviewed;
-  const title = name => name.toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase()).replace(/\bIi\b/, 'II');
-  const words = [...boats.map(b => b.name), ...leads.map(l => title(l.name))].map(name => new RegExp(`\\b${name.replace(/[.]/g, '\\.')}\\b`));
-  const pages = [...boats.map(b => b.boatSource), ...leads.map(l => l.source_url), ...audit.fleet_name_screen.reference_pages, 'data/ais-evidence.json', 'wonews.com'];
+  const words = boats.map(b => b.name).map(name => new RegExp(`\\b${name.replace(/[.]/g, '\\.')}\\b`));
+  const pages = [...boats.map(b => b.boatSource), 'data/ais-evidence.json', 'wonews.com'];
   const found = text => [...words.flatMap((word, i) => word.test(text) ? [`name ${i}`] : []), ...pages.flatMap((page, i) => text.includes(page) ? [`link ${i}`] : [])];
-  assert.ok(boats.length === 33 && leads.length === 3);
+  assert.equal(boats.length, 33);
   const files = (await readdir(out)).filter(name => /\.(?:html|txt)$/.test(name)), named = [];
-  for (const page of ['sources', 'species-research', 'commercial-ais']) assert.ok(files.includes(`${page}.${buildId}.html`), page);
+  for (const page of ['sources', 'species-research']) assert.ok(files.includes(`${page}.${buildId}.html`), page);
   assert.ok(files.includes('llms.txt'));
   for (const name of files) for (const hit of found(await readFile(join(out, name), 'utf8'))) named.push(`${name}: ${hit}`);
   assert.deepEqual(named, []);
