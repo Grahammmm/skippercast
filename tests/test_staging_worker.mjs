@@ -208,15 +208,21 @@ test('the clock test counts against the 288 quarter hours known beforehand', {sk
   const {sql} = advisorDatabase(); sql.exec(readFileSync(new URL('scripts/staging/seed.sql', root), 'utf8'));
   const stands = () => ({...sql.prepare('SELECT * FROM staging_clock').get()}), text = ms => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
   assert.deepEqual([stands().over, stands().checked, stands().first_missing], [0, 0, null], 'its watch begins later');
-  // The start is at 7 in the morning, Pacific: 15:00 UTC. Move it so that the watch is over.
-  const day = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10), start = Date.parse(`${day}T15:00:00Z`), first = start - 72 * 3600000, slot = n => new Date(first + n * 900000).toISOString();
+  // The start is at 7 in the morning in Morro Bay. Move it so that the watch is over, whatever the time of year.
+  const utc = day => [15, 14].map(hour => Date.parse(`${day}T${hour}:00:00Z`)).find(at => new Date(at).toLocaleString('en-US', {timeZone: 'America/Los_Angeles', hour: 'numeric', hourCycle: 'h23'}) === '07');
+  for (const day of ['2026-03-07', '2026-03-08', '2026-07-04', '2026-10-31', '2026-11-01', '2026-12-26', '2027-03-13', '2027-03-14', '2027-11-06', '2027-11-07']) {
+    sql.prepare("UPDATE trips SET date=? WHERE id='staging-clock-1'").run(day); assert.equal(stands().starts, text(utc(day) - 72 * 3600000), day);
+  }
+  const day = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10), start = utc(day), first = start - 72 * 3600000, slot = n => new Date(first + n * 900000).toISOString();
   sql.prepare("UPDATE trips SET date=? WHERE id='staging-clock-1'").run(day);
-  const add = n => sql.prepare("INSERT INTO staging_checks VALUES('staging-clock',?,'x')").run(slot(n));
+  const add = (n, late = 20) => sql.prepare("INSERT OR REPLACE INTO staging_checks VALUES('staging-clock',?,?)").run(slot(n), new Date(first + n * 900000 + late * 1000 + 5).toISOString());
   for (let n = 1; n < 287; n++) if (n !== 100) add(n);
   // Before the watch, after the start and somebody else's: none of them counts.
-  add(-1); add(288); sql.prepare("INSERT INTO staging_checks VALUES('staging-person-1',?,'x')").run(slot(0));
+  add(-1); add(288); sql.prepare("INSERT INTO staging_checks VALUES('staging-person-1',?,?)").run(slot(0), slot(0));
   assert.deepEqual(stands(), {over: 288, checked: 285, first_missing: text(first), starts: text(first)});
-  add(0); assert.deepEqual([stands().checked, stands().first_missing], [286, text(first + 100 * 900000)]);
+  // Checked a quarter hour late is not checked in time.
+  for (const late of [900, 90000, -1]) { add(0, late); assert.equal(stands().checked, 285, String(late)); }
+  add(0, 899); assert.deepEqual([stands().checked, stands().first_missing], [286, text(first + 100 * 900000)]);
   add(100); assert.deepEqual([stands().checked, stands().first_missing], [287, text(first + 287 * 900000)], 'the last one is missed too');
   add(287); assert.deepEqual([stands().over, stands().checked, stands().first_missing], [288, 288, null]);
 });
