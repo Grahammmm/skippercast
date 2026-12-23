@@ -39,7 +39,7 @@ body.admin-page {
 
 .admin-filters { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 .admin-filters label, .admin-note, .admin-editor label { display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-13); color: var(--muted); }
-.admin-page select, .admin-page input[type="text"], .admin-page input[type="number"], .admin-page input[type="date"], .admin-page textarea {
+.admin-page select, .admin-page input[type="text"], .admin-page input[type="number"], .admin-page input[type="date"], .admin-page input[type="datetime-local"], .admin-page textarea {
   font: inherit; font-size: var(--text-15); min-height: var(--touch-min); padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel); color: var(--text);
 }
 .admin-hint, .admin-meta, .admin-muted { margin: var(--space-2) 0; color: var(--muted); font-size: var(--text-13); }

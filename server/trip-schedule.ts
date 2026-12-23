@@ -55,8 +55,10 @@ function slotsOf({span,state,member}:Check):{evening:Slot;morning:Slot|null}{
 }
 /** No cap holds these back. "We can check again" is no bad news, so it isn't texted at night, but after "could not check" it is what he has to know. */
 const uncapped=(call:{kind:MessageKind;always:boolean}):boolean=>call.always||call.kind==='resumed';
+/** Texts go out at this moment, also to someone who gets none at night. */
+export const texting=(at:number):boolean=>{const hour=localHour(at/1000,PACIFIC);return hour>=TEXTS_FROM&&hour<TEXTS_UNTIL;};
 /** The next 5 am, Pacific. */
-function nextTexts(at:number):number{
+export function nextTexts(at:number):number{
   const today=dateInZone(at,PACIFIC);
   return [today,nextDay(today)].flatMap(day=>windowInstants(day,PACIFIC,TEXTS_FROM,TEXTS_FROM)).map(t=>t*1000).find(t=>t>at)!;
 }
@@ -96,10 +98,19 @@ export function tripSchedule(check:Check):Decision{
     return [...instead(tries),...waits?['text' as const]:[]];
   };
 
+  /**
+   * The same for a call that is taken back: each way by itself, until it has accepted. One that failed, or has not answered, is tried again after half an hour,
+   * whatever the others did and whatever else has been said since.
+   */
+  const each=(key:string):Channel[]=>CHANNELS.filter(c=>{
+    const his=of(key).filter(r=>r.channels[c]),last=his.at(-1);
+    return has(c)&&!his.some(r=>r.channels[c]==='accepted')&&(!last||last.channels[c]==='held'||at-last.at>=AGAIN_MS);
+  });
+
   // Two checks of one member at the same moment, for two trips, don't see each other's: one text more, about a cent, and only when two runs for one person overlap.
   const counted=sent.filter(r=>r.channels.text==='accepted'||r.channels.text==='open'),today=dateInZone(at,PACIFIC);
   let texts=counted.filter(r=>r.trip===id&&dateInZone(r.at,PACIFIC)===today).length,segments=counted.filter(r=>dateInZone(r.at,PACIFIC).slice(0,7)===today.slice(0,7)).reduce((n,r)=>n+r.segments,0);
-  const hour=localHour(at/1000,PACIFIC),texting=hour>=TEXTS_FROM&&hour<TEXTS_UNTIL;
+  const day=texting(at);
 
   interface Ask {key:string; kind:MessageKind; by:Channel[]; /** No cap holds it back. */ always?:boolean; /** Its text may go at any hour. */ anyHour?:boolean; said?:Found|null; /** What his last text was built from, when a later one is still held. */ textSaid?:Found|null; missed?:{which:'evening'|'morning';remedy:string|null}; found?:Found; /** Push and email only, where he has one of them. */ quiet?:Left}
   function add(ask:Ask):Due|null{
@@ -111,7 +122,7 @@ export function tripSchedule(check:Check):Decision{
       else if(!by.includes(c)||usedUp(key,c))left[c]=of(key).some(r=>reached(r,c))?'went already':'tried already';
       else if(c!=='text')channels.push(c);
       else if(quiet&&(has('push')||has('email')))left.text=quiet;
-      else if(!texting&&!ask.anyHour){const five=nextTexts(at);if(five<=end){textAt=five;left.text='outside texting hours';}else left.text='the trip ends before texts start';}
+      else if(!day&&!ask.anyHour){const five=nextTexts(at);if(five<=end){textAt=five;left.text='outside texting hours';}else left.text='the trip ends before texts start';}
       else if(!ask.always&&texts>=TEXTS_A_DAY)left.text='three texts today';
       else if(!ask.always&&segments+message.segments>SEGMENTS_A_MONTH)left.text='60 segments this month';
       else{channels.push(c);texts++;segments+=message.segments;}
@@ -143,10 +154,13 @@ export function tripSchedule(check:Check):Decision{
 
   // ---- a "within" or "close" that is taken back ----
   if(stop&&stop.id!==null){
-    const last=told(rows),kind=stop.ended?'ended':'withdrawn',key=`${base}:${kind}:${stop.id}`,given=last&&!last.warningsOnly&&promises(last.assessment.call)?last.assessment:stop.promised;
+    const last=told(rows),kind=stop.ended?'ended':'withdrawn',key=`${base}:${kind}:${stop.id}`;
+    // One without an answer may have arrived, however long ago it went.
+    const said=[last,rows.filter(r=>tells(r)&&CHANNELS.some(c=>r.channels[c]==='accepted'||r.channels[c]==='open')).at(-1)?.found].find(f=>f&&!f.warningsOnly&&promises(f.assessment.call)),given=said?.assessment??stop.promised;
     // Who waits for "we can check again" is told too when that will never come.
     if(given||of(key).length||stop.ended&&last&&!last.warningsOnly&&halted(last)){
-      const by=ways(key),from:Found=last??{assessment:given as Found['assessment'],notices:[],alertsRead:true};
+      // It is built on what surely arrived: a warning without an answer must stay new.
+      const by=each(key),sure=rows.filter(r=>tells(r)&&CHANNELS.some(c=>r.channels[c]==='accepted')).at(-1)?.found,from:Found=sure??(given?{assessment:given as Found['assessment'],notices:[],alertsRead:true}:last!);
       // It says nothing of what this check found, so whatever is new stays new.
       if(by.length)add({key,kind,by,always:true,anyHour:member.anyHour,found:{...from,assessment:{...withheld(from.assessment),checked_at:state.assessment.checked_at},...stop.ended?{warningsOnly:true}:{}}});
     }

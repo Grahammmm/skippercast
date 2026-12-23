@@ -123,11 +123,12 @@ export async function pageData(env:Env,trip:TripRow,region:Region,now:number):Pr
     water:point?.name??region.name??region.id,area:region.name??region.id,marineZone:marineZone(region,point),checkedAt:null,mode:trip.travel_mode,numbersOnly:numbersOnly(trip),
     now:null,kept:null,told:null,buoy:null,reviewedAt:null,withdrawn:false,halted:false};
   if(state==='stopped')return data;
-  data.halted=await safetyStop(env)!==null;
+  // Asked last, once everything else has been read: a stop that opens while the forecast is on its way still counts.
+  const halt=async()=>{data.halted=await safetyStop(env)!==null;if(data.halted&&data.told?.promised)data.told=null;};
   // Without a result there is nothing to compare a message with.
   [data.buoy,data.told]=await Promise.all([buoyReading(region,point,now),data.numbersOnly||state==='early'?null:lastTold(env,trip,region.timezone)]);
-  if(data.halted&&data.told?.promised)data.told=null;
   if(state==='over'){
+    await halt();
     const kept=readKept(trip.page_kept),times=tripTimes(trip,region.timezone),hours=(kept?.hours??[]).filter(h=>times.includes(h.t)&&hasNumber(h));
     data.checkedAt=kept?.at??null;
     data.kept={hours,missing:times.filter(t=>!hours.some(h=>h.t===t)),warnings:kept?.warnings??[],alertsRead:kept?.read??false};
@@ -135,6 +136,7 @@ export async function pageData(env:Env,trip:TripRow,region:Region,now:number):Pr
   }
   const read=(url:string)=>readFeed(url).catch(()=>null) as Promise<ExternalJSON>;
   const [intel,daily,zones,bar]=await Promise.all([read(region.intelligence_feed),read(region.daily_feed),storedZones(env,region,point,trip.travel_mode,now),region.id==='morro-bay'?storedBarState(env):null]);
+  await halt();
   // Once out, only the hours still ahead, as the checks judge them.
   const judged=span&&now>=span.launch?hoursAhead(trip,now):trip,hours:SeenHour[]=[];
   const judgement=assess(judged,region,intel,daily,zones,bar,stored,now,hours),assessment=data.halted?withheld(judgement):judgement;

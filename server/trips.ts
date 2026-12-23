@@ -1,7 +1,7 @@
 // Saved trips, push subscriptions and alert delivery: validation, the trip
 // check (per trip, per owner for the queue, paged for the manual job), and retention.
 import {buildPushPayload} from '@block65/webcrypto-web-push';
-import {advisoryApplies,assessTrip,alertDecision,openPoints,CHOP_GAPS,everyChop,saidChop,alertMessage,dateInZone,finite,localHour,planWindow as tripWindow,tripHours,tripTimes,withheld} from './alert-policy.ts';
+import {advisoryApplies,assessTrip,alertDecision,openPoints,CHOP_GAPS,everyChop,saidChop,alertMessage,dateInZone,finite,localHour,planWindow as tripWindow,saidResult,tripHours,tripTimes,withheld} from './alert-policy.ts';
 import type {Assessment,SeenHour} from './alert-policy.ts';
 import {gotWorse} from './trip-call.ts';
 import {tripZones} from './trip-zones.ts';
@@ -11,7 +11,7 @@ import {LENGTH_RANGE,LIMIT_KEYS,LIMIT_RANGE,morningDay,TRAVEL_MODES,usesMorroBay
 import type {LimitKey,TravelMode} from '../web/trip-form.ts';
 import {memberWatch} from './trip-members.ts';
 import type {Watch} from './trip-members.ts';
-import {readingStop,stopOf} from './trip-safety.ts';
+import {NO_STOP,readingStop,safetyStop,stopOf} from './trip-safety.ts';
 import {plugs} from './trip-plugs.ts';
 import {feedAgeMinutes} from './watchdog.ts';
 import {readFeed} from './feeds.ts';
@@ -202,7 +202,21 @@ async function reopen(env:Env,event:AlertEventRow,message:string,now:number):Pro
     db(env).prepare("UPDATE alert_events SET status='pending',message=?,created_at=? WHERE id=? AND status='held' AND created_at=? AND EXISTS (SELECT 1 FROM trips t WHERE t.id=alert_events.trip_id AND t.enabled=1)").bind(message,at,event.id,event.created_at)]);
   return opened!.meta.changes?{...event,status:'pending',message,created_at:at}:event;
 }
-type Delivery='delivered'|'in-flight'|'none';
+/**
+ * A day-before message, or the report that it was missed, that is still to be pushed and says "within", while the safety stop stands: it gets the words of this
+ * check, and its tries anew. One whose push had no answer may be on the phone, and the new one takes its place there. `also`: what goes with it.
+ */
+async function reword(env:Env,event:AlertEventRow,message:string,at:string,also:D1PreparedStatement):Promise<AlertEventRow>{
+  const open=event.kind==='final';
+  const [worded]=await db(env).batch([db(env).prepare("UPDATE alert_events SET status='pending',message=?,created_at=? WHERE id=? AND status IN ('pending','held') AND message=? AND "+[NO_OPEN_ATTEMPT,NOT_ACCEPTED,...open?[FINAL_OPEN]:[]].join(' AND '))
+      .bind(message,at,event.id,event.message,event.id,openSince(),event.id,...open?[event.trip_id]:[]),
+    db(env).prepare("DELETE FROM delivery_receipts WHERE event_id=? AND EXISTS (SELECT 1 FROM alert_events WHERE id=? AND status='pending' AND message=? AND created_at=?)").bind(event.id,event.id,message,at),also]);
+  return worded!.meta.changes?{...event,status:'pending',message,created_at:at}:event;
+}
+/** An alert that says "within". It never says "close". */
+const promising=(message:string):boolean=>saidResult(message)?.within===true;
+/** `stopped`: it says "within", the safety stop stands, and nobody was sent it. */
+type Delivery='delivered'|'in-flight'|'none'|'stopped';
 /** 'in-flight': another caller holds an open attempt. Its result decides the event, so nothing is written here. */
 async function deliver(env:Env,event:AlertEventRow,now:number,retryOnly=false,said:string|null=null):Promise<Delivery>{
   const subscriptions=(await db(env).prepare('SELECT * FROM subscriptions WHERE owner=?').bind(event.owner).all<SubscriptionRow>()).results;
@@ -211,7 +225,15 @@ async function deliver(env:Env,event:AlertEventRow,now:number,retryOnly=false,sa
     console.error(JSON.stringify({event:'push_unconfigured',alert:event.id}));
     return 'none';
   }
-  let delivered=false,recorded=false,retry=false,inFlight=false;
+  let delivered=false,recorded=false,retry=false,inFlight=false,refused=false;
+  // A push of a visible event has words of its own (below), so only the first one can hold a promise. If it can't be read whether a stop stands, one does.
+  const promise=!retryOnly&&promising(event.message),free=promise?' AND '+NO_STOP:'';
+  /** The day-before message waits for its new words. Any other is given up: what is true now is an alert of its own. */
+  const giveUp=async():Promise<Delivery>=>{
+    if(event.kind!=='final'&&event.kind!=='missed-final')await db(env).prepare("UPDATE alert_events SET status='held' WHERE id=? AND status='pending' AND "+NO_OPEN_ATTEMPT+' AND '+NOT_ACCEPTED).bind(event.id,event.id,openSince(),event.id).run();
+    return 'stopped';
+  };
+  const claiming=async<T>(ask:()=>Promise<T>):Promise<T|null>=>{try{return await ask();}catch(error){if(!promise)throw error;refused=true;return null;}};
   for(const s of subscriptions){
     // Attempt 1 keeps the original receipt id; attempts 2 and 3 add ':n'.
     const ids=await Promise.all([1,2,3].map(n=>hash(event.id+':'+s.id+(n>1?':'+n:''))));
@@ -222,10 +244,12 @@ async function deliver(env:Env,event:AlertEventRow,now:number,retryOnly=false,sa
     if(prior?!retryable(prior.status,prior.http_status,last):retryOnly)continue;
     const id=ids[last];
     // Never for a held event: a final another caller has just reported as missed must not go out after that report.
-    const claim=await db(env).prepare("INSERT OR IGNORE INTO delivery_receipts(id,event_id,subscription_id,status,attempt_at) SELECT ?,?,?,?,? WHERE "+CLAIMABLE+(retryOnly?'':' AND '+LATEST)).bind(id,event.id,s.id,'sending',new Date().toISOString(),event.id,...retryOnly?[]:[event.id]).run();
+    const claim=await claiming(()=>db(env).prepare("INSERT OR IGNORE INTO delivery_receipts(id,event_id,subscription_id,status,attempt_at) SELECT ?,?,?,?,? WHERE "+CLAIMABLE+(retryOnly?'':' AND '+LATEST)+free).bind(id,event.id,s.id,'sending',new Date().toISOString(),event.id,...retryOnly?[]:[event.id]).run());
+    if(!claim)continue;
     if(!claim.meta.changes){
       // Another caller claimed it since the read above, unless there is no claim: then the event was held, or a newer one is out.
       if(await db(env).prepare('SELECT 1 AS x FROM delivery_receipts WHERE id=?').bind(id).first())inFlight=true;
+      else if(promise&&await safetyStop(env))refused=true;
       continue;
     }
     // A visible event keeps its original assessment. A delayed push points to
@@ -243,13 +267,17 @@ async function deliver(env:Env,event:AlertEventRow,now:number,retryOnly=false,sa
   if(retryOnly)return result; // Receipt updates must not touch read state or the first delivery time.
   // Already done with the receipt above, unless an earlier attempt was accepted and its caller stopped there.
   if(delivered){if(!recorded)await db(env).batch(recordDelivered(env,event,now,said));}
+  else if(refused)return giveUp();
   // Another caller (the manual job and the queue can overlap) may have delivered this event since it was read here.
   else if(!retry&&!inFlight){
-    const settled=db(env).prepare("UPDATE alert_events SET status=? WHERE id=? AND status='pending' AND "+NO_OPEN_ATTEMPT+' AND '+NOT_ACCEPTED).bind(subscriptions.length?'held':'in-app',event.id,event.id,openSince(),event.id);
+    const settled=db(env).prepare("UPDATE alert_events SET status=? WHERE id=? AND status='pending' AND "+NO_OPEN_ATTEMPT+' AND '+NOT_ACCEPTED+(subscriptions.length?'':free)).bind(subscriptions.length?'held':'in-app',event.id,event.id,openSince(),event.id);
     // Without a phone the message is in the app, and that is where it was told.
     const shown=" WHERE id=? AND EXISTS (SELECT 1 FROM alert_events WHERE id=? AND status='in-app')";
     if(subscriptions.length)await settled.run();
-    else await db(env).batch([settled,said===null?db(env).prepare('UPDATE trips SET '+TOLD+shown).bind(event.trip_id,event.id):db(env).prepare('UPDATE trips SET last_assessment=?'+shown).bind(said,event.trip_id,event.id)]);
+    else{
+      const put=await claiming(()=>db(env).batch([settled,said===null?db(env).prepare('UPDATE trips SET '+TOLD+shown).bind(event.trip_id,event.id):db(env).prepare('UPDATE trips SET last_assessment=?'+shown).bind(said,event.trip_id,event.id)]));
+      if(promise&&!put?.[0]!.meta.changes&&(!put||await safetyStop(env)))return giveUp();
+    }
   }
   return result;
 }
@@ -427,6 +455,8 @@ async function checkNow(env:Env,trip:TripRow,now:number,feeds:FeedCache):Promise
     // accepted ends the trip's alerts, anything else is reported as a missed day-before assessment.
     const pending=prior?.status==='pending';
     const sent=pending?await deliver(env,prior,now):'none';
+    // Its "within" does not go out any more: it was missed, and the report says what is true now.
+    if(sent==='stopped')feeds.set('stop',safetyStop(env));
     if(prior&&(sent==='delivered'||await reached(env,prior.id))){
       // It says what was known the evening before. What is new since goes out now: the trip may be over before the next check.
       const told=await db(env).prepare('UPDATE trips SET final_delivered_at=COALESCE(final_delivered_at,?),'+TOLD+' WHERE id=? RETURNING *').bind(new Date(now).toISOString(),trip.id).first<TripRow>();
@@ -476,6 +506,7 @@ async function checkNow(env:Env,trip:TripRow,now:number,feeds:FeedCache):Promise
   const created=Boolean(insert.meta.changes);
   let event=await db(env).prepare('SELECT * FROM alert_events WHERE id=?').bind(id).first<AlertEventRow>();
   if(event?.status==='held'&&!final&&!missed&&now-Date.parse(event.created_at)>=REOPEN_MS)event=await reopen(env,event,message,now);
+  if(stop&&(final||missed)&&event&&['pending','held'].includes(event.status)&&promising(event.message))event=await reword(env,event,message,values[5]!,wording());
   if(!event){
     // Not missed after all: another caller delivered the final, or is sending it now and the next check reads the result.
     if(!final&&!missed||!await reached(env,finalId))return {outcome:'skipped',created:false};
@@ -486,6 +517,11 @@ async function checkNow(env:Env,trip:TripRow,now:number,feeds:FeedCache):Promise
   const words=JSON.stringify(told||event.message===message?assessment:{...assessment,values:{...assessment.values,chop:saidChop(event.message)??was??null},notes:[...new Set([...assessment.notes??[],CHOP_GAPS])]});
   const sent=event.status==='pending'?await deliver(env,event,now,false,final||missed?null:words):'none';
   if(sent==='delivered')return {outcome:'delivered',created};
+  if(sent==='stopped'){
+    // This check had read that none stands: the trip is checked again right away. Did it know, then another one is at this message.
+    const again=stop?null:await db(env).prepare('SELECT * FROM trips WHERE id=? AND enabled=1').bind(trip.id).first<TripRow>();if(!again)return {outcome:'skipped',created};
+    feeds.set('stop',safetyStop(env));return checkNow(env,again,now,feeds);
+  }
   const receipt=await db(env).prepare('SELECT status FROM alert_events WHERE id=?').bind(id).first<{status:string}>();
   // Removed in the app, with its trip, while this ran.
   if(!receipt)return {outcome:'skipped',created};
@@ -519,7 +555,7 @@ async function checkStopped(env:Env,after:number,now:number):Promise<CheckResult
     // Who he is and his rows; then for each, five at most, the link, the row and the answers.
     queries+=2+3*Math.min(n,5);if(queries>UNTOLD_QUERIES&&last!==after){next=true;break;}
     last=first;
-    try{await (await memberWatch(env,owner,[],now,feeds))?.stopped();}catch{held++;console.error(JSON.stringify({event:'trip_stopped_failed'}));}
+    try{const watch=await memberWatch(env,owner,[],now,feeds);if(watch?.sends)await watch.stopped();}catch{held++;console.error(JSON.stringify({event:'trip_stopped_failed'}));}
   }
   await prune(env,now);
   return {...tally([],[]),held,next_cursor:next?STOPPED+last:null};
@@ -536,7 +572,8 @@ export async function checkTrips(env:Env,cursor=''):Promise<CheckResult>{
   const results=[],watches=new Map<string,Watch|null>();
   for(const trip of trips){
     if(plugs.memberOf&&!watches.has(trip.owner))watches.set(trip.owner,await memberWatch(env,trip.owner,trips.filter(t=>t.owner===trip.owner),now,feeds));
-    results.push(await (watches.get(trip.owner)?.check(trip)??checkTrip(env,trip,now,feeds)));
+    const watch=watches.get(trip.owner);if(watch&&!watch.sends)await watch.look(trip);
+    results.push(await (watch?.sends?watch.check(trip):checkTrip(env,trip,now,feeds)));
   }
   await prune(env,now);
   return {...tally(trips,results),next_cursor:trips.length===25?trips.at(-1)!.id:(await untoldOwners(env,0,now)).length?STOPPED+0:null};
@@ -560,11 +597,11 @@ export async function checkOwnerTrips(env:Env,owner:string,now=Date.now(),feeds:
     // From its own day on, a day-before message that is still open is tried once more, and then reported as missed: two rounds to every phone.
     const rounds=trip.final_delivered_at||trip.date>utcDay(now)?1:2;
     // A member's phones are read once for all his trips, and what became of them is one write.
-    if(page.room&&!page.room(watch?0:trip.phones*rounds)){page.next=last;break;}
+    if(page.room&&!page.room(watch?.sends?0:trip.phones*rounds)){page.next=last;break;}
     last=trip.id;
-    try{results.push(await (watch?watch.check(trip):checkTrip(env,trip,now,feeds,()=>page.spare?.(trip.phones)??true)));done.push(trip);}catch(error){errors.push(error);}
+    try{if(watch&&!watch.sends)await watch.look(trip);results.push(await (watch?.sends?watch.check(trip):checkTrip(env,trip,now,feeds,()=>page.spare?.(trip.phones)??true)));done.push(trip);}catch(error){errors.push(error);}
   }
-  if(watch&&page.next===undefined)try{await watch.stopped(()=>page.room?.(0)??true);}catch(error){errors.push(error);}
+  if(watch?.sends&&page.next===undefined)try{await watch.stopped(()=>page.room?.(0)??true);}catch(error){errors.push(error);}
   if(errors.length)throw errors[0];
   return tally(done,results);
 }

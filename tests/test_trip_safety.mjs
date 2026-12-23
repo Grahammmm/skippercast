@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {bars, clock, D1_QUERIES, HOUR, MINUTE, TICK} from './helpers/trip-clock.mjs';
+import {bars, D1_QUERIES, HOUR, MINUTE, TICK} from './helpers/trip-clock.mjs';
+import {pacific, FRI, DAY, SUN, ZONE, OWN, AVILA, SAYS, issued, CAUSE, world, call, admin, arrivedAt} from './helpers/trip-world.mjs';
 
 const {app} = await import('../server/app.ts');
 const {plugs} = await import('../server/trip-plugs.ts');
@@ -11,61 +12,15 @@ const {tripReceipt} = await import('../server/trip-members.ts');
 const {checkOwnerTrips, checkTrips, prune} = await import('../server/trips.ts');
 const {stopWatching, tripPageLink} = await import('../server/trip-page.ts');
 const {recordTests, restart, STAGED, safetyStop} = await import('../server/trip-safety.ts');
-const {useBucket} = await import('../server/feeds.ts');
 const {TRIP_TERMS} = await import('../web/trip-page-terms.ts');
 const {weekendDigest, toText} = await import('../web/digest.ts');
-
-const pacific = (date, hour, minute = 0) => Date.parse(`${date}T00:00:00-07:00`) + hour * HOUR + minute * MINUTE;
-const THU = '2027-04-01', FRI = '2027-04-02', DAY = '2027-04-03', SUN = '2027-04-04', ZONE = 'PZZ645', ALL = ['push', 'email', 'text'];
-const OWN = {travel_mode: 'boat', boat_length_ft: 18, launch_point: 'morro-bay-public-launch', morning_hour: null}, AVILA = {...OWN, point: 'avila', launch_point: 'port-san-luis-launch'};
-const clockOf = at => new Intl.DateTimeFormat('en-GB', {timeZone: 'America/Los_Angeles', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'}).format(at).replace(',', '');
-/** "Within" or "close" said of the limits. "We can't call this trip within" says it of nothing. */
-const SAYS = /WITHIN|CLOSE to|(?<!can't call this trip )within (?:your |saved )*limits|Within your|DENTRO|CERCA/;
-/** One NWS notice with its own time of issue. */
-const issued = (event, sent, onset = pacific(DAY, 0), ends = pacific(SUN, 12)) => ({properties: {event, sent: typeof sent === 'number' ? new Date(sent).toISOString() : sent, onset: new Date(onset).toISOString(), effective: new Date(onset).toISOString(), ends: new Date(ends).toISOString(), expires: new Date(ends).toISOString()}});
-const CAUSE = 'The email sender was down. It is up again.';
-
-function world(t, start, people = {pat: {}, sam: {}}) {
-  const s = clock(t, start), before = {...plugs}; t.after(() => Object.assign(plugs, before));
-  Object.assign(s, {people, sent: [], answer: {}, n: 0, told: [], later: []});
-  const {sendBatch} = s.env.TRIP_QUEUE; s.env.TRIP_QUEUE = {sendBatch: async list => { for (const m of list) if (m.delaySeconds && !m.body.tried) s.later.push({at: s.now + m.delaySeconds * 1000, body: m.body}); else await sendBatch([m]); }};
-  s.env.IDENTITY_PROVIDER = 'skippercast'; useBucket(s.env);
-  const sender = way => ({async send(env, message) { s.sent.push({way, at: s.now, ...message}); return s.answer[message.owner]?.[way] ?? s.answer[way] ?? {status: 'accepted', id: `${way}-made-up-${++s.n}`}; }});
-  Object.assign(plugs, {memberOf: async (env, owner) => s.people[owner] ? {channels: ALL, anyHour: true, plan: 'exempt', since: start - 30 * 24 * HOUR, ...s.people[owner]} : null, text: sender('text'), email: sender('email'), promises: null, waitMs: 20,
-    tellGraham: async (env, stop) => { s.told.push(stop); }});
-  s.boat = (owner, extra = {}, hours = [6, 13], date = DAY) => s.trip(owner, date, hours[0], hours[1], {...OWN, ...extra});
-  s.rows = (owner = 'pat') => s.sql.prepare('SELECT * FROM trip_message WHERE owner=? ORDER BY at,rowid').all(owner);
-  s.short = (owner, from = 0) => s.rows(owner).filter(r => r.at >= from).map(r => `${clockOf(r.at)} ${r.kind} ${ALL.filter(c => r[c]).map(c => r[c] === 'accepted' ? c : `${c}:${r[c]}`).join('+')}`);
-  s.kinds = (owner, from = 0) => s.rows(owner).filter(r => r.at >= from).map(r => r.kind);
-  s.checks = () => s.sql.prepare("SELECT which,state,at,seen,source_late,stop_id,trip_id FROM safety_check WHERE state<>'fine' ORDER BY rowid").all().map(r => ({...r}));
-  s.stops = () => s.sql.prepare('SELECT * FROM safety_stop ORDER BY rowid').all().map(r => ({...r}));
-  s.again = async (now = s.now, owner = 'pat') => { s.set(now); s.queued.push({owners: [owner], slot: 'again'}); await s.deliver(); };
-  /** Nothing of one member's arrives, or nothing of anybody's. */
-  s.deafen = owner => { const none = {text: {status: 'failed'}, email: {status: 'failed'}}; if (owner) { s.answer[owner] = none; s.sql.prepare('DELETE FROM subscriptions WHERE owner=?').run(owner); } else { Object.assign(s.answer, none); s.pushStatus = 400; } };
-  s.stop = (at = s.now) => s.sql.prepare("INSERT INTO safety_stop(id,kind,open,at,seen,told) VALUES('stop-1','stopped','stopped',?,'Made up.',1)").run(at);
-  s.lift = () => s.sql.exec("UPDATE safety_stop SET open=NULL");
-  s.says = (from = 0) => [...s.sent.filter(m => m.at >= from).map(m => m.body), ...s.sql.prepare('SELECT message FROM alert_events WHERE created_at>=?').all(new Date(from).toISOString()).map(r => r.message)].filter(m => SAYS.test(m));
-  return s;
-}
-async function signIn(s, owner, role = null) {
-  const token = owner.padEnd(43, 'x'), digest = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))).toString('hex');
-  s.sql.prepare('INSERT OR IGNORE INTO users(id,created_at,display_name,role) VALUES(?,?,?,?)').run(owner, new Date(s.now).toISOString(), 'Made Up', role);
-  s.sql.prepare('INSERT OR IGNORE INTO sessions(id,user_id,created_at,expires_at) VALUES(?,?,?,?)').run(digest, owner, new Date(s.now).toISOString(), Math.floor(s.now / 1000) + 30 * 86400);
-  return '__Host-sc_session=' + token;
-}
-async function call(s, owner, method, path, body, role) {
-  const response = await app.fetch(new Request('https://skippercast.com' + path, {method, headers: {Cookie: await signIn(s, owner, role), Origin: 'https://skippercast.com', 'Content-Type': 'application/json'}, ...body ? {body: JSON.stringify(body)} : {}}), {...s.env, TEXT_ADVISOR_ENABLED: 'true'});
-  return {status: response.status, body: await response.json().catch(() => null)};
-}
-const admin = (s, path, body) => call(s, 'boss', body ? 'POST' : 'GET', '/api/admin/safety' + path, body, 'admin');
-const arrivedAt = (at, leave = []) => Object.fromEntries(Object.keys(STAGED).filter(k => !leave.includes(k)).map(k => [k, new Date(at).toISOString()]));
 
 // ---- the spec's three checks ---------------------------------------------------------------------------------------------
 
 /** Pat's messages reach nobody; Sam, and Zoe who is no member, were told "within". Each stages one failure and says when it must be seen. */
 const FAILURES = {
   'a trip begins under a warning, and the last message said within': {async stage(s) { await s.run(pacific(DAY, 3, 45)); s.deafen('pat'); s.alerts = {[ZONE]: [issued('Gale Warning', pacific(DAY, 4), pacific(DAY, 4), pacific(DAY, 9))]}; await s.run(pacific(DAY, 5, 45)); return pacific(DAY, 6); }, which: 'launch', seen: /in force: NWS Gale Warning\./},
-  'a restriction for a member\'s boat, and no message that names it was accepted': {async stage(s) { await s.run(pacific(FRI, 14, 30)); s.deafen('pat'); s.bar = bars(pacific(FRI, 14, 31), 'Restricted', '20 ft'); await s.run(pacific(FRI, 15, 15)); return pacific(FRI, 15, 30); }, which: 'restriction', seen: /restricted the Morro Bay entrance at Fri, Apr 2, 2:31 PM/},
+  'a restriction for a member\'s boat, and no message that names it was accepted': {async stage(s) { await s.run(pacific(FRI, 14, 30)); s.deafen('pat'); s.bar = bars(pacific(FRI, 14, 31), 'Restricted', '20 ft'); await s.run(pacific(FRI, 15, 15)); return pacific(FRI, 15, 30); }, which: 'restriction', seen: /restricted the Morro Bay entrance on Fri, Apr 2, 2:31 PM/},
 };
 for (const [name, {stage, which, seen}] of Object.entries(FAILURES)) test('check 1. ' + name + ': sales stop and every "within" and "close" is withdrawn at the next check', async t => {
   const s = world(t, pacific(FRI, 12)); s.boat('pat'); s.boat('sam', {...AVILA, id: 'trip-sam'}, [8, 14], SUN); s.boat('zoe', {...AVILA, id: 'trip-zoe'}, [8, 14], SUN);
@@ -154,8 +109,8 @@ test('a message that names the restriction: which answers count', async t => {
     const s = world(t, pacific(FRI, 12)); s.boat('pat'); await s.tick(); s.bar = bars(pacific(FRI, 12, 5), 'Restricted', '20 ft'); await s.tick(pacific(FRI, 12, 15)); assert.equal(s.kinds('pat').at(-1), 'restriction');
     s.deafen(); s.bar = bars(pacific(FRI, 12, 20), 'No Restrictions'); await s.tick(pacific(FRI, 12, 30)); s.bar = bars(pacific(FRI, 12, 35), 'Restricted', '20 ft'); await s.run(pacific(FRI, 14)); assert.deepEqual(s.stops(), []);
   });
-  await t.test('a text that waits for 5 am is not accepted either', async t => {
-    const s = world(t, pacific(FRI, 12), {pat: {channels: ['text'], anyHour: false}}); s.boat('pat', {}, [8, 14]); await s.run(pacific(DAY, 1)); s.bar = bars(pacific(DAY, 1, 5), 'Restricted', '20 ft'); await s.run(pacific(DAY, 2)); assert.equal(s.short('pat').at(-2), 'Sat 01:15 restriction text:held'); assert.equal(s.stops().length, 1);
+  await t.test('a text that waits for 5 am is not accepted either: another way of his failed', async t => {
+    const s = world(t, pacific(FRI, 12), {pat: {channels: ['email', 'text'], anyHour: false}}); s.boat('pat', {}, [8, 14]); await s.run(pacific(DAY, 1)); s.answer.email = {status: 'failed'}; s.bar = bars(pacific(DAY, 1, 5), 'Restricted', '20 ft'); await s.run(pacific(DAY, 2)); assert.ok(s.short('pat').includes('Sat 01:15 restriction email:failed+text:held')); assert.equal(s.stops().length, 1);
   });
   await t.test('accepted, but only after the 45 minutes', async t => {
     const s = world(t, pacific(FRI, 12)); s.boat('pat'); await s.tick(); s.deafen(); s.bar = bars(pacific(FRI, 12, 5), 'Restricted', '20 ft'); await s.tick(pacific(FRI, 12, 15)); s.answer = {}; s.pushStatus = 201;
@@ -178,7 +133,7 @@ test('the same restriction reported again is not a new one, and does not begin i
 
 test('the Coast Guard\'s file came late: a failure all the same, and the row says so', async t => {
   const s = world(t, pacific(FRI, 12)); s.boat('pat'); s.bar = bars(pacific(FRI, 9), 'No Restrictions'); await s.run(pacific(FRI, 15, 15)); s.bar = bars(pacific(FRI, 14), 'Restricted', '20 ft'); await s.tick(pacific(FRI, 15, 30));
-  assert.deepEqual(s.checks().map(c => [c.state, c.source_late]), [['failed', 90]]); assert.match(s.checks()[0].seen, /The source was late: we first read that report at Fri, Apr 2, 3:30 PM, 90 minutes after its own time/);
+  assert.deepEqual(s.checks().map(c => [c.state, c.source_late]), [['failed', 90]]); assert.match(s.checks()[0].seen, /The source was late: we first read that report on Fri, Apr 2, 3:30 PM, 90 minutes after its own time/);
   assert.deepEqual(s.kinds('pat', s.now), ['withdrawn', 'restriction']); assert.equal((await admin(s, '')).body.checks[0].source_late, 90);
 });
 
@@ -273,7 +228,7 @@ test('the withdrawal with the Worker stopped at each point', async t => {
     const s = world(t, pacific(FRI, 12)); s.boat('pat'); await s.tick(); s.deafen(); s.bar = bars(pacific(FRI, 12, 5), 'Restricted', '20 ft'); await s.tick(pacific(FRI, 12, 15)); s.set(pacific(FRI, 12, 50));
     const cut = (what, after) => ({...s.env, DB: {prepare: q => { if (what === 'tell' && /^UPDATE safety_stop SET told_at/.test(q)) throw Error('stopped'); return s.env.DB.prepare(q); }, batch: async list => { const here = what === 'row' && list.some(q => /safety_stop\(/.test(q.query)); if (here && !after) throw Error('stopped'); const out = await s.env.DB.batch(list); if (here) throw Error('stopped'); return out; }}});
     await checkOwnerTrips(cut('row', false), 'pat', s.now); assert.deepEqual([s.checks(), s.stops()], [[], []]);
-    await checkOwnerTrips(cut('row', true), 'pat', s.now + 1); assert.deepEqual([s.checks().length, s.stops().length, s.told.length], [1, 1, 0]);
+    await checkOwnerTrips(cut('row', true), 'pat', s.now + 1); assert.deepEqual([s.checks().filter(c => c.state === 'failed').length, s.stops().length, s.told.length], [1, 1, 0]);
     await s.again(pacific(FRI, 13)); assert.equal(s.told.length, 1); await s.run(pacific(FRI, 15)); assert.equal(s.told.length, 1); assert.equal(s.stops().length, 1);
   });
 });
@@ -305,8 +260,8 @@ test('on the water, with three trips, at night, and over the caps', async t => {
   await t.test('no cap holds it', async t => {
     const s = await told(t); for (let i = 0; i < 4; i++) s.sql.prepare("INSERT INTO trip_message(id,owner,trip_id,key,try,kind,at,text,segments,found) SELECT ?,owner,trip_id,?,1,'changed',?,'accepted',20,found FROM trip_message LIMIT 1").run('x' + i, 'k' + i, s.now - (9 - i) * MINUTE); await s.tick(); assert.deepEqual(s.short('pat').at(-1), 'Fri 13:00 withdrawn push+email+text');
   });
-  await t.test('a failed text: email and push have it already, and it is tried no more than any other', async t => { const s = await told(t, {pat: {}}); s.answer.text = {status: 'failed'}; await s.run(pacific(FRI, 17)); assert.deepEqual(s.short('pat', pacific(FRI, 13)), ['Fri 13:00 withdrawn push+email+text:failed']); });
-  await t.test('it reached nobody: again after half an hour', async t => { const s = await told(t, {pat: {}}); s.deafen('pat'); await s.tick(); s.answer = {}; await s.run(pacific(FRI, 15)); assert.deepEqual(s.short('pat', pacific(FRI, 13)), ['Fri 13:00 withdrawn email:failed+text:failed', 'Fri 13:00 withdrawn email:failed', 'Fri 13:30 withdrawn email+text'], 'the second one is the email that takes over from a failed text, as for every message'); });
+  await t.test('a failed text: email and push have it already, and it has the three tries of any other', async t => { const s = await told(t, {pat: {}}); s.answer.text = {status: 'failed'}; await s.run(pacific(FRI, 17)); assert.deepEqual(s.short('pat', pacific(FRI, 13)), ['Fri 13:00 withdrawn push+email+text:failed', 'Fri 13:30 withdrawn text:failed', 'Fri 14:00 withdrawn text:failed']); });
+  await t.test('it reached nobody: again after half an hour', async t => { const s = await told(t, {pat: {}}); s.deafen('pat'); await s.tick(); s.answer = {}; await s.run(pacific(FRI, 15)); assert.deepEqual(s.short('pat', pacific(FRI, 13)), ['Fri 13:00 withdrawn email:failed+text:failed', 'Fri 13:30 withdrawn email+text']); });
 });
 
 test('what counts against a trip goes on while the stop stands: warnings, restrictions, "could not check"', async t => {

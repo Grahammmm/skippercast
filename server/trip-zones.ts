@@ -17,15 +17,23 @@ const KEY='nws_alerts.',ALERTS='https://api.weather.gov/alerts/active?zone=';
 /** An hour, less the five minutes readFeed may hold an answer. */
 export const ZONE_MEMORY_MS=55*60000;
 
+/**
+ * Each notice with the time it was issued. A source that has none: the time we first read a notice of that name on this zone, kept with it from then on. A time
+ * that is there and can't be read stays as it is: nobody knows how old that notice is.
+ */
+const dated=(alerts:ExternalJSON[],kept:ExternalJSON[],at:number):ExternalJSON[]=>alerts.map(a=>!a||a.sent!=null?a
+  :{...a,sent:kept.filter(k=>k?.event===a.event&&Number.isFinite(Date.parse(k.sent))).map(k=>k.sent as string).sort((a,b)=>Date.parse(a)-Date.parse(b))[0]??new Date(at).toISOString()});
 /** The zone as read now (`at` null: not read, or not in full), with what is kept of it when that is not enough. */
 async function settle(env:Env,zone:string,at:number|null,alerts:ExternalJSON[],now:number):Promise<ZoneReading>{
+  const old=()=>db(env).prepare('SELECT value,updated_at FROM job_state WHERE key=?').bind(KEY+zone).first<{value:string;updated_at:string}>();
   if(at!==null){
+    if(alerts.some(a=>a&&a.sent==null))alerts=dated(alerts,JSON.parse((await old())?.value??'[]'),at);
     await db(env).prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at WHERE excluded.updated_at>job_state.updated_at')
       .bind(KEY+zone,JSON.stringify(alerts),new Date(at).toISOString()).run();
     return {alerts,unread:false};
   }
-  const kept=await db(env).prepare('SELECT value,updated_at FROM job_state WHERE key=?').bind(KEY+zone).first<{value:string;updated_at:string}>();
-  return kept?{alerts:[...JSON.parse(kept.value),...alerts],unread:!(now-Date.parse(kept.updated_at)<ZONE_MEMORY_MS)}:{alerts,unread:true};
+  const kept=await old(),before:ExternalJSON[]=JSON.parse(kept?.value??'[]');
+  return {alerts:[...before,...dated(alerts,before,now)],unread:!kept||!(now-Date.parse(kept.updated_at)<ZONE_MEMORY_MS)};
 }
 /** What the policy reads of a notice. One that is not an object stays, as null: it applies. */
 const notice=(f:ExternalJSON)=>{
@@ -45,12 +53,17 @@ async function land(env:Env,region:string,now:number):Promise<ZoneReading>{
   const zones=landZones.get(region)??[];
   if(!zones.length)return {alerts:[],unread:true};
   // The shared reader also asks for the forecast and the marine zones. Only the land request leaves here.
-  const url=ALERTS+[...zones].sort().join(','),only=(r:Request)=>r.url===url?fetch(r):Promise.resolve(new Response(null,{status:503}));
+  const url=ALERTS+[...zones].sort().join(','),answers:ExternalJSON[]=[];
+  // Its events leave out when NWS issued them, so that is taken from the same answer.
+  const only=async(r:Request)=>{if(r.url!==url)return new Response(null,{status:503});const answer=await fetch(r);answers.push(await answer.clone().json().catch(()=>null));return answer;};
+  const near=(v:unknown,seconds:number)=>typeof v==='string'&&Math.abs(Date.parse(v)/1000-seconds)<1;
+  const issued=(zone:string,e:LandZone['events'][number]):string|undefined=>answers.flatMap(a=>Array.isArray(a?.features)?a.features:[]).map((f:ExternalJSON)=>f?.properties)
+    .filter(p=>p?.event===e.name&&Array.isArray(p.geocode?.UGC)&&p.geocode.UGC.includes(zone)&&near(p.onset||p.effective,e.from)&&near(p.ends||p.expires,e.until)).map(p=>p.sent??p.effective).filter(v=>typeof v==='string').sort((a,b)=>Date.parse(a)-Date.parse(b))[0];
   const pack=await regionalReads({areas:[{region,zones:[],point:'',xy:[0,0]}],ports:[]},only as typeof fetch)(region).catch(()=>null) as {shore?:LandZone[]}|null;
   const iso=(seconds:number)=>new Date(seconds*1000).toISOString();
   const readings=await Promise.all(zones.map(zone=>{
     const row=pack?.shore?.find(z=>z.zone===zone);
-    return settle(env,zone,row?.checked?row.checked*1000:null,(row?.events??[]).map(e=>({event:e.name,onset:iso(e.from),ends:iso(e.until),expires:iso(e.expires)})),now);
+    return settle(env,zone,row?.checked?row.checked*1000:null,(row?.events??[]).map(e=>({event:e.name,onset:iso(e.from),ends:iso(e.until),expires:iso(e.expires),sent:issued(zone,e)})),now);
   }));
   return {alerts:readings.flatMap(r=>r.alerts),unread:readings.some(r=>r.unread)};
 }

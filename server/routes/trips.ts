@@ -21,9 +21,9 @@ export const RETIRED_AREA = "This trip's area is no longer offered; its plan can
 const parse = (text: string | null): unknown => { if (!text) return null; try { return JSON.parse(text); } catch { return null; } };
 // What is kept for the trip's page and the watch stays there.
 export const publicTrip = ({page_kept: _kept, saved_at: _saved, ...row}: TripRow) => ({...row, targets: parse(row.targets) ?? [row.species], plan: parse(row.plan)});
-// While the safety stop stands the app shows no "within" and no "close" either: not the stored result, and not an alert from before.
+// While the safety stop stands the app shows no "within" and no "close" either: not the stored result, and not an alert from before. What speaks against the trip in that alert, its season and its hazards, stays.
 const heldTrip = <T extends {last_assessment: string | null}>(trip: T): T => { const said = parse(trip.last_assessment); return said && typeof said === 'object' ? {...trip, last_assessment: JSON.stringify(withheld(said as Assessment))} : {...trip, last_assessment: null}; };
-const heldEvent = <T extends {message: string}>(event: T): T => saidResult(event.message)?.within ? {...event, message: [event.message.split('\n')[0], ...Object.values(CALL_WITHDRAWN)].join('\n')} : event;
+const heldEvent = <T extends {message: string}>(event: T): T => saidResult(event.message)?.within ? {...event, message: (([first, ...lines]) => [first, ...Object.values(CALL_WITHDRAWN), ...lines.filter(line => /^(?:Season |Hazard note: )/.test(line))])(event.message.split('\n')).join('\n')} : event;
 trips.get('/api/trips', async c => {
   const owner = c.var.owner, d = db(c.env);
   const rows = (await d.prepare('SELECT * FROM trips WHERE owner=? ORDER BY date DESC LIMIT 50').bind(owner).all<TripRow>()).results, early = await earlyForecasts(rows);

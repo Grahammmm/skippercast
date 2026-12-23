@@ -2,9 +2,11 @@
 //
 // Two checks run with every check of a member's trip (trip-members.ts), before anything is sent:
 //   launch        what he was told last says "within" or "close", and the trip begins under a warning, a restriction for his boat or our hazardous reading
-//   restriction   45 minutes after a restriction for his boat was issued, no way has accepted a message that names it
+//   restriction   45 minutes after a restriction for his boat was issued, no way has accepted a message that names it; for whoever has a way switched on
 // What each found is one row in safety_check, and a failure opens the one row in safety_stop, in the same transaction. A check that can't be made is neither: it
 // is written down, made again with the next check of the trip, and is a failure after an hour.
+//
+// A check of a trip that throws before the two are made leaves a third row, `check` (notMade): the same hour counts for it.
 //
 // Who asks: the messages and the free alerts (stopOf), the trip page, the app, and whatever sells (safetyStop). `withheld` in alert-policy.ts takes the words out.
 import {advisoryApplies} from './alert-policy.ts';
@@ -12,7 +14,8 @@ import type {Assessment} from './alert-policy.ts';
 import {promises} from './trip-call.ts';
 import {restriction} from './trip-message.ts';
 import type {Found} from './trip-message.ts';
-import type {Sent} from './trip-schedule.ts';
+import {nextTexts,texting} from './trip-schedule.ts';
+import type {Channel,Sent} from './trip-schedule.ts';
 import {plugs} from './trip-plugs.ts';
 import {db, hash} from './http.ts';
 import type {BarState} from './bar-report.ts';
@@ -34,6 +37,10 @@ export interface Stop {id:string|null; kind:'stopped'|'ended'; at:number; seen:s
   /** The last failure under it, epoch ms. */ last:number}
 const UNREAD:Stop={id:null,kind:'stopped',at:0,seen:'',told_at:null,told:1,last:0};
 const STANDS='SELECT id,kind,at,seen,told_at,told,COALESCE((SELECT MAX(at) FROM safety_check WHERE stop_id=safety_stop.id),at) AS last FROM safety_stop WHERE open IS NOT NULL ORDER BY kind LIMIT 1';
+/** SQL: no stop stands. It is part of the statement that claims a send whose words hold a promise, so of a stop and a send one comes first. */
+export const NO_STOP='NOT EXISTS (SELECT 1 FROM safety_stop WHERE open IS NOT NULL)';
+/** Whether it stands, to go along in a batch. */
+export const standing=(env:Env):D1PreparedStatement=>db(env).prepare(STANDS);
 const failed=(what:string,error:unknown)=>console.error(what,{reason:String((error as Error)?.message).slice(0,200)});
 
 /** Does the stop stand? Null: no. Ask right before each use and keep no answer. It never throws: what can't be read says "stopped". */
@@ -57,10 +64,11 @@ export async function readingStop<T>(env:Env,feeds:FeedCache,trips:D1PreparedSta
 
 // ---- the two checks ---------------------------------------------------------------------------
 
-export interface CheckRow {id:string; trip_id:string; state:'fine'|'again'|'cannot'|'failed'; first_at:number; /** Thing to its time of issue, as first read. */ issued:string|null}
-export const CHECK_ROWS='SELECT id,trip_id,state,first_at,issued FROM safety_check WHERE trip_id IN (SELECT value FROM json_each(?))';
+export interface CheckRow {id:string; trip_id:string; which:'launch'|'restriction'|'check'; state:'fine'|'again'|'cannot'|'failed'; first_at:number; /** Thing to its time of issue, as first read. */ issued:string|null}
+export const CHECK_ROWS='SELECT id,trip_id,which,state,first_at,issued FROM safety_check WHERE trip_id IN (SELECT value FROM json_each(?))';
 export interface Looked {
   trip:{id:string; /** What toldNow (trip-members.ts) wrote: the one word on what reached him last. */ last_assessment:string|null}; /** Trip saved, or member since, epoch ms. */ savedAt:number;
+  /** The ways he has switched on, also one that has no sender here. */ ways:readonly Channel[]; /** Bad news by text at any hour. */ anyHour:boolean;
   span:{launch:number;end:number}; now:number; /** Nothing withheld. */ assessment:Assessment; /** The hours still judged, Unix seconds. */ times:number[]; zones:ZoneReading; bar:BarState|null;
   /** Every try at a message about this trip, oldest first. */ sent:readonly Sent[]; rows:readonly CheckRow[]}
 type Verdict={state:'fine'}|{state:'again';issued:Record<string,number>}|{state:'cannot';why:string}|{state:'failed';seen:string;late?:number|null};
@@ -92,7 +100,7 @@ function atLaunch(look:Looked,prior:CheckRow|undefined):Verdict{
     add('hazardous reading of our entrance estimate',tells[calm+1]?.at??now);
   }
   const held=Object.entries(before??force).filter(([name])=>name in force),old=held.filter(([,at])=>now-at>=IN_TIME_MS).map(([name])=>name);
-  if(old.length)return {state:'failed',seen:`A trip began at ${said(look.span.launch)} with this in force: ${old.join(', ')}. Our last message to the member said "within" or "close".`};
+  if(old.length)return {state:'failed',seen:`A trip began on ${said(look.span.launch)}, with this in force: ${old.join(', ')}. Our last message to the member said "within" or "close".`};
   if(held.some(([,at])=>!Number.isFinite(at)))return {state:'cannot',why:'when a notice was issued'};
   if(held.length)return {state:'again',issued:Object.fromEntries(held)};
   // Nothing is known to be in force. Was everything read?
@@ -102,18 +110,21 @@ function atLaunch(look:Looked,prior:CheckRow|undefined):Verdict{
   return {state:'fine'};
 }
 
-function named({assessment,bar,span,savedAt,sent,now}:Looked):{issued:number;verdict:Verdict}|null{
-  const entrance=assessment.entrance;if(entrance?.kind!=='restricted'||!entrance.blocks)return null;
+function named({assessment,bar,span,savedAt,ways,anyHour,sent,now}:Looked):{issued:number;verdict:Verdict}|null{
+  const entrance=assessment.entrance;if(!ways.length||entrance?.kind!=='restricted'||!entrance.blocks)return null;
   const issued=bar?.since??entrance.report!.at;
   if(!Number.isFinite(issued))return {issued:0,verdict:{state:'cannot',why:'when the restriction was issued'}};
   // A trip saved later, or not watched yet, has its 45 minutes from then.
-  const due=Math.max(issued,savedAt,span.launch-72*HOUR)+IN_TIME_MS;if(issued>span.end||now<due)return null;
+  const from=Math.max(issued,savedAt,span.launch-72*HOUR);let due=from+IN_TIME_MS;
+  // Text is his only way and he wants none at night: when the 45 minutes meet the night they count from 5 am. A trip that is over by then has no text to come.
+  if(ways.every(c=>c==='text')&&!anyHour&&!(texting(from)&&texting(due-1))){const five=nextTexts(from);if(five>span.end)return null;due=five+IN_TIME_MS;}
+  if(issued>span.end||now<due)return null;
   const words=restriction(assessment as Found['assessment']),names=(r:Sent)=>restriction(r.found.assessment)===words;
   const accepted=tellsOf(sent).filter(r=>r.at<=due&&Object.values(r.channels).includes('accepted'));
   // Named since it was issued, or by the last message before: reported again in the same words it is no news.
   if(accepted.some(r=>r.at>=issued&&names(r))||accepted.length&&names(accepted.at(-1)!))return null;
   const late=bar?.seen!=null&&bar.seen-issued>SOURCE_LATE_MS?Math.round((bar.seen-issued)/MINUTE):null;
-  return {issued,verdict:{state:'failed',late,seen:`The Coast Guard restricted the Morro Bay entrance at ${said(issued)}, for a member's boat too, and 45 minutes later no message that names it had been accepted.${late===null?'':` The source was late: we first read that report at ${said(bar!.seen!)}, ${late} minutes after its own time.`}`}};
+  return {issued,verdict:{state:'failed',late,seen:`The Coast Guard restricted the Morro Bay entrance on ${said(issued)}, for a member's boat too, and 45 minutes later none of his ways had accepted a message that names it.${late===null?'':` The source was late: we first read that report on ${said(bar!.seen!)}, ${late} minutes after its own time.`}`}};
 }
 
 /** Both checks of one trip. It writes only what is new, and returns the stop that a failure has opened or found open. */
@@ -139,6 +150,8 @@ export async function safetyChecks(env:Env,look:Looked):Promise<Stop|null>{
       ON CONFLICT(id) DO UPDATE SET state=excluded.state,first_at=excluded.first_at,at=excluded.at,seen=excluded.seen,issued=excluded.issued,source_late=excluded.source_late,stop_id=excluded.stop_id WHERE safety_check.state NOT IN ('failed','fine')`)
       .bind(f.id,trip.id,f.which,v.state,f.first,now,seen,v.state==='again'?JSON.stringify(v.issued):null,v.state==='failed'?v.late??null:null));
   }
+  // Both could be made again.
+  if(rows.some(r=>r.trip_id===trip.id&&r.which==='check'&&r.state==='cannot'))writes.push(db(env).prepare("UPDATE safety_check SET state='fine',at=? WHERE trip_id=? AND which='check' AND state='cannot'").bind(now,trip.id));
   if(!writes.length)return null;
   const done=await db(env).batch([...writes,db(env).prepare(STANDS)]);
   if(!found.some(f=>f.verdict.state==='failed'))return null;
@@ -146,6 +159,30 @@ export async function safetyChecks(env:Env,look:Looked):Promise<Stop|null>{
   console.error(JSON.stringify({event:'safety_check_failed',which:found.filter(f=>f.verdict.state==='failed').map(f=>f.which),stands:stop?.kind??null}));
   if(stop)await tell(env,stop);
   return stop;
+}
+
+export interface NotMade {id:string; savedAt:number; span:{launch:number;end:number}; /** A restriction at Morro Bay would be his. */ entrance:boolean; /** It could not be read whether he is a member. */ unsure:boolean}
+/**
+ * The check of these trips threw before the two were made. One row for each trip, from the first time on; an hour later it is a failure. It counts only while
+ * there is something to check: the restriction all the time, the launch from its hour on until it was made. Of someone who may be no member, only a trip that has
+ * a member's message. It never throws: if the database doesn't answer either, nothing is written down.
+ */
+export async function notMade(env:Env,trips:readonly NotMade[],now:number):Promise<void>{
+  const writes:D1PreparedStatement[]=[],why='A safety check of a member\'s trip could not be made for an hour: the check of the trip failed each time.';
+  for(const {id,savedAt,span,entrance,unsure} of trips){
+    if(now>span.end+AFTER_MS||!entrance&&(now<span.launch||savedAt>span.launch))continue;
+    writes.push(db(env).prepare(`INSERT INTO safety_check(id,trip_id,which,state,first_at,at,seen) SELECT ?||':'||(SELECT COUNT(*) FROM safety_check WHERE trip_id=? AND which='check' AND state='failed'),?,'check','cannot',?,?,'the trip itself'
+      WHERE (? OR NOT EXISTS (SELECT 1 FROM safety_check WHERE id=? AND state IN ('fine','failed'))) AND (? OR EXISTS (SELECT 1 FROM trip_message WHERE trip_id=?))
+        AND NOT EXISTS (SELECT 1 FROM safety_check c JOIN safety_stop s ON s.id=c.stop_id WHERE c.trip_id=? AND c.which='check' AND s.open IS NOT NULL)
+      ON CONFLICT(id) DO UPDATE SET first_at=CASE WHEN safety_check.state='cannot' THEN safety_check.first_at ELSE excluded.first_at END,state='cannot',at=excluded.at,seen=excluded.seen`)
+      .bind(await hash(id+':check'),id,id,now,now,Number(entrance),await hash(`${id}:launch:${span.launch}`),Number(!unsure),id,id));
+    const over="trip_id=? AND which='check' AND state='cannot' AND at=? AND first_at<=?",mine=[id,now,now-CANNOT_MS];
+    writes.push(db(env).prepare(`INSERT OR IGNORE INTO safety_stop(id,kind,open,at,seen,trip_id) SELECT ?,'stopped','stopped',?,?,? WHERE ${NO_STOP} AND EXISTS (SELECT 1 FROM safety_check WHERE ${over})`).bind(crypto.randomUUID(),now,why,id,...mine),
+      db(env).prepare(`UPDATE safety_check SET state='failed',seen=?,stop_id=(SELECT id FROM safety_stop WHERE open IS NOT NULL ORDER BY kind LIMIT 1) WHERE ${over}`).bind(why,...mine));
+  }
+  if(!writes.length)return;
+  try{const stop=(await db(env).batch([...writes,standing(env)])).at(-1)!.results[0] as Stop|undefined;if(stop)await tell(env,stop);}
+  catch(error){failed('A check that could not be made could not be written down',error);}
 }
 
 // ---- telling Graham ---------------------------------------------------------------------------
@@ -161,7 +198,7 @@ async function tell(env:Env,stop:Stop):Promise<void>{
     const late=new Promise<never>((_,no)=>{timer=setTimeout(()=>no(Error('late')),plugs.waitMs);});
     await Promise.race([late,tellGraham(env,{at:stop.at,words:stop.kind==='ended'
       ?`Since ${said(stop.at)} SkipperCast no longer judges limits, for good, and nothing is sold. Reason: ${stop.seen}`
-      :`SkipperCast stopped at ${said(stop.at)}: nobody is told "within" or "close", and nothing is sold. What we saw: ${stop.seen} Members who had such a message are told not to use it. Warnings still go out. To start again, open Safety in the admin.`})]);
+      :`SkipperCast stopped on ${said(stop.at)}: nobody is told "within" or "close", and nothing is sold. What we saw: ${stop.seen} Members who had such a message are told not to use it. Warnings still go out. To start again, open Safety in the admin.`})]);
     await db(env).prepare('UPDATE safety_stop SET told=1 WHERE id=?').bind(stop.id).run();
   }catch{console.error(JSON.stringify({event:'safety_stop_tell_failed'}));}
   finally{clearTimeout(timer);}
