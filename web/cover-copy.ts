@@ -40,6 +40,6 @@ export const COVER_COPY: Record<'en' | 'es', CoverCopy> = {en, es};
 /** What the form says above its button of this trip, or null: nothing is different for him. `day` writes a date in his language. */
 export const carriedWords = (next: NextTrip, trip: Window, lang: 'en' | 'es', day: (date: string) => string): string | null =>
   next.cover === 'free' ? COVER_COPY[lang].free : next.cover === 'first free trip' ? COVER_COPY[lang].first : outlasts(next.last_day, trip) ? COVER_COPY[lang].after(day(next.last_day!), next.cover === 'member') : null;
-/** Which of these words stood there, for the save: the server refuses it where they are no longer so. `all`: none did, also when the list could not be read, so nothing may end or be used up. */
-export const toldOf = (next: NextTrip | null, trip: Window): {carries: 'warnings' | 'first' | 'ends' | 'all'; last_day?: string} =>
-  next?.cover === 'free' ? {carries: 'warnings'} : next?.cover === 'first free trip' ? {carries: 'first'} : outlasts(next?.last_day, trip) ? {carries: 'ends', last_day: next!.last_day!} : {carries: 'all'};
+/** Report what the form knew. Without a coverage decision preserve the old request; the server still refuses a save that needs an explicit choice. */
+export const toldOf = (next: NextTrip | null, trip: Window): {carries?: 'warnings' | 'first' | 'ends' | 'all'; last_day?: string} =>
+  !next || next.cover === 'as before' ? {} : next.cover === 'free' ? {carries: 'warnings'} : next.cover === 'first free trip' ? {carries: 'first'} : outlasts(next.last_day, trip) ? {carries: 'ends', last_day: next.last_day!} : {carries: 'all'};

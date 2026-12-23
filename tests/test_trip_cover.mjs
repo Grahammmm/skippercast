@@ -295,7 +295,9 @@ test('the form\'s words: what the trip carries after the last day, and nothing b
     assert.match(carriedWords({cover, in_the_way: [], last_day: SAT}, {...trip, start_hour: 20, end_hour: 4}, lang, day), /<2027-04-03>/, 'overnight out of the last day');
     assert.deepEqual(toldOf({cover, in_the_way: [], last_day: last}, trip), {carries: 'ends', last_day: last}); assert.deepEqual(toldOf({cover, in_the_way: [], last_day: SAT}, trip), {carries: 'all'});
   }
-  assert.deepEqual(['free', 'first free trip', 'member'].map(cover => toldOf({cover, in_the_way: []}, trip).carries), ['warnings', 'first', 'all']); assert.deepEqual(toldOf(null, trip), {carries: 'all'});
+  assert.deepEqual(['free', 'first free trip', 'member'].map(cover => toldOf({cover, in_the_way: []}, trip).carries), ['warnings', 'first', 'all']);
+  assert.deepEqual(toldOf(null, trip), {});
+  assert.deepEqual(toldOf({cover: 'as before', in_the_way: []}, trip), {});
 });
 
 test('the day he was shown goes with his "I know": another one is refused with the right day, and so is a free trip used up that he was told nothing of', async t => {
