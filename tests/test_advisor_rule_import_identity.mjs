@@ -193,4 +193,15 @@ test('a later season that moves or is withdrawn is retired on reimport, and come
   sql.prepare("UPDATE advisor_rules SET import_origin='by-hand' WHERE season_open='2027-04-01'").run();
   run(feed(first));
   assert.deepEqual(stored().map(r => r[1]), ['review', 'retired', 'active']);
+  // A renamed species is the same fish: its old later season goes when the run moves or is withdrawn.
+  sql.exec('DELETE FROM advisor_rules');
+  const renamed = (...windows) => importer.importRows(Date.parse('2026-12-22T20:00:00Z'), [file('california-southern',
+    {sheephead: {...species('California sheephead', '2 per person'), windows}})]);
+  for (const [next, expected] of [[[first, april], ['review', 'retired', 'review']], [[first], ['review', 'retired']]]) {
+    sql.exec('DELETE FROM advisor_rules');
+    run(feed(first, march));
+    sql.prepare("UPDATE advisor_rules SET status='active'").run();
+    run(renamed(...next));
+    assert.deepEqual(stored().map(r => r[1]), expected);
+  }
 });

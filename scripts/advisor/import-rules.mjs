@@ -243,9 +243,10 @@ export function rulesSql(rows, {state = 'seed', jurisdiction, origin = IMPORT_OR
   const sql = rows.flatMap(r => [`INSERT INTO advisor_rules(${COLUMNS.join(',')}) VALUES(${COLUMNS.map(c => literal(c === 'import_origin' ? origin : r[c])).join(',')}) ON CONFLICT(id) DO UPDATE SET ${set.join(',')} WHERE advisor_rules.import_origin=excluded.import_origin AND ${open} AND (${changed});`, bump]);
   // A later season has its own row id (its first day), so a season that moved or was withdrawn gets no upsert: retire it.
   // Only for a fish this batch still has, so a jurisdiction or fish missing from a feed keeps its rows.
-  const fish = r => [r.jurisdiction, r.species_key, r.species_label].join('|');
+  // The same fish as ruleId has it: a renamed species is still that fish; only 'other' is told apart by its label.
+  const fish = r => [r.jurisdiction, r.species_key, r.species_key === 'other' ? r.species_label : ''].join('|');
   if (origin === IMPORT_ORIGIN) {
-    sql.push(`UPDATE advisor_rules SET status='retired',updated_by=${literal(rows[0].updated_by)},updated_at=${stamp} WHERE import_origin=${literal(origin)} AND status<>'retired' AND region='*' AND area_notes LIKE '%Later season from %' AND jurisdiction||'|'||species_key||'|'||species_label IN (${[...new Set(rows.map(fish))].map(literal).join(',')}) AND id NOT IN (${rows.map(r => literal(r.id)).join(',')});`, bump);
+    sql.push(`UPDATE advisor_rules SET status='retired',updated_by=${literal(rows[0].updated_by)},updated_at=${stamp} WHERE import_origin=${literal(origin)} AND status<>'retired' AND region='*' AND area_notes LIKE '%Later season from %' AND jurisdiction||'|'||species_key||'|'||CASE WHEN species_key='other' THEN species_label ELSE '' END IN (${[...new Set(rows.map(fish))].map(literal).join(',')}) AND id NOT IN (${rows.map(r => literal(r.id)).join(',')});`, bump);
   }
   if (state === 'complete') {
     sql.push(`UPDATE advisor_rules SET status='review' WHERE status='active' AND import_origin=${literal(IMPORT_ORIGIN)} AND jurisdiction=${literal(jurisdiction)} AND region='*' AND id NOT IN (${rows.map(r => literal(r.id)).join(',')});`, bump);
