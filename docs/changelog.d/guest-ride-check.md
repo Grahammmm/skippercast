@@ -1,0 +1,1 @@
+- When a Charter trip has no Ride comfort score only because the marine bulletins need a fresh check, the score's explanation now says that first, with "Check again" beside it. The heading above says "Unavailable", as the trip does. The score stays unavailable until a complete check arrives, and a known advisory stays in view.
