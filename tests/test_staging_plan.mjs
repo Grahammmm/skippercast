@@ -202,7 +202,7 @@ test('the computing time is told in milliseconds, and a key that may not read it
   const calls = {workersInvocationsAdaptive: [{sum: {requests: 40}, quantiles: {cpuTimeP50: 2100, cpuTimeP99: 48_300}, dimensions: {status: 'success'}}, {sum: {requests: 2}, quantiles: {}, dimensions: {status: 'exceededResources'}}]};
   assert.equal(await told(calls, {workersInvocationsScheduled: [{status: 'success', cpuTimeUs: 9000}, {status: 'exceededCpu', cpuTimeUs: 41_000}, {status: 'success', cpuTimeUs: 8000}]}),
     'Computing, all calls of the last day: success: 40, half under 2.1 ms, 99 of 100 under 48.3 ms; exceededResources: 2, half under unknown, 99 of 100 under unknown\nThe timer: 3 runs, 1 not successful, middle 9.0 ms, longest 41.0 ms');
-  assert.equal(await told({workersInvocationsAdaptive: []}, {workersInvocationsScheduled: []}), 'Computing, all calls of the last day: none counted yet\nThe timer: 0 runs, 0 not successful');
+  assert.equal(await told({workersInvocationsAdaptive: []}, {workersInvocationsScheduled: []}), 'Computing, all calls of the last day: none counted yet\nThe timer: Cloudflare\'s statistics hold no run. They can miss them: last_queued below says when it last ran');
   assert.equal(await told(null, null), 'Computing: this key may not read the calls\nThe timer: this key may not read its runs');
 });
 
