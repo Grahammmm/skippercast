@@ -20,8 +20,14 @@ export interface Assessment {status: string; legal: string; values: Values; chop
   /** Trips from Morro Bay only: what the Coast Guard last said of the entrance, and our estimate. The alert text says what holds the trip. */ entrance?: EntranceLine & {estimate: EntranceEstimate};
   /** Names of the NWS notices on the trip (server/trips.ts). */ warnings?: string[]}
 export const finite=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n);
-export function dateInZone(epoch:number,zone:string):string{return new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(epoch));}
-const localHour=(t:number,zone:string)=>Number(new Intl.DateTimeFormat('en-US',{timeZone:zone,hour:'2-digit',hourCycle:'h23'}).format(new Date(t*1000)));
+// Making a formatter costs far more than using it, and its memory is freed late: one trip check made 114 of them, about 3 MB. One per time zone is kept.
+const perZone=(locale:string,parts:Intl.DateTimeFormatOptions)=>{
+  const kept=new Map<string,Intl.DateTimeFormat>();
+  return (zone:string)=>{let f=kept.get(zone);if(!f)kept.set(zone,f=new Intl.DateTimeFormat(locale,{...parts,timeZone:zone}));return f;};
+};
+const dayIn=perZone('en-CA',{year:'numeric',month:'2-digit',day:'2-digit'}),hourIn=perZone('en-US',{hour:'2-digit',hourCycle:'h23'});
+export function dateInZone(epoch:number,zone:string):string{return dayIn(zone).format(new Date(epoch));}
+export const localHour=(t:number,zone:string)=>Number(hourIn(zone).format(new Date(t*1000)));
 const hourWords=(h:number)=>h===0?'midnight':h===12?'noon':h<12?h+' am':(h-12)+' pm';
 /** Unix seconds of every real whole UTC hour on `date` (local) with local hour in [start,end]: 01:00 twice on fall-back day, no 02:00 on spring-forward day. */
 export function windowInstants(date:string,zone:string,start:number,end:number):number[]{
@@ -230,12 +236,16 @@ export function assessTrip(trip:AlertTrip,region:Region,intelligence:ExternalJSO
   const hazards=[...first?[`Long-period swell (${Number(first.height.toFixed(1))} ft at ${Math.round(first.period)} s) at ${hourWords(localHour(first.t,region.timezone))}; surge${trip.travel_mode==='shore'?'':' and entrance'} conditions need a separate check.`]:[],...bar.notes];
   // What was not looked at, once some of the trip was.
   const notes=unchecked.length===times.length?[]:[...open.fog?['Fog not checked']:[],...open.storm?['Thunderstorms not checked']:[],...open.period?['Swell period not reported']:[],
-    ...open.chop&&values.chop!==null?['Chop not reported for every hour']:[],...longest?['Long swell: watch shallow reef']:[]];
+    ...open.chop&&values.chop!==null?[CHOP_GAPS]:[],...longest?['Long swell: watch shallow reef']:[]];
   const season=tripRules(trip,region,rules,times,now);
   return {status,legal:season.legal,values,...(limits.chop===null?{}:{chop_limit:limits.chop}),...(notJudged.length?{not_judged:notJudged}:{}),...(legs?{legs}:{}),issues:[...new Set(issues)],checked_at:new Date(now).toISOString(),
     runs:Object.fromEntries(Object.entries(models).map(([id,m]:[string,ExternalJSON])=>[id,m.meta?.last_run_initialisation_time??null])),...(hazards.length?{hazards}:{}),
     ...(season.rules.length?{rules:season.rules}:{}),...(unchecked.length?{unchecked:hourSpans(unchecked,region.timezone)}:{}),...(notes.length?{notes}:{}),...(longest?{swell_period:longest}:{}),call:callOf(readings),...(entrance?{entrance}:{})};
 }
+
+const CHOP_GAPS='Chop not reported for every hour';
+/** What an alert says was left open. Not the chop note: from run to run the wave model names a chop for more or for fewer hours. */
+export const openPoints=(a:Assessment):string[]=>[...a.unchecked?['Not checked: '+a.unchecked]:[],...(a.notes??[]).filter(note=>note!==CHOP_GAPS)];
 
 export function alertDecision(previous:Assessment|null,current:Assessment,{final=false,missed=false}={}):string|null{
   if(missed)return 'missed-final';
@@ -245,6 +255,8 @@ export function alertDecision(previous:Assessment|null,current:Assessment,{final
   if(previous.status!==current.status||JSON.stringify(previous.issues)!==JSON.stringify(current.issues))return 'update';
   if(previous.legal!==current.legal||JSON.stringify(previous.rules??[])!==JSON.stringify(current.rules??[]))return 'update';
   if(JSON.stringify(previous.hazards??[])!==JSON.stringify(current.hazards??[]))return 'update';
+  // A gap that opens, or that is about other hours now, is news. One that closes is not: the last alert was only the more careful one.
+  const told=openPoints(previous);if(openPoints(current).some(point=>!told.includes(point)))return 'update';
   const limits:Record<keyof Values,number>={wind:2,gust:3,sea:.5,chop:.5};
   return (Object.keys(limits) as (keyof Values)[]).some(k=>{const a=previous.values?.[k],b=current.values[k];
     // From run to run the wave model names a chop for more or for fewer hours. A chop number that comes or goes is no news by itself.

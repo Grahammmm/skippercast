@@ -36,14 +36,14 @@ const T0=Date.parse('2026-11-11T20:00:00Z');
 const TIDES=[['03','L'],['09','H'],['15','L'],['21','H']].map(([h,type])=>({time:`${DAY}T${h}:00:00-08:00`,height_ft:type==='H'?5:0.5,type}));
 const rules={valid_from:'2026-01-01',valid_through:'2026-12-31',species:Object.fromEntries(['lingcod','rockfish'].map(id=>[id,{source_ids:[],windows:[{start:'2026-01-01',end:'2026-12-31'}]}]))};
 // Feed for check time `nowMs`; `swell` maps a local hour to a long-period sample on the wave model (others stay calm).
-function intelligence(nowMs,swell={}){
+function intelligence(nowMs,swell={},blind=[]){
   const time=windowInstants(DAY,ZONE,0,23),models={},sources={};
   const local=new Map(time.map(e=>[e,Number(new Intl.DateTimeFormat('en-US',{timeZone:ZONE,hour:'2-digit',hourCycle:'h23'}).format(new Date(e*1000)))]));
   for(const id of ['gfs_global','ecmwf_ifs025','ncep_gfswave016','ecmwf_wam']){
     const hit=e=>id==='ecmwf_wam'&&swell[local.get(e)];
     models[id]={meta:{last_run_initialisation_time:nowMs/1000,data_end_time:time.at(-1)},data:[{
       hourly_units:{time:'unixtime',wind_speed_10m:'kn',wind_direction_10m:'°',wind_gusts_10m:'kn',visibility:'m',weather_code:'wmo code',wave_height:'ft',wave_period:'s',wind_wave_height:'ft'},
-      hourly:{time,wind_speed_10m:time.map(()=>4),wind_direction_10m:time.map(()=>90),wind_gusts_10m:time.map(()=>6),visibility:time.map(()=>10000),weather_code:time.map(()=>0),
+      hourly:{time,wind_speed_10m:time.map(e=>blind.includes(local.get(e))?null:4),wind_direction_10m:time.map(()=>90),wind_gusts_10m:time.map(()=>6),visibility:time.map(()=>10000),weather_code:time.map(()=>0),
         wave_height:time.map(e=>hit(e)?.height??2),wave_period:time.map(e=>hit(e)?.period??10),wind_wave_height:time.map(()=>.5)}}]};
     sources['model-'+id]={status:'ok'};
   }
@@ -53,7 +53,7 @@ function intelligence(nowMs,swell={}){
 // `state.swell` and `state.push` (HTTP status of the push service) are read by the injected fetch on every call.
 async function scenario(run,{owners=['alice']}={}){
   const {sql,adapter}=database(),original=globalThis.fetch,env={DB:adapter,...await vapid()};
-  const state={swell:{},push:201,now:T0,fetched:[],pushes:0};
+  const state={swell:{},blind:[],push:201,now:T0,fetched:[],pushes:0};
   // The Coast Guard's file was read and restricts nothing: a report never read would hold the trip (tests/test_trip_clock_bar.mjs).
   sql.prepare('INSERT INTO bar_reports(bar,report,restriction,missing,read_at) VALUES(?,?,NULL,0,?)').run('morro-bay',JSON.stringify({at:T0,status:'No Restrictions',restrictions:null}),new Date(T0).toISOString());
   for(const owner of owners){
@@ -63,7 +63,7 @@ async function scenario(run,{owners=['alice']}={}){
   }
   globalThis.fetch=async url=>{
     const u=String(url);state.fetched.push(u);
-    if(u===region.intelligence_feed)return Response.json(intelligence(state.now,state.swell));
+    if(u===region.intelligence_feed)return Response.json(intelligence(state.now,state.swell,state.blind));
     if(u===region.daily_feed)return Response.json({regulations:rules,sources:{tides:{status:'ok',data:{predictions:TIDES}}}});
     if(u.startsWith('https://api.weather.gov/alerts/active?zone='))return Response.json({features:[]});
     if(u.startsWith(PUSH)){state.pushes++;return new Response(null,{status:state.push});}
@@ -146,3 +146,23 @@ test('long_period_check_trip_events: quiet event identity is unchanged by the no
     assert.equal(events()[0].id,await hash('trip-alice:initial:first:'+JSON.stringify(material)));
   });
 });
+
+test('another hour that no model can answer is told once, as its own event',()=>scenario(async({state,check,advance,events,stored})=>{
+  await check();
+  for(const [blind,said,count] of [[[9],'9 am',2],[[9],'9 am',2],[[8,9],'8 am to 9 am',3],[[8,9],'8 am to 9 am',3],[[8],'8 am',4]]){
+    state.blind=blind;advance();await check();
+    const all=events();
+    assert.equal(all.length,count,said);assert.equal(new Set(all.map(e=>e.id)).size,count);
+    assert.ok(all.at(-1).message.includes(`\nCould not check ${said}. Window `),all.at(-1).message);
+    assert.equal(stored().unchecked,said);assert.equal(all.at(-1).status,'delivered');
+  }
+  assert.equal(state.pushes,4);
+}));
+
+test('hours that no model can answer are told even when the message about another hour never got out',()=>scenario(async({state,check,advance,events})=>{
+  await check();
+  state.blind=[9];state.push=400;advance();await check();assert.deepEqual(events().map(e=>e.status),['delivered','held']);
+  state.blind=[8,9];state.push=201;advance();await check();
+  const all=events();assert.deepEqual(all.map(e=>e.status),['delivered','held','delivered']);
+  assert.ok(all.at(-1).message.includes('\nCould not check 8 am to 9 am. Window '));
+}));

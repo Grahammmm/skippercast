@@ -38,17 +38,26 @@ function storedNotes(hazards: unknown): {notes: string[]; complete: boolean} {
   return {notes, complete: notes.length === hazards.length};
 }
 
-/** The chosen status word, then each stored note exactly as stored and in order, behind the prefix server/alert-policy.ts alertMessage writes (only that prefix is translated). Incomplete note data downgrades the status to "check incomplete", never a clean-looking label. */
+/** The season's words, as server/alert-policy.ts alertMessage says them; anything else that comes with rule notes is not confirmed. */
+const SEASON_WORD = {closed: 'digest.closed', restricted: 'digest.restricted'} as const;
+
+/** The chosen status word, then what qualifies it (the season's notes, the hours not checked, what was not looked at), then each stored note exactly as stored and in order, behind the prefix server/alert-policy.ts alertMessage writes (only that prefix is translated). Incomplete note data downgrades the status to "check incomplete", never a clean-looking label. */
 function statusWord(trip: DigestTrip, lang: Language): string {
   try {
     const assessment: unknown = JSON.parse(trip.last_assessment ?? 'null');
     if (assessment && typeof assessment === 'object' && !Array.isArray(assessment)) {
-      const {status, hazards, not_judged} = assessment as {status?: unknown; hazards?: unknown; not_judged?: unknown};
+      const {status, hazards, legal, rules, unchecked, notes: open, not_judged} = assessment as Record<string, unknown>;
       if (typeof status === 'string' && status) {
-        const {notes, complete} = storedNotes(hazards);
-        const word = !complete ? t(ASSESSMENT_WORD.unverified, lang)
+        const {notes, complete} = storedNotes(hazards), season = storedNotes(rules), gaps = storedNotes(open), hours = storedNotes(unchecked == null ? unchecked : [unchecked]);
+        const word = ![season, gaps, hours].every(list => list.complete) || !complete ? t(ASSESSMENT_WORD.unverified, lang)
           : Object.hasOwn(ASSESSMENT_WORD, status) ? t(ASSESSMENT_WORD[status as keyof typeof ASSESSMENT_WORD], lang) : statusLabel(status, lang);
-        return word + blankLimits(not_judged, lang) + notes.map(note => ` ${t('digest.hazard', lang)} ${note}`).join('');
+        const list = (notes: string[], between: string) => notes.map(note => note.replace(/\.$/, '')).join(between);
+        const said = [
+          ...season.notes.length ? [t(Object.hasOwn(SEASON_WORD, String(legal)) ? SEASON_WORD[legal as keyof typeof SEASON_WORD] : 'digest.unconfirmed', lang) + ' ' + list(season.notes, '; ')] : [],
+          ...hours.notes.map(text => t('digest.unchecked', lang) + ' ' + text),
+          ...gaps.notes.length ? [list(gaps.notes, '. ')] : [],
+        ];
+        return word + blankLimits(not_judged, lang) + (said.length ? '. ' + said.join('. ') + '.' : '') + notes.map(note => ` ${t('digest.hazard', lang)} ${note}`).join('');
       }
     }
   } catch { /* A missing or malformed assessment is not a verdict. */ }

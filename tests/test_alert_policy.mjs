@@ -2,7 +2,7 @@
 // Pure synthetic fixtures only (no network, no real records).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {assessTrip, alertDecision, alertMessage, windowInstants} from '../server/alert-policy.ts';
+import {assessTrip, alertDecision, alertMessage, dateInZone, windowInstants} from '../server/alert-policy.ts';
 import {LONG_PERIOD_SWELL} from '../web/score.ts';
 
 const WAVE = ['ncep_gfswave016', 'ecmwf_wam'], ALL = ['gfs_global', 'ecmwf_ifs025', ...WAVE];
@@ -98,6 +98,26 @@ test('what_was_not_looked_at_is_said_and_changes_nothing_else', () => {
   assert.ok(!('notes' in check(trip, set(intelligence(), 'gfs_global', 'weather_code', 9, null))));
 });
 
+test('a_gap_that_opens_or_moves_is_news_and_a_note_that_goes_away_is_not', () => {
+  const gap = (hours, i = intelligence()) => { for (const h of hours) set(i, WIND, 'wind_speed_10m', h, null); return check(trip, i); };
+  // The same reason, the same highest values: only the hours nobody could read are others.
+  const nine = gap([9]), more = gap([8, 9]), other = gap([10]);
+  assert.deepEqual([nine.issues, nine.values], [more.issues, more.values]);
+  assert.deepEqual([alertDecision(nine, more), alertDecision(nine, other), alertDecision(nine, gap([9]))], ['update', 'update', null]);
+  // Also when the answer is "above" both times.
+  const over = hours => gap(hours, set(intelligence(), 'gfs_global', 'wind_speed_10m', 7, 16));
+  assert.deepEqual([over([]).status, over([9]).status], ['above limits', 'above limits']);
+  assert.deepEqual([alertDecision(over([]), over([9])), alertDecision(over([9]), over([8, 9])), alertDecision(over([9]), over([]))], ['update', 'update', 'update'], 'when every hour can be read again its reason goes, and that was news before');
+  // What was not looked at, beside an answer that stays the same.
+  for (const [models, key] of [['gfs_global', 'visibility'], [WIND, 'weather_code'], [WAVE, 'wave_period']]) {
+    const open = check(trip, set(intelligence(), models, key, 9, null));
+    assert.equal(open.notes.length, 1, key); assert.equal(open.status, 'within limits');
+    assert.deepEqual([alertDecision(check(trip), open), alertDecision(open, open), alertDecision(open, check(trip))], ['update', null, null], key);
+  }
+  const boat = {...trip, boat_sea: 1}, some = check(boat, set(intelligence(), 'ncep_gfswave016', 'wind_wave_height', 9, null));
+  assert.deepEqual([some.notes, alertDecision(check(boat), some)], [['Chop not reported for every hour'], null], 'the wave model names chop for more or fewer hours from run to run');
+});
+
 test('fishing_rules_never_change_the_conditions_answer', () => {
   const species = {rockfish: {source_ids: ['a'], windows: [{start: '2026-01-01', end: '2027-12-31'}]}}, base = {...rules, species, sources: {a: {approved_content_sha256: 'x'}}};
   const page = {status: 'unchanged', source_status: 'ok', content_sha256: 'x', data_retrieved_at: new Date(now).toISOString()};
@@ -150,6 +170,20 @@ test('the_message_says_what_the_answer_says', () => {
   assert.equal(long.status, 'within limits');
   assert.ok(say(long).includes('; seas 5.0 ft, longest period 18 s; ') && say(long).includes('\nLong swell: watch shallow reef.\n'));
   assert.ok(!say(calm).includes('longest period') && !say(calm).includes('Long swell'));
+});
+
+test('one check of a trip makes no new time formatters once its time zone is known', () => {
+  const Real = Intl.DateTimeFormat;
+  let made = 0;
+  const count = zone => { made = 0; const reg = makeRegion(zone); check(trip, intelligence(trip, () => null, {reg}), {reg}); return made; };
+  Intl.DateTimeFormat = new Proxy(Real, {construct(target, args) { made++; return Reflect.construct(target, args); }});
+  try {
+    count('America/Los_Angeles');
+    assert.deepEqual([count('America/Los_Angeles'), count('Pacific/Honolulu'), count('Pacific/Honolulu'), count('America/Los_Angeles')], [0, 2, 0, 0], 'two for each new zone, a day and an hour');
+  } finally { Intl.DateTimeFormat = Real; }
+  // Kept by zone: the same moment stays another day and hour elsewhere.
+  assert.deepEqual([dateInZone(Date.parse('2026-11-02T08:30Z'), 'America/Los_Angeles'), dateInZone(Date.parse('2026-11-02T08:30Z'), 'Pacific/Honolulu')], ['2026-11-02', '2026-11-01']);
+  assert.equal(windowInstants(trip.date, 'Pacific/Honolulu', 7, 7)[0] - windowInstants(trip.date, 'America/Los_Angeles', 7, 7)[0], 2 * 3600);
 });
 
 test('long_period_threshold_and_pairing', () => {

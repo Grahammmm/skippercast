@@ -104,6 +104,13 @@ const HAZ = ['  Swell 9 ft at 14 s.  ', 'Bar crossing:\nnot judged', 'Swell 9 ft
 const row = (id, point, start, status, hazards, extra = {}) => ({id, date: '2026-11-07', point, species: 'reef', start_hour: start, end_hour: start + 4,
   last_assessment: status === null ? null : JSON.stringify({status, hazards}), ...extra});
 
+test('digest: the season, the hours not checked and the gaps have Spanish labels; what the server wrote stays as it is', () => {
+  const line = (extra, lang) => weekendDigest([{id: 'x', date: '2026-11-07', point: 'a', species: 'reef', start_hour: 7, end_hour: 13, enabled: 1, last_assessment: JSON.stringify({status: 'within limits', ...extra})}], {point: new Map(), species: new Map()}, '2026-11-04', lang).days[0].lines[0].split(' — ')[1];
+  const rules = ['Outside the reviewed species season'], notes = ['Fog not checked'];
+  assert.equal(line({legal: 'closed', rules, unchecked: '9 am', notes}, 'es'), 'dentro de tus límites guardados. Temporada cerrada: Outside the reviewed species season. Sin comprobar: 9 am. Fog not checked.');
+  assert.ok(line({legal: 'restricted', rules}, 'es').includes('. Temporada con restricciones: ')); assert.ok(line({legal: 'unverified', rules}, 'es').includes('. Temporada SIN CONFIRMAR: '));
+});
+
 test('digest: Spanish changes the words and the hazard prefix only; stored hazards and the order are byte-for-byte the same', () => {
   const trips = [row('1', 'b', 9, 'above limits', HAZ), row('2', 'a', 7, 'within limits', []), row('3', 'zz', 7, 'unverified', undefined), row('4', 'a', 7, null),
     row('5', 'a', 6, 'something new', ['kept']), row('6', 'a', 5, 'within limits', ['ok', 7]), row('7', 'a', 4, 'held', []), row('off', 'a', 3, 'within limits', [], {enabled: 0})];
