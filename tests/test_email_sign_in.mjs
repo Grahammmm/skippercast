@@ -316,6 +316,27 @@ test('an address another account has is never moved, joined or given away', asyn
   assert.equal((await b.get('/api/session')).data.user.id, b.id, 'still in their own account');
 });
 
+test('a sign-in link from before an account took the address no longer opens that account', async t => {
+  const s = world(t), b = await s.skipper(), stranger = s.browser(), old = await s.link(stranger);
+  assert.equal((await b.form(await s.link(b, PAT, {add: true}))).status, 303);
+  assert.equal((await stranger.get(old)).status, 404); assert.equal((await stranger.form(old)).status, 404); assert.equal(stranger.jar[COOKIE], undefined);
+  assert.deepEqual(s.all('email_links'), []);
+  // A link asked for after that signs in to it: whoever has the mailbox has the account.
+  assert.equal((await stranger.form(await s.link(stranger))).status, 303); assert.equal((await stranger.get('/api/session')).data.user.id, b.id);
+});
+
+test('a request to add an address that ends after the account is gone stores no address and sends nothing', async t => {
+  const s = world(t), {makeLink} = await import('../server/email-sign-in.ts');
+  assert.equal(await makeLink(s.env, PAT, 'made-up-and-gone', ORIGIN, 'en'), null);
+  assert.deepEqual(s.all('email_links'), []);
+});
+
+test('a redirect to the one host keeps no copy of a link anywhere', async () => {
+  const {canonicalRedirect} = await import('../server/middleware/canonical.ts'), to = path => canonicalRedirect(new URL('https://www.skippercast.com' + path));
+  const link = to('/sign-in/' + 'a'.repeat(64)); assert.deepEqual([link.status, link.headers.get('Location'), link.headers.get('Cache-Control')], [301, ORIGIN + '/sign-in/' + 'a'.repeat(64), 'private, no-store']);
+  assert.equal(to('/map').headers.get('Cache-Control'), 'public, max-age=3600');
+});
+
 test('storage refused in the browser: the page says so instead of "signed in"', async t => {
   const s = world(t), b = s.browser({refuseCookies: true}), done = await b.form(await s.link(b));
   assert.equal(done.status, 303);

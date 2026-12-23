@@ -33,8 +33,9 @@ async function mayWrite(env:Env,email:string):Promise<boolean>{
 /** Makes and stores a link and returns its letter; null past the address's limit, after the same work. `account`: add the address to it, instead of signing in. */
 export async function makeLink(env:Env,email:string,account:string|null,origin:string,language:'en'|'es'):Promise<EmailMessage|null>{
   const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join(''),free=await mayWrite(env,email);
-  await db(env).prepare('INSERT INTO email_links(id,email,user_id,expires_at) SELECT ?,?,?,? WHERE ?=1').bind(await hash(token),email,account,seconds()+LINK_SECONDS,free?1:0).run();
-  if(!free)return null;
+  const stored=await db(env).prepare('INSERT INTO email_links(id,email,user_id,expires_at) SELECT ?,?,?,? WHERE ?=1 AND (? IS NULL OR EXISTS (SELECT 1 FROM users WHERE id=?))').bind(await hash(token),email,account,seconds()+LINK_SECONDS,free?1:0,account,account).run();
+  // Past the limit, or the account was deleted meanwhile: then its address isn't stored again.
+  if(!stored.meta.changes)return null;
   const mail=LINK_COPY[language].mail,url=`${origin}/sign-in/${token}${language==='es'?'?lang=es':''}`;
   const [subject,text,button]=account?[mail.addSubject,mail.addText,mail.addButton]:[mail.subject,mail.text,mail.button];
   return {to:email,subject,text:`${text}\n\n${url}\n\n${mail.life}\n${mail.ignore}\n`,
@@ -64,9 +65,11 @@ export async function signInByLink(env:Env,token:string):Promise<string|null>{
 export async function addByLink(env:Env,token:string,account:string):Promise<boolean>{
   const link=await takeLink(env,token);
   if(!link||link.user_id!==account)return false;
-  const added=await db(env).prepare('INSERT INTO account_email(user_id,email,verified_at) SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=?) AND NOT EXISTS (SELECT 1 FROM account_email WHERE email=? AND user_id<>?) ON CONFLICT(user_id) DO UPDATE SET email=excluded.email,verified_at=excluded.verified_at')
-    .bind(account,link.email,iso(),account,link.email,account).run();
-  return added.meta.changes>0;
+  const d=db(env),[added]=await d.batch([d.prepare('INSERT INTO account_email(user_id,email,verified_at) SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=?) AND NOT EXISTS (SELECT 1 FROM account_email WHERE email=? AND user_id<>?) ON CONFLICT(user_id) DO UPDATE SET email=excluded.email,verified_at=excluded.verified_at')
+    .bind(account,link.email,iso(),account,link.email,account),
+    // Links from before must not open the account that has the address now.
+    d.prepare('DELETE FROM email_links WHERE email=? AND EXISTS (SELECT 1 FROM account_email WHERE user_id=? AND email=?)').bind(link.email,account,link.email)]);
+  return added!.meta.changes>0;
 }
 
 export async function accountEmail(env:Env,account:string):Promise<string|null>{
