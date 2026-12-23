@@ -76,15 +76,17 @@ test('a restriction that does not name the boat is no news; one that does is, al
 test('the file fails for 23 hours and for 24, and comes back', async t => {
   // The day-before message is at 6 pm on Thursday. Each time the file was last read, or is there again, and what that message may say.
   const thursday = at('2027-02-11T18:00:00-08:00');
-  for (const [name, lastRead, back, blocks, kind] of [
-    ['23 hours', thursday - 23 * HOUR, Infinity, [], 'none-yet-today'],
-    ['24 hours', thursday - 24 * HOUR, Infinity, ['coast-guard'], 'not-checked'],
-    ['back after 30 hours', thursday - 30 * HOUR, thursday, [], 'no-restrictions'],
+  for (const [name, lastRead, back, blocks, kind, told] of [
+    ['23 hours', thursday - 23 * HOUR, Infinity, [], 'none-yet-today', ['initial', 'final']],
+    ['24 hours', thursday - 24 * HOUR, Infinity, ['coast-guard'], 'not-checked', ['initial', 'final']],
+    ['back after 30 hours', thursday - 30 * HOUR, thursday, [], 'no-restrictions', ['initial', 'retraction', 'final']],
   ]) await t.test(name, async t => {
     const s = clock(t, thursday - 31 * HOUR);
     s.trip('alice', '2027-02-12', 7, 13);
     await s.run(thursday, now => { s.bar = now > lastRead && now < back ? null : undefined; });
-    assert.deepEqual(s.said('alice').map(e => e.kind), ['initial', 'final'], 'a missing file is not news by itself');
+    // 24 hours without the file take the result back, once. Fewer are not news.
+    assert.deepEqual(s.said('alice').map(e => e.kind), told);
+    if (blocks.length || told.length > 2) { const {message} = s.said('alice')[1]; assert.match(message, HELD); assert.match(message, /\nEntrance: not checked, call Harbor Patrol\.\n/); assert.doesNotMatch(message, /within limits/i); }
     assert.deepEqual([s.stored('alice').call.blocks, s.stored('alice').entrance.kind], [blocks, kind]);
     assert.equal(s.stored('alice').call.result, blocks.length ? null : 'within');
   });
@@ -109,7 +111,9 @@ test('one read a quarter hour, before the trips; a read that throws stops nothin
   for (const [name, broken] of [['the request fails', s => { s.bar = new Error('timed out'); }], ['the table is gone', s => { s.sql.exec('DROP TABLE bar_reports'); }]]) await t.test(name, async t => {
     const s = clock(t, start); s.trip('alice', '2027-02-12', 7, 13); s.trip('alice-psl', '2027-02-12', 7, 13, {launch_point: 'port-san-luis-launch'}); broken(s);
     await s.tick(); s.wind = () => 20; await s.tick(start + TICK);
-    for (const o of ['alice', 'alice-psl']) assert.deepEqual(s.said(o).map(e => [e.kind, e.status]), [['initial', 'delivered'], ['retraction', 'delivered']], o);
+    // A report never read holds a trip from Morro Bay from its first message on; there is no "within" to take back.
+    for (const [o, second] of [['alice', 'update'], ['alice-psl', 'retraction']]) assert.deepEqual(s.said(o).map(e => [e.kind, e.status]), [['initial', 'delivered'], [second, 'delivered']], o);
+    assert.match(s.said('alice')[0].message, HELD);
     useBucket(s.env); assert.equal((await checkTrips(s.env)).checked, 2, 'nor the check started by hand');
   });
 });

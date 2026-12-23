@@ -7,7 +7,7 @@ import {tripCall, type HourReading, type TripCall} from './trip-call.ts';
 import {entranceLine, type BarState, type EntranceLine} from './bar-report.ts';
 
 /** The trip fields an assessment reads (a TripRow, or a trip under test). */
-export interface AlertTrip {point: string; date: string; species: string; start_hour: number; end_hour: number; wind_limit: number; gust_limit: number; sea_limit: number; boat_sea?: number | null; boat_name?: string | null; boat_length_ft?: number | null; plan?: string | null; launch_point?: string | null}
+export interface AlertTrip {/** Unix seconds: hours before it are over and not judged. */ from?: number; point: string; date: string; species: string; start_hour: number; end_hour: number; wind_limit: number; gust_limit: number; sea_limit: number; boat_sea?: number | null; boat_name?: string | null; boat_length_ft?: number | null; plan?: string | null; launch_point?: string | null}
 export type Values = {wind: number | null; gust: number | null; sea: number | null; chop: number | null};
 /** Our own estimate at the Morro Bay ramp's forecast point: the first hazardous hour of the trip (Unix seconds), and whether every hour could be judged. */
 export interface EntranceEstimate {hazardous: number | null; judged: boolean}
@@ -15,16 +15,17 @@ export interface Assessment {status: string; legal: string; values: Values; chop
   /** Season and rule-page notes. */ rules?: string[]; /** Hours no model could answer, in words. */ unchecked?: string;
   /** What was not looked at. */ notes?: string[]; /** Longest wave period of the trip, from 15 s. */ swell_period?: number;
   /** The hour rule: within, close or above, and from which hour. No text or status reads it yet. */ call?: TripCall;
-  /** Trips from Morro Bay only: what the Coast Guard last said of the entrance, and our estimate. The alert text says a restriction for this boat; nothing else is read yet. */ entrance?: EntranceLine & {estimate: EntranceEstimate}}
+  /** Trips from Morro Bay only: what the Coast Guard last said of the entrance, and our estimate. The alert text says what holds the trip. */ entrance?: EntranceLine & {estimate: EntranceEstimate};
+  /** Names of the NWS notices on the trip (server/trips.ts). */ warnings?: string[]}
 export const finite=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n);
 export function dateInZone(epoch:number,zone:string):string{return new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(epoch));}
 const localHour=(t:number,zone:string)=>Number(new Intl.DateTimeFormat('en-US',{timeZone:zone,hour:'2-digit',hourCycle:'h23'}).format(new Date(t*1000)));
 const hourWords=(h:number)=>h===0?'midnight':h===12?'noon':h<12?h+' am':(h-12)+' pm';
 /** Unix seconds of every real whole UTC hour on `date` (local) with local hour in [start,end]: 01:00 twice on fall-back day, no 02:00 on spring-forward day. */
-export function windowInstants(date:string,zone:string,start:number,end:number):number[]{
+export function windowInstants(date:string,zone:string,start:number,end:number,from=-Infinity):number[]{
   const out:number[]=[],day=Date.parse(date+'T00:00Z')/1000;
   if(!finite(day))return out;
-  for(let t=day-14*3600;t<=day+(24+14)*3600;t+=3600)if(dateInZone(t*1000,zone)===date&&localHour(t,zone)>=start&&localHour(t,zone)<=end)out.push(t);
+  for(let t=day-14*3600;t<=day+(24+14)*3600;t+=3600)if(t>=from&&dateInZone(t*1000,zone)===date&&localHour(t,zone)>=start&&localHour(t,zone)<=end)out.push(t);
   return out;
 }
 export function samplePoint(data:ExternalJSON,key:string,time:number,unit:string):number|null{
@@ -73,7 +74,7 @@ function tripBarNotes(trip:AlertTrip,region:Region,intelligence:ExternalJSON,dai
   const lead=(hit:number|null)=>hit===null?`Regional ${entrance.name}: bar not judged for the complete saved window; this does not establish the trip's launch or crossing.`:`Regional ${entrance.name}: the offshore bar estimate reads hazardous at ${hourWords(localHour(hit,region.timezone))}; this does not establish the trip's launch or crossing.`;
   const note=(hit:number|null,partial:boolean,windUnknown:boolean)=>`${lead(hit)} ${BAR_CHECK}${hit!==null&&partial?' The bar was not judged for the complete saved window.':''}${windUnknown?' Wind against the ebb was not judged.':''}`;
   try{
-    const hours=tripHours(trip),want=windowInstants(trip.date,region.timezone,hours.start,hours.end);
+    const hours=tripHours(trip),want=windowInstants(trip.date,region.timezone,hours.start,hours.end,trip.from);
     const point=region.forecast_points.findIndex(p=>p.id===trip.point);
     const expectedPoints=region.forecast_points.map(p=>[p.id,p.latitude,p.longitude]);
     const identity=point>=0&&intelligence?.region_id===region.id&&JSON.stringify(intelligence?.forecast?.requested_points)===JSON.stringify(expectedPoints)&&feedTimeOk(intelligence,now);
@@ -143,7 +144,7 @@ function tripRules(trip:AlertTrip,region:Region,rules:ExternalJSON,times:number[
 export function assessTrip(trip:AlertTrip,region:Region,intelligence:ExternalJSON,rules:ExternalJSON,advisories:ExternalJSON[]|null|undefined,now=Date.now(),daily:ExternalJSON|null=null,barReport:BarState|null=null):Assessment{
   const point=region.forecast_points.findIndex(p=>p.id===trip.point);
   const issues:string[]=[],values:Values={wind:null,gust:null,sea:null,chop:null};
-  const hours=tripHours(trip),times=windowInstants(trip.date,region.timezone,hours.start,hours.end),bar=tripBarNotes(trip,region,intelligence,daily,now);
+  const hours=tripHours(trip),times=windowInstants(trip.date,region.timezone,hours.start,hours.end,trip.from),bar=tripBarNotes(trip,region,intelligence,daily,now);
   // The note above stays at the trip's own water. What may block a trip from Morro Bay is read where the boat crosses.
   const ramp=fromMorroBay(trip,region)?tripBarNotes({...trip,point:MORRO_BAY_RAMP_POINT},region,intelligence,daily,now):null;
   const entrance=ramp&&{...entranceLine(barReport,finite(trip.boat_length_ft)?trip.boat_length_ft:null,now),estimate:{hazardous:ramp.hit,judged:!ramp.partial}};
@@ -244,6 +245,12 @@ function answerWords(a:Assessment):string{
   if(a.unchecked)return 'Could not check '+a.unchecked;
   return Object.values(a.values).some(finite)?"We can't call this trip within your limits":'Could not check this trip';
 }
+/** What holds the trip, before everything else: NWS notices by name, then the entrance (PRODUCT order: warnings, restriction, our estimate). */
+function holdWords({warnings,entrance}:Assessment,zone:string):string{
+  const hit=entrance?.estimate.hazardous??null;
+  return [...warnings?.length?[`NWS: ${warnings.join(', ')}.`]:[],...entrance?.blocks?[entrance.text]:[],
+    ...hit===null?[]:[`ENTRANCE: our estimate reads hazardous at Morro Bay at ${hourWords(localHour(hit,zone))}. Ask Harbor Patrol or VHF 16.`]].map(line=>line+'\n').join('');
+}
 export function alertMessage(trip:AlertTrip,region:Region,assessment:Assessment,kind:string):string{
   const value=(v:number|null,u:string,none='unavailable')=>finite(v)?v.toFixed(1)+' '+u:none;
   const point=region.forecast_points.find(p=>p.id===trip.point),name=point?.name||trip.point,{values:v}=assessment;
@@ -251,8 +258,7 @@ export function alertMessage(trip:AlertTrip,region:Region,assessment:Assessment,
   const heading=kind==='retraction'?(assessment.status==='unverified'?'Can no longer be confirmed':'No longer within saved limits'):kind==='final'?'Day-before assessment':kind==='missed-final'?'Missed day-before assessment':kind==='initial'?'Saved-trip assessment':'Trip update';
   const verdict=assessment.status==='unverified'?[]:[(assessment.status==='within limits'?'Within':'Above')+' your numerical preferences; this does not evaluate route, entrance or catch success.'];
   return `${heading} · ${trip.date} · ${name}\n`
-    // A Coast Guard restriction for this boat comes before everything else.
-    +(assessment.entrance?.kind==='restricted'&&assessment.entrance.blocks?assessment.entrance.text+'\n':'')
+    +holdWords(assessment,region.timezone)
     // A season that is closed or not confirmed is said first, and apart from the conditions.
     +(assessment.rules?.length?`${SEASON[assessment.legal]??'Season NOT CONFIRMED'}: ${assessment.rules.map(note=>note.replace(/\.$/,'')).join('; ')}.\n`:'')
     +`${answerWords(assessment)}. Window ${trip.start_hour}:00–${trip.end_hour}:00 ${region.timezone}.\n`

@@ -54,6 +54,8 @@ function intelligence(nowMs,swell={}){
 async function scenario(run,{owners=['alice']}={}){
   const {sql,adapter}=database(),original=globalThis.fetch,env={DB:adapter,...await vapid()};
   const state={swell:{},push:201,now:T0,fetched:[],pushes:0};
+  // The Coast Guard's file was read and restricts nothing: a report never read would hold the trip (tests/test_trip_clock_bar.mjs).
+  sql.prepare('INSERT INTO bar_reports(bar,report,restriction,missing,read_at) VALUES(?,?,NULL,0,?)').run('morro-bay',JSON.stringify({at:T0,status:'No Restrictions',restrictions:null}),new Date(T0).toISOString());
   for(const owner of owners){
     sql.prepare('INSERT INTO trips(id,owner,region,point,species,date,start_hour,end_hour,wind_limit,gust_limit,sea_limit,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run('trip-'+owner,owner,'morro-bay','north','reef',DAY,7,13,30,40,20,'2026-11-10T20:00:00.000Z');
     const k=await pushKeys();

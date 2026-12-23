@@ -70,6 +70,7 @@ test('a beach-only surf notice reaches a kayak trip', async t => {
   for (const o of beach) {
     const news = since(s.said(o), posted);
     assert.equal(news.length, 1, o); assert.equal(news[0].status, 'delivered');
+    assert.equal(news[0].message.split('\n')[1], 'NWS: High Surf Advisory.', o + ': named first in what was sent');
     assert.deepEqual(s.stored(o).warnings, ['High Surf Advisory'], `${o}: the surf notice by name, and nothing about the cold`);
     assert.notEqual(s.stored(o).status, 'within limits'); assert.equal(s.stored(o).call.result, null);
   }
@@ -189,10 +190,13 @@ test('a check that crashes halfway is picked up by the next one', async t => {
       await s.deliver({...s.env, DB: {prepare: q => wrap(DB.prepare(q)), batch: async list => { live(); return DB.batch(list); }}});
       s.queued.length = 0;   // its queue message is lost with it
       const open = s.sql.prepare("SELECT COUNT(*) AS n FROM delivery_receipts WHERE status='sending'").get().n;
-      await s.tick(now + TICK); await s.tick(now + 2 * TICK);
-      // A push whose answer was lost may have arrived, so it is never sent again (server/trips.ts deliver). Every other stop is made good.
-      if (open) { lost++; assert.ok(s.pushes.length <= 1); } else assert.equal(s.pushes.length, 1, 'said once, at the next check');
-      assert.equal(s.stored(owner).values.wind, open && owner === 'alice' ? 5 : 20);
+      await s.tick(now + TICK); await s.tick(now + 2 * TICK); await s.tick(now + 3 * TICK);
+      // A push whose answer was lost may have arrived. News is sent again half an hour later, as the same event, which a phone shows once. The day-before
+      // message is not repeated: when it stays open, the next morning says it was missed. Every other stop is made good.
+      if (open && owner === 'bob') { lost++; assert.ok(s.pushes.length <= 1); }
+      else if (open) { lost++; assert.ok(s.pushes.length === 1 || s.pushes.length === 2); assert.equal(s.said(owner).at(-1).status, 'delivered'); }
+      else assert.equal(s.pushes.length, 1, 'said once, at the next check');
+      assert.equal(s.stored(owner).values.wind, 20);
     });
     points++;
   }
@@ -221,6 +225,51 @@ test('out past 4 pm, when a new forecast no longer has the morning, is not "coul
   const s = clock(t, at('2027-02-10T08:00:00-08:00')); s.trip('alice', '2027-02-10', 9, 18, {created_at: '2027-02-09T18:00:00.000Z'});
   await s.run(at('2027-02-10T18:00:00-08:00'));
   assert.deepEqual(s.said('alice').map(e => e.kind), ['missed-final'], 'nothing after the first message');
+});
+
+test('words that reached nobody are not "what was last sent": once push works again, the warning is told', async t => {
+  const day = '2027-02-11', gale = notice('Gale Warning', MARINE, at(day + 'T05:00:00-08:00'), at(day + 'T20:00:00-08:00'));
+  const s = clock(t, at('2027-02-10T17:30:00-08:00')); s.trip('alice', day, 7, 15, {created_at: '2027-02-09T18:00:00.000Z'});
+  await s.tick(); assert.equal(s.stored('alice').status, 'within limits');
+  s.alerts[MARINE] = [gale]; s.pushStatus = 500;
+  await s.run(at(day + 'T06:00:00-08:00'));
+  assert.deepEqual(s.said('alice').filter(e => /final/.test(e.kind)).map(e => [e.kind, e.status]), [['final', 'held'], ['missed-final', 'held']], 'the day-before message and its missed report both failed');
+  s.pushStatus = 201; s.pushes.length = 0;
+  await s.run(at(day + 'T09:00:00-08:00'));
+  assert.equal(s.pushes.length, 1, 'once, not at every check');
+  assert.equal(since(s.said('alice'), at(day + 'T00:00:00-08:00')).filter(e => e.kind === 'initial').length, 1, 'and the app lists it once, however often it was tried');
+  const told = s.said('alice').at(-1); assert.equal(told.status, 'delivered'); assert.match(told.message, /\nNWS: Gale Warning\.\n/);
+  assert.equal('unsent' in s.stored('alice'), false);
+});
+
+test('a day-before message that went out, or stands in the app, is what was last sent', async t => {
+  for (const phone of [true, false]) await t.test(phone ? 'by push' : 'in the app', async t => {
+    const s = clock(t, at('2027-02-10T18:00:00-08:00')); s.trip('alice', '2027-02-11', 7, 13);
+    if (!phone) s.sql.exec('DELETE FROM subscriptions');
+    s.alerts[MARINE] = [notice('Gale Warning', MARINE, at('2027-02-11T05:00:00-08:00'), at('2027-02-11T20:00:00-08:00'))];
+    await s.run(at('2027-02-11T09:00:00-08:00'));
+    assert.deepEqual(s.said('alice').map(e => [e.kind, e.status]), [['final', phone ? 'delivered' : 'in-app']], 'said once');
+    assert.equal('unsent' in s.stored('alice'), false);
+  });
+});
+
+test('fall back, on the water at the second 1 am: the first 1 am is over and not judged', async t => {
+  const second = at('2026-11-01T09:00:00Z'), s = clock(t, at('2026-11-01T06:00:00Z'));   // 11 pm the evening before
+  s.trip('alice', '2026-11-01', 0, 5, {created_at: '2026-10-30T18:00:00.000Z'});
+  await s.run(second - TICK); const before = s.said('alice').length;
+  s.sea = e => e < second ? null : 2;   // a forecast built since no longer has the hours that are over
+  await s.run(second + 3 * TICK);
+  assert.equal(s.said('alice').length, before, 'no false "could not check"');
+  s.sea = e => e < second + 2 * HOUR ? null : 2; await s.tick(second + HOUR);   // now an hour ahead is missing
+  assert.equal(s.said('alice').length, before + 1); assert.match(s.said('alice').at(-1).message, COULD_NOT);
+});
+
+test('a phone that refuses is tried every half hour while the news is still true, and no more', async t => {
+  const start = at('2027-02-10T09:00:00-08:00'), s = clock(t, start); s.trip('alice', '2027-02-12', 7, 13); s.pushStatus = 400;
+  await s.run(start + 2 * HOUR);
+  assert.equal(s.pushes.length, 5); assert.equal(s.said('alice').length, 1);
+  s.pushStatus = 201; await s.run(start + 4 * HOUR);
+  assert.equal(s.pushes.length, 6); assert.deepEqual(s.said('alice').map(e => e.status), ['delivered']);
 });
 
 test('could not check: an old model run, or alerts not read for an hour, each alone', async t => {
