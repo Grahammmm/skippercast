@@ -529,7 +529,7 @@ dbTest('the 911 text goes before anything else, and no delivery gives it up whil
 
 // The words miss it, and the model tells the person to call 911 before it looks something up. That advice gets the same guarantees.
 dbTest('danger that only the model sees: its 911 text goes out before the answer, once, and is never lost', async () => {
-  const TEXT = 'bilge pump cant keep up, stern is low', SEAS = 'Seas 4 ft at 9 seconds, wind 12 kt.', help = emergency.en, X = 429, sorry = noAnswer('en', 'apology', 'sms');
+  const TEXT = 'the old hull is coming apart out here', SEAS = 'Seas 4 ft at 9 seconds, wind 12 kt.', help = emergency.en, X = 429, sorry = noAnswer('en', 'apology', 'sms');
   const lookup = () => reply(200, {model: 'test', stop_reason: 'tool_use', content: [{type: 'text', text: 'Call 911 now.'}, {type: 'tool_use', id: 't1', name: 'get_rules', input: {species: 'lingcod'}}], usage: {input_tokens: 1, output_tokens: 1}});
   /** Sees the danger in its first `n` turns only. */
   const sees = (l, n = Infinity) => { let turns = 0, looked = false; l.model = async () => { if (looked) { looked = false; return answer(SEAS); } if (turns++ < n) { looked = true; return lookup(); } return answer(SEAS); }; };
