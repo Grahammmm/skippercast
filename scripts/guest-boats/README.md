@@ -4,6 +4,7 @@ No individual boat is public. On December 22, 2026 the owner decided to take dow
 
 - `list.json`, `art/`, `day.js` and the older calculator diffs stay here as the source of the withheld profiles. The build does not read them. `boatPages` renders them in memory for tests and private drafts only.
 - Earlier Port modules named one boat per port. `withholdBoats` in `scripts/guest-editions.mjs` removes those names and keeps each address working for open tabs.
+- An earlier boat link can still open a charter page with a party or a chosen boat in its address. `charters.js` takes those out and keeps the outing. When you change that file, keep its published version as a diff, like the older sheets.
 - To publish a boat, record its owner's written approval first. Then add that one profile in a reviewed change, with its test. There is no switch.
 - A browser that already saved a page, picture or script can still show it until its own copy expires or the app updates. A release cannot recall those copies.
 
