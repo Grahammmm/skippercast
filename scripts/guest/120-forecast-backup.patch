@@ -1,0 +1,49 @@
+--- a/day.js
++++ b/day.js
+@@ -249,6 +249,7 @@
+
+ // Only summarize exactly the requested hours. Backup estimates remain
+-// separate from verified Comfort, Fishing and watch inputs.
+-function referenceWindow(pack,point,start,now,limit=18){
++// separate from verified Comfort, Fishing and watch inputs. ECMWF runs twice
++// a day, so its run may be older than a NOAA run.
++function referenceWindow(pack,point,start,now,limit,spare=limit){
+   if(!point?.backup || !fresh(pack?.saved,now,limit))return null;
+   const used=new Set(),peaks={wind:NaN,seas:NaN};
+@@ -256,5 +257,5 @@
+     const cells=new Map();
+     for(const run of point.backup){
+-      if(run.key!==key || !fresh(run.issued,now,limit) || run.issued>pack.saved)continue;
++      if(run.key!==key || !fresh(run.issued,now,run.alternate?spare:limit) || run.issued>pack.saved)continue;
+       for(const [t,value] of run.values){
+         if(t<start || t>=start+10800)continue;
+@@ -294,5 +295,5 @@
+     sea=Math.max(...rows.map(h=>h[4]));
+     source=label('NOAA GFS',r.point.windKm)+' · '+label('GFS-Wave',r.point.seaKm)+(r.point.second?.windAt || r.point.second?.seaAt?' · ECMWF':'');
+-  }else if(backup){
++  }else if(backup?.runs.every(run=>fresh(run.issued,now,18))){
+     wind=backup.wind;sea=backup.seas;
+     source=backup.runs.map(b=>label(b.name,b.km)).join(' · ');
+@@ -312,5 +313,6 @@
+   // Three-hour backup readings cannot stand in for a different paddle window.
+   const fixed=duration===3?matching:null;
+-  const current=referenceWindow(fixed,r.point,r.start,now);
++  // An ECMWF run past 18 hours stands in only where the main forecast has a gap.
++  const current=referenceWindow(fixed,r.point,r.start,now,18,numeric?18:24);
+   const text=fixed?.coastal;
+   const zone=!numeric && !current && text && text.zone===context.area.zones[0] &&
+@@ -426,14 +428,4 @@
+ }
+
+-export function newNotices(days,seen,today) {
+-  const active=new Set(seen.filter(key=>typeof key==='string' && key.split('@')[1]>=today));
+-  const freshDays=days.filter(d=>{
+-    if (active.has(d.key)) return false;
+-    active.add(d.key);
+-    return true;
+-  });
+-  return {freshDays,seen:[...active]};
+-}
+-
+ /** @param {import('../types/model.js').Question} context */
+ export function outlook(context,duration=3) {
