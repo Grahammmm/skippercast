@@ -305,6 +305,30 @@ test('a home link to a place nobody lists opens the place list and says so', asy
     assert.equal((await worker.fetch(request('/' + query))).status, 202, query);
 });
 
+test('a mark that Facebook, Google or a campaign adds to a link does not lead to the older app', async () => {
+  const legacy = {fetch: async req => new Response(req.url, {status: 202})};
+  const worker = frontDoor(legacy, edition, 'candidate'), prior = '/rebuild-a/11111111111111111111/';
+  const trip = '?place=monterey&view=map&layer=species&card=Boat.2026-12-24.7.halibut';
+  for (const mark of ['fbclid=IwAR0x_y-z', 'gclid=Cj0x', 'gad_source=1&gbraid=0AA', 'utm_source=news&utm_medium=email', 'igsh=MWx0', 'ttclid=x', 'msclkid=x', 'mc_cid=x&mc_eid=y']) {
+    for (const [from, to] of [['/', ''], ['/?lang=es', '?lang=es'], ['/' + trip, trip], ['/?view=places', '?view=places'], ['/?view=map', 'coverage'],
+      ['/?place=half-moon-bay', '?place=unknown'], [prior + trip, trip], [prior + 'species/lingcod', 'species/lingcod']]) {
+      const [path, query] = from.split('?');
+      for (const marked of [path + '?' + [query, mark].filter(Boolean).join('&'), path + '?' + [mark, query].filter(Boolean).join('&')]) {
+        const response = await worker.fetch(request(marked));
+        assert.equal(response.status, 302, marked);
+        assert.equal(response.headers.get('location'), scope + to, marked);
+      }
+    }
+    // The page itself is the same with a mark, its preview picture too. The older map still gets the whole address.
+    assert.equal(await (await worker.fetch(request(scope + trip + '&' + mark))).text(), await (await worker.fetch(request(scope + trip))).text());
+    const old = request('/map?region=morro-bay&' + mark);
+    assert.equal(await (await worker.fetch(old)).text(), old.url);
+  }
+  // Any other word still counts as somebody's own field.
+  for (const path of ['/?place=monterey&note=fbclid', '/?place=monterey&my_utm_source=x', '/?place=monterey&fbclid2=x'])
+    assert.equal((await worker.fetch(request(path))).status, 202, path);
+});
+
 test('a wrong guide address gets the page-not-found page, and an old guide link opens the current guide', async () => {
   const asked = [];
   const legacy = {fetch: async req => {
