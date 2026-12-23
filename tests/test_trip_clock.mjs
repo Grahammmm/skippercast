@@ -282,7 +282,7 @@ test('after a step back, a trip with a blank limit or a return the next day is c
   // The trip form's version lets a limit be blank; its columns stay when its code is taken back.
   const blank = "ALTER TABLE trips ADD g real; UPDATE trips SET g=NULL; ALTER TABLE trips DROP COLUMN gust_limit; ALTER TABLE trips RENAME COLUMN g TO gust_limit";
   for (const [name, start, end, sql, words] of [['blank gust limit', 7, 13, blank, 'A limit is blank and was not judged'], ['overnight', 18, 5, '', 'Only the hours until midnight were checked'], ['neither', 7, 13, '', null]]) await t.test(name, async t => {
-    const s = clock(t, at('2027-02-11T17:45:00-08:00')); s.trip('alice', '2027-02-12', start, end); if (sql) s.sql.exec(sql);
+    const s = clock(t, at('2027-02-11T17:45:00-08:00')); s.trip('alice', '2027-02-12', start, end, {travel_mode: 'boat'}); if (sql) s.sql.exec(sql);
     await s.run(at('2027-02-11T19:00:00-08:00'));
     const said = s.said('alice'); assert.deepEqual(said.map(e => [e.kind, e.status]), [['initial', 'delivered'], ['final', 'delivered']]);
     for (const {message} of said) {
@@ -302,7 +302,7 @@ test('the last hour of a trip still ahead is not taken for overnight, and an ove
     await s.run(at('2027-02-12T13:45:00-08:00')); assert.equal(s.said('alice').length, before, s.said('alice').at(-1).message);
   });
   await t.test('overnight, saved after launch', async t => {
-    const s = clock(t, at('2027-02-12T19:05:00-08:00')); s.trip('alice', '2027-02-12', 18, 5);
+    const s = clock(t, at('2027-02-12T19:05:00-08:00')); s.trip('alice', '2027-02-12', 18, 5, {travel_mode: 'boat'});
     await s.run(at('2027-02-12T19:45:00-08:00')); const said = s.said('alice'); assert.ok(said.length > 0);
     for (const {message} of said) { assert.doesNotMatch(message, /within limits|Within your/); assert.ok(message.includes('Only the hours until midnight were checked'), message); }
   });

@@ -7,7 +7,7 @@ import {tripCall, type HourReading, type TripCall} from './trip-call.ts';
 import {entranceLine, type BarState, type EntranceLine} from './bar-report.ts';
 
 /** The trip fields an assessment reads (a TripRow, or a trip under test). */
-export interface AlertTrip {/** Unix seconds: hours before it are over and not judged. */ from?: number; point: string; date: string; species: string; start_hour: number; end_hour: number; wind_limit: number; gust_limit: number; sea_limit: number; boat_sea?: number | null; boat_name?: string | null; boat_length_ft?: number | null; plan?: string | null; launch_point?: string | null}
+export interface AlertTrip {/** Null: saved before the trip form asked. */ travel_mode?: string | null; /** Unix seconds: hours before it are over and not judged. */ from?: number; point: string; date: string; species: string; start_hour: number; end_hour: number; wind_limit: number; gust_limit: number; sea_limit: number; boat_sea?: number | null; boat_name?: string | null; boat_length_ft?: number | null; plan?: string | null; launch_point?: string | null}
 export type Values = {wind: number | null; gust: number | null; sea: number | null; chop: number | null};
 /** Our own estimate at the Morro Bay ramp's forecast point: the first hazardous hour of the trip (Unix seconds), and whether every hour could be judged. */
 export interface EntranceEstimate {hazardous: number | null; judged: boolean}
@@ -62,11 +62,12 @@ const planWindow=(trip:AlertTrip):{depart?:string;return_by?:string}=>{
     return w;
   }catch{return {};}
 };
+export const overnight=(trip:AlertTrip):boolean=>!!trip.travel_mode&&trip.end_hour<=trip.start_hour;
 export function tripHours(trip:AlertTrip):{start:number;end:number;depart:number|null;ret:number|null}{
   const w=planWindow(trip),depart=w.depart==null?null:Number(w.depart.slice(0,2)),ret=w.return_by==null?null:Number(w.return_by.slice(0,2));
-  // A return at or before the launch hour is the next day (the trip form saves such trips). This version reads the hours until midnight and says so (server/trips.ts assess).
+  // A return at or before the launch hour is the next day; only the trip form saves such trips, always with a travel mode. This version reads the hours until midnight and says so (server/trips.ts assess).
   // With `from` they are the hours still ahead, and an ordinary trip's last hour stands alone there.
-  const last=trip.from===undefined&&trip.end_hour<=trip.start_hour?23:trip.end_hour;
+  const last=trip.from===undefined&&overnight(trip)?23:trip.end_hour;
   return {start:Math.min(trip.start_hour,depart??trip.start_hour),end:Math.max(last,ret??last),depart,ret};
 }
 /** The feed's own completed_at: finite, at most 3 h old and at most 1 h ahead. */

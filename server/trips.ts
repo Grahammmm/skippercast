@@ -1,7 +1,7 @@
 // Saved trips, push subscriptions and alert delivery: validation, the trip
 // check (per trip, per owner for the queue, paged for the manual job), and retention.
 import {buildPushPayload} from '@block65/webcrypto-web-push';
-import {advisoryApplies,assessTrip,alertDecision,openPoints,CHOP_GAPS,everyChop,alertMessage,dateInZone,finite,localHour,tripHours,windowInstants} from './alert-policy.ts';
+import {advisoryApplies,assessTrip,alertDecision,openPoints,CHOP_GAPS,everyChop,overnight,alertMessage,dateInZone,finite,localHour,tripHours,windowInstants} from './alert-policy.ts';
 import type {Assessment} from './alert-policy.ts';
 import {gotWorse} from './trip-call.ts';
 import {TRAVEL_MODES,tripZones} from './trip-zones.ts';
@@ -308,7 +308,7 @@ function assess(trip:TripRow&{from?:number;overnight?:boolean},region:Region,int
   // The hour rule knows what the old verdict doesn't: a hazardous entrance estimate, or a bar report that is out. Held is never "within".
   if(checked.status==='within limits'&&checked.call?.result===null)checked.status='unverified';
   // A trip the trip form saved, read by this version after a step back: a blank limit, or a return the next day. Never "within".
-  const beyond=[...[trip.wind_limit,trip.gust_limit,trip.sea_limit].every(limit=>finite(limit))?[]:['A limit is blank and was not judged'],...trip.overnight??trip.end_hour<=trip.start_hour?['Only the hours until midnight were checked']:[]];
+  const beyond=[...[trip.wind_limit,trip.gust_limit,trip.sea_limit].every(limit=>finite(limit))?[]:['A limit is blank and was not judged'],...trip.overnight??overnight(trip)?['Only the hours until midnight were checked']:[]];
   if(beyond.length){checked.issues.push(...beyond);if(checked.status==='within limits')checked.status='unverified';}
   const hours=tripHours(trip),times=windowInstants(trip.date,region.timezone,hours.start,hours.end,trip.from);
   const known=zones.alerts.filter(a=>advisoryApplies(a,times.length?times[0]!*1000:null,times.length?times.at(-1)!*1000:null));
@@ -320,7 +320,7 @@ function assess(trip:TripRow&{from?:number;overnight?:boolean},region:Region,int
 /** Once out, only the hours still ahead: a forecast built after midnight UTC no longer has the morning, and that is not a failed check. */
 function hoursAhead(trip:TripRow,zone:string,now:number):TripRow&{from:number;overnight:boolean}{
   const hours=tripHours(trip),hour=Number(new Intl.DateTimeFormat('en-US',{timeZone:zone,hour:'2-digit',hourCycle:'h23'}).format(new Date(now)));
-  return {...trip,start_hour:Math.max(hours.start,hour),end_hour:hours.end,plan:null,from:Math.floor(now/3600000)*3600,overnight:trip.end_hour<=trip.start_hour};
+  return {...trip,start_hour:Math.max(hours.start,hour),end_hour:hours.end,plan:null,from:Math.floor(now/3600000)*3600,overnight:overnight(trip)};
 }
 const unchecked=(a:Assessment)=>a.call?a.call.blocks.includes('unchecked'):a.status==='unverified';
 /**
