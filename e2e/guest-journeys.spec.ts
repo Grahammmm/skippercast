@@ -16,7 +16,7 @@
 //   8. the share picture carries the day's warnings: the unchecked-alerts line, and an active Gale Warning.
 // Assertions name what a person sees (roles and visible words), not layout, so restyling does not break them.
 import {test, expect} from './fixtures.ts';
-import {GUEST_START, guestEdition, serveBoatRouting, serveDraftBoats, serveGuest, sideScroll, withheldBoats} from './guest-edition.ts';
+import {GUEST_START, serveBoatRouting, serveDraftBoats, serveGuest, sharedGuestURL, sideScroll, withheldBoats} from './guest-edition.ts';
 import type {GuestBulletins} from './guest-edition.ts';
 
 const SIZES: Record<string, {width: number; height: number}> = {phone: {width: 390, height: 844}, laptop: {width: 1440, height: 900}};
@@ -24,20 +24,6 @@ const DAY = '2026-12-18';
 
 test.describe('guest AAA journeys', () => {
   let scope = '';
-
-  // Local development serves the old homepage at /. Check the built site's
-  // redirect for the actual copied URL before following it in the fixture.
-  // A redirect with no fragment keeps the one from the original link.
-  const sharedGuestURL = async (link: URL) => {
-    expect(link.pathname).toBe('/');
-    const {frontDoor} = await import(new URL('../dist/server/worker/front-door.mjs', import.meta.url).href);
-    const home = frontDoor({fetch() { throw Error('The shared link fell through to the older app'); }}, await guestEdition(), 'candidate');
-    const redirect = await home.fetch(new Request('https://skippercast.com' + link.pathname + link.search, {headers: {Accept: 'text/html'}}));
-    expect(redirect.status).toBe(302);
-    const target = redirect.headers.get('Location');
-    expect(target).toBe(scope + link.search);
-    return new URL(target + link.hash, link.origin).href;
-  };
 
   test.beforeEach(async ({page}, info) => {
     const size = SIZES[info.project.name];
