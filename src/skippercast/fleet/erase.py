@@ -321,6 +321,9 @@ def scrub_sqlite(path: Path, listed: DoNotCollect, dry: bool) -> int:
                         elif gone:
                             put = {c: (new[c] if c in new else "" if c in required else None) for c in columns if c not in new or new[c] != row[c]}
                             changes.append((f'UPDATE "{table}" SET {", ".join(f"{chr(34)}{c}{chr(34)}=?" for c in put)} WHERE {where}', (*put.values(), *ident)))
+        for table, info in tables.items():   # the trips of a radio number, also where a table knows only the trip
+            if {"mmsi", "trip_id"} <= {c[1] for c in info}:
+                trips.update(t for v in radios for (t,) in db.execute(f'SELECT DISTINCT trip_id FROM "{table}" WHERE mmsi=? AND trip_id IS NOT NULL', (v,)))
         by_radio = [(t, c, v) for t, info in tables.items() for c, vs in (("mmsi", radios), ("trip_id", trips)) if any(i[1] == c for i in info) for v in vs]
         if dry:
             gone = len(changes) + sum(db.execute(f'SELECT COUNT(*) FROM "{t}" WHERE "{c}"=?', (v,)).fetchone()[0] for t, c, v in by_radio)

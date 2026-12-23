@@ -103,8 +103,8 @@ const or = (...cs: Cond[]): Cond => ({sql: `(${cs.map(c => c.sql).join(' OR ')})
 const and = (...cs: Cond[]): Cond => ({sql: cs.map(c => c.sql).join(' AND '), args: cs.flatMap(c => c.args)});
 const within = (col: string, table: string, c: Cond, pick = 'id'): Cond => ({sql: `${col} IN (SELECT ${pick} FROM ${table} WHERE ${c.sql})`, args: c.args});
 
-/** The boats under a legal demand now, read inside the statement, so a demand that comes in meanwhile counts too. */
-const HELD_BOATS = 'SELECT vessel_id FROM fleet_legal_holds WHERE released_at IS NULL';
+/** The boats under a legal demand now. HOLDS is all of them as one text: a plan read under other demands than the batch finds is not carried out. */
+const HELD_BOATS = 'SELECT vessel_id FROM fleet_legal_holds WHERE released_at IS NULL', HOLDS = `(SELECT json_group_array(vessel_id) FROM (${HELD_BOATS} ORDER BY vessel_id))`;
 const heldTexting = `SELECT id FROM advisor_boats WHERE fleet_vessel_id IN (${HELD_BOATS})`, heldOperators = `SELECT operator_id FROM fleet_vessels WHERE operator_id IS NOT NULL AND id IN (${HELD_BOATS})`;
 const heldOf = (table: string, column = 'boat_id', boats = heldTexting): string => `SELECT id FROM ${table} WHERE ${column} IN (${boats})`;
 const byBoat = `vessel_id IN (${HELD_BOATS})`, byTexting = `boat_id IN (${heldTexting})`, byTrip = `trip_id IN (${heldOf('fleet_trips', 'vessel_id', HELD_BOATS)})`;
@@ -145,7 +145,7 @@ const values = (v: unknown): string => v === null || typeof v !== 'object' ? Str
 
 /** What finds the boat in the tables. The job 'held-records' keeps it, and only while a record under a legal demand holds the boat. */
 interface Identity {boats: Boat[]; aliases: {alias: string; alias_norm: string}[]; advisor: {id: string; slug: string; name: string; port: string; instagram: string | null}[]; mmsis: string[]; regions: string[]}
-interface Plan {who: Identity; boats: Boat[]; lone: boolean; keys: Keys; steps: Step[]; photos: {keys: string[]; prefixes: string[]}; posts: string[]; held: boolean; lookAlikes: {id: string; name: string; region: string}[]}
+interface Plan {who: Identity; holds: string; boats: Boat[]; lone: boolean; keys: Keys; steps: Step[]; photos: {keys: string[]; prefixes: string[]}; posts: string[]; held: boolean; lookAlikes: {id: string; name: string; region: string}[]}
 
 /** Everything the batch will do for this boat, read from the tables as they are now. Null when the boat is not there. */
 async function plan(db: D1Database, id: string, list?: DoNotCollect): Promise<Plan | null> {
@@ -166,6 +166,7 @@ async function plan(db: D1Database, id: string, list?: DoNotCollect): Promise<Pl
 /** The plan for a boat found before. After the batch its own rows are gone, and this finds what others' rows still say about it. */
 async function build(db: D1Database, who: Identity, list: DoNotCollect): Promise<Plan> {
   const {boats, aliases, advisor, mmsis: M} = who, V = boats.map(b => b.id), B = advisor.map(b => b.id), id = V[0]!, vessel = (col = 'vessel_id') => IN(col, V);
+  const holds = (await all<{h: string}>(db, `SELECT ${HOLDS} AS h`))[0]!.h;
   const O = [...new Set(boats.map(b => b.operator_id).filter((o): o is string => !!o))];
   const others = await all<{id: string; name: string; name_norm: string; slug: string; operator_id: string | null; mmsi: string | null; call_sign: string | null; region: string; held: number}>(db,
     `SELECT id,name,name_norm,slug,operator_id,mmsi,call_sign,region,EXISTS(SELECT 1 FROM fleet_legal_holds h WHERE h.vessel_id=fleet_vessels.id AND h.released_at IS NULL) AS held FROM fleet_vessels WHERE NOT ${vessel('id').sql}`, J(V));
@@ -255,7 +256,7 @@ async function build(db: D1Database, who: Identity, list: DoNotCollect): Promise
   const people = B.length ? await all<{c: string}>(db, `SELECT owner_contact_id AS c FROM advisor_boats WHERE ${IN('id', B).sql} AND owner_contact_id IS NOT NULL UNION SELECT contact_id FROM advisor_crew WHERE ${ofBoat.sql}
     UNION SELECT id FROM advisor_contacts WHERE ${ofBoat.sql}`, J(B), ...ofBoat.args, ...ofBoat.args) : [];
   const held = (await all(db, `SELECT 1 AS x FROM fleet_legal_holds WHERE ${vessel().sql} AND released_at IS NULL`, J(V))).length > 0 || others.some(v => v.held && v.operator_id && O.includes(v.operator_id));
-  return {who, boats, lone: lone.length > 0, keys, steps, held, photos: {keys: media.map(m => m.r2_key).filter(Boolean), prefixes: [...media.map(m => `advisor/derived/${m.id}/`), ...posts.map(p => `advisor/posts/${p.id}/`), ...people.map(p => `advisor/exports/${p.c}/`)]}, posts: posts.flatMap(p => [p.ig_media_id, p.fb_post_id, p.fb_story_id]).filter((p): p is string => !!p),
+  return {who, holds, boats, lone: lone.length > 0, keys, steps, held, photos: {keys: media.map(m => m.r2_key).filter(Boolean), prefixes: [...media.map(m => `advisor/derived/${m.id}/`), ...posts.map(p => `advisor/posts/${p.id}/`), ...people.map(p => `advisor/exports/${p.c}/`)]}, posts: posts.flatMap(p => [p.ig_media_id, p.fb_post_id, p.fb_story_id]).filter((p): p is string => !!p),
     lookAlikes: [...unlinked.filter(b => norms.has(normal('name', b.name))), ...others.filter(v => sameName.has(v.id) || (v.mmsi && M.includes(v.mmsi)) || (v.call_sign && boats.some(b => b.call_sign === v.call_sign))).map(({id: other, name, region}) => ({id: other, name, region}))]};
 }
 
@@ -276,7 +277,7 @@ async function commit(db: D1Database, p: Plan, by: string, now: string): Promise
   const id = randomId(), V = J(p.boats.map(b => b.id)), mine = 'EXISTS (SELECT 1 FROM fleet_erasures WHERE id=?)', at = Date.parse(now);
   const statements = [db.prepare(`INSERT INTO fleet_erasures(id,requested_at,requested_by) SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM fleet_vessels WHERE id=?)
     AND NOT EXISTS (SELECT 1 FROM fleet_legal_holds h WHERE h.released_at IS NULL AND (h.vessel_id IN (SELECT value FROM json_each(?))
-      OR h.vessel_id IN (SELECT v.id FROM fleet_vessels v WHERE v.operator_id IN (SELECT operator_id FROM fleet_vessels WHERE id IN (SELECT value FROM json_each(?))))))`).bind(id, now, by, p.boats[0]!.id, V, V)];
+      OR h.vessel_id IN (SELECT v.id FROM fleet_vessels v WHERE v.operator_id IN (SELECT operator_id FROM fleet_vessels WHERE id IN (SELECT value FROM json_each(?)))))) AND ${HOLDS}=?`).bind(id, now, by, p.boats[0]!.id, V, V, p.holds)];
   for (const [key, [kind, subject]] of Object.entries(p.keys))
     statements.push(db.prepare(`INSERT INTO fleet_do_not_collect(key,kind,subject) SELECT ?,?,? WHERE ${mine} ON CONFLICT(key) DO NOTHING`).bind(key, kind, subject, id));
   const box = {regions: p.who.regions, undecided: {}};
@@ -471,6 +472,7 @@ export async function sweep(env: Env, now: string, list?: DoNotCollect): Promise
     if (!p) continue;   // went with an earlier row of the same boat
     if (p.held) { out.held++; continue; }
     if (await commit(db, p, 'restore-check', now)) out.boats++;
+    else if ((await plan(db, b.id, list))?.held === false) throw Error('a legal demand came in while a boat was erased again');   // tried again by the next run
   }
   const known = 'NOT EXISTS (SELECT 1 FROM fleet_vessels v WHERE v.id=vessel_id)';
   for (const table of ['fleet_events', 'fleet_trips', 'fleet_ais_watch', 'fleet_departures', 'fleet_offerings', 'fleet_vessel_facts', 'fleet_aliases', 'fleet_link_clicks', 'fleet_changes']) {

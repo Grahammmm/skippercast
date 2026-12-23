@@ -290,6 +290,122 @@ def test_feeds_are_cleared_in_a_copy(box, tmp_path, capsys):
     assert A["name"] not in capsys.readouterr().out
 
 
+# ---------------------------------------------------------------- the first independent review (AGE-7726)
+
+NAMESAKE = {"id": id32("CA:uscg:9900777"), "slug": "sea-example-2", "name": "Sea Example", "norm": "SEAEXAMPLE", "doc": "9900777", "mmsi": 366999888, "cs": "WZZ9977"}
+
+
+def by_hand(var, region="CA"):
+    path = var / region / erase.BY_HAND
+    return {(r["store"], Path(r["path"]).name): r["places"] for r in json.loads(path.read_text(encoding="utf-8"))["files"]} if path.exists() else {}
+
+
+def test_review_3_a_regional_run_signs_only_for_its_own_region(box, tmp_path):
+    fill(box, tmp_path)
+    dnc.add("OR", {})
+    write_json(box / "OR" / "runs" / "r1" / "candidates.jsonl", [{"name": A["name"]}, {"name": B["name"]}])
+    worker = FakeWorker(stores=["box-registry"], regions=["CA", "OR"])
+    erase.run("CA", worker, settle=0)
+    assert [(r["store"], r["region"]) for r in worker.receipts] == [("box-registry", "CA")]
+    assert A["name"] + '"' in (box / "OR" / "runs" / "r1" / "candidates.jsonl").read_text(), "Oregon was not looked at, and nobody said so"
+    northern = FakeWorker(stores=["box-registry"], regions=["OR"])
+    assert erase.run("CA", northern, settle=0)["open"] == 0 and northern.receipts == []
+    erase.run("OR", northern, settle=0)
+    assert [(r["region"], r["undecided"]) for r in northern.receipts] == [("OR", 0)] and holding(box / "OR") == []
+
+
+def test_review_4_a_name_alone_deletes_no_row_and_no_radio_with_another_number(box, tmp_path):
+    """The same rows in a database, a JSON file and a CSV file are judged the same."""
+    ais = AisStore(box / "CA" / "ais")
+    write_json(ais.root / "watch.json", {"schema_version": 1, "region": "CA", "generated_at": AT, "watched": [NAMESAKE["mmsi"]]})
+    unknown = {"mmsi": NEW_MMSI}
+    ais.write([fix(A), fix(NAMESAKE)], [fix(unknown)], [static(A), static(NAMESAKE), static(A, NEW_MMSI)])   # before the list has the boat
+    folder = box / "CA" / "inputs"
+    rows = [{"name": A["name"], "uscg_doc": A["doc"], "note": ""}, {"name": A["name"], "uscg_doc": "", "note": "alone"}, {"name": NAMESAKE["name"], "uscg_doc": NAMESAKE["doc"], "note": "its own"},
+            {"name": B["name"], "uscg_doc": B["doc"], "note": f"beside the {A['name']} at noon"}, {"name": A["name"], "uscg_doc": "", "note": "radio", "mmsi": str(NEW_MMSI)}]
+    left = [rows[2], {**rows[3], "note": "beside the [erased boat] at noon"}, rows[4]]
+    write_json(folder / "boats.jsonl", rows)
+    (folder / "boats.csv").write_text("Name,USCG Doc,Note,MMSI\n" + "".join(f"{r['name']},{r['uscg_doc']},{r['note']},{r.get('mmsi', '')}\n" for r in rows), encoding="utf-8")
+    db = sqlite3.connect(folder / "boats.sqlite")
+    db.execute("CREATE TABLE boats(name TEXT NOT NULL, uscg_doc TEXT, note TEXT, mmsi TEXT, more_json TEXT)")
+    db.executemany("INSERT INTO boats VALUES(?,?,?,?,?)", [(r["name"], r["uscg_doc"], r["note"], r.get("mmsi"), json.dumps({"near": A["mmsi"], "far": 1})) for r in rows])
+    db.commit()
+    db.close()
+    worker = FakeWorker(stores=["box-ais", "box-registry"])
+    done = erase.run("CA", worker, settle=0)["stores"]
+
+    kept = [*ais.read_positions(0, T0 * 2), *ais.read_positions(0, T0 * 2, table="discovery")]
+    assert {p.mmsi for p in kept} == {NAMESAKE["mmsi"], NEW_MMSI}, "a watched namesake and a radio nobody knows keep their positions"
+    assert {s.mmsi for s in ais.read_statics(0, T0 * 2)} == {NAMESAKE["mmsi"], NEW_MMSI}
+    assert [json.loads(x) for x in (folder / "boats.jsonl").read_text().splitlines()] == left
+    assert (folder / "boats.csv").read_text().splitlines()[1:] == [f"{r['name']},{r['uscg_doc']},{r['note']},{r.get('mmsi', '')}" for r in left]
+    db = sqlite3.connect(folder / "boats.sqlite")
+    found = db.execute("SELECT name,uscg_doc,note,mmsi,more_json FROM boats").fetchall()
+    db.close()
+    assert [r[:4] for r in found] == [(r["name"], r["uscg_doc"], r["note"], r.get("mmsi")) for r in left]
+    assert [json.loads(r[4]) for r in found] == [{"far": 1}, {"far": 1}, {"near": A["mmsi"], "far": 1}], "in another boat's row its number goes; a row for a person is not touched"
+    # What was not decided is counted, listed with its path, and not signed for.
+    assert {s: (r["remaining"], r["undecided"]) for s, r in done.items()} == {"box-ais": (0, 1), "box-registry": (0, 3)}
+    assert {r["store"]: r["undecided"] for r in worker.receipts} == {"box-ais": 1, "box-registry": 3}
+    assert by_hand(box) == {("box-ais", "2026-10-05.sqlite"): 1, ("box-registry", "boats.csv"): 1, ("box-registry", "boats.jsonl"): 1, ("box-registry", "boats.sqlite"): 1}
+    assert (box / "CA" / erase.BY_HAND).stat().st_mode & 0o777 == 0o600
+    # A person has signed for both: the list goes, and nothing on it was touched.
+    erase.run("CA", FakeWorker(), settle=0)
+    assert by_hand(box) == {} and (folder / "boats.jsonl").exists()
+
+
+@pytest.mark.parametrize("text, left, asked", [
+    ("Sea Example landed fish\n", "[erased boat] landed fish\n", 0),
+    ("the Sea Example's crew rested\n", "the [erased boat] crew rested\n", 0),
+    ("Sea Example 12 lingcod\nSea Example II 9 lingcod\n", "[erased boat] 12 lingcod\nSea Example II 9 lingcod\n", 0),
+    ("# Fleet\n- Sea Example, 40 ft\n- Sea Example II, 50 ft\n", "# Fleet\n- Sea Example II, 50 ft\n", 0),
+    ("## Sea Example\nTwo engines.\n## Sea Example II\nOne engine.\n", "## Sea Example II\nOne engine.\n", 0),
+    ("Sea Example\n", None, 0),
+    ("called 366999001 at noon\n", "called [erased boat] at noon\n", 0),
+    ("see https://example.com/boats/sea-example.php and https://example.com/boats/sea-example-ii.php\n", "see [erased boat] and https://example.com/boats/sea-example-ii.php\n", 0),
+    ("Sea Example Sportfishing answered\n", None, None),
+    ("https://example.com/sea-example-sportfishing/ answered\n", None, None),
+    ("New Sea Example landed fish\n", None, 1),
+    ("Sea Example Too landed fish\n", None, 1),
+    ("SEA EXAMPLE LANDED FISH\n", None, 1),
+    ("Sea Example 9900777\n", None, 1),
+])
+def test_review_7_short_texts_are_found_by_whole_words_and_a_doubt_is_for_a_person(box, text, left, asked):
+    path = box / "CA" / "reports" / "note.txt"
+    path.parent.mkdir()
+    path.write_text(text, encoding="utf-8")
+    worker = FakeWorker(stores=["box-registry"])
+    done = erase.run("CA", worker, settle=0)["stores"]["box-registry"]
+    if text == "Sea Example\n":
+        assert not path.exists() and done == {"removed": 1, "remaining": 0, "undecided": 0}
+        return
+    assert path.read_text(encoding="utf-8") == (left or text)
+    assert (done["removed"] > 0, done["remaining"], done["undecided"]) == (left is not None, 0, asked or 0)
+    assert by_hand(box) == ({("box-registry", "note.txt"): 1} if asked else {}) and worker.receipts[0]["undecided"] == (asked or 0)
+
+
+def test_review_7_a_one_word_name_can_be_a_fish(box):
+    keys = {dnc.key(k, v): (k, SUBJECT) for k, v in (("name", "Halibut"), ("doc", A["doc"]), ("vessel", A["id"]))}
+    rows = [{"boat": "Halibut", "count": 3}, {"boat": B["name"], "fish": {"halibut": 2}, "best": "Halibut", "note": "nice halibut today"}, {"boat": B["name"], "note": "tied up beside F/V Halibut today"}]
+    path = box / "CA" / "reports" / "counts.json"
+    write_json(path, rows)
+    (path.parent / "halibut.json").write_text('{"season": "open"}', encoding="utf-8")
+    done = erase.run("CA", FakeWorker(keys=keys, stores=["box-registry"]), settle=0)["stores"]["box-registry"]
+    assert json.loads(path.read_text()) == [rows[1], {**rows[2], "note": "tied up beside F/V [erased boat] today"}], "another boat's catch stays"
+    assert (path.parent / "halibut.json").exists() and by_hand(box) == {("box-registry", "counts.json"): 3, ("box-registry", "halibut.json"): 1} and done["undecided"] == 4
+
+
+def test_review_7_a_file_no_program_can_search_is_never_clean(box):
+    folder = box / "CA" / "runs" / "r1"
+    folder.mkdir(parents=True)
+    (folder / "page.png").write_bytes(b"\x89PNG\0\0")
+    (box / "osint").mkdir()
+    (box / "osint" / "page.png").write_bytes(b"\x89PNG\0\0")   # box-papers: a person looks at it anyway
+    worker = FakeWorker(stores=["box-registry"])
+    erase.run("CA", worker, settle=0)
+    assert worker.receipts[0]["undecided"] == 1 and by_hand(box) == {("box-registry", "page.png"): 1} and (folder / "page.png").exists()
+
+
 # ---------------------------------------------------------------- each collector is fed the boat again
 
 @pytest.fixture

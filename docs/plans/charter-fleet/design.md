@@ -464,7 +464,8 @@ processor state (last processed time per MMSI, open trips, run log).
 (`server/fleet/erase.ts`). One D1 batch deletes every row about it, blanks run details and scores that name
 it, takes its name out of what people wrote about somebody else (chats, notes, posts about several boats), writes an audit line (when, who, how many rows, never which boat) and opens a job with a deadline for each
 store outside D1. The erase is finished when every job has its receipt. A second boat of the operator keeps
-its rows; the operator row goes only with its last boat. `tests/test_fleet_erase.mjs` reads the schema and
+its rows; the operator row goes only with its last boat. Of the notes on the operator only those about the erased boat alone go; one that
+also names another boat of his loses the name, and one that names no boat goes with his last boat. `tests/test_fleet_erase.mjs` reads the schema and
 fails for a new table with a boat, MMSI or operator column until `RULES` says what an erase does with it.
 
 | Store outside D1 | Cleared by | Within |
@@ -477,6 +478,13 @@ fails for a new table with a boat, MMSI or operator column until `RULES` says wh
 | Our own social posts about the boat | a person | 24 hours |
 | D1 history 30 days, exports made before an update 90 days, click statistics 92 days, server logs 7 days, new chats in which someone names the boat 180 days | nobody can edit these; they expire | |
 
+A job for the box names the regions the boat can be in (its own, and any where its radio was heard; all of them when the region is not
+known). A run signs for its own region only, and the store is done with the last one. In files one rule decides (`DoNotCollect.whose`):
+a listed number takes the row, and so does a listed name with no number beside it; in another boat's row only the name goes. A listed name
+beside a number the list lacks, a name that can be part of a longer one or a common word, and a file no program can search are left as they
+are, counted in the receipt and listed with their path in `<FLEET_VAR>/<REGION>/erase-by-hand.json`. That store stays open until a person
+has looked and signs for it in the admin.
+
 **Do not collect.** `fleet_do_not_collect` holds hashes of the boat's ids, numbers and names. The Worker checks
 it on every job write, and every fleet collector checks the box's copy before it stores or sends anything and stops
 without it (`src/skippercast/fleet/do_not_collect.py`; both sides share
@@ -484,10 +492,15 @@ without it (`src/skippercast/fleet/do_not_collect.py`; both sides share
 without one, and its forum reader (`scripts/collect_recent_intel.py`) does not check the list yet. A new name or radio number beside a listed document number is
 refused and added. A name alone refuses a row unless the row has a document number or hull id of its own. The
 hashes are private: a nine-digit number can be guessed from its hash. A copy in private storage and the one on
-the box survive a D1 restore, and the Worker compares before any page that can show a boat answers.
+the box survive a D1 restore, and the Worker compares before any page that can show a boat answers. After a restore the missing hashes go back
+only when the boats are erased again, so a failure in between leaves the pages closed (503) and the next request or cron tries again. The
+advisor's scheduled work waits for the same check. A text that comes in meanwhile is stored and answered when the check works again, within
+an hour; after that its sender gets the apology.
 
 **Legal demand.** A separate action with its own reason hides the boat and erases nothing. The erase, a removal
-request and relisting are refused for it (and the erase for the operator's other boats) until an admin releases it.
+request and relisting are refused for it (and the erase for the operator's other boats) until an admin releases it. Erasing a boat of somebody
+else changes nothing that belongs to a boat under a demand. If such a record names the erased boat, the erase stays open as "waits for the
+lawyer"; the cron clears those records after the release.
 
 ## 6. Source adapters
 

@@ -491,7 +491,8 @@ export const fleetErasures=sqliteTable('fleet_erasures',{
 });
 
 // One row per store outside the fleet tables, with its deadline and its receipt (done_at, removed_n).
-// detail_json holds only what the Worker still has to delete from storage, and is cleared with the receipt.
+// detail_json holds only what is still to do: storage keys, the regions whose collectors have not signed, or what finds the boat in a record
+// under a legal demand. It is cleared with the receipt.
 export const fleetErasureJobs=sqliteTable('fleet_erasure_jobs',{
   erasureId:text('erasure_id').notNull(),store:text('store').notNull(),dueAt:text('due_at').notNull(),
   doneAt:text('done_at'),removedN:integer('removed_n'),detailJson:text('detail_json'),

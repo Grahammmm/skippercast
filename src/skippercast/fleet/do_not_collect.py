@@ -194,7 +194,7 @@ class DoNotCollect:
         i = 0
         while i < len(words):
             step = 1
-            for n in range(min(5, len(words) - i), 0, -1):
+            for n in range(min(5, len(words) - i), 0, -1) if words[i][0].lower() != "the" else ():   # "the" is not part of a name
                 start, end = words[i][1], words[i + n - 1][2]
                 phrase = re.sub(r"['’]s$", "", " ".join(w for w, _, _ in words[i:i + n]))   # "the Sea Example's crew"
                 plain = _plain(phrase)
