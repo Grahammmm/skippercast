@@ -1,5 +1,5 @@
 // SkipperCast accounts: passkeys (WebAuthn) and a first-party session cookie.
-// No passwords, email or third-party sign-in. The server stores each passkey's
+// Sign-in by email link is server/email-sign-in.ts. No passwords or third-party sign-in. The server stores each passkey's
 // public key and signature counter, sha256 of each session token (never the
 // token), and single-use challenges that expire after five minutes.
 import {generateRegistrationOptions,verifyRegistrationResponse,generateAuthenticationOptions,verifyAuthenticationResponse} from '@simplewebauthn/server';
@@ -90,7 +90,8 @@ export function deviceLabel(ua:string|null|undefined):string{
   return 'Unknown browser';
 }
 
-async function startSession(db:D1Database,userId:string,request:Request):Promise<string>{
+export const newUserId=():string=>b64url(crypto.getRandomValues(new Uint8Array(16)));
+export async function startSession(db:D1Database,userId:string,request:Request):Promise<string>{
   const token=b64url(crypto.getRandomValues(new Uint8Array(32)));
   const ua=(request.headers.get('User-Agent')||'').replace(/[^\x20-\x7e]/g,'').slice(0,80)||null;
   await db.prepare('INSERT INTO sessions(id,user_id,created_at,expires_at,user_agent) VALUES(?,?,?,?,?)').bind(await sha256(token),userId,iso(),now()+SESSION_SECONDS,ua).run();
@@ -143,7 +144,7 @@ export async function authRoute(request:Request,{path,db,rp,body,json,current}:A
 
   if(path==='/api/auth/register/options'&&method==='POST'){
     const input=await body(request),name=displayName(input.display_name);
-    const userId=b64url(crypto.getRandomValues(new Uint8Array(16)));
+    const userId=newUserId();
     const options=await registrationOptions(rp,userId,{name});
     await issueChallenge(db,'register',userId,options.challenge);
     return json(options);

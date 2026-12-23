@@ -20,6 +20,8 @@ import {readableDate} from '../dates.ts';
 import {hasOwnLimits, limitsFor} from '../limits.ts';
 import {weekendDigest, toText} from '../digest.ts';
 import {language, t, type Language, type StringId} from '../i18n.ts';
+import {EMAIL_COPY, type EmailCopy} from '../account-email-copy.ts';
+import {TRIP_TERMS} from '../trip-page-terms.ts';
 import {loadRegs, regsData, type RulesRegion} from '../regs.ts';
 import {planRuleLine, ruleSpecies} from './PlanRules.tsx';
 import {RuleReason} from './RuleReason.tsx';
@@ -35,7 +37,8 @@ type Boat = {factors: BoatFactors; saved: {boat?: {name?: unknown}} | null};
 type TripRegion = RegionAlerts & RulesRegion;
 type TripRules = {region: RulesRegion; data: unknown} | 'failed' | null;
 /** A status line kept as what it is, so a language change redraws it: a catalogue id of this sheet's own words, or text from outside (the server, the browser) shown as received. */
-type Say = {id: StringId} | {literal: string} | null;
+type TermsLine = keyof EmailCopy['terms'];
+type Say = {id: StringId} | {terms: TermsLine} | {literal: string} | null;
 type Loaded =
   | {state: 'loading'} | {state: 'error'; say: Say} | {state: 'offline'} | {state: 'disabled'}
   | {state: 'signed-out'; href: string}
@@ -47,7 +50,7 @@ const hours = (v: FormDataEntryValue | null) => Number(v);
 const WINDOW_ORDER: StringId = 'alerts.problem.window';
 /** Drops only the From/Until ordering message; any other status (a request outcome, another note) is kept. */
 const clearWindowOrder = (say: Say): Say => say && 'id' in say && say.id === WINDOW_ORDER ? null : say;
-const sayError = (error: unknown): Say => error instanceof AlertCopyError ? {id: error.id} : {literal: (error as Error).message};
+const sayError = (error: unknown): Say => (error as {status?: number}).status === 428 ? {terms: 'first'} : error instanceof AlertCopyError ? {id: error.id} : {literal: (error as Error).message};
 /** What a server wrote stays English: in Spanish it is marked as such, and only there. */
 const englishOnly = (lang: Language) => lang === 'es' ? 'en' : undefined;
 
@@ -55,6 +58,7 @@ const englishOnly = (lang: Language) => lang === 'es' ? 'en' : undefined;
 function Said({say, lang}: {say: Say; lang: Language}) {
   if (!say) return <>{''}</>;
   if ('id' in say) return <>{t(say.id, lang)}</>;
+  if ('terms' in say) return <>{EMAIL_COPY[lang].terms[say.terms]}</>;
   return lang === 'es' ? <span lang="en">{say.literal}</span> : <>{say.literal}</>;
 }
 
@@ -88,6 +92,33 @@ function SignedOut({href}: {href: string}) {
   );
 }
 
+/** K-09: the terms, asked once of every account before it saves a trip or sees a result (server/terms.ts). */
+export function TermsFirst({accepted}: {accepted: () => void}) {
+  const lang = language.value, copy = EMAIL_COPY[lang].terms, words = TRIP_TERMS[lang], id = useId();
+  const box = useRef<HTMLInputElement>(null), pending = useRef(false), [say, setSay] = useState<TermsLine | null>(null);
+  const accept = async (event: TargetedSubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (pending.current) return;
+    if (!box.current?.checked) { setSay('tick'); box.current?.focus(); return; }
+    pending.current = true;
+    try { await api('terms', {method: 'POST', body: JSON.stringify({version: TRIP_TERMS.version, lang})}); accepted(); }
+    catch (error) { setSay((error as {status?: number}).status === 409 ? 'changed' : 'failed'); }
+    finally { pending.current = false; }
+  };
+  return (
+    <section class="app-terms" aria-labelledby={id}>
+      <h3 id={id}>{copy.head}</h3>
+      <p>{copy.why}</p>
+      <form id="accept-terms" noValidate onSubmit={e => void accept(e)}>
+        <p class="small">{words.notice}</p>
+        <label class="app-terms-check"><input ref={box} type="checkbox" required aria-invalid={say === 'tick'} aria-describedby={`${id}-say`} /><span>{words.box}</span></label>
+        <p id={`${id}-say`} role="status">{say ? copy[say] : ''}</p>
+        <Button type="submit" variant="primary">{copy.button}</Button>
+      </form>
+    </section>
+  );
+}
+
 /** "Yes, delete everything" in the page under the button; Cancel or Escape keeps everything. */
 function ConfirmDelete({onConfirm, onCancel}: {onConfirm: () => void; onCancel: () => void}) {
   const id = useId(), box = useRef<HTMLDivElement>(null), lang = language.value;
@@ -96,6 +127,7 @@ function ConfirmDelete({onConfirm, onCancel}: {onConfirm: () => void; onCancel: 
     <div ref={box} class="account-confirm" role="alertdialog" aria-labelledby={id}
       onKeyDown={(e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onCancel(); } }}>
       <p id={id}>{t('alerts.confirm', lang)}</p>
+      <p class="small">{EMAIL_COPY[lang].panel.kept}</p>
       <div class="home-port-actions">
         <Button size="sm" onClick={onCancel}>{t('alerts.cancel', lang)}</Button>
         <Button size="sm" class="account-destructive" onClick={onConfirm}>{t('alerts.confirmYes', lang)}</Button>
@@ -254,6 +286,8 @@ function SignedIn({session, region, boat, target, seed}: {session: SessionAnswer
   const checkDevice = useMemo(() => latestCheck<DeviceStatus>(() => deviceStatus(), setDevice, () => 'unchecked'), []);
   useEffect(checkDevice, []);
   const [trips, setTrips] = useState<{trips: SavedTrip[]; events: AlertEvent[]} | null>(null);
+  // The account hasn't ticked the terms of today: no trip is saved, and the server holds results back.
+  const [termsNeeded, setTermsNeeded] = useState(false);
   const [rulesNeeded, setRulesNeeded] = useState(false), [rules, setRules] = useState<TripRules>(null);
   useEffect(() => {
     if (!rulesNeeded) return;
@@ -310,9 +344,10 @@ function SignedIn({session, region, boat, target, seed}: {session: SessionAnswer
   /** Cancel returns focus to the button that asked. */
   const keep = () => { setConfirming(false); requestAnimationFrame(() => privacy.current?.querySelector<HTMLButtonElement>('[data-delete-account]')?.focus()); };
   const fail = (error: unknown) => setStatus(sayError(error));
-  const refresh = () => api<{trips: SavedTrip[]; events: AlertEvent[]}>('trips').then(answer => {
+  const refresh = () => api<{trips: SavedTrip[]; events: AlertEvent[]; terms_needed?: string}>('trips').then(answer => {
     if (!live.current) return;
     setTrips(answer);
+    setTermsNeeded(Boolean(answer.terms_needed));
     // Latch on the first upcoming trip; refreshing or changing the list does not start a second rules read.
     const today = dateRange(region.timezone).min;
     if (answer.trips.some(trip => trip.date >= today)) setRulesNeeded(true);
@@ -353,6 +388,7 @@ function SignedIn({session, region, boat, target, seed}: {session: SessionAnswer
     const problem = formProblemId(form, dateRange(region.timezone));
     if (problem) { setStatus({id: problem}); return; }
     setStatus(clearWindowOrder);
+    if (termsNeeded) { setStatus({terms: 'first'}); document.querySelector<HTMLInputElement>('#accept-terms input')?.focus(); return; }
     if (!region.forecast_points.some(point => point.id === form.point) || !region.species.includes(species)) { setStatus({id: 'alerts.status.choose'}); return; }
     // Synchronous guard: a second submit before the first POST settles (a double tap) would create a second pending alert.
     if (saving.current) return;
@@ -361,7 +397,12 @@ function SignedIn({session, region, boat, target, seed}: {session: SessionAnswer
       await api('trips', {method: 'POST', body: JSON.stringify(tripBody(form, region.id, species, saved))});
       setStatus({id: 'alerts.status.saved'});
       void refresh();
-    } catch (error) { fail(error); } finally { saving.current = false; setSaveBusy(false); }
+    } catch (error) { fail(error); if ((error as {status?: number}).status === 428) void refresh(); } finally { saving.current = false; setSaveBusy(false); }
+  };
+  const termsAccepted = () => {
+    setStatus({terms: 'done'});
+    // The form that had focus leaves the page.
+    void refresh().then(() => requestAnimationFrame(() => formRef.current?.querySelector('input')?.focus()));
   };
   const act = (run: () => Promise<unknown>) => () => { run().catch(fail); };
   const remove = (id: string) => act(async () => { await api('trips', {method: 'DELETE', body: JSON.stringify({id})}); void refresh(); });
@@ -461,6 +502,7 @@ function SignedIn({session, region, boat, target, seed}: {session: SessionAnswer
       </label>
       <details class="insight-card" open>
         <summary>{t('alerts.myAlerts', lang)}</summary>
+        {termsNeeded ? <TermsFirst accepted={termsAccepted} /> : null}
         <form id="save-alert" ref={formRef} class="insight-form" onSubmit={e => void save(e)} onInput={e => {
           const field = e.target as HTMLInputElement | HTMLSelectElement;
           if (!field.value || !field.validity?.valid) return;

@@ -693,14 +693,48 @@ const spotFormHTML = t => `<h2 class="account-subhead">${esc(t('account.spots.he
     </form>
     <ul class="account-passkeys" id="spot-list"></ul>`;
 
-function signedOutHTML(t) {
+function signedOutHTML(t, mail) {
   return `<h1 id="account-title">${esc(t('account.out.title'))}</h1>
-    <p class="home-port-intro">${esc(t('account.out.intro'))}</p>
+    <p class="home-port-intro">${esc(mail ? mail.copy.out : t('account.out.intro'))}</p>${mail ? `
+    <p class="home-port-intro">${esc(mail.copy.intro)}</p>
+    ${emailFormHTML(mail.copy, false)}
+    <h2 class="account-subhead">${esc(mail.copy.or)}</h2>` : ''}
     <label for="account-name">${esc(t('account.name'))} <span class="account-hint">${esc(t('account.name.optional'))}</span></label>
     <input id="account-name" type="text" maxlength="60" autocomplete="username webauthn" placeholder="${esc(t('account.name.placeholder'))}" />
     <p id="account-status" class="home-port-feedback" role="status" aria-live="polite" aria-atomic="true"></p>
     <div class="home-port-actions"><button type="button" id="account-create" class="account-primary">${esc(t('account.create'))}</button><button type="button" id="account-signin">${esc(t('account.signin'))}</button></div>
     <p class="home-port-fine">${esc(t('account.out.fine'))}</p>`;
+}
+
+// K-09: sign-in by email link (server/routes/email-link.ts). `mail` is {copy, email}, or null where the site has no email sender: then the panel is as it was.
+/** Whether this site sends links, with the signed-in account's address (null: none yet). Any failure reads as "no". */
+async function emailState() {
+  try { const data = await api('email-link'); return data?.available === true ? {email: typeof data.email === 'string' ? data.email : null} : null; } catch { return null; }
+}
+const emailFormHTML = (copy, add) => `<form id="account-email-form" novalidate>
+    <label for="account-email">${esc(copy.label)}</label>
+    <input id="account-email" type="email" inputmode="email" maxlength="254" autocomplete="email" autocapitalize="none" spellcheck="false" aria-describedby="account-email-status" required />
+    <p id="account-email-status" class="home-port-feedback" role="status" aria-live="polite" aria-atomic="true"></p>
+    <div class="home-port-actions"><button type="submit" id="account-email-send" class="account-primary">${esc(add ? copy.addButton : copy.button)}</button></div>
+  </form>`;
+/** Wires the form: one request at a time, and the same line whatever the address is. */
+function wireEmailForm($, copy, lang, add, alive) {
+  const form = $('#account-email-form'), input = $('#account-email'), button = $('#account-email-send'), note = $('#account-email-status');
+  let pending = false;
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (pending) return;
+    const wrong = () => { note.textContent = copy.bad; input.setAttribute('aria-invalid', 'true'); input.focus(); };
+    if (!input.value.trim() || !input.validity.valid) { wrong(); return; }
+    pending = true; input.removeAttribute('aria-invalid'); button.setAttribute('aria-disabled', 'true'); note.textContent = copy.sending;
+    try {
+      await api('email-link', {method: 'POST', body: {email: input.value.trim(), lang, ...(add ? {add: true} : {})}});
+      if (alive()) note.textContent = copy.sent;
+    } catch (error) {
+      if (!alive()) return;
+      if (error?.status === 400) wrong(); else note.textContent = error?.status === 429 ? copy.many : copy.failed;
+    } finally { pending = false; button.removeAttribute('aria-disabled'); }
+  });
 }
 
 /** SC2252-02: one `<li>` per session row, in server order; the device label is escaped, only the current row is marked. */
@@ -761,7 +795,7 @@ export function createSessionControl({$, copy, alive = () => true}) {
   return {refresh};
 }
 
-function signedInHTML(session, passkeys, t) {
+function signedInHTML(session, passkeys, t, mail, kept) {
   const name = session.user?.display_name;
   return `<h1 id="account-title">${esc(name ? t('account.in.titleNamed', {name}) : t('account.in.title'))}</h1>
     <p class="home-port-intro">${esc(t('account.in.intro'))}</p>
@@ -769,7 +803,10 @@ function signedInHTML(session, passkeys, t) {
     <ul class="account-passkeys">${passkeys.map(p => `<li><span>${esc(t('account.passkeys.added', {date: day(p.created_at, t.lang)}))}${p.last_used_at ? esc(t('account.passkeys.lastUsed', {date: day(p.last_used_at, t.lang)})) : ''}</span>
       <button type="button" data-remove-passkey="${esc(p.id)}"${passkeys.length < 2 ? ` disabled title="${esc(t('account.passkeys.removeTitle'))}"` : ''}>${esc(t('account.remove'))}</button></li>`).join('')}</ul>
     <p id="account-status" class="home-port-feedback" role="status"></p>
-    <div class="home-port-actions"><button type="button" id="account-add">${esc(t('account.add'))}</button><button type="button" id="account-signout">${esc(t('account.signout'))}</button></div>
+    <div class="home-port-actions"><button type="button" id="account-add">${esc(t('account.add'))}</button><button type="button" id="account-signout">${esc(t('account.signout'))}</button></div>${mail ? `
+    <h2 class="account-subhead">${esc(mail.copy.head)}</h2>
+    <p class="home-port-fine">${esc(mail.email ? mail.copy.has(mail.email) + ' ' + mail.copy.change : mail.copy.none)}</p>
+    ${emailFormHTML(mail.copy, true)}` : ''}
     <h2 class="account-subhead">${esc(t('account.sessions.head'))}</h2>
     <ul id="account-sessions" class="account-passkeys"></ul>
     <p id="account-sessions-status" class="home-port-feedback" role="status" aria-live="polite" tabindex="-1"></p>
@@ -778,6 +815,7 @@ function signedInHTML(session, passkeys, t) {
     ${spotFormHTML(t)}
     <details class="account-danger"><summary>${esc(t('account.del.head'))}</summary>
       <p>${esc(t('account.del.body'))}</p>
+      <p class="home-port-fine">${esc(kept)}</p>
       <button type="button" id="account-delete">${esc(t('account.del.button'))}</button></details>`;
 }
 
@@ -865,18 +903,24 @@ export async function openAccount(options = {}) {
   });
   scrim.addEventListener('click', event => { if (event.target === scrim) close(); });
 
-  let session;
-  try { session = await api('session'); }
+  let session, state, copy;
+  try {
+    [session, copy] = await Promise.all([api('session'), import('../web/account-email-copy.ts').then(m => m.EMAIL_COPY[t.lang].panel)]);
+    state = session.email_link === true ? await emailState() : null;
+  }
   catch { paint(`<h1 id="account-title">${esc(t('account.title'))}</h1><p class="home-port-intro">${esc(t('account.offline'))}</p>`); return; }
   if (!session.signIn) { paint(`<h1 id="account-title">${esc(t('account.title'))}</h1><p class="home-port-intro">${esc(t('account.disabled'))}</p>`); return; }
 
+  const mail = state && {copy, email: state.email};
+
   if (!session.signedIn) {
-    paint(signedOutHTML(t));
+    paint(signedOutHTML(t, mail));
+    if (mail) wireEmailForm($, copy, t.lang, false, () => open === self);
     const buttons = [$('#account-create'), $('#account-signin')];
     const busy = on => buttons.forEach(b => { b.disabled = on; });
     // Without the native API there is nothing to load: say so now. Otherwise the library loads when a ceremony starts
     // (a tap on Create or Sign in, or the optional autofill below), never because the dialog is merely open signed in.
-    if (typeof globalThis.PublicKeyCredential !== 'function') { busy(true); status(t('account.status.unsupported')); return; }
+    if (typeof globalThis.PublicKeyCredential !== 'function') { busy(true); status(t('account.status.unsupported')); if (mail) $('#account-email').focus(); return; }
     // #597: once the person taps Create or Sign in, or this dialog is closed or replaced, a passkey-autofill request
     // still waiting for the library, its support check or its options must not start: its ceremony would abort theirs
     // through the shared abort service.
@@ -888,7 +932,21 @@ export async function openAccount(options = {}) {
       const response = await lib.startAuthentication({optionsJSON: options, useBrowserAutofill: autofill});
       if (open !== self || created) return;
       await api('auth/login/verify', {method: 'POST', body: {response}});
-      status(t('account.status.signedIn')); finish();
+      if (mail) created = true;   // signed in: from here on every way out of the dialog hands over
+      status(t('account.status.signedIn'));
+      if (!mail || !await askForEmail()) finish();
+    };
+    // Signed in with a passkey, and the account has no address yet: asked once here, never forced. True when the question is on the screen.
+    const askForEmail = async () => {
+      const now = await emailState();
+      if (open !== self) return true;   // closed meanwhile: closing has handed over
+      if (!now || now.email) return false;
+      paint(`<h1 id="account-title">${esc(copy.askTitle)}</h1><p class="home-port-intro">${esc(copy.ask)}</p>${emailFormHTML(copy, true)}
+        <div class="home-port-actions"><button type="button" id="account-email-later">${esc(copy.later)}</button></div>`);
+      wireEmailForm($, copy, t.lang, true, () => open === self);
+      $('#account-email-later').addEventListener('click', handOff);
+      focusTitle();
+      return true;
     };
     // The library, once it has loaded and this browser supports passkeys; null when the dialog was closed or replaced meanwhile
     // (nothing is painted into it) or when the browser lacks passkeys (said, and the buttons stay off).
@@ -936,14 +994,15 @@ export async function openAccount(options = {}) {
         await signIn(lib, true);
       } catch (error) { if (open === self && error?.status) status(passkeyMessage(error, t)); }
     })();
-    $('#account-name').focus();
+    $(mail ? '#account-email' : '#account-name').focus();
     return;
   }
 
   const render = async () => {
     let passkeys = [];
     try { passkeys = (await api('auth/passkeys')).passkeys; } catch (error) { status(passkeyMessage(error, t)); }
-    paint(signedInHTML(session, passkeys, t));
+    paint(signedInHTML(session, passkeys, t, mail, copy.kept));
+    if (mail) { const form = $('#account-email-form'); wireEmailForm($, copy, t.lang, true, () => open === self && form.isConnected); }
     const list = $('#log-list'), tripSelect = $('#log-trip'), older = $('#log-older'), retry = $('#log-retry'), logStatus = $('#log-status');
     // Saved trips (one read per render, independent of the log, passkeys and spots): they label the Trip choice and date the entries.
     // SC0922-03: the log is read a page at a time. `entries` holds every page shown so far in server order, `nextCursor` where the

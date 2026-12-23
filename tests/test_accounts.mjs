@@ -14,6 +14,7 @@ globalThis.DEPLOYMENT = read('../deployments/production.json');
 globalThis.BUILD_ID = 'build-test';
 const {default: worker} = await import('../server/index.ts');
 const {SESSION_SECONDS, COOKIE} = await import('../server/auth.ts');
+const {TRIP_TERMS} = await import('../web/trip-page-terms.ts');
 
 function database() {
   const sql = new DatabaseSync(':memory:'), journal = read('../drizzle/meta/_journal.json');
@@ -58,6 +59,8 @@ const trip = () => ({region: 'morro-bay', point: 'north', species: 'reef', date:
 // The per-IP budget counts in fixed wall-clock minutes (server/http.ts budget); a burst that straddles :00 would be split across two
 // counters and never reach the limit. Start such a burst only when the current minute has time left.
 const withinOneMinute = async () => { const left = 60000 - (Date.now() % 60000); if (left < 5000) await new Promise(r => setTimeout(r, left + 50)); };
+/** Saving a trip asks for the terms first (tests/test_email_sign_in.mjs). */
+const acceptTerms = async c => assert.equal((await c.call('/api/terms', {method: 'POST', body: {version: TRIP_TERMS.version}})).status, 201);
 const count = (sql, table) => sql.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
 
 test('comfort_delete_is_owner_scoped_and_unknown_is_indistinguishable', async () => {
@@ -152,6 +155,7 @@ test('register → session → private trip → sign out → 401 → sign in aga
   const session = (await c.call('/api/session')).data;
   assert.deepEqual([session.signedIn, session.signIn, session.user], [true, '/#account', {id: userId, display_name: 'Graham'}]);
   assert.equal(session.is_admin, false, 'TA-W2: an account is not an admin until grant-admin.mjs sets the role');
+  await acceptTerms(c);
   const created = await c.call('/api/trips', {method: 'POST', body: trip()});
   assert.equal(created.status, 201);
   assert.equal(sql.prepare('SELECT owner FROM trips').get().owner, userId, 'owner is users.id');
@@ -369,6 +373,7 @@ test('export includes the account; deleting records deletes the account, passkey
   const {result} = await register(c, new SoftwareAuthenticator(), 'Graham');
   await register(other, new SoftwareAuthenticator(), 'Other');
   const userId = result.data.user.id;
+  await acceptTerms(c);
   await c.call('/api/trips', {method: 'POST', body: trip()});
   assert.equal((await c.call('/api/comfort', {method: 'POST', body: {region: 'morro-bay', rating: 7, phase: 'fishing'}})).status, 201);
   sql.prepare('INSERT INTO subscriptions(id,owner,endpoint,p256dh,auth,created_at) VALUES(?,?,?,?,?,?)').run('s1', userId, 'https://fcm.googleapis.com/x', 'k', 'a', 'x');
@@ -597,6 +602,7 @@ test('sessions_end_others_counts_actual_rows_and_preserves_current_and_other_own
   const bid = sql.prepare('SELECT user_id FROM sessions WHERE id=?').get(sha(b.jar.cookie)).user_id;
   assert.equal((await a.call('/api/auth/sessions/end-others', {method: 'POST'})).data.ended, 0);
   const PHONE = 'p'.repeat(43); seedSession(sql, aid, PHONE); seedSession(sql, aid, 'old', {expires: now() - 5});
+  await acceptTerms(a);
   const trips = await a.call('/api/trips', {method: 'POST', body: trip()});
   assert.ok(trips.status < 300, JSON.stringify(trips.data));
   const phone = client(adapter); withToken(phone, PHONE);

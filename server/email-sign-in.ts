@@ -1,0 +1,87 @@
+// Sign-in by email link (K-09, PRODUCT 10.1). A link carries 256 random bits; only their sha256 is stored, for 15 minutes, and one tap uses
+// it up. Asking for a link never looks at accounts, so neither the answer nor its time can tell whether an address has one: that is
+// read only when the link is used, by someone who has the mailbox. An address is stored with an account once its link was used.
+import {AuthError,newUserId} from './auth.ts';
+import {budget,db,hash} from './http.ts';
+import {RateLimited} from './errors.ts';
+import {LINK_COPY} from '../web/email-link-copy.ts';
+import {html} from './advisor/pages/render.ts';
+import type {EmailMessage} from './email.ts';
+import type {Env} from './env.ts';
+
+export const LINK_SECONDS=900;
+/** Links one caller may ask for in 15 minutes, and letters one address gets in 15 minutes and in a day. */
+export const CALLER_LIMIT=10,ADDRESS_LIMIT=3,ADDRESS_DAY_LIMIT=10;
+/** Hex, 64 characters: Cloudflare's own logs recognise it as an id and leave it out of addresses. */
+export const LINK_TOKEN=/^[0-9a-f]{64}$/;
+const seconds=()=>Math.floor(Date.now()/1000);
+const iso=()=>new Date().toISOString();
+
+/** The address as it is stored: ASCII, lower case. Checked before lowering: some letters outside ASCII turn into one inside it. */
+export function cleanEmail(value:unknown):string{
+  const email=typeof value==='string'?value.trim():'';
+  if(email.length>254||!/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/.test(email))throw new AuthError('enter a valid email address');
+  return email.toLowerCase();
+}
+/** "p…@example.com": enough to know one's own address by. */
+export const maskEmail=(email:string):string=>email[0]+'…'+email.slice(email.lastIndexOf('@'));
+
+/** True when this address may get another letter. A refusal is not told: it would show that somebody asked for this address before. */
+async function mayWrite(env:Env,email:string):Promise<boolean>{
+  let free=true;
+  for(const [limit,window] of [[ADDRESS_LIMIT,LINK_SECONDS],[ADDRESS_DAY_LIMIT,86400]] as const){
+    try{await budget(env,'email-to:'+email,limit,window);}catch(error){if(!(error instanceof RateLimited))throw error;free=false;}
+  }
+  return free;
+}
+/** Makes and stores a link and returns its letter; null past the address's limit, after the same work. `account`: add the address to it, instead of signing in. */
+export async function makeLink(env:Env,email:string,account:string|null,origin:string,language:'en'|'es'):Promise<EmailMessage|null>{
+  const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join(''),free=await mayWrite(env,email);
+  await db(env).prepare('INSERT INTO email_links(id,email,user_id,expires_at) SELECT ?,?,?,? WHERE ?=1').bind(await hash(token),email,account,seconds()+LINK_SECONDS,free?1:0).run();
+  if(!free)return null;
+  const mail=LINK_COPY[language].mail,url=`${origin}/sign-in/${token}${language==='es'?'?lang=es':''}`;
+  const [subject,text,button]=account?[mail.addSubject,mail.addText,mail.addButton]:[mail.subject,mail.text,mail.button];
+  return {to:email,subject,text:`${text}\n\n${url}\n\n${mail.life}\n${mail.ignore}\n`,
+    html:html`<!doctype html><html lang="${language}"><body><p>${text}</p><p><a href="${url}">${button}</a></p><p>${mail.life}</p><p>${mail.ignore}</p></body></html>`.value};
+}
+
+export interface OpenLink {email:string;user_id:string|null}
+/** The link while it is good. Reads only. */
+export async function openLink(env:Env,token:string):Promise<OpenLink|null>{
+  return LINK_TOKEN.test(token)?db(env).prepare('SELECT email,user_id FROM email_links WHERE id=? AND expires_at>?').bind(await hash(token),seconds()).first<OpenLink>():null;
+}
+/** Uses the link up. Of two taps at once, one gets it. */
+async function takeLink(env:Env,token:string):Promise<OpenLink|null>{
+  return db(env).prepare('DELETE FROM email_links WHERE id=? AND expires_at>? RETURNING email,user_id').bind(await hash(token),seconds()).first<OpenLink>();
+}
+/** The account of the link's address, made now if it has none. Null: the link is no longer good. The address's other links end with it. */
+export async function signInByLink(env:Env,token:string):Promise<string|null>{
+  const link=await takeLink(env,token);
+  if(!link||link.user_id!==null)return null;
+  const d=db(env),fresh=newUserId(),at=iso();
+  await d.batch([d.prepare('INSERT INTO account_email(user_id,email,verified_at) VALUES(?,?,?) ON CONFLICT(email) DO NOTHING').bind(fresh,link.email,at),
+    d.prepare('INSERT INTO users(id,created_at,display_name) SELECT ?,?,NULL WHERE EXISTS (SELECT 1 FROM account_email WHERE user_id=?)').bind(fresh,at,fresh),
+    d.prepare('DELETE FROM email_links WHERE email=?').bind(link.email)]);
+  return (await d.prepare('SELECT user_id FROM account_email WHERE email=?').bind(link.email).first<{user_id:string}>())?.user_id??null;
+}
+/** Adds the link's address to `account`, in place of the one it had. False: the link is no longer good, or another account has the address. Two accounts are never joined. */
+export async function addByLink(env:Env,token:string,account:string):Promise<boolean>{
+  const link=await takeLink(env,token);
+  if(!link||link.user_id!==account)return false;
+  const added=await db(env).prepare('INSERT INTO account_email(user_id,email,verified_at) SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=?) AND NOT EXISTS (SELECT 1 FROM account_email WHERE email=? AND user_id<>?) ON CONFLICT(user_id) DO UPDATE SET email=excluded.email,verified_at=excluded.verified_at')
+    .bind(account,link.email,iso(),account,link.email,account).run();
+  return added.meta.changes>0;
+}
+
+export async function accountEmail(env:Env,account:string):Promise<string|null>{
+  return (await db(env).prepare('SELECT email FROM account_email WHERE user_id=?').bind(account).first<{email:string}>())?.email??null;
+}
+/** The links of an account: the ones that add an address to it, and the ones that sign in with its address. */
+const LINKS_OF='email_links WHERE user_id=? OR email IN (SELECT email FROM account_email WHERE user_id=?)';
+export async function exportEmail(d:D1Database,account:string){
+  return {email:await d.prepare('SELECT email,verified_at FROM account_email WHERE user_id=?').bind(account).first(),
+    email_links:(await d.prepare('SELECT email,expires_at FROM '+LINKS_OF).bind(account,account).all()).results};
+}
+/** The address and every open link, in this order. */
+export const forgetEmail=(d:D1Database,account:string):D1PreparedStatement[]=>
+  [d.prepare('DELETE FROM '+LINKS_OF).bind(account,account),d.prepare('DELETE FROM account_email WHERE user_id=?').bind(account)];

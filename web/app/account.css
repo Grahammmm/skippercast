@@ -73,6 +73,12 @@
 .boat-match { padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); font-size: var(--text-13); }
 
 /* Trip alerts inside the app dialog (web/app/TripAlerts.tsx) */
+.app-terms { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-md); }
+.app-terms h3 { margin: 0; }
+#accept-terms, #account-email-form { display: flex; flex-direction: column; gap: var(--space-2); }
+#accept-terms button { align-self: flex-start; }
+.app-alerts .app-terms-check { flex-direction: row; align-items: flex-start; gap: var(--space-3); min-height: var(--touch-min); color: var(--text); }
+.app-alerts .app-terms-check input { flex: none; width: var(--space-6); min-height: 0; height: var(--space-6); }
 .app-alerts .insight-card[open] > summary { color: var(--text); font-weight: var(--weight-semibold); }
 .app-alerts article { padding: var(--space-2) 0; border-top: 1px solid var(--line); }
 
