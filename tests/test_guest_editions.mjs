@@ -2389,14 +2389,30 @@ test('an interrupted check displays the distance and estimate without rating or 
   assert.equal(outlook(ctx).estimate,null);
 });
 
+// The stores of a browser, oldest first: a name, the addresses it keeps, and any other text for one of them.
+// `opened` tells which were looked into.
+const release = i => 'sc-rebuild-' + pathToFileURL(root).pathname + '-' + String(i).padStart(16,'0');
+const named = (...rows) => ({
+  opened: [],
+  keys: async () => rows.map(([name]) => name),
+  async open(name) {
+    this.opened.push(name);
+    const [,list,text={}] = rows.find(row => row[0] === name);
+    if (!list) throw Error('Store unavailable');
+    return {keys: async () => list.map(url => ({url})), match: async url => list.includes(url) ? new Response(text[url] ?? await read(new URL(url))) : undefined};
+  }
+});
+const stores = (...lists) => named(...lists.map((list,i) => [release(i),list]));
+
 test('offline second tab can fall back to the earlier cached chart with its own pins', async () => {
   const app = await printed();
   const loader = app.match(/async function loadChart\(\) \{[\s\S]*?\n\}/)[0];
   const fixture = join(root, 'test-loader.mjs');
   await writeFile(fixture, 'export function load(navigator, caches) {\n' + loader + '\nreturn loadChart();\n}');
   const online = (await import(pathToFileURL(fixture))).load;
-  const controller = {serviceWorker:{controller:{}}};
-  const cache = {match: async url => url.endsWith('/' + file('map',previous))};
+  const at = name => pathToFileURL(join(root,name)).href;
+  const controller = {serviceWorker:{controller:{scriptURL:at('sw.js')}}};
+  const cache = stores([at('data/places.json'),at(file('ui')),at(file('map',previous))]);
   assert.equal(await online(controller, cache), await load('map'));
   // A sibling tab has the new entry but cannot reach its lazy chunk.
   const offline = join(root, 'test-offline.mjs');
@@ -2411,13 +2427,80 @@ test('offline second tab can fall back to the earlier cached chart with its own 
     const url=pathToFileURL(join(root,chart));
     const ui=(await read(url)).match(/from\s*['"]\.\/(ui(?:\.[a-f0-9]{16})?\.js)['"]/)[1];
     const {html:old}=await import(new URL(ui,url));
-    assert.equal(await open(controller,{match:async name=>name===url.href}),await import(url));
+    assert.equal(await open(controller,stores([],[url.href])),await import(url));
     assert.equal(String(html`${old`<h3>${unsafe}</h3>`}`),'<h3>&lt;b&gt;name&lt;/b&gt;</h3>',chart);
   }
   assert.equal(String(html`${{text:unsafe,toString:()=>unsafe}}`),'&lt;b&gt;name&lt;/b&gt;');
   await assert.rejects(useChartTemplates('../ui.js'),/Unknown chart/);
   await assert.rejects(open({},cache), /missing.js/);
-  await assert.rejects(open(controller,{match:async () => false}), /missing.js/);
+  await assert.rejects(open(controller,stores()), /missing.js/);
+  // Only a chart of this app counts, by its whole name.
+  await assert.rejects(open(controller,stores([at(file('coast-map')),at('maps/map.js'),'https://other.test/map.js',at(file('ui'))])), /missing.js/);
+  // The oldest store belongs to the worker in control. One that waits, or a chart it cannot give, does not end the search.
+  const maps = edition.staticFiles.filter(f=>/^map\.[a-f0-9]{16}\.js$/.test(f)), [older,newer] = maps.slice(-3,-1);
+  assert.equal(await open(controller,stores([at(older)],[at(newer)])), await import(at(older)));
+  await writeFile(join(root,'map.0000000000000000.js'),"import './ui.js';\nimport './gone.js';\n");
+  assert.equal(await open(controller,stores([at('map.0000000000000000.js')],[at(older)])), await import(at(older)));
+  await assert.rejects(open(controller,{keys:async () => { throw Error('Storage unavailable'); }}), /missing.js/);
+});
+
+test('only the files of this app\'s own releases are searched for an earlier chart', async () => {
+  const app = await printed(), at = name => pathToFileURL(join(root,name)).href, prefix = release(0).slice(0,-16);
+  const loader = app.match(/async function loadChart\(\) \{[\s\S]*?\n\}/)[0].replace(file('map'),'missing.js');
+  const fixture = join(root,'test-own-stores.mjs');
+  await writeFile(fixture,'export function load(navigator, caches) {\n' + loader + '\nreturn loadChart();\n}');
+  const {load:open} = await import(pathToFileURL(fixture));
+  const own = {serviceWorker:{controller:{scriptURL:at('sw.js')}}};
+  const [other,kept] = edition.staticFiles.filter(f=>/^map\.[a-f0-9]{16}\.js$/.test(f)).slice(-3,-1);
+
+  // The names are the worker's own, for this guest, another guest and the root.
+  const names = scope => runInNewContext(edition.sw.match(/const prefix = [^\n]*\nconst name = [^\n]*\nconst regions = [^\n]*\n/)[0]+'[name,regions]',{scope});
+  const [shell,regions] = names(pathToFileURL(root).pathname);
+  assert.equal(shell.slice(0,-16),prefix);
+  assert.match(shell.slice(-16),/^[0-9a-f]{16}$/);
+
+  // Each of these holds a chart at one of the guest's own addresses.
+  const foreign = [regions,...names('/'),...names('/rebuild-a/00000000000000000000/'),'sc-shell-4488712e3d','sc-data','sc-pack-morro-bay-1','another-app',
+    prefix,prefix+'0123456789abcde',prefix+'0123456789abcdef0',prefix+'0123456789ABCDEF',prefix+'next-0123456789abcdef','x'+release(1),release(1)+' copy'];
+  const caches = named(...foreign.map(name=>[name,[at(other)]]),[shell,[at(kept)]]);
+  assert.equal(await open(own,caches),await import(at(kept)));
+  assert.deepEqual(caches.opened,[shell]);
+  const without = named(...foreign.map(name=>[name,[at(other)]]));
+  await assert.rejects(open(own,without),/missing.js/);
+  assert.deepEqual(without.opened,[]);
+
+  // The home address can have the older site's worker, which cannot give a guest file. Nothing is read then.
+  for (const scriptURL of [new URL('/sw.js',at('')).href,at('sw.js')+'?1',at('maps/sw.js'),'https://other.test/sw.js',undefined]) {
+    const list = {keys(){ throw Error('Read a store for '+scriptURL); }};
+    await assert.rejects(open({serviceWorker:{controller:{scriptURL}}},list),/missing.js/);
+  }
+  await assert.rejects(open({serviceWorker:{controller:null}},without),/missing.js/);
+
+  // Only a whole address of a chart counts.
+  const near = [at('maps/'+kept),at(kept)+'?1',at('')+'x/'+at(kept),'https://other.test/'+at(kept),at('map.0123.js')];
+  await assert.rejects(open(own,named([release(1),near])),/missing.js/);
+
+  // A store that cannot be read, holds no chart, or holds a damaged one does not keep a good one from opening.
+  const cut = 'map.1111111111111111.js',broken = 'map.2222222222222222.js',page = 'map.3333333333333333.js',tagless = 'map.4444444444444444.js';
+  await writeFile(join(root,cut),'import');
+  await writeFile(join(root,broken),"import {html} from './ui.js'; export function draw( {");
+  await writeFile(join(root,page),'<!doctype html><title>Sign in</title>');
+  await writeFile(join(root,tagless),"import './ui.0000000000000000.js';\n");
+  const bad = [[release(1),null],[release(2),[]],[release(3),[at(cut)]],[release(4),[at(broken)]],[release(5),[at(page)]],[release(6),[at(tagless)]],
+    [release(7),[at(other)],{[at(other)]:''}]];
+  const mixed = named(...bad,[release(8),[at(kept)]]);
+  assert.equal(await open(own,mixed),await import(at(kept)));
+  assert.deepEqual(mixed.opened,[1,2,3,4,5,6,7,8].map(release));
+  // With nothing whole, the first failure is the one the visitor's page handles.
+  await assert.rejects(open(own,named(...bad)),/missing.js/);
+});
+
+test('the entry names its own chart and none of the earlier ones, which stay published', async () => {
+  const app = await read(join(root,file('app'))), maps = edition.staticFiles.filter(f=>/^map\.[a-f0-9]{16}\.js$/.test(f));
+  assert.ok(maps.length > 80);
+  for (const name of maps) assert.equal(app.includes(name.split('.')[1]), name === file('map'), name);
+  // The fallback reads the ui module of a chart from the chart itself.
+  for (const name of ['map.js',...maps]) assert.equal((await read(join(root,name))).match(/ui(?:\.[0-9a-f]{16})?\.js/g).length, 1, name);
 });
 
 test('the guest loads local conditions on demand and keeps the Port season destination with the same advisory',async t=>{
