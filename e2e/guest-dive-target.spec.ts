@@ -116,7 +116,7 @@ test.describe('guest dive target', () => {
     await sheet.getByRole('button', {name: 'Copy link'}).click();
     const tripLink = await page.evaluate(() => (window as unknown as {copied: string}).copied);
     await act(page, 'pinTrip');
-    await expect(page.getByText('Saved on this device. Reopens before departure.')).toBeVisible();
+    await expect(main.locator('.snapshot .saving')).toHaveText(/^Trip saved|offline copy/); // No service worker in this spec.
 
     // The saved departure reopens from the app's own address, with its own day, hour, style and target.
     await page.goto(scope);

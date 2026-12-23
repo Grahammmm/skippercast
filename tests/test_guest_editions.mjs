@@ -2730,6 +2730,52 @@ test('a later warning survives in the copy saved on the phone, on reload and in 
   assert.equal((await boot(warned).tell({saved:clear.saved})).filter(m=>m.update).length,0);
 });
 
+test('a page that asks for the accepted copy before there is one gets an empty answer, not an error',async()=>{
+  const origin='https://sc.test',path=scope+'data/morro-bay.json',{keepWarnings}=await load('day');
+  const source=(await printed()).match(/const settle = [\s\S]*?\n\}\);\n/)[0];
+  const boot=(stored,broken)=>{
+    const events={},store=new Map(stored),asked=[],changed=[];
+    const self={location:{origin},registration:{scope:origin+scope},clients:{matchAll:async()=>[]},navigator:{},addEventListener:(k,f)=>{events[k]=f;}};
+    const caches={open:async()=>{
+      if(broken)throw Error('No storage');
+      return {match:async key=>store.get(key)?.clone(),keys:async()=>[],delete:async key=>changed.push(key),put:async key=>{changed.push(key);}};
+    }};
+    runInNewContext(edition.sw,{self,caches,URL,Headers,Response,AbortSignal,AbortController,Blob,setTimeout,clearTimeout,Date,
+      fetch:async url=>{asked.push(url);throw Error('Offline');}});
+    const get=(url,headers)=>{
+      let response;
+      events.fetch({request:{url:origin+url,method:'GET',mode:'cors',headers:new Headers(headers)},respondWith:p=>{response=p;},waitUntil(){}});
+      return response;
+    };
+    const settle=Function('regionURL','navigator','nowSec','sw','fetch','keepWarnings','c',source+'return settle;')(
+      ()=>path,{},()=>T0,{controller:{}},(url,{headers})=>get(url,headers),keepWarnings,{pack:{id:'morro-bay'}});
+    return {get,settle,asked,changed};
+  };
+  const early=answer(T0-600,false),accepted={'X-SC-Accepted':'1'};
+  // Nothing stored, another coast's forecast, and a sign-in page or a failure stored in its place.
+  for(const stored of [[],[[scope+'data/monterey.json',Response.json(answer(T0-60,true))]],
+    [[path,new Response('<p>Sign in</p>',{headers:{'Content-Type':'text/html'}})]],[[path,Response.json(answer(T0-60,true),{status:503})]]]){
+    const sw=boot(stored),none=await sw.get(path,accepted);
+    assert.deepEqual([none.status,none.type,none.headers.get('Cache-Control'),none.headers.has('X-SC-Saved'),await none.text()],[204,'default','no-store',false,'']);
+    // The page keeps its own answer as it is, and has nothing to show without one.
+    assert.deepEqual(await sw.settle('morro-bay',early),{pack:early,late:false});
+    assert.deepEqual(await sw.settle('morro-bay',undefined),{pack:undefined,late:false});
+    assert.deepEqual([sw.asked,sw.changed],[[],[]],'no request, and nothing stored or removed');
+    // An ordinary read still goes to the site, and still fails without one.
+    assert.equal((await sw.get(path)).status,503);
+    assert.deepEqual(sw.asked,[path]);
+  }
+  // An accepted copy is still the answer, however old, and its warning still reaches the page.
+  for(const age of [7200,30*86400]){
+    const sw=boot([[path,Response.json(answer(T0-60,true,T0-age))]]),reply=await sw.get(path,accepted);
+    assert.deepEqual([reply.status,(await reply.json()).saved],[200,T0-age]);
+    assert.deepEqual(names((await sw.settle('morro-bay',early)).pack),['Gale Warning']);
+    assert.deepEqual([sw.asked,sw.changed],[[],[]]);
+  }
+  // Storage that cannot be read is still an error, never "nothing accepted".
+  await assert.rejects(boot([],true).get(path,accepted),/No storage/);
+});
+
 test('a later warning survives the backup forecast, and an older clear after it',async()=>{
   const body=(await printed()).match(/async function recovery\(place[\s\S]*?\n\}\n/)[0];
   const {keepWarnings}=await load('day'),place={region:'morro-bay',point:'central'};
