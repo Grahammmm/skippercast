@@ -1,0 +1,148 @@
+// Which message of a watched trip goes when, and by which way. Pure: it decides from what it is given, and sends, stores and reads nothing. No clock either.
+// What two states call for is messageFor's answer (trip-message.ts); this file adds the hours, the ways, the caps and what a missed message brings.
+import {dateInZone, localHour, windowInstants} from './alert-policy.ts';
+import {messageFor, tripMessage} from './trip-message.ts';
+import type {Found, MessageKind, Moment, TripMessage, TripState} from './trip-message.ts';
+import {morningDay, nextDay} from '../web/trip-form.ts';
+
+export const CHANNELS=['push','email','text'] as const;
+export type Channel=typeof CHANNELS[number];
+/** `open`: handed over, no answer yet. `held`: a text that waits for 5 am. */
+export type Outcome='accepted'|'failed'|'open'|'held';
+/** One try at one message. A second try is a second row with the same key. */
+export interface Sent {trip:string; key:string; kind:MessageKind; /** Epoch ms. */ at:number; channels:Partial<Record<Channel,Outcome>>; /** Of the text. */ segments:number; /** What it was built from. */ found:Found}
+export interface Member {/** The ways he has switched on. */ channels:readonly Channel[]; /** Null: this trip has no morning message. */ morningHour:number|null; /** Bad news by text at any hour. */ anyHour:boolean; plan:'paying'|'first free trip'|'exempt'|'free'}
+export type Remedy='renewal 30 days later'|'free trip given again';
+export interface Check {
+  id:string; /** When these dates, hours and limits were saved, epoch ms. */ savedAt:number; cancelled:boolean;
+  /** Launch and end, epoch ms: tripSpan in trips.ts. */ span:{launch:number;end:number};
+  /** What is known now. On the water `trip.from` is set. */ state:TripState;
+  /** Everything sent to this member: for this trip since it was saved, for his other trips this month. */ sent:readonly Sent[];
+  member:Member; /** Now, epoch ms. */ at:number;
+  /** What we do about a missed message, in the words of the terms. */ promises:Record<Remedy,string>}
+export type Left='not switched on'|'went already'|'tried already'|'outside texting hours'|'the trip ends before texts start'|'three texts today'|'60 segments this month'|'saved after 6 pm'|'goes by push and email';
+export interface Due {/** The same decision made twice has the same key. */ key:string; kind:MessageKind; channels:Channel[]; left:Partial<Record<Channel,Left>>;
+  /** A text that is held back: when it is looked at again, epoch ms. */ textAt:number|null; message:TripMessage}
+export interface Missed {/** The key of its apology. */ key:string; which:'evening'|'morning'; remedy:Remedy|null}
+export interface Decision {messages:Due[]; /** Each is given until its apology is among `sent`. */ missed:Missed[]}
+
+const HOUR=3600000,PACIFIC='America/Los_Angeles';
+export const WATCH_MS=72*HOUR;
+/** News that reached nobody is tried again after this long; so is what had no answer. */
+export const AGAIN_MS=HOUR/2;
+export const TEXTS_A_DAY=3,SEGMENTS_A_MONTH=60;
+/** A text costs money, so one message is texted no more often than this. Push and email go on while the news is true. */
+const TEXT_TRIES=3;
+const EVENING=18,TEXTS_FROM=5,TEXTS_UNTIL=21;
+
+interface Slot {kind:'evening'|'morning'; start:number; /** The first moment that is too late. */ end:number}
+/** The two fixed messages. A morning hour that the clocks skip is the hour after it; one that would not be before launch is the hour before launch. */
+function slotsOf({span,state,member}:Check):{evening:Slot;morning:Slot|null}{
+  const {trip,zone}=state,before=nextDay(trip.date,-1),first=(date:string,hour:number)=>windowInstants(date,zone,hour,23)[0]!*1000;
+  const six=first(before,EVENING),hour=state.warningsOnly?null:member.morningHour,day=hour===null?null:morningDay(hour,trip.start_hour);
+  const chosen=day===null?null:first(day==='launch day'?trip.date:before,hour!),start=chosen!==null&&chosen>=span.launch?span.launch-HOUR:chosen;
+  return {evening:{kind:'evening',start:six,end:six+HOUR},morning:start===null?null:{kind:'morning',start,end:Math.min(start+HOUR,span.launch)}};
+}
+/** The next 5 am, Pacific. */
+function nextTexts(at:number):number{
+  const today=dateInZone(at,PACIFIC);
+  return [today,nextDay(today)].flatMap(day=>windowInstants(day,PACIFIC,TEXTS_FROM,TEXTS_FROM)).map(t=>t*1000).find(t=>t>at)!;
+}
+
+export function tripSchedule(check:Check):Decision{
+  const {id,savedAt,cancelled,span,state,sent,member,at,promises}=check,{launch,end}=span,messages:Due[]=[],missed:Missed[]=[],decision:Decision={messages,missed};
+  const has=(c:Channel)=>member.channels.includes(c),base=`${id}:${savedAt}`;
+  if(!member.channels.length||!cancelled&&at<launch-WATCH_MS)return decision;
+
+  const rows=sent.filter(r=>r.trip===id&&r.at>=savedAt).sort((a,b)=>a.at-b.at),of=(key:string)=>rows.filter(r=>r.key===key);
+  /** It arrived, or may still: without an answer that counts for half an hour. An apology is never risked twice. */
+  const reached=(r:Sent,c:Channel)=>r.channels[c]==='accepted'||r.channels[c]==='open'&&(r.kind==='missed'||at-r.at<AGAIN_MS);
+  const arrived=(r:Sent)=>CHANNELS.some(c=>reached(r,c)),tried=(r:Sent)=>CHANNELS.some(c=>r.channels[c]&&r.channels[c]!=='held');
+  const tells=(r:Sent)=>r.kind!=='missed'&&r.kind!=='stopped';
+  /** What the last message said that arrived. */
+  const told=(list:Sent[])=>list.filter(r=>tells(r)&&arrived(r)).at(-1)?.found??null;
+  /** The ways that take over from a text that failed: once, and not where it went already. */
+  const instead=(list:Sent[]):Channel[]=>{
+    const failed=list.findLastIndex(r=>r.channels.text==='failed');
+    return failed<0?[]:(['push','email'] as const).filter(c=>has(c)&&!of(list[failed]!.key).some(r=>reached(r,c))&&!list.slice(failed+1).some(r=>r.channels[c]));
+  };
+  /** The ways one message may take now. */
+  const ways=(key:string):Channel[]=>{
+    const tries=of(key),last=tries.filter(tried).at(-1);
+    if(!tries.some(arrived)&&(!last||at-last.at>=AGAIN_MS))return CHANNELS.filter(c=>has(c)&&(c!=='text'||tries.filter(r=>r.channels.text&&r.channels.text!=='held').length<TEXT_TRIES));
+    // Its text waits for the hour, whatever else has arrived.
+    const waits=tries.findLast(r=>r.channels.text)?.channels.text==='held';
+    return [...instead(tries),...waits?['text' as const]:[]];
+  };
+
+  const counted=sent.filter(r=>r.channels.text==='accepted'||r.channels.text==='open'),today=dateInZone(at,PACIFIC);
+  let texts=counted.filter(r=>r.trip===id&&dateInZone(r.at,PACIFIC)===today).length,segments=counted.filter(r=>dateInZone(r.at,PACIFIC).slice(0,7)===today.slice(0,7)).reduce((n,r)=>n+r.segments,0);
+  const hour=localHour(at/1000,PACIFIC),texting=hour>=TEXTS_FROM&&hour<TEXTS_UNTIL;
+
+  interface Ask {key:string; kind:MessageKind; by:Channel[]; /** No cap holds it back. */ always?:boolean; /** Its text may go at any hour. */ anyHour?:boolean; said?:Found|null; /** What his last text was built from, when a later one is still held. */ textSaid?:Found|null; missed?:{which:'evening'|'morning';remedy:string|null}; /** Push and email only, where he has one of them. */ quiet?:Left}
+  function add(ask:Ask):Due|null{
+    const {key,kind,by,said=null,textSaid=said,quiet}=ask,left:Due['left']={},channels:Channel[]=[],options={noOvernight:!(has('text')&&member.anyHour),...ask.missed?{missed:ask.missed}:{}};
+    const full=tripMessage(kind,state,{...options,said}),message=textSaid===said?full:{...tripMessage(kind,state,{...options,said:textSaid}),full:full.full};
+    let textAt:number|null=null;
+    for(const c of CHANNELS){
+      if(!has(c))left[c]='not switched on';
+      else if(!by.includes(c))left[c]=of(key).some(r=>reached(r,c))?'went already':'tried already';
+      else if(c!=='text')channels.push(c);
+      else if(quiet&&(has('push')||has('email')))left.text=quiet;
+      else if(!texting&&!ask.anyHour){const five=nextTexts(at);if(five<=end){textAt=five;left.text='outside texting hours';}else left.text='the trip ends before texts start';}
+      else if(!ask.always&&texts>=TEXTS_A_DAY)left.text='three texts today';
+      else if(!ask.always&&segments+message.segments>SEGMENTS_A_MONTH)left.text='60 segments this month';
+      else{channels.push(c);texts++;segments+=message.segments;}
+    }
+    // Nothing goes now, and that its text waits has been said.
+    if(!channels.length&&(textAt===null||of(key).some(r=>r.channels.text==='held')))return null;
+    const due={key,kind,channels,left,textAt,message};messages.push(due);return due;
+  }
+
+  if(cancelled){
+    const key=base+':stopped';
+    if(at<=end)add({key,kind:'stopped',by:ways(key),quiet:'goes by push and email'});
+    return decision;
+  }
+
+  // ---- what was missed ----
+  const {evening,morning}=slotsOf(check),slots=[evening,...morning?[morning]:[]],keyOf=(slot:Slot)=>`${base}:${slot.kind}`;
+  /** A slot that had begun when the trip was saved can't be missed. */
+  const lost=slots.filter(slot=>savedAt<=slot.start&&at>=slot.end&&!of(keyOf(slot)).some(r=>r.at<slot.end&&arrived(r)));
+  for(const [i,{kind:which}] of lost.entries()){
+    const key=`${base}:missed:${which}`,by=ways(key);
+    // One free trip is given again once, however much of it was missed.
+    const remedy=state.warningsOnly?null:member.plan==='paying'?'renewal 30 days later':member.plan==='first free trip'&&i===0?'free trip given again':null;
+    if(!of(key).length)missed.push({key,which,remedy});
+    if(by.length)add({key,kind:'missed',by,missed:{which,remedy:remedy&&promises[remedy]}});
+  }
+  if(at>end)return decision;
+
+  // ---- what the trip itself calls for ----
+  const said=told(rows),out=at>=launch,moment:Moment=out?'out':at<evening.start?'early':'before';
+  /** Texts held since the last one that went: his texts know only what was said before them. */
+  const texted=rows.findLastIndex(r=>tells(r)&&r.channels.text&&r.channels.text!=='held'),held=rows.findIndex((r,i)=>i>texted&&tells(r)&&r.channels.text==='held'),textSaid=held<0?said:told(rows.slice(0,held));
+  // A fixed message is due from its hour until it arrives, the next one takes its place, or the trip begins. A trip saved within the hour still gets its morning message; after 6 pm it gets its first result instead of the evening one.
+  const slot=out?undefined:slots.filter(s=>at>=s.start&&(savedAt<=s.start||s.kind==='morning'&&at<s.end)).at(-1),fixed=slot&&!of(keyOf(slot)).some(arrived)?slot:null;
+  const call=messageFor(said,state,fixed?.kind??moment);
+  let fresh:Due|null=null;
+  if(call){
+    const key=fixed?keyOf(fixed):`${base}:${call.kind}${said?':'+said.assessment.checked_at:''}`,bad=fixed?messageFor(textSaid,state,'before')?.always===true:call.always,by=ways(key);
+    if(by.length)fresh=add({key,kind:call.kind,by,said,textSaid,always:call.always,anyHour:bad&&member.anyHour||fixed?.kind==='morning'&&at<fixed.end,
+      ...call.kind==='first'&&!call.always&&savedAt>evening.start?{quiet:'saved after 6 pm'}:{}});
+  }
+
+  // ---- what is still owed ----
+  /** A message from before, if it is still true: against what was said before it. On the water a result that got worse ashore is still owed. */
+  const owed=(row:Sent,before:Found|null)=>row.kind==='evening'||row.kind==='morning'?out?null:{kind:row.kind,always:true}:messageFor(before,state,moment)??(out?messageFor(before,state,'before'):null);
+  if(held>=0&&!fresh?.channels.includes('text')){
+    const row=rows.findLast(r=>tells(r)&&r.channels.text==='held')!,still=owed(row,textSaid);
+    if(still)add({key:row.key,kind:still.kind,by:['text'],said:textSaid,always:still.always,anyHour:still.always&&member.anyHour&&row.kind!=='evening'&&row.kind!=='morning'});
+  }
+  const news=rows.filter(tells),failed=news.findLastIndex(r=>r.channels.text==='failed'),by=instead(news);
+  if(!fresh&&by.length){
+    const row=news[failed]!,before=told(rows.slice(0,rows.indexOf(row))),still=owed(row,before);
+    if(still)add({key:row.key,kind:still.kind,by,said:before});
+  }
+  return decision;
+}
