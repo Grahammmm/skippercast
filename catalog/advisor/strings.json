@@ -694,6 +694,10 @@
       "en": "The {species} season shows a limited closure that day ({closure}), but that rule is due for review, so double-check: {link}",
       "es": "La temporada de {species} aparece con un cierre parcial ese día ({closure}), pero esa regla está pendiente de revisión, confírmala: {link}"
     },
+    "planning_zone_closure": {
+      "en": "{species} closed from {south} to {north} until CDFW lifts it",
+      "es": "{species} cerrado de {south} a {north} hasta que CDFW lo levante"
+    },
     "planning_season_none": {
       "en": "I have no reviewed rule for {species}, so check the current CDFW rules: {link}",
       "es": "No tengo una regla revisada para {species}, así que revisa las reglas vigentes de CDFW: {link}"
