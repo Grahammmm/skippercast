@@ -55,3 +55,26 @@ test('boat rockfish pages say the 2027 winter closure and never "this December"'
     assert.doesNotMatch(text(`species/${name.slice(0, -5)}`), /this (?:December|winter|year)/i, name);
   assert.match(text('species/vermilion'), /From January 1, 2027, the federal limit is two in every area beyond 3 nautical miles\. We have not confirmed a new state limit for 2027/);
 });
+
+// Duet #669. The port answers name December and the 2026 season. Bug caught: read in January, they said a fish was open to boats.
+// Groundfish as above; sheephead: 14 CCR 28.26(a), closed to boats January 1 through the last day in February. Both read on 2026-12-22.
+const answers = page => [...readFileSync(new URL(`${edition}/${page}.html`, root), 'utf8').matchAll(/<summary\b[^>]*>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/g)]
+  .map(([, question, answer]) => [question, answer].map(part => part.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()));
+test('port answers about boat rockfish, lingcod and sheephead give the January closure', () => {
+  const ports = readdirSync(new URL(`${edition}/ports/`, root)).filter(name => name.endsWith('.html')).map(name => name.slice(0, -5));
+  const found = ports.flatMap(port => answers(`ports/${port}`).map(([question, answer]) => ({port, question, answer})))
+    .filter(({question, answer}) => /rockfish|lingcod|cabezon|greenling|sheephead/i.test(question + answer) && !/from shore|Wharf|Pier\b/.test(question));
+  assert.deepEqual(found.map(({port}) => port), ['crescent-city', 'dana-point', 'monterey', 'morro-bay', 'morro-bay', 'noyo-harbor', 'noyo-harbor', 'pillar-point', 'port-san-luis', 'ventura']);
+  for (const {port, question, answer} of found) {
+    assert.match(answer, port === 'dana-point' ? /can’t keep sheephead from January 1 through the last day of February/
+      : /From January 1 through March 31, 2027, boat anglers can’t keep any rockfish, cabezon, greenling or lingcod/, question);
+    assert.doesNotMatch(answer, /this December/, question);
+  }
+});
+
+test('crab trap answers still say what to do once the January 2 date has passed', () => {
+  for (const page of ['ports/bodega-bay', 'ports/crescent-city', 'ports/pillar-point', 'ports/port-san-luis', 'ports/shelter-cove', 'species/dungeness']) {
+    const said = answers(page).map(([, answer]) => answer).find(words => /8:01 a\.m\. on January 2, 2027/.test(words)) ?? text(page);
+    assert.match(said, /After that(?: date)?, read CDFW’s latest notice|even after that date|^Not before 8:01/, page);
+  }
+});

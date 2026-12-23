@@ -1,0 +1,1 @@
+- Port guides now say boats can’t keep rockfish, cabezon, greenlings or lingcod from January 1 through March 31, 2027, or sheephead in January and February, and crab trap answers say to read CDFW’s latest notice after January 2.
