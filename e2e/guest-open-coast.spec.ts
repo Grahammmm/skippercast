@@ -83,6 +83,8 @@ test.describe('open coast plan', () => {
 
     test(`${mode}: back online it reads at once, and an answer for a plan that was left stays away`, async ({page, context}) => {
       const feed = await open(page, style), warning = page.getByText(notice);
+      // Reconnect just after a minute tick, even on a fast test machine.
+      await page.clock.pauseAt(new Date((OPENED + 62) * 1000));
       await context.setOffline(true);
       await pass(page, 2, feed);
       await expect(page.getByText('Saved conditions. Check again when connected.')).toBeVisible();
@@ -98,8 +100,12 @@ test.describe('open coast plan', () => {
       let release = () => {};
       Object.assign(feed, {posted: true, hold: new Promise<void>(done => { release = done; })});
       const {asked} = feed;
-      await page.clock.runFor(601_000);
+      expect(asked).toBe(3);
+      // The ten minutes start when the answer arrives. The next minute tick can be up to
+      // a minute later. Fire it once without also running out the held request's 12 s limit.
+      await page.clock.fastForward(11 * 60_000);
       await expect.poll(() => feed.asked).toBe(asked + 1);
+      expect(feed.waiting).toBe(1);
       await page.evaluate(hash => { location.hash = hash; }, link(mode, 'g236700'));
       await expect(page.locator('h1')).toHaveText('Twin Lakes Beach');
       await expect(page.locator('[data-forecast]')).toBeVisible();
