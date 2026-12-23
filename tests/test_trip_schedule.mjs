@@ -227,6 +227,14 @@ test('a new warning has its own tries, also when the texts of the one before it 
   assert.equal(new Set(got.map(m => m.key)).size, 2, 'the same news keeps its key'); assert.match(got[3].message.text, /Gale Warning/i);
 });
 
+test('a notice that lasts an hour longer into the trip has its own tries, and so has news that comes back after other news', () => {
+  const noon = pacific(THU, 12), member = {...ANN, channels: ['text']}, sent = [row(pacific(THU, 11), 'first', {}, {channels: {text: 'accepted'}})], until = hour => ({notices: [{...SCA, until: pacific(DAY, hour)}]});
+  const run = known => follow(every(noon, noon + 4 * HOUR), known, {sent, member, answer: () => 'failed'}).got, count = got => [got.length, new Set(got.map(m => m.key)).size];
+  assert.deepEqual(count(run(at => until(at < noon + 75 * MINUTE ? 10 : 11))), [6, 2]); assert.deepEqual(count(run(at => until(at < noon + 75 * MINUTE ? 11 : 10))), [3, 1], 'an hour less is no news');
+  const other = run(at => at < noon + 75 * MINUTE ? until(10) : at < noon + 150 * MINUTE ? {forecast: false} : {notices: [GALE]});
+  assert.deepEqual([short(other).at(0), short(other).at(3), short(other).at(-1)], ['Thu 12:00 warning text', 'Thu 13:15 could-not-check text', 'Thu 15:30 warning text']); assert.equal(count(other)[1], 3);
+});
+
 test('a further hour that could not be checked has its own tries; a gap that only gets smaller has none', () => {
   const noon = pacific(THU, 12), member = {...ANN, channels: ['text']}, sent = [row(pacific(THU, 11), 'first', {}, {channels: {text: 'accepted'}})], blind = (...hours) => ({at: Object.fromEntries(hours.map(h => [h, {wind: null, gust: null, sea: null}]))});
   const run = later => follow(every(noon, noon + 3 * HOUR), at => at < noon + 75 * MINUTE ? blind(10, 11) : later, {sent, member, answer: () => 'failed'}).got;
