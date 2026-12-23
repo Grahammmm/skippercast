@@ -143,6 +143,18 @@ Saved-trip checks can run inside Cloudflare instead of from GitHub Actions. This
 
 See also the [trip-check runbook](operations/runbooks/trip-checks.md).
 
+## Daily truth check
+
+At 5 am Pacific the same cron asks the real trip check about a fixed set of made-up trips (`server/truth-check.ts`): the four inshore points of the Morro Bay region, seven days, every species in season by the reviewed rules. A trip is answered when it has a result, or a reason that isn't ours to fix: an NWS warning, a Coast Guard restriction or a hazardous entrance. "Could not check", one missing hour and a season that isn't confirmed are not answers. The made-up trips are never saved, queued, sent or counted.
+
+**What it keeps.** One row a day in `truth_checks` (migration 0027): when it finished, the share answered, each miss with its point, day, species and reason, the message for the owner, and how old the forecast, the rules check, the trip queue, the oldest waiting message and the newest accepted delivery were.
+
+**The sales stop.** `maySell(env)` answers yes only while every morning since the owner's last tap was green (95% or better, and an answer for every species) and there by 5:30. Until 5:30 yesterday's result still counts. It is worked out from the rows each time it is asked, so a cron that never fires stops sales too, and so does a table that can't be read. A stop ends with a later green morning and then the owner's tap in the admin, under **Sales** (`#sales`, open while the fleet or the advisor is on). The first start needs that tap as well.
+
+**When it fails.** The result is one write at the end. A run that stops halfway leaves none, and the cron tries again every 15 minutes until the day has one; a result after 5:30 still needs the tap. A day has one result: a second run can't turn a red morning green. Look for `truth_check` in Workers Logs, or `Cron truth check failed`.
+
+**What it costs.** Five D1 queries (six after 5:30), for ten in the whole 5 am cron with no trips due; the Free plan allows 50 a run. It runs after the cron's other parts, so if the plan's computing time cuts it off, no trip has lost its check. On our computer the run takes 110 to 430 ms of computing, about 40 of them to read the two feed files. The Free plan allows 10 ms a run, which no check that reads the forecast can meet, a saved trip's included; splitting the set over several runs would only read the files again each time. Look at the real figure in the Cloudflare dashboard.
+
 ## Observability
 
 **Workers Logs** (`"observability"` in `wrangler.jsonc`) keep each invocation's console output and outcome: 3 days and 200,000 log events a day on the Free plan, 7 days and 20 million a month on Paid. `head_sampling_rate` is the share of invocations logged, from 0 to 1; it is set to 1 (all). Lower it, for example to 0.1, if daily log volume approaches the allowance: map tiles make many `/feeds/` requests per visit. Every JSON error carries `request_id`, and every response has `X-Request-Id`, so a report can be matched to its log line.

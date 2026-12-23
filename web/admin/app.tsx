@@ -32,8 +32,9 @@ import {FLEET_COVERAGE_COPY} from './fleet-coverage-copy.ts';   // CF-35
 import {FleetCoverageView} from './fleet-coverage.tsx';
 import {FleetAisView} from './fleet-ais.tsx';
 import {FleetLabelsView, FleetTripView, LABELS_LABEL} from './fleet-trip.tsx';   // CF-48
-import {navOf, routeOf, shownRoute, visibleViews} from './route.ts';
-import type {AdminFlags, FleetDetail, FleetView, Route, RouteView} from './route.ts';
+import {SalesView, SALES_COPY} from './sales.tsx';   // K-06
+import {isSiteView, navOf, routeOf, shownRoute, visibleViews} from './route.ts';
+import type {AdminFlags, FleetDetail, FleetView, Route, RouteView, SiteView} from './route.ts';
 
 /** The fleet's routes: the nav (and title) label and the view; arg is the ?region= of a list view or a detail's id. */
 const FLEET_PAGES: Record<FleetView | FleetDetail, {label: string; render: (arg: string) => JSX.Element}> = {
@@ -48,8 +49,8 @@ const FLEET_PAGES: Record<FleetView | FleetDetail, {label: string; render: (arg:
   'fleet-trip': {label: LABELS_LABEL, render: id => <FleetTripView key={id} id={id} />},   // CF-48
 };
 const fleetPage = (view: RouteView) => (Object.hasOwn(FLEET_PAGES, view) ? FLEET_PAGES[view as FleetView | FleetDetail] : undefined);
-const labelOf = (view: AdminView | FleetView): string =>
-  fleetPage(view)?.label ?? COPY.views[view as AdminView];
+const labelOf = (view: AdminView | FleetView | SiteView): string =>
+  isSiteView(view) ? SALES_COPY.view : fleetPage(view)?.label ?? COPY.views[view as AdminView];
 const denied = (e: unknown): boolean => e instanceof ApiError && (e.status === 401 || e.status === 403);
 
 export const HEALTH_EVERY_MS = 60000;
@@ -85,7 +86,7 @@ export function App() {
   const flags: AdminFlags = {advisor: advisor === true, fleet: fleet === true};
   // Wait for the requested feature, not the unrelated one. A disabled route can fall back
   // to a confirmed feature, but a pending route must not mount its data-fetching view.
-  const requested = fleetPage(route.view) ? fleet : advisor;
+  const requested = isSiteView(route.view) ? advisor || fleet || (advisor === null || fleet === null ? null : false) : fleetPage(route.view) ? fleet : advisor;
   const shown = signedOut || requested === null ? null : shownRoute(route, flags);
   const noAccess = signedOut || (!advisor && !fleet && advisor !== null && fleet !== null);
   const view = shown?.view ?? route.view, nav = navOf(view);
@@ -107,6 +108,7 @@ export function App() {
         {noAccess ? <p class="admin-error" role="alert">{COPY.signedOut}</p>
           : !shown ? <p>{COPY.loading}</p>
           : page ? page.render(shown.arg)
+          : shown.view === 'sales' ? <SalesView />
           : shown.view === 'queue' ? <Queue />
           : shown.view === 'health' ? <HealthView health={health} failed={healthFailed} onRefresh={() => void refresh()} />
           : shown.view === 'skippers' ? <Skippers />

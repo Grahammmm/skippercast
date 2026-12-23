@@ -1,6 +1,6 @@
 // A simulated clock for saved trips: the real cron, queue consumer and trip check on a memory database, with a made-up forecast, made-up NWS
-// alerts, made-up Coast Guard reports, a made-up push service and made-up people. Nothing leaves the process. Used by tests/test_trip_clock.mjs
-// and tests/test_trip_clock_bar.mjs.
+// alerts, made-up Coast Guard reports, a made-up push service and made-up people. Nothing leaves the process. Used by tests/test_trip_clock.mjs,
+// tests/test_trip_clock_bar.mjs and tests/test_truth_check.mjs.
 import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {TRIP_QUEUES} from '../../scripts/wrangler_config.mjs';
@@ -41,22 +41,24 @@ export function clock(t, start) {
   // One batch at a time, whole, as D1 runs them.
   let last = Promise.resolve(), used = null;   // `used`: D1 queries of the Worker run that is going on
   const call = () => { if (used !== null && ++used > D1_QUERIES) throw Error('Too many API requests by single Worker invocation'); };
-  const invoke = async (what, run) => { used = 0; try { await run(); } finally { s.runs.push({what, queries: used}); used = null; } };
+  const invoke = async (what, run) => { used = 0; s.running = what; try { await run(); } finally { s.runs.push({what, queries: used}); used = s.running = null; } };
   const DB = {prepare(query) { let args = []; const statement = sql.prepare(query); return {query, bind(...a) { args = a; return this; }, runNow: () => ({meta: {changes: Number(statement.run(...args).changes)}}),
     async first() { call(); return statement.get(...args) ?? null; }, async all() { call(); return {results: statement.all(...args)}; }, async run() { call(); return this.runNow(); }}; },
   async batch(list) { call(); return last = last.catch(() => {}).then(() => { sql.exec('BEGIN'); try { const out = list.map(q => q.runNow()); sql.exec('COMMIT'); return out; } catch (e) { sql.exec('ROLLBACK'); throw e; } }); }};
   const s = {
     sql, now: start, pushes: [], nwsReads: [], barReads: 0,
+    /** The kind of Worker run going on. The cron's own zone reads, for the daily truth check, are in `truthReads`; `nwsReads` are the saved trips'. */ running: null, truthReads: [],
     /** Every Worker run with its D1 queries, every delivery of a queue message, and what the dead-letter queue got. */ runs: [], deliveries: [], dead: [],
     /** The bar report file: a text, null (not there), or an error to throw. Until a test sets it, "No Restrictions", new at every read. */ bar: undefined,
     /** The forecast is built every half hour until it stops; null: it can't be read at all. */ built: undefined, readable: true,
     /** How far ahead the models reach, hours, and how old their run is. */ reach: 120, runAge: 6,
     wind: () => 5, sea: () => 2,
+    /** A saved real forecast instead of the made-up one, published as if it had been built on time; and the daily feed, null when it is not there. */ saved: null, daily: {},
     /** Zone to its notices; a zone in `deaf` does not answer. */ alerts: {}, deaf: new Set(), pushStatus: 201,
   };
   const FEEDS = {async get(k) {
     const build = s.built ?? Math.floor(s.now / (30 * MINUTE)) * 30 * MINUTE, url = RAW + k;
-    const value = url === region.daily_feed ? {} : !s.readable ? null : url === region.intelligence_feed ? intelligence(build) : k === 'conditions/latest.json' ? {completed_at: new Date(build).toISOString()} : null;
+    const value = url === region.daily_feed ? s.daily : !s.readable ? null : url === region.intelligence_feed ? s.saved ? {...s.saved, completed_at: new Date(build).toISOString()} : intelligence(build) : k === 'conditions/latest.json' ? {completed_at: new Date(build).toISOString()} : null;
     return value && {json: async () => value};
   }};
   function intelligence(build) {
@@ -78,7 +80,7 @@ export function clock(t, start) {
     }
     if (!url.startsWith('https://api.weather.gov/alerts/active?zone=')) return new Response('{}', {status: 503});
     const zones = new URL(url).searchParams.get('zone').split(',');
-    s.nwsReads.push(...zones);
+    (s.running === 'cron' ? s.truthReads : s.nwsReads).push(...zones);
     if (zones.some(z => s.deaf.has(z))) return new Response('{}', {status: 503});
     return new Response(JSON.stringify({type: 'FeatureCollection', updated: new Date(s.now).toISOString(), features: zones.flatMap(z => s.alerts[z] ?? [])}),
       {headers: {'Content-Type': 'application/geo+json', Date: new Date(s.now).toUTCString()}});

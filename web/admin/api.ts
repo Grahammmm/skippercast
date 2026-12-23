@@ -238,6 +238,13 @@ export function fleetPath(path: string, query: Record<string, string | null | un
 }
 export const getFleet = <T>(path: string, query?: Record<string, string | null | undefined>): Promise<T> => call(fleetPath(path, query));
 export const postFleet = <T>(path: string, data: unknown): Promise<T> => postJson(fleetPath(path), data);
+// ---- K-06: the daily truth check and the sales stop (server/truth-check.ts) ----
+export interface SalesDay {day: string; finished_at: string | null; answered: number | null; total: number | null; green: boolean | null; share: string | null; message: string | null; opened_at: string | null;
+  misses: {point: string; day: string; species: string; reason: string}[]; summary: string[]; ages: Record<string, number | null> | null}
+export interface SalesReport {open: boolean; why: string | null; start: string | null; checked_at: string; days: SalesDay[]}
+export const getSales = (): Promise<SalesReport> => call('/api/admin/sales');
+export const startSales = (day: string): Promise<SalesReport> => postJson('/api/admin/sales/start', {day});
+
 /** Only the private, no-content capability response enables Fleet navigation. */
 export async function getFleetEnabled(): Promise<boolean> {
   const response = await fetch(fleetPath('capability'), {credentials: 'same-origin', redirect: 'error'});

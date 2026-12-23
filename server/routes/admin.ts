@@ -9,6 +9,8 @@
 //
 //   GET  /admin                     302 -> /admin.html (admins only)
 //   GET  /admin.html                the admin app shell (dist/admin.html, web/admin/app.tsx)
+//   GET  /api/admin/sales           the daily truth check and whether we may sell (truth-check.ts, K-06); open with the advisor or the fleet
+//   POST /api/admin/sales/start     {day}   Graham's tap: start sales again on that green day
 //   GET  /api/admin/reviews         ?status=open|approved|edited|rejected|all &kind= &cursor=   newest first, 50 a page
 //   POST /api/admin/reviews/:id     {decision: approve|edit|reject, patch?, note?, reply?}   admin/decisions.ts
 //   GET  /api/admin/media/:id       the photo's bytes from R2: thumb.jpg, public.jpg or the stripped original if upright (?v=original: the original)
@@ -90,6 +92,8 @@ import {coverageQuery, coverageReport} from '../fleet/admin/coverage.ts';
 import {healthQuery, aisHealth} from '../fleet/admin/ais-health.ts';
 // CF-48: trip labelling for the classifier's validation.
 import {listTrips, tripDetail, addLabel, deleteLabel, approveTrip} from '../fleet/admin/labels.ts';
+// K-06: the sales stop.
+import {salesReport, startSales} from '../truth-check.ts';
 import type {AppEnv} from '../env.ts';
 import type {ConsumerDeps} from '../advisor/types.ts';
 
@@ -148,6 +152,12 @@ export function adminRoutes(deps: AdminDeps = {}): Hono<AppEnv> {
   });
 
   admin.use('/api/admin/*', requireAdmin);
+  // ---- K-06: before the advisor's gate, so it answers whichever feature opened the admin ----
+  admin.get('/api/admin/sales', async c => json(await salesReport(c.env, (deps.now ?? Date.now)())));
+  admin.post('/api/admin/sales/start', async c => {
+    const {day} = await body(c.req.raw, 1024), at = (deps.now ?? Date.now)(), started = await startSales(c.env, day, c.var.owner, at);
+    return json(started ? await salesReport(c.env, at) : {error: 'That morning can\'t start sales now. Reload to see why.'}, started ? 200 : 409);
+  });
   // The Text Advisor's admin API stays dark while the advisor is off, even when
   // the fleet opened the admin (CF-01); /api/admin/fleet/* has its own gate (routes/fleet.ts).
   admin.use('/api/admin/*', async (c, next) => {

@@ -22,6 +22,7 @@ Retention here is what the code does today, not a promise. "No automatic age-bas
 | `catch_log` | The account's private effort log, with coordinates. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement: the owner deletes one entry, or account deletion removes all. | `server/routes/catch-log.ts` `DELETE /api/catch-log/:id`; `server/routes/account.ts` `DELETE /api/privacy` |
 | `saved_spots` | The account's private saved places, with coordinates. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement: the owner deletes one spot, or account deletion removes all. | `server/routes/spots.ts` `DELETE /api/spots/:id`; `server/routes/account.ts` `DELETE /api/privacy` |
 | `bar_reports` | The Coast Guard's public bar report: the newest one read, the restriction in force and when the file was last read. One row per bar. No user data. | Not an age limit: the row is overwritten on each read. After a restore the next read fills it; until then trips from Morro Bay are held. | `server/bar-report-read.ts` `refreshBarReport` |
+| `truth_checks` | The daily truth check, one row per Pacific day: how many made-up test trips were answered, which were not, and the admin who started sales. No user data. | No age limit. | `server/truth-check.ts`. After a restore the days since the export are missing, so sales stay stopped until a green morning and a new tap. |
 | `subscriptions` | Web push endpoints and keys. Private. | No age limit. Deleted when the owner turns alerts off, when a push endpoint answers 404 or 410 (expired), and by account deletion. | `server/routes/subscriptions.ts` `DELETE /api/subscription`; `server/trips.ts` `deliver`; `server/routes/account.ts` |
 | `alert_events` | Trip alert messages. Private. | Deleted 90 days after `created_at` by `prune`; deleted with their trip or the account. | `server/trips.ts` `prune`; `server/routes/trips.ts`; `server/routes/account.ts` |
 | `delivery_receipts` | Push delivery attempts per event and subscription. | Deleted with their events: `prune` selects receipts through events older than 90 days and has no age test of its own; also deleted with a trip or the account. | `server/trips.ts` `prune`; `server/routes/trips.ts`; `server/routes/account.ts` |
@@ -185,6 +186,7 @@ SELECT 'trips' AS table_name, COUNT(*) AS row_count FROM trips
 UNION ALL SELECT 'catch_log' AS table_name, COUNT(*) AS row_count FROM catch_log
 UNION ALL SELECT 'saved_spots' AS table_name, COUNT(*) AS row_count FROM saved_spots
 UNION ALL SELECT 'bar_reports' AS table_name, COUNT(*) AS row_count FROM bar_reports
+UNION ALL SELECT 'truth_checks' AS table_name, COUNT(*) AS row_count FROM truth_checks
 UNION ALL SELECT 'subscriptions' AS table_name, COUNT(*) AS row_count FROM subscriptions
 UNION ALL SELECT 'alert_events' AS table_name, COUNT(*) AS row_count FROM alert_events
 UNION ALL SELECT 'delivery_receipts' AS table_name, COUNT(*) AS row_count FROM delivery_receipts
@@ -300,6 +302,7 @@ DROP TABLE IF EXISTS trips;
 DROP TABLE IF EXISTS catch_log;
 DROP TABLE IF EXISTS saved_spots;
 DROP TABLE IF EXISTS bar_reports;
+DROP TABLE IF EXISTS truth_checks;
 DROP TABLE IF EXISTS passkeys;
 DROP TABLE IF EXISTS sessions;
 DROP TABLE IF EXISTS auth_challenges;

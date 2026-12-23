@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const {routeOf, navOf, visibleViews, shownRoute, VIEWS, FLEET_VIEWS} = await import('../web/admin/route.ts');
+const {routeOf, navOf, visibleViews, shownRoute, VIEWS, FLEET_VIEWS, SITE_VIEWS} = await import('../web/admin/route.ts');
 const ID = 'a'.repeat(32);
 
 test('routeOf: fleet views with a valid region, vessel details by 32-hex id, anything else the queue', () => {
@@ -21,8 +21,9 @@ test('navOf marks a contact as Skippers and a vessel as Vessels', () => {
 });
 
 test('visibleViews and shownRoute hide the fleet while its flag is off', () => {
-  assert.deepEqual(visibleViews({advisor: true, fleet: false}), VIEWS);
-  assert.deepEqual(visibleViews({advisor: false, fleet: true}), FLEET_VIEWS);
+  assert.deepEqual(visibleViews({advisor: true, fleet: false}), [...VIEWS, ...SITE_VIEWS]);
+  assert.deepEqual(visibleViews({advisor: false, fleet: true}), [...FLEET_VIEWS, ...SITE_VIEWS]);
+  for (const flags of [{advisor: true, fleet: false}, {advisor: false, fleet: true}]) assert.deepEqual(shownRoute(routeOf('#sales'), flags), {view: 'sales', arg: ''});
   assert.deepEqual(visibleViews({advisor: false, fleet: false}), []);
   assert.deepEqual(shownRoute(routeOf(`#fleet-vessel/${ID}`), {advisor: true, fleet: false}), {view: 'queue', arg: ''});
   assert.deepEqual(shownRoute(routeOf('#health'), {advisor: false, fleet: true}), {view: 'fleet-review', arg: ''});

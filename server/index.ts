@@ -5,6 +5,7 @@ import {watchdog, liveFeed, startHourlyCheck} from './watchdog.ts';
 import {scheduleTripChecks, consumeTripChecks, consumeDeadLetters, TRIP_DLQ} from './trip-queue.ts';
 import type {TripCheckMessage} from './trip-queue.ts';
 import {scheduledPrune} from './trips.ts';
+import {truthCheck} from './truth-check.ts';
 import {recordCron, recordQueueBatch} from './analytics.ts';
 import {consumeAdvisor, consumeAdvisorDeadLetters, ADVISOR_QUEUE_NAME, ADVISOR_DLQ_NAME} from './advisor/consumer.ts';
 import {advisorCron} from './advisor/cron.ts';
@@ -21,7 +22,7 @@ export {app};
 
 // Cron (every 15 minutes): restart a stalled live refresh, start the hourly feed check, apply retention and,
 // when the trip queue is bound, queue the trip checks of this quarter hour,
-// and run the Text Advisor's hooks (a no-op unless TEXT_ADVISOR_ENABLED).
+// and run the Text Advisor's hooks (a no-op unless TEXT_ADVISOR_ENABLED). From 5 am Pacific, once a day, the truth check (server/truth-check.ts).
 // One `cron` analytics point per run records what each part did.
 async function scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
   useBucket(env);
@@ -40,8 +41,11 @@ async function scheduled(controller: ScheduledController, env: Env, ctx: Executi
       throw Error('cron run failed');
     }
   });
-  ctx.waitUntil(run.catch(() => {}));
-  await run;   // a failed part fails the invocation, so Cloudflare's cron-failure alerts see it
+  // After the others: the bar report is fresh then, and a run that is cut off has cost nobody's trip its check.
+  const truth = run.catch(() => {}).then(() => truthCheck(env)).catch(error => { failed('truth check')(error); throw error; });
+  const parts = Promise.allSettled([run, truth]);
+  ctx.waitUntil(parts);
+  for (const part of await parts) if (part.status === 'rejected') throw part.reason;   // a failed part fails the invocation, so Cloudflare's cron-failure alerts see it
 }
 
 // Queue consumer (only when ENABLE_QUEUES / ENABLE_ADVISOR added the bindings):

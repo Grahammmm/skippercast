@@ -89,6 +89,13 @@ export const jobState=sqliteTable('job_state',{
   key:text('key').primaryKey(),value:text('value').notNull(),updatedAt:text('updated_at').notNull(),
 });
 
+// The daily truth check (server/truth-check.ts), one row per Pacific day. No finished_at: 5:30 am passed without a result. Counts, the
+// unanswered test trips and the ages are of made-up trips and of our own jobs; no user data but opened_by, the admin whose tap started sales.
+export const truthChecks=sqliteTable('truth_checks',{
+  day:text('day').primaryKey(),finishedAt:text('finished_at'),answered:integer('answered'),total:integer('total'),green:integer('green'),
+  misses:text('misses'),ages:text('ages'),message:text('message'),openedAt:text('opened_at'),openedBy:text('opened_by'),
+});
+
 // Text Advisor core (docs/plans/text-advisor/02-data-model.md, migration 0006).
 // No phone number is stored in clear: phone_hash is HMAC-SHA256 under a key
 // derived from ADVISOR_PHONE_KEY (lookup), phone_enc is AES-GCM (sending only);

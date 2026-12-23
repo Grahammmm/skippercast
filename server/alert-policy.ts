@@ -18,8 +18,15 @@ export interface Assessment {status: string; legal: string; values: Values; chop
   /** Trips from Morro Bay only: what the Coast Guard last said of the entrance, and our estimate. The alert text says what holds the trip. */ entrance?: EntranceLine & {estimate: EntranceEstimate};
   /** Names of the NWS notices on the trip (server/trips.ts). */ warnings?: string[]}
 export const finite=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n);
-export function dateInZone(epoch:number,zone:string):string{return new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(epoch));}
-const localHour=(t:number,zone:string)=>Number(new Intl.DateTimeFormat('en-US',{timeZone:zone,hour:'2-digit',hourCycle:'h23'}).format(new Date(t*1000)));
+// A formatter costs far more to make than to use, and one check asks for hundreds of hours: one of each per zone.
+const formatters=new Map<string,{day:Intl.DateTimeFormat;hour:Intl.DateTimeFormat}>();
+function formatter(zone:string){
+  let f=formatters.get(zone);
+  if(!f)formatters.set(zone,f={day:new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}),hour:new Intl.DateTimeFormat('en-US',{timeZone:zone,hour:'2-digit',hourCycle:'h23'})});
+  return f;
+}
+export function dateInZone(epoch:number,zone:string):string{return formatter(zone).day.format(new Date(epoch));}
+const localHour=(t:number,zone:string)=>Number(formatter(zone).hour.format(new Date(t*1000)));
 const hourWords=(h:number)=>h===0?'midnight':h===12?'noon':h<12?h+' am':(h-12)+' pm';
 /** Unix seconds of every real whole UTC hour on `date` (local) with local hour in [start,end]: 01:00 twice on fall-back day, no 02:00 on spring-forward day. */
 export function windowInstants(date:string,zone:string,start:number,end:number,from=-Infinity):number[]{
@@ -115,7 +122,7 @@ export const MORRO_BAY_RAMP_POINT='central';
 /** A trip with no launch saved counts as one from Morro Bay, unless its water is Avila. */
 const fromMorroBay=(trip:AlertTrip,region:Region):boolean=>region.id==='morro-bay'&&(trip.launch_point?!PORT_SAN_LUIS.includes(trip.launch_point):trip.point!=='avila');
 /** The season and its rule pages. Said in their own line; nothing here changes what the forecast says. */
-function tripRules(trip:AlertTrip,region:Region,rules:ExternalJSON,times:number[],now:number):{legal:string;rules:string[]}{
+export function tripRules(trip:AlertTrip,region:Region,rules:ExternalJSON,times:number[],now:number):{legal:string;rules:string[]}{
   const notes:string[]=[];
   let legal='reviewed season';
   for(const id of trip.species==='reef'?['lingcod','rockfish']:[trip.species]){

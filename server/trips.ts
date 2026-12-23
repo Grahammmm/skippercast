@@ -277,7 +277,7 @@ export function missedFinal(trip:SlotTrip,today:string,zone:string,finalStatus:s
 }
 
 /** A published feed, read once per check run; null when it can't be read. */
-function publicFeed(feeds:FeedCache,url:string):Promise<ExternalJSON>{
+export function publicFeed(feeds:FeedCache,url:string):Promise<ExternalJSON>{
   if(!feeds.has(url))feeds.set(url,readFeed(url).catch(()=>null));
   return feeds.get(url)!;
 }
@@ -285,6 +285,10 @@ function publicFeed(feeds:FeedCache,url:string):Promise<ExternalJSON>{
 function barState(env:Env,feeds:FeedCache):Promise<BarState|null>{
   if(!feeds.has('bar'))feeds.set('bar',storedBarState(env));
   return feeds.get('bar')!;
+}
+/** What a check reads besides the trip: the forecast, the daily feed with the season rules, the alerts of its zones and the bar report. The order is that of assess(). */
+export function tripInputs(env:Env,trip:Pick<TripRow,'point'|'travel_mode'>,region:Region,now:number,feeds:FeedCache):Promise<[ExternalJSON,ExternalJSON,ZoneReading,BarState|null]>{
+  return Promise.all([publicFeed(feeds,region.intelligence_feed),publicFeed(feeds,region.daily_feed),tripZones(env,region,region.forecast_points.find(p=>p.id===trip.point),trip.travel_mode,now,feeds),region.id==='morro-bay'?barState(env,feeds):null]);
 }
 /** Launch and end, epoch ms: to the minute where the plan has one, else the first and last hour saved. Null: the date has no such hour. */
 export function tripSpan(trip:TripRow,zone:string):{launch:number;end:number}|null{
@@ -297,7 +301,7 @@ export function tripSpan(trip:TripRow,zone:string):{launch:number;end:number}|nu
 type Checked=Assessment&{unsent?:boolean};
 const ADVISED='Applicable marine advisory',RESTRICTED='Coast Guard entrance restriction';
 /** A warning that is known is said also when a zone could not be read or the forecast is missing. `previous` is what was last sent. */
-function assess(trip:TripRow&{from?:number},region:Region,intel:ExternalJSON,daily:ExternalJSON,zones:ZoneReading,bar:BarState|null,previous:Checked|null,now:number):Checked{
+export function assess(trip:TripRow&{from?:number},region:Region,intel:ExternalJSON,daily:ExternalJSON,zones:ZoneReading,bar:BarState|null,previous:Checked|null,now:number):Checked{
   const checked:Checked=assessTrip(trip,region,intel,daily?.regulations,zones.unread?null:zones.alerts,now,daily,bar),{entrance}=checked;
   // A restriction for this boat counts as an NWS warning does. Reports that can't be read lift nothing: a trip they hold keeps the one it was told of.
   if(entrance?.blocks&&(entrance.kind==='restricted'||previous?.issues?.includes(RESTRICTED))){
@@ -374,11 +378,11 @@ export async function checkTrip(env:Env,trip:TripRow,now:number,feeds:FeedCache)
   const said=Boolean(trip.final_delivered_at)||Boolean(await db(env).prepare("SELECT 1 AS x FROM alert_events WHERE id IN (?,?) AND (status IN ('in-app','delivered','read') OR kind='missed-final' AND status='held')").bind(finalId,await hash(trip.id+':missed-final')).first());
   missed=missed&&!said;
   const out=now>=span.launch,final=!said&&trip.date===tomorrow&&hour>=18;
-  const [intel,daily,zones,bar]=await Promise.all([publicFeed(feeds,region.intelligence_feed),publicFeed(feeds,region.daily_feed),tripZones(env,region,region.forecast_points.find(p=>p.id===trip.point),trip.travel_mode,now,feeds),region.id==='morro-bay'?barState(env,feeds):null]);
+  const inputs=await tripInputs(env,trip,region,now,feeds);
   let previous:Checked|null=null;try{previous=JSON.parse(trip.last_assessment as string);}catch{}
   // The report that the day-before message was missed did not get out either: they have heard nothing, so the next check tells them everything.
   if(said&&previous?.unsent)previous=null;
-  const assessment=assess(out?hoursAhead(trip,region.timezone,now):trip,region,intel,daily,zones,bar,previous,now);
+  const assessment=assess(out?hoursAhead(trip,region.timezone,now):trip,region,...inputs,previous,now);
   const kind=news(previous,assessment,{final,missed,said,out});if(!kind)return {outcome:'unchanged',created:false};
   const material={status:assessment.status,issues:assessment.issues,values:Object.fromEntries(Object.entries(assessment.values).map(([k,v])=>[k,v===null?null:Math.round(v*10)/10])),...(assessment.hazards?.length?{hazards:assessment.hazards}:{}),...(assessment.rules?.length?{rules:assessment.rules}:{}),...(assessment.warnings?{warnings:assessment.warnings}:{})};
   const id=await hash(trip.id+':'+(missed?'missed-final':final?'final':kind+':'+(previous?.checked_at||'first')+':'+JSON.stringify(material)));

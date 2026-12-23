@@ -1,0 +1,1 @@
+- Internal: every morning at 5 the site asks its own trip check about a fixed set of made-up trips, and keeps how many it could answer. Nothing people see changes.

@@ -190,6 +190,13 @@
       "when": 1797980324697,
       "tag": "0026_trip_travel_mode",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "6",
+      "when": 1797985657678,
+      "tag": "0027_truth_checks",
+      "breakpoints": true
     }
   ]
 }
