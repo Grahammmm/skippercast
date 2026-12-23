@@ -612,6 +612,18 @@ def test_third_review_2_one_check_for_json_csv_and_sqlite_before_a_record_goes(b
         assert table[0][0].startswith("[erased boat] ") and table[0][1:3] == (None, kept["note"]) and B["name"] in sheet[1]
 
 
+def test_third_review_2_a_radio_number_that_passed_to_another_boat_does_not_take_its_row(box):
+    row = {"vessel_id": B["id"], "name": B["name"], "uscg_doc": B["doc"], "mmsi": str(A["mmsi"]), "note": "bought the radio"}
+    folder, worker = box / "CA" / "inputs", Unsigned(stores=["box-registry"])
+    write_json(folder / "rows.json", [row, {"vessel_id": A["id"], "mmsi": str(A["mmsi"])}])
+    (folder / "rows.csv").write_text(",".join(row) + "\n" + ",".join(row.values()) + "\n", encoding="utf-8")
+    for _ in range(2):
+        done = erase.run("CA", worker, settle=0)["stores"]["box-registry"]
+        assert json.loads((folder / "rows.json").read_text()) == [{**row, "mmsi": None}]
+        assert (folder / "rows.csv").read_text().splitlines()[1] == ",".join({**row, "mmsi": ""}.values())
+        assert (done["remaining"], done["undecided"]) == (0, 2) and by_hand(box) == {("box-registry", "rows.json"): 1, ("box-registry", "rows.csv"): 1}
+
+
 def test_third_review_2_rows_that_go_by_a_radio_number_or_a_trip_are_asked_the_same(box):
     ais = box / "CA" / "ais"
     state = State(ais / "state.sqlite")

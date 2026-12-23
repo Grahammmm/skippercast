@@ -151,8 +151,9 @@ function finder(words: readonly string[], longer: readonly string[]): {has: (tex
   const one = every.filter(w => /^\p{L}+$/u.test(w) && !every.some(o => o !== w && normal('name', o) === normal('name', w))), clean = every.filter(w => !one.includes(w));
   const keep = [...new Set(longer.map(w => w.trim().toLowerCase()))].filter(w => every.some(c => w !== c && w.includes(c)) && !every.includes(w)).sort((a, b) => b.length - a.length);
   const any = (ws: readonly string[]): string => `(?:${ws.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, L = '(?<![\\p{L}\\p{N}])', R = '(?![\\p{L}\\p{N}])';
-  const its = [...(clean.length ? [L + any(clean) + R] : []), ...(one.length ? [`(?<=${L}(?:aboard|boat|captain|capt|vessel|[fm]/?v)(?:\\s+the)?\\s+)${any(one)}${R}`, `(?<=^[ \\t]*)${any(one)}(?=[ \\t]*$)`] : [])];
-  const find = new RegExp([...(keep.length ? [L + any(keep) + R] : []), ...its].join('|') || '(?!)', 'gimu'), lone = one.length ? new RegExp(L + any(one) + R, 'giu') : null;
+  const both = [...keep, ...clean].sort((a, b) => b.length - a.length);   // the longest first, whosever it is
+  const its = [...(both.length ? [L + any(both) + R] : []), ...(one.length ? [`(?<=${L}(?:aboard|boat|captain|capt|vessel|[fm]/?v)(?:\\s+the)?\\s+)${any(one)}${R}`, `(?<=^[ \\t]*)${any(one)}(?=[ \\t]*$)`] : [])];
+  const find = new RegExp(its.join('|') || '(?!)', 'gimu'), lone = one.length ? new RegExp(L + any(one) + R, 'giu') : null;
   const hits = (text: string): string[] => (text.match(find) ?? []).filter(m => !keep.includes(m.toLowerCase()));
   const without = (text: string): string => text.replace(find, m => keep.includes(m.toLowerCase()) ? m : GONE);
   return {has: text => hits(text).length > 0, without, unsure: text => {
@@ -340,7 +341,7 @@ async function build(db: D1Database, who: Identity, list: DoNotCollect): Promise
   const people = B.length ? await all<{c: string}>(db, `SELECT owner_contact_id AS c FROM advisor_boats WHERE ${IN('id', B).sql} AND owner_contact_id IS NOT NULL UNION SELECT contact_id FROM advisor_crew WHERE ${ofBoat.sql}
     UNION SELECT id FROM advisor_contacts WHERE ${ofBoat.sql}`, J(B), ...ofBoat.args, ...ofBoat.args) : [];
   const held = (await all(db, `SELECT 1 AS x FROM fleet_legal_holds WHERE ${vessel().sql} AND released_at IS NULL`, J(V))).length > 0 || others.some(v => v.held && v.operator_id && O.includes(v.operator_id));
-  return {who, holds, boats, lone: lone.length > 0, keys, steps, held, photos: {keys: media.map(m => m.r2_key).filter(Boolean), prefixes: [...media.map(m => `advisor/derived/${m.id}/`), ...posts.map(p => `advisor/posts/${p.id}/`), ...people.map(p => `advisor/exports/${p.c}/`)]}, posts: posts.flatMap(p => [p.ig_media_id, p.fb_post_id, p.fb_story_id]).filter((p): p is string => !!p), naming: posts.map(p => p.id), saying, radios, unsure: unsure.sort().slice(0, 200),
+  return {who, holds, boats, lone: lone.length > 0, keys, steps, held, photos: {keys: media.map(m => m.r2_key).filter(Boolean), prefixes: [...media.map(m => `advisor/derived/${m.id}/`), ...posts.map(p => `advisor/posts/${p.id}/`), ...people.map(p => `advisor/exports/${p.c}/`)]}, posts: posts.flatMap(p => [p.ig_media_id, p.fb_post_id, p.fb_story_id]).filter((p): p is string => !!p), naming: posts.map(p => p.id), saying: [...saying, ...unsure.filter(u => u.startsWith('advisor_posts ')).map(u => u.slice('advisor_posts '.length))], radios, unsure: unsure.sort(),
     lookAlikes: [...unlinked.filter(b => norms.has(normal('name', b.name))), ...others.filter(v => sameName.has(v.id) || (v.mmsi && M.includes(v.mmsi)) || (v.call_sign && boats.some(b => b.call_sign === v.call_sign))).map(({id: other, name, region}) => ({id: other, name, region}))]};
 }
 
@@ -348,7 +349,9 @@ const HELD = 'This boat, or another boat of its operator, is under a legal deman
 
 const due = (store: string, at: number): string => new Date(at + OUTSIDE[store]!.hours * HOUR).toISOString();
 const change = ({table, set}: Step): string => set ? `UPDATE ${table} SET ${set}` : `DELETE FROM ${table}`;
-const storageJobs = (p: Plan): Record<string, unknown> => ({...(p.photos.prefixes.length ? {photos: p.photos} : {}), ...(p.posts.length ? {'social-posts': {posts: p.posts}} : {}), ...(p.radios.length ? {'unmatched-radios': {radios: p.radios}} : {}), ...(p.unsure.length ? {'unsure-texts': {texts: p.unsure}} : {})});
+/** So many as a person can go through from one line; it says when there are more. */
+const some = (texts: readonly string[]): string[] => texts.length > 200 ? [...texts.slice(0, 200), `and ${texts.length - 200} more`] : [...texts];
+const storageJobs = (p: Plan): Record<string, unknown> => ({...(p.photos.prefixes.length ? {photos: p.photos} : {}), ...(p.posts.length ? {'social-posts': {posts: p.posts}} : {}), ...(p.radios.length ? {'unmatched-radios': {radios: p.radios}} : {}), ...(p.unsure.length ? {'unsure-texts': {texts: some(p.unsure)}} : {})});
 /** The open jobs 'hidden-boat' of these boats (one JSON list of ids). */
 const HIDDEN = "store='hidden-boat' AND done_at IS NULL AND EXISTS (SELECT 1 FROM json_each(detail_json,'$.boats') b WHERE b.value IN (SELECT value FROM json_each(?)))";
 /** How many records under a legal demand hold the boat. */
@@ -675,8 +678,8 @@ async function strayNames(db: D1Database, list: DoNotCollect, now: string, hidde
     removed = left.removed;
     for (const [store, n] of [['held-records', left.held], ['edited-texts', left.edited]] as const) if (n && !said(store)) await db.batch([line, openJob(db, id, store, who, now)]);
   }
-  const ask = J({texts: [...unsure].sort().slice(0, 200)});
-  if (restored && unsure.size && !open.some(j => j.store === 'unsure-texts' && j.detail_json === ask)) await db.batch([line, openJob(db, id, 'unsure-texts', JSON.parse(ask), now)]);
+  const asked = new Set(open.filter(j => j.store === 'unsure-texts').flatMap(j => (JSON.parse(j.detail_json!) as {texts: string[]}).texts)), ask = [...unsure].filter(u => !asked.has(u)).sort();
+  if (restored && ask.length) await db.batch([line, openJob(db, id, 'unsure-texts', {texts: some(ask)}, now)]);
   return removed;
 }
 

@@ -602,7 +602,9 @@ test('third review, 3: while a restored boat is hidden the publishing cron refus
   // Boat B is under a demand. Six posts of its own name boat A, more than one cron publishes: one in a run already (no other check sees it), one only in its picture's text.
   const post = (id, more) => insert(sql, 'advisor_posts', {id, kind: 'photo', region: 'morro-bay', boat_id: B.boat, media_json: '["media-b"]', caption: `Beside ${A.name}`, targets_json: '["facebook"]', status: 'publishing', scheduled_for: long, created_by: 'x', created_at: T0, updated_at: T0, ...more});
   for (let i = 0; i < 6; i++) post('held-' + i, i === 1 ? {status: 'approved'} : i === 2 ? {caption: 'A calm day', kind: 'daily'} : i === 3 ? {caption: 'A calm day', media_json: '["media-b","media-a"]'} : {});
-  insert(sql, 'job_state', {key: 'advisor.graphic.held-2', value: JSON.stringify({status: 'done', lines: [`${A.name}: 12 lingcod`]}), updated_at: T0});
+  for (const [id, lines] of [['held-2', [`${A.name}: 12 lingcod`]], ['other', ['12 lingcod']]]) {
+    insert(sql, 'job_state', {key: 'advisor.graphic.' + id, value: JSON.stringify({status: 'done', lines, keys: {public: `advisor/posts/${id}/daily.jpg`}}), updated_at: T0}); bucket.store.set(`advisor/posts/${id}/daily.jpg`, 'x');
+  }
   post('other', {caption: `A calm day aboard ${B.name}`, scheduled_for: '2026-10-02T00:00:00.000Z'});
   await legalDemand(db, B.id, {reason: 'Letter'}, ADMIN, NOW);
   const before = Object.fromEntries([0, 1, 2, 3, 4, 5].map(i => ['held-' + i, row('held-' + i)])), site = social(env(db, bucket), t);
@@ -613,7 +615,7 @@ test('third review, 3: while a restored boat is hidden the publishing cron refus
   assert.deepEqual((await barredPosts(db)).filter(p => p.startsWith('held')).sort(), Object.keys(before)); assert.ok(!(await barredPosts(db)).includes('other'));
   const [line] = (await listErasures(db, NOW)).erasures, store = line.stores.find(s => s.store === 'hidden-boat');
   assert.deepEqual([...store.posts].sort(), Object.keys(before)); assert.match(storeState(store, at => at), /^waits for the lawyer.*Posts that name it are not published \(held-/);
-  assert.equal((await call(site.env, 'GET', '/media/post/held-2/daily.jpg')).status, 404);
+  assert.deepEqual([(await call(site.env, 'GET', '/media/post/other/daily.jpg')).status, (await call(site.env, 'GET', '/media/post/held-2/daily.jpg')).status], [200, 404], 'nor is its picture');
   const now = await call(site.env, 'POST', '/api/admin/posts/held-1/publish', {}); assert.equal(now.status, 409, JSON.stringify(now.body)); assert.deepEqual(row('held-1'), before['held-1'], 'nor does "post now" touch it');
   await cron(); assert.equal(site.out.length, 1); assert.equal(new Set((await listErasures(db, NOW)).erasures[0].stores[0].posts).size, 6);
 
@@ -679,6 +681,22 @@ test('third review, 4: after a restore a name inside the text of another boat is
   assert.deepEqual(heard(fish), after); assert.deepEqual(gone.value.stores.find(s => s.store === 'unsure-texts').texts, ['advisor_messages f1', 'advisor_messages f3'], 'without any capital the case says nothing');
   const pond = back(); talk(pond); pond.review('r-fish', SAY.f3); pond.review('r-name', 'Went aboard the Halibut'); assert.equal(await restoredGuard(env(pond.db, own), page), null);
   assert.deepEqual(heard(pond), after, 'a name found in a review is cleared in the chats too'); assert.deepEqual([note(pond, 'r-fish'), note(pond, 'r-name')], [SAY.f3, 'Went aboard the [erased boat]']); assert.deepEqual(await lines(pond.db), [['unsure-texts', 'person']]);
+
+  // While that boat is only hidden, a post with the word in doubt does not go out either.
+  const school = setup(); school.sql.prepare("UPDATE fleet_vessels SET name='Halibut',slug='halibut',name_norm='HALIBUT' WHERE id=?").run(A.id); school.sql.prepare("UPDATE advisor_boats SET name='Halibut',slug='halibut' WHERE id=?").run(A.boat);
+  for (const [id, caption] of [['p-doubt', 'Halibut did well'], ['p-fish', 'We caught halibut']]) insert(school.sql, 'advisor_posts', {id, kind: 'daily', region: 'morro-bay', boat_id: null, media_json: '[]', caption, targets_json: '[]', status: 'approved', created_by: 'x', created_at: T0, updated_at: T0});
+  insert(school.sql, 'fleet_erasures', {id: 'e', requested_at: T0, requested_by: 'restore-check'}); insert(school.sql, 'fleet_erasure_jobs', {erasure_id: 'e', store: 'hidden-boat', due_at: T0, detail_json: JSON.stringify({boats: [A.id]})});
+  const barred = await barredPosts(school.db); assert.deepEqual([barred.includes('p-doubt'), barred.includes('p-fish')], [true, false]);
+  // More doubts than a line holds are counted, and a restore that finds the boat's row and the same doubt again asks once.
+  const many = setup({both: false}); many.sql.prepare("UPDATE fleet_vessels SET name='Halibut',slug='halibut',name_norm='HALIBUT'").run(); many.sql.exec("UPDATE advisor_boats SET name='Halibut',slug='halibut'");
+  for (let i = 0; i < 205; i++) insert(many.sql, 'fleet_outreach', {id: 'note-' + i, operator_id: 'operator-example-0002', kind: 'note', body: `Halibut is slow, day ${i}`, created_by: ADMIN, created_at: T0});
+  const kept = join(mkdtempSync(join(tmpdir(), 'erase-')), 'before.sqlite'), store = fakeBucket([]); many.sql.exec(`VACUUM INTO '${kept}'`);
+  assert.equal((await erase(env(many.db, store), FISH)).value.stores.find(s => s.store === 'unsure-texts').texts.at(-1), 'and 5 more');
+  many.sql.exec(`ATTACH '${kept}' AS old`); for (const t of tables(many.sql)) { many.sql.exec(`DELETE FROM main.${t}`); many.sql.exec(`INSERT INTO main.${t} SELECT * FROM old.${t}`); } many.sql.exec("DELETE FROM fleet_outreach WHERE id NOT IN ('note-1','note-2')"); many.sql.exec('DETACH old');
+  assert.equal(await restoredGuard(env(many.db, store), page), null); assert.equal((await lines(many.db)).filter(([s]) => s === 'unsure-texts').length, 1);
+  // The longest name first, whosever it is.
+  const long = setup(), LONG = {...A, name: 'Sea Example II Long'}; long.sql.prepare('UPDATE fleet_vessels SET name=? WHERE id=?').run(LONG.name, A.id); long.sql.prepare("UPDATE advisor_messages SET body=? WHERE id='message-1'").run(`${LONG.name} and ${B.name}`);
+  await erase(env(long.db, long.bucket), LONG); assert.equal(long.sql.prepare("SELECT body FROM advisor_messages WHERE id='message-1'").get().body, `[erased boat] and ${B.name}`);
 
   // A boat that is only hidden: its own rows and what others say about it stay until it can be erased.
   const hidden = setup(), h = env(hidden.db, bucket); await legalDemand(hidden.db, B.id, {reason: 'Letter'}, ADMIN, NOW);
