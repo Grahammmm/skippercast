@@ -323,6 +323,22 @@ test('a message about missing chop that may have got out is tried again, not sen
   gone = [9, 10]; await s.run(s.now + 2 * TICK); assert.equal(s.said('alice').length, 2);
 });
 
+test('chop that goes over the limit while an older message about missing chop is still open is told by itself', async t => {
+  for (const [name, chop, own] of [['over the limit', 1.6, true], ['half a foot more, still inside', .95 + .1, true], ['about the same', .7, false]]) await t.test(name, async t => {
+    const s = clock(t, at('2027-02-10T18:00:00-08:00')); s.wind = () => 25; s.trip('alice', '2027-02-12', 7, 13, {boat_sea: 1.2}); await s.tick();
+    let now = .5, gone = []; const get = s.env.FEEDS.get;
+    s.env.FEEDS.get = async k => { const file = await get.call(s.env.FEEDS, k); return file && {json: async () => { const v = structuredClone(await file.json());
+      for (const m of Object.values(v?.forecast?.models ?? {})) for (const {hourly: h} of m.data) h.wind_wave_height = h.time.map(e => gone.includes(new Date(e * 1000 - 8 * HOUR).getUTCHours()) ? null : now);
+      return v; }}; };
+    s.pushStatus = 503; gone = [9]; await s.run(s.now + 2 * TICK);
+    assert.deepEqual(s.said('alice').map(e => [e.kind, e.status]), [['initial', 'delivered'], ['update', 'pending']]);
+    s.pushStatus = 201; now = chop; await s.run(s.now + 4 * TICK);
+    const said = s.said('alice'); assert.equal(said.length, own ? 3 : 2);
+    assert.equal(said.at(-1).status, 'delivered'); assert.ok(said.at(-1).message.includes(`chop ${(own ? chop : .5).toFixed(1)} ft`), said.at(-1).message);
+    await s.run(s.now + 4 * TICK); assert.equal(s.said('alice').length, said.length, 'and once');
+  });
+});
+
 test('a missed report that is read in the app is told: the next check does not start again', async t => {
   const day = '2027-02-11', s = clock(t, at('2027-02-10T17:30:00-08:00')); s.trip('alice', day, 7, 15, {created_at: '2027-02-09T18:00:00.000Z'});
   await s.tick(); s.alerts[MARINE] = [notice('Gale Warning', MARINE, at(day + 'T05:00:00-08:00'), at(day + 'T20:00:00-08:00'))]; s.pushStatus = 500;

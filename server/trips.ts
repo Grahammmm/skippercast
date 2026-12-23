@@ -397,8 +397,11 @@ async function checkNow(env:Env,trip:TripRow,now:number,feeds:FeedCache):Promise
   const assessment=assess(out?hoursAhead(trip,region.timezone,now):trip,region,intel,daily,zones,bar,previous,now);
   const kind=news(previous,assessment,{final,missed,said,out});if(!kind)return {outcome:'unchanged',created:false};
   // Chop for some hours or for none is one and the same gap: a message about it that may have got out is tried again, not sent anew.
-  const whole=everyChop(assessment),open=[...openPoints(assessment).filter(point=>point!==CHOP_GAPS),...whole?[]:[CHOP_GAPS]];
-  const material={status:assessment.status,issues:assessment.issues,values:Object.fromEntries(Object.entries(assessment.values).map(([k,v])=>[k,v===null||k==='chop'&&!whole?null:Math.round(v*10)/10])),...(assessment.hazards?.length?{hazards:assessment.hazards}:{}),...(assessment.rules?.length?{rules:assessment.rules}:{}),...(assessment.warnings?{warnings:assessment.warnings}:{}),...(open.length?{open}:{})};
+  // A number that is news by itself (over the limit, or half a foot from the last one said) still makes its own.
+  const chop=assessment.values.chop,was=previous?.values?.chop,whole=everyChop(assessment);
+  const told=whole||finite(chop)&&(finite(assessment.chop_limit)&&chop>assessment.chop_limit||finite(was)&&Math.abs(chop-was)>=.5);
+  const open=[...openPoints(assessment).filter(point=>point!==CHOP_GAPS),...whole?[]:[CHOP_GAPS]];
+  const material={status:assessment.status,issues:assessment.issues,values:Object.fromEntries(Object.entries(assessment.values).map(([k,v])=>[k,v===null||k==='chop'&&!told?null:Math.round(v*10)/10])),...(assessment.hazards?.length?{hazards:assessment.hazards}:{}),...(assessment.rules?.length?{rules:assessment.rules}:{}),...(assessment.warnings?{warnings:assessment.warnings}:{}),...(open.length?{open}:{})};
   const id=await hash(trip.id+':'+(missed?'missed-final':final?'final':kind+':'+(previous?.checked_at||'first')+':'+JSON.stringify(material)));
   const message=alertMessage(trip,region,assessment,kind);
   const values=[id,trip.id,trip.owner,kind,message,new Date(now).toISOString()],words=JSON.stringify(assessment);
