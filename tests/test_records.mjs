@@ -415,6 +415,15 @@ test('the trip page quotes an attempt that arrived late, unless a newer message 
   });
 });
 
+test('the trip page says when the try that arrived went out, not when its message was made', async t => {
+  const {pageData} = await import('../server/trip-page.ts'), {regionById} = await import('../server/config.ts');
+  const s = world(t), p = s.person('pat'); await p.save(); s.phone('pat'); s.wind = () => 20; await s.tick(s.now + QUARTER);
+  s.wind = () => 5; s.pushStatus = 503; await s.tick(s.now + QUARTER); const made = Date.parse(s.rows('alert_events').at(-1).created_at);
+  const old = slowPush(), done = s.tick(s.now + QUARTER); await old.sent; const sentAt = s.now; s.pushStatus = 400; await s.tick(s.now + QUARTER); await s.tick(s.now + QUARTER);
+  old.answer(201); await done; const trip = s.sql.prepare('SELECT * FROM trips').get(), {told} = await pageData(s.env, trip, regionById(trip.region), s.now);
+  assert.equal(told.within, true); assert.ok(sentAt - made >= QUARTER / 2); assert.ok(Math.abs(told.at - sentAt) < QUARTER / 2, new Date(told.at).toISOString());
+});
+
 test('a late answer of an older message does not say that its words were the last ones', async t => {
   await t.test('a newer message is out', async t => {
     const s = world(t), p = s.person('pat'); await p.save(); s.phone('pat'); const old = slowPush(), done = s.tick(s.now + QUARTER); await old.sent;

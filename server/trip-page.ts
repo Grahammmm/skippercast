@@ -96,7 +96,7 @@ export interface Told {words:string;within:boolean;at:number}
 async function lastTold(env:Env,trip:TripRow):Promise<Told|null>{
   const [usual,[late]]=await Promise.all([db(env).prepare("SELECT message,created_at,CASE WHEN status='in-app' OR status='read' AND NOT EXISTS (SELECT 1 FROM delivery_receipts r WHERE r.event_id=e.id AND r.status='accepted') THEN created_at ELSE COALESCE(delivered_at,created_at) END AS went_out FROM alert_events e WHERE owner=? AND trip_id=? AND kind<>'stopped' AND status IN ('delivered','read','in-app') ORDER BY created_at DESC,rowid DESC LIMIT 1")
     .bind(trip.owner,trip.id).first<{message:string;created_at:string;went_out:string}>(),lateTold(db(env),trip.owner,trip.id)]);
-  const row=late&&(!usual||late.went_out>usual.created_at)?late:usual,said=row&&saidResult(row.message);
+  const row=late&&(!usual||late.made>usual.created_at)?late:usual,said=row&&saidResult(row.message);
   return said?{...said,at:Date.parse(row.went_out)}:null;
 }
 /** When the trip ends, epoch ms. A date that has no such hour ends with its day. */
