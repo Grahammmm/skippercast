@@ -7,7 +7,7 @@ import type {TripCheckMessage} from './trip-queue.ts';
 import {scheduledPrune} from './trips.ts';
 import {eraseCron, restoredGuard} from './fleet/erase.ts';
 import {recordCron, recordQueueBatch} from './analytics.ts';
-import {consumeAdvisor, consumeAdvisorDeadLetters, leaveUnchecked, resumeUnchecked, ADVISOR_QUEUE_NAME, ADVISOR_DLQ_NAME} from './advisor/consumer.ts';
+import {alarmUnchecked, consumeAdvisor, consumeAdvisorDeadLetters, leaveUnchecked, resumeUnchecked, ADVISOR_QUEUE_NAME, ADVISOR_DLQ_NAME} from './advisor/consumer.ts';
 import {advisorCron} from './advisor/cron.ts';
 import {channelFor} from './advisor/channels/index.ts';
 import {engineHandler} from './advisor/engine.ts';
@@ -54,10 +54,15 @@ async function queue(batch: MessageBatch<TripCheckMessage | AdvisorMessage>, env
   useBucket(env);
   const started = Date.now();
   // The queue delivers it again, and a text says why it waits: when the queue gives up it is kept, and answered later (consumer.ts
-  // resumeUnchecked). Not for dead letters: those are never delivered again, and what they send (one apology) names no boat.
+  // resumeUnchecked). The 911 text goes out before that: it names no boat. Not for dead letters: those are never delivered again, and what they
+  // send (one apology) names no boat.
   const dead = batch.queue === ADVISOR_DLQ_NAME || batch.queue === TRIP_DLQ;
   if (!dead && await restoredGuard(env, '/api/advisor', started)) {
-    if (batch.queue === ADVISOR_QUEUE_NAME) await leaveUnchecked(env, batch.messages.map(m => (m.body as AdvisorMessage | undefined)?.message_id));
+    if (batch.queue === ADVISOR_QUEUE_NAME) {
+      const ids = batch.messages.map(m => (m.body as AdvisorMessage | undefined)?.message_id);
+      await alarmUnchecked(env, {channelFor}, ids);
+      await leaveUnchecked(env, ids);
+    }
     throw Error('the do-not-collect list cannot be checked');
   }
   if (batch.queue === ADVISOR_DLQ_NAME) {

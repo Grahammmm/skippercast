@@ -1357,6 +1357,43 @@ dbTest('storage down: a text is taken and queued but not answered, the queue run
   assert.deepEqual([l.handset, l.row(id).status], [['Sea Example is going out.'], 'done']);
 });
 
+// AGE-7726, the fifth review: the 911 text names no boat, so it waits for no check, no storage and no database.
+const SINKING = 'we are sinking off the harbor', HURT = 'my buddy cant breathe', HELP = "If you're in immediate danger, call 911 now. On the water, call the Coast Guard on VHF channel 16. I can't contact rescuers or send help.";
+dbTest('a 911 text never waits: storage down, database down, or both', async t => {
+  // Storage down: the queue run cannot check the list. The 911 text goes out, once, and the answer follows when storage is back.
+  const l = await storageDown(t);
+  assert.equal((await l.post(l.params(HURT))).status, 200); const [id] = l.queue;
+  await assert.rejects(l.deliver(id), UNCHECKED); await assert.rejects(l.deliver(id), UNCHECKED);
+  assert.deepEqual([l.handset, l.asked, l.row(id).status], [[HELP], 0, 'queued'], 'at once, and once; the answer waits');
+  await assert.rejects(l.cron(), /cron run failed/); assert.deepEqual(l.handset, [HELP]);
+  l.down = false; await l.cron(); for (const m of l.queue.slice(1)) await l.deliver(m);
+  assert.deepEqual([l.handset, l.row(id).status], [[HELP, 'Sea Example is going out.'], 'done']);
+  // Without a queue the turn runs in the webhook.
+  l.down = true; l.sql.exec('DELETE FROM fleet_do_not_collect'); const queue = l.env.ADVISOR_QUEUE; delete l.env.ADVISOR_QUEUE;
+  await l.post(l.params(SINKING)); assert.deepEqual(l.handset.slice(2), [HELP]); l.env.ADVISOR_QUEUE = queue;
+  t.mock.restoreAll();
+
+  // The provider refuses it while storage is down: the next cron tries again, also when the queue has given up.
+  const r = await storageDown(t), send = globalThis.fetch; let refuse = true;
+  t.mock.method(globalThis, 'fetch', async (url, init) => refuse && String(url).startsWith('https://api.twilio.com/') ? reply(400, {code: 20001}) : send(url, init));
+  await r.post(r.params(SINKING)); await assert.rejects(r.deliver(r.queue[0]), UNCHECKED); assert.deepEqual(r.handset, []);
+  refuse = false; await assert.rejects(r.cron(), /cron run failed/); await assert.rejects(r.cron(), /cron run failed/); assert.deepEqual([r.handset, r.asked], [[HELP], 0]);
+  t.mock.restoreAll();
+
+  // Database down, with storage up and with both down: nothing can be stored, so the provider is told to come back, and the 911 text goes out.
+  for (const down of [false, true]) {
+    const b = await storageDown(t), db = b.env.DB; b.down = down;
+    const dead = () => { throw Error('database down'); }; b.env.DB = {prepare: dead, batch: dead, exec: dead};
+    for (let n = 0; down && n < 10; n++) b.params('');   // other message ids than in the first round: this Worker remembers those
+    const params = b.params(SINKING); assert.equal((await quiet(() => b.post(params))).status, 503); assert.equal((await quiet(() => b.post(params))).status, 503, 'the provider comes again');
+    assert.deepEqual([b.handset, b.asked], [[HELP], 0], `storage ${down ? 'down' : 'up'}`);
+    for (const calm of [QUESTION, 'STOP']) assert.equal((await quiet(() => b.post(b.params(calm)))).status, 503); assert.equal(b.handset.length, 1, 'nothing else goes out');
+    b.env.DB = undefined; assert.equal((await quiet(() => b.post(b.params(SINKING)))).status, 503); assert.deepEqual(b.handset, [HELP, HELP]);
+    b.env.ADVISOR_REPLIES_ENABLED = 'false'; await quiet(() => b.post(b.params(SINKING))); assert.equal(b.handset.length, 2, 'replies are switched off');
+    b.env.DB = db; t.mock.restoreAll();
+  }
+});
+
 // Twilio confirms STOP itself; it doesn't know ALTO, so that confirmation is ours (03 § Twilio "As built").
 dbTest('storage down: an opt-out counts at once, and ours is confirmed once when storage is back', async t => {
   for (const [word, confirmations] of [['STOP', 0], ['ALTO', 1]]) {

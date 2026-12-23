@@ -457,6 +457,17 @@ export async function alarmFor({env, contact, message}: Pick<EngineInput, 'env' 
   return emergencyFor(text, language);
 }
 
+/**
+ * The same for a message that could not be stored or read, because the database is down (AGE-7726): only its words are known, so a person
+ * who stopped the texts is not known either.
+ */
+export function alarmUnread(env: Env, message: {text: string; channel: string}): string | null {
+  const text = message.text.trim(), settings = advisorSettings(env);
+  if (!settings.enabled || !settings.repliesEnabled || message.channel === 'instagram_comment' || parseCommand(text) || !mayBeDanger(text)) return null;
+  const language = chooseLanguage('en', detectLanguage(text), null).reply;
+  return outsideBeta(env, {home_port: null} as AdvisorContactRow, settings, language) ? null : emergencyFor(text, language);
+}
+
 async function answerTurn(input: EngineInput): Promise<EngineResult> {
   const {env, contact, message, now, signal} = input;
   const deps = input.deps ?? {};

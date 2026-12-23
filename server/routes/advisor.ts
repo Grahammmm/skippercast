@@ -16,6 +16,7 @@ import type {ChannelAdapter} from '../advisor/channels/index.ts';
 import {advisorLog} from '../advisor/log.ts';
 // TA-C4: shared inbound path, media intake, upload links and media serving.
 import {storeInbound, dispatchInbound, storeUpload} from '../advisor/inbound.ts';
+import {alarmUnstored} from '../advisor/consumer.ts';
 import {deriveKeys} from '../advisor/contacts.ts';
 import {ingestMedia, verifyUploadToken, readUploadToken, derivedKey, derivedKeys, derivedVideoKey, MAX_MEDIA_BYTES, LEGACY_LINK_GONE_MS} from '../advisor/media.ts';
 import {firstFile} from '../advisor/multipart.ts';
@@ -122,13 +123,13 @@ async function inboundWebhook(c: Context<AppEnv>, adapter: ChannelAdapter, token
   // Errors are answered here, not by the shared onError: its log line carries the
   // request path, and this path carries the webhook token.
   try {
-    if (!env.DB) throw Error('storage unavailable');
     const result = await adapter.normalize(c.req.raw, env);
     if (result === 'unauthorized') { advisorLog('warn', 'advisor_webhook_unauthorized', {channel: adapter.name, count: 1}); return json({error: 'Unauthorized'}, 401); }
-    if (result === 'ignore') return accepted();
+    if (result === 'ignore') { if (!env.DB) throw Error('storage unavailable'); return accepted(); }
     let duplicates = 0;
-    for (const message of result) {
-      const id = await storeInbound(env, message);
+    for (const [n, message] of result.entries()) {
+      // AGE-7726: with the database down nothing can be stored or answered but the 911 text. The 503 makes the provider send the message again.
+      const id = await storeInbound(env, message).catch(async error => { for (const m of result.slice(n)) await alarmUnstored(env, m); throw error; });
       if (!id) { duplicates++; continue; }
       await dispatch(c, id);
     }

@@ -469,9 +469,14 @@ its rows; the operator row goes only with its last boat. Of the notes on the ope
 also names another boat loses the name, and one that names no boat goes with his last boat. A text is changed only while it still
 says what was read. One that somebody edits meanwhile is read again, three times; after that the erase stays open with the line "notes and
 messages that somebody changed" and the cron goes on. An unmatched radio that only sends the boat's name stays, and a person signs for it. **Another boat's
-rows are never deleted.** A radio number, a call sign and a state registration can pass to another boat: a row goes by one of them only when no
-other boat has it and the row says no other (`byRadio` and `DoNotCollect.whose`, the same functions in the erase and in every later sweep). A row
-with another boat's id stays as it is; the line "records of another boat, or perhaps of one" names it for a person. Such a number does not go
+rows are never deleted.** What proves a thing to be the boat's own is written down in one place for each side, `DoNotCollect.whose` in
+`server/fleet/do-not-collect.ts` and in `src/skippercast/fleet/do_not_collect.py`, and everything that deletes asks there: (1) the boat's id, document
+or hull number; (2) its radio number, call sign or state registration, which can pass to another boat, only when nothing in the row, the registry or
+any file looked at says another boat, another name or another permanent number beside it; (3) its name with no number at all, only when no other boat
+has that name. Everything else is a doubt: it stays, and a person looks. A row
+with another boat's id stays as it is; the line "records of another boat, or perhaps of one" names it for a person. The graphic and pictures of a
+post go only when the post is the boat's alone. A roundup or another boat's post keeps them, and is neither published nor shown until a person has
+signed for the line "posts that also show another boat" (`barredPosts`). Such a number does not go
 on the do-not-collect list, so the other boat is still collected; what the box holds under it stays too. A longer name that no boat has ("New
 Sea Example") is a doubt, and stays. A name of one word can be a fish or a
 place: in a text it goes only when it stands alone or behind a word like "aboard", and any other text with it is on the line "texts that may
@@ -492,8 +497,9 @@ A job for the box names the regions the boat can be in (its own, and any where i
 known). A run signs for its own region only, and the store is done with the last one. In JSON, CSV and SQLite files a record goes when its own
 fields say the boat (`DoNotCollect.whose`: a listed number, or a listed name with no number beside it) and no record of another boat stands
 in it, at any depth (`erase.py` `_another`, one check for all three; a nested record with only a name is one, unless it is a trip, a person
-or a place); in another boat's row only the name goes. A radio number beside another boat's id or name stays, and so do the bare rows of a
-number or a trip that the same file gives to two boats. A labelling worksheet goes when its trip id is made from the boat's radio number; one that
+or a place); in another boat's row only the name goes. All files of the region are read once before the first is judged (`_look_through`). A radio
+number that any of them has beside another boat's id, number or name is no proof in any other: its bare rows stay, in every store, and so do those of a
+trip with such a row. While a file cannot be read, no such number and no name alone is a proof. A labelling worksheet goes when its trip id is made from the boat's radio number; one that
 no known radio makes is for a person. A cached page loses the name, and the collectors fetch it again. Results counted with the boat's rows (the
 private map, the classifier's report) go only when no boat stands in them. In a text (a note, a log, a
 page) only the name and the numbers go, wherever they stand: no line, no section and no file. In doubt it is the same, and a person sees
@@ -508,7 +514,7 @@ it on every job write, and every fleet collector checks the box's copy before it
 without it (`src/skippercast/fleet/do_not_collect.py`; both sides share
 `tests/fixtures/fleet/do-not-collect/cases.json`). The daily job on GitHub has no copy: it keeps no landing report
 without one, and its forum reader (`scripts/collect_recent_intel.py`) does not check the list yet. A new name or radio number beside a listed document number is
-refused and added; one beside a listed state registration only when the row says no other boat. A name alone refuses a row unless the row has a document number or hull id of its own. The
+refused and added; beside a listed state registration it is refused, but not added. A name alone refuses a row unless the row has a document number or hull id of its own. The
 hashes are private: a nine-digit number can be guessed from its hash. A copy in private storage and the one on
 the box survive a D1 restore, and the Worker compares the hashes themselves at every request that can show a boat. So those pages need private
 storage: while it is down they answer 503. After a restore the boats are erased again first. A mark in `job_state` (`fleet.erase.sweep`) is
@@ -516,6 +522,8 @@ written before the first change and goes when all of it is done; while it is the
 goes on. A boat that may not be erased then, because its operator has another boat under a legal demand, is hidden, and a line in the list of
 erased boats waits for the lawyer; the first cron after the release erases it. The advisor's scheduled work waits for the same check. A text
 that comes in meanwhile is stored and answered once when the check works again, however late; after an hour its sender gets one apology.
+The 911 text for a message that may mean danger names no boat and does not wait: it goes out while storage is down, and also while the database
+is down and the message cannot be stored (`alarmUnchecked` and `alarmUnstored` in `server/advisor/consumer.ts`).
 
 **Legal demand.** A separate action with its own reason hides the boat and erases nothing. The erase, a removal
 request and relisting are refused for it (and the erase for the operator's other boats) until an admin releases it. Erasing a boat of somebody

@@ -38,6 +38,7 @@ ENV = "SKIPPERCAST_DO_NOT_COLLECT"
 BY_HAND = "erase-by-hand.json"   # in the region's folder: what only a person can decide
 KINDS = ("vessel", "doc", "reg", "hin", "mmsi", "cs", "name", "operator")
 DOCUMENTED, PERMANENT = ("doc", "reg", "hin"), ("doc", "hin")
+OWN, PASSING = ("vessel", *PERMANENT), ("mmsi", "cs", "reg")   # what stays with a boat for good, and what can pass to another one
 STRONG = (*DOCUMENTED, "vessel", "mmsi", "cs")
 SCHEMA_VERSION = 1
 MAX_NAME = 120   # characters of a boat's name in the registry (server/fleet/registry.ts vessel.upsert)
@@ -90,6 +91,11 @@ def key(kind: str, value: str) -> str:
     return hashlib.sha256(f"do-not-collect|{kind}|{_normal(kind, value)}".encode()).hexdigest()
 
 
+def sign(kind: str, value: Any) -> tuple[str, str]:
+    """A number or a name as ``whose`` looks for it among those another boat has too."""
+    return kind, _normal(kind, str(value))
+
+
 def _unslug(part: str) -> str:
     """A part of an address as words: "sea-example.php" is "sea example"."""
     return re.sub(r"[-_+]", " ", re.sub(r"\.\w{2,5}$", "", unquote(part)))
@@ -124,9 +130,11 @@ class DoNotCollect:
         self.learned: dict[str, tuple[str, str]] = {}
         self._kinds: dict[str, set[str]] = {}
         self.watched: frozenset[int] = frozenset()   # for an erase: radio numbers matched to another boat in the registry
-        self.passed: set[tuple[str, str]] = set()   # for an erase: listed numbers (kind, value) that the file in hand also gives to another boat
+        self.shared: set[tuple[str, str]] = set()   # for an erase: numbers and names (``sign``) that a record in the files looked at gives to another boat
+        self.radios: set[str] = set()   # for an erase: every radio number in those files
+        self.gives: list[Mapping[str, Any]] = []   # for an erase: records that say the boat beside a radio number the list lacks
         self.clean: set[tuple[Path, int, int]] = set()   # for an erase: texts of this run in which nothing was found
-        self.sheet: Callable[[Mapping[str, Any]], str | None] | None = None   # for an erase: whose labelling worksheet this is, like ``whose``
+        self.blind = False   # for an erase: a file could not be read, so nobody knows what it gives to another boat
         self.by_hand: dict[Path, int] = {}   # for an erase: files with places a person has to decide, and how many
         self.changed: dict[Path, tuple[int, list[int]]] = {}   # for an erase: files that lost only the name, for a person to see: places and lines
         self.noting: Callable[[Path], None] | None = None   # for an erase: puts such a file on the person's list before it changes
@@ -149,10 +157,8 @@ class DoNotCollect:
 
     def refuses(self, *, names: Iterable[str | None] = (), **who: Any) -> bool:
         """True when a row about this boat may not be kept. ``who`` holds values by kind (``doc``, ``mmsi``, ...)."""
-        subject = next((s for k in DOCUMENTED if (s := self._subject(k, who.get(k)))), None)
-        if subject:   # a new number or name beside a listed document number is that boat's too
-            if not self._sure(who, names := list(names)):
-                return True   # a state registration can have passed to this boat: what is learned is erased later, so nothing is
+        subject = next((s for k in PERMANENT if (s := self._subject(k, who.get(k)))), None)
+        if subject:   # a new number or name beside a listed document or hull number is that boat's too; beside a registration it can be another's
             for kind, value in [*((k, who.get(k)) for k in STRONG), *(("name", n) for n in names)]:
                 if value and _normal(kind, str(value)) and key(kind, str(value)) not in self.keys:
                     self.learned[key(kind, str(value))] = (kind, subject)
@@ -162,24 +168,15 @@ class DoNotCollect:
         return any((s := self._subject("name", n)) and not any(who.get(k) and k in self._kinds.get(s, ()) for k in PERMANENT)
                    for n in names)
 
-    def _sure(self, who: Mapping[str, Any], names: Iterable[str | None]) -> bool:
-        """Whether listed numbers say this boat for certain. A vessel id, document and hull number stay with a boat. A radio number, call sign and
-        state registration can pass to another one: not beside its document or hull number, nor beside another name."""
-        hits = {k: s for k in STRONG if (s := self._subject(k, who.get(k)))}
-        if hits.keys() & {"vessel", *PERMANENT}:
-            return True
-        names = [n for n in names if n and not _TRIP.fullmatch(str(n).strip())]
-        return not any(who.get(k) and all(k in self._kinds.get(s, ()) for s in hits.values()) for k in PERMANENT) and (
-            not names or any(self._subject("name", n) for n in names))
+    def _another(self, who: Mapping[str, Any], names: Iterable[str | None]) -> bool:
+        """Whether a row says another boat beside a listed number that can pass: an id, document, hull number or registration that the list lacks,
+        a radio the registry has matched to another boat, or another name."""
+        return any(who.get(k) and not self._subject(k, who[k]) for k in (*OWN, "reg")) or self.is_watched(who.get("mmsi")) or any(
+            n and not is_trip(n) and not self._subject("name", n) for n in names)
 
-    def assigned(self, row: Mapping[str, Any]) -> bool:
-        """True when a row gives itself to another boat by an id, a document or a hull number, or its radio is matched to one."""
-        who, _ = self._identity(row)
-        about = row.get("vessel_id") or row.get("subject_id") or (row.get("id") if row.get("op") == "vessel.upsert" else None)
-        if any(self._subject(k, v) for k, v in (("vessel", about), *((k, who.get(k)) for k in PERMANENT))):
-            return False
-        radio = str(who.get("mmsi") or "")
-        return bool(about or any(who.get(k) for k in PERMANENT) or radio.isdigit() and int(radio) in self.watched and not self._subject("mmsi", radio))
+    def is_watched(self, radio: Any) -> bool:
+        """True for a radio number that the registry has matched to another boat."""
+        return str(radio or "").isdigit() and int(radio) in self.watched and not self._subject("mmsi", radio)
 
     def refuses_row(self, row: Mapping[str, Any]) -> bool:
         """``refuses`` for a dict with the usual field names; a candidate's ``keys`` and ``facts`` count too."""
@@ -199,38 +196,60 @@ class DoNotCollect:
         return who, [flat[f] for f in fields if isinstance(flat.get(f), str) and flat[f].strip()]
 
     def whose(self, row: Mapping[str, Any]) -> str | None:
-        """Whose row this is when an erase looks at it.
+        """THE ONE PLACE that says what proves a record on our computer to be a listed boat's own. Everything in an erase that deletes asks here
+        (do-not-collect.ts ``whose`` is the same for the database). "listed", so it may go, is only a record with
 
-        "listed": it has a listed number, or a listed name and no number at all. "mixed": a listed radio number, call sign or state
-        registration, which can pass to another boat, beside another boat's id, document or hull number, or beside another name. "other": it is
-        another boat's (``refuses`` keeps it, or its radio is matched to one). "ask": a listed name beside a number the list lacks, or only a
-        number that the same file gives to another boat too (``passed``). None: it says no boat."""
+        1. the boat's vessel id, document or hull number: these stay with a boat for good (or the id of an operator who had no other boat);
+        2. its radio number, call sign or state registration, which can pass to another boat, when nothing says another boat beside it: not
+           the record (``_another``), and none of the files looked at (``shared``, what a record gives to another boat or another name);
+        3. its name and no number at all, when no file looked at has another boat of that name (``shared``).
+
+        Everything else that says the boat is a doubt: it stays as it is, and a person looks at it. "mixed": another boat's id, number or name
+        stands beside the listed number. "ask": any other doubt. "other": it is another boat's, or a namesake's. None: it says no boat."""
         who, names = self._identity(row, _NAMES[:-1])   # a substitute boat is only mentioned
         about = row.get("vessel_id") or row.get("subject_id")   # a review says its boat that way
         who["vessel"] = who["vessel"] if row.get("vessel_id") or not about else str(about)
-        hits = {k: s for k in STRONG if (s := self._subject(k, who.get(k)))}
-        if hits:
-            if not hits.keys() & {"vessel", *PERMANENT}:
-                if self.assigned(row) or not self._sure(who, names):
-                    return "mixed"
-                if all((k, _normal(k, str(who[k]))) in self.passed for k in hits):
-                    return "ask"
-            self.refuses(names=names, **who)   # what stands beside a listed document number is learned
+        hits = [k for k in STRONG if self._subject(k, who.get(k))]
+        if any(k in OWN for k in hits):
+            self.refuses(names=names, **who)   # what stands beside a listed document or hull number is learned
             return "listed"
+        if hits:
+            return "mixed" if self._another(who, names) else "ask" if self.blind or any(sign(k, who[k]) in self.shared for k in hits) else "listed"
         subjects, numbers = [s for n in names if (s := self._subject("name", n))], any(who.get(k) for k in STRONG)
-        if not numbers and any(self._subject("operator", row.get(f)) for f in ("id", "operator_id")):
-            return "listed"   # its operator, who had no other boat
+        if not numbers and self._subject("operator", row.get("id")):
+            return "listed"
+        if not numbers and self._subject("operator", row.get("operator_id")):
+            return "ask" if len(subjects) < len(names) else "listed"
         if not subjects:
             return "other" if numbers or names else None
-        if str(who.get("mmsi") or "").isdigit() and int(who["mmsi"]) in self.watched or any(
-                who.get(k) and all(k in self._kinds.get(s, ()) for s in subjects) for k in PERMANENT):
+        if self.is_watched(who.get("mmsi")) or any(who.get(k) and all(k in self._kinds.get(s, ()) for s in subjects) for k in PERMANENT):
             return "other"
-        return "ask" if numbers else "listed"
+        return "ask" if numbers or self.blind or any(n and not is_trip(n) and (not self._subject("name", n) or sign("name", n) in self.shared) for n in names) else "listed"
 
-    def passing(self, row: Mapping[str, Any]) -> set[tuple[str, str]]:
-        """The listed numbers of a row that can pass to another boat."""
-        who, _ = self._identity(row)
-        return {(k, _normal(k, str(who[k]))) for k in ("mmsi", "cs", "reg") if self._subject(k, who.get(k))}
+    def note(self, row: Mapping[str, Any]) -> None:
+        """Before an erase judges anything: what this record says about numbers and names that can pass to another boat."""
+        who, names = self._identity(row, _NAMES[:-1])
+        who["vessel"] = who["vessel"] or row.get("subject_id")
+        if who["mmsi"]:
+            self.radios.add(who["mmsi"])
+        if any(self._subject(k, who.get(k)) for k in OWN):
+            self.refuses(names=names, **who)
+        elif self._another(who, names):
+            self.shared |= {sign(k, who[k]) for k in PASSING if who.get(k)}
+            if any(who.get(k) for k in (*OWN, "reg")) or self.is_watched(who["mmsi"]):   # a namesake
+                self.shared |= {sign("name", n) for n in names if self._subject("name", n)}
+        if who["mmsi"] and not self._subject("mmsi", who["mmsi"]) and any(self._subject(k, who.get(k)) for k in STRONG):
+            self.gives.append({**row, "mmsi": who["mmsi"]})
+
+    def radio(self, mmsi: Any) -> str:
+        """Whose a radio number is, with nothing beside it. One the list lacks is the boat's when a record that is the boat's own gives it."""
+        if self._subject("mmsi", mmsi) or sign("mmsi", mmsi) in {sign("mmsi", r["mmsi"]) for r in self.gives if self.whose(r) == "listed"}:
+            return "ask" if self.blind or sign("mmsi", mmsi) in self.shared or self.is_watched(mmsi) else "listed"
+        return "other"
+
+    def is_shared(self, number: Any) -> bool:
+        """True for a listed number that another boat has too, as far as the files looked at say."""
+        return any(sign(k, number) in self.shared and self._subject(k, number) for k in PASSING)
 
     def names_of(self, row: Mapping[str, Any]) -> frozenset[str]:
         return frozenset(_normal("name", n) for n in self._identity(row, _NAMES[:-1])[1])
@@ -286,7 +305,7 @@ class DoNotCollect:
                 plain = _plain(phrase)
                 if n <= 3 and len(plain) >= 6 and any(c.isdigit() for c in plain) and any(
                         self._subject(k, phrase) for k in ("doc", "reg", "hin", "cs", *(("mmsi", "vessel") if n == 1 else ()))):
-                    out.append((start, end, True))
+                    out.append((start, end, not self.is_shared(phrase)))
                 elif self._is_name(names[n - 1]):
                     ahead, behind = gap(i), gap(i + n)
                     before, after = words[i - 1][0] if ahead else "", words[i + n][0] if behind else ""

@@ -44,8 +44,8 @@
 // An approved post without a time whose kind and region have calendar slots (calendar.json) waits
 // for social/calendar.ts to give it one; any other unscheduled approved post is due at once.
 //
-// AGE-7726: a post that names an erased boat which is only hidden (fleet/erase.ts barredPosts) is refused, at the start and again right
-// before each public create. The post stays as it is; the log and the line of the hidden boat in the admin say why.
+// AGE-7726: a post that may show an erased boat (fleet/erase.ts barredPosts) is refused, at the start and again right before each public
+// create, until a person has looked at it. The post stays as it is; the log and the list of erased boats in the admin say why.
 //
 // Per-post progress that has no column (carousel children, the Page's unpublished photo ids, a
 // surface's error while the other is still pending) lives in job_state advisor.publish.<id>.
@@ -400,7 +400,7 @@ export async function publish(env: Env, postId: string, deps: PublishDeps = {}, 
     kind = post.kind;
     // Before anything else, which could write to the post: one that says a hidden boat can belong to a boat under a legal demand (fleet/erase.ts).
     const barred = async (): Promise<boolean> => (await barredPosts(db)).includes(post.id);
-    const refuse = async (): Promise<PublishResult> => { outcome = 'refused'; error = BARRED; await sayBarred(db, post.id); advisorLog('warn', 'advisor_publish_refused', {kind: post.kind, reason: 'names a hidden boat'}); return {outcome, error}; };
+    const refuse = async (): Promise<PublishResult> => { outcome = 'refused'; error = BARRED; await sayBarred(db, post.id); advisorLog('warn', 'advisor_publish_refused', {kind: post.kind, reason: 'may show an erased boat'}); return {outcome, error}; };
     if (await barred()) return await refuse();
     const ids = mediaIdsOf(post);
     const rows = ids.length ? (await db.prepare(`SELECT id,kind,mime,r2_key,derived_at,derived_error,publish_state FROM advisor_media WHERE id IN (${ids.map(() => '?').join(',')})`)

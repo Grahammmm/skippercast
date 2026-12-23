@@ -26,6 +26,7 @@ export type Keys = Record<string, [Kind, string]>;
 const STRONG: readonly Kind[] = ['vessel', 'doc', 'reg', 'hin', 'mmsi', 'cs'];
 const DOCUMENTED: readonly Kind[] = ['doc', 'reg', 'hin'];
 const PERMANENT: readonly Kind[] = ['doc', 'hin'];
+const OWN: readonly Kind[] = ['vessel', ...PERMANENT], NONE: ReadonlySet<string> = new Set();   // OWN: what stays with a boat for good
 const KEY = /^[0-9a-f]{64}$/, SUBJECT = /^[A-Za-z0-9_-]{16,64}$/;
 export const MAX_KEYS = 5000;
 
@@ -33,6 +34,8 @@ const plain = (value: string): string => value.toUpperCase().replace(/[^A-Z0-9]/
 /** A value in the form its hash is taken over. */
 export const normal = (kind: Kind, value: string): string => kind === 'name' ? nameNorm(value.replace(/\s*\([^()]*\)\s*$/, ''))   // "Sea Example (SH)": a report site's suffix
   : kind === 'vessel' || kind === 'operator' ? value : kind === 'mmsi' ? value.replace(/^0+/, '') : plain(value);
+/** A number or a name as `whose` looks for it among those another boat has too. */
+export const sign = (kind: Kind, value: string): string => `${kind} ${normal(kind, value)}`;
 export const listKey = (kind: Kind, value: string): Promise<string> => sha256(`do-not-collect|${kind}|${normal(kind, value)}`);
 
 /** What a row says about which boat it is. */
@@ -55,38 +58,42 @@ export class DoNotCollect {
     return hit && hit[0] === kind ? hit[1] : null;
   }
 
-  /** The listed boat this is, and whether a documented number says so; null when it may be collected. */
-  async refuses(who: Identity): Promise<{subject: string; documented: boolean} | null> {
+  /** The listed boat this may be; null when it may be collected. Nothing is deleted for this answer (`whose`). */
+  async refuses(who: Identity): Promise<{subject: string} | null> {
     if (this.empty) return null;
     let found: string | null = null;
     for (const kind of [...DOCUMENTED, ...STRONG]) {
       const subject = await this.subjectOf(kind, who[kind as keyof Omit<Identity, 'names'>] as string | null | undefined);
-      if (subject && DOCUMENTED.includes(kind)) return {subject, documented: true};
       found ??= subject;
     }
-    if (found) return {subject: found, documented: false};
+    if (found) return {subject: found};
     for (const name of who.names ?? []) {
       const subject = await this.subjectOf('name', name);
-      if (subject && !PERMANENT.some(kind => who[kind as 'doc' | 'hin'] && this.#kinds.get(subject)!.has(kind))) return {subject, documented: false};
+      if (subject && !PERMANENT.some(kind => who[kind as 'doc' | 'hin'] && this.#kinds.get(subject)!.has(kind))) return {subject};
     }
     return null;
   }
 
   /**
-   * Whose row this is when an erase looks at it (do_not_collect.py `whose` is the same rule). A vessel id, a document and a hull number stay with
-   * a boat for good: "listed". A radio number, a call sign and a state registration can pass to another boat: "listed" only when nothing in the
-   * row says another one (its id, document or hull number, another name), else "doubt". A listed name is "listed" with no number at all, "doubt"
-   * beside one the list lacks, and a namesake's beside another id, document or hull number: null, like a row that says nothing of the boat.
+   * THE ONE PLACE that says what proves a thing to be a listed boat's own. Everything in the Worker that deletes or teaches the list asks here
+   * (do_not_collect.py `whose` is the same for the files on our computer). "listed", so it may go, is only:
+   *   1. the boat's vessel id, document or hull number: these stay with a boat for good;
+   *   2. its radio number, call sign or state registration, which can pass to another boat, when nothing says another boat beside it: not the
+   *      row (an id, document, hull number or registration that the list lacks, or another name), and not the registry (`shared`, the signs it
+   *      also gives to another boat or another name);
+   *   3. its name in a field of its own with no number at all, when no other boat has that name (`shared`).
+   * Everything else that says the boat is a "doubt": it stays as it is, and a person looks at it. Null: it says nothing of the boat, or it is
+   * a namesake with an id, document or hull number of its own.
    */
-  async whose(who: Identity): Promise<'listed' | 'doubt' | null> {
+  async whose(who: Identity, shared: ReadonlySet<string> = NONE): Promise<'listed' | 'doubt' | null> {
     if (this.empty) return null;
-    const hits = new Map<Kind, string>(), names = (who.names ?? []).filter((n): n is string => !!n && !!normal('name', n)), given = STRONG.filter(k => who[k as 'doc']);
-    for (const kind of given) { const s = await this.subjectOf(kind, who[kind as 'doc']); if (s) hits.set(kind, s); }
-    if (['vessel', ...PERMANENT].some(k => hits.has(k as Kind))) return 'listed';
+    const names = (who.names ?? []).filter((n): n is string => !!n && !!normal('name', n)), given = STRONG.filter(k => who[k as 'doc']), hits: Kind[] = [];
+    for (const kind of given) if (await this.subjectOf(kind, who[kind as 'doc'])) { if (OWN.includes(kind)) return 'listed'; hits.push(kind); }
     const named = (await Promise.all(names.map(n => this.subjectOf('name', n)))).filter((s): s is string => !!s);
-    const another = (subjects: Iterable<string>): boolean => (['vessel', ...PERMANENT] as Kind[]).some(k => given.includes(k) && [...subjects].every(s => this.#kinds.get(s)!.has(k)));
-    if (hits.size) return another(hits.values()) || (names.length > 0 && !named.length) ? 'doubt' : 'listed';
-    return !named.length || another(named) ? null : given.length ? 'doubt' : 'listed';
+    if (!hits.length && (!named.length || OWN.some(k => given.includes(k) && named.every(s => this.#kinds.get(s)!.has(k))))) return null;
+    const another = named.length < names.length || given.some(k => (hits.length ? [...OWN, 'reg'] : STRONG).includes(k) && !hits.includes(k));
+    const signs = hits.length ? hits.map(k => sign(k, who[k as 'doc']!)) : names.map(n => sign('name', n));
+    return another || signs.some(s => shared.has(s)) ? 'doubt' : 'listed';
   }
 
   /** Whether a JSON value says a listed boat for certain: in a text of any length (found), in a number or in a key. */
@@ -231,11 +238,12 @@ export async function screenOps(db: D1Database, ops: readonly unknown[], list?: 
     const hit = await list.refuses(identityOf(op));
     if (!hit) continue;
     if (text(op.id)) gone.add(op.id as string);
-    // What is learned here is erased later, so a row in doubt teaches nothing: its radio or registration may have passed to this boat. Nor does a
-    // boat the registry has already, known by its name alone.
-    if (await list.whose({...identityOf(op), vessel: null}) !== 'listed') continue;
-    if (hit.documented) Object.assign(learn, await learned(list, op, hit.subject));
-    else if (text(op.id) && !await db.prepare('SELECT 1 AS x FROM fleet_vessels WHERE id=?').bind(op.id as string).first()) learn[await listKey('vessel', op.id as string)] = ['vessel', hit.subject];   // later batches name only the id
+    // What is learned here is erased later, so only its document or hull number teaches the list its other numbers and names, and a row in doubt
+    // teaches nothing. A registration or a name alone gives the id, which later batches name only, and only of a boat the registry does not have.
+    const who = {...identityOf(op), vessel: null};
+    if (await list.whose(who) !== 'listed') continue;
+    if (await list.subjectOf('doc', who.doc) || await list.subjectOf('hin', who.hin)) Object.assign(learn, await learned(list, op, hit.subject));
+    else if (text(op.id) && !await db.prepare('SELECT 1 AS x FROM fleet_vessels WHERE id=?').bind(op.id as string).first()) learn[await listKey('vessel', op.id as string)] = ['vessel', hit.subject];
   }
   for (const [i, raw] of ops.entries()) {
     const op = row(raw), vessel = text(op.op === 'vessel.upsert' ? op.id : op.op === 'review.open' ? op.subject_id : op.vessel_id);

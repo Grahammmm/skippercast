@@ -3,7 +3,7 @@
 // provider webhooks and the upload link (TA-C4 moved it here from
 // server/routes/advisor.ts so both use one path).
 import {deriveKeys, findOrCreateContact, stopWrites} from './contacts.ts';
-import {leaveUnchecked, runInline, MAX_BODY} from './consumer.ts';
+import {alarmUnchecked, leaveUnchecked, runInline, MAX_BODY} from './consumer.ts';
 import {channelFor} from './channels/index.ts';
 import {HANDOFF_LIVE, NOTE_STOP_WAITS, STOP_WAITED, stopWaitKey} from './channels/claim.ts';
 import {engineHandler} from './engine.ts';
@@ -132,8 +132,8 @@ export async function dispatchInbound(env: Env, id: string, waitUntil?: (promise
     catch (error) { advisorLog('error', 'advisor_enqueue_failed', {reason: String((error as Error)?.message).slice(0, 200)}); }
   }
   // TA-E1: the engine handles the inline turn, as it does the queued one. AGE-7726: a webhook passes without the do-not-collect check
-  // (fleet/erase.ts TAKES_IN), so the turn makes it here. When it fails the text waits, and the cron gives it its turn (consumer.ts resumeUnchecked).
-  const run = restoredGuard(env, '/api/advisor').then(async refused => { if (refused) await leaveUnchecked(env, [id]); else await runInline(env, id, {channelFor, handler: engineHandler}); }).catch(error => { advisorLog('error', 'advisor_inline_failed', {reason: String((error as Error)?.message).slice(0, 200)}); });
+  // (fleet/erase.ts TAKES_IN), so the turn makes it here. When it fails the text waits, and the cron gives it its turn (consumer.ts resumeUnchecked). The 911 text does not wait.
+  const run = restoredGuard(env, '/api/advisor').then(async refused => { if (refused) { await alarmUnchecked(env, {channelFor}, [id]); await leaveUnchecked(env, [id]); } else await runInline(env, id, {channelFor, handler: engineHandler}); }).catch(error => { advisorLog('error', 'advisor_inline_failed', {reason: String((error as Error)?.message).slice(0, 200)}); });
   if (waitUntil) waitUntil(run); else await run;
 }
 
