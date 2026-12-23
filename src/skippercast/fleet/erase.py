@@ -14,7 +14,8 @@ Pictures and PDFs cannot be searched: those under ``osint/`` are a person's job 
 
 **What goes.** What proves a record to be the boat's own is written down once, in ``DoNotCollect.whose``, and everything here that deletes asks
 there: its id, document or hull number, or a radio number, call sign, registration or bare name that a person confirmed when he had the boat erased.
-What he left open deletes nothing: it stays, and its file is on his list. Before the first file is judged all files of the region are read once
+What he left open deletes nothing: it stays, and its file is on his list. A job of an erase names its boat (``subject``), and what was confirmed for
+another erased boat does not count for this one. Before the first file is judged all files of the region are read once
 (``look_through``): what any of them gives to another boat, or to another name, proves nothing in the others. A JSON record, a table row or a CSV row
 goes when its own fields prove it and no record of another boat stands in it, at any depth (``_another``, the one check for every kind of
 file). In another boat's row only the name goes. In a text (a note, a log, a page) only the name and the numbers go, wherever they stand:
@@ -880,12 +881,12 @@ def clear_run(root: Path, files: Iterable[Path], listed: DoNotCollect) -> None:
     clear_files(files, listed, False)
 
 
-def clear(root: Path, listed: DoNotCollect, stores: Iterable[str]) -> dict[str, dict]:
-    """Clear each store and look again. ``remaining`` is null when the store could not be read; ``undecided`` places wait for a person."""
+def clear(root: Path, listed: DoNotCollect, stores: Iterable[str], erases: Mapping[str, Iterable[str]] = {}) -> dict[str, dict]:
+    """Clear each store and look again. ``erases``: the boats (subjects) whose erase each store waits for. ``remaining`` is null when the store could not be read; ``undecided`` places wait for a person."""
     out, places = {}, {}
     _look_at_region(root, listed)
     for store in stores:
-        listed.noting = partial(_on_list, root, store, listed)
+        listed.noting, listed.erases = partial(_on_list, root, store, listed), frozenset(erases.get(store, ()))
         try:
             removed = STORES[store](root, listed, False)
             listed.by_hand.clear()
@@ -917,7 +918,7 @@ def run(region: str, worker: Any, *, var: Path | None = None, everything: bool =
     if not listed or not (jobs or everything):
         return result
     sleep(settle)
-    result["stores"] = clear(var / region, listed, STORES if everything else sorted({j["store"] for j in jobs}))
+    result["stores"] = clear(var / region, listed, STORES if everything else sorted({j["store"] for j in jobs}), {s: [j["subject"] for j in jobs if j["store"] == s and j.get("subject")] for s in STORES})
     receipts = [{"erasure_id": j["erasure_id"], "store": j["store"], "region": region, "removed": done["removed"], "remaining": 0, "undecided": done["undecided"]}
                 for j in jobs if (done := result["stores"][j["store"]])["remaining"] == 0]
     if receipts:

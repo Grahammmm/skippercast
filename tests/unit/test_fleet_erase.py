@@ -46,13 +46,13 @@ WORDS = [A["id"], A["doc"], str(A["mmsi"]), A["cs"], "Sea Example\"", "Sea Examp
 class FakeWorker:
     """The Worker's list, open jobs and receipts; records every call."""
 
-    def __init__(self, keys=KEYS, stores=(), regions=("CA",)):
-        self.regions = list(regions)
+    def __init__(self, keys=KEYS, stores=(), regions=("CA",), subject=None):
+        self.regions, self.subject = list(regions), {"subject": subject} if subject else {}
         self.keys, self.stores, self.calls, self.receipts = {k: list(v) for k, v in keys.items()}, list(stores), [], []
 
     def get(self, path, **params):
         self.calls.append(("GET", path))
-        return {"schema_version": 1, "keys": self.keys, "open": [{"erasure_id": "e1", "store": s, "due_at": AT, "regions": self.regions} for s in self.stores]}
+        return {"schema_version": 1, "keys": self.keys, "open": [{"erasure_id": "e1", "store": s, "due_at": AT, "regions": self.regions, **self.subject} for s in self.stores]}
 
     def post(self, path, body):
         self.calls.append(("POST", path))
@@ -1093,6 +1093,46 @@ def test_seventh_review_6_only_a_report_exactly_as_the_program_writes_it_goes(bo
         erase.run("CA", Unsigned(stores=["box-ais"]), settle=0)
         assert {p.name: p.read_text() for p in checks.glob("report.*")} == {k: v for k, v in before.items() if k in left}
         assert {name for _, name in by_hand(box)} == left
+
+
+# ---------------------------------------------------------------- the eighth independent review (AGE-7726)
+
+SECOND = "subject-example-02"
+
+
+@pytest.mark.parametrize("first, second, subject, goes", [
+    (True, 0, SECOND, False),   # the finding: boat A's word in the erase of boat B
+    (True, 0, SUBJECT, True),   # A's own erase goes by it all the same
+    (False, 1, SECOND, True), (False, 1, SUBJECT, False),
+    (True, 0, None, False), (False, 1, None, False), (True, 1, None, True),   # nobody says whose erase it is: all of them
+])
+def test_eighth_review_1_a_confirmation_counts_for_its_own_erase_only(box, first, second, subject, goes):
+    """Two erased boats had the same name and number, and a person answered for each."""
+    ais, folder, both = AisStore(box / "CA" / "ais"), box / "CA" / "inputs", (dnc.key("name", A["name"]), dnc.key("mmsi", NUMBER))
+    ais.write([fix(A)], [], [])
+    write_json(folder / "rows.json", [{"boat": A["name"], "count": 1}, {"mmsi": NUMBER, "count": 2}, {"boat": A["name"], "uscg_doc": A["doc"]}])
+    (folder / "note.txt").write_text(f"{A['name']} went out\n", encoding="utf-8")
+    worker = Unsigned(keys={k: [*v[:2], first, {SECOND: second}] if k in both else v for k, v in KEYS.items()}, stores=["box-ais", "box-registry"], subject=subject)
+    erase.run("CA", worker, settle=0)
+    assert len(json.loads((folder / "rows.json").read_text())) == (0 if goes else 2) and len(list(ais.read_positions(0, T0 * 2))) == (0 if goes else 1)
+    assert (folder / "note.txt").read_text() == f"{erase.GONE if goes else A['name']} went out\n"
+    assert {name for _, name in by_hand(box)} == ({"note.txt"} if goes else {"rows.json", "note.txt", "2026-10-05.sqlite"})
+    kept = json.loads((box / "CA" / "do-not-collect.json").read_text())["keys"]
+    assert kept[both[0]] == ["name", SUBJECT, first, {SECOND: second}] and dnc.load("CA").refuses(names=[A["name"]])
+
+
+def test_eighth_review_1_each_store_goes_by_the_erase_that_waits_for_it(box):
+    """The first boat's erase still waits for one store, the second one's for another."""
+    rows = {name: box / "CA" / name / "rows.json" for name in ("schedule-evidence", "inputs")}
+    for path in rows.values():
+        write_json(path, [{"boat": A["name"], "count": 1}])
+    name = dnc.key("name", A["name"])
+    listed = dnc.DoNotCollect({**KEYS, name: (*KEYS[name], {SECOND: 0})})
+    erase.clear(box / "CA", listed, ["box-registry", "box-schedules"], {"box-schedules": [SUBJECT], "box-registry": [SECOND]})
+    assert json.loads(rows["schedule-evidence"].read_text()) == [] and len(json.loads(rows["inputs"].read_text())) == 1
+    for bad in ({SECOND: 2}, {SECOND: "yes"}, [SECOND]):
+        with pytest.raises(dnc.DoNotCollectError):
+            dnc._parse({"schema_version": 1, "keys": {name: ["name", SUBJECT, True, bad]}})
 
 
 # ---------------------------------------------------------------- each collector is fed the boat again

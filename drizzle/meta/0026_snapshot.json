@@ -2774,6 +2774,13 @@
           "notNull": true,
           "autoincrement": false,
           "default": 0
+        },
+        "others": {
+          "name": "others",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {

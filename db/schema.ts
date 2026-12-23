@@ -479,10 +479,11 @@ export const fleetTripReports=sqliteTable('fleet_trip_reports',{
 // key is sha256('do-not-collect|<kind>|<value>'); kind vessel, doc, reg, hin, mmsi, cs, name or
 // operator; subject is a random id that ties one boat's keys together and appears nowhere else.
 // confirmed: a person said that this number or name is only this boat's, so an erase may go by it.
+// others: JSON {subject: 1 or 0}, the other erased boats that have it too, each with the answer of its own erase.
 // No plain name or number, no date and no link to fleet_erasures.
 export const fleetDoNotCollect=sqliteTable('fleet_do_not_collect',{
   key:text('key').primaryKey(),kind:text('kind').notNull(),subject:text('subject').notNull(),
-  confirmed:integer('confirmed').notNull().default(0),
+  confirmed:integer('confirmed').notNull().default(0),others:text('others'),
 },t=>[index('dnc_subject').on(t.subject)]);
 
 // The audit line an erase leaves: when, by whom (users.id, or 'restore-check') and how many rows.

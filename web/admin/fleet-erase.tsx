@@ -111,7 +111,7 @@ export function Erasures() {
             {r.stores.map(s => (
               <li key={s.store}>
                 {s.what}: {storeState(s, when)}{' '}
-                {s.numbers?.length ? <ul>{s.numbers.map(n => <li key={n.key}><NumberLine n={n} />{' '}{n.other_boat ? null : <button type="button" class="admin-button is-small" disabled={busy} onClick={() => void run(async () => { await confirmEraseNumber(r.id, n.key); await load(); })}>{COPY.onlyThis}</button>}</li>)}</ul> : null}
+                {s.numbers?.length ? <ul>{s.numbers.map(n => <li key={n.key}><NumberLine n={n} />{' '}{n.other_boat ? null : <button type="button" class="admin-button is-small" disabled={busy} onClick={() => void run(async () => { try { await confirmEraseNumber(r.id, n.key); } finally { await load(); } })}>{COPY.onlyThis}</button>}</li>)}</ul> : null}
                 {!s.done_at && (s.who === 'person' || s.undecided) ? <Receipt id={r.id} store={s.store} what={s.what} busy={busy} onDone={removed => run(async () => { await postEraseReceipt(r.id, s.store, removed); await load(); })} /> : null}
               </li>
             ))}

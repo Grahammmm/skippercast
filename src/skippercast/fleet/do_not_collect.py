@@ -15,7 +15,8 @@ the list as well: then it is another boat with the same name.
 
 An erase goes by the same list but may delete nothing on a guess (``whose``). An entry is ``[kind, subject, confirmed]``: ``confirmed`` says that a
 person knows this radio number, call sign, registration or name to be only this boat's. Without it, as in an old copy of the list, it deletes
-nothing. Only the Worker's list can say so; whether a row is refused does not depend on it.
+nothing. Only the Worker's list can say so; whether a row is refused does not depend on it. It counts for the erase of that boat only: a fourth value
+holds the other erased boats with the same number or name, each with the answer of its own erase (``DoNotCollect.confirmed``).
 """
 from __future__ import annotations
 
@@ -145,13 +146,13 @@ def _firsts(who: Mapping[str, list[str]]) -> dict[str, str | None]:
     return {kind: next(iter(values), None) for kind, values in who.items()}
 
 
-Entry = tuple[str, str, bool]
+Entry = tuple[Any, ...]   # kind, subject, confirmed, and {subject: 1 or 0} of other erased boats that have it too
 
 
 def _entry(value: Iterable[Any]) -> Entry:
     """An entry of the list. An old one has no third value: nobody has confirmed it."""
-    kind, subject, *confirmed = value
-    return kind, subject, confirmed == [True]
+    kind, subject, *said = value
+    return kind, subject, said[:1] == [True], *(said[1:2] if said[1:2] != [{}] else [])
 
 
 class DoNotCollect:
@@ -159,6 +160,7 @@ class DoNotCollect:
         self.keys = {k: _entry(v) for k, v in keys.items()}
         self.learned: dict[str, Entry] = {}   # never confirmed
         self._kinds: dict[str, set[str]] = {}
+        self.erases: frozenset[str] = frozenset()   # for an erase: the subjects of the boats whose erase this is
         self.watched: frozenset[int] = frozenset()   # for an erase: radio numbers matched to another boat in the registry
         self.shared: set[tuple[str, str]] = set()   # for an erase: numbers and names (``sign``) that a record in the files looked at gives to another boat
         self.radios: set[str] = set()   # for an erase: every radio number in those files
@@ -169,7 +171,7 @@ class DoNotCollect:
         self.by_hand: dict[Path, int] = {}   # for an erase: files with places a person has to decide, and how many
         self.changed: dict[Path, tuple[int, list[int]]] = {}   # for an erase: files that lost only the name, for a person to see: places and lines
         self.noting: Callable[[Path], None] | None = None   # for an erase: puts such a file on the person's list before it changes
-        for kind, subject, _ in self.keys.values():
+        for kind, subject, *_ in self.keys.values():
             self._kinds.setdefault(subject, set()).add(kind)
 
     def __bool__(self) -> bool:
@@ -189,7 +191,12 @@ class DoNotCollect:
 
     def confirmed(self, kind: str, value: Any) -> bool:
         """Whether a person said that this listed number or name is only this boat's."""
-        return bool(self._subject(kind, value)) and self.keys.get(key(kind, str(value)), ("", "", False))[2]
+        return bool(self._subject(kind, value)) and self._agreed(self.keys.get(key(kind, str(value)), ("", "", False)))
+
+    def _agreed(self, entry: Entry) -> bool:
+        """Whether it was confirmed in the erase that is under way (``erases``), or else in that of every erased boat that has it."""
+        boats = {entry[1]: entry[2], **(entry[3] if len(entry) > 3 else {})}
+        return all(boats.values()) or any(boats.get(s) for s in self.erases)
 
     def _sure(self, signs: Iterable[tuple[str, Any]]) -> bool:
         """Whether a person confirmed one of these listed numbers or names, and every file can be read and gives none of them to another boat."""
@@ -379,7 +386,7 @@ class DoNotCollect:
                     alone = n == 1 and said.lower() not in _BOAT and text.strip() != phrase
                     if alone and cased and phrase[0].islower():
                         break   # a common word
-                    out.append((start, end, not (numeral or alone or joins(before, ahead) or joins(after, behind) or proof and not named[2])))
+                    out.append((start, end, not (numeral or alone or joins(before, ahead) or joins(after, behind) or proof and not self._agreed(named))))
                 else:
                     continue
                 step = n
@@ -450,8 +457,9 @@ def list_path(region: str, var: Path | None = None) -> Path:
 
 def _parse(doc: Any) -> dict[str, Entry]:
     keys = doc.get("keys") if isinstance(doc, dict) and doc.get("schema_version") == SCHEMA_VERSION else None
-    if not isinstance(keys, dict) or not all(re.fullmatch(r"[0-9a-f]{64}", k) and isinstance(v, (list, tuple)) and len(v) in (2, 3) and v[0] in KINDS
-                                             and isinstance(v[1], str) and v[1] and all(isinstance(x, bool) for x in v[2:]) for k, v in keys.items()):
+    if not isinstance(keys, dict) or not all(re.fullmatch(r"[0-9a-f]{64}", k) and isinstance(v, (list, tuple)) and len(v) in (2, 3, 4) and v[0] in KINDS
+                                             and isinstance(v[1], str) and v[1] and all(isinstance(x, bool) for x in v[2:3])
+                                             and all(isinstance(x, dict) and set(x.values()) <= {0, 1} for x in v[3:]) for k, v in keys.items()):
         raise DoNotCollectError("the do-not-collect list is unreadable: nothing is collected until it is fetched again")
     return {k: _entry(v) for k, v in keys.items()}
 

@@ -4,12 +4,14 @@
 // a copy of the list before they store or send anything (src/skippercast/fleet/do_not_collect.py,
 // kept equal by tests/fixtures/fleet/do-not-collect/cases.json).
 //
-//   GET  /api/fleet/jobs/do-not-collect   {schema_version, keys: {<key>: [kind, subject, confirmed]}, open: [{erasure_id, store, due_at, regions?}]}
+//   GET  /api/fleet/jobs/do-not-collect   {schema_version, keys: {<key>: [kind, subject, confirmed, others?]}, open: [{erasure_id, store, due_at, regions?, subject?}]}
 //   POST /api/fleet/jobs/do-not-collect   {keys}: adds keys the caller holds and the list lacks (a new number seen
 //                                         beside a listed document number; the whole copy after a database restore)
 //
 // `confirmed`: a person has said that this number or name is only this boat's (erase.ts). An entry without it, as in an old copy of the
 // list, is not confirmed, and a job cannot confirm one. Whether a row is refused does not depend on it; what an erase may delete does (`whose`).
+// It counts for the erase of that boat only. `others` are the erased boats that have the same number or name too, by subject, each 1 when it was
+// confirmed in that boat's own erase, else 0. Where nobody knows whose erase it is (a sweep), all of them must be confirmed (`agreed`).
 //
 // The list holds hashes only. A nine-digit number can be found from its hash by trying them all, so
 // the list is private like the registry: job identities and admins only, never a public file.
@@ -25,7 +27,17 @@ import type {Env} from '../env.ts';
 
 export const KINDS = ['vessel', 'doc', 'reg', 'hin', 'mmsi', 'cs', 'name', 'operator'] as const;
 export type Kind = typeof KINDS[number];
-export type Keys = Record<string, [Kind, string, boolean?]>;
+export type Entry = readonly [Kind, string, boolean?, Record<string, number>?];
+export type Keys = Record<string, Entry>;
+/** Every erased boat that has a listed number or name, and whether it was confirmed in that boat's erase. */
+export const boatsOf = (e: Entry): Record<string, boolean> => ({[e[1]]: e[2] === true, ...Object.fromEntries(Object.entries(e[3] ?? {}).map(([s, yes]) => [s, yes === 1]))});
+const agreed = (e: Entry): boolean => Object.values(boatsOf(e)).every(Boolean);
+/** Two copies of an entry as one: every boat of both, and no confirmation lost. */
+export function joined(e: Entry, other: Entry | undefined): Entry {
+  const {[e[1]]: own, ...rest} = Object.entries(other ? boatsOf(other) : {}).reduce((all, [s, yes]) => ({...all, [s]: yes || all[s] === true}), boatsOf(e));
+  return Object.keys(rest).length ? [e[0], e[1], own, Object.fromEntries(Object.entries(rest).map(([s, yes]) => [s, Number(yes)]))] : [e[0], e[1], own];
+}
+export const alike = (a: Entry, b: Entry): boolean => { const [x, y] = [a, b].map(e => JSON.stringify(Object.entries(boatsOf(e)).sort())); return x === y; };
 const STRONG: readonly Kind[] = ['vessel', 'doc', 'reg', 'hin', 'mmsi', 'cs'];
 const DOCUMENTED: readonly Kind[] = ['doc', 'reg', 'hin'];
 const PERMANENT: readonly Kind[] = ['doc', 'hin'];
@@ -47,9 +59,9 @@ type Row = Record<string, unknown>;
 const text = (v: unknown): string | null => typeof v === 'string' && v !== '' ? v : null;
 
 export class DoNotCollect {
-  readonly keys: ReadonlyMap<string, readonly [Kind, string, boolean?]>;
+  readonly keys: ReadonlyMap<string, Entry>;
   readonly #kinds = new Map<string, Set<Kind>>();   // subject -> the kinds the list has for it
-  constructor(keys: Iterable<readonly [string, readonly [Kind, string, boolean?]]>) {
+  constructor(keys: Iterable<readonly [string, Entry]>) {
     this.keys = new Map(keys);
     for (const [kind, subject] of this.keys.values()) this.#kinds.set(subject, (this.#kinds.get(subject) ?? new Set()).add(kind));
   }
@@ -61,10 +73,10 @@ export class DoNotCollect {
     return hit && hit[0] === kind ? hit[1] : null;
   }
 
-  /** Whether a listed number or name proves a thing to be the boat's: its id, document or hull number does, any other only when a person confirmed it. */
-  async proves(kind: Kind, value: string): Promise<boolean> {
+  /** Whether a listed number or name proves a thing to be the boat's: its id, document or hull number does, any other only when a person confirmed it in the erase of this boat (`subject`), or else of every boat that has it. */
+  async proves(kind: Kind, value: string, subject?: string): Promise<boolean> {
     const hit = normal(kind, value) ? this.keys.get(await listKey(kind, value)) : undefined;
-    return hit?.[0] === kind && (OWN.includes(kind) || kind === 'operator' || hit[2] === true);
+    return hit?.[0] === kind && (OWN.includes(kind) || kind === 'operator' || (subject ? boatsOf(hit)[subject] === true : agreed(hit)));
   }
 
   /** The listed boat this may be; null when it may be collected. Nothing is deleted for this answer (`whose`). */
@@ -121,7 +133,7 @@ export class DoNotCollect {
   }
 
   /** Whether a name in its comparison form is listed, and whose it is. */
-  async #named(plain: string): Promise<readonly [Kind, string, boolean?] | null> {
+  async #named(plain: string): Promise<Entry | null> {
     const hit = plain ? this.keys.get(await hashed(plain)) : undefined;
     return hit?.[0] === 'name' ? hit : null;
   }
@@ -157,7 +169,7 @@ export class DoNotCollect {
         }
         const hit = await this.#named(names[n - 1]!);
         if (!hit) continue;
-        const subject = hit[1], proof = hit[2] === true;
+        const subject = hit[1], proof = agreed(hit);
         const ahead = gap(i), behind = gap(i + n), before = ahead ? words[i - 1]!.w : '', after = behind ? words[i + n]!.w : '';
         const near = beside({before, ahead, after, behind, last: !gap(i + n + 1), cased});
         if (near.other) {
@@ -213,8 +225,8 @@ async function hashed(name: string): Promise<string> {
 const decode = (part: string): string => { try { return decodeURIComponent(part); } catch { return part; } };
 
 export async function loadList(db: D1Database): Promise<DoNotCollect> {
-  const rows = (await db.prepare('SELECT key,kind,subject,confirmed FROM fleet_do_not_collect').bind().all<{key: string; kind: Kind; subject: string; confirmed: number}>()).results;
-  return new DoNotCollect(rows.map(r => [r.key, [r.kind, r.subject, r.confirmed === 1]] as const));
+  const rows = (await db.prepare('SELECT key,kind,subject,confirmed,others FROM fleet_do_not_collect').bind().all<{key: string; kind: Kind; subject: string; confirmed: number; others: string | null}>()).results;
+  return new DoNotCollect(rows.map(({key, kind, subject, confirmed, others}): [string, Entry] => [key, others ? [kind, subject, confirmed === 1, JSON.parse(others) as Record<string, number>] : [kind, subject, confirmed === 1]]));
 }
 
 const identityOf = (op: Row): Identity => ({vessel: text(op.id), doc: text(op.uscg_doc), reg: text(op.state_reg), hin: text(op.hull_id), mmsi: text(op.mmsi), cs: text(op.call_sign),
@@ -231,10 +243,12 @@ async function learned(list: DoNotCollect, op: Row, subject: string): Promise<Ke
   return out;
 }
 
-/** What happens to a key the list has already: it keeps its subject, and a confirmation is added, never taken away. */
-export const KEEPS = 'ON CONFLICT(key) DO UPDATE SET confirmed=1 WHERE excluded.confirmed=1 AND confirmed=0';
-export const addKeys = (db: D1Database, keys: Keys): D1PreparedStatement[] => Object.entries(keys).map(([key, [kind, subject, confirmed]]) =>
-  db.prepare(`INSERT INTO fleet_do_not_collect(key,kind,subject,confirmed) VALUES(?,?,?,?) ${KEEPS}`).bind(key, kind, subject, Number(confirmed === true)));
+/** What happens to a key the list has already: it keeps its subject, another boat goes beside it (`others`), and a confirmation is added, never taken away. */
+export const KEEPS = `ON CONFLICT(key) DO UPDATE SET confirmed=CASE subject WHEN excluded.subject THEN excluded.confirmed ELSE confirmed END,
+  others=CASE subject WHEN excluded.subject THEN others ELSE json_set(coalesce(others,'{}'),'$."'||excluded.subject||'"',excluded.confirmed) END
+  WHERE excluded.confirmed>CASE subject WHEN excluded.subject THEN confirmed ELSE coalesce(json_extract(others,'$."'||excluded.subject||'"'),-1) END`;
+export const addKeys = (db: D1Database, keys: Keys): D1PreparedStatement[] => Object.entries(keys).flatMap(([key, entry]) => Object.entries(boatsOf(entry)).map(([subject, yes]) =>
+  db.prepare(`INSERT INTO fleet_do_not_collect(key,kind,subject,confirmed) VALUES(?,?,?,?) ${KEEPS}`).bind(key, entry[0], subject, Number(yes))));
 
 export interface Screened {ops: unknown[]; index: number[]; refused: number}
 /**
@@ -279,9 +293,9 @@ export async function screenOps(db: D1Database, ops: readonly unknown[], list?: 
 type Result = {status: number; body: Record<string, unknown>};
 /** GET: the whole list and the erasures still waiting for a store the box or a person has to clear. */
 export async function listForJobs(db: D1Database): Promise<Result> {
-  const [list, open] = await Promise.all([loadList(db), db.prepare(`SELECT erasure_id,store,due_at,CASE WHEN store LIKE 'box-%' THEN json_extract(detail_json,'$.regions') END AS regions FROM fleet_erasure_jobs WHERE done_at IS NULL ORDER BY due_at,erasure_id,store`)
-    .all<{erasure_id: string; store: string; due_at: string; regions: string | null}>()]);
-  return {status: 200, body: {schema_version: 1, keys: Object.fromEntries(list.keys), open: open.results.map(({regions, ...job}) => ({...job, ...(regions ? {regions: JSON.parse(regions) as string[]} : {})}))}};
+  const [list, open] = await Promise.all([loadList(db), db.prepare(`SELECT erasure_id,store,due_at,CASE WHEN store LIKE 'box-%' THEN json_extract(detail_json,'$.regions') END AS regions,CASE WHEN store LIKE 'box-%' THEN json_extract(detail_json,'$.subject') END AS subject FROM fleet_erasure_jobs WHERE done_at IS NULL ORDER BY due_at,erasure_id,store`)
+    .all<{erasure_id: string; store: string; due_at: string; regions: string | null; subject: string | null}>()]);
+  return {status: 200, body: {schema_version: 1, keys: Object.fromEntries(list.keys), open: open.results.map(({regions, subject, ...job}) => ({...job, ...(regions ? {regions: JSON.parse(regions) as string[]} : {}), ...(subject ? {subject} : {})}))}};
 }
 
 /** POST: keys to add. Nothing is ever taken off the list here. */
