@@ -58,11 +58,14 @@ test('a zone entry that is not an alert check counts as missing, beside a quiet 
 });
 
 test('an alert in the zone that was read still shows beside the missing one', async () => {
-  const [read, gone] = ZONES, feed = feedWithout(gone);
-  feed.sources[`alerts-${read}`].data.alerts = [{id: 'g', event: 'Gale Warning', headline: 'Gale Warning', onset: '2026-10-08T18:00:00Z', ends: '2026-10-09T18:00:00Z'}];
-  const b = await brief(feed);
-  assert.deepEqual(b.alerts.map(a => a.event), ['Gale Warning']);
-  assert.ok(b.missing.includes(UNCHECKED));
+  assert.ok(ZONES.length > 1);
+  for (const [read, gone] of [ZONES, [...ZONES].reverse()]) {
+    const feed = feedWithout(gone);
+    feed.sources[`alerts-${read}`].data.alerts = [{id: 'g', event: 'Gale Warning', headline: 'Gale Warning', onset: '2026-10-08T18:00:00Z', ends: '2026-10-09T18:00:00Z'}];
+    const b = await brief(feed);
+    assert.deepEqual(b.alerts.map(a => a.event), ['Gale Warning'], `${read} read, ${gone} missing`);
+    assert.ok(b.missing.includes(UNCHECKED), gone);
+  }
 });
 
 test('every region file gives its marine zones to the brief, and the saved brief keeps them', async () => {
