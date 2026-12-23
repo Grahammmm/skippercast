@@ -536,17 +536,17 @@ dbTest('cost ceiling: public /media reads and export reads count with the FEEDS 
   resetMeter();
   try {
     assert.equal((await call('/media/approved.jpg', env)).status, 200);
-    assert.equal(readsToday(), 2, 'the derived public.jpg (absent) and the stripped original: two counted gets');
+    assert.equal(readsToday(), 3, 'the list of erased boats (AGE-7726), the derived public.jpg (absent) and the stripped original: three counted gets');
     assert.equal((await call('/media/story.story.jpg', env)).status, 404);
-    assert.equal(readsToday(), 2, 'an unknown id reads no R2');
+    assert.equal(readsToday(), 4, 'an unknown id reads no media, only that list');
     const exportKey = 'advisor/exports/c1/2026-10-03.json';
     bucket.objects.set(exportKey, {bytes: bytes('{"contact":{"id":"c1"}}'), httpMetadata: {contentType: 'application/json'}});
     const exported = token => call('/api/advisor/export', env, {method: 'POST', headers: {'X-Export-Token': token}});
     const t = await mintExportToken(await deriveKeys(KEY), 'c1', exportKey);
     assert.equal((await exported(t)).status, 200);
-    assert.equal(readsToday(), 3, 'the export read is counted');
+    assert.equal(readsToday(), 6, 'the export read is counted, and the list');
     // Past the ceiling: /media and a post graphic answer the degraded 503 and never touch the media bucket; the export is still served.
-    const gets = bucket.calls.get.length, past = {...env, COST_CEILING_R2_READS_PER_DAY: '3'};
+    const gets = bucket.calls.get.length, past = {...env, COST_CEILING_R2_READS_PER_DAY: '6'};
     for (const path of ['/media/approved.jpg', '/media/post/p1/card.jpg']) {
       const degraded = await call(path, past);
       assert.equal(degraded.status, 503, path); assert.equal(degraded.headers.get('X-SC-Degraded'), 'cost-ceiling', path);

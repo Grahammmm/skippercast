@@ -516,6 +516,7 @@ test('second review, 3: a restored boat that may not be erased is hidden and wai
   for (const late of [false, true]) {   // the demand on the other boat of its operator is there already, or comes in while the boat is erased again
     const old = setup(), e = env(old.db, bucket), get = (table, id, column) => old.sql.prepare(`SELECT ${column} AS v FROM ${table} WHERE id=?`).get(id)?.v; let before;
     insert(old.sql, 'advisor_posts', {id: 'post-soon', kind: 'photo', region: 'morro-bay', boat_id: A.boat, media_json: '[]', caption: `Aboard ${A.name}`, targets_json: '[]', status: 'scheduled', created_by: 'x', created_at: T0, updated_at: T0});
+    insert(old.sql, 'advisor_posts', {id: 'daily-soon', kind: 'daily', region: 'morro-bay', boat_id: null, media_json: '[]', caption: `${A.name} did well`, targets_json: '[]', status: 'scheduled', created_by: 'engine', created_at: T0, updated_at: T0});
     const of = () => Object.fromEntries(Object.entries(dump(old.sql)).map(([t, rows]) => [t, rows.filter(r => t !== 'advisor_daily_answers' && [B.id, B.boat, B.trip, OP, '-b"'].some(w => r.includes(w)) && !r.includes(A.id))]));
     const demand = async () => { await legalDemand(old.db, B.id, {reason: 'Letter'}, ADMIN, NOW); before = of(); };
     if (!late) {
@@ -524,7 +525,7 @@ test('second review, 3: a restored boat that may not be erased is hidden and wai
       assert.equal((await quiet(() => restoredGuard(env(stuck, bucket), page))).status, 503, 'neither erased nor hidden: closed');
     }
     assert.equal(await restoredGuard(env(late ? gated(old.db, demand) : old.db, bucket), page), null);
-    assert.equal((await call(e, 'GET', page)).status, 404); assert.deepEqual([get('fleet_vessels', A.id, 'profile_status'), get('fleet_vessels', A.id, 'map_display_consent'), get('advisor_boats', A.boat, 'status'), get('advisor_posts', 'post-soon', 'status')], ['hidden', 'none', 'rejected', 'rejected']);
+    assert.equal((await call(e, 'GET', page)).status, 404); assert.deepEqual([get('fleet_vessels', A.id, 'profile_status'), get('fleet_vessels', A.id, 'map_display_consent'), get('advisor_boats', A.boat, 'status'), get('advisor_posts', 'post-soon', 'status'), get('advisor_posts', 'daily-soon', 'status')], ['hidden', 'none', 'rejected', 'rejected', 'rejected']);
     assert.ok(get('fleet_trips', A.trip, 'id'), 'nothing is erased'); assert.deepEqual(of(), before, 'nothing of the other boat changes');
     const lines = async () => (await listErasures(old.db, '2026-11-05T09:00:00.000Z')).erasures, [line] = await lines();
     assert.deepEqual([line.stores.map(s => [s.store, s.who, s.done_at, s.overdue]), line.finished_at, line.owner_text], [[['hidden-boat', 'lawyer', null, false]], null, null]); assert.match(storeState(line.stores[0], at => at), /^waits for the lawyer/);
@@ -553,8 +554,8 @@ test('second review, 4: a stop anywhere in the sweep after a restore leaves a ma
     assert.equal(await restoredGuard(env(old.db, bucket), page), null); assert.deepEqual([stray(), traces(old.sql), mark(old.sql)], [0, [], 0], `${when} write ${at}`);
   }
   // Two runs at once: the one that ends first does not take the other's mark away.
-  const two = setup(), slow = {...two.db}; let other;
-  slow.batch = async q => { if (!other) { other = true; assert.equal(await restoredGuard(env({...two.db}, bucket), page), null); two.sql.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?)').run(SWEEPING, 'a third run', NOW); } return two.db.batch(q); };
+  const two = setup(), slow = {...two.db}; let step = 0;
+  slow.batch = async q => { if (++step === 2) { assert.equal(await restoredGuard(env({...two.db}, bucket), page), null); two.sql.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?)').run(SWEEPING, 'a third run', NOW); } return two.db.batch(q); };
   assert.equal(await restoredGuard(env(slow, bucket), page), null); assert.equal(mark(two.sql), 1); assert.equal(await restoredGuard(env(two.db, bucket), page), null); assert.equal(mark(two.sql), 0);
 });
 
@@ -564,11 +565,17 @@ test('second review, 5: a Worker that looked before the erase sees the restore a
     sql.exec(`VACUUM INTO '${file}'`);
     const back = (from = file) => { sql.exec(`ATTACH '${from}' AS old`); for (const t of tables(sql)) { sql.exec(`DELETE FROM main.${t}`); sql.exec(`INSERT INTO main.${t} SELECT * FROM old.${t}`); } sql.exec('DETACH old'); };
     assert.equal(await restoredGuard(env(db, bucket), page), null); assert.equal((await call(env(db, bucket), 'GET', page)).status, 200, 'its last look: nothing is erased');
-    await erase(env({...db}, {...bucket})); const n = sql.prepare('SELECT COUNT(*) n FROM fleet_do_not_collect').get().n;   // another isolate
+    const version = () => Number(sql.prepare("SELECT value v FROM job_state WHERE key='advisor.pages.version'").get()?.v ?? 0);
+    for (let i = 0; i < 4; i++) await legalDemand(db, B.id, i % 2 ? {release: true} : {reason: 'x'}, ADMIN, NOW);   // pages are saved under later versions, with the boat on them
+    await erase(env({...db}, {...bucket})); const saved = version(), n = sql.prepare('SELECT COUNT(*) n FROM fleet_do_not_collect').get().n;   // another isolate
     back(); assert.ok(traces(sql).length > 20);
-    assert.equal((await call(env(db, bucket), 'GET', page)).status, 404); assert.deepEqual(traces(sql), []);
+    assert.equal((await call(env(db, bucket), 'GET', page)).status, 404); assert.deepEqual(traces(sql), []); assert.ok(saved > 1 && version() > saved + 1000, 'no page saved before the erase is used again');
     back(); for (let i = 0; i < n; i++) insert(sql, 'fleet_do_not_collect', {key: sha('other' + i), kind: 'mmsi', subject: 'subject-other-0001'});
     assert.equal((await call(env(db, bucket), 'GET', page)).status, 404); assert.deepEqual(traces(sql), []);
+    // Past the day's ceiling of storage reads a public page is not shown unchecked; the admin is checked all the same.
+    const reads = {...bucket, async get(...a) { reads.n++; return bucket.get(...a); }, n: 0};
+    for (const path of [page, '/ports/morro-bay', '/sitemap.xml', '/go/x']) { const no = await restoredGuard(env(db, reads), path, Date.now(), true); assert.deepEqual([no?.status, no?.headers.get('X-SC-Degraded')], [503, 'cost-ceiling'], path); }
+    assert.equal(reads.n, 0); assert.equal(await restoredGuard(env(db, reads), '/api/admin/fleet/vessels', Date.now(), true), null); assert.ok(reads.n > 0);
     // It has read the copy with boat A in it. Boat B is erased elsewhere, and the database goes back to just before that.
     await settle(env(db, bucket), NOW); await call(env(db, bucket), 'GET', page); sql.exec(`VACUUM INTO '${between}'`); await erase(env({...db}, {...bucket}), B); back(between);
     assert.ok(sql.prepare('SELECT 1 FROM fleet_vessels WHERE id=?').get(B.id)); assert.equal((await call(env(db, bucket), 'GET', `/boats/${B.slug}`)).status, 404); assert.equal(sql.prepare('SELECT COUNT(*) n FROM fleet_vessels').get().n, 0);

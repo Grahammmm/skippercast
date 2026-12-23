@@ -49,7 +49,7 @@ export const app = new Hono<AppEnv>({getPath: request => new URL(request.url).pa
 
 app.use('*', metrics, requestId, securityHeaders, context, costCeiling, canonical);
 // A database restored from before a boat was erased is put right before anything that can show the boat answers (fleet/erase.ts).
-app.use('*', async (c, next) => await restoredGuard(c.env, c.var.path) ?? await next());
+app.use('*', async (c, next) => await restoredGuard(c.env, c.var.path, Date.now(), c.var.degraded) ?? await next());
 // '/feeds' and '/api' without a trailing slash are ordinary site paths.
 app.all('/feeds', serveAsset);
 app.all('/api', serveAsset);

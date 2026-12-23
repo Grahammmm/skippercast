@@ -33,9 +33,10 @@
 // the job 'hidden-boat' waits for the lawyer; the first sweep after the release erases it.
 // Without the bucket (ENABLE_ADVISOR off) there is no such copy: the list-copy job stays open and no erase finishes.
 import {body, json} from '../http.ts';
+import {degradedUnavailable, recordReads} from '../cost-ceiling.ts';
 import {randomId} from '../advisor/ids.ts';
 import type {AdminOutcome} from '../advisor/admin/skippers.ts';
-import {pagesVersionWrite} from '../advisor/intake/reports.ts';
+import {PAGES_VERSION_KEY, pagesVersionWrite} from '../advisor/intake/reports.ts';
 import type {Env} from '../env.ts';
 import {addKeys, DoNotCollect, listKey, loadList, normal, KINDS} from './do-not-collect.ts';
 import type {Keys, Kind} from './do-not-collect.ts';
@@ -186,7 +187,7 @@ function withoutBoat(text: string | null, words: ReturnType<typeof finder>, whol
 
 /** What finds the boat in the tables. The jobs 'held-records' and 'edited-texts' keep it, and only while such a record or text still holds the boat. */
 interface Identity {boats: Boat[]; aliases: {alias: string; alias_norm: string}[]; advisor: {id: string; slug: string; name: string; port: string; instagram: string | null}[]; mmsis: string[]; regions: string[]}
-interface Plan {who: Identity; holds: string; boats: Boat[]; lone: boolean; keys: Keys; steps: Step[]; photos: {keys: string[]; prefixes: string[]}; posts: string[]; radios: string[]; held: boolean; lookAlikes: {id: string; name: string; region: string}[]}
+interface Plan {who: Identity; holds: string; boats: Boat[]; lone: boolean; keys: Keys; steps: Step[]; photos: {keys: string[]; prefixes: string[]}; posts: string[]; naming: string[]; radios: string[]; held: boolean; lookAlikes: {id: string; name: string; region: string}[]}
 
 /** Everything the batch will do for this boat, read from the tables as they are now. Null when the boat is not there. */
 async function plan(db: D1Database, id: string, list?: DoNotCollect): Promise<Plan | null> {
@@ -307,7 +308,7 @@ async function build(db: D1Database, who: Identity, list: DoNotCollect): Promise
   const people = B.length ? await all<{c: string}>(db, `SELECT owner_contact_id AS c FROM advisor_boats WHERE ${IN('id', B).sql} AND owner_contact_id IS NOT NULL UNION SELECT contact_id FROM advisor_crew WHERE ${ofBoat.sql}
     UNION SELECT id FROM advisor_contacts WHERE ${ofBoat.sql}`, J(B), ...ofBoat.args, ...ofBoat.args) : [];
   const held = (await all(db, `SELECT 1 AS x FROM fleet_legal_holds WHERE ${vessel().sql} AND released_at IS NULL`, J(V))).length > 0 || others.some(v => v.held && v.operator_id && O.includes(v.operator_id));
-  return {who, holds, boats, lone: lone.length > 0, keys, steps, held, photos: {keys: media.map(m => m.r2_key).filter(Boolean), prefixes: [...media.map(m => `advisor/derived/${m.id}/`), ...posts.map(p => `advisor/posts/${p.id}/`), ...people.map(p => `advisor/exports/${p.c}/`)]}, posts: posts.flatMap(p => [p.ig_media_id, p.fb_post_id, p.fb_story_id]).filter((p): p is string => !!p), radios,
+  return {who, holds, boats, lone: lone.length > 0, keys, steps, held, photos: {keys: media.map(m => m.r2_key).filter(Boolean), prefixes: [...media.map(m => `advisor/derived/${m.id}/`), ...posts.map(p => `advisor/posts/${p.id}/`), ...people.map(p => `advisor/exports/${p.c}/`)]}, posts: posts.flatMap(p => [p.ig_media_id, p.fb_post_id, p.fb_story_id]).filter((p): p is string => !!p), naming: posts.map(p => p.id), radios,
     lookAlikes: [...unlinked.filter(b => norms.has(normal('name', b.name))), ...others.filter(v => sameName.has(v.id) || (v.mmsi && M.includes(v.mmsi)) || (v.call_sign && boats.some(b => b.call_sign === v.call_sign))).map(({id: other, name, region}) => ({id: other, name, region}))]};
 }
 
@@ -396,12 +397,12 @@ const hiding = (db: D1Database, V: string, now: string): D1PreparedStatement[] =
  * go, and one line in the list of erased boats waits for the lawyer. Does nothing when all that is so already.
  */
 async function hide(db: D1Database, p: Plan, now: string): Promise<void> {
-  const V = J(p.boats.map(b => b.id)), id = randomId(), ofPosts = "status IN ('draft','approved','scheduled') AND boat_id IN (SELECT id FROM advisor_boats WHERE fleet_vessel_id IN (SELECT value FROM json_each(?)))";
+  const V = J(p.boats.map(b => b.id)), posts = J(p.naming), id = randomId(), ofPosts = "status IN ('draft','approved','scheduled') AND id IN (SELECT value FROM json_each(?))";
   const left = await all(db, `SELECT 1 AS x FROM fleet_vessels WHERE id IN (SELECT value FROM json_each(?)) AND (profile_status<>'hidden' OR map_display_consent<>'none') UNION ALL SELECT 1 FROM advisor_boats WHERE fleet_vessel_id IN (SELECT value FROM json_each(?)) AND status<>'rejected'
-    UNION ALL SELECT 1 FROM advisor_posts WHERE ${ofPosts} UNION ALL SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM fleet_erasure_jobs WHERE ${HIDDEN})`, V, V, V, V);
+    UNION ALL SELECT 1 FROM advisor_posts WHERE ${ofPosts} UNION ALL SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM fleet_erasure_jobs WHERE ${HIDDEN})`, V, V, posts, V);
   if (!left.length) return;
   await db.batch([...hiding(db, V, now),
-    db.prepare(`UPDATE advisor_posts SET status='rejected',error='names an erased boat',updated_at=? WHERE ${ofPosts}`).bind(now, V),
+    db.prepare(`UPDATE advisor_posts SET status='rejected',error='names an erased boat',updated_at=? WHERE ${ofPosts}`).bind(now, posts),
     db.prepare("DELETE FROM advisor_daily_answers WHERE substr(key,1,instr(key,':')-1) IN (SELECT port FROM advisor_boats WHERE fleet_vessel_id IN (SELECT value FROM json_each(?)))").bind(V),
     db.prepare(`INSERT INTO fleet_erasures(id,requested_at,requested_by) SELECT ?,?,'restore-check' WHERE NOT EXISTS (SELECT 1 FROM fleet_erasure_jobs WHERE ${HIDDEN})`).bind(id, now, V),
     db.prepare("INSERT INTO fleet_erasure_jobs(erasure_id,store,due_at,detail_json) SELECT id,'hidden-boat',?,? FROM fleet_erasures WHERE id=?").bind(due('hidden-boat', Date.parse(now)), J({boats: p.boats.map(b => b.id)}), id),
@@ -518,6 +519,7 @@ type Bucket = Pick<R2Bucket, 'get' | 'put' | 'list' | 'delete'>;
 type Copy = {keys: Keys; etag: string | null};
 const copies = new WeakMap<Bucket, Copy>();   // what this isolate read last; storage is asked every time whether it still holds
 async function readCopy(bucket: Bucket): Promise<Copy> {
+  recordReads(1);
   const last = copies.get(bucket), object = last?.etag ? await bucket.get(LIST_COPY, {onlyIf: new Headers({'If-None-Match': last.etag})}) : await bucket.get(LIST_COPY);
   if (!object) return {keys: {}, etag: null};
   if (last && object.httpEtag === last.etag) return last;
@@ -669,7 +671,9 @@ export async function reapply(env: Env, now: string): Promise<number> {
   const list = await loadList(env.DB), copy = (await readCopy(bucket)).keys, missing = Object.entries(copy).filter(([key]) => !list.keys.has(key));
   if (missing.length || (await all(env.DB, 'SELECT 1 AS x FROM job_state WHERE key=?', SWEEPING)).length) {
     const mine = randomId();
-    await env.DB.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at').bind(SWEEPING, mine, now).run();
+    await env.DB.batch([env.DB.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at').bind(SWEEPING, mine, now),
+      // The old copy brought an old page version back, and one more than that can be the version of pages saved before the erase. The time is higher than any.
+      env.DB.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=CAST(MAX(CAST(value AS INTEGER)+1,CAST(excluded.value AS INTEGER)) AS TEXT),updated_at=excluded.updated_at').bind(PAGES_VERSION_KEY, String(Math.floor(Date.parse(now) / 1000)), now)]);
     await sweep(env, now, new DoNotCollect([...list.keys, ...missing]));
     for (let i = 0; i < missing.length; i += 100) await env.DB.batch(addKeys(env.DB, Object.fromEntries(missing.slice(i, i + 100))));
     await env.DB.prepare('DELETE FROM job_state WHERE key=? AND value=?').bind(SWEEPING, mine).run();
@@ -679,6 +683,7 @@ export async function reapply(env: Env, now: string): Promise<number> {
 }
 
 /** Paths that can show a boat. */
+const PUBLIC = /^\/(?:boats|ports|species|media|go)(?:\/|$)|^\/(?:sitemap|boats|ports)[^/]*$/;
 const SHOWS = /^\/(?:boats|ports|species|media|go|api\/(?:fleet|admin|advisor))(?:\/|$)|^\/(?:sitemap|boats|ports)[^/]*$/;
 /**
  * Let through: provider webhooks that only store a message and queue it. Their own answer is a code that names no boat, and what answers
@@ -690,11 +695,13 @@ export const SHOWS_NONE = /^\/api\/advisor\/health$/;
 /**
  * Before anything that can show a boat answers: the list is whole, or it is made whole first (header). Every request compares the keys
  * themselves with the copy, which a restore of the database does not touch: nothing an isolate remembers can hide a restore from it.
- * Null lets the request through.
+ * That is one storage read a request, counted like the others. `degraded`: the day's ceiling of reads is passed (cost-ceiling.ts), so
+ * public pages are not checked and answer 503; an admin, a job or a text is checked all the same. Null lets the request through.
  */
-export async function restoredGuard(env: Env, path: string, at = Date.now()): Promise<Response | null> {
+export async function restoredGuard(env: Env, path: string, at = Date.now(), degraded = false): Promise<Response | null> {
   const db = env.DB;
   if (!db || !env.ADVISOR_MEDIA || !SHOWS.test(path) || TAKES_IN.test(path) || SHOWS_NONE.test(path)) return null;
+  if (degraded && PUBLIC.test(path)) return degradedUnavailable();
   try {
     if (!await whole(db, env.ADVISOR_MEDIA)) await reapply(env, new Date(at).toISOString());
     return null;
