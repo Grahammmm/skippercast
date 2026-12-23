@@ -2,10 +2,14 @@
 // a stored build id or hash of sw.js changes with every client change and puts all open pull requests in conflict.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {spawn, spawnSync} from 'node:child_process';
+import {once} from 'node:events';
 import {existsSync} from 'node:fs';
-import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readdir, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
+import {setTimeout as wait} from 'node:timers/promises';
+import {fileURLToPath} from 'node:url';
 import {attachGuest, inputs, sha256} from '../release/rebuild-a/attach-guest.mjs';
 
 const kit = JSON.parse(await readFile(new URL('../release/rebuild-a/guest.json', import.meta.url), 'utf8'));
@@ -44,6 +48,34 @@ test('a new build needs no new kit, and a mixed one is refused before anything i
   await put(dist, later);
   await attachGuest(dist, hashes(later), source);
   assert.match(await readFile(join(dist, 'client/sw.js'), 'utf8'), /startsWith\('\/rebuild-a\/'\)\) return null/);
+});
+
+test('a second build in the same folder stops before it writes anything', {timeout: 120000}, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'two-builds-')), lock = join(root, 'dist.lock'), region = join(root, 'regions/slow/region.json');
+  const script = fileURLToPath(new URL('../scripts/build-worker.mjs', import.meta.url));
+  const build = () => {
+    const child = spawn(process.execPath, [script], {cwd: root}), run = {child, text: '', ended: once(child, 'close')};
+    child.stderr.on('data', chunk => { run.text += chunk; });
+    return run;
+  };
+  // The first build stays in the middle of its work: this region is a pipe that nobody writes to.
+  await mkdir(dirname(region), {recursive: true});
+  assert.equal(spawnSync('mkfifo', [region]).status, 0);
+  const first = build();
+  t.after(async () => { first.child.kill('SIGKILL'); await first.ended; await rm(root, {recursive: true, force: true}); });
+  while (!existsSync(lock)) { assert.equal(first.child.exitCode, null, first.text); await wait(20); }
+  const second = build();
+  assert.equal((await second.ended)[0], 1);
+  assert.match(second.text, /Another build is writing dist/);
+  assert.deepEqual((await readdir(root)).sort(), ['dist.lock', 'regions'], 'nothing written, and the first build keeps its lock');
+  // Stopped, a build leaves the folder free. So does one that fails.
+  first.child.kill('SIGTERM');
+  while (existsSync(lock)) await wait(20);
+  await rm(region);
+  const third = build();
+  assert.equal((await third.ended)[0], 1);
+  assert.match(third.text, /ENOENT.*production\.json/);
+  assert.ok(!existsSync(lock));
 });
 
 test('the stored kit names no build', () => {

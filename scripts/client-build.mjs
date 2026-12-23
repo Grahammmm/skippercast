@@ -312,6 +312,7 @@ export async function buildClient({root = 'dist', out = join(root, 'client'), co
   const {buildId, shells} = await hashPages(out, pageNames, root);
   await writeFile(join(out, '_headers'), headers + IMMUTABLE_ASSETS + IMMUTABLE_GLYPHS + STATIC_DATA + SAFETY_FILES);
   await writeFile(join(out, '.assetsignore'), '.vite\n');
-  await writePrecache(out, buildId);
-  return {buildId, shells, manifest};
+  const made = {};
+  await writePrecache(out, buildId, made);
+  return {buildId, shells, manifest, made};
 }
