@@ -685,15 +685,18 @@ dbTest('while the 911 text waits for the relay, nothing else of its turn goes ou
   assert.deepEqual(unseen.handset, []);
   await unseen.tick();
   assert.deepEqual(unseen.handset, [help, AID]);
-  // Refused by the relay, and tried again before the model is asked a second time: that may take a minute, or fail.
-  const early = await mac(true), before = [];
-  early.model = async () => { before.push([...early.handset]); return before.length === 1 ? reply(200, {stop_reason: 'tool_use', content: [{type: 'text', text: 'Call 911 now.'}, {type: 'tool_use', id: 't1', name: 'get_rules', input: {species: 'lingcod'}}]}) : answer(AID); };
-  early.twilio = async () => early.tries.length <= 3 ? refuse() : null;
-  const again = await early.text('the old hull is coming apart out here');
-  assert.equal(await early.turn(again), 'retry');
-  assert.deepEqual(early.handset, []);
-  assert.equal(await early.turn(again, 2), 'ack');
-  assert.deepEqual([before, early.handset], [[[], [], [help]], [help, AID]]);
+  // Refused by the relay, and tried again before the model is asked a second time: that may take a minute, or fail. Not after a STOP.
+  for (const stops of [false, true]) {
+    const early = await mac(true), before = [];
+    early.model = async () => { before.push([...early.handset]); return before.length === 1 ? reply(200, {stop_reason: 'tool_use', content: [{type: 'text', text: 'Call 911 now.'}, {type: 'tool_use', id: 't1', name: 'get_rules', input: {species: 'lingcod'}}]}) : answer(AID); };
+    early.twilio = async () => early.tries.length <= 3 ? refuse() : null;
+    const again = await early.text('the old hull is coming apart out here');
+    assert.equal(await early.turn(again), 'retry');
+    assert.deepEqual([early.handset, early.out(again).map(r => r.status)], [[], ['held']]);
+    if (stops) await early.text('STOP');
+    assert.equal(await early.turn(again, 2), 'ack');
+    assert.deepEqual([before, early.handset], stops ? [[[], []], []] : [[[], [], [help]], [help, AID]]);
+  }
 
   // A text to somebody else about the same message, such as the owner's notice, neither waits for it nor carries it.
   const owner = await mac(true), about = await owner.caught();
