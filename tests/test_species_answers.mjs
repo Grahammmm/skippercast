@@ -88,6 +88,23 @@ test('the rendered lingcod rows preserve the Northern combined limit and Souther
     && /Oct 1 to Dec 31/.test(row)));
 });
 
+test('no rules-table qualifier is dropped: the Southern July to September depth line, and every gear note', async () => {
+  for (const slug of ['lingcod', 'rockfish']) {
+    const rows = renderedRows(await (await get(`/species/${slug}`)).text());
+    const inshore = rows.filter(row => /<td>Jul 1 to Sep 30 \(2026 only\)<\/td>/.test(row));
+    assert.equal(inshore.length, 1, slug);
+    assert.match(inshore[0], /Southern Groundfish Management Area/);
+    assert.match(inshore[0], /Inshore only: fishing allowed only shoreward of the 50 fm \(300 ft\) line\..*not the depth under the boat/, slug);
+    assert.equal(rows.filter(row => /Inshore only:/.test(row)).length, 1, `${slug}: only the row with a depth limit`);
+  }
+  const text = html => html.replaceAll('&#39;', "'").replaceAll('&quot;', '"').replaceAll('&amp;', '&');
+  for (const fish of ANSWER_SPECIES) {
+    const page = text(answerPage(fish.slug, globalThis.REGIONS).content);
+    for (const r of rules.filter(r => fish.keys.includes(r.species_key) && r.gear_notes)) assert.ok(page.includes(r.gear_notes), `${fish.slug}: ${r.id}`);
+    assert.doesNotMatch(page, /_ft\b|\bDuet\b|\b(?:separate|federal) objects?\b|\b(?:this|species|statewide) files?\b/, `${fish.slug}: no database words`);
+  }
+});
+
 test('the rendered salmon rows keep the full winter closures under their salmon zones', async () => {
   const html = await (await get('/species/chinook-salmon')).text();
   const groups = new Map([...html.matchAll(/<h3>([^<]+) salmon zone<\/h3>(.*?)<\/table>/gs)].map(m => [m[1], m[2]]));

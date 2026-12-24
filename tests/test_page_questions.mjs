@@ -170,6 +170,7 @@ test('FAQPage JSON-LD follows indexability and cannot break out of its script', 
 
 dbTest('the pages stay off until PUBLIC_PAGES_ENABLED or the advisor is on', async () => {
   const {db} = advisorDatabase();
-  const response = await worker.fetch(new Request('https://skippercast.com/species/lingcod'), {DB: db, ASSETS: {fetch: async () => new Response('site', {status: 299})}});
+  // AGE-3645: /species/lingcod is an answer page while these are off (tests/test_species_answers.mjs); vermilion has only the advisor's.
+  const response = await worker.fetch(new Request('https://skippercast.com/species/vermilion'), {DB: db, ASSETS: {fetch: async () => new Response('site', {status: 299})}});
   assert.equal(response.status, 404);
 });

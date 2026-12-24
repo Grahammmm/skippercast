@@ -27,7 +27,8 @@ export const ANSWER_PATHS: readonly string[] = ANSWER_SPECIES.map(s => `/species
 export const answerSpecies = (slug: string): AnswerSpecies | null => ANSWER_SPECIES.find(s => s.slug === slug) ?? null;
 
 interface Row {id: string; jurisdiction: string; species_key: string; species_label: string; size_min_in: number | null; bag_limit: number | null;
-  bag_notes: string | null; season_open: string | null; season_close: string | null; area_notes: string | null; source_name: string; source_url: string; checked: string}
+  bag_notes: string | null; depth_limit_ft: number | null; gear_notes: string | null; season_open: string | null; season_close: string | null; area_notes: string | null;
+  source_name: string; source_url: string; checked: string}
 const ROWS = rulesTable as Row[];
 const METHODS = searchMethods.species as Record<string, {method: string; timing: string}>;
 const AREAS = coasts.regions as {id: string; name: string}[];
@@ -70,10 +71,31 @@ function salmonZone(row: Row): string {
   if (scope === 'Statewide ocean waters') return WINTER_ZONE[row.jurisdiction] ?? scope;
   return scope || 'Salmon zone not listed';
 }
+// The table's notes sometimes name its own files and fields. A reader has neither, so say what the note means.
+const TABLE_WORDS: readonly (readonly [RegExp, string])[] = [
+  [/ ?\bdepth_limit_ft left null because [^.]*\./g, ''],
+  [/\(Duet QA, read (\d{4}-\d{2}-\d{2})\)/g, '(read $1)'],
+  [/\(separate objects\)/g, '(see their own rows)'],
+  [/\bsee federal object for this area\b/g, 'check the federal rules for this area'],
+  [/\bstatewide bag\/size rules are in the statewide species files\b/g, 'statewide bag and size rules are in the statewide rows'],
+  [/\bBag\/size limits not in this file: see statewide files\b/g, 'Bag and size limits: see the statewide rows'],
+];
+const plain = (note: string): string => TABLE_WORDS.reduce((text, [from, to]) => text.replace(from, to), note);
+/** The groundfish depth limit: an inshore-only boundary. The offshore-only one is in area_notes, with depth_limit_ft null. */
+function depthWords(feet: number): string {
+  return `Inshore only: fishing allowed only shoreward of the ${feet / 6} fm (${feet} ft) line. That line is a set of mapped waypoints, not the depth under the boat: ${
+    sourceLink('https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary#boundary-lines', 'CDFW boundary lines')}.`;
+}
+/** Every qualifier in the row, so no column of the table is dropped in silence. A long gear rule folds. */
+function notes(row: Row): string {
+  const gear = row.gear_notes ? esc(plain(row.gear_notes)) : '';
+  return [esc(row.species_label), row.depth_limit_ft === null ? '' : `<strong>${depthWords(row.depth_limit_ft)}</strong>`, row.area_notes ? esc(plain(row.area_notes)) : '',
+    gear.length > 300 ? `<details><summary>Gear rules</summary>${gear}</details>` : gear && `Gear: ${gear}`].filter(Boolean).join('<br>');
+}
 function limit(row: Row): string {
   // Bag notes may be the whole rule (including when a number describes an
   // aggregate, not this fish). Keep the notes with the number, not instead of them.
-  return [row.bag_limit, row.bag_notes].filter(value => value !== null && value !== '').join(' — ') || 'See the source';
+  return [row.bag_limit, row.bag_notes && plain(row.bag_notes)].filter(value => value !== null && value !== '').join(' — ') || 'See the source';
 }
 function sourceLink(url: string, label: string): string {
   try {
@@ -104,8 +126,8 @@ export function answerPage(slug: string, regions: Readonly<Record<string, Region
   const name = fish.name, lower = fish.phrase;
   const title = `${name}: California Seasons and Rules`;
   const description = `${name}: California seasons, limits and sizes by area, with official sources and a planner link. Check current CDFW regulations.`;
-  const table = groups.map(g => `<h3>${esc(g.heading)}</h3><div class="forecast-table-wrap" role="region" tabindex="0" aria-label="${esc(g.name)} rules for ${esc(lower)}"><table><thead><tr><th scope="col">Rule and area notes</th><th scope="col">Season</th><th scope="col">Daily limit and notes</th><th scope="col">Minimum size</th><th scope="col">Source (checked)</th></tr></thead><tbody>${
-    g.rows.map(r => `<tr><td>${esc(r.species_label)}${r.area_notes ? `<br>${esc(r.area_notes)}` : ''}</td><td>${esc(seasonWords(r))}</td><td>${esc(limit(r))}</td><td>${r.size_min_in === null ? '—' : `${r.size_min_in} in`}</td><td>${sourceLink(r.source_url, r.source_name)} (${esc(r.checked)})</td></tr>`).join('')}</tbody></table></div>`).join('');
+  const table = groups.map(g => `<h3>${esc(g.heading)}</h3><div class="forecast-table-wrap" role="region" tabindex="0" aria-label="${esc(g.name)} rules for ${esc(lower)}"><table><thead><tr><th scope="col">Rule, area and gear notes</th><th scope="col">Season</th><th scope="col">Daily limit and notes</th><th scope="col">Minimum size</th><th scope="col">Source (checked)</th></tr></thead><tbody>${
+    g.rows.map(r => `<tr><td>${notes(r)}</td><td>${esc(seasonWords(r))}</td><td>${esc(limit(r))}</td><td>${r.size_min_in === null ? '—' : `${r.size_min_in} in`}</td><td>${sourceLink(r.source_url, r.source_name)} (${esc(r.checked)})</td></tr>`).join('')}</tbody></table></div>`).join('');
   const newest = rows.find(r => r.checked === updated);
   const content = `<h1>${esc(name)}</h1>
 <p>Where and when to fish for ${esc(lower)} in California.</p>
