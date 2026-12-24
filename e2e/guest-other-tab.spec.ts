@@ -59,6 +59,45 @@ const loseShell = async (page: Page, scope: string) => expect(await page.evaluat
   return (await caches.open(name)).delete(scope);
 }, scope)).toBe(true);
 
+/**
+ * This tab's next look at the app's own page in the store reads its answer, then keeps it until `go`. Later looks are not
+ * held. `heard` waits until the tab has been told of these changes to the saved departure, counted from the held look.
+ */
+async function holdLook(page: Page, scope: string) {
+  type Look = {held: boolean; heard: string[]; go: () => void};
+  await page.evaluate(scope => {
+    const read = Cache.prototype.match, look: Look = {held: false, heard: [], go() {}};
+    const gate = new Promise<void>(done => { look.go = done; });
+    Object.assign(window, {look});
+    addEventListener('storage', ({key, newValue}) => { if (key === 'rebuild-a-guest-plan-v1') look.heard.push(newValue ? 'saved' : 'removed'); });
+    Cache.prototype.match = async function (this: Cache, ...args: Parameters<Cache['match']>) {
+      const found = await Reflect.apply(read, this, args) as Response | undefined;
+      if (args[0] === scope && !look.held) { look.held = true; look.heard = []; await gate; }
+      return found;
+    };
+  }, scope);
+  const state = () => page.evaluate(() => { const {held, heard} = (window as unknown as {look: Look}).look; return {held, heard}; });
+  return {
+    held: () => expect.poll(async () => (await state()).held).toBe(true),
+    heard: (...changes: string[]) => expect.poll(async () => (await state()).heard).toEqual(changes),
+    go: () => page.evaluate(() => (window as unknown as {look: Look}).look.go()),
+  };
+}
+/** Two tabs, a complete copy, and a departure saved in the second. The first has read that all files are here, and not yet said so. */
+async function overlap(page: Page, context: BrowserContext, site: GuestOrigin) {
+  await page.goto(site.scope + trip());
+  await line(page, GOT);
+  const other = await context.newPage();
+  await other.goto(site.scope + trip());
+  const look = await holdLook(page, site.scope);
+  await change(other, 'pinTrip');
+  await line(other, SAVED);
+  await compare(page);
+  await look.held();
+  expect(await claims(page)).toEqual([]);
+  return {other, look};
+}
+
 /** The worker of a release before J239: its own store, an earlier app file than the page names, and no launch page of its own. */
 async function earlierWorker(): Promise<(source: string) => string> {
   const {staticFiles} = await guestEdition(), apps = staticFiles.filter(file => /^app\.\w{16}\.js$/.test(file));
@@ -194,6 +233,137 @@ test.describe('a departure saved in another tab', () => {
     arrive();
     await line(other, FAILED);
     await line(page, FAILED);
+    expect(await claims(page)).toEqual([]);
+  });
+
+  // The other tab changes the saved departure after this one has read the files, and before it says what it found.
+  test('a look from before the same departure was saved again does not speak for a damaged copy', async ({page, context, site}, info) => {
+    const {other, look} = await overlap(page, context, site);
+    await change(other, 'forgetPin');
+    await line(other, GOT);
+    await loseShell(other, site.scope);
+    await change(other, 'pinTrip');
+    await line(other, FAILED);
+    await look.heard('removed', 'saved');
+    await look.go();
+    await line(page, FAILED);
+    await shot(page, info, 'saved-again');
+    await about(page, PENDING);
+    expect(await claims(page)).toEqual([]);
+  });
+
+  test('the same departure saved again with a complete copy is still called saved', async ({page, context, site}) => {
+    const {other, look} = await overlap(page, context, site);
+    await change(other, 'forgetPin');
+    await line(other, GOT);
+    await change(other, 'pinTrip');
+    await line(other, SAVED);
+    await look.heard('removed', 'saved');
+    expect(await claims(page)).toEqual([]);
+    await look.go();
+    await line(page, SAVED);
+    await about(page, KEPT);
+  });
+
+  test('a departure removed during the look is not called saved', async ({page, context, site}) => {
+    const {other, look} = await overlap(page, context, site);
+    await change(other, 'forgetPin');
+    await line(other, GOT);
+    await look.heard('removed');
+    await look.go();
+    await line(page, GOT);
+    await about(page, UNSAVED);
+    expect(await claims(page)).toEqual([]);
+  });
+
+  test('a look for one departure does not speak for another that replaced it', async ({page, context, site}) => {
+    const {other, look} = await overlap(page, context, site);
+    await loseShell(other, site.scope);
+    await act(other, 'day:' + next).click();
+    await line(other, GOT);
+    await change(other, 'pinTrip');
+    await line(other, FAILED);
+    await look.heard('saved');
+    await look.go();
+    // The new look finds the damage. This day is not saved, so the tab offers only the retry.
+    await expect(strip(page).getByRole('button', {name: 'Retry saving the trip and map offline'})).toBeVisible();
+    await expect(strip(page).locator('.saving')).toBeEmpty();
+    await about(page, PENDING);
+    await close(page);
+    await act(page, 'day:' + next).click();
+    await line(page, FAILED);
+    await about(page, PENDING);
+    expect(await claims(page)).toEqual([]);
+  });
+
+  test('a complete replacement is called saved on its own day only', async ({page, context, site}) => {
+    const {other, look} = await overlap(page, context, site);
+    await act(other, 'day:' + next).click();
+    await line(other, GOT);
+    await change(other, 'pinTrip');
+    await line(other, SAVED);
+    await look.heard('saved');
+    await look.go();
+    await line(page, GOT);
+    await about(page, UNSAVED);
+    await close(page);
+    expect(await claims(page)).toEqual([]);
+    await act(page, 'day:' + next).click();
+    await line(page, SAVED);
+    await about(page, KEPT);
+  });
+
+  test('the map’s answer from before the same departure was saved again is not used for it', async ({page, context, site}) => {
+    // This tab saved and removed a trip before, so it hears of the next save without a redraw.
+    await page.goto(site.scope + trip());
+    await change(page, 'pinTrip');
+    await line(page, SAVED);
+    await change(page, 'forgetPin');
+    await line(page, GOT);
+    await forget(page);
+    const other = await context.newPage();
+    await other.goto(site.scope + trip());
+    const look = await holdLook(page, site.scope);
+    await change(other, 'pinTrip');
+    await line(other, SAVED);
+    await look.held();
+    await change(other, 'forgetPin');
+    await line(other, GOT);
+    // The survey goes from the store and cannot come again. The app's own files stay.
+    site.lose = address => address.includes('/depth/san-diego');
+    expect(await other.evaluate(async () => {
+      const cache = await caches.open((await caches.keys()).find(key => key.includes('-regions-'))!);
+      const surveys = (await cache.keys()).filter(({url}) => url.includes('/depth/san-diego'));
+      return (await Promise.all(surveys.map(survey => cache.delete(survey)))).filter(Boolean).length;
+    })).toBeGreaterThan(0);
+    await change(other, 'pinTrip');
+    await line(other, FAILED);
+    await look.heard('removed', 'saved');
+    await look.go();
+    await line(page, FAILED);
+    await about(page, PENDING);
+    expect(await claims(page)).toEqual([]);
+  });
+
+  test('a retry crossed by a later save does not announce the earlier copy', async ({page, context, site}) => {
+    site.lose = address => address.includes('/depth/san-diego');
+    await page.goto(site.scope + trip());
+    await change(page, 'pinTrip');
+    await line(page, FAILED);
+    const other = await context.newPage();
+    await other.goto(site.scope + trip());
+    await line(other, FAILED);
+    site.lose = null;
+    const look = await holdLook(page, site.scope);
+    await act(page, 'retrySave').click();
+    await look.held();
+    await loseShell(other, site.scope);
+    await change(other, 'forgetPin');
+    await change(other, 'pinTrip');
+    await look.heard('removed', 'saved');
+    await look.go();
+    await line(page, 'Trip saved. It needs a connection to open. No app update yet, so try again later.');
+    await about(page, PENDING);
     expect(await claims(page)).toEqual([]);
   });
 });

@@ -1,22 +1,32 @@
 --- a/sharing.js
 +++ b/sharing.js
-@@ -168,5 +168,5 @@
+@@ -168,5 +168,16 @@
    const app='/rebuild-a/9ba2424af790d98fda2a/';
    const fail=()=>{if(c.regionReady===null)save(false,latest());};
 -  let announced,limit,later,needed=false,looking=false;
-+  let announced,limit,later,proven,asked,needed=false,looking=false;
++  let announced,limit,later,proven,asked,pinned,turn={},needed=false,looking=false;
++  // Each save has a turn of its own, also when another tab removes a departure
++  // and saves the same one again. A check counts only for the turn it began in.
++  const renew=()=>{turn={};asked=undefined;};
++  const saved=()=>{
++    const pin=JSON.stringify(readPin());
++    if(pin!==pinned){
++      pinned=pin;
++      renew();
++    }
++    return turn;
++  };
    // These have no Spanish. Mark them, so a Spanish page reads them in English.
    const wait='Trip saved, but not offline yet. Stay online.',online='Trip saved. It needs a connection to open.',
-@@ -179,4 +179,8 @@
+@@ -179,4 +190,7 @@
      c.regionReady===false?c.fix || 'Couldn’t finish the offline copy. Try again.':wait;
    function show(told){
 +    // An answer from before this save, here or in another tab, was about the map
 +    // alone, or about files that can have gone since. Ask once for each save.
-+    if(proven!==JSON.stringify(readPin()))proven=undefined;
-+    if(c.regionReady && !proven && state())return recheck();
++    if(proven!==saved() && c.regionReady && state())return recheck();
      const text=state(),waiting=text && sw && c.pack && c.regionReady===null;
      c.saving=text && words(text);
-@@ -198,4 +202,12 @@
+@@ -198,4 +212,12 @@
        later=setTimeout(()=>{if(state()===text)message(announced=text,true);},c.regionReady?0:500);
    }
 +  function recheck(){
@@ -29,22 +39,36 @@
 +  }
    // The first worker can fail to arrive or install. Ask once more, then say so.
    // app.js goes on from one that works, in control of this page or not.
-@@ -254,5 +266,5 @@
+@@ -249,10 +271,11 @@
+   addEventListener('offline',show);
+   // Another tab saved or removed a trip.
+-  addEventListener('storage',()=>{
++  addEventListener('storage',({key})=>{
+     const was=!!c.saving;
++    if(key==='rebuild-a-guest-plan-v1')renew();
+     show();
      if(was!==!!c.saving)save(c.regionReady); // Also redraws an open About.
    });
 -  return {show,
 +  const checks={show,
      heard:text=>html`<span class="sr">${words(text)}</span>`,
      begin(){
-@@ -266,5 +278,6 @@
+@@ -266,5 +289,13 @@
      async opens(ready,again){
        c.fix='';
 -      const whole=await holds().catch(()=>false);
-+      const pin=JSON.stringify(readPin()),whole=await holds().catch(()=>false);
-+      proven=whole && pin;
++      const id=latest(),now=saved(),whole=await holds().catch(()=>false);
++      // Saved anew during that look: the map's answer and this one are both too
++      // old. Ask again, which also drops the question they belong to.
++      if(now!==saved() && id===latest() && c.pack){
++        ask(c.pack.id);
++        asked=latest();
++        return false;
++      }
++      proven=whole && now;
        if(ready && whole)return true;
        // A lost map file needs only a retry. A backup forecast is never stored.
-@@ -276,4 +289,5 @@
+@@ -276,4 +307,5 @@
        return false;
      }};
 +  return checks;
