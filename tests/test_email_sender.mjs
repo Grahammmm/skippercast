@@ -11,7 +11,7 @@ const {app} = await import('../server/app.ts');
 const {emailOf, plugs} = await import('../server/trip-plugs.ts');
 const {emailSender} = await import('../server/email.ts');
 const {idOf} = await import('../server/shared/email/postmark.ts');
-const {checkOwnerTrips} = await import('../server/trips.ts');
+const {checkOwnerTrips, checkTrips} = await import('../server/trips.ts');
 const {stopWatching} = await import('../server/trip-page.ts');
 const {TRIP_TERMS} = await import('../web/trip-page-terms.ts');
 const {EMAIL_COPY} = await import('../web/account-email-copy.ts');
@@ -242,6 +242,35 @@ test('the account panel has the words for it in both languages', () => {
   for (const lang of ['en', 'es']) assert.ok(EMAIL_COPY[lang].panel.stopped(PAT).includes(PAT));
   assert.notEqual(EMAIL_COPY.en.panel.stopped(PAT), EMAIL_COPY.es.panel.stopped(PAT));
   assert.match(readFileSync(new URL('../dist/account.js', import.meta.url), 'utf8'), /mail\.stopped \? mail\.copy\.stopped\(mail\.email\)/);
+});
+
+test('no run and no page asks more of the database than the free plan allows, and everybody is told once', async t => {
+  const people = Array.from({length: 8}, (_, i) => 'person-' + i), mailTo = who => who + '@example.com';
+  const stopped = (s, who, n) => { for (let i = 0; i < n; i++) s.sql.prepare("INSERT INTO alert_events(id,trip_id,owner,kind,message,created_at) VALUES(?,?,?,'stopped','We have stopped.',?)").run(`${who}-${i}`, `gone-${who}-${i}`, who, new Date(s.now).toISOString()); };
+  const trips = (s, who, more) => { const [row] = s.rows('trips').filter(r => r.owner === who); for (let i = 0; i < more; i++) { const r = {...row, id: `${row.id}-${i}`, page_id: null}; s.sql.prepare(`INSERT INTO trips(${Object.keys(r)}) VALUES(${Object.keys(r).map(() => '?')})`).run(...Object.values(r)); } };
+  /** The manual job, page by page, each with its database calls. */
+  const job = async s => { const calls = []; let cursor = ''; do { let used = 0; const DB = {prepare: q => { used++; return s.env.DB.prepare(q); }, batch: list => { used -= list.length - 1; return s.env.DB.batch(list); }}, page = await checkTrips({...s.env, TRIP_QUEUE: undefined, DB}, cursor); calls.push(used); cursor = page.next_cursor; assert.equal(page.held, 0); assert.ok(calls.length < 60); } while (cursor); return calls; };
+  const told = (s, who, kind) => s.rows().filter(r => r.owner === who && r.kind === kind).map(r => r.email);
+  await t.test('the manual job: eight people who stopped a watch, one of them five', async t => {
+    const s = await world(t); people.forEach((who, i) => { s.member(who, mailTo(who)); stopped(s, who, i ? 1 : 5); }); s.sql.exec('DELETE FROM trips');
+    const calls = await job(s); assert.ok(Math.max(...calls) <= D1_QUERIES - 3, String(calls)); t.diagnostic('calls by page: ' + calls);
+    people.forEach((who, i) => assert.deepEqual(told(s, who, 'stopped'), Array(i ? 1 : 5).fill('accepted'), who)); assert.equal(s.postmark.sent.length, 12);
+  });
+  await t.test('the manual job: eight people with two trips each', async t => {
+    const s = await world(t); for (const who of people) { s.member(who, mailTo(who)); trips(s, who, 1); }
+    const calls = await job(s); assert.ok(Math.max(...calls) <= D1_QUERIES - 3, String(calls)); t.diagnostic('calls by page: ' + calls);
+    for (const who of people) assert.deepEqual(told(s, who, 'first'), ['accepted', 'accepted'], who); assert.equal(s.postmark.sent.length, 16);
+  });
+  await t.test('the queue: four people in one message, each with three trips and a watch he stopped', async t => {
+    const s = await world(t), four = people.slice(0, 4); for (const who of four) { s.member(who, mailTo(who)); trips(s, who, 2); stopped(s, who, 1); }
+    await s.tick(); assert.ok(s.runs.every(r => r.queries <= D1_QUERIES), JSON.stringify(s.runs)); assert.ok(!s.logs.some(l => /Too many API requests|Trip check failed|failed/.test(l)), s.logs.join());
+    for (const who of four) { assert.deepEqual(told(s, who, 'first'), Array(3).fill('accepted'), who); assert.deepEqual(told(s, who, 'stopped'), ['accepted'], who); } assert.equal(s.postmark.sent.length, 16);
+  });
+  await t.test('the queue: their evening messages were missed, so each of three trips brings an apology and the message', async t => {
+    const s = await world(t, pacific(FRI, 20)), four = people.slice(0, 4); for (const who of four) { s.member(who, mailTo(who)); trips(s, who, 2); } s.sql.prepare('UPDATE trips SET created_at=?').run(new Date(pacific(THU, 9)).toISOString());
+    await s.tick(); assert.ok(s.runs.every(r => r.queries <= D1_QUERIES), JSON.stringify(s.runs)); assert.ok(!s.logs.some(l => /Too many API requests|Trip check failed|failed/.test(l)), s.logs.join()); t.diagnostic('calls by run: ' + s.runs.map(r => r.queries));
+    for (const who of four) assert.deepEqual(told(s, who, 'missed'), Array(3).fill('accepted'), who); assert.equal(s.postmark.sent.length, 24);
+  });
 });
 
 test('Postmark says nothing, or says it late', async t => {

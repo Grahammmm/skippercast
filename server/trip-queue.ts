@@ -17,6 +17,8 @@
 // stable ids (server/trips.ts), so a re-delivered message, the manual job and the
 // queue can overlap without a second notification.
 import {refreshBarReport} from './bar-report-read.ts';
+import {counted} from './trip-budget.ts';
+import {emailOf} from './trip-plugs.ts';
 import {checkOwnerTrips, ownersWithDueTrips} from './trips.ts';
 import type {FeedCache, OwnerPage} from './trips.ts';
 import {db} from './http.ts';
@@ -32,7 +34,6 @@ export interface TripCheckMessage {owners?: string[]; owner?: string; /** Start 
  * phone costs up to 10 when there is news, the run itself up to 4. Trips that may not fit go on in a new message, from the trip where this run stopped.
  */
 export const OWNERS_PER_MESSAGE = 4;
-const RUN_QUERIES = 50, TRIP_QUERIES = 10, PHONE_QUERIES = 4;
 export const TRIES = 4;             // checks of one owner in a quarter hour: the first, and max_retries more
 export const SEND_BATCH = 100;      // Queues accepts at most 100 messages per sendBatch
 export const OWNER_PAGE = 500;      // owners read from D1 per query
@@ -75,14 +76,6 @@ export async function scheduleTripChecks(env: Env, now = Date.now()): Promise<Sc
 
 export interface ConsumeResult {owners: number; retried: number; invalid: number; checked: number; changes: number; delivered: number; held: number; in_app: number}
 
-/** The same database, counting what D1 counts: each statement run alone, and each batch() as one. The first trip of a run always goes, so every run gets further. */
-function counted(env: Env): {env: Env; room: (phones: number) => boolean; spare: (phones: number) => boolean} {
-  const DB = env.DB; let used = 0, begun = false;
-  const counting = DB && {prepare: (query: string) => { used++; return DB.prepare(query); }, batch: (list: D1PreparedStatement[]) => { used -= list.length - 1; return DB.batch(list); }} as D1Database;
-  return {env: {...env, DB: counting}, room: phones => { const fits = !begun || used + TRIP_QUERIES + PHONE_QUERIES * phones <= RUN_QUERIES; begun = true; return fits; },
-    spare: phones => used + 1 + PHONE_QUERIES * phones <= RUN_QUERIES};
-}
-
 const reasonOf = (error: unknown, owner = '') => { const text = String((error as Error)?.message); return (owner ? text.replaceAll(owner, '(owner)') : text).slice(0, 200); };
 const waitSeconds = (attempt: number) => Math.min(300, 30 * attempt);
 /**
@@ -105,7 +98,9 @@ export async function consumeTripChecks(batch: MessageBatch<TripCheckMessage>, e
     const list: unknown[] = Array.isArray(owners) && owners.length ? owners : [single];
     for (const [i, owner] of list.entries()) {
       if (typeof owner !== 'string' || !owner || owner.length > 200) { out.invalid++; continue; }
-      const from = !i && typeof after === 'string' ? {after} : {}, page: OwnerPage = {...from, room: run.room, spare: run.spare};
+      const from = !i && typeof after === 'string' ? {after} : {}, page: OwnerPage = {...from, room: run.room, spare: run.spare, notice: run.notice};
+      // With email on it can be too much already to look who he is.
+      if (emailOf(env) && !run.owner()) { onward = [{body: {owners: list.slice(i) as string[], slot: slot!}, contentType: 'json'}]; break; }
       try {
         const result = await checkOwnerTrips(run.env, owner, now, feeds, page);
         for (const key of ['checked', 'changes', 'delivered', 'held', 'in_app'] as const) out[key] += result[key];

@@ -70,7 +70,9 @@ test('who is no member gets what he got before, to the byte', async t => {
       Object.assign(plugs, {memberOf: async (env, owner) => owner === 'zed' ? {channels: ALL, anyHour: true, plan: 'paying', since: 0} : null, text: sender, email: sender});
       s.trip('zed', DAY, 6, 13, OWN); s.sql.exec("DELETE FROM subscriptions WHERE owner='zed'");
     });
-    assert.deepEqual({...got, queries: null}, {...before, queries: null});
+    // With email on a run takes fewer people, so what goes out at the same moment can go in another order.
+    const inOrder = story => Object.fromEntries(Object.entries({...story, queries: null}).map(([key, list]) => [key, Array.isArray(list) ? list.map(one => JSON.stringify(one)).sort() : list]));
+    assert.deepEqual(inOrder(got), inOrder(before));
     assert.deepEqual([...new Set(sent)], ['zed']); assert.ok(sent.length > 10);
     assert.deepEqual(s.sql.prepare('SELECT DISTINCT owner FROM trip_message').all().map(r => r.owner), ['zed']);
     assert.equal(s.said('zed').length, 0, 'and the member gets none of the free alerts');

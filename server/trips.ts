@@ -13,6 +13,8 @@ import type {LimitKey,TravelMode} from '../web/trip-form.ts';
 import {memberWatch} from './trip-members.ts';
 import type {Covered,Watch} from './trip-members.ts';
 import {scheduled,warningsAtMost} from './cover.ts';
+import {counted,RUN_QUERIES} from './trip-budget.ts';
+import {emailOf} from './trip-plugs.ts';
 import {barOut,tripMessage} from './trip-message.ts';
 import type {Found} from './trip-message.ts';
 import {feedAgeMinutes} from './watchdog.ts';
@@ -529,19 +531,20 @@ function tally(trips:TripRow[],results:{outcome:TripOutcome;created:boolean}[]):
 const UNTOLD="kind='stopped' AND status='pending' AND created_at>=?";
 const untoldSince=(now:number)=>new Date(now-86400000).toISOString();
 /** Who has some, 25 at a time in the order of `first`, his oldest one; `after`: the last `first` that is done. */
-const untoldOwners=async(env:Env,after:number,now:number)=>scheduled(env,now)?(await db(env).prepare(`SELECT owner,COUNT(*) AS n,MIN(rowid) AS first FROM alert_events WHERE ${UNTOLD} GROUP BY owner HAVING MIN(rowid)>? ORDER BY first LIMIT 25`)
-  .bind(untoldSince(now),after).all<{owner:string;n:number;first:number}>()).results:[];
-/** D1 queries of one page of them, of the 50 that a run may make on the free plan; the rest is for the request itself and prune. */
-const UNTOLD_QUERIES=45;
+const untoldOwners=async(env:Env,after:number,now:number)=>scheduled(env,now)?(await db(env).prepare(`SELECT owner,MIN(rowid) AS first FROM alert_events WHERE ${UNTOLD} GROUP BY owner HAVING MIN(rowid)>? ORDER BY first LIMIT 25`)
+  .bind(untoldSince(now),after).all<{owner:string;first:number}>()).results:[];
+/** What a page of the manual job may ask of the database: the rest is for the request itself and prune. */
+const PAGE_QUERIES=RUN_QUERIES-5;
 const STOPPED='stopped:';
 /** The pages after those of the trips: members are told of a watch they stopped, also when no trip of theirs is left. Someone it fails for counts as held, and the others get theirs. */
 async function checkStopped(env:Env,after:number,now:number):Promise<CheckResult>{
-  const owners=await untoldOwners(env,after,now),feeds:FeedCache=new Map();let queries=1,held=0,last=after,next=owners.length===25;
-  for(const {owner,n,first} of owners){
-    // Who he is and his rows; then for each, five at most, the link, the row and the answers.
-    queries+=2+3*Math.min(n,5);if(queries>UNTOLD_QUERIES&&last!==after){next=true;break;}
+  const run=counted(env,PAGE_QUERIES),owners=await untoldOwners(run.env,after,now),feeds:FeedCache=new Map();let held=0,last=after,next=owners.length===25;
+  for(const {owner,first} of owners){
+    // What doesn't fit goes on with him on the next page: the ones he has been told of are no longer among his, and the ones that were tried come last.
+    let cut=!run.owner();
+    if(!cut)try{await (await memberWatch(run.env,owner,[],now,feeds))?.stopped(()=>{const fits=run.notice();cut||=!fits;return fits;});}catch{held++;console.error(JSON.stringify({event:'trip_stopped_failed'}));}
+    if(cut){next=true;break;}
     last=first;
-    try{await (await memberWatch(env,owner,[],now,feeds))?.stopped();}catch{held++;console.error(JSON.stringify({event:'trip_stopped_failed'}));}
   }
   await prune(env,now);
   return {...tally([],[]),held,next_cursor:next?STOPPED+last:null};
@@ -553,23 +556,28 @@ async function checkStopped(env:Env,after:number,now:number):Promise<CheckResult
  */
 export async function checkTrips(env:Env,cursor=''):Promise<CheckResult>{
   const now=Date.now(),behind=/^stopped:(\d+)$/.exec(cursor);if(behind)return checkStopped(env,Number(behind[1]),now);
+  // Only with email on is a page shorter than its 25 trips, where they don't fit one run.
+  const run=emailOf(env)?counted(env,PAGE_QUERIES):null;if(run)env=run.env;
   if(!cursor)await refreshBarReport(env,now);
-  const trips=(await db(env).prepare(`SELECT * FROM trips WHERE id>? AND ${DUE} ORDER BY id LIMIT 25`).bind(cursor,...dueValues(now)).all<TripRow>()).results;
+  const trips=(await db(env).prepare(`SELECT *${run?',(SELECT COUNT(*) FROM subscriptions s WHERE s.owner=trips.owner) AS phones':''} FROM trips WHERE id>? AND ${DUE} ORDER BY id LIMIT 25`).bind(cursor,...dueValues(now)).all<TripRow&{phones?:number}>()).results;
   const feeds:FeedCache=new Map(),results=[],watches=new Map<string,Watch|null>();
   for(const trip of trips){
+    if(run&&!watches.has(trip.owner)&&!run.owner())break;
     if(scheduled(env,now)&&!watches.has(trip.owner))watches.set(trip.owner,await memberWatch(env,trip.owner,trips.filter(t=>t.owner===trip.owner),now,feeds));
     const watch=watches.get(trip.owner);
+    if(run&&!run.room(watch?.takes(trip)?0:(trip.phones??0)*2))break;
     results.push(await (watch?.takes(trip)?watch.check(trip):checkTrip(env,trip,now,feeds,undefined,watch?.covered(trip))));
   }
   await prune(env,now);
-  return {...tally(trips,results),next_cursor:trips.length===25?trips.at(-1)!.id:(await untoldOwners(env,0,now)).length?STOPPED+0:null};
+  const done=trips.slice(0,results.length);
+  return {...tally(done,results),next_cursor:done.length<trips.length||trips.length===25?done.at(-1)!.id:(await untoldOwners(env,0,now)).length?STOPPED+0:null};
 }
 
 /**
  * Where to start; `room`: does a trip of someone with that many phones still fit this run; `spare`: does one more message to them. `next`, set here, is
  * the last trip done when one did not fit.
  */
-export interface OwnerPage {after?:string;room?:(phones:number)=>boolean;spare?:(phones:number)=>boolean;next?:string}
+export interface OwnerPage {after?:string;room?:(phones:number)=>boolean;spare?:(phones:number)=>boolean;/** Does one more "stopped watching" fit. */ notice?:()=>boolean;next?:string}
 /**
  * The due trips of one owner after `page.after` (the queue consumer's unit of work). A trip that fails does not keep the ones behind it from being
  * checked; its error is thrown at the end.
@@ -587,7 +595,7 @@ export async function checkOwnerTrips(env:Env,owner:string,now=Date.now(),feeds:
     last=trip.id;
     try{results.push(await (his?his.check(trip):checkTrip(env,trip,now,feeds,()=>page.spare?.(trip.phones)??true,watch?.covered(trip))));done.push(trip);}catch(error){errors.push(error);}
   }
-  if(watch&&page.next===undefined)try{await watch.stopped(()=>page.room?.(0)??true);}catch(error){errors.push(error);}
+  if(watch&&page.next===undefined)try{await watch.stopped(()=>{const fits=page.notice?.()??true;if(!fits)page.next=last;return fits;});}catch(error){errors.push(error);}
   if(errors.length)throw errors[0];
   return tally(done,results);
 }
