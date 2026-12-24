@@ -14,10 +14,11 @@ import shutil
 
 import pytest
 
-from scripts.rules_triage import triage
+from scripts import rules_triage
+from scripts.rules_triage import every_page, pages_used, triage
 from skippercast.pipeline import rules_card
 from skippercast.pipeline.parsers import page_watch
-from skippercast.pipeline.regulation_review import approved_registry
+from skippercast.pipeline.regulation_review import approved_registry, jurisdiction_files
 from skippercast.pipeline.regulations import content_hash, legal_content, regulatory_snapshot
 from skippercast.pipeline.rules_card import NOT_CONFIRMED
 from tests._support import FIXTURES, ROOT
@@ -78,8 +79,12 @@ CHANGED = {**PAGES, 'rules-lingcod': page('Lingcod is open April 1. Two fish eac
 
 
 def approve(rules=None, before=None, pages=CHANGED, **words):
-    rules, seen = rules or registry(), packet(pages)
-    return approved_registry(rules, JURISDICTION, seen, decision(rules, seen, **words), NOW, before=before or registry())
+    """``pages`` may hold more than the rules name; the jurisdiction watches what they name."""
+    rules = rules or registry()
+    seen = packet({i: body for i, body in pages.items() if i in rules['sources']})
+    jurisdiction = {**JURISDICTION, 'required_source_ids': [i for i in JURISDICTION['required_source_ids'] if i in rules['sources']],
+                    'watches': {i: {'url': spec['url'], 'name': spec['name'], 'keywords': ['rules']} for i, spec in rules['sources'].items()}}
+    return approved_registry(rules, jurisdiction, seen, decision(rules, seen, **words), NOW, before=before or registry())
 
 
 def cycle():
@@ -163,7 +168,7 @@ def test_dates_and_numbers_cannot_change_later_without_a_page_either():
         approve(rules=rules, pages=PAGES, rules_lingcod={**READ, **YES})
     rules = registry()
     rules['species']['lingcod'].update(bag='2 each day', details=['Keep a descending device ready.'])
-    approve(rules=rules, pages=PAGES)  # better wording of the same rule
+    approve(rules=rules, pages=PAGES, rules_lingcod=READ)  # better wording of the same rule, and two people say so
 
 
 def signed(rules):
@@ -256,14 +261,139 @@ def test_a_number_or_a_page_that_moves_needs_the_yes_without_a_changed_page_too(
     approve(rules=rules, before=whole(), pages=PAGES, **{source: {**READ, **YES}})
 
 
-def test_better_wording_of_every_text_passes_when_no_page_changed():
+def test_better_wording_of_every_text_passes_with_two_names_when_no_page_changed():
     rules = whole()
     rules['species']['lingcod'].update(name='Ling cod', bag='2 each day', methods={'rod': {'note': 'No more than two hooks.'}})
     rules['area_notices'][0].update(name='The cove', note='300 feet around it are closed.')
     rules['common_notes'] = ['At most 20 finfish each day.']
     rules['valid_through'] = '2028-03-31'  # how long the approval holds is no rule
     rules['sources']['rules-book']['name'] = 'The booklet'
-    approve(rules=rules, before=whole(), pages=PAGES)
+    approve(rules=rules, before=whole(), pages=PAGES, rules_lingcod=READ, rules_halibut=READ, rules_book=READ)
+    with pytest.raises(ValueError, match='The cove: '):  # each text by a page of its own
+        approve(rules=rules, before=whole(), pages=PAGES, rules_lingcod=READ, rules_book=READ)
+
+
+@pytest.mark.parametrize('named, change, source', [
+    ('Lingcod', lambda r: r['species']['lingcod'].update(details=['Keep a descending device ready.']), 'rules_lingcod'),
+    ('Lingcod', lambda r: r['species']['lingcod'].update(details=['carry a descending device.']), 'rules_book'),
+    ('Ling cod', lambda r: r['species']['lingcod'].update(name='Ling cod'), 'rules_lingcod'),
+    ('Halibut', lambda r: r['species']['halibut'].update(bag='2 allowed, none with a net'), 'rules_halibut'),
+    ('Cove', lambda r: r['area_notices'][0].update(note='Open inside 300 feet.'), 'rules_halibut'),
+    ('common_notes', lambda r: r.update(common_notes=['At least 20 finfish a day.']), 'rules_lingcod'),
+    ('The booklet', lambda r: r['sources']['rules-book'].update(name='The booklet'), 'rules_book'),
+])
+def test_no_difference_passes_unanswered_when_no_page_changed(named, change, source):
+    rules = whole()
+    change(rules)
+    refused = lambda message: pytest.raises(ValueError, match=message)
+    with refused(named + ': .*"same meaning" with two names .*"meaning changed"'):
+        approve(rules=rules, before=whole(), pages=PAGES)
+    for words, message in (({'read_by': None}, 'who read it'), ({'checked_by': ' reader ONE'}, 'same name'),
+                           ({'page_date': None}, "page's own date")):  # asked as of a changed page
+        with refused(message):
+            approve(rules=rules, before=whole(), pages=PAGES, **{source: {**READ, **words}})
+    if named == 'Lingcod':  # a page of another rule answers nothing
+        with refused('Lingcod: '):
+            approve(rules=rules, before=whole(), pages=PAGES, rules_halibut={**READ, **YES})
+    approve(rules=rules, before=whole(), pages=PAGES, **{source: READ})
+    approve(rules=rules, before=whole(), pages=PAGES, **{source: {**READ, **YES}})
+
+
+@pytest.mark.parametrize('was, now', [
+    ('open april 1', 'open may 1'), ('OPEN APRIL 1', 'OPEN MAY 1'), ('a dozen hooks', 'a score of hooks'), ('one dozen hooks', 'two dozen hooks'),
+    ('a couple of rods', 'a single rod'), ('a pair of hooks', 'a dozen hooks'), ('a single hook', 'a double hook'),
+    ('the first of the month', 'the second of the month'), ('the Twenty-First day', 'the twenty-second day'), ('the thirtieth day', 'the thirty-first day'),
+    ('ONE hook', 'two hooks'),
+])
+def test_another_number_or_month_is_never_the_same_meaning(was, now):
+    before, rules = registry(), registry()
+    before['species']['lingcod']['bag'], rules['species']['lingcod']['bag'] = was, now
+    with pytest.raises(ValueError, match='Lingcod: bag .*meaning changed is not same meaning'):
+        approve(rules=rules, before=signed(before), pages=PAGES, rules_lingcod=READ)
+    approve(rules=rules, before=signed(before), pages=PAGES, rules_lingcod={**READ, **YES})
+
+
+def test_a_number_written_another_way_is_the_same_number():
+    before, rules = registry(), registry()
+    before['species']['lingcod']['bag'] = 'A dozen from the twenty-first of April, Two hooks'
+    rules['species']['lingcod']['bag'] = '12 from the 21st of APR, a pair of hooks'
+    approve(rules=rules, before=signed(before), pages=PAGES, rules_lingcod=READ)
+
+
+def test_a_one_is_not_a_yes():
+    before, rules = registry(), registry()
+    before['species']['lingcod']['combined'], rules['species']['lingcod']['combined'] = True, 1
+    assert content_hash(before) != content_hash(rules)
+    with pytest.raises(ValueError, match='Lingcod: combined'):
+        approve(rules=rules, before=signed(before), pages=PAGES)
+
+
+GEAR = page('Gear rules.')
+
+
+def with_gear(cited=True):
+    """The approved rules when the lingcod had a page more."""
+    rules = registry()
+    rules['sources']['rules-gear'] = {'name': 'Gear page', 'url': HOST + 'rules-gear', 'normalization': 'text-and-links-v4',
+                                      'approved_content_sha256': page_watch(GEAR, ['rules'])['content_sha256']}
+    if cited:
+        rules['species']['lingcod']['source_ids'].append('rules-gear')
+    return signed(rules)
+
+
+NEXT_ONES = {'rules-new-' + name: page(f'New {name} rules.') for name in ('book', 'lingcod', 'halibut')}
+
+
+def all_replaced():
+    rules = registry()
+    rules['sources'] = {i.replace('rules-', 'rules-new-'): {**spec, 'url': HOST + i.replace('rules-', 'rules-new-')}
+                        for i, spec in rules['sources'].items()}
+    for rule in rules['species'].values():
+        rule['source_ids'] = [i.replace('rules-', 'rules-new-') for i in rule['source_ids']]
+    return rules
+
+
+def without_lingcod():
+    rules = registry()
+    del rules['species']['lingcod'], rules['sources']['rules-lingcod']
+    return rules
+
+
+ANSWER = {**READ, **YES}
+
+
+@pytest.mark.parametrize('before, rules, too_little, enough', [
+    (with_gear, registry, {'rules_halibut': ANSWER}, {'rules_lingcod': ANSWER}),
+    (with_gear, registry, {'rules_book': READ, 'rules_lingcod': READ}, {'rules_book': ANSWER}),
+    (lambda: with_gear(False), registry, {'rules_halibut': READ}, {'rules_halibut': ANSWER}),  # no rule cited it
+    (registry, with_gear, {'rules_gear': READ, 'rules_lingcod': ANSWER}, {'rules_gear': ANSWER}),
+    (registry, without_lingcod, {'rules_book': READ, 'rules_halibut': READ}, {'rules_halibut': ANSWER, 'rules_book': ANSWER}),
+    (registry, all_replaced, {'rules_new_book': ANSWER, 'rules_new_lingcod': ANSWER, 'rules_new_halibut': READ},
+     {'rules_new_book': ANSWER, 'rules_new_lingcod': ANSWER, 'rules_new_halibut': ANSWER}),
+], ids=['removed', 'removed, shared page answers', 'removed, cited by none', 'added', 'removed with its species', 'all replaced'])
+def test_a_page_that_comes_or_goes_can_always_be_approved_rightly(before, rules, too_little, enough):
+    pages = {**PAGES, **NEXT_ONES, 'rules-gear': GEAR}
+    for words in ({}, too_little):
+        with pytest.raises(ValueError):
+            approve(rules=rules(), before=signed(before()), pages=pages, **words)
+    result = approve(rules=rules(), before=signed(before()), pages=pages, **enough)
+    assert result['review_required'] == []
+
+
+def test_one_page_replaced_by_another_is_answered_on_the_new_one():
+    rules = registry()
+    rules['sources']['rules-gear'] = {**rules['sources'].pop('rules-lingcod'), 'url': HOST + 'rules-gear'}
+    rules['species']['lingcod']['source_ids'] = ['rules-book', 'rules-gear']
+    pages = {**PAGES, 'rules-gear': GEAR}
+    with pytest.raises(ValueError, match='rules-gear'):
+        approve(rules=rules, pages=pages, rules_gear=READ, rules_book=ANSWER)
+    approve(rules=rules, pages=pages, rules_gear=ANSWER)
+
+
+def test_the_message_about_a_removed_page_names_the_pages_of_its_rules():
+    """Any page may answer for it; the best ones are those that its rules cite now."""
+    with pytest.raises(ValueError, match='Gear page: .* for rules-book or rules-lingcod, with'):
+        approve(before=with_gear(), pages=PAGES)
 
 
 def test_what_is_compared_is_what_the_content_hash_covers():
@@ -276,6 +406,8 @@ def test_what_is_compared_is_what_the_content_hash_covers():
         assert content_hash(rules) != content_hash(whole())
         with pytest.raises(ValueError, match='changed in the rules'):
             approve(rules=rules, before=whole(), pages=PAGES)
+        with pytest.raises(ValueError, match='changed in the rules'):  # a line that comes is more than wording
+            approve(rules=rules, before=whole(), pages=PAGES, rules_book=READ)
 
 
 def test_the_comparison_needs_the_rules_as_last_approved():
@@ -308,6 +440,7 @@ class Official:
     def __init__(self, text):
         self.old, self.text, self.unread, self.earlier = text, text, [], {}
         self.approved, self.spoil = {}, {}  # another approved text for an area; what is wrong with a region's receipt
+        self.elsewhere = []  # the regions that do not use the page, as the registry has it now
 
     def fetch(self, watch, source_id, folder, now):
         (folder / 'rules-lingcod.txt').write_text(self.text)
@@ -335,8 +468,8 @@ class Official:
                  for n, area in enumerate(areas)]
         for n, text in self.approved.items():
             found[n][2]['sources']['rules-lingcod']['approved_content_sha256'] = hashlib.sha256(text.encode()).hexdigest()
-        return triage(found, archive, NOW + timedelta(days=day), self.receipt, self.fetch,
-                      pause=lambda seconds: None)
+        return triage(found, archive, NOW + timedelta(days=day), self.receipt, self.fetch, pause=lambda seconds: None,
+                      uses=lambda *known: set() if known[-1] in self.elsewhere else every_page(*known))
 
 
 OLD = 'Updated March 1, 2027. Lingcod is open <April 1>. Two fish a day. Carry a descending device.\n'
@@ -449,17 +582,144 @@ def test_a_card_stays_until_every_region_that_uses_the_page_has_read_it_as_appro
     assert cards(tmp_path) == []
 
 
-def test_a_region_that_does_not_use_the_page_has_no_say_and_somebody_has_to_have_read_it(tmp_path):
+OUT_OF_SCOPE = check(status='out-of-scope', content_sha256=None, data_retrieved_at=None)
+
+
+def test_only_todays_registry_says_that_a_region_does_not_use_the_page(tmp_path):
     official = Official(OLD)
     official.text = OLD.replace('April', 'May')
     official.run(tmp_path)
     [path] = cards(tmp_path)
-    official.text, elsewhere = OLD, check(status='out-of-scope', content_sha256=None, data_retrieved_at=None)
-    official.spoil = {'north-bay': elsewhere, 'south-bay': elsewhere}
+    # The north bay uses the page now. Its last receipt was made before that.
+    official.text, official.spoil = OLD, {'north-bay': OUT_OF_SCOPE}
     official.run(tmp_path, 1)
     assert cards(tmp_path) == [path]
-    official.spoil = {'north-bay': elsewhere}
+    official.elsewhere = ['north-bay']
     official.run(tmp_path, 2)
+    assert cards(tmp_path) == []
+
+
+def test_the_pages_a_region_uses_are_worked_out_as_the_daily_job_does_it():
+    uses = pages_used(ROOT)
+    jurisdiction, rules, _ = jurisdiction_files('california-central', ROOT)
+    here = uses(jurisdiction, rules, 'morro-bay')
+    assert set(jurisdiction['required_source_ids']) < here < set(rules['sources'])
+    del rules['area_notices'][:]
+    with pytest.raises(ValueError):
+        uses(jurisdiction, rules, 'morro-bay')
+
+
+def test_the_daily_run_works_the_pages_out(tmp_path, monkeypatch):
+    asked = {}
+    monkeypatch.setattr(rules_triage, 'triage', lambda *args, **kwargs: asked.update(kwargs) or {'problems': []})
+    assert rules_triage.main(['--archive', str(tmp_path), '--root', str(ROOT)]) == 0
+    jurisdiction, rules, _ = jurisdiction_files('california-central', ROOT)
+    assert asked['uses'](jurisdiction, rules, 'morro-bay') == pages_used(ROOT)(jurisdiction, rules, 'morro-bay') < set(rules['sources'])
+
+
+def test_a_region_whose_pages_cannot_be_worked_out_uses_all_of_them(tmp_path):
+    official = Official(OLD)
+    official.spoil = {'north-bay': OUT_OF_SCOPE}
+    official.text = OLD.replace('April', 'May')
+    official.run(tmp_path)
+    official.text = OLD
+
+    def uses(jurisdiction, rules, region):
+        raise ValueError('no such region')
+    rules = {**registry(), 'reviewed_regions': [{'id': 'north-bay'}, {'id': 'south-bay'}]}
+    rules['sources'] = {'rules-lingcod': {**rules['sources']['rules-lingcod'], 'approved_content_sha256': hashlib.sha256(OLD.encode()).hexdigest()}}
+    result = triage([('test-coast-0', JURISDICTION, rules)], tmp_path, NOW, official.receipt, official.fetch, pause=lambda seconds: None, uses=uses)
+    assert len(cards(tmp_path)) == 1 and result['unused_cards'] == []
+    assert result['problems'] == [f'{region}: its pages could not be worked out (ValueError), so all of them count' for region in ('north-bay', 'south-bay')]
+
+
+def read_at(moment, text):
+    return check(data_retrieved_at=moment, content_sha256=hashlib.sha256(text.encode()).hexdigest(), status='unchanged' if text == OLD else 'changed')
+
+
+@pytest.mark.parametrize('areas', [ONE_AREA, TWO_AREAS])
+@pytest.mark.parametrize('swap', [False, True])
+def test_the_newest_reading_is_found_whatever_its_offset(tmp_path, areas, swap):
+    may, june = OLD.replace('April', 'May'), OLD.replace('April', 'June')
+    official = Official(OLD)
+    for text in (OLD, may, june):  # each has its copy
+        official.text = text
+        official.run(tmp_path, areas=areas)
+    first, second = ('2027-03-20T12:00:00+00:00', may), ('2027-03-20T08:00:00-07:00', june)  # three hours later
+    if swap:
+        first, second = second, first
+    official.spoil = {'north-bay': read_at(*first), 'south-bay': read_at(*second)}
+    official.run(tmp_path, areas=areas)
+    [path] = cards(tmp_path)
+    assert '[<June]' in json.loads(path.read_text())['details']
+
+
+@pytest.mark.parametrize('areas', [ONE_AREA, TWO_AREAS])
+def test_a_later_reading_of_the_approved_text_is_said(tmp_path, areas):
+    may, words = OLD.replace('April', 'May'), 'A later reading by another region found the approved text: South Bay on March 20, 2027 at 8:00 AM Pacific time.'
+    official = Official(OLD)
+    official.text = may
+    official.spoil = {'north-bay': read_at('2027-03-20T12:00:00+00:00', may), 'south-bay': read_at('2027-03-20T08:00:00-07:00', OLD)}
+    official.run(tmp_path, areas=areas)
+    [path] = cards(tmp_path)
+    for shown in (json.loads(path.read_text())['details'], (path.parent / 'card.html').read_text()):
+        assert words in shown and 'May' in shown
+    official.spoil['south-bay'] = read_at('2027-03-20T04:00:00-07:00', OLD)  # an hour before
+    official.run(tmp_path, areas=areas)
+    assert 'later reading' not in path.read_text() + (path.parent / 'card.html').read_text()
+
+
+def test_the_text_on_the_card_is_not_called_a_later_reading_of_itself(tmp_path):
+    """One area approved the new text already: what the other one has to look at is that same text."""
+    may = OLD.replace('April', 'May')
+    official = Official(OLD)
+    official.text, official.approved = may, {1: may}
+    official.spoil = {'north-bay': check(data_retrieved_at='2027-03-20T12:00:00+00:00'),
+                      'south-bay': check(data_retrieved_at='2027-03-20T15:00:00+00:00', status='unchanged')}
+    official.run(tmp_path, areas=TWO_AREAS)
+    [path] = cards(tmp_path)
+    assert 'May' in path.read_text() and 'later reading' not in path.read_text()
+
+
+NOBODY = 'No rule of any region uses this page any more. Nothing waits for an answer.'
+
+
+@pytest.mark.parametrize('areas', [ONE_AREA, TWO_AREAS])
+def test_a_card_whose_page_nobody_uses_says_so_is_reported_once_and_goes_after_30_days(tmp_path, areas):
+    official = Official(OLD)
+    official.run(tmp_path, areas=areas)
+    official.text = OLD.replace('April', 'May')
+    assert official.run(tmp_path, areas=areas)['unused_cards'] == []
+    [path] = cards(tmp_path)
+    was = json.loads(path.read_text())
+    official.elsewhere = ['north-bay']
+    assert official.run(tmp_path, 1, areas)['unused_cards'] == [] and json.loads(path.read_text())['title'] == was['title']  # one still does
+    official.elsewhere = ['north-bay', 'south-bay']
+    assert official.run(tmp_path, 1, areas)['unused_cards'] == [HOST + 'rules-lingcod']
+    card, html = json.loads(path.read_text()), (path.parent / 'card.html').read_text()
+    assert card['details'].splitlines()[0] == NOBODY and html.split('<main>')[1].startswith(f'<p><strong>{NOBODY}</strong></p>')
+    assert '[<May]' in card['details'] and card['title'] == 'No answer needed: Lingcod' and card['if_no'] == 'Nothing changes.'
+    assert not any(words in json.dumps(card) + html for words in ('Until you answer', 'Season NOT CONFIRMED', 'Confirm the changed'))
+    for day in (2, 30):
+        assert official.run(tmp_path, day, areas)['unused_cards'] == [] and json.loads(path.read_text()) == card
+    official.run(tmp_path, 31, areas)
+    assert cards(tmp_path) == [] and not path.parent.exists()
+
+
+def test_a_page_that_is_used_again_has_an_open_card_again(tmp_path):
+    official = Official(OLD)
+    official.text = OLD.replace('April', 'May')
+    official.run(tmp_path)
+    [path] = cards(tmp_path)
+    right = [(path.parent / name).read_text() for name in ('card.html', 'card.json')]
+    official.elsewhere = ['north-bay', 'south-bay']
+    official.run(tmp_path, 1)
+    official.elsewhere = ['south-bay']
+    official.spoil = {'north-bay': OUT_OF_SCOPE, 'south-bay': OUT_OF_SCOPE}  # it is used again and nobody has read it yet
+    official.run(tmp_path, 2)
+    assert [(path.parent / name).read_text() for name in ('card.html', 'card.json')] == right
+    official.text, official.spoil = OLD, {}
+    official.run(tmp_path, 3)
     assert cards(tmp_path) == []
 
 
@@ -490,7 +750,7 @@ def stop_at(monkeypatch, step):
             return real(path, *args, **kwargs)
         return change
     monkeypatch.setattr(Path, 'write_text', stopping(Path.write_text, half=True))
-    for name in ('replace', 'unlink', 'mkdir'):
+    for name in ('replace', 'unlink', 'mkdir', 'rename'):
         monkeypatch.setattr(Path, name, stopping(getattr(Path, name)))
     monkeypatch.setattr(rules_card, 'atomic_json', stopping(rules_card.atomic_json))
     real = shutil.rmtree
@@ -528,6 +788,76 @@ def test_a_run_that_stops_anywhere_leaves_no_wrong_or_missing_card(tmp_path, mon
         assert json.loads((folder / 'about.json').read_text())['content_sha256'] == hashlib.sha256(a.encode()).hexdigest()
         assert official.run(archive)['cards'] == []
     assert stops >= 3
+
+
+def day_with(official, text):
+    """What a run finds: a month in the text of the page, or a registry in which nobody uses the page."""
+    official.elsewhere = ['north-bay', 'south-bay'] if text == 'unused' else []
+    if text != 'unused':
+        official.text = OLD.replace('April', text)
+
+
+@pytest.mark.parametrize('renewed', [False, True])
+@pytest.mark.parametrize('first, second', [(a, b) for a in ('May', 'April', 'unused') for b in ('May', 'July', 'April', 'unused')])
+def test_two_runs_that_stop_one_after_the_other_leave_no_wrong_or_missing_card(tmp_path, monkeypatch, first, second, renewed):
+    """The card of A is there. Two runs stop, at each pair of places, and then the page is A again."""
+    pairs, names = 0, ('card.html', 'card.json')
+    for one in range(20):
+        for two in range(20):
+            archive, official = tmp_path / f'{one}-{two}', Official(OLD)
+            for text in ('April', *(['August'] if renewed else []), 'June'):
+                day_with(official, text)
+                official.run(archive)
+            [folder] = [p.parent for p in cards(archive)]
+            right = [(folder / name).read_text() for name in names]
+            stopped = []
+            for text, step in ((first, one), (second, two)):
+                day_with(official, text)
+                with monkeypatch.context() as patched:
+                    stop_at(patched, step)
+                    try:
+                        official.run(archive)
+                        stopped.append(False)
+                    except Stopped:
+                        stopped.append(True)
+            if not all(stopped):
+                break
+            pairs += 1
+            day_with(official, 'June')
+            official.run(archive)
+            now = [(folder / name).read_text() for name in names]
+            # A card that was closed in between begins anew: then the page has not changed again since it was made.
+            assert now == right or 'April' in (first, second) and rules_card.AGAIN not in now[0], (one, two)
+            assert '[<June]' in now[1] and NOBODY not in now[0] and official.run(archive)['cards'] == [], (one, two)
+            assert [p.name for p in (archive / 'cards').iterdir()] == [folder.name]
+        if not stopped[0]:
+            break
+    assert pairs >= 6
+
+
+@pytest.mark.parametrize('stopped, then', [('unused', 'June'), ('June', 'unused')])
+def test_a_half_written_card_is_made_whole_again_before_anybody_has_read_the_page(tmp_path, monkeypatch, stopped, then):
+    """The run that marks the card as unused, or opens it again, stops; then the registry goes back and no receipt says anything."""
+    for step in range(20):
+        archive, official = tmp_path / str(step), Official(OLD)
+        for text in ('April', 'June', *(['unused'] if then == 'unused' else [])):
+            day_with(official, text)
+            official.run(archive)
+        [folder] = [p.parent for p in cards(archive)]
+        right = {p.name: p.read_text() for p in folder.glob('card.*')}
+        official.spoil = {'north-bay': OUT_OF_SCOPE, 'south-bay': OUT_OF_SCOPE}
+        day_with(official, stopped)
+        with monkeypatch.context() as patched:
+            stop_at(patched, step)
+            try:
+                official.run(archive, 1)
+                break
+            except Stopped:
+                pass
+        day_with(official, then)
+        assert official.run(archive, 2)['unused_cards'] == []
+        assert {p.name: p.read_text() for p in folder.glob('card.*')} == right and (folder / 'about.json').is_file(), step
+    assert step >= 4
 
 
 def test_every_approved_version_is_on_the_card_and_both_whole_texts_are_on_its_page(tmp_path):

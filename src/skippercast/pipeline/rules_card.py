@@ -3,9 +3,10 @@
 Made from the bundle of scripts/rules_triage.py and written to the archive's ``cards`` folder, nowhere else.
 ``card.json`` holds the fields of ``Content`` in the approval page (business-2027, agency/worker/src/cards/cards.ts);
 ``card.html`` is the same card to read on a phone. A page that changes again before anybody answered keeps its one
-card, with the newest text. When the page is the approved one again, its card goes; the bundle stays.
+card, with the newest text. When the page is the approved one again, its card goes; the bundle stays. A card whose page
+nobody uses any more says so first and goes after 30 days.
 """
-from datetime import datetime
+from datetime import datetime, timedelta
 from difflib import SequenceMatcher
 import hashlib
 from html import escape
@@ -24,6 +25,8 @@ NO_WORD = 'We found no word that differs, so it may be the spacing or something 
 SEVERAL = 'We read more than one new version of this page. This card shows the newest one we could copy.'
 CUT = "This text is cut here. The card's page has the whole text."
 DETAILS = 4000  # the most that the approval page takes
+UNUSED = 'No rule of any region uses this page any more. Nothing waits for an answer.'
+KEPT = timedelta(days=30)  # how long a card that says so stays
 AGAIN = 'The page changed again before this card was answered.'
 PACIFIC = ZoneInfo('America/Los_Angeles')
 MONTHS = 'January|February|March|April|May|June|July|August|September|October|November|December'
@@ -86,18 +89,20 @@ def _long(day):
     return f'{day:%B} {day.day}, {day.year}'
 
 
-def card(url, affected, versions, latest, found_at, again, several=False):
-    """(content, page) of one card. ``versions`` holds (text or None, jurisdictions) for each approved copy."""
+def card(url, affected, versions, latest, found_at, again, notes=(), unused=False):
+    """(content, page) of one card. ``versions`` holds (text or None, jurisdictions) for each approved copy, ``notes`` what
+    else has to be said about the readings."""
     pairs = [entry.split(': ', 1) for entry in sorted(affected)]
     regions, names = (sorted({pair[i] for pair in pairs}) for i in (0, 1))
     names, places = ', '.join(names) or 'no fish waits for this page', ', '.join(map(_named, regions)) or 'no region'
     found = PAGE_DATE.search(latest or '')
-    facts = [('What it touches', names), ('Where', places),
+    facts = [('What it touched' if unused else 'What it touches', names), ('Where', places),
              ('The page\'s date', found[1] if found else 'We found none on the page.'),
              ('First seen by us', _long(datetime.fromisoformat(found_at).astimezone(PACIFIC)))]
     until, if_no = (f'Until you answer, trip messages for these say: “{NOT_CONFIRMED}”',
-                    f'Nothing is confirmed. Trip messages for these keep saying: “{NOT_CONFIRMED}”') if pairs else (
+                    f'Nothing is confirmed. Trip messages for these keep saying: “{NOT_CONFIRMED}”') if pairs and not unused else (
                     'No trip message changes because of this page.', 'Nothing changes.')
+    again = again and not unused
     plain, tables, whole = [], [], []
     for old, who in versions:
         where = f' ({", ".join(map(_named, who))})' if len(versions) > 1 else ''
@@ -119,37 +124,86 @@ def card(url, affected, versions, latest, found_at, again, several=False):
         tables.append(f'<h2>{escape(title)}</h2>{"" if shown else f"<p>{NO_WORD}</p>"}<table><thead><tr><th>Before</th><th>Now</th></tr></thead><tbody>{rows}</tbody></table>')
     if latest is not None:
         whole.append(_folded('The whole new text', latest))
-    title = _fit(f'Confirm the changed fishing rule: {names}', 140)
+    title = _fit(f'No answer needed: {names}' if unused else f'Confirm the changed fishing rule: {names}', 140)
     content = {
         'type': 'exception', 'line': 'skippercast', 'title': title,
-        'details': _cut('\n'.join([*(f'{name}: {value}' for name, value in facts), until, *([SEVERAL] if several else []), '', *plain])),
+        'details': _cut('\n'.join([*([UNUSED] if unused else []), *(f'{name}: {value}' for name, value in facts), until, *notes, '', *plain])),
         'words': None, 'target': _fit(f'{names} · {places}', 200), 'cost': 0, 'if_no': if_no,
         'evidence': [{'label': 'The official page', 'url': url}], 'rule': 'next-business-day',
         'started_at': int(datetime.fromisoformat(found_at).timestamp() * 1000), 'why': AGAIN if again else None, 'input': {}}
     page = (f'<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-            f'<title>{escape(title)}</title><style>{STYLE}</style><main><h1>{escape(title)}</h1>'
+            f'<title>{escape(title)}</title><style>{STYLE}</style><main>'
+            + (f'<p><strong>{UNUSED}</strong></p>' if unused else '') + f'<h1>{escape(title)}</h1>'
             + (f'<p><strong>{AGAIN}</strong></p>' if again else '')
-            + (f'<p>{SEVERAL}</p>' if several else '')
+            + ''.join(f'<p>{escape(note)}</p>' for note in notes)
             + f'<p>{escape(until)}</p><dl>' + ''.join(f'<dt>{escape(name)}</dt><dd>{escape(value)}</dd>' for name, value in facts)
             + f'<dt>The official page</dt><dd><a href="{escape(url)}" rel="noopener">{escape(url)}</a></dd></dl>'
             + ''.join(tables + whole) + f'<h2>If you say no</h2><p>{escape(if_no)}</p></main></html>\n')
     return content, page
 
 
-def write_cards(archive, documents, text_of):
-    """Bring ``archive/cards`` up to date and return the folders of the cards made or renewed now.
+def _name(url):
+    return hashlib.sha256(url.encode()).hexdigest()[:16]
 
-    A card goes only when its page is ``confirmed``: every region that uses it read it today as approved. Its record,
-    ``about.json``, is there only while the card is whole: it goes before anything else changes and comes back last.
-    """
-    made = []
+
+def _last(folder):
+    """The record of the card in ``folder``, or the one before it when the run that renewed it stopped."""
+    for name in ('about.json', 'about.before.json'):
+        if (folder / name).is_file():
+            return json.loads((folder / name).read_text())
+    return None
+
+
+def _write(folder, about, text_of):
+    """Bring one card in line with ``about`` and say whether that took anything. Its record, ``about.json``, is there
+    only while the card is whole: it goes before anything else changes and comes back last."""
+    record, last = folder / 'about.json', _last(folder)
+    if record.is_file() and {**last, 'again': None} == {**about, 'again': None}:
+        return False
+    if record.is_file():
+        record.replace(folder / 'about.before.json')
+    again = bool(last) and (last['again'] or last['content_sha256'] != about['content_sha256'])
+    content, page = card(about['url'], about['affected'], [(text_of(version), who) for version, who in about['approved'].items()],
+                         text_of(about['content_sha256']), about['found_at'], again, about['notes'], bool(about['unused_since']))
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / 'card.html').write_text(page)
+    atomic_json(folder / 'card.json', content, indent=2)
+    atomic_json(record, {**about, 'again': again}, indent=2)
+    return True
+
+
+def _close(folder):
+    """The card is gone at once; what a stopped run leaves of it is cleared by the next one."""
+    gone = folder.with_name('.gone-' + folder.name)
+    folder.rename(gone)
+    shutil.rmtree(gone)
+
+
+def _later(row, digest):
+    """A sentence when the newest reading of all found an approved text and not the one on the card."""
+    if not row['approved_read']:
+        return []
+    read, region, approved = row['approved_read']
+    if approved == digest or read <= max(row['seen'].values()):
+        return []
+    when = read.astimezone(PACIFIC)
+    return [f'A later reading by another region found the approved text: {_named(region)} on {_long(when)} at {when:%-I:%M %p} Pacific time.']
+
+
+def write_cards(archive, documents, text_of, used, now):
+    """Bring ``archive/cards`` up to date. Returns the folders of the cards made or renewed now, and the addresses of
+    the pages with a card that nobody uses any more, each of them once.
+
+    A card goes when its page is ``confirmed``: every region that uses it read it today as approved. When no region uses
+    it (``used`` holds the addresses in use), the card says so and goes after 30 days."""
+    shelf, made, unused = archive / 'cards', [], []
+    for left in shelf.glob('.gone-*'):
+        shutil.rmtree(left)
     for url, row in sorted(documents.items()):
-        folder = archive / 'cards' / hashlib.sha256(url.encode()).hexdigest()[:16]
-        record, former = folder / 'about.json', folder / 'about.before.json'
+        folder = shelf / _name(url)
         if not row['changed']:
             if row['confirmed'] and folder.is_dir():
-                record.unlink(missing_ok=True)
-                shutil.rmtree(folder)
+                _close(folder)
             continue
         bundled = [d for d in row['changed'] if (archive / 'proposals' / d[:16] / 'meta.json').is_file()]
         if not bundled:
@@ -158,22 +212,23 @@ def write_cards(archive, documents, text_of):
         approved = {}
         for version, ident in sorted(row['copies'], key=lambda pair: pair[::-1]):
             approved.setdefault(version, []).append(ident)
-        about = {'url': url, 'content_sha256': digest, 'affected': sorted(row['affected']), 'approved': approved,
-                 'several': len(row['seen']) > 1}
-        last = json.loads(record.read_text()) if record.is_file() else None
-        if last and {**last, 'again': None} == {**about, 'again': None}:
-            continue
-        if last:
-            record.replace(former)
-        elif former.is_file():  # the run before this one stopped
-            last = json.loads(former.read_text())
-        again = bool(last) and (last['again'] or last['content_sha256'] != digest)
         meta = json.loads((archive / 'proposals' / digest[:16] / 'meta.json').read_text())
-        content, page = card(url, about['affected'], [(text_of(version), who) for version, who in approved.items()],
-                             text_of(digest), meta['found_at'], again, about['several'])
-        folder.mkdir(parents=True, exist_ok=True)
-        (folder / 'card.html').write_text(page)
-        atomic_json(folder / 'card.json', content, indent=2)
-        atomic_json(record, {**about, 'again': again}, indent=2)
-        made.append(str(folder))
-    return made
+        about = {'url': url, 'content_sha256': digest, 'affected': sorted(row['affected']), 'approved': approved,
+                 'found_at': meta['found_at'], 'notes': ([SEVERAL] if len(row['seen']) > 1 else []) + _later(row, digest), 'unused_since': None}
+        if _write(folder, about, text_of):
+            made.append(str(folder))
+    names = {_name(url) for url in used}
+    for folder in sorted(shelf.glob('*')):
+        last = _last(folder)
+        if not last:
+            if folder.name not in names:
+                _close(folder)  # never finished
+        elif folder.name in names:  # open again when nobody used it for a while; a card that is whole and open stays as it is
+            _write(folder, {**last, 'unused_since': None}, text_of)
+        elif last['unused_since'] and now - datetime.fromisoformat(last['unused_since']) >= KEPT:
+            _close(folder)
+        else:
+            _write(folder, {**last, 'unused_since': last['unused_since'] or now.isoformat()}, text_of)
+            if not last['unused_since']:
+                unused.append(last['url'])
+    return made, unused

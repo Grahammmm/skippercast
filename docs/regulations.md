@@ -61,7 +61,7 @@ The data branch publishes `regions/<id>/latest.json` and `regions/<id>/regulatio
 
 3. Write a decision JSON using `jurisdictions/reviews/` as examples. It records the actual review time, revision, jurisdiction, exact legal-content hash, explicitly reviewed species, and each inspected source hash with an `approve` or `hold` conclusion. Failed sources can be held; they cannot be approved. Holds stay visible and affect their own dependencies. Do not copy all new hashes into an approval automatically.
 
-   A source whose text changed since the last approval also needs four things in its entry; one that did not change needs none of them:
+   A source whose text changed since the last approval also needs four things in its entry. One that did not change needs them only when it answers for a difference in the rules (below):
 
    ```json
    "read_by": "who read the page", "checked_by": "somebody else who checked that reading",
@@ -73,7 +73,9 @@ The data branch publishes `regions/<id>/latest.json` and `regions/<id>/regulatio
    The gate compares everything that the content fingerprint covers with the last approved registry: each species and area notice with all its fields and the pages it cites, the notes for every fish, the regions, and the name and address of each page. Only the approved period (`valid_from`, `valid_through`) is left out.
 
    - A page that the rule cites, now or before, changed: any difference in the rule needs `meaning changed` with Graham's yes on one of those changed pages. Another page of the same rule cannot answer for it, and a changed page on hold answers nothing.
-   - None of them changed: better wording passes, names included. A number, month or date in any text, the whole of `windows`, a line that comes or goes, and a page that moves to or from the rule need `meaning changed` with Graham's yes on a page that the rule cites now. The gate looks at numbers, not at sense: a reviewer still has to see that "allowed" did not become "prohibited".
+   - None of them changed: somebody still has to answer for any difference, one of wording too. Either `same meaning` with two different names and the page's date, or `meaning changed` with Graham's yes, on a page that the rule cites now.
+   - `same meaning` is refused when a number, month or date in a text differs, anything in `windows`, a line that comes or goes, or a page that moves to or from the rule. This only guards the readers' answer. It knows digits, month names and the common number words, not every way to write a number, and it does not see sense: that "allowed" became "prohibited" is for the two readers to catch.
+   - A page that was taken out cannot be in the decision. Graham's yes on any page answers for its record, best on one that its rules cite now. A new page, also one that replaces another, needs his yes on itself.
    - The notes for every fish and the regions rest on all pages.
 4. Apply the decision and compile. The gate rejects wrong jurisdictions, changed legal content, incomplete decisions, missing or stale evidence, wrong URLs, wrong normalizers, and reviews predating source retrieval. It reads the last approved registry from `origin/main` itself and stops when it cannot, so fetch first. No file can take its place.
 
@@ -87,7 +89,7 @@ The data branch publishes `regions/<id>/latest.json` and `regions/<id>/regulatio
    node --test tests/test_regulations.mjs tests/test_southern_species.mjs
    ```
 
-   The daily triage (`scripts/rules_triage.py`) keeps one card for each changed page in its archive, `cards/<page>/card.json` and `card.html`: each approved version and the new text side by side, and what it touches. `card.html` has the whole texts folded below; `card.json` holds 4,000 characters and says in its last line when it was cut. A card goes only when every region that uses the page has a receipt from the last 24 hours that says it read the page and it is the approved one. Nothing sends it yet.
+   The daily triage (`scripts/rules_triage.py`) keeps one card for each changed page in its archive, `cards/<page>/card.json` and `card.html`: each approved version and the new text side by side, and what it touches. `card.html` has the whole texts folded below; `card.json` holds 4,000 characters and says in its last line when it was cut. The newest reading counts, by its moment; when it found the approved text and another region still has a changed one, the card names that region and the time. A card goes when every region that uses the page has a receipt from the last 24 hours that says it read the page and it is the approved one. Which regions use a page comes from today's registry and region files, not from the receipt. When no region uses it any more, the first line of the card says so, the report names it once (`unused_cards`), and the card goes after 30 days. Nothing sends the cards yet.
 
 5. Publish through the existing code and data workflows; verify the first regional receipt. Inspect `regulations-health.json` and `python scripts/report_regulations.py --root var/daily`. A website release bundles the reviewed snapshot; daily source checks continue independently. Changes awaiting interpretation require another evidence review, not a baseline reset.
 
