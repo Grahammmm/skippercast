@@ -44,8 +44,9 @@ type Posted={state:'taken';id:string}|{state:'failed'}|{state:'unknown'};
 /** One email, once for its key. `failed`: it didn't go, or came back. `unknown`: it may have gone. */
 async function post(env:Env,set:Settings,key:string,letter:()=>Promise<Omit<Parameters<typeof send<Kind>>[1],'key'>|null>):Promise<Posted>{
   const began=Date.now(),d=db(env);
-  // The module's batch is its last step before Postmark: a database that stood still ends it there.
-  const inTime={prepare:(query:string)=>d.prepare(query),batch:async<T>(list:D1PreparedStatement[])=>{const done=await d.batch<T>(list);if(Date.now()-began>HAND_OVER_MS)throw new TooLate();return done;}} as D1Database;
+  // The module's batch is its last step before Postmark: a database that stood still ends it there. Only for the call that claimed the email: another one asks Postmark
+  // nothing, and what it reads is what became of the first.
+  const inTime={prepare:(query:string)=>d.prepare(query),batch:async<T>(list:D1PreparedStatement[])=>{const done=await d.batch<T>(list);if(done.at(-1)!.results.length&&Date.now()-began>HAND_OVER_MS)throw new TooLate();return done;}} as D1Database;
   let email;try{email=await letter();}catch{return {state:'failed'};}
   if(!email)return {state:'failed'};
   try{
@@ -103,8 +104,8 @@ const DAY_MS=86400000,FOUND_AT_ONCE=20;
 export async function emailTimer(env:Env,now:number):Promise<void>{
   const set=settings(env);if(!set)return;
   await everyMinute(mailer(env,set),now);
-  // Postmark had it after all. The message is told so, or the schedule would send it again after half an hour. The module looks for a day; due_at is when it looked last.
-  const {results}=await db(env).prepare("SELECT e.about AS ref,e.message_id AS id FROM email e JOIN trip_message m ON m.id=e.about WHERE e.state='sent' AND e.due_at>? AND e.kind='trip' AND (e.problem IS NULL OR e.problem='unknown') AND m.email='open' ORDER BY e.due_at LIMIT ?")
+  // Postmark had it after all. The message is told so, or the schedule would send it again after half an hour. The module looks for a day; due_at is when it looked last. The newest first, so that one that can't be settled is in nobody's way.
+  const {results}=await db(env).prepare("SELECT e.about AS ref,e.message_id AS id FROM email e JOIN trip_message m ON m.id=e.about WHERE e.state='sent' AND e.due_at>? AND e.kind='trip' AND (e.problem IS NULL OR e.problem='unknown') AND m.email='open' ORDER BY e.due_at DESC LIMIT ?")
     .bind(now-2*DAY_MS,FOUND_AT_ONCE).all<{ref:string;id:string}>();
   for(const {ref,id} of results)await tripReceipt(env,{channel:'email',id,ref},'accepted',now);
 }

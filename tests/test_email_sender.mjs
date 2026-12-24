@@ -141,6 +141,12 @@ test('the same message twice, and two at once, are one email', async t => {
     assert.equal(s.postmark.sent.length, 6);
   });
 });
+test('the second call has a slow database while the first is with Postmark: it may have gone, so it is not failed', async t => {
+  const s = await world(t); s.member(); const {DB} = s.env; let answer; const wait = new Promise(go => { answer = go; }), asked = new Promise(go => { s.onFetch = () => { go(); return wait; }; });
+  const first = s.direct(REF); await asked;
+  s.env.DB = {...DB, batch: async list => { const done = await DB.batch(list); s.set(s.now + 1600); return done; }};
+  assert.equal((await s.direct(REF)).status, 'open'); answer(); assert.equal((await first).status, 'accepted'); assert.equal(s.postmark.sent.length, 1);
+});
 test('more emails without an answer than one run has queries for: the trip checks are queued all the same, and the next runs go on', async t => {
   const s = await world(t); s.member(); const add = s.sql.prepare("INSERT INTO email(id,kind,bulk,address_hash,state,attempts,tried_at,due_at) VALUES(?,'sign-in',0,'made up','sending',1,?,?)");
   for (let i = 0; i < 45; i++) add.run('made-up-' + i, s.now - HOUR, s.now - HOUR);
@@ -232,6 +238,16 @@ test('Postmark says nothing, or says it late', async t => {
     assert.deepEqual(s.states(), ['first open']);
     s.set(pacific(THU, 12, 15)); await s.run(pacific(THU, 14));
     assert.deepEqual(s.states(), ['first accepted']); assert.equal(s.rows()[0].email_id, s.postmark.sent[0].MessageID); assert.equal(s.postmark.sent.length, 1);
+  });
+  await t.test('older ones that can never be settled do not stand in its way', async t => {
+    const s = await world(t); s.member(); s.postmark.next('taken, no answer'); await s.tick(); const [row] = s.rows(), before = s.now - MINUTE;
+    const copy = s.sql.prepare(`INSERT INTO trip_message(${Object.keys(row)}) VALUES(${Object.keys(row).map(() => '?')})`);
+    for (let i = 0; i < 20; i++) {
+      copy.run(...Object.values({...row, id: 'made-up-' + i, key: 'made-up-' + i}));
+      // No id of a provider: it has no letter in it.
+      s.sql.prepare("INSERT INTO email(id,kind,bulk,about,address_hash,state,attempts,tried_at,due_at,sent_at,message_id) VALUES(?,'trip',0,?,'made up','sent',1,?,?,?,?)").run('made-up-' + i, 'made-up-' + i, before, before, before, String(10000000 + i));
+    }
+    await s.tick(pacific(THU, 12, 15)); assert.equal(s.rows().find(r => r.id === row.id).email, 'accepted');
   });
   await t.test('it never got it: open, and after half an hour it goes, as the schedule says', async t => {
     const s = await world(t); s.member(); s.postmark.next('lost, no answer'); await s.run(pacific(THU, 12, 30));
