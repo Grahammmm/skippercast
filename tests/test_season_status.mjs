@@ -157,3 +157,39 @@ test('a change dated January 1, 2027 is said as past from that day', () => {
     assert.match(current(r.spans, '2027-01-01').text, /changed on January 1, 2027/, r.label);
   }
 });
+
+// K-15: a page the rules watch found changed takes its readings with it, days before anyone reads it again.
+const GROUNDFISH = 'https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary';
+const MOVED = 'An official page changed after we read it. Check CDFW before you go.';
+
+test('a changed page leaves no "open" standing on the readings that cite it, and no others', () => {
+  const today = '2026-12-22', spans = SEASONS.answers.rockfish.spans;
+  assert.ok(current(spans, today, undefined, ['https://example.org/other']), 'another page changes nothing');
+  assert.equal(current(spans, today, undefined, [GROUNDFISH]), null);
+  const cited = [{from: today, through: null, read: today, text: 'x', sources: ['https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985&inline=#page=52']}];
+  assert.equal(current(cited, today, undefined, ['https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985']), null, 'the same document');
+  const words = text(seasonStatus('rockfish', today, 'en', [GROUNDFISH]).top);
+  assert.ok(words.includes(MOVED), words);
+  assert.ok(!words.includes(STALE));
+  const clock = () => Date.parse(today + 'T20:00:00Z'), settings = {publicBase: origin, number: null};
+  const page = inSeasonPage('en', settings, clock, [GROUNDFISH]);
+  for (const row of SEASONS.rows) {
+    const span = current(row.spans, today);
+    if (span?.sources.includes(GROUNDFISH)) assert.ok(!text(page).includes(span.text), row.label);
+    else if (span) assert.ok(text(page).includes(text(span.text)), `${row.label} keeps its reading`);
+  }
+});
+
+test('the public pages read the watch findings', {skip: sqliteUnavailable || false}, async () => {
+  const {sql, db} = advisorDatabase(), env = {PUBLIC_PAGES_ENABLED: 'true', DB: db}, before = pagesDeps.clock;
+  pagesDeps.clock = () => Date.parse('2026-12-22T20:00:00Z');
+  sql.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?)')
+    .run('advisor.rules.last_watch', JSON.stringify({changed_urls: [GROUNDFISH]}), '2026-12-22T14:15:00Z');
+  try {
+    for (const path of ['/species/in-season', '/species/rockfish']) {
+      const response = await worker.fetch(new Request(origin + path), {ASSETS: {fetch: async () => new Response('site', {status: 299})}, ...env});
+      assert.equal(response.status, 200, path);
+      assert.ok(text(await response.text()).includes(MOVED), path);
+    }
+  } finally { pagesDeps.clock = before; sql.close?.(); }
+});

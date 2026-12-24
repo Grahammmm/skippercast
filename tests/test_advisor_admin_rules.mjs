@@ -25,7 +25,7 @@ const {context} = await import('../server/middleware/context.ts');
 const {requireUser} = await import('../server/middleware/auth.ts');
 const {onError} = await import('../server/middleware/error.ts');
 const {adminRoutes} = await import('../server/routes/admin.ts');
-const {reviewDue, validSeason, ruleId, ruleFields, watchRuleSources, changedSources, changeRef, CHANGE_PREFIX, LAST_WATCH_KEY, JURISDICTIONS} = await import('../server/advisor/admin/rules.ts');
+const {reviewDue, validSeason, ruleId, ruleFields, watchRuleSources, changedSources, changeRef, CHANGE_PREFIX, LAST_WATCH_KEY, JURISDICTIONS, watchedChanges} = await import('../server/advisor/admin/rules.ts');
 const {lookupRules} = await import('../server/advisor/answers/rules.ts');
 const {reviewId} = await import('../server/advisor/contacts.ts');
 const {PAGES_VERSION_KEY} = await import('../server/advisor/intake/reports.ts');
@@ -293,6 +293,11 @@ dbTest('rules-watch: a changed CDFW page puts the jurisdiction’s active rows i
   assert.deepEqual([finding.jurisdiction, finding.regions, finding.sources[0].url, finding.sources[0].content_sha256, finding.rows_marked], ['california-central', ['morro-bay'], CDFW, 'a'.repeat(64), central]);
   assert.match(finding.sources[0].approved_sha256, /^[0-9a-f]{64}$/);
   assert.equal(JSON.parse(sql.prepare('SELECT value FROM job_state WHERE key=?').get(LAST_WATCH_KEY).value).changed, 1);
+  assert.deepEqual(await watchedChanges(env.DB), [CDFW], 'the season pages read the changed page here');
+  await quiet(() => watchRuleSources(env, T0, {feeds: async () => { throw Error('down'); }}));
+  assert.deepEqual(await watchedChanges(env.DB), [CDFW], 'an unread feed clears nothing');
+  await quiet(() => watchRuleSources(env, T0, {feeds: feedWith()}));
+  assert.deepEqual(await watchedChanges(env.DB), [], 'a clean read clears it');
 
   // The admin re-confirms a row; the same finding the next day neither re-marks it nor opens a second review.
   const lingcod = lingcodId();

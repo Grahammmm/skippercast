@@ -322,6 +322,19 @@ export async function watchRuleSources(env: Env, now: number, deps: {feeds?: (ur
     if (r.meta.changes) { opened++; advisorLog('info', 'advisor_rule_source_changed', {jurisdiction, pages: sources.length, rows: change.rows_marked}); }
   }
   const result: WatchResult = {regions: regions.length, unread, changed: found.size, opened, rows_marked: marked};
-  await putState(db, LAST_WATCH_KEY, {checked_at: at, ...result}, at);
+  // The pages that differ from their approved copies now, for the season pages (pages/season-status.ts). A feed that
+  // could not be read proves nothing, so its earlier findings stay until a run reads them all.
+  const moved = [...found.values()].flatMap(entry => [...entry.sources.values()].flatMap(s => s.url ?? []));
+  const changed_urls = [...new Set([...moved, ...unread ? await watchedChanges(db) : []])].sort();
+  await putState(db, LAST_WATCH_KEY, {checked_at: at, ...result, changed_urls}, at);
   return result;
+}
+
+/** The official pages the last rules watch found changed; [] before the first run. */
+export async function watchedChanges(db: D1Database): Promise<string[]> {
+  const raw = (await db.prepare('SELECT value FROM job_state WHERE key=?').bind(LAST_WATCH_KEY).first<{value: string}>())?.value;
+  try {
+    const urls: unknown = (JSON.parse(raw ?? 'null') as {changed_urls?: unknown} | null)?.changed_urls;
+    return Array.isArray(urls) ? urls.filter((u): u is string => typeof u === 'string') : [];
+  } catch { return []; }
 }
