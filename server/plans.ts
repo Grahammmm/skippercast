@@ -16,7 +16,7 @@ import type {Billing,News} from './billing/billing.ts';
 import {callStripe} from './billing/stripe.ts';
 import {noteEnds} from './cover-end.ts';
 import {limitsFrom,waysFor} from './cover.ts';
-import {coverageOf,dayEnd,dayOf,DISPUTED,EXEMPT_BEFORE,EXEMPT_UNTIL,FINAL,HAS_COVER,lastDayOf,PACIFIC,unusedCents} from './coverage.ts';
+import {coverageOf,dayEnd,dayOf,DISPUTED,EXEMPT_BEFORE,EXEMPT_UNTIL,FINAL,HAS_COVER,lastDayOf,LOST,PACIFIC,unusedCents} from './coverage.ts';
 import type {Covered} from './coverage.ts';
 import {deployment} from './config.ts';
 import {db,hash} from './http.ts';
@@ -277,7 +277,7 @@ export async function settlePlans(env:Env,now:number,account:string|null=null,le
   const room:Room=()=>{const yes=left();more||=!yes;return yes;},part=async(what:string,run:()=>Promise<unknown>)=>{if(room())try{await run();}catch{logged('plan_'+what+'_failed');}};
   await part('by_hand',()=>d.prepare(`UPDATE plan_order AS o SET ended_at=?2,ended_why='refund by hand' WHERE ${OF} AND o.paid_at IS NOT NULL AND o.refused IS NULL AND o.ended_at IS NULL
     AND (SELECT COALESCE(SUM(r.amount),0) FROM billing_refund r JOIN billing_item i ON i.id=r.item_id WHERE i.order_id=o.id AND r.state<>'owed')>=o.price`).bind(account,now).run());
-  await part('days',()=>giveDays(env,account,now));
+  await part('days',async()=>{more=await giveDays(env,account,now)||more;});
   await part('service_end',()=>endService(env,now));
   if(billing){await part('refund',()=>payBack(env,billing,account,now,room));await part('places',()=>freePlaces(env,billing,now,room));}
   await part('ends',()=>noteEnds(env,now,account,room));
@@ -287,18 +287,19 @@ export async function settlePlans(env:Env,now:number,account:string|null=null,le
 const MISSED_DAYS=30;
 /**
  * Each evening or morning message that we missed while he paid moves the end of his plan 30 days later, once. It goes to the payment of his that reaches furthest, also while a
- * bank looks at it; where every one has been ended there is nothing to move. The new end is worked out again from the day he bought to and the number of such messages, so
- * it doesn't matter how often this runs, or where it stops.
+ * bank looks at it; where every one has been ended, or lost to a bank, there is nothing to move. The new end is worked out again from the day he bought to and the number of such messages, so
+ * it doesn't matter how often this runs, or where it stops. True: there are more.
  */
-async function giveDays(env:Env,account:string|null,now:number):Promise<void>{
+async function giveDays(env:Env,account:string|null,now:number):Promise<boolean>{
   const d=db(env),open="(?1 IS NULL OR r.owner=?1) AND r.remedy='renewal 30 days later' AND r.done_at IS NULL",given=(o:string)=>`(SELECT COUNT(*) FROM trip_remedy g WHERE g.owner=${o}.account AND g.order_id=${o}.id)`;
   const {results}=(await d.batch<Order&{given:number}>([
-    d.prepare(`UPDATE trip_remedy AS r SET order_id=(SELECT o.id FROM plan_order o WHERE o.account=r.owner AND o.paid_at IS NOT NULL AND o.refused IS NULL AND o.ended_at IS NULL ORDER BY o.covers_until DESC,o.id LIMIT 1) WHERE ${open} AND r.order_id IS NULL`).bind(account),
+    d.prepare(`UPDATE trip_remedy AS r SET order_id=(SELECT o.id FROM plan_order o WHERE o.account=r.owner AND o.paid_at IS NOT NULL AND o.refused IS NULL AND o.ended_at IS NULL AND NOT ${LOST('o')} ORDER BY o.covers_until DESC,o.id LIMIT 1) WHERE ${open} AND r.order_id IS NULL`).bind(account),
     d.prepare(`UPDATE trip_remedy AS r SET done_at=?2 WHERE ${open} AND r.order_id IS NULL`).bind(account,ISO(now)),
     d.prepare(`SELECT o.*,${given('o')} AS given FROM plan_order o WHERE o.id IN (SELECT r.order_id FROM trip_remedy r WHERE ${open}) LIMIT 100`).bind(account)]))[2]!;
   if(results.length)await d.batch(results.flatMap(o=>[
     d.prepare(`UPDATE plan_order SET covers_until=? WHERE id=? AND ${given('plan_order')}=?`).bind(dayEnd(nextDay(lastDayOf(o,o.paid_at!),MISSED_DAYS*o.given)),o.id,o.given),
     d.prepare('UPDATE trip_remedy SET done_at=? WHERE owner=? AND order_id=? AND done_at IS NULL AND (SELECT COUNT(*) FROM trip_remedy g WHERE g.owner=? AND g.order_id=?)=?').bind(ISO(now),o.account,o.id,o.account,o.id,o.given)]));
+  return results.length===100;
 }
 /** Days that he bought are left after this one. The ones we gave him are no part of the price. */
 const boughtAfter=(o:Order,day:string)=>lastDayOf(o,o.paid_at!)>day;

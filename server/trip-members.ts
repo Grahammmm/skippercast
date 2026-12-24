@@ -143,10 +143,12 @@ async function checkTrip(env:Env,trip:TripRow,member:TripMember,channels:Channel
   if(!messages.length&&!missed.length)return {outcome:'unchanged',created:false};
   // What toldNow needs to know of the row later: which trip it was made for, and that it went after 6 pm the evening before.
   const eve=dateInZone(now,zone)>=trip.date||dateInZone(now,zone)===nextDay(trip.date,-1)&&localHour(now/1000,zone)>=18;
+  // An apology that promises days goes only to somebody who is covered in that moment, and before we have said that the service ends. Else the next check finds the words.
+  const days=!plugs.memberOf&&person.paid&&!person.paid.stops&&missed.some(m=>m.remedy==='renewal 30 days later');
   return send(env,to,{trip:trip.id,link:state.link,messages,found:{...found,...state.warningsOnly?{warningsOnly:true}:{},saved_at:trip.saved_at??null,...eve?{eve:trip.date}:{}},now,
     // Changed, stopped or removed since it was read: nothing goes, and the next check sees what it is now.
     // Nor does what was decided under cover that has ended since: that he has been told, or is about to be.
-    still:["EXISTS (SELECT 1 FROM trips WHERE id=? AND enabled=1 AND saved_at IS ?) AND (? OR NOT EXISTS (SELECT 1 FROM alert_events e WHERE e.trip_id=? AND e.kind='ended' AND e.created_at>=?))",trip.id,trip.saved_at??null,Number(!person.paid&&!person.exempt),trip.id,new Date(member.since||0).toISOString()],
+    still:["EXISTS (SELECT 1 FROM trips WHERE id=? AND enabled=1 AND saved_at IS ?) AND (? OR NOT EXISTS (SELECT 1 FROM alert_events e WHERE e.trip_id=? AND e.kind='ended' AND e.created_at>=?))"+(days?` AND ${HAS_COVER('?')} AND NOT EXISTS (SELECT 1 FROM plan_stop)`:''),trip.id,trip.saved_at??null,Number(!person.paid&&!person.exempt),trip.id,new Date(member.since||0).toISOString(),...days?[trip.owner,now]:[]],
     owed:await Promise.all(missed.filter(m=>m.remedy).map(async m=>({id:await hash(m.key),remedy:m.remedy!})))});
 }
 

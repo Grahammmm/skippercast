@@ -59,6 +59,29 @@ test('a bank that looks at the payment takes no days from him; after a refund th
   s.set(at(TUE, 10)); await s.member('pat', THU, 'pass'); await settlePlans(s.env, s.now); assert.equal(await last(s, 'pat'), '2027-05-31');
 });
 
+test('money that a bank took back for good gets no days: they go to the later plan, or nowhere', async t => {
+  const s = await planWorld(t, at(MON, 10)); for (const who of ['ann', 'pat']) { s.person(who); await s.member(who, THU);
+    const said = s.bank.dispute(s.payment(who), 'needs_response'); await s.hook(said); const dispute = s.bank.get(said.data.object.id); dispute.status = 'lost'; await s.hook(s.bank.event('charge.dispute.closed', dispute)); assert.equal(await last(s, who), undefined); }
+  s.set(at(TUE, 10)); await s.member('ann', THU, 'pass'); missed(s, 'ann', 'ann'); missed(s, 'pat', 'pat'); await settlePlans(s.env, s.now);
+  assert.equal(await last(s, 'ann'), '2027-06-30'); const [ann, pat] = rows(s); assert.deepEqual([ann.order_id, pat.order_id, !!pat.done_at], [s.order('ann').id, null, true]);
+});
+
+test('more people than one run takes: it says that there are more, and the next one has them all', async t => {
+  const s = await planWorld(t, at(MON, 10)); s.person('ann'); await s.member('ann', THU, 'pass'); const row = s.order('ann'), keys = Object.keys(row), put = s.sql.prepare(`INSERT INTO plan_order(${keys}) VALUES(${keys.map(() => '?')})`);
+  for (let i = 0; i < 101; i++) { put.run(...Object.values({...row, id: 'order-' + i, account: 'made-up-' + i})); missed(s, 'made-up-' + i, 'm-' + i); }
+  assert.equal(await settlePlans(s.env, s.now), true); await settlePlans(s.env, s.now); const until = at('2027-06-30', 0, 0, SUMMER);
+  assert.equal(s.sql.prepare("SELECT COUNT(*) AS n FROM plan_order WHERE id LIKE 'order-%' AND covers_until=?").get(until).n, 101); assert.ok(rows(s).every(r => r.done_at));
+});
+
+test('his cover ends, or the end of the service is said, while the apology is being written: no days are promised', async t => {
+  for (const [name, meanwhile] of [['a refund', s => s.sql.exec(`UPDATE plan_order SET ended_at=${s.now},ended_why='refund',refund_all_at=${s.now}`)], ['the end of the service', s => s.sql.exec(`INSERT INTO plan_stop(id,at,ends_at,reason,by_admin) VALUES('made-up',${s.now},${s.now + 40 * 86400000},'made up','admin')`)]])
+    await t.test(name, async t => {
+      const s = await planWorld(t, at(MON, 10)); s.person('ann'); s.wind = () => 5; await s.member('ann', THU); const {batch} = s.env.DB; let between = true;
+      s.env.DB.batch = async list => { if (between && list.some(q => /INTO trip_remedy/.test(q.query))) { between = false; meanwhile(s); } return batch(list); };
+      const words = await missEvening(s, 'ann'); assert.equal(between, false); assert.doesNotMatch(words, /30 days later/); assert.match(words, /We missed your evening message/);
+    });
+});
+
 test('the days we gave bring no money: not when the service ends, and no word says so', async t => {
   // By hand: the pass, $11.05 for 90 days, paid on March 1. Without the missed message the last day is May 30; with it June 29.
   const world = async (t, lastDay) => { const s = await planWorld(t, at(MON, 10)); s.person('ann'); await s.member('ann', THU, 'pass'); missed(s, 'ann', 'one'); await settlePlans(s.env, s.now); assert.equal(await last(s, 'ann'), '2027-06-29');
