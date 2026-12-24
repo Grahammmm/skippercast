@@ -53,14 +53,18 @@ test('photo note: past its end date it says to check CDFW and no longer states t
   }
 });
 
-test('photo ID: on 2029-01-01 the reply does not state the 2 as current', {skip: sqliteUnavailable || false}, async t => {
+test('photo ID: a fresh bag-4 row on 2029-01-01 says to check CDFW, not the expired 2', {skip: sqliteUnavailable || false}, async t => {
   const {sql, db} = advisorDatabase();
   t.after(() => sql.close());
   sql.exec(importer.rulesSql(importer.datasetRows(Date.parse('2026-12-20T18:00:00Z')), {origin: importer.DATASET_ORIGIN}));
-  sql.prepare("UPDATE advisor_rules SET status='active', review_due='2099-01-01'").run();
-  const {text} = await answerFor(fishId('vermilion'), {db, region: 'crescent-city', now: Date.parse('2029-01-01T20:00:00Z'), language: 'en'});
-  assert.doesNotMatch(text, /limit is 2/, text);
-  if (/bag 4/.test(text)) assert.match(text, /a different federal vermilion\/sunset limit may apply: check CDFW/, text);
+  // One undated Northern vermilion row, reviewed and current on the trip date: nothing about the row itself is stale.
+  sql.prepare("DELETE FROM advisor_rules WHERE NOT (species_key='vermilion' AND jurisdiction='california-northern' AND bag_limit=4)").run();
+  sql.prepare("UPDATE advisor_rules SET status='active', review_due='2099-01-01', reviewed_at='2028-12-31T00:00:00.000Z', season_open=NULL, season_close=NULL, area_notes=NULL").run();
+  const answer = await answerFor(fishId('vermilion'), {db, region: 'crescent-city', now: Date.parse('2029-01-01T20:00:00Z'), language: 'en'});
+  assert.equal(answer.rules.stale, false, answer.text);
+  assert.match(answer.text, /bag 4/);
+  assert.match(answer.text, /a different federal vermilion\/sunset limit may apply: check CDFW/);
+  assert.doesNotMatch(answer.text, /limit is 2/);
 });
 
 // A photo_note for a key the vision step can never return would promise a reply that cannot happen.
