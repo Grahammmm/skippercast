@@ -3,7 +3,7 @@
   "base": {
     "_headers": "6187f54de6fa46ceb8369fe0e805460ea326b5da89a3d32e36bb8c25ae2f09f0",
     "data/home-ports.json": "04d3bc4bf4acac1f1ed46751e98f2fd18f034814a67b9f486d6e7678cf25d25b",
-    "regions/index.json": "ae27132b25819acf96ae199679233da998dc7f9ea1f459f79b5550acafc7ee2b"
+    "regions/index.json": "66afaaa7457eb50d758aff76f0120effb6b75640ad72f9042a4770f183a544b2"
   },
   "files": {
     "server/bridge.mjs": "b811fe5baa6f9bd89f1a331c829a48a879f4490c83ff32f202bac807827a6044",
