@@ -151,8 +151,10 @@ test('Stripe\'s calls: forged, old, for the other product, for an order nobody k
   const other = s.bank.make('pi', 'payment_intent', {status: 'succeeded', amount: 5000, currency: 'usd', metadata: {product: 'another'}}); assert.equal((await s.hook(s.bank.event('payment_intent.succeeded', other))).status, 200); assert.deepEqual(s.told, [], 'not ours');
   // Its event never comes: the hourly look finds it, once.
   await s.tick(at(MON, 11)); assert.ok(await covered(s, 'ann')); assert.equal(s.notes('ann').length, 1); await s.hook(event); assert.equal(s.notes('ann').length, 1); assert.equal(s.places(), 1);
+  // The bank takes the money back and that event is lost too: only the hourly look goes through what is paid.
+  s.bank.dispute(s.payment('ann'), 'needs_response'); await s.tick(at(MON, 11, 45)); assert.ok(await covered(s, 'ann'), 'not known yet'); await s.tick(at(MON, 12)); assert.equal(await covered(s, 'ann'), null);
   // Our order is gone, as after a restore: Graham hears of the money, and nothing else happens.
-  s.person('pat'); const his = await s.pay('pat', await s.trip('pat', THU)); s.sql.prepare("DELETE FROM plan_order WHERE account='pat'").run(); await s.hook(s.bank.finishPage(his.url)); await s.tick(at(MON, 11, 15));
+  s.person('pat'); const his = await s.pay('pat', await s.trip('pat', THU)); s.sql.prepare("DELETE FROM plan_order WHERE account='pat'").run(); await s.hook(s.bank.finishPage(his.url)); await s.tick(at(MON, 12, 15));
   assert.equal(s.told.filter(w => /an order we don't know/.test(w)).length, 1); assert.deepEqual(s.back(), []); assert.equal(await covered(s, 'pat'), null);
 });
 
@@ -211,7 +213,8 @@ test('we end the service: who may, and the two cases without notice', async t =>
 // ---- the end of cover, trip by trip ------------------------------------------------------------------------------------------------
 
 test('somebody without a phone, an email or a number finds it in the app', async t => {
-  const s = await planWorld(t, at(MON, 10)); s.person('ann'); const {trip} = await s.member('ann', THU); s.set(at(TUE, 10)); await s.refund('ann'); await s.deliver();
+  const s = await planWorld(t, at(MON, 10)); s.person('ann'); const {trip} = await s.member('ann', THU); await s.run(at(TUE, 10));
+  const stored = () => s.sql.prepare('SELECT last_assessment AS a FROM trips WHERE id=?').get(trip).a; assert.match(stored(), /within/); await s.refund('ann'); await s.deliver(); assert.equal(stored(), null, 'the call is withdrawn there too');
   const list = await s.list('ann'); assert.equal(list.events.filter(e => e.trip_id === trip && /no longer checking your limits/.test(e.message)).length, 1); assert.equal(s.ends('ann').length, 0); assert.match((await s.call('ann', 'GET', '/plan')).text, /on its way back/);
 });
 
