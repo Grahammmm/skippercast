@@ -385,7 +385,8 @@ export const soon=(now:number):number=>Math.max(now,Date.now())+MINUTE;
 const PAST=(o:string,notice:string,now:number)=>`(${o}.ended_at IS NOT NULL OR ${o}.covers_until<=${now} OR ${DISPUTED(o)} OR NOT ${HAS_COVER(o+'.account','NULL',String(now))} OR EXISTS (SELECT 1 FROM plan_stop s WHERE s.ends_at<=${now} OR NOT (${notice}) AND s.ends_at<${o}.covers_until))`;
 /** One message for each thing that happened to an order: its receipt, why it was refused, its refund, the notice that the service ends, and that end. What says that he is covered waits while a bank has the money, and isn't written once it is over. A run writes a hundred at most, and the next one goes on, since a written one isn't looked at again. `key`: instead, this one, which is about to be sent. It gets new words when they have changed, while it WAITS, and the answer is what it has to say now. */
 async function writeMessages(env:Env,account:string|null,now:number,key:string|null=null):Promise<Now|null>{
-  const kind=(at:number)=>`CASE WHEN o.refused IS NOT NULL THEN 'refused' WHEN o.starts_at>o.ended_at AND o.ended_why IN ('refund','refund by hand') THEN 'renewal refunded' WHEN o.refund_all_at IS NOT NULL OR o.ended_why='refund by hand' THEN 'refund' WHEN o.ended_why='service ended' THEN 'service ended' WHEN o.ended_at IS NULL AND o.covers_until>${at} AND EXISTS (SELECT 1 FROM plan_stop) AND NOT EXISTS (SELECT 1 FROM plan_order n WHERE n.prior=o.id AND n.paid_at IS NOT NULL AND n.refused IS NULL AND n.ended_at IS NULL) THEN 'notice' WHEN o.prior IS NOT NULL THEN 'renewed' ELSE 'receipt' END`,stage=kind(now),holds=(at:number)=>`NOT (${kind(at)} IN ('receipt','renewed','notice') AND ${PAST('o',`${kind(at)}='notice'`,at)})`;
+  // The notice comes beside a receipt that still waits, not instead of it: that one is asked for as if there were no notice.
+  const paid=key!==null&&/:(receipt|renewed)$/.test(key),kind=(at:number)=>`CASE WHEN o.refused IS NOT NULL THEN 'refused' WHEN o.starts_at>o.ended_at AND o.ended_why IN ('refund','refund by hand') THEN 'renewal refunded' WHEN o.refund_all_at IS NOT NULL OR o.ended_why='refund by hand' THEN 'refund' WHEN o.ended_why='service ended' THEN 'service ended' ${paid?'':`WHEN o.ended_at IS NULL AND o.covers_until>${at} AND EXISTS (SELECT 1 FROM plan_stop) AND NOT EXISTS (SELECT 1 FROM plan_order n WHERE n.prior=o.id AND n.paid_at IS NOT NULL AND n.refused IS NULL AND n.ended_at IS NULL) THEN 'notice'`} WHEN o.prior IS NOT NULL THEN 'renewed' ELSE 'receipt' END`,stage=kind(now),holds=(at:number)=>`NOT (${kind(at)} IN ('receipt','renewed','notice') AND ${PAST('o',`${kind(at)}='notice'`,at)})`;
   const {results}=await db(env).prepare(`SELECT o.*,${stage} AS stage,(SELECT MIN(ends_at) FROM plan_stop) AS stops,EXISTS (SELECT 1 FROM plan_order r WHERE r.id=COALESCE(o.first_order,o.id) AND r.renews=1 AND r.renew_ended_at IS NULL) AS going,${COVERED_BY_OTHER('o.account','o.id',soon(now))} AS other,${STATE('o.account')} AS state,(SELECT m.words FROM plan_message m WHERE m.key=o.id||':'||${stage}) AS was
     FROM plan_order o WHERE ${OF} AND o.paid_at IS NOT NULL AND o.account NOT LIKE 'closed-%' AND CASE WHEN ?2 IS NULL THEN NOT EXISTS (SELECT 1 FROM plan_message m WHERE m.key=o.id||':'||${stage}) ELSE o.id=substr(?2,1,36) AND ?2=o.id||':'||${stage} END AND ${holds(now)} ORDER BY o.paid_at,o.id LIMIT 100`)
     .bind(account,key).all<Order&{stage:Stage;stops:number|null;going:number;other:number|null;state:string;was:string|null}>();
@@ -408,7 +409,7 @@ async function tellSeats(env:Env,now:number):Promise<void>{
   if(taken>=sale.tellAt)await forGraham(env,`seats:${sale.tellAt}:${sale.seats}`,`${taken} of ${sale.seats} places are taken. More places need your word: the number is in the setting.`,now).run();
 }
 /** So many tries, a day of them, half an hour apart. Then one every seven hours, for as long as it takes: he has to hear it, if late. Seven, so that they come at every time of the day, as texts have hours. */
-const TRIES=48,LATER=7*2*HALF_HOUR;
+const ABOUT_ORDER=/:(receipt|renewed|notice|refused|refund|renewal refunded|service ended)$/,TRIES=48,LATER=7*2*HALF_HOUR;
 /** SQL: it is time to try the message `m`. A letter that nobody has an answer about may have reached him, so that message is given up after the first day. */
 const DUE=(m:string,now:number)=>`${m}.told_at IS NULL AND (${m}.tried_at IS NULL OR ${m}.tried_at<=CASE WHEN ${m}.tries<${TRIES} THEN ${now-HALF_HOUR} ELSE ${now-LATER} END) AND (${m}.tries<${TRIES} OR ${m}.mail IS NULL)`;
 /**
@@ -426,7 +427,12 @@ async function sendMessages(env:Env,account:string|null,now:number,room:Room):Pr
   for(const [i,{key,account:to,at}] of results.entries()){
     if(i&&!room())return;
     // What he reads about his plans is put together from what holds now, however long it waited. The others say what stays true, or OVER ends them.
-    const says=to===null?null:/:renewal(:again)?$/.test(key)?await renewalOver(env,null,now,key):await writeMessages(env,null,now,key);
+    const kind=to===null?null:/:renewal(:again)?$/.test(key)?renewalOver:ABOUT_ORDER.test(key)?writeMessages:null,says=await kind?.(env,null,now,key);
+    if(kind&&!says){
+      // It is no longer what happened to this order: the days of the year before have moved, for one. What did happen has a message of its own, and this one is written again if it comes true again.
+      await d.batch([d.prepare(`DELETE FROM plan_message WHERE key=? AND ${WAITS('plan_message',now)}`).bind(key),d.prepare(`UPDATE plan_message SET tries=${TRIES} WHERE key=? AND told_at IS NULL AND mail IS NOT NULL`).bind(key)]);
+      continue;
+    }
     // Whoever makes this change sends it, with the words as they are now, and only while all that they were made of is still the same.
     const mine=await d.prepare(`UPDATE plan_message SET tries=tries+1,tried_at=? WHERE key=? AND ${DUE('plan_message',now)} AND NOT ${OVER('plan_message',soon(now))}${says?` AND words=? AND ${STATE('plan_message.account')} IS ?`:''} RETURNING tries,mail,words`).bind(now,key,...says?[says.words,says.state]:[]).first<{tries:number;mail:string|null;words:string}>();
     if(!mine){
