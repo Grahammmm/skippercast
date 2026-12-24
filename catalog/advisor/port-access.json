@@ -55,7 +55,7 @@
       "launch": {"name": "Pillar Point Harbor", "kind": "ramp", "url": "https://www.smharbor.com/pillar-point-harbor"},
       "parking": {"kind": "launch-fee", "url": "https://www.smharbor.com/files/05f9be7f2/2026.27%2BPPH%2BRates%2Band%2BFees.pdf#page=4"},
       "shore": {"name": "Pillar Point Harbor Fishing Pier", "kind": "pier"},
-      "kayak": {"name": "Perch Beach", "kind": "launch", "url": "https://dbw.parks.ca.gov/pages/28702/files/Pillar%20Point%20Harbor%20BLF%20Feasibility%20Report%20Final%20Draft%206.21.2023%20Remediated.pdf#page=5"},
+      "kayak": {"name": "Perch Beach", "kind": "launch", "url": "https://documents.coastal.ca.gov/reports/2013/6/F9b-6-2013.pdf#page=8"},
       "entrance": {"caution": "reef", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C06_WEB.pdf#page=15"},
       "protected": {"name": "Montara & Pillar Point", "page": "Montara-Pillar-Point"},
       "beach": {"name": "Half Moon Bay State Beach", "url": "https://www.parks.ca.gov/?page_id=531", "notice": "work"}

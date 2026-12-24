@@ -51,7 +51,7 @@ const en = {
   launch: {ramp: 'Boat ramp', hoist: 'Boat hoist', tractor: 'Tractor launch'},
   parking: {
     unknown: 'Check parking with the operator.', trailer: 'Trailer parking listed.', permit: 'You need a parking permit, including for trailers.',
-    diamond: 'Yellow diamond spaces are for boat trailers.', 'free-launch': 'Check launch and parking fees separately.',
+    diamond: 'Yellow diamond spaces are for boat trailers.', 'free-launch': 'Free ramp. Parking is paid separately.',
     included: 'Launch fee covers parking. Check for construction.', paid: 'Paid ramp parking.',
     'trailer-only': 'Ramp parking is for trailers only.', 'launch-fee': 'Launch fee applies. Check parking separately.',
     beach: 'Vehicles can load and unload boats at Olde Port Beach. Park off the beach.',

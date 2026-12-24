@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import {PORT_PLAN_COPY} from '../web/advisor/port-plan-copy.ts';
 
 const read = path => JSON.parse(readFileSync(new URL(`../catalog/${path}.json`, import.meta.url)));
 const {ports} = read('home-ports');
@@ -43,6 +44,10 @@ test('access types preserve dated restrictions and unknowns', () => {
   assert.equal(p['pillar-point'].kayak.kind, 'launch');
   assert.equal(p['shelter-cove'].shore, null);
   assert.equal(p['port-san-luis'].launch.kind, 'hoist');
+  // Morro Bay: no launch fee, paid parking since 2026-03-01. Both languages say so.
+  assert.equal(p['morro-bay'].parking.kind, 'free-launch');
+  assert.match(PORT_PLAN_COPY.en.parking['free-launch'], /^Free ramp\. Parking is paid/);
+  assert.match(PORT_PLAN_COPY.es.parking['free-launch'], /^Rampa gratuita\. El estacionamiento se paga/);
 });
 
 test('rounded distances require an approved ground and matching forecast point', () => {
