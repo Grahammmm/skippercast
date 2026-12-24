@@ -109,7 +109,8 @@ async function openRegions(){
   };
 }
 function lacksWarning(old,next){
-  const names=pack=>[pack.zones,pack.shore].flatMap(list=>(list||[]).flatMap(z=>(z.events||[]).map(e=>z.zone+JSON.stringify(e))));
+  // A copy saved before edition 206 can hold a blank marine row.
+  const names=pack=>[pack.zones,pack.shore].flatMap(list=>(list||[]).flatMap(z=>(z?.events||[]).map(e=>z.zone+JSON.stringify(e))));
   const known=names(old);
   return names(next).some(name=>!known.includes(name));
 }

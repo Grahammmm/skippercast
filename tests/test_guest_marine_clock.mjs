@@ -47,14 +47,14 @@ const honest = (answer, at) => { for (const z of answer.zones) for (const t of [
 
 /** An open page: each answer goes through the rule with the one it has. */
 const tab = day => { let held = null; return async (answer, at) => held = day.keepWarnings(structuredClone(answer), held, at); };
-/** A phone with the real worker. `answer` null is offline. The reply and the saved copy have to agree. */
-function phone(stored) {
+/** A phone with the real worker. `answer` null is offline. The reply and the saved copy have to agree. `told` collects what open pages hear. */
+function phone(stored, told = []) {
   const path = scope + 'data/' + area.region + '.json', events = {}, store = new Map(stored ? [[path, Response.json(stored)]] : []);
   let clock = T, next, turn = 0, body = 0;
   // The save lock comes free at `turn`, and the last of the body arrives at `body`.
   const lock = {request: async (name, a, b) => { clock = Math.max(clock, turn); return (b || a)(); }};
   const slow = answer => new Response(new ReadableStream({pull(to) { clock = Math.max(clock, body); to.enqueue(new TextEncoder().encode(JSON.stringify(answer))); to.close(); }}, {highWaterMark: 0}), {headers: {'Content-Type': 'application/json'}});
-  const self = {location: {origin}, registration: {scope: origin + scope}, clients: {matchAll: async () => []}, navigator: {get locks() { return turn ? lock : undefined; }}, addEventListener: (kind, run) => { events[kind] = run; }};
+  const self = {location: {origin}, registration: {scope: origin + scope}, clients: {matchAll: async () => [{postMessage: m => told.push(m)}]}, navigator: {get locks() { return turn ? lock : undefined; }}, addEventListener: (kind, run) => { events[kind] = run; }};
   const caches = {open: async () => ({match: async key => store.get(key)?.clone(), put: async (key, reply) => { store.set(key, reply.clone()); }, delete: async key => store.delete(key)})};
   runInNewContext(sw, {self, caches, URL, Headers, Response, AbortSignal, AbortController, Blob, setTimeout, clearTimeout, Date: class extends Date { static now() { return clock * 1000; } },
     fetch: async url => { if (url !== path || !next) throw Error('Offline'); return body ? slow(next) : Response.json(next); }});
@@ -125,6 +125,22 @@ test('without a signal the phone still has the warning, and no time ahead, after
   assert.deepEqual(names(await visit.saved()), [gale.name]);
   for (const {update} of sent) if (update) assert.deepEqual(names(update), [gale.name]);
 });
+
+// Bug caught: a blank marine row in a copy from an earlier release stopped the news. The new warning was saved, but no open page heard of it.
+for (const [order, add] of Object.entries({'no blank row': rows => rows, 'a blank row first': rows => [null, ...rows], 'a blank row last': rows => [...rows, null]}))
+  for (const by of ['answer', 'page']) test(`open pages hear of a new warning from an ${by === 'page' ? 'offline page' : 'answer'} over a saved copy with ${order}`, async () => {
+    const day = await load('day'), told = [], old = pack(row(T - 240), {saved: T - 600}), next = pack(row(T - 60, [gale])), heard = () => told.map(m => [m.region, m.live, names(m.update), names(m.update, far)]);
+    const visit = phone({...old, zones: add(old.zones)}, told), send = (answer, at) => by === 'page' ? visit.tell(answer, at) : visit(answer, at);
+    await send(next, T);
+    const news = [[area.region, by === 'answer', [gale.name], [craft.name]]];
+    assert.deepEqual(read(day, await visit.saved(), T), [true, [gale.name]]);
+    assert.deepEqual(heard(), news);
+    // The same warning again is no news, and neither is a real later clear, which does lift it.
+    await send(next, T + 5);
+    await send(pack(row(T + 60), {saved: T + 60}), T + 90);
+    assert.deepEqual(read(day, await visit.saved(), T + 90), [true, []]);
+    assert.deepEqual(heard(), news);
+  });
 
 test('a wait for the save lock, or for the end of a download, does not make a time valid', async () => {
   const day = await load('day'), late = T + 120, good = pack(row(T - 60, [gale]));
