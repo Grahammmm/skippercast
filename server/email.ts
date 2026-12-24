@@ -12,7 +12,7 @@ import {everyMinute,send} from './shared/email/send.ts';
 import {hashAddress,idOf} from './shared/email/postmark.ts';
 import type {KindRules,Mailer,Store,Undelivered} from './shared/email/postmark.ts';
 import {takeStatus} from './shared/email/status.ts';
-import {PROVIDER_ID,tripReceipt} from './trip-members.ts';
+import {PROVIDER_ID,toldNow,tripReceipt} from './trip-members.ts';
 import {plugs} from './trip-plugs.ts';
 import type {Env} from './env.ts';
 
@@ -75,16 +75,20 @@ plugs.email={on:env=>settings(env)!==null,async send(env,{owner,ref,subject,body
   // Without an id say() keeps none.
   return posted.state==='taken'?{status:'accepted',id:posted.id}:posted.state==='failed'?{status:'failed'}:{status:'open',id:''};
 },async settle(env,owner){
-  await tellTaken(env,(await db(env).prepare(`SELECT id FROM trip_message WHERE owner=? AND ${UNANSWERED}`).bind(owner).all<{id:string}>()).results);
+  await tellTaken(env,(await db(env).prepare(`SELECT id,trip_id FROM trip_message WHERE owner=? AND ${UNANSWERED}`).bind(owner).all<Unanswered>()).results);
 }};
 /** SQL: nobody has written yet what became of this message's email. */
 const UNANSWERED="email='open' AND email_id IS NULL";
-/** Tells those of these messages whose email Postmark has taken. Each one that is found is settled by it, so none is in the way of another. */
-async function tellTaken(env:Env,open:{id:string}[],limit=-1,now=Date.now()):Promise<void>{
+interface Unanswered {id:string;trip_id:string}
+/** Tells those of these messages whose email Postmark has taken: two database calls, however many there are, because a trip check has to go on after it. */
+async function tellTaken(env:Env,open:Unanswered[],limit=-1):Promise<void>{
   if(!open.length)return;
   const {results}=await db(env).prepare("SELECT about AS ref,id AS own,message_id AS id FROM email WHERE id IN (SELECT value FROM json_each(?)) AND state='sent' AND (problem IS NULL OR problem='unknown') ORDER BY sent_at LIMIT ?")
     .bind(JSON.stringify(await Promise.all(open.map(({id})=>idOf(tripKey(id))))),limit).all<{ref:string;own:string;id:string}>();
-  for(const {ref,own,id} of results)await tripReceipt(env,{channel:'email',id:receiptId(own,id),ref},'accepted',now);
+  if(!results.length)return;
+  const taken=new Map(results.map(({ref,own,id})=>[ref,receiptId(own,id)])),trips=new Set(open.filter(m=>taken.has(m.id)).map(m=>m.trip_id));
+  await db(env).batch([db(env).prepare(`UPDATE trip_message SET email='accepted',email_id=(SELECT value FROM json_each(?1) WHERE key=trip_message.id) WHERE id IN (SELECT key FROM json_each(?1)) AND ${UNANSWERED}`)
+    .bind(JSON.stringify(Object.fromEntries(taken))),...[...trips].map(trip=>toldNow(env,'?',trip))]);
 }
 
 /** An email that didn't arrive. A trip message then counts as failed, and the schedule takes the other ways. Whoever asked for a link asks again. */
@@ -116,6 +120,6 @@ export async function emailTimer(env:Env,now:number):Promise<void>{
   await everyMinute(mailer(env,set),now);
   // Postmark had it after all: the message is told so, however long ago we heard of it. Before a message is tried again its owner's are settled anyway (settle, above); this is for the
   // ones whose owner isn't looked at now: of a trip that can still be checked (DUE in trips.ts goes back two days), and "we've stopped watching", whose trip may be gone.
-  await tellTaken(env,(await db(env).prepare(`SELECT id FROM trip_message WHERE trip_id IN (SELECT id FROM trips WHERE enabled IN (0,1) AND date>=? UNION SELECT trip_id FROM alert_events WHERE kind='stopped' AND status='pending') AND ${UNANSWERED}`)
-    .bind(new Date(now-2*DAY_MS).toISOString().slice(0,10)).all<{id:string}>()).results,FOUND_AT_ONCE,now);
+  await tellTaken(env,(await db(env).prepare(`SELECT id,trip_id FROM trip_message WHERE trip_id IN (SELECT id FROM trips WHERE enabled IN (0,1) AND date>=? UNION SELECT trip_id FROM alert_events WHERE kind='stopped' AND status='pending') AND ${UNANSWERED}`)
+    .bind(new Date(now-2*DAY_MS).toISOString().slice(0,10)).all<Unanswered>()).results,FOUND_AT_ONCE);
 }

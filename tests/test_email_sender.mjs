@@ -275,6 +275,18 @@ test('Postmark says nothing, or says it late', async t => {
     open(); const {DB} = s.env; s.env.DB = {...DB, prepare: q => { if (/^SELECT about AS ref/.test(q)) throw Error(PAT); return DB.prepare(q); }}; s.set(s.now + 31 * MINUTE);
     await checkOwnerTrips(s.env, 'pat', s.now); s.env.DB = DB; assert.equal(s.postmark.sent.length, 2); assert.ok(s.logs.some(line => /trip_message_settle_failed/.test(line)));
   });
+  await t.test('sixty at once: all are settled in a few database calls, and his trip is still checked in that run', async t => {
+    const s = await world(t); s.member(); await s.tick(); const [row] = s.rows(), before = s.now - MINUTE;
+    const copy = s.sql.prepare(`INSERT INTO trip_message(${Object.keys(row)}) VALUES(${Object.keys(row).map(() => '?')})`);
+    for (let i = 0; i < 60; i++) {
+      copy.run(...Object.values({...row, id: 'made-up-' + i, key: 'made-up-' + i, email: 'open', email_id: null, sending: null}));
+      s.sql.prepare("INSERT INTO email(id,kind,bulk,about,address_hash,state,attempts,tried_at,due_at,sent_at,message_id) VALUES(?,'trip',0,?,'made up','sent',1,?,?,?,?)").run(await idOf('trip:made-up-' + i), 'made-up-' + i, before, before, before, `0000000a-0000-4000-8000-${String(i).padStart(12, '0')}`);
+    }
+    let calls = 0; const {DB} = s.env; s.env.DB = {...DB, prepare: q => { calls++; return DB.prepare(q); }, batch: list => { calls -= list.length - 1; return DB.batch(list); }}; s.set(s.now + 31 * MINUTE);
+    const checked = await checkOwnerTrips(s.env, 'pat', s.now); s.env.DB = DB;
+    assert.equal(checked.checked, 1); assert.ok(calls <= 14, String(calls)); assert.equal(s.postmark.sent.length, 1); assert.ok(!s.logs.some(line => /trip_message_settle_failed/.test(line)));
+    for (const r of s.rows()) if (r.id.startsWith('made-up-')) assert.deepEqual([r.email, r.email_id], ['accepted', `0000000a-0000-4000-8000-${r.id.slice(8).padStart(12, '0')}`]);
+  });
   await t.test('the same for "stopped watching", when the trip itself is gone', async t => {
     const s = await world(t); s.member(); await s.tick(); await stopWatching(s.env, s.sql.prepare('SELECT * FROM trips').get(), s.now);
     s.sql.exec('DELETE FROM trips'); await s.run(s.now + 15 * MINUTE); const row = s.rows().at(-1); assert.deepEqual([row.kind, row.email], ['stopped', 'accepted']);
