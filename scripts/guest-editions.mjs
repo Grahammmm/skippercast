@@ -11,6 +11,9 @@ import {landZones} from '../release/rebuild-a/server/worker/regions.mjs';
 
 const editions = ['001-trip-outlook.patch','002-cast-eye.patch','004-boat-day.patch','005-week-scores.patch','006-comfort-estimate.patch','007-reef-range.patch','008-trip-return.patch','009-fishing-styles.patch','010-boat-comparison.patch','011-coastal-outlooks.patch','012-map-picker.patch','013-boat-marks.patch','014-reef-relief.patch','015-chart-waypoints.patch','016-reef-drift.patch','017-boat-plan.patch','018-plan-map.patch','019-share-course.patch','020-shore-spots.patch','021-dive-approach.patch','022-reef-context.patch','023-wide-chart.patch','024-offshore-species.patch','025-ocean-zones.patch','026-about.patch','027-trip-windows.patch','028-map-links.patch','029-share-images.patch','029-watch-return.patch','030-preview-links.patch','032-trip-clip.patch','033-chart-ivory.patch','035-charter-day.patch','036-comfort-details.patch','037-nearby-spots.patch','038-map-access.patch','039-coast-search.patch','040-coast-map.patch','041-kayak-launch.patch','042-coast-dive.patch','043-coast-shore.patch','044-open-shared-map.patch','045-whole-day-notice.patch','046-shore-notice.patch','047-scheduled-reef.patch','048-kayak-return.patch','049-pin-start.patch','050-shore-choices.patch','051-spanish-guest.patch','052-return-alerts.patch','053-crew-day.patch','054-browser-language.patch','055-keep-outing.patch','056-crew-order.patch','057-sailing-return.patch','058-backup-bulletins.patch','059-port-forecast.patch','060-same-party.patch','061-stop-notices.patch','062-guest-icons.patch','064-return-hours.patch','065-point-or-plan.patch','066-spot-outlook.patch','067-draft-pictures.patch','068-outer-coast.patch','069-depth-key.patch','070-crab-guide.patch','071-water.patch','072-guest-intro.patch','073-language-name.patch','074-source-lang.patch','075-guest-polish.patch','077-guest-links.patch','076-stale-score.patch','078-shore-alerts.patch','080-us-units.patch','084-weak-signal.patch','082-place-help.patch','083-guest-labels.patch','085-early-files.patch','085-winter-closure.patch','086-withhold-boats.patch','089-gust-below-wind.patch','092-phone-layout.patch','090-early-tap.patch','091-partial-failures.patch','086-higher-model.patch','086-missing-score.patch','109-home-address.patch','101-charter-guide.patch','110-land.patch','110-plain-scores.patch','079-round-24.patch','087-tide-gap.patch','088-tide-fade.patch','110-one-model.patch','111-winter-line.patch','088-lost-launch.patch','093-kayak-surf.patch','118-dive-target.patch','095-open-kayak-plan.patch','119-stale-rules.patch','094-early-reply.patch','120-forecast-backup.patch','121-first-save.patch','122-late-page.patch','123-open-coast.patch','124-ride-check.patch','125-forecast-label.patch','124-lovers-point.patch','126-dive-notices.patch','127-spot-picture.patch','131-saved-charts.patch','132-coastal-list.patch'];
 export const guestEditionOrder = Object.freeze(editions);
+// These were published before 124-lovers-point took its place ahead of them. Tabs opened
+// then ask for modules without its text, so these editions are also built without it.
+const beforeLoversPoint = ['126-dive-notices.patch','127-spot-picture.patch','131-saved-charts.patch'];
 // Dependencies before importers. No map data, private features or worker code.
 const modules = ['reads', 'spanish', 'source-links', 'ui', 'beaches', 'places', 'coast-names', 'picker', 'connect', 'catalog/fishing-score', 'catalog/fishing-v1', 'catalog/seasons', 'outlook', 'day', 'reasons', 'highlights', 'conditions', 'depth', 'spots', 'views', 'terrain', 'current', 'chart-frame', 'chart-frame-north', 'chart-frame-central', 'plotter', 'transit', 'planned-stops', 'course', 'itinerary', 'spot-info', 'shore-lines', 'shore', 'dive', 'estimated-north', 'estimated-central', 'estimated-south', 'seabed', 'shelf', 'coast-map', 'paddle', 'coast-dive', 'coast', 'ocean-data', 'offshore', 'about', 'share-image', 'sharing', 'map', 'app'];
 const additions = new Set(['reads', 'reasons', 'picker', 'spanish', 'coast-names', 'coast-map', 'paddle', 'coast-dive', 'coast', 'conditions', 'spot-info', 'terrain', 'current', 'chart-frame', 'chart-frame-north', 'chart-frame-central', 'plotter', 'transit', 'planned-stops', 'itinerary', 'course', 'shore-lines', 'shore', 'beaches', 'dive', 'estimated-north', 'estimated-central', 'estimated-south', 'seabed', 'shelf', 'ocean-data', 'offshore', 'about', 'sharing', 'share-image']);
@@ -322,7 +325,6 @@ async function acceptForecast(cache,path,response) {`);
 // Returns the last entry as it was before it got short names, so that a test
 // can find and run one function of it.
 export async function addGuestEditions(dist) {
-  let entryText;
   const entry = join(dist,'server/edition.mjs');
   const edition = JSON.parse((await read(entry)).match(/^export default (.*);\n?$/)[1]);
   if (!/^\/rebuild-a\/[0-9a-f]{20}\/$/.test(edition.scope)) throw Error('Unknown guest scope');
@@ -344,8 +346,14 @@ export async function addGuestEditions(dist) {
   const oldDepth = source['depth.js'], oldSeasons = source['catalog/seasons.js'];
   // Both original numbered charts predate versioned UI modules.
   const templates = new Map(edition.staticFiles.filter(f => /^map(?:\.[a-f0-9]{16})?\.js$/.test(f)).map(f => [f,'ui.js']));
-  let style = sheet;
-  for (const delta of editions) {
+  const current = {source,edition,templates,style:sheet};
+  const publish = async (delta, line) => {
+    const {source,edition,templates} = line;
+    // The current line writes every file once. The earlier one shares some with it.
+    const save = async (name, body) => {
+      if (line === current || !current.edition.staticFiles.includes(name)) await writeFile(join(root,name), body, {flag:'wx'});
+      edition.staticFiles.push(name);
+    };
     const prior = source[sheet];
     applyGuestDiff(source, await read(new URL('./guest/' + delta, import.meta.url)));
     const names = {}, app = chartLoader(source['app.js'], edition, delta >= '051-' ? templates : null, isPacked(delta));
@@ -383,12 +391,11 @@ export async function addGuestEditions(dist) {
         body = (await transform(body, {format:'esm',target:'es2022',charset:'utf8',legalComments:'inline',
           minifyWhitespace:true,minifySyntax:id === 'depth',minifyIdentifiers:id === 'depth'})).code;
       }
-      if (isShort(delta) && id === 'app') body = await shortEntry(entryText = body, isPacked(delta));
+      if (isShort(delta) && id === 'app') body = await shortEntry(line.entryText = body, isPacked(delta));
       const name = names[id] = id + '.' + hash(body) + '.js';
       if (id === 'map') templates.set(name, names.ui);
       if (name === previous) continue;
-      await writeFile(join(root,name), id === 'highlights' ? withholdBoats(body) : body, {flag:'wx'});
-      edition.staticFiles.push(name);
+      await save(name, id === 'highlights' ? withholdBoats(body) : body);
       if (optional.includes(id)) continue;
       if ((!previous && additions.has(id)) || (id === 'source-links' && previous === 'source-links.js')) {
         // Preserve the placeholder's original dependency in the offline shell too.
@@ -409,23 +416,32 @@ export async function addGuestEditions(dist) {
         (await transform(source[sheet], {loader:'css',charset:'utf8',minifyWhitespace:true,legalComments:'inline'})).code;
       const name = 'style.' + hash(css) + '.css';
       // A whitespace-only patch may leave the served sheet unchanged.
-      if (name !== style) {
-        await writeFile(join(root,name), css, {flag:'wx'});
-        edition.staticFiles.push(name);
-        edition.html = replace(edition.html, edition.scope + style + '"', edition.scope + name + '"');
-        if (style === sheet) {
+      if (name !== line.style) {
+        await save(name, css);
+        edition.html = replace(edition.html, edition.scope + line.style + '"', edition.scope + name + '"');
+        if (line.style === sheet) {
           const guides = "'/how-we-score', '/style.css',";
           edition.sw = replace(edition.sw, guides, guides + " '/" + name + "',");
         } else {
-          edition.sw = replace(edition.sw, "'/" + style + "'", "'/" + name + "'");
+          edition.sw = replace(edition.sw, "'/" + line.style + "'", "'/" + name + "'");
         }
-        style = name;
+        line.style = name;
       }
     }
-    const version = hash(app + names.app + source[guide] + (style === sheet ? '' : style));
+    const version = hash(app + names.app + source[guide] + (line.style === sheet ? '' : line.style));
     const old = edition.sw.match(/const name = prefix \+ '[a-f0-9]{16}';/)[0];
     edition.sw = replace(edition.sw, old, "const name = prefix + '" + version + "';");
+  };
+  let earlier;
+  for (const delta of editions) {
+    if (delta === '124-lovers-point.patch') earlier = structuredClone(current);
+    await publish(delta, current);
   }
+  // Only the names and files of the earlier line are kept, not its page or worker. They stand
+  // before the files of 124-lovers-point, so the last file of each module is still the current one.
+  const start = earlier.edition.staticFiles.length;
+  for (const delta of beforeLoversPoint) await publish(delta, earlier);
+  edition.staticFiles.splice(start, 0, ...earlier.edition.staticFiles.slice(start).filter(name => !edition.staticFiles.includes(name)));
   // Let guest pages pass queued thumbnails. Full-size images, charts and
   // the separate forecast request keep their default priority.
   edition.sw = replace(edition.sw, "fetch(scoped(path), {cache:", String.raw`fetch(scoped(path), {
@@ -506,5 +522,5 @@ export async function addGuestEditions(dist) {
   // Guides are no-store documents, also included in the versioned shell.
   await writeFile(join(root,guide), source[guide]);
   await writeFile(entry, 'export default ' + JSON.stringify(edition) + ';\n');
-  return {entryText};
+  return {entryText:current.entryText};
 }
