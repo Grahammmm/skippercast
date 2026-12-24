@@ -81,6 +81,15 @@ export const TAKEN_BACK=(r:string,by=NEVER)=>`EXISTS (SELECT 1 FROM plan_order y
 /** SQL: HALTED as it was at the time `by`; a refund has Stripe's own time, `tried_at`. A year that was paid before the renewal was over stays his. `kept`: his own cancel doesn't count, for it came after the payment. */
 export const HALTED_BY=(r:string,by:string,kept='0')=>`(${r}.renew_ended_at<=${by} AND NOT (${kept}=1 AND ${r}.renew_ended_why='cancelled') OR EXISTS (SELECT 1 FROM plan_stop s WHERE s.at<=${by}) OR EXISTS (SELECT 1 FROM plan_order y WHERE (y.id=${r}.id OR y.first_order=${r}.id) AND (y.ended_at<=${by} OR y.refused IS NULL AND ${REFUNDED('y',`f.tried_at BETWEEN 1 AND ${by}`)})) OR ${TAKEN_BACK(r,by)})`;
 
+/**
+ * SQL: all that words about the plans of an account are made of: each order with its days, its end and its renewal, its payment, chargebacks and refunds, and when the service ends. Who writes such words
+ * reads this first, and again in the statement that writes them: if it is another one by then, nothing is written. `account`: a column or `?`.
+ */
+export const STATE=(account:string)=>`((SELECT COALESCE(group_concat(z,';'),'') FROM (SELECT json_array(q.id,q.paid_at,q.starts_at,q.covers_until,q.open_until,q.asked_at,q.ended_at,q.ended_why,q.refused,q.refund_all_at,q.refund_cents,q.renew_ended_at,q.renew_ended_why,
+  (SELECT group_concat(v) FROM (SELECT json_array(qi.state,qi.attempt,qi.tried_at) AS v FROM billing_item qi WHERE ${PAYS('qi','q')} ORDER BY qi.id)),
+  (SELECT group_concat(v) FROM (SELECT json_array(qd.id,qd.status) AS v FROM billing_dispute qd JOIN billing_item qi ON qi.id=qd.item_id WHERE ${PAYS('qi','q')} ORDER BY qd.id)),
+  (SELECT SUM(qf.amount) FROM billing_refund qf JOIN billing_item qi ON qi.id=qf.item_id WHERE ${PAYS('qi','q')} AND qf.state<>'owed')) AS z FROM plan_order q WHERE q.account=${account} ORDER BY q.id))||'|'||(SELECT COALESCE(MIN(ends_at),0) FROM plan_stop))`;
+
 // ---- the answer -----------------------------------------------------------------------
 export type EndedWhy='refund'|'refund by hand'|'account closed'|'service ended'|'chargeback'|'end of the plan'|'end of the free year';
 export interface Covered {/** The payment: our order. Null: the free year. */ order:string|null; plan:string; /** Epoch ms, of this payment. */ from:number; until:number; /** Covered without a break since. */ since:number; /** The last day, Pacific. */ last:string; /** We have said that the service ends. */ stops:boolean; /** He is charged for another year before it ends. */ renews:boolean}

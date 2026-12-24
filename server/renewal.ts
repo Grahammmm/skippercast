@@ -16,11 +16,11 @@
 import {charge,look} from './billing/billing.ts';
 import type {Billing} from './billing/billing.ts';
 import {localHour} from './alert-policy.ts';
-import {coverageOf,dayEnd,dayOf,HALTED,HALTED_BY,HAS_COVER,lastDayOf,REFUNDED,TAKEN_BACK,PACIFIC} from './coverage.ts';
+import {coverageOf,dayEnd,dayOf,HALTED,HALTED_BY,lastDayOf,REFUNDED,STATE,TAKEN_BACK,PACIFIC} from './coverage.ts';
 import {db,hash} from './http.ts';
 import {LINK_TOKEN} from './email-sign-in.ts';
 import {MESSAGES} from './plan-copy.ts';
-import {CURRENCY,dollars,forGraham,inTime,letter,mailOn,message,PLAN_PATH,sendMail} from './plans.ts';
+import {CURRENCY,dollars,forGraham,inTime,letter,mailOn,message,PLAN_PATH,reword,sendMail,soon,WAITS} from './plans.ts';
 import type {Order,Room} from './plans.ts';
 import {deployment} from './config.ts';
 import {cents,saleTerms} from './sale.ts';
@@ -62,7 +62,7 @@ const RESTORING='EXISTS (SELECT 1 FROM billing_stop)';
 const UNDER_WAY=(but='NULL',now='?')=>`(SELECT COUNT(*) FROM (SELECT i.id FROM billing_item i WHERE i.kind='charge' AND i.state IN ('asking','pending') UNION SELECT w.id FROM plan_order w WHERE w.prior IS NOT NULL AND w.paid_at IS NULL AND w.ended_at IS NULL AND w.open_until>${now}
   AND NOT EXISTS (SELECT 1 FROM billing_item i WHERE i.id=w.id AND i.state IN ('unknown','paid'))) x WHERE x.id IS NOT ${but})`;
 
-interface Next extends Order {state:string|null;attempt:number|null;tried_at:number|null;halted:number;old_until:number}
+interface Next extends Order {state:string|null;attempt:number|null;tried_at:number|null;halted:number;old_until:number;/** STATE, of one that was declined. */ stands:string|null}
 interface Year extends Order {root:string}
 interface Said {key:string;words:string;told_at:number|null;tried_at:number|null;mail:string|null}
 type Work=(()=>Promise<unknown>)|null;
@@ -86,7 +86,7 @@ export async function renewPlans(env:Env,billing:Billing|null,account:string|nul
     // It is written down why it is over, when nobody cancelled: he and Graham read it.
     d.prepare(`UPDATE plan_order AS o SET renew_ended_at=?2,renew_ended_why=CASE WHEN EXISTS (SELECT 1 FROM plan_stop) THEN 'service ended' WHEN EXISTS (SELECT 1 FROM plan_order y WHERE (y.id=o.id OR y.first_order=o.id) AND (y.ended_at IS NOT NULL OR y.refused IS NULL AND ${REFUNDED('y')})) THEN 'refund' ELSE 'chargeback' END
       WHERE ${of} AND o.renews=1 AND o.renew_ended_at IS NULL AND o.paid_at IS NOT NULL AND ${HALTED('o')}`).bind(account,now),
-    d.prepare(`SELECT o.*,i.state,i.attempt,i.tried_at,${HALTED('r')} AS halted,p.covers_until AS old_until FROM plan_order o JOIN plan_order p ON p.id=o.prior JOIN plan_order r ON r.id=o.first_order LEFT JOIN billing_item i ON i.id=o.id
+    d.prepare(`SELECT o.*,i.state,i.attempt,i.tried_at,${HALTED('r')} AS halted,p.covers_until AS old_until,CASE WHEN i.state='failed' THEN ${STATE('o.account')} END AS stands FROM plan_order o JOIN plan_order p ON p.id=o.prior JOIN plan_order r ON r.id=o.first_order LEFT JOIN billing_item i ON i.id=o.id
       WHERE ${of} AND o.paid_at IS NULL AND o.ended_at IS NULL AND NOT ${RESTORING} ORDER BY p.covers_until LIMIT 1000`).bind(account),
     d.prepare(`SELECT o.*,r.id AS root FROM plan_order o JOIN plan_order r ON r.id=COALESCE(o.first_order,o.id) WHERE ${of} AND ${GOES_ON} AND o.covers_until<?2 AND NOT ${RESTORING} ORDER BY o.covers_until LIMIT 1000`).bind(account,now+(CHARGE+REMIND+2)*DAY),
     d.prepare(`SELECT ${UNDER_WAY()} AS n`).bind(now)]);
@@ -208,16 +208,15 @@ function goOn(run:Run,n:Next):Work{
   const known=n.open_until!>now&&(n.state===null?ready!=='now'&&d.prepare('UPDATE plan_order SET open_until=?1 WHERE id=?2 AND paid_at IS NULL AND asked_at IS ?3 AND NOT EXISTS (SELECT 1 FROM billing_item i WHERE i.id=plan_order.id)').bind(now,n.id,n.asked_at):d.prepare('UPDATE plan_order SET open_until=? WHERE id=? AND paid_at IS NULL AND EXISTS (SELECT 1 FROM billing_item i WHERE i.id=plan_order.id AND i.state=? AND i.attempt=?) AND asked_at IS ?').bind(now,n.id,n.state,n.attempt,n.asked_at));
   // It names the day of the second try. While it hasn't gone out, a day that has moved is put right in it; after that the reminder says that its day replaces the earlier one.
   const news=again===null||finished?'':MESSAGES[n.language].renewal.declined(dollars(n.price),again,last),sent=said.get(declinedKey(n));
-  // Both only while the plan renews, and the last day and the message are still what this run read. One that a run is just sending (sendMessages) stays as it is: if it isn't taken, it is put right before the next try.
-  const same=`EXISTS (SELECT 1 FROM plan_order p JOIN plan_order r ON r.id=COALESCE(p.first_order,p.id) WHERE p.id=?5 AND p.covers_until=?6 AND NOT ${HALTED('r')})`,tell=news!==''&&(!sent
-    ?d.prepare(`INSERT OR IGNORE INTO plan_message(key,account,words,at) SELECT ?1,?2,?3,?4 WHERE EXISTS (SELECT 1 FROM users WHERE id=?2) AND ${same}`).bind(declinedKey(n),n.account,news,now,n.prior,n.old_until)
-    :sent.told_at===null&&sent.mail===null&&sent.words!==news&&d.prepare(`UPDATE plan_message SET words=?3 WHERE key=?1 AND account=?2 AND words=?4 AND told_at IS NULL AND mail IS NULL AND (tried_at IS NULL OR tried_at<=?7) AND ${same}`).bind(declinedKey(n),n.account,news,sent.words,n.prior,n.old_until,now-HOUR/2));
-  const wait=!billing||again!==null&&now<morning(again)||n.state==='unsent'&&now<n.tried_at!+HOUR,waits=waitsFor(env,n,n.old_until),first=[known,tell].filter(q=>q!==false);
-  if(ready!=='now')return first.length||ready?async()=>{if(first.length)await d.batch(first);await ready?.();}:null;
-  if(!finished&&!wait&&waits&&waits!=='price'&&!said.has(waits.key))first.push(forGraham(env,waits.key,waits.words,now));
-  if(!finished&&(wait||waits!==null&&waits!=='price'))return first.length?()=>d.batch(first):null;
+  // Only while all that this run read of his plans is still the same, and he is covered: the second try may have been made meanwhile.
+  const same=()=>[`${STATE('?')} IS ? AND EXISTS (SELECT 1 FROM plan_order p WHERE p.id=? AND p.covers_until>${soon(now)})`,n.account,n.stands,n.prior] as const;
+  const tell=news!==''&&(!sent?()=>message(env,declinedKey(n),n.account,news,now,...same()):sent.words!==news&&(()=>reword(env,declinedKey(n),sent.words,news,now,...same())));
+  const wait=!billing||again!==null&&now<morning(again)||n.state==='unsent'&&now<n.tried_at!+HOUR,waits=waitsFor(env,n,n.old_until),first=[tell,known&&(()=>known)].filter(q=>q!==false),write=()=>d.batch(first.map(q=>q()));
+  if(ready!=='now')return first.length||ready?async()=>{if(first.length)await write();await ready?.();}:null;
+  if(!finished&&!wait&&waits&&waits!=='price'&&!said.has(waits.key))first.push(()=>forGraham(env,waits.key,waits.words,now));
+  if(!finished&&(wait||waits!==null&&waits!=='price'))return first.length?write:null;
   return async()=>{
-    if(first.length)await d.batch(first);
+    if(first.length)await write();
     if(finished)return end(n.halted?'cancelled':n.state==='failed'?'declined':'not charged');
     if(waits==='price')return end('price');
     await take(run,n,n.state==='failed'?2:n.attempt??1,dayEnd(nextDay(last,OPEN)),n.old_until,n.open_until!>now);
@@ -267,13 +266,15 @@ export const PAYING=(o:string,now:number)=>`EXISTS (SELECT 1 FROM plan_order n L
 export const isPaying=async(env:Env,order:string,now:number):Promise<boolean>=>(await db(env).prepare(`SELECT ${PAYING('o',now)} AS x FROM plan_order o WHERE o.id=?`).bind(order).first<{x:number}>())?.x===1;
 /** The same for whatever plan the account has. */
 export const isPayingFor=async(env:Env,account:string,now:number):Promise<boolean>=>(await db(env).prepare(`SELECT EXISTS (SELECT 1 FROM plan_order o WHERE o.account=? AND ${PAYING('o',now)}) AS x`).bind(account).first<{x:number}>())?.x===1;
-/** One message when it is over, and one to Graham where he has to know. A refund, the end of the service and a closed account have messages of their own. */
+/** One message when it is over, and one to Graham where he has to know. After a change for one account, one that WAITS gets the words that are true now. A refund, the end of the service and a closed account have messages of their own. */
 async function say(env:Env,account:string|null,now:number):Promise<void>{
-  const {results}=await db(env).prepare(`SELECT o.*,${PAYING('o',now)} AS paying FROM plan_order o
-    WHERE (?1 IS NULL OR o.account=?1) AND o.renew_ended_at IS NOT NULL AND o.renew_ended_why NOT IN ('refund','service ended','account closed') AND o.account NOT LIKE 'closed-%' AND NOT EXISTS (SELECT 1 FROM plan_message m WHERE m.key IN (o.id||':renewal',o.id||':renewal:again')) LIMIT 25`).bind(account).all<Order&{paying:number}>();
+  const {results}=await db(env).prepare(`SELECT o.*,${PAYING('o',now)} AS paying,${STATE('o.account')} AS state,m.key AS written,m.words AS was FROM plan_order o LEFT JOIN plan_message m ON m.key IN (o.id||':renewal',o.id||':renewal:again')
+    WHERE (?1 IS NULL OR o.account=?1) AND o.renew_ended_at IS NOT NULL AND o.renew_ended_why NOT IN ('refund','service ended','account closed') AND o.account NOT LIKE 'closed-%' AND (m.key IS NULL OR ?1 IS NOT NULL AND ${WAITS('m',now)}) LIMIT 25`).bind(account).all<Order&{paying:number;state:string;written:string|null;was:string|null}>();
   for(const o of results){
-    const why=o.renew_ended_why as Exclude<Why,'refund'|'service ended'|'account closed'>,{covered}=await coverageOf(env,o.account,now),words=GRAHAM[why]?.(dollars(o.price));
-    await db(env).batch([message(env,o.id+':renewal'+(why==='cancelled'||why==='chargeback'?'':':again'),o.account,MESSAGES[o.language].renewal.over[why](covered?.last??null,o.paying===1),now,covered?.order?HAS_COVER('?'):'1',...covered?.order?[o.account,now]:[]),...words?[forGraham(env,o.id+':renewal-over',words,now)]:[]]);
+    const why=o.renew_ended_why as Exclude<Why,'refund'|'service ended'|'account closed'>,{covered}=await coverageOf(env,o.account,soon(now)),graham=GRAHAM[why]?.(dollars(o.price)),words=MESSAGES[o.language].renewal.over[why](covered?.last??null,o.paying===1);
+    const only=[`${STATE('?')} IS ?`,o.account,o.state] as const;
+    if(o.written!==null){if(o.was!==words)await reword(env,o.written,o.was!,words,now,...only).run();continue;}
+    await db(env).batch([message(env,o.id+':renewal'+(why==='cancelled'||why==='chargeback'?'':':again'),o.account,words,now,...only),...graham?[forGraham(env,o.id+':renewal-over',graham,now)]:[]]);
   }
 }
 
