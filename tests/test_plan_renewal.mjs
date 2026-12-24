@@ -101,7 +101,7 @@ test('the day until which a button gives the money back is over: no message goes
   await t.test('while the list is read', async t => { const s = await waits(t); plugs.email = s.sender; s.set(OVER - 10 * MINUTE); const free = s.heldAfter(/^SELECT key,account,at FROM plan_message/, () => s.set(OVER + MINUTE)); await settlePlans(s.env, OVER - 10 * MINUTE); assert.ok(free()); assert.equal(sent(s).length, 1); assert.doesNotMatch(sent(s)[0], /a button/); });
   await t.test('while another one is being sent', async t => {
     const s = await waits(t); others(s, 1); await s.tick(OVER - DAY); s.sql.prepare("UPDATE plan_message SET at=0 WHERE account='o0'").run(); plugs.email = s.sender; s.set(OVER - 10 * MINUTE);
-    const free = s.heldAfter(/^UPDATE plan_message SET tries=tries\+1/, () => s.set(OVER + MINUTE)); await settlePlans(s.env, OVER - 10 * MINUTE); assert.ok(free()); assert.deepEqual(sent(s), []); await s.tick(OVER + HOUR); assert.equal(sent(s).length, 1); assert.doesNotMatch(sent(s)[0], /a button/);
+    const free = s.heldAfter(/^UPDATE plan_message SET tries=tries\+1/, () => s.set(OVER + MINUTE)); await settlePlans(s.env, OVER - 10 * MINUTE); assert.ok(free()); assert.equal(sent(s).length, 1); assert.doesNotMatch(sent(s)[0], /a button/);
   });
   await t.test('while it is being written', async t => { const s = await waits(t); s.sql.prepare("DELETE FROM plan_message WHERE key LIKE '%:renewed'").run(); s.set(OVER - 10 * MINUTE); const free = s.heldAfter(/^SELECT o\.\*,CASE WHEN o\.refused/, () => s.set(OVER - 1000)); await settlePlans(s.env, OVER - 10 * MINUTE); assert.ok(free()); assert.doesNotMatch(s.notes('ann').find(n => n.stage === 'renewed').words, /a button/); });
   await t.test('and the room of a run is over when it gets to them: one goes, and another run is asked for', async t => {
@@ -129,6 +129,16 @@ test('nothing takes a message for days: it comes late, once, and holds up nobody
     const s = await world(t); s.set(PAID + DAY); await s.tick(s.now); const put = s.sql.prepare("INSERT INTO plan_message(key,account,words,at,tries,tried_at) VALUES(?,'ann','made up',0,48,0)"); for (let i = 0; i < 30; i++) put.run('made-up-' + i); s.mail.length = 0;
     await renewal.cancelRenewal(s.env, root(s).id, s.now); let calls = 0; await settlePlans(s.env, s.now, null, () => ++calls < 40 && !s.mail.length); assert.equal(s.mail.length, 1); assert.match(s.mail[0].body, OFF);
   });
+});
+test('what he hears about the end of his renewal is true when it goes, however long it waited', async t => {
+  const FAILS = {send: async () => ({status: 'failed'})}, ENDED = /You cancelled the renewal/, COVERED = /You're covered through/, row = s => s.sql.prepare("SELECT * FROM plan_message WHERE key LIKE '%:renewal'").get(), letters = s => s.mail.filter(m => ENDED.test(m.body)).map(m => m.body);
+  const cancelled = async t => { const s = await world(t); s.set(PAID + DAY); await s.tick(s.now); plugs.email = FAILS; await renewal.cancelRenewal(s.env, root(s).id, s.now); await s.tick(s.now); assert.match(row(s).words, COVERED); return s; }, back = s => s.call('ann', 'POST', '/plan/refund', new URLSearchParams({order: root(s).id}));
+  for (const [name, halves] of [['right after its first try', 0], ['right after a try on the third day', 100]]) await t.test('the money of his only year goes back ' + name, async t => {
+    const s = await cancelled(t); let was = row(s).tries; for (let i = 0; i < halves || halves && row(s).tries === was; i++) { was = row(s).tries; await s.tick(s.now + 30 * MINUTE); } assert.equal(row(s).tried_at, s.now); s.set(s.now + MINUTE); await back(s); assert.ok(root(s).refund_all_at); assert.match(row(s).words, COVERED, 'it was just tried, so it keeps its words for now');
+    plugs.email = s.sender; await s.tick(s.now + 7 * HOUR); assert.equal(letters(s).length, 1); assert.doesNotMatch(letters(s)[0], COVERED); assert.doesNotMatch(row(s).words, COVERED);
+  });
+  await t.test('it goes back while the words are put together', async t => { const s = await cancelled(t); plugs.email = s.sender; s.set(s.now + HOUR); const free = s.heldAfter(/^SELECT o\.\*,.* AS paying,[^]*ELSE o\.id=substr/, () => back(s)); await settlePlans(s.env, s.now); assert.ok(free()); assert.ok(letters(s).every(b => !COVERED.test(b))); await s.tick(s.now + HOUR); assert.equal(letters(s).length, 1); assert.doesNotMatch(letters(s)[0], COVERED); });
+  await t.test('nobody knows whether the letter with the old words arrived: no other way brings them', async t => { const s = await cancelled(t); s.sql.prepare("UPDATE plan_message SET mail='open' WHERE key LIKE '%:renewal'").run(); s.set(s.now + MINUTE); await back(s); plugs.email = s.sender; await s.tick(s.now + HOUR); assert.equal(row(s).tries, 48); assert.equal(row(s).told_at, null); assert.deepEqual(letters(s), []); assert.ok(s.mail.some(m => /goes back to your card/.test(m.body)), 'the refund has its own'); });
 });
 test('news that waited until it is over is neither written nor sent', async t => {
   const RENEWED = /Your plan was renewed/, LATER = at('2029-04-06', 0, 30, SUMMER);

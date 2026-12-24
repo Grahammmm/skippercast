@@ -21,7 +21,7 @@ import {db,hash} from './http.ts';
 import {LINK_TOKEN} from './email-sign-in.ts';
 import {MESSAGES} from './plan-copy.ts';
 import {CURRENCY,dollars,forGraham,inTime,letter,mailOn,message,PLAN_PATH,reword,sendMail,soon,WAITS} from './plans.ts';
-import type {Order,Room} from './plans.ts';
+import type {Now,Order,Room} from './plans.ts';
 import {deployment} from './config.ts';
 import {cents,saleTerms} from './sale.ts';
 import {plugs} from './trip-plugs.ts';
@@ -96,7 +96,7 @@ export async function renewPlans(env:Env,billing:Billing|null,account:string|nul
   const run:Run={env,billing,said,slots:{left:ASKED-(busy!.results[0] as {n:number}).n},looks:account===null,now};
   // Whose cover ends first goes first.
   for(const {work} of [...asked.map(n=>({until:n.old_until,work:goOn(run,n)})),...waiting.map(o=>({until:o.covers_until!,work:due(run,o)}))].sort((a,b)=>a.until-b.until))if(work){if(!room())return;await work();}
-  await say(env,account,now);
+  await renewalOver(env,account,now);
 }
 
 /** What comes before the charge of the year behind `o`: the reminder that names its day, and that day. 'now': a reminder was accepted in time, and the day has come. */
@@ -266,16 +266,19 @@ export const PAYING=(o:string,now:number)=>`EXISTS (SELECT 1 FROM plan_order n L
 export const isPaying=async(env:Env,order:string,now:number):Promise<boolean>=>(await db(env).prepare(`SELECT ${PAYING('o',now)} AS x FROM plan_order o WHERE o.id=?`).bind(order).first<{x:number}>())?.x===1;
 /** The same for whatever plan the account has. */
 export const isPayingFor=async(env:Env,account:string,now:number):Promise<boolean>=>(await db(env).prepare(`SELECT EXISTS (SELECT 1 FROM plan_order o WHERE o.account=? AND ${PAYING('o',now)}) AS x`).bind(account).first<{x:number}>())?.x===1;
-/** One message when it is over, and one to Graham where he has to know. After a change for one account, one that WAITS gets the words that are true now. A refund, the end of the service and a closed account have messages of their own. */
-async function say(env:Env,account:string|null,now:number):Promise<void>{
+/** One message when it is over, and one to Graham where he has to know. After a change for one account, one that WAITS gets the words that are true now. `key`: only this one, which is about to be sent; the answer is what it has to say now. A refund, the end of the service and a closed account have messages of their own. */
+export async function renewalOver(env:Env,account:string|null,now:number,key:string|null=null):Promise<Now|null>{
+  let said:Now|null=null;
   const {results}=await db(env).prepare(`SELECT o.*,${PAYING('o',now)} AS paying,${STATE('o.account')} AS state,m.key AS written,m.words AS was FROM plan_order o LEFT JOIN plan_message m ON m.key IN (o.id||':renewal',o.id||':renewal:again')
-    WHERE (?1 IS NULL OR o.account=?1) AND o.renew_ended_at IS NOT NULL AND o.renew_ended_why NOT IN ('refund','service ended','account closed') AND o.account NOT LIKE 'closed-%' AND (m.key IS NULL OR ?1 IS NOT NULL AND ${WAITS('m',now)}) LIMIT 25`).bind(account).all<Order&{paying:number;state:string;written:string|null;was:string|null}>();
+    WHERE (?1 IS NULL OR o.account=?1) AND o.renew_ended_at IS NOT NULL AND o.renew_ended_why NOT IN ('refund','service ended','account closed') AND o.account NOT LIKE 'closed-%' AND CASE WHEN ?2 IS NULL THEN m.key IS NULL OR ?1 IS NOT NULL AND ${WAITS('m',now)} ELSE o.id=substr(?2,1,36) AND m.key=?2 END LIMIT 25`).bind(account,key).all<Order&{paying:number;state:string;written:string|null;was:string|null}>();
   for(const o of results){
     const why=o.renew_ended_why as Exclude<Why,'refund'|'service ended'|'account closed'>,{covered}=await coverageOf(env,o.account,soon(now)),graham=GRAHAM[why]?.(dollars(o.price)),words=MESSAGES[o.language].renewal.over[why](covered?.last??null,o.paying===1);
     const only=[`${STATE('?')} IS ?`,o.account,o.state] as const;
+    said={words,state:o.state};
     if(o.written!==null){if(o.was!==words)await reword(env,o.written,o.was!,words,now,...only).run();continue;}
     await db(env).batch([message(env,o.id+':renewal'+(why==='cancelled'||why==='chargeback'?'':':again'),o.account,words,now,...only),...graham?[forGraham(env,o.id+':renewal-over',graham,now)]:[]]);
   }
+  return key===null?null:said;
 }
 
 // ---- cancelling ---------------------------------------------------------------------------
