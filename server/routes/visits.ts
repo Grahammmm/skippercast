@@ -17,10 +17,10 @@ import type {AppEnv} from '../env.ts';
 export const visits=new Hono<AppEnv>();
 const limit=rateLimit('PUBLIC_LIMITER','visit');
 visits.get('/api/visit',limit,async c=>json({count:await counting(c.env,c.req.raw,Date.now())&&!await c.var.identify()}));
-visits.post('/api/visit',limit,async c=>{
+// Without the setting the answer comes before the rate limit, so a browser that was counted before forgets at its first request.
+visits.post('/api/visit',(c,next)=>countOn(c.env)?next():Promise.resolve(json({count:false},410)),limit,async c=>{
   requireOrigin(c.req.raw,c.var.extraOrigins);
   const now=Date.now();
-  if(!countOn(c.env))return json({count:false},410);
   if(!await counting(c.env,c.req.raw,now))return json({count:false},409);
   const input=await body(c.req.raw,256);
   // How he goes is often said after the sign-in, by a browser that was counted before it.

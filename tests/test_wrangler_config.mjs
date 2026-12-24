@@ -368,12 +368,13 @@ test('visit vars: the visitor count is off unless its variable is set; the label
   assert.match(workflow, /VISIT_COUNT: \$\{\{ vars\.VISIT_COUNT \}\}/); assert.doesNotMatch(workflow, /VISIT_LABELS/);
 });
 
-test('trip vars: the free limits and the offer are copied by name, declared, passed by the workflow, and never in the public receipt', () => {
+test('trip vars: the free limits are copied by name, declared, passed by the workflow, and never in the public receipt; the offer is no deploy variable', () => {
   const base = deployConfig(committed(), ID, 'skippercast-feeds'), on = deployConfig(committed(), ID, 'skippercast-feeds', '', {environ: {TRIP_LIMITS_FROM: ' 2027-01-20T09:00-08:00 ', TRIP_OFFER: '[]', TRIP_TOKEN: 'secret'}});
-  assert.deepEqual(on.vars, {...base.vars, TRIP_LIMITS_FROM: '2027-01-20T09:00-08:00', TRIP_OFFER: '[]'});
-  assert.deepEqual(TRIP_VARS, ['TRIP_LIMITS_FROM', 'TRIP_OFFER']);
-  assert.deepEqual(tripVars({TRIP_OFFER: ' '}), {});
+  assert.deepEqual(on.vars, {...base.vars, TRIP_LIMITS_FROM: '2027-01-20T09:00-08:00'});
+  assert.deepEqual(TRIP_VARS, ['TRIP_LIMITS_FROM']);
+  assert.deepEqual(tripVars({TRIP_LIMITS_FROM: ' ', TRIP_OFFER: '[]'}), {});
   const env = readFileSync(new URL('../server/env.ts', import.meta.url), 'utf8'), workflow = readFileSync(new URL('../.github/workflows/deploy-cloudflare.yml', import.meta.url), 'utf8');
+  assert.match(env, /^ +TRIP_OFFER\?:/m); assert.doesNotMatch(workflow, /TRIP_OFFER/);
   for (const name of TRIP_VARS) {
     assert.match(env, new RegExp(`^ +${name}\\?:`, 'm'));
     assert.match(workflow, new RegExp(`^ {10}${name}: \\$\\{\\{ vars\\.${name} \\}\\}$`, 'm'));

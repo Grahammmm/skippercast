@@ -12,6 +12,7 @@ const {CODE_SCRIPT, pageOf} = await import('../server/routes/visits.ts');
 const {labelsOf} = await import('../server/visits.ts');
 const {stopService} = await import('../server/plans.ts');
 const telemetry = await import('../server/telemetry.ts');
+const {app} = await import('../server/app.ts');
 
 const MON = '2027-03-01', TUE = '2027-03-02', THU = '2027-03-04', IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)', ANDROID = 'Mozilla/5.0 (Linux; Android 16)';
 const settled = () => new Promise(done => setImmediate(() => setImmediate(done)));
@@ -142,7 +143,10 @@ test('4. Every opt-out: no request, no mark, no row; what was kept goes. The pag
 test('4b. The count\'s own requests leave no point in the analytics, whatever they are answered; other pages do.', async t => {
   const s = await world(t), points = []; s.env.ANALYTICS = {writeDataPoint: point => points.push(point)};
   await s.browser().visit('https://skippercast.com/?s=f1'); await s.call(null, 'POST', '/api/visit', {code: 'f1', way: 'yacht'}); await s.call(null, 'POST', '/api/visit', {code: 'f1', page: 'home', phone: 'other'}, {DNT: '1'});
-  assert.equal(s.visits(), 1); assert.deepEqual(points, []); await s.call(null, 'GET', '/api/trips'); assert.equal(points.length, 1);
+  assert.equal(s.visits(), 1);
+  // Sent on to the site's own address before the count's route runs.
+  for (const method of ['GET', 'POST']) { const r = await app.fetch(new Request('https://www.skippercast.com/api/visit', {method}), s.env); assert.ok(r.status >= 300 && r.status < 400, String(r.status)); }
+  assert.deepEqual(points, []); await s.call(null, 'GET', '/api/trips'); assert.equal(points.length, 1);
 });
 
 // ---- who counts, and when ------------------------------------------------------------------------------------------------
@@ -200,6 +204,8 @@ test('How he goes is a total of its own, counted once for a counted browser; the
   const early = s.browser(), sale = s.env.TRIP_OFFER; early.store.set(VISIT_KEY, 'f1'); s.env.TRIP_OFFER = ''; await early.way('boat'); assert.equal(early.store.get(VISIT_KEY), 'f1');
   // Switched off since: the browser forgets, and asks no more.
   s.env.TRIP_OFFER = sale; s.env.VISIT_COUNT = 'false'; const before = s.asks.length; await early.way('boat'); assert.equal(early.store.size, 0); await early.way('kayak'); assert.equal(s.asks.length, before + 1);
+  // The same when his address has used up its requests.
+  const full = s.browser(); full.store.set(VISIT_KEY, 'f1'); s.env.PUBLIC_LIMITER = {limit: async () => ({success: false})}; await full.way('boat'); assert.equal(full.store.size, 0);
 });
 
 // ---- the pages that run it --------------------------------------------------------------------------------------------------
