@@ -174,6 +174,88 @@ for (const [reading, wind, seas] of [['seas', 4, 4.1], ['wind', 10.1, 2]] as con
   await page.screenshot({path: info.outputPath('once.png'), animations: 'disabled'});
 });
 
+test('a boat day left open follows a newer forecast on Trip, and is shared as before when nothing changed', async ({page}, info) => {
+  const scope = await serveGuest(page, {warning: null}), read = GUEST_START - 3600, last = GUEST_START + 7 * 3600;
+  await serveBoatRouting(page);
+  // Only the 2 pm hour, the return, gets rougher. The departure window stays light.
+  let saved = read, seas = 2;
+  await page.route('**' + scope + 'data/morro-bay.json', route => {
+    const hours = Array.from({length: 12}, (_, i) => GUEST_START + i * 3600).map(t => [t, 4, 6, 90, t === last ? seas : 2, 10, 2, 9, 20000]);
+    const point = {windAt: read, seaAt: read, second: {windAt: read, seaAt: read, missing: []}, hours};
+    return route.fulfill({json: {id: 'morro-bay', saved, points: {central: point, north: point, south: point}, buoys: [], tides: {},
+      zones: ['PZZ645', 'PZZ670'].map(zone => ({zone, checked: saved, events: []})), shore: [{zone: 'CAZ340', checked: saved, events: []}]}});
+  });
+  /** The page's own half-hourly check, `minutes` after it opened. */
+  const check = async (minutes: number) => {
+    saved = read + (minutes - 1) * 60;
+    await page.clock.setFixedTime(new Date((read + minutes * 60) * 1000));
+    const answer = page.waitForResponse(response => response.url().endsWith('data/morro-bay.json'));
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await (await answer).finished();
+  };
+  const dialog = page.getByRole('dialog'), copy = dialog.getByRole('button', {name: 'Copy link'}), trip = page.locator('.decision').first(), stamp = page.locator('.snapshot time').first();
+  const nav = page.getByRole('navigation', {name: 'Main'}), share = page.getByRole('button', {name: 'Share or save trip'});
+  await page.goto(scope + `?place=morro-bay#seeDay:trip:Boat:${DAY}:10:reef-fish`);
+  await page.getByRole('button', {name: /^Plan a boat day/}).click();
+  await dialog.getByRole('combobox', {name: 'Back by'}).selectOption('14');
+  await dialog.getByRole('button', {name: /^Show .+ on map$/}).click();
+  await expect(page.getByRole('main')).toContainText('Weather used on all legs');
+  await nav.getByRole('button', {name: 'Trip'}).click();
+  const shared = async () => {
+    await share.click();
+    await expect(dialog.getByRole('heading', {name: 'Share this boat plan'})).toBeVisible();
+    await copy.click();
+    await expect(dialog.getByText('Link copied')).toBeVisible();
+    await dialog.locator('[data-picture] summary').click();
+    const picture = await dialog.locator('canvas[role=img]').getAttribute('aria-label');
+    return {link: await copied(page), picture};
+  };
+  const before = await shared();
+  expect(new URL(before.link).searchParams.get('plan')).toMatch(/^v1-/);
+  expect(before.picture).toMatch(/Est\. return .*Lowest hourly comfort is \d+ out of 10/);
+
+  // The same readings, checked again, with the menu and its picture open. The menu closes. The plan is the same.
+  await check(31);
+  await expect(dialog).toHaveCount(0);
+  await expect(stamp).toHaveText(/6:30/);
+  await expect(trip).toContainText('Includes your return.');
+  expect(await shared()).toEqual(before);
+
+  // A rougher return.
+  seas = 4.2;
+  await check(62);
+  await expect(dialog).toHaveCount(0);
+  await expect(stamp).toHaveText(/7:01/);
+  await expect(trip).toContainText('Rough ride');
+  await expect(trip).toContainText('Draft only. Conditions exceed the reference boat’s limits.');
+  await page.screenshot({path: info.outputPath('trip.png'), animations: 'disabled'});
+  const compared = async () => {
+    await expect(dialog.getByRole('heading', {name: 'Comparison only'})).toBeVisible();
+    await expect(dialog).toContainText('Comparison only. No schedule or sharing. Conditions exceed the reference boat’s limits.');
+    await expect(copy).toHaveCount(0);
+    await expect(dialog.locator('[data-picture], [data-do="sharePlan"]')).toHaveCount(0);
+  };
+  await share.click();
+  await compared();
+  await page.screenshot({path: info.outputPath('menu.png'), animations: 'disabled'});
+  await page.keyboard.press('Escape');
+
+  // The map keeps the stops to compare. With the forecast light again, its open menu offers the plan again.
+  await nav.getByRole('button', {name: 'Map'}).click();
+  await expect(page.getByRole('main')).toContainText('Draft · Rough ride');
+  await expect(page.getByRole('button', {name: /^Edit stop order/})).toBeVisible();
+  await page.getByRole('button', {name: 'Share or save map'}).click();
+  await compared();
+  seas = 2;
+  await check(93);
+  await expect(dialog.getByRole('heading', {name: 'Share this boat plan'})).toBeVisible();
+  // Rough once more, with that menu open.
+  seas = 4.2;
+  await check(124);
+  await compared();
+  expect(await copied(page)).toBe(before.link);
+});
+
 test('a trip with no plan is saved and shared with no choice to make', async ({page}) => {
   const asked = loads(page), scope = await serveGuest(page, {warning: null});
   await page.goto(scope + `?place=morro-bay#seeDay:trip:Charter:${DAY}:10:reef-fish`);
