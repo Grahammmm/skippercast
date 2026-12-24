@@ -58,7 +58,7 @@ privacy.delete('/api/privacy', async c => {
   const owner = c.var.owner, d = db(c.env), now = Date.now();
   // K-12: with a paid plan he reads first until when it covers him, that this ends it, and what comes back. Only his yes to those very words deletes anything.
   const told = (await body(c.req.raw, 1024).catch(() => ({} as Record<string, unknown>))).closing;
-  let noted: string | null = null;
+  let noted: string | null = null; const closed = 'closed-' + crypto.randomUUID();
   for (let tries = 0; ; tries++) {
     const {closing: plan, same} = await closingOf(c.env, owner, now);
     if (plan && told !== plan.yes) return json({error: plan.en, closing: plan}, 409);
@@ -66,12 +66,12 @@ privacy.delete('/api/privacy', async c => {
     noted ??= await noteClosing(c.env, owner, now);
     // Deleting records deletes the account too: its passkeys, sessions, address, open email links and user row. Its terms ticks stay, under a random id.
     try {
-      await d.batch([same, d.prepare('DELETE FROM delivery_receipts WHERE event_id IN (SELECT id FROM alert_events WHERE owner=?)').bind(owner), ...['trips', 'subscriptions', 'alert_events', 'trip_message', 'trip_remedy', 'free_trip', 'offer_answer', 'comfort_feedback', 'catch_log', 'saved_spots'].map(t => d.prepare(`DELETE FROM ${t} WHERE owner=?`).bind(owner)), forgetNews(d, owner), ...closePlans(d, owner, now, noted), ...forgetEmail(d, owner), closeTerms(d, owner), ...deleteAccountStatements(d, owner)]);
+      await d.batch([same, d.prepare('DELETE FROM delivery_receipts WHERE event_id IN (SELECT id FROM alert_events WHERE owner=?)').bind(owner), ...['trips', 'subscriptions', 'alert_events', 'trip_message', 'trip_remedy', 'free_trip', 'offer_answer', 'comfort_feedback', 'catch_log', 'saved_spots'].map(t => d.prepare(`DELETE FROM ${t} WHERE owner=?`).bind(owner)), forgetNews(d, owner), ...closePlans(d, owner, now, noted, closed), ...forgetEmail(d, owner), closeTerms(d, owner), ...deleteAccountStatements(d, owner)]);
       break;
     } catch (error) { if (tries > 1 || !planChanged(error)) throw error; }   // a payment came in between: asked again from the start
   }
   // A page of Stripe's that is still open is closed, and a refund that is owed goes out.
-  const closing = closePages(c.env, Date.now()), context = waitUntil(c);
+  const closing = closePages(c.env, Date.now(), closed), context = waitUntil(c);
   if (context) context.waitUntil(closing); else await closing;
   const done = json({deleted: true, signedIn: false}); done.headers.append('Set-Cookie', clearCookie()); return done;
 });

@@ -107,6 +107,7 @@ test('two people and the last place: every order', async t => {
 // ---- the annual plan, year by year -------------------------------------------------------------------------------------------
 //   The year ends on its last day, or 30 days later for a message we missed, and with it the reminder and the charge are 30 days later.
 //   While the renewal goes on he is reminded once, 30 days before the charge, and charged once, three days before the last day. Declined, he is told, and once more the next day.
+//   If a message we missed moves the last day between the two, the second try moves too, and he is reminded of its new day.
 //   A charge that went through brings a year that begins where the old one ends. One that is found after he cancelled, or after a bank took money back, or after it was given up, goes back whole.
 //   While nobody knows, the old year goes on for three days at most.
 //   It doesn't go on after a cancel, a refund, a chargeback, two declines or no answer. The button gives back the new year, for 30 days, and the first one no more.
@@ -125,13 +126,13 @@ function yearRule(m, what, kind, now) {
   if (what === 'charge' && m.goes && m.end !== FIRST) m.later = ['reminder'];
   if (what === 'charge' && m.goes && m.end === FIRST) { m.charged++; if (kind === 'taken') paid(); else m.next = {is: kind.startsWith('declined') ? 'declined' : 'open'}; if (m.next.is === 'declined') m.said.add('declined:again'); }
   if (what === 'look' && m.next?.is === 'open' && kind === 'no answer, found by the look') found();
-  if (what === 'next day' && m.next?.is === 'declined' && m.goes) { m.charged++; if (kind === 'declined, then taken') paid(); else over('renewal:again'); }
+  if (what === 'next day' && m.next?.is === 'declined' && m.goes && m.end === FIRST) { m.charged++; if (kind === 'declined, then taken') paid(); else over('renewal:again'); }
   if (what === 'three days later' && m.next?.is === 'open' && now >= m.end) { m.next.is = 'given up'; over('renewal:again'); }
   if (what === 'Stripe is back' && (m.next?.is === 'given up' || m.next?.is === 'open')) found();
   if (what === 'cancel') over('renewal');
   if (what === 'button' && m.next?.is === 'paid') { m.said.add(now < m.next.begins ? 'renewal refunded' : 'refund'); m.next.is = 'refunded'; m.back += YEAR; over(null); }
   if (what === 'bank' && now < FIRST + 100 * DAY) { m.bank = true; over('renewal'); }
-  if (what === 'missed') { if (m.next?.is === 'paid') m.next.end = DAYS[m.next.end]; else if (now < m.end || m.next?.is === 'open') m.end = DAYS[m.end]; }
+  if (what === 'missed') { if (m.next?.is === 'declined' && m.goes) m.later = ['reminder']; if (m.next?.is === 'paid') m.next.end = DAYS[m.next.end]; else if (now < m.end || m.next?.is === 'open') m.end = DAYS[m.end]; }
   const first = !m.bank && (now < m.end || m.next?.is === 'open'), second = m.next?.is === 'paid' && now >= m.next.begins, was = m.covered;
   m.covered = first || second; m.last = m.next?.is === 'paid' && (second || first) ? m.next.end : first && now < m.end ? m.end : null; if (was && !m.covered) m.ends++;
   m.place = now < m.end || m.next?.is === 'open' || m.next?.is === 'paid';
