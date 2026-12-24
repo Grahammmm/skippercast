@@ -18,7 +18,7 @@ const kit = new URL('../release/rebuild-a/', import.meta.url), {scope, directory
 const now = Date.parse('2026-12-23T07:00:00-08:00') / 1000, date = '2026-12-23', slot = 10, start = now + 3 * 3600;
 const coastal = ['Shore', 'Spearfishing'], spots = [...directory.areas, ...directory.ports];
 const flood = {name: 'Coastal Flood Warning', from: now, until: now + 86400, expires: now + 43200};
-let dist, root, files, guide, sw;
+let dist, root, files, guide, sw, unlisted; // `unlisted` is the last day module without the land list. Later editions add more after it.
 const file = (id, nth = -1) => files.filter(f => f.startsWith(id + '.') && f.endsWith('.js')).at(nth);
 const load = (id, nth) => import(pathToFileURL(join(root, file(id, nth))));
 
@@ -32,6 +32,9 @@ before(async () => {
   await addChartNames(dist);
   await addGuestEditions(dist);
   ({staticFiles: files, sw} = (await import(pathToFileURL(entry))).default);
+  const days = await Promise.all(files.filter(f => /^day\.[0-9a-f]+\.js$/.test(f)).map(f => readFile(join(root, f), 'utf8')));
+  unlisted = days.findIndex(text => text.includes('"CAZ"+')) - 1;
+  assert.ok(unlisted >= 0);
   guide = JSON.parse(await readFile(new URL('client' + scope + 'data/guide.json', kit)));
 });
 after(async () => { if (dist) await rm(dist, {recursive: true, force: true}); });
@@ -81,7 +84,7 @@ test('every destination of all 21 regions needs exactly its own land zones, in a
 });
 
 test('the page before this one took a missing or a replaced zone for a full check', async () => {
-  const day = await Promise.all([-2, -1].map(async nth => (await load('day', nth)).checkZones)), wrong = {missing: [0, 0], replaced: [0, 0]};
+  const day = await Promise.all([unlisted, -1].map(async nth => (await load('day', nth)).checkZones)), wrong = {missing: [0, 0], replaced: [0, 0]};
   for (const place of spots) for (const mode of coastal) {
     const codes = landZones.get(place.region);
     for (const [why, list] of short(codes, listOf(codes))) for (const kind of Object.keys(wrong)) if (why.endsWith(' ' + kind))
@@ -91,7 +94,7 @@ test('the page before this one took a missing or a replaced zone for a full chec
 });
 
 test('Boat, Charter and the marine check do not read the land list', async () => {
-  const [old, day] = await Promise.all([load('day', -2), load('day')]), gale = {...flood, name: 'Gale Warning'};
+  const [old, day] = await Promise.all([load('day', unlisted), load('day')]), gale = {...flood, name: 'Gale Warning'};
   for (const place of spots) {
     const area = areaOf(place), codes = landZones.get(place.region), full = listOf(codes)(), seas = [area.zones.map(zone => row(zone)), area.zones.map(zone => row(zone, [gale])),
       area.zones.slice(1).map(zone => row(zone)), area.zones.map((zone, i) => row(zone, [], i ? now : null)), area.zones.map(zone => row(zone, [{...gale, expires: now - 60}])), [...area.zones, area.zones[0]].map(zone => row(zone)), []];
@@ -169,7 +172,7 @@ const tabOf = keepWarnings => { let held = null; return async (answer, at) => he
 const other = codes => [...landZones.values()].flat().find(code => !codes.includes(code));
 
 test('in all 21 regions the page and the saved copy recover with the next full answer, with the same weather', async () => {
-  const [old, day] = await Promise.all([load('day', -2), load('day')]), last = now + 40, stuck = {}, kinds = {
+  const [old, day] = await Promise.all([load('day', unlisted), load('day')]), last = now + 40, stuck = {}, kinds = {
     'a zone of another region': (list, codes) => [...list, row(other(codes))], 'one zone swapped': (list, codes) => [row(other(codes)), ...list.slice(1)],
     'a check an hour ahead': ([one, ...rest]) => [{...one, checked: now + 3600}, ...rest], 'a check in words': ([one, ...rest]) => [{...one, checked: 'today'}, ...rest],
   };
@@ -327,7 +330,7 @@ test('Dive comfort does not rise when only the check of a named notice lapses', 
 const plain = ({r, pack, ...seen}) => ({...seen, score: r.comfortScore, title: r.title, reason: r.reason, fishing: r.fishing});
 
 test('well-formed answers pass the merge as they did', async () => {
-  const [old, day] = await Promise.all([load('day', -2), load('day')]), place = directory.ports.find(p => p.id === 'santa-cruz'), rows = listOf(landZones.get(place.region));
+  const [old, day] = await Promise.all([load('day', unlisted), load('day')]), place = directory.ports.find(p => p.id === 'santa-cruz'), rows = listOf(landZones.get(place.region));
   const answers = [packOf(place, rows()), packOf(place, rows(1)), packOf(place, rows().slice(1)), packOf(place, []), packOf(place, undefined), packOf(place, rows().map(z => ({...z, checked: null}))), packOf(place, rows().map(z => ({...z, events: [], checked: now})))];
   for (const next of answers) for (const held of [null, ...answers]) assert.deepEqual(day.keepWarnings(next, held, now), old.keepWarnings(next, held, now));
 });
