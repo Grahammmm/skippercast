@@ -16,7 +16,7 @@
 import {charge,look} from './billing/billing.ts';
 import type {Billing} from './billing/billing.ts';
 import {localHour} from './alert-policy.ts';
-import {coverageOf,dayEnd,dayOf,HALTED,HALTED_BY,lastDayOf,REFUNDED,TAKEN_BACK,PACIFIC} from './coverage.ts';
+import {coverageOf,dayEnd,dayOf,HALTED,HALTED_BY,HAS_COVER,lastDayOf,REFUNDED,TAKEN_BACK,PACIFIC} from './coverage.ts';
 import {db,hash} from './http.ts';
 import {LINK_TOKEN} from './email-sign-in.ts';
 import {MESSAGES} from './plan-copy.ts';
@@ -208,8 +208,8 @@ function goOn(run:Run,n:Next):Work{
   const known=n.open_until!>now&&(n.state===null?ready!=='now'&&d.prepare('UPDATE plan_order SET open_until=?1 WHERE id=?2 AND paid_at IS NULL AND asked_at IS ?3 AND NOT EXISTS (SELECT 1 FROM billing_item i WHERE i.id=plan_order.id)').bind(now,n.id,n.asked_at):d.prepare('UPDATE plan_order SET open_until=? WHERE id=? AND paid_at IS NULL AND EXISTS (SELECT 1 FROM billing_item i WHERE i.id=plan_order.id AND i.state=? AND i.attempt=?) AND asked_at IS ?').bind(now,n.id,n.state,n.attempt,n.asked_at));
   // It names the day of the second try. While it hasn't gone out, a day that has moved is put right in it; after that the reminder says that its day replaces the earlier one.
   const news=again===null||finished?'':MESSAGES[n.language].renewal.declined(dollars(n.price),again,last),sent=said.get(declinedKey(n));
-  // Both only while the last day, and the message, are still what this run read. One that a run is just sending (sendMessages) stays as it is: if it isn't taken, it is put right before the next try.
-  const same='EXISTS (SELECT 1 FROM plan_order p WHERE p.id=?5 AND p.covers_until=?6)',tell=news!==''&&(!sent
+  // Both only while the plan renews, and the last day and the message are still what this run read. One that a run is just sending (sendMessages) stays as it is: if it isn't taken, it is put right before the next try.
+  const same=`EXISTS (SELECT 1 FROM plan_order p JOIN plan_order r ON r.id=COALESCE(p.first_order,p.id) WHERE p.id=?5 AND p.covers_until=?6 AND NOT ${HALTED('r')})`,tell=news!==''&&(!sent
     ?d.prepare(`INSERT OR IGNORE INTO plan_message(key,account,words,at) SELECT ?1,?2,?3,?4 WHERE EXISTS (SELECT 1 FROM users WHERE id=?2) AND ${same}`).bind(declinedKey(n),n.account,news,now,n.prior,n.old_until)
     :sent.told_at===null&&sent.mail===null&&sent.words!==news&&d.prepare(`UPDATE plan_message SET words=?3 WHERE key=?1 AND account=?2 AND words=?4 AND told_at IS NULL AND mail IS NULL AND (tried_at IS NULL OR tried_at<=?7) AND ${same}`).bind(declinedKey(n),n.account,news,sent.words,n.prior,n.old_until,now-HOUR/2));
   const wait=!billing||again!==null&&now<morning(again)||n.state==='unsent'&&now<n.tried_at!+HOUR,waits=waitsFor(env,n,n.old_until),first=[known,tell].filter(q=>q!==false);
@@ -240,14 +240,16 @@ export async function acceptYear(env:Env,n:Order,now:number):Promise<void>{
 }
 
 // ---- what he and Graham read --------------------------------------------------------------
+/** SQL: the plan still renews after the order `id`, whose last day is still that one, and the next year is neither paid nor over. */
+const AWAITS=(id:string,until:string)=>`EXISTS (SELECT 1 FROM plan_order o JOIN plan_order r ON r.id=COALESCE(o.first_order,o.id) WHERE o.id=${id} AND o.covers_until=${until} AND ${RENEWS} AND NOT EXISTS (SELECT 1 FROM plan_order n WHERE n.prior=o.id AND (n.paid_at IS NOT NULL OR n.ended_at IS NOT NULL)))`;
 /** The reminder, until his mail service took it. An answer that stays open is no acceptance, and no second letter goes out. */
 async function remind(env:Env,o:Year,key:string,day:string,last:string,now:number):Promise<void>{
   const d=db(env),until=lastDayOf({...o,starts_at:o.covers_until},0),copy=MESSAGES[o.language].renewal;
   // He may have a letter with an earlier day already: a message we missed has moved it since.
-  await d.prepare("INSERT OR IGNORE INTO plan_message(key,account,words,at) SELECT ?1,?2,?3||CASE WHEN EXISTS (SELECT 1 FROM plan_message m WHERE m.key LIKE ?4 AND m.key<>?1 AND m.told_at IS NOT NULL) THEN ?5 ELSE '' END,?6 WHERE EXISTS (SELECT 1 FROM users WHERE id=?2)")
-    .bind(key,o.account,copy.reminder(dollars(o.price),day,last,until),o.id+':reminder:%',' '+copy.moved(day),now).run();
+  await d.prepare(`INSERT OR IGNORE INTO plan_message(key,account,words,at) SELECT ?1,?2,?3||CASE WHEN EXISTS (SELECT 1 FROM plan_message m WHERE m.key LIKE ?4 AND m.key<>?1 AND m.told_at IS NOT NULL) THEN ?5 ELSE '' END,?6 WHERE EXISTS (SELECT 1 FROM users WHERE id=?2) AND ${AWAITS('?7','?8')}`)
+    .bind(key,o.account,copy.reminder(dollars(o.price),day,last,until),o.id+':reminder:%',' '+copy.moved(day),now,o.id,o.covers_until).run();
   if(!mailOn(env))return;
-  const mine=await d.prepare(`UPDATE plan_message SET tries=tries+1,tried_at=?1 WHERE key=?2 AND told_at IS NULL AND mail IS NULL AND (tried_at IS NULL OR tried_at<=?1-?3) AND EXISTS (SELECT 1 FROM plan_order o JOIN plan_order r ON r.id=COALESCE(o.first_order,o.id) WHERE o.id=?4 AND o.covers_until=?5 AND ${RENEWS} AND NOT EXISTS (SELECT 1 FROM plan_order n WHERE n.prior=o.id AND (n.paid_at IS NOT NULL OR n.ended_at IS NOT NULL))) RETURNING tries,words`)
+  const mine=await d.prepare(`UPDATE plan_message SET tries=tries+1,tried_at=?1 WHERE key=?2 AND told_at IS NULL AND mail IS NULL AND (tried_at IS NULL OR tried_at<=?1-?3) AND ${AWAITS('?4','?5')} RETURNING tries,words`)
     .bind(now,key,AGAIN,o.id,o.covers_until).first<{tries:number;words:string}>();
   if(!mine)return;
   const link=await cancelLink(env,o.root,o.language,o.covers_until!);
@@ -271,7 +273,7 @@ async function say(env:Env,account:string|null,now:number):Promise<void>{
     WHERE (?1 IS NULL OR o.account=?1) AND o.renew_ended_at IS NOT NULL AND o.renew_ended_why NOT IN ('refund','service ended','account closed') AND o.account NOT LIKE 'closed-%' AND NOT EXISTS (SELECT 1 FROM plan_message m WHERE m.key IN (o.id||':renewal',o.id||':renewal:again')) LIMIT 25`).bind(account).all<Order&{paying:number}>();
   for(const o of results){
     const why=o.renew_ended_why as Exclude<Why,'refund'|'service ended'|'account closed'>,{covered}=await coverageOf(env,o.account,now),words=GRAHAM[why]?.(dollars(o.price));
-    await db(env).batch([message(env,o.id+':renewal'+(why==='cancelled'||why==='chargeback'?'':':again'),o.account,MESSAGES[o.language].renewal.over[why](covered?.last??null,o.paying===1),now),...words?[forGraham(env,o.id+':renewal-over',words,now)]:[]]);
+    await db(env).batch([message(env,o.id+':renewal'+(why==='cancelled'||why==='chargeback'?'':':again'),o.account,MESSAGES[o.language].renewal.over[why](covered?.last??null,o.paying===1),now,covered?.order?HAS_COVER('?'):'1',...covered?.order?[o.account,now]:[]),...words?[forGraham(env,o.id+':renewal-over',words,now)]:[]]);
   }
 }
 
