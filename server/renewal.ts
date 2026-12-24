@@ -23,7 +23,7 @@ import {cents,saleTerms} from './sale.ts';
 import {nextDay} from '../web/trip-form.ts';
 import type {Env} from './env.ts';
 
-const CHARGE=3,REMIND=30,REMINDED=15,OPEN=3,HOUR=3600000,DAY=86400000;
+const CHARGE=3,REMIND=30,REMINDED=15,OPEN=3,HOUR=3600000,DAY=86400000,/** A reminder that was refused is tried again after this. */AGAIN=6*HOUR;
 /**
  * Whether Stripe's page saves the card with the payment. The copied module can't yet: its payPage would have to take `permission`. Until it does nobody is asked whether his plan
  * shall renew, so none does. With the new copy this and its one reader below go. Only tests change it.
@@ -44,6 +44,10 @@ const over=(env:Env,first:string,why:Why,now:number,and='1=1',...values:(string|
 
 interface Next extends Order {state:string|null;attempt:number|null;tried_at:number|null;halted:number;old_until:number}
 interface Year extends Order {root:string}
+interface Said {key:string;told_at:number|null;tried_at:number|null;mail:string|null}
+type Work=(()=>Promise<unknown>)|null;
+/** The reminder names the day of the charge: with a later last day it is another one. */
+const keyOf=(o:Year):string=>`${o.id}:reminder:${chargeDay(dayOf(o.covers_until!-1))}`,noPriceKey=(o:Year):string=>`${o.id}:no-price:${o.covers_until}`,declinedKey=(n:Next):string=>`${n.id}:declined:again`;
 /** Everything that is due for the renewals, for one account or for all. */
 export async function renewPlans(env:Env,billing:Billing|null,account:string|null,now:number,room:Room):Promise<void>{
   const d=db(env),of='(?1 IS NULL OR o.account=?1)';
@@ -52,37 +56,40 @@ export async function renewPlans(env:Env,billing:Billing|null,account:string|nul
     d.prepare(`UPDATE plan_order AS o SET renew_ended_at=?2,renew_ended_why=CASE WHEN EXISTS (SELECT 1 FROM plan_stop) THEN 'service ended' WHEN EXISTS (SELECT 1 FROM plan_order y WHERE (y.id=o.id OR y.first_order=o.id) AND y.ended_at IS NOT NULL) THEN 'refund' ELSE 'chargeback' END
       WHERE ${of} AND o.renews=1 AND o.renew_ended_at IS NULL AND o.paid_at IS NOT NULL AND ${HALTED('o')}`).bind(account,now),
     d.prepare(`SELECT o.*,i.state,i.attempt,i.tried_at,${HALTED('r')} AS halted,p.covers_until AS old_until FROM plan_order o JOIN plan_order p ON p.id=o.prior JOIN plan_order r ON r.id=o.first_order LEFT JOIN billing_item i ON i.id=o.id
-      WHERE ${of} AND o.paid_at IS NULL AND o.ended_at IS NULL ORDER BY o.created_at LIMIT 50`).bind(account),
-    d.prepare(`SELECT o.*,r.id AS root FROM plan_order o JOIN plan_order r ON r.id=COALESCE(o.first_order,o.id) WHERE ${of} AND ${GOES_ON} AND o.covers_until<?2 ORDER BY o.covers_until LIMIT 100`).bind(account,now+(CHARGE+REMIND+2)*DAY)]);
-  for(const next of open!.results as Next[]){if(!room())return;await goOn(env,billing,next,now);}
-  for(const year of years!.results as Year[]){if(!room())return;await due(env,billing,year,now);}
+      WHERE ${of} AND o.paid_at IS NULL AND o.ended_at IS NULL ORDER BY o.created_at LIMIT 1000`).bind(account),
+    d.prepare(`SELECT o.*,r.id AS root FROM plan_order o JOIN plan_order r ON r.id=COALESCE(o.first_order,o.id) WHERE ${of} AND ${GOES_ON} AND o.covers_until<?2 ORDER BY o.covers_until LIMIT 1000`).bind(account,now+(CHARGE+REMIND+2)*DAY)]);
+  // What was written to them so far, in one call. Most of them only wait, for a month: one that has nothing to do now takes no call, or the later ones would never have their turn.
+  const waiting=years!.results as Year[],asked=open!.results as Next[],said=new Map<string,Said>();
+  if(waiting.length+asked.length)for(const m of (await d.prepare('SELECT key,told_at,tried_at,mail FROM plan_message WHERE key IN (SELECT value FROM json_each(?))').bind(JSON.stringify([...waiting.flatMap(o=>[keyOf(o),noPriceKey(o)]),...asked.map(declinedKey)])).all<Said>()).results)said.set(m.key,m);
+  for(const work of [...asked.map(n=>goOn(env,billing,n,said,now)),...waiting.map(o=>due(env,billing,o,said,now))])if(work){if(!room())return;await work();}
   await say(env,account,now);
 }
 
 /** A year whose turn comes: the reminder, then its row and the charge, or the reason why there is none. */
-async function due(env:Env,billing:Billing|null,o:Year,now:number):Promise<void>{
-  const d=db(env),until=o.covers_until!,last=dayOf(until-1),day=chargeDay(last),key=`${o.id}:reminder:${day}`,limit=dayEnd(nextDay(day,-REMINDED));
-  if(now<morning(nextDay(day,-REMIND)))return;
+function due(env:Env,billing:Billing|null,o:Year,said:Map<string,Said>,now:number):Work{
+  const until=o.covers_until!,last=dayOf(until-1),day=chargeDay(last),key=keyOf(o),limit=dayEnd(nextDay(day,-REMINDED));
+  if(now<morning(nextDay(day,-REMIND)))return null;
   const same=['EXISTS (SELECT 1 FROM plan_order y WHERE y.id=? AND y.covers_until=?)',o.id,until] as const;
   const price=saleTerms(env)?.plans.find(p=>p.plan==='annual'),other=price!==undefined&&cents(price)!==o.price;
-  const told=await d.prepare('SELECT told_at,tries,tried_at,mail FROM plan_message WHERE key=?').bind(key).first<{told_at:number|null;tries:number;tried_at:number|null;mail:string|null}>();
+  const none=(why:Why):Work=>()=>over(env,o.root,why,now,...same).run(),told=said.get(key);
   if(told?.told_at==null||told.told_at>=limit){
-    if(now>=limit)await over(env,o.root,'no reminder',now,...same).run();
-    else if(other)await over(env,o.root,'price',now,...same).run();
-    else await remind(env,o,key,day,last,now);
-    return;
+    if(now>=limit)return none('no reminder');
+    if(other)return none('price');
+    return told&&(told.mail!==null||!mailOn()||told.tried_at!==null&&told.tried_at>now-AGAIN)?null:()=>remind(env,o,key,day,last,now);
   }
-  if(now>=until){await over(env,o.root,'not charged',now,...same).run();return;}
-  if(now<morning(day))return;
-  if(other){await over(env,o.root,'price',now,...same).run();return;}
-  if(!price){await forGraham(env,`${o.id}:no-price:${day}`,`A yearly plan is due for its charge of ${dollars(o.price)}, but the setting has no annual plan that can be read. Nobody is charged until it has one. After ${last} this plan ends.`,now).run();return;}
-  if(!billing)return;
-  // Its row first. Everything that would forbid the charge is asked in this statement.
+  if(now>=until)return none('not charged');
+  if(now<morning(day))return null;
+  if(other)return none('price');
+  if(!price)return said.has(noPriceKey(o))?null:()=>forGraham(env,noPriceKey(o),`A yearly plan is due for its charge of ${dollars(o.price)}, but the setting has no annual plan that can be read. Nobody is charged until it has one. After ${last} this plan ends.`,now).run();
+  return billing&&(()=>ask(env,billing,o,key,limit,last,now));
+}
+/** Its row first. Everything that would forbid the charge is asked in this statement. */
+async function ask(env:Env,billing:Billing,o:Year,key:string,limit:number,last:string,now:number):Promise<void>{
   const id=await yearAfter(o.id);
-  const {meta}=await d.prepare(`INSERT INTO plan_order(id,account,plan,price,covers_months,refund_until,language,created_at,first_order,prior,open_until)
+  const {meta}=await db(env).prepare(`INSERT INTO plan_order(id,account,plan,price,covers_months,refund_until,language,created_at,first_order,prior,open_until)
     SELECT ?,o.account,o.plan,o.price,o.covers_months,?,o.language,?,r.id,o.id,? FROM plan_order o JOIN plan_order r ON r.id=COALESCE(o.first_order,o.id)
     WHERE o.id=? AND o.covers_until=? AND ${GOES_ON} AND EXISTS (SELECT 1 FROM users u WHERE u.id=o.account) AND EXISTS (SELECT 1 FROM plan_message m WHERE m.key=? AND m.told_at<?) ON CONFLICT DO NOTHING`)
-    .bind(id,nextDay(dayOf(now),30),now,dayEnd(nextDay(last,OPEN)),o.id,until,key,limit).run();
+    .bind(id,nextDay(dayOf(now),30),now,dayEnd(nextDay(last,OPEN)),o.id,o.covers_until,key,limit).run();
   if(meta.changes)await take(billing,{...o,id,first_order:o.root},1,now);
 }
 /** The id of the year behind this one is made of it. So a database that was put back from before the charge asks Stripe's module for the same row, and finds it charged. */
@@ -92,21 +99,25 @@ const take=(billing:Billing,o:Pick<Order,'id'|'first_order'|'price'|'language'>,
   charge(billing,{row:o.id,order:o.first_order!,attempt,amount:o.price,currency:CURRENCY,description:MESSAGES[o.language].product.annual},now);
 
 /** A year that was asked for and isn't paid: what its charge came to, as the module has it. */
-async function goOn(env:Env,billing:Billing|null,n:Next,now:number):Promise<void>{
+function goOn(env:Env,billing:Billing|null,n:Next,said:Map<string,Said>,now:number):Work{
   const d=db(env),late=now>=n.old_until,last=dayOf(n.old_until-1);
   /** Nothing was taken, and nothing will be. The payment that comes all the same finds the row ended. */
   const end=async(why:Why)=>{await d.batch([d.prepare('UPDATE plan_order SET ended_at=?,ended_why=?,open_until=MIN(open_until,?) WHERE id=? AND paid_at IS NULL AND ended_at IS NULL').bind(now,why,now,n.id),
     over(env,n.first_order!,why,now,'EXISTS (SELECT 1 FROM plan_order y WHERE y.id=? AND y.paid_at IS NULL AND y.ended_at IS NOT NULL)',n.id)]);};
-  if(n.state==='paid')return acceptYear(env,n,now);
-  if(n.state==='asking'||n.state==='unknown'||n.state==='pending'){if(now>=Math.max(n.open_until!,n.old_until))await end('no answer');return;}
+  if(n.state==='paid')return ()=>acceptYear(env,n,now);
+  if(n.state==='asking'||n.state==='unknown'||n.state==='pending')return now>=Math.max(n.open_until!,n.old_until)?()=>end('no answer'):null;
   // Known by now: nothing was taken. So the old year ends on its own day.
-  if(n.state!==null&&n.open_until!>now)await d.prepare('UPDATE plan_order SET open_until=? WHERE id=? AND paid_at IS NULL AND EXISTS (SELECT 1 FROM billing_item i WHERE i.id=plan_order.id AND i.state=? AND i.attempt=?)').bind(now,n.id,n.state,n.attempt).run();
-  if(n.state==='failed'&&n.attempt===1&&!n.halted)await message(env,`${n.id}:declined:again`,n.account,MESSAGES[n.language].renewal.declined(dollars(n.price),nextDay(dayOf(n.tried_at!)),last),now).run();
-  if(n.halted||late||n.state==='failed'&&n.attempt!>1)return end(n.halted?'cancelled':n.state==='failed'?'declined':'not charged');
-  const attempt=n.state==='failed'?2:n.attempt??1;
-  if(!billing||n.state==='failed'&&now<morning(nextDay(dayOf(n.tried_at!)))||n.state==='unsent'&&now<n.tried_at!+HOUR)return;
-  if(n.state!==null)await d.prepare('UPDATE plan_order SET open_until=? WHERE id=? AND paid_at IS NULL AND ended_at IS NULL').bind(dayEnd(nextDay(last,OPEN)),n.id).run();
-  if(await take(billing,n,attempt,now)===null)await end('no card');
+  const known=n.state!==null&&n.open_until!>now&&d.prepare('UPDATE plan_order SET open_until=? WHERE id=? AND paid_at IS NULL AND EXISTS (SELECT 1 FROM billing_item i WHERE i.id=plan_order.id AND i.state=? AND i.attempt=?)').bind(now,n.id,n.state,n.attempt);
+  const tell=n.state==='failed'&&n.attempt===1&&!n.halted&&!said.has(declinedKey(n))&&message(env,declinedKey(n),n.account,MESSAGES[n.language].renewal.declined(dollars(n.price),nextDay(dayOf(n.tried_at!)),last),now);
+  const finished=n.halted||late||n.state==='failed'&&n.attempt!>1,wait=!billing||n.state==='failed'&&now<morning(nextDay(dayOf(n.tried_at!)))||n.state==='unsent'&&now<n.tried_at!+HOUR,first=[known,tell].filter(q=>q!==false);
+  if(!finished&&wait)return first.length?()=>d.batch(first):null;
+  return async()=>{
+    if(first.length)await d.batch(first);
+    if(finished)return end(n.halted?'cancelled':n.state==='failed'?'declined':'not charged');
+    const attempt=n.state==='failed'?2:n.attempt??1;
+    if(n.state!==null)await d.prepare('UPDATE plan_order SET open_until=? WHERE id=? AND paid_at IS NULL AND ended_at IS NULL').bind(dayEnd(nextDay(last,OPEN)),n.id).run();
+    if(await take(billing!,n,attempt,now)===null)await end('no card');
+  };
 }
 /**
  * The charge went through. It covers from the end of the year before, or it is refused, by the one statement that takes it, and goes back whole (payBack in plans.ts): he cancelled
@@ -127,7 +138,7 @@ async function remind(env:Env,o:Year,key:string,day:string,last:string,now:numbe
   await message(env,key,o.account,copy.reminder(dollars(o.price),day,last,until),now).run();
   if(!mailOn())return;
   const mine=await d.prepare(`UPDATE plan_message SET tries=tries+1,tried_at=?1 WHERE key=?2 AND told_at IS NULL AND mail IS NULL AND (tried_at IS NULL OR tried_at<=?1-?3) AND EXISTS (SELECT 1 FROM plan_order o JOIN plan_order r ON r.id=COALESCE(o.first_order,o.id) WHERE o.id=?4 AND o.covers_until=?5 AND ${GOES_ON}) RETURNING tries,words`)
-    .bind(now,key,6*HOUR,o.id,o.covers_until).first<{tries:number;words:string}>();
+    .bind(now,key,AGAIN,o.id,o.covers_until).first<{tries:number;words:string}>();
   if(!mine)return;
   const link=await cancelLink(env,o.root,o.language,o.covers_until!);
   if((await letter(env,key,mine.tries,{owner:o.account,subject:copy.subject,body:`${mine.words}\n\n${copy.stop}\n${link}`})).status==='accepted')await d.prepare('UPDATE plan_message SET told_at=? WHERE key=?').bind(now,key).run();

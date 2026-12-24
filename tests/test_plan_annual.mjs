@@ -112,9 +112,9 @@ test('4. a database put back from before the charge: the same year is made again
   await s.tick(CHARGE + 15 * MINUTE); assert.equal(charges(s).length, 1); assert.equal(years(s)[0].id, year.id); assert.equal(await last(s), '2029-04-05'); assert.deepEqual(s.back(), []);
 });
 
-test('4. six plans due in the same quarter hour: each is reminded and charged once, and no run asks the database too often', async t => {
-  const who = ['ann', 'pat', 'kim', 'lee', 'joe', 'sue'], s = await world(t, {who, sale: {...YEARLY, seats: 9, tell_at: 9}}); for (const one of who) s.phone(one); s.runs.length = 0; await through(s, CHARGE);
-  assert.equal(reminders(s).length, 6); assert.equal(charges(s).length, 6); for (const one of who) assert.equal(await last(s, one), '2029-04-05'); const most = Math.max(...s.runs.map(r => r.queries)); t.diagnostic(`${most} database calls at most`); assert.ok(most <= 45);
+test('4. forty plans due in the same quarter hour: each is reminded and charged once, and no run asks the database too often', async t => {
+  const who = Array.from({length: 40}, (_, i) => 'made-up-' + i), s = await world(t, {who, sale: {...YEARLY, seats: 50, tell_at: 50}}); for (const one of who) s.phone(one); s.runs.length = 0; await s.tick(REMIND); assert.equal(reminders(s).length, 40); await s.tick(CHARGE); await s.tick(CHARGE + 15 * MINUTE);
+  assert.equal(charges(s).length, 40); for (const one of who) assert.equal(await last(s, one), '2029-04-05'); const most = Math.max(...s.runs.map(r => r.queries)); t.diagnostic(`${most} database calls at most`); assert.ok(most <= 45);
 });
 
 test('4. the event of a charge: lost, late, three times, and for an earlier try', async t => {
