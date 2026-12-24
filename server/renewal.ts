@@ -208,10 +208,10 @@ function goOn(run:Run,n:Next):Work{
   const known=n.open_until!>now&&(n.state===null?ready!=='now'&&d.prepare('UPDATE plan_order SET open_until=?1 WHERE id=?2 AND paid_at IS NULL AND asked_at IS ?3 AND NOT EXISTS (SELECT 1 FROM billing_item i WHERE i.id=plan_order.id)').bind(now,n.id,n.asked_at):d.prepare('UPDATE plan_order SET open_until=? WHERE id=? AND paid_at IS NULL AND EXISTS (SELECT 1 FROM billing_item i WHERE i.id=plan_order.id AND i.state=? AND i.attempt=?) AND asked_at IS ?').bind(now,n.id,n.state,n.attempt,n.asked_at));
   // It names the day of the second try. While it hasn't gone out, a day that has moved is put right in it; after that the reminder says that its day replaces the earlier one.
   const news=again===null||finished?'':MESSAGES[n.language].renewal.declined(dollars(n.price),again,last),sent=said.get(declinedKey(n));
-  // Both only while the last day, and the message, are still what this run read.
+  // Both only while the last day, and the message, are still what this run read. One that a run is just sending (sendMessages) stays as it is: if it isn't taken, it is put right before the next try.
   const same='EXISTS (SELECT 1 FROM plan_order p WHERE p.id=?5 AND p.covers_until=?6)',tell=news!==''&&(!sent
     ?d.prepare(`INSERT OR IGNORE INTO plan_message(key,account,words,at) SELECT ?1,?2,?3,?4 WHERE EXISTS (SELECT 1 FROM users WHERE id=?2) AND ${same}`).bind(declinedKey(n),n.account,news,now,n.prior,n.old_until)
-    :sent.told_at===null&&sent.mail===null&&sent.words!==news&&d.prepare(`UPDATE plan_message SET words=?3 WHERE key=?1 AND account=?2 AND words=?4 AND told_at IS NULL AND mail IS NULL AND ${same}`).bind(declinedKey(n),n.account,news,sent.words,n.prior,n.old_until));
+    :sent.told_at===null&&sent.mail===null&&sent.words!==news&&d.prepare(`UPDATE plan_message SET words=?3 WHERE key=?1 AND account=?2 AND words=?4 AND told_at IS NULL AND mail IS NULL AND (tried_at IS NULL OR tried_at<=?7) AND ${same}`).bind(declinedKey(n),n.account,news,sent.words,n.prior,n.old_until,now-HOUR/2));
   const wait=!billing||again!==null&&now<morning(again)||n.state==='unsent'&&now<n.tried_at!+HOUR,waits=waitsFor(env,n,n.old_until),first=[known,tell].filter(q=>q!==false);
   if(ready!=='now')return first.length||ready?async()=>{if(first.length)await d.batch(first);await ready?.();}:null;
   if(!finished&&!wait&&waits&&waits!=='price'&&!said.has(waits.key))first.push(forGraham(env,waits.key,waits.words,now));

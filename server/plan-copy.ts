@@ -11,13 +11,13 @@ const words=(locale:string)=>({long:(day:string)=>new Intl.DateTimeFormat(locale
 const EN=words('en-US').long,ES=words('es-US').long;
 
 /** He stops the renewal while the payment for his next year is with Stripe: we can't call it back, only send it back. */
-const PAYING={en:'A payment for the next year is already with Stripe. It can still go through. If it does, we send all of it back to your card at once.',
-  es:'Un pago del próximo año ya está en Stripe. Todavía puede hacerse. Si se hace, te lo devolvemos completo a tu tarjeta enseguida.'};/** On the page with the button, while such a payment is open: it can go through while he reads, and then it came before his cancel. What counts is when we have the cancel (cancelRenewal), not when he pressed. */
-const WHILE={en:'A payment for the next year is already with Stripe. It can still go through. If that happens after your cancellation reaches us, we send all of it back to your card at once.',
-  es:'Un pago del próximo año ya está en Stripe. Todavía puede hacerse. Si se hace después de que nos llegue tu cancelación, te lo devolvemos completo a tu tarjeta enseguida.'};
+const PAYING={en:'A payment for the next year is already with Stripe. It can still go through. If it does, we send all of it back to your card.',
+  es:'Un pago del próximo año ya está en Stripe. Todavía puede hacerse. Si se hace, te lo devolvemos completo a tu tarjeta.'};/** On the page with the button, while such a payment is open: it can go through while he reads, and then it came before his cancel. What counts is when we have the cancel (cancelRenewal), not when he pressed. */
+const WHILE={en:'A payment for the next year is already with Stripe. It can still go through. If that happens after your cancellation reaches us, we send all of it back to your card.',
+  es:'Un pago del próximo año ya está en Stripe. Todavía puede hacerse. Si se hace después de que nos llegue tu cancelación, te lo devolvemos completo a tu tarjeta.'};
 /** On the same page otherwise: a charge can begin while he reads it. */
-const BEFORE={en:'After this we start no more charges. If one is already on its way when your cancellation reaches us, it can still go through. Then we send all of it back to your card at once.',
-  es:'Después de esto no iniciamos más cobros. Si uno ya está en camino cuando nos llega tu cancelación, todavía puede hacerse. Entonces te lo devolvemos completo a tu tarjeta enseguida.'};
+const BEFORE={en:'After this we start no more charges. If one is already on its way when your cancellation reaches us, it can still go through. Then we send all of it back to your card.',
+  es:'Después de esto no iniciamos más cobros. Si uno ya está en camino cuando nos llega tu cancelación, todavía puede hacerse. Entonces te lo devolvemos completo a tu tarjeta.'};
 const en={
   product:{founding:'SkipperCast founding membership',annual:'SkipperCast annual plan',pass:'SkipperCast pass'},
   late:(price:string)=>`We couldn't give you a place: your payment came after it had been given back. You are not a member, and your full ${price} is on its way back to your card. It can take 5 to 10 days.`,

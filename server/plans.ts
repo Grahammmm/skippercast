@@ -383,13 +383,14 @@ const TRIES=48;
 /** Push and email, or a text in texting hours for someone who has nothing else. Tried every half hour until one way took it. The page of his plan shows it all the same. */
 // As long as nobody can tell Graham anything his messages wait outside this list, or 25 of them would hold up everybody else's.
 async function sendMessages(env:Env,account:string|null,now:number,room:Room):Promise<void>{
-  const d=db(env),{results}=await d.prepare("SELECT key,account,words,at FROM plan_message WHERE told_at IS NULL AND key NOT LIKE '%:reminder:%' AND tries<? AND (tried_at IS NULL OR tried_at<=?) AND (? IS NULL OR account IS NULL OR account=?) AND (account IS NOT NULL OR ?) ORDER BY at,rowid LIMIT 25")
-    .bind(TRIES,now-HALF_HOUR,account,account,plugs.tellGraham?1:0).all<{key:string;account:string|null;words:string;at:number}>();
-  for(const {key,account:to,words,at} of results){
+  const d=db(env),{results}=await d.prepare("SELECT key,account,at FROM plan_message WHERE told_at IS NULL AND key NOT LIKE '%:reminder:%' AND tries<? AND (tried_at IS NULL OR tried_at<=?) AND (? IS NULL OR account IS NULL OR account=?) AND (account IS NOT NULL OR ?) ORDER BY at,rowid LIMIT 25")
+    .bind(TRIES,now-HALF_HOUR,account,account,plugs.tellGraham?1:0).all<{key:string;account:string|null;at:number}>();
+  for(const {key,account:to,at} of results){
     if(!room())return;
-    // Whoever makes this change sends it.
-    const mine=await d.prepare('UPDATE plan_message SET tries=tries+1,tried_at=? WHERE key=? AND told_at IS NULL AND (tried_at IS NULL OR tried_at<=?) RETURNING tries,mail').bind(now,key,now-HALF_HOUR).first<{tries:number;mail:string|null}>();
+    // Whoever makes this change sends it, with the words as they are now: a day in them may have moved since the list was read (`tell` in renewal.ts).
+    const mine=await d.prepare('UPDATE plan_message SET tries=tries+1,tried_at=? WHERE key=? AND told_at IS NULL AND (tried_at IS NULL OR tried_at<=?) RETURNING tries,mail,words').bind(now,key,now-HALF_HOUR).first<{tries:number;mail:string|null;words:string}>();
     if(!mine)continue;
+    const {words}=mine;
     let told=false;
     try{told=to===null?await tell(env,{at,words}):await write(env,to,key,words,now,mine);}catch{logged('plan_message_failed');}
     if(told)await d.prepare('UPDATE plan_message SET told_at=? WHERE key=?').bind(now,key).run();
