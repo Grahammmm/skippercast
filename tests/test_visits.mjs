@@ -177,6 +177,21 @@ test('4d. Whoever opts out while an answer is on its way keeps no mark, whatever
   s.env.TRIP_OFFER = ''; const c = s.browser(); c.store.set(VISIT_KEY, 'f1'); c.use(); optOut('POST'); sayWay('boat'); await settled(); assert.equal(c.store.size, 0);
 });
 
+test('4e. A lost answer leaves no mark after an opt-out, and no way is counted before its visit is.', async t => {
+  const s = await world(t), lose = () => { const go = globalThis.fetch; globalThis.fetch = async (path, init = {}) => { const r = await go(path, init); if (init.method !== 'POST') return r; globalThis.navigator.globalPrivacyControl = true; throw TypeError('Failed to fetch'); }; };
+  const a = s.browser(); a.use('https://skippercast.com/?s=f1'); lose(); await arrive('home'); await settled(); assert.equal(a.store.size, 0);
+  const b = s.browser(); b.store.set(VISIT_KEY, 'f1'); b.use(); lose(); sayWay('boat'); await settled(); assert.equal(b.store.size, 0);
+  // The visit's answer is slow, and he says how he goes before it comes: refused in the end, or counted.
+  for (const refused of [true, false]) {
+    const before = [s.visits(), s.ways().length], c = s.browser(); c.use('https://skippercast.com/?s=f2'); const go = globalThis.fetch, sale = s.env.TRIP_OFFER; let free;
+    globalThis.fetch = async (path, init = {}) => { if (init.method === 'POST' && !free) await new Promise(done => { free = done; }); return go(path, init); };
+    const coming = arrive('home'); await settled(); assert.equal(c.store.get(VISIT_KEY), 'f2 sent'); sayWay('kayak'); await settled();
+    if (refused) s.env.TRIP_OFFER = ''; free(); await coming; await settled(); s.env.TRIP_OFFER = sale;
+    assert.deepEqual([s.visits() - before[0], s.ways().length - before[1], c.store.get(VISIT_KEY)], refused ? [0, 0, undefined] : [1, 0, 'f2']);
+    if (!refused) { sayWay('kayak'); await settled(); assert.deepEqual([s.ways().at(-1), c.store.get(VISIT_KEY)], ['2027-03-01 f2 kayak 1', 'f2 way']); }
+  }
+});
+
 // ---- who counts, and when ------------------------------------------------------------------------------------------------
 
 test('Without the setting nothing runs: no mark on a page, no row, the consent page as it was, no code on the order.', async t => {
