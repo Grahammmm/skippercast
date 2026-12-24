@@ -34,9 +34,12 @@ const ROWS = rulesTable as Row[];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 interface Also {applies: (keys: readonly string[], rows: readonly Row[]) => boolean; text: string; url: string; source: string; checked: string}
 const BOOKLET = {url: 'https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985', source: 'CDFW 2026 Ocean Sport Fishing Regulations', checked: '2026-12-23'};
+const groundfish = (keys: readonly string[]): boolean => keys.some(k => k === 'rockfish' || k === 'lingcod');
 /** Rules no row of the table carries, because they hold for a place or a method and not for a fish and a season. */
 const PLACE_RULES: readonly Also[] = [
-  {...BOOKLET, applies: keys => keys.some(k => k === 'rockfish' || k === 'lingcod'), text: 'Eight Groundfish Exclusion Areas off Southern California are closed to rockfish and lingcod all year (14 CCR 27.50).'},
+  {...BOOKLET, applies: groundfish, text: 'Eight Groundfish Exclusion Areas off Southern California are closed to rockfish and lingcod all year (14 CCR 27.50).'},
+  {applies: groundfish, text: 'Cordell Bank, in the San Francisco area, is closed to all groundfish fishing, rockfish and lingcod included.',
+    url: 'https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary', source: 'CDFW groundfish summary', checked: '2026-12-23'},
   {applies: keys => keys.includes('salmon'), text: 'Some river mouths are closed to salmon: the Smith River mouth and the Klamath River mouth all year, with a larger Klamath closure in August, and the Eel River mouth in August and September (14 CCR 27.75).',
     url: 'https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=242581&inline', source: 'CDFW 2026 Ocean Salmon Sport Regulations', checked: '2026-12-23'},
   {...BOOKLET, applies: (_, rows) => rows.some(r => /spear/i.test(r.gear_notes ?? '')), text: 'No one may have or use a spear within 100 yards of the mouth of any stream in ocean waters north of Ventura County (14 CCR 28.90).'},

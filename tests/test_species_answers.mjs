@@ -113,6 +113,7 @@ test('rules that hold for a place, a method or their own dates are listed on the
   assert.deepEqual(shown(/From Jan 1, 2027 to Dec 31, 2028: beyond 3 nautical miles from shore north of 40° 10&#39; N the limit is 2 vermilion\/sunset a day\. <a href="https:\/\/www\.govinfo\.gov\//), ['rockfish']);
   assert.match(answerPage('rockfish', globalThis.REGIONS).content, /vermilion\/sunset 4 \(Northern GMA\)/, 'the state limit it differs from');
   assert.deepEqual(shown(/Eight Groundfish Exclusion Areas/), ['lingcod', 'rockfish']);
+  assert.deepEqual(shown(/Cordell Bank, .* closed to all groundfish fishing/), ['lingcod', 'rockfish']);
   assert.deepEqual(shown(/Smith River mouth/), ['chinook-salmon']);
   assert.deepEqual(shown(/spear within 100 yards/), ['california-halibut', 'white-seabass', 'lingcod', 'rockfish', 'calico-bass', 'yellowtail']);
 });
