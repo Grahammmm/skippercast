@@ -302,7 +302,21 @@ test('Dive comfort does not rise when only the check of a named notice lapses', 
       'all checked': [answer([])], 'the notice checked': [answer([advisory])], 'no notice, an old check': [answer([], old)], 'no notice, not checked': [answer([], null)], 'the notice on another day': [answer([later], null)], 'the notice over before the trip': [answer([over], null)],
       'offline': [answer([advisory], null), {offline: true}], 'offline, no notice': [answer([]), {offline: true}], 'the trip and the notice over': [answer([{...advisory, until: start + 3 * 3600}], null), {at: start + 3 * 3600}], 'no wind': [windless(answer([advisory], null))], 'an old forecast': [{...answer([advisory], null), saved: now - 19 * 3600}],
     };
-    for (const [why, [pack, more]] of Object.entries(same)) assert.deepEqual(plain(show(pack, more)), plain(was(pack, more)), `${id}, ${why}`);
+    for (const [why, [pack, more]] of Object.entries(same)) {
+      const expected = plain(was(pack, more));
+      if (more?.offline || why === 'an old forecast') {
+        // A saved dive keeps the three hours of rain in this fixture. An old forecast must not supply them.
+        const rain = more?.offline ? 'Port rain model · 0 in across 3 of 72 hours before departure. Check for recent runoff.'
+          : 'No pre-trip rain history here. Check for recent runoff.';
+        const date = more?.offline ? 'Saved forecast · Dec 23 · 6:59 am PT. ' : '';
+        const note = '<p class="caption">' + date + rain + '</p>';
+        const beforeExit = '\n      <p class="caption">Check surge and the exit in person.';
+        assert.ok(expected.page.includes(beforeExit));
+        expected.page = expected.page.replace(beforeExit, note + '\n    ' + beforeExit);
+        expected.picture.notes.push({text: rain});
+      }
+      assert.deepEqual(plain(show(pack, more)), expected, `${id}, ${why}`);
+    }
     assert.deepEqual([same['no notice, an old check'], same['no notice, not checked'], same['no wind'], same.offline, [answer([advisory], null), {at: start + 3 * 3600}]].map(args => show(...args).r.comfortScore), [3, 3, null, null, null]);
     // A trip that has begun is still that trip.
     assert.equal(show(answer([advisory], null), {at: start + 3600}).r.comfortScore, 1);

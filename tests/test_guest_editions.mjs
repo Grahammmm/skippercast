@@ -1979,9 +1979,55 @@ test('a dive picture gives its own wind, gusts and seas, and keeps the rain befo
   useSpanish(undefined);
   // Only part of the 72 hours is known, so a dry part does not clear the rest.
   assert.match(texts({alert: false, before: 0, now: start - 20 * 3600}).at(-1), /^Port rain model · 0 in across 20 of 72 hours before departure\. Check for recent runoff\.$/);
-  // An offline copy keeps its warning and claims no rain history.
-  assert.deepEqual(texts({offline: true, before: 1}), ['Coastal Flood Advisory · no dive recommendation.', 'Wind up to 25.7 kt · gusts of 37.5 kt', 'Offshore seas up to 13.4 ft', 'Offline snapshot. Recheck the forecast and all marine alerts.']);
+  // An offline copy keeps its warning and the rain before the trip. The picture says that its forecast is saved.
+  const saved = {alert: true, offline: true}, held = ['Coastal Flood Advisory · no dive recommendation.', 'Wind up to 25.7 kt · gusts of 37.5 kt', 'Offshore seas up to 13.4 ft', 'Offline snapshot. Recheck the forecast and all marine alerts.'];
+  assert.deepEqual(texts({...saved, before: 1}), [...held, 'Port rain model · 2.83 in across 72 of 72 hours before departure. Rain runoff can cloud shallow water.']);
+  assert.match(read({...saved, before: 1}).flags, /^Saved forecast/);
+  assert.deepEqual(texts({...saved, before: 0}), held);
+  assert.deepEqual(texts(saved), [...held, 'No pre-trip rain history here. Check for recent runoff.']);
   for (const mode of ['Shore', 'Charter', 'Boat']) assert.ok(!read({mode, before: 1}).notes, mode);
+});
+
+// J306: the card of a saved dive trip left out the rain before it, so a wet week looked like a dry one.
+test('a saved dive trip keeps the rain before it, with its date, and calls missing or old rain unknown', async t => {
+  const {card, rate} = await load('conditions'), {assess, windowStart} = await load('day'), {useSpanish} = await load('ui');
+  const [places, guide] = await Promise.all(['places', 'guide'].map(data)), place = places.ports.find(p => p.id === 'morro-bay'), area = places.areas.find(a => a.region === place.region);
+  const start = windowStart('2026-12-27', 10), saved = windowStart('2026-12-23', 5), NONE = 'No pre-trip rain history here. Check for recent runoff.';
+  t.after(() => useSpanish(undefined));
+  const read = ({mm = 13.462 / 72, hours = 72, windAt = saved, now = saved + 600, offline = true, mode = 'Spearfishing', pack: change = {}, coast} = {}) => {
+    const times = Array.from({length: 120}, (_, i) => saved + i * 3600), rows = times.filter(t => t >= start - hours * 3600).map(t => [t, 12, 14, t < start ? mm : 0]);
+    const point = {windAt, seaAt: saved, second: {windAt: saved, seaAt: saved, missing: [], coast: []}, hours: times.map(t => [t, 12, 14, 90, 2, 10, 2, 9, 9000]), coast: coast === undefined ? rows : coast};
+    const pack = change && {id: place.region, saved, buoys: [], points: {[place.point]: point}, zones: area.zones.map(zone => ({zone, checked: saved, events: []})), shore: [], ...change};
+    const ctx = {places, place, area, guide, pack, mode, now, offline}, state = assess(ctx, start, 3), style = rate(ctx, state, 3);
+    return {style, text: String(card({...ctx, r: {...state, style}})).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')};
+  };
+  const online = read({offline: false}), offline = read();
+  assert.match(online.text, /Rain runoff can cloud shallow water\. Unknown/);
+  assert.match(online.text, / Port rain model · 0\.53 in across 72 of 72 hours before departure\. /);
+  assert.doesNotMatch(online.text, /Saved forecast/);
+  assert.match(offline.text, /Rain runoff can cloud shallow water\. Unknown/);
+  assert.match(offline.text, /Saved forecast · Dec 23 · 5:00 am PT\. Port rain model · 0\.53 in across 72 of 72 hours before departure\./);
+  assert.doesNotMatch(offline.text, /Wind may disturb/);
+  // Nothing is scored from it, and a saved copy still has no comfort number.
+  assert.equal(offline.style.comfortScore, null);
+  for (const key of ['cost', 'gap', 'rainCost', 'rain']) assert.equal(offline.style[key], read({mm: 0}).style[key], key);
+  // Known dry hours, some hours, and none are three different answers.
+  assert.match(read({mm: 0}).text, /Saved forecast · .* PT\. Port rain model · 0 in across 72 of 72 hours before departure\. (?!Check for recent runoff)/);
+  assert.match(read({mm: 0, hours: 20}).text, /Port rain model · 0 in across 20 of 72 hours before departure\. Check for recent runoff\./);
+  const unknown = {'no rain rows': {coast: null}, 'bad rain': {mm: NaN}, 'a run after the save': {windAt: saved + 300}, 'a run in the future': {windAt: saved + 7200}, 'an old run': {windAt: saved - 19 * 3600},
+    'an old save': {now: saved + 19 * 3600}, 'another region': {pack: {id: 'elsewhere'}}, 'no pack': {pack: null}};
+  for (const [name, options] of Object.entries(unknown)) for (const offline of [true, false]) {
+    const {text} = read({...options, offline});
+    assert.ok(text.includes(NONE), name);
+    assert.doesNotMatch(text, /Port rain model|Rain runoff/, name);
+  }
+  // 18 hours is the limit of the saved copy, as before.
+  assert.match(read({now: saved + 18 * 3600}).text, /Port rain model · 0\.53/);
+  // A departure that has passed has no earlier rain to give, and other styles never had any.
+  assert.equal(read({now: start + 60}).style.lead, undefined);
+  for (const mode of ['Shore', 'Charter']) for (const pack of [{}, {id: 'elsewhere'}]) assert.equal(read({mode, pack}).style.lead, undefined, mode);
+  useSpanish(await load('spanish'));
+  assert.match(read().text, /Pronóstico guardado · .* PT\. Modelo de lluvia del puerto · 0\.53 in en 72 de las 72 horas/);
 });
 
 test('the score, its explanation and the map picker use the same forecast',async()=>{
