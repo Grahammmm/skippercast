@@ -31,7 +31,7 @@ import {answered,ownTrip,personAndOffer} from '../offer.ts';
 import {OFFER_COPY} from '../offer-copy.ts';
 import {buy,canBuy,lookAt,mailOn,mine,onSale,planWebhook,refundAll,settlePlans,stopService} from '../plans.ts';
 import type {Mine} from '../plans.ts';
-import {cancelRenewal,chargeDay,isPaying,linkOf,mailCancelLink,mayRenew,renewingOf} from '../renewal.ts';
+import {cancelRenewal,chargeDay,isPaying,isPayingFor,linkOf,mailCancelLink,mayRenew,renewingOf} from '../renewal.ts';
 import {PLAN_COPY,VERSION} from '../plan-copy.ts';
 import type {Deal,PlanCopy} from '../plan-copy.ts';
 import {askNews,SEAT} from '../port-news.ts';
@@ -153,10 +153,10 @@ planPages.post('/plan/seat',guarded(async c=>{
 
 // ---- his plan ------------------------------------------------------------------------------
 const long=(ms:number)=>dayOf(ms);
-function renewal(c:C,{covered,orders,endsOn,next}:Mine):Html|string{
+function renewal(c:C,{covered,orders,endsOn,next,paying}:Mine):Html|string{
   const {renewal:copy}=wordsOf(c),his=orders.find(o=>o.id===covered?.order);
   if(!his||his.plan!=='annual'||endsOn!==null)return '';
-  if(!covered!.renews)return html`<p>${copy.off}</p>`;
+  if(!covered!.renews)return html`<p>${copy.off(paying)}</p>`;
   return html`<p>${next?next.again?copy.triedAgain(next.again):copy.paying:copy.on(money(his.price,c),chargeDay(covered!.last))}</p><p><a class="button" href="/plan/cancel${query(c)}">${copy.cancel}</a></p>`;
 }
 function receipts(c:C,all:Mine):Html{
@@ -221,13 +221,13 @@ function lostForm(c:C,problem=''):Promise<Response>{
 planPages.get('/plan/cancel',guarded(async c=>{
   const who=await c.var.identify(),{renewal:copy}=wordsOf(c);if(!who)return lostForm(c);
   const order=await renewingOf(c.env,who.id);
-  return order?show(c,copy.cancelTitle,html`<p>${copy.cancelText(await isPaying(c.env,order.id,Date.now()))}</p>${button(c,'/plan/cancel')}<p><a href="/plan${query(c)}">${wordsOf(c).keep}</a></p>`):plain(c,copy.nothing,copy.nothingText,manage(c));
+  return order?show(c,copy.cancelTitle,html`<p>${copy.cancelText(await isPaying(c.env,order.id,Date.now()))}</p>${button(c,'/plan/cancel')}<p><a href="/plan${query(c)}">${wordsOf(c).keep}</a></p>`):plain(c,copy.nothing,copy.nothingText(await isPayingFor(c.env,who.id,Date.now())),manage(c));
 }));
 planPages.post('/plan/cancel',guarded(async c=>{
   if(!fromThisSite(c.req.raw,c.var.extraOrigins))return refused(c);
   const owner=await account(c);if(typeof owner!=='string')return owner;
   const {renewal:copy}=wordsOf(c),order=await renewingOf(c.env,owner);
-  return order?cancelled(c,order):plain(c,copy.nothing,copy.nothingText,manage(c));
+  return order?cancelled(c,order):plain(c,copy.nothing,copy.nothingText(await isPayingFor(c.env,owner,Date.now())),manage(c));
 }));
 planPages.post('/plan/cancel/link',guarded(async c=>{
   if(!fromThisSite(c.req.raw,c.var.extraOrigins))return refused(c);
@@ -244,13 +244,13 @@ planPages.post('/plan/cancel/link',guarded(async c=>{
 planPages.get('/plan/cancel/:token',guarded(async c=>{
   const {renewal:copy}=wordsOf(c),token=c.req.param('token')!,link=await linkOf(c.env,token,Date.now());
   if(!link)return plain(c,copy.dead,copy.deadText,html`<p><a href="/plan/cancel${query(c)}">${copy.lost}</a></p>`,404);
-  return link.renews?show(c,copy.cancelTitle,html`<p>${copy.cancelText(await isPaying(c.env,link.id,Date.now()))}</p>${button(c,'/plan/cancel/'+token)}`):plain(c,copy.nothing,copy.nothingText);
+  return link.renews?show(c,copy.cancelTitle,html`<p>${copy.cancelText(await isPaying(c.env,link.id,Date.now()))}</p>${button(c,'/plan/cancel/'+token)}`):plain(c,copy.nothing,copy.nothingText(await isPayingFor(c.env,link.account,Date.now())));
 }));
 planPages.post('/plan/cancel/:token',guarded(async c=>{
   if(!fromThisSite(c.req.raw,c.var.extraOrigins))return refused(c);
   const {renewal:copy}=wordsOf(c),link=await linkOf(c.env,c.req.param('token')!,Date.now());
   if(!link)return plain(c,copy.dead,copy.deadText,html`<p><a href="/plan/cancel${query(c)}">${copy.lost}</a></p>`,404);
-  return link.renews?cancelled(c,link):plain(c,copy.nothing,copy.nothingText);
+  return link.renews?cancelled(c,link):plain(c,copy.nothing,copy.nothingText(await isPayingFor(c.env,link.account,Date.now())));
 }));
 /** A plan is offered for a trip of his, and only once nothing covers him. */
 planPages.get('/plan/again',guarded(async c=>{

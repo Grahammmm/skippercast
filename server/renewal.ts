@@ -261,8 +261,10 @@ const GRAHAM:Partial<Record<Why,(price:string)=>string>>={
   'not charged':price=>`A yearly plan ended without a charge of ${price}: it could not be asked for in time. Look at why.`,
 };
 /** SQL: a payment for a later year of the order `o` is with the module or on its way there, and may still go through. One that went through already is his: acceptYear is about to write it down. */
-const PAYING=(o:string,now:number)=>`EXISTS (SELECT 1 FROM plan_order n LEFT JOIN billing_item i ON i.id=n.id WHERE n.first_order=${o}.id AND n.paid_at IS NULL AND (i.state IN ('asking','unknown','pending') OR n.ended_at IS NULL AND n.asked_at>${now-RUN_ENDS} AND (i.id IS NULL OR i.state<>'paid' AND i.tried_at<n.asked_at)))`;
+export const PAYING=(o:string,now:number)=>`EXISTS (SELECT 1 FROM plan_order n LEFT JOIN billing_item i ON i.id=n.id WHERE n.first_order=${o}.id AND n.paid_at IS NULL AND (i.state IN ('asking','unknown','pending') OR n.ended_at IS NULL AND n.asked_at>${now-RUN_ENDS} AND (i.id IS NULL OR i.state<>'paid' AND i.tried_at<n.asked_at)))`;
 export const isPaying=async(env:Env,order:string,now:number):Promise<boolean>=>(await db(env).prepare(`SELECT ${PAYING('o',now)} AS x FROM plan_order o WHERE o.id=?`).bind(order).first<{x:number}>())?.x===1;
+/** The same for whatever plan the account has. */
+export const isPayingFor=async(env:Env,account:string,now:number):Promise<boolean>=>(await db(env).prepare(`SELECT EXISTS (SELECT 1 FROM plan_order o WHERE o.account=? AND ${PAYING('o',now)}) AS x`).bind(account).first<{x:number}>())?.x===1;
 /** One message when it is over, and one to Graham where he has to know. A refund, the end of the service and a closed account have messages of their own. */
 async function say(env:Env,account:string|null,now:number):Promise<void>{
   const {results}=await db(env).prepare(`SELECT o.*,${PAYING('o',now)} AS paying FROM plan_order o

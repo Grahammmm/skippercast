@@ -59,9 +59,30 @@ test('a run that is held up before it calls the module charges nothing when the 
 test('a request that the module had already stored goes out after the cancel: all of it goes back at once, it never covers, and he was told so', async t => {
   const s = await world(t); await through(s, CHARGE - MINUTE); s.bank.next('lost, no answer'); await s.tick(CHARGE); assert.equal(charges(s).length, 0); s.set(CHARGE + 20 * MINUTE); const page = await press(s);
   for (const words of [page.text, s.notes('ann').at(-1).words]) { assert.match(words, /payment for the next year is already with Stripe\. It can still go through\. If it does, we send all of it back to your card\./); assert.doesNotMatch(words, /Nothing more is charged/); }
+  // Every page that he can open until then says it too, and before his account closes he reads it.
+  const letter = /\/plan\/cancel\/[0-9a-f]{64}/.exec(s.mail.find(m => /Your plan renews/.test(m.body)).body)[0], paths = ['/plan', '/plan/cancel', letter], STILL = {en: /renews?\. A payment for the next year is already with Stripe\. It can still go through/, es: /renueva\. Un pago del próximo año ya está en Stripe\. Todavía puede hacerse/}, SURE = {en: /Nothing more is charged/, es: /No se cobra nada más/};
+  for (const path of paths) for (const lang of ['en', 'es']) { const {text} = await s.call('ann', 'GET', `${path}?lang=${lang}`); assert.match(text, STILL[lang], path); assert.doesNotMatch(text, SURE[lang], path); }
+  for (const text of [(await press(s)).text, (await s.call(null, 'POST', letter + '?lang=en', new URLSearchParams({}))).text]) { assert.match(text, STILL.en); assert.doesNotMatch(text, SURE.en); }
+  const {closing} = (await s.call('ann', 'DELETE', '/api/privacy', {})).json; assert.match(closing.en, /already with Stripe\. It can still go through\. If it does, we send all of it back to your card\.$/); assert.match(closing.es, /ya está en Stripe/);
   // Neither his pages nor we send it again: only the module's own look does.
   await s.call('ann', 'GET', `/plan/done?order=${root(s).id}`); await s.tick(CHARGE + 45 * MINUTE); assert.equal(charges(s).length, 0);
   await s.tick(CHARGE + HOUR); assert.equal(charges(s).length, 1); assert.deepEqual(s.back(), [PRICE]); assert.equal(await last(s), '2028-04-05'); assert.match(s.notes('ann').at(-1).words, /We send your \$88\.50 back in full/); await through(s, END); assert.equal((await cover(s)).ended.at, END); assert.deepEqual(s.back(), [PRICE]);
+});
+test('a bank has the money of the new year before he was told of it: nothing says that he is covered by it, and he hears it if we win', async t => {
+  const RENEWED = /Your plan was renewed/, year = s => s.bank.get(charges(s)[0].id), wins = async (s, said) => { const d = s.bank.get(said.data.object.id); d.status = 'won'; await s.hook(s.bank.event('charge.dispute.closed', d)); };
+  await t.test('the run stopped before it wrote the message', async t => {
+    const s = await world(t); await through(s, CHARGE - MINUTE); s.set(CHARGE); let left = true; const free = s.heldAfter(/^UPDATE plan_order AS o SET paid_at/, () => { left = false; }); await settlePlans(s.env, s.now, null, () => left); assert.ok(free()); assert.ok(years(s)[0].paid_at); assert.ok(!s.notes('ann').some(n => RENEWED.test(n.words)));
+    s.set(CHARGE + 10 * MINUTE); const said = s.bank.dispute(year(s), 'needs_response'); await s.hook(said); await s.tick(CHARGE + HOUR); assert.ok(!s.notes('ann').some(n => RENEWED.test(n.words))); assert.ok(!s.mail.some(m => RENEWED.test(m.body))); assert.equal(await last(s), '2028-04-05');
+    await wins(s, said); await s.tick(CHARGE + 2 * HOUR); assert.equal(s.mail.filter(m => RENEWED.test(m.body)).length, 1); assert.equal(await last(s), '2029-04-05');
+  });
+  await t.test('it was written, and waited for his mail service', async t => {
+    const s = await world(t); await through(s, CHARGE - MINUTE); plugs.email = null; await s.tick(CHARGE); assert.ok(s.notes('ann').some(n => RENEWED.test(n.words))); s.set(CHARGE + 10 * MINUTE); const said = s.bank.dispute(year(s), 'needs_response'); await s.hook(said); plugs.email = s.sender;
+    await s.tick(CHARGE + HOUR); await s.tick(CHARGE + 2 * HOUR); assert.ok(!s.mail.some(m => RENEWED.test(m.body))); assert.ok(s.mail.some(m => /Your bank asked for a payment of your plan back/.test(m.body)), 'and it holds up no other'); await wins(s, said); await s.tick(CHARGE + 3 * HOUR); assert.equal(s.mail.filter(m => RENEWED.test(m.body)).length, 1);
+  });
+});
+test('the news that we try his card once more waited for his mail service, and he has cancelled since: it isn\'t sent', async t => {
+  const s = await world(t); await through(s, CHARGE - MINUTE); s.bank.next('declined'); plugs.email = null; await s.tick(CHARGE); assert.ok(s.notes('ann').some(n => /We try once more/.test(n.words))); await press(s); plugs.email = s.sender; await s.tick(CHARGE + HOUR); await s.tick(CHARGE + 2 * HOUR);
+  assert.ok(!s.mail.some(m => /We try once more/.test(m.body))); assert.ok(s.mail.some(m => /You cancelled the renewal\. Nothing more is charged/.test(m.body)));
 });
 test('a run has just gone to the module when he opens the cancel page: he reads before he confirms that a payment can still go through, and all of it goes back', async t => {
   const PAYING = /payment for the next year is already with Stripe\. It can still go through\. If it does, we send all of it back/, NOTHING = /Nothing more is charged|isn(&#39;|')t charged any more/;
