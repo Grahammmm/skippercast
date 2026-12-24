@@ -226,7 +226,7 @@ test('one charge that Stripe never answers for doesn\'t hold up another member\'
   await s.tick(CHARGE + HOUR); assert.equal(await last(s, other), '2029-04-05'); assert.equal(await last(s, stuck), '2028-04-05'); await through(s, GRACE); assert.equal((await cover(s, stuck)).ended.at, GRACE); assert.equal(await last(s, other), '2029-04-05'); s.deafTo.clear(); await s.tick(GRACE + HOUR); assert.deepEqual(s.back(), [PRICE]);
 });
 test('three charges that stay open for good keep the fourth member waiting for a day, not beyond his last one', async t => {
-  const who = ['ann', 'pat', 'kim', 'lee'], s = await world(t, {who, sale: {...YEARLY, seats: 9, tell_at: 9}}); await through(s, CHARGE - MINUTE); s.bank.next(...[1, 2, 3].map(() => 'slow, no answer')); await s.tick(CHARGE); assert.equal(charges(s).length, 0); assert.equal(years(s).length, 3, 'three at most at the same time');
+  const who = ['ann', 'pat', 'kim', 'lee'], s = await world(t, {who, sale: {...YEARLY, seats: 9, tell_at: 9}}); await through(s, CHARGE - MINUTE); s.bank.next(...[1, 2, 3].map(() => 'slow, no answer')); await s.tick(CHARGE); assert.equal(charges(s).length, 0); assert.equal(years(s).length, 3, 'three at most at the same time'); assert.equal(s.mail.filter(m => /On April 2, 2028, or in the days right after if something holds it up, we charge/.test(m.body)).length, 4);
   for (let i = 1; i <= 26; i++) await s.tick(CHARGE + i * HOUR); assert.equal(charges(s).length, 1); let paid = 0; for (const one of who) paid += Number(await last(s, one) === '2029-04-05'); assert.equal(paid, 1); assert.ok(s.now < END - DAY);
 });
 test('three runs that stop before they come to the module keep no place: those three and the others are charged', async t => {
