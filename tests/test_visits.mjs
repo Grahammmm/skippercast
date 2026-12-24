@@ -203,6 +203,7 @@ test('The server marks the home page and the ports we cover, and nothing else; t
   const s = await world(t); s.env.ASSETS = {fetch: async () => new Response('<!doctype html><html><head>\n    <meta charset="utf-8" />\n<title>x</title>', {headers: {'Content-Type': 'text/html', ETag: '"x"'}})};
   const marked = await s.call(null, 'GET', '/?s=f1'); assert.match(marked.text, /<meta charset="utf-8" \/><meta name="skippercast-visit" content="home">/); assert.equal(marked.headers.get('ETag'), null);
   s.env.VISIT_COUNT = ''; const plain = await s.call(null, 'GET', '/?s=f1'); assert.doesNotMatch(plain.text, /skippercast-visit/); s.env.VISIT_COUNT = 'true';
+  s.env.PUBLIC_PAGES_ENABLED = 'true'; const port = await s.call(null, 'GET', '/ports/morro-bay'); assert.equal(port.status, 200); assert.match(port.text, /<meta charset="utf-8"><meta name="skippercast-visit" content="port">/); assert.match(port.text, /<\/html>\s*$/);
   const offer = (await s.call(null, 'GET', '/offer?trip=x&s=f1')).text; assert.match(offer, /class="brand" href="\/\?s=f1&amp;from=offer"/); assert.match(offer, /class="button" href="\/\?s=f1&amp;from=offer#account"/); assert.doesNotMatch(offer, /<script/);
   assert.match((await s.call(null, 'GET', '/offer?trip=x&s=%22%3Ebad')).text, /href="\/\?s=other&amp;from=offer"/); assert.match((await s.call(null, 'GET', '/offer?trip=x')).text, /class="brand" href="\/"/);
   const b = s.browser(); await b.visit('https://skippercast.com/?s=f1&from=offer#account', {page: 'offer'}); assert.deepEqual(s.rows(), ['2027-03-01 f1 offer iphone 1']);
