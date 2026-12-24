@@ -8,11 +8,12 @@ import {join} from 'node:path';
 import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
 
 const ROOT = new URL('..', import.meta.url).pathname;
-/** The four answers that go by the daily check of the official pages. A changed page takes "open" away in the first three; the guest edition only warns. */
+/** The answers that go by the daily check of the official pages. A changed page takes "open" away in all but the last; the guest edition only warns. */
 const SHARED = {
   trip: 'server/alert-policy.ts tripRules: "unverified" for each fish that rests on the page, at the first trip check after the daily read.',
   map: 'web/regs.ts regulationState: "unknown" for each fish that rests on the page, once the app has the new daily read.',
   table: 'The advisor rules table (admin/rules.ts): a changed page puts every active rule of its jurisdiction into review, more than rest on the page and never fewer. A rule stays in review until the owner confirms it; the same change does not put it back.',
+  pages: 'server/advisor/pages/season-status.ts current: a dated reading that cites the page is not shown from the daily rules watch on, until every region has read the approved page again. Any reading also ends by itself after a limited number of days.',
   watch: 'The published rules watch: a warning on the guest rules card when a change has waited for more than 48 hours, a page could not be read for more than 72, or the reviewed period is over. It takes no word away.',
 };
 const own = (sign, why) => ({own: true, sign, why});
@@ -53,12 +54,12 @@ const PLACES = {
   'web/admin/api.ts': uses('table', 'season_open'),
   'web/admin/rules.tsx': uses('table', 'season_open'),
   'web/advisor/fishing-copy.ts': own('never means the season is open', 'Says that a score is no season; it names none as open.'),
-  // The public season pages, as they are on December 23. AGE-7408 changes them itself (pull request 4969).
-  'server/advisor/pages/season-status.ts': own('SEASONS.max_age_days', 'Dated readings of official pages in catalog/advisor/season-status.json, shown for a limited number of days. Until AGE-7408 joins them to the daily check, a changed page does not stop them.'),
-  'server/advisor/pages/species.ts': own('seasonStatus(', 'Its season card is season-status.ts; its rules card is the rules table.'),
+  // The public season pages.
+  'server/advisor/pages/season-status.ts': uses('pages', 'moved.has(samePage(url))'),
+  'server/advisor/pages/species.ts': uses('pages', 'await watchedChanges(db)'),
   'server/advisor/pages/index-pages.ts': own('IN_SEASON_PATH', 'Only links to the season page.'),
   'server/advisor/pages/sitemap.ts': own('SEASONS', 'Only takes the day of the last reading.'),
-  'server/routes/advisor.ts': own('inSeasonPage(', 'Serves the season page of season-status.ts.'),
+  'server/routes/advisor.ts': uses('pages', 'watchedChanges('),
   // The guest edition.
   'guest kit: 119-stale-rules.patch': uses('watch', 'rules_watch'),
   'guest kit: 111-winter-line.patch': own('Check CDFW', 'Names a closure and sends people to CDFW; it says of no season that it is open.'),
@@ -112,7 +113,7 @@ test('every place that prints a season is on the list with the answer it uses', 
   }
 });
 
-// What the four sentences say, against the code. A sentence that promises more than the code does fails here.
+// What the sentences say, against the code. A sentence that promises more than the code does fails here.
 const json = name => JSON.parse(read(name));
 
 test('trip and map: only the fish that rest on the changed page lose their answer', async () => {
@@ -157,4 +158,14 @@ test('watch: the guest warning comes only after two days, and takes no word away
   assert.ok(patch.includes("if(watch?.state!=='stale')return") && patch.includes("insertAdjacentHTML('afterend'"));
   assert.match(SHARED.watch, /more than 48 hours/);
   assert.match(SHARED.watch, /takes no word away/);
+});
+
+test('pages: a season page drops the reading that cites the changed page, and keeps the others', async () => {
+  const {SEASONS, current} = await import('../server/advisor/pages/season-status.ts');
+  const spans = SEASONS.rows.map(row => row.spans[0]), span = spans.find(s => spans.some(t => !t.sources.some(url => s.sources.includes(url))));
+  const other = spans.find(s => !s.sources.some(url => span.sources.includes(url)));
+  const day = s => s.from > s.read ? s.from : s.read, changed = [span.sources[0]];
+  assert.ok(current([span], day(span)) && current([other], day(other)));
+  assert.deepEqual([current([span], day(span), undefined, changed), current([other], day(other), undefined, changed)], [null, other]);
+  assert.match(SHARED.pages, /cites the page/);
 });
