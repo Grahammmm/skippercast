@@ -313,13 +313,14 @@ export const linkOf=async(env:Env,token:string,now:number):Promise<{id:string;ac
   ?db(env).prepare(`SELECT r.id,r.account,NOT ${HALTED('r')} AS renews FROM plan_link l JOIN plan_order r ON r.id=l.order_id WHERE l.id=? AND l.expires_at>? AND r.account NOT LIKE 'closed-%'`).bind(await hash(token),now).first<{id:string;account:string;renews:number}>():null;
 
 // ---- what a restore must not undo ---------------------------------------------------------
-/** Notes a stop outside the database, before the database is changed, but for a cancel (cancelRenewal): `plan:` and our order id, or `service:` and when cover ends. Nothing else is in it. False: the log didn't take it. */
+/** Notes a stop outside the database, once it stands in the database: one that never happened must not come back after a restore. The timer notes what a run left (noteStops). `plan:` and our order id, or `service:` and when cover ends. Nothing else is in it. False: the log didn't take it. */
 export async function noteStop(env:Env,who:string,at:number):Promise<boolean>{
   try{return plugs.noteStop!==null&&await inTime(plugs.noteStop(env,{who,at}));}catch{return false;}
 }
-/** His account is about to close, and a renewal ends with it. The order that was noted, or null. */
-export async function noteClosing(env:Env,account:string,now:number):Promise<string|null>{
-  const order=await renewingOf(env,account);return order&&await noteStop(env,'plan:'+order.id,now)?order.id:null;
+/** His account has closed, and a renewal ended with it. `closed`: the id under which its records stay. */
+export async function noteClosed(env:Env,closed:string,now:number):Promise<void>{
+  const {results}=await db(env).prepare("SELECT id,renew_ended_at AS at FROM plan_order WHERE account=? AND renew_ended_why='account closed' AND renew_noted_at IS NULL AND paid_at IS NOT NULL").bind(closed).all<{id:string;at:number}>();
+  for(const {id,at} of results)if(await noteStop(env,'plan:'+id,at))await db(env).prepare('UPDATE plan_order SET renew_noted_at=? WHERE id=?').bind(now,id).run();
 }
 /** The timer: what the log hasn't taken yet. A refund and a chargeback come back from Stripe and need no note. In no order, and after three that failed it stops: the log may be gone, and one that it never takes holds up no other. */
 export async function noteStops(env:Env,now:number,room:Room):Promise<void>{

@@ -116,6 +116,25 @@ test('anything about his plans changes between reading and writing: no words of 
   await t.test('a receipt that waited for his mail service, and he has cancelled since', async t => { const s = await world(t); bare(s); plugs.email = null; await s.tick(PAID + HOUR); assert.match(receipt(s), /It renews each year/); s.set(PAID + 2 * HOUR); await press(s); assert.match(receipt(s), /It ends then, and nothing more is charged/); plugs.email = s.sender; s.mail.length = 0; await s.tick(PAID + 3 * HOUR); assert.equal(s.mail.filter(m => RECEIPT.test(m.body)).length, 1); assert.ok(!s.mail.some(m => /It renews each year/.test(m.body))); });
   await t.test('in the last minute before his last day is over nothing says how long he is covered', async t => { const s = await world(t); await renewal.cancelRenewal(s.env, root(s).id, s.now); bare(s); s.set(END - 30000); await settlePlans(s.env, s.now); assert.ok(!s.notes('ann').some(n => /covered through|limits through/.test(n.words))); assert.ok(s.notes('ann').some(n => /You cancelled the renewal\. Nothing more is charged\.$/.test(n.words))); });
 });
+test('the money of the paid next year goes back while a bank has the money of this one: nothing says that he is covered', async t => {
+  const give = (s, id, lang = 'en') => s.call('ann', 'GET', `/plan/refund?order=${id}&lang=${lang}`);
+  for (const taken of [true, false]) await t.test(taken ? 'a bank has it' : 'no bank has it', async t => {
+    const s = await world(t); await through(s, CHARGE); s.set(CHARGE + HOUR); if (taken) await s.hook(s.bank.dispute(paidFirst(s), 'needs_response')); assert.equal((await cover(s)).covered?.last, taken ? undefined : '2029-04-05'); const {id} = years(s)[0], en = (await give(s, id)).text, es = (await give(s, id, 'es')).text;
+    assert.equal(/stay covered through April 5, 2028/.test(en), !taken); assert.equal(/sigues cubierto/.test(es), !taken); await s.call('ann', 'POST', '/plan/refund', new URLSearchParams({order: id})); assert.deepEqual(s.back(), [PRICE]);
+    const {words} = s.notes('ann').find(n => n.stage === 'renewal refunded'); assert.match(words, /Your plan doesn't renew any more/); assert.equal(/we check your trips through April 5, 2028/.test(words), !taken);
+  });
+  await t.test('we hear of it only after this year is over', async t => { const s = await world(t); await through(s, CHARGE); const {id} = years(s)[0]; s.sql.prepare("UPDATE plan_order SET refund_all_at=?,ended_at=?,ended_why='refund' WHERE id=?").run(s.now, s.now, id); await s.tick(END + HOUR); assert.doesNotMatch(s.notes('ann').find(n => n.stage === 'renewal refunded').words, /we check your trips/); });
+  await t.test('the first year is given back by hand while the second one runs', async t => { const s = await world(t); await through(s, END + DAY); await s.hook(s.bank.refundByHand(paidFirst(s), PRICE)); const {words} = s.notes('ann').find(n => n.stage === 'refund'); assert.match(words, /Your other payment still covers you: we check your trips through April 5, 2029/); assert.doesNotMatch(words, /has ended|no longer/); assert.equal(await last(s), '2029-04-05'); });
+});
+test('what did not happen is not in the log outside the database', async t => {
+  await t.test('his account does not close after all', async t => {
+    const s = await world(t); await through(s, CHARGE - MINUTE); const {closing} = (await s.call('ann', 'DELETE', '/api/privacy', {})).json; s.log.length = 0; s.set(CHARGE); s.bank.next('lost, no answer');
+    const free = s.heldAfter(/^SELECT EXISTS \(SELECT 1 FROM plan_order o WHERE o\.account=\? AND/, () => settlePlans(s.env, CHARGE)), r = await s.call('ann', 'DELETE', '/api/privacy', {closing: closing.yes}); assert.ok(free()); assert.equal(r.status, 409, r.text); assert.deepEqual(s.log, []); await s.tick(CHARGE + HOUR); assert.deepEqual(s.log, []); assert.equal(root(s).renew_ended_at, null);
+    await close(s); assert.deepEqual(s.log.map(l => l.who), ['plan:' + root(s).id]); assert.ok(root(s).renew_noted_at);
+  });
+  await t.test('it closes, and the log does not answer: the timer notes it', async t => { const s = await world(t); s.set(PAID + DAY); plugs.noteStop = async () => { throw Error('gone'); }; await close(s); assert.equal(root(s).renew_noted_at, null); plugs.noteStop = s.takesNotes; await s.tick(PAID + DAY + HOUR); assert.deepEqual(s.log.map(l => l.who), ['plan:' + root(s).id]); });
+  await t.test('the end of the service is not written down', async t => { const s = await world(t), {prepare} = s.env.DB; s.env.DB.prepare = query => { if (/^INSERT INTO plan_stop/.test(query)) throw Error('stopped'); return prepare(query); }; await assert.rejects(stopService(s.env, {lastDay: '2027-07-15', caseName: null, reason: 'made up', by: 'admin'}, s.now)); s.env.DB.prepare = prepare; assert.deepEqual(s.log, []); });
+});
 test('his account is closing, and the payment for his next year has come: he reads what of it goes back', async t => {
   const ask = async s => (await s.call('ann', 'DELETE', '/api/privacy', {})).json.closing, yes = (s, closing) => s.call('ann', 'DELETE', '/api/privacy', {closing: closing.yes});
   // The run that had it charged stopped before our row took the payment.
@@ -261,10 +280,10 @@ test('without a log outside the database nobody is offered the box, and no renew
   await t.test('the charge, and it goes on once there is one', async t => { const s = await world(t); await through(s, CHARGE - MINUTE); plugs.noteStop = null; await s.tick(CHARGE); await s.tick(CHARGE + HOUR); assert.equal(charges(s).length, 0); assert.equal(told(s, /no log outside the database/), 1); assert.equal((await cover(s)).covered.renews, true); plugs.noteStop = s.takesNotes; await s.tick(CHARGE + 2 * HOUR); assert.equal(charges(s).length, 1); });
   await t.test('nor the second try', async t => { const s = await world(t); await through(s, CHARGE - MINUTE); s.bank.next('declined'); await s.tick(CHARGE); plugs.noteStop = null; await through(s, GRACE); assert.equal(charges(s).length, 1); assert.equal((await cover(s)).ended.at, END); });
 });
-test('what stops a renewal is noted outside the database, a closed account and the end of the service before the database is changed, with nothing but our own order id', async t => {
+test('what stops a renewal is noted outside the database, once it stands in the database, with nothing but our own order id', async t => {
   for (const [name, stop, who] of [['he cancels', press, s => 'plan:' + root(s).id], ['he closes his account', close, s => 'plan:' + root(s).id], ['we end the service', STOPS['we end the service'], () => 'service:' + at('2028-07-01', 0, 0, SUMMER)]]) await t.test(name, async t => {
     const s = await world(t); await through(s, REMIND + HOUR); const standing = []; plugs.noteStop = async (env, what) => { standing.push(root(s).renew_ended_at === null && s.sql.prepare('SELECT COUNT(*) AS n FROM plan_stop').get().n === 0); return s.takesNotes(env, what); };
-    const order = who(s); await stop(s); assert.deepEqual(standing, [name !== 'he cancels'], 'only a cancel is in the database first'); assert.deepEqual(s.log, [{who: order, at: REMIND + HOUR}]); await s.tick(REMIND + 2 * HOUR); assert.equal(s.log.length, 1, 'once'); await through(s, END); assert.equal(charges(s).length, 0);
+    const order = who(s); await stop(s); assert.deepEqual(standing, [false], 'the database first'); assert.deepEqual(s.log, [{who: order, at: REMIND + HOUR}]); await s.tick(REMIND + 2 * HOUR); assert.equal(s.log.length, 1, 'once'); await through(s, END); assert.equal(charges(s).length, 0);
   });
 });
 test('the log doesn\'t take it: it counts all the same, the timer tries again, and Graham is told once', async t => {

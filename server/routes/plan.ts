@@ -186,12 +186,12 @@ planPages.get('/plan/done',guarded(async c=>{
 planPages.get('/plan/back',guarded(async c=>plain(c,wordsOf(c).cancelled,wordsOf(c).cancelledText,html`<p><a href="/plan${query(c)}">${wordsOf(c).manage}</a></p>`)));
 planPages.get('/plan/refund',guarded(async c=>{
   const owner=await account(c);if(typeof owner!=='string')return owner;
-  const copy=wordsOf(c),order=(await mine(c.env,owner,Date.now())).orders.find(o=>o.id===c.req.query('order'));
+  const copy=wordsOf(c),{orders,covered}=await mine(c.env,owner,Date.now()),order=orders.find(o=>o.id===c.req.query('order'));
   if(!order?.refundable)return plain(c,copy.title,copy.refundLate,html`<p><a href="/plan${query(c)}">${copy.manage}</a></p>`,404);
   const price=money(order.price-order.refunded,c);
-  // A year that hasn't begun: only that one goes, and the cover lasts to the end of the year before.
+  // A year that hasn't begun: only that one goes, and the cover lasts to the end of the year before, unless a bank has the money of that one.
   const ahead=order.starts_at!==null&&order.starts_at>Date.now();
-  return show(c,copy.refundTitle,html`<p>${ahead?copy.refundAhead(price,dayOf(order.starts_at!-1)):copy.refundText(price)}</p>
+  return show(c,copy.refundTitle,html`<p>${ahead?copy.refundAhead(price,covered?dayOf(order.starts_at!-1):null):copy.refundText(price)}</p>
 <form method="post" action="/plan/refund${query(c)}"><input type="hidden" name="order" value="${order.id}"><p><button type="submit">${copy.refundGo(price)}</button></p></form>
 <p><a href="/plan${query(c)}">${copy.keep}</a></p>`);
 }));

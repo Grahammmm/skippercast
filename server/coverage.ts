@@ -64,6 +64,8 @@ const COVER=`WITH stopped AS (SELECT MIN(ends_at) AS at FROM plan_stop),
 export const DISPUTED=(o:string)=>`EXISTS (SELECT 1 FROM billing_dispute d JOIN billing_item i ON i.id=d.item_id WHERE ${PAYS('i',o)} AND d.status<>'won' AND d.status NOT LIKE 'warning%')`;
 /** SQL: the account, a column or `?`, has paid cover at the time bound. `but`: an order that doesn't count. */
 export const HAS_COVER=(account:string,but='NULL')=>`EXISTS (${COVER} SELECT 1 FROM cover c WHERE c.account=${account} AND c.id IS NOT ${but} AND ? BETWEEN c.starts AND c.ends-1 AND NOT EXISTS (SELECT 1 FROM json_each(c.disputes) x WHERE json_extract(x.value,'$[1]') IS NULL))`;
+/** SQL: until when (epoch ms) an order other than `but` covers the account at `now`, or null: none does, or a bank has its money. */
+export const COVERED_BY_OTHER=(account:string,but:string,now:number)=>`(${COVER} SELECT MAX(IIF(${now}<c.known,c.known,c.ends)) FROM cover c WHERE c.account=${account} AND c.id IS NOT ${but} AND ${now} BETWEEN c.starts AND c.ends-1 AND NOT EXISTS (SELECT 1 FROM json_each(c.disputes) x WHERE json_extract(x.value,'$[1]') IS NULL))`;
 /** SQL: a bank took the money of the order `o` back for good. */
 export const LOST=(o:string)=>`EXISTS (SELECT 1 FROM billing_dispute d JOIN billing_item i ON i.id=d.item_id WHERE ${PAYS('i',o)} AND d.status='lost')`;
 /** SQL: nothing brings the cover of the order `o` back, so its place can be sold again. A chargeback that is still open keeps its place: it may be won. Bound: now, now, now. */

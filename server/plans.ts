@@ -16,9 +16,9 @@ import type {Billing,News} from './billing/billing.ts';
 import {callStripe} from './billing/stripe.ts';
 import {noteEnds} from './cover-end.ts';
 import {limitsFrom,waysFor} from './cover.ts';
-import {coverageOf,dayEnd,dayOf,DISPUTED,EXEMPT_BEFORE,EXEMPT_UNTIL,FINAL,HALTED,HAS_COVER,lastDayOf,LOST,PACIFIC,PAYS,REFUNDED,STATE,unusedCents} from './coverage.ts';
+import {COVERED_BY_OTHER,coverageOf,dayEnd,dayOf,DISPUTED,EXEMPT_BEFORE,EXEMPT_UNTIL,FINAL,HALTED,HAS_COVER,lastDayOf,LOST,PACIFIC,PAYS,REFUNDED,STATE,unusedCents} from './coverage.ts';
 import type {Covered,Term} from './coverage.ts';
-import {acceptYear,chargeDay,findYears,noteStop,noteStops,PAYING,renewPlans,tryAgain} from './renewal.ts';
+import {acceptYear,chargeDay,findYears,noteClosed,noteStop,noteStops,PAYING,renewPlans,tryAgain} from './renewal.ts';
 import {deployment} from './config.ts';
 import {db,hash} from './http.ts';
 import {localHour} from './alert-policy.ts';
@@ -228,8 +228,10 @@ export async function stopService(env:Env,{lastDay,caseName,reason,by}:{lastDay:
   if(!reason.trim())return {error:'say why'};
   if(lastDay===null?!(SAME_DAY as readonly string[]).includes(caseName??''):caseName!==null)return {error:'an end at once needs one of its two cases, and an end with a date has none'};
   if(lastDay!==null&&(!/^\d{4}-\d{2}-\d{2}$/.test(lastDay)||!Number.isFinite(Date.parse(lastDay+'T12:00:00Z'))||nextDay(lastDay,0)!==lastDay||lastDay<nextDay(dayOf(now),NOTICE_DAYS)))return {error:`the last day has to be ${NOTICE_DAYS} days ahead or more`};
-  const endsAt=lastDay===null?now:dayEnd(lastDay),noted=await noteStop(env,'service:'+endsAt,now);
-  await db(env).prepare('INSERT INTO plan_stop(id,at,ends_at,reason,case_name,by_admin,noted_at) VALUES(?,?,?,?,?,?,?)').bind(crypto.randomUUID(),now,endsAt,reason.trim().slice(0,500),caseName,by,noted?now:null).run();
+  const endsAt=lastDay===null?now:dayEnd(lastDay),id=crypto.randomUUID();
+  await db(env).prepare('INSERT INTO plan_stop(id,at,ends_at,reason,case_name,by_admin,noted_at) VALUES(?,?,?,?,?,?,?)').bind(id,now,endsAt,reason.trim().slice(0,500),caseName,by,null).run();
+  // It has happened: now the log outside the database hears of it, or from the timer (noteStops).
+  if(await noteStop(env,'service:'+endsAt,now))await db(env).prepare('UPDATE plan_stop SET noted_at=? WHERE id=?').bind(now,id).run();
   const run=counting(env,24,40);await settlePlans(run.env,now,null,run.room);
   return {endsAt};
 }
@@ -262,17 +264,18 @@ export const planChanged=(error:unknown):boolean=>/malformed JSON/i.test(String(
  * money, only once it has decided for us (payBack). The order and what he agreed to stay as
  * records under a random id. Goes in the transaction that deletes the account; `closePages` after it.
  */
-export function closePlans(d:D1Database,account:string,now:number,/** The order whose end is noted outside the database already (noteClosing). */noted:string|null,/** The random id under which its records stay. */closed:string):D1PreparedStatement[]{
-  return [d.prepare("UPDATE plan_order SET renew_ended_at=?1,renew_ended_why='account closed',renew_noted_at=CASE WHEN id=?3 THEN ?1 END WHERE account=?2 AND renews=1 AND renew_ended_at IS NULL").bind(now,account,noted),d.prepare('DELETE FROM plan_link WHERE order_id IN (SELECT id FROM plan_order WHERE account=?)').bind(account),
+export function closePlans(d:D1Database,account:string,now:number,/** The random id under which its records stay. */closed:string):D1PreparedStatement[]{
+  return [d.prepare("UPDATE plan_order SET renew_ended_at=?1,renew_ended_why='account closed' WHERE account=?2 AND renews=1 AND renew_ended_at IS NULL").bind(now,account),d.prepare('DELETE FROM plan_link WHERE order_id IN (SELECT id FROM plan_order WHERE account=?)').bind(account),
     d.prepare(`UPDATE plan_order SET refund_all_at=?,ended_at=COALESCE(ended_at,?),ended_why=COALESCE(ended_why,'account closed') WHERE account=? AND ${IN_TIME}`).bind(now,now,account,dayOf(now)),
     d.prepare("UPDATE plan_order SET ended_at=?,ended_why='account closed' WHERE account=? AND paid_at IS NOT NULL AND refused IS NULL AND ended_at IS NULL").bind(now,account),
     d.prepare('UPDATE plan_order SET account=? WHERE account=?').bind(closed,account),d.prepare('UPDATE plan_consent SET account=?,closed_at=? WHERE account=?').bind(closed,ISO(now),account),
     d.prepare('DELETE FROM plan_message WHERE account=?').bind(account),d.prepare('DELETE FROM plan_lapse WHERE owner=?').bind(account)];
 }
-/** After the account has gone: its open page is closed, its refund goes out. Only its own: what is due for the others is the timer's, which counts its database calls. What fails here the timer does. */
+/** After the account has gone: the end of its renewal is noted outside the database, its open page is closed, its refund goes out. Only its own: what is due for the others is the timer's, which counts its database calls. What fails here the timer does. */
 export async function closePages(env:Env,now:number,closed:string):Promise<void>{
-  env=counting(env,0,36).env;const billing=billingOf(env);if(!billing)return;
+  env=counting(env,0,36).env;const billing=billingOf(env);
   try{
+    await noteClosed(env,closed,now);if(!billing)return;
     const open=(await db(env).prepare("SELECT i.order_id FROM billing_item i JOIN plan_order o ON o.id=i.order_id WHERE i.kind='pay' AND i.state IN ('asking','open') AND o.account=?").bind(closed).all<{order_id:string}>()).results;
     for(const {order_id} of open)await expirePage(billing,order_id,now);
     await settlePlans(env,now,closed);
@@ -381,12 +384,12 @@ const PAST=(o:string,notice:string,now:number)=>`(${o}.ended_at IS NOT NULL OR $
 /** One message for each thing that happened to an order: its receipt, why it was refused, its refund, the notice that the service ends, and that end. What says that he is covered waits while a bank has the money, and isn't written once it is over. One that WAITS gets new words when they have changed. */
 async function writeMessages(env:Env,account:string|null,now:number):Promise<void>{
   const kind=(at:number)=>`CASE WHEN o.refused IS NOT NULL THEN 'refused' WHEN o.starts_at>o.ended_at AND o.ended_why IN ('refund','refund by hand') THEN 'renewal refunded' WHEN o.refund_all_at IS NOT NULL OR o.ended_why='refund by hand' THEN 'refund' WHEN o.ended_why='service ended' THEN 'service ended' WHEN o.ended_at IS NULL AND o.covers_until>${at} AND EXISTS (SELECT 1 FROM plan_stop) AND NOT EXISTS (SELECT 1 FROM plan_order n WHERE n.prior=o.id AND n.paid_at IS NOT NULL AND n.refused IS NULL AND n.ended_at IS NULL) THEN 'notice' WHEN o.prior IS NOT NULL THEN 'renewed' ELSE 'receipt' END`,stage=kind(now),holds=(at:number)=>`NOT (${kind(at)} IN ('receipt','renewed','notice') AND ${PAST('o',`${kind(at)}='notice'`,at)})`;
-  const {results}=await db(env).prepare(`SELECT o.*,${stage} AS stage,(SELECT MIN(ends_at) FROM plan_stop) AS stops,EXISTS (SELECT 1 FROM plan_order r WHERE r.id=COALESCE(o.first_order,o.id) AND r.renews=1 AND r.renew_ended_at IS NULL) AS going,${STATE('o.account')} AS state,(SELECT m.words FROM plan_message m WHERE m.key=o.id||':'||${stage}) AS was
+  const {results}=await db(env).prepare(`SELECT o.*,${stage} AS stage,(SELECT MIN(ends_at) FROM plan_stop) AS stops,EXISTS (SELECT 1 FROM plan_order r WHERE r.id=COALESCE(o.first_order,o.id) AND r.renews=1 AND r.renew_ended_at IS NULL) AS going,${COVERED_BY_OTHER('o.account','o.id',soon(now))} AS other,${STATE('o.account')} AS state,(SELECT m.words FROM plan_message m WHERE m.key=o.id||':'||${stage}) AS was
     FROM plan_order o WHERE ${OF} AND o.paid_at IS NOT NULL AND o.account NOT LIKE 'closed-%' AND NOT EXISTS (SELECT 1 FROM plan_message m WHERE m.key=o.id||':'||${stage} AND NOT (${WAITS('m',now)})) AND ${holds(now)} ORDER BY was IS NOT NULL,o.paid_at LIMIT 100`)
-    .bind(account).all<Order&{stage:Stage;stops:number|null;going:number;state:string;was:string|null}>();
+    .bind(account).all<Order&{stage:Stage;stops:number|null;going:number;other:number|null;state:string;was:string|null}>();
   const list=results.flatMap(o=>{
     const words=MESSAGES[o.language].of[o.stage]({plan:o.plan,price:dollars(o.price),last:dayOf(o.covers_until!-1),refundUntil:o.refund_until,refused:o.refused,back:o.refund_cents===0?null:dollars(o.refund_cents),ends:o.stops===null?'':dayOf(Math.min(o.stops,o.covers_until!)-1),left:o.stops!==null&&boughtAfter(o,dayOf(o.stops-1)),
-    charge:o.going?chargeDay(dayOf(o.covers_until!-1)):null,until:o.starts_at===null?'':dayOf(o.starts_at-1)}),key=`${o.id}:${o.stage}`;
+    charge:o.going?chargeDay(dayOf(o.covers_until!-1)):null,until:o.other===null?null:dayOf(o.other-1)}),key=`${o.id}:${o.stage}`;
     // Only while all that it was made of is still the same.
     const only=`${STATE('?')} IS ? AND EXISTS (SELECT 1 FROM plan_order o WHERE o.id=? AND ${holds(soon(now))})`,values=[o.account,o.state,o.id];
     return o.was===null?[message(env,key,o.account,words,now,only,...values)]:o.was===words?[]:[reword(env,key,o.was,words,now,only,...values)];
