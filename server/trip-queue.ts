@@ -19,13 +19,15 @@
 import {refreshBarReport} from './bar-report-read.ts';
 import {checkOwnerTrips, ownersWithDueTrips} from './trips.ts';
 import type {FeedCache, OwnerPage} from './trips.ts';
+import {plansOn} from './cover.ts';
+import {planTimer} from './plans.ts';
 import {db} from './http.ts';
 import type {Env} from './env.ts';
 
 export const TRIP_QUEUE = 'skippercast-trip-checks';
 export const TRIP_DLQ = 'skippercast-trip-checks-dlq';
 /** `tried`: how often this owner was already checked before the message was sent again. `owner` alone: a message from before several shared one. */
-export interface TripCheckMessage {owners?: string[]; owner?: string; /** Start of the quarter hour that queued it. */ slot: string; tried?: number; /** The first owner's last trip that a full run checked. */ after?: string}
+export interface TripCheckMessage {/** Not trips: the work of the paid plans (server/plans.ts), in a run of its own so that it never takes a database call from a check. How many runs it may still take, one behind the other. */ plans?: number; owners?: string[]; owner?: string; /** Start of the quarter hour that queued it. */ slot: string; tried?: number; /** The first owner's last trip that a full run checked. */ after?: string}
 
 /**
  * A Worker run may make 50 D1 queries on the free plan, and a run takes one message (scripts/wrangler_config.mjs). An owner with one trip and one
@@ -53,6 +55,17 @@ export async function enqueueDueOwners(env: Env, queue: Queue<TripCheckMessage>,
   }
 }
 
+/** Database calls of a run that does the plans' work before it leaves the rest to another one: the largest piece, a refund with its news, stays below the others. */
+const PLAN_QUERIES = 24;
+/** Runs of it in a quarter hour at most: an outage must not keep it going for ever. */
+const PLAN_RUNS = 60;
+/** Cron: ask for the plans' work, where there may be plans. Without a queue it is done here, where no trip is checked either. */
+export async function schedulePlans(env: Env, now = Date.now()): Promise<void> {
+  if (!env.DB || !plansOn(env, now)) return;
+  if (env.TRIP_QUEUE) await env.TRIP_QUEUE.sendBatch([{body: {plans: PLAN_RUNS, slot: new Date(Math.floor(now / SLOT_MS) * SLOT_MS).toISOString()}, contentType: 'json'}]);
+  else await planTimer(env, now);
+}
+
 export interface ScheduleResult {action: string; slot?: string; owners?: number; batches?: number}
 
 /** Cron producer: claim this quarter hour in D1 (job_state), so a cron that fires twice queues once, and enqueue the owners. */
@@ -76,11 +89,11 @@ export async function scheduleTripChecks(env: Env, now = Date.now()): Promise<Sc
 export interface ConsumeResult {owners: number; retried: number; invalid: number; checked: number; changes: number; delivered: number; held: number; in_app: number}
 
 /** The same database, counting what D1 counts: each statement run alone, and each batch() as one. The first trip of a run always goes, so every run gets further. */
-function counted(env: Env): {env: Env; room: (phones: number) => boolean; spare: (phones: number) => boolean} {
+function counted(env: Env): {env: Env; room: (phones: number) => boolean; spare: (phones: number) => boolean; more: () => boolean} {
   const DB = env.DB; let used = 0, begun = false;
   const counting = DB && {prepare: (query: string) => { used++; return DB.prepare(query); }, batch: (list: D1PreparedStatement[]) => { used -= list.length - 1; return DB.batch(list); }} as D1Database;
   return {env: {...env, DB: counting}, room: phones => { const fits = !begun || used + TRIP_QUERIES + PHONE_QUERIES * phones <= RUN_QUERIES; begun = true; return fits; },
-    spare: phones => used + 1 + PHONE_QUERIES * phones <= RUN_QUERIES};
+    spare: phones => used + 1 + PHONE_QUERIES * phones <= RUN_QUERIES, more: () => used <= PLAN_QUERIES};
 }
 
 const reasonOf = (error: unknown, owner = '') => { const text = String((error as Error)?.message); return (owner ? text.replaceAll(owner, '(owner)') : text).slice(0, 200); };
@@ -100,6 +113,11 @@ export async function consumeTripChecks(batch: MessageBatch<TripCheckMessage>, e
   for (const message of batch.messages) {
     const {owners, owner: single, slot, tried = 0, after} = message.body ?? {}, attempt = message.attempts + tried, failed: {owners: string[]; after?: string}[] = [];
     let onward: MessageSendRequest<TripCheckMessage>[] = [];
+    if (message.body?.plans) {
+      // It never fails as a whole, and what is left waits for the next quarter hour if the queue takes nothing.
+      try { if (await planTimer(run.env, now, run.more) && message.body.plans > 1) await env.TRIP_QUEUE!.sendBatch([{body: {plans: message.body.plans - 1, slot: slot!}, contentType: 'json'}]); } catch { console.error('Plans work failed'); }
+      message.ack(); continue;
+    }
     // All its checks are used: one more retry only hands it to the dead-letter queue.
     if (attempt > TRIES) { message.retry(); continue; }
     const list: unknown[] = Array.isArray(owners) && owners.length ? owners : [single];

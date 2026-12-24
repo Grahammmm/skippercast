@@ -69,11 +69,13 @@ export interface Env {
   // copied by scripts/wrangler_config.mjs); read only through coastFeeds() in server/coast-data.ts. Unset: all from Fish.
   COAST_FEEDS?: string;              // comma list of nearshore, water-quality, ocean, history, report
   // K-11 (repository variables copied by scripts/wrangler_config.mjs). Absent: everybody keeps what he has, and there is no offer.
-  TRIP_LIMITS_FROM?: string;         // the moment the free limits count from, ISO with its offset; read only in server/cover.ts. Not to be set without K-12, which tells people when their cover ends
-  TRIP_OFFER?: string;               // the plans on offer, JSON; read only in server/offer.ts, which says its form
+  TRIP_LIMITS_FROM?: string;         // the moment the free limits count from, ISO with its offset; read only in server/cover.ts
+  TRIP_OFFER?: string;               // everything on sale: plans, prices, dates, places and the moment sales open, JSON; read only in server/sale.ts, which says its form
   // Secrets (wrangler secret put)
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
+  STRIPE_SECRET_KEY?: string;        // K-12: a test-mode key, the copied billing module takes no other; without it and the next one nothing is sold (server/plans.ts)
+  STRIPE_WEBHOOK_SECRET?: string;    // the signing secret of this Worker's own Stripe endpoint, /api/stripe/webhook
   ANTHROPIC_API_KEY?: string;
   GITHUB_TOKEN?: string;             // cron watchdog and the advisor-media dispatch (TA-M1): Actions read and write
   // Text Advisor secrets: declared now, uploaded by the task that first needs each

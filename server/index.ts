@@ -2,7 +2,7 @@
 import {app} from './app.ts';
 import {useBucket} from './feeds.ts';
 import {watchdog, liveFeed, startHourlyCheck} from './watchdog.ts';
-import {scheduleTripChecks, consumeTripChecks, consumeDeadLetters, TRIP_DLQ} from './trip-queue.ts';
+import {scheduleTripChecks, schedulePlans, consumeTripChecks, consumeDeadLetters, TRIP_DLQ} from './trip-queue.ts';
 import type {TripCheckMessage} from './trip-queue.ts';
 import {scheduledPrune} from './trips.ts';
 import {recordCron, recordQueueBatch} from './analytics.ts';
@@ -30,7 +30,8 @@ async function scheduled(controller: ScheduledController, env: Env, ctx: Executi
   const run = Promise.all([
     watchdog(env, started, feed).catch(failed('watchdog')),
     scheduledPrune(env),
-    scheduleTripChecks(env, controller?.scheduledTime ?? started).then(result => { if (result.action !== 'no-queue') console.log(JSON.stringify({event: 'trip_check_schedule', ...result})); return result; }).catch(failed('trip checks')),
+    // The plans first: cover that has ended is written down before the trips are looked at.
+    schedulePlans(env, controller?.scheduledTime ?? started).catch(failed('plans')).then(() => scheduleTripChecks(env, controller?.scheduledTime ?? started)).then(result => { if (result.action !== 'no-queue') console.log(JSON.stringify({event: 'trip_check_schedule', ...result})); return result; }).catch(failed('trip checks')),
     advisorCron(env, started).catch(() => 'error' as const),
     startHourlyCheck(env, controller?.scheduledTime).catch(failed('hourly feed check')),
   ]).then(([dog, prune, trips, advisor, hourly]) => {

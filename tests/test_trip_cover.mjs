@@ -19,13 +19,15 @@ const PLAIN = {...OWN, boat_length_ft: null, morning_hour: null, wind_limit: nul
 const KINDS = {boat: OWN, 'boat, no limit': {...PLAIN, travel_mode: 'boat', boat_length_ft: 18}, ...Object.fromEntries(['kayak', 'shore', 'dive', 'charter'].map(travel_mode => [travel_mode, {...PLAIN, travel_mode, launch_point: null}]))};
 // Made-up prices, and nothing else.
 const TERMS = [{plan: 'founding', price: 77, ends: '2028-05-31', from: '2027-02-20', until: '2027-04-30'}, {plan: 'annual', price: 88.5, ends: 'P12M', from: '2027-05-01', until: null}, {plan: 'pass', price: 11, ends: 'P90D', from: '2027-04-02', until: null}];
+/** The whole setting with these plans. `offerTerms` and the pages read nothing else. */
+const setting = (plans, more = {}) => JSON.stringify({opens: '2027-02-01T09:00-08:00', seats: 7, tell_at: 6, full_refund_until: '2027-05-31', plans, ...more});
 const RESULT = /within|above|close to|\bknots?\b|\b\d+(\.\d)? kt\b|can't call/i;
 
 function world(t, start, {limits = FROM, offer = null, seats = true} = {}) {
   const s = clock(t, start), before = {...plugs}, worker = withSessions({fetch: (request, env) => app.fetch(request, env)});
   t.after(() => Object.assign(plugs, before));
   useBucket(s.env);
-  Object.assign(s.env, {IDENTITY_PROVIDER: 'skippercast'}, limits === null ? {} : {TRIP_LIMITS_FROM: limits}, offer ? {TRIP_OFFER: JSON.stringify(offer)} : {});
+  Object.assign(s.env, {IDENTITY_PROVIDER: 'skippercast'}, limits === null ? {} : {TRIP_LIMITS_FROM: limits}, offer ? {TRIP_OFFER: setting(offer)} : {});
   Object.assign(plugs, {consent: offer ? {path: '/consent', seats: async () => seats} : null, waitMs: 20});
   s.mail = [];
   s.sender = {async send(env, message) { s.mail.push({at: s.now, ...message}); return {status: 'accepted', id: 'made-up-' + s.mail.length}; }};
@@ -565,14 +567,14 @@ test('the manual job checks by the same rule', async t => {
 // ---- the offer ---------------------------------------------------------------------------------------------------------------
 
 test('every wrong form of the price setting means no offer anywhere, and nothing else breaks', async t => {
-  const one = TERMS[0], wrong = {none: '', word: 'yes', empty: '[]', object: '{}', nothing: '[null]', list: '[[]]', 'cut off': JSON.stringify(TERMS).slice(0, -1), ...Object.fromEntries(Object.entries({
+  const one = TERMS[0], wrong = {none: '', word: 'yes', empty: '[]', object: '{}', nothing: setting([null]), list: setting([[]]), 'no plan': setting([]), 'the list alone': JSON.stringify(TERMS), 'cut off': setting(TERMS).slice(0, -1), ...Object.fromEntries(Object.entries({
     'a wrong one beside a good one': [one, {...TERMS[2], price: '11'}], 'twice': [one, one], 'unknown plan': [{...one, plan: 'monthly'}], 'one key more': [{...one, seats: 50}], 'one key less': [Object.fromEntries(Object.entries(one).slice(1))],
     'price as text': [{...one, price: '77'}], 'price nothing': [{...one, price: 0}], 'price below nothing': [{...one, price: -5}], 'price too high': [{...one, price: 1000}], 'price in thirds': [{...one, price: 7.333}], 'price missing': [{...one, price: null}],
     'no such day': [{...one, from: '2027-02-30'}], 'day in words': [{...one, from: 'today'}], 'ends before it starts': [{...one, until: '2027-02-09'}], 'until missing': [{...one, until: undefined}], 'founding without a last day of sale': [{...one, until: null}], 'the same beside good ones': [{...one, until: null}, TERMS[1], TERMS[2]], 'covers less than its sale': [{...one, ends: '2027-04-30'}],
-    'founding by months': [{...one, ends: 'P12M'}], 'annual by a day': [{...TERMS[1], ends: '2028-05-01'}], 'pass by months': [{...TERMS[2], ends: 'P3M'}], 'pass of no days': [{...TERMS[2], ends: 'P0D'}]}).map(([name, list]) => [name, JSON.stringify(list)]))};
+    'founding by months': [{...one, ends: 'P12M'}], 'annual by a day': [{...TERMS[1], ends: '2028-05-01'}], 'pass by months': [{...TERMS[2], ends: 'P3M'}], 'pass of no days': [{...TERMS[2], ends: 'P0D'}]}).map(([name, list]) => [name, setting(list)]))};
   const s = world(t, at(THU, 12), {offer: TERMS}); s.person('pat'); saved(await s.save('pat', SAT)); const id = saved(await s.save('pat', SUN, KNOWS));
   assert.equal((await s.call('pat', 'GET', `/offer?trip=${id}`)).status, 200); assert.equal(offerTerms(s.env).length, 3);
-  s.env.TRIP_OFFER = JSON.stringify([one]); assert.equal(offerTerms(s.env).length, 1, 'founding alone is right: the pass comes later'); assert.equal((await s.call('pat', 'GET', `/offer?trip=${id}`)).status, 200);
+  s.env.TRIP_OFFER = setting([one]); assert.equal(offerTerms(s.env).length, 1, 'founding alone is right: the pass comes later'); assert.equal((await s.call('pat', 'GET', `/offer?trip=${id}`)).status, 200);
   for (const [name, text] of Object.entries(wrong)) {
     s.sql.exec('DELETE FROM request_limits'); s.env.TRIP_OFFER = text; assert.equal(offerTerms(s.env), null, name);
     for (const path of ['/offer', '/offer/why', '/offer/pass']) assert.equal((await s.call('pat', 'GET', `${path}?trip=${id}`)).status, 404, name);
@@ -597,7 +599,7 @@ test('the offer at its three moments and at no other', async t => {
   for (const broken of [null, {path: 'https://example.com/buy', seats: async () => true}, {path: '//example.com', seats: async () => true}, {path: '/consent', seats: async () => { throw Error('made up'); }}]) { plugs.consent = broken; assert.equal(await shown(), undefined); assert.equal((await s.call('pat', 'GET', `/offer?trip=${one}`)).status, 404); }
   plugs.consent = {path: '/consent', seats: async () => false}; assert.equal(await shown(), undefined);
   const full = await s.call('pat', 'GET', `/offer?trip=${one}`); assert.match(full.text, /Full for now/); assert.doesNotMatch(full.text, /\$|\/consent/);
-  plugs.consent = consent; s.env.TRIP_OFFER = JSON.stringify([TERMS[2]]); assert.equal(await shown(), undefined, 'the pass alone is no offer');
+  plugs.consent = consent; s.env.TRIP_OFFER = setting([TERMS[2]]); assert.equal(await shown(), undefined, 'the pass alone is no offer');
 });
 
 test('the card of a save stays with the list that names the save, and goes with the first answer that has no offer', async t => {
@@ -633,7 +635,8 @@ test('the page says everything it has to in both languages, and nothing that pre
   for (const text of [en, es]) assert.doesNotMatch(text, /checked|countdown|only \d+ |\d+ left|hurry|last chance|quedan \d|últim/i);
   plugs.email = s.sender; assert.match((await get('en')).text, /Alerts start by email and phone notification\. Texts are not on yet/);
   plugs.text = s.sender; assert.match((await get('en')).text, /Alerts come by text, email and phone notification/);
-  s.set(at('2027-05-01', 0)); const later = saved(await s.save('pat', '2027-05-03')); assert.match((await s.call('pat', 'GET', `/offer?trip=${later}`)).text, /\$88\.50 a year\.<\/strong> It covers 12 months and renews until you cancel/);
+  // The annual plan has its place in the setting, and can't be bought yet: nobody is offered it.
+  s.set(at('2027-05-01', 0)); const later = saved(await s.save('pat', '2027-05-03')); assert.equal((await s.call('pat', 'GET', `/offer?trip=${later}`)).status, 404);
 });
 
 test('the planner, which has no room to say what a trip carries, says that nothing was saved and where to go', async t => {

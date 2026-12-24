@@ -19,8 +19,9 @@ import type {Channel,Check,Due,Outcome,Sent} from './trip-schedule.ts';
 import type {Found,MessageKind,TripState} from './trip-message.ts';
 import {buoyReading,pageAddress,tripPageLink,WENT_OUT} from './trip-page.ts';
 import {warningsOf} from './trip-kept.ts';
-import {begin,coverOf,memberFrom,personOf} from './cover.ts';
-import type {Cover,Person} from './cover.ts';
+import {begin,coverOf,memberFrom,personOf,waysFor} from './cover.ts';
+import type {Cover,Gap,Person} from './cover.ts';
+import {HAS_COVER} from './coverage.ts';
 import {plugs} from './trip-plugs.ts';
 import type {Answer,Sender,TripMember} from './trip-plugs.ts';
 import {regions} from './config.ts';
@@ -34,10 +35,10 @@ interface MessageRow {trip_id:string;key:string;kind:MessageKind;at:number;push:
 /** A watch that was stopped, from the record server/trip-page.ts leaves. `trip`: null when the trip was removed. */
 interface StoppedRow {event:string;trip_id:string;message:string;created_at:string;trip:string|null;page_id:string|null}
 type Checked={outcome:TripOutcome;created:boolean};
-export interface Watch {/** This trip goes by the schedule. Any other one keeps the free alerts, as `covered` says. */ takes(trip:TripRow):boolean; covered(trip:TripRow):Covered; /** One trip of his, by the schedule. */ check(trip:TripRow):Promise<Checked>; /** "We've stopped watching", for each watch he ended. */ stopped(room?:()=>boolean):Promise<void>}
+export interface Watch {/** This trip goes by the schedule. Any other one keeps the free alerts, as `covered` says. */ takes(trip:TripRow):boolean; covered(trip:TripRow):Covered; /** One trip of his, by the schedule. */ check(trip:TripRow):Promise<Checked>; /** "We've stopped watching", for each watch he ended. */ stopped(room?:()=>boolean):Promise<void>; /** "We're no longer checking your limits", for each trip that was ahead when his cover ended (cover-end.ts). Before anything else is said of them. */ ended(room?:()=>boolean):Promise<void>}
 
 /** What the free alerts have to know of a trip. */
-export interface Covered {cover:Cover; /** Its first check is about to say something. */ begins():Promise<void>}
+export interface Covered {cover:Cover; /** His cover had ended and this trip had not its turn: what was due then was not owed. */ gap:Gap|null; /** Its first check is about to say something. */ begins():Promise<void>}
 
 const channelsOf=({push,email,text}:Record<Channel,Outcome|null>):Sent['channels']=>({...push?{push}:{},...email?{email}:{},...text?{text}:{}});
 const sentOf=(r:MessageRow):Sent=>({trip:r.trip_id,key:r.key,kind:r.kind,at:r.at,segments:r.segments,sending:r.sending,found:JSON.parse(r.found??'null') as Found,
@@ -51,17 +52,19 @@ const went=(state:Outcome|null|undefined)=>state==='accepted'||state==='open';
  * A message arrived when a way accepted it, or when a sender was called, could not say, and that is written down. Then
  *   told last        the newest message that arrived, made for the trip as it is now (`saved_at`), unless a free alert went out after it: then what that one wrote stays.
  *                    Words of a message that doesn't count (it failed later, or the trip was changed) never stay: he counts as not told, and is told everything again
+ *                    The message that his cover has ended withdraws them too: after it he counts as told nothing
  *   day before out   since the first message that arrived and was made after 6 pm the evening before (`eve`, an apology too), or as a free alert wrote it. A trip changed
  *                    since keeps it: that was after 6 pm too, and then no day-before message can be missed
  * `trip`: SQL for the id of the trip, and its values.
  */
 export const toldNow=(env:Env,trip:string,...values:(string|null)[]):D1PreparedStatement=>db(env).prepare(`WITH this AS (SELECT id,owner,date,saved_at,last_assessment AS words,final_delivered_at AS since FROM trips WHERE id=${trip}),
-  his AS (SELECT m.rowid AS n,strftime('%Y-%m-%dT%H:%M:%fZ',m.at/1000.0,'unixepoch') AS at,json_extract(m.found,'$.assessment') AS words,json_extract(m.found,'$.eve') IS this.date AS eve,m.kind<>'missed' AND json_extract(m.found,'$.saved_at') IS this.saved_at AS counts,
+  his AS (SELECT m.rowid AS n,strftime('%Y-%m-%dT%H:%M:%fZ',m.at/1000.0,'unixepoch') AS at,json_extract(m.found,'$.assessment') AS words,json_extract(m.found,'$.eve') IS this.date AS eve,m.kind='ended' OR m.kind<>'missed' AND json_extract(m.found,'$.saved_at') IS this.saved_at AS counts,
     COALESCE('accepted' IN (m.push,m.email,m.text),0) OR m.sending IS NULL AND COALESCE('open' IN (m.push,m.email,m.text),0) AS arrived FROM this JOIN trip_message m ON m.trip_id=this.id AND m.kind<>'stopped'),
   newest AS (SELECT at,words FROM his WHERE arrived AND counts ORDER BY n DESC LIMIT 1),
-  free AS (SELECT MAX(${WENT_OUT}) AS at FROM this JOIN alert_events e ON e.owner=this.owner AND e.trip_id=this.id AND e.kind<>'stopped' AND e.status IN ('delivered','in-app','read'))
-  UPDATE trips SET last_assessment=(SELECT CASE WHEN newest.at>=COALESCE(free.at,'') AND (this.words IN (SELECT words FROM his) OR newest.at>=COALESCE(CASE WHEN json_valid(this.words) THEN json_extract(this.words,'$.checked_at') END,'')) THEN newest.words
-      WHEN this.words IN (SELECT words FROM his) AND this.words NOT IN (SELECT words FROM his WHERE arrived AND counts) THEN NULL ELSE this.words END FROM this,free LEFT JOIN newest),
+  free AS (SELECT MAX(${WENT_OUT}) AS at FROM this JOIN alert_events e ON e.owner=this.owner AND e.trip_id=this.id AND e.kind NOT IN ('stopped','ended') AND e.status IN ('delivered','in-app','read')),
+  said AS (SELECT words,arrived AND counts AS stands FROM his WHERE words IS NOT NULL)
+  UPDATE trips SET last_assessment=(SELECT CASE WHEN newest.at>=COALESCE(free.at,'') AND (this.words IN (SELECT words FROM said) OR newest.at>=COALESCE(CASE WHEN json_valid(this.words) THEN json_extract(this.words,'$.checked_at') END,'')) THEN newest.words
+      WHEN this.words IN (SELECT words FROM said) AND this.words NOT IN (SELECT words FROM said WHERE stands) THEN NULL ELSE this.words END FROM this,free LEFT JOIN newest),
     final_delivered_at=(SELECT COALESCE(CASE WHEN since NOT IN (SELECT at FROM his) THEN since END,(SELECT MIN(at) FROM his WHERE arrived AND eve)) FROM this)
   WHERE id=(SELECT id FROM this) AND EXISTS (SELECT 1 FROM his)`).bind(...values);
 /** So long a check may hand over what it has written down. */
@@ -74,19 +77,30 @@ export const membership=async(env:Env,owner:string,now:number):Promise<TripMembe
 
 /** The schedule for one owner. Null: he is no member, or has no way switched on that can send; then the free alerts are his, and the app shows them. Where the free limits count there is always one: it says what each trip is covered by. */
 export async function memberWatch(env:Env,owner:string,trips:TripRow[],now:number,feeds:FeedCache):Promise<Watch|null>{
-  const person=await personOf(env,owner,now),member=await memberFrom(env,owner,person,now);if(!member)return null;
-  const covered=(trip:TripRow):Covered=>({cover:coverOf(person,trip),begins:()=>begin(env,person,trip,now)});
+  const person=await personOf(env,owner,now),his=await memberFrom(env,owner,person,now);if(!his&&!person.ended)return null;
+  // Without the free limits he is nobody for the schedule once his cover has ended, but he still has to hear that it did.
+  const member:TripMember=his??{...await waysFor(env,owner,now),since:0,plan:'exempt'};
+  const covered=(trip:TripRow):Covered=>({cover:coverOf(person,trip),gap:person.gaps[trip.id]??null,begins:()=>begin(env,person,trip,now)});
   // This month's rows of all his trips, for the caps, and every row of the trips at hand. What a message was built from is read for those only.
   const month=Date.parse(dateInZone(now,PACIFIC).slice(0,7)+'-01T00:00:00Z'),ids=JSON.stringify(trips.map(t=>t.id)),recent=new Date(now-DAY_MS).toISOString();
-  const [rows,ended,phones]=await db(env).batch<unknown>([
-    db(env).prepare("SELECT trip_id,key,kind,at,push,email,text,segments,sending,CASE WHEN trip_id IN (SELECT value FROM json_each(?)) THEN found END AS found FROM trip_message WHERE owner=? AND (at>=? OR trip_id IN (SELECT value FROM json_each(?)) OR trip_id IN (SELECT trip_id FROM alert_events WHERE owner=? AND kind='stopped' AND status='pending')) ORDER BY at,rowid").bind(ids,owner,month,ids,owner),
+  const [rows,ended,phones,over]=await db(env).batch<unknown>([
+    db(env).prepare("SELECT trip_id,key,kind,at,push,email,text,segments,sending,CASE WHEN trip_id IN (SELECT value FROM json_each(?)) THEN found END AS found FROM trip_message WHERE owner=? AND (at>=? OR trip_id IN (SELECT value FROM json_each(?)) OR trip_id IN (SELECT trip_id FROM alert_events WHERE owner=? AND kind IN ('stopped','ended') AND status='pending')) ORDER BY at,rowid").bind(ids,owner,month,ids,owner),
     db(env).prepare("SELECT e.id AS event,e.trip_id,e.message,e.created_at,t.id AS trip,t.page_id FROM alert_events e LEFT JOIN trips t ON t.id=e.trip_id WHERE e.owner=? AND e.kind='stopped' AND e.status='pending' AND e.created_at>=? ORDER BY (SELECT MAX(m.at) FROM trip_message m WHERE m.trip_id=e.trip_id AND m.kind='stopped'),e.created_at LIMIT 5").bind(owner,recent),
-    db(env).prepare('SELECT * FROM subscriptions WHERE owner=?').bind(owner)]);
+    db(env).prepare('SELECT * FROM subscriptions WHERE owner=?').bind(owner),
+    db(env).prepare("SELECT e.id AS event,e.message,e.created_at,t.* FROM alert_events e JOIN trips t ON t.id=e.trip_id WHERE e.owner=? AND e.kind='ended' AND e.status='pending' ORDER BY t.date,t.start_hour,t.id").bind(owner),
+    // Until now this trip was not watched. What was due before its turn comes is not owed.
+    ...person.ended&&person.ahead.length>1?[db(env).prepare('UPDATE plan_lapse SET seen=? WHERE owner=? AND at=? AND trip_id IN (SELECT value FROM json_each(?))').bind(now,owner,person.ended.at,JSON.stringify(person.ahead.slice(1)))]:[]]);
   const subscriptions=phones!.results as SubscriptionRow[],sent=(rows!.results as MessageRow[]).map(sentOf);
   const ready:Record<Channel,boolean>={push:subscriptions.length>0&&pushConfigured(env),email:plugs.email!==null,text:plugs.text!==null},channels=member.channels.filter(c=>ready[c]);
-  if(!channels.length)return person.from===null?null:{takes:()=>false,covered,check:()=>{throw Error('Not a trip of the schedule');},stopped:async()=>{}};
+  const ends=over!.results as EndedRow[];
+  if(!channels.length)return person.from===null&&!ends.length?null:{takes:()=>false,covered,check:()=>{throw Error('Not a trip of the schedule');},stopped:async()=>{},ended:()=>inApp(env,ends,person,now)};
   const to:Recipient={owner,subscriptions,sent};
-  return {takes:trip=>!['as before','unwatched'].includes(coverOf(person,trip)),covered,check:trip=>checkTrip(env,trip,member,channels,to,now,feeds,person),
+  return {takes:trip=>his!==null&&!['as before','unwatched'].includes(coverOf(person,trip)),covered,check:trip=>checkTrip(env,trip,member,channels,to,now,feeds,person),
+    async ended(room=()=>true){
+      if(person.paid)return inApp(env,ends,person,now);
+      // What doesn't fit this run goes on in the next one, at once.
+      for(const row of ends){if(!room()){await checkAgain(env,owner,now,1);return;}await tellEnded(env,row,member,channels,to,now);}
+    },
     async stopped(room=()=>true){for(const row of ended!.results as StoppedRow[]){if(!room())return;await tellStopped(env,row,member,channels,to,now);}}};
 }
 interface Recipient {owner:string;subscriptions:SubscriptionRow[];/** Grows with what this run sends, so the caps hold over his other trips. */ sent:Sent[];/** This run has asked for another check. */ left?:boolean}
@@ -118,7 +132,7 @@ async function checkTrip(env:Env,trip:TripRow,member:TripMember,channels:Channel
   const state:TripState={...found,trip:judged,zone,water:point?.name??trip.point,link:(trip.page_id?pageAddress(trip.page_id):await tripPageLink(env,trip.id)??'').replace(/^https:\/\//,''),
     warningsOnly:plan==='free',fogAt:seen.find(h=>h.fog)?.t??null,stormAt:seen.find(h=>h.storm)?.t??null,period:periods.length?Math.max(...periods):null,reviewedAt:finite(reviewed)?reviewed:null};
   const check:Check={id:trip.id,savedAt:Math.max(Date.parse(trip.saved_at??trip.created_at)||0,member.since||0),cancelled:false,span,state,sent:to.sent,
-    member:{channels,morningHour:trip.morning_hour,anyHour:member.anyHour,plan},at:now,promises:plugs.promises??{'renewal 30 days later':'','free trip given again':''}};
+    gap:person.gaps[trip.id]??null,member:{channels,morningHour:trip.morning_hour,anyHour:member.anyHour,plan},at:now,promises:plugs.promises??{'renewal 30 days later':'','free trip given again':''}};
   let decision=tripSchedule(check);
   // The buoy is read for the morning message alone, and stands in no comparison.
   if(decision.messages.some(m=>m.kind==='morning')){state.buoy=await buoyReading(region,point,now);decision=tripSchedule(check);}
@@ -128,7 +142,8 @@ async function checkTrip(env:Env,trip:TripRow,member:TripMember,channels:Channel
   const eve=dateInZone(now,zone)>=trip.date||dateInZone(now,zone)===nextDay(trip.date,-1)&&localHour(now/1000,zone)>=18;
   return send(env,to,{trip:trip.id,link:state.link,messages,found:{...found,...state.warningsOnly?{warningsOnly:true}:{},saved_at:trip.saved_at??null,...eve?{eve:trip.date}:{}},now,
     // Changed, stopped or removed since it was read: nothing goes, and the next check sees what it is now.
-    still:['EXISTS (SELECT 1 FROM trips WHERE id=? AND enabled=1 AND saved_at IS ?)',trip.id,trip.saved_at??null],
+    // Nor does what was decided under cover that has ended since: that he has been told, or is about to be.
+    still:["EXISTS (SELECT 1 FROM trips WHERE id=? AND enabled=1 AND saved_at IS ?) AND (? OR NOT EXISTS (SELECT 1 FROM alert_events e WHERE e.trip_id=? AND e.kind='ended' AND e.created_at>=?))",trip.id,trip.saved_at??null,Number(!person.paid&&!person.exempt),trip.id,new Date(member.since||0).toISOString()],
     owed:await Promise.all(missed.filter(m=>m.remedy).map(async m=>({id:await hash(m.key),remedy:m.remedy!})))});
 }
 
@@ -149,8 +164,26 @@ async function tellStopped(env:Env,row:StoppedRow,member:TripMember,channels:Cha
   else if(last||to.sent.some(r=>r.trip===row.trip_id&&r.kind==='stopped'&&Object.values(r.channels).includes('accepted')))await told().run();
 }
 
+type EndedRow=TripRow&{event:string;message:string;created_at:string};
+/** Nobody has to be sent it: he has no way that can send, so the app says it, or he has cover again. */
+async function inApp(env:Env,rows:EndedRow[],person:Person,now:number):Promise<void>{
+  if(!rows.length)return;
+  const ids=JSON.stringify(rows.map(r=>r.event)),at=new Date(now).toISOString(),shown=person.paid?'held':'in-app';
+  await db(env).batch([db(env).prepare("UPDATE alert_events SET status=?,delivered_at=? WHERE id IN (SELECT value FROM json_each(?)) AND status='pending'").bind(shown,at,ids),
+    ...shown==='held'?[]:[db(env).prepare("UPDATE trips SET last_assessment=NULL WHERE id IN (SELECT trip_id FROM alert_events WHERE id IN (SELECT value FROM json_each(?)) AND status='in-app')").bind(ids)]]);
+}
+/** His cover has ended: one message for this trip, by the rules of bad news. Its record stays pending until it has arrived and no text of it waits, or the trip is over. */
+async function tellEnded(env:Env,row:EndedRow,member:TripMember,channels:Channel[],to:Recipient,now:number):Promise<void>{
+  const until=busyUntil(to,row.id);if(until>Date.now()){await leave(env,to,now,until);return;}
+  const region=regions[row.region],span=region?tripSpan(row,region.timezone):null,link=row.page_id?pageAddress(row.page_id):await tripPageLink(env,row.id)??'';
+  const state:TripState={...NOTHING,trip:row,zone:region?.timezone??PACIFIC,water:'',link:link.replace(/^https:\/\//,''),stopped:row.message,fogAt:null,stormAt:null,period:null,reviewedAt:null};
+  const {messages,last=false}=span&&row.enabled?tripSchedule({id:row.id,ended:`${row.id}:ended:${row.event}`,savedAt:0,cancelled:false,span,state,sent:to.sent,member:{channels,morningHour:null,anyHour:member.anyHour,plan:'exempt'},at:now,promises:{'renewal 30 days later':'','free trip given again':''}}):{messages:[],last:true};
+  if(messages.length)await send(env,to,{trip:row.id,link:state.link,messages,found:null,now,owed:[],still:[`EXISTS (SELECT 1 FROM alert_events e JOIN trips t ON t.id=e.trip_id AND t.enabled=1 WHERE e.id=? AND e.status='pending') AND NOT ${HAS_COVER('?')}`,row.event,to.owner,now]});
+  else if(last)await db(env).prepare("UPDATE alert_events SET status=CASE WHEN EXISTS (SELECT 1 FROM trip_message m WHERE m.trip_id=alert_events.trip_id AND m.kind='ended' AND 'accepted' IN (m.push,m.email,m.text)) THEN 'delivered' ELSE 'held' END,delivered_at=? WHERE id=? AND status='pending'").bind(new Date(now).toISOString(),row.event).run();
+}
+
 interface Order {trip:string;/** What its messages link to, as they print it. */ link:string;messages:Due[];found:(Found&{warningsOnly?:boolean;saved_at:string|null;eve?:string})|null;now:number;
-  /** SQL that must still hold when the row is written, and its values. */ still:[string,...(string|null)[]];
+  /** SQL that must still hold when the row is written, and its values. */ still:[string,...(string|number|null)[]];
   /** What else to write with the answers. It looks at the rows itself: only what went was told. */ told?:()=>D1PreparedStatement;
   /** What a missed message brings, for K-12 to act on. */ owed:{id:string;remedy:string}[]}
 async function send(env:Env,to:Recipient,{trip,link,messages,found,now,still:[still,...values],told,owed}:Order):Promise<Checked>{
@@ -180,7 +213,7 @@ async function send(env:Env,to:Recipient,{trip,link,messages,found,now,still:[st
       continue;
     }
     const {full,text}=due.message,expired:string[]=[],mail={owner,ref:id,subject:TITLE},out:Partial<Record<Channel,Said>>={};
-    await Promise.all(due.channels.map(async c=>{out[c]=c==='push'?await push(env,to.subscriptions,full,tag,link,expired):await say(env,c==='email'?plugs.email:plugs.text,{...mail,body:c==='email'?full:text});}));
+    await Promise.all(due.channels.map(async c=>{out[c]=c==='push'?await pushTo(env,to.subscriptions,full,tag,link,expired):await say(env,c==='email'?plugs.email:plugs.text,{...mail,body:c==='email'?full:text});}));
     // A receipt can be here before the answer: what it said stays, and from here on only what the row says counts.
     const [,read]=await db(env).batch<Record<Channel,Outcome|null>>([db(env).prepare("UPDATE trip_message SET push=CASE WHEN push='open' THEN ? ELSE push END,email=CASE WHEN email='open' THEN ? ELSE email END,text=CASE WHEN text='open' THEN ? ELSE text END,email_id=COALESCE(email_id,?),text_id=COALESCE(text_id,?),sending=NULL WHERE id=?")
       .bind(out.push?.status??null,out.email?.status??null,out.text?.status??null,out.email?.id??null,out.text?.id??null,id),
@@ -207,7 +240,7 @@ const checkAgain=(env:Env,owner:string,now:number,delaySeconds=0)=>checkSoon(env
 const PUSH_MAX=3000;
 interface Said {status:'accepted'|'failed'|'open';id?:string}
 /** To every phone of his: one that took it is enough. */
-async function push(env:Env,subscriptions:SubscriptionRow[],full:string,tag:string,link:string,expired:string[]):Promise<Said>{
+export async function pushTo(env:Env,subscriptions:SubscriptionRow[],full:string,tag:string,link:string,expired:string[]=[]):Promise<Said>{
   // A tap opens the trip's page (dist/sw.js takes no other address), or the app when it has none.
   const url=/\/t\/[\w-]+$/.exec(link)?.[0]??'/#forecast';
   const answers=await Promise.all(subscriptions.map(async s=>{const {status}=await sendPush(env,s,{title:TITLE,body:full.slice(0,PUSH_MAX),eventId:tag,url});if(status==='expired')expired.push(s.id);return status;}));
@@ -216,7 +249,7 @@ async function push(env:Env,subscriptions:SubscriptionRow[],full:string,tag:stri
 /** A provider's id has a letter in it: a number or an address that a sender returns by mistake is not kept. */
 const PROVIDER_ID=/^(?=.*[A-Za-z])[A-Za-z0-9_-]{8,100}$/;
 /** One message to one sender. Whatever can't be told, an error, no answer in time or an answer that is none, is open: it may have gone. Nothing of an error is kept: it can carry the number. */
-async function say(env:Env,sender:Sender|null,message:Parameters<Sender['send']>[1]):Promise<Said>{
+export async function say(env:Env,sender:Sender|null,message:Parameters<Sender['send']>[1]):Promise<Said>{
   if(!sender)return {status:'failed'};
   let timer:ReturnType<typeof setTimeout>|null=null;
   try{

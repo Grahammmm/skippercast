@@ -97,20 +97,23 @@ const WITHIN=new Set(['within','within-until']);
 /** What a message said of the limits, in its own words, and when it went out. `schedule`: a member's message (server/trip-members.ts), which has other words. */
 export interface Told {words:string;within:boolean;at:number;schedule?:true}
 const memberWords=(found:Pick<Found,'assessment'>&{warningsOnly?:boolean},zone:string):string=>callWords(found.warningsOnly?{...found.assessment.call,blocks:['numbers-only']}:found.assessment.call,hourNames(zone)).join('. ');
-/** The last message to a member that arrived. Without members there are none. */
-async function lastToMember(env:Env,trip:TripRow,zone:string):Promise<Told|null>{
-  const row=scheduled(env)&&await db(env).prepare("SELECT at,found FROM trip_message WHERE trip_id=? AND owner=? AND kind NOT IN ('missed','stopped') AND 'accepted' IN (push,email,text) ORDER BY at DESC,rowid DESC LIMIT 1").bind(trip.id,trip.owner).first<{at:number;found:string}>();
+/** The last message to a member that arrived. Without members there are none. `ended`: it said that his cover is over and withdrew what he was told, so nothing of it stands. */
+async function lastToMember(env:Env,trip:TripRow,zone:string):Promise<Told|{ended:true;at:number}|null>{
+  const row=scheduled(env)&&await db(env).prepare("SELECT at,found,kind FROM trip_message WHERE trip_id=? AND owner=? AND kind NOT IN ('missed','stopped') AND 'accepted' IN (push,email,text) ORDER BY at DESC,rowid DESC LIMIT 1").bind(trip.id,trip.owner).first<{at:number;found:string;kind:string}>();
   if(!row)return null;
+  if(row.kind==='ended')return {ended:true,at:row.at};
   const found=JSON.parse(row.found);return {words:memberWords(found,zone),within:!found.warningsOnly&&WITHIN.has(found.assessment.call.result??''),at:row.at,schedule:true};
 }
 /** SQL: when the event `e`, that reached someone, went out: pushed, or in the app. One that nobody was pushed went out when it was put in the app, not when it was read. */
 export const WENT_OUT="CASE WHEN e.status='in-app' OR e.status='read' AND NOT EXISTS (SELECT 1 FROM delivery_receipts r WHERE r.event_id=e.id AND r.status='accepted') THEN e.created_at ELSE COALESCE(e.delivered_at,e.created_at) END";
 /** The last message that reached someone. */
 async function lastTold(env:Env,trip:TripRow,zone:string):Promise<Told|null>{
-  const row=await db(env).prepare("SELECT message,"+WENT_OUT+" AS went_out FROM alert_events e WHERE owner=? AND trip_id=? AND kind<>'stopped' AND status IN ('delivered','read','in-app') ORDER BY went_out DESC,created_at DESC,rowid DESC LIMIT 1")
-    .bind(trip.owner,trip.id).first<{message:string;went_out:string}>(),said=row&&saidResult(row.message);
+  const row=await db(env).prepare("SELECT message,kind,"+WENT_OUT+" AS went_out FROM alert_events e WHERE owner=? AND trip_id=? AND kind<>'stopped' AND status IN ('delivered','read','in-app') ORDER BY went_out DESC,created_at DESC,rowid DESC LIMIT 1")
+    .bind(trip.owner,trip.id).first<{message:string;kind:string;went_out:string}>(),over=row?.kind==='ended',said=row&&!over&&saidResult(row.message);
   const free=said?{...said,at:Date.parse(row.went_out)}:null,member=await lastToMember(env,trip,zone);
-  return member&&(!free||member.at>=free.at)?member:free;
+  const last=member&&(!free||member.at>=free.at)?member:free;
+  // In the app alone the end of his cover is the event itself. While its message is still on its way to a phone, he was told what he was told.
+  return over&&(!member||member.at<=Date.parse(row!.went_out))||last&&'ended' in last?null:last;
 }
 /** When the trip ends, epoch ms. A date that has no such hour ends with its day. */
 export const tripEnd=(trip:TripRow,zone:string,now:number):number=>tripSpan(trip,zone)?.end??(dateInZone(now,zone)>trip.date?0:now);
@@ -161,16 +164,18 @@ export const ALWAYS:Condition={sql:'1=1',values:[]};
 /** SQL: the trip is switched on and has not ended. */
 const STILL_WATCHED='id=? AND owner=? AND enabled=1 AND ?<=?';
 const stillWatched=(trip:TripRow,now:number)=>[trip.id,trip.owner,now,tripEnd(trip,regionById(trip.region)?.timezone??PACIFIC,now)];
+/** A trip as its owner's messages name it: "Sat, Apr 3, off Avila, 6am-1pm". */
+export function tripName(trip:TripRow):string{
+  const hour=(h:number)=>TRIP_COPY.en.clock(h,0).replace(' ',''),water=regionById(trip.region)?.forecast_points.find(p=>p.id===trip.point)?.name??trip.point;
+  // "Off Avila" carries the word itself.
+  return `${shortDate(trip.date,'en')}, off ${water.replace(/^off /i,'')}, ${hour(trip.start_hour)}-${hour(trip.end_hour)}`;
+}
 /**
  * The record of a watch that was stopped before the trip ended: an alert event of kind `stopped`, still `pending`. K-08 sends it by push
  * and email. It goes in the same batch as whatever stops the watch, before it, and writes nothing for a trip that is over or already stopped.
  */
 export async function stoppedRecord(env:Env,trip:TripRow,now:number,when:Condition=ALWAYS):Promise<D1PreparedStatement>{
-  const region=regionById(trip.region);
-  const hour=(h:number)=>TRIP_COPY.en.clock(h,0).replace(' ','');
-  const water=region?.forecast_points.find(p=>p.id===trip.point)?.name??trip.point;
-  // "Off Avila" carries the word itself.
-  const message=`We've stopped watching ${shortDate(trip.date,'en')}, off ${water.replace(/^off /i,'')}, ${hour(trip.start_hour)}-${hour(trip.end_hour)}.`;
+  const message=`We've stopped watching ${tripName(trip)}.`;
   return db(env).prepare("INSERT OR IGNORE INTO alert_events(id,trip_id,owner,kind,message,created_at) SELECT ?,id,owner,'stopped',?,? FROM trips WHERE "+STILL_WATCHED+' AND '+when.sql)
     .bind(await hash(trip.id+':stopped'),message,new Date(now).toISOString(),...stillWatched(trip,now),...when.values);
 }

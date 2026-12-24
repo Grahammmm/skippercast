@@ -1,6 +1,6 @@
 // What a saved trip is covered by (K-11). This file decides it and nobody else does: the save, the checks, the trip page, the app and the offer all ask here.
 // TRIP_LIMITS_FROM is the moment the free limits count from. Without it, before it, and for a trip saved before it, everything is as it was.
-// Don't set it without K-12: when cover ends, later trips go unwatched and an earlier call is no longer kept up, and the message that says so is K-12's.
+// When cover ends, later trips go unwatched and an earlier call is no longer kept up: server/cover-end.ts tells him, once for each trip. Whether he has paid cover, and until when, is server/coverage.ts's.
 //
 // The first free trip is one row for an account in free_trip. It is claimed in the transaction that saves the trip, by one SQL condition (MAY_HAVE_IT), so of two
 // saves at once one gets it. It is used up by the first check (begin), not by the save: a trip that goes before that leaves it free for the next one.
@@ -11,6 +11,8 @@ import {regionById,regions} from './config.ts';
 import {db} from './http.ts';
 import {tripEnd} from './trip-page.ts';
 import {plugs} from './trip-plugs.ts';
+import {coverageOf,EXEMPT_BEFORE,EXEMPT_UNTIL,PACIFIC} from './coverage.ts';
+import type {Ended} from './coverage.ts';
 import type {TripMember} from './trip-plugs.ts';
 import type {Env} from './env.ts';
 import type {TripRow} from './types.ts';
@@ -21,16 +23,14 @@ import type {TripRow} from './types.ts';
  */
 export type Cover='as before'|'member'|'exempt'|'first free trip'|'free'|'unwatched'|'numbers only';
 export interface Person {
-  /** He pays (K-12). */ paid:TripMember|null; exempt:boolean; /** Null: no limits now. */ from:string|null;
+  /** He pays. */ paid:TripMember|null; /** His cover has ended, and he has none now. */ ended:Ended|null; /** For his trips that were ahead then: from the end until it was their turn nothing was owed for them. Epoch ms. */ gaps:Record<string,Gap>; exempt:boolean; /** Null: no limits now. */ from:string|null;
   /** The trip that holds his free first one. */ first:{trip:string;began:boolean;given:boolean}|null;
   /** The next trip he saves would be watched in full, free. */ mayHaveFirst:boolean;
   /** His trips ahead that carry warnings only, the next one first. */ ahead:string[]; /** His trips since that day that are over, for the SQL below. */ over:{since:string;trips:[id:string,window:string|null][]}; /** He has an email address here. */ mail:boolean}
 
+export interface Gap {from:number;to:number}
 /** The free limits and the offer are for the regions whose own settings say `active`. */
-const watchedHere=(region:string)=>regionById(region)?.status==='active';
-const PACIFIC='America/Los_Angeles';
-/** Accounts from before January 1, 2027 have everything through December 31, 2027, Pacific. */
-export const EXEMPT_BEFORE=Date.parse('2027-01-01T00:00:00-08:00'),EXEMPT_UNTIL=Date.parse('2028-01-01T00:00:00-08:00');
+export const watchedHere=(region:string):boolean=>regionById(region)?.status==='active';
 export const EXEMPT_LAST_DAY='2027-12-31';
 const MOMENT=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/;
 /** The moment the limits count from, once it is here. A value that can't be read counts as none: nobody loses a warning by a typing mistake. */
@@ -40,8 +40,10 @@ export function limitsFrom(env:Env,now=Date.now()):string|null{
   if(!Number.isFinite(at)){console.error(JSON.stringify({event:'trip_limits_from_unreadable'}));return null;}
   return at<=now?new Date(at).toISOString():null;
 }
+/** Somebody may have a plan. Any one trace of them is enough, so that taking the offer down never takes cover from who has paid. */
+export const plansOn=(env:Env,now:number):boolean=>Boolean(env.STRIPE_SECRET_KEY||env.TRIP_OFFER)||limitsFrom(env,now)!==null;
 /** Somebody may be on the schedule of trip-members.ts. */
-export const scheduled=(env:Env,now=Date.now()):boolean=>plugs.memberOf!==null||limitsFrom(env,now)!==null;
+export const scheduled=(env:Env,now=Date.now()):boolean=>plugs.memberOf!==null||plansOn(env,now);
 
 // ---- SQL ------------------------------------------------------------------------------
 /**
@@ -63,21 +65,37 @@ const MAY_HAVE_IT=`NOT EXISTS (SELECT 1 FROM free_trip f WHERE f.owner=? AND (EX
 const WARNINGS_ONLY=(t:string)=>`${t}.owner=? AND ${t}.created_at>=? AND ${t}.region IN (${Object.keys(regions).filter(id=>/^[a-z0-9-]+$/.test(id)&&watchedHere(id)).map(id=>`'${id}'`).join()}) AND NOT ${PLAIN(t)} AND ${t}.id NOT IN (SELECT trip_id FROM free_trip WHERE owner=${t}.owner)`;
 
 /** Where the limits don't count nothing of him matters but whether he pays. */
-const AS_BEFORE:Person={paid:null,exempt:false,from:null,first:null,mayHaveFirst:false,ahead:[],over:{since:'',trips:[]},mail:false};
+const AS_BEFORE:Person={paid:null,ended:null,gaps:{},exempt:false,from:null,first:null,mayHaveFirst:false,ahead:[],over:{since:'',trips:[]},mail:false};
 
 /** What a plug-in point throws stays there: it can carry a number or an address, and errors are logged. */
 async function asked<T>(ask:()=>Promise<T>,what:string):Promise<T>{try{return await ask();}catch{throw Error(what);}}
+/** The ways of someone, member or not: K-13's, or push, and email if he has an address. */
+export async function waysFor(env:Env,owner:string,now:number,mail?:boolean):Promise<Pick<TripMember,'channels'|'anyHour'>>{
+  if(plugs.waysOf)return asked(()=>plugs.waysOf!(env,owner,now),'The ways of a person could not be read');
+  const address=mail??await db(env).prepare('SELECT 1 AS x FROM account_email WHERE user_id=?').bind(owner).first()!==null;
+  return {channels:['push',...address?['email' as const]:[]],anyHour:false};
+}
+async function planOf(env:Env,owner:string,now:number):Promise<{paid:TripMember|null;ended:Ended|null}>{
+  if(plugs.memberOf)return {paid:await asked(async()=>await plugs.memberOf!(env,owner,now)??null,'Who is a member could not be read'),ended:null};
+  if(!plansOn(env,now))return {paid:null,ended:null};
+  const {covered,ended}=await coverageOf(env,owner,now);
+  return {paid:covered?.order?{...await waysFor(env,owner,now),plan:'paying',since:covered.since,until:covered.last}:null,ended};
+}
 export async function personOf(env:Env,owner:string,now:number):Promise<Person>{
-  const paid=plugs.memberOf?await asked(async()=>await plugs.memberOf!(env,owner,now)??null,'Who is a member could not be read'):null,from=limitsFrom(env,now);
-  if(from===null)return {...AS_BEFORE,paid};
+  const {paid,ended}=await planOf(env,owner,now),from=limitsFrom(env,now);
+  if(from===null)return {...AS_BEFORE,paid,ended};
   // A trip of the day before yesterday is over, overnight or not, in every zone.
-  const since=nextDay(dateInZone(now,PACIFIC),-2),[who,recent]=await db(env).batch<unknown>([
+  const since=nextDay(dateInZone(now,PACIFIC),-2),[who,recent,lapses]=await db(env).batch<unknown>([
     db(env).prepare(`SELECT (SELECT created_at FROM users WHERE id=o.owner) AS created_at,EXISTS (SELECT 1 FROM account_email WHERE user_id=o.owner) AS mail,f.trip_id,f.began_at,f.given,${USED_UP} AS used FROM (SELECT ? AS owner) o LEFT JOIN free_trip f ON f.owner=o.owner`).bind(owner),
-    db(env).prepare(`SELECT t.id,t.region,t.date,t.start_hour,t.end_hour,t.travel_mode,t.plan,${HOURS('t')} AS hours,${WARNINGS_ONLY('t')} AS warned FROM trips t WHERE t.owner=? AND t.enabled=1 AND t.date>=? ORDER BY t.date,t.start_hour,t.created_at,t.id`).bind(owner,from,owner,since)]);
+    db(env).prepare(`SELECT t.id,t.region,t.date,t.start_hour,t.end_hour,t.travel_mode,t.plan,${HOURS('t')} AS hours,${WARNINGS_ONLY('t')} AS warned FROM trips t WHERE t.owner=? AND t.enabled=1 AND t.date>=? ORDER BY t.date,t.start_hour,t.created_at,t.id`).bind(owner,from,owner,since),
+    ...ended?[db(env).prepare('SELECT trip_id,at,seen FROM plan_lapse WHERE owner=? AND at=?').bind(owner,ended.at)]:[]]);
   const row=who!.results[0] as {created_at:string|null;mail:number;trip_id:string|null;began_at:string|null;given:number|null;used:number|null},opened=Date.parse(row.created_at??'');
   const his=recent!.results as (TripRow&{warned:number;hours:string|null})[],over=his.filter(t=>now>tripEnd(t,regionById(t.region)?.timezone??PACIFIC,now)),ahead=his.filter(t=>!over.includes(t));
   const may=!row.used&&!ahead.some(t=>t.id===row.trip_id)&&!(plugs.freeTripUsed&&await asked(()=>plugs.freeTripUsed!(env,owner),'Whether a number has had its free trip could not be read'));
-  return {paid,exempt:now<EXEMPT_UNTIL&&opened<EXEMPT_BEFORE,from,first:row.trip_id===null?null:{trip:row.trip_id,began:row.began_at!==null,given:row.given===1},mayHaveFirst:may,
+  // One after the other: a trip has its turn once every one before it is over, and `seen` holds it where one before it was removed.
+  const gaps:Record<string,Gap>={},lapsed=new Map((lapses?.results as {trip_id:string;at:number;seen:number}[]|undefined??[]).map(l=>[l.trip_id,l]));let turn=0;
+  for(const t of his.filter(one=>one.warned)){const lapse=lapsed.get(t.id);if(lapse)gaps[t.id]={from:lapse.at,to:Math.max(lapse.seen,turn)};if(over.includes(t))turn=Math.max(turn,tripEnd(t,regionById(t.region)?.timezone??PACIFIC,now));}
+  return {paid,ended,gaps,exempt:now<EXEMPT_UNTIL&&opened<EXEMPT_BEFORE,from,first:row.trip_id===null?null:{trip:row.trip_id,began:row.began_at!==null,given:row.given===1},mayHaveFirst:may,
     ahead:ahead.filter(t=>t.warned).map(t=>t.id),over:{since,trips:over.map(t=>[t.id,t.hours])},mail:Boolean(row.mail)};
 }
 /** The same for whoever only shows or saves something. Without limits nobody has to be asked who he is there: all is as before, also while that can't be found out. */
@@ -107,7 +125,7 @@ export const coverFor=async(env:Env,trip:TripRow,now:number):Promise<Cover>=>cov
 /** He as the schedule wants him. Null: his trips all keep the free alerts. */
 export async function memberFrom(env:Env,owner:string,person:Person,now:number):Promise<TripMember|null>{
   if(person.paid||person.from===null)return person.paid;
-  const ways=plugs.waysOf?await asked(()=>plugs.waysOf!(env,owner,now),'The ways of a person could not be read'):{channels:['push' as const,...person.mail?['email' as const]:[]],anyHour:false};
+  const ways=await waysFor(env,owner,now,person.mail);
   // The plan decides here only what a missed message brings: an apology alone, unless it is the free first trip, which is given again once.
   return {...ways,since:Date.parse(person.from),plan:trip=>{const cover=coverOf(person,trip);return cover==='free'?'free':cover==='first free trip'&&!person.first?.given?'first free trip':'exempt';}};
 }

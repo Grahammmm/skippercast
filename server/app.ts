@@ -37,6 +37,7 @@ import {trips} from './routes/trips.ts';
 import {tripPages} from './routes/trip-page.ts';
 import {offerPages} from './routes/offer.ts';
 import {portNews} from './routes/port-news.ts';
+import {planPages} from './routes/plan.ts';
 import {catchLog} from './routes/catch-log.ts';
 import {spots} from './routes/spots.ts';
 import {subscriptions} from './routes/subscriptions.ts';
@@ -69,6 +70,8 @@ app.route('/', tripPages);
 // /offer, for the signed-in owner of a trip: 404 for everybody until its setting and the consent page are there (routes/offer.ts).
 app.route('/', offerPages);
 app.route('/', portNews);
+// /plan: consent, receipt and refund for the signed-in buyer, and Stripe's calls (routes/plan.ts). Nothing is sold without the setting and Stripe's secrets.
+app.route('/', planPages);
 app.route('/', telemetry);
 app.route('/', jobs);
 // Text Advisor: webhooks, pages, media; 404 per request unless TEXT_ADVISOR_ENABLED=true (server/advisor/gate.ts).

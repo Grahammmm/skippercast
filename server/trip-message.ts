@@ -20,10 +20,10 @@ export interface TripState extends Found {
   /** Longest wave period of the trip, seconds. */ period:number|null;
   /** When the season rules were last reviewed, epoch ms. */ reviewedAt:number|null;
   /** Read for the morning message. */ buoy?:BuoyReading|null;
-  /** A watch that was stopped: the sentence of its record (trip-page.ts), because the trip itself may be gone. Then `link` is empty. */ stopped?:string}
+  /** A watch that was stopped, or cover that ended: the sentence of its record (trip-page.ts), because the trip itself may be gone. Then `link` is empty. */ stopped?:string}
 
 /** `restriction-out` and `restriction` are the same news, after launch and before it. */
-export const KINDS=['first','evening','morning','changed','worse','warning','restriction','restriction-out','could-not-check','resumed','stopped','missed'] as const;
+export const KINDS=['first','evening','morning','changed','worse','warning','restriction','restriction-out','could-not-check','resumed','stopped','ended','missed'] as const;
 export type MessageKind=typeof KINDS[number];
 export interface MessageOptions {/** What the last message was built from. Null: none went out. */ said?:Found|null;
   /** The evening message of someone who gets no texts at night. */ noOvernight?:boolean;
@@ -57,6 +57,7 @@ const EN={
   late:'our forecast is late', gap:(hours:string)=>'no forecast for '+hours, alerts:"we can't read the NWS alerts", and:' and ',
   treat:'Treat this trip as unchecked and read the NWS marine forecast.', willTell:"We'll message you when we can check.", again:'We can check again.',
   stopped:(trip:string)=>`We've stopped watching ${trip}.`, noMore:'Any earlier call is withdrawn, and no more messages will come about this trip.',
+  noMoreLimits:(trip:string)=>`We're no longer checking your limits for ${trip}. Any earlier call is withdrawn.`,
   missed:(which:string,trip:string)=>`We missed your ${which} message for ${trip}.`, evening:'evening', morning:'morning', sorry:"We're sorry.",
   allTrip:' all trip', rest:' for the rest of the trip',
   stopReply:"You're unsubscribed and will get no more texts.", onBy:{email:'email',push:'phone notification'}, goesOn:(by:string)=>`Trip alerts still come by ${by}.`, noneLeft:'Alerts by email and phone notification are off too, so no trip alert will reach you.',
@@ -288,6 +289,7 @@ function sentences(kind:MessageKind,s:TripState,options:MessageOptions,room:Room
   const trip=tripWords(s),{call}=s.assessment,said=options.said??null,{full}=room,rest=()=>status(kind,s,options,room),unwatched=s.warningsOnly||isPlain(s),nws=s.notices.length?[EN.nws(noticeNames(s,s.notices,full))]:[];
   switch(kind){
     case 'stopped':return [s.stopped??EN.stopped(trip),EN.noMore,EN.read];
+    case 'ended':return [s.stopped??EN.noMoreLimits(trip),EN.read];
     case 'missed':{const m=options.missed??{which:'evening',remedy:null};return [EN.missed(EN[m.which],trip),EN.sorry,...m.remedy?[m.remedy]:[],EN.treat];}
     case 'warning':{
       const fresh=newNotices(said,s),longer=longerNotices(said,s,s),old=s.notices.filter(n=>!fresh.includes(n)&&!longer.some(l=>l.event===n.event));

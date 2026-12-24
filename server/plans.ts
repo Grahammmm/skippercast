@@ -1,0 +1,320 @@
+// Paid plans (K-12): buying, what a payment brings, refunds, and the end of the service. Stripe is the copied module's business (server/billing/); what an account is
+// covered by is server/coverage.ts's. Nothing can be bought until this deployment has the setting (server/sale.ts), Stripe's two secrets and the free limits (cover.ts).
+//
+// Every step is one statement that decides and writes at once, and everything that follows from what is written is done by settlePlans, from the rows, as often as it is
+// called: the refund that is owed, the place that goes back on sale, the messages. So a Worker that stops anywhere leaves nothing that the next run doesn't finish.
+//   taking a payment   `accept`: it covers, or it is refused with its reason (an exempt account, a second plan, sales stopped, the account gone) and refunded in full
+//   the button         `refundAll`: the row says so once, access ends with it, and the refund id is made of the order, so two taps are one refund
+//   we end the service `stopService`: sales stop at once; at the end every plan that still covers gets its unused days back
+// What Graham has to know or do is a row too, sent to plugs.tellGraham until it was taken.
+import {everyHour,everyMinute,expirePage,giveBackPlace,look,payPage,placesUsed,refund,takeEvent} from './billing/billing.ts';
+import type {Billing,News} from './billing/billing.ts';
+import {noteEnds} from './cover-end.ts';
+import {limitsFrom,waysFor} from './cover.ts';
+import {coverageOf,dayEnd,dayOf,DISPUTED,EXEMPT_BEFORE,EXEMPT_UNTIL,FINAL,HAS_COVER,lastDayOf,PACIFIC,unusedCents} from './coverage.ts';
+import type {Covered} from './coverage.ts';
+import {deployment} from './config.ts';
+import {db} from './http.ts';
+import {localHour} from './alert-policy.ts';
+import {MESSAGES} from './plan-copy.ts';
+import type {Stage} from './plan-copy.ts';
+import {cents,saleTerms,SOLD} from './sale.ts';
+import type {Plan,PlanName,Sale} from './sale.ts';
+import {pushTo,say} from './trip-members.ts';
+import {plugs} from './trip-plugs.ts';
+import {nextDay} from '../web/trip-form.ts';
+import type {Env} from './env.ts';
+import type {SubscriptionRow} from './types.ts';
+
+export const PLAN_PATH='/plan';
+/** Only tests change it: where their made-up Stripe listens. */
+export const stripe:{api?:string}={};
+const PRODUCT='skippercast',CURRENCY='usd',HALF_HOUR=1800000;
+export interface Order {id:string;account:string;plan:PlanName;price:number;covers_day:string|null;covers_days:number|null;refund_until:string;language:'en'|'es';created_at:number;paid_at:number|null;covers_until:number|null;
+  refused:'account closed'|'exempt'|'stopped'|'covered already'|null;ended_at:number|null;ended_why:string|null;refund_cents:number|null;refund_all_at:number|null}
+
+/** The module as this deployment has it. Null without Stripe's secrets: then nothing is sold, and nothing can be refunded either. */
+export function billingOf(env:Env,origin:string=deployment.public_origin):Billing|null{
+  const {STRIPE_SECRET_KEY:key,STRIPE_WEBHOOK_SECRET:webhookSecret}=env;
+  if(!key||!webhookSecret||!env.DB)return null;
+  return {db:env.DB,product:PRODUCT,key,webhookSecret,back:{done:origin+PLAN_PATH+'/done',cancelled:origin+PLAN_PATH+'/back'},happened:news=>happened(env,news),...stripe.api?{api:stripe.api}:{}};
+}
+const logged=(event:string)=>{console.error(JSON.stringify({event}));};
+const stopSaid=async(env:Env):Promise<boolean>=>await db(env).prepare('SELECT 1 AS x FROM plan_stop').first()!==null;
+
+/** What is on sale now, or null: every reason not to sell is here. */
+export async function onSale(env:Env,now:number):Promise<Sale|null>{
+  const sale=saleTerms(env);
+  if(!sale||now<sale.opens||limitsFrom(env,now)===null||!billingOf(env)||await stopSaid(env))return null;
+  const today=dayOf(now),plans=sale.plans.filter(p=>SOLD.has(p.plan)&&p.from<=today&&(p.until===null||today<=p.until));
+  return plans.length?{...sale,plans}:null;
+}
+/** The consent page and whether a place is free, as K-11's offer asks for it (trip-plugs.ts). Null: there is no offer anywhere. */
+export async function planConsent(env:Env,now:number):Promise<{path:string;seats:(env:Env)=>Promise<boolean>}|null>{
+  const sale=await onSale(env,now);
+  return sale&&{path:PLAN_PATH+'/join',seats:()=>hasPlace(env,sale,now)};
+}
+/** Places held too long, or of a plan that is over by now, are free: nobody is told that it is full because the timer hasn't been yet. */
+async function hasPlace(env:Env,{seats}:Sale,now:number):Promise<boolean>{
+  const billing=billingOf(env)!,free=async()=>{const {held,taken}=await placesUsed(billing);return held+taken<seats;};
+  if(await free())return true;
+  await everyMinute(billing,now);await freePlaces(env,billing,now);
+  return free();
+}
+
+// ---- buying ---------------------------------------------------------------------------
+export type Bought={state:'open';url:string;until:number}|{state:'full'|'later'|'not on sale'|'not for you'}|{state:'look';order:string};
+/** SQL: an order `o` whose page may be open or may have been paid. One that has no page yet counts for a quarter of an hour: another tab is about to open it. Bound: since. */
+const ALIVE=(o:string)=>`${o}.paid_at IS NULL AND (EXISTS (SELECT 1 FROM billing_item i WHERE i.order_id=${o}.id AND i.state IN ('asking','open','pending','paid')) OR ${o}.created_at>? AND NOT EXISTS (SELECT 1 FROM billing_item i WHERE i.order_id=${o}.id))`;
+const ISO=(ms:number)=>new Date(ms).toISOString();
+/** SQL: the account may buy a plan. Bound: account, account, now, EXEMPT_UNTIL, its ISO, account, now, account. */
+const MAY_BUY=`EXISTS (SELECT 1 FROM users WHERE id=?) AND NOT EXISTS (SELECT 1 FROM users WHERE id=? AND ?<? AND created_at<?) AND NOT EXISTS (SELECT 1 FROM plan_stop) AND NOT ${HAS_COVER('?')}
+  AND NOT EXISTS (SELECT 1 FROM plan_order d WHERE d.account=? AND d.refund_all_at IS NULL AND ${DISPUTED('d')} AND NOT EXISTS (SELECT 1 FROM billing_dispute x JOIN billing_item i ON i.id=x.item_id WHERE i.order_id=d.id AND x.status='lost'))`;
+const mayBuy=(account:string,now:number)=>[account,account,now,EXEMPT_UNTIL,ISO(EXEMPT_BEFORE),account,now,account];
+export async function canBuy(env:Env,account:string,now:number):Promise<boolean>{return await db(env).prepare('SELECT 1 AS x WHERE '+MAY_BUY).bind(...mayBuy(account,now)).first()!==null;}
+
+export interface Consent {version:string;words:string;language:'en'|'es'}
+/**
+ * Holds a place for 30 minutes and opens Stripe's page. An account has one page at a time: the same plan again leads to the same page, another plan closes it first.
+ * `later`: Stripe can't be reached. The order stays, so the next try goes on with it and nothing is charged twice.
+ */
+export async function buy(env:Env,origin:string,account:string,plan:Plan,sale:Sale,{version,words,language}:Consent,now:number):Promise<Bought>{
+  const billing=billingOf(env);if(!billing||!SOLD.has(plan.plan))return {state:'not on sale'};
+  const d=db(env),price=cents(plan),day=typeof plan.ends==='string'?plan.ends:null,days=typeof plan.ends==='number'?plan.ends:null;
+  const alive=()=>d.prepare(`SELECT o.* FROM plan_order o WHERE o.account=? AND ${ALIVE('o')} ORDER BY o.created_at DESC LIMIT 1`).bind(account,now-HALF_HOUR/2).first<Order>();
+  const same=(o:Order)=>o.plan===plan.plan&&o.price===price&&o.covers_day===day&&o.covers_days===days&&o.refund_until===sale.refundUntil;
+  const before=await alive();
+  if(before&&!same(before)){
+    await expirePage(billing,before.id,now);
+    const rows=await look(billing,before.id,now);
+    if(rows.some(r=>r.state==='paid'||r.state==='pending'))return {state:'look',order:before.id};
+    if(rows.some(r=>r.state==='asking'||r.state==='open'))return {state:'later'};
+    if(!rows.length)await forget(env,before.id);
+  }
+  // Two tabs at once: one of them makes the order, the other one finds it.
+  const id=crypto.randomUUID();
+  const [made]=await d.batch([
+    d.prepare(`INSERT INTO plan_order(id,account,plan,price,covers_day,covers_days,refund_until,language,created_at) SELECT ?,?,?,?,?,?,?,?,? WHERE ${MAY_BUY} AND NOT EXISTS (SELECT 1 FROM plan_order o WHERE o.account=? AND ${ALIVE('o')})`)
+      .bind(id,account,plan.plan,price,day,days,sale.refundUntil,language,now,...mayBuy(account,now),account,now-HALF_HOUR/2),
+    d.prepare(`INSERT INTO plan_consent(id,order_id,account,version,words,language,agreed_at) SELECT ?,o.id,o.account,?,?,?,? FROM plan_order o WHERE o.account=? AND ${ALIVE('o')} AND o.plan=? AND o.price=?`)
+      .bind(crypto.randomUUID(),version,words,language,ISO(now),account,now-HALF_HOUR/2,plan.plan,price)]);
+  const order=made!.meta.changes?{id}:await alive();
+  if(!order)return {state:'not for you'};
+  if(!made!.meta.changes&&!same(order as Order))return {state:'later'};
+  const open=()=>payPage(billing,{order:order.id,currency:CURRENCY,methods:['card'],amount:price,name:MESSAGES[language].product[plan.plan as 'founding'|'pass'],places:sale.seats},now);
+  let page=await open();
+  if(page.state==='full'&&await hasPlace(env,sale,now))page=await open();
+  if(page.state==='open'&&page.url){
+    const {hold_until}=(await d.prepare('SELECT hold_until FROM billing_item WHERE id=?').bind(page.row!).first<{hold_until:number}>())!;
+    return {state:'open',url:page.url,until:hold_until};
+  }
+  if(page.state==='full'){await forget(env,order.id);return {state:'full'};}
+  return page.state==='paid'||page.state==='pending'||page.state==='late'?{state:'look',order:order.id}:{state:'later'};
+}
+/** An order that never had a page, and what was agreed to for it. */
+const forget=(env:Env,order:string)=>{const never='NOT EXISTS (SELECT 1 FROM billing_item i WHERE i.order_id=?)';
+  return db(env).batch([db(env).prepare(`DELETE FROM plan_consent WHERE order_id=? AND ${never}`).bind(order,order),db(env).prepare(`DELETE FROM plan_order WHERE id=? AND ${never}`).bind(order,order)]);};
+
+// ---- what Stripe says -----------------------------------------------------------------
+const orderOf=(env:Env,id:string|null)=>db(env).prepare('SELECT * FROM plan_order WHERE id=?').bind(id).first<Order>();
+/** For Graham: what happened, and what to open in Stripe. Nobody's name. */
+const TELL:Partial<Record<News['what'],(n:News)=>string>>={
+  'refund-failed':n=>`A refund did not go through (${n.problem??'no reason given'}). We count it as refunded and still owe the money: ${dollars(n.amount)}. Send it from Stripe. Payment or refund ${n.stripe_id}.`,
+  'refund-unknown':n=>`Stripe has not said for 20 hours whether a refund of ${dollars(n.amount)} went out. Look at ${n.stripe_id} in Stripe.`,
+  disputed:n=>`A bank has taken a payment of ${dollars(n.amount)} back. His plan is stopped. Stripe asks for an answer by a date: open ${n.stripe_id}.`,
+  inquiry:n=>`A bank asks about a payment of ${dollars(n.amount)}. Nothing has moved and his plan goes on. Open ${n.stripe_id} in Stripe.`,
+  'dispute-won':n=>`The bank decided for us: ${dollars(n.amount)} is ours again, and his plan goes on. ${n.stripe_id}.`,
+  'dispute-lost':n=>`The bank decided against us: ${dollars(n.amount)} is gone. His plan has ended and the place is free. ${n.stripe_id}.`,
+  unmatched:n=>`Stripe has something under our name that fits no order: ${n.stripe_id}. Nothing was done with it.`,
+  stuck:n=>`Something in Stripe should have ended long ago (${n.problem}). Look at ${n.stripe_id}.`,
+};
+const dollars=(amount:number|null)=>amount===null?'an unknown amount':`$${(amount/100).toFixed(2)}`;
+const forGraham=(env:Env,key:string,words:string,now:number)=>db(env).prepare('INSERT OR IGNORE INTO plan_message(key,account,words,at) VALUES(?,NULL,?,?)').bind(key,words,now);
+
+/** Told of everything that Stripe has confirmed, perhaps twice. What it throws is told again by the module. */
+async function happened(env:Env,news:News):Promise<void>{
+  const now=Date.now(),{key,what,order_id}=news,order=await orderOf(env,order_id);
+  const words=TELL[what]?.(news);
+  if(words)await forGraham(env,'news:'+key,words,now).run();
+  else if(!order&&(what==='paid'||what==='late'))await forGraham(env,'news:'+key,`Somebody paid ${dollars(news.amount)} for an order we don't know. Nothing was done with it. Payment ${news.stripe_id}.`,now).run();
+  if(order&&what==='paid')await accept(env,order,news,now);
+  if(order&&what==='late'&&!order.account.startsWith('closed-'))await message(env,key,order.account,MESSAGES[order.language].late(dollars(news.amount)),now).run();
+  // The other news changes nothing of his cover, his place or what he is owed.
+  if(order&&['paid','refunded-by-hand','disputed','dispute-won','dispute-lost'].includes(what))await settlePlans(env,now,order.account);
+}
+/** The one statement that takes a payment or refuses it. The time is when we heard, at the latest when its page had to close: a payment found again after a restore keeps its days. */
+async function accept(env:Env,order:Order,{key,row_id}:News,now:number):Promise<void>{
+  const heard=(await db(env).prepare('SELECT MIN((SELECT at FROM billing_news WHERE key=?),(SELECT closes_at FROM billing_item WHERE id=?)) AS at').bind(key,row_id).first<{at:number}>())!.at;
+  const until=[order.refund_until,nextDay(dayOf(heard),30)].sort()[1]!;
+  await db(env).prepare(`UPDATE plan_order SET paid_at=?,covers_until=?,refund_until=?,refused=CASE WHEN NOT EXISTS (SELECT 1 FROM users u WHERE u.id=plan_order.account) THEN 'account closed'
+      WHEN ?<? AND EXISTS (SELECT 1 FROM users u WHERE u.id=plan_order.account AND u.created_at<?) THEN 'exempt' WHEN EXISTS (SELECT 1 FROM plan_stop) THEN 'stopped' WHEN ${HAS_COVER('plan_order.account','plan_order.id')} THEN 'covered already' END
+    WHERE id=? AND paid_at IS NULL`).bind(heard,dayEnd(lastDayOf(order,heard)),until,now,EXEMPT_UNTIL,ISO(EXEMPT_BEFORE),now,order.id).run();
+}
+/** POST /api/stripe/webhook. */
+export async function planWebhook(env:Env,request:Request,now:number):Promise<Response>{
+  const billing=billingOf(env);
+  return billing?takeEvent(billing,request,now):new Response('Not found',{status:404});
+}
+/** What became of an order, read from Stripe now. The return page asks. */
+export async function lookAt(env:Env,account:string,id:string,now:number):Promise<{order:Order;state:string|null}|null>{
+  const mine=()=>db(env).prepare('SELECT * FROM plan_order WHERE id=? AND account=?').bind(id,account).first<Order>();
+  if(!await mine())return null;
+  const billing=billingOf(env),rows=billing?await look(billing,id,now):[];
+  return {order:(await mine())!,state:rows.at(-1)?.state??null};
+}
+
+// ---- refunds and ends -----------------------------------------------------------------
+/** SQL: the button gives the full price back for the order `plan_order`. Bound: today. */
+const REFUNDABLE=`paid_at IS NOT NULL AND refused IS NULL AND refund_all_at IS NULL AND COALESCE(ended_why,'') NOT IN ('refund','refund by hand') AND refund_until>=? AND NOT ${DISPUTED('plan_order')}`;
+/** Written down once: two taps at once are one refund. His cover ends with this statement, whatever Stripe says afterwards. */
+export async function refundAll(env:Env,account:string,id:string,now:number):Promise<boolean>{
+  const {meta}=await db(env).prepare(`UPDATE plan_order SET refund_all_at=?,ended_at=COALESCE(ended_at,?),ended_why=COALESCE(ended_why,'refund') WHERE id=? AND account=? AND ${REFUNDABLE}`).bind(now,now,id,account,dayOf(now)).run();
+  await settlePlans(env,now,account);
+  return meta.changes>0;
+}
+export interface Mine {covered:Covered|null;orders:(Order&{refundable:number;refunded:number;disputed:number})[];/** We have said that the service ends: the last day. */ endsOn:string|null;notes:{words:string;at:number}[]}
+/** Everything the page of his plan shows. */
+export async function mine(env:Env,account:string,now:number):Promise<Mine>{
+  const [orders,notes,stop]=await db(env).batch<unknown>([
+    db(env).prepare(`SELECT *,${REFUNDABLE} AS refundable,${DISPUTED('plan_order')} AS disputed,COALESCE((SELECT SUM(r.amount) FROM billing_refund r JOIN billing_item i ON i.id=r.item_id WHERE i.order_id=plan_order.id AND r.state<>'owed'),0) AS refunded FROM plan_order WHERE account=? AND paid_at IS NOT NULL ORDER BY paid_at DESC LIMIT 20`).bind(dayOf(now),account),
+    db(env).prepare('SELECT words,at FROM plan_message WHERE account=? ORDER BY at DESC,rowid DESC LIMIT 10').bind(account),db(env).prepare('SELECT MIN(ends_at) AS at FROM plan_stop')]);
+  const {at}=stop!.results[0] as {at:number|null};
+  return {covered:(await coverageOf(env,account,now)).covered,orders:orders!.results as Mine['orders'],endsOn:at===null?null:dayOf(at-1),notes:notes!.results as Mine['notes']};
+}
+
+/** Section 7 of the product sheet: the cases that end the service on the same day. Any other end is announced 30 days ahead. */
+export const SAME_DAY=['alerts missed','insurance lapsed'] as const;
+export const NOTICE_DAYS=30;
+/** We end the service. `lastDay`: the last day of cover, Pacific; null: at once, in one of the two cases. Sales stop with this row. Returns what is wrong, or when cover ends. */
+export async function stopService(env:Env,{lastDay,caseName,reason,by}:{lastDay:string|null;caseName:string|null;reason:string;by:string},now:number):Promise<{error:string}|{endsAt:number}>{
+  if(!reason.trim())return {error:'say why'};
+  if(lastDay===null?!(SAME_DAY as readonly string[]).includes(caseName??''):caseName!==null)return {error:'an end at once needs one of its two cases, and an end with a date has none'};
+  if(lastDay!==null&&(!/^\d{4}-\d{2}-\d{2}$/.test(lastDay)||!Number.isFinite(Date.parse(lastDay+'T12:00:00Z'))||nextDay(lastDay,0)!==lastDay||lastDay<nextDay(dayOf(now),NOTICE_DAYS)))return {error:`the last day has to be ${NOTICE_DAYS} days ahead or more`};
+  const endsAt=lastDay===null?now:dayEnd(lastDay);
+  await db(env).prepare('INSERT INTO plan_stop(id,at,ends_at,reason,case_name,by_admin) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),now,endsAt,reason.trim().slice(0,500),caseName,by).run();
+  // Pages that are open now are closed. One that is paid all the same is refused, and refunded in full.
+  const billing=billingOf(env),open=(await db(env).prepare("SELECT order_id FROM billing_item WHERE kind='pay' AND state IN ('asking','open') LIMIT 50").all<{order_id:string}>()).results;
+  if(billing)for(const {order_id} of open)await expirePage(billing,order_id,now).catch(()=>logged('plan_page_not_closed'));
+  await settlePlans(env,now);
+  return {endsAt};
+}
+
+/**
+ * The account closes. Cover ends, its place is sold again, and whoever is still in the time of the full refund gets the full price. The order and what he agreed to stay as
+ * records under a random id. Goes in the transaction that deletes the account; `closePages` after it.
+ */
+export function closePlans(d:D1Database,account:string,now:number):D1PreparedStatement[]{
+  const closed='closed-'+crypto.randomUUID();
+  return [d.prepare(`UPDATE plan_order SET refund_all_at=?,ended_at=COALESCE(ended_at,?),ended_why=COALESCE(ended_why,'account closed') WHERE account=? AND ${REFUNDABLE}`).bind(now,now,account,dayOf(now)),
+    d.prepare("UPDATE plan_order SET ended_at=?,ended_why='account closed' WHERE account=? AND paid_at IS NOT NULL AND refused IS NULL AND ended_at IS NULL").bind(now,account),
+    d.prepare('UPDATE plan_order SET account=? WHERE account=?').bind(closed,account),d.prepare('UPDATE plan_consent SET account=?,closed_at=? WHERE account=?').bind(closed,ISO(now),account),
+    d.prepare('DELETE FROM plan_message WHERE account=?').bind(account),d.prepare('DELETE FROM plan_lapse WHERE owner=?').bind(account)];
+}
+/** After the account has gone: its open page is closed, its refund goes out. What fails here the timer does. */
+export async function closePages(env:Env,now:number):Promise<void>{
+  const billing=billingOf(env);if(!billing)return;
+  try{
+    const open=(await db(env).prepare("SELECT i.order_id FROM billing_item i JOIN plan_order o ON o.id=i.order_id WHERE i.kind='pay' AND i.state IN ('asking','open') AND o.account LIKE 'closed-%'").all<{order_id:string}>()).results;
+    for(const {order_id} of open)await expirePage(billing,order_id,now);
+    await settlePlans(env,now);
+  }catch{logged('plan_close_failed');}
+}
+export async function exportPlans(d:D1Database,account:string):Promise<{orders:unknown[];agreed:unknown[]}>{
+  return {orders:(await d.prepare('SELECT * FROM plan_order WHERE account=? ORDER BY created_at').bind(account).all()).results,
+    agreed:(await d.prepare('SELECT order_id,version,words,language,agreed_at FROM plan_consent WHERE account=? ORDER BY agreed_at').bind(account).all()).results};
+}
+
+// ---- what follows from the rows ---------------------------------------------------------
+const OF='(?1 IS NULL OR o.account=?1)';
+/** This Worker run has database calls left for one more piece of work. */
+type Room=()=>boolean;
+const ALWAYS:Room=()=>true;
+/** Everything that is owed after a change, for one account or for all. Each part may fail alone; the timer comes again. True: there was no room for all of it. */
+export async function settlePlans(env:Env,now:number,account:string|null=null,left:Room=ALWAYS):Promise<boolean>{
+  const billing=billingOf(env),d=db(env);let more=false;
+  const room:Room=()=>{const yes=left();more||=!yes;return yes;},part=async(what:string,run:()=>Promise<unknown>)=>{if(room())try{await run();}catch{logged('plan_'+what+'_failed');}};
+  await part('by_hand',()=>d.prepare(`UPDATE plan_order AS o SET ended_at=?2,ended_why='refund by hand' WHERE ${OF} AND o.paid_at IS NOT NULL AND o.refused IS NULL AND o.ended_at IS NULL
+    AND (SELECT COALESCE(SUM(r.amount),0) FROM billing_refund r JOIN billing_item i ON i.id=r.item_id WHERE i.order_id=o.id AND r.state<>'owed')>=o.price`).bind(account,now).run());
+  await part('service_end',()=>endService(env,now));
+  if(billing){await part('refund',()=>payBack(env,billing,account,now,room));await part('places',()=>freePlaces(env,billing,now,room));}
+  await part('ends',()=>noteEnds(env,now,account,room));
+  await part('messages',async()=>{await writeMessages(env,account,now);await tellSeats(env,now);await sendMessages(env,account,now,room);});
+  return more;
+}
+/** The end of the service has come: what each plan that still covered gets back. A chargeback that is open waits for the bank; if we win it, he gets his days then. */
+async function endService(env:Env,now:number):Promise<void>{
+  const at=(await db(env).prepare('SELECT MIN(ends_at) AS at FROM plan_stop').first<{at:number|null}>())!.at;
+  if(at===null||at>now)return;
+  const {results}=await db(env).prepare(`SELECT o.* FROM plan_order o WHERE o.paid_at IS NOT NULL AND o.refused IS NULL AND o.ended_at IS NULL AND o.covers_until>? AND NOT ${DISPUTED('o')} LIMIT 200`).bind(at).all<Order>();
+  if(results.length)await db(env).batch(results.map(o=>db(env).prepare("UPDATE plan_order SET ended_at=?,ended_why='service ended',refund_cents=? WHERE id=? AND ended_at IS NULL")
+    .bind(at,unusedCents({price:o.price,paidAt:o.paid_at!,last:lastDayOf(o,o.paid_at!),endsAt:at}),o.id)));
+}
+/** Hands each refund that is written down to the module, once: its id is made of the order. */
+async function payBack(env:Env,billing:Billing,account:string|null,now:number,room:Room):Promise<void>{
+  const all='(o.refused IS NOT NULL OR o.refund_all_at IS NOT NULL)';
+  const {results}=await db(env).prepare(`SELECT o.id,o.refund_cents,${all} AS whole,i.id AS row,o.price-COALESCE((SELECT SUM(r.amount) FROM billing_refund r WHERE r.item_id=i.id AND r.state<>'owed'),0) AS rest
+    FROM plan_order o JOIN billing_item i ON i.order_id=o.id AND i.kind='pay' AND i.state='paid' WHERE ${OF} AND (${all} OR o.refund_cents>0) AND NOT ${DISPUTED('o')}
+      AND NOT EXISTS (SELECT 1 FROM billing_refund r WHERE r.id=CASE WHEN ${all} THEN 'all-' ELSE 'part-' END||o.id) LIMIT 50`).bind(account).all<{id:string;refund_cents:number|null;whole:number;row:string;rest:number}>();
+  for(const {id,refund_cents,whole,row,rest} of results)if(rest>0){if(!room())return;await refund(billing,whole?{refund:'all-'+id,row}:{refund:'part-'+id,row,amount:Math.min(rest,refund_cents!)},now);}
+}
+async function freePlaces(env:Env,billing:Billing,now:number,room:Room=ALWAYS):Promise<void>{
+  const {results}=await db(env).prepare(`SELECT i.id FROM billing_item i JOIN plan_order o ON o.id=i.order_id WHERE i.kind='pay' AND i.state='paid' AND i.given_back=0 AND o.paid_at IS NOT NULL AND ${FINAL('o')} LIMIT 100`).bind(now,now,now).all<{id:string}>();
+  for(const {id} of results){if(!room())return;await giveBackPlace(billing,id);}
+}
+
+// ---- messages about a plan --------------------------------------------------------------
+const message=(env:Env,key:string,account:string,words:string,now:number)=>db(env).prepare('INSERT OR IGNORE INTO plan_message(key,account,words,at) SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=?)').bind(key,account,words,now,account);
+/** One message for each thing that happened to an order: its receipt, why it was refused, its refund, the notice that the service ends, and that end. */
+async function writeMessages(env:Env,account:string|null,now:number):Promise<void>{
+  const stage=`CASE WHEN o.refused IS NOT NULL THEN 'refused' WHEN o.refund_all_at IS NOT NULL OR o.ended_why='refund by hand' THEN 'refund' WHEN o.ended_why='service ended' THEN 'service ended' WHEN o.ended_at IS NULL AND EXISTS (SELECT 1 FROM plan_stop) THEN 'notice' ELSE 'receipt' END`;
+  const {results}=await db(env).prepare(`SELECT o.*,${stage} AS stage,(SELECT MIN(ends_at) FROM plan_stop) AS stops FROM plan_order o WHERE ${OF} AND o.paid_at IS NOT NULL AND o.account NOT LIKE 'closed-%' AND NOT EXISTS (SELECT 1 FROM plan_message m WHERE m.key=o.id||':'||${stage}) LIMIT 100`)
+    .bind(account).all<Order&{stage:Stage;stops:number|null}>();
+  if(results.length)await db(env).batch(results.map(o=>message(env,`${o.id}:${o.stage}`,o.account,MESSAGES[o.language].of[o.stage]({plan:o.plan,price:dollars(o.price),last:dayOf(o.covers_until!-1),refundUntil:o.refund_until,refused:o.refused,back:dollars(o.refund_cents),ends:o.stops===null?'':dayOf(o.stops-1)}),now)));
+}
+/** So many places are taken that Graham has to think about more: said once for each number in the setting. */
+async function tellSeats(env:Env,now:number):Promise<void>{
+  const sale=saleTerms(env),billing=billingOf(env);if(!sale||!billing)return;
+  const {taken}=await placesUsed(billing);
+  if(taken>=sale.tellAt)await forGraham(env,`seats:${sale.tellAt}:${sale.seats}`,`${taken} of ${sale.seats} places are taken. More places need your word: the number is in the setting.`,now).run();
+}
+const TRIES=48;
+/** Push and email, or a text in texting hours for someone who has nothing else. Tried every half hour until one way took it. The page of his plan shows it all the same. */
+async function sendMessages(env:Env,account:string|null,now:number,room:Room):Promise<void>{
+  const d=db(env),{results}=await d.prepare('SELECT key,account,words,at FROM plan_message WHERE told_at IS NULL AND tries<? AND (tried_at IS NULL OR tried_at<=?) AND (? IS NULL OR account IS NULL OR account=?) ORDER BY at,rowid LIMIT 25')
+    .bind(TRIES,now-HALF_HOUR,account,account).all<{key:string;account:string|null;words:string;at:number}>();
+  for(const {key,account:to,words,at} of results){
+    if(to===null&&!plugs.tellGraham)continue;
+    if(!room())return;
+    // Whoever makes this change sends it.
+    if(!(await d.prepare('UPDATE plan_message SET tries=tries+1,tried_at=? WHERE key=? AND told_at IS NULL AND (tried_at IS NULL OR tried_at<=?)').bind(now,key,now-HALF_HOUR).run()).meta.changes)continue;
+    let told=false;
+    try{told=to===null?await tell(env,{at,words}):await write(env,to,key,words,now);}catch{logged('plan_message_failed');}
+    if(told)await d.prepare('UPDATE plan_message SET told_at=? WHERE key=?').bind(now,key).run();
+  }
+}
+async function tell(env:Env,what:{at:number;words:string}):Promise<boolean>{
+  let timer:ReturnType<typeof setTimeout>|null=null;
+  try{return await Promise.race([plugs.tellGraham!(env,what).then(()=>true),new Promise<false>(done=>{timer=setTimeout(()=>done(false),plugs.waitMs);})]);}finally{clearTimeout(timer);}
+}
+async function write(env:Env,account:string,key:string,words:string,now:number):Promise<boolean>{
+  const {channels}=await waysFor(env,account,now),phones=channels.includes('push')?(await db(env).prepare('SELECT * FROM subscriptions WHERE owner=?').bind(account).all<SubscriptionRow>()).results:[],mail=channels.includes('email')&&plugs.email!==null;
+  const link=deployment.public_origin+PLAN_PATH,out={owner:account,ref:key,subject:'SkipperCast: your plan',body:words+'\n'+link},hour=localHour(now/1000,PACIFIC);
+  const said=await Promise.all([...phones.length?[pushTo(env,phones,words,key,link)]:[],...mail?[say(env,plugs.email,out)]:[],...!phones.length&&!mail&&channels.includes('text')&&plugs.text&&hour>=5&&hour<21?[say(env,plugs.text,{...out,body:`SkipperCast: ${words} ${link.replace('https://','')} Reply STOP to end`})]:[]]);
+  return said.some(one=>one.status==='accepted');
+}
+
+// ---- the timer --------------------------------------------------------------------------
+/**
+ * The cron asks for this every quarter hour, in a queue message of its own (trip-queue.ts): places held too long, everything that is owed, and once an hour everything unsettled in Stripe, so a lost event costs an hour at most. `left`: this run may do more.
+ * True: something was left for lack of room, and wants another run at once.
+ */
+export async function planTimer(env:Env,now:number,left:Room=ALWAYS):Promise<boolean>{
+  const billing=billingOf(env);
+  try{
+    if(billing){
+      const hour=ISO(Math.floor(now/3600000)*3600000),first=(await db(env).prepare("INSERT INTO job_state(key,value,updated_at) VALUES('plans.hour',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at WHERE job_state.value<excluded.value").bind(hour,ISO(now)).run()).meta.changes>0;
+      await (first?everyHour:everyMinute)(billing,now);
+    }
+  }catch{logged('plan_timer_failed');}
+  return settlePlans(env,now,null,left);
+}

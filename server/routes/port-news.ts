@@ -13,7 +13,8 @@ import {origins} from '../config.ts';
 import {body,budget,json,requireOrigin} from '../http.ts';
 import {accountsEnabled} from '../middleware/context.ts';
 import {rateLimit} from '../middleware/rate-limit.ts';
-import {askNews,confirmNews,readNews,removeNews,uncovered} from '../port-news.ts';
+import {askNews,confirmNews,readNews,removeNews,SEAT,uncovered} from '../port-news.ts';
+import {PLAN_COPY} from '../plan-copy.ts';
 import {NEWS_COPY} from '../port-news-copy.ts';
 import {guarded,home,show} from './offer.ts';
 import {fromThisSite} from './trip-page.ts';
@@ -46,7 +47,7 @@ const dead=(c:Context<AppEnv>)=>{const copy=NEWS_COPY[language(c)];return show(c
 portNews.get('/port-news/:token',guarded(async c=>{
   const token=c.req.param('token')!,row=await readNews(c.env,token,Date.now());
   if(!row)return dead(c);
-  const lang=language(c),copy=NEWS_COPY[lang],name=uncovered(row.port)??row.port,address=maskEmail(row.email),query=lang==='es'?'?lang=es':'',ask=Boolean(row.waits)&&sender(c)!==null;
+  const lang=language(c),name=uncovered(row.port)??row.port,{seat}=PLAN_COPY[lang],copy={...NEWS_COPY[lang],...row.port===SEAT?{title:()=>seat.title,ask:(_:string,to:string)=>seat.ask(to),off:(_:string,to:string)=>seat.off(to),on:(_:string,to:string)=>seat.on(to)}:{}},address=maskEmail(row.email),query=lang==='es'?'?lang=es':'',ask=Boolean(row.waits)&&sender(c)!==null;
   return show(c,copy.title(name),html`<p>${row.confirmed_at?copy.on(name,address):ask?copy.ask(name,address):copy.off(name,address)}</p>
 ${!ask?'':html`<form method="post" action="/port-news/${token}/confirm${query}"><button type="submit">${copy.confirm}</button></form>
 `}<form method="post" action="/port-news/${token}/remove${query}"><button type="submit">${copy.remove}</button></form>`);

@@ -1,5 +1,5 @@
 // The offer page (K-11): GET /offer?trip=<id>, for the signed-in owner of that trip and nobody else. "Not now" leads to one question and then, while it is on
-// sale, to the pass. Only two forms change anything, both posted from these pages or the card: "Not now", and why. Buying is K-12's page (plugs.consent).
+// sale, to the pass. Only two forms change anything, both posted from these pages or the card: "Not now", and why. Buying is routes/plan.ts.
 import {Hono} from 'hono';
 import type {Context} from 'hono';
 import {html,pageLanguage,raw,shortDate} from '../advisor/pages/render.ts';
@@ -13,6 +13,7 @@ import {OFFER_COPY} from '../offer-copy.ts';
 import type {OfferCopy} from '../offer-copy.ts';
 import {plugs} from '../trip-plugs.ts';
 import {answer,fromThisSite,styles} from './trip-page.ts';
+import {fullPage} from './full-page.ts';
 import type {AppEnv} from '../env.ts';
 import type {TripRow} from '../types.ts';
 
@@ -84,7 +85,7 @@ export const offerCardOnPage=(trip:TripRow,language:Language):Html=>{const copy=
 offerPages.get('/offer',guarded(async c=>{
   const found=await asked(c,c.req.query('trip'));if(found instanceof Response)return found;
   const {trip,offer}=found,language=languageOf(c),copy=OFFER_COPY[language];
-  if(offer.full)return show(c,copy.full,html`<p>${copy.fullText}</p>${home(copy)}`);
+  if(offer.full)return fullPage(c);
   const water=regionById(trip.region)?.forecast_points.find(p=>p.id===trip.point)?.name??trip.point;
   return show(c,copy.title,html`<p>${copy.intro(`${shortDate(trip.date,language)}, ${water}`)}</p>
 <h2>${copy.get}</h2>

@@ -1,5 +1,6 @@
-// What the paid trip watch gets from outside: who is a member, and the two ways out beside push. K-12 and K-13 bring the first, S-05 texts, S-06 email.
-// Until then nothing is plugged in, on the live site too: nobody is a member, and every trip gets the free alerts of trips.ts as before.
+// What the paid trip watch gets from outside: the ways a person switched on, the two ways out beside push, and Graham. K-13 brings the first, S-05 texts, S-06 email, K-20 and S-09 the last.
+// Who is a member and where he agrees and pays is worked out from the rows (coverage.ts, plans.ts) unless something is plugged in here instead, as the tests do.
+// On the live site nothing is, and without the settings of cover.ts and sale.ts nobody is a member: every trip gets the free alerts of trips.ts as before.
 // What a trip is covered by, member or not, is decided in cover.ts from what is plugged in here.
 import type {Channel,Member,Remedy} from './trip-schedule.ts';
 import type {Env} from './env.ts';
@@ -17,11 +18,12 @@ export type Answer={status:'accepted'|'open';id:string}|{status:'failed'};
 export interface Outgoing {owner:string;ref:string;subject:string;body:string}
 export interface Sender {send(env:Env,message:Outgoing):Promise<Answer>}
 export interface Plugs {
-  /** Null: there are no members. If it throws, the owner's check fails and is tried again. */ memberOf:((env:Env,owner:string,now:number)=>Promise<TripMember|null>)|null;
+  /** Null: whoever has paid cover (coverage.ts), and nobody is asked for where there are no plans. If it throws, the owner's check fails and is tried again. */ memberOf:((env:Env,owner:string,now:number)=>Promise<TripMember|null>)|null;
   /** K-13: the ways someone who doesn't pay has switched on. Null: push, and email if he has an address. */ waysOf:((env:Env,owner:string,now:number)=>Promise<Pick<TripMember,'channels'|'anyHour'>>)|null;
   /** K-13: another account with his telephone number has used up its free first trip (free_trip.began_at). Null: only the account counts. */ freeTripUsed:((env:Env,owner:string)=>Promise<boolean>)|null;
-  /** K-12: our consent page, a path of this site, and whether a seat is free. Null: there is no offer anywhere. */ consent:{path:string;seats(env:Env):Promise<boolean>}|null;
+  /** Our consent page, a path of this site, and whether a seat is free. Null: plans.ts answers, and where nothing is on sale there is no offer anywhere. */ consent:{path:string;seats(env:Env):Promise<boolean>}|null;
   text:Sender|null; email:Sender|null;
+  /** What Graham has to know or do, in plain words that name nobody; `at`: epoch ms. The same as K-20's. If it throws or takes too long it is called again. */ tellGraham:((env:Env,what:{at:number;words:string})=>Promise<void>)|null;
   /** What we do about a missed message, in the words of the terms. Null: the apology leaves it out. */ promises:Record<Remedy,string>|null;
   /** A sender that has not answered after this long counts as open, ms. */ waitMs:number}
-export const plugs:Plugs={memberOf:null,waysOf:null,freeTripUsed:null,consent:null,text:null,email:null,promises:null,waitMs:12000};
+export const plugs:Plugs={memberOf:null,waysOf:null,freeTripUsed:null,consent:null,text:null,email:null,tellGraham:null,promises:null,waitMs:12000};

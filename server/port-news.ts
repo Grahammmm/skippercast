@@ -7,10 +7,13 @@ import {RateLimited} from './errors.ts';
 import {ADDRESS_LIMIT,LINK_SECONDS,LINK_TOKEN} from './email-sign-in.ts';
 import {html} from './advisor/pages/render.ts';
 import {NEWS_COPY} from './port-news-copy.ts';
+import {PLAN_COPY} from './plan-copy.ts';
 import {regionById} from './config.ts';
 import type {EmailMessage} from './email.ts';
 import type {Env} from './env.ts';
 
+/** In the place of a port: "write to me when a place is free" ("Full for now", K-12). The same list, letter, link and switch. */
+export const SEAT='a-free-place';
 /** An address that nobody confirmed goes after a week. */
 export const CONFIRM_DAYS=7;
 const DAY=86400000,iso=(ms:number)=>new Date(ms).toISOString();
@@ -24,9 +27,9 @@ export async function askNews(env:Env,email:string,port:string,origin:string,lan
   try{await budget(env,'port-news-to:'+email,ADDRESS_LIMIT,LINK_SECONDS);}catch(error){if(error instanceof RateLimited)return null;throw error;}
   const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
   const row=await db(env).prepare('INSERT INTO port_news(id,email,port,asked_at) VALUES(?,?,?,?) ON CONFLICT(email,port) DO UPDATE SET asked_at=excluded.asked_at RETURNING id').bind(token,email,port,iso(now)).first<{id:string}>();
-  const copy=NEWS_COPY[language].mail,name=uncovered(port)??port,url=`${origin}/port-news/${row!.id}${language==='es'?'?lang=es':''}`;
-  return {to:email,subject:copy.subject(name),text:`${copy.text(name)}\n\n${url}\n\n${copy.ignore(CONFIRM_DAYS)}\n${copy.remove}\n`,
-    html:html`<!doctype html><html lang="${language}"><body><p>${copy.text(name)}</p><p><a href="${url}">${copy.button}</a></p><p>${copy.ignore(CONFIRM_DAYS)}</p><p>${copy.remove}</p></body></html>`.value};
+  const copy=NEWS_COPY[language].mail,name=uncovered(port)??port,{subject,text}=port===SEAT?PLAN_COPY[language].seat.mail:{subject:copy.subject(name),text:copy.text(name)},url=`${origin}/port-news/${row!.id}${language==='es'?'?lang=es':''}`;
+  return {to:email,subject,text:`${text}\n\n${url}\n\n${copy.ignore(CONFIRM_DAYS)}\n${copy.remove}\n`,
+    html:html`<!doctype html><html lang="${language}"><body><p>${text}</p><p><a href="${url}">${copy.button}</a></p><p>${copy.ignore(CONFIRM_DAYS)}</p><p>${copy.remove}</p></body></html>`.value};
 }
 const GOOD='(confirmed_at IS NOT NULL OR asked_at>?)';
 /** `waits`: it can still be confirmed. One that is too old for that is here until the next prune, and its owner may remove it himself. */

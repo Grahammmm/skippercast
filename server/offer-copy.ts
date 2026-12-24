@@ -1,6 +1,6 @@
 // The words of the offer (K-11), in both languages. Only the server reads them: they come with the page, never with the app.
 // Every sentence the offer has to say is here. No price, no date and no number of seats is: they come from TRIP_OFFER (server/offer.ts).
-import type {Plan} from './offer.ts';
+import type {Plan} from './sale.ts';
 import type {WHY} from './offer.ts';
 
 /** How alerts reach him today: by what is really plugged in. */

@@ -1,0 +1,1 @@
+- Paid plans for the trip watch: consent, a place held for 30 minutes, receipts, a refund button, and a message for every trip ahead when cover ends. Nothing is on sale: that takes a setting and Stripe's secrets, and there are none.

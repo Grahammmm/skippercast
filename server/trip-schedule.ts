@@ -15,7 +15,8 @@ export interface Sent {trip:string; key:string; kind:MessageKind; /** Epoch ms. 
 export interface Member {/** The ways he has switched on. */ channels:readonly Channel[]; /** Null: this trip has no morning message. */ morningHour:number|null; /** Bad news by text at any hour. */ anyHour:boolean; plan:'paying'|'first free trip'|'exempt'|'free'}
 export type Remedy='renewal 30 days later'|'free trip given again';
 export interface Check {
-  id:string; /** When these dates, hours and limits were saved, epoch ms. */ savedAt:number; cancelled:boolean;
+  id:string; /** His cover has ended: the key of the message that says so. Nothing else is decided then. */ ended?:string; /** No message that was due in this time, epoch ms, was owed: his cover had ended, and the trip was not watched. */ gap?:{from:number;to:number}|null;
+  /** When these dates, hours and limits were saved, epoch ms. */ savedAt:number; cancelled:boolean;
   /** Launch and end, epoch ms: tripSpan in trips.ts. */ span:{launch:number;end:number};
   /** What is known now. On the water `trip.from` is set. */ state:TripState;
   /** Everything sent to this member: for this trip since it was saved, for his other trips this month. */ sent:readonly Sent[];
@@ -26,7 +27,7 @@ export interface Due {/** The same decision made twice has the same key. */ key:
   /** A text that is held back: when it is looked at again, epoch ms. */ textAt:number|null; message:TripMessage}
 export interface Missed {/** The key of its apology. */ key:string; which:'evening'|'morning'; remedy:Remedy|null}
 export interface Decision {messages:Due[]; /** Each is given until its apology is among `sent`. */ missed:Missed[];
-  /** Of a watch that was stopped: each of his ways is used up, or its day is over. After this there is no other try. */ last?:true}
+  /** Of a watch that was stopped, or cover that ended: it has arrived and no text of it waits, each of his ways is used up, or its time is over. After this there is no other try. */ last?:true}
 
 const HOUR=3600000,PACIFIC='America/Los_Angeles';
 export const WATCH_MS=72*HOUR;
@@ -60,13 +61,13 @@ function nextTexts(at:number):number{
 export function tripSchedule(check:Check):Decision{
   const {id,savedAt,cancelled,span,state,sent,member,at,promises}=check,{launch,end}=span,messages:Due[]=[],missed:Missed[]=[],decision:Decision={messages,missed};
   const has=(c:Channel)=>member.channels.includes(c),base=`${id}:${savedAt}`;
-  if(!member.channels.length||!cancelled&&at<launch-WATCH_MS)return decision;
+  if(!member.channels.length||!cancelled&&check.ended===undefined&&at<launch-WATCH_MS)return decision;
 
   const rows=sent.filter(r=>r.trip===id&&r.at>=savedAt).sort((a,b)=>a.at-b.at),of=(key:string)=>rows.filter(r=>r.key===key);
   /** It arrived, or may still: without an answer that counts for half an hour. An apology that was handed over is never risked twice; one whose check stopped may never have gone. */
   const reached=(r:Sent,c:Channel)=>r.channels[c]==='accepted'||r.channels[c]==='open'&&(r.kind==='missed'&&!r.sending||at-r.at<AGAIN_MS);
   const arrived=(r:Sent)=>CHANNELS.some(c=>reached(r,c)),tried=(r:Sent)=>CHANNELS.some(c=>r.channels[c]&&r.channels[c]!=='held');
-  const tells=(r:Sent)=>r.kind!=='missed'&&r.kind!=='stopped';
+  const tells=(r:Sent)=>!['missed','stopped','ended'].includes(r.kind);
   /** What the last message said that arrived. */
   const told=(list:Sent[])=>list.filter(r=>tells(r)&&arrived(r)).at(-1)?.found??null;
   /** The ways that take over from a text that failed: once, and not where it went already. */
@@ -120,10 +121,20 @@ export function tripSchedule(check:Check):Decision{
     return decision;
   }
 
+  if(check.ended!==undefined){
+    // Bad news: by every way, no cap, a text at night if he ticked that, else at 5 am while the trip isn't over.
+    const key=check.ended,by=at<=end?ways(key):[];
+    if(by.length)add({key,kind:'ended',by,always:true,anyHour:member.anyHour});
+    const waits=of(key).findLast(r=>r.channels.text)?.channels.text==='held';
+    if(!messages.length&&(at>end||of(key).some(r=>Object.values(r.channels).includes('accepted'))&&!waits||member.channels.every(c=>usedUp(key,c))))decision.last=true;
+    return decision;
+  }
+
   // ---- what was missed ----
   const {evening,morning}=slotsOf(check),slots=[evening,...morning?[morning]:[]];
   /** A slot that had begun when the trip was saved can't be missed. */
-  const lost=slots.filter(slot=>savedAt<=slot.start&&at>=slot.end&&!rows.some(r=>r.kind===slot.kind&&r.at<slot.end&&arrived(r)));
+  const {gap}=check,wasOwed=(slot:Slot)=>!gap||slot.start>=gap.to||slot.end<=gap.from;
+  const lost=slots.filter(slot=>savedAt<=slot.start&&at>=slot.end&&wasOwed(slot)&&!rows.some(r=>r.kind===slot.kind&&r.at<slot.end&&arrived(r)));
   for(const [i,{kind:which}] of lost.entries()){
     const key=`${base}:missed:${which}`,by=ways(key);
     // One free trip is given again once, however much of it was missed.

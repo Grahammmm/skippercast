@@ -37,6 +37,16 @@ Retention here is what the code does today, not a promise. "No automatic age-bas
 | `auth_challenges` | Single-use sign-in challenges. | Deleted when used and once `expires_at` has passed, by `prune`; account deletion removes the user's. | `server/auth.ts` `consumeChallenge`; `server/trips.ts` `prune` |
 | `account_email` | The email address of an account, stored once its link was used. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement: the owner adds another address, or account deletion removes it. | `server/email-sign-in.ts` `addByLink`, `forgetEmail`; `server/routes/account.ts` `DELETE /api/privacy` |
 | `email_links` | Open sign-in links: sha256 of the token and the address. Private. | Deleted when used and once `expires_at` (15 minutes) has passed, by `prune`; account deletion removes the account's. | `server/email-sign-in.ts` `takeLink`, `forgetEmail`; `server/trips.ts` `prune` |
+| `billing_refund` | Refunds of paid plans: ids, cents, state. No name or card. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. **After a restore run `afterRestore` (`server/billing/restore.ts`) before anything else: it stops every charge and refund, and reads back what Stripe holds.** | `server/billing/` |
+| `billing_dispute` | Chargebacks: ids, cents, the bank's word. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. | `server/billing/` |
+| `billing_item` | Each page of Stripe's that we opened and what came of it: ids, cents, state. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. | `server/billing/` |
+| `billing_news` | What Stripe confirmed and when. It dates payments and chargebacks for the cover of a plan. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. Never prune it: `server/coverage.ts` reads it. | `server/billing/`; `server/coverage.ts` |
+| `billing_stop` | One row while a restore is being read back from Stripe. No user data. | Removed by `afterRestore` when it is done. | `server/billing/restore.ts` |
+| `plan_order` | Each paid plan somebody set out to buy: account, plan, price, days, when it was paid, ended or refunded. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. Account deletion puts a random id in place of the account. **After a restore, an order from after the backup is missing: its payment comes back from Stripe, and Graham is told that it fits no order.** | `server/plans.ts` `closePlans` |
+| `plan_consent` | What a buyer agreed to: its words, version, language and time. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. Account deletion puts a random id in place of the account and sets `closed_at`; to be kept four years from then. | `server/plans.ts` `closePlans` |
+| `plan_stop` | That we end the service: when, why and which admin said so. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. **After a restore, an end that was announced since the backup has to be entered again before sales open.** | `server/plans.ts` `stopService` |
+| `plan_lapse` | Which trips were ahead when their owner's cover ended, and until when they were not watched. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement: account deletion. | `server/cover-end.ts`; `server/plans.ts` `closePlans` |
+| `plan_message` | Messages about a plan, to its owner or to Graham, and whether they went out. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement: account deletion removes the owner's. | `server/plans.ts` |
 | `port_news` | Who wants to hear when a port is covered: address, port, time and the token of his link. Private. | Unconfirmed rows are deleted after 7 days, by `prune`; the link in every letter removes the row; account deletion removes the rows of the account's address. **After a restore, an address removed since the backup is back: remove it again.** | `server/port-news.ts` `pruneNews`, `removeNews`, `forgetNews` |
 | `terms_acceptance` | Who ticked which version of the terms, with the box's words and the time. Private. | Kept while the account is open. Account deletion replaces the account with a random id; the row is deleted four years after that, by `prune`. **After a restore, an account deleted since the backup is back with its address: delete it again.** | `server/terms.ts` `closeTerms`, `pruneTerms`; `server/routes/account.ts` `DELETE /api/privacy` |
 | `job_state` | Shared key/value state for background jobs: advisor flow, link, share and once-markers, caption and graphic keys, fleet heartbeat and processed markers. | No whole-table age limit. Only the advisor keys named in `AGED_KEY_PREFIXES` (and the listed once-marker and graphic cases) are deleted 30 days after `updated_at`; `forgetContact` deletes a contact's keys; every other key stays until its job deletes or overwrites it. | `server/advisor/retention.ts` `pruneJobState`; `server/advisor/contacts.ts` `forgetContact` |
@@ -208,6 +218,16 @@ UNION ALL SELECT 'sessions' AS table_name, COUNT(*) AS row_count FROM sessions
 UNION ALL SELECT 'auth_challenges' AS table_name, COUNT(*) AS row_count FROM auth_challenges
 UNION ALL SELECT 'account_email' AS table_name, COUNT(*) AS row_count FROM account_email
 UNION ALL SELECT 'port_news' AS table_name, COUNT(*) AS row_count FROM port_news
+UNION ALL SELECT 'billing_refund' AS table_name, COUNT(*) AS row_count FROM billing_refund
+UNION ALL SELECT 'billing_dispute' AS table_name, COUNT(*) AS row_count FROM billing_dispute
+UNION ALL SELECT 'billing_item' AS table_name, COUNT(*) AS row_count FROM billing_item
+UNION ALL SELECT 'billing_news' AS table_name, COUNT(*) AS row_count FROM billing_news
+UNION ALL SELECT 'billing_stop' AS table_name, COUNT(*) AS row_count FROM billing_stop
+UNION ALL SELECT 'plan_order' AS table_name, COUNT(*) AS row_count FROM plan_order
+UNION ALL SELECT 'plan_consent' AS table_name, COUNT(*) AS row_count FROM plan_consent
+UNION ALL SELECT 'plan_stop' AS table_name, COUNT(*) AS row_count FROM plan_stop
+UNION ALL SELECT 'plan_lapse' AS table_name, COUNT(*) AS row_count FROM plan_lapse
+UNION ALL SELECT 'plan_message' AS table_name, COUNT(*) AS row_count FROM plan_message
 UNION ALL SELECT 'email_links' AS table_name, COUNT(*) AS row_count FROM email_links
 UNION ALL SELECT 'terms_acceptance' AS table_name, COUNT(*) AS row_count FROM terms_acceptance
 UNION ALL SELECT 'job_state' AS table_name, COUNT(*) AS row_count FROM job_state
@@ -326,6 +346,16 @@ DROP TABLE IF EXISTS auth_challenges;
 DROP TABLE IF EXISTS account_email;
 DROP TABLE IF EXISTS email_links;
 DROP TABLE IF EXISTS port_news;
+DROP TABLE IF EXISTS billing_refund;
+DROP TABLE IF EXISTS billing_dispute;
+DROP TABLE IF EXISTS billing_item;
+DROP TABLE IF EXISTS billing_news;
+DROP TABLE IF EXISTS billing_stop;
+DROP TABLE IF EXISTS plan_order;
+DROP TABLE IF EXISTS plan_consent;
+DROP TABLE IF EXISTS plan_stop;
+DROP TABLE IF EXISTS plan_lapse;
+DROP TABLE IF EXISTS plan_message;
 DROP TABLE IF EXISTS terms_acceptance;
 DROP TABLE IF EXISTS users;
 DROP TABLE IF EXISTS comfort_feedback;

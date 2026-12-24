@@ -2,7 +2,7 @@
 // check (per trip, per owner for the queue, paged for the manual job), and retention.
 import {pruneNews} from './port-news.ts';
 import {buildPushPayload} from '@block65/webcrypto-web-push';
-import {advisoryApplies,assessTrip,alertDecision,openPoints,CHOP_GAPS,everyChop,saidChop,alertMessage,dateInZone,finite,localHour,planWindow as tripWindow,tripHours,tripTimes} from './alert-policy.ts';
+import {advisoryApplies,assessTrip,alertDecision,openPoints,CHOP_GAPS,everyChop,saidChop,alertMessage,dateInZone,finite,localHour,planWindow as tripWindow,tripHours,tripTimes,windowInstants} from './alert-policy.ts';
 import type {Assessment,SeenHour} from './alert-policy.ts';
 import {gotWorse} from './trip-call.ts';
 import {tripZones} from './trip-zones.ts';
@@ -459,7 +459,9 @@ async function checkNow(env:Env,trip:TripRow,now:number,feeds:FeedCache,covered:
     }
     // Another caller is sending it now: not missed. The next check reads the result.
     if(sent==='in-flight')return {outcome:'skipped',created:false};
-    missed=missedFinal(trip,today,region.timezone,prior?.status??null,pending);
+    // Due from 6 pm the evening before until midnight. While his cover had ended and the trip had not its turn, nothing was owed.
+    const gap=covered?.gap,due=gap&&windowInstants(plusDays(trip.date,-1),region.timezone,18,18)[0]!*1000;
+    missed=!(gap&&gap.to>due!&&gap.from<due!+6*3600000)&&missedFinal(trip,today,region.timezone,prior?.status??null,pending);
   }
   // The day-before assessment, or the report that it was missed, is out; the trip is still checked until it ends.
   const said=Boolean(trip.final_delivered_at)||Boolean(await db(env).prepare("SELECT 1 AS x FROM alert_events WHERE id IN (?,?) AND (status IN ('in-app','delivered','read') OR kind='missed-final' AND status='held')").bind(finalId,await hash(trip.id+':missed-final')).first());
@@ -525,8 +527,8 @@ function tally(trips:TripRow[],results:{outcome:TripOutcome;created:boolean}[]):
   return {checked:trips.length,changes:results.filter(r=>r.created).length,delivered:count('delivered'),held:count('held'),in_app:count('in_app')};
 }
 
-/** SQL: a watch that its owner stopped since the time bound, and that he has not been told of. */
-const UNTOLD="kind='stopped' AND status='pending' AND created_at>=?";
+/** SQL: a watch that its owner stopped since the time bound, or cover that has ended, and that he has not been told of. */
+const UNTOLD="status='pending' AND (kind='stopped' AND created_at>=? OR kind='ended')";
 const untoldSince=(now:number)=>new Date(now-86400000).toISOString();
 /** Who has some, 25 at a time in the order of `first`, his oldest one; `after`: the last `first` that is done. */
 const untoldOwners=async(env:Env,after:number,now:number)=>scheduled(env,now)?(await db(env).prepare(`SELECT owner,COUNT(*) AS n,MIN(rowid) AS first FROM alert_events WHERE ${UNTOLD} GROUP BY owner HAVING MIN(rowid)>? ORDER BY first LIMIT 25`)
@@ -541,7 +543,7 @@ async function checkStopped(env:Env,after:number,now:number):Promise<CheckResult
     // Who he is and his rows; then for each, five at most, the link, the row and the answers.
     queries+=2+3*Math.min(n,5);if(queries>UNTOLD_QUERIES&&last!==after){next=true;break;}
     last=first;
-    try{await (await memberWatch(env,owner,[],now,feeds))?.stopped();}catch{held++;console.error(JSON.stringify({event:'trip_stopped_failed'}));}
+    try{const watch=await memberWatch(env,owner,[],now,feeds);await watch?.ended();await watch?.stopped();}catch{held++;console.error(JSON.stringify({event:'trip_stopped_failed'}));}
   }
   await prune(env,now);
   return {...tally([],[]),held,next_cursor:next?STOPPED+last:null};
@@ -557,7 +559,7 @@ export async function checkTrips(env:Env,cursor=''):Promise<CheckResult>{
   const trips=(await db(env).prepare(`SELECT * FROM trips WHERE id>? AND ${DUE} ORDER BY id LIMIT 25`).bind(cursor,...dueValues(now)).all<TripRow>()).results;
   const feeds:FeedCache=new Map(),results=[],watches=new Map<string,Watch|null>();
   for(const trip of trips){
-    if(scheduled(env,now)&&!watches.has(trip.owner))watches.set(trip.owner,await memberWatch(env,trip.owner,trips.filter(t=>t.owner===trip.owner),now,feeds));
+    if(scheduled(env,now)&&!watches.has(trip.owner)){const his=await memberWatch(env,trip.owner,trips.filter(t=>t.owner===trip.owner),now,feeds);watches.set(trip.owner,his);await his?.ended();}
     const watch=watches.get(trip.owner);
     results.push(await (watch?.takes(trip)?watch.check(trip):checkTrip(env,trip,now,feeds,undefined,watch?.covered(trip))));
   }
@@ -579,6 +581,8 @@ export async function checkOwnerTrips(env:Env,owner:string,now=Date.now(),feeds:
   const trips=(await db(env).prepare(`SELECT *,(SELECT COUNT(*) FROM subscriptions s WHERE s.owner=trips.owner) AS phones FROM trips WHERE owner=? AND ${DUE} AND id>? ORDER BY id`)
     .bind(owner,...dueValues(now),last).all<TripRow&{phones:number}>()).results;
   const done:TripRow[]=[],results=[],errors:unknown[]=[],watch=scheduled(env,now)?await memberWatch(env,owner,trips,now,feeds):null;
+  // First that his cover has ended, then what his trips call for without it.
+  if(watch)try{await watch.ended(()=>page.room?.(0)??true);}catch(error){errors.push(error);}
   for(const trip of trips){
     // From its own day on, a day-before message that is still open is tried once more, and then reported as missed: two rounds to every phone.
     const rounds=trip.final_delivered_at||trip.date>utcDay(now)?1:2,his=watch?.takes(trip)?watch:null;

@@ -160,6 +160,33 @@ export const billingStop=sqliteTable('billing_stop',{
   id:integer('id').primaryKey(),restoredTo:integer('restored_to').notNull(),stoppedAt:integer('stopped_at').notNull(),run:integer('run').notNull().default(0),
 });
 
+// 0034 (K-12): one row for each paid plan somebody set out to buy. What was bought is written once: plan, price in cents, what it covers and until when a button
+// refunds it. `paid_at`, `covers_until` (epoch ms) and `refused` are written by the one statement that takes the payment; `ended_*` by the one that ends it before its
+// time, `refund_all_at` by the button. Nothing here says "has access": server/coverage.ts works that out. When the account closes, account becomes a random id.
+export const planOrders=sqliteTable('plan_order',{
+  id:text('id').primaryKey(),account:text('account').notNull(),plan:text('plan').notNull(),price:integer('price').notNull(),
+  coversDay:text('covers_day'),coversDays:integer('covers_days'),refundUntil:text('refund_until').notNull(),language:text('language').notNull(),createdAt:integer('created_at').notNull(),
+  paidAt:integer('paid_at'),coversUntil:integer('covers_until'),refused:text('refused'),
+  endedAt:integer('ended_at'),endedWhy:text('ended_why'),refundCents:integer('refund_cents'),refundAllAt:integer('refund_all_at'),
+},t=>[index('plan_order_account').on(t.account)]);
+// 0034: what he agreed to before he paid, with its version, words and time. Kept four years after the account closes.
+export const planConsents=sqliteTable('plan_consent',{
+  id:text('id').primaryKey(),orderId:text('order_id').notNull(),account:text('account').notNull(),version:text('version').notNull(),words:text('words').notNull(),
+  language:text('language').notNull(),agreedAt:text('agreed_at').notNull(),closedAt:text('closed_at'),
+},t=>[index('plan_consent_account').on(t.account),index('plan_consent_closed').on(t.closedAt)]);
+// 0034: we end the service: when it was said, when cover ends (both epoch ms), why, and which admin did it. The earliest end counts. Any row stops sales.
+export const planStops=sqliteTable('plan_stop',{
+  id:text('id').primaryKey(),at:integer('at').notNull(),endsAt:integer('ends_at').notNull(),reason:text('reason').notNull(),caseName:text('case_name'),by:text('by_admin').notNull(),
+});
+// 0034: a trip that was ahead when its owner's cover ended. at: that end, epoch ms. seen: the last check that found it unwatched. No message that was due between the two was missed.
+export const planLapses=sqliteTable('plan_lapse',{
+  tripId:text('trip_id').primaryKey(),owner:text('owner').notNull(),at:integer('at').notNull(),seen:integer('seen').notNull(),
+},t=>[index('plan_lapse_owner').on(t.owner)]);
+// 0034: a message about a plan, to its owner (account set) or to Graham (account null). Written before it is sent, sent until somebody took it.
+export const planMessages=sqliteTable('plan_message',{
+  key:text('key').primaryKey(),account:text('account'),words:text('words').notNull(),at:integer('at').notNull(),tries:integer('tries').notNull().default(0),triedAt:integer('tried_at'),toldAt:integer('told_at'),
+},t=>[index('plan_message_account').on(t.account),index('plan_message_open').on(t.at).where(sql`told_at IS NULL`)]);
+
 // Small key/value state for the Worker's own background jobs (P3-04): e.g. the
 // last live-conditions publication whose trip checks were queued. No user data.
 export const jobState=sqliteTable('job_state',{

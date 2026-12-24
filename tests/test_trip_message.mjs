@@ -71,7 +71,7 @@ function* unjudged() {
   }
 }
 const SINGLE = [...watched(ADDED), ...watched(ADDED, AT_SEA)], PLAIN_MODES = [...unjudged()];
-const FIXED = ['stopped', 'missed'].flatMap(kind => [false, true].flatMap(night => ['evening', 'morning'].map(which => { const s = build({night}), options = {missed: {which, remedy: 'x'.repeat(44) + '.'}}; return {name: kind, kind, what: which, s, options, given: {}, m: tripMessage(kind, s, options), label: kind + which}; })));
+const FIXED = ['stopped', 'ended', 'missed'].flatMap(kind => [false, true].flatMap(night => ['evening', 'morning'].map(which => { const s = build({night}), options = {missed: {which, remedy: 'x'.repeat(44) + '.'}}; return {name: kind, kind, what: which, s, options, given: {}, m: tripMessage(kind, s, options), label: kind + which}; })));
 // Two things at once, on the overnight trip that was called within: for what is said, not for how long it is.
 const names = Object.keys(ADDED).slice(1), PAIRS = {};
 for (const [i, a] of names.entries()) for (const b of names.slice(i + 1)) if (!(a.startsWith('entrance') && b.startsWith('entrance')) && !(a.includes('warning') && b.includes('warning')) && !(a.startsWith('season') && b.startsWith('season')) && !(a.includes('blank') && (b.includes('blank') || b === 'chop not reported'))) PAIRS[a + ' + ' + b] = merge(ADDED[a], ADDED[b]);
