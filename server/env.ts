@@ -68,10 +68,13 @@ export interface Env {
   // FE-84: coast snapshot sources served from SkipperCast's own feeds instead of the Fish Worker (repository variable
   // copied by scripts/wrangler_config.mjs); read only through coastFeeds() in server/coast-data.ts. Unset: all from Fish.
   COAST_FEEDS?: string;              // comma list of nearshore, water-quality, ocean, history, report
-  // K-11 (repository variables copied by scripts/wrangler_config.mjs). Absent: everybody keeps what he has, and there is no offer.
+  // K-11 (repository variable copied by scripts/wrangler_config.mjs). Absent: everybody keeps what he has.
   TRIP_LIMITS_FROM?: string;         // the moment the free limits count from, ISO with its offset; read only in server/cover.ts
-  TRIP_OFFER?: string;               // everything on sale: plans, prices, dates, places and the moment sales open, JSON; read only in server/sale.ts, which says its form
+  // K-18 (repository variable copied by scripts/wrangler_config.mjs)
+  VISIT_COUNT?: string;              // "true" counts visitors as daily totals; only once the privacy notice that says so is live (server/visits.ts)
   // Secrets (wrangler secret put)
+  TRIP_OFFER?: string;               // K-11: everything on sale: plans, prices, dates, places and the moment sales open, JSON; read only in server/sale.ts, which says its form. No key, but a deploy variable would print it in the public log. Absent: no offer
+  VISIT_LABELS?: string;             // K-18: the scorecard's names for the links, JSON {"f1": "..."}. No key, but names of businesses, which a deploy variable would print in the public log
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
   STRIPE_SECRET_KEY?: string;        // K-12: a test-mode key, the copied billing module takes no other; without it and the next one nothing is sold (server/plans.ts)

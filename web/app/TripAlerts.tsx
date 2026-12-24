@@ -30,6 +30,7 @@ import {DELETED, DELETED_KEY, dropDeleted, kept} from '../account.ts';
 import type {BriefAlertSeed} from '../brief-alerts.ts';
 import {briefAlertPrefill, plannedPrefill, withPlan} from './brief-alert-prefill.ts';
 import {TripForm, type FoundProblem} from './TripForm.tsx';
+import {sayWay} from '../visit.ts';
 import {draftProblem, editDraft, lastDay, LIMIT_KEYS, newDraft, numbersOnly, tripRequest, typedLimit, type DraftField, type TripDraft} from '../trip-form.ts';
 import {
   alertDate, alertNames, alertSpecies, AlertCopyError, reuseLimitsNote, reuseStatus, reuseTrip, api, comfortBody, dateRange, enablePush, localSubscription, sendTestNotification, deviceStatus, latestCheck, deviceButtons, deviceLine, type DeviceStatus, eventLine, feedbackPhase, latestTripEvent, assessmentTimeOrNull, savedTripLimits, readRecapCatchLog, stopNotificationsId, tripHours, tripLine, tripPlanSummary, tripRecaps,
@@ -454,7 +455,7 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
     const trip = withPlan(tripRequest(draft, region), planned) as SavedTrip;
     try {
       const saved: {offer?: string} = await api('trips', {method: 'POST', body: JSON.stringify({...trip, ...told, ...(inTheWay.length ? {replace: inTheWay} : {})})});
-      dropWatch(); setPlanned(null);
+      dropWatch(); setPlanned(null); sayWay(draft.travel_mode);
       // The lists from here on name it: its card stays as long as the server still offers it.
       savedOffer.current = saved.offer ?? '';
       if (live.current) setOffer(saved.offer ?? null);

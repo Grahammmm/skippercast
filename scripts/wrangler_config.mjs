@@ -128,12 +128,18 @@ export const COAST_VARS = ['COAST_FEEDS'];
 /** The coast snapshots' plain vars from an environment: COAST_VARS only, non-empty only. */
 export function coastVars(environ = {}) { return pickVars(COAST_VARS, environ); }
 
-// K-11: the moment the free limits of saved trips count from, and the terms of the offer (server/cover.ts,
-// server/offer.ts). Unset means neither. Not in the public receipt below: the offer holds prices.
-export const TRIP_VARS = ['TRIP_LIMITS_FROM', 'TRIP_OFFER'];
+// K-11: the moment the free limits of saved trips count from (server/cover.ts). Unset means none. The terms of the offer, TRIP_OFFER, are a secret
+// of the Worker and no variable here: a variable's value can stand in this public repository's deploy log, and they hold prices and dates.
+export const TRIP_VARS = ['TRIP_LIMITS_FROM'];
 
-/** The two settings of the paid trip watch from an environment: TRIP_VARS only, non-empty only. */
+/** The setting of the paid trip watch from an environment: TRIP_VARS only, non-empty only. */
 export function tripVars(environ = {}) { return pickVars(TRIP_VARS, environ); }
+
+// K-18: the visitor count (server/visits.ts). Unset means that nobody is counted. Set it only once the privacy notice that names the count is live.
+export const VISIT_VARS = ['VISIT_COUNT'];
+
+/** The visitor count's plain var from an environment: VISIT_VARS only, non-empty only. */
+export function visitVars(environ = {}) { return pickVars(VISIT_VARS, environ); }
 
 // Public deploy receipt: enumerate names, never prefixes. Advisor phone/contact
 // settings and future *_ENABLED names are deliberately not public by default.
@@ -197,7 +203,7 @@ export function deployConfig(text, databaseId, bucket, domains = '', {queues = f
     config.r2_buckets.push({...ADVISOR_BUCKET});
     config.vars = {...config.vars, ...advisorVars(environ)};
   }
-  const switches = {...fleetVars(environ), ...coastVars(environ), ...tripVars(environ)};
+  const switches = {...fleetVars(environ), ...coastVars(environ), ...tripVars(environ), ...visitVars(environ)};
   if (Object.keys(switches).length) config.vars = {...config.vars, ...switches};
   return config;
 }

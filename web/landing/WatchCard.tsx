@@ -7,6 +7,7 @@ import type {Port} from '../ports.ts';
 import {TRAVEL_MODES, type TravelMode} from '../trip-form.ts';
 import {Button} from '../ui/Button.tsx';
 import {goodDraft, keepWatch, keptWatch, watchPorts, watchURL} from '../watch-draft.ts';
+import {sayWay} from '../visit.ts';
 import {DEFAULT_ZONE} from '../zone.ts';
 
 export type WatchBy = 'text' | 'email' | 'push';
@@ -31,6 +32,7 @@ export function WatchCard({ports, by, lang, navigate}: {ports: readonly Port[]; 
     const draft = {region: port?.region ?? '', port: port?.id ?? '', point: port?.forecast_point ?? '', date: String(form.get('date')), start: Number(form.get('start')), end: Number(form.get('end')), how: String(form.get('how')) as TravelMode};
     if (!goodDraft(draft)) { setWrong(true); return; }
     keepWatch(draft);
+    sayWay(draft.how);
     navigate(watchURL(draft));
   };
   return (

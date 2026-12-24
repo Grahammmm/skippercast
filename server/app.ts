@@ -25,6 +25,8 @@ import {widget} from './routes/widget.ts';
 import {placePages} from './routes/places.ts';
 import {weeklyReport} from './routes/weekly-report.ts';
 import {telemetry} from './routes/telemetry.ts';
+import {visits} from './routes/visits.ts';
+import {scorecard} from './routes/scorecard.ts';
 import {jobs} from './routes/jobs.ts';
 import {advisorPublic} from './routes/advisor.ts';
 import {fleetRouter} from './routes/fleet.ts';
@@ -57,6 +59,8 @@ app.use('*', metrics, requestId, securityHeaders, context, costCeiling, canonica
 app.all('/feeds', serveAsset);
 app.all('/api', serveAsset);
 app.route('/', feeds);
+// K-18: the visitor count (routes/visits.ts), before the pages it marks and before /plan/*. Nothing without its setting.
+app.route('/', visits);
 app.route('/', om);
 app.route('/', publicApi);
 app.route('/', coastData);
@@ -92,6 +96,8 @@ app.route('/', spots);
 app.route('/', subscriptions);
 app.route('/', feedback);
 app.route('/', privacy);
+// K-18: /admin/scorecard, for an admin whatever the advisor and the fleet are set to; it opens nothing else (routes/scorecard.ts).
+app.route('/', scorecard);
 // TA-W2: /admin, /admin.html and /api/admin/*: admins only, 404 for everyone else (routes/admin.ts).
 app.route('/', admin);
 app.all('/api/*', () => json({error: 'Not found'}, 404));

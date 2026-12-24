@@ -407,10 +407,11 @@ jobs:
           # FE-84: coast snapshot sources served from SkipperCast's feeds (nearshore, water-quality, ocean, history),
           # copied whenever set; unset keeps all of them on the Fish Worker bridge. docs/coastal-service.md.
           COAST_FEEDS: ${{ vars.COAST_FEEDS }}
-          # K-11: when the free limits of saved trips begin, and the offer's terms. Unset: neither.
-          # Don't set the first one without K-12, which tells people when their cover ends (server/cover.ts).
+          # K-11: when the free limits of saved trips begin. Unset: never. The offer's terms are a secret of the Worker (server/env.ts).
+          # Don't set it without K-12, which tells people when their cover ends (server/cover.ts).
           TRIP_LIMITS_FROM: ${{ vars.TRIP_LIMITS_FROM }}
-          TRIP_OFFER: ${{ vars.TRIP_OFFER }}
+          # K-18: "true" counts visitors as daily totals (server/visits.ts). Only once the privacy notice that names the count is live.
+          VISIT_COUNT: ${{ vars.VISIT_COUNT }}
           # "true" binds the Analytics Engine dataset skippercast_events; docs/cloudflare.md#observability.
           ENABLE_ANALYTICS: ${{ vars.ENABLE_ANALYTICS }}
           # "false" turns off Workers Logs' per-request invocation log, whose message is the request URL

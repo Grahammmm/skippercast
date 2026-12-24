@@ -12,6 +12,10 @@
 // Erasable TypeScript only, so the Node tests import it by type stripping.
 import {region as currentRegion} from './state.ts';
 import {effect} from '@preact/signals';
+import {optedOut} from './opted-out.ts';
+import {SOURCES} from './visit-codes.ts';
+
+export {optedOut, SOURCES};
 
 export const ENDPOINT = '/api/telemetry';
 export const FUNNEL = ['port_selected', 'map_viewed', 'spot_saved', 'offline_saved',
@@ -30,9 +34,8 @@ export function viewSteps(send: (name: FunnelEvent, region: string) => void): (r
 /**
  * TA-W1: where a visit came from, the page URL's `s` parameter: links in the
  * advisor's texts (`txt`), Instagram and Facebook posts (`ig`, `fb`) and the
- * printed QR code (`qr`). Any other value is not sent.
+ * printed QR code (`qr`). Any other value is not sent. The list is visit-codes.ts's.
  */
-export const SOURCES = ['txt', 'ig', 'fb', 'qr'] as const;
 export type Source = typeof SOURCES[number];
 /** The visit source in a page URL's `s` parameter, or '' when it has none or an unknown one. */
 export function sourceFrom(href: string): Source | '' {
@@ -56,14 +59,6 @@ const ENCODER = new TextEncoder();
 const MESSAGE_CHARS = 200;
 const REQUEST_ID = /^[A-Za-z0-9_-]{8,64}$/;
 const BUILD = /^(?:[0-9a-f]{10}|dev)$/;
-
-interface PrivacySignals {doNotTrack?: string | null; globalPrivacyControl?: boolean}
-
-/** True when the browser asks not to be tracked (DNT "1"/"yes") or sends Global Privacy Control. */
-export function optedOut(nav: PrivacySignals | undefined, win?: {doNotTrack?: string | null}): boolean {
-  const dnt = nav?.doNotTrack ?? win?.doNotTrack;
-  return nav?.globalPrivacyControl === true || dnt === '1' || dnt === 'yes';
-}
 
 /** The file name of a script URL, without directories, query or fragment. */
 export function sourceName(url: unknown): string {
@@ -189,7 +184,7 @@ export function track(name: FunnelEvent, options?: {region?: string; flush?: boo
  */
 export function initTelemetry(options?: {views?: boolean}): Telemetry | null {
   if (active || typeof window === 'undefined' || typeof navigator === 'undefined') return active;
-  if (optedOut(navigator as PrivacySignals, window as {doNotTrack?: string | null})) return null;
+  if (optedOut(navigator, window as {doNotTrack?: string | null})) return null;
   if (typeof navigator.sendBeacon !== 'function') return null;
   const meta = document.querySelector('meta[name="skippercast-build"]')?.getAttribute('content') || 'dev';
   const telemetry = createTelemetry({
