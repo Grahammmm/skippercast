@@ -179,6 +179,49 @@ test.describe('names for a pier', () => {
     expect(said.filter(text => /municipal|capitola|avila/i.test(text))).toEqual([]);
   });
 
+  // The words are written at most twice a second. Forward in between lost the last of them.
+  for (const [what, words] of [['changed', ['Avila', 'Capitola fishing pier']], ['cleared', ['Avila', '']],
+    ['typed at length', [...Array.from({length: 130}, (_, n) => 'Avila ' + n), 'Capitola fishing pier']]] as const)
+    test(`J240: a search ${what} just before Forward is there on the next Back`, async ({page, site}) => {
+      const search = page.locator('#search'), last = words.at(-1)!;
+      await shore(page);
+      await search.fill('Santa Cruz Municipal Wharf');
+      await count(page, 1);
+      await rows(page).first().click();
+      await expect(wharf(page)).toBeVisible();
+      await page.goBack();
+      await expect(search).toHaveValue('Santa Cruz Municipal Wharf');
+      await count(page, 1);
+      await expect(rows(page).first()).toBeFocused();
+      // The edits and Forward happen in one task, so no timer can run between them.
+      await search.evaluate((input: HTMLInputElement, all) => {
+        for (const value of all) { input.value = value; input.dispatchEvent(new Event('input', {bubbles: true})); }
+        history.forward();
+      }, [...words]);
+      await expect(wharf(page)).toBeVisible();
+      expect(await page.evaluate(() => JSON.stringify([location.href, document.referrer, history.state, window.name, {...localStorage}, {...sessionStorage}]))).not.toMatch(/avila|capitola|municipal/i);
+      await page.goBack();
+      await expect(page.getByRole('heading', {level: 1, name: 'Plan a fishing trip'})).toBeVisible();
+      await expect(search).toHaveValue(last);
+      if (last) await expect(rows(page).first().locator('strong')).toHaveText('Capitola Wharf');
+      else await expect(rows(page)).toHaveCount(0);
+      expect(await list(page)).toMatchObject({address: '/', words: last, style: ['setMode:Shore'], pin: '#coast:map:morro-bay::Shore'});
+      // Leaving through a link is the same. The next page and a new visit have none of it.
+      await search.evaluate((input: HTMLInputElement) => {
+        for (const value of ['Avila', 'Avila Pier']) { input.value = value; input.dispatchEvent(new Event('input', {bubbles: true})); }
+        location.assign('/coverage');
+      });
+      await expect(page).toHaveURL(/\/coverage$/);
+      expect(await page.evaluate(() => JSON.stringify(history.state))).not.toMatch(/avila|capitola|municipal/i);
+      await page.goto('/');
+      await expect.poll(() => list(page)).toMatchObject(home);
+      await page.goBack();
+      await expect(page).toHaveURL(/\/coverage$/);
+      await page.goBack();
+      await expect(search).toHaveValue('Avila Pier');
+      expect(site.requests.filter(address => /avila|capitola|municipal/i.test(address))).toEqual([]);
+    });
+
   test('J240: names that arrive late after Back do not move a guest who has scrolled', async ({page}) => {
     await page.setViewportSize({width: page.viewportSize()!.width, height: 500});
     const last = rows(page).last(), waiting = page.getByText('Looking along the coast…');

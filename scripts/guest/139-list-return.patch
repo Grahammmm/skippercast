@@ -81,7 +81,7 @@
  }
  export function directory(ctx) {
    const {list, search, coast, place, planTarget}=ctx;
-@@ -132,6 +134,41 @@
+@@ -132,6 +134,53 @@
      root.querySelector('[data-do="'+action+'"]')?.focus({preventScroll:true});
    }else root.querySelectorAll('.depart button').forEach(b=>b.setAttribute('aria-pressed',String(b.getAttribute('data-do')===action)));
  }
@@ -89,10 +89,15 @@
 +// history entry alone keeps the list as the guest left it. The words never go
 +// into an address, a request, storage or another entry.
 +const control=node=>node.getAttribute('data-do') ?? node.getAttribute('href');
-+let kept=0,typing;
-+export function keepList({search,coast,list},node){
++const leaving=['beforeunload','pagehide'];
++let kept=0,typing,leave;
++function settle(){
 +  clearTimeout(typing);
 +  typing=0;
++  leaving.forEach(name=>removeEventListener(name,leave));
++}
++export function keepList(ctx,node){settle();write(ctx,node);}
++function write({search,coast,list},node){
 +  kept=Date.now();
 +  const used=node?.closest('a,button');
 +  try{
@@ -102,11 +107,18 @@
 +  }catch{ /* The browser can refuse a change. */ }
 +}
 +// Safari refuses more than 100 changes in a short time, and would keep half a word.
++// So a letter can wait, but not past the page. Safari has moved to the other entry by
++// pagehide when the guest goes Back or Forward, so beforeunload has to write it. Both
++// listen only while a letter waits: one that stays can keep a page out of Firefox's Back cache.
 +export function keepWords(ctx){
-+  if(Date.now()-kept>500)keepList(ctx);
-+  else typing||=setTimeout(()=>keepList(ctx),500);
++  if(Date.now()-kept>500)return keepList(ctx);
++  if(typing)return;
++  typing=setTimeout(()=>keepList(ctx),500);
++  leave=()=>write(ctx);
++  leaving.forEach(name=>addEventListener(name,leave));
 +}
 +export function returnToList(ctx,root){
++  settle();
 +  const left=history.state?.list,box=root.querySelector('#directory');
 +  if(!left)return;
 +  picked=left.mode;

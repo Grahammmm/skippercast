@@ -642,8 +642,9 @@ test('the home entry keeps the last words typed in few writes, and a tap keeps i
     assert.equal(address,undefined,'the words never reach the address');
     writes++;this.state=JSON.parse(JSON.stringify(state));
   }};
-  const module={exports:{}};
+  const module={exports:{}},on=new Map();
   runInNewContext(outputFiles[0].text,{module,history,scrollY:54,Date:{now:()=>now},
+    addEventListener:(name,run)=>on.set(name,run),removeEventListener:(name,run)=>{if(on.get(name)===run)on.delete(name);},
     setTimeout:(run,wait)=>{timer={run,at:now+wait};return 1;},clearTimeout:()=>{timer=undefined;},
     document:{documentElement:{hasAttribute:k=>k==='data-guest-only'}}});
   const {keepWords,keepList}=module.exports;
@@ -661,6 +662,18 @@ test('the home entry keeps the last words typed in few writes, and a tap keeps i
   pass(500);
   assert.equal(history.state.list.search,'Santa Cruz pier');
   assert.equal(history.state.list.used,'#coast:p75');
+  // A page that goes away writes the letter still waiting, and listens for that only while one waits.
+  assert.equal(on.size,0);
+  ctx.search='Avila';keepWords(ctx);
+  ctx.search='';keepWords(ctx);
+  assert.deepEqual([...on.keys()],['beforeunload','pagehide']);
+  for(const leave of on.values())leave();
+  assert.equal(history.state.list.search,'');
+  // It may stay after all, for a download. The next letter is kept as before.
+  ctx.search='Avila Pier';
+  pass(500);
+  assert.equal(history.state.list.search,'Avila Pier');
+  assert.equal(on.size,0);
   refuse=true;
   assert.doesNotThrow(()=>keepList(ctx,{closest:()=>null}));
 });
