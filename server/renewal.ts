@@ -152,6 +152,7 @@ async function endYear(env:Env,n:Pick<Order,'id'|'first_order'>,why:Why,now:numb
  * After a restore: the module has a paid charge, read back from Stripe, under the id of the year behind one of ours, and that year is gone, its reminder too. The money was taken, so
  * nobody asks for the reminder any more. The year is made again as it was, from the time of the payment, and covers; or it is refused, and goes back whole, if the renewal was over by
  * then. What ended it later doesn't touch a year that he had paid. Only of a chargeback nobody knows any more when it came, so any one sends the year back whole. One that was refunded since comes back with its refund.
+ * Stripe gives the time in whole seconds, and a stop may have come while the payment was on its way: within RUN_ENDS after it, it counts as the earlier one, as in acceptYear.
  */
 export async function findYears(env:Env,account:string|null,now:number,room:Room):Promise<void>{
   const d=db(env);
@@ -165,8 +166,8 @@ export async function findYears(env:Env,account:string|null,now:number,room:Room
       if(!room())return;
       const until=o.covers_until!;
       found=(await d.prepare(`INSERT INTO plan_order(id,account,plan,price,covers_months,refund_until,language,created_at,first_order,prior,open_until,paid_at,starts_at,covers_until,refused)
-        SELECT i.id,o.account,o.plan,o.price,o.covers_months,?,o.language,i.tried_at,r.id,o.id,i.tried_at,i.tried_at,o.covers_until,?,CASE WHEN NOT EXISTS (SELECT 1 FROM users u WHERE u.id=o.account) THEN 'account closed' WHEN EXISTS (SELECT 1 FROM plan_stop s WHERE s.at<=i.tried_at) THEN 'stopped'
-          WHEN o.refused IS NOT NULL OR r.renews=0 OR i.tried_at>=? OR ${HALTED_BY('r','i.tried_at')} OR ${TAKEN_BACK('r')} THEN 'renewal over' END
+        SELECT i.id,o.account,o.plan,o.price,o.covers_months,?,o.language,i.tried_at,r.id,o.id,i.tried_at,i.tried_at,o.covers_until,?,CASE WHEN NOT EXISTS (SELECT 1 FROM users u WHERE u.id=o.account) THEN 'account closed' WHEN EXISTS (SELECT 1 FROM plan_stop s WHERE s.at<=i.tried_at+${RUN_ENDS}) THEN 'stopped'
+          WHEN o.refused IS NOT NULL OR r.renews=0 OR i.tried_at>=? OR ${HALTED_BY('r',`i.tried_at+${RUN_ENDS}`)} OR ${TAKEN_BACK('r')} THEN 'renewal over' END
         FROM billing_item i JOIN plan_order r ON r.id=i.order_id JOIN plan_order o ON o.id=? WHERE i.id=? AND i.state='paid' AND o.covers_until=? AND NOT ${RESTORING} ON CONFLICT DO NOTHING`)
         .bind(nextDay(dayOf(o.charged),30),dayEnd(lastDayOf({...o,starts_at:until},o.charged)),dayEnd(nextDay(dayOf(until-1),OPEN)),o.id,o.charge,until).run()).meta.changes>0||found;
     }
@@ -200,15 +201,15 @@ function goOn(run:Run,n:Next):Work{
 /**
  * The charge went through. It covers from the end of the year before, or it is refused, by the one statement that takes it, and goes back whole (payBack in plans.ts): he had cancelled
  * before we heard of the payment, we had ended the service, or the days in which it could still have been taken were over; or the account is gone. The module dates a payment with the time at
- * which its run began, and a run lasts RUN_ENDS at most: a stop in that time counts as the earlier one, for that is when the money goes back. A cancel writes down first what is paid already
- * (cancelRenewal), and what comes later doesn't touch a year that he had paid. A restore can bring our row back from before its last try: the module then
+ * which its run began, and a run lasts RUN_ENDS at most: a stop in that time counts as the earlier one, for that is when the money goes back. A cancel marks a year that is paid already
+ * as his (`kept`, cancelRenewal), and what comes later doesn't touch a year that he had paid. A restore can bring our row back from before its last try: the module then
  * knows of a try that this row never asked for. Such a year is made again like one that is gone.
  */
 export async function acceptYear(env:Env,n:Order,now:number):Promise<void>{
   const row=await db(env).prepare("SELECT p.covers_until,(SELECT MIN(at) FROM billing_news WHERE row_id=?1 AND what='paid') AS at,EXISTS (SELECT 1 FROM billing_item i WHERE i.id=?1 AND i.tried_at>COALESCE(?3,0)) AS older FROM plan_order p WHERE p.id=?2").bind(n.id,n.prior,n.looked_at).first<{covers_until:number;at:number|null;older:number}>();
   if(row?.at==null)return;
   if(row.older){await db(env).prepare('DELETE FROM plan_order WHERE id=? AND paid_at IS NULL AND looked_at IS ?').bind(n.id,n.looked_at).run();return findYears(env,n.account,now,()=>true);}
-  await db(env).prepare(`UPDATE plan_order AS o SET paid_at=?1,starts_at=?2,covers_until=?3,refund_until=?4,open_until=MIN(o.open_until,?1),refused=CASE WHEN NOT EXISTS (SELECT 1 FROM users u WHERE u.id=o.account) THEN 'account closed' WHEN EXISTS (SELECT 1 FROM plan_stop s WHERE s.at<=?6) THEN 'stopped'
+  await db(env).prepare(`UPDATE plan_order AS o SET paid_at=?1,starts_at=?2,covers_until=?3,refund_until=?4,open_until=MIN(o.open_until,?1),refused=CASE WHEN NOT EXISTS (SELECT 1 FROM users u WHERE u.id=o.account) THEN 'account closed' WHEN o.kept=1 THEN NULL WHEN EXISTS (SELECT 1 FROM plan_stop s WHERE s.at<=?6) THEN 'stopped'
       WHEN o.ended_at IS NOT NULL OR ?1>=MAX(?2,o.open_until) OR EXISTS (SELECT 1 FROM plan_order r WHERE r.id=o.first_order AND ${HALTED_BY('r','?6')}) THEN 'renewal over' END WHERE id=?5 AND paid_at IS NULL`)
     .bind(row.at,row.covers_until,dayEnd(lastDayOf({...n,starts_at:row.covers_until},row.at)),nextDay(dayOf(row.at),30),n.id,row.at+RUN_ENDS).run();
 }
@@ -246,12 +247,18 @@ async function say(env:Env,account:string|null,now:number):Promise<void>{
 }
 
 // ---- cancelling ---------------------------------------------------------------------------
-/** Written down once, outside the database first; the cover goes on to its last day. It counts too if that log didn't take it: then the timer notes it. A next year that the module
- * has as paid is his, and is written down before the cancel is. False: there was nothing to cancel any more. */
+/**
+ * Written down once; the cover goes on to its last day. In one step with it, a next year that the module has as paid at this moment becomes his: what is paid from here on goes back. So the
+ * database comes first here, and the log outside it, which may take seconds, second. If it doesn't take the cancel, or the run stops in between, the cancel counts and the timer notes it.
+ * False: there was nothing to cancel any more.
+ */
 export async function cancelRenewal(env:Env,order:string,now:number):Promise<boolean>{
-  const noted=await noteStop(env,'plan:'+order,now),paid=await db(env).prepare("SELECT n.* FROM plan_order n JOIN billing_item i ON i.id=n.id WHERE n.first_order=? AND n.paid_at IS NULL AND i.state='paid'").bind(order).first<Order>();
-  if(paid)await acceptYear(env,paid,now);
-  return (await db(env).prepare(`UPDATE plan_order SET renew_ended_at=?,renew_ended_why='cancelled',renew_noted_at=? WHERE id=? AND renews=1 AND renew_ended_at IS NULL AND paid_at IS NOT NULL AND NOT ${HALTED('plan_order')}`).bind(now,noted?now:null,order).run()).meta.changes>0;
+  const d=db(env),[,done]=await d.batch([
+    d.prepare(`UPDATE plan_order AS n SET kept=1 WHERE n.first_order=? AND n.paid_at IS NULL AND n.ended_at IS NULL AND EXISTS (SELECT 1 FROM billing_item i WHERE i.id=n.id AND i.state='paid') AND EXISTS (SELECT 1 FROM plan_order r WHERE r.id=n.first_order AND NOT ${HALTED('r')})`).bind(order),
+    d.prepare(`UPDATE plan_order SET renew_ended_at=?,renew_ended_why='cancelled' WHERE id=? AND renews=1 AND renew_ended_at IS NULL AND paid_at IS NOT NULL AND NOT ${HALTED('plan_order')}`).bind(now,order)]);
+  if(!done!.meta.changes)return false;
+  if(await noteStop(env,'plan:'+order,now))await d.prepare('UPDATE plan_order SET renew_noted_at=? WHERE id=?').bind(now,order).run();
+  return true;
 }
 /** The order whose renewal an account can cancel, or null. */
 export const renewingOf=async(env:Env,account:string):Promise<{id:string;account:string}|null>=>
@@ -274,7 +281,7 @@ export const linkOf=async(env:Env,token:string,now:number):Promise<{id:string;ac
   ?db(env).prepare(`SELECT r.id,r.account,NOT ${HALTED('r')} AS renews FROM plan_link l JOIN plan_order r ON r.id=l.order_id WHERE l.id=? AND l.expires_at>? AND r.account NOT LIKE 'closed-%'`).bind(await hash(token),now).first<{id:string;account:string;renews:number}>():null;
 
 // ---- what a restore must not undo ---------------------------------------------------------
-/** Notes a stop outside the database, before the database is changed: `plan:` and our order id, or `service:` and when cover ends. Nothing else is in it. False: the log didn't take it. */
+/** Notes a stop outside the database, before the database is changed, but for a cancel (cancelRenewal): `plan:` and our order id, or `service:` and when cover ends. Nothing else is in it. False: the log didn't take it. */
 export async function noteStop(env:Env,who:string,at:number):Promise<boolean>{
   try{return plugs.noteStop!==null&&await inTime(plugs.noteStop(env,{who,at}));}catch{return false;}
 }

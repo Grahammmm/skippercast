@@ -41,7 +41,7 @@ export const CURRENCY='usd';
 const PRODUCT='skippercast',HALF_HOUR=1800000,DAY=86400000;
 export interface Order extends Term {id:string;account:string;plan:PlanName;price:number;refund_until:string;language:'en'|'es';created_at:number;paid_at:number|null;covers_until:number|null;
   refused:'account closed'|'exempt'|'stopped'|'covered already'|'renewal over'|null;ended_at:number|null;ended_why:string|null;refund_cents:number|null;refund_all_at:number|null;
-  /** The annual plan (server/renewal.ts). */ renews:number;renew_ended_at:number|null;renew_ended_why:string|null;renew_noted_at:number|null;first_order:string|null;prior:string|null;open_until:number|null;looked_at:number|null;asked_at:number|null}
+  /** The annual plan (server/renewal.ts). */ renews:number;renew_ended_at:number|null;renew_ended_why:string|null;renew_noted_at:number|null;first_order:string|null;prior:string|null;open_until:number|null;looked_at:number|null;asked_at:number|null;kept:number}
 
 /** The module as this deployment has it. Null without Stripe's secrets: then nothing is sold, and nothing can be refunded either. */
 export function billingOf(env:Env,origin:string=deployment.public_origin):Billing|null{

@@ -32,7 +32,8 @@ for (const lang of ['en', 'es'] as const) for (const place of ['alerts', 'accoun
   }
   const box = page.locator('.account-confirm'), yes = box.locator('.account-destructive');
   await expect(box).not.toContainText('2028');
-  await yes.focus(); await page.keyboard.press('Enter');
+  // The box gives the focus to its first button, which keeps the account, just after it opens.
+  await expect(box.getByRole('button').first()).toBeFocused(); await yes.focus(); await page.keyboard.press('Enter');
   await expect(box).toContainText(CLOSING[lang]); await expect(box).toHaveRole('alertdialog'); await expect(box.getByRole('button').first()).toBeFocused();
   expect(sent).toEqual([null]);
   expect(await box.evaluate(el => el.getBoundingClientRect().right <= innerWidth && el.scrollWidth <= el.clientWidth)).toBe(true);
