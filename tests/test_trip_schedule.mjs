@@ -55,6 +55,13 @@ test('from 72 hours before launch, and not a minute earlier', () => {
   assert.deepEqual(short(got), ['Wed 08:00 first push+email+text', 'Wed 11:00 worse push+email+text', 'Wed 13:00 changed push+email+text']);
 });
 
+test('an evening message whose three tries said nothing is withdrawn when cover ends: the new one has tries of its own', () => {
+  const push = {...ANN, channels: ['push']}, tries = [18, 18.5, 19].map(hour => row(pacific(FRI, 18) + (hour - 18) * HOUR, 'evening', {}, {channels: {push: 'open'}})), at = pacific(FRI, 20);
+  const evening = sent => tripSchedule(check(at, {}, {member: push, sent})).messages.filter(m => m.kind === 'evening');
+  assert.equal(evening(tries).length, 0); const [again] = evening([...tries, row(pacific(FRI, 19) + 45 * MINUTE, 'ended', {}, {key: 'trip-1:ended:x', channels: {push: 'accepted'}})]);
+  assert.ok(again); assert.ok(!tries.some(r => r.key === again.key));
+});
+
 test('the evening message from 6 to 7 pm on the calendar day before, changed or not, once', () => {
   const said = [row(pacific(THU, 12), 'first')], {got} = follow(every(pacific(FRI, 17), pacific(FRI, 23)), steady, {sent: said});
   assert.deepEqual(short(got), ['Fri 18:00 evening push+email+text']);

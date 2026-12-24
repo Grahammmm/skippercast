@@ -44,9 +44,9 @@ const EVENING=18,TEXTS_FROM=5,TEXTS_UNTIL=21;
 
 interface Slot {kind:'evening'|'morning'; start:number; /** The first moment that is too late. */ end:number}
 /** The two fixed messages. A morning hour that the clocks skip is the hour after it; one that would not be before launch is the hour before launch. */
-function slotsOf({span,state,member}:Check):{evening:Slot;morning:Slot|null}{
+function slotsOf({span,state,member}:Check,warningsOnly=state.warningsOnly):{evening:Slot;morning:Slot|null}{
   const {trip,zone}=state,before=nextDay(trip.date,-1),first=(date:string,hour:number)=>windowInstants(date,zone,hour,23)[0]!*1000;
-  const six=first(before,EVENING),hour=state.warningsOnly?null:member.morningHour,day=hour===null?null:morningDay(hour,trip.start_hour);
+  const six=first(before,EVENING),hour=warningsOnly?null:member.morningHour,day=hour===null?null:morningDay(hour,trip.start_hour);
   const chosen=day===null?null:first(day==='launch day'?trip.date:before,hour!),start=chosen!==null&&chosen>=span.launch?span.launch-HOUR:chosen;
   return {evening:{kind:'evening',start:six,end:six+HOUR},morning:start===null?null:{kind:'morning',start,end:Math.min(start+HOUR,span.launch)}};
 }
@@ -132,13 +132,15 @@ export function tripSchedule(check:Check):Decision{
 
   // ---- what was missed ----
   const {evening,morning}=slotsOf(check),slots=[evening,...morning?[morning]:[]];
+  // A trip that carries warnings only now has no morning message, but one that was missed while he paid is owed all the same.
+  const paidMorning=state.warningsOnly?slotsOf(check,false).morning:null,owedSlots=paidMorning&&paidMorning.end<=(check.paidUntil??0)?[...slots,paidMorning]:slots;
   /** A slot that had begun when the trip was saved can't be missed. */
   const {gap}=check,wasOwed=(slot:Slot)=>!gap||slot.start>=gap.to||slot.end<=gap.from;
-  const lost=slots.filter(slot=>savedAt<=slot.start&&at>=slot.end&&wasOwed(slot)&&!rows.some(r=>r.kind===slot.kind&&r.at<slot.end&&arrived(r)));
-  for(const [i,{kind:which}] of lost.entries()){
+  const lost=owedSlots.filter(slot=>savedAt<=slot.start&&at>=slot.end&&wasOwed(slot)&&!rows.some(r=>r.kind===slot.kind&&r.at<slot.end&&arrived(r)));
+  for(const [i,{kind:which,end:tooLate}] of lost.entries()){
     const key=`${base}:missed:${which}`,by=ways(key);
     // One free trip is given again once, however much of it was missed.
-    const remedy=slots.find(slot=>slot.kind===which)!.end<=(check.paidUntil??0)?'renewal 30 days later':state.warningsOnly?null:member.plan==='paying'?'renewal 30 days later':member.plan==='first free trip'&&i===0?'free trip given again':null;
+    const remedy=tooLate<=(check.paidUntil??0)?'renewal 30 days later':state.warningsOnly?null:member.plan==='paying'?'renewal 30 days later':member.plan==='first free trip'&&i===0?'free trip given again':null;
     if(!of(key).length)missed.push({key,which,remedy});
     if(by.length)add({key,kind:'missed',by,missed:{which,remedy:remedy&&promises[remedy]}});
   }
@@ -158,7 +160,7 @@ export function tripSchedule(check:Check):Decision{
   if(call){
     // Against a try that didn't arrive messageFor says too whether this is other news: only then it has tries of its own, and a key that names the try it follows.
     const last=live.findLast(r=>tells(r)&&tried(r)),lost=last&&!arrived(last)?last:null,same=lost?.kind===call.kind&&!messageFor(lost.found,state,moment)?lost.key:null;
-    const name=fixed?`${base}:${fixed.kind}`:`${calls}:${call.kind}${said?':'+said.assessment.checked_at:''}`,key=same??name+(lost?':after:'+lost.at:''),bad=fixed?messageFor(textSaid,state,'before')?.always===true:call.always,by=ways(key);
+    const name=fixed?`${calls}:${fixed.kind}`:`${calls}:${call.kind}${said?':'+said.assessment.checked_at:''}`,key=same??name+(lost?':after:'+lost.at:''),bad=fixed?messageFor(textSaid,state,'before')?.always===true:call.always,by=ways(key);
     if(by.length)fresh=add({key,kind:call.kind,by,said,textSaid,always:uncapped(call),anyHour:bad&&member.anyHour||fixed?.kind==='morning'&&at<fixed.end,
       ...call.kind==='first'&&!call.always&&savedAt>evening.start?{quiet:'saved after 6 pm'}:{}});
   }

@@ -311,6 +311,25 @@ test('an evening message that was missed before cover ended is still owed, with 
   });
 });
 
+test('a morning message that was missed before cover ended is owed too, on a trip that carries warnings only after it', async t => {
+  const s = await planWorld(t, at(MON, 10)); s.person('ann'); s.phone('ann'); s.wind = () => 5; await s.member('ann', TUE); const trip = saved(await s.save('ann', THU));
+  await s.run(at(WED, 23)); assert.deepEqual(s.kinds('ann', trip), ['first', 'evening']);
+  // No timer from 11 pm to 5:15 am: the message of 4 am is missed. Then the bank takes the money.
+  s.set(at(THU, 5, 15)); await s.hook(s.bank.dispute(s.payment('ann'), 'needs_response')); await s.deliver(); await s.run(at(THU, 9)); assert.equal(await s.cover('ann', trip), 'free');
+  assert.equal(s.kinds('ann', trip).filter(k => k === 'missed').length, 1, s.kinds('ann', trip).join()); assert.ok(!s.kinds('ann', trip).includes('morning'));
+  assert.deepEqual(s.sql.prepare('SELECT trip_id,remedy FROM trip_remedy').all().map(r => ({...r})), [{trip_id: trip, remedy: 'renewal 30 days later'}]);
+});
+
+test('more than five hundred trips of one person: each is told when cover ends, for the second time too', async t => {
+  const s = await planWorld(t, at(MON, 10)); s.person('zoe'); const {trip} = await s.member('zoe', THU), row = s.sql.prepare('SELECT * FROM trips WHERE id=?').get(trip), keys = Object.keys(row);
+  const put = s.sql.prepare(`INSERT INTO trips(${keys}) VALUES(${keys.map(() => '?')})`); for (let i = 1; i < 1200; i++) put.run(...Object.values({...row, id: 'made-up-' + i, page_id: null}));
+  const {noteEnds} = await import('../server/cover-end.ts'), told = () => s.sql.prepare("SELECT COUNT(DISTINCT trip_id) AS n FROM alert_events WHERE kind='ended'").get().n;
+  for (const round of [0, 1]) {
+    s.sql.exec("DELETE FROM alert_events; DELETE FROM job_state WHERE key LIKE 'plans.ends.%'"); s.sql.prepare("UPDATE plan_order SET ended_at=?,ended_why='refund'").run(s.now + HOUR + round);
+    for (let runs = 0; runs < 8; runs++) await noteEnds(s.env, s.now + 2 * HOUR + runs * 15 * MINUTE, null); assert.equal(told(), 1200, 'round ' + round);
+  }
+});
+
 test('nobody stays behind five hundred others when cover ends', async t => {
   const s = await planWorld(t, at(MON, 10)); s.person('zoe'); s.phone('zoe'); const {trip} = await s.member('zoe', THU), row = s.sql.prepare('SELECT * FROM trips WHERE id=?').get(trip), bought = s.sql.prepare('SELECT * FROM plan_order').get();
   const put = (table, r) => s.sql.prepare(`INSERT INTO ${table}(${Object.keys(r)}) VALUES(${Object.keys(r).map(() => '?')})`).run(...Object.values(r));

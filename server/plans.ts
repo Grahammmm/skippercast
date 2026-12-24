@@ -222,10 +222,10 @@ export async function stopService(env:Env,{lastDay,caseName,reason,by}:{lastDay:
 
 export interface Closing {en:string;es:string;/** Sent back with his yes: it stands for these words, so for this day and this money. */ yes:string}
 /** SQL: what his payments are now, as far as it changes what closing his account means. Bound as ?1: the account. */
-const STANDS=`(SELECT COALESCE(group_concat(s,';'),'') FROM (SELECT o.id||','||COALESCE(o.ended_at,'')||','||COALESCE(o.refused,'')||','||${DISPUTED('o')}||${DECIDING('o')} AS s FROM plan_order o WHERE o.account=?1 AND o.paid_at IS NOT NULL ORDER BY o.id))`;
+const STANDS=`(SELECT COALESCE(group_concat(s,';'),'') FROM (SELECT o.id||','||COALESCE(o.ended_at,'')||','||COALESCE(o.refused,'')||','||${DISPUTED('o')}||${DECIDING('o')}||','||COALESCE((SELECT MIN(ends_at) FROM plan_stop),'') AS s FROM plan_order o WHERE o.account=?1 AND o.paid_at IS NOT NULL ORDER BY o.id))`;
 /**
  * What somebody with a paid plan has to say yes to before his account closes. Null: nothing that he paid for ends with it. `same` goes first in the transaction that deletes:
- * it fails, and all of it with it, when a payment came or changed since (`planChanged`). Then this has to be asked again.
+ * it fails, and all of it with it, when a payment came or changed since, or we said that the service ends (`planChanged`). Then this has to be asked again.
  */
 export async function closingOf(env:Env,account:string,now:number):Promise<{closing:Closing|null;same:D1PreparedStatement}>{
   const {stands}=(await db(env).prepare(`SELECT ${STANDS} AS stands`).bind(account).first<{stands:string}>())!;

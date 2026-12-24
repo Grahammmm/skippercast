@@ -48,6 +48,13 @@ test('a payment that comes in while the account is being deleted: nothing is del
   assert.equal((await s.call('ann', 'DELETE', '/api/privacy', {closing: r.json.closing.yes})).status, 200); assert.deepEqual(s.back(), [7700]);
 });
 
+test('we say that the service ends while the account is being deleted: nothing is deleted, and he reads that waiting would bring money', async t => {
+  const s = await planWorld(t, at(MON, 10)); s.person('ann'); await s.member('ann', THU); s.set(at('2027-06-01', 10, 0, '-07:00')); const {stopService} = await import('../server/plans.ts');
+  const close = closing => s.call('ann', 'DELETE', '/api/privacy', {closing}), asked = (await close('')).json.closing; assert.match(asked.en, /the time for a full refund is over\.$/);
+  const {batch} = s.env.DB; let said = false; s.env.DB.batch = async list => { if (!said && list.some(q => /DELETE FROM delivery_receipts/.test(q.query))) { said = true; await stopService(s.env, {lastDay: '2027-07-31', caseName: null, reason: 'made up', by: 'test'}, s.now); } return batch(list); };
+  const r = await close(asked.yes); assert.ok(said); assert.equal(r.status, 409, r.text); assert.match(r.json.closing.en, /If you keep your account, we pay back the days/); assert.equal(s.sql.prepare('SELECT COUNT(*) AS n FROM users').get().n, 1);
+});
+
 test('closing after we said that the service ends: he reads that waiting would bring money', async t => {
   const s = await planWorld(t, at(MON, 10)); s.person('ann'); await s.member('ann', THU); s.set(at('2027-06-01', 10, 0, '-07:00'));
   const {stopService} = await import('../server/plans.ts'); assert.ok((await stopService(s.env, {lastDay: '2027-07-31', caseName: null, reason: 'made up', by: 'test'}, s.now)).endsAt);
