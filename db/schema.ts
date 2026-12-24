@@ -1,3 +1,4 @@
+import {sql} from 'drizzle-orm';
 import {sqliteTable, text, integer, real, index, uniqueIndex, primaryKey} from 'drizzle-orm/sqlite-core';
 
 export const trips=sqliteTable('trips',{
@@ -134,6 +135,30 @@ export const termsAcceptance=sqliteTable('terms_acceptance',{
   id:text('id').primaryKey(),account:text('account').notNull(),version:text('version').notNull(),words:text('words').notNull(),
   language:text('language').notNull(),acceptedAt:text('accepted_at').notNull(),closedAt:text('closed_at'),
 },t=>[uniqueIndex('terms_account_version').on(t.account,t.version),index('terms_closed').on(t.closedAt)]);
+
+// 0033: payments through Stripe's hosted pages. The SQL is the billing module's own, unchanged (server/billing/COPY.md), and says what each column means.
+// Ids, amounts, times and results only. billing_news also dates a payment and a chargeback (server/coverage.ts), so it is never pruned.
+export const billingItem=sqliteTable('billing_item',{
+  id:text('id').primaryKey(),orderId:text('order_id').notNull(),kind:text('kind').notNull(),amount:integer('amount').notNull(),currency:text('currency').notNull(),
+  state:text('state').notNull(),attempt:integer('attempt').notNull().default(1),tries:integer('tries').notNull().default(1),triedAt:integer('tried_at').notNull(),
+  request:text('request'),closesAt:integer('closes_at'),holdUntil:integer('hold_until'),givenBack:integer('given_back').notNull().default(0),
+  sessionId:text('session_id').unique(),paymentId:text('payment_id').unique(),customerId:text('customer_id'),methodId:text('method_id'),url:text('url'),problem:text('problem'),
+},t=>[uniqueIndex('billing_one_page').on(t.orderId).where(sql`kind <> 'charge' AND (state IN ('asking', 'open', 'pending') OR (kind = 'pay' AND state = 'paid'))`),
+  index('billing_item_by_order').on(t.orderId),index('billing_item_by_state').on(t.state)]);
+export const billingRefund=sqliteTable('billing_refund',{
+  id:text('id').primaryKey(),itemId:text('item_id').notNull().references(()=>billingItem.id),amount:integer('amount').notNull(),state:text('state').notNull(),
+  triedAt:integer('tried_at').notNull().default(0),refundId:text('refund_id').unique(),problem:text('problem'),
+},t=>[index('billing_refund_by_item').on(t.itemId),index('billing_refund_by_state').on(t.state)]);
+export const billingDispute=sqliteTable('billing_dispute',{
+  id:text('id').primaryKey(),itemId:text('item_id').notNull().references(()=>billingItem.id),amount:integer('amount').notNull(),status:text('status').notNull(),
+});
+export const billingNews=sqliteTable('billing_news',{
+  key:text('key').primaryKey(),what:text('what').notNull(),orderId:text('order_id'),rowId:text('row_id'),refund:text('refund'),stripeId:text('stripe_id'),
+  amount:integer('amount'),currency:text('currency'),problem:text('problem'),time:integer('time'),at:integer('at').notNull(),tellingAt:integer('telling_at'),toldAt:integer('told_at'),
+},t=>[index('billing_news_to_tell').on(t.at).where(sql`told_at IS NULL`)]);
+export const billingStop=sqliteTable('billing_stop',{
+  id:integer('id').primaryKey(),restoredTo:integer('restored_to').notNull(),stoppedAt:integer('stopped_at').notNull(),run:integer('run').notNull().default(0),
+});
 
 // Small key/value state for the Worker's own background jobs (P3-04): e.g. the
 // last live-conditions publication whose trip checks were queued. No user data.
