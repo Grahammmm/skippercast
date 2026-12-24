@@ -8,13 +8,19 @@ import {guestEdition, serveGuest, sharedGuestURL, sideScroll} from './guest-edit
 
 /** The trip: Sat Dec 26, 7 to 10 am PT. The page's clock starts the evening before, at 6 pm. */
 const SEVEN = Date.parse('2026-12-26T15:00:00Z') / 1000, HOUR = 3600, NOW = SEVEN - 13 * HOUR;
-const FLOOD = 'Coastal Flood Advisory', SURF = 'High Surf Warning', COAST = 'Santa Barbara Coast', RECHECK = 'Recheck marine bulletins';
+const FLOOD = 'Coastal Flood Advisory', SURF = 'High Surf Warning', COAST = 'Santa Barbara County Southeastern Coast', MORRO = 'San Luis Obispo County Beaches', RECHECK = 'Recheck marine bulletins';
+const UNREAD = 'Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.';
+/** Every coastal zone of each region here. A card is only checked with all of them. The notices are in the zone of the beach. */
+const LAND: Record<string, {beach: string; zones: Record<string, string>}> = {
+  'santa-barbara-channel': {beach: 'CAZ350', zones: {CAZ349: 'Santa Barbara County Southwestern Coast', CAZ350: COAST, CAZ354: 'Ventura County Beaches'}},
+  'morro-bay': {beach: 'CAZ340', zones: {CAZ340: MORRO}},
+};
 const BEACH = 'S · East Beach', PIER = 'P · Stearns Wharf', STRAND = 'S · Morro Strand', UNKNOWN = 'Local breakers unknown. Check surf before approaching the water.';
 const EAST_BEACH = '~s1-S-171698-5881-x', WAVES = '2 ft waves near Morro Rock. Check breakers at the beach.';
 
 interface Notice {name: string; from: number; until: number; expires: number}
-/** What the next check answers, for each region. `fail` loses the forecast. `hold` keeps back the forecast or the wave model until it settles. */
-interface Sky {at: number; land: Notice[]; checked?: number; fail?: boolean; hold?: Promise<void>; holdWaves?: Promise<void>; asks: number}
+/** What the next check answers, for each region. `fail` loses the forecast. `missing` leaves out a coastal zone. `hold` keeps back the forecast or the wave model until it settles. */
+interface Sky {at: number; land: Notice[]; checked?: number; missing?: string; fail?: boolean; hold?: Promise<void>; holdWaves?: Promise<void>; asks: number}
 const notice = (name: string, times: Partial<Notice> = {}): Notice => ({name, from: SEVEN - 2 * HOUR, until: SEVEN + 5 * HOUR, expires: SEVEN + 5 * HOUR, ...times});
 const iso = (t: number) => new Date(t * 1000).toISOString();
 const later = () => { let open = () => {}; const wait = new Promise<void>(done => { open = done; }); return {wait, open}; };
@@ -35,12 +41,12 @@ async function serve(page: Page): Promise<{scope: string; sky: Sky}> {
     const region = new URL(route.request().url()).pathname.match(/([a-z-]+)\.json$/)![1]!, area = directory.areas.find(a => a.region === region);
     if (!area) return route.fallback();
     sky.asks++;
-    const {at, land, checked = at, fail} = sky;
+    const {at, land, checked = at, missing, fail} = sky, {beach, zones} = LAND[region] ?? {beach: '', zones: {}};
     await sky.hold;
     if (fail) return route.fulfill({status: 503});
     const point = {windAt: NOW, seaAt: NOW, hours: Array.from({length: 120}, (_, i) => [NOW + i * HOUR, 4, 6, 90, 2, 10, 2, 9, 15000])};
     return route.fulfill({json: {id: region, saved: at, buoys: [], tides: {}, points: Object.fromEntries([area, ...directory.ports.filter(p => p.region === region)].map(p => [p.point, point])),
-      zones: area.zones.map(zone => ({zone, checked, events: []})), shore: [{zone: 'CAZ349', name: COAST, checked, events: land}]}});
+      zones: area.zones.map(zone => ({zone, checked, events: []})), shore: Object.entries(zones).filter(([zone]) => zone !== missing).map(([zone, name]) => ({zone, name, checked, events: zone === beach ? land : []}))}});
   });
   await page.addInitScript(() => {
     Object.assign(window, {copied: '', shut: 0});
@@ -57,11 +63,13 @@ const pin = (page: Page, letter: string) => page.locator('#spots .spot-pin', {ha
 const header = (page: Page) => page.locator('.map-clock');
 const closings = (page: Page) => page.evaluate(() => (window as unknown as {shut: number}).shut);
 const opened = (page: Page, title: string) => expect(card(page).getByRole('heading', {level: 2, name: title, exact: true})).toBeVisible();
+/** The chart of a shared link is at its spot. It is first drawn with both pins, and the card can open before the next drawing, which is close up and keeps only the pin being read. */
+const arrived = (page: Page, letter: string) => expect(page.locator('#spots .spot-pin:visible')).toHaveText([letter]);
 /** The lines of the notice row. An empty list is a card without one. */
 const says = (page: Page, lines: string[]) => expect(row(page).locator('strong,small')).toHaveText(lines);
 /** The guest comes back to the tab `seconds` after the start. A page that is due then asks for a newer forecast. */
 async function comeBack(page: Page, sky: Sky, seconds: number, next: Partial<Sky> = {}): Promise<void> {
-  Object.assign(sky, {at: NOW + seconds - 1, checked: undefined}, next);
+  Object.assign(sky, {at: NOW + seconds - 1, checked: undefined, missing: undefined}, next);
   await page.clock.setFixedTime(new Date((NOW + seconds) * 1000));
   await page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); });
 }
@@ -83,6 +91,7 @@ test.describe('a beach or pier card that is being read', () => {
       await page.goto(await sharedGuestURL(new URL(link)));
       await opened(page, title);
       await says(page, []);
+      await arrived(page, letter);
       const before = await place(page);
       await page.screenshot({path: info.outputPath('reading.png')});
 
@@ -119,6 +128,7 @@ test.describe('a beach or pier card that is being read', () => {
     const {scope, sky} = await serve(page);
     await page.goto(address(scope, EAST_BEACH));
     await opened(page, BEACH);
+    await arrived(page, 'S');
     const before = await place(page);
     await comeBack(page, sky, 1810, {land: [notice(FLOOD)]});
     await says(page, [FLOOD, COAST]);
@@ -133,9 +143,29 @@ test.describe('a beach or pier card that is being read', () => {
     await says(page, [FLOOD, COAST]);
     // Past midnight the check is over six hours old and the next one fails.
     await comeBack(page, sky, 7240 + 6 * HOUR + 60, {fail: true});
-    await says(page, [FLOOD, COAST + ' (Recheck)', RECHECK]);
+    await says(page, [FLOOD, COAST + ' (Recheck)', UNREAD]);
     await expect(card(page)).toContainText('Surfperch · Dec 26 · 7 am – 10 am PT');
     await page.screenshot({path: info.outputPath('lapsed.png')});
+    expect([await place(page), await closings(page)]).toEqual([before, 0]);
+  });
+
+  test('without every coastal zone the open card asks for a check and keeps its notice', async ({page}, info) => {
+    const {scope, sky} = await serve(page);
+    sky.missing = 'CAZ354';
+    await page.goto(address(scope, EAST_BEACH));
+    await opened(page, BEACH);
+    await says(page, [UNREAD]);
+    await arrived(page, 'S');
+    const before = await place(page);
+    await comeBack(page, sky, 1810, {land: [notice(FLOOD)]});
+    await says(page, [FLOOD, COAST]);
+    // The zone of the notice is not in the next answer. That does not clear it.
+    await comeBack(page, sky, 3620, {land: [], missing: 'CAZ350'});
+    await says(page, [FLOOD, COAST + ' (Recheck)', UNREAD]);
+    await page.screenshot({path: info.outputPath('zone-missing.png')});
+    // Only the full list does.
+    await comeBack(page, sky, 5430, {land: []});
+    await says(page, []);
     expect([await place(page), await closings(page)]).toEqual([before, 0]);
   });
 
@@ -174,7 +204,7 @@ test.describe('a beach or pier card that is being read', () => {
     await expect(card(page).getByRole('heading', {name: 'During this trip'})).toBeVisible();
     await comeBack(page, sky, 3620, {land: [notice('Coastal Flood Warning')]});
     await says(page, ['Coastal Flood Warning', COAST]);
-    await expect(card(page).locator('[data-notices]')).toContainText(/CAZ349\s*Coastal Flood Warning/);
+    await expect(card(page).locator('[data-notices]')).toContainText(/CAZ350\s*Coastal Flood Warning/);
     await expect(card(page).getByRole('heading', {name: 'During this trip'})).toBeVisible();
     await expect(row(page)).toBeFocused();
     // When that row ends, the keyboard stays in the card.
@@ -242,7 +272,7 @@ test.describe('a beach or pier card that is being read', () => {
     Object.assign(sky, {at: NOW + 1200, land: [notice(FLOOD)], holdWaves: waves.wait});
     await page.clock.setFixedTime(new Date((NOW + 1201) * 1000));
     await context.setOffline(false);
-    await says(page, [FLOOD, COAST]);
+    await says(page, [FLOOD, MORRO]);
     waves.open();
     await expect(card(page)).toContainText(WAVES);
     expect(await closings(page)).toBe(0);
@@ -252,7 +282,7 @@ test.describe('a beach or pier card that is being read', () => {
     const asked = page.waitForRequest('**/nearshore.json');
     await comeBack(page, sky, 3100, {land: [notice(SURF)], holdWaves: slow.wait});
     await asked;
-    await says(page, [SURF, COAST]);
+    await says(page, [SURF, MORRO]);
     await page.keyboard.press('Escape');
     await expect(card(page)).toHaveCount(0);
     const answered = page.waitForResponse('**/nearshore.json');
