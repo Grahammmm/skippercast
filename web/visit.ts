@@ -4,7 +4,8 @@
 // The browser keeps one value and no number: the short code of the first link it came by, which is also the mark that it was counted, then ` way` once it
 // was counted how he goes. The order of the steps makes a browser count once at most: the server says that it would count, the mark is written, the count
 // goes out. An answer that is lost after that costs a visit and never adds one. Blocked storage, or no Web Locks (Safari before 15.4): not counted.
-// Under Do Not Track or Global Privacy Control nothing is asked, sent or kept, and what was kept before goes.
+// Under Do Not Track or Global Privacy Control nothing is asked, sent or kept, and what was kept before goes. He may opt out at any moment, so it is
+// looked at again after every wait: for the lock, and for each answer.
 // Erasable syntax only: Node tests import this file by type stripping.
 import {optedOut} from './opted-out.ts';
 import {LINKS, VISIT_KEY, type Code, type Phone, type VisitPage, type Way} from './visit-codes.ts';
@@ -36,7 +37,7 @@ export async function arrive(page: VisitPage): Promise<void> {
     const code = arrivedBy(page, location.href, document.referrer);
     if (!code) return;
     const count = async () => {
-      if (localStorage.getItem(VISIT_KEY) !== null || (await (await fetch(VISIT_PATH)).json()).count !== true || refused() || localStorage.getItem(VISIT_KEY) !== null) return;
+      if (refused() || localStorage.getItem(VISIT_KEY) !== null || (await (await fetch(VISIT_PATH)).json()).count !== true || refused() || localStorage.getItem(VISIT_KEY) !== null) return;
       localStorage.setItem(VISIT_KEY, code);
       undo(await send({page, code, phone: phoneOf(navigator.userAgent)}), null);
     };

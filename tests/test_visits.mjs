@@ -166,6 +166,12 @@ test('4d. Whoever opts out while an answer is on its way keeps no mark, whatever
   const s = await world(t), optOut = method => { const go = globalThis.fetch; globalThis.fetch = async (path, init = {}) => { const r = await go(path, init); if ((init.method ?? 'GET') === method) { globalThis.navigator.globalPrivacyControl = true; } return r; }; };
   // The question is answered yes, and nothing is written or sent any more.
   const a = s.browser(); a.use('https://skippercast.com/?s=f1'); optOut('GET'); await arrive('home'); await settled(); assert.deepEqual([a.store.size, s.visits(), s.asks.at(-1)], [0, 0, 'GET /api/visit']);
+  // A second tab that waited for the first one's lock asks nothing, and clears a mark that is there by then.
+  for (const kept of [null, 'f1']) {
+    const two = s.browser(); two.use('https://skippercast.com/?s=f1'); let free; const first = globalThis.navigator.locks.request(VISIT_KEY, () => new Promise(done => { free = done; }));
+    const asked = s.asks.length, waiting = arrive('home'); await settled(); if (kept) two.store.set(VISIT_KEY, kept); globalThis.navigator.globalPrivacyControl = true; free(); await first; await waiting; await settled();
+    assert.deepEqual([s.asks.length - asked, two.store.size], [0, 0], String(kept));
+  }
   // A visit that was sent before it; and the way, refused while nothing is on sale: the old value doesn't come back.
   const b = s.browser(); b.use('https://skippercast.com/?s=f1'); optOut('POST'); await arrive('home'); await settled(); assert.equal(b.store.size, 0);
   s.env.TRIP_OFFER = ''; const c = s.browser(); c.store.set(VISIT_KEY, 'f1'); c.use(); optOut('POST'); sayWay('boat'); await settled(); assert.equal(c.store.size, 0);
