@@ -1,7 +1,9 @@
 // K-12, part two: what must never go wrong with the charge of a renewal. The time between reminder and charge, nine in the morning on every day, a stop between two steps, a database
 // put back to an earlier day, and many charges that nobody has an answer for. On the real Worker app with a memory database and the billing module's fake Stripe. Made-up people and prices.
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import {MESSAGES} from '../server/plan-copy.ts';
 import {ANNUAL, at, HOUR, MINUTE, PASS, planWorld, SALE} from './helpers/plan-world.mjs';
 const {coverageOf} = await import('../server/coverage.ts');
 const {settlePlans, stopService} = await import('../server/plans.ts');
@@ -59,7 +61,7 @@ test('a request that the module had already stored goes out after the cancel: al
   for (const words of [page.text, s.notes('ann').at(-1).words]) { assert.match(words, /payment for the next year is already with Stripe\. It can still go through\. If it does, we send all of it back to your card\./); assert.doesNotMatch(words, /Nothing more is charged/); }
   // Neither his pages nor we send it again: only the module's own look does.
   await s.call('ann', 'GET', `/plan/done?order=${root(s).id}`); await s.tick(CHARGE + 45 * MINUTE); assert.equal(charges(s).length, 0);
-  await s.tick(CHARGE + HOUR); assert.equal(charges(s).length, 1); assert.deepEqual(s.back(), [PRICE]); assert.equal(await last(s), '2028-04-05'); assert.match(s.notes('ann').at(-1).words, /We sent your \$88\.50 back in full/); await through(s, END); assert.equal((await cover(s)).ended.at, END); assert.deepEqual(s.back(), [PRICE]);
+  await s.tick(CHARGE + HOUR); assert.equal(charges(s).length, 1); assert.deepEqual(s.back(), [PRICE]); assert.equal(await last(s), '2028-04-05'); assert.match(s.notes('ann').at(-1).words, /We send your \$88\.50 back in full/); await through(s, END); assert.equal((await cover(s)).ended.at, END); assert.deepEqual(s.back(), [PRICE]);
 });
 test('a run has just gone to the module when he opens the cancel page: he reads before he confirms that a payment can still go through, and all of it goes back', async t => {
   const PAYING = /payment for the next year is already with Stripe\. It can still go through\. If it does, we send all of it back/, NOTHING = /Nothing more is charged|isn(&#39;|')t charged any more/;
@@ -296,11 +298,22 @@ test('we end the service while many pages of Stripe are open: fifty database cal
   for (let i = 0; i < 24; i++) { const one = 'm' + i; s.person(one); assert.ok((await s.pay(one, await s.trip(one, '2027-04-08'), 'founding')).url); } assert.equal(open(), 24);
   const free = s.stopAfter(50); assert.ok((await stopService(s.env, {lastDay: '2027-05-31', caseName: null, reason: 'made up', by: 'admin'}, s.now)).endsAt); assert.equal(free(), false); assert.ok(open() < 24); for (let i = 1; i < 12 && open(); i++) await s.tick(PAID + i * MINUTE); assert.equal(open(), 0);
 });
+/** Words for money that has left us already. */
+const GONE = /We sent your|sent back|is on its way back|are sending|van de regreso|devolvimos|devueltos/;
+test('no message and no line of the page says that a refund has left: it may still wait at the module', () => {
+  const about = {price: '$88.50', last: '2028-04-05', refundUntil: '2027-05-05', back: '$40.00', ends: '2027-07-15', left: true, charge: null, until: '2028-04-05'};
+  for (const copy of Object.values(MESSAGES)) { const all = [copy.late('$88.50')]; for (const plan of ['founding', 'annual', 'pass']) for (const refused of [null, 'renewal over', 'exempt', 'covered already', 'stopped']) for (const say of Object.values(copy.of)) all.push(say({...about, plan, refused})); for (const words of all) assert.doesNotMatch(words, GONE); assert.ok(all.length > 50); }
+  assert.doesNotMatch(readFileSync(new URL('../server/plan-copy.ts', import.meta.url), 'utf8').replace(/^ *(\/\/|\/?\*).*$/gm, ''), GONE);
+});
 test('many refunds of others wait at the module: whoever cancels, closes his account or ends the service has fifty database calls, and his own page', async t => {
   const who = ['ann', ...Array.from({length: 20}, (_, i) => 'm' + i)], refunds = s => s.sql.prepare("SELECT COUNT(*) AS n FROM billing_refund WHERE state<>'done'").get().n;
   const waits = async (t, first = async () => {}) => { const s = await world(t, {who, sale: {...YEARLY, seats: 40, tell_at: 40}}); s.set(PAID + DAY); await first(s); for (const one of who.slice(1)) { const {id} = s.order(one); s.sql.prepare("UPDATE plan_order SET refund_all_at=?,ended_at=?,ended_why='refund' WHERE id=?").run(s.now, s.now, id); s.sql.prepare("INSERT INTO billing_refund(id,item_id,amount,state) SELECT 'all-'||?,id,?,'waiting' FROM billing_item WHERE order_id=? AND kind='pay'").run(id, PRICE, id); } assert.equal(refunds(s), 20); return s; };
   const rest = async s => { for (let i = 1; i < 30 && refunds(s); i++) await s.tick(PAID + DAY + i * HOUR); assert.equal(refunds(s), 0, 'the timer sends the rest'); assert.equal(s.back().filter(a => a === PRICE).length >= 20, true); assert.equal(new Set(s.sql.prepare('SELECT refund_id FROM billing_refund').all().map(r => r.refund_id)).size, s.back().length, 'each once'); };
-  await t.test('and with nobody else waiting, all of a refund is done in the request: the money, the place, both messages', async t => { const s = await world(t); s.set(PAID + DAY); s.mail.length = 0; const free = s.stopAfter(50); await s.call('ann', 'POST', '/plan/refund', new URLSearchParams({order: root(s).id})); assert.equal(free(), false); assert.deepEqual(s.back(), [PRICE]); assert.equal(s.places(), 0); assert.ok(s.mail.some(m => /Your plan has ended, and your \$88\.50 is on its way/.test(m.body))); });
+  await t.test('and with nobody else waiting, all of a refund is done in the request: the money, the place, both messages', async t => { const s = await world(t); s.set(PAID + DAY); s.mail.length = 0; const free = s.stopAfter(50); await s.call('ann', 'POST', '/plan/refund', new URLSearchParams({order: root(s).id})); assert.equal(free(), false); assert.deepEqual(s.back(), [PRICE]); assert.equal(s.places(), 0); assert.ok(s.mail.some(m => /Your plan has ended, and your \$88\.50 goes back/.test(m.body))); });
+  await t.test('gives a year back while Stripe does not answer: nothing says that the money has left', async t => {
+    const s = await waits(t); s.bank.down(true); await s.call('ann', 'POST', '/plan/refund', new URLSearchParams({order: s.order('ann').id})); const mine = () => s.sql.prepare("SELECT r.state FROM billing_refund r JOIN billing_item i ON i.id=r.item_id WHERE i.order_id=?").get(s.order('ann').id).state;
+    assert.equal(mine(), 'waiting'); const page = (await s.call('ann', 'GET', '/plan')).text; assert.match(page, /\$88\.50 goes back to your card\./); for (const words of [page, s.notes('ann').at(-1).words]) assert.doesNotMatch(words, GONE); assert.match(s.notes('ann').at(-1).words, /Your plan has ended, and your \$88\.50 goes back to your card\./); s.bank.down(false); await rest(s); assert.equal(mine(), 'done');
+  });
   await t.test('gives a year back', async t => { const s = await waits(t), free = s.stopAfter(50); await s.call('ann', 'POST', '/plan/refund', new URLSearchParams({order: s.order('ann').id})); assert.equal(free(), false); assert.notEqual(s.order('ann').ended_at, null); await rest(s); });
   await t.test('cancels', async t => { const s = await waits(t), free = s.stopAfter(50), page = await press(s); assert.equal(free(), false); assert.equal(page.status, 200); assert.match(page.text, /covered through April 5, 2028/); assert.equal(root(s).renew_ended_why ?? s.order('ann').renew_ended_why, 'cancelled'); await rest(s); });
   await t.test('closes his account', async t => { const s = await waits(t), {closing} = (await s.call('ann', 'DELETE', '/api/privacy', {})).json, free = s.stopAfter(50); assert.equal((await s.call('ann', 'DELETE', '/api/privacy', {closing: closing.yes})).status, 200); assert.equal(free(), false); await rest(s); });

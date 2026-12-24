@@ -182,7 +182,7 @@ test('6. limited like the sign-in link: three letters for an address, ten asks f
 
 test('6. he cancels while the charge is under way and it succeeds: refunded in full at once, and cover to the old last day', async t => {
   const s = await world(t); await through(s, CHARGE - MINUTE); s.mail.length = 0; s.bank.meanwhile(async () => { assert.equal(await cancelRenewal(s.env, root(s).id, s.now), true); }); s.set(CHARGE); await settlePlans(s.env, CHARGE); await s.tick(CHARGE + 30 * MINUTE);
-  assert.equal(charges(s).length, 1); assert.deepEqual(s.back(), [PRICE]); assert.equal(years(s)[0].refused, 'renewal over'); assert.equal(await last(s), '2028-04-05'); assert.equal(s.places(), 1); assert.ok(s.mail.some(m => /You cancelled the renewal/.test(m.body))); assert.ok(s.mail.some(m => /We sent your \$88\.50 back in full\. It was for another year/.test(m.body)));
+  assert.equal(charges(s).length, 1); assert.deepEqual(s.back(), [PRICE]); assert.equal(years(s)[0].refused, 'renewal over'); assert.equal(await last(s), '2028-04-05'); assert.equal(s.places(), 1); assert.ok(s.mail.some(m => /You cancelled the renewal/.test(m.body))); assert.ok(s.mail.some(m => /We send your \$88\.50 back in full\. It was for another year/.test(m.body)));
   await s.tick(END); assert.equal((await cover(s)).ended.at, END); assert.equal(s.places(), 0); assert.deepEqual(s.back(), [PRICE]);
 });
 test('6. nobody knows yet whether it was charged when he cancels, and it is found to be paid', async t => { const s = await world(t); await through(s, CHARGE - MINUTE); s.bank.next('taken, no answer'); await s.tick(CHARGE); await s.call('ann', 'POST', '/plan/cancel', new URLSearchParams({})); assert.match(s.notes('ann').at(-1).words, /already with Stripe\..* all of it back to your card\./); await s.tick(CHARGE + HOUR); assert.deepEqual(s.back(), [PRICE]); assert.equal(await last(s), '2028-04-05'); });
@@ -192,7 +192,7 @@ test('7. each payment has its own 30 days for the full price, and a refunded yea
   const press = (s, id) => s.call('ann', 'POST', '/plan/refund', new URLSearchParams({order: id}));
   await t.test('before the new year has begun', async t => {
     const s = await world(t); await through(s, CHARGE); const [year] = years(s); await press(s, root(s).id); assert.deepEqual(s.back(), [], 'the first payment is too old'); assert.match((await s.call('ann', 'GET', '/plan/refund?lang=en&order=' + year.id)).text, /stay covered through April 5, 2028/);
-    await Promise.all([press(s, year.id), press(s, year.id)]); assert.deepEqual(s.back(), [PRICE]); assert.deepEqual([await last(s), (await cover(s)).covered.renews], ['2028-04-05', false]); assert.match(s.notes('ann').at(-1).words, /for the next year is on its way back.* through April 5, 2028\.$/); assert.equal(s.places(), 1); assert.equal(s.ends('ann').length, 0);
+    await Promise.all([press(s, year.id), press(s, year.id)]); assert.deepEqual(s.back(), [PRICE]); assert.deepEqual([await last(s), (await cover(s)).covered.renews], ['2028-04-05', false]); assert.match(s.notes('ann').at(-1).words, /for the next year goes back.* through April 5, 2028\.$/); assert.equal(s.places(), 1); assert.equal(s.ends('ann').length, 0);
     await s.tick(END); assert.equal((await cover(s)).ended.at, END); assert.equal(s.places(), 0); await s.tick(at('2029-04-02', 9, 0, SUMMER)); assert.equal(charges(s).length, 1);
   });
   await t.test('after it has begun: at once, until the 30th day', async t => {

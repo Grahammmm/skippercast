@@ -25,7 +25,7 @@ test('1. Two buyers racing for the last seat, on a set clock: one is a member, t
     await Promise.all([s.hook(late), s.hook(good)]);
     assert.equal(await covered(s, 'ann'), null); assert.equal((await covered(s, 'pat')).order, s.order('pat').id);
     assert.deepEqual(s.back(), [7700], 'the full price, once'); assert.equal(s.places(), 1);
-    assert.match(s.notes('ann')[0].words, /couldn't give you a place.*full \$77\.00 is on its way back/); assert.equal(s.notes('ann').length, 1); assert.match(s.notes('pat')[0].words, /You're covered/);
+    assert.match(s.notes('ann')[0].words, /couldn't give you a place.*full \$77\.00 goes back/); assert.equal(s.notes('ann').length, 1); assert.match(s.notes('pat')[0].words, /You're covered/);
     await s.tick(at(MON, 10, 45)); assert.deepEqual(s.back(), [7700]); assert.ok(s.pushes.some(p => p.owner === 'ann'), 'told on her phone');
     assert.match((await s.call('ann', 'GET', `/plan/done?order=${s.order('ann').id}`)).text, /couldn&#39;t give you a place/);
   });
@@ -50,7 +50,7 @@ test('2. The prorated refund when we end the service matches a hand-worked examp
   assert.deepEqual(s.notes('ann').map(n => n.stage), ['receipt', 'notice']); assert.match(s.notes('ann')[1].words, /through April 10, 2027/);
   await s.tick(at('2027-04-10', 23, 45, '-07:00')); assert.ok(await covered(s, 'ann')); assert.deepEqual(s.back(), []);
   await s.tick(at('2027-04-11', 0, 0, '-07:00')); assert.equal(await covered(s, 'ann'), null); assert.equal(await covered(s, 'pat'), null);
-  assert.deepEqual(s.back().sort((a, b) => a - b), [614, 7027]); assert.match(s.notes('ann').at(-1).words, /sending \$6\.14 back/); assert.match(s.notes('pat').at(-1).words, /\$70\.27/);
+  assert.deepEqual(s.back().sort((a, b) => a - b), [614, 7027]); assert.match(s.notes('ann').at(-1).words, /We send \$6\.14 back/); assert.match(s.notes('pat').at(-1).words, /\$70\.27/);
   await s.tick(at('2027-04-11', 1, 0, '-07:00')); assert.equal(s.back().length, 2, 'once');
 });
 
@@ -232,7 +232,7 @@ test('we end the service: who may, and the two cases without notice', async t =>
 test('somebody without a phone, an email or a number finds it in the app', async t => {
   const s = await planWorld(t, at(MON, 10)); s.person('ann'); const {trip} = await s.member('ann', THU); await s.run(at(TUE, 10));
   const stored = () => s.sql.prepare('SELECT last_assessment AS a FROM trips WHERE id=?').get(trip).a; assert.match(stored(), /within/); await s.refund('ann'); await s.deliver(); assert.equal(stored(), null, 'the call is withdrawn there too');
-  const list = await s.list('ann'); assert.equal(list.events.filter(e => e.trip_id === trip && /^Your plan no longer covers/.test(e.message)).length, 1); assert.equal(s.ends('ann').length, 0); assert.match((await s.call('ann', 'GET', '/plan')).text, /on its way back/);
+  const list = await s.list('ann'); assert.equal(list.events.filter(e => e.trip_id === trip && /^Your plan no longer covers/.test(e.message)).length, 1); assert.equal(s.ends('ann').length, 0); assert.match((await s.call('ann', 'GET', '/plan')).text, /goes back to your card/);
 });
 
 test('two trips that overlap when cover ends: no apology and no remedy for what was due while the second had no turn, in both orders', async t => {
