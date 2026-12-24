@@ -281,8 +281,13 @@ test('The code goes with the order: from the list only, "other" for a wrong or m
   assert.doesNotMatch(s.sql.prepare("SELECT words FROM plan_consent WHERE account='ann'").get().words, /f1|code/);
   assert.equal((await s.call('ann', 'GET', '/api/privacy')).json.plans.orders[0].source, 'f1', 'he can read it in his export');
   const script = await s.call(null, 'GET', '/plan/code.js'); assert.equal(script.text, CODE_SCRIPT); assert.match(script.headers.get('Content-Type'), /^text\/javascript/);
-  const fill = (kept, navigator = {}) => { const field = {value: ''}; let gone = ''; vm.runInNewContext(CODE_SCRIPT, {navigator, window: {}, localStorage: {getItem: key => key === VISIT_KEY ? kept : null, removeItem: key => { gone = ' gone ' + key; }}, document: {querySelectorAll: () => [field]}}); return field.value + gone; };
+  const fill = (kept, navigator = {}, later) => {
+    const field = {value: ''}; let gone = '', submit; vm.runInNewContext(CODE_SCRIPT, {navigator, window: {}, localStorage: {getItem: key => key === VISIT_KEY ? kept : null, removeItem: key => { gone = ' gone ' + key; kept = null; }}, document: {querySelectorAll: () => [field], addEventListener: (what, run) => { assert.equal(what, 'submit'); submit = run; }}});
+    if (later) { Object.assign(navigator, later); submit(); } return field.value + gone;
+  };
   assert.deepEqual([fill('f1'), fill('f1 way'), fill(null), fill('f1', {globalPrivacyControl: true}), fill('f1', {doNotTrack: '1'})], ['f1', 'f1', '', ' gone ' + VISIT_KEY, ' gone ' + VISIT_KEY]);
+  // He opts out between the opening of the page and its button; and he doesn't.
+  assert.deepEqual([fill('f1', {}, {globalPrivacyControl: true}), fill('f1', {}, {doNotTrack: 'yes'}), fill('f1', {}, {})], [' gone ' + VISIT_KEY, ' gone ' + VISIT_KEY, 'f1']);
 });
 
 // ---- the scorecard -----------------------------------------------------------------------------------------------------------

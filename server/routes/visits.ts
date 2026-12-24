@@ -29,9 +29,10 @@ visits.post('/api/visit',(c,next)=>countOn(c.env)?next():Promise.resolve(json({c
   return new Response(null,{status:204,headers:{'Cache-Control':'no-store'}});
 });
 
-/** The consent page works without it: then the order's code is `other`. The same opt-outs as web/opted-out.ts. */
-export const CODE_SCRIPT=`(()=>{try{const n=navigator,d=n.doNotTrack??window.doNotTrack;if(n.globalPrivacyControl===true||d==='1'||d==='yes'){localStorage.removeItem('${VISIT_KEY}');return}
-for(const f of document.querySelectorAll('input[name="code"]'))f.value=(localStorage.getItem('${VISIT_KEY}')??'').split(' ')[0]}catch{}})();
+/** The consent page works without it: then the order's code is `other`. The same opt-outs as web/opted-out.ts, read when the page opens and again at the moment it is submitted. */
+export const CODE_SCRIPT=`(()=>{const fill=()=>{let code='';try{const n=navigator,d=n.doNotTrack??window.doNotTrack;
+if(n.globalPrivacyControl===true||d==='1'||d==='yes')localStorage.removeItem('${VISIT_KEY}');else code=(localStorage.getItem('${VISIT_KEY}')??'').split(' ')[0]}catch{}
+for(const f of document.querySelectorAll('input[name="code"]'))f.value=code};fill();document.addEventListener('submit',fill)})();
 `;
 visits.get('/plan/code.js',async(c,next)=>countOn(c.env)?new Response(CODE_SCRIPT,{headers:{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store'}}):next());
 
