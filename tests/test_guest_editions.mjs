@@ -2097,6 +2097,39 @@ test('old modules survive and every active import is in the same offline shell',
   assert.match(await read(join(root,'how-we-score.html')), /Fishing outlook · 1 to 10/);
 });
 
+// Bug caught: 124-lovers-point went in ahead of three published editions. Rebuilt with its text, they got new
+// names, and a tab opened before it could no longer load its chart, its coastal search or its share menu.
+test('tabs opened before the Lovers Point notice still find each module they name', async () => {
+  const kept = ['dive.d4e983ca64a10386.js','coast-dive.246295b475ac9189.js','coast.6f2984022246c0c1.js','map.03d0c06ea36c757e.js','app.9096c781c78a029b.js',
+    'dive.e8aa89827b650ce4.js','coast-dive.4ceb2a62951d2c76.js','coast.b918976d505b4b9c.js','sharing.3f0cdf09f23a0e70.js','map.d374320345c470a1.js','app.9c3eb3517ad2d203.js',
+    'app.3b324a35fe6a1416.js'];
+  // Together, in the order of their release, and never the current file of a module.
+  const start = edition.staticFiles.indexOf(kept[0]);
+  assert.deepEqual(edition.staticFiles.slice(start,start + kept.length),kept);
+  for (const name of kept) {
+    assert.notEqual(file(name.split('.')[0]),name);
+    assert.ok(!edition.html.includes(name) && !edition.sw.includes(name),name);
+  }
+  // Follow every import, also the ones made on a tap, from the three entries.
+  const seen = new Set(kept.filter(name => name.startsWith('app.')));
+  for (const name of seen) {
+    assert.ok(edition.staticFiles.includes(name),name);
+    const body = await read(join(root,name)), [id,digest] = name.split('.');
+    if (kept.includes(name)) assert.equal(createHash('sha256').update(body).digest('hex').slice(0,16),digest,id);
+    // The oldest charts are named only as a fallback; the test above covers those files.
+    for (const [,path] of body.matchAll(/(?:from|import)\s*\(?\s*["']\.\/([\w./-]+\.js)["']/g)) {
+      const dep = name.slice(0,name.lastIndexOf('/') + 1) + path;
+      if (!['dock.js','member.js'].includes(dep)) seen.add(dep);
+    }
+  }
+  for (const name of kept) assert.ok(seen.has(name),name);
+  // They read the place names of their own time. The current page has the notice.
+  const names = [...seen].filter(name => name.startsWith('coast-names.'));
+  assert.equal(names.length,1);
+  assert.doesNotMatch(await read(join(root,names[0])),/Lovers Point–Julia Platt/);
+  assert.match(await read(join(root,file('coast-names'))),/Lovers Point–Julia Platt/);
+});
+
 test('smaller packing starts with the two-model edition and leaves every published file alone', async () => {
   // The entries and charts published before it. A name carries the digest of its file, which the test above checks, and the
   // file names its own modules in the same way. So these names fix every module of every earlier edition.

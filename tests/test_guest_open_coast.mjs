@@ -128,6 +128,52 @@ test('an open plan reads every ten minutes, and a minute after a failed or a par
   });
 });
 
+test('a land list with a zone missing, added, twice, swapped or damaged is never a full check, and its notice stays', async t => {
+  const [first, second, third] = landZones.get(home), row = zone => ({zone, checked: start, events: []});
+  const edits = {
+    missing: list => list.slice(0, 2), added: list => [...list, row('CAZ043')], twice: list => [...list, row(third)], swapped: list => [...list.slice(0, 2), row('CAZ043')],
+    'no row': list => [...list.slice(0, 2), null], 'no zone': list => [...list.slice(0, 2), {checked: start, events: []}], 'no events': list => [...list.slice(0, 2), {zone: third, checked: start}],
+    'an empty event': list => [...list.slice(0, 2), {...row(third), events: [null]}], 'an empty event beside the notice': ([one, ...rest]) => [{...one, events: [null, ...one.events]}, ...rest],
+  };
+  assert.ok(first && second && third);
+  const beach = /Surf, beach and coastal flood alerts were not checked/;
+  for (const [why, edit] of Object.entries(edits)) await tab(t, 'latest', async own => {
+    const answer = pack(0, {land: surf, edit: data => { data.shore = edit(data.shore); }});
+    for (const mode of styles) check(await own.open(mode, 0, answer), surf, true, `${mode}, ${why}`);
+    const html = await own.open('Kayak', 0, answer);
+    assert.ok(html.includes(surf) && beach.test(html), 'Kayak, ' + why);
+  });
+  await tab(t, 'latest', async own => {
+    const answer = pack(0, {land: surf, edit: data => { data.shore.reverse(); }});
+    for (const mode of styles) check(await own.open(mode, 0, answer), surf, false, mode + ', another order');
+    assert.doesNotMatch(await own.open('Kayak', 0, answer), beach);
+  });
+});
+
+test('after a wrong zone, a false time or a nameless row the plan is checked again by the next full answer', async t => {
+  const [first] = landZones.get(home), row = (zone, events = []) => ({zone, checked: start + 600, events}), lost = ([, ...rest]) => rest;
+  const edits = {
+    added: list => [...list, row('CAZ043')], swapped: list => [row('CAZ043'), ...lost(list)], 'an hour ahead': ([one, ...rest]) => [{...one, checked: start + 4200}, ...rest], 'in words': ([one, ...rest]) => [{...one, checked: 'today'}, ...rest],
+    'without an end': list => [{...row(first), events: [{...event('Other'), until: null}]}, ...lost(list)], 'no row': list => [null, ...lost(list)],
+  };
+  const beach = /Surf, beach and coastal flood alerts were not checked/;
+  for (const mode of [...styles, 'Kayak']) for (const [why, edit] of Object.entries(edits)) await tab(t, 'latest', async own => {
+    const label = `${mode}, ${why}`, unchecked = html => mode === 'Kayak' ? beach.test(html) : said(html)[1];
+    await own.open(mode, 0, pack(0, {land: surf}));
+    const bad = await own.tick(11, pack(10, {edit: data => { data.shore = edit(data.shore); }}));
+    // With only a zone added, each real zone has its later check, so the notice is over.
+    assert.deepEqual([bad.includes(surf), unchecked(bad)], [why !== 'added', true], label);
+    const good = await own.tick(22, pack(22));
+    assert.deepEqual([good.includes(surf), unchecked(good)], [false, false], label);
+  });
+  // A notice in a row without a zone stays through a partial list and a full one while it is in force.
+  for (const mode of styles) await tab(t, 'latest', async own => {
+    check(await own.open(mode, 0, pack(0, {edit: data => { data.shore.push({checked: start, events: [event(surf)]}); }})), surf, true, mode);
+    check(await own.tick(11, pack(11, {edit: data => { data.shore.pop(); }})), surf, true, mode);
+    check(await own.tick(22, pack(22)), surf, true, mode);
+  });
+});
+
 test('only a newer and complete check of the same zone lifts a notice', async t => {
   const each = change => data => { for (const list of [data.zones, data.shore]) list.forEach(change); };
   const answers = {

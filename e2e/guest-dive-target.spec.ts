@@ -2,6 +2,7 @@
 // to be in the species list, on Trip, in the saved trip, on both pictures and on a friend's screen, beside the dated guide
 // notice and any weather warning. On the built edition, with a synthetic week and no network.
 import type {Locator, Page} from '@playwright/test';
+import {landZones} from '../release/rebuild-a/server/worker/regions.mjs';
 import {test, expect} from './fixtures.ts';
 import {guestEdition, serveGuest, sharedGuestURL, sideScroll} from './guest-edition.ts';
 
@@ -26,7 +27,7 @@ async function serveWeek(page: Page, events: object[] = [], land: object[] = [],
     if (!area) return route.fallback();
     const point = {windAt: NOW, seaAt: NOW, hours: Array.from({length: 180}, (_, i) => [NOW + i * 3600, 4, 6, 90, 2, 10, 2, 9, 15000])};
     return route.fulfill({json: {id: region, saved: NOW, buoys: [], tides: {}, points: Object.fromEntries([area, ...directory.ports.filter(p => p.region === region)].map(p => [p.point, point])),
-      zones: area.zones.map(zone => ({zone, checked: NOW, events})), shore: [{zone: 'CAZ529', checked: NOW, events: land}]}});
+      zones: area.zones.map(zone => ({zone, checked: NOW, events})), shore: landZones.get(region)!.map((zone,i) => ({zone, checked: NOW, events: i ? [] : land}))}});
   });
   if (lost) await page.route(lost, route => route.fulfill({status: 404}));
   await page.addInitScript(() => {
