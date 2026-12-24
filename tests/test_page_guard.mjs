@@ -325,6 +325,18 @@ test('unlisted preview ports stay noindex and a forecast outage removes the same
   } finally { pagesDeps.feeds = readFeed; both.sql.close(); pub.sql.close(); off.sql.close(); }
 });
 
+test('the Santa Cruz page names its forecast point as outer coast, which it is, in both languages', {skip: sqliteUnavailable || false}, async () => {
+  const web = site('public pages');
+  try {
+    for (const language of ['en', 'es']) {
+      const {status, text} = await web.get(`/ports/santa-cruz?lang=${language}`);
+      assert.equal(status, 200);
+      assert.match(text, / · Santa Cruz outer coast\./, language);
+      assert.doesNotMatch(text, /outer bay/, language);
+    }
+  } finally { web.sql.close(); }
+});
+
 // A map-region release makes the region active. Its ports have not passed the page and fact checks, so nothing here may open them.
 test('a map region that turns active does not publish a port that is not on the launch list', {skip: sqliteUnavailable || false}, async () => {
   const region = globalThis.REGIONS['fort-bragg-point-arena'], before = region.status, port = '/ports/noyo-harbor';

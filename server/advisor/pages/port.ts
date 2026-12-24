@@ -51,6 +51,10 @@ const LAUNCH_PORTS = new Set(['morro-bay', 'port-san-luis', 'monterey', 'santa-c
 export const launchablePort = (id: string): boolean =>
   LAUNCH_PORTS.has(id) && ['active', 'preview'].includes(regionConfig(portRegion(id))?.status ?? '');
 
+// This forecast point lies west of Point Santa Cruz, outside the bay. The map's name for it is part of a pinned map
+// release (release/rebuild-a checks home-ports.json by hash), so the page corrects it here until that release is rebuilt.
+const POINT_NAMES: Record<string, string> = {'Santa Cruz outer bay': 'Santa Cruz outer coast'};
+
 const hasFreshForecast = (weather: Awaited<ReturnType<typeof portWeather>>): boolean =>
   weather.modelState === 'fresh' && weather.blocks.some(block => block.day);
 
@@ -307,7 +311,7 @@ ${hasHours ? html`<div data-port-forecast><ul class="adv-port-hours">${blocks.ma
     const dim = b.visibilityAt !== undefined && b.ride === 'nice';
     return html`<li class="adv-port-${dim ? 'bumpy' : b.ride}"><span>${hour.format(b.from)}</span><strong>${dim ? copy.portVerdict.maybe : copy.portRide[b.ride]}</strong></li>`;
   })}</ul></div>` : ''}
-<p>${copy.portRegion(region.name ?? regionId)}${weather.pointName ? ` · ${weather.pointName}` : ''}. ${copy.forecastNote}</p>
+<p>${copy.portRegion(region.name ?? regionId)}${weather.pointName ? ` · ${POINT_NAMES[weather.pointName] ?? weather.pointName}` : ''}. ${copy.forecastNote}</p>
 ${weather.modelAge !== null ? html`<p data-port-forecast>${copy.modelAge(weather.modelAge)}</p>` : ''}
 ${weather.modelState === 'held' ? html`<p data-port-forecast>${copy.forecastHeld}</p>` : ''}
 ${weather.thunder ? html`<p>${copy.portThunder} · NOAA GFS · ${date}</p>` : ''}
