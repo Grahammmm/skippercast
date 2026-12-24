@@ -373,8 +373,8 @@ async function freePlaces(env:Env,billing:Billing,account:string|null,now:number
 // ---- messages about a plan --------------------------------------------------------------
 /** `only`: SQL, what the words rest on, with its values. It may have changed since they were put together; then nothing is written, and the next run looks again. */
 export const message=(env:Env,key:string,account:string,words:string,now:number,only='1',...values:unknown[])=>db(env).prepare(`INSERT OR IGNORE INTO plan_message(key,account,words,at) SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=?) AND ${only}`).bind(key,account,words,now,account,...values);
-/** SQL: nobody has been given the message `m`, nobody is just sending it (sendMessages), and it is still to be tried. */
-export const WAITS=(m:string,now:number)=>`${m}.told_at IS NULL AND ${m}.mail IS NULL AND ${m}.tries<${TRIES} AND (${m}.tried_at IS NULL OR ${m}.tried_at<=${now-HALF_HOUR})`;
+/** SQL: nobody has been given the message `m`, and nobody is just sending it (sendMessages). */
+export const WAITS=(m:string,now:number)=>`${m}.told_at IS NULL AND ${m}.mail IS NULL AND (${m}.tried_at IS NULL OR ${m}.tried_at<=${now-HALF_HOUR})`;
 /** The same message with other words, `was` before, while it WAITS: what it says has changed since. */
 export const reword=(env:Env,key:string,was:string,words:string,now:number,only='1',...values:unknown[])=>db(env).prepare(`UPDATE plan_message SET words=?,at=? WHERE key=? AND words=? AND ${WAITS('plan_message',now)} AND ${only}`).bind(words,now,key,was,...values);
 /** What says until when he is covered is neither written nor sent in the last minute before that: a statement takes a moment to reach the database, and nothing says so afterwards. */
@@ -402,25 +402,28 @@ async function tellSeats(env:Env,now:number):Promise<void>{
   const {taken}=await placesUsed(billing);
   if(taken>=sale.tellAt)await forGraham(env,`seats:${sale.tellAt}:${sale.seats}`,`${taken} of ${sale.seats} places are taken. More places need your word: the number is in the setting.`,now).run();
 }
-const TRIES=48;
+/** So many tries, a day of them, half an hour apart. Then one every seven hours, for as long as it takes: he has to hear it, if late. Seven, so that they come at every time of the day, as texts have hours. */
+const TRIES=48,LATER=7*2*HALF_HOUR;
+/** SQL: it is time to try the message `m`. A letter that nobody has an answer about may have reached him, so that message is given up after the first day. */
+const DUE=(m:string,now:number)=>`${m}.told_at IS NULL AND (${m}.tried_at IS NULL OR ${m}.tried_at<=CASE WHEN ${m}.tries<${TRIES} THEN ${now-HALF_HOUR} ELSE ${now-LATER} END) AND (${m}.tries<${TRIES} OR ${m}.mail IS NULL)`;
 /**
  * SQL: the message `m` waited for a way to him, and what it says is over: that he is covered (PAST), or that a button gives the money back; that we try his card again, once we have, or his last
  * day or the renewal is over. He isn't told it any more. What came since has a message of its own. `button`: SQL, whether the day of the button counts.
  */
 const OVER=(m:string,now:number,button='1')=>`EXISTS (SELECT 1 FROM plan_order o WHERE o.id=substr(${m}.key,1,36) AND (${m}.key IN (o.id||':receipt',o.id||':renewed',o.id||':notice') AND (${PAST('o',`${m}.key=o.id||':notice'`,now)} OR ${button} AND o.refund_until<'${dayOf(now)}' AND (instr(${m}.words,'${BUTTON.en}') OR instr(${m}.words,'${BUTTON.es}')))
   OR ${m}.key=o.id||':declined:again' AND (o.paid_at IS NOT NULL OR o.ended_at IS NOT NULL OR EXISTS (SELECT 1 FROM billing_item i WHERE i.id=o.id AND i.attempt>1) OR EXISTS (SELECT 1 FROM plan_order p WHERE p.id=o.prior AND p.covers_until<=${now}) OR EXISTS (SELECT 1 FROM plan_order r WHERE r.id=o.first_order AND ${HALTED('r')}))))`;
-/** Push and email, or a text in texting hours for someone who has nothing else. Tried every half hour until one way took it. The page of his plan shows it all the same. */
+/** Push and email, or a text in texting hours for someone who has nothing else. Tried until one way took it (DUE). The page of his plan shows it all the same. */
 // As long as nobody can tell Graham anything his messages wait outside this list, or 25 of them would hold up everybody else's.
 async function sendMessages(env:Env,account:string|null,now:number,room:Room):Promise<void>{
-  const d=db(env),{results}=await d.prepare(`SELECT key,account,at FROM plan_message WHERE told_at IS NULL AND key NOT LIKE '%:reminder:%' AND tries<? AND (tried_at IS NULL OR tried_at<=?) AND (? IS NULL OR account IS NULL OR account=?) AND (account IS NOT NULL OR ?) AND NOT ${OVER('plan_message',now,'plan_message.mail IS NOT NULL')} ORDER BY at,rowid LIMIT 25`)
-    .bind(TRIES,now-HALF_HOUR,account,account,plugs.tellGraham?1:0).all<{key:string;account:string|null;at:number}>();
+  const d=db(env),{results}=await d.prepare(`SELECT key,account,at FROM plan_message WHERE ${DUE('plan_message',now)} AND key NOT LIKE '%:reminder:%' AND (? IS NULL OR account IS NULL OR account=?) AND (account IS NOT NULL OR ?) AND NOT ${OVER('plan_message',now,'plan_message.mail IS NOT NULL')} ORDER BY tries>=${TRIES},at,rowid LIMIT 25`)
+    .bind(account,account,plugs.tellGraham?1:0).all<{key:string;account:string|null;at:number}>();
   // Two database calls for all of them, however many others wait. One whose button is over is in the list only while it can still get other words.
   if(results.length)await writeMessages(env,account,now,results.map(m=>m.key));
   // The first one goes without room, too: what a run does before this takes most of it, and new messages must not hold up the old ones. A run that began this part has calls enough for it (trip-queue.ts).
   for(const [i,{key,account:to,at}] of results.entries()){
     if(i&&!room())return;
     // Whoever makes this change sends it, with the words as they are now: a day in them may have moved since the list was read (`tell` in renewal.ts).
-    const mine=await d.prepare(`UPDATE plan_message SET tries=tries+1,tried_at=? WHERE key=? AND told_at IS NULL AND (tried_at IS NULL OR tried_at<=?) AND NOT ${OVER('plan_message',soon(now))} RETURNING tries,mail,words`).bind(now,key,now-HALF_HOUR).first<{tries:number;mail:string|null;words:string}>();
+    const mine=await d.prepare(`UPDATE plan_message SET tries=tries+1,tried_at=? WHERE key=? AND ${DUE('plan_message',now)} AND NOT ${OVER('plan_message',soon(now))} RETURNING tries,mail,words`).bind(now,key).first<{tries:number;mail:string|null;words:string}>();
     if(!mine)continue;
     const {words}=mine;
     let told=false;
