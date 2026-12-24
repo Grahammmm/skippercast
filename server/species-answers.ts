@@ -6,6 +6,7 @@
 // so they look like /about and /methodology. They answer only while the advisor's own species pages are off
 // (routes/species-answers.ts); no catch, bite or hotspot claim is made, and every rules block says to check CDFW.
 import rulesTable from '../catalog/advisor/ca-rules-2026.json' with {type: 'json'};
+import datedRules from '../catalog/advisor/dated-rules.json' with {type: 'json'};
 import searchMethods from '../catalog/search-methods.json' with {type: 'json'};
 import coasts from '../catalog/coasts.json' with {type: 'json'};
 import {escape as esc} from '../packages/coast/src/information.ts';
@@ -30,6 +31,8 @@ interface Row {id: string; jurisdiction: string; species_key: string; species_la
   bag_notes: string | null; depth_limit_ft: number | null; gear_notes: string | null; season_open: string | null; season_close: string | null; area_notes: string | null;
   source_name: string; source_url: string; checked: string}
 const ROWS = rulesTable as Row[];
+/** Rules with their own dates that differ from a row still shown, e.g. the 2027 federal vermilion limit beyond 3 nautical miles. */
+const DATED = datedRules.rules.flatMap(r => r.species && r.photo_note && r.valid_from ? [{keys: r.species, from: r.valid_from, text: r.photo_note.en, url: r.source_url, source: r.source_name, checked: r.checked}] : []);
 const METHODS = searchMethods.species as Record<string, {method: string; timing: string}>;
 const AREAS = coasts.regions as {id: string; name: string}[];
 type Region = {id: string; name?: string; status?: string; species?: readonly string[]};
@@ -66,9 +69,10 @@ const WINTER_ZONE: Readonly<Record<string, string>> = {
   'california-central': 'Monterey',
   'california-southern': 'Monterey',
 };
+const STATEWIDE_SALMON = 'Statewide ocean waters';
 function salmonZone(row: Row): string {
   const scope = row.area_notes?.split(' Mode: ', 1)[0];
-  if (scope === 'Statewide ocean waters') return WINTER_ZONE[row.jurisdiction] ?? scope;
+  if (scope === STATEWIDE_SALMON) return WINTER_ZONE[row.jurisdiction] ?? scope;
   return scope || 'Salmon zone not listed';
 }
 // The table's notes sometimes name its own files and fields. A reader has neither, so say what the note means.
@@ -88,8 +92,10 @@ function depthWords(feet: number): string {
 }
 /** Every qualifier in the row, so no column of the table is dropped in silence. A long gear rule folds. */
 function notes(row: Row): string {
+  // The winter closure ends on another date in another zone, so a zone's row must not say it is statewide.
+  const area = row.species_key === 'salmon' ? row.area_notes?.replace(STATEWIDE_SALMON, salmonZone(row)) : row.area_notes;
   const gear = row.gear_notes ? esc(plain(row.gear_notes)) : '';
-  return [esc(row.species_label), row.depth_limit_ft === null ? '' : `<strong>${depthWords(row.depth_limit_ft)}</strong>`, row.area_notes ? esc(plain(row.area_notes)) : '',
+  return [esc(row.species_label), row.depth_limit_ft === null ? '' : `<strong>${depthWords(row.depth_limit_ft)}</strong>`, area ? esc(plain(area)) : '',
     gear.length > 300 ? `<details><summary>Gear rules</summary>${gear}</details>` : gear && `Gear: ${gear}`].filter(Boolean).join('<br>');
 }
 function limit(row: Row): string {
@@ -128,6 +134,7 @@ export function answerPage(slug: string, regions: Readonly<Record<string, Region
   const description = `${name}: California seasons, limits and sizes by area, with official sources and a planner link. Check current CDFW regulations.`;
   const table = groups.map(g => `<h3>${esc(g.heading)}</h3><div class="forecast-table-wrap" role="region" tabindex="0" aria-label="${esc(g.name)} rules for ${esc(lower)}"><table><thead><tr><th scope="col">Rule, area and gear notes</th><th scope="col">Season</th><th scope="col">Daily limit and notes</th><th scope="col">Minimum size</th><th scope="col">Source (checked)</th></tr></thead><tbody>${
     g.rows.map(r => `<tr><td>${notes(r)}</td><td>${esc(seasonWords(r))}</td><td>${esc(limit(r))}</td><td>${r.size_min_in === null ? '—' : `${r.size_min_in} in`}</td><td>${sourceLink(r.source_url, r.source_name)} (${esc(r.checked)})</td></tr>`).join('')}</tbody></table></div>`).join('');
+  const dated = DATED.filter(d => d.keys.some(k => fish.keys.includes(k))).map(d => `<p><strong>From ${esc(day(d.from) ?? d.from)}:</strong> ${esc(d.text)}. ${sourceLink(d.url, d.source)} (${esc(d.checked)}).</p>`).join('');
   const newest = rows.find(r => r.checked === updated);
   const content = `<h1>${esc(name)}</h1>
 <p>Where and when to fish for ${esc(lower)} in California.</p>
@@ -142,7 +149,7 @@ ${missing.length ? `<p>The rules table has no ${esc(lower)} row for the ${esc(mi
 ${method ? `<p><strong>How to search:</strong> ${esc(method.method)}</p><p><strong>Timing:</strong> ${esc(method.timing)}</p>` : ''}
 <h2>Rules by ${salmon ? 'salmon zone' : 'management area'}</h2>
 <p><strong>Check current CDFW regulations before you fish.</strong> Rules change in season, and this page only repeats the rules table with the date each row was checked. Sources: ${sources.map(([url, label]) => sourceLink(url, label)).join('; ')}. CDFW in-season changes: ${sourceLink('https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason', 'wildlife.ca.gov')}.</p>
-${table}
+${dated}${table}
 <p class="small">Seasons, limits and places on this page are planning references. They do not show where fish are or promise a catch.</p>`;
   return {heading: name, title, description, canonical: `${origin}/species/${fish.slug}`, updated, content};
 }

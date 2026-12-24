@@ -106,6 +106,13 @@ test('no rules-table qualifier is dropped: the Southern July to September depth 
   }
 });
 
+test('the rockfish page gives the 2027 federal limit beside the state limit it differs from', () => {
+  const {content} = answerPage('rockfish', globalThis.REGIONS);
+  assert.match(content, /vermilion\/sunset 4 \(Northern GMA\)/);
+  assert.match(content, /<strong>From Jan 1, 2027:<\/strong> beyond 3 nautical miles from shore north of 40° 10&#39; N the limit is 2 vermilion\/sunset a day\. <a href="https:\/\/www\.govinfo\.gov\//);
+  assert.doesNotMatch(answerPage('yellowtail', globalThis.REGIONS).content, /From Jan 1, 2027/);
+});
+
 test('the rendered salmon rows keep the full winter closures under their salmon zones', async () => {
   const html = await (await get('/species/chinook-salmon')).text();
   const groups = new Map([...html.matchAll(/<h3>([^<]+) salmon zone<\/h3>(.*?)<\/table>/gs)].map(m => [m[1], m[2]]));
@@ -116,6 +123,7 @@ test('the rendered salmon rows keep the full winter closures under their salmon 
   for (const zone of ['Fort Bragg', 'San Francisco', 'Monterey']) {
     assert.ok(renderedRows(groups.get(zone)).some(row => row.includes('<td>Closed Nov 1, 2026 to Apr 2, 2027</td>')), zone);
   }
+  assert.doesNotMatch(html, /Statewide ocean waters/, 'a closure that ends on another date elsewhere is not statewide');
   for (const row of renderedRows(html).filter(row => row.includes('Closed window:'))) assert.match(row, /<td>Closed [^<]+<\/td>/);
 });
 
