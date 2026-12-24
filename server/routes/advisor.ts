@@ -69,6 +69,7 @@ import {portPage, portPageKey, PORT_MAX_AGE} from '../advisor/pages/port.ts';
 import {speciesPage, speciesPageKey, SPECIES_MAX_AGE} from '../advisor/pages/species.ts';
 import {speciesIndexPage, portsIndexPage} from '../advisor/pages/index-pages.ts';
 import {IN_SEASON, inSeasonPage} from '../advisor/pages/season-status.ts';
+import {watchedChanges} from '../advisor/admin/rules.ts';
 import {boatPage, BOAT_MAX_AGE} from '../advisor/pages/boat.ts';
 import {sitemapXml, robotsTxt, SITEMAP_PATH, SITEMAP_MAX_AGE} from '../advisor/pages/sitemap.ts';
 import type {PageLanguage} from '../../web/advisor/copy.ts';
@@ -798,7 +799,7 @@ advisorPublic.get('/ports', c => servePage(c, SPECIES_MAX_AGE, (env, language, s
 advisorPublic.get('/species', c => servePage(c, SPECIES_MAX_AGE, (env, language, settings) => Promise.resolve(speciesIndexPage(language, settings, indexOptions(env)))));
 advisorPublic.get('/species/:key', async c => {
   const segment = c.req.param('key'), key = speciesPageKey(segment);
-  if (segment === IN_SEASON) return servePage(c, SPECIES_MAX_AGE, (env, language, settings) => Promise.resolve(inSeasonPage(language, settings, pagesDeps.clock)));
+  if (segment === IN_SEASON) return servePage(c, SPECIES_MAX_AGE, async (env, language, settings) => inSeasonPage(language, settings, pagesDeps.clock, await watchedChanges(env.DB!)));
   // A synonym or another spelling of a page key (california-halibut, Lingcod) moves to the page's own address.
   if (key && key !== segment) return new Response(null, {status: 301, headers: {Location: `/species/${key}${new URL(c.req.url).search}`, 'Cache-Control': 'public, max-age=86400'}});
   return servePage(c, SPECIES_MAX_AGE, (env, language, settings) => key ? speciesPage(env, key, language, settings, pagesDeps) : Promise.resolve(null));
