@@ -375,6 +375,9 @@ dbTest('rules-watch: a preview region counts for the season pages, and one unpro
     ['the page has no check', edited(f => { delete f.regulations.checks['rules-central']; })],
     ['an empty check', edited(f => { f.regulations.checks['rules-central'] = null; })],
     ['unavailable', edited(f => { f.regulations.checks['rules-central'].status = 'unavailable'; })],
+    ['the page is gone from checks and sources', edited(f => { delete f.regulations.checks['rules-central']; delete f.regulations.sources['rules-central']; })],
+    ['an unusable source address', edited(f => { delete f.regulations.checks['rules-central']; f.regulations.sources['rules-central'].url = 'not a url'; })],
+    ['another page was read', edited(f => { f.regulations.checks['rules-central'].url = 'https://wildlife.ca.gov/elsewhere'; })],
   ]) {
     assert.deepEqual(await run(good(), theirs), [CDFW], why);
     assert.deepEqual(await run(theirs, good()), [CDFW], `${why}, the other way round`);

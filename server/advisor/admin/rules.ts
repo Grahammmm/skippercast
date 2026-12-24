@@ -23,6 +23,11 @@ import mendocino from '../../../jurisdictions/california-mendocino.json' with {t
 import northern from '../../../jurisdictions/california-northern.json' with {type: 'json'};
 import sanFrancisco from '../../../jurisdictions/california-san-francisco.json' with {type: 'json'};
 import southern from '../../../jurisdictions/california-southern.json' with {type: 'json'};
+import centralPages from '../../../dist/data/regulations.json' with {type: 'json'};
+import mendocinoPages from '../../../dist/data/regulations-mendocino.json' with {type: 'json'};
+import northernPages from '../../../dist/data/regulations-northern.json' with {type: 'json'};
+import sanFranciscoPages from '../../../dist/data/regulations-san-francisco.json' with {type: 'json'};
+import southernPages from '../../../dist/regions/southern-california/regulations.json' with {type: 'json'};
 import catalog from '../../../catalog/species.json' with {type: 'json'};
 import extra from '../../../catalog/advisor/species-extra.json' with {type: 'json'};
 import {sha256} from '../ids.ts';
@@ -47,6 +52,9 @@ const DAY = 86400000;
 /** The rules jurisdictions (jurisdictions/*.json) and the hosts a rule's source may be on. */
 export const JURISDICTIONS: ReadonlyMap<string, readonly string[]> = new Map(
   [central, mendocino, northern, sanFrancisco, southern].map(j => [j.id, j.authority_hosts] as const));
+/** Each jurisdiction's approved registry: the pages every one of its regions' rule checks must account for. */
+const REGISTRY = new Map([centralPages, mendocinoPages, northernPages, sanFranciscoPages, southernPages]
+  .map(r => [r.jurisdiction_id, r.sources as Record<string, {url: string}>] as const));
 /** Species keys a rule may name: the catalog's, species-extra's (synonyms excluded) and 'other' (the label says which). */
 export const SPECIES: ReadonlyMap<string, string> = new Map([
   ...catalog.species.map(s => [s.id, s.name] as const),
@@ -260,10 +268,11 @@ export function changedSources(regulations: unknown, jurisdiction: string): Chan
 }
 
 /**
- * What one feed says about each page it cites, for the season pages: `moved` (changed), `clean` (today's copy was read and
- * is the approved one), `doubtful` (listed, and neither: no check, unavailable, another page, unreviewed, an old reading).
- * A source a region does not ask for ('out-of-scope') is none of them. null: the feed's rule checks cannot be read at
- * all (no section, malformed, another jurisdiction), so it proves nothing about any page.
+ * What one feed says about each page of its jurisdiction, for the season pages: `moved` (changed), `clean` (today's copy of
+ * that page was read and is the approved one), `doubtful` (anything else: not in the feed, no check, unavailable, another
+ * page, unreviewed, an old reading). The pages are the registry's, so one the feed has lost still counts; a source a region
+ * does not ask for ('out-of-scope') is none of them. null: the feed's rule checks cannot be read at all (no section,
+ * malformed, another jurisdiction), so it proves nothing about any page.
  */
 export function readPages(regulations: unknown, jurisdiction: string, now: number): {moved: string[]; clean: string[]; doubtful: string[]} | null {
   const regs = regulations as {jurisdiction_id?: unknown; checks?: Record<string, {status?: unknown; source_status?: unknown; url?: unknown; content_sha256?: unknown; data_retrieved_at?: unknown} | null>;
@@ -271,13 +280,14 @@ export function readPages(regulations: unknown, jurisdiction: string, now: numbe
   const record = (v: unknown): boolean => typeof v === 'object' && v !== null && !Array.isArray(v);
   if (!record(regs) || !record(regs!.checks) || !record(regs!.sources)) return null;
   if (regs!.jurisdiction_id !== undefined && regs!.jurisdiction_id !== jurisdiction) return null;
-  const out = {moved: [] as string[], clean: [] as string[], doubtful: [] as string[]};
-  for (const id of new Set([...Object.keys(regs!.sources!), ...Object.keys(regs!.checks!)])) {
-    const source = regs!.sources![id], check = regs!.checks![id], url = pageUrl(source?.url ?? check?.url, jurisdiction);
+  const out = {moved: [] as string[], clean: [] as string[], doubtful: [] as string[]}, expected = REGISTRY.get(jurisdiction) ?? {};
+  for (const id of new Set([...Object.keys(expected), ...Object.keys(regs!.sources!), ...Object.keys(regs!.checks!)])) {
+    const source = regs!.sources![id], check = regs!.checks![id];
+    const url = pageUrl(expected[id]?.url, jurisdiction) ?? pageUrl(source?.url, jurisdiction) ?? pageUrl(check?.url, jurisdiction);
     if (!url || check?.status === 'out-of-scope') continue;
     const age = now - Date.parse(String(check?.data_retrieved_at));
-    const same = check?.status === 'unchanged' && check.source_status === 'ok' && HEX64.test(String(check.content_sha256)) &&
-      check.content_sha256 === source?.approved_content_sha256 && age >= -3600000 && age <= 36 * 3600000;
+    const same = check?.status === 'unchanged' && check.source_status === 'ok' && pageUrl(check.url, jurisdiction) === url &&
+      HEX64.test(String(check.content_sha256)) && check.content_sha256 === source?.approved_content_sha256 && age >= -3600000 && age <= 36 * 3600000;
     (check?.status === 'changed' ? out.moved : same ? out.clean : out.doubtful).push(url);
   }
   return out;
