@@ -36,7 +36,7 @@ async function scheduled(controller: ScheduledController, env: Env, ctx: Executi
     advisorCron(env, started).catch(() => 'error' as const),
     startHourlyCheck(env, controller?.scheduledTime).catch(failed('hourly feed check')),
   ]).then(async ([dog, prune, trips, advisor, hourly]) => {
-    // After the bar report was read. Not one query where the weekend letter is off (server/weekend.ts).
+    // After the bar report was read. Not one query where the weekend letter has no setting (server/weekend.ts).
     const weekend = await scheduleWeekend(env, started).then(() => true, () => { console.error('Cron weekend letter failed'); return false; });
     // Last, because after an outage of Postmark it can use up the queries of a run (it looks at 50 emails): the trip checks are queued by then, and the next
     // run goes on where it stopped. Nothing of its error is logged. Off: it does nothing (server/email.ts).

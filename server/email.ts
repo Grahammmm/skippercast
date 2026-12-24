@@ -38,9 +38,9 @@ function settings(env:Env):Settings|null{
   return live==='true'&&env.DB&&TOKEN.test(token)&&isAddress(from)&&isAddress(replyTo)&&KEY.test(hashKey)&&KEY.test(linkKey)&&hashKey!==linkKey?{token,from,replyTo,hashKey,linkKey}:null;
 }
 const NOTHING_KEPT:Store={keep:async()=>{throw Error('The words of an email are not kept');},read:async()=>null,remove:async()=>{}};
-/** Bulk email, which is the weekend letter's alone: its stream is there only while that is on, so without it Postmark is asked about no other stream than before. */
+/** Bulk email, which is the weekend letter's alone: its stream is there only while that is on and Graham can be told (weekendOn in weekend.ts), so without it Postmark is asked about no other stream than before. */
 function bulkOf(env:Env,language:'en'|'es'):Pick<Mailer,'bulk'>{
-  const weekend=weekendSettings(env);return weekend?{bulk:bulk(env,language,weekend.stream,weekend.address)}:{};
+  const weekend=plugs.tellGraham&&weekendSettings(env);return weekend?{bulk:bulk(env,language,weekend.stream,weekend.address)}:{};
 }
 const WHERE='skippercast',NO_BUCKET={put:async()=>{throw Error('no bucket');}} as unknown as R2Bucket;
 const bulk=(env:Env,language:'en'|'es',stream:string,postalAddress:string):NonNullable<Mailer['bulk']>=>({stream,postalAddress,page:`${deployment.public_origin}/email/unsubscribe/${language}`,removals:{bucket:env.REMOVALS??NO_BUCKET,where:WHERE},notNoted:async()=>{await notNoted(env);},words:WEEKEND_COPY[language].leave});
@@ -150,11 +150,12 @@ const leaving=(env:Env,language:'en'|'es'='en'):Mailer|null=>{
   const {EMAIL_HASH_KEY:hashKey='',EMAIL_LINK_KEY:linkKey=''}=env;
   return env.DB&&KEY.test(hashKey)&&KEY.test(linkKey)?{...mailer(env,{token:'',from:'',replyTo:'',hashKey,linkKey}),bulk:bulk(env,language,'','')} as Mailer:null;
 };
-/** The page behind the link. `left` hears the hash of an address that was just taken off. Null: this deployment never sent one. */
+/** The page behind the link. `left` hears the hash of an address that is being taken off, before the address is: if the Worker stops in between, the person gets no letter at any address. Null: this deployment never sent one. */
 export async function unsubscribe(env:Env,token:string,request:Request,language:'en'|'es',now:number,left:(env:Env,address:string,now:number)=>Promise<void>):Promise<Response|null>{
   const mail=leaving(env,language);if(!mail)return null;
+  // Opened and not pressed, the module's page only says whether the link is good.
+  if(request.method==='POST'&&(await unsubscribePage(mail,token,new Request(request.url),now)).status===200)await left(env,token.split('.')[0]!,now);
   const answer=await unsubscribePage(mail,token,request,now);
-  if(request.method==='POST'&&answer.status===200)await left(env,token.split('.')[0]!,now);
   // The module writes its page in one language's frame.
   return new Response((await answer.text()).replace('<html lang="en">',`<html lang="${language}">`),answer);
 }

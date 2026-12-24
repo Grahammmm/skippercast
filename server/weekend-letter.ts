@@ -13,7 +13,7 @@ import {readFeed} from './feeds.ts';
 import {ECMWF} from './trip-page-view.ts';
 import {warningsOf} from './trip-kept.ts';
 import type {Warning} from './trip-kept.ts';
-import {marineZone,storedZones,tripZones} from './trip-zones.ts';
+import {marineZone,tripZones} from './trip-zones.ts';
 import {TRIP_COPY} from '../web/trip-page-copy.ts';
 import type {TripCopy} from '../web/trip-page-copy.ts';
 import {WEEKEND_COPY} from '../web/weekend-copy.ts';
@@ -60,16 +60,13 @@ export async function readNumbers({region,point}:Port,week:string,now:number):Pr
 /** `restriction`: the Coast Guard's report that is in force. `line`: the entrance otherwise, only for Morro Bay. */
 export interface Posted {warnings:Warning[];restriction:BarReport|null;line:Pick<EntranceLine,'kind'|'report'>|null}
 export const isPosted=({warnings,restriction}:Posted):boolean=>warnings.length>0||restriction!==null;
-/** A reading of this run and not one of an earlier run that is kept: NWS's answer carries its own time, which may lie a little back. */
-const READ_NOW_MS=60000;
 /** The bar report is read each quarter hour, right before the letters: an older one means that this read failed. Whoever only looks at a text may come at any minute of it. */
 const BAR_MS=10*60000,BAR_LOOKED_MS=20*60000;
 /** What is posted now for the port's water, beach and coast included, until the end of the weekend. Null: it could not be read in full, so nobody may say that there is nothing.
  * The trip checks go on with a reading of up to an hour ago when NWS doesn't answer, and call an entrance unread. The letter says what is posted now, and what is
  * posted needs a yes, so here neither is a reading. */
 export async function readPosted(env:Env,port:Port,week:string,now:number,looks=false):Promise<Posted|null>{
-  const zones=await tripZones(env,port.region,port.point,'kayak',now,new Map());if(zones.unread)return null;
-  const {readAt}=await storedZones(env,port.region,port.point,'kayak',now);if(readAt===null||now-readAt>READ_NOW_MS)return null;
+  const zones=await tripZones(env,port.region,port.point,'kayak',now,new Map());if(zones.unread||!zones.now)return null;
   const warnings=warningsOf(zones.alerts,[Math.floor(now/1000),Date.parse(dayAfter(week,4)+'T12:00:00Z')/1000]);
   const state=port.id==='morro-bay'?await storedBarState(env):null,bar=port.id==='morro-bay'?entranceLine(state,null,now):null;
   if(bar&&(bar.kind==='not-checked'||!state||now-state.readAt>(looks?BAR_LOOKED_MS:BAR_MS)))return null;

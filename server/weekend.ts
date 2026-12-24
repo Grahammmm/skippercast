@@ -154,11 +154,11 @@ export async function release(env:Env,number:number,now:number):Promise<boolean>
 /** A message of the trip queue. No port: a run that looks for the ports somebody waits at. `after`: the last person the run before had. */
 export interface WeekendMessage {port?:string;after?:string}
 const enqueue=(env:Env,list:WeekendMessage[])=>env.TRIP_QUEUE!.sendBatch(list.map(weekend=>({body:{weekend,slot:''},contentType:'json' as const})));
-/** Every quarter hour, after the bar report has been read. Only its days and hours start a run. Off: not one query. */
+/** Every quarter hour, after the bar report has been read. Only its days and hours start a run. Switched off: one query, for what the removal log still lacks. No setting: none. */
 export async function scheduleWeekend(env:Env,now:number):Promise<void>{
-  const set=weekendOn(env);if(!set)return;
-  if(timeOf(set,now))await enqueue(env,[{}]);
-  await noteAgain(env);
+  const set=weekendOn(env);
+  if(set&&timeOf(set,now))await enqueue(env,[{}]);
+  if(set||weekendSettings(env,false))await noteAgain(env);
 }
 
 /** SQL: someone who asked for it, has a confirmed address, and had none this week. Bound: the week. */

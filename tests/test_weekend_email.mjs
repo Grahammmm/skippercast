@@ -137,7 +137,7 @@ test('off, in each of its parts: no box, no row, no letter, and not one query mo
   const wrong = {empty: '', 'not JSON': '{on', 'a list': '[]', 'null': 'null', 'the switch is off': {...SETTING, on: false}, 'the switch is a word': {...SETTING, on: 'true'}, 'no switch': noSwitch, 'no address': noAddress, 'an address with nothing in it': {...SETTING, address: '   '},
     'half an address': {...SETTING, address: 'Morro Bay'}, 'an address on two lines': {...SETTING, address: ADDRESS.replace(', ', '\n')}, 'an address that isn\'t text': {...SETTING, address: 93442}, 'no first day': {...SETTING, from: null}, 'a day that isn\'t one': {...SETTING, until: '2027-11-31'}, 'ends before it begins': {...SETTING, until: '2027-02-01'},
     'no stream': {...SETTING, stream: ''}, 'the stream of the trip messages': {...SETTING, stream: 'outbound'}, 'one key too many': {...SETTING, note: 'x'}};
-  for (const [what, value] of Object.entries(wrong)) await t.test(what, async t => { assert.equal(await story(t, env => { env.WEEKEND_EMAIL = typeof value === 'string' ? value : JSON.stringify(value); }), TODAY.on); });
+  for (const [what, value] of Object.entries(wrong)) await t.test(what, async t => { assert.equal(await story(t, env => { env.WEEKEND_EMAIL = typeof value === 'string' ? value : JSON.stringify(value); }), TODAY.on + (what === 'the switch is off' ? 6 : 0), 'switched off: one for each of the six quarter hours, for the removal log'); });
   for (const name of ['REMOVALS', 'EMAIL_LINK_KEY']) await t.test('without ' + name, async t => {
     const s = await world(t, pacific(THU, 16, 45), {yes: false}); s.people(1); delete s.env[name]; await s.run(pacific(THU, 18)); assert.equal(s.postmark.tries(), 0); assert.deepEqual(s.rows('weekend_text'), []);
   });
@@ -197,6 +197,28 @@ test('nothing is said to be posted or not from an old reading: NWS answered a qu
 test('the reading that is kept from a run four minutes ago is none either', async t => {
   const s = await world(t); s.people(2); s.readable = false; await s.tick(FIVE); s.readable = true; s.deaf.add(ZONE); s.set(FIVE + 4 * MINUTE); s.queued.push({weekend: {port: 'morro-bay'}}); await s.deliver(); assert.deepEqual(s.sent, []);
   s.deaf.clear(); s.queued.push({weekend: {port: 'morro-bay'}}); await s.deliver(); assert.equal(s.sent.length, 2);
+});
+test('nor is the reading of a run half a minute ago, for the water or for the coast', async t => {
+  for (const what of ['the water', 'the coast']) await t.test(what, async t => {
+    const s = await world(t); s.people(2); s.readable = false; await s.tick(FIVE); s.readable = true; const zones = [...new Set(s.nwsReads)]; assert.ok(zones.length > 1);
+    for (const zone of zones) if ((zone === ZONE) === (what === 'the water')) s.deaf.add(zone); s.set(FIVE + MINUTE / 2); s.queued.push({weekend: {port: 'morro-bay'}}); await s.deliver(); assert.deepEqual(s.sent, []);
+    s.deaf.clear(); s.queued.push({weekend: {port: 'morro-bay'}}); await s.deliver(); assert.equal(s.sent.length, 2);
+  });
+});
+test('the Worker stops in the middle of an unsubscribe by the link: his tick is out, also for his next address', async t => {
+  const s = await world(t); await people(s, 'pat'); await s.tick(FIVE); const {DB} = s.env, link = s.link(s.sent[0]);
+  s.env.DB = {...DB, prepare: q => { if (/INTO email_stop/.test(q)) throw Error('the Worker has stopped'); return DB.prepare(q); }}; assert.equal((await s.send(link, {method: 'POST', who: null, form: ''})).status, 503); s.env.DB = DB;
+  assert.deepEqual(s.rows('email_stop'), []); assert.ok(s.rows('weekend_email')[0].ended_at); assert.ok(s.notes.some(n => n.split('/')[2] === 'person'));
+  s.sql.exec("UPDATE account_email SET email='new@example.com' WHERE email='pat@example.com'"); await s.tick(FIVE + 7 * 24 * HOUR); assert.equal(s.sent.length, 1);
+});
+test('switched off, a link still works, and what the removal log didn\'t take gets there', async t => {
+  const s = await world(t); await people(s, 'pat'); await s.tick(FIVE); const link = s.link(s.sent[0]); s.env.WEEKEND_EMAIL = JSON.stringify({...SETTING, on: false}); s.bucketDown = true;
+  assert.equal((await s.send(link, {method: 'POST', who: null, form: ''})).status, 200); assert.ok(s.rows('weekend_email')[0].unnoted); s.bucketDown = false; await s.tick(FIVE + 15 * MINUTE); assert.equal(s.rows('weekend_email')[0].unnoted, null); assert.ok(s.notes.some(n => n.split('/')[2] === 'person'));
+});
+test('nobody to tell: Postmark is asked about no other stream than without the letter', async t => {
+  for (const tell of [true, false]) await t.test(tell ? 'somebody to tell' : 'nobody', async t => {
+    const s = await world(t, undefined, {yes: false}), urls = []; if (!tell) plugs.tellGraham = null; s.onFetch = async url => { urls.push(url); }; await s.run(pacific(THU, 13)); assert.ok(urls.length); assert.equal(urls.some(u => u.includes(STREAM)), tell);
+  });
 });
 test('the entrance can\'t be read: no letter for Morro Bay, whatever was read before; Port San Luis has none to read', async t => {
   await t.test('never read', async t => { const s = await world(t); s.people(1); s.people(1, 'port-san-luis'); s.bar = null; s.sql.exec('DELETE FROM bar_reports'); await s.run(pacific(THU, 17, 30)); assert.deepEqual(s.to(), ['person-port-san-luis-0000@example.com']); s.bar = undefined; await s.tick(pacific(THU, 17, 45)); assert.equal(s.sent.length, 2); });
@@ -292,7 +314,7 @@ test('what was agreed is stored with its words, version and time; it goes with t
   assert.equal((await s.send('/api/weekend-email', {method: 'POST', who: null, body: {on: true, port: 'morro-bay', version: 'weekend-1'}})).status, 401); assert.equal(s.rows('weekend_email').length, 1);
   await s.tick(FIVE); const told = (await s.send('/api/privacy', {who: 'eva'})).data.weekend_email; assert.deepEqual([told.agreed.length, told.agreed[0].port, told.sent.length, told.sent[0].week], [1, 'morro-bay', 1, THU]);
   await s.send(s.link(s.sent[0]), {method: 'POST', who: null, form: ''}); assert.ok(s.rows('weekend_email')[0].ended_at, 'the box is unticked too');
-  assert.deepEqual(s.notes.map(n => n.split('/')).map(([where, , kind, , change]) => [where, kind, change]), [['skippercast', 'email', 'out'], ['skippercast', 'person', 'out']]); assert.ok(!s.notes.join().includes('@'));
+  assert.deepEqual(s.notes.map(n => n.split('/')).map(([where, , kind, , change]) => [where, kind, change]), [['skippercast', 'person', 'out'], ['skippercast', 'email', 'out']]); assert.ok(!s.notes.join().includes('@'));
   await t.test('after a restore: what the log says is made again', async () => {
     await s.signIn('pat'); await s.tick_('pat', true); s.set(s.now + MINUTE); await s.tick_('pat', false); assert.equal(s.rows('weekend_email').filter(r => r.ended_at).length, 2); assert.equal(s.notes.length, 3);
     s.sql.exec('DELETE FROM email_stop'); s.sql.exec('UPDATE weekend_email SET ended_at=NULL'); const {weekendAgain} = await import('../server/weekend.ts'), {reapply} = await import('../server/shared/removals/removals.ts');

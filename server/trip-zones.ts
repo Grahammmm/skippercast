@@ -9,8 +9,8 @@ import type {ExternalJSON,ForecastPoint,Region} from './types.ts';
 /** These go in from the beach, so its land zones are theirs too. A boat, and a trip saved without an answer, has its marine zone only. */
 const FROM_THE_BEACH=new Set<string|null|undefined>(['kayak','shore','dive']);
 
-/** `alerts`: every notice known, also from a reading that is old or not complete. `unread`: no full reading in the last hour. */
-export interface ZoneReading {alerts:ExternalJSON[]; unread:boolean}
+/** `alerts`: every notice known, also from a reading that is old or not complete. `unread`: no full reading in the last hour. `now`: this very call read every zone in full. */
+export interface ZoneReading {alerts:ExternalJSON[]; unread:boolean; now?:boolean}
 /** Parsed public inputs, shared by the trips of one check run (or queue batch). */
 export type FeedCache=Map<string,Promise<ExternalJSON>>;
 const KEY='nws_alerts.',ALERTS='https://api.weather.gov/alerts/active?zone=';
@@ -22,7 +22,7 @@ async function settle(env:Env,zone:string,at:number|null,alerts:ExternalJSON[],n
   if(at!==null){
     await db(env).prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at WHERE excluded.updated_at>job_state.updated_at')
       .bind(KEY+zone,JSON.stringify(alerts),new Date(at).toISOString()).run();
-    return {alerts,unread:false};
+    return {alerts,unread:false,now:true};
   }
   const kept=await db(env).prepare('SELECT value,updated_at FROM job_state WHERE key=?').bind(KEY+zone).first<{value:string;updated_at:string}>();
   return kept?{alerts:[...JSON.parse(kept.value),...alerts],unread:!(now-Date.parse(kept.updated_at)<ZONE_MEMORY_MS)}:{alerts,unread:true};
@@ -52,7 +52,7 @@ async function land(env:Env,region:string,now:number):Promise<ZoneReading>{
     const row=pack?.shore?.find(z=>z.zone===zone);
     return settle(env,zone,row?.checked?row.checked*1000:null,(row?.events??[]).map(e=>({event:e.name,onset:iso(e.from),ends:iso(e.until),expires:iso(e.expires)})),now);
   }));
-  return {alerts:readings.flatMap(r=>r.alerts),unread:readings.some(r=>r.unread)};
+  return {alerts:readings.flatMap(r=>r.alerts),unread:readings.some(r=>r.unread),now:readings.every(r=>r.now)};
 }
 /** The marine zone of a trip's water. */
 export const marineZone=(region:Region,point:ForecastPoint|undefined):string=>(region.contexts?.[point?.context??'']?.marine_zones||region.marine_zones)[point?.offshore?'offshore':'coastal'];
@@ -72,5 +72,5 @@ export async function tripZones(env:Env,region:Region,point:ForecastPoint|undefi
   const once=(key:string,read:()=>Promise<ZoneReading>):Promise<ZoneReading>=>{if(!cache.has(key))cache.set(key,read().catch(error=>{cache.delete(key);throw error;}));return cache.get(key)!;};
   const zone=marineZone(region,point);
   const readings=await Promise.all([once('marine:'+zone,()=>marine(env,zone,now)),...FROM_THE_BEACH.has(mode)?[once('land:'+region.id,()=>land(env,region.id,now))]:[]]);
-  return {alerts:readings.flatMap(r=>r.alerts),unread:readings.some(r=>r.unread)};
+  return {alerts:readings.flatMap(r=>r.alerts),unread:readings.some(r=>r.unread),now:readings.every(r=>r.now)};
 }
