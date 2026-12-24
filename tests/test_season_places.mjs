@@ -5,14 +5,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
 import {join} from 'node:path';
+import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
 
 const ROOT = new URL('..', import.meta.url).pathname;
-/** The four answers that go by the daily check of the official pages: a changed page takes "open" away. */
+/** The four answers that go by the daily check of the official pages. A changed page takes "open" away in the first three; the guest edition only warns. */
 const SHARED = {
-  trip: 'server/alert-policy.ts tripRules',            // "unverified" at the next check after the daily read
-  map: 'web/regs.ts regulationState',                  // "unknown" with the same receipts
-  table: 'the advisor rules table',                    // rows go into review when a page they rest on changed (admin/rules.ts)
-  watch: 'the published rules watch',                  // the guest edition's warning
+  trip: 'server/alert-policy.ts tripRules: "unverified" for each fish that rests on the page, at the first trip check after the daily read.',
+  map: 'web/regs.ts regulationState: "unknown" for each fish that rests on the page, once the app has the new daily read.',
+  table: 'The advisor rules table (admin/rules.ts): a changed page puts every active rule of its jurisdiction into review, more than rest on the page and never fewer. A rule stays in review until the owner confirms it; the same change does not put it back.',
+  watch: 'The published rules watch: a warning on the guest rules card when a change has waited for more than 48 hours, a page could not be read for more than 72, or the reviewed period is over. It takes no word away.',
 };
 const own = (sign, why) => ({own: true, sign, why});
 const uses = (answer, sign) => ({answer, sign});
@@ -109,4 +110,51 @@ test('every place that prints a season is on the list with the answer it uses', 
     if (place.own) assert.ok(place.why.length > 20, `${name}: say why it has its own answer`);
     else assert.ok(SHARED[place.answer], `${name}: unknown answer`);
   }
+});
+
+// What the four sentences say, against the code. A sentence that promises more than the code does fails here.
+const json = name => JSON.parse(read(name));
+
+test('trip and map: only the fish that rest on the changed page lose their answer', async () => {
+  const {assessTrip} = await import('../server/alert-policy.ts'), {regulationState} = await import('../web/regs.ts');
+  const cycle = json('tests/fixtures/regulations/season-approval-cycle.json'), now = Date.parse('2027-03-20T18:30:00Z'), day = '2027-03-21';
+  const region = {id: 'north-bay', timezone: 'America/Los_Angeles', species: ['lingcod', 'halibut'], marine_zones: {coastal: 'TEST'},
+    forecast_points: [{id: 'p', name: 'Point', latitude: 35, longitude: -121}], harbor: {information_url: 'https://example.test/'}};
+  const forecast = {region_id: region.id, completed_at: new Date(now).toISOString(), sources: {}, forecast: {models: {}, requested_points: [['p', 35, -121]]}};
+  const trip = species => assessTrip({point: 'p', date: day, species, start_hour: 7, end_hour: 11, wind_limit: 15, gust_limit: 20, sea_limit: 6}, region, forecast, cycle.changed, [], now).legal;
+  assert.deepEqual([trip('lingcod'), trip('halibut')], ['unverified', 'reviewed season']);
+  const map = species => regulationState({...cycle.changed, reviewed_at: cycle.changed.checked_at, common_notes: []}, species, region, now, day).status;
+  assert.deepEqual([map('lingcod'), map('halibut')], ['unknown', 'open']);
+  for (const [answer, word] of [['trip', 'unverified'], ['map', 'unknown']]) {
+    assert.ok(SHARED[answer].includes(`"${word}"`) && SHARED[answer].includes('each fish that rests on the page'), SHARED[answer]);
+  }
+});
+
+test('table: one changed page puts every active rule of its jurisdiction into review, and no other', {skip: sqliteUnavailable || false}, async () => {
+  globalThis.REGIONS = {'morro-bay': json('regions/morro-bay/region.json')};
+  globalThis.DEPLOYMENT = json('deployments/production.json');
+  const {watchRuleSources} = await import('../server/advisor/admin/rules.ts'), importer = await import('../scripts/advisor/import-rules.mjs');
+  const now = Date.parse('2026-10-04T18:00:00Z'), {sql, db} = advisorDatabase();
+  sql.exec(importer.rulesSql(importer.importRows(now)));
+  sql.exec("UPDATE advisor_rules SET status='active'");
+  const count = where => sql.prepare(`SELECT COUNT(*) AS n FROM advisor_rules WHERE ${where}`).get().n;
+  const all = count("jurisdiction='california-central'"), others = count("jurisdiction<>'california-central'");
+  const feed = json('tests/fixtures/feeds/daily-latest.json'), source = 'rules-salmon';   // no lingcod rule rests on it
+  assert.ok(!json('dist/data/regulations.json').species.lingcod.source_ids.includes(source));
+  feed.regulations.checks[source] = {status: 'changed', content_sha256: 'a'.repeat(64)};
+  const log = console.log;
+  console.log = () => {};
+  try { await watchRuleSources({DB: db}, now, {feeds: async () => feed}); } finally { console.log = log; }
+  assert.ok(all > 1 && others > 1 && count("species_key='lingcod' AND jurisdiction='california-central' AND status='active'") === 0);
+  assert.deepEqual([count("jurisdiction='california-central' AND status='review'"), count("jurisdiction<>'california-central' AND status='active'")], [all, others]);
+  assert.match(SHARED.table, /every active rule of its jurisdiction/);
+  assert.match(SHARED.table, /until the owner confirms it/);
+});
+
+test('watch: the guest warning comes only after two days, and takes no word away', () => {
+  assert.match(read('src/skippercast/pipeline/rules_watch.py'), /LIMITS = \{'changed': timedelta\(hours=48\), 'unreachable': timedelta\(hours=72\)\}/);
+  const patch = read('scripts/guest/' + readdirSync(join(ROOT, 'scripts/guest')).find(name => name.endsWith('119-stale-rules.patch')));
+  assert.ok(patch.includes("if(watch?.state!=='stale')return") && patch.includes("insertAdjacentHTML('afterend'"));
+  assert.match(SHARED.watch, /more than 48 hours/);
+  assert.match(SHARED.watch, /takes no word away/);
 });

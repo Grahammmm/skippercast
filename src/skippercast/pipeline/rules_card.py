@@ -20,6 +20,10 @@ from ..platform.contracts import atomic_json
 NOT_CONFIRMED = 'Season NOT CONFIRMED: Rules changed or need a fresh source check.'
 NO_COPY = 'We hold no copy of the page as it was approved, so there is nothing to compare. This is the whole page as it is now.'
 NO_TEXT = 'No text could be read from this document. Open the page and compare it by hand.'
+NO_WORD = 'We found no word that differs, so it may be the spacing or something that the text does not show. Open the page and compare it by hand.'
+SEVERAL = 'We read more than one new version of this page. This card shows the newest one we could copy.'
+CUT = "This text is cut here. The card's page has the whole text."
+DETAILS = 4000  # the most that the approval page takes
 AGAIN = 'The page changed again before this card was answered.'
 PACIFIC = ZoneInfo('America/Los_Angeles')
 MONTHS = 'January|February|March|April|May|June|July|August|September|October|November|December'
@@ -30,7 +34,8 @@ h1{font-size:22px;line-height:1.25;margin:0 0 12px}h2{font-size:17px;margin:22px
 a{color:#0b57a4;overflow-wrap:anywhere}table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:15px}
 th,td{width:50%;text-align:left;vertical-align:top;padding:8px;border:1px solid #c3cad1;overflow-wrap:anywhere}
 .same{color:#56616c}.gap{width:auto;text-align:center;color:#56616c;font-size:14px}
-del{background:#ffdcd7;color:#7a1208}ins{background:#cdf0d3;color:#0b4a1b;font-weight:600}"""
+del{background:#ffdcd7;color:#7a1208}ins{background:#cdf0d3;color:#0b4a1b;font-weight:600}
+details{margin:12px 0}summary{cursor:pointer;font-weight:600;padding:8px 0}pre{margin:0;font:inherit;font-size:15px;white-space:pre-wrap;overflow-wrap:anywhere}"""
 
 
 def sentences(text):
@@ -65,6 +70,14 @@ def _fit(text, longest):
     return text if len(text) <= longest else text[:longest - 1].rstrip() + '…'
 
 
+def _cut(text):
+    return text if len(text) <= DETAILS else text[:DETAILS - len(CUT) - 2].rstrip() + '…\n' + CUT
+
+
+def _folded(title, text):
+    return f'<details><summary>{escape(title)}</summary><pre>{escape(text)}</pre></details>'
+
+
 def _named(ident):
     return ident.replace('-', ' ').title()
 
@@ -73,7 +86,7 @@ def _long(day):
     return f'{day:%B} {day.day}, {day.year}'
 
 
-def card(url, affected, versions, latest, found_at, again):
+def card(url, affected, versions, latest, found_at, again, several=False):
     """(content, page) of one card. ``versions`` holds (text or None, jurisdictions) for each approved copy."""
     pairs = [entry.split(': ', 1) for entry in sorted(affected)]
     regions, names = (sorted({pair[i] for pair in pairs}) for i in (0, 1))
@@ -85,66 +98,82 @@ def card(url, affected, versions, latest, found_at, again):
     until, if_no = (f'Until you answer, trip messages for these say: “{NOT_CONFIRMED}”',
                     f'Nothing is confirmed. Trip messages for these keep saying: “{NOT_CONFIRMED}”') if pairs else (
                     'No trip message changes because of this page.', 'Nothing changes.')
-    plain, tables = [], []
+    plain, tables, whole = [], [], []
     for old, who in versions:
-        title = 'Approved text and new text' + (f' ({", ".join(map(_named, who))})' if len(versions) > 1 else '')
+        where = f' ({", ".join(map(_named, who))})' if len(versions) > 1 else ''
+        title = 'Approved text and new text' + where
+        if old is not None:
+            whole.append(_folded('The whole approved text' + where, old))
         if old is None or latest is None:
             words = NO_TEXT if latest is None else NO_COPY
             plain += [title, words] + ([latest] if latest is not None else [])
             tables.append(f'<h2>{escape(title)}</h2><p>{words}</p>' + (f'<p>{escape(latest)}</p>' if latest is not None else ''))
             continue
-        plain.append(title)
-        for kind, a, b in passages(old, latest, [('[', ']'), ('[', ']')]):
-            if kind == 'changed':
-                plain.append(f'BEFORE: {a or "(not there)"}\nNOW: {b or "(taken out)"}')
+        changes = [f'BEFORE: {a or "(not there)"}\nNOW: {b or "(taken out)"}'
+                   for kind, a, b in passages(old, latest, [('[', ']'), ('[', ']')]) if kind == 'changed']
+        shown = old.split() != latest.split()
+        plain += [title + ', changed sentences only', *([] if shown else [NO_WORD]), *changes]
         rows = ''.join('<tr><td class="gap" colspan="2">… the same on both …</td></tr>' if kind == 'gap' else
                        f'<tr class="{kind}"><td>{a or "(not there)"}</td><td>{b or "(taken out)"}</td></tr>'
                        for kind, a, b in passages(old, latest, [('<del>', '</del>'), ('<ins>', '</ins>')]))
-        tables.append(f'<h2>{escape(title)}</h2><table><thead><tr><th>Before</th><th>Now</th></tr></thead><tbody>{rows}</tbody></table>')
+        tables.append(f'<h2>{escape(title)}</h2>{"" if shown else f"<p>{NO_WORD}</p>"}<table><thead><tr><th>Before</th><th>Now</th></tr></thead><tbody>{rows}</tbody></table>')
+    if latest is not None:
+        whole.append(_folded('The whole new text', latest))
     title = _fit(f'Confirm the changed fishing rule: {names}', 140)
     content = {
         'type': 'exception', 'line': 'skippercast', 'title': title,
-        'details': _fit('\n'.join([*(f'{name}: {value}' for name, value in facts), until, '', *plain]), 4000),
+        'details': _cut('\n'.join([*(f'{name}: {value}' for name, value in facts), until, *([SEVERAL] if several else []), '', *plain])),
         'words': None, 'target': _fit(f'{names} · {places}', 200), 'cost': 0, 'if_no': if_no,
         'evidence': [{'label': 'The official page', 'url': url}], 'rule': 'next-business-day',
         'started_at': int(datetime.fromisoformat(found_at).timestamp() * 1000), 'why': AGAIN if again else None, 'input': {}}
     page = (f'<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{escape(title)}</title><style>{STYLE}</style><main><h1>{escape(title)}</h1>'
             + (f'<p><strong>{AGAIN}</strong></p>' if again else '')
+            + (f'<p>{SEVERAL}</p>' if several else '')
             + f'<p>{escape(until)}</p><dl>' + ''.join(f'<dt>{escape(name)}</dt><dd>{escape(value)}</dd>' for name, value in facts)
             + f'<dt>The official page</dt><dd><a href="{escape(url)}" rel="noopener">{escape(url)}</a></dd></dl>'
-            + ''.join(tables) + f'<h2>If you say no</h2><p>{escape(if_no)}</p></main></html>\n')
+            + ''.join(tables + whole) + f'<h2>If you say no</h2><p>{escape(if_no)}</p></main></html>\n')
     return content, page
 
 
-def write_cards(archive, documents, versions_of, text_of, all_read):
+def write_cards(archive, documents, text_of):
     """Bring ``archive/cards`` up to date and return the folders of the cards made or renewed now.
 
-    ``all_read`` is False when a region's receipt was missing or old: such a day closes no card.
+    A card goes only when its page is ``confirmed``: every region that uses it read it today as approved. Its record,
+    ``about.json``, is there only while the card is whole: it goes before anything else changes and comes back last.
     """
     made = []
     for url, row in sorted(documents.items()):
         folder = archive / 'cards' / hashlib.sha256(url.encode()).hexdigest()[:16]
-        record = folder / 'about.json'
+        record, former = folder / 'about.json', folder / 'about.before.json'
         if not row['changed']:
-            if all_read and row['matching'] and folder.is_dir():
+            if row['confirmed'] and folder.is_dir():
+                record.unlink(missing_ok=True)
                 shutil.rmtree(folder)
             continue
         bundled = [d for d in row['changed'] if (archive / 'proposals' / d[:16] / 'meta.json').is_file()]
         if not bundled:
             continue  # the triage has said that this page could not be copied yet
         digest = max(bundled, key=lambda d: (row['seen'][d], d))
-        about = {'url': url, 'content_sha256': digest, 'affected': sorted(row['affected'])}
+        approved = {}
+        for version, ident in sorted(row['copies'], key=lambda pair: pair[::-1]):
+            approved.setdefault(version, []).append(ident)
+        about = {'url': url, 'content_sha256': digest, 'affected': sorted(row['affected']), 'approved': approved,
+                 'several': len(row['seen']) > 1}
         last = json.loads(record.read_text()) if record.is_file() else None
         if last and {**last, 'again': None} == {**about, 'again': None}:
             continue
+        if last:
+            record.replace(former)
+        elif former.is_file():  # the run before this one stopped
+            last = json.loads(former.read_text())
         again = bool(last) and (last['again'] or last['content_sha256'] != digest)
         meta = json.loads((archive / 'proposals' / digest[:16] / 'meta.json').read_text())
-        content, page = card(url, about['affected'], [(old, who) for _, old, who in versions_of(row['changed'][digest])],
-                             text_of(digest), meta['found_at'], again)
+        content, page = card(url, about['affected'], [(text_of(version), who) for version, who in approved.items()],
+                             text_of(digest), meta['found_at'], again, about['several'])
         folder.mkdir(parents=True, exist_ok=True)
         (folder / 'card.html').write_text(page)
         atomic_json(folder / 'card.json', content, indent=2)
-        atomic_json(record, {**about, 'again': again}, indent=2)  # last: a run stopped before this writes the card again
+        atomic_json(record, {**about, 'again': again}, indent=2)
         made.append(str(folder))
     return made

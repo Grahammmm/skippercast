@@ -74,7 +74,7 @@ def test_pending_decision_is_unapproved_and_apply_refuses_it(ident):
     assert 'approve"' not in pending.read_text().replace('approve or hold', '')
     packet = {'jurisdiction_id': ident, 'sources': {}}
     with pytest.raises(ValueError):
-        approved_registry(registry, jurisdiction, packet, decision)
+        approved_registry(registry, jurisdiction, packet, decision, before=registry)
 
 
 def test_one_unset_source_alone_still_refuses(central):
@@ -90,7 +90,7 @@ def test_one_unset_source_alone_still_refuses(central):
                 'rules_content_sha256': content_hash(registry), 'reviewed_species': list(registry['species']),
                 'sources': {ident: {'decision': 'hold', 'content_sha256': 'a' * 64, 'note': 'held in a test, nothing approved'}
                             for ident in registry['sources']}}
-    approved_registry(registry, jurisdiction, packet, decision, now)  # all explicit (hold) is accepted
+    approved_registry(registry, jurisdiction, packet, decision, now, before=registry)  # all explicit (hold) is accepted
     decision['sources']['rules-salmon']['decision'] = None
     with pytest.raises(ValueError, match='Choose approve or hold for rules-salmon'):
-        approved_registry(registry, jurisdiction, packet, decision, now)
+        approved_registry(registry, jurisdiction, packet, decision, now, before=registry)

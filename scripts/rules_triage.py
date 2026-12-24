@@ -46,6 +46,7 @@ from skippercast.platform.contracts import REPO, atomic_json
 FEED = 'https://skippercast.com/feeds/data'
 PAUSE_SECONDS = 5
 STALE_RECEIPT = timedelta(hours=72)
+CONFIRMS = timedelta(hours=24)  # a receipt, and the read it reports, that may close a card
 MAX_READS = 6  # per run; the rest wait for the next one
 REVIEW_NOTICE = timedelta(days=21)  # said this long before a reviewed period ends
 PAGE_LIMIT = 40000  # characters of page text or difference put in one prompt
@@ -183,12 +184,26 @@ def save_notices(archive, fetch, now, pause):
     return saved
 
 
+def _confirms(check, checked, now, approved):
+    """Whether one region's receipt says that it read the page today and that it is the approved one. None: the region
+    does not use this page."""
+    today = lambda moment: timedelta(hours=-1) <= now - moment <= CONFIRMS
+    if not check or not today(checked):
+        return False
+    if check['status'] == 'out-of-scope':
+        return None
+    read = check.get('data_retrieved_at')
+    return (check['status'] == 'unchanged' and bool(approved) and check.get('content_sha256') == approved
+            and bool(read) and today(datetime.fromisoformat(read.replace('Z', '+00:00'))))
+
+
 def read_state(jurisdictions, receipt, now):
     """Every cited document as today's receipts report it, keyed by URL, each region's watch state, and
     what could not be read."""
-    documents, regions, problems = {}, {}, []
+    documents, regions, problems, confirmed = {}, {}, [], {}
     for ident, jurisdiction, registry in jurisdictions:
-        checks, affected = {}, {}
+        checks, affected, versions, failed = {}, {}, {}, {}
+        say = lambda source_id, answer: confirmed.setdefault(registry['sources'][source_id]['url'], set()).add(answer)
         for region in registry.get('reviewed_regions', []):
             try:
                 data = receipt(region['id'], now)
@@ -196,7 +211,13 @@ def read_state(jurisdictions, receipt, now):
                 regions[region['id']] = (data.get('rules_watch') or {}).get('state', 'unknown')
                 if now - checked > STALE_RECEIPT:
                     problems.append(f"{region['id']}: daily check is {int((now - checked).total_seconds() // 3600)} h old")
+                for source_id, spec in registry['sources'].items():
+                    say(source_id, _confirms(data['checks'].get(source_id), checked, now, spec.get('approved_content_sha256')))
                 for source_id, check in data['checks'].items():
+                    if check['status'] == 'changed':
+                        versions.setdefault(source_id, {})[check['content_sha256']] = check.get('data_retrieved_at') or ''
+                    elif check['status'] in ('unavailable', 'identity-mismatch', 'normalization-mismatch'):
+                        failed.setdefault(source_id, set()).add(check['status'])  # another region's good answer does not hide it
                     kept = checks.get(source_id, {})
                     # A change outranks every other answer, and of two changed versions the newest reading counts.
                     if check['status'] != 'out-of-scope' and (kept.get('status') != 'changed' or check['status'] == 'changed'
@@ -208,13 +229,17 @@ def read_state(jurisdictions, receipt, now):
                             affected.setdefault(source_id, set()).add(f"{region['id']}: {row['name']}")
             except Exception as error:  # an unread receipt is reported, never taken as "unchanged"
                 problems.append(f"{region['id']}: receipt unreadable ({type(error).__name__})")
+                for source_id in registry['sources']:
+                    say(source_id, False)
         for source_id, spec in registry['sources'].items():
             check = checks.get(source_id)
+            if spec.get('approved_content_sha256'):
+                problems += [f'{ident}:{source_id}: {status}' for status in sorted(failed.get(source_id, ()))]
             if not check:
                 continue
             row = documents.setdefault(spec['url'], {
                 'watch': jurisdiction['watches'][source_id], 'source_id': source_id, 'approved': set(),
-                'changed': {}, 'seen': {}, 'matching': set(), 'used_by': [], 'affected': set(), 'registries': []})
+                'changed': {}, 'seen': {}, 'copies': set(), 'matching': set(), 'used_by': [], 'affected': set(), 'registries': []})
             approved = spec.get('approved_content_sha256')
             if approved:
                 row['approved'].add(approved)
@@ -223,13 +248,14 @@ def read_state(jurisdictions, receipt, now):
             if check['status'] == 'changed' and check.get('content_sha256') != approved:
                 # Each jurisdiction's own reviewed copy: two may have approved different versions of one page.
                 row['changed'].setdefault(check['content_sha256'], {})[ident] = approved
-                read = check.get('data_retrieved_at') or ''
-                row['seen'][check['content_sha256']] = max(read, row['seen'].get(check['content_sha256'], ''))
+                row['copies'].add((approved, ident))
+                for digest, read in versions[source_id].items():
+                    row['seen'][digest] = max(read, row['seen'].get(digest, ''))
                 row['used_by'].append(f'{ident}:{source_id}')
                 row['affected'] |= affected.get(source_id, set())
                 row['registries'].append(registry)
-            elif approved and check['status'] in ('unavailable', 'identity-mismatch', 'normalization-mismatch'):
-                problems.append(f"{ident}:{source_id}: {check['status']}")
+    for url, row in documents.items():
+        row['confirmed'] = confirmed[url] - {None} == {True}  # every region that uses it, and at least one
     return documents, regions, problems
 
 
@@ -382,7 +408,6 @@ def triage(jurisdictions, archive, now, receipt=fetch_receipt, fetch=fetch_page,
 
 def _triage(jurisdictions, archive, now, receipt, fetch, pause, reader, drafts, notices):
     documents, regions, problems = read_state(jurisdictions, receipt, now)
-    all_read = not problems
     federal = []
     if notices:
         try:
@@ -428,8 +453,7 @@ def _triage(jurisdictions, archive, now, receipt, fetch, pause, reader, drafts, 
                 (building / 'prompt.md').write_text(_prompt(url, row, versions, latest))
                 atomic_json(building / 'meta.json', meta, indent=2)
             bundles.append(str(folder))
-    cards = write_cards(archive, documents, lambda approvals: _versions(archive, approvals),
-                        lambda digest: _text(archive, digest), all_read)
+    cards = write_cards(archive, documents, lambda digest: _text(archive, digest))
     calls, proposals = 0, []
     if reader:
         calls, proposals, failed = read_bundles(archive, reader, documents, drafting=drafts is not None)

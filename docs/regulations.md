@@ -68,20 +68,26 @@ The data branch publishes `regions/<id>/latest.json` and `regions/<id>/regulatio
    "page_date": "2027-03-18", "meaning": "same meaning"
    ```
 
-   `page_date` is the page's own date, or the words `the page gives no date`. `meaning` is `same meaning` or `meaning changed`. The second waits for Graham: add `"graham_yes": {"card": "the card's number", "date": "2027-03-19"}`. A species whose `windows`, `season`, `bag`, `size`, `methods` or `details` differ from the last approved registry cannot go under `same meaning`; when none of its pages changed, only new dates or new numbers in a limit need `meaning changed`, and better wording passes. Decisions made before this rule stay as they are, as records.
-4. Apply the decision and compile. The gate rejects wrong jurisdictions, changed legal content, incomplete decisions, missing or stale evidence, wrong URLs, wrong normalizers, and reviews predating source retrieval. `--before` is the registry as last approved, which the gate compares with.
+   `page_date` is the page's own date, or the words `the page gives no date`. `meaning` is `same meaning` or `meaning changed`. The second waits for Graham: add `"graham_yes": {"card": "the card's number", "date": "2027-03-19"}`. Decisions made before this rule stay as they are, as records.
+
+   The gate compares everything that the content fingerprint covers with the last approved registry: each species and area notice with all its fields and the pages it cites, the notes for every fish, the regions, and the name and address of each page. Only the approved period (`valid_from`, `valid_through`) is left out.
+
+   - A page that the rule cites, now or before, changed: any difference in the rule needs `meaning changed` with Graham's yes on one of those changed pages. Another page of the same rule cannot answer for it, and a changed page on hold answers nothing.
+   - None of them changed: better wording passes, names included. A number, month or date in any text, the whole of `windows`, a line that comes or goes, and a page that moves to or from the rule need `meaning changed` with Graham's yes on a page that the rule cites now. The gate looks at numbers, not at sense: a reviewer still has to see that "allowed" did not become "prohibited".
+   - The notes for every fish and the regions rest on all pages.
+4. Apply the decision and compile. The gate rejects wrong jurisdictions, changed legal content, incomplete decisions, missing or stale evidence, wrong URLs, wrong normalizers, and reviews predating source retrieval. It reads the last approved registry from `origin/main` itself and stops when it cannot, so fetch first. No file can take its place.
 
    ```bash
-   git show origin/main:dist/regions/southern-california/regulations.json > var/rules/before.json
+   git fetch origin main
    PYTHONPATH=src python -m skippercast.pipeline.regulation_review apply \
      --jurisdiction california-southern --packet var/rules/new-review/packet.json \
-     --decision jurisdictions/reviews/REVIEW.json --before var/rules/before.json
+     --decision jurisdictions/reviews/REVIEW.json
    PYTHONPATH=src python -m skippercast.platform.build
    python -m pytest tests -k test_pipeline
    node --test tests/test_regulations.mjs tests/test_southern_species.mjs
    ```
 
-   The daily triage (`scripts/rules_triage.py`) keeps one card for each changed page in its archive, `cards/<page>/card.json` and `card.html`: the approved and the new text side by side, and what it touches. Nothing sends it yet.
+   The daily triage (`scripts/rules_triage.py`) keeps one card for each changed page in its archive, `cards/<page>/card.json` and `card.html`: each approved version and the new text side by side, and what it touches. `card.html` has the whole texts folded below; `card.json` holds 4,000 characters and says in its last line when it was cut. A card goes only when every region that uses the page has a receipt from the last 24 hours that says it read the page and it is the approved one. Nothing sends it yet.
 
 5. Publish through the existing code and data workflows; verify the first regional receipt. Inspect `regulations-health.json` and `python scripts/report_regulations.py --root var/daily`. A website release bundles the reviewed snapshot; daily source checks continue independently. Changes awaiting interpretation require another evidence review, not a baseline reset.
 

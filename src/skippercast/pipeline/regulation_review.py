@@ -14,6 +14,7 @@ from itertools import islice
 import json
 import os
 import re
+import subprocess
 from pathlib import Path
 import sys
 from zoneinfo import ZoneInfo
@@ -21,7 +22,7 @@ from zoneinfo import ZoneInfo
 from ..platform.contracts import REPO, ID, atomic_json, read_json, within
 from .collect import Client, source, stamp
 from .parsers import watch_content_v4
-from .regulations import content_hash, regulatory_snapshot, validate_bindings, watch_jobs
+from .regulations import content_hash, legal_content, regulatory_snapshot, validate_bindings, watch_jobs
 
 
 def jurisdiction_files(ident, root=REPO):
@@ -174,7 +175,6 @@ def _check_shapes(packet, decision):
 
 SAME_MEANING, MEANING_CHANGED = 'same meaning', 'meaning changed'
 NO_PAGE_DATE = 'the page gives no date'
-RULE_FIELDS = ('windows', 'season', 'bag', 'size', 'methods', 'details')
 
 
 def _day(value):
@@ -220,38 +220,86 @@ def _check_reading(ident, choice, review_day):
         raise ValueError(f"{ident}: Graham's yes is older than the page, so he has not seen this text")
 
 
-def _rule_changes(was, card, page_changed):
-    """The fields of one species' rule that say something else than before. When no page it cites changed, better
-    wording is no change of the rule, so of the sentences only the numbers in its limits count."""
-    if page_changed:
-        return [key for key in RULE_FIELDS if was.get(key) != card.get(key)]
-    numbers = lambda value: re.findall(r'\d+(?:[./]\d+)*', str(value))
-    return [key for key in ('windows', 'bag', 'size')
-            if (was.get(key) != card.get(key) if key == 'windows' else numbers(was.get(key)) != numbers(card.get(key)))]
+NUMBER_WORDS = {word: str(n) for n, word in enumerate(
+    'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split())}
+NUMBER_WORDS.update({word: str(n) for n, word in zip(range(30, 100, 10), 'thirty forty fifty sixty seventy eighty ninety'.split())}, hundred='100', half='1/2')
+MONTH = 'Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?'
+NUMBERS = re.compile(r'\d+(?:[.,/]\d+)*|[¼½¾]|\b(?:' + MONTH + r')\b|(?i:\b(?:' + '|'.join(NUMBER_WORDS) + r')\b)')
+PERIOD = ('valid_from', 'valid_through')  # how long the approval holds; the rules in it are compared one by one
+
+
+def _numbers(value, name=False):
+    """``value`` with each sentence and each name cut down to the numbers and months in it. The rest stays whole: dates, codes
+    and addresses (one word), lists of pages, yes or no."""
+    if isinstance(value, dict):
+        return {key: part if key == 'windows' else _numbers(part, key == 'name') for key, part in value.items()}
+    if isinstance(value, list):
+        return [_numbers(part) for part in value]
+    if isinstance(value, str) and (name or ' ' in value.strip()):
+        return tuple(NUMBER_WORDS.get(found.lower(), found[:3] if found[0].isalpha() else found) for found in NUMBERS.findall(value))
+    return value
+
+
+def _rules_of(registry):
+    """All legal content (``legal_content``) as {key: (name, content, pages it cites)}. What names no page of its own,
+    such as the notes for every fish, rests on all of them."""
+    content, every = legal_content(registry), set(registry['sources'])
+    rules = {('species', ident): (rule['name'], rule, set(rule['source_ids'])) for ident, rule in content.pop('species').items()}
+    for notice in content.pop('area_notices') or []:
+        key = ('area', notice.get('id'))
+        while key in rules:  # a second notice with the same id hides nothing
+            key = (*key, 'again')
+        rules[key] = (notice.get('name') or notice.get('id'), notice, set(notice['source_ids']))
+    for ident, spec in content.pop('sources').items():
+        rules['source', ident] = (spec['name'] or ident, spec, {ident})
+    return rules | {('all', key): (key, {key: value}, every) for key, value in content.items() if key not in PERIOD}
 
 
 def _check_meaning(registry, before, choices, review_day):
-    """Two names on every page that changed since ``before`` was approved, and Graham's yes on every rule that did."""
+    """Two names on every page that changed since ``before`` was approved, and Graham's yes on every rule that did.
+
+    The yes stands on a changed page that the rule cites, now or before. When none of them changed, it stands on a page
+    that the rule cites now, and better wording needs none."""
     approved = {ident: choice for ident, choice in choices.items() if choice['decision'] == 'approve'}
     old = {ident: spec.get('approved_content_sha256') for ident, spec in before['sources'].items()}
-    changed = {ident for ident, choice in approved.items() if choice['content_sha256'] != old.get(ident)}
-    for ident in sorted(changed | {i for i, choice in approved.items() if choice.get('meaning') is not None}):
+    # A changed page on hold counts too: until somebody has read it, no other page answers for it.
+    changed = {ident for ident, choice in choices.items() if choice['content_sha256'] != old.get(ident)}
+    for ident in sorted(approved.keys() & changed | {i for i, choice in approved.items() if choice.get('meaning') is not None}):
         _check_reading(ident, approved[ident], review_day)
     answered = {ident for ident, choice in approved.items() if choice.get('meaning') == MEANING_CHANGED}
-    for ident in sorted(registry['species'].keys() | before['species'].keys()):
-        was, card = before['species'].get(ident, {}), registry['species'].get(ident, {})
-        cited = {*was.get('source_ids', []), *card.get('source_ids', [])}
-        fields = _rule_changes(was, card, bool(cited & changed))
-        if fields and not cited & answered:
-            raise ValueError(f"{card.get('name') or was.get('name')}: {', '.join(fields)} changed in the rules, so say "
-                             f'"{MEANING_CHANGED}" for its page, with Graham\'s yes: {MEANING_CHANGED} is not {SAME_MEANING}')
+    was, now = _rules_of(before), _rules_of(registry)
+    for key in sorted(was.keys() | now.keys(), key=str):
+        (_, then, left), (_, rule, cited) = (rules.get(key, ('', {}, set())) for rules in (was, now))
+        moved = (left | cited) & changed
+        same = (lambda value: value) if moved else _numbers
+        then, rule = same(then), same(rule)
+        fields = [field for field in dict.fromkeys([*then, *rule]) if (field in then, then.get(field)) != (field in rule, rule.get(field))]
+        # A rule that was taken out cites nothing now: its last pages answer, or any page when those are gone as well.
+        pages = moved or cited or left & choices.keys() or set(choices)
+        if fields and not pages & answered:
+            raise ValueError(f"{(now.get(key) or was[key])[0]}: {', '.join(fields)} changed in the rules, so say \"{MEANING_CHANGED}\" for "
+                             f"{' or '.join(sorted(pages))}, with Graham's yes: {MEANING_CHANGED} is not {SAME_MEANING}")
 
 
-def approved_registry(registry, jurisdiction, packet, decision, now=None, before=None):
+def approved_on_main(path):
+    """The registry at ``path`` as origin/main has it. What was last approved is read there and never handed in."""
+    try:
+        # The whole name of the ref, so that a local branch called origin/main is not taken for it.
+        shown = subprocess.run(['git', '-C', str(path.parent), 'show', f'refs/remotes/origin/main:./{path.name}'],
+                               capture_output=True, timeout=60, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        raise ValueError('Could not read the last approved rules from origin/main. Run "git fetch origin main" and try again.') from None
+    try:
+        return json.loads(shown)
+    except ValueError:
+        raise ValueError('The rules on origin/main are not readable, so there is nothing to compare with.') from None
+
+
+def approved_registry(registry, jurisdiction, packet, decision, now=None, *, before):
     """Pure review gate: fail on stale, changed, cross-jurisdiction or incomplete evidence.
 
-    ``before`` is the registry as last approved. It says which pages and rules changed since; without it the registry
-    itself is taken, which is right only while its rules are the approved ones.
+    ``before`` is the registry as last approved. It says which pages and rules changed since, so there is no default:
+    ``approved_on_main`` reads it.
     """
     now = now or datetime.now(timezone.utc)
     _check_shapes(packet, decision)
@@ -293,11 +341,8 @@ def approved_registry(registry, jurisdiction, packet, decision, now=None, before
         spec['review_note'] = choice['note']
         if choice['decision'] == 'approve' and spec['normalization'] != observed['normalization']:
             raise ValueError(f'Normalizer changed after source review: {ident}')
-    if before is None and registry.get('approved_rules_content_sha256') != content_hash(registry):
-        raise ValueError('The rules changed since they were approved: give the registry as it was then (--before)')
-    before = registry if before is None else before
     if before.get('jurisdiction_id') != jurisdiction['id'] or before.get('approved_rules_content_sha256') != content_hash(before):
-        raise ValueError('--before is not an approved registry of this jurisdiction')
+        raise ValueError('The rules to compare with are not an approved registry of this jurisdiction')
     _check_meaning(registry, before, decision['sources'], reviewed.astimezone(ZoneInfo(registry['timezone'])).date())
     data['revision'] = decision['revision']
     data['reviewed_at'] = decision['reviewed_at']
@@ -413,8 +458,6 @@ def main():
     apply.add_argument('--jurisdiction', required=True)
     apply.add_argument('--packet', type=Path, required=True)
     apply.add_argument('--decision', type=Path, required=True)
-    apply.add_argument('--before', type=Path, required=True,
-                       help='the registry as last approved, from main: git show origin/main:dist/<its path>')
     fingerprint = commands.add_parser('fingerprint')
     fingerprint.add_argument('--jurisdiction', required=True)
     diff = commands.add_parser('diff', help='Compare saved review packets offline')
@@ -444,7 +487,7 @@ def _run(args):
             print(content_hash(registry))
         else:
             result = approved_registry(registry, jurisdiction, read_json(args.packet), read_json(args.decision),
-                                       before=read_json(args.before))
+                                       before=approved_on_main(path))
             atomic_json(path, result, indent=2)
             print(json.dumps({'revision': result['revision'], 'review_required': result['review_required']}))
 

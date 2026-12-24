@@ -3,6 +3,7 @@ from contextlib import redirect_stderr
 from datetime import datetime, timezone, timedelta
 import io
 import json
+import subprocess
 from pathlib import Path
 import tempfile
 from unittest import TestCase
@@ -58,6 +59,21 @@ class Inputs(TestCase):
         self.registry.parent.mkdir(parents=True)
         self.registry.write_bytes((REPO/'dist'/self.j['regulations_asset']).read_bytes())
         self.before = self.registry.read_bytes()
+        self.main_is(self.before)
+
+    def git(self, *argv, **kwargs):
+        return subprocess.run(['git', '-C', str(self.root), *argv], check=True, capture_output=True, text=True, **kwargs).stdout.strip()
+
+    def main_is(self, content):
+        """origin/main of a repository of its own holds ``content``; the working file stays as it is."""
+        kept = self.registry.read_bytes()
+        self.git('init', '-q')
+        self.registry.write_bytes(content)
+        self.git('add', '.')
+        self.git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false',
+                 'commit', '-q', '--allow-empty', '--no-verify', '-m', 'approved')
+        self.git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+        self.registry.write_bytes(kept)
 
     def main(self, *argv):
         files = lambda ident, root=None: JURISDICTION_FILES(ident, self.root)
@@ -71,9 +87,7 @@ class Inputs(TestCase):
         pp, dp = self.tmp/'packet.json', self.tmp/'decision.json'
         pp.write_text(json.dumps(self.packet if packet is None else packet))
         dp.write_text(json.dumps(self.decision if decision is None else decision))
-        (self.tmp/'before.json').write_bytes(self.before)
-        return self.main('apply', '--jurisdiction', self.j['id'], '--packet', str(pp), '--decision', str(dp),
-                         '--before', str(self.tmp/'before.json'))
+        return self.main('apply', '--jurisdiction', self.j['id'], '--packet', str(pp), '--decision', str(dp))
 
     def refused(self, result, message):
         code, err = result
@@ -144,8 +158,7 @@ class Inputs(TestCase):
         dp = self.tmp/'decision.json'; dp.write_text(json.dumps(self.decision))
         truncated = self.tmp/'truncated.json'; truncated.write_text(json.dumps(self.packet)[:40])
         for path, fragment in ((truncated, 'line 1 column'), (self.tmp/'missing.json', 'No such file')):
-            code, err = self.main('apply', '--jurisdiction', self.j['id'], '--packet', str(path), '--decision', str(dp),
-                                  '--before', str(self.registry))
+            code, err = self.main('apply', '--jurisdiction', self.j['id'], '--packet', str(path), '--decision', str(dp))
             self.assertEqual(code, 1)
             self.assertTrue(err.startswith('regulation review refused: ') and fragment in err, err)
             self.assertNotIn('Traceback', err)
@@ -160,9 +173,44 @@ class Inputs(TestCase):
         stale = json.loads(json.dumps(self.decision)); stale['reviewed_at'] = (NOW-timedelta(days=3)).isoformat()
         self.refused(self.apply(decision=stale), 'Review time must be recent and timezone-aware')
 
+    def test_the_last_approved_rules_are_read_from_main_and_a_doctored_file_changes_nothing(self):
+        """The page and a limit changed. Every file here is made to look as if both had been approved like that."""
+        ident = next(iter(self.r['species']))
+        doctored = json.loads(self.before)
+        doctored['species'][ident]['bag'] = '99 a day'
+        for spec in doctored['sources'].values():
+            spec['approved_content_sha256'] = 'a'*64
+        doctored['approved_rules_content_sha256'] = rules.content_hash(doctored)
+        content = json.dumps(doctored).encode()
+        self.registry.write_bytes(content)
+        for name in ('before.json', 'origin/main', self.registry.name + '.before'):
+            path = self.registry.parent/name
+            path.parent.mkdir(exist_ok=True); path.write_bytes(content)
+        self.git('add', '.'); self.git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false',
+                                       'commit', '-q', '--no-verify', '-m', 'doctored')
+        self.git('update-ref', 'refs/heads/origin/main', 'HEAD')  # a local branch with the name of the remote one
+        self.decision['rules_content_sha256'] = rules.content_hash(doctored)
+        code, err = self.apply()
+        self.assertEqual(code, 1)
+        self.assertIn('bag changed in the rules', err)
+        for choice in self.decision['sources'].values():  # and the page counts as changed
+            del choice['read_by']
+        self.assertIn('say who read it', self.apply()[1])
+        self.assertEqual(self.registry.read_bytes(), content)
+
+    def test_apply_stops_with_a_plain_sentence_when_main_cannot_be_read(self):
+        self.git('update-ref', '-d', 'refs/remotes/origin/main')
+        self.refused(self.apply(), 'Could not read the last approved rules from origin/main. Run "git fetch origin main" and try again.')
+        self.main_is(b'not json')
+        self.refused(self.apply(), 'The rules on origin/main are not readable, so there is nothing to compare with.')
+        with redirect_stderr(io.StringIO()) as said, self.assertRaises(SystemExit):
+            self.main('apply', '--jurisdiction', self.j['id'], '--packet', 'p', '--decision', 'd', '--before', 'mine.json')
+        self.assertIsNotNone(said)
+
     def test_valid_approval_writes_the_registry_exactly_as_before(self):
         expected = self.tmp/'expected.json'
-        atomic_json(expected, rr.approved_registry(json.loads(self.before), self.j, self.packet, self.decision, NOW), indent=2)
+        atomic_json(expected, rr.approved_registry(json.loads(self.before), self.j, self.packet, self.decision, NOW,
+                                                   before=json.loads(self.before)), indent=2)
         code, err = self.apply()
         self.assertEqual((code, err), (0, ''))
         self.assertEqual(self.registry.read_bytes(), expected.read_bytes())
