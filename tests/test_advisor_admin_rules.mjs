@@ -296,8 +296,28 @@ dbTest('rules-watch: a changed CDFW page puts the jurisdiction’s active rows i
   assert.deepEqual(await watchedChanges(env.DB), [CDFW], 'the season pages read the changed page here');
   await quiet(() => watchRuleSources(env, T0, {feeds: async () => { throw Error('down'); }}));
   assert.deepEqual(await watchedChanges(env.DB), [CDFW], 'an unread feed clears nothing');
-  await quiet(() => watchRuleSources(env, T0, {feeds: feedWith()}));
-  assert.deepEqual(await watchedChanges(env.DB), [], 'a clean read clears it');
+  // Readable feeds that cannot say (#4969 RETURN) keep the finding: every indeterminate status, an old reading, no section.
+  const read1 = async (edit) => {
+    const feeds = feedWith(), feed = await feeds('latest.json');
+    feed.regulations.checks['rules-central'] = {...feed.regulations.checks['rules-central'], status: 'unchanged', source_status: 'ok',
+      content_sha256: feed.regulations.sources['rules-central'].approved_content_sha256, data_retrieved_at: iso(T0)};
+    edit(feed);
+    await quiet(() => watchRuleSources(env, T0, {feeds: async () => feed}));
+    return watchedChanges(env.DB);
+  };
+  const check = change => feed => Object.assign(feed.regulations.checks['rules-central'], change);
+  for (const [why, edit] of [
+    ['unavailable', check({status: 'unavailable', source_status: 'error', url: null, content_sha256: null})],
+    ['identity-mismatch', check({status: 'identity-mismatch', url: 'https://wildlife.ca.gov/elsewhere'})],
+    ['unreviewed', check({status: 'unreviewed'})],
+    ['normalization-mismatch', check({status: 'normalization-mismatch'})],
+    ['not the approved copy', check({content_sha256: 'f'.repeat(64)})],
+    ['an old reading', check({data_retrieved_at: iso(T0 - 2 * DAY)})],
+    ['no checks', feed => { delete feed.regulations.checks; }],
+    ['no section', feed => { feed.regulations = null; }],
+    ['the page is not listed', feed => { delete feed.regulations.checks['rules-central']; }],
+  ]) assert.deepEqual(await read1(edit), [CDFW], why);
+  assert.deepEqual(await read1(() => {}), [], 'a fresh read of the approved copy clears it');
 
   // The admin re-confirms a row; the same finding the next day neither re-marks it nor opens a second review.
   const lingcod = lingcodId();

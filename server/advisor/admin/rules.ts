@@ -258,6 +258,28 @@ export function changedSources(regulations: unknown, jurisdiction: string): Chan
   return out.sort((a, b) => a.id.localeCompare(b.id));
 }
 
+/**
+ * What one feed positively read, by page, for the season pages' held findings. `clean`: today's copy was read and is the
+ * approved one. `doubtful`: the check could not say (unavailable, another page, unreviewed, an old reading). A source a
+ * region does not ask for ('out-of-scope') and a 'changed' one (changedSources) are neither.
+ */
+export function readPages(regulations: unknown, jurisdiction: string, now: number): {clean: string[]; doubtful: string[]} {
+  const regs = regulations as {jurisdiction_id?: unknown; checks?: Record<string, {status?: unknown; source_status?: unknown; url?: unknown; content_sha256?: unknown; data_retrieved_at?: unknown}>;
+    sources?: Record<string, {url?: unknown; approved_content_sha256?: unknown}>} | null;
+  const out = {clean: [] as string[], doubtful: [] as string[]};
+  if (!regs || typeof regs !== 'object' || !regs.checks || typeof regs.checks !== 'object') return out;
+  if (regs.jurisdiction_id !== undefined && regs.jurisdiction_id !== jurisdiction) return out;
+  for (const [id, check] of Object.entries(regs.checks)) {
+    const source = regs.sources?.[id], url = pageUrl(source?.url ?? check?.url, jurisdiction);
+    if (!url || check?.status === 'out-of-scope' || check?.status === 'changed') continue;
+    const age = now - Date.parse(String(check?.data_retrieved_at));
+    const same = check?.status === 'unchanged' && check.source_status === 'ok' && HEX64.test(String(check.content_sha256)) &&
+      check.content_sha256 === source?.approved_content_sha256 && age >= -3600000 && age <= 36 * 3600000;
+    (same ? out.clean : out.doubtful).push(url);
+  }
+  return out;
+}
+
 /** The review ref for a set of changed pages: "<jurisdiction>:<16 hex of their ids and fingerprints>". */
 export async function changeRef(jurisdiction: string, sources: ChangedSource[]): Promise<string> {
   return `${jurisdiction}:${(await sha256(sources.map(s => `${s.id}=${s.content_sha256 ?? ''}`).join('\n'))).slice(0, 16)}`;
@@ -289,13 +311,16 @@ export interface WatchResult {regions: number; unread: number; changed: number; 
 export async function watchRuleSources(env: Env, now: number, deps: {feeds?: (url: string) => Promise<unknown>} = {}): Promise<WatchResult> {
   const db = env.DB!, read = feedReader(deps), at = iso(now);
   const found = new Map<string, {regions: string[]; checked_at: string | null; sources: Map<string, ChangedSource>}>();
-  const regions = activeRegions();
+  const regions = activeRegions(), clean = new Set<string>(), doubtful = new Set<string>();
   let unread = 0;
   for (const region of regions) {
     const jurisdiction = region.jurisdiction_id;
     if (!jurisdiction || !JURISDICTIONS.has(jurisdiction)) continue;
     const feed = await dailyFeed(region, read);
     if (!feed) { unread++; continue; }
+    const pages = readPages(feed.regulations, jurisdiction, now);
+    for (const url of pages.clean) clean.add(url);
+    for (const url of pages.doubtful) doubtful.add(url);
     const changed = changedSources(feed.regulations, jurisdiction);
     if (!changed.length) continue;
     const entry = found.get(jurisdiction) ?? {regions: [] as string[], checked_at: null as string | null, sources: new Map<string, ChangedSource>()};
@@ -322,15 +347,16 @@ export async function watchRuleSources(env: Env, now: number, deps: {feeds?: (ur
     if (r.meta.changes) { opened++; advisorLog('info', 'advisor_rule_source_changed', {jurisdiction, pages: sources.length, rows: change.rows_marked}); }
   }
   const result: WatchResult = {regions: regions.length, unread, changed: found.size, opened, rows_marked: marked};
-  // The pages that differ from their approved copies now, for the season pages (pages/season-status.ts). A feed that
-  // could not be read proves nothing, so its earlier findings stay until a run reads them all.
+  // The pages found changed, for the season pages (pages/season-status.ts). An earlier finding is dropped only when this
+  // run read every feed and every check of that page says it is the approved copy.
   const moved = [...found.values()].flatMap(entry => [...entry.sources.values()].flatMap(s => s.url ?? []));
-  const changed_urls = [...new Set([...moved, ...unread ? await watchedChanges(db) : []])].sort();
+  const held = (await watchedChanges(db)).filter(url => unread || doubtful.has(url) || !clean.has(url));
+  const changed_urls = [...new Set([...moved, ...held])].sort();
   await putState(db, LAST_WATCH_KEY, {checked_at: at, ...result, changed_urls}, at);
   return result;
 }
 
-/** The official pages the last rules watch found changed; [] before the first run. */
+/** The official pages the rules watch found changed and has not since read unchanged; [] before the first run. */
 export async function watchedChanges(db: D1Database): Promise<string[]> {
   const raw = (await db.prepare('SELECT value FROM job_state WHERE key=?').bind(LAST_WATCH_KEY).first<{value: string}>())?.value;
   try {
