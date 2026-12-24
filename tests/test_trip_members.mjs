@@ -805,6 +805,12 @@ test('the manual job tells who has stopped a watch, also when no trip of his is 
     s.sql.exec("DELETE FROM trip_message; UPDATE alert_events SET status='pending'"); s.pushStatus = 400; s.answer = {email: () => ({status: 'failed'})}; await job(s);
     for (const [i, owner] of owners.entries()) assert.equal(stops(s, owner).length, i % 7 ? 1 : 5, owner);
   });
+  await t.test('without email a page is as long as it was before there was any', async t => {
+    const owners = ['ann', 'bea', 'pat'], s = world(t, pacific(THU, 12), Object.fromEntries(owners.map(o => [o, {}]))); plugs.email = null; s.pushStatus = 400;
+    for (const owner of owners) { s.phone(owner); for (let n = 5; n--;) s.sql.prepare("INSERT INTO alert_events(id,trip_id,owner,kind,message,created_at) VALUES(?,?,?,'stopped','We have stopped.',?)").run(owner + n, owner + '-trip-' + n, owner, new Date(s.now).toISOString()); }
+    // Two people with five each, then the third: also when nothing is due for them again yet, and looking costs little.
+    assert.equal((await job(s)).length, 3); const again = await job(s); t.diagnostic('calls by page: ' + again.map(p => p.calls)); assert.equal(again.length, 3);
+  });
   await t.test('one whose member question fails does not keep the others from theirs, and the job says so', async t => {
     const s = world(t, pacific(THU, 12), {ann: {}, pat: {}}); for (const owner of ['ann', 'pat']) { s.member(owner); await remove(s, owner); } const {memberOf} = plugs; plugs.memberOf = async (env, owner, now) => { if (owner === 'ann') throw Error('no row for ' + NUMBER); return memberOf(env, owner, now); };
     const pages = await job(s); assert.equal(stops(s, 'pat').length, 1); assert.equal(pages.reduce((n, p) => n + p.held, 0), 1); assert.ok(!s.logs.join().includes(NUMBER)); assert.equal(s.said('ann')[0].status, 'pending');

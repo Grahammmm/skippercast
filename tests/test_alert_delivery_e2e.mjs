@@ -207,7 +207,7 @@ test('a saved-trip alert is produced, pushed, shown and listed in the app, end t
     assert.match(event2.message, /Wind 20\.0 kt; gust 22\.0 kt/, event2.message);
     assert.doesNotMatch(event2.message, /within limits/i, 'a change over the limit never reads as within limits');
 
-    // The same run's token pages through again (scripts/check_saved_trips.py reuses one token for 25 pages):
+    // The same run's token pages through again (scripts/check_saved_trips.py reuses one token for 25 pages or five minutes):
     // the event ids are stable, so nothing is produced or sent twice.
     const again = await check('e2e-run-3');
     assert.equal(again.changes, 0);

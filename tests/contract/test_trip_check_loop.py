@@ -460,23 +460,44 @@ class PagesTest(unittest.TestCase):
             check_saved_trips.main()
         self.assertEqual(sent, [{}, {'cursor': 'pat'}, {'cursor': 'stopped:0'}])
 
-    def test_many_short_pages_are_all_read_with_a_new_token_in_time(self):
-        # With email on a page can hold a single trip.
-        tokens, asked = [], []
+    def pages(self, cursors, seconds=0):
+        """What the fallback asks for, and with which token, when the pages answer with these cursors and take so long."""
+        tokens, asked, clock = [], [], [1000.0]
 
         def answer(request, timeout):
             if request.data is None:
                 tokens.append(f'made-up-{len(tokens)}')
                 return io.BytesIO(json.dumps({'value': tokens[-1]}).encode())
             asked.append((json.loads(request.data).get('cursor'), request.get_header('Authorization')))
-            page = {'checked': 1, 'changes': 0, 'delivered': 0, 'held': 0, 'in_app': 0, 'next_cursor': str(len(asked)) if len(asked) < 230 else None}
+            clock[0] += seconds
+            page = {'checked': 1, 'changes': 0, 'delivered': 0, 'held': 0, 'in_app': 0, 'next_cursor': cursors(len(asked))}
             return io.BytesIO(json.dumps(page).encode())
 
-        with tempfile.TemporaryDirectory() as folder, mock.patch.object(check_saved_trips, 'urlopen', answer), mock.patch.dict(os.environ, {
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(check_saved_trips, 'urlopen', answer), \
+                mock.patch.object(check_saved_trips.time, 'monotonic', lambda: clock[0]), mock.patch.dict(os.environ, {
                 'ACTIONS_ID_TOKEN_REQUEST_URL': 'https://example.test/?a=1', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN': 'made-up', 'GITHUB_STEP_SUMMARY': os.path.join(folder, 'summary')}):
-            check_saved_trips.main()
-        self.assertEqual([cursor for cursor, _ in asked], [None, *map(str, range(1, 230))])
-        self.assertEqual([token for _, token in asked], [f'Bearer made-up-{n // 25}' for n in range(230)])
+            try:
+                check_saved_trips.main()
+            except RuntimeError as error:
+                return asked, str(error)
+        return asked, None
+
+    def test_all_pages_are_read_however_many_with_a_new_token_in_time(self):
+        # With email on a page can hold a single trip.
+        asked, error = self.pages(lambda n: str(n) if n < 6030 else None)
+        self.assertIsNone(error)
+        self.assertEqual([cursor for cursor, _ in asked], [None, *map(str, range(1, 6030))])
+        self.assertEqual([token for _, token in asked], [f'Bearer made-up-{n // 25}' for n in range(6030)])
+
+    def test_slow_pages_get_a_new_token_before_the_old_one_ends(self):
+        asked, error = self.pages(lambda n: str(n) if n < 40 else None, seconds=55)
+        self.assertIsNone(error)
+        self.assertEqual([token for _, token in asked], [f'Bearer made-up-{n // 6}' for n in range(40)])
+
+    def test_pages_that_stay_in_one_place_end(self):
+        asked, error = self.pages(lambda n: 'stopped:7')
+        self.assertIn('no longer moves on', error)
+        self.assertLess(len(asked), 110)
 
 
 if __name__ == '__main__':

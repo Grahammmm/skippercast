@@ -531,18 +531,19 @@ function tally(trips:TripRow[],results:{outcome:TripOutcome;created:boolean}[]):
 const UNTOLD="kind='stopped' AND status='pending' AND created_at>=?";
 const untoldSince=(now:number)=>new Date(now-86400000).toISOString();
 /** Who has some, 25 at a time in the order of `first`, his oldest one; `after`: the last `first` that is done. */
-const untoldOwners=async(env:Env,after:number,now:number)=>scheduled(env,now)?(await db(env).prepare(`SELECT owner,MIN(rowid) AS first FROM alert_events WHERE ${UNTOLD} GROUP BY owner HAVING MIN(rowid)>? ORDER BY first LIMIT 25`)
-  .bind(untoldSince(now),after).all<{owner:string;first:number}>()).results:[];
+const untoldOwners=async(env:Env,after:number,now:number)=>scheduled(env,now)?(await db(env).prepare(`SELECT owner,COUNT(*) AS n,MIN(rowid) AS first FROM alert_events WHERE ${UNTOLD} GROUP BY owner HAVING MIN(rowid)>? ORDER BY first LIMIT 25`)
+  .bind(untoldSince(now),after).all<{owner:string;n:number;first:number}>()).results:[];
 /** What a page of the manual job may ask of the database: the rest is for the request itself and prune. */
 const PAGE_QUERIES=RUN_QUERIES-5;
 const STOPPED='stopped:';
 /** The pages after those of the trips: members are told of a watch they stopped, also when no trip of theirs is left. Someone it fails for counts as held, and the others get theirs. */
 async function checkStopped(env:Env,after:number,now:number):Promise<CheckResult>{
-  const run=counted(env,PAGE_QUERIES),owners=await untoldOwners(run.env,after,now),feeds:FeedCache=new Map();let held=0,last=after,next=owners.length===25;
-  for(const {owner,first} of owners){
+  const run=counted(env,PAGE_QUERIES),owners=await untoldOwners(run.env,after,now),feeds:FeedCache=new Map(),mail=!!emailOf(env);let queries=1,held=0,last=after,next=owners.length===25;
+  for(const {owner,n,first} of owners){
+    // Without email the page is as long as it was: who he is and his rows; then for each, five at most, the link, the row and the answers.
     // What doesn't fit goes on with him on the next page: the ones he has been told of are no longer among his, and the ones that were tried come last.
-    let cut=!run.owner();
-    if(!cut)try{await (await memberWatch(run.env,owner,[],now,feeds))?.stopped(()=>{const fits=run.notice();cut||=!fits;return fits;});}catch{held++;console.error(JSON.stringify({event:'trip_stopped_failed'}));}
+    let cut=mail?!run.owner():(queries+=2+3*Math.min(n,5))>PAGE_QUERIES&&last!==after;
+    if(!cut)try{await (await memberWatch(run.env,owner,[],now,feeds))?.stopped(mail?()=>{const fits=run.notice();cut||=!fits;return fits;}:undefined);}catch{held++;console.error(JSON.stringify({event:'trip_stopped_failed'}));}
     if(cut){next=true;break;}
     last=first;
   }
