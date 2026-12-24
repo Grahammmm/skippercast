@@ -118,11 +118,18 @@ export async function addressStopped(env:Env,address:string):Promise<boolean>{
 /**
  * The person who is signed in wants our emails at the address of this account again, after one came back. That it is his was shown by the link he once used, and who he is by his session: no
  * email is needed for either. Postmark decides. `kept`: a complaint, or something new stopped it meanwhile. `unclear`: ask again later. Null: there is no address, or email is off.
+ * The address may leave the account while we ask (he deletes it, or adds another). So it is looked up again right before the call, and a stop lifted for somebody who no longer has it is put back.
  */
 export async function writeAgain(env:Env,account:string,now:number):Promise<'lifted'|'kept'|'unclear'|null>{
   const set=settings(env),email=set&&await accountEmail(env,account);if(!set||!email)return null;
-  if(!await addressStopped(env,email))return 'lifted';
-  try{return await liftStop(mailer(env,set),email,now);}catch{console.error('An address could not be freed');return 'unclear';}
+  const mail=mailer(env,set),hash=await hashAddress(mail,email),was=await db(env).prepare(`SELECT reason FROM email_stop s WHERE s.address_hash=? AND s.scope='all' AND ${STOPS}`).bind(hash).first<string>('reason');
+  if(await accountEmail(env,account)!==email)return null;
+  if(was===null)return 'lifted';
+  try{
+    const result=await liftStop(mail,email,now);
+    const back=await db(env).prepare("UPDATE email_stop SET reason=?,news=news+1 WHERE address_hash=? AND scope='all' AND reason='lifted' AND NOT EXISTS (SELECT 1 FROM account_email WHERE user_id=? AND email=?)").bind(was,hash,account,email).run();
+    return back.meta.changes?null:result;
+  }catch{console.error('An address could not be freed');return 'unclear';}
 }
 
 const DAY_MS=86400000,FOUND_AT_ONCE=20;

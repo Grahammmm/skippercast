@@ -133,8 +133,8 @@ for (const [lang, words, not] of [['en', "Our emails don't reach pat@example.com
 });
 
 for (const [lang, label, kept, unclear, many, done, line] of [
-  ['en', 'Write to this address again', 'Enter another address below.', 'Nothing has changed.', 'three times today', 'Done. We write to pat@example.com again.', 'You can sign in with pat@example.com.'],
-  ['es', 'Volver a escribir a esta dirección', 'Escribe otra dirección abajo.', 'No cambió nada.', 'tres veces hoy', 'Listo. Nuestros correos llegan otra vez a pat@example.com.', 'Puedes iniciar sesión con pat@example.com.'],
+  ['en', 'Write to this address again', 'Enter another address below.', 'Nothing has changed.', 'Wait 24 hours', 'Done. We\'ll write to pat@example.com again.', 'You can sign in with pat@example.com.'],
+  ['es', 'Volver a escribir a esta dirección', 'Escribe otra dirección abajo.', 'No cambió nada.', 'Espera 24 horas', 'Listo. Volveremos a escribir a pat@example.com.', 'Puedes iniciar sesión con pat@example.com.'],
 ] as const) test(`the owner of a stopped address turns our emails on again (${lang})`, async ({page, pageErrors, v2}) => {
   await stub(page, {signedIn: true, email: 'pat@example.com', stopped: true});
   const answers: [number, object][] = [[200, {result: 'kept'}], [200, {result: 'unclear'}], [503, {error: 'made up'}], [429, {error: 'made up'}], [200, {result: 'lifted'}]]; let asked = 0;

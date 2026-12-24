@@ -168,7 +168,9 @@ test('more emails without an answer, and more bounces, than one run has queries 
   }
   const left = () => s.rows('email').filter(r => r.state === 'sending' || r.problem && !r.reported_at).length + 25 - s.rows('email_bounce').length;
   let runs = 0; for (let was = left(); left(); runs++, was = left()) { assert.ok(runs < 30); await s.tick(s.now + 15 * MINUTE); assert.ok(left() < was || runs < 5, 'each run gets further'); }
-  assert.ok(cron() <= D1_QUERIES, String(cron())); t.diagnostic(`${runs} runs, ${cron()} queries at most, ${quiet} with nothing to do`);
+  // Four a step (MOST in server/email.ts), and for each at most 2 calls to find out, 2 to write a bounce down and 3 to tell its message. Which ones are told is chance, so most runs of this test see less.
+  // Two more are possible for trip emails that had arrived after all (tellTaken).
+  assert.ok(cron() <= quiet + 4 * (2 + 2 + 3) && quiet + 4 * 7 + 2 <= D1_QUERIES, String(cron())); t.diagnostic(`${runs} runs, ${cron()} queries at most, ${quiet} with nothing to do`);
   assert.ok(s.rows().filter(r => r.id.startsWith('gone-')).every(r => r.email === 'failed')); assert.equal(s.rows('email_stop').length, 13);
 });
 
@@ -262,7 +264,15 @@ test('an address that came back can be written to again, if its owner asks and P
     const s = await stopped(t), before = s.dump(); s.onFetch = async () => { throw Error(PAT); }; assert.deepEqual((await again(s)).data, {result: 'unclear'}); s.onFetch = null; assert.deepEqual(s.rows('email_stop'), JSON.parse(before).find(([name]) => name === 'email_stop')[1]); assert.equal((await state(s)).stopped, true);
   });
   await t.test('nothing stops it: nobody is asked', async t => { const s = await stopped(t); await again(s); const {calls} = s; assert.deepEqual((await again(s)).data, {result: 'lifted'}); assert.equal(s.calls, calls); });
-  await t.test('three times a day', async t => { const s = await stopped(t, 'SpamComplaint'); for (const status of [200, 200, 200, 429]) assert.equal((await again(s)).status, status); s.set(s.now + 25 * HOUR); assert.equal((await again(s)).status, 200); });
+  await t.test('three times a day', async t => { const s = await stopped(t, 'SpamComplaint'); for (const status of [200, 200, 200, 429]) assert.equal((await again(s)).status, status); s.set(s.now + 24 * HOUR); assert.equal((await again(s)).status, 200); });
+  for (const [what, leave] of [['another address', "UPDATE account_email SET email='new@example.com'"], ['another account', "UPDATE account_email SET user_id='somebody else'"], ['deleted', 'DELETE FROM account_email']]) for (const when of ['before the call', 'during the call']) await t.test(`the address leaves his account ${when} (${what}): its stop stays, whoever has it now`, async t => {
+    const s = await stopped(t), {DB} = s.env, {calls} = s, foreign = s.sql.prepare('PRAGMA foreign_keys').get().foreign_keys; let done = false; const go = () => { if (done) return; done = true; s.sql.exec(`PRAGMA foreign_keys=OFF; ${leave}; PRAGMA foreign_keys=${foreign}`); };
+    if (when === 'during the call') s.onFetch = async () => { go(); };
+    else s.env.DB = {...DB, prepare: q => { if (q.startsWith('SELECT reason FROM email_stop')) go(); return DB.prepare(q); }};
+    assert.equal((await again(s)).status, 404, `${what}, ${when}`); assert.ok(done); s.env.DB = DB; s.onFetch = null;
+    assert.deepEqual(s.rows('email_stop').map(r => r.reason), ['HardBounce'], `${what}, ${when}`); if (when === 'before the call') assert.equal(s.calls, calls);
+    await link(s); assert.equal(s.postmark.sent.length, 1, 'and nothing is sent there');
+  });
   await t.test('only for himself, from our own site, and only where email is on', async t => {
     const s = await stopped(t), {calls} = s; assert.equal((await s.send('/api/email-link/again', {method: 'POST', body: {}, headers: {Origin: 'https://example.com', 'Sec-Fetch-Site': 'cross-site'}})).status, 400);
     s.sql.exec('DELETE FROM sessions'); assert.equal((await again(s)).status, 401); assert.equal(s.calls, calls); assert.equal(s.rows('email_stop').length, 1);

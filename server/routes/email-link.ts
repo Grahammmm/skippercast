@@ -45,7 +45,7 @@ emailLink.post('/api/email-link',async c=>{
   return json({sent:true},202);
 });
 
-/** Times a day that an account may ask for its address to be written to again: each email that comes back counts against all our others. */
+/** Times a day (UTC; the panel says to wait 24 hours, which is always enough) that an account may ask for its address to be written to again: each email that comes back counts against all our others. */
 const AGAIN_LIMIT=3;
 emailLink.post('/api/email-link/again',async c=>{
   if(!sender(c))return json({error:'Email sign-in is not available yet',available:false},404);
