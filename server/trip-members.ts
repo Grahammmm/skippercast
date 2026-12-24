@@ -76,6 +76,8 @@ export const membership=async(env:Env,owner:string,now:number):Promise<TripMembe
 export async function memberWatch(env:Env,owner:string,trips:TripRow[],now:number,feeds:FeedCache):Promise<Watch|null>{
   const person=await personOf(env,owner,now),member=await memberFrom(env,owner,person,now);if(!member)return null;
   const covered=(trip:TripRow):Covered=>({cover:coverOf(person,trip),begins:()=>begin(env,person,trip,now)});
+  // What a sender has learnt since the last check goes into his messages first, or one that arrived would be sent again. If that fails he is checked all the same: twice is better than never.
+  await emailOf(env)?.settle?.(env,owner).catch(()=>console.error(JSON.stringify({event:'trip_message_settle_failed'})));
   // This month's rows of all his trips, for the caps, and every row of the trips at hand. What a message was built from is read for those only.
   const month=Date.parse(dateInZone(now,PACIFIC).slice(0,7)+'-01T00:00:00Z'),ids=JSON.stringify(trips.map(t=>t.id)),recent=new Date(now-DAY_MS).toISOString();
   const [rows,ended,phones]=await db(env).batch<unknown>([

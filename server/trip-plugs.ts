@@ -16,7 +16,8 @@ export interface TripMember {
 export type Answer={status:'accepted'|'open';id:string}|{status:'failed'};
 /** The sender finds the number or the address of `owner` itself: neither passes through here. `ref` is ours, new for each try, for a receipt that comes before the answer. */
 export interface Outgoing {owner:string;ref:string;subject:string;body:string}
-export interface Sender {send(env:Env,message:Outgoing):Promise<Answer>; /** False: this deployment has it switched off. Without it, it is on. */ on?(env:Env):boolean}
+export interface Sender {send(env:Env,message:Outgoing):Promise<Answer>; /** False: this deployment has it switched off. Without it, it is on. */ on?(env:Env):boolean;
+  /** Writes into the owner's messages what this sender has learnt of them since. Asked right before it is decided whether one is tried again. */ settle?(env:Env,owner:string):Promise<void>}
 export interface Plugs {
   /** Null: there are no members. If it throws, the owner's check fails and is tried again. */ memberOf:((env:Env,owner:string,now:number)=>Promise<TripMember|null>)|null;
   /** K-13: the ways someone who doesn't pay has switched on. Null: push, and email if he has an address. */ waysOf:((env:Env,owner:string,now:number)=>Promise<Pick<TripMember,'channels'|'anyHour'>>)|null;

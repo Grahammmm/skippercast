@@ -74,7 +74,18 @@ plugs.email={on:env=>settings(env)!==null,async send(env,{owner,ref,subject,body
   const posted=await post(env,set,tripKey(ref),async()=>{to=await accountEmail(env,owner);return to===null?null:{kind:'trip',about:ref,to,subject,text:body};},async()=>await accountEmail(env,owner)===to);
   // Without an id say() keeps none.
   return posted.state==='taken'?{status:'accepted',id:posted.id}:posted.state==='failed'?{status:'failed'}:{status:'open',id:''};
+},async settle(env,owner){
+  await tellTaken(env,(await db(env).prepare(`SELECT id FROM trip_message WHERE owner=? AND ${UNANSWERED}`).bind(owner).all<{id:string}>()).results);
 }};
+/** SQL: nobody has written yet what became of this message's email. */
+const UNANSWERED="email='open' AND email_id IS NULL";
+/** Tells those of these messages whose email Postmark has taken. Each one that is found is settled by it, so none is in the way of another. */
+async function tellTaken(env:Env,open:{id:string}[],limit=-1,now=Date.now()):Promise<void>{
+  if(!open.length)return;
+  const {results}=await db(env).prepare("SELECT about AS ref,id AS own,message_id AS id FROM email WHERE id IN (SELECT value FROM json_each(?)) AND state='sent' AND (problem IS NULL OR problem='unknown') ORDER BY sent_at LIMIT ?")
+    .bind(JSON.stringify(await Promise.all(open.map(({id})=>idOf(tripKey(id))))),limit).all<{ref:string;own:string;id:string}>();
+  for(const {ref,own,id} of results)await tripReceipt(env,{channel:'email',id:receiptId(own,id),ref},'accepted',now);
+}
 
 /** An email that didn't arrive. A trip message then counts as failed, and the schedule takes the other ways. Whoever asked for a link asks again. */
 async function undelivered(env:Env,{id,kind,about,problem}:Undelivered):Promise<void>{
@@ -103,12 +114,8 @@ const DAY_MS=86400000,FOUND_AT_ONCE=20;
 export async function emailTimer(env:Env,now:number):Promise<void>{
   const set=settings(env);if(!set)return;
   await everyMinute(mailer(env,set),now);
-  // Postmark had it after all. The message is told so, or the schedule would send it again after half an hour. That goes for every message that can still be tried again, however long ago
-  // we heard of it: of a trip that can still be checked (DUE in trips.ts goes back two days), and "we've stopped watching", whose trip may be gone. Each row that is found is settled by this, so none is in the way of another.
-  const open=(await db(env).prepare("SELECT id FROM trip_message WHERE trip_id IN (SELECT id FROM trips WHERE enabled IN (0,1) AND date>=? UNION SELECT trip_id FROM alert_events WHERE kind='stopped' AND status='pending') AND email='open' AND email_id IS NULL")
-    .bind(new Date(now-2*DAY_MS).toISOString().slice(0,10)).all<{id:string}>()).results;
-  if(!open.length)return;
-  const {results}=await db(env).prepare("SELECT about AS ref,id AS own,message_id AS id FROM email WHERE id IN (SELECT value FROM json_each(?)) AND state='sent' AND (problem IS NULL OR problem='unknown') ORDER BY sent_at LIMIT ?")
-    .bind(JSON.stringify(await Promise.all(open.map(({id})=>idOf(tripKey(id))))),FOUND_AT_ONCE).all<{ref:string;own:string;id:string}>();
-  for(const {ref,own,id} of results)await tripReceipt(env,{channel:'email',id:receiptId(own,id),ref},'accepted',now);
+  // Postmark had it after all: the message is told so, however long ago we heard of it. Before a message is tried again its owner's are settled anyway (settle, above); this is for the
+  // ones whose owner isn't looked at now: of a trip that can still be checked (DUE in trips.ts goes back two days), and "we've stopped watching", whose trip may be gone.
+  await tellTaken(env,(await db(env).prepare(`SELECT id FROM trip_message WHERE trip_id IN (SELECT id FROM trips WHERE enabled IN (0,1) AND date>=? UNION SELECT trip_id FROM alert_events WHERE kind='stopped' AND status='pending') AND ${UNANSWERED}`)
+    .bind(new Date(now-2*DAY_MS).toISOString().slice(0,10)).all<{id:string}>()).results,FOUND_AT_ONCE,now);
 }

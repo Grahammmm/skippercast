@@ -259,14 +259,21 @@ test('Postmark says nothing, or says it late', async t => {
       copy.run(...Object.values({...row, id: 'made-up-' + i, key: 'made-up-' + i}));
       s.sql.prepare("INSERT INTO email(id,kind,bulk,about,address_hash,state,attempts,tried_at,due_at,sent_at,message_id) VALUES(?,'trip',0,?,'made up','sent',1,?,?,?,?)").run(await idOf('trip:made-up-' + i), 'made-up-' + i, before, before, before, String(10000000 + i));
     }
-    // Twenty in a run, and the next run has the rest: none stays open, whatever its id looks like.
-    await s.tick(pacific(THU, 12, 15)); assert.equal(s.rows().filter(r => r.email === 'open').length, 1); await s.tick(pacific(THU, 12, 30));
+    // The timer takes twenty in a run, and his check takes all of his: none stays open, whatever its id looks like.
+    await s.tick(pacific(THU, 12, 15));
     assert.equal(s.rows().find(r => r.id === row.id).email, 'accepted'); assert.equal(s.rows().filter(r => r.email === 'open').length, 0);
   });
   await t.test('Postmark\'s yes was stored, the Worker stopped before the message had it, and the timer failed for three days', async t => {
     const s = await world(t); s.member(); await s.tick(); const [row] = s.rows(); assert.equal(row.email, 'accepted');
     s.sql.prepare("UPDATE trip_message SET email='open',email_id=NULL WHERE id=?").run(row.id); s.sql.exec('UPDATE trips SET enabled=0');
     await s.tick(pacific(THU, 12, 15) + 72 * HOUR); assert.equal(s.rows().find(r => r.id === row.id).email, 'accepted'); assert.equal(s.postmark.sent.length, 1);
+  });
+  await t.test('the trip is checked before the timer runs, or the timer had no room for it: no second email', async t => {
+    const s = await world(t); s.member(); await s.tick(); const [row] = s.rows(), open = () => s.sql.prepare("UPDATE trip_message SET email='open',email_id=NULL,sending=NULL WHERE id=?").run(row.id);
+    open(); s.set(s.now + 31 * MINUTE); await checkOwnerTrips(s.env, 'pat', s.now); assert.equal(s.postmark.sent.length, 1); assert.deepEqual(s.states(), ['first accepted']);
+    // Our database fails just there: his trip is checked all the same.
+    open(); const {DB} = s.env; s.env.DB = {...DB, prepare: q => { if (/^SELECT about AS ref/.test(q)) throw Error(PAT); return DB.prepare(q); }}; s.set(s.now + 31 * MINUTE);
+    await checkOwnerTrips(s.env, 'pat', s.now); s.env.DB = DB; assert.equal(s.postmark.sent.length, 2); assert.ok(s.logs.some(line => /trip_message_settle_failed/.test(line)));
   });
   await t.test('the same for "stopped watching", when the trip itself is gone', async t => {
     const s = await world(t); s.member(); await s.tick(); await stopWatching(s.env, s.sql.prepare('SELECT * FROM trips').get(), s.now);
