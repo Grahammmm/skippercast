@@ -22,6 +22,7 @@ import {PROTECTED, speciesCues, speciesName, canonicalSpecies} from '../vision/s
 import type {ProtectedSpecies} from '../vision/species.ts';
 import {boatSeasonGap, gearBan, gearBansAt, closedOn, closedWindow, expired, lapsedWith, lookupGateRules, sharedClosure} from './rules.ts';
 import type {Rule} from './rules.ts';
+import {photoNotes} from './dated-rules.ts';
 import {inSeason, isDate, isSubRule} from '../score/legal.ts';
 import {localDate, pacificMinute} from './time.ts';
 import {t} from '../strings.ts';
@@ -276,7 +277,8 @@ async function rulesFor(deps: AnswerDeps, key: string | null): Promise<RuleSumma
   const row = pickRule(rules, [today]);
   if (!row) return null;
   const shared = sharedClosure(rules, row, [today]);
-  const gear = gearBansAt(rules, pacificMinute(deps.now)).map(r => ({label: r.species_label, ...sourceOf(r)}));
+  const gear = [...gearBansAt(rules, pacificMinute(deps.now)).map(r => ({label: r.species_label, ...sourceOf(r)})),
+    ...photoNotes(deps.region, today, key, deps.language)];
   // A size limit on one kind of the fish (redtail surfperch, 10.5 in.) stays beside the family's bag: the photo may be that kind.
   const kind = row.size_min_in === null ? rules.find(r => r.applies_as === 'species' && row.applies_as === 'species' && r.bag_limit === null && r.size_min_in !== null) : undefined;
   return {...summary(row, shared, boatSeasonGap(rules, row)), size_min_in: row.size_min_in ?? kind?.size_min_in ?? null, ...(gear.length ? {gear} : {}),
