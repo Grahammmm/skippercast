@@ -1,7 +1,7 @@
 // What stands in the Thursday weekend letter (K-19, PRODUCT 16): what is officially posted for a port's water, then the forecast from Friday evening to Sunday.
 // It judges nothing. The words are web/weekend-copy.ts and, for the entrance, the trip page's.
 import ports from '../catalog/home-ports.json' with {type:'json'};
-import {assessTrip,feedTimeOk,localHour} from './alert-policy.ts';
+import {assessTrip,localHour} from './alert-policy.ts';
 import type {SeenHour} from './alert-policy.ts';
 import {html,raw} from './advisor/pages/render.ts';
 import type {Html} from './advisor/pages/render.ts';
@@ -37,7 +37,6 @@ const rangeOf=(values:(number|null)[]):Range|null=>{const read=values.filter(v=>
 /** The hours are read by assessTrip, the trip checks' own reader: which feed is too old, which model run, and the higher of two are decided there. Null: too old or missing, for any part of the weekend. */
 export async function readNumbers({region,point}:Port,week:string,now:number):Promise<Numbers|null>{
   const intel=await readFeed(region.intelligence_feed).catch(()=>null) as ExternalJSON,parts:Part[]=[];
-  if(!feedTimeOk(intel,now))return null;
   for(const [after,name,from,to] of PARTS){
     const day=dayAfter(week,after),hours:SeenHour[]=[];
     assessTrip({region:region.id,point:point.id,species:'reef',date:day,start_hour:from,end_hour:to,wind_limit:null,gust_limit:null,sea_limit:null,travel_mode:'shore'} as unknown as TripRow,region,intel,null,[],now,null,null,hours);

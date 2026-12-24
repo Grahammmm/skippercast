@@ -7,7 +7,7 @@ import {exportAccount, deleteAccountStatements, clearCookie} from '../auth.ts';
 import {emailSender} from '../email.ts';
 import {exportEmail, forgetEmail} from '../email-sign-in.ts';
 import {exportNews, forgetNews} from '../port-news.ts';
-import {exportWeekend, forgetWeekend} from '../weekend.ts';
+import {WEEKEND_EXPORT, forgetWeekend} from '../weekend.ts';
 import {closeTerms} from '../terms.ts';
 import {json, db} from '../http.ts';
 import {signInPath} from '../middleware/context.ts';
@@ -41,13 +41,12 @@ export const privacy = new Hono<AppEnv>();
 privacy.get('/api/privacy', async c => {
   const owner = c.var.owner, d = db(c.env);
   const devices = (await d.prepare('SELECT endpoint, created_at FROM subscriptions WHERE owner=? ORDER BY created_at DESC').bind(owner).all<{endpoint: unknown; created_at: unknown}>()).results.map(deviceRow);
-  const [terms, agreed, sent] = await d.batch([d.prepare('SELECT version,words,language,accepted_at FROM terms_acceptance WHERE account=? ORDER BY accepted_at').bind(owner), ...exportWeekend(d, owner)]);
-  const news = await exportNews(d, owner), free = await d.prepare('SELECT trip_id,began_at,given FROM free_trip WHERE owner=?').bind(owner).first(), answers = (await d.prepare('SELECT trip_id,why,at FROM offer_answer WHERE owner=? ORDER BY at').bind(owner).all()).results;
-  return json({account: {...await exportAccount(d, owner), ...await exportEmail(d, owner), terms: terms!.results}, trips: (await d.prepare('SELECT * FROM trips WHERE owner=?').bind(owner).all()).results, feedback: (await d.prepare('SELECT * FROM comfort_feedback WHERE owner=?').bind(owner).all()).results, events: (await d.prepare('SELECT message,created_at,status FROM alert_events WHERE owner=?').bind(owner).all()).results, devices,
+  const news = await exportNews(d, owner), {weekend, ...first} = (await d.prepare(`SELECT ${WEEKEND_EXPORT} AS weekend,f.trip_id,f.began_at,f.given FROM (SELECT ? AS owner) o LEFT JOIN free_trip f ON f.owner=o.owner`).bind(owner).first<{weekend: string; trip_id: string | null}>())!, free = first.trip_id === null ? null : first, answers = (await d.prepare('SELECT trip_id,why,at FROM offer_answer WHERE owner=? ORDER BY at').bind(owner).all()).results;
+  return json({account: {...await exportAccount(d, owner), ...await exportEmail(d, owner), terms: (await d.prepare('SELECT version,words,language,accepted_at FROM terms_acceptance WHERE account=? ORDER BY accepted_at').bind(owner).all()).results}, trips: (await d.prepare('SELECT * FROM trips WHERE owner=?').bind(owner).all()).results, feedback: (await d.prepare('SELECT * FROM comfort_feedback WHERE owner=?').bind(owner).all()).results, events: (await d.prepare('SELECT message,created_at,status FROM alert_events WHERE owner=?').bind(owner).all()).results, devices,
     // K-11: the free first trip of the account and what was said to the offer, once there is any.
     ...(free ? {free_trip: free} : {}), ...(answers.length ? {offer_answers: answers} : {}), ...(news.length ? {port_news: news} : {}),
     // K-19: each tick of the weekend letter's box, and the weeks a letter went out.
-    ...(agreed!.results.length ? {weekend_email: {agreed: agreed!.results, sent: sent!.results}} : {}),
+    ...(JSON.parse(weekend).agreed.length ? {weekend_email: JSON.parse(weekend)} : {}),
     // BF-catch-log: the private effort log, coordinates included, as the person entered it.
     catch_log: (await d.prepare('SELECT * FROM catch_log WHERE owner=? ORDER BY started_at, id').bind(owner).all()).results,
     // BF-saved-spots: the private saved places and their notes, as entered.

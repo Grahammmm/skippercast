@@ -81,8 +81,9 @@ export function pruneWeekend(d:D1Database,now:number):D1PreparedStatement[]{
   const closed=new Date(now);closed.setUTCFullYear(closed.getUTCFullYear()-4);
   return [d.prepare('DELETE FROM weekend_email WHERE closed_at<?').bind(closed.toISOString()),d.prepare('DELETE FROM weekend_sent WHERE at<?').bind(now-90*DAY)];
 }
-export const exportWeekend=(d:D1Database,account:string):D1PreparedStatement[]=>[d.prepare('SELECT port,language,version,words,agreed_at,ended_at FROM weekend_email WHERE account=? ORDER BY agreed_at').bind(account),
-  d.prepare('SELECT week,port,at FROM weekend_sent WHERE account=? ORDER BY week').bind(account)];
+/** SQL: everything of the account `o.owner`, as one JSON text, for the export to put into a query it makes anyway. */
+export const WEEKEND_EXPORT=`json_object('agreed',(SELECT json_group_array(json_object('port',port,'language',language,'version',version,'words',words,'agreed_at',agreed_at,'ended_at',ended_at)) FROM (SELECT * FROM weekend_email WHERE account=o.owner ORDER BY agreed_at)),
+  'sent',(SELECT json_group_array(json_object('week',week,'port',port,'at',at)) FROM (SELECT * FROM weekend_sent WHERE account=o.owner ORDER BY week)))`;
 
 // ---- what waits for his yes -----------------------------------------------------------------
 export interface Text {number:number;kind:'words'|'week';week:string;port:string;posted:string;forecast_at:number;letters:string;told_at:number|null;approved_at:number|null}

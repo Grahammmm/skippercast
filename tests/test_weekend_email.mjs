@@ -225,8 +225,10 @@ test('what was agreed is stored with its words, version and time; it goes with t
   await s.send(s.link(s.sent[0]), {method: 'POST', who: null, form: ''}); assert.ok(s.rows('weekend_email')[0].ended_at, 'the box is unticked too');
   assert.deepEqual(s.notes.map(n => n.split('/')).map(([where, , kind, , change]) => [where, kind, change]), [['skippercast', 'email', 'out'], ['skippercast', 'person', 'out']]); assert.ok(!s.notes.join().includes('@'));
   await t.test('after a restore: what the log says is made again', async () => {
+    await s.signIn('pat'); await s.tick_('pat', true); s.set(s.now + MINUTE); await s.tick_('pat', false); assert.equal(s.rows('weekend_email').filter(r => r.ended_at).length, 2); assert.equal(s.notes.length, 3);
     s.sql.exec('DELETE FROM email_stop'); s.sql.exec('UPDATE weekend_email SET ended_at=NULL'); const {weekendAgain} = await import('../server/weekend.ts'), {reapply} = await import('../server/shared/removals/removals.ts');
-    const bucket = {list: async () => ({objects: s.notes.map(key => ({key})), truncated: false})}; await reapply(bucket, 'skippercast', s.now - HOUR, weekendAgain(s.env)); assert.equal(s.rows('email_stop').length, 1); assert.ok(s.rows('weekend_email')[0].ended_at);
+    const bucket = {list: async () => ({objects: s.notes.map(key => ({key})), truncated: false})}; await reapply(bucket, 'skippercast', s.now - HOUR, weekendAgain(s.env)); assert.equal(s.rows('email_stop').length, 1); assert.equal(s.rows('weekend_email').filter(r => r.ended_at).length, 2);
+    s.set(s.now + MINUTE); await s.tick_('pat', true); await reapply(bucket, 'skippercast', s.now - HOUR, weekendAgain(s.env)); assert.equal(s.rows('weekend_email').filter(r => !r.ended_at).length, 1, 'a later tick stays'); s.sql.exec("DELETE FROM weekend_email WHERE account<>'" + id + "'");
   });
   assert.equal((await s.send('/api/privacy', {method: 'DELETE', who: 'eva'})).status, 200); [row] = s.rows('weekend_email'); assert.match(row.account, /^closed-/); assert.ok(row.closed_at); assert.deepEqual(s.rows('weekend_sent'), []);
   await s.tick(pacific(SAT, 9) + 4 * 366 * 24 * HOUR); assert.deepEqual(s.rows('weekend_email'), []);
