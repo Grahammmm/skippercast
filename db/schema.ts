@@ -147,8 +147,12 @@ export const emailSweeps=sqliteTable('email_sweep',{
 });
 // Addresses nothing is sent to any more, by their hash. A new address of the same person isn't among them.
 export const emailStops=sqliteTable('email_stop',{
-  addressHash:text('address_hash').notNull(),scope:text('scope').notNull(),reason:text('reason').notNull(),at:integer('at').notNull(),
+  addressHash:text('address_hash').notNull(),scope:text('scope').notNull(),reason:text('reason').notNull(),at:integer('at').notNull(),news:integer('news').notNull().default(0),
 },t=>[primaryKey({columns:[t.addressHash,t.scope]}),check('email_stop_scope',sql`scope IN ('all', 'bulk')`)]);
+// 0034: which bounce or complaint has stopped which address (0002_lift.sql of the module), so that one read twice doesn't stop a lifted one again.
+export const emailStoppedBy=sqliteTable('email_stopped_by',{
+  bounce:integer('bounce').notNull(),addressHash:text('address_hash').notNull(),scope:text('scope').notNull(),
+},t=>[primaryKey({columns:[t.bounce,t.addressHash,t.scope]})]);
 export const emailRestores=sqliteTable('email_restore',{
   onlyRow:integer('only_row').primaryKey(),number:integer('number').notNull(),beganAt:integer('began_at').notNull(),endedAt:integer('ended_at'),
 },()=>[check('email_restore_one',sql`only_row = 1`)]);

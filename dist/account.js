@@ -737,6 +737,27 @@ function wireEmailForm($, copy, lang, add, alive) {
   });
 }
 
+/** An email came back, and he says that the address works again. The button stays unless it worked: he may have to try once more. */
+function wireEmailAgain($, copy, email, alive) {
+  const button = $('#account-email-again'), note = $('#account-email-again-status');
+  if (!button) return;
+  let pending = false;
+  button.addEventListener('click', async () => {
+    if (pending) return;
+    pending = true; button.setAttribute('aria-disabled', 'true'); note.textContent = copy.sending;
+    let said = copy.againUnclear, done = false;
+    try {
+      const {result} = await api('email-link/again', {method: 'POST', body: {}});
+      if (result === 'lifted') { said = copy.againDone(email); done = true; } else if (result === 'kept') said = copy.againKept;
+    } catch (error) { if (error?.status === 429) said = copy.againMany; }
+    pending = false; if (!alive()) return;
+    note.textContent = said; button.removeAttribute('aria-disabled');
+    if (!done) return;
+    $('#account-email-line').textContent = `${copy.has(email)} ${copy.change}`;
+    const had = document.activeElement === button; button.hidden = true; if (had) note.focus();
+  });
+}
+
 /** SC2252-02: one `<li>` per session row, in server order; the device label is escaped, only the current row is marked. */
 export function sessionListHTML(rows, copy) {
   const t = asCopy(copy);
@@ -805,7 +826,9 @@ function signedInHTML(session, passkeys, t, mail, kept) {
     <p id="account-status" class="home-port-feedback" role="status"></p>
     <div class="home-port-actions"><button type="button" id="account-add">${esc(t('account.add'))}</button><button type="button" id="account-signout">${esc(t('account.signout'))}</button></div>${mail ? `
     <h2 class="account-subhead">${esc(mail.copy.head)}</h2>
-    <p class="home-port-fine">${esc(!mail.email ? mail.copy.none : mail.stopped ? mail.copy.stopped(mail.email) : mail.copy.has(mail.email) + ' ' + mail.copy.change)}</p>
+    <p id="account-email-line" class="home-port-fine">${esc(!mail.email ? mail.copy.none : mail.stopped ? mail.copy.stopped(mail.email) : mail.copy.has(mail.email) + ' ' + mail.copy.change)}</p>${mail.email && mail.stopped ? `
+    <p id="account-email-again-status" class="home-port-feedback" role="status" aria-live="polite" aria-atomic="true" tabindex="-1"></p>
+    <div class="home-port-actions"><button type="button" id="account-email-again">${esc(mail.copy.again)}</button></div>` : ''}
     ${emailFormHTML(mail.copy, true)}` : ''}
     <h2 class="account-subhead">${esc(t('account.sessions.head'))}</h2>
     <ul id="account-sessions" class="account-passkeys"></ul>
@@ -1002,7 +1025,7 @@ export async function openAccount(options = {}) {
     let passkeys = [];
     try { passkeys = (await api('auth/passkeys')).passkeys; } catch (error) { status(passkeyMessage(error, t)); }
     paint(signedInHTML(session, passkeys, t, mail, copy.kept));
-    if (mail) { const form = $('#account-email-form'); wireEmailForm($, copy, t.lang, true, () => open === self && form.isConnected); }
+    if (mail) { const form = $('#account-email-form'); wireEmailForm($, copy, t.lang, true, () => open === self && form.isConnected); wireEmailAgain($, copy, mail.email, () => open === self && form.isConnected); }
     const list = $('#log-list'), tripSelect = $('#log-trip'), older = $('#log-older'), retry = $('#log-retry'), logStatus = $('#log-status');
     // Saved trips (one read per render, independent of the log, passkeys and spots): they label the Trip choice and date the entries.
     // SC0922-03: the log is read a page at a time. `entries` holds every page shown so far in server order, `nextCursor` where the

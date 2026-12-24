@@ -11,7 +11,7 @@ import {db} from './http.ts';
 import {everyMinute,send} from './shared/email/send.ts';
 import {hashAddress,idOf} from './shared/email/postmark.ts';
 import type {KindRules,Mailer,Store,Undelivered} from './shared/email/postmark.ts';
-import {takeStatus} from './shared/email/status.ts';
+import {liftStop,STOPS,takeStatus} from './shared/email/status.ts';
 import {PROVIDER_ID,toldNow,tripReceipt} from './trip-members.ts';
 import {plugs} from './trip-plugs.ts';
 import type {Env} from './env.ts';
@@ -31,9 +31,11 @@ function settings(env:Env):Settings|null{
   const {EMAIL_NOTICE_LIVE:live,POSTMARK_SERVER_TOKEN:token='',EMAIL_FROM:from,EMAIL_REPLY_TO:replyTo,EMAIL_HASH_KEY:hashKey='',EMAIL_LINK_KEY:linkKey=''}=env;
   return live==='true'&&env.DB&&TOKEN.test(token)&&isAddress(from)&&isAddress(replyTo)&&KEY.test(hashKey)&&KEY.test(linkKey)&&hashKey!==linkKey?{token,from,replyTo,hashKey,linkKey}:null;
 }
+/** So many emails, and so many bounces, a step of the timer takes in one run: with the rest of the cron they stay below the 50 database calls of a run (tests/test_email_sender.mjs counts them). What is left waits a quarter hour. */
+const MOST=4;
 const NOTHING_KEPT:Store={keep:async()=>{throw Error('The words of an email are not kept');},read:async()=>null,remove:async()=>{}};
 const mailer=(env:Env,{token,from,replyTo,hashKey,linkKey}:Settings,database:D1Database=db(env)):Mailer<Kind>=>({db:database,token,kinds:KINDS,from:{name:'SkipperCast',address:from},replyTo,hashKey,linkKey,
-  store:NOTHING_KEPT,undelivered:problem=>undelivered(env,problem),
+  store:NOTHING_KEPT,most:MOST,undelivered:problem=>undelivered(env,problem),
   bouncesUnread:async(stream,since)=>{console.error(JSON.stringify({event:'email_bounces_unread',stream,since:new Date(since).toISOString()}));}});
 
 /** The module waits 10 seconds for Postmark. So no email is handed over later than this after we were asked, and none leaves after the 12 seconds of trip-plugs.ts. */
@@ -110,7 +112,17 @@ export async function emailStatus(env:Env,request:Request,now:number):Promise<Re
 /** This address came back or complained, so nothing is sent to it any more. */
 export async function addressStopped(env:Env,address:string):Promise<boolean>{
   const set=settings(env);
-  return set!==null&&await db(env).prepare("SELECT 1 FROM email_stop WHERE address_hash=? AND scope='all'").bind(await hashAddress(mailer(env,set),address)).first()!==null;
+  return set!==null&&await db(env).prepare(`SELECT 1 FROM email_stop s WHERE s.address_hash=? AND s.scope='all' AND ${STOPS}`).bind(await hashAddress(mailer(env,set),address)).first()!==null;
+}
+
+/**
+ * The person who is signed in wants our emails at the address of this account again, after one came back. That it is his was shown by the link he once used, and who he is by his session: no
+ * email is needed for either. Postmark decides. `kept`: a complaint, or something new stopped it meanwhile. `unclear`: ask again later. Null: there is no address, or email is off.
+ */
+export async function writeAgain(env:Env,account:string,now:number):Promise<'lifted'|'kept'|'unclear'|null>{
+  const set=settings(env),email=set&&await accountEmail(env,account);if(!set||!email)return null;
+  if(!await addressStopped(env,email))return 'lifted';
+  try{return await liftStop(mailer(env,set),email,now);}catch{console.error('An address could not be freed');return 'unclear';}
 }
 
 const DAY_MS=86400000,FOUND_AT_ONCE=20;

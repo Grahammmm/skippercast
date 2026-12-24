@@ -6,7 +6,7 @@ import {relyingParty,startSession} from '../auth.ts';
 import {accountEmail,addByLink,CALLER_LIMIT,cleanEmail,LINK_SECONDS,makeLink,maskEmail,openLink,signInByLink} from '../email-sign-in.ts';
 import {signInPage} from '../email-sign-in-view.ts';
 import type {SignInPage} from '../email-sign-in-view.ts';
-import {addressStopped,emailSender,emailStatus} from '../email.ts';
+import {addressStopped,emailSender,emailStatus,writeAgain} from '../email.ts';
 import {pageLanguage} from '../advisor/pages/render.ts';
 import {clientIP} from '../edge-cache.ts';
 import {origins} from '../config.ts';
@@ -43,6 +43,18 @@ emailLink.post('/api/email-link',async c=>{
   const context=waitUntil(c);
   if(context)context.waitUntil(sending);else await sending;
   return json({sent:true},202);
+});
+
+/** Times a day that an account may ask for its address to be written to again: each email that comes back counts against all our others. */
+const AGAIN_LIMIT=3;
+emailLink.post('/api/email-link/again',async c=>{
+  if(!sender(c))return json({error:'Email sign-in is not available yet',available:false},404);
+  requireOrigin(c.req.raw,c.var.extraOrigins);
+  const who=await c.var.identify();
+  if(!who)return json({error:'Sign in to use your email address again',signIn:signInPath(c.var.identityProvider)},401);
+  await budget(c.env,'email-again:'+who.id,AGAIN_LIMIT,86400);
+  const result=await writeAgain(c.env,who.id,Date.now());
+  return result?json({result}):json({error:'This account has no email address'},404);
 });
 
 // Postmark's call about an email that came back. Where email is off, or has no password for it, the path is no other than before.

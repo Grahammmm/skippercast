@@ -1,5 +1,6 @@
 // K-08, the way out by email: the real Worker app, cron, queue and trip check on a memory database, and the email module's own made-up Postmark
 // (tests/fixtures/shared-email). Made-up people, example.com addresses, made-up keys; nothing leaves this computer.
+import {hashAddress} from '../server/shared/email/postmark.ts';
 import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
@@ -156,15 +157,21 @@ test('the second call has a slow database while the first is with Postmark: it m
   s.env.DB = {...DB, batch: async list => { const done = await DB.batch(list); s.set(s.now + 1600); return done; }};
   assert.equal((await s.direct(REF)).status, 'open'); answer(); assert.equal((await first).status, 'accepted'); assert.equal(s.postmark.sent.length, 1);
 });
-test('more emails without an answer than one run has queries for: the trip checks are queued all the same, and the next runs go on', async t => {
-  const s = await world(t); s.member(); const add = s.sql.prepare("INSERT INTO email(id,kind,bulk,address_hash,state,attempts,tried_at,due_at) VALUES(?,'sign-in',0,'made up','sending',1,?,?)");
-  for (let i = 0; i < 45; i++) add.run('made-up-' + i, s.now - HOUR, s.now - HOUR);
-  await assert.rejects(s.tick(), /cron run failed/); assert.equal(s.queued.length, 1); await s.deliver(); assert.deepEqual(s.states(), ['first accepted']);
-  const left = () => s.rows('email').filter(r => r.state === 'sending').length; assert.ok(left() > 0 && left() < 45);
-  // Finding out takes two queries for each, and writing down that it is unknown one more.
-  let runs = 1; for (let good = false; !good; runs++) { assert.ok(runs < 6); s.set(s.now + 15 * MINUTE); good = await s.tick().then(() => true, () => false); }
-  assert.equal(left(), 0); assert.ok(s.rows('email').filter(r => r.about === null).every(r => r.reported_at)); t.diagnostic(`${runs} runs`);
+test('more emails without an answer, and more bounces, than one run has queries for: every run is whole, and the next ones go on', async t => {
+  const s = await world(t); s.member(); await s.tick(); const cron = () => Math.max(...s.runs.filter(r => r.what === 'cron').map(r => r.queries)), quiet = cron(), [first] = s.rows(), names = Object.keys(first);
+  const add = s.sql.prepare("INSERT INTO email(id,kind,bulk,about,address_hash,state,attempts,tried_at,due_at,sent_at,message_id) VALUES(?,?,0,?,?,?,1,?,?,?,?)"), before = s.now - HOUR;
+  for (let i = 0; i < 45; i++) add.run('made-up-' + i, 'sign-in', null, 'made up', 'sending', before, before, null, null);
+  // Emails of trip messages that came back, and Postmark's call about them never came: each is written down, and its message told.
+  for (let i = 0; i < 25; i++) {
+    const id = `gone-${i}`; s.sql.prepare(`INSERT INTO trip_message(${names}) VALUES(${names.map(() => '?')})`).run(...Object.values({...first, id, email: 'accepted', email_id: 'message-' + i}));
+    add.run(id, 'trip', id, await hashAddress({hashKey: s.env.EMAIL_HASH_KEY}, `gone${i}@example.com`), 'sent', before, before, before, 'message-' + i); s.postmark.bounce({MessageID: 'message-' + i, MessageStream: 'outbound', To: `gone${i}@example.com`}, i % 2 ? 'SoftBounce' : 'HardBounce', s.now);
+  }
+  const left = () => s.rows('email').filter(r => r.state === 'sending' || r.problem && !r.reported_at).length + 25 - s.rows('email_bounce').length;
+  let runs = 0; for (let was = left(); left(); runs++, was = left()) { assert.ok(runs < 30); await s.tick(s.now + 15 * MINUTE); assert.ok(left() < was || runs < 5, 'each run gets further'); }
+  assert.ok(cron() <= D1_QUERIES, String(cron())); t.diagnostic(`${runs} runs, ${cron()} queries at most, ${quiet} with nothing to do`);
+  assert.ok(s.rows().filter(r => r.id.startsWith('gone-')).every(r => r.email === 'failed')); assert.equal(s.rows('email_stop').length, 13);
 });
+
 test('the queue is the first thing a new Worker runs: email is there too', async t => {
   const s = await world(t); s.member(); s.queued.push({owners: ['pat'], slot: 'made up'}); await s.deliver();
   assert.deepEqual(s.states(), ['first accepted']);
@@ -193,8 +200,10 @@ test('an email that comes back', async t => {
   });
   await t.test('before our answer is written', async t => {
     const s = await world(t); s.member(); const {DB} = s.env; let done = false;
-    s.env.DB = {...DB, prepare: q => { const one = DB.prepare(q); if (!q.startsWith("UPDATE email SET state = 'sent'") || done) return one;
-      done = true; return {...one, bind(...a) { one.bind(...a); return this; }, async run() { await s.status(s.postmark.bounce(s.postmark.sent[0], 'SoftBounce')); return one.run(); }}; }};
+    s.env.DB = {...DB, async batch(list) {
+      if (!done && list.some(q => q.query.startsWith("UPDATE email SET state = 'sent'"))) { done = true; assert.equal((await s.status(s.postmark.bounce(s.postmark.sent[0], 'SoftBounce'))).status, 200); }
+      return DB.batch(list);
+    }};
     await s.tick(); assert.ok(done); assert.deepEqual(s.states(), ['first failed']);
     assert.equal((await s.direct(s.rows()[0].id)).status, 'failed', 'and so it is when asked again');
   });
@@ -239,9 +248,32 @@ for (const type of ['HardBounce', 'SpamComplaint']) test(`after a ${type} nothin
   await s.run(s.now + 30 * MINUTE); assert.equal(sent.at(-1).To, 'new@example.com'); assert.equal(s.states().at(-1), 'first accepted');
 });
 
+test('an address that came back can be written to again, if its owner asks and Postmark lets go of it', async t => {
+  const again = s => s.send('/api/email-link/again', {method: 'POST', body: {}}), state = async s => (await s.send('/api/email-link')).data, link = s => s.send('/api/email-link', {method: 'POST', body: {email: PAT}});
+  const stopped = async (t, type = 'HardBounce') => { const s = await world(t), {sent} = s.postmark; await link(s); await s.send(/\/sign-in\/[0-9a-f]{64}/.exec(sent[0].TextBody)[0], {method: 'POST', form: true}); s.event = s.postmark.bounce(sent[0], type); await s.status(s.event); assert.equal((await state(s)).stopped, true); await s.tick(); return s; };
+  await t.test('a hard bounce: lifted, and stopped again by the next one only', async t => {
+    const s = await stopped(t); assert.deepEqual((await again(s)).data, {result: 'lifted'}); assert.deepEqual(await state(s), {available: true, email: PAT}); assert.equal(s.postmark.suppressed.size, 0);
+    // The bounce from before is read again, by its call and by the timer.
+    await s.status(s.event); await s.tick(s.now + 15 * MINUTE); assert.equal((await state(s)).stopped, undefined);
+    await link(s); assert.equal(s.postmark.sent.length, 2); await s.status(s.postmark.bounce(s.postmark.sent[1])); assert.equal((await state(s)).stopped, true); await link(s); assert.equal(s.postmark.sent.length, 2);
+  });
+  await t.test('a complaint: kept', async t => { const s = await stopped(t, 'SpamComplaint'); assert.deepEqual((await again(s)).data, {result: 'kept'}); assert.equal((await state(s)).stopped, true); await link(s); assert.equal(s.postmark.sent.length, 1); });
+  await t.test('Postmark or the database says nothing: unclear, and nothing has changed', async t => {
+    const s = await stopped(t), before = s.dump(); s.onFetch = async () => { throw Error(PAT); }; assert.deepEqual((await again(s)).data, {result: 'unclear'}); s.onFetch = null; assert.deepEqual(s.rows('email_stop'), JSON.parse(before).find(([name]) => name === 'email_stop')[1]); assert.equal((await state(s)).stopped, true);
+  });
+  await t.test('nothing stops it: nobody is asked', async t => { const s = await stopped(t); await again(s); const {calls} = s; assert.deepEqual((await again(s)).data, {result: 'lifted'}); assert.equal(s.calls, calls); });
+  await t.test('three times a day', async t => { const s = await stopped(t, 'SpamComplaint'); for (const status of [200, 200, 200, 429]) assert.equal((await again(s)).status, status); s.set(s.now + 25 * HOUR); assert.equal((await again(s)).status, 200); });
+  await t.test('only for himself, from our own site, and only where email is on', async t => {
+    const s = await stopped(t), {calls} = s; assert.equal((await s.send('/api/email-link/again', {method: 'POST', body: {}, headers: {Origin: 'https://example.com', 'Sec-Fetch-Site': 'cross-site'}})).status, 400);
+    s.sql.exec('DELETE FROM sessions'); assert.equal((await again(s)).status, 401); assert.equal(s.calls, calls); assert.equal(s.rows('email_stop').length, 1);
+    const off = await app.fetch(new Request(ORIGIN + '/api/email-link/again', {method: 'POST', headers: {Origin: ORIGIN, 'Sec-Fetch-Site': 'same-origin', 'Content-Type': 'application/json'}, body: '{}'}), {...s.env, EMAIL_NOTICE_LIVE: undefined}); assert.equal(off.status, 404);
+  });
+});
+
 test('the account panel has the words for it in both languages', () => {
   for (const lang of ['en', 'es']) assert.ok(EMAIL_COPY[lang].panel.stopped(PAT).includes(PAT));
   assert.notEqual(EMAIL_COPY.en.panel.stopped(PAT), EMAIL_COPY.es.panel.stopped(PAT));
+  for (const key of ['again', 'againDone', 'againKept', 'againUnclear', 'againMany']) { const [en, es] = ['en', 'es'].map(lang => { const words = EMAIL_COPY[lang].panel[key]; return typeof words === 'function' ? words(PAT) : words; }); assert.ok(en && es && en !== es, key); }
   assert.match(readFileSync(new URL('../dist/account.js', import.meta.url), 'utf8'), /mail\.stopped \? mail\.copy\.stopped\(mail\.email\)/);
 });
 
@@ -387,14 +419,17 @@ test('off, in each of its parts: no sender, no address stored, and not one query
 });
 
 test('our migration makes the tables of the module\'s own', () => {
-  const made = file => {
-    const sql = new DatabaseSync(':memory:'); sql.exec(readFileSync(new URL(file, import.meta.url), 'utf8'));
-    const tables = ['email', 'email_bounce', 'email_sweep', 'email_stop', 'email_restore'], plain = rows => rows.map(r => ({...r}));
+  const made = files => {
+    const sql = new DatabaseSync(':memory:'), [first, second] = files.map(file => readFileSync(new URL(file, import.meta.url), 'utf8')); sql.exec(first);
+    // What stands there when the second one comes.
+    sql.exec("INSERT INTO email(id,kind,bulk,address_hash,due_at) VALUES('a','trip',0,'x',1),('b','trip',1,'y',1); INSERT INTO email_bounce VALUES(7,'a','HardBounce',5),(8,'b','SpamComplaint',5); INSERT INTO email_stop(address_hash,scope,reason,at) VALUES('x','all','HardBounce',5); INSERT INTO email_sweep(stream,read_to) VALUES('outbound',1900000000000)"); sql.exec(second);
+    const kept = ['email_stopped_by', 'email_stop', 'email_sweep'].map(name => sql.prepare(`SELECT * FROM ${name} ORDER BY 1`).all().map(r => ({...r})));
+    const tables = ['email', 'email_bounce', 'email_sweep', 'email_stop', 'email_stopped_by', 'email_restore'], plain = rows => rows.map(r => ({...r}));
     const out = tables.map(name => [name, plain(sql.prepare(`SELECT name,type,dflt_value,pk FROM pragma_table_info('${name}') ORDER BY name`).all()), plain(sql.prepare(`SELECT "table","from","to" FROM pragma_foreign_key_list('${name}')`).all()),
       sql.prepare(`SELECT name,"unique" AS one,partial FROM pragma_index_list('${name}')`).all().map(i => `${i.one} ${i.partial} ${sql.prepare(`SELECT name FROM pragma_index_info('${i.name}') ORDER BY seqno`).all().map(c => c.name)}`).sort()]);
-    assert.throws(() => sql.exec("INSERT INTO email_stop VALUES('a','other','b',1)"), /CHECK/); assert.throws(() => sql.exec('INSERT INTO email_restore VALUES(2,1,1,NULL)'), /CHECK/);
-    sql.close(); return out;
+    assert.throws(() => sql.exec("INSERT INTO email_stop VALUES('a','other','b',1,0)"), /CHECK/); assert.throws(() => sql.exec('INSERT INTO email_restore VALUES(2,1,1,NULL)'), /CHECK/);
+    sql.close(); return [out, kept];
   };
   // A key that is text says NOT NULL in ours: the module never leaves it out.
-  assert.deepEqual(made('../drizzle/0033_email.sql'), made('../server/shared/email/0001_email.sql'));
+  assert.deepEqual(made(['../drizzle/0033_email.sql', '../drizzle/0034_email_lift.sql']), made(['../server/shared/email/0001_email.sql', '../server/shared/email/0002_lift.sql']));
 });
