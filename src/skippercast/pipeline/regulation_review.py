@@ -7,7 +7,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from difflib import unified_diff
 import hashlib
 from itertools import islice
@@ -172,8 +172,87 @@ def _check_shapes(packet, decision):
             raise ValueError(f'packet.sources.{ident}.data_retrieved_at must be an ISO time string')
 
 
-def approved_registry(registry, jurisdiction, packet, decision, now=None):
-    """Pure review gate: fail on stale, changed, cross-jurisdiction or incomplete evidence."""
+SAME_MEANING, MEANING_CHANGED = 'same meaning', 'meaning changed'
+NO_PAGE_DATE = 'the page gives no date'
+RULE_FIELDS = ('windows', 'season', 'bag', 'size', 'methods', 'details')
+
+
+def _day(value):
+    """A real YYYY-MM-DD day, or None."""
+    if not isinstance(value, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', value):
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def _check_reading(ident, choice, review_day):
+    """Who read a changed page, who checked that, the page's date, and whether the rule still means the same."""
+    reader, checker = (''.join(name.split()).casefold() if isinstance(name := choice.get(key), str) else ''
+                       for key in ('read_by', 'checked_by'))
+    if not reader:
+        raise ValueError(f'{ident} changed: say who read it (read_by)')
+    if not checker:
+        raise ValueError(f'{ident} changed: say who checked it (checked_by)')
+    if reader == checker:
+        raise ValueError(f'{ident} changed: read_by and checked_by are the same name, and it takes two people')
+    page_day = _day(choice.get('page_date'))
+    if not page_day and choice.get('page_date') != NO_PAGE_DATE:
+        raise ValueError(f'{ident} changed: give the page\'s own date (page_date) as YYYY-MM-DD, or "{NO_PAGE_DATE}"')
+    if page_day and page_day > review_day:
+        raise ValueError(f'{ident} changed: page_date is after the review')
+    if choice.get('meaning') not in (SAME_MEANING, MEANING_CHANGED):
+        raise ValueError(f'{ident} changed: say "{SAME_MEANING}" or "{MEANING_CHANGED}" (meaning)')
+    if choice['meaning'] == SAME_MEANING:
+        return
+    yes = choice.get('graham_yes')
+    if not isinstance(yes, dict):
+        raise ValueError(f"{ident}: its meaning changed, so it waits for Graham's yes (graham_yes: card and date)")
+    if not isinstance(yes.get('card'), str) or not yes['card'].strip():
+        raise ValueError(f"{ident}: give the number of Graham's card (graham_yes.card)")
+    yes_day = _day(yes.get('date'))
+    if not yes_day:
+        raise ValueError(f"{ident}: give the date of Graham's yes as YYYY-MM-DD (graham_yes.date)")
+    if yes_day > review_day:
+        raise ValueError(f"{ident}: the date of Graham's yes is after the review")
+    if page_day and yes_day < page_day:
+        raise ValueError(f"{ident}: Graham's yes is older than the page, so he has not seen this text")
+
+
+def _rule_changes(was, card, page_changed):
+    """The fields of one species' rule that say something else than before. When no page it cites changed, better
+    wording is no change of the rule, so of the sentences only the numbers in its limits count."""
+    if page_changed:
+        return [key for key in RULE_FIELDS if was.get(key) != card.get(key)]
+    numbers = lambda value: re.findall(r'\d+(?:[./]\d+)*', str(value))
+    return [key for key in ('windows', 'bag', 'size')
+            if (was.get(key) != card.get(key) if key == 'windows' else numbers(was.get(key)) != numbers(card.get(key)))]
+
+
+def _check_meaning(registry, before, choices, review_day):
+    """Two names on every page that changed since ``before`` was approved, and Graham's yes on every rule that did."""
+    approved = {ident: choice for ident, choice in choices.items() if choice['decision'] == 'approve'}
+    old = {ident: spec.get('approved_content_sha256') for ident, spec in before['sources'].items()}
+    changed = {ident for ident, choice in approved.items() if choice['content_sha256'] != old.get(ident)}
+    for ident in sorted(changed | {i for i, choice in approved.items() if choice.get('meaning') is not None}):
+        _check_reading(ident, approved[ident], review_day)
+    answered = {ident for ident, choice in approved.items() if choice.get('meaning') == MEANING_CHANGED}
+    for ident in sorted(registry['species'].keys() | before['species'].keys()):
+        was, card = before['species'].get(ident, {}), registry['species'].get(ident, {})
+        cited = {*was.get('source_ids', []), *card.get('source_ids', [])}
+        fields = _rule_changes(was, card, bool(cited & changed))
+        if fields and not cited & answered:
+            raise ValueError(f"{card.get('name') or was.get('name')}: {', '.join(fields)} changed in the rules, so say "
+                             f'"{MEANING_CHANGED}" for its page, with Graham\'s yes: {MEANING_CHANGED} is not {SAME_MEANING}')
+
+
+def approved_registry(registry, jurisdiction, packet, decision, now=None, before=None):
+    """Pure review gate: fail on stale, changed, cross-jurisdiction or incomplete evidence.
+
+    ``before`` is the registry as last approved. It says which pages and rules changed since; without it the registry
+    itself is taken, which is right only while its rules are the approved ones.
+    """
     now = now or datetime.now(timezone.utc)
     _check_shapes(packet, decision)
     validate_bindings(jurisdiction, registry)
@@ -214,6 +293,12 @@ def approved_registry(registry, jurisdiction, packet, decision, now=None):
         spec['review_note'] = choice['note']
         if choice['decision'] == 'approve' and spec['normalization'] != observed['normalization']:
             raise ValueError(f'Normalizer changed after source review: {ident}')
+    if before is None and registry.get('approved_rules_content_sha256') != content_hash(registry):
+        raise ValueError('The rules changed since they were approved: give the registry as it was then (--before)')
+    before = registry if before is None else before
+    if before.get('jurisdiction_id') != jurisdiction['id'] or before.get('approved_rules_content_sha256') != content_hash(before):
+        raise ValueError('--before is not an approved registry of this jurisdiction')
+    _check_meaning(registry, before, decision['sources'], reviewed.astimezone(ZoneInfo(registry['timezone'])).date())
     data['revision'] = decision['revision']
     data['reviewed_at'] = decision['reviewed_at']
     data['review_record'] = decision.get('record_path')
@@ -328,6 +413,8 @@ def main():
     apply.add_argument('--jurisdiction', required=True)
     apply.add_argument('--packet', type=Path, required=True)
     apply.add_argument('--decision', type=Path, required=True)
+    apply.add_argument('--before', type=Path, required=True,
+                       help='the registry as last approved, from main: git show origin/main:dist/<its path>')
     fingerprint = commands.add_parser('fingerprint')
     fingerprint.add_argument('--jurisdiction', required=True)
     diff = commands.add_parser('diff', help='Compare saved review packets offline')
@@ -356,7 +443,8 @@ def _run(args):
         if args.command == 'fingerprint':
             print(content_hash(registry))
         else:
-            result = approved_registry(registry, jurisdiction, read_json(args.packet), read_json(args.decision))
+            result = approved_registry(registry, jurisdiction, read_json(args.packet), read_json(args.decision),
+                                       before=read_json(args.before))
             atomic_json(path, result, indent=2)
             print(json.dumps({'revision': result['revision'], 'review_required': result['review_required']}))
 

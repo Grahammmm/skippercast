@@ -4,7 +4,8 @@ The daily job already reads every cited page and publishes whether it still matc
 copy. This reads those published receipts, keeps a copy of each approved page (so a later change
 has an old text to set beside the new one), and writes a bundle the first time a changed page is
 seen: old text, new text, their difference, what it affects and, for the groundfish page, what the
-table reader makes of it. Pages are requested only when a copy is missing, one at a time.
+table reader makes of it. Each changed page also gets one card for Graham, in the archive's cards folder
+(skippercast.pipeline.rules_card); nothing sends it. Pages are requested only when a copy is missing, one at a time.
 
 It also asks the Federal Register for the newest rules that name the recreational groundfish
 section (50 CFR 660.360): one request, or more when it must page back to a document it has recorded.
@@ -39,6 +40,7 @@ from skippercast.pipeline import cdfw_groundfish
 from skippercast.pipeline.collect import Client, source
 from skippercast.pipeline.regulation_review import jurisdiction_files, keeping_client
 from skippercast.pipeline.regulations import watch_jobs
+from skippercast.pipeline.rules_card import sentences, write_cards
 from skippercast.platform.contracts import REPO, atomic_json
 
 FEED = 'https://skippercast.com/feeds/data'
@@ -195,7 +197,10 @@ def read_state(jurisdictions, receipt, now):
                 if now - checked > STALE_RECEIPT:
                     problems.append(f"{region['id']}: daily check is {int((now - checked).total_seconds() // 3600)} h old")
                 for source_id, check in data['checks'].items():
-                    if check['status'] != 'out-of-scope' and checks.get(source_id, {}).get('status') != 'changed':
+                    kept = checks.get(source_id, {})
+                    # A change outranks every other answer, and of two changed versions the newest reading counts.
+                    if check['status'] != 'out-of-scope' and (kept.get('status') != 'changed' or check['status'] == 'changed'
+                            and (check.get('data_retrieved_at') or '') > (kept.get('data_retrieved_at') or '')):
                         checks[source_id] = check
                 for kind in ('species', 'areas'):
                     for row in data[kind].values():
@@ -209,7 +214,7 @@ def read_state(jurisdictions, receipt, now):
                 continue
             row = documents.setdefault(spec['url'], {
                 'watch': jurisdiction['watches'][source_id], 'source_id': source_id, 'approved': set(),
-                'changed': {}, 'matching': set(), 'used_by': [], 'affected': set(), 'registries': []})
+                'changed': {}, 'seen': {}, 'matching': set(), 'used_by': [], 'affected': set(), 'registries': []})
             approved = spec.get('approved_content_sha256')
             if approved:
                 row['approved'].add(approved)
@@ -218,6 +223,8 @@ def read_state(jurisdictions, receipt, now):
             if check['status'] == 'changed' and check.get('content_sha256') != approved:
                 # Each jurisdiction's own reviewed copy: two may have approved different versions of one page.
                 row['changed'].setdefault(check['content_sha256'], {})[ident] = approved
+                read = check.get('data_retrieved_at') or ''
+                row['seen'][check['content_sha256']] = max(read, row['seen'].get(check['content_sha256'], ''))
                 row['used_by'].append(f'{ident}:{source_id}')
                 row['affected'] |= affected.get(source_id, set())
                 row['registries'].append(registry)
@@ -228,8 +235,7 @@ def read_state(jurisdictions, receipt, now):
 
 def _diff(old, latest):
     """The changed sentences with a little around them; the saved page text is mostly one long line."""
-    before, after = ([s for line in text.splitlines() for s in re.split(r'(?<=[.;:!?]) ', line)] for text in (old, latest))
-    return '\n'.join(unified_diff(before, after, 'reviewed', 'today', n=2, lineterm=''))
+    return '\n'.join(unified_diff(sentences(old), sentences(latest), 'reviewed', 'today', n=2, lineterm=''))
 
 
 def _records(row):
@@ -376,6 +382,7 @@ def triage(jurisdictions, archive, now, receipt=fetch_receipt, fetch=fetch_page,
 
 def _triage(jurisdictions, archive, now, receipt, fetch, pause, reader, drafts, notices):
     documents, regions, problems = read_state(jurisdictions, receipt, now)
+    all_read = not problems
     federal = []
     if notices:
         try:
@@ -421,6 +428,8 @@ def _triage(jurisdictions, archive, now, receipt, fetch, pause, reader, drafts, 
                 (building / 'prompt.md').write_text(_prompt(url, row, versions, latest))
                 atomic_json(building / 'meta.json', meta, indent=2)
             bundles.append(str(folder))
+    cards = write_cards(archive, documents, lambda approvals: _versions(archive, approvals),
+                        lambda digest: _text(archive, digest), all_read)
     calls, proposals = 0, []
     if reader:
         calls, proposals, failed = read_bundles(archive, reader, documents, drafting=drafts is not None)
@@ -430,7 +439,7 @@ def _triage(jurisdictions, archive, now, receipt, fetch, pause, reader, drafts, 
         opened, failed = drafts(archive, documents)
         problems += failed
     return {'documents': len(documents), 'changed': sum(bool(r['changed']) for r in documents.values()),
-            'fetched': fetched, 'new_bundles': bundles, 'proposals': proposals, 'problems': problems, 'regions': regions,
+            'fetched': fetched, 'new_bundles': bundles, 'cards': cards, 'proposals': proposals, 'problems': problems, 'regions': regions,
             'review_due': review_due(jurisdictions, now), 'federal_notices': federal,
             'model_calls': calls, 'draft_prs': opened}
 

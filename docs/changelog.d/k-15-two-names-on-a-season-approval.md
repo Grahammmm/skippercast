@@ -1,0 +1,1 @@
+- A changed fishing-rules page is approved again only with two names and the page's date, and a changed meaning also needs the owner's yes; the daily triage makes a card with the old and the new text.

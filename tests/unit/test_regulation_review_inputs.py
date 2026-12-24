@@ -47,7 +47,8 @@ class Inputs(TestCase):
                 'checked_at': NOW.isoformat(), 'data_retrieved_at': (NOW-timedelta(minutes=1)).isoformat(),
                 'data': {'content_sha256': 'a'*64, 'normalization': spec['normalization']}}
             self.decision['sources'][ident] = {'decision': 'approve', 'content_sha256': 'a'*64,
-                'note': 'Fixture review: checked the specific source and its legal scope.'}
+                'note': 'Fixture review: checked the specific source and its legal scope.',
+                'read_by': 'Reader', 'checked_by': 'Checker', 'page_date': 'the page gives no date', 'meaning': 'same meaning'}
         holder = tempfile.TemporaryDirectory(); self.addCleanup(holder.cleanup)
         self.tmp = Path(holder.name)
         self.root = self.tmp/'root'
@@ -70,7 +71,9 @@ class Inputs(TestCase):
         pp, dp = self.tmp/'packet.json', self.tmp/'decision.json'
         pp.write_text(json.dumps(self.packet if packet is None else packet))
         dp.write_text(json.dumps(self.decision if decision is None else decision))
-        return self.main('apply', '--jurisdiction', self.j['id'], '--packet', str(pp), '--decision', str(dp))
+        (self.tmp/'before.json').write_bytes(self.before)
+        return self.main('apply', '--jurisdiction', self.j['id'], '--packet', str(pp), '--decision', str(dp),
+                         '--before', str(self.tmp/'before.json'))
 
     def refused(self, result, message):
         code, err = result
@@ -141,7 +144,8 @@ class Inputs(TestCase):
         dp = self.tmp/'decision.json'; dp.write_text(json.dumps(self.decision))
         truncated = self.tmp/'truncated.json'; truncated.write_text(json.dumps(self.packet)[:40])
         for path, fragment in ((truncated, 'line 1 column'), (self.tmp/'missing.json', 'No such file')):
-            code, err = self.main('apply', '--jurisdiction', self.j['id'], '--packet', str(path), '--decision', str(dp))
+            code, err = self.main('apply', '--jurisdiction', self.j['id'], '--packet', str(path), '--decision', str(dp),
+                                  '--before', str(self.registry))
             self.assertEqual(code, 1)
             self.assertTrue(err.startswith('regulation review refused: ') and fragment in err, err)
             self.assertNotIn('Traceback', err)
