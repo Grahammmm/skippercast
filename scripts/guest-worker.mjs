@@ -199,6 +199,16 @@ function keepGuide(path,turn,copy){
     await (copy?cache.put(scoped(path),copy):cache.delete(scoped(path)));
   });
 }
+// Any other read of a guide may only fill an empty place, and only while no visit has settled what to keep. Read the
+// page to its end first, so that a stalled one cannot hold up a visit.
+async function fillGuide(path,response){
+  const copy=response.clone();
+  await response.clone().arrayBuffer();
+  return queued('guide:'+path,async()=>{
+    const cache=await caches.open(name);
+    if(!guideTurns.has(path) && !await cache.match(scoped(path)))await cache.put(scoped(path),copy);
+  });
+}
 async function savedGuide(path){
   try {
     const saved=await (await caches.open(name)).match(scoped(path)),text=await saved.text();
@@ -213,6 +223,11 @@ async function savedGuide(path){
       ' Rules may have changed since. Reconnect, then open this page again.</p></div>'),{headers});
   } catch { /* No copy, or none that can be read. */ }
 }
+`);
+  before('      try { await cache.put(scoped(path),response.clone()); } catch { /* The response is usable', `      if(path==='/species' || speciesPage.test(path)){
+        await fillGuide(path,response).catch(()=>{});
+        return response;
+      }
 `);
   // The recovery page for a guide with no copy now serves the list too, where a second link to the list says nothing.
   const recovery=sw.match(/      \/\/ Only a document navigation gets a recovery page\.[^\n]*\n[^\n]*\n      if \(req\.mode==='navigate' && speciesPage\.test\(path\)\) \{\n([\s\S]*?\}\}\);\n)      \}\n/);

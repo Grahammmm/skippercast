@@ -235,3 +235,83 @@ test('a late answer to an earlier visit cannot undo a later one', async () => {
     if (kept) has(copy, kept); else assert.equal(copy, undefined);
   }
 });
+
+/** A site that has not answered yet. With `begun` its headers are here and the page itself stalls. */
+function stalled(key, notice, begun) {
+  const whole = page(key, notice);
+  let finish;
+  if (!begun) return {net: () => new Promise(resolve => { finish = () => resolve(whole); }), finish: () => finish()};
+  const body = new ReadableStream({async start(c) {
+    const bytes = new Uint8Array(await whole.arrayBuffer());
+    c.enqueue(bytes.slice(0, 900));
+    finish = () => { c.enqueue(bytes.slice(900)); c.close(); };
+  }});
+  return {net: async () => new Response(body, {headers: whole.headers}), finish: () => finish()};
+}
+const settled = {
+  replaced: [key => page(key, 'Newer notice'), /Newer notice/],
+  'not found': [() => new Response('Page not found', {status: 404}), /Reconnect to open this guide/],
+  gone: [() => new Response('Page not found', {status: 410}), /Reconnect to open this guide/]
+};
+for (const key of [guide, list]) for (const [what, [answer, away]] of Object.entries(settled)) {
+  const offline = async (me, why) => {
+    me.net = dead;
+    const {text} = await me.open(key);
+    has(text, away, why);
+    lacks(text, /Older notice/, why);
+  };
+
+  test(`${key}: an ordinary read that ends late cannot undo a visit (${what})`, async () => {
+    for (const begun of [false, true]) for (const visitFirst of [false, true]) {
+      const me = phone(), old = stalled(key, 'Older notice', begun), why = `begun ${begun}, visit first ${visitFirst}`;
+      let arrive, visit, read;
+      const ask = async () => { me.net = old.net; read = me.start(key, 'cors'); await settle(); };
+      const go = async () => { me.net = () => new Promise(resolve => { arrive = resolve; }); visit = me.start(key); await settle(); };
+      if (visitFirst) { await go(); await ask(); } else { await ask(); await go(); }
+      arrive(answer(key));
+      await settle();
+      assert.ok(visit.response, why);
+      await offline(me, why + ', before the read ends');
+      old.finish();
+      await settle();
+      has(await read.response.text(), /Older notice/, 'the reader still gets its answer');
+      await offline(me, why + ', after the read ends');
+    }
+  });
+
+  test(`${key}: a visit still settles the copy when an ordinary read ends first (${what})`, async () => {
+    const me = phone();
+    let arrive;
+    me.net = () => new Promise(resolve => { arrive = resolve; });
+    me.start(key);
+    await settle();
+    me.net = async () => page(key, 'Older notice');
+    await me.open(key, 'cors');
+    arrive(answer(key));
+    await settle();
+    await offline(me);
+  });
+}
+
+test('an ordinary read still saves a first copy, and an overlapping one does not replace it', async () => {
+  for (const key of [guide, list]) {
+    const me = phone(), slow = stalled(key, 'Older notice');
+    me.net = slow.net;
+    const read = me.start(key, 'cors');
+    await settle();
+    me.net = async () => page(key, 'First copy');
+    has((await me.open(key, 'cors')).text, /First copy/);
+    slow.finish();
+    await settle();
+    has(await read.response.text(), /Older notice/);
+    me.net = dead;
+    has((await me.open(key, 'cors')).text, /First copy/);
+    const {text} = await me.open(key);
+    has(text, label);
+    has(text, /First copy/);
+  }
+  const full = phone();
+  full.full = true;
+  full.net = async () => page(guide, 'Current');
+  has((await full.open(guide, 'cors')).text, /Current/, 'full storage');
+});
