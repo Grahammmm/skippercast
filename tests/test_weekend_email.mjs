@@ -68,8 +68,8 @@ test('check 3: numbers with their time and source, the offer only where somethin
     assert.doesNotMatch(mail.TextBody, /On sale|A la venta|\$|\.\.(\s|$)/);
   }
   assert.equal(en.Subject, 'Weekend outlook for Morro Bay, Apr 2 to Apr 4'); assert.match(linesOf(en)[0], /^At Thu, Apr 1, 5 pm NWS had no warning or advisory posted/);
-  assert.match(en.TextBody, /Fri, Apr 2, evening: wind 7 kt, gusts 9 kt, seas 2\.0 ft at 9 s/); assert.match(en.TextBody, /Sat, Apr 3, noon to midnight: wind 7 to 21 kt, gusts 9 to 23 kt/); assert.match(en.TextBody, /Sun, Apr 4, noon to midnight/); assert.doesNotMatch(en.TextBody, /Apr 5/);
-  assert.match(en.TextBody, /NOAA and the European Centre[^\n]*forecast of Thu, Apr 1, 5 pm/); assert.match(en.TextBody, /Coast Guard, [^\n]* no restrictions/); assert.doesNotMatch(es.TextBody, /Guardia Costera/, 'Port San Luis has no entrance line');
+  assert.match(en.TextBody, /Fri, Apr 2, 5 pm to midnight: wind 7 kt, gusts 9 kt, seas 2\.0 ft at 9 s/); assert.match(en.TextBody, /Sat, Apr 3, noon to midnight: wind 7 to 21 kt, gusts 9 to 23 kt/); assert.match(en.TextBody, /Sun, Apr 4, noon to midnight/); assert.doesNotMatch(en.TextBody, /Apr 5/);
+  assert.match(en.TextBody, /NOAA and the European Centre[^\n]*forecast of Thu, Apr 1, 5 pm/); assert.match(en.TextBody, /Morro Bay entrance: Coast Guard, [^\n]* no restrictions/); assert.doesNotMatch(es.TextBody, /Guardia Costera/, 'Port San Luis has no entrance line');
   // The order: what is posted, the numbers, the sentence about limits and later warnings, the link and the address.
   const order = ['NWS had', 'Forecast numbers', 'Fri, Apr 2', 'ECMWF data', "We don't know your boat", 'Unsubscribe: ', ADDRESS].map(w => en.TextBody.indexOf(w)); assert.deepEqual(order, [...order].sort((a, b) => a - b)); assert.ok(order[0] >= 0);
 });

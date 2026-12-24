@@ -80,7 +80,7 @@ function letter(port:Port,week:string,posted:Posted,{forecastAt,parts}:Numbers,n
   const days=trip.span(shortDay(dayAfter(week,1)),shortDay(dayAfter(week,3))),{warnings,restriction,line}=posted,names=postedNames(posted,language);
   const range=([low,high]:Range,digits:number)=>[...new Set([low.toFixed(digits),high.toFixed(digits)])],said=(r:string[])=>r.join(language==='es'?' a ':' to ');
   const guard=(report:BarReport)=>trip.guard(stamp(report.at)),nws=warnings.map(w=>copy.posted(w.event??copy.unreadable,(w.from===null?'':copy.from(stamp(w.from)))+(w.until===null?'':copy.until(stamp(w.until)))));
-  const entrance=restriction?restricted(restriction,trip,guard(restriction)):!line?null:line.kind==='no-restrictions'&&line.report?trip.noRestrictions(guard(line.report)):line.kind==='none-yet-today'?trip.noneToday:trip.entranceUnread;
+  const entrance=restriction?restricted(restriction,trip,guard(restriction)):!line?null:line.kind==='no-restrictions'&&line.report?`${trip.entrance}: ${trip.noRestrictions(guard(line.report))}`:line.kind==='none-yet-today'?`${trip.entrance}: ${trip.noneToday}`:trip.entranceUnread;
   // What is posted comes first, whichever of the two it is.
   const lead=[...nws,...restriction?[entrance!]:[]],rest=[...nws.length?[]:[copy.none(stamp(now))],...entrance&&!restriction?[entrance]:[]];
   const sources=[copy.alertSource(stamp(now)),...entrance?[copy.guardSource]:[]],counts=lead.length?[copy.counts]:[];
