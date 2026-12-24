@@ -277,7 +277,7 @@ export async function settlePlans(env:Env,now:number,account:string|null=null,le
   const room:Room=()=>{const yes=left();more||=!yes;return yes;},part=async(what:string,run:()=>Promise<unknown>)=>{if(room())try{await run();}catch{logged('plan_'+what+'_failed');}};
   await part('by_hand',()=>d.prepare(`UPDATE plan_order AS o SET ended_at=?2,ended_why='refund by hand' WHERE ${OF} AND o.paid_at IS NOT NULL AND o.refused IS NULL AND o.ended_at IS NULL
     AND (SELECT COALESCE(SUM(r.amount),0) FROM billing_refund r JOIN billing_item i ON i.id=r.item_id WHERE i.order_id=o.id AND r.state<>'owed')>=o.price`).bind(account,now).run());
-  await part('days',async()=>{more=await giveDays(env,account,now)||more;});
+  await part('days',async()=>{for(let round=1;await giveDays(env,account,now)&&round<100&&room();round++);});
   await part('service_end',()=>endService(env,now));
   if(billing){await part('refund',()=>payBack(env,billing,account,now,room));await part('places',()=>freePlaces(env,billing,now,room));}
   await part('ends',()=>noteEnds(env,now,account,room));
