@@ -1,0 +1,1 @@
+- When you save a trip in one tab, another open tab checks the offline copy itself before it says "Trip & map saved offline". Before, it could say so while the tab that saved it was still waiting.

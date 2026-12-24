@@ -1,0 +1,52 @@
+--- a/sharing.js
++++ b/sharing.js
+@@ -168,5 +168,5 @@
+   const app='/rebuild-a/9ba2424af790d98fda2a/';
+   const fail=()=>{if(c.regionReady===null)save(false,latest());};
+-  let announced,limit,later,needed=false,looking=false;
++  let announced,limit,later,proven,asked,needed=false,looking=false;
+   // These have no Spanish. Mark them, so a Spanish page reads them in English.
+   const wait='Trip saved, but not offline yet. Stay online.',online='Trip saved. It needs a connection to open.',
+@@ -179,4 +179,8 @@
+     c.regionReady===false?c.fix || 'Couldn’t finish the offline copy. Try again.':wait;
+   function show(told){
++    // An answer from before this save, here or in another tab, was about the map
++    // alone, or about files that can have gone since. Ask once for each save.
++    if(proven!==JSON.stringify(readPin()))proven=undefined;
++    if(c.regionReady && !proven && state())return recheck();
+     const text=state(),waiting=text && sw && c.pack && c.regionReady===null;
+     c.saving=text && words(text);
+@@ -198,4 +202,12 @@
+       later=setTimeout(()=>{if(state()===text)message(announced=text,true);},c.regionReady?0:500);
+   }
++  function recheck(){
++    const id=latest();
++    save(null);
++    // A tab that has not drawn since that save gets the map's answer unchecked.
++    if(id===asked)return void checks.opens(true).then(whole=>save(whole,id,true));
++    ask(c.place.region);
++    asked=latest();
++  }
+   // The first worker can fail to arrive or install. Ask once more, then say so.
+   // app.js goes on from one that works, in control of this page or not.
+@@ -254,5 +266,5 @@
+     if(was!==!!c.saving)save(c.regionReady); // Also redraws an open About.
+   });
+-  return {show,
++  const checks={show,
+     heard:text=>html`<span class="sr">${words(text)}</span>`,
+     begin(){
+@@ -266,5 +278,6 @@
+     async opens(ready,again){
+       c.fix='';
+-      const whole=await holds().catch(()=>false);
++      const pin=JSON.stringify(readPin()),whole=await holds().catch(()=>false);
++      proven=whole && pin;
+       if(ready && whole)return true;
+       // A lost map file needs only a retry. A backup forecast is never stored.
+@@ -276,4 +289,5 @@
+       return false;
+     }};
++  return checks;
+ }
+ // Share the whole plotted trip.
