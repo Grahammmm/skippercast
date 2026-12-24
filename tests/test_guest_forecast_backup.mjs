@@ -708,7 +708,7 @@ test('a boat plan keeps the backup warning of its departure, as a comparison wit
   const OVER = 'Conditions exceed the reference boat’s limits.', GAP = 'Some checks are missing. Refresh the plan.';
   const read = async (model, field, value, gap) => {
     const put = (m, id, name, v) => { for (const {hourly} of m[id].data) hourly[name][hourly.time.indexOf(leave + HOUR)] = v; };
-    const {ctx: seen} = await region(undefined, {edit: m => { LATER(m); put(m, model, field, value); if (gap) put(m, model === WAM ? WAVE : GFS, field, null); }})();
+    const {ctx: seen} = await region(undefined, {edit: m => { LATER(m); put(m, model, field, value); if (model === IFS) put(m, model, 'wind_gusts_10m', value); /* A gust below this wind would be a gap of its own. */ if (gap) put(m, model === WAM ? WAVE : GFS, field, null); }})();
     return trip({}, {pack: seen.pack});
   };
   for (const [key, model, field, value] of [['seas', WAM, 'wave_height', 4.2], ['wind', IFS, 'wind_speed_10m', 10.1]]) {

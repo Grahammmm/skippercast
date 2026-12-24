@@ -145,7 +145,8 @@ test('a NOAA gust below its own wind is a gap too, never a calm hour', () => {
     assert.equal(day.matches(r, {target: 'reef-fish', wind: 10, wave: 4, comfort: 1, fishing: 0}, 'Boat'), false);
     assert.deepEqual([visit(gust(value), 'Charter').r.comfortScore, visit(gust(value), 'Charter').r.title], [null, 'Ask the landing']);
   }
-  assert.deepEqual(day.timeline(visit(gust(2))).filter(h => h.t >= start && h.t < start + 3 * HOUR).map(h => h.comfort), [10, null, 10], 'one bad hour holds its own hour');
+  assert.deepEqual(day.timeline(visit(gust(2))).filter(h => h.t >= start && h.t < start + 3 * HOUR).map(h => h.comfort), [null, null, 10],
+    'a bad gust holds the hour it ends, and the hour of its row, whose list does not say which reading is missing');
   // A gust equal to its wind is a reading in either model, and so is a still hour. An hour outside the trip does not matter.
   assert.equal(visit(gust(4)).r.comfortScore, 10);
   assert.equal(visit(feed({...CALM, ecmwf_ifs025: {wind_speed_10m: 3, wind_gusts_10m: 3}})).r.comfortScore, 10);
@@ -158,15 +159,18 @@ test('a NOAA gust below its own wind is a gap too, never a calm hour', () => {
 
 test('a model is compared up to and including the end of its run, on Trip and on a route', async () => {
   // The rule of the port page and the map: the last hour is read, one second less is not. The window is start to start + 2 h.
+  // On Trip the gust of its last hour is dated an hour later, so a wind run has to reach start + 3 h. A wave run does not.
   const last = start + 2 * HOUR, ends = (id, end) => feed(CALM, m => { m[id].meta.data_end_time = end; });
-  for (const id of ['ecmwf_ifs025', 'ecmwf_wam', 'gfs_global', 'ncep_gfswave016']) {
+  for (const [id, due] of [['ecmwf_ifs025', last + HOUR], ['ecmwf_wam', last], ['gfs_global', last + HOUR], ['ncep_gfswave016', last]]) {
     const route = async end => (await routeWeather(ends(id, end))).field?.(place.xy, last), noaa = !id.startsWith('ecmwf');
-    for (const [name, end] of Object.entries({'at the end': last, later: last + HOUR, 'no end': undefined, 'null end': null, 'text end': String(start)})) {
-      assert.equal(visit(ends(id, end)).r.comfortScore, 10, id + ' ' + name);
-      assert.equal((await route(end)).alone, false, id + ' ' + name);
+    for (const [name, after] of Object.entries({'at the end': 0, later: HOUR, 'no end': undefined, 'null end': null, 'text end': String(start)})) {
+      const end = from => Number.isFinite(after) ? from + after : after;
+      assert.equal(visit(ends(id, end(due))).r.comfortScore, 10, id + ' ' + name);
+      assert.equal((await route(end(last))).alone, false, id + ' ' + name);
     }
-    for (const end of [last - 1, last - HOUR]) {
-      assert.equal(visit(ends(id, end)).r.comfortScore, null, id);
+    for (const short of [1, HOUR]) {
+      const end = last - short;
+      assert.equal(visit(ends(id, due - short)).r.comfortScore, null, id);
       // Past the NOAA run there is no reading to route on. Past the ECMWF run the NOAA reading is on its own.
       if (noaa) assert.equal(await route(end), null, id);
       else assert.equal((await route(end)).alone, true, id);

@@ -12,7 +12,8 @@ const ROUGH: Row[] = [[9, 14, 6.1], [10, 16, 6.6], [11, 18, 6.4]], QUIET: Row[] 
 /** Serve the edition with these three hours, both zones checked, and `models` read. */
 async function serve(page: Page, rows: Row[], models: 'both' | 'NOAA' = 'both', warning: string | null = null): Promise<string> {
   const scope = await serveGuest(page, {warning}), read = GUEST_START - 3600;
-  const hours = rows.map(([wind, gust, seas], i) => [GUEST_START + i * 3600, wind, gust, 310, seas, 12, 1, 9, 20000]), at = hours.map(h => h[0]);
+  // The file dates the peak gust of an hour at its end. A last row holds the gust of the last hour, and nothing else.
+  const hours = [...rows, [null, null, null]].map(([wind, , seas], i) => [GUEST_START + i * 3600, wind, rows[i - 1]?.[1] ?? null, 310, seas, 12, 1, 9, 20000]), at = rows.map((_, i) => GUEST_START + i * 3600);
   const point = {seaAt: read, windAt: read, hours, waveFrom: at.map(t => [t, 300]),
     second: models === 'both' ? {seaAt: read, windAt: read, missing: [], coast: []} : {seaAt: null, windAt: null, missing: at, coast: at}};
   const events = warning ? [{name: warning, from: read - 3600, until: GUEST_START + 43200, expires: GUEST_START + 43200}] : [];
