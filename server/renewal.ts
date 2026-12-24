@@ -16,7 +16,7 @@
 import {charge,look} from './billing/billing.ts';
 import type {Billing} from './billing/billing.ts';
 import {localHour} from './alert-policy.ts';
-import {coverageOf,dayEnd,dayOf,HALTED,HALTED_BY,lastDayOf,TAKEN_BACK,PACIFIC} from './coverage.ts';
+import {coverageOf,dayEnd,dayOf,HALTED,HALTED_BY,lastDayOf,REFUNDED,TAKEN_BACK,PACIFIC} from './coverage.ts';
 import {db,hash} from './http.ts';
 import {LINK_TOKEN} from './email-sign-in.ts';
 import {MESSAGES} from './plan-copy.ts';
@@ -80,7 +80,7 @@ export async function renewPlans(env:Env,billing:Billing|null,account:string|nul
   const d=db(env),of='(?1 IS NULL OR o.account=?1)';
   const [,open,years,busy]=await d.batch<unknown>([
     // It is written down why it is over, when nobody cancelled: he and Graham read it.
-    d.prepare(`UPDATE plan_order AS o SET renew_ended_at=?2,renew_ended_why=CASE WHEN EXISTS (SELECT 1 FROM plan_stop) THEN 'service ended' WHEN EXISTS (SELECT 1 FROM plan_order y WHERE (y.id=o.id OR y.first_order=o.id) AND y.ended_at IS NOT NULL) THEN 'refund' ELSE 'chargeback' END
+    d.prepare(`UPDATE plan_order AS o SET renew_ended_at=?2,renew_ended_why=CASE WHEN EXISTS (SELECT 1 FROM plan_stop) THEN 'service ended' WHEN EXISTS (SELECT 1 FROM plan_order y WHERE (y.id=o.id OR y.first_order=o.id) AND (y.ended_at IS NOT NULL OR y.refused IS NULL AND ${REFUNDED('y')})) THEN 'refund' ELSE 'chargeback' END
       WHERE ${of} AND o.renews=1 AND o.renew_ended_at IS NULL AND o.paid_at IS NOT NULL AND ${HALTED('o')}`).bind(account,now),
     d.prepare(`SELECT o.*,i.state,i.attempt,i.tried_at,${HALTED('r')} AS halted,p.covers_until AS old_until FROM plan_order o JOIN plan_order p ON p.id=o.prior JOIN plan_order r ON r.id=o.first_order LEFT JOIN billing_item i ON i.id=o.id
       WHERE ${of} AND o.paid_at IS NULL AND o.ended_at IS NULL AND NOT ${RESTORING} ORDER BY p.covers_until LIMIT 1000`).bind(account),

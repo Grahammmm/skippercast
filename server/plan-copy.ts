@@ -12,7 +12,10 @@ const EN=words('en-US').long,ES=words('es-US').long;
 
 /** He stops the renewal while the payment for his next year is with Stripe: we can't call it back, only send it back. */
 const PAYING={en:'A payment for the next year is already with Stripe. It can still go through. If it does, we send all of it back to your card at once.',
-  es:'Un pago del próximo año ya está en Stripe. Todavía puede hacerse. Si se hace, te lo devolvemos completo a tu tarjeta enseguida.'};/** On the page with the button: a charge can begin while he reads it. */
+  es:'Un pago del próximo año ya está en Stripe. Todavía puede hacerse. Si se hace, te lo devolvemos completo a tu tarjeta enseguida.'};/** On the page with the button, while such a payment is open: it can go through while he reads, and then it came before his cancel. */
+const WHILE={en:'A payment for the next year is already with Stripe. It can still go through. If that happens after you press the button, we send all of it back to your card at once.',
+  es:'Un pago del próximo año ya está en Stripe. Todavía puede hacerse. Si se hace después de que presiones el botón, te lo devolvemos completo a tu tarjeta enseguida.'};
+/** On the same page otherwise: a charge can begin while he reads it. */
 const BEFORE={en:'After this we start no more charges. If one is already on its way when you press the button, it can still go through. Then we send all of it back to your card at once.',
   es:'Después de esto no iniciamos más cobros. Si uno ya está en camino cuando presionas el botón, todavía puede hacerse. Entonces te lo devolvemos completo a tu tarjeta enseguida.'};
 const en={
@@ -62,7 +65,7 @@ const en={
   notes:'Messages',manage:'Your plan and receipts',
   renewal:{
     on:(price:string,day:string)=>`It renews. The next charge is ${price} on ${EN(day)}, and we write to you 30 days before.`,off:"It doesn't renew. Nothing more is charged.",paying:'The payment for your next year is under way.',
-    cancel:'Cancel the renewal',cancelTitle:'Cancel the renewal',cancelText:(paying:boolean)=>`${paying?PAYING.en:BEFORE.en} You stay covered through the last day you have paid for.`,go:'Yes, cancel the renewal',
+    cancel:'Cancel the renewal',cancelTitle:'Cancel the renewal',cancelText:(paying:boolean)=>`${paying?WHILE.en:BEFORE.en} You stay covered through the last day you have paid for.`,go:'Yes, cancel the renewal',
     nothing:'Nothing to cancel',nothingText:'No plan of yours renews. Nothing more is charged.',done:'The renewal is cancelled',doneText:(last:string|null,paying:boolean)=>`${paying?PAYING.en:'Nothing more is charged.'}${last?` You're covered through ${EN(last)}.`:''} We also send you a message that says so.`,
     lost:'Cancel without signing in',lostText:"If you can't sign in, give us the email address of your account. We send you a link that cancels the renewal.",send:'Send me the link',sent:'Look in your mail',sentText:'If this address belongs to a plan that renews, a link is on its way. It works for one day.',noMail:"We can't send email just now. Nothing was changed.",
     dead:'This link no longer works',deadText:'Ask for a new one, or sign in and cancel on the page of your plan.',wrong:'That is not an email address we can write to.',
@@ -129,7 +132,7 @@ const es:PlanCopy={
   notes:'Mensajes',manage:'Tu plan y tus recibos',
   renewal:{
     on:(price,day)=>`Se renueva. El próximo cobro es de ${price} el ${ES(day)}, y te escribimos 30 días antes.`,off:'No se renueva. No se cobra nada más.',paying:'El pago de tu próximo año está en camino.',
-    cancel:'Cancelar la renovación',cancelTitle:'Cancelar la renovación',cancelText:paying=>`${paying?PAYING.es:BEFORE.es} Sigues cubierto hasta el último día que pagaste.`,go:'Sí, cancelar la renovación',
+    cancel:'Cancelar la renovación',cancelTitle:'Cancelar la renovación',cancelText:paying=>`${paying?WHILE.es:BEFORE.es} Sigues cubierto hasta el último día que pagaste.`,go:'Sí, cancelar la renovación',
     nothing:'No hay nada que cancelar',nothingText:'Ningún plan tuyo se renueva. No se cobra nada más.',done:'La renovación está cancelada',doneText:(last,paying)=>`${paying?PAYING.es:'No se cobra nada más.'}${last?` Estás cubierto hasta el ${ES(last)}, incluido.`:''} También te enviamos un mensaje que lo dice.`,
     lost:'Cancelar sin iniciar sesión',lostText:'Si no puedes iniciar sesión, danos la dirección de correo de tu cuenta. Te enviamos un enlace que cancela la renovación.',send:'Envíenme el enlace',sent:'Revisa tu correo',sentText:'Si esta dirección es de un plan que se renueva, un enlace va en camino. Funciona durante un día.',noMail:'Ahora no podemos enviar correos. No se cambió nada.',
     dead:'Este enlace ya no funciona',deadText:'Pide uno nuevo, o inicia sesión y cancela en la página de tu plan.',wrong:'No podemos escribir a esa dirección de correo.',

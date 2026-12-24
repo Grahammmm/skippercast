@@ -69,15 +69,17 @@ export const LOST=(o:string)=>`EXISTS (SELECT 1 FROM billing_dispute d JOIN bill
 /** SQL: nothing brings the cover of the order `o` back, so its place can be sold again. A chargeback that is still open keeps its place: it may be won. Bound: now, now, now. */
 export const FINAL=(o:string)=>`(${o}.refused IS NOT NULL OR ${o}.ended_at<=? OR ${o}.covers_until<=? OR EXISTS (SELECT 1 FROM plan_stop s WHERE s.ends_at<=?)
   OR ${LOST(o)})`;
+/** SQL: the whole price of the order `o` went back, as the module has it: before `ended_at` says so too (settlePlans). `and`: which refunds count. */
+export const REFUNDED=(o:string,and='1=1')=>`(SELECT COALESCE(SUM(f.amount),0) FROM billing_refund f JOIN billing_item i ON i.id=f.item_id WHERE ${PAYS('i',o)} AND f.state<>'owed' AND ${and})>=${o}.price`;
 /** SQL: nothing is charged any more for the plan that began with the order `r`: that was written down, we end the service, one of its years was ended or refunded, or a bank took money of it back, won or not. */
 export const HALTED=(r:string)=>`(${r}.renew_ended_at IS NOT NULL OR EXISTS (SELECT 1 FROM plan_stop) OR EXISTS (SELECT 1 FROM plan_order y WHERE (y.id=${r}.id OR y.first_order=${r}.id)
-  AND (y.ended_at IS NOT NULL OR EXISTS (SELECT 1 FROM billing_dispute d JOIN billing_item i ON i.id=d.item_id WHERE ${PAYS('i','y')} AND d.status NOT LIKE 'warning%'))))`;
+  AND (y.ended_at IS NOT NULL OR y.refused IS NULL AND ${REFUNDED('y')} OR EXISTS (SELECT 1 FROM billing_dispute d JOIN billing_item i ON i.id=d.item_id WHERE ${PAYS('i','y')} AND d.status NOT LIKE 'warning%'))))`;
 
 /** SQL: a bank took money of the plan that began with the order `r` back at some time, won or not. `by`: what we had heard until then; the module keeps no other time of a chargeback. */
 export const TAKEN_BACK=(r:string,by=NEVER)=>`EXISTS (SELECT 1 FROM plan_order y JOIN billing_item i ON ${PAYS('i','y')} JOIN billing_dispute d ON d.item_id=i.id WHERE (y.id=${r}.id OR y.first_order=${r}.id) AND d.status NOT LIKE 'warning%'
   AND COALESCE((SELECT n.at FROM billing_news n WHERE n.key=d.id||':disputed'),0)<=${by})`;
-/** SQL: HALTED as it was at the time `by`. A year that was paid before the renewal was over stays his. `kept`: his own cancel doesn't count, for it came after the payment. */
-export const HALTED_BY=(r:string,by:string,kept='0')=>`(${r}.renew_ended_at<=${by} AND NOT (${kept}=1 AND ${r}.renew_ended_why='cancelled') OR EXISTS (SELECT 1 FROM plan_stop s WHERE s.at<=${by}) OR EXISTS (SELECT 1 FROM plan_order y WHERE (y.id=${r}.id OR y.first_order=${r}.id) AND y.ended_at<=${by}) OR ${TAKEN_BACK(r,by)})`;
+/** SQL: HALTED as it was at the time `by`; a refund has Stripe's own time, `tried_at`. A year that was paid before the renewal was over stays his. `kept`: his own cancel doesn't count, for it came after the payment. */
+export const HALTED_BY=(r:string,by:string,kept='0')=>`(${r}.renew_ended_at<=${by} AND NOT (${kept}=1 AND ${r}.renew_ended_why='cancelled') OR EXISTS (SELECT 1 FROM plan_stop s WHERE s.at<=${by}) OR EXISTS (SELECT 1 FROM plan_order y WHERE (y.id=${r}.id OR y.first_order=${r}.id) AND (y.ended_at<=${by} OR y.refused IS NULL AND ${REFUNDED('y',`f.tried_at BETWEEN 1 AND ${by}`)})) OR ${TAKEN_BACK(r,by)})`;
 
 // ---- the answer -----------------------------------------------------------------------
 export type EndedWhy='refund'|'refund by hand'|'account closed'|'service ended'|'chargeback'|'end of the plan'|'end of the free year';

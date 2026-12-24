@@ -16,7 +16,7 @@ import type {Billing,News} from './billing/billing.ts';
 import {callStripe} from './billing/stripe.ts';
 import {noteEnds} from './cover-end.ts';
 import {limitsFrom,waysFor} from './cover.ts';
-import {coverageOf,dayEnd,dayOf,DISPUTED,EXEMPT_BEFORE,EXEMPT_UNTIL,FINAL,HAS_COVER,lastDayOf,LOST,PACIFIC,PAYS,unusedCents} from './coverage.ts';
+import {coverageOf,dayEnd,dayOf,DISPUTED,EXEMPT_BEFORE,EXEMPT_UNTIL,FINAL,HAS_COVER,lastDayOf,LOST,PACIFIC,PAYS,REFUNDED,unusedCents} from './coverage.ts';
 import type {Covered,Term} from './coverage.ts';
 import {acceptYear,chargeDay,findYears,noteStop,noteStops,renewPlans} from './renewal.ts';
 import {deployment} from './config.ts';
@@ -291,8 +291,7 @@ const ALWAYS:Room=()=>true;
 export async function settlePlans(env:Env,now:number,account:string|null=null,left:Room=ALWAYS):Promise<boolean>{
   const billing=billingOf(env),d=db(env);let more=false;
   const room:Room=()=>{const yes=left();more||=!yes;return yes;},part=async(what:string,run:()=>Promise<unknown>)=>{if(room())try{await run();}catch{logged('plan_'+what+'_failed');}};
-  await part('by_hand',()=>d.prepare(`UPDATE plan_order AS o SET ended_at=?2,ended_why='refund by hand' WHERE ${OF} AND o.paid_at IS NOT NULL AND o.refused IS NULL AND o.ended_at IS NULL
-    AND (SELECT COALESCE(SUM(r.amount),0) FROM billing_refund r JOIN billing_item i ON i.id=r.item_id WHERE ${PAYS('i','o')} AND r.state<>'owed')>=o.price`).bind(account,now).run());
+  await part('by_hand',()=>d.prepare(`UPDATE plan_order AS o SET ended_at=?2,ended_why='refund by hand' WHERE ${OF} AND o.paid_at IS NOT NULL AND o.refused IS NULL AND o.ended_at IS NULL AND ${REFUNDED('o')}`).bind(account,now).run());
   await part('days',async()=>{for(let round=1;await giveDays(env,account,now)&&round<100&&room();round++);});
   await part('service_end',()=>endService(env,now));
   await part('found',()=>findYears(env,account,now,room));
