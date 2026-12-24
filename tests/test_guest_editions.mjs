@@ -139,7 +139,7 @@ test('a shared course uses the original public patches after a ranking change', 
   assert.equal(read(list, start + 1), null);
 
   // A captain forwarding the day from Trip should see the same route as the crew.
-  const {shareSelection,planPath}=await load('views'), {address,restoreLink}=await load('sharing');
+  const {planPath}=await load('views'), {address,restoreLink,offerTrip,shareSelection}=await load('sharing');
   assert.doesNotMatch(planPath({...state,itinerary:copy,now:start-1}),/plan=/);
   const complete=restoreCourse(state,code,list,frame,start-1,()=>({comfort:9,checked:true,sea:1,wind:2,windFrom:0,waveFrom:90}));
   const trip={...state,view:'trip',itinerary:complete,now:start-1};
@@ -154,7 +154,7 @@ test('a shared course uses the original public patches after a ranking change', 
 
   // The crew can ask for B on its own. The default used to send the full course
   // when plotted and gave no way to include an unplotted day from the editor.
-  const {offerTrip}=await load('views'),{spotChoices}=await load('itinerary');
+  const {spotChoices}=await load('itinerary');
   const closeUp={letter:'B',x:311,y:519};
   for(const shown of [true,false]){
     const itinerary={...complete,shown};
@@ -322,7 +322,7 @@ test('the packaged Trip and chart still fit the guest JavaScript budgets',async 
   const trip=await size(scripts);
   const chart=await size([file('map')]);
   for(const name of ['app','day','views','places','connect'])assert.ok(trip.entries.includes(file(name)),name);
-  for(const name of ['spanish','picker','coast','coast-map','coast-dive','paddle','coast-names'])assert.ok(!trip.entries.includes(file(name)),name);
+  for(const name of ['spanish','picker','coast','coast-map','coast-dive','paddle','coast-names','sharing'])assert.ok(!trip.entries.includes(file(name)),name);
   for(const name of ['map','spots','depth']){
     assert.ok(chart.entries.includes(file(name)),name);
     assert.ok(!trip.entries.includes(file(name)),name);
@@ -330,6 +330,23 @@ test('the packaged Trip and chart still fit the guest JavaScript budgets',async 
   t.diagnostic('Trip JS '+trip.bytes+' B, chart JS '+chart.bytes+' B');
   assert.ok(trip.bytes<=61000,'Trip JavaScript: '+trip.bytes);
   assert.ok(chart.bytes<=38250,'Chart JavaScript: '+chart.bytes);
+});
+
+test('without the guest mark, Save trip and the trip link keep their own sheets and need no share menu', async t => {
+  const {panel}=await load('views'), {windowStart}=await load('day');
+  t.after(()=>{delete globalThis.location;});
+  globalThis.location=new URL('https://example.test'+scope);
+  const card={id:'reef-fish',name:'Reef fish'}, day='2026-12-18', start=windowStart(day,10);
+  // No sharing module here: a call into it would throw.
+  const ctx={place:{id:'morro-bay',name:'Morro Bay'},guide:{species:[card]},mode:'Boat',day,slot:10,target:card.id,view:'trip',heat:true,now:start-3600,r:{start,card},pin:null};
+  const save=String(panel('saveTrip',ctx)), link=String(panel('tripLink',ctx));
+  assert.match(save,/<h2 id="sheet-title">Save trip<\/h2>/);
+  for(const action of ['pinTrip','tripLink','syncTrip'])assert.ok(save.includes('data-do="'+action+'"'),action);
+  assert.doesNotMatch(save,/sharePlan|share-status/);
+  assert.match(link,/<h2 id="sheet-title">Trip link<\/h2>/);
+  assert.match(link,/place=morro-bay&(?:amp;)?lang=en#seeDay:trip:Boat:2026-12-18:10:reef-fish<\/textarea>/);
+  const pin={place:'morro-bay',name:'Morro Bay',start,slot:10,mode:'Boat',target:card.id,day};
+  assert.match(String(panel('saveTrip',{...ctx,pin})),/data-do="forgetPin"/);
 });
 
 test('a lettered pin says which spot it is, where it is and its score', async () => {
@@ -1760,7 +1777,10 @@ test('the dive map, the species picker, Trip and the picture give one target che
     const at=target=>({...map,...change,r:{...r,...change.r,style},target,diveLimit}),label=JSON.stringify([change.now||change,style,diveLimit]);
     for(const target of ['dungeness','salmon','lobster'])for(const key of ['list','1']){
       const content=String(cards(at(target),[{letter:'1',name:'Twin Lakes',x:1,y:1,order:0,reason:'Set your max depth',parking:'Lot',url:'https://example.com/'}],key).content);
-      assert.deepEqual([...content.matchAll(/<p class="score-cap">([^<]*)<\/p>/g)].map(m=>m[1]),[diveTarget(target),says].filter(Boolean),label);
+      // A notice leads the card and opens to its hours. Every other line stands under the target check.
+      const known=content.match(/<summary class="notice">[\s\S]*?<strong>([^<]*)<\/strong>/)?.[1];
+      assert.equal(known,at(target).r.warnings.length?says:undefined,label);
+      assert.deepEqual([...content.matchAll(/<p class="score-cap">([^<]*)<\/p>/g)].map(m=>m[1]),[diveTarget(target),!known && says].filter(Boolean),label);
       assert.equal(count(content,depth),0,label);
       assert.equal(count(content,'Health closure in the dated guide'),+(target==='dungeness'),label);
     }
@@ -1770,6 +1790,100 @@ test('the dive map, the species picker, Trip and the picture give one target che
     // Only the fish's own closure comes after the conditions.
     assert.equal(screenDive({...at('lingcod'),day:'2026-02-10'},style)||'',fits||'Check current groundfish limits first.',label);
   }
+});
+
+// A shared dive spot named the first notice only. The others were behind the map's date.
+test('a dive spot names every notice for its hours once, with the zones it covers, before the limit of the spot', async () => {
+  const {cards} = await load('dive'), {outlook, windowStart} = await load('day'), styleGuide = await load('conditions');
+  const [places, guide] = await Promise.all(['places', 'guide'].map(data)), region = 'san-pedro-orange-county', area = places.areas.find(a => a.region === region);
+  const day = '2026-12-24', slot = 10, start = windowStart(day, slot), now = start - 3600, end = start + 10800, LA = 'Los Angeles County Beaches', OC = 'Orange County Coastal';
+  const event = (name, times = {}) => ({name, from: now, until: end + 3600, expires: end + 3600, ...times}), restricted = 'Mapped restriction · check limits';
+  const open = (land, {sea = [], unread = false, key = '1', ...over} = {}) => {
+    const shore = [['CAZ366', LA], ['CAZ552', OC], ['CAZ043', 'San Diego County Coastal Areas']].map(([zone, name]) => ({
+      zone, name, checked: unread === true || unread === zone ? null : now, events: land[name] ?? [],
+    }));
+    const ctx = {places, place: places.ports.find(p => p.id === 'newport-beach'), area, guide, day, slot, now, styleGuide, mode: 'Spearfishing', target: 'kelp-bass', view: 'map', heat: true,
+      pack: {id: region, saved: now, buoys: [], points: {}, zones: area.zones.map((zone, i) => ({zone, checked: now, events: i ? [] : sea})), shore}, ...over};
+    const text = String(cards({...ctx, r: outlook(ctx)}, [{letter: '1', name: 'Cove', reason: restricted}], key).content);
+    const [, row = '', times = ''] = text.match(/<details data-notices><summary class="notice">([\s\S]*?)<\/summary>([\s\S]*)/) ?? [];
+    return {text, times, caps: [...text.matchAll(/class="score-cap">([^<]*)</g)].map(m => m[1]), lines: [...row.matchAll(/<(strong|small)>([\s\S]*?)<\/\1>/g)].map(m => m[2].replace(/<[^>]+>/g, ''))};
+  };
+  const advisory = 'Coastal Flood Advisory', warning = 'Coastal Flood Warning', stop = ' · no dive recommendation.';
+  // One name in two zones with different hours, and two notices for one zone.
+  const land = {[LA]: [event(advisory)], [OC]: [event(advisory, {from: start + 7200}), event(warning), event('High Surf Warning'), event('Wind Advisory', {from: end})]};
+  const named = [warning + stop, 'High Surf Warning', OC, advisory, LA + ' · ' + OC + ' from 12:00 pm'], spot = open(land);
+  assert.deepEqual([spot.lines, spot.caps], [named, []]);
+  assert.deepEqual(open(land, {key: 'list'}).lines, named);
+  // The same card has each notice's own zone and hours, and the ones for other hours.
+  for (const part of ['During this trip', '<strong>CAZ366</strong>', 'CAZ552 · ' + OC, 'Other times & regional notices (1)'.replace('&', '&amp;')]) assert.ok(spot.times.includes(part), part);
+  // A line about the target or the connection stood first and hid every known notice, or pushed the limit down.
+  const known = {[OC]: [event(warning)]}, one = [warning + stop, OC];
+  for (const [over, cap, more] of [[{target: 'lobster'}, /by hand only/, []], [{target: 'dungeness'}, /^Choose another target/, []], [{offline: true}, /^Offline\. Recheck/, ['Recheck marine bulletins']]]) {
+    const {text, lines, caps} = open(known, over);
+    assert.deepEqual(lines, [...one, ...more]);
+    assert.equal(caps.length, 1);
+    assert.match(caps[0], cap);
+    assert.ok(text.indexOf('<details data-notices>') < text.indexOf('<h3>' + restricted) && text.indexOf('<h3>' + restricted) < text.indexOf('score-cap'));
+    assert.equal(text.split('<h3>' + restricted).length, 2);
+  }
+  // An expired bulletin gives no hours. An unread coast is never quiet beside a marine alert.
+  assert.deepEqual(open({[OC]: [event(warning, {from: start + 3600, expires: now - 60})]}).lines, [warning + stop, OC + ' (Recheck)', 'Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.']);
+  assert.deepEqual(open({}, {sea: [event('Small Craft Advisory', {until: start + 3600})], unread: true}).lines,
+    ['Small Craft Advisory' + stop, 'Marine waters until 11:00 am', 'Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.']);
+  // A known land warning covers one zone only. A second zone still needs its own check.
+  for (const key of ['1', 'list']) {
+    const partial = open(known, {sea: [event('Small Craft Advisory')], unread: 'CAZ366', key});
+    assert.deepEqual(partial.lines, [...one, 'Small Craft Advisory', 'Marine waters',
+      'Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.']);
+  }
+  const quiet = open({}), missing = open({}, {unread: true});
+  assert.deepEqual([quiet.lines, quiet.caps, quiet.times], [[], ['Set your maximum depth to filter chart readings.'], '']);
+  assert.ok(quiet.text.indexOf('score-cap') < quiet.text.indexOf('<h3>' + restricted));
+  assert.deepEqual([missing.lines, missing.caps], [[], ['Recheck marine bulletins before comparing.']]);
+});
+
+// The card of a restricted dive spot says so. The picture of that spot used to leave it out.
+test('the picture of a dive spot repeats that spot\'s own restriction, and no other picture has it', async t => {
+  const {shoreline} = await load('dive'), {project} = await load('map'), {copy} = await load('share-image'), {outlook, windowStart} = await load('day'), {useSpanish, tr, hazard} = await load('ui'), styleGuide = await load('conditions');
+  const [places, guide] = await Promise.all(['places', 'guide'].map(data)), region = 'san-pedro-orange-county', area = places.areas.find(a => a.region === region);
+  const [chart, habitat] = await Promise.all(['', '.habitat'].map(async kind => JSON.parse(await read(new URL('client' + scope + 'maps/' + region + kind + '.json', kit)))));
+  t.after(() => useSpanish(undefined));
+  const inside = (rings, x, y) => rings.reduce((odd, ring) => {
+    for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2)
+      if (ring[i + 1] > y !== ring[j + 1] > y && x < (ring[j] - ring[i]) * (y - ring[i + 1]) / (ring[j + 1] - ring[i + 1]) + ring[i]) odd = !odd;
+    return odd;
+  }, false);
+  const day = '2026-12-24', slot = 10, start = windowStart(day, slot), now = start - 3600, noop = () => {}, pen = {save: noop, resetTransform: noop, restore: noop, isPointInPath: inside};
+  /** Open entry 1 of a port on the published chart, with its published closed areas unless `mask` is null, and read the picture of that card. */
+  const share = async (id, names = [], {mask = habitat.exclusions.rings, ...over} = {}) => {
+    const events = names.map(name => ({name, from: now, until: start + 36000, expires: start + 36000}));
+    const ctx = {places, place: places.ports.find(p => p.id === id), area, guide, day, slot, now, habitat, styleGuide, mode: 'Spearfishing', target: 'kelp-bass', view: 'map', heat: true,
+      pack: {id: region, saved: now, buoys: [], points: {}, zones: area.zones.map(zone => ({zone, checked: now, events: []})), shore: [{zone: 'CAZ552', checked: now, events}]}};
+    ctx.r = outlook(ctx);
+    const pins = shoreline(ctx, 'rock', chart.frame, project, pen, mask, chart.rings, Promise.resolve(null)), spot = await pins.card('1');
+    const shared = {...ctx, spot, closeUp: pins.picks.find(p => p.letter === '1'), ...over};
+    return {card: String(spot.content), ...copy(shared)};
+  };
+  const flood = ['Coastal Flood Advisory', 'Coastal Flood Warning'];
+  for (const words of [undefined, await load('spanish')]) {
+    useSpanish(words);
+    const mapped = tr('Mapped restriction · check limits'), missing = tr('Restrictions layer missing'), stop = tr('{0} · no dive recommendation.', hazard('Coastal Flood Warning'));
+    for (const [names, options, says] of [[[], {}, [mapped]], [flood, {}, [stop, mapped]], [[], {mask: null}, [missing]], [flood, {mask: null}, [stop, missing]]]) {
+      const picture = await share('newport-beach', names, options);
+      assert.deepEqual(picture.restricted, says);
+      // The same words, in the same order, as the card.
+      const at = says.map(text => picture.card.indexOf(text));
+      assert.ok(at.every((n, i) => n > (at[i - 1] ?? -1)), says.join());
+      for (const name of names) assert.ok(picture.message.includes(hazard(name)), name);
+    }
+    // Dana Point's entry is on the same chart, outside its restrictions. The day, the map and an open chart without a card name no spot.
+    for (const names of [[], flood]) assert.deepEqual((await share('dana-point', names)).restricted, []);
+    for (const over of [{view: 'trip'}, {view: 'port'}, {closeUp: undefined}]) assert.deepEqual((await share('newport-beach', flood, over)).restricted, []);
+  }
+  useSpanish(undefined);
+  // The target check and the dated crab guide stand beside it.
+  const crab = await share('newport-beach', [], {target: 'dungeness'});
+  assert.deepEqual([crab.restricted, crab.unfit, /health closure/.test(crab.guide)], [['Mapped restriction · check limits'], 'Choose another target for spearfishing.', true]);
 });
 
 test('the score, its explanation and the map picker use the same forecast',async()=>{
@@ -2276,14 +2390,30 @@ test('an interrupted check displays the distance and estimate without rating or 
   assert.equal(outlook(ctx).estimate,null);
 });
 
+// The stores of a browser, oldest first: a name, the addresses it keeps, and any other text for one of them.
+// `opened` tells which were looked into.
+const release = i => 'sc-rebuild-' + pathToFileURL(root).pathname + '-' + String(i).padStart(16,'0');
+const named = (...rows) => ({
+  opened: [],
+  keys: async () => rows.map(([name]) => name),
+  async open(name) {
+    this.opened.push(name);
+    const [,list,text={}] = rows.find(row => row[0] === name);
+    if (!list) throw Error('Store unavailable');
+    return {keys: async () => list.map(url => ({url})), match: async url => list.includes(url) ? new Response(text[url] ?? await read(new URL(url))) : undefined};
+  }
+});
+const stores = (...lists) => named(...lists.map((list,i) => [release(i),list]));
+
 test('offline second tab can fall back to the earlier cached chart with its own pins', async () => {
   const app = await printed();
   const loader = app.match(/async function loadChart\(\) \{[\s\S]*?\n\}/)[0];
   const fixture = join(root, 'test-loader.mjs');
   await writeFile(fixture, 'export function load(navigator, caches) {\n' + loader + '\nreturn loadChart();\n}');
   const online = (await import(pathToFileURL(fixture))).load;
-  const controller = {serviceWorker:{controller:{}}};
-  const cache = {match: async url => url.endsWith('/' + file('map',previous))};
+  const at = name => pathToFileURL(join(root,name)).href;
+  const controller = {serviceWorker:{controller:{scriptURL:at('sw.js')}}};
+  const cache = stores([at('data/places.json'),at(file('ui')),at(file('map',previous))]);
   assert.equal(await online(controller, cache), await load('map'));
   // A sibling tab has the new entry but cannot reach its lazy chunk.
   const offline = join(root, 'test-offline.mjs');
@@ -2298,13 +2428,80 @@ test('offline second tab can fall back to the earlier cached chart with its own 
     const url=pathToFileURL(join(root,chart));
     const ui=(await read(url)).match(/from\s*['"]\.\/(ui(?:\.[a-f0-9]{16})?\.js)['"]/)[1];
     const {html:old}=await import(new URL(ui,url));
-    assert.equal(await open(controller,{match:async name=>name===url.href}),await import(url));
+    assert.equal(await open(controller,stores([],[url.href])),await import(url));
     assert.equal(String(html`${old`<h3>${unsafe}</h3>`}`),'<h3>&lt;b&gt;name&lt;/b&gt;</h3>',chart);
   }
   assert.equal(String(html`${{text:unsafe,toString:()=>unsafe}}`),'&lt;b&gt;name&lt;/b&gt;');
   await assert.rejects(useChartTemplates('../ui.js'),/Unknown chart/);
   await assert.rejects(open({},cache), /missing.js/);
-  await assert.rejects(open(controller,{match:async () => false}), /missing.js/);
+  await assert.rejects(open(controller,stores()), /missing.js/);
+  // Only a chart of this app counts, by its whole name.
+  await assert.rejects(open(controller,stores([at(file('coast-map')),at('maps/map.js'),'https://other.test/map.js',at(file('ui'))])), /missing.js/);
+  // The oldest store belongs to the worker in control. One that waits, or a chart it cannot give, does not end the search.
+  const maps = edition.staticFiles.filter(f=>/^map\.[a-f0-9]{16}\.js$/.test(f)), [older,newer] = maps.slice(-3,-1);
+  assert.equal(await open(controller,stores([at(older)],[at(newer)])), await import(at(older)));
+  await writeFile(join(root,'map.0000000000000000.js'),"import './ui.js';\nimport './gone.js';\n");
+  assert.equal(await open(controller,stores([at('map.0000000000000000.js')],[at(older)])), await import(at(older)));
+  await assert.rejects(open(controller,{keys:async () => { throw Error('Storage unavailable'); }}), /missing.js/);
+});
+
+test('only the files of this app\'s own releases are searched for an earlier chart', async () => {
+  const app = await printed(), at = name => pathToFileURL(join(root,name)).href, prefix = release(0).slice(0,-16);
+  const loader = app.match(/async function loadChart\(\) \{[\s\S]*?\n\}/)[0].replace(file('map'),'missing.js');
+  const fixture = join(root,'test-own-stores.mjs');
+  await writeFile(fixture,'export function load(navigator, caches) {\n' + loader + '\nreturn loadChart();\n}');
+  const {load:open} = await import(pathToFileURL(fixture));
+  const own = {serviceWorker:{controller:{scriptURL:at('sw.js')}}};
+  const [other,kept] = edition.staticFiles.filter(f=>/^map\.[a-f0-9]{16}\.js$/.test(f)).slice(-3,-1);
+
+  // The names are the worker's own, for this guest, another guest and the root.
+  const names = scope => runInNewContext(edition.sw.match(/const prefix = [^\n]*\nconst name = [^\n]*\nconst regions = [^\n]*\n/)[0]+'[name,regions]',{scope});
+  const [shell,regions] = names(pathToFileURL(root).pathname);
+  assert.equal(shell.slice(0,-16),prefix);
+  assert.match(shell.slice(-16),/^[0-9a-f]{16}$/);
+
+  // Each of these holds a chart at one of the guest's own addresses.
+  const foreign = [regions,...names('/'),...names('/rebuild-a/00000000000000000000/'),'sc-shell-4488712e3d','sc-data','sc-pack-morro-bay-1','another-app',
+    prefix,prefix+'0123456789abcde',prefix+'0123456789abcdef0',prefix+'0123456789ABCDEF',prefix+'next-0123456789abcdef','x'+release(1),release(1)+' copy'];
+  const caches = named(...foreign.map(name=>[name,[at(other)]]),[shell,[at(kept)]]);
+  assert.equal(await open(own,caches),await import(at(kept)));
+  assert.deepEqual(caches.opened,[shell]);
+  const without = named(...foreign.map(name=>[name,[at(other)]]));
+  await assert.rejects(open(own,without),/missing.js/);
+  assert.deepEqual(without.opened,[]);
+
+  // The home address can have the older site's worker, which cannot give a guest file. Nothing is read then.
+  for (const scriptURL of [new URL('/sw.js',at('')).href,at('sw.js')+'?1',at('maps/sw.js'),'https://other.test/sw.js',undefined]) {
+    const list = {keys(){ throw Error('Read a store for '+scriptURL); }};
+    await assert.rejects(open({serviceWorker:{controller:{scriptURL}}},list),/missing.js/);
+  }
+  await assert.rejects(open({serviceWorker:{controller:null}},without),/missing.js/);
+
+  // Only a whole address of a chart counts.
+  const near = [at('maps/'+kept),at(kept)+'?1',at('')+'x/'+at(kept),'https://other.test/'+at(kept),at('map.0123.js')];
+  await assert.rejects(open(own,named([release(1),near])),/missing.js/);
+
+  // A store that cannot be read, holds no chart, or holds a damaged one does not keep a good one from opening.
+  const cut = 'map.1111111111111111.js',broken = 'map.2222222222222222.js',page = 'map.3333333333333333.js',tagless = 'map.4444444444444444.js';
+  await writeFile(join(root,cut),'import');
+  await writeFile(join(root,broken),"import {html} from './ui.js'; export function draw( {");
+  await writeFile(join(root,page),'<!doctype html><title>Sign in</title>');
+  await writeFile(join(root,tagless),"import './ui.0000000000000000.js';\n");
+  const bad = [[release(1),null],[release(2),[]],[release(3),[at(cut)]],[release(4),[at(broken)]],[release(5),[at(page)]],[release(6),[at(tagless)]],
+    [release(7),[at(other)],{[at(other)]:''}]];
+  const mixed = named(...bad,[release(8),[at(kept)]]);
+  assert.equal(await open(own,mixed),await import(at(kept)));
+  assert.deepEqual(mixed.opened,[1,2,3,4,5,6,7,8].map(release));
+  // With nothing whole, the first failure is the one the visitor's page handles.
+  await assert.rejects(open(own,named(...bad)),/missing.js/);
+});
+
+test('the entry names its own chart and none of the earlier ones, which stay published', async () => {
+  const app = await read(join(root,file('app'))), maps = edition.staticFiles.filter(f=>/^map\.[a-f0-9]{16}\.js$/.test(f));
+  assert.ok(maps.length > 80);
+  for (const name of maps) assert.equal(app.includes(name.split('.')[1]), name === file('map'), name);
+  // The fallback reads the ui module of a chart from the chart itself.
+  for (const name of ['map.js',...maps]) assert.equal((await read(join(root,name))).match(/ui(?:\.[0-9a-f]{16})?\.js/g).length, 1, name);
 });
 
 test('the guest loads local conditions on demand and keeps the Port season destination with the same advisory',async t=>{

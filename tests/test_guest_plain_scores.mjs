@@ -239,6 +239,67 @@ test('shore, dive and charter reasons use their own readings and limits', async 
   }
 });
 
+test('a Charter trip that lacks only its marine bulletin check says so, and no other gap is blamed on it', async () => {
+  const start = day.windowStart(DATE, 7), missing = 'Marine bulletins need a fresh check.', landing = 'No comfort score doesn’t mean calm water. Confirm the sailing and latest conditions with the landing.';
+  const charter = (hours, options) => trip(hours, {mode: 'Charter', ...options}), said = ctx => text(comfort(ctx));
+  const top = ctx => String(views.panel('comfort', ctx)).split('<details')[0], sheet = ctx => text(top(ctx));
+  const SCA = 'Small Craft Advisory', caution = 'No comfort score doesn’t mean calm water. Ask your captain about the Small Craft Advisory before traveling.';
+  // Each differs from a rated trip by the check alone. Its score stays away until the check is complete.
+  const due = [
+    ['never checked', all({}), {checked: null}, 9, landing],
+    ['seven hours old', all({}), {checked: start - 21 * HOUR}, 9, landing],
+    ['one zone of two', all({}), {change: pack => { pack.zones[1].checked = null; }}, 9, landing],
+    ['a known advisory', all({}), {checked: null, alerts: [SCA]}, 1, caution],
+    ['some roll from NOAA alone', all({seas: 4}), {checked: null, models: 'NOAA'}, 6, landing],
+    ['rough seas', all({seas: 6}), {checked: null, models: 'NOAA'}, 3, 'With seas of 6 ft from the northwest every 9 seconds, the ride should feel rough.'],
+    ['under way', all({}), {checked: null, now: start + HOUR}, 9, landing],
+  ];
+  for (const [name, hours, options, score, rest] of due) {
+    const ctx = charter(hours, options), full = charter(hours, {...options, checked: undefined, change: undefined});
+    assert.equal(ctx.r.comfortScore, null, name);
+    assert.equal(said(ctx), `${missing} ${rest} Check again`, name);
+    assert.match(top(ctx), /<p data-why><strong>Marine bulletins need a fresh check\.<\/strong>[^]*data-do="refresh"/, name);
+    assert.match(String(views.panel('comfort', ctx)), /data-do="warnings"/, name);
+    // The heading repeats the tile's status, so the button alone says Check again.
+    assert.match(sheet(ctx), /Ride comfort Unavailable /, name);
+    assert.equal(sheet(ctx).split('Check again').length, 2, name);
+    assert.ok(sheet(full).includes(`Ride comfort ${score}/10 `), name);
+    // The answer with every check has its score and none of these words.
+    assert.equal(full.r.comfortScore, score, name);
+    assert.doesNotMatch(sheet(full) + text(views.trip(full)), /fresh check/, name);
+    assert.doesNotMatch(top(full), /data-do="refresh"/, name);
+    assert.equal(ctx.r.fishing.base, full.r.fishing.base, name);
+  }
+  assert.match(text(views.trip(charter(all({}), {checked: null, alerts: [SCA]}))), /Check your sailing Ask your captain about the Small Craft Advisory before traveling\./);
+  // The score is missing for another reason, so a bulletin check would not bring it back.
+  const old = (pack, point) => { point.windAt = point.seaAt = start - 34 * HOUR; };
+  const expired = pack => { pack.zones[0].events[0].expires = start - 15 * HOUR; };
+  const other = {
+    'no forecast': {pack: null}, 'an old forecast': {checked: null, change: old}, 'one model only': {checked: null, models: 'NOAA'},
+    'one model, all checked': {models: 'NOAA'}, 'no signal': {checked: null, offline: true}, 'no signal, once checked': {offline: true},
+    'a completed trip': {checked: null, now: start + 3 * HOUR}, 'an expired bulletin': {alerts: [SCA], change: expired},
+  };
+  for (const [name, options] of Object.entries(other)) {
+    const ctx = charter(all({}), options);
+    assert.equal(ctx.r.comfortScore, null, name);
+    assert.doesNotMatch(top(ctx), /data-do="refresh"/, name);
+    assert.match(sheet(ctx), /Ride comfort Unavailable /, name);
+    assert.doesNotMatch(sheet(ctx), /Check again/, name);
+    assert.match(said(ctx), /^No comfort score doesn’t mean calm water\. /, name);
+  }
+  for (const hours of [[{}, null, {}], all({seas: null, period: null})]) assert.equal(said(charter(hours, {checked: null})), landing, 'a missing reading');
+  assert.match(said(charter(all({}), other['an expired bulletin'])), /Check for updates on the Small Craft Advisory before leaving\.$/);
+  assert.match(said(charter(all({}), other['a completed trip'])), /Choose a future departure to compare conditions\.$/);
+  // The other styles keep their words.
+  assert.match(comfort(trip(all({}), {checked: null})), /^Marine alerts need a fresh check\. Even with/);
+  for (const mode of ['Shore', 'Spearfishing']) assert.doesNotMatch(sheet(trip(all({}), {mode, target: 'halibut', checked: null})), /Marine bulletins need a fresh check|data-do="refresh"/);
+  for (const mode of ['Boat', 'Shore', 'Spearfishing']) assert.match(top(trip([{}, null, {}], {mode, target: 'halibut', checked: null})), /<h3 class="outlook-top">[^<]+<b>Check again<\/b>/, mode);
+  // The edition before had the failure: nothing told this trip from one the landing should settle.
+  const texts = await Promise.all(files('reasons').map(f => readFile(join(root, f), 'utf8')));
+  const was = await open(files('reasons')[texts.findIndex(code => code.includes(missing)) - 1]), earlier = charter(all({}), {checked: null});
+  assert.equal(String(was.comfortWhy(earlier.r, earlier)), landing);
+});
+
 test('the same reasons explain a spot, a port highlight and a boat plan over the limits', async () => {
   const [{spotInfo, options}, {groupScore}, {spotlight, leaders}] = await Promise.all(['spot-info', 'spots', 'highlights'].map(load));
   const ctx = {...trip(rough), mapGroup: 'rock'}, rating = {context: ctx, ...groupScore(ctx, ['reef-fish'])};
@@ -262,7 +323,7 @@ test('every reason has its Spanish, and says the same', () => {
     return Object.getOwnPropertyDescriptor(words, key);
   }});
   const samples = [trip(rough), trip(all({})), trip(all({seas: 3})), trip(all({seas: 3, wind: 8, gust: 12})), trip(all({vis: 900})), trip(all({seas: 3, period: 16})), trip(all({}), {models: 'NOAA'}), trip(all({}), {checked: null}),
-    trip([{}, null, {}]), trip(all({wind: 9, gust: 19})), trip(all({seas: 9}), {alerts: ['Gale Warning']}), trip(rough, {mode: 'Charter'}), trip(all({}), {mode: 'Charter', alerts: ['Gale Warning']}), trip(all({wind: 12, gust: 14}), {mode: 'Shore', target: 'surfperch'})];
+    trip([{}, null, {}]), trip(all({wind: 9, gust: 19})), trip(all({seas: 9}), {alerts: ['Gale Warning']}), trip(rough, {mode: 'Charter'}), trip(all({}), {mode: 'Charter', alerts: ['Gale Warning']}), trip(all({}), {mode: 'Charter', checked: null}), trip(all({wind: 12, gust: 14}), {mode: 'Shore', target: 'surfperch'})];
   try {
     ui.useSpanish({copy, hazards: spanish.hazards});
     samples.push(trip([{wind: 6, gust: 9, seas: 3, period: 10}, {wind: 7, gust: 11, seas: 3, period: 10}, {wind: 7, gust: 11, seas: 3.1, period: 10}]));

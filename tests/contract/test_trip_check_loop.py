@@ -171,7 +171,7 @@ class LiveWorkflowTests(unittest.TestCase):
     def test_workflow_grants_nothing_by_default(self):
         header = self.text.split('\njobs:\n', 1)[0]
         self.assertIn('\npermissions: {}\n', header)
-        self.assertEqual(set(self.jobs), {'refresh', 'notify', 'next', 'alarm-clock'})
+        self.assertEqual(set(self.jobs), {'refresh', 'notify', 'next'})
 
     def test_publisher_can_push_but_has_no_identity_token_or_actions_write(self):
         refresh = self.jobs['refresh']
@@ -199,115 +199,15 @@ class LiveWorkflowTests(unittest.TestCase):
         header = self.text.split('\njobs:\n', 1)[0]
         self.assertRegex(header, r'workflow_dispatch:\n    inputs:\n      check_trips:\n(?:        .*\n)*?        type: boolean\n        default: false')
 
-    def test_only_next_and_alarm_clock_can_dispatch_and_hold_no_secrets(self):
+    def test_only_next_can_dispatch_and_it_holds_no_secrets(self):
         chain = self.jobs['next']
         self.assertIn('actions: write', chain)
         self.assertIn('needs: refresh', chain)
         self.assertIn('gh workflow run live-conditions.yml', chain)
         self.assertNotIn('secrets.', chain)
         self.assertNotIn('actions: write', self.jobs['refresh'] + self.jobs['notify'])
-        self.assertEqual({name for name, block in self.jobs.items() if 'actions: write' in block},
-                         {'next', 'alarm-clock'})
-        self.assertEqual({name for name, block in self.jobs.items() if 'feed-freshness.yml' in block},
-                         {'alarm-clock'})
-
-    def test_alarm_clock_is_isolated_and_least_privilege(self):
-        alarm = self.jobs['alarm-clock']
-        self.assertIn("if: github.ref == 'refs/heads/main'", alarm)
-        self.assertNotIn('needs:', alarm)
-        self.assertNotIn('secrets.', alarm)
-        self.assertNotIn('id-token', alarm)
-        self.assertNotIn('contents:', alarm)
-        permissions = alarm.split('    permissions:\n', 1)[1].split('    steps:', 1)[0]
-        self.assertEqual(permissions.strip(), 'actions: write')
-        timeout = re.search(r'timeout-minutes: (\d+)', alarm)
-        self.assertIsNotNone(timeout)
-        assert timeout is not None
-        self.assertLessEqual(int(timeout[1]), 345)
-        self.assertEqual(re.findall(r'gh workflow run ([^\s]+)', alarm), ['feed-freshness.yml'])
-        self.assertIn('gh workflow run feed-freshness.yml --ref main', alarm)
-        self.assertNotIn('needs: alarm-clock', self.text)
-
-    def test_alarm_ticks_hourly_even_when_dispatch_fails(self):
-        script = run_block(self.jobs['alarm-clock']).replace('SECONDS', 'test_seconds')
-        for status in (0, 1):
-            with self.subTest(dispatch_exit=status):
-                result, log, _ = run_shell(script, '''
-                    test_seconds=0
-                    gh() {
-                      if [ "$1" = api ]; then echo in_progress; return 0; fi
-                      printf '%s|%s\\n' "$test_seconds" "$*" >> "$TEST_LOG"
-                      return "$DISPATCH_EXIT"
-                    }
-                    timeout() {
-                      shift
-                      "$@"
-                      status=$?
-                      if [ "$2" = workflow ]; then test_seconds=$((test_seconds + 60)); fi
-                      return "$status"
-                    }
-                    sleep() { test_seconds=$((test_seconds + $1)); }
-                ''', DISPATCH_EXIT=str(status))
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual([int(line.split('|')[0]) for line in log.splitlines()],
-                                 [0, 3600, 7200, 10800, 14400, 18000])
-                self.assertTrue(all(line.endswith('workflow run feed-freshness.yml --ref main')
-                                    for line in log.splitlines()))
-                self.assertEqual(result.stdout.count('::warning::'), 6 if status else 0)
-
-    def test_alarm_releases_concurrency_after_refresh_completes(self):
-        script = run_block(self.jobs['alarm-clock']).replace('SECONDS', 'test_seconds')
-        for completed_at in (1, 3661, 7250):
-            with self.subTest(completed_at=completed_at):
-                result, log, _ = run_shell(script, '''
-                    test_seconds=0
-                    gh() {
-                      if [ "$1" = api ]; then
-                        printf 'poll|%s|%s\\n' "$test_seconds" "$*" >> "$TEST_LOG"
-                        if [ "$test_seconds" -ge "$COMPLETED_AT" ]; then
-                          echo completed
-                        else
-                          echo in_progress
-                        fi
-                      else
-                        printf 'dispatch|%s\\n' "$test_seconds" >> "$TEST_LOG"
-                      fi
-                    }
-                    timeout() { shift; "$@"; }
-                    sleep() {
-                      printf 'sleep|%s\\n' "$1" >> "$TEST_LOG"
-                      test_seconds=$((test_seconds + $1))
-                    }
-                ''', COMPLETED_AT=str(completed_at), GH_REPO='fixture/repo')
-                self.assertEqual(result.returncode, 0, result.stderr)
-                lines = log.splitlines()
-                polls = [line.split('|') for line in lines if line.startswith('poll|')]
-                stopped_at = int(polls[-1][1])
-                self.assertGreaterEqual(stopped_at, completed_at)
-                self.assertLessEqual(stopped_at - completed_at, 240)
-                self.assertTrue(all('repos/fixture/repo/actions/runs/1/jobs?per_page=100' in poll[2]
-                                    for poll in polls))
-                self.assertTrue(all(int(line.split('|')[1]) < completed_at
-                                    for line in lines if line.startswith('dispatch|')))
-                self.assertTrue(all(int(line.split('|')[1]) <= 240
-                                    for line in lines if line.startswith('sleep|')))
-                self.assertTrue(lines[-1].startswith('poll|'))
-
-    def test_alarm_status_api_failure_warns_and_keeps_hourly_ticks(self):
-        script = run_block(self.jobs['alarm-clock']).replace('SECONDS', 'test_seconds')
-        result, log, _ = run_shell(script, '''
-            test_seconds=0
-            gh() {
-              if [ "$1" = api ]; then return 1; fi
-              printf '%s\\n' "$test_seconds" >> "$TEST_LOG"
-            }
-            timeout() { shift; "$@"; }
-            sleep() { test_seconds=$((test_seconds + $1)); }
-        ''', GH_REPO='fixture/repo')
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual([int(line) for line in log.splitlines()],
-                         [0, 3600, 7200, 10800, 14400, 18000])
-        self.assertIn('::warning::Could not read refresh status', result.stdout)
+        self.assertEqual({name for name, block in self.jobs.items() if 'actions: write' in block}, {'next'})
+        self.assertNotIn('feed-freshness.yml', self.text)  # the site's cron starts it (server/watchdog.ts)
 
     def test_loop_starts_only_from_schedule_or_dispatch_never_push(self):
         # A push run always waited behind the running loop's concurrency group and was cancelled.
