@@ -46,7 +46,7 @@ test('access types preserve dated restrictions and unknowns', () => {
   assert.equal(p['port-san-luis'].launch.kind, 'hoist');
   // Morro Bay: no launch fee, paid parking since 2026-03-01. Both languages say so.
   assert.equal(p['morro-bay'].parking.kind, 'free-launch');
-  assert.match(PORT_PLAN_COPY.en.parking['free-launch'], /^Free ramp\. Parking is paid/);
+  assert.match(PORT_PLAN_COPY.en.parking['free-launch'], /^No launch fee\. Parking is paid/);
   assert.match(PORT_PLAN_COPY.es.parking['free-launch'], /^Rampa gratuita\. El estacionamiento se paga/);
   // The public outline starts 4.2 nautical miles from the Port San Luis breakwater.
   assert.deepEqual(p['port-san-luis'].ground.miles, [4, 6]);
