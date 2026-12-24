@@ -635,8 +635,9 @@ test('the page says everything it has to in both languages, and nothing that pre
   for (const text of [en, es]) assert.doesNotMatch(text, /checked|countdown|only \d+ |\d+ left|hurry|last chance|quedan \d|últim/i);
   plugs.email = s.sender; assert.match((await get('en')).text, /Alerts start by email and phone notification\. Texts are not on yet/);
   plugs.text = s.sender; assert.match((await get('en')).text, /Alerts come by text, email and phone notification/);
-  // The annual plan has its place in the setting, and can't be bought yet: nobody is offered it.
-  s.set(at('2027-05-01', 0)); const later = saved(await s.save('pat', '2027-05-03')); assert.equal((await s.call('pat', 'GET', `/offer?trip=${later}`)).status, 404);
+  // Once founding is over the annual plan is the offer, and it says that renewing is a choice.
+  s.set(at('2027-05-01', 0)); const later = saved(await s.save('pat', '2027-05-03')), year = lang => s.call('pat', 'GET', `/offer?trip=${later}&lang=${lang}`);
+  assert.match((await year('en')).text, /a year\.<\/strong> It covers 12 months\. It renews only if you tick a box for that\./); assert.match((await year('es')).text, /al año\.<\/strong> Cubre 12 meses\. Se renueva solo si marcas una casilla para eso\./);
 });
 
 test('the planner, which has no room to say what a trip carries, says that nothing was saved and where to go', async t => {
