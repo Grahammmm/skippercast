@@ -379,7 +379,7 @@ async function tell(env:Env,what:{at:number;words:string}):Promise<boolean>{
 /**
  * Whether email is on, and one letter by it. When K-08's sender comes (its `emailOf(env)` in trip-plugs.ts) these two lines ask that instead of the plug, and nothing else here changes.
  */
-export const mailOn=():boolean=>plugs.email!==null;
+export const mailOn=(_env:Env):boolean=>plugs.email!==null;
 export const sendMail=(env:Env,out:Outgoing):Promise<Said>=>say(env,plugs.email,out);
 /**
  * The letter of a message. Each try has a `ref` of its own, because the sender takes one only once. It counts as handed over before it is: if nobody ever hears what became of it, no
@@ -393,7 +393,7 @@ export async function letter(env:Env,key:string,tries:number,out:Omit<Outgoing,'
   return said;
 }
 async function write(env:Env,account:string,key:string,words:string,now:number,{tries,mail:sent}:{tries:number;mail:string|null}):Promise<boolean>{
-  const {channels}=await waysFor(env,account,now),phones=channels.includes('push')?(await db(env).prepare('SELECT * FROM subscriptions WHERE owner=?').bind(account).all<SubscriptionRow>()).results:[],mail=channels.includes('email')&&mailOn();
+  const {channels}=await waysFor(env,account,now),phones=channels.includes('push')?(await db(env).prepare('SELECT * FROM subscriptions WHERE owner=?').bind(account).all<SubscriptionRow>()).results:[],mail=channels.includes('email')&&mailOn(env);
   const link=deployment.public_origin+PLAN_PATH+(key.endsWith(':again')?'/again':''),out={owner:account,ref:key,subject:'SkipperCast: your plan',body:words+'\n'+link},hour=localHour(now/1000,PACIFIC);
   const said=await Promise.all([...phones.length?[pushTo(env,phones,words,key,link)]:[],...mail&&sent===null?[letter(env,key,tries,out)]:[],...!phones.length&&!mail&&channels.includes('text')&&plugs.text&&hour>=5&&hour<21?[say(env,plugs.text,{...out,body:`SkipperCast: ${words} ${link.replace('https://','')} Reply STOP to end`})]:[]]);
   return said.some(one=>one.status==='accepted');

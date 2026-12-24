@@ -34,7 +34,7 @@ export const chargeDay=(last:string):string=>nextDay(last,-CHARGE);
 const morning=(day:string):number=>dayEnd(nextDay(day,-1))+9*HOUR;
 const ISO=(ms:number)=>new Date(ms).toISOString();
 /** The box is for whoever we can remind: a confirmed address, and a sender that is on. */
-export const mayRenew=async(env:Env,account:string):Promise<boolean>=>page.savesCard&&mailOn()&&await db(env).prepare('SELECT 1 AS x FROM account_email WHERE user_id=?').bind(account).first()!==null;
+export const mayRenew=async(env:Env,account:string):Promise<boolean>=>page.savesCard&&mailOn(env)&&await db(env).prepare('SELECT 1 AS x FROM account_email WHERE user_id=?').bind(account).first()!==null;
 
 type Why='cancelled'|'declined'|'no card'|'no reminder'|'price'|'no answer'|'not charged'|'chargeback'|'refund'|'service ended'|'account closed';
 /** SQL: `o` is a year that he has, the last one so far, and it is to be followed by another one. `r` is the order it began with. */
@@ -75,7 +75,7 @@ function due(env:Env,billing:Billing|null,o:Year,said:Map<string,Said>,now:numbe
   if(told?.told_at==null||told.told_at>=limit){
     if(now>=limit)return none('no reminder');
     if(other)return none('price');
-    return told&&(told.mail!==null||!mailOn()||told.tried_at!==null&&told.tried_at>now-AGAIN)?null:()=>remind(env,o,key,day,last,now);
+    return told&&(told.mail!==null||!mailOn(env)||told.tried_at!==null&&told.tried_at>now-AGAIN)?null:()=>remind(env,o,key,day,last,now);
   }
   if(now>=until)return none('not charged');
   if(now<morning(day))return null;
@@ -136,7 +136,7 @@ export async function acceptYear(env:Env,n:Order,now:number):Promise<void>{
 async function remind(env:Env,o:Year,key:string,day:string,last:string,now:number):Promise<void>{
   const d=db(env),until=lastDayOf({...o,starts_at:o.covers_until},0),copy=MESSAGES[o.language].renewal;
   await message(env,key,o.account,copy.reminder(dollars(o.price),day,last,until),now).run();
-  if(!mailOn())return;
+  if(!mailOn(env))return;
   const mine=await d.prepare(`UPDATE plan_message SET tries=tries+1,tried_at=?1 WHERE key=?2 AND told_at IS NULL AND mail IS NULL AND (tried_at IS NULL OR tried_at<=?1-?3) AND EXISTS (SELECT 1 FROM plan_order o JOIN plan_order r ON r.id=COALESCE(o.first_order,o.id) WHERE o.id=?4 AND o.covers_until=?5 AND ${GOES_ON}) RETURNING tries,words`)
     .bind(now,key,AGAIN,o.id,o.covers_until).first<{tries:number;words:string}>();
   if(!mine)return;

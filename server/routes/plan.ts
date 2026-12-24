@@ -231,7 +231,7 @@ planPages.post('/plan/cancel',guarded(async c=>{
 planPages.post('/plan/cancel/link',guarded(async c=>{
   if(!fromThisSite(c.req.raw,c.var.extraOrigins))return refused(c);
   const {renewal:copy}=wordsOf(c),same=()=>plain(c,copy.sent,copy.sentText),now=Date.now();
-  if(!mailOn())return plain(c,copy.lost,copy.noMail,'',503);
+  if(!mailOn(c.env))return plain(c,copy.lost,copy.noMail,'',503);
   let email:string;try{email=cleanEmail((await posted(c)).email);}catch{return lostForm(c,copy.wrong);}
   // The limits of the sign-in letter: for one caller, and for one address, whose own is counted apart. Past them the answer is the same.
   try{await budget(c.env,'plan-cancel:'+clientIP(c.req.raw),CALLER_LIMIT,LINK_SECONDS);await budget(c.env,'plan-cancel-to:'+email,ADDRESS_LIMIT,LINK_SECONDS);}catch(error){if(error instanceof RateLimited)return same();throw error;}
