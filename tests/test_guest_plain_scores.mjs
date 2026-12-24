@@ -43,7 +43,9 @@ const row = (v = {}) => { const {wind = 4, gust = 6, from = 45, seas = 2, period
 function trip(hours = [{}, {}, {}], {models = 'both', waves = 300, alerts = [], mode = 'Boat', target = 'reef-fish', checked, change = () => {}, ...extra} = {}) {
   const place = places.ports.find(p => p.id === 'morro-bay'), area = places.areas.find(a => a.region === place.region);
   const start = day.windowStart(DATE, 7), now = extra.now ?? start - 14 * HOUR, rows = hours.map((v, i) => v && [start + i * HOUR, ...row(v)]).filter(Boolean);
-  const point = {windAt: now - HOUR, seaAt: now - HOUR, hours: rows, waveFrom: waves === null ? undefined : rows.map(r => [r[0], waves]), coast: rows.map(r => [r[0], r[1], r[2], 0]),
+  // The file dates the peak gust of an hour at its end. One more row ends the last hour, and holds nothing else.
+  const saved = [...rows, [start + hours.length * HOUR, ...Array(8).fill(null)]].map(r => r.with(2, rows.find(h => h[0] === r[0] - HOUR)?.[2] ?? null));
+  const point = {windAt: now - HOUR, seaAt: now - HOUR, hours: saved, waveFrom: waves === null ? undefined : rows.map(r => [r[0], waves]), coast: rows.map(r => [r[0], r[1], r[2], 0]),
     second: models === 'both' ? {windAt: now - HOUR, seaAt: now - HOUR, missing: [], coast: []} : {windAt: null, seaAt: null, missing: rows.map(r => r[0]), coast: rows.map(r => r[0])}};
   const events = alerts.map(name => ({name, from: start - HOUR, until: start + 9 * HOUR, expires: start + 9 * HOUR})), at = checked === undefined ? now - 60 : checked;
   const pack = {id: place.region, saved: now, points: {[place.point]: point}, buoys: [], tides: {}, zones: area.zones.map((zone, i) => ({zone, checked: at, events: i ? [] : events})), shore: [{zone: 'CAZ340', name: 'Coast', checked: at, events: []}]};
