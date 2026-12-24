@@ -53,8 +53,9 @@ const NAMES:Record<Language,string>={en:'English',es:'Spanish'},PRE='white-space
 /** What the letter with the offer has and the plain one hasn't. */
 const offerOnly=({plain,offer}:Letters[Language]):string=>{const all=plain.text.split('\n\n');return offer.text.split('\n\n').filter(part=>!all.includes(part)).join('\n\n');};
 weekendPages.get('/admin/weekend',forAdmin(async c=>{
-  const texts=await textsNow(c.env,Date.now());
+  const {texts,unread}=await textsNow(c.env,Date.now());
   return show(c,'Weekend letters',html`<p>Your yes sends exactly the text you read here. If a warning changes, the text is a new one and asks again.</p>
+${unread.map(name=>html`<p role="alert">The text for ${name} can't be shown right now: its warnings or its forecast couldn't be read. Nothing goes out until they can. Open this page again in a few minutes.</p>`)}
 ${texts.map(text=>{
     const all=JSON.parse(text.letters) as Record<Language,string>|Letters,name=text.kind==='words'?'The words, once for all letters':weekendPorts().find(p=>p.id===text.port)?.name??text.port;
     return html`<section><h2>Text ${text.number}: ${name}</h2>

@@ -7,7 +7,8 @@ CREATE TABLE `weekend_email` (
 	`words` text NOT NULL,
 	`agreed_at` text NOT NULL,
 	`ended_at` text,
-	`closed_at` text
+	`closed_at` text,
+	`unnoted` text
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `weekend_email_account` ON `weekend_email` (`account`) WHERE ended_at IS NULL;--> statement-breakpoint
@@ -30,6 +31,7 @@ CREATE TABLE `weekend_text` (
 	`port` text NOT NULL,
 	`posted` text NOT NULL,
 	`forecast_at` integer NOT NULL,
+	`oldest_run` integer NOT NULL,
 	`letters` text NOT NULL,
 	`made_at` integer NOT NULL,
 	`told_at` integer,

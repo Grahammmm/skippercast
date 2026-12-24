@@ -31,7 +31,8 @@ type PartName='evening'|'morning'|'afternoon';
 /** `missing`: Unix seconds of the hours without a wind, a gust and a sea from both forecasts. */
 interface Part {day:string;name:PartName;wind:Range;gust:Range;sea:Range;period:Range|null;missing:number[]}
 type Range=[low:number,high:number];
-export interface Numbers {forecastAt:number;parts:Part[]}
+/** `oldestRun`: of the model runs in it, Unix seconds. */
+export interface Numbers {forecastAt:number;oldestRun:number;parts:Part[]}
 const PARTS:[after:number,name:PartName,from:number,to:number][]=[[1,'evening',17,23],[2,'morning',0,11],[2,'afternoon',12,23],[3,'morning',0,11],[3,'afternoon',12,23]];
 const rangeOf=(values:(number|null)[]):Range|null=>{const read=values.filter(v=>v!==null);return read.length?[Math.min(...read),Math.max(...read)]:null;};
 /** The two sources the letter names: NOAA's wind and wave models, and ECMWF's. */
@@ -53,21 +54,26 @@ export async function readNumbers({region,point}:Port,week:string,now:number):Pr
     if(missing.length===hours.length||!wind||!gust||!sea)return null;
     parts.push({day,name,wind,gust,sea,period:rangeOf(hours.map(h=>h.period)),missing});
   }
-  return {forecastAt:Date.parse(intel.completed_at),parts};
+  return {forecastAt:Date.parse(intel.completed_at),oldestRun:Math.min(...SOURCES.flat().map(id=>models[id].meta.last_run_initialisation_time)),parts};
 }
 
 /** `restriction`: the Coast Guard's report that is in force. `line`: the entrance otherwise, only for Morro Bay. */
 export interface Posted {warnings:Warning[];restriction:BarReport|null;line:Pick<EntranceLine,'kind'|'report'>|null}
 export const isPosted=({warnings,restriction}:Posted):boolean=>warnings.length>0||restriction!==null;
-/** As long as the site's reader may hold an answer of NWS. */
-const READ_NOW_MS=5*60000;
+/** A reading of this run and not one of an earlier run that is kept: NWS's answer carries its own time, which may lie a little back. */
+const READ_NOW_MS=60000;
+/** The bar report is read each quarter hour, right before the letters: an older one means that this read failed. Whoever only looks at a text may come at any minute of it. */
+const BAR_MS=10*60000,BAR_LOOKED_MS=20*60000;
 /** What is posted now for the port's water, beach and coast included, until the end of the weekend. Null: it could not be read in full, so nobody may say that there is nothing.
- * The trip checks go on with a reading of up to an hour ago when NWS doesn't answer. The letter says what is posted now, so here that is no reading. */
-export async function readPosted(env:Env,port:Port,week:string,now:number):Promise<Posted|null>{
+ * The trip checks go on with a reading of up to an hour ago when NWS doesn't answer, and call an entrance unread. The letter says what is posted now, and what is
+ * posted needs a yes, so here neither is a reading. */
+export async function readPosted(env:Env,port:Port,week:string,now:number,looks=false):Promise<Posted|null>{
   const zones=await tripZones(env,port.region,port.point,'kayak',now,new Map());if(zones.unread)return null;
   const {readAt}=await storedZones(env,port.region,port.point,'kayak',now);if(readAt===null||now-readAt>READ_NOW_MS)return null;
   const warnings=warningsOf(zones.alerts,[Math.floor(now/1000),Date.parse(dayAfter(week,4)+'T12:00:00Z')/1000]);
-  const bar=port.id==='morro-bay'?entranceLine(await storedBarState(env),null,now):null,restriction=bar?.kind==='restricted'?bar.report:null;
+  const state=port.id==='morro-bay'?await storedBarState(env):null,bar=port.id==='morro-bay'?entranceLine(state,null,now):null;
+  if(bar&&(bar.kind==='not-checked'||!state||now-state.readAt>(looks?BAR_LOOKED_MS:BAR_MS)))return null;
+  const restriction=bar?.kind==='restricted'?bar.report:null;
   return {warnings,restriction,line:bar&&!restriction?{kind:bar.kind,report:bar.report}:null};
 }
 /** The restriction in the Coast Guard's terms, as the trip page says it. */
@@ -126,7 +132,7 @@ export function allWords():Record<Language,string>{
   if(words)return words;
   const week='2027-04-01',at=(day:string,hour:number)=>Date.parse(`${day}T${String(hour).padStart(2,'0')}:00:00-07:00`),now=at(week,17),report=(status:string,restrictions:string):BarReport=>({at:at(week,14),status,restrictions});
   const port=weekendPorts()[0];if(!port)throw Error('no port has a weekend letter');
-  const numbers=(missing:number[]):Numbers=>({forecastAt:at(week,16),parts:PARTS.map(([after,name],i):Part=>({day:dayAfter(week,after),name,wind:[8,14],gust:[11,19],sea:[3.1,4.6],period:i?[9,12]:null,missing:i?[]:missing}))});
+  const numbers=(missing:number[]):Numbers=>({forecastAt:at(week,16),oldestRun:0,parts:PARTS.map(([after,name],i):Part=>({day:dayAfter(week,after),name,wind:[8,14],gust:[11,19],sea:[3.1,4.6],period:i?[9,12]:null,missing:i?[]:missing}))});
   const gale:Posted={warnings:[{event:'Gale Warning',from:at('2027-04-02',15),until:at('2027-04-03',21)},{event:null,from:null,until:null}],restriction:report('Restricted','30 FT'),line:null};
   const none:Posted={warnings:[],restriction:null,line:{kind:'no-restrictions',report:report('No Restrictions','')}},first=at('2027-04-02',22)/1000;
   const [warned,plain]=[lettersOf(port,week,gale,numbers([first,first+3600]),now),lettersOf(port,week,none,numbers([]),now)];

@@ -160,15 +160,16 @@ export const termsAcceptance=sqliteTable('terms_acceptance',{
 },t=>[uniqueIndex('terms_account_version').on(t.account,t.version),index('terms_closed').on(t.closedAt)]);
 // 0034: the Thursday weekend letter (server/weekend.ts). A row of weekend_email is one tick of the box, with its words as shown; ended_at: unticked, or taken
 // off by the link. No address: that is account_email's. When the account closes, account becomes a random id, and the row goes four years later.
+// unnoted: the removal log didn't take the untick yet, and whether Graham was told so.
 export const weekendEmails=sqliteTable('weekend_email',{
   id:text('id').primaryKey(),account:text('account').notNull(),port:text('port').notNull(),language:text('language').notNull(),version:text('version').notNull(),
-  words:text('words').notNull(),agreedAt:text('agreed_at').notNull(),endedAt:text('ended_at'),closedAt:text('closed_at'),
+  words:text('words').notNull(),agreedAt:text('agreed_at').notNull(),endedAt:text('ended_at'),closedAt:text('closed_at'),unnoted:text('unnoted'),
 },t=>[uniqueIndex('weekend_email_account').on(t.account).where(sql`ended_at IS NULL`),index('weekend_email_port').on(t.port,t.account).where(sql`ended_at IS NULL`),index('weekend_email_closed').on(t.closedAt)]);
 // What waits for Graham's yes, by number: the words of the letter (kind words), and each letter of a week with something posted (kind week). Nothing about people.
 // The words stand here once for each wording; of the letters the highest number counts, and server/weekend.ts writes one only after the number it has read.
 export const weekendTexts=sqliteTable('weekend_text',{
   number:integer('number').primaryKey({autoIncrement:true}),kind:text('kind').notNull(),week:text('week').notNull(),port:text('port').notNull(),
-  posted:text('posted').notNull(),forecastAt:integer('forecast_at').notNull(),letters:text('letters').notNull(),
+  posted:text('posted').notNull(),forecastAt:integer('forecast_at').notNull(),oldestRun:integer('oldest_run').notNull(),letters:text('letters').notNull(),
   madeAt:integer('made_at').notNull(),toldAt:integer('told_at'),approvedAt:integer('approved_at'),
 },t=>[uniqueIndex('weekend_text_words').on(t.posted).where(sql`kind='words'`)]);
 // Who had the letter of which week (its Thursday): one each, whatever becomes of the port, the address or the tick. number: the text Graham released, if it waited.

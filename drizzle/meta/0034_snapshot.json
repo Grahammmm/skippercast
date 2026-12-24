@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "574553b4-b920-4772-a6ad-430dbb4b17d1",
+  "id": "12ccfda9-7694-4173-ab10-b871bbbc2d9a",
   "prevId": "888f3674-920b-4574-b5a9-adf37ca2f6b8",
   "tables": {
     "account_email": {
@@ -6164,6 +6164,13 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "unnoted": {
+          "name": "unnoted",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {
@@ -6298,6 +6305,13 @@
         },
         "forecast_at": {
           "name": "forecast_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "oldest_run": {
+          "name": "oldest_run",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,

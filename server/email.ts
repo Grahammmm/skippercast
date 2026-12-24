@@ -43,14 +43,19 @@ function bulkOf(env:Env,language:'en'|'es'):Pick<Mailer,'bulk'>{
   const weekend=weekendSettings(env);return weekend?{bulk:bulk(env,language,weekend.stream,weekend.address)}:{};
 }
 const WHERE='skippercast',NO_BUCKET={put:async()=>{throw Error('no bucket');}} as unknown as R2Bucket;
-const bulk=(env:Env,language:'en'|'es',stream:string,postalAddress:string):NonNullable<Mailer['bulk']>=>({stream,postalAddress,page:`${deployment.public_origin}/email/unsubscribe/${language}`,removals:{bucket:env.REMOVALS??NO_BUCKET,where:WHERE},notNoted:()=>notNoted(env),words:WEEKEND_COPY[language].leave});
-/** It counts, but a restore would lose it: a person has to know. */
-async function notNoted(env:Env):Promise<void>{
+const bulk=(env:Env,language:'en'|'es',stream:string,postalAddress:string):NonNullable<Mailer['bulk']>=>({stream,postalAddress,page:`${deployment.public_origin}/email/unsubscribe/${language}`,removals:{bucket:env.REMOVALS??NO_BUCKET,where:WHERE},notNoted:async()=>{await notNoted(env);},words:WEEKEND_COPY[language].leave});
+/** It counts, but a restore would lose it: a person has to know. True once he was told. */
+async function notNoted(env:Env):Promise<boolean>{
   console.error(JSON.stringify({event:'removal_not_noted'}));
-  await tellGraham(env,{at:Date.now(),words:'Somebody unsubscribed from the weekend letter. It counts, but it could not be written into the removal log. It has to be added there before this database is ever put back to an earlier day.'});
+  return tellGraham(env,{at:Date.now(),words:'Somebody unsubscribed from the weekend letter. It counts, but it could not be written into the removal log. It is tried again every quarter hour while the letter is on. Don\'t put this database back to an earlier day before the log answers again.'});
 }
-/** Notes that somebody took something back, for a restore. It never throws. */
-export async function noteOut(env:Env,kind:RemovalKind,who:string,at:number):Promise<void>{if(await noteRemoval(env.REMOVALS??NO_BUCKET,{where:WHERE,kind,who,change:'out',at})!=='noted')await notNoted(env);}
+/** What is left to do about a note for the removal log: nothing; the note, and Graham knows; or the note, and he couldn't be told either. */
+export type Unnoted=null|'told'|'untold';
+/** Notes that somebody took something back, for a restore. It never throws. `before`: what an earlier try left. */
+export async function noteOut(env:Env,kind:RemovalKind,who:string,at:number,before:Unnoted=null):Promise<Unnoted>{
+  if(await noteRemoval(env.REMOVALS??NO_BUCKET,{where:WHERE,kind,who,change:'out',at})==='noted')return null;
+  return before==='told'||await notNoted(env)?'told':'untold';
+}
 const mailer=(env:Env,{token,from,replyTo,hashKey,linkKey}:Settings,database:D1Database=db(env),language:'en'|'es'='en'):Mailer<Kind>=>({...bulkOf(env,language),db:database,token,kinds:KINDS,from:{name:'SkipperCast',address:from},replyTo,hashKey,linkKey,
   store:NOTHING_KEPT,undelivered:problem=>undelivered(env,problem),
   bouncesUnread:async(stream,since)=>{console.error(JSON.stringify({event:'email_bounces_unread',stream,since:new Date(since).toISOString()}));}});

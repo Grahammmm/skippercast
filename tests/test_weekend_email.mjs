@@ -92,7 +92,7 @@ test('check 4: one letter for each person and week, no old numbers, and off is o
   await t.test('a second run in the middle of the first', async t => {
     const s = await world(t); s.people(5); let once = true; const {consumeTripChecks} = await import('../server/trip-queue.ts');
     const batch = () => ({queue: 'x', messages: [{body: {weekend: {port: 'morro-bay'}}, attempts: 1, ack() {}, retry() {}}]});
-    s.set(FIVE); s.onFetch = async () => { if (once) { once = false; await consumeTripChecks(batch(), s.env, s.now); } };
+    await s.tick(FIVE - 5 * MINUTE); s.set(FIVE); s.onFetch = async () => { if (once) { once = false; await consumeTripChecks(batch(), s.env, s.now); } };
     await consumeTripChecks(batch(), s.env, s.now); s.onFetch = null; await s.tick(FIVE + 15 * MINUTE); assert.deepEqual([...s.to()].sort(), [...new Set(s.to())].sort()); assert.equal(s.sent.length, 5);
   });
   await t.test('the Worker stops right after Postmark took one: the others get theirs, and nobody two', async t => {
@@ -166,7 +166,7 @@ test('a gale is posted while the letters are about to go, or after his yes', asy
     await s.tick(pacific(THU, 17, 15)); assert.deepEqual(s.sent, []); const [n] = await s.waiting(); await s.yes(n); await s.tick(pacific(THU, 17, 30)); assert.equal(s.sent.length, 3); assert.ok(s.sent.every(m => /^Gale Warning/.test(m.Subject)));
   });
   await t.test('a run that hasn\'t seen it stops at the next letter once another run has', async t => {
-    const s = await world(t); s.people(4); let once = true; const {consumeTripChecks} = await import('../server/trip-queue.ts'); s.set(FIVE);
+    const s = await world(t); s.people(4); let once = true; const {consumeTripChecks} = await import('../server/trip-queue.ts'); await s.tick(FIVE - 5 * MINUTE); s.set(FIVE);
     const batch = () => ({queue: 'x', messages: [{body: {weekend: {port: 'morro-bay'}}, attempts: 1, ack() {}, retry() {}}]});
     s.onFetch = async () => { if (!once) return; once = false; s.alerts = {[ZONE]: [gale()]}; s.set(s.now + 6 * MINUTE); await consumeTripChecks(batch(), s.env, s.now); };
     await consumeTripChecks(batch(), s.env, FIVE); assert.equal(s.sent.length, 1);
@@ -193,6 +193,35 @@ test('a gale is posted while the letters are about to go, or after his yes', asy
 test('nothing is said to be posted or not from an old reading: NWS answered a quarter hour ago and doesn\'t now', async t => {
   const s = await world(t); s.people(2); s.readable = false; await s.tick(FIVE); s.readable = true; s.deaf.add(ZONE); s.alerts = {[ZONE]: [gale()]}; s.set(pacific(THU, 17, 15)); await s.run(pacific(THU, 17, 45)); assert.deepEqual(s.sent, []); assert.equal(s.told.length, 0);
   s.deaf.clear(); await s.tick(pacific(THU, 18)); assert.deepEqual(s.sent, []); assert.ok(s.told.some(w => /Gale Warning/.test(w)));
+});
+test('the reading that is kept from a run four minutes ago is none either', async t => {
+  const s = await world(t); s.people(2); s.readable = false; await s.tick(FIVE); s.readable = true; s.deaf.add(ZONE); s.set(FIVE + 4 * MINUTE); s.queued.push({weekend: {port: 'morro-bay'}}); await s.deliver(); assert.deepEqual(s.sent, []);
+  s.deaf.clear(); s.queued.push({weekend: {port: 'morro-bay'}}); await s.deliver(); assert.equal(s.sent.length, 2);
+});
+test('the entrance can\'t be read: no letter for Morro Bay, whatever was read before; Port San Luis has none to read', async t => {
+  await t.test('never read', async t => { const s = await world(t); s.people(1); s.people(1, 'port-san-luis'); s.bar = null; s.sql.exec('DELETE FROM bar_reports'); await s.run(pacific(THU, 17, 30)); assert.deepEqual(s.to(), ['person-port-san-luis-0000@example.com']); s.bar = undefined; await s.tick(pacific(THU, 17, 45)); assert.equal(s.sent.length, 2); });
+  await t.test('read a quarter hour ago, and not now', async t => {
+    const s = await world(t); s.people(1); s.readable = false; await s.tick(FIVE); s.readable = true; s.bar = Error('down'); await s.tick(FIVE + 15 * MINUTE); assert.deepEqual(s.sent, []); s.bar = bars(pacific(THU, 17, 20), 'Restricted', '30 FT'); await s.tick(FIVE + 30 * MINUTE); assert.deepEqual(s.sent, []); assert.ok(s.told.some(w => /entrance restriction/.test(w)));
+  });
+  await t.test('he looks fourteen minutes after it was read: the text is there; when it can\'t be read, the page says so', async t => {
+    const s = await world(t); s.people(1); s.alerts = {[ZONE]: [gale()]}; await s.tick(FIVE); s.set(FIVE + 14 * MINUTE); assert.equal((await s.waiting()).length, 1); s.set(s.now + 2 * MINUTE); s.deaf.add(ZONE); assert.equal((await s.waiting()).length, 0); assert.match((await s.page()).text, /Morro Bay can(&#39;|')t be shown right now/);
+  });
+});
+test('a text he released doesn\'t go once one of its model runs is too old for the trip checks, though the feed is fresh', async t => {
+  const s = await world(t); s.people(1); s.alerts = {[ZONE]: [gale()]}; s.built = FIVE; s.runAge = 35; await s.tick(FIVE); await s.yes((await s.waiting())[0]); s.set(FIVE + 75 * MINUTE); await s.tick(); assert.deepEqual(s.sent, []);
+  Object.assign(s, {built: undefined, runAge: 6}); await s.tick(FIVE + 90 * MINUTE); assert.deepEqual(s.sent, []); await s.yes((await s.waiting())[0]); await s.tick(FIVE + 105 * MINUTE); assert.equal(s.sent.length, 1);
+});
+test('a slow look at who may buy ends the run before the letter, not after it', async t => {
+  const s = await world(t); s.people(3); let slow = true; Object.assign(plugs, {consent: {path: '/made-up', seats: async () => true}, memberOf: async () => { if (slow) { slow = false; s.set(s.now + 3 * MINUTE); s.alerts = {[ZONE]: [gale()]}; } return null; }});
+  Object.assign(s.env, {TRIP_LIMITS_FROM: '2027-03-01T00:00:00-08:00', TRIP_OFFER: JSON.stringify([{plan: 'annual', price: 1, ends: 'P12M', from: '2027-03-01', until: null}])});
+  await s.tick(FIVE); assert.equal(slow, false); assert.deepEqual(s.sent, []); await s.tick(FIVE + 15 * MINUTE); assert.deepEqual(s.sent, []); assert.equal((await s.waiting()).length, 1);
+});
+test('the removal log and the way to Graham are both down: neither is forgotten', async t => {
+  const s = await world(t); await people(s, 'pat', 'bea'); await s.tick(FIVE); s.bucketDown = true; const tell = plugs.tellGraham, at = s.now; plugs.tellGraham = async () => { throw Error('down'); };
+  assert.equal((await s.tick_('pat', false)).status, 200); await s.send(s.link(s.sent.find(m => m.To.startsWith('bea'))), {method: 'POST', who: null, form: ''}); assert.deepEqual(s.rows('weekend_email').map(r => [!!r.ended_at, r.unnoted]), [[true, 'untold'], [true, 'untold']]);
+  plugs.tellGraham = tell; const said = () => s.told.filter(w => /removal log/.test(w)).length; await s.tick(FIVE + 15 * MINUTE); assert.equal(said(), 1); await s.tick(FIVE + 30 * MINUTE); await s.tick(FIVE + 45 * MINUTE); const often = said(); assert.ok(often <= 2, 'he is told once for each'); await s.tick(FIVE + 60 * MINUTE); assert.equal(said(), often);
+  s.bucketDown = false; await s.tick(FIVE + 75 * MINUTE); const people_ = s.notes.map(n => n.split('/')).filter(n => n[2] === 'person'); assert.equal(people_.length, 2); assert.ok(people_.every(n => Number(n[5]) === at), 'with the time it happened'); assert.ok(s.rows('weekend_email').every(r => r.unnoted === null));
+  await s.tick(FIVE + 90 * MINUTE); assert.equal(s.notes.filter(n => n.split('/')[2] === 'person').length, 2);
 });
 test('a slow run hands on after a minute, and the next one reads what is posted, and the clock, again', async t => {
   await t.test('a gale comes while the first letter goes, and no other run has seen it', async t => {

@@ -7,9 +7,10 @@
 //
 // One letter for each person and week: the row in weekend_sent, written by one conditional statement right before Postmark is asked. If the Worker stops
 // after it, that person has none that week rather than two.
-import {feedTimeOk,localHour,dateInZone} from './alert-policy.ts';
+import {feedTimeOk,localHour,dateInZone,runTimeOk} from './alert-policy.ts';
 import {EXEMPT_BEFORE,EXEMPT_UNTIL,limitsFrom,personShown} from './cover.ts';
 import {addressHash,emailOn,endBulk,noteOut,sendWeekend} from './email.ts';
+import type {Unnoted} from './email.ts';
 import {accountEmail} from './email-sign-in.ts';
 import {db,hash} from './http.ts';
 import {offerTerms} from './offer.ts';
@@ -58,18 +59,27 @@ export async function askWeekend(env:Env,account:string,port:string,language:Lan
   return true;
 }
 const NOTED='weekend-email:';
-/** The box is unticked. It is noted in the removal log first: if the Worker stops in between, the log has one too many and he sees that it failed, but no restore brings back a tick he took out. */
+/** The box is unticked. It is noted in the removal log first: if the Worker stops in between, the log has one too many and he sees that it failed, but no restore brings back a tick he took out. If the log doesn't answer, the untick counts and the row remembers it (`noteAgain`). */
 export async function leaveWeekend(env:Env,account:string,now:number):Promise<void>{
   if(!await db(env).prepare('SELECT 1 AS x FROM weekend_email WHERE account=? AND ended_at IS NULL').bind(account).first())return;
-  await noteOut(env,'person',NOTED+account,now);
-  await db(env).prepare('UPDATE weekend_email SET ended_at=? WHERE account=? AND ended_at IS NULL').bind(iso(now),account).run();
+  const unnoted=await noteOut(env,'person',NOTED+account,now);
+  await db(env).prepare('UPDATE weekend_email SET ended_at=?,unnoted=? WHERE account=? AND ended_at IS NULL').bind(iso(now),unnoted,account).run();
 }
 /** The person who got a letter at this address unsubscribed by its link: his tick ends too, or the letters would go on to his next address. Noted first, as above. */
 export async function leftByLink(env:Env,address:string,now:number):Promise<void>{
   const {results}=await db(env).prepare("SELECT account FROM weekend_email WHERE ended_at IS NULL AND agreed_at<=? AND account IN (SELECT w.account FROM email e JOIN weekend_email w ON w.id=e.about WHERE e.kind='weekend' AND e.address_hash=?)").bind(iso(now),address).all<{account:string}>();
   for(const {account} of results){
-    await noteOut(env,'person',NOTED+account,now);
-    await db(env).prepare('UPDATE weekend_email SET ended_at=? WHERE account=? AND ended_at IS NULL AND agreed_at<=?').bind(iso(now),account,iso(now)).run();
+    const unnoted=await noteOut(env,'person',NOTED+account,now);
+    await db(env).prepare('UPDATE weekend_email SET ended_at=?,unnoted=? WHERE account=? AND ended_at IS NULL AND agreed_at<=?').bind(iso(now),unnoted,account,iso(now)).run();
+  }
+}
+/** What the removal log didn't take is tried again, with the time it happened, until it stands there; and Graham is told if he couldn't be before. */
+async function noteAgain(env:Env):Promise<void>{
+  const {results}=await db(env).prepare('SELECT id,account,ended_at,unnoted FROM weekend_email WHERE unnoted IS NOT NULL ORDER BY ended_at LIMIT 5').all<{id:string;account:string;ended_at:string;unnoted:Unnoted}>();
+  for(const {id,account,ended_at,unnoted} of results){
+    const left=await noteOut(env,'person',NOTED+account,Date.parse(ended_at),unnoted);
+    if(left!==unnoted)await db(env).prepare('UPDATE weekend_email SET unnoted=? WHERE id=?').bind(left,id).run();
+    if(left)return;
   }
 }
 /** For a restore, handed to `reapply` of shared/removals: every untick and unsubscribe since the copy is made again. Works also where the letter is switched off. */
@@ -79,7 +89,7 @@ export function weekendAgain(env:Env):Partial<Record<Kind,Apply>>{
   }};
 }
 /** With the account. The ticks stay as proof under a random id that leads nowhere, as those of the terms do (PRODUCT 13.1). Their own id is new too: `email.about` holds the old one beside the address's hash. */
-export const forgetWeekend=(d:D1Database,account:string,now:number):D1PreparedStatement[]=>[d.prepare('UPDATE weekend_email SET id=lower(hex(randomblob(16))),account=?,ended_at=COALESCE(ended_at,?),closed_at=? WHERE account=?').bind('closed-'+crypto.randomUUID(),iso(now),iso(now),account),
+export const forgetWeekend=(d:D1Database,account:string,now:number):D1PreparedStatement[]=>[d.prepare('UPDATE weekend_email SET id=lower(hex(randomblob(16))),unnoted=NULL,account=?,ended_at=COALESCE(ended_at,?),closed_at=? WHERE account=?').bind('closed-'+crypto.randomUUID(),iso(now),iso(now),account),
   d.prepare('DELETE FROM weekend_sent WHERE account=?').bind(account)];
 export function pruneWeekend(d:D1Database,now:number):D1PreparedStatement[]{
   const closed=new Date(now);closed.setUTCFullYear(closed.getUTCFullYear()-4);
@@ -90,16 +100,17 @@ export const WEEKEND_EXPORT=`json_object('agreed',(SELECT json_group_array(json_
   'sent',(SELECT json_group_array(json_object('week',week,'port',port,'at',at)) FROM (SELECT * FROM weekend_sent WHERE account=o.owner ORDER BY week)))`;
 
 // ---- what waits for his yes -----------------------------------------------------------------
-export interface Text {number:number;kind:'words'|'week';week:string;port:string;posted:string;forecast_at:number;letters:string;told_at:number|null;approved_at:number|null}
+export interface Text {number:number;kind:'words'|'week';week:string;port:string;posted:string;forecast_at:number;oldest_run:number;letters:string;told_at:number|null;approved_at:number|null}
 const page=()=>deployment.public_origin+'/admin/weekend';
 async function wordsText(env:Env,now:number):Promise<Text>{
   const letters=JSON.stringify(allWords()),mark=await hash(letters),find=()=>db(env).prepare("SELECT * FROM weekend_text WHERE kind='words' AND posted=?").bind(mark).first<Text>();
   const found=await find();if(found)return found;
-  await db(env).prepare("INSERT INTO weekend_text(kind,week,port,posted,forecast_at,letters,made_at) VALUES('words','','',?,0,?,?) ON CONFLICT DO NOTHING").bind(mark,letters,now).run();
+  await db(env).prepare("INSERT INTO weekend_text(kind,week,port,posted,forecast_at,oldest_run,letters,made_at) VALUES('words','','',?,0,0,?,?) ON CONFLICT DO NOTHING").bind(mark,letters,now).run();
   return (await find())!;
 }
 const latest=(env:Env,week:string,port:string)=>db(env).prepare("SELECT * FROM weekend_text WHERE kind='week' AND week=? AND port=? ORDER BY number DESC LIMIT 1").bind(week,port).first<Text>();
-const fresh=(text:Text,now:number):boolean=>feedTimeOk({completed_at:iso(text.forecast_at)},now);
+/** The trip checks would still take its numbers: the feed's time and each model run's. */
+const fresh=(text:Text,now:number):boolean=>feedTimeOk({completed_at:iso(text.forecast_at)},now)&&runTimeOk(text.oldest_run,now);
 const LOOKED_AT_MS=HOUR;
 /**
  * The letters of a port as they stand now: `letters` may go at once, `text` needs his yes. Null: something can't be read, or it is too late for a first try.
@@ -108,7 +119,7 @@ const LOOKED_AT_MS=HOUR;
  */
 async function standing(env:Env,port:Port,{week,phase}:Time,now:number,looks=false):Promise<{letters:Letters}|{text:Text}|null>{
   const text=await latest(env,week,port.id);if(!text&&phase!=='letters')return null;
-  const posted=await readPosted(env,port,week,now);if(!posted)return null;
+  const posted=await readPosted(env,port,week,now,looks);if(!posted)return null;
   const same=text!==null&&samePosted(JSON.parse(text.posted) as Posted,posted,now);
   if(text&&same&&(text.approved_at!==null||looks?fresh(text,now)&&(text.approved_at!==null||now-text.forecast_at<=LOOKED_AT_MS):true))return {text};
   const numbers=await readNumbers(port,week,now);if(!numbers)return null;
@@ -116,19 +127,19 @@ async function standing(env:Env,port:Port,{week,phase}:Time,now:number,looks=fal
   if(text&&same&&numbers.forecastAt===text.forecast_at)return {text};
   // Told already, if only its numbers are new and he hadn't answered. Of two runs at once only one writes: the other finds a newer text than the one it read, and
   // goes on with that if it says the same. What is posted can also go back to what it was: that is a new text too, and the earlier yes isn't one to it.
-  await db(env).prepare("INSERT INTO weekend_text(kind,week,port,posted,forecast_at,letters,made_at,told_at) SELECT 'week',?,?,?,?,?,?,? WHERE (SELECT MAX(number) FROM weekend_text WHERE kind='week' AND week=? AND port=?) IS ?")
-    .bind(week,port.id,JSON.stringify(posted),numbers.forecastAt,JSON.stringify(letters),now,same&&text!.approved_at===null?text!.told_at:null,week,port.id,text?.number??null).run();
+  await db(env).prepare("INSERT INTO weekend_text(kind,week,port,posted,forecast_at,oldest_run,letters,made_at,told_at) SELECT 'week',?,?,?,?,?,?,?,? WHERE (SELECT MAX(number) FROM weekend_text WHERE kind='week' AND week=? AND port=?) IS ?")
+    .bind(week,port.id,JSON.stringify(posted),numbers.forecastAt,numbers.oldestRun,JSON.stringify(letters),now,same&&text!.approved_at===null?text!.told_at:null,week,port.id,text?.number??null).run();
   const made=await latest(env,week,port.id);return made&&samePosted(JSON.parse(made.posted) as Posted,posted,now)?{text:made}:null;
 }
 async function tell(env:Env,text:Text,words:string,now:number):Promise<void>{
   if(text.told_at===null&&await tellGraham(env,{at:now,words}))await db(env).prepare('UPDATE weekend_text SET told_at=? WHERE number=?').bind(now,text.number).run();
 }
-/** For the admin page: the words, and each port's text that waits this week. */
-export async function textsNow(env:Env,now:number):Promise<Text[]>{
-  const set=weekendOn(env);if(!set)return [];
-  const out=[await wordsText(env,now)],time=timeOf(set,now);
-  if(time&&time.phase!=='words')for(const port of weekendPorts()){if(!await latest(env,time.week,port.id))continue;const found=await standing(env,port,time,now,true);if(found&&'text' in found)out.push(found.text);}
-  return out;
+/** For the admin page: the words, and each port's text that waits this week. `unread`: ports with one, whose sources can't be read right now. */
+export async function textsNow(env:Env,now:number):Promise<{texts:Text[];unread:string[]}>{
+  const set=weekendOn(env);if(!set)return {texts:[],unread:[]};
+  const texts=[await wordsText(env,now)],unread:string[]=[],time=timeOf(set,now);
+  if(time&&time.phase!=='words')for(const port of weekendPorts()){if(!await latest(env,time.week,port.id))continue;const found=await standing(env,port,time,now,true);if(found&&'text' in found)texts.push(found.text);else unread.push(port.name);}
+  return {texts,unread};
 }
 /** His yes, to exactly the text with this number. False: there is a newer one, its numbers are too old, or it is too late. */
 export async function release(env:Env,number:number,now:number):Promise<boolean>{
@@ -143,8 +154,12 @@ export async function release(env:Env,number:number,now:number):Promise<boolean>
 /** A message of the trip queue. No port: a run that looks for the ports somebody waits at. `after`: the last person the run before had. */
 export interface WeekendMessage {port?:string;after?:string}
 const enqueue=(env:Env,list:WeekendMessage[])=>env.TRIP_QUEUE!.sendBatch(list.map(weekend=>({body:{weekend,slot:''},contentType:'json' as const})));
-/** Every quarter hour, after the bar report has been read. Without a query: only its days and hours start a run. */
-export async function scheduleWeekend(env:Env,now:number):Promise<void>{const set=weekendOn(env);if(set&&timeOf(set,now))await enqueue(env,[{}]);}
+/** Every quarter hour, after the bar report has been read. Only its days and hours start a run. Off: not one query. */
+export async function scheduleWeekend(env:Env,now:number):Promise<void>{
+  const set=weekendOn(env);if(!set)return;
+  if(timeOf(set,now))await enqueue(env,[{}]);
+  await noteAgain(env);
+}
 
 /** SQL: someone who asked for it, has a confirmed address, and had none this week. Bound: the week. */
 const WAITS='weekend_email w JOIN account_email a ON a.user_id=w.account JOIN users u ON u.id=w.account WHERE w.ended_at IS NULL AND NOT EXISTS (SELECT 1 FROM weekend_sent s WHERE s.account=w.account AND s.week=?)';
@@ -185,10 +200,11 @@ export async function weekendRun(env:Env,{port:id,after=''}:WeekendMessage,now:n
     return;
   }
   const sale=await onSale(env,now),cost=LETTER+(sale?PERSON:0),{results}=await db(env).prepare(`SELECT w.id,w.account,w.language,a.email,u.created_at FROM ${WAITS} AND w.port=? AND w.account>? ORDER BY w.account LIMIT ${PEOPLE}`).bind(week,id,after).all<Waiting>();
-  let last=after,done=0;
+  let last=after,done=0;const late=()=>Date.now()-now>RUN_MS;
   for(const person of results){
-    if(left()<cost||Date.now()-now>RUN_MS)break;
-    const {subject,text:body,html}=letters[person.language][sale&&await mayBuy(env,person,now)?'offer':'plain'];
+    if(left()<cost||late())break;
+    const which=sale&&await mayBuy(env,person,now)?'offer':'plain';if(late())break;   // that look can take long
+    const {subject,text:body,html}=letters[person.language][which];
     await one(env,person,{week,port:id,number:text?.number??null},{subject,text:body,html},now);
     last=person.account;done++;
   }
