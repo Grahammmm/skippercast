@@ -1,0 +1,1 @@
+- A marine alert check at skippercast.com whose time is still to come no longer hides or removes a Gale Warning or any other notice, on the page or in the copy saved on the phone. The notice stays, and the trip asks for a fresh check until a later one arrives.

@@ -1,0 +1,112 @@
+--- a/day.js
++++ b/day.js
+@@ -112,5 +112,5 @@
+   return !!due && rows.length===due.length && due.every(n=>rows.some(z=>z?.zone==='CAZ'+n));
+ };
+-const readable=e=>!!e?.name && !!e.name.trim && [e.from,e.until,e.expires].every(Number.isFinite) && e.until>e.from;
++const readable=e=>e?.name && e.name.trim && [e.from,e.until,e.expires].every(Number.isFinite) && e.until>e.from;
+ // A backup lacks a fresh check even when a bulletin has time left.
+ // Keep the expired rows for the notice and all rating checks.
+@@ -120,36 +120,38 @@
+ // could not check, keep both sets of warnings and do not call the zone checked.
+ // `seen` orders warnings from an incomplete reading. It cannot clear one.
+-// In the land list a damaged or repeated row, or one from the future, is not a
+-// check. It keeps the notices that can be read. A zone the region does not have
++// In either list a damaged or repeated row, or one from the future, is not a
++// check, also once that time has come. It keeps the notices that can be read, and
++// one from the future only a check after its arrival can lift. A marine row without
++// a list of notices does not date anything. A land zone the region does not have
+ // goes with the next full, later list, once its own notices are over.
+-export function keepWarnings(next,held,now) {
+-  if(!next || next===held)return next;
+-  const time=t=>Number.isFinite(t) && t<=now?t:0;
+-  [next,held]=[next,held].map(pack=>{
+-    if(!pack?.shore)return pack;
+-    const rows=new Map();
+-    for(const z of [].concat(pack.shore)){
+-      const zone=z?.zone||'',twin=rows.get(zone),events=Array.isArray(z?.events)?z.events:[];
+-      const good=zone && !twin && events===z.events && events.every(readable) && [z.checked,z.seen].every(t=>t==null || time(t));
+-      rows.set(zone,good?z:{...twin,...z,zone,checked:null,seen:Math.max(...[z,twin].flatMap(r=>[time(r?.checked),time(r?.seen)])),
+-        events:[...twin?.events||[],...events.filter(e=>e?.name?.trim)]});
+-    }
+-    return {...pack,shore:[...rows.values()]};
+-  });
+-  if(next.id!==held?.id || !Array.isArray(next.zones) || !Array.isArray(held.zones))return next;
+-  const at=z=>z.checked||z.seen||0,same=(a,b)=>['name','from','until','expires'].every(k=>a[k]===b[k]);
+-  const merge=(list,known,full)=>[...list,...known.filter(k=>!list.some(z=>z.zone===k.zone) &&
+-    !(full && list.every(z=>z.checked>at(k)) && !k.events.some(e=>e.until>now))).map(k=>({zone:k.zone,name:k.name,events:[]}))].map(zone=>{
+-    const old=known.find(z=>z.zone===zone.zone),a=at(zone),b=old?at(old):0;
+-    if(!Array.isArray(old?.events) || !Array.isArray(zone.events))return zone;
+-    if(zone.checked && a>b)return zone;
+-    if(old.checked && a && a<b)return old;
+-    const lost=old.events.filter(e=>e.until>now && !zone.events.some(o=>same(o,e)));
+-    const seen=Math.max(a,b);
+-    return !lost.length && zone.checked && a>=b?zone:{...zone,checked:null,...seen?{seen}:{},events:[...zone.events,...lost]};
+-  });
++export function keepWarnings(next,held,now=nowSec()) {
++  if(!next)return next;
++  if(!held || next.id!==held.id)held={};
++  const time=t=>Number.isFinite(t) && t<=now?t:0,at=z=>z.checked||z.seen||0;
++  const pack={...next.saved<held.saved?held:next};
+   // The coastal land list is not in every answer.
+-  const land=Array.isArray(held.shore)?{shore:merge(next.shore||[],held.shore,covers(next.shore||[],next.id))}:Array.isArray(next.shore)?{shore:next.shore}:{};
+-  return {...next.saved<held.saved?held:next,zones:merge(next.zones,held.zones),...land};
++  for(const key of ['zones','shore'])if(next[key] || held[key]){
++    const [list,known]=[next,held].map(from=>{
++      const rows=new Map();
++      for(let z of [].concat(from[key]||[])){
++        z||={};
++        const zone=z.zone||'',twin=rows.get(zone),whole=Array.isArray(z.events),events=whole?z.events:[],times=whole || key==='shore'?[z.checked,z.seen]:[];
++        const good=zone && !twin && whole && events.every(readable) && times.every(t=>t==null || time(t));
++        rows.set(zone,good?z:{...twin,...z,zone,checked:null,seen:Math.max(...[...times,twin?.checked,twin?.seen].map(t=>events.length && t>now?now:time(t))),
++          events:[...twin?.events||[],...events.filter(e=>e?.name?.trim)]});
++      }
++      return [...rows.values()];
++    });
++    pack[key]=[...list,...known.filter(k=>!list.some(z=>z.zone===k.zone) &&
++      !(covers(list,next.id) && list.every(z=>z.checked>at(k)) && !k.events.some(e=>e.until>now))).map(k=>({zone:k.zone,name:k.name,events:[]}))].map(zone=>{
++      const old=known.find(z=>z.zone===zone.zone),a=at(zone),b=old && at(old);
++      if(!old || zone.checked && a>b)return zone;
++      if(old.checked && a && a<b)return old;
++      const lost=old.events.filter(e=>e.until>now && !zone.events.some(o=>['name','from','until','expires'].every(k=>o[k]===e[k])));
++      const seen=Math.max(a,b);
++      return !lost.length && zone.checked && a>=b?zone:{...zone,checked:null,...seen && {seen},events:[...zone.events,...lost]};
++    });
++  }
++  return pack;
+ }
+ export const bulletinPriority=(a,b)=>Number(!!a.expired)-Number(!!b.expired);
+--- a/app.js
++++ b/app.js
+@@ -169,5 +169,5 @@
+     const late=!held || signal.aborted || nowSec()>from+3;
+     if(waits && !late)return void ask(); // Let that answer in first.
+-    done({pack:last && pack?keepWarnings(pack,last,nowSec()):pack,late});
++    done({pack:keepWarnings(pack,last,nowSec()),late});
+     await new Promise(next=>setTimeout(next));
+   };
+@@ -857,5 +857,7 @@
+     return null;
+   });
++  // Judge its times on arrival. The guide can take longer.
+   const forecast=load(regionURL(place.region),()=>{cached=true;},signal)
++    .then(p=>planner.then(()=>keepWarnings(p)))
+     .catch(()=>recovery(place,choice.signal));
+   held.clear(); // Never answer a later choice or check with these.
+@@ -1451,5 +1453,5 @@
+   const asked=c.pack;
+   let last;
+-  let pack=await freshForecast(place.region,null,saved=>load(regionURL(place.region),saved,undefined,true).then(p=>last=p),active);
++  let pack=await freshForecast(place.region,null,saved=>load(regionURL(place.region),saved,undefined,true).then(p=>last=keepWarnings(p)),active);
+   // A saved answer proves nothing is current, but it can hold a later warning.
+   if(!pack && active() && c.pack && Number.isSafeInteger(last?.saved)){
+--- a/coast.js
++++ b/coast.js
+@@ -429,5 +429,6 @@
+     let cached=!navigator.onLine;
+     const request=load('/rebuild-a/9ba2424af790d98fda2a/data/'+spot.region+'.json',()=>{cached=true;},undefined,fresh)
+-      .then(pack=>pack?.id===spot.region?{pack,cached}:null).catch(()=>null);
++      // Judge its times on arrival. Every plan can use this answer again later.
++      .then(pack=>pack?.id===spot.region?{pack:keepWarnings(pack),cached}:null).catch(()=>null);
+     return {region:spot.region,at:nowSec(),request,back};
+   };
