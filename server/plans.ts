@@ -19,7 +19,7 @@ import {limitsFrom,waysFor} from './cover.ts';
 import {coverageOf,dayEnd,dayOf,DISPUTED,EXEMPT_BEFORE,EXEMPT_UNTIL,FINAL,HAS_COVER,lastDayOf,PACIFIC,unusedCents} from './coverage.ts';
 import type {Covered} from './coverage.ts';
 import {deployment} from './config.ts';
-import {db} from './http.ts';
+import {db,hash} from './http.ts';
 import {localHour} from './alert-policy.ts';
 import {MESSAGES} from './plan-copy.ts';
 import type {Stage} from './plan-copy.ts';
@@ -218,6 +218,14 @@ export async function stopService(env:Env,{lastDay,caseName,reason,by}:{lastDay:
   return {endsAt};
 }
 
+export interface Closing {en:string;es:string;/** Sent back with his yes: it stands for these words, so for this day and this money. */ yes:string}
+/** What somebody with a paid plan has to say yes to before his account closes. Null: nothing that he paid for ends with it. */
+export async function closingOf(env:Env,account:string,now:number):Promise<Closing|null>{
+  if(!await db(env).prepare('SELECT 1 AS x FROM plan_order WHERE account=? AND paid_at IS NOT NULL LIMIT 1').bind(account).first())return null;
+  const {covered,orders}=await mine(env,account,now);if(!covered?.order)return null;
+  const back=orders.reduce((sum,o)=>sum+(o.refundable?Math.max(0,o.price-o.refunded):0),0),[en,es]=(['en','es'] as const).map(language=>MESSAGES[language].closing(covered.last,back?dollars(back):null)) as [string,string];
+  return {en,es,yes:(await hash(en+'\n'+es)).slice(0,24)};
+}
 /**
  * The account closes. Cover ends, its place is sold again, and whoever is still in the time of the full refund gets the full price. The order and what he agreed to stay as
  * records under a random id. Goes in the transaction that deletes the account; `closePages` after it.

@@ -8,9 +8,9 @@ import {emailSender} from '../email.ts';
 import {exportEmail, forgetEmail} from '../email-sign-in.ts';
 import {exportNews, forgetNews} from '../port-news.ts';
 import {closeTerms} from '../terms.ts';
-import {closePages, closePlans, exportPlans} from '../plans.ts';
+import {closePages, closePlans, closingOf, exportPlans} from '../plans.ts';
 import {waitUntil} from './util.ts';
-import {json, db} from '../http.ts';
+import {body, json, db} from '../http.ts';
 import {signInPath} from '../middleware/context.ts';
 import {advisorPublicOn} from '../advisor/gate.ts';
 // TA-W2: is_admin (02 § users: the role is never exposed beyond this boolean).
@@ -54,9 +54,12 @@ privacy.get('/api/privacy', async c => {
     saved_spots: (await d.prepare('SELECT * FROM saved_spots WHERE owner=? ORDER BY created_at, id').bind(owner).all()).results});
 });
 privacy.delete('/api/privacy', async c => {
-  const owner = c.var.owner, d = db(c.env);
+  const owner = c.var.owner, d = db(c.env), now = Date.now();
+  // K-12: with a paid plan he reads first until when it covers him, that this ends it, and what comes back. Only his yes to those very words deletes anything.
+  const plan = await closingOf(c.env, owner, now);
+  if (plan && (await body(c.req.raw, 1024).catch(() => ({} as Record<string, unknown>))).closing !== plan.yes) return json({error: plan.en, closing: plan}, 409);
   // Deleting records deletes the account too: its passkeys, sessions, address, open email links and user row. Its terms ticks stay, under a random id.
-  await d.batch([d.prepare('DELETE FROM delivery_receipts WHERE event_id IN (SELECT id FROM alert_events WHERE owner=?)').bind(owner), ...['trips', 'subscriptions', 'alert_events', 'trip_message', 'trip_remedy', 'free_trip', 'offer_answer', 'comfort_feedback', 'catch_log', 'saved_spots'].map(t => d.prepare(`DELETE FROM ${t} WHERE owner=?`).bind(owner)), forgetNews(d, owner), ...closePlans(d, owner, Date.now()), ...forgetEmail(d, owner), closeTerms(d, owner), ...deleteAccountStatements(d, owner)]);
+  await d.batch([d.prepare('DELETE FROM delivery_receipts WHERE event_id IN (SELECT id FROM alert_events WHERE owner=?)').bind(owner), ...['trips', 'subscriptions', 'alert_events', 'trip_message', 'trip_remedy', 'free_trip', 'offer_answer', 'comfort_feedback', 'catch_log', 'saved_spots'].map(t => d.prepare(`DELETE FROM ${t} WHERE owner=?`).bind(owner)), forgetNews(d, owner), ...closePlans(d, owner, now), ...forgetEmail(d, owner), closeTerms(d, owner), ...deleteAccountStatements(d, owner)]);
   // A page of Stripe's that is still open is closed, and a refund that is owed goes out.
   const closing = closePages(c.env, Date.now()), context = waitUntil(c);
   if (context) context.waitUntil(closing); else await closing;

@@ -138,13 +138,16 @@ export function TermsFirst({accepted}: {accepted: () => void}) {
   );
 }
 
+/** K-12: what ends with the account of somebody with a paid plan, and what money comes back, in the server's words. `yes` goes back with his yes. */
+type Closing = {en: string; es: string; yes: string};
 /** "Yes, delete everything" in the page under the button; Cancel or Escape keeps everything. */
-function ConfirmDelete({onConfirm, onCancel, disabled}: {onConfirm: () => void; onCancel: () => void; disabled: boolean}) {
+function ConfirmDelete({closing, onConfirm, onCancel, disabled}: {closing: Closing | null; onConfirm: () => void; onCancel: () => void; disabled: boolean}) {
   const id = useId(), box = useRef<HTMLDivElement>(null), lang = language.value;
   useEffect(() => { box.current?.querySelector<HTMLButtonElement>('button')?.focus(); }, []);
   return (
-    <div ref={box} class="account-confirm" role="alertdialog" aria-labelledby={id}
+    <div ref={box} class="account-confirm" role="alertdialog" aria-labelledby={closing ? `${id}-plan ${id}` : id}
       onKeyDown={(e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onCancel(); } }}>
+      {closing ? <p id={`${id}-plan`}><strong>{closing[lang]}</strong></p> : null}
       <p id={id}>{t('alerts.confirm', lang)}</p>
       <p class="small">{EMAIL_COPY[lang].panel.kept}</p>
       <div class="home-port-actions">
@@ -340,7 +343,7 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
     (next ?? historySummary.current)?.focus();
     focusAfterRemoval.current = null;
   }, [feedback, comfortBusy]);
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState(false), [closing, setClosing] = useState<Closing | null>(null);
   const privacy = useRef<HTMLDetailsElement>(null);
   const privacyWork = useRef<AbortController | 'deleting' | null>(null);
   const [privacyBusy, setPrivacyBusy] = useState<'exporting' | 'deleting' | null>(null);
@@ -385,7 +388,7 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
     focusField('date');
   };
   /** Cancel returns focus to the button that asked. */
-  const keep = () => { setConfirming(false); requestAnimationFrame(() => privacy.current?.querySelector<HTMLButtonElement>('[data-delete-account]')?.focus()); };
+  const keep = () => { setConfirming(false); setClosing(null); requestAnimationFrame(() => privacy.current?.querySelector<HTMLButtonElement>('[data-delete-account]')?.focus()); };
   /** What a request asked from this render says when it ends. Once a later Save has started, the line is that Save's and this says nothing. */
   const saves = useRef(0), asked = saves.current;
   const tell = (say: Say) => { if (asked === saves.current) setStatus(say); };
@@ -522,9 +525,9 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
     privacyWork.current = 'deleting';
     pending?.abort();
     setPrivacyBusy('deleting');
-    setConfirming(false);
+    setConfirming(false); setClosing(null);
     try {
-      await api('privacy', {method: 'DELETE'});
+      await api('privacy', {method: 'DELETE', ...(closing ? {body: JSON.stringify({closing: closing.yes})} : {})});
       settle(DELETED);
       addEventListener('pagehide', tellNextPage, {once: true});
       reloadSoon();
@@ -532,6 +535,9 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
       privacyWork.current = null;
       deletingAccount.value = false;
       setPrivacyBusy(null);
+      // He has a paid plan: nothing is deleted yet, and the question comes again with what that means.
+      const plan = (error as {data?: {closing?: Closing}}).data?.closing;
+      if (plan && sheetOpen()) { setClosing(plan); setConfirming(true); return; }
       settle(sayError(error));
     }
   };
@@ -620,7 +626,7 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
           <Button size="sm" disabled={privacyBusy !== null || deletingAccount.value} onClick={exportRecords}>{t('alerts.export', lang)}</Button>{' '}
           <Button data-delete-account size="sm" disabled={confirming || busy} onClick={() => setConfirming(true)}>{t('alerts.deleteAccount', lang)}</Button>{' '}
           <a href="#account">{t('alerts.accountLink', lang)}</a>
-          {confirming ? <ConfirmDelete onConfirm={deleteAll} onCancel={keep} disabled={busy} /> : null}
+          {confirming ? <ConfirmDelete closing={closing} onConfirm={deleteAll} onCancel={keep} disabled={busy} /> : null}
         </details>
       </details>
       <details id="comfort-feedback">

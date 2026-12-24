@@ -44,7 +44,7 @@ async function api(path, {method = 'GET', body, includeResponse = false} = {}) {
   const response = await fetch('/api/' + path, {method, headers: {'Content-Type': 'application/json'},
     body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(20000)});
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) { const error = Error(data.error || DEFAULTS['account.err.apiFallback'].en); error.status = response.status; if (!data.error) error.apiFallback = true; throw error; }
+  if (!response.ok) { const error = Error(data.error || DEFAULTS['account.err.apiFallback'].en); error.status = response.status; error.data = data; if (!data.error) error.apiFallback = true; throw error; }
   return includeResponse ? {data, response} : data;
 }
 
@@ -1284,9 +1284,14 @@ export async function openAccount(options = {}) {
       try { await api('auth/logout', {method: 'POST', body: {}}); finish(); } catch (error) { downloads.stay(); csvDownload.restore(); status(passkeyMessage(error, t)); }
     });
     $('#account-delete').addEventListener('click', async event => {
-      if (!await confirmInPage(event.currentTarget, t('account.del.confirm'), t('account.del.yes'), t)) return;
-      downloads.leave();
-      try { await api('privacy', {method: 'DELETE', body: {}}); status(t('account.del.done')); finish(); } catch (error) { downloads.stay(); csvDownload.restore(); status(passkeyMessage(error, t)); }
+      const button = event.currentTarget;
+      // With a paid plan the server asks back first: what ends, and what money comes back. His yes to that goes with the second try.
+      for (let closing = null; ;) {
+        if (!await confirmInPage(button, (closing ? closing[t.lang] + ' ' : '') + t('account.del.confirm'), t('account.del.yes'), t)) return;
+        downloads.leave();
+        try { await api('privacy', {method: 'DELETE', body: closing ? {closing: closing.yes} : {}}); status(t('account.del.done')); finish(); return; }
+        catch (error) { downloads.stay(); csvDownload.restore(); closing = error.data?.closing; if (!closing) { status(passkeyMessage(error, t)); return; } }
+      }
     });
     for (const button of body.querySelectorAll('[data-remove-passkey]')) button.addEventListener('click', async () => {
       if (!await confirmInPage(button, t('account.pk.confirm'), t('account.pk.confirmYes'), t)) return;

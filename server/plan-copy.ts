@@ -40,6 +40,8 @@ const en={
   cancelled:'Nothing was charged',cancelledText:"You came back without paying. You can open Stripe's page again, or leave it.",again:'Go back to the offer',
   title:'Your plan',noPlan:'You have no plan. One saved trip at a time still carries official warnings, free.',checking:'Your payment is being confirmed',checkingText:'This takes a minute at most as a rule. Load this page again. You are not charged twice.',
   name:{founding:'Founding membership',annual:'Annual plan',pass:'Pass'} as Record<PlanName,string>,
+  /** Before his account closes. What he says yes to; `back`: what the button would give him now, or null. */
+  closing:(day:string,back:string|null)=>`You're covered through ${EN(day)}. Closing your account ends that at once: we stop checking your trips against your limits. ${back?`We send your ${back} back to your card. It can take 5 to 10 days.`:'No money comes back: the time for a full refund is over.'}`,
   covered:(day:string)=>`You're covered through ${EN(day)}.`,receipt:'Receipt',paid:(price:string,day:string)=>`${price}, paid once on ${EN(day)}`,never:'It never renews.',number:'Order',returned:(price:string)=>`${price} sent back to your card.`,disputed:'Your bank is looking at this payment. Until it decides, your trips are not checked against your limits.',
   ends:(day:string)=>`We are ending the trip watch. Your cover lasts through ${EN(day)}, and then we pay back what you didn't use.`,
   refundLink:(price:string)=>`Get my ${price} back`,refundUntil:(day:string)=>`You can do this until ${EN(day)}. No call, no questions.`,refundLate:'The time for a full refund is over. If something went wrong, write to us.',
@@ -79,6 +81,7 @@ const es:PlanCopy={
   cancelled:'No se cobró nada',cancelledText:'Volviste sin pagar. Puedes abrir otra vez la página de Stripe, o dejarlo.',again:'Volver a la oferta',
   title:'Tu plan',noPlan:'No tienes un plan. Un viaje guardado a la vez sigue recibiendo avisos oficiales, gratis.',checking:'Estamos confirmando tu pago',checkingText:'Suele tardar un minuto como máximo. Vuelve a cargar esta página. No se te cobra dos veces.',
   name:{founding:'Membresía fundadora',annual:'Plan anual',pass:'Pase'},
+  closing:(day,back)=>`Estás cubierto hasta el ${ES(day)}, incluido. Si cierras tu cuenta, eso termina enseguida: dejamos de comparar tus viajes con tus límites. ${back?`Te devolvemos tus ${back} a tu tarjeta. Puede tardar de 5 a 10 días.`:'No se devuelve dinero: el plazo para una devolución completa terminó.'}`,
   covered:day=>`Estás cubierto hasta el ${ES(day)}, incluido.`,receipt:'Recibo',paid:(price,day)=>`${price}, pagado una sola vez el ${ES(day)}`,never:'No se renueva nunca.',number:'Pedido',returned:price=>`${price} devueltos a tu tarjeta.`,disputed:'Tu banco está revisando este pago. Hasta que decida, no comparamos tus viajes con tus límites.',
   ends:day=>`Vamos a terminar la vigilancia de viajes. Tu cobertura dura hasta el ${ES(day)}, incluido, y después te devolvemos lo que no usaste.`,
   refundLink:price=>`Quiero mis ${price} de vuelta`,refundUntil:day=>`Puedes hacerlo hasta el ${ES(day)}. Sin llamadas y sin preguntas.`,refundLate:'El plazo para una devolución completa terminó. Si algo salió mal, escríbenos.',
