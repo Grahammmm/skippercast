@@ -633,6 +633,51 @@ test('the first action opens the pin map and only a chosen style skips the quest
   assert.match(String(welcome(ctx,true)),/data-pick-coast href="#coast:map:morro-bay"/);
 });
 
+// J240: Back loads the home address again. Safari refuses more than 100 changes to an entry in a short time.
+test('the home entry keeps the last words typed in few writes, and a tap keeps its own place at once',async()=>{
+  const {outputFiles}=await build({absWorkingDir:root,entryPoints:[file('picker')],write:false,bundle:true,format:'cjs'});
+  let now=1e12,timer,writes=0,refuse=false;
+  const history={state:{initialPlace:''},replaceState(state,title,address){
+    if(refuse)throw Error('Too many');
+    assert.equal(address,undefined,'the words never reach the address');
+    writes++;this.state=JSON.parse(JSON.stringify(state));
+  }};
+  const module={exports:{}},on=new Map();
+  runInNewContext(outputFiles[0].text,{module,history,scrollY:54,Date:{now:()=>now},
+    addEventListener:(name,run)=>on.set(name,run),removeEventListener:(name,run)=>{if(on.get(name)===run)on.delete(name);},
+    setTimeout:(run,wait)=>{timer={run,at:now+wait};return 1;},clearTimeout:()=>{timer=undefined;},
+    document:{documentElement:{hasAttribute:k=>k==='data-guest-only'}}});
+  const {keepWords,keepList}=module.exports;
+  const ctx={search:'',coast:'South',list:'ports',mode:'Boat'};
+  const pass=ms=>{now+=ms;if(timer && now>=timer.at){const {run}=timer;timer=undefined;run();}};
+  for(let n=1;n<=200;n++){ctx.search='s'.repeat(n);keepWords(ctx);pass(50);}
+  assert.ok(writes<=21,writes+' writes in ten seconds');
+  pass(500);
+  assert.deepEqual(history.state,{initialPlace:'',list:{search:'s'.repeat(200),coast:'South',list:'ports',mode:'',down:54}});
+  // A letter still waiting cannot replace the row that opened the trip.
+  const row={getAttribute:name=>name==='href'?'#coast:p75':null,matches:()=>false};
+  ctx.search='Santa Cruz pie';keepWords(ctx);
+  ctx.search='Santa Cruz pier';keepWords(ctx);
+  keepList(ctx,{closest:()=>row});
+  pass(500);
+  assert.equal(history.state.list.search,'Santa Cruz pier');
+  assert.equal(history.state.list.used,'#coast:p75');
+  // A page that goes away writes the letter still waiting, and listens for that only while one waits.
+  assert.equal(on.size,0);
+  ctx.search='Avila';keepWords(ctx);
+  ctx.search='';keepWords(ctx);
+  assert.deepEqual([...on.keys()],['beforeunload','pagehide']);
+  for(const leave of on.values())leave();
+  assert.equal(history.state.list.search,'');
+  // It may stay after all, for a download. The next letter is kept as before.
+  ctx.search='Avila Pier';
+  pass(500);
+  assert.equal(history.state.list.search,'Avila Pier');
+  assert.equal(on.size,0);
+  refuse=true;
+  assert.doesNotThrow(()=>keepList(ctx,{closest:()=>null}));
+});
+
 test('move a kayak pin without coastal observations or a silent change of launch',async()=>{
   const {pinLink,readTrip,readPinMap}=await load('coast');
   const {resolvePin}=await load('coast-map');
