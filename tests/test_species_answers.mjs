@@ -72,6 +72,7 @@ test('the rules shown are the rules-table rows for the fish, each with its offic
     area_notes: 'Mode: boat. Closed window: 01-01 to 03-31. 2026 only.'}), 'Apr 1 to Dec 31; closed from a boat Jan 1 to Mar 31 (2026 only)');
   assert.equal(seasonWords({bag_limit: 0, season_open: null, season_close: null, area_notes: null}), 'No take');
   assert.equal(seasonWords({bag_limit: 2, season_open: null, season_close: null, area_notes: null}), 'No season dates listed');
+  assert.equal(seasonWords({bag_limit: 2, season_open: null, season_close: null, area_notes: 'Open all year. This row covers waters south of Point Sur.'}), 'All year');
   assert.equal(seasonWords({bag_limit: 2, season_open: '2026-06-13', season_close: '2026-07-19', area_notes: null}), 'Jun 13, 2026 to Jul 19, 2026');
 });
 

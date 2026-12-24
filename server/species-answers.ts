@@ -45,7 +45,7 @@ function day(value: string): string | null {
 export function seasonWords(row: Row): string {
   if (row.bag_limit === 0) return 'No take';
   const {season_open: open, season_close: close} = row, notes = row.area_notes ?? '';
-  let words = open === null && close === null ? (/\bOpen season: "?All year\b/i.test(row.bag_notes ?? '') ? 'All year' : 'No season dates listed')
+  let words = open === null && close === null ? (/\bOpen season: "?All year\b/i.test(row.bag_notes ?? '') || /\bOpen all year\./.test(notes) ? 'All year' : 'No season dates listed')
     : open && close && day(open) && day(close) ? `${day(open)} to ${day(close)}`
     : open && !close && day(open) ? `From ${day(open)}` : 'See the source';
   const closed = /Closed window: ((?:\d{4}-)?\d{2}-\d{2}) to ((?:\d{4}-)?\d{2}-\d{2})\./.exec(notes);
