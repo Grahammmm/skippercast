@@ -1937,6 +1937,50 @@ test('the picture of a dive spot repeats that spot\'s own restriction, and no ot
   assert.deepEqual([crab.restricted, crab.unfit, /health closure/.test(crab.guide)], [['Mapped restriction · check limits'], 'Choose another target for spearfishing.', true]);
 });
 
+// A notice replaces the weather in the message of a dive picture, and "no rain forecast" is only about the hours of the trip.
+test('a dive picture gives its own wind, gusts and seas, and keeps the rain before the trip apart', async t => {
+  const {copy} = await load('share-image'), {outlook, windowStart} = await load('day'), {useSpanish, tr, hazard} = await load('ui'), styleGuide = await load('conditions');
+  const [places, guide] = await Promise.all(['places', 'guide'].map(data)), place = places.ports.find(p => p.id === 'bodega-bay'), area = places.areas.find(a => a.region === place.region);
+  const day = '2026-12-27', slot = 10, start = windowStart(day, slot), soon = start - 90 * 3600;
+  t.after(() => useSpanish(undefined));
+  /** The notes of the picture. `before` and `during` are mm of rain an hour. */
+  const read = ({wind = 25.7, gust = 37.5, seas = 13.4, before, during = 0, alert = true, mode = 'Spearfishing', now = soon, ...over} = {}) => {
+    const times = Array.from({length: 120}, (_, i) => now + i * 3600), events = alert ? [{name: 'Coastal Flood Advisory', from: start, until: start + 36000, expires: start + 36000}] : [];
+    const point = {windAt: now, seaAt: now, hours: times.map(t => [t, wind, gust, 90, seas, 10, 2, 9, 9000]), ...before !== undefined && {coast: times.map(t => [t, wind, gust, t < start ? before : during])}};
+    const ctx = {places, place, area, guide, day, slot, now, styleGuide: mode === 'Boat' ? undefined : styleGuide, mode, target: 'reef-fish', view: 'trip', heat: true,
+      pack: {id: place.region, saved: now, buoys: [], points: {[place.point]: point}, zones: area.zones.map(zone => ({zone, checked: now, events: []})), shore: [{zone: 'CAZ529', checked: now, events}]}, ...over};
+    return copy({...ctx, r: outlook(ctx)});
+  };
+  const texts = options => read(options).notes.map(n => n.text);
+  for (const words of [undefined, await load('spanish')]) {
+    useSpanish(words);
+    const stop = tr('{0} · no dive recommendation.', hazard('Coastal Flood Advisory')), watch = tr('Check the {0} and watch the entry with your buddy.', hazard('Coastal Flood Advisory'));
+    const wind = tr('Wind up to {0} kt', '25.7'), gust = tr('gusts of {0} kt', '37.5'), seas = tr('Offshore seas') + tr(' up to {0} ft', '13.4');
+    const rain = tr('Port rain model · {0} in across {1} of 72 hours before departure.', '3.4', 72), runoff = tr('Rain runoff can cloud shallow water.');
+    assert.deepEqual(texts({before: 0}), [stop, wind + ' · ' + gust, seas, watch]);
+    assert.deepEqual(texts({before: 86.36 / 72}), [stop, wind + ' · ' + gust, seas, watch, rain + ' ' + runoff]);
+    // Rain in the hours of the trip stands with the wind of those hours.
+    assert.deepEqual(texts({before: 0, during: 2}), [stop, wind + ' · ' + gust + ' · ' + tr('Rain') + ' 0.24 in', seas, watch, runoff]);
+    // A missing reading is named, or left out where the card has a dash. It is never a zero.
+    const none = tr('No pre-trip rain history here.') + ' ' + tr('Check for recent runoff.');
+    assert.deepEqual(texts(), [stop, wind + ' · ' + gust, seas, watch, none]);
+    assert.deepEqual(texts({wind: null, seas: null, before: 0}).slice(1, 3), [tr('Check the wind'), tr('Offshore seas') + tr(' unavailable')]);
+    assert.deepEqual(texts({gust: 9, before: 0}).slice(1, 3), [wind, seas]);
+    // Without a notice the message has the wind already.
+    const calm = texts({alert: false, wind: 4, gust: 6, seas: 2, before: 86.36 / 72}), dry = tr('Wind up to {0} kt', '4') + tr(' and no rain forecast');
+    assert.equal(calm.length, 2);
+    assert.ok(calm[0].startsWith(dry) && calm[0].split(tr('Wind up to {0} kt', '4')).length === 2 && calm[0].split(tr('Offshore seas')).length === 2, calm[0]);
+    assert.match(calm[0], words ? /Ráfagas de 6 kt\.$/ : /Gusts of 6 kt\.$/);
+    assert.equal(calm[1], rain + ' ' + runoff);
+  }
+  useSpanish(undefined);
+  // Only part of the 72 hours is known, so a dry part does not clear the rest.
+  assert.match(texts({alert: false, before: 0, now: start - 20 * 3600}).at(-1), /^Port rain model · 0 in across 20 of 72 hours before departure\. Check for recent runoff\.$/);
+  // An offline copy keeps its warning and claims no rain history.
+  assert.deepEqual(texts({offline: true, before: 1}), ['Coastal Flood Advisory · no dive recommendation.', 'Wind up to 25.7 kt · gusts of 37.5 kt', 'Offshore seas up to 13.4 ft', 'Offline snapshot. Recheck the forecast and all marine alerts.']);
+  for (const mode of ['Shore', 'Charter', 'Boat']) assert.ok(!read({mode, before: 1}).notes, mode);
+});
+
 test('the score, its explanation and the map picker use the same forecast',async()=>{
   const {panel}=await load('views');
   const styleGuide=await load('conditions');

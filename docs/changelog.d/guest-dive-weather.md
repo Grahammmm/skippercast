@@ -1,0 +1,1 @@
+- The Post and Story of a Spearfishing trip or spot now give the wind, gusts and offshore seas for those hours beside an alert, with "no dive recommendation". Rain expected in the 72 hours before departure has its own sentence, with the caution that runoff can cloud shallow water. Before, an alert took the place of the wind and seas, and a dry window said only "no rain forecast".
