@@ -85,7 +85,9 @@ export const offerAnswers=sqliteTable('offer_answer',{
 export const tripRemedies=sqliteTable('trip_remedy',{
   id:text('id').primaryKey(),owner:text('owner').notNull(),tripId:text('trip_id').notNull(),remedy:text('remedy').notNull(),
   createdAt:text('created_at').notNull(),doneAt:text('done_at'),
-},t=>[index('trip_remedy_owner').on(t.owner)]);
+  // 0035: the payment whose end moved 30 days later for it.
+  orderId:text('order_id'),
+},t=>[index('trip_remedy_owner').on(t.owner),index('trip_remedy_open').on(t.owner).where(sql`done_at IS NULL`)]);
 export const feedback=sqliteTable('comfort_feedback',{
   id:text('id').primaryKey(),owner:text('owner').notNull(),region:text('region').notNull(),
   observedAt:text('observed_at').notNull(),rating:integer('rating').notNull(),context:text('context').notNull(),

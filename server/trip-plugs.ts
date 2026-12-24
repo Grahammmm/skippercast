@@ -11,7 +11,8 @@ export interface TripMember {
   /** He ticked bad news by text at any hour. */ anyHour:boolean;
   /** One for all his trips, or by trip: a first free trip stands beside others that get warnings only. */ plan:Member['plan']|((trip:TripRow)=>Member['plan']);
   /** Epoch ms: member without a break since. Before it he had the free alerts, so no message of the schedule can have been missed. */ since:number;
-  /** The last day his cover holds, Pacific, "YYYY-MM-DD": whoever saves a trip that ends later is told so first. Null or absent: no end is known, as with a plan that renews. */ until?:string|null}
+  /** The last day his cover holds, Pacific, "YYYY-MM-DD": whoever saves a trip that ends later is told so first. Null or absent: no end is known, as with a plan that renews. */ until?:string|null;
+  /** We have said that the service ends: no missed message moves his end any more. */ stops?:boolean}
 /** What a sender says of one message. `open`: handed over, and a receipt will tell. `id`: the provider's own for it. */
 export type Answer={status:'accepted'|'open';id:string}|{status:'failed'};
 /** The sender finds the number or the address of `owner` itself: neither passes through here. `ref` is ours, new for each try, for a receipt that comes before the answer. */
@@ -26,4 +27,4 @@ export interface Plugs {
   /** What Graham has to know or do, in plain words that name nobody; `at`: epoch ms. The same as K-20's. If it throws or takes too long it is called again. */ tellGraham:((env:Env,what:{at:number;words:string})=>Promise<void>)|null;
   /** What we do about a missed message, in the words of the terms. Null: the apology leaves it out. */ promises:Record<Remedy,string>|null;
   /** A sender that has not answered after this long counts as open, ms. */ waitMs:number}
-export const plugs:Plugs={memberOf:null,waysOf:null,freeTripUsed:null,consent:null,text:null,email:null,tellGraham:null,promises:null,waitMs:12000};
+export const plugs:Plugs={memberOf:null,waysOf:null,freeTripUsed:null,consent:null,text:null,email:null,tellGraham:null,promises:{'renewal 30 days later':'Your end or renewal date moves 30 days later.','free trip given again':'You get another free watched trip.'},waitMs:12000};

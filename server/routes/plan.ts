@@ -14,7 +14,7 @@ import {html,pageLanguage} from '../advisor/pages/render.ts';
 import type {Html} from '../advisor/pages/render.ts';
 import {relyingParty} from '../auth.ts';
 import {origins} from '../config.ts';
-import {dayOf} from '../coverage.ts';
+import {dayOf,daysBetween,lastDayOf} from '../coverage.ts';
 import {CALLER_LIMIT,cleanEmail,LINK_SECONDS} from '../email-sign-in.ts';
 import {emailSender} from '../email.ts';
 import {clientIP} from '../edge-cache.ts';
@@ -146,8 +146,8 @@ planPages.post('/plan/seat',guarded(async c=>{
 // ---- his plan ------------------------------------------------------------------------------
 const long=(ms:number)=>dayOf(ms);
 function receipts(c:C,{covered,orders,endsOn,notes}:Mine):Html{
-  const copy=wordsOf(c);
-  return html`<p>${covered?copy.covered(covered.last):copy.noPlan}</p>${covered?.order&&endsOn?html`<p><strong>${copy.ends(endsOn)}</strong></p>`:''}
+  const copy=wordsOf(c),his=orders.find(o=>o.id===covered?.order),bought=his?lastDayOf(his,his.paid_at!):'',days=his&&covered!.last===dayOf(his.covers_until!-1)?daysBetween(bought,covered!.last):0;
+  return html`<p>${covered?copy.covered(covered.last):copy.noPlan}${days>0?' '+copy.given(days):''}</p>${his&&endsOn===covered!.last?html`<p><strong>${copy.ends(endsOn,bought>endsOn)}</strong></p>`:''}
 ${orders.map(o=>html`<section class="gap"><h2>${copy.receipt}: ${copy.name[o.plan]}</h2>
 <p>${copy.paid(money(o.price,c),long(o.paid_at!))}. ${copy.never}</p>${o.refunded?html`<p>${copy.returned(money(o.refunded,c))}</p>`:''}${o.disputed?html`<p>${copy.disputed}</p>`:''}
 ${o.refundable?html`<p><a class="button" href="/plan/refund${query(c,{order:o.id})}">${copy.refundLink(money(o.price-(o.ended_why==='service ended'?o.refunded:0),c))}</a></p><p class="small">${copy.refundUntil(o.refund_until)}</p>`:!o.refunded&&!o.refused&&!o.disputed&&!o.refund_all_at?html`<p class="small">${copy.refundLate}</p>`:''}

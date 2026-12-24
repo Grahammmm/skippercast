@@ -133,7 +133,9 @@ async function checkTrip(env:Env,trip:TripRow,member:TripMember,channels:Channel
     warningsOnly:plan==='free',fogAt:seen.find(h=>h.fog)?.t??null,stormAt:seen.find(h=>h.storm)?.t??null,period:periods.length?Math.max(...periods):null,reviewedAt:finite(reviewed)?reviewed:null};
   const watched=owedSince(person,trip,member.since||0);
   const check:Check={id:trip.id,savedAt:Math.max(Date.parse(trip.saved_at??trip.created_at)||0,watched.since),cancelled:false,span,state,sent:to.sent,
-    gap:person.gaps[trip.id]??watched.gap,paidUntil:watched.gap?.from??(person.ended?.order?person.ended.at:0),member:{channels,morningHour:trip.morning_hour,anyHour:member.anyHour,plan},at:now,promises:plugs.promises??{'renewal 30 days later':'','free trip given again':''}};
+    gap:person.gaps[trip.id]??watched.gap,paidUntil:watched.gap?.from??(person.ended?.order?person.ended.at:0),member:{channels,morningHour:trip.morning_hour,anyHour:member.anyHour,plan},at:now,
+    // Only what is true now: without cover, or once we have said that the service ends, his end doesn't move.
+    promises:{'renewal 30 days later':person.paid&&!person.paid.stops?plugs.promises?.['renewal 30 days later']??'':'','free trip given again':plugs.promises?.['free trip given again']??''}};
   let decision=tripSchedule(check);
   // The buoy is read for the morning message alone, and stands in no comparison.
   if(decision.messages.some(m=>m.kind==='morning')){state.buoy=await buoyReading(region,point,now);decision=tripSchedule(check);}

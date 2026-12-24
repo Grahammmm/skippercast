@@ -2,6 +2,7 @@
 //
 //   A payment covers from the moment we heard of it (never later than its page could still be open) to the midnight, Pacific, that ends its last day. Heard late, it can be a day more, never one less.
 //   It ends earlier when the refund is written down, when we end the service, or while a bank has the money back: from the day a chargeback opens, for good unless it is won.
+//   A message that we missed moves the end 30 days later (plans.ts, giveDays), each one. Those days come after the ones he bought and are no part of the price.
 //   A question from a bank ("inquiry") moves no money and ends nothing. A payment that was refused (plans.ts) never covers.
 //   An account from before January 1, 2027 is covered through December 31, 2027 without a payment.
 //   Stretches that touch are one: `since` is the start of cover without a break.
@@ -22,7 +23,7 @@ export function dayEnd(day:string):number{
   return ['-08:00','-07:00'].map(zone=>Date.parse(`${next}T00:00:00${zone}`)).find(at=>dayOf(at)===next&&dayOf(at-1)===day)!;
 }
 const DAY=86400000;
-const daysBetween=(from:string,to:string):number=>Math.round((Date.parse(to+'T12:00:00Z')-Date.parse(from+'T12:00:00Z'))/DAY);
+export const daysBetween=(from:string,to:string):number=>Math.round((Date.parse(to+'T12:00:00Z')-Date.parse(from+'T12:00:00Z'))/DAY);
 /** The last day a payment covers: the day the plan names, or so many days after the day he paid. The day of the payment itself is given on top. */
 export const lastDayOf=(plan:{covers_day:string|null;covers_days:number|null},paidAt:number):string=>plan.covers_day??nextDay(dayOf(paidAt),plan.covers_days!);
 
@@ -55,7 +56,7 @@ export const FINAL=(o:string)=>`(${o}.refused IS NOT NULL OR ${o}.ended_at<=? OR
 
 // ---- the answer -----------------------------------------------------------------------
 export type EndedWhy='refund'|'refund by hand'|'account closed'|'service ended'|'chargeback'|'end of the plan'|'end of the free year';
-export interface Covered {/** The payment: our order. Null: the free year. */ order:string|null; plan:string; /** Epoch ms, of this payment. */ from:number; until:number; /** Covered without a break since. */ since:number; /** The last day, Pacific. */ last:string}
+export interface Covered {/** The payment: our order. Null: the free year. */ order:string|null; plan:string; /** Epoch ms, of this payment. */ from:number; until:number; /** Covered without a break since. */ since:number; /** The last day, Pacific. */ last:string; /** We have said that the service ends. */ stops:boolean}
 export interface Ended {order:string|null; plan:string; /** Epoch ms. The same for one end, however often it is asked. */ at:number; why:EndedWhy}
 /** A time without cover between two of his payments' stretches. */
 export interface Break {/** When cover ended, as in Ended. */ at:number; /** Covered without a break since, until then. */ since:number}
@@ -86,5 +87,5 @@ export async function coverageOf(env:Env,account:string,now:number):Promise<Cove
   }
   if(!last)return {covered:null,ended:null,breaks:[]};
   if(last.to<=now)return {covered:null,ended:{order:last.order,plan:last.plan,at:last.to,why:last.why},breaks:[]};
-  return {covered:{order:last.order,plan:last.plan,from:last.from,until:last.to,since,last:dayOf(last.to-1)},ended:null,breaks};
+  return {covered:{order:last.order,plan:last.plan,from:last.from,until:last.to,since,last:dayOf(last.to-1),stops:(rows!.results as Row[]).some(r=>r.stopped!==null)},ended:null,breaks};
 }

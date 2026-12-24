@@ -121,7 +121,7 @@ test('cover runs from the payment to midnight Pacific at the end of the last day
       // The pass is offered beside the founding plan, so that one is on sale all year here.
       const s = await planWorld(t, paid, {sale: {...SALE, plans: [{...FOUNDING, until: '2027-12-31'}, PASS]}}); s.person('ann'); const {order} = await s.member('ann', last.startsWith('2028') ? new Date(paid + 3 * 24 * HOUR).toISOString().slice(0, 10) : new Date(paid + 2 * 24 * HOUR).toISOString().slice(0, 10), plan);
       const cover = now => coverageOf(s.env, 'ann', now);
-      assert.equal((await cover(paid - 1)).covered, null); assert.deepEqual((await cover(paid)).covered, {order: order.id, plan, from: paid, until: end, since: paid, last});
+      assert.equal((await cover(paid - 1)).covered, null); assert.deepEqual((await cover(paid)).covered, {order: order.id, plan, from: paid, until: end, since: paid, last, stops: false});
       assert.ok((await cover(end - 1)).covered); assert.deepEqual(await cover(end), {covered: null, ended: {order: order.id, plan, at: end, why: 'end of the plan'}, breaks: []});
     });
   assert.equal(dayEnd('2027-03-14') - dayEnd('2027-03-13'), 23 * HOUR); assert.equal(dayEnd('2027-11-07') - dayEnd('2027-11-06'), 25 * HOUR);

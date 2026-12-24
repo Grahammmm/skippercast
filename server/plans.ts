@@ -222,7 +222,7 @@ export async function stopService(env:Env,{lastDay,caseName,reason,by}:{lastDay:
 
 export interface Closing {en:string;es:string;/** Sent back with his yes: it stands for these words, so for this day and this money. */ yes:string}
 /** SQL: what his payments are now, as far as it changes what closing his account means. Bound as ?1: the account. */
-const STANDS=`(SELECT COALESCE(group_concat(s,';'),'') FROM (SELECT o.id||','||COALESCE(o.ended_at,'')||','||COALESCE(o.refused,'')||','||${DISPUTED('o')}||${DECIDING('o')}||','||COALESCE((SELECT MIN(ends_at) FROM plan_stop),'') AS s FROM plan_order o WHERE o.account=?1 AND o.paid_at IS NOT NULL ORDER BY o.id))`;
+const STANDS=`(SELECT COALESCE(group_concat(s,';'),'') FROM (SELECT o.id||','||o.covers_until||','||COALESCE(o.ended_at,'')||','||COALESCE(o.refused,'')||','||${DISPUTED('o')}||${DECIDING('o')}||','||COALESCE((SELECT MIN(ends_at) FROM plan_stop),'') AS s FROM plan_order o WHERE o.account=?1 AND o.paid_at IS NOT NULL ORDER BY o.id))`;
 /**
  * What somebody with a paid plan has to say yes to before his account closes. Null: nothing that he paid for ends with it. `same` goes first in the transaction that deletes:
  * it fails, and all of it with it, when a payment came or changed since, or we said that the service ends (`planChanged`). Then this has to be asked again.
@@ -233,7 +233,7 @@ export async function closingOf(env:Env,account:string,now:number):Promise<{clos
   if(!stands)return {closing:null,same};
   const {covered,orders,endsOn}=await mine(env,account,now),held=orders.find(o=>o.deciding&&o.ended_at===null&&o.refused===null&&o.covers_until!>now);
   if(!covered?.order&&!held)return {closing:null,same};
-  const ends=endsOn!==null&&orders.some(o=>o.ended_at===null&&o.refused===null&&dayOf(o.covers_until!-1)>endsOn)?endsOn:null;
+  const ends=endsOn!==null&&orders.some(o=>o.ended_at===null&&o.refused===null&&boughtAfter(o,endsOn))?endsOn:null;
   const back=orders.reduce((sum,o)=>sum+(o.refundable?Math.max(0,o.price-o.refunded):0),0),[en,es]=(['en','es'] as const).map(language=>[...covered?.order?[MESSAGES[language].closing(covered.last,back?dollars(back):null,ends)]:[],
     ...held?[MESSAGES[language].closingHeld(dollars(held.price),held.refund_until>=dayOf(now))]:[]].join(' ')) as [string,string];
   return {closing:{en,es,yes:(await hash(en+'\n'+es)).slice(0,24)},same};
@@ -277,12 +277,31 @@ export async function settlePlans(env:Env,now:number,account:string|null=null,le
   const room:Room=()=>{const yes=left();more||=!yes;return yes;},part=async(what:string,run:()=>Promise<unknown>)=>{if(room())try{await run();}catch{logged('plan_'+what+'_failed');}};
   await part('by_hand',()=>d.prepare(`UPDATE plan_order AS o SET ended_at=?2,ended_why='refund by hand' WHERE ${OF} AND o.paid_at IS NOT NULL AND o.refused IS NULL AND o.ended_at IS NULL
     AND (SELECT COALESCE(SUM(r.amount),0) FROM billing_refund r JOIN billing_item i ON i.id=r.item_id WHERE i.order_id=o.id AND r.state<>'owed')>=o.price`).bind(account,now).run());
+  await part('days',()=>giveDays(env,account,now));
   await part('service_end',()=>endService(env,now));
   if(billing){await part('refund',()=>payBack(env,billing,account,now,room));await part('places',()=>freePlaces(env,billing,now,room));}
   await part('ends',()=>noteEnds(env,now,account,room));
   await part('messages',async()=>{await writeMessages(env,account,now);await tellSeats(env,now);await sendMessages(env,account,now,room);});
   return more;
 }
+const MISSED_DAYS=30;
+/**
+ * Each evening or morning message that we missed while he paid moves the end of his plan 30 days later, once. It goes to the payment of his that reaches furthest, also while a
+ * bank looks at it; where every one has been ended there is nothing to move. The new end is worked out again from the day he bought to and the number of such messages, so
+ * it doesn't matter how often this runs, or where it stops.
+ */
+async function giveDays(env:Env,account:string|null,now:number):Promise<void>{
+  const d=db(env),open="(?1 IS NULL OR r.owner=?1) AND r.remedy='renewal 30 days later' AND r.done_at IS NULL",given=(o:string)=>`(SELECT COUNT(*) FROM trip_remedy g WHERE g.owner=${o}.account AND g.order_id=${o}.id)`;
+  const {results}=(await d.batch<Order&{given:number}>([
+    d.prepare(`UPDATE trip_remedy AS r SET order_id=(SELECT o.id FROM plan_order o WHERE o.account=r.owner AND o.paid_at IS NOT NULL AND o.refused IS NULL AND o.ended_at IS NULL ORDER BY o.covers_until DESC,o.id LIMIT 1) WHERE ${open} AND r.order_id IS NULL`).bind(account),
+    d.prepare(`UPDATE trip_remedy AS r SET done_at=?2 WHERE ${open} AND r.order_id IS NULL`).bind(account,ISO(now)),
+    d.prepare(`SELECT o.*,${given('o')} AS given FROM plan_order o WHERE o.id IN (SELECT r.order_id FROM trip_remedy r WHERE ${open}) LIMIT 100`).bind(account)]))[2]!;
+  if(results.length)await d.batch(results.flatMap(o=>[
+    d.prepare(`UPDATE plan_order SET covers_until=? WHERE id=? AND ${given('plan_order')}=?`).bind(dayEnd(nextDay(lastDayOf(o,o.paid_at!),MISSED_DAYS*o.given)),o.id,o.given),
+    d.prepare('UPDATE trip_remedy SET done_at=? WHERE owner=? AND order_id=? AND done_at IS NULL AND (SELECT COUNT(*) FROM trip_remedy g WHERE g.owner=? AND g.order_id=?)=?').bind(ISO(now),o.account,o.id,o.account,o.id,o.given)]));
+}
+/** Days that he bought are left after this one. The ones we gave him are no part of the price. */
+const boughtAfter=(o:Order,day:string)=>lastDayOf(o,o.paid_at!)>day;
 /** The end of the service has come: what each plan that still covered gets back. A chargeback that is open waits for the bank; if we win it, he gets his days then. */
 async function endService(env:Env,now:number):Promise<void>{
   const at=(await db(env).prepare('SELECT MIN(ends_at) AS at FROM plan_stop').first<{at:number|null}>())!.at;
@@ -308,10 +327,10 @@ async function freePlaces(env:Env,billing:Billing,now:number,room:Room=ALWAYS):P
 const message=(env:Env,key:string,account:string,words:string,now:number)=>db(env).prepare('INSERT OR IGNORE INTO plan_message(key,account,words,at) SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=?)').bind(key,account,words,now,account);
 /** One message for each thing that happened to an order: its receipt, why it was refused, its refund, the notice that the service ends, and that end. */
 async function writeMessages(env:Env,account:string|null,now:number):Promise<void>{
-  const stage=`CASE WHEN o.refused IS NOT NULL THEN 'refused' WHEN o.refund_all_at IS NOT NULL OR o.ended_why='refund by hand' THEN 'refund' WHEN o.ended_why='service ended' THEN 'service ended' WHEN o.ended_at IS NULL AND EXISTS (SELECT 1 FROM plan_stop) THEN 'notice' ELSE 'receipt' END`;
+  const stage=`CASE WHEN o.refused IS NOT NULL THEN 'refused' WHEN o.refund_all_at IS NOT NULL OR o.ended_why='refund by hand' THEN 'refund' WHEN o.ended_why='service ended' THEN 'service ended' WHEN o.ended_at IS NULL AND o.covers_until>?2 AND EXISTS (SELECT 1 FROM plan_stop) THEN 'notice' ELSE 'receipt' END`;
   const {results}=await db(env).prepare(`SELECT o.*,${stage} AS stage,(SELECT MIN(ends_at) FROM plan_stop) AS stops FROM plan_order o WHERE ${OF} AND o.paid_at IS NOT NULL AND o.account NOT LIKE 'closed-%' AND NOT EXISTS (SELECT 1 FROM plan_message m WHERE m.key=o.id||':'||${stage}) LIMIT 100`)
-    .bind(account).all<Order&{stage:Stage;stops:number|null}>();
-  if(results.length)await db(env).batch(results.map(o=>message(env,`${o.id}:${o.stage}`,o.account,MESSAGES[o.language].of[o.stage]({plan:o.plan,price:dollars(o.price),last:dayOf(o.covers_until!-1),refundUntil:o.refund_until,refused:o.refused,back:dollars(o.refund_cents),ends:o.stops===null?'':dayOf(o.stops-1)}),now)));
+    .bind(account,now).all<Order&{stage:Stage;stops:number|null}>();
+  if(results.length)await db(env).batch(results.map(o=>message(env,`${o.id}:${o.stage}`,o.account,MESSAGES[o.language].of[o.stage]({plan:o.plan,price:dollars(o.price),last:dayOf(o.covers_until!-1),refundUntil:o.refund_until,refused:o.refused,back:o.refund_cents===0?null:dollars(o.refund_cents),ends:o.stops===null?'':dayOf(Math.min(o.stops,o.covers_until!)-1),left:o.stops!==null&&boughtAfter(o,dayOf(o.stops-1))}),now)));
 }
 /** So many places are taken that Graham has to think about more: said once for each number in the setting. */
 async function tellSeats(env:Env,now:number):Promise<void>{
