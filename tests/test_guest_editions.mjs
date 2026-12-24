@@ -898,11 +898,12 @@ test('a pending map retry survives an older controlling worker without taking cr
   const app=await printed();
   const receiver=app.match(/let saveId = [\s\S]*?if \(sw\) \{[\s\S]*?\n\}/)[0];
   const send=app.match(/function storeRegion\(region\) \{[\s\S]*?\n\}/)[0];
-  for(const tagged of [false,true])for(const olderFirst of [false,true])for(const ready of [false,true]){
+  // The keeper names the saved departure (edition 128). Without one, a retry brought files and saved no trip.
+  for(const stored of ['Trip and map saved.',undefined])for(const tagged of [false,true])for(const olderFirst of [false,true])for(const ready of [false,true]){
     const events={},sent=[],messages=[],origin='https://sc.test',region='morro-bay',saved=222;
     const worker={scriptURL:origin+scope+'sw.js',postMessage:q=>sent.push(q)};
     const sw={controller:worker,addEventListener:(k,f)=>{events[k]=f;}};
-    const c={pack:{id:region,saved},regionReady:null};
+    const c={pack:{id:region,saved},regionReady:null,stored};
     const attempt=runInNewContext(receiver+'\n'+send+`
       manual=>{storeRegion(c.pack.id);if(manual)saveNotice={attempt:saveId,text:''};}`,{
       c,navigator:{serviceWorker:sw},guestOnly:true,front:false,location:{origin},URL,activePanel:null,
@@ -916,7 +917,7 @@ test('a pending map retry survives an older controlling worker without taking cr
     assert.equal(messages.length,0);
     reply(1,ready);
     assert.equal(c.regionReady,ready);
-    const expected=ready?'Trip and map saved.':'Couldn’t finish the offline copy. Try again.';
+    const expected=ready?stored || 'Forecast checked.':'Couldn’t finish the offline copy. Try again.';
     assert.deepEqual(messages,[expected]);
     c.regionReady=null;
     attempt(false);attempt(true);
