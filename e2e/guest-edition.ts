@@ -118,14 +118,14 @@ export async function serveBoatRouting(page: Page): Promise<void> {
   });
 }
 
-export interface GuestOrigin {origin: string; scope: string; requests: string[]; down: boolean; warning: string | null; locks: boolean; hold: ((address: string) => Promise<void> | undefined) | null; lose: ((address: string) => boolean) | null; worker: ((source: string) => string) | null; launch: ((page: string) => string) | null; close(): Promise<void>}
+export interface GuestOrigin {origin: string; scope: string; requests: string[]; down: boolean; warning: string | null; locks: boolean; hold: ((address: string) => Promise<void> | undefined) | null; lose: ((address: string) => boolean) | null; worker: ((source: string) => string) | null; forecast: ((pack: any) => object) | null; launch: ((page: string) => string) | null; close(): Promise<void>}
 
 /**
  * The site's own front door on a loopback port, for the home address and the guest service worker, which routes cannot
  * serve. Forecasts are synthetic: a light, steady week from now. Set `down` to refuse everything; `hold` delays an address
  * and `lose` drops its connection. `worker` changes the service worker's source, to serve one from another release.
  * `launch` does the same for the launch page.
- * A `warning` is in every zone, checked half a minute later. Without `locks` the worker runs as in a browser without Web Locks.
+ * `forecast` changes the forecast of a region. A `warning` is in every zone, checked half a minute later. Without `locks` the worker runs as in a browser without Web Locks.
  */
 export async function guestOrigin(): Promise<GuestOrigin> {
   const edition = await guestEdition(), {scope} = edition, site = 'https://skippercast.com';
@@ -142,7 +142,7 @@ export async function guestOrigin(): Promise<GuestOrigin> {
   const regions = new Map(edition.directory.areas.map(area => [scope + 'data/' + area.region + '.json', area]));
   const saved = Math.floor(Date.now() / 1000) - 60, first = Math.floor(saved / 3600) * 3600;
   const point = {windAt: saved, seaAt: saved, second: {windAt: saved, seaAt: saved, missing: []}, hours: Array.from({length: 192}, (_, i) => [first + i * 3600, 4, 6, 90, 2, 10, 2, 9, 15000])};
-  const state: GuestOrigin = {origin: '', scope, requests: [], down: false, warning: null, locks: true, hold: null, lose: null, worker: null, launch: null,
+  const state: GuestOrigin = {origin: '', scope, requests: [], down: false, warning: null, locks: true, hold: null, lose: null, worker: null, launch: null, forecast: null,
     close: () => new Promise(done => { server.close(() => done()); server.closeAllConnections(); })};
   const server = createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', site), address = url.pathname + url.search;
@@ -151,9 +151,10 @@ export async function guestOrigin(): Promise<GuestOrigin> {
     if (state.down || state.lose?.(address)) { response.destroy(); return; }
     const area = regions.get(url.pathname);
     const headers = new Headers(Object.entries(request.headers).filter(([name]) => ['accept', 'sec-fetch-mode'].includes(name)) as [string, string][]);
-    const answer: Response = area ? Response.json({id: area.region, saved, points: Object.fromEntries([area, ...edition.directory.ports].filter(p => p.region === area.region).map(p => [p.point, point])),
+    const built: Response = area ? Response.json({id: area.region, saved, points: Object.fromEntries([area, ...edition.directory.ports].filter(p => p.region === area.region).map(p => [p.point, point])),
       buoys: [], zones: area.zones.map(zone => state.warning ? {zone, checked: saved + 30, events: [{name: state.warning, from: saved, until: saved + 86400, expires: saved + 86400}]} : {zone, checked: saved, events: []}), shore: [], tides: {}}, {headers: {'Cache-Control': 'no-store'}})
       : await door.fetch(new Request(url, {method: request.method, headers}), {ASSETS});
+    const answer = area && state.forecast ? Response.json(state.forecast(await built.json()), {headers: {'Cache-Control': 'no-store'}}) : built;
     // Loopback has no HTTPS, and WebKit would upgrade its own files to it.
     const policy = answer.headers.get('Content-Security-Policy')?.replace('; upgrade-insecure-requests', '');
     response.writeHead(answer.status, {...Object.fromEntries(answer.headers), ...policy && {'content-security-policy': policy}});
