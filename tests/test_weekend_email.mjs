@@ -211,10 +211,12 @@ test('an answer of NWS that goes on on another page, or is older than five minut
     ['the coast, nine minutes old', (zones, a) => { if (!zones.includes(ZONE)) { a.at = Date.now() - 9 * MINUTE; a.body.updated = new Date(a.at).toISOString(); } }]]) await t.test(what, async t => {
     const s = await world(t); s.people(2); s.nws = nws; await s.tick(FIVE); assert.deepEqual(s.sent, []); s.nws = null; await s.tick(FIVE + 15 * MINUTE); assert.equal(s.sent.length, 2);
   });
-  await t.test('nor for a trip check: what is on the first page applies, and the zone counts as unread', async t => {
+  await t.test('for a trip check it is a request that failed: what it has applies, and the last full reading counts for its hour', async t => {
     const s = await world(t), {tripZones} = await import('../server/trip-zones.ts'), {weekendPorts} = await import('../server/weekend-letter.ts');
     const {region, point} = weekendPorts().find(p => p.id === 'morro-bay'), read = () => tripZones(s.env, region, point, null, s.now, new Map()); s.alerts = {[ZONE]: [gale()]}; s.nws = (_zones, a) => { a.body.pagination = more; };
-    const {alerts, unread} = await read(); assert.deepEqual([alerts.map(a => a.event), unread], [['Gale Warning'], true]);
+    const seen = async () => { const {alerts, unread, now} = await read(); return [alerts.map(a => a.event), unread, !!now]; }; assert.deepEqual(await seen(), [['Gale Warning'], true, false], 'never read in full');
+    const half = s.nws; s.nws = null; s.alerts = {}; assert.deepEqual(await seen(), [[], false, true]); s.nws = half; s.alerts = {[ZONE]: [gale()]};
+    s.set(s.now + 30 * MINUTE); assert.deepEqual(await seen(), [['Gale Warning'], false, false], 'half an hour later'); s.set(s.now + 30 * MINUTE); assert.deepEqual(await seen(), [['Gale Warning'], true, false], 'an hour later');
   });
 });
 test('the Worker stops in the middle of an unsubscribe by the link: his tick is out, also for his next address', async t => {

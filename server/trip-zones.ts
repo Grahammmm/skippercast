@@ -35,7 +35,7 @@ const notice=(f:ExternalJSON)=>{
   return p&&typeof p==='object'&&!Array.isArray(p)?{event:p.event,onset:p.onset,ends:p.ends,expires:p.expires}:null;
 };
 async function marine(env:Env,zone:string,now:number):Promise<ZoneReading>{
-  // An answer that goes on on another page is not read in full: what it has applies, but it never says that there is nothing.
+  // An answer that goes on on another page is a request that failed: what it has applies, and for the rest the last full reading counts for its hour, as after any other failure.
   const answer=await readFeed(ALERTS+zone).catch(()=>null),features=Array.isArray(answer?.features)?answer.features as ExternalJSON[]:null;
   return settle(env,zone,features&&!answer.pagination?.next?now:null,(features??[]).map(notice),now);
 }
