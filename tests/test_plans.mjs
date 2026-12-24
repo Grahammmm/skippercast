@@ -287,6 +287,15 @@ test('a chargeback that is won before anybody was told: no message that cover en
     });
 });
 
+test('the same for somebody who has only the app', async t => {
+  for (const written of [false, true]) await t.test(written ? 'written down: no apology' : 'not written down: the app says that we missed it', async t => {
+    const s = await planWorld(t, at(MON, 10)); s.person('ann'); await s.member('ann', THU); await s.run(at(TUE, 12)); s.set(at(WED, 15)); const said = s.bank.dispute(s.payment('ann'), 'needs_response');
+    if (written) { await s.hook(said); await s.deliver(); } else await stopsBeforeTheEnds(s, () => s.hook(said));
+    const dispute = s.bank.get(said.data.object.id); dispute.status = 'won'; s.set(at(THU, 5)); await s.hook(s.bank.event('charge.dispute.closed', dispute)); await s.run(at(THU, 14));
+    const kinds = s.said('ann').map(e => e.kind); assert.equal(kinds.filter(k => k === 'missed-final').length, Number(!written), `${kinds}`); assert.equal(kinds.filter(k => k === 'ended').length, Number(written));
+  });
+});
+
 test('a payment that we hear of late counts from when we heard of it, and never gives him a day less than the terms', async t => {
   // The refund day of the setting is over early here, so the 30 days count.
   const sale = {...SALE, full_refund_until: '2027-03-10'};

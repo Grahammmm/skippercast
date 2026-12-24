@@ -80,7 +80,7 @@ export async function memberWatch(env:Env,owner:string,trips:TripRow[],now:numbe
   const person=await personOf(env,owner,now),his=await memberFrom(env,owner,person,now);if(!his&&!person.ended)return null;
   // Without the free limits he is nobody for the schedule once his cover has ended, but he still has to hear that it did.
   const member:TripMember=his??{...await waysFor(env,owner,now),since:0,plan:'exempt'};
-  const covered=(trip:TripRow):Covered=>({cover:coverOf(person,trip),gap:person.gaps[trip.id]??null,begins:()=>begin(env,person,trip,now)});
+  const covered=(trip:TripRow):Covered=>({cover:coverOf(person,trip),gap:person.gaps[trip.id]??owedSince(person,trip,person.paid?.since??0).gap,begins:()=>begin(env,person,trip,now)});
   // This month's rows of all his trips, for the caps, and every row of the trips at hand. What a message was built from is read for those only.
   const month=Date.parse(dateInZone(now,PACIFIC).slice(0,7)+'-01T00:00:00Z'),ids=JSON.stringify(trips.map(t=>t.id)),recent=new Date(now-DAY_MS).toISOString();
   const [rows,ended,phones,over]=await db(env).batch<unknown>([
@@ -131,7 +131,7 @@ async function checkTrip(env:Env,trip:TripRow,member:TripMember,channels:Channel
   const found:Found={assessment,notices:warningsOf(zones.alerts,tripTimes(judged,zone)).map(({event,until})=>({event,until})),alertsRead:!zones.unread};
   const state:TripState={...found,trip:judged,zone,water:point?.name??trip.point,link:(trip.page_id?pageAddress(trip.page_id):await tripPageLink(env,trip.id)??'').replace(/^https:\/\//,''),
     warningsOnly:plan==='free',fogAt:seen.find(h=>h.fog)?.t??null,stormAt:seen.find(h=>h.storm)?.t??null,period:periods.length?Math.max(...periods):null,reviewedAt:finite(reviewed)?reviewed:null};
-  const check:Check={id:trip.id,savedAt:Math.max(Date.parse(trip.saved_at??trip.created_at)||0,owedSince(person,trip,member.since||0)),cancelled:false,span,state,sent:to.sent,
+  const check:Check={id:trip.id,savedAt:Math.max(Date.parse(trip.saved_at??trip.created_at)||0,owedSince(person,trip,member.since||0).since),cancelled:false,span,state,sent:to.sent,
     gap:person.gaps[trip.id]??null,member:{channels,morningHour:trip.morning_hour,anyHour:member.anyHour,plan},at:now,promises:plugs.promises??{'renewal 30 days later':'','free trip given again':''}};
   let decision=tripSchedule(check);
   // The buoy is read for the morning message alone, and stands in no comparison.

@@ -84,10 +84,15 @@ async function planOf(env:Env,owner:string,now:number):Promise<{paid:TripMember|
 /**
  * From when on a trip's messages are owed to somebody who pays. That is the start of his cover, and a break before it excuses what was missed in it, but only if its end was
  * written down for this trip. A chargeback can be won before that: then nobody has told him that we had stopped, and the trip counts as watched all along.
+ * `gap`: the break that excuses.
  */
-export function owedSince({breaks,noted}:Person,trip:TripRow,since:number):number{
-  for(const one of breaks){if(noted[trip.id]===one.at||Date.parse(trip.created_at)>=one.at)break;since=one.since;}
-  return since;
+export function owedSince({breaks,noted}:Person,trip:TripRow,since:number):{since:number;gap:Gap|null}{
+  for(const one of breaks){
+    if(noted[trip.id]===one.at)return {since,gap:{from:one.at,to:since}};
+    if(Date.parse(trip.created_at)>=one.at)break;
+    since=one.since;
+  }
+  return {since,gap:null};
 }
 export async function personOf(env:Env,owner:string,now:number):Promise<Person>{
   const {paid,ended,breaks}=await planOf(env,owner,now),from=limitsFrom(env,now);
