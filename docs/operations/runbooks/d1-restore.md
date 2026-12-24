@@ -228,6 +228,7 @@ UNION ALL SELECT 'plan_order' AS table_name, COUNT(*) AS row_count FROM plan_ord
 UNION ALL SELECT 'plan_consent' AS table_name, COUNT(*) AS row_count FROM plan_consent
 UNION ALL SELECT 'plan_stop' AS table_name, COUNT(*) AS row_count FROM plan_stop
 UNION ALL SELECT 'plan_lapse' AS table_name, COUNT(*) AS row_count FROM plan_lapse
+UNION ALL SELECT 'plan_link' AS table_name, COUNT(*) AS row_count FROM plan_link
 UNION ALL SELECT 'plan_message' AS table_name, COUNT(*) AS row_count FROM plan_message
 UNION ALL SELECT 'email_links' AS table_name, COUNT(*) AS row_count FROM email_links
 UNION ALL SELECT 'terms_acceptance' AS table_name, COUNT(*) AS row_count FROM terms_acceptance
@@ -356,6 +357,7 @@ DROP TABLE IF EXISTS plan_order;
 DROP TABLE IF EXISTS plan_consent;
 DROP TABLE IF EXISTS plan_stop;
 DROP TABLE IF EXISTS plan_lapse;
+DROP TABLE IF EXISTS plan_link;
 DROP TABLE IF EXISTS plan_message;
 DROP TABLE IF EXISTS terms_acceptance;
 DROP TABLE IF EXISTS users;

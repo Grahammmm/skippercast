@@ -153,12 +153,11 @@ planPages.post('/plan/seat',guarded(async c=>{
 
 // ---- his plan ------------------------------------------------------------------------------
 const long=(ms:number)=>dayOf(ms);
-function renewal(c:C,{covered,orders,endsOn}:Mine):Html|string{
+function renewal(c:C,{covered,orders,endsOn,next}:Mine):Html|string{
   const {renewal:copy}=wordsOf(c),his=orders.find(o=>o.id===covered?.order);
   if(!his||his.plan!=='annual'||endsOn!==null)return '';
   if(!covered!.renews)return html`<p>${copy.off}</p>`;
-  const day=chargeDay(covered!.last);
-  return html`<p>${day<dayOf(Date.now())?copy.paying:copy.on(money(his.price,c),day)}</p><p><a class="button" href="/plan/cancel${query(c)}">${copy.cancel}</a></p>`;
+  return html`<p>${next?next.again?copy.triedAgain(next.again):copy.paying:copy.on(money(his.price,c),chargeDay(covered!.last))}</p><p><a class="button" href="/plan/cancel${query(c)}">${copy.cancel}</a></p>`;
 }
 function receipts(c:C,all:Mine):Html{
   const {covered,orders,endsOn,notes}=all;
@@ -168,7 +167,7 @@ ${orders.map(o=>html`<section class="gap"><h2>${copy.receipt}: ${copy.name[o.pla
 <p>${o.plan==='annual'?copy.paidYear(money(o.price,c),long(o.paid_at!))+'.':`${copy.paid(money(o.price,c),long(o.paid_at!))}. ${copy.never}`}</p>${o.refunded?html`<p>${copy.returned(money(o.refunded,c))}</p>`:''}${o.disputed?html`<p>${copy.disputed}</p>`:''}
 ${o.refundable?html`<p><a class="button" href="/plan/refund${query(c,{order:o.id})}">${copy.refundLink(money(o.price-(o.ended_why==='service ended'?o.refunded:0),c))}</a></p><p class="small">${copy.refundUntil(o.refund_until)}</p>`:!o.refunded&&!o.refused&&!o.disputed&&!o.refund_all_at?html`<p class="small">${copy.refundLate}</p>`:''}
 <p class="small">${copy.number}: ${o.id}</p></section>`)}
-${notes.length?html`<h2>${copy.notes}</h2><ul>${notes.map(n=>html`<li>${n.words}</li>`)}</ul>`:''}`;
+${notes.length?html`<h2>${copy.notes}</h2><ul>${notes.map(n=>html`<li>${new Intl.DateTimeFormat(OFFER_COPY[languageOf(c)].locale,{dateStyle:'medium',timeZone:PACIFIC}).format(n.at)}: ${n.words}</li>`)}</ul>`:''}`;
 }
 planPages.get('/plan',guarded(async c=>{
   const owner=await account(c);if(typeof owner!=='string')return owner;

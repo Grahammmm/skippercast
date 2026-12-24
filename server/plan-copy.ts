@@ -25,7 +25,7 @@ const en={
   join:{founding:'Your founding membership',annual:'Your annual plan',pass:'Your pass'},
   /** What he agrees to, line by line. It is stored as it stood. */
   consent:(d:Deal):string[]=>[
-    `You pay ${d.price} once. Stripe takes the payment; we never see your card.`,
+    `You pay ${d.price} ${d.plan==='annual'?'for one year':'once'}. Stripe takes the payment; we never see your card.`,
     d.day?`It covers you from the payment through ${EN(d.day)}, to midnight Pacific.`:d.plan==='annual'?'It covers you from the payment for 12 months, to midnight Pacific on the last day.':`It covers you from the payment for ${d.days} days, to midnight Pacific on the last one.`,
     d.charge?'It ends after that year, and nothing is charged later, unless you tick the box for the renewal below. That is your choice.':'It never renews. Nothing is charged later.',
     'We check up to 20 saved trips of your own boat against the wind, gust and sea limits you set, and message you the evening before, in the morning, and when it gets worse.',
@@ -63,7 +63,8 @@ const en={
     dead:'This link no longer works',deadText:'Ask for a new one, or sign in and cancel on the page of your plan.',wrong:'That is not an email address we can write to.',
     subject:'Your SkipperCast plan renews in 30 days',stop:'Cancel the renewal here. The link opens a page with a button:',linkSubject:'Cancel your SkipperCast renewal',linkText:'You asked for a link to cancel the renewal of your plan. It opens a page with a button, and it works for one day. If you did not ask for it, do nothing: your plan stays as it is.',
     reminder:(price:string,day:string,last:string,until:string)=>`Your plan renews. On ${EN(day)} we charge ${price} to your card for another year, through ${EN(until)}. If you don't want that, cancel before that day. You then stay covered through ${EN(last)}, and nothing is charged.`,
-    declined:(price:string,last:string)=>`Your card was declined for the ${price} of your next year. We try once more tomorrow, and then not again. You're covered through ${EN(last)}. After that day you can buy a plan again.`,
+    triedAgain:(day:string)=>`Your card was declined for your next year. We try once more on ${EN(day)}.`,
+    declined:(price:string,again:string,last:string)=>`Your card was declined for the ${price} of your next year. We try once more on ${EN(again)}, and then not again. You're covered through ${EN(last)}. After that day you can buy a plan again.`,
     over:{
       cancelled:(last,paying)=>`You cancelled the renewal. Nothing more is charged.${last?` You're covered through ${EN(last)}.`:''}${paying?' If a payment for the next year was already on its way, all of it goes back to your card.':''}`,
       declined:last=>`Your card was declined twice, so your plan doesn't renew. We don't try again.${last?` You're covered through ${EN(last)}. After that day you can buy a plan again.`:' You can buy a plan again.'}`,
@@ -95,7 +96,7 @@ const es:PlanCopy={
   },
   join:{founding:'Tu membresía fundadora',annual:'Tu plan anual',pass:'Tu pase'},
   consent:d=>[
-    `Pagas ${d.price} una sola vez. Stripe cobra el pago; nosotros nunca vemos tu tarjeta.`,
+    `Pagas ${d.price} ${d.plan==='annual'?'por un año':'una sola vez'}. Stripe cobra el pago; nosotros nunca vemos tu tarjeta.`,
     d.day?`Te cubre desde el pago hasta el ${ES(d.day)}, hasta la medianoche del Pacífico.`:d.plan==='annual'?'Te cubre desde el pago durante 12 meses, hasta la medianoche del Pacífico del último día.':`Te cubre desde el pago durante ${d.days} días, hasta la medianoche del Pacífico del último.`,
     d.charge?'Termina después de ese año y no se cobra nada más, a menos que marques abajo la casilla de la renovación. Tú decides.':'No se renueva nunca. No se cobra nada después.',
     'Comparamos hasta 20 viajes guardados de tu propio barco con los límites de viento, rachas y mar que tú pones, y te escribimos la tarde anterior, por la mañana y cuando empeora.',
@@ -129,7 +130,8 @@ const es:PlanCopy={
     dead:'Este enlace ya no funciona',deadText:'Pide uno nuevo, o inicia sesión y cancela en la página de tu plan.',wrong:'No podemos escribir a esa dirección de correo.',
     subject:'Tu plan de SkipperCast se renueva en 30 días',stop:'Cancela la renovación aquí. El enlace abre una página con un botón:',linkSubject:'Cancela la renovación de SkipperCast',linkText:'Pediste un enlace para cancelar la renovación de tu plan. Abre una página con un botón y funciona durante un día. Si no lo pediste, no hagas nada: tu plan sigue como está.',
     reminder:(price,day,last,until)=>`Tu plan se renueva. El ${ES(day)} cobramos ${price} a tu tarjeta por otro año, hasta el ${ES(until)}, incluido. Si no lo quieres, cancela antes de ese día. Entonces sigues cubierto hasta el ${ES(last)}, incluido, y no se cobra nada.`,
-    declined:(price,last)=>`Tu tarjeta rechazó los ${price} de tu próximo año. Lo intentamos una vez más mañana, y después ya no. Estás cubierto hasta el ${ES(last)}, incluido. Después de ese día puedes volver a comprar un plan.`,
+    triedAgain:day=>`Tu tarjeta rechazó el pago de tu próximo año. Lo intentamos una vez más el ${ES(day)}.`,
+    declined:(price,again,last)=>`Tu tarjeta rechazó los ${price} de tu próximo año. Lo intentamos una vez más el ${ES(again)}, y después ya no. Estás cubierto hasta el ${ES(last)}, incluido. Después de ese día puedes volver a comprar un plan.`,
     over:{
       cancelled:(last,paying)=>`Cancelaste la renovación. No se cobra nada más.${last?` Estás cubierto hasta el ${ES(last)}, incluido.`:''}${paying?' Si un pago del próximo año ya iba en camino, se devuelve completo a tu tarjeta.':''}`,
       declined:last=>`Tu tarjeta fue rechazada dos veces, así que tu plan no se renueva. No lo intentamos más.${last?` Estás cubierto hasta el ${ES(last)}, incluido. Después de ese día puedes volver a comprar un plan.`:' Puedes volver a comprar un plan.'}`,

@@ -55,13 +55,14 @@ test('4 and 5. the charge is made once, three days before the last day; the new 
 test('4. declined: he is told at once with a link to buy again, one more try the next morning, and then none', async t => {
   await t.test('twice', async t => {
     const s = await world(t); await through(s, CHARGE - MINUTE); s.bank.next('declined', 'declined'); s.mail.length = 0; await s.tick(CHARGE); assert.equal(s.mail.length, 1);
-    assert.match(s.mail[0].body, /^Your card was declined for the \$88\.50 of your next year\. We try once more tomorrow, .* through April 5, 2028\.[^]*https:\/\/skippercast\.com\/plan\/again$/); assert.equal(charges(s).length, 1);
+    assert.match(s.mail[0].body, /^Your card was declined for the \$88\.50 of your next year\. We try once more on April 3, 2028, .* through April 5, 2028\.[^]*https:\/\/skippercast\.com\/plan\/again$/); assert.equal(charges(s).length, 1); assert.match((await s.call('ann', 'GET', '/plan?lang=en')).text, /declined for your next year\. We try once more on April 3, 2028\./);
     for (const now of [CHARGE + HOUR, CHARGE + 12 * HOUR, SECOND - 15 * MINUTE]) { await s.tick(now); assert.equal(charges(s).length, 1); } assert.equal(await last(s), '2028-04-05');
     await s.tick(SECOND); assert.equal(charges(s).length, 2); assert.match(s.mail.at(-1).body, /^Your card was declined twice, .*don't try again.* through April 5, 2028\./); assert.equal((await cover(s)).covered.renews, false);
     await s.tick(SECOND + 24 * HOUR); assert.equal(charges(s).length, 2); assert.equal(s.places(), 1); await s.tick(END); assert.equal((await cover(s)).ended.at, END); assert.equal(s.places(), 0); assert.equal(s.mail.length, 2);
     const again = await s.call('ann', 'GET', '/plan/again?lang=en'); assert.equal(again.status, 200); assert.match(again.text, /Save your next trip first/); await s.trip('ann', '2028-04-20'); assert.match((await s.call('ann', 'GET', '/plan/again?lang=en')).to, /^\/offer\?trip=/);
   });
   await t.test('once: the second try takes it', async t => { const s = await world(t); await through(s, CHARGE - MINUTE); s.bank.next('declined'); await s.tick(CHARGE); await s.tick(SECOND); assert.equal(await last(s), '2029-04-05'); assert.deepEqual(stages(s), ['receipt', 'reminder', 'declined:again', 'renewed']); });
+  await t.test('and then no timer runs until after his last day: it ended on that day, and nothing more is tried', async t => { const s = await world(t); await through(s, CHARGE - MINUTE); s.bank.next('declined'); await s.tick(CHARGE); s.set(END + 5 * HOUR); assert.equal((await cover(s)).ended.at, END); await s.tick(END + 5 * HOUR); assert.equal((await cover(s)).ended.at, END); assert.equal(charges(s).length, 1); assert.equal(root(s).renew_ended_why, 'declined'); });
   await t.test('he cancels between the two', async t => { const s = await world(t); await through(s, CHARGE - MINUTE); s.bank.next('declined'); await s.tick(CHARGE); await s.call('ann', 'POST', '/plan/cancel', new URLSearchParams({})); await s.tick(SECOND); assert.equal(charges(s).length, 1); assert.equal(await last(s), '2028-04-05'); });
 });
 
@@ -97,6 +98,13 @@ test('4. two runs at the same moment, and a run that stops anywhere: one row, on
     assert.equal(charges(s).length, 1); assert.equal(years(s).length, 1); assert.equal(await last(s), '2029-04-05'); assert.deepEqual(s.back(), []); assert.deepEqual(stages(s), ['receipt', 'reminder', 'renewed']);
   });
   t.diagnostic(`${stops} places to stop`); assert.ok(stops > 15);
+});
+
+test('4. Stripe turns the charge away, or there is no card: nothing is taken, and it is asked again once an hour until his last day', async t => {
+  const wrong = s => s.sql.exec("UPDATE billing_item SET method_id='pm_gone' WHERE kind='save'"), right = s => s.sql.prepare("UPDATE billing_item SET method_id=? WHERE kind='save'").run(s.bank.all('payment_method')[0].id);
+  await t.test('mended two hours later', async t => { const s = await world(t); await through(s, CHARGE - MINUTE); wrong(s); await s.tick(CHARGE); const asked = () => s.bank.writes.filter(w => w.startsWith('/v1/payment_intents')).length; assert.equal(asked(), 1); await s.tick(CHARGE + 30 * MINUTE); assert.equal(asked(), 1); await s.tick(CHARGE + HOUR); assert.equal(asked(), 2); right(s); await s.tick(CHARGE + 2 * HOUR); assert.equal(charges(s).length, 1); assert.equal(await last(s), '2029-04-05'); assert.ok(!stages(s).includes('declined:again')); });
+  await t.test('never mended', async t => { const s = await world(t); await through(s, CHARGE - MINUTE); wrong(s); await through(s, END); assert.equal(charges(s).length, 0); assert.equal((await cover(s)).ended.at, END); assert.equal(root(s).renew_ended_why, 'not charged'); assert.equal(s.told.filter(w => /could not be asked for in time/.test(w)).length, 1); });
+  await t.test('no card', async t => { const s = await world(t); await through(s, CHARGE - MINUTE); s.sql.exec("DELETE FROM billing_item WHERE kind='save'"); await s.tick(CHARGE); assert.equal(root(s).renew_ended_why, 'no card'); assert.equal(s.told.filter(w => /no saved card/.test(w)).length, 1); assert.equal(await last(s), '2028-04-05'); await through(s, END); assert.equal((await cover(s)).ended.at, END); });
 });
 
 test('4. a database put back from before the charge: the same year is made again, and nothing is charged twice', async t => {
@@ -231,12 +239,13 @@ test('8. thirty days for a missed message move the last day, and with it the rem
 // ---- 9 ----------------------------------------------------------------------------------------------------------------------
 test('9. closing the account cancels the renewal, and a chargeback stops it for good', async t => {
   const close = async s => { const {closing} = (await s.call('ann', 'DELETE', '/api/privacy', {})).json; assert.equal((await s.call('ann', 'DELETE', '/api/privacy', {closing: closing.yes})).status, 200); };
-  await t.test('closed', async t => { const s = await world(t); await through(s, CHARGE - HOUR); await close(s); await through(s, END); assert.equal(charges(s).length, 0); assert.equal(s.places(), 0); assert.equal(s.sql.prepare('SELECT renew_ended_why AS w FROM plan_order').get().w, 'account closed'); assert.equal(s.sql.prepare('SELECT COUNT(*) AS n FROM plan_link').get().n, 0); });
+  await t.test('closed', async t => { const s = await world(t); await through(s, CHARGE - HOUR); assert.equal(s.sql.prepare('SELECT COUNT(*) AS n FROM plan_link').get().n, 1); await close(s); assert.equal(s.sql.prepare('SELECT COUNT(*) AS n FROM plan_link').get().n, 0); await through(s, END); assert.equal(charges(s).length, 0); assert.equal(s.places(), 0); assert.equal(s.sql.prepare('SELECT renew_ended_why AS w FROM plan_order').get().w, 'account closed'); });
   await t.test('closed while the charge is open, and it was paid', async t => { const s = await world(t); await through(s, CHARGE - MINUTE); s.bank.next('taken, no answer'); await s.tick(CHARGE); await close(s); await s.tick(CHARGE + HOUR); assert.deepEqual(s.back(), [PRICE]); });
   for (const won of [true, false]) await t.test('chargeback, ' + (won ? 'won' : 'open'), async t => {
     const s = await world(t); await s.tick(at('2027-06-01', 9, 0, SUMMER)); const said = s.bank.dispute(s.payment('ann'), 'needs_response'); await s.hook(said); if (won) { const d = s.bank.get(said.data.object.id); d.status = 'won'; await s.hook(s.bank.event('charge.dispute.closed', d)); assert.equal(await last(s), '2028-04-05'); assert.equal((await cover(s)).covered.renews, false); }
     await through(s, END); assert.equal(charges(s).length, 0); assert.equal(reminders(s).length, 0); assert.match(s.notes('ann').at(-1).words, /doesn't renew any more/);
   });
+  await t.test('won before we heard of it at all', async t => { const s = await world(t), said = s.bank.dispute(s.payment('ann'), 'needs_response'), d = s.bank.get(said.data.object.id); d.status = 'won'; await s.tick(PAID + 2 * HOUR); assert.equal(await last(s), '2028-04-05'); assert.equal((await cover(s)).covered.renews, false); await through(s, END); assert.equal(charges(s).length, 0); });
   await t.test('a bank that only asks stops nothing', async t => { const s = await world(t); await s.hook(s.bank.dispute(s.payment('ann'), 'warning_needs_response')); await through(s, CHARGE); assert.equal(charges(s).length, 1); });
 });
 

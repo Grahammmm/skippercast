@@ -204,14 +204,15 @@ export async function refundAll(env:Env,account:string,id:string,now:number):Pro
   await settlePlans(env,now,account);
   return meta.changes>0;
 }
-export interface Mine {covered:Covered|null;orders:(Order&{refundable:number;refunded:number;disputed:number;deciding:number})[];/** We have said that the service ends: the last day. */ endsOn:string|null;notes:{words:string;at:number}[]}
+export interface Mine {covered:Covered|null;orders:(Order&{refundable:number;refunded:number;disputed:number;deciding:number})[];/** We have said that the service ends: the last day. */ endsOn:string|null;notes:{words:string;at:number}[];/** His next year is asked for and not paid yet. `again`: declined, and tried once more on that day. */ next:{again:string|null}|null}
 /** Everything the page of his plan shows. The message of the receipt isn't among the others: the receipt says it, and "you're covered" would stand there after a refund too. */
 export async function mine(env:Env,account:string,now:number):Promise<Mine>{
-  const [orders,notes,stop]=await db(env).batch<unknown>([
+  const [orders,notes,stop,next]=await db(env).batch<unknown>([
     db(env).prepare(`SELECT *,${REFUNDABLE} AS refundable,${DISPUTED('plan_order')} AS disputed,${DECIDING('plan_order')} AS deciding,COALESCE((SELECT SUM(r.amount) FROM billing_refund r JOIN billing_item i ON i.id=r.item_id WHERE ${PAYS('i','plan_order')} AND r.state<>'owed'),0) AS refunded FROM plan_order WHERE account=? AND paid_at IS NOT NULL ORDER BY paid_at DESC LIMIT 20`).bind(dayOf(now),account),
-    db(env).prepare("SELECT words,at FROM plan_message WHERE account=? AND key NOT LIKE '%:receipt' ORDER BY at DESC,rowid DESC LIMIT 10").bind(account),db(env).prepare('SELECT MIN(ends_at) AS at FROM plan_stop')]);
-  const {at}=stop!.results[0] as {at:number|null};
-  return {covered:(await coverageOf(env,account,now)).covered,orders:orders!.results as Mine['orders'],endsOn:at===null?null:dayOf(at-1),notes:notes!.results as Mine['notes']};
+    db(env).prepare("SELECT words,at FROM plan_message WHERE account=? AND key NOT LIKE '%:receipt' ORDER BY at DESC,rowid DESC LIMIT 10").bind(account),db(env).prepare('SELECT MIN(ends_at) AS at FROM plan_stop'),
+    db(env).prepare("SELECT CASE WHEN i.state='failed' THEN i.tried_at END AS failed FROM plan_order n LEFT JOIN billing_item i ON i.id=n.id WHERE n.account=? AND n.prior IS NOT NULL AND n.paid_at IS NULL AND n.ended_at IS NULL LIMIT 1").bind(account)]);
+  const {at}=stop!.results[0] as {at:number|null},open=next!.results[0] as {failed:number|null}|undefined;
+  return {covered:(await coverageOf(env,account,now)).covered,orders:orders!.results as Mine['orders'],endsOn:at===null?null:dayOf(at-1),notes:notes!.results as Mine['notes'],next:open?{again:open.failed===null?null:nextDay(dayOf(open.failed))}:null};
 }
 
 /** The cases that end the service on the same day. Any other end is announced 30 days ahead. */

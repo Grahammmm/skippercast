@@ -101,7 +101,7 @@ async function goOn(env:Env,billing:Billing|null,n:Next,now:number):Promise<void
   if(n.state==='asking'||n.state==='unknown'||n.state==='pending'){if(now>=Math.max(n.open_until!,n.old_until))await end('no answer');return;}
   // Known by now: nothing was taken. So the old year ends on its own day.
   if(n.state!==null&&n.open_until!>now)await d.prepare('UPDATE plan_order SET open_until=? WHERE id=? AND paid_at IS NULL AND EXISTS (SELECT 1 FROM billing_item i WHERE i.id=plan_order.id AND i.state=? AND i.attempt=?)').bind(now,n.id,n.state,n.attempt).run();
-  if(n.state==='failed'&&n.attempt===1&&!n.halted)await message(env,`${n.id}:declined:again`,n.account,MESSAGES[n.language].renewal.declined(dollars(n.price),last),now).run();
+  if(n.state==='failed'&&n.attempt===1&&!n.halted)await message(env,`${n.id}:declined:again`,n.account,MESSAGES[n.language].renewal.declined(dollars(n.price),nextDay(dayOf(n.tried_at!)),last),now).run();
   if(n.halted||late||n.state==='failed'&&n.attempt!>1)return end(n.halted?'cancelled':n.state==='failed'?'declined':'not charged');
   const attempt=n.state==='failed'?2:n.attempt??1;
   if(!billing||n.state==='failed'&&now<morning(nextDay(dayOf(n.tried_at!)))||n.state==='unsent'&&now<n.tried_at!+HOUR)return;
