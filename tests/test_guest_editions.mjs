@@ -1842,6 +1842,52 @@ test('a dive spot names every notice for its hours once, with the zones it cover
   assert.deepEqual([missing.lines, missing.caps], [[], ['Recheck marine bulletins before comparing.']]);
 });
 
+// J311: the picture of a shared beach named a flood advisory that the card its link opened left out.
+test('a beach or pier card names every notice for its hours, or the missing check, and keeps its own limit and access', async () => {
+  const {shoreline} = await load('shore'), {project} = await load('map'), {outlook, windowStart} = await load('day');
+  const [places, guide] = await Promise.all(['places', 'guide'].map(data)), region = 'santa-barbara-channel', area = places.areas.find(a => a.region === region);
+  const {frame} = JSON.parse(await read(new URL('client' + scope + 'maps/' + region + '.json', kit)));
+  const day = '2026-12-26', slot = 7, start = windowStart(day, slot), now = Math.floor(Date.now() / 1000), COAST = 'Santa Barbara Coast', noop = () => {};
+  const event = (name, times = {}) => ({name, from: start - 3600, until: start + 36000, expires: Math.max(now, start) + 36000, ...times}), flood = 'Coastal Flood Advisory';
+  /** Open a card as the map does. It reads the clock itself, so the checks are as old as `age` seconds now. */
+  const open = async (land, {sea = [], age = 60, landAge = age, key = 'S', limited = false, ...over} = {}) => {
+    const shore = [['CAZ349', COAST], ['CAZ350', COAST]].map(([zone, name], i) => ({zone, name, checked: landAge === null ? null : now - landAge, events: land[i] ?? []}));
+    const ctx = {places, place: places.ports.find(p => p.id === 'santa-barbara'), area, guide, day, slot, now: now - 60, offline: false, mode: 'Shore', target: 'surfperch', view: 'map', heat: true,
+      pack: {id: region, saved: now - 60, buoys: [], points: {}, zones: area.zones.map((zone, i) => ({zone, checked: now - age, events: i ? [] : sea})), shore}, ...over};
+    const pen = {save: noop, resetTransform: noop, restore: noop, isPointInPath: () => limited};
+    const {title, content} = await shoreline({...ctx, r: outlook(ctx)}, 'surf', frame, project, pen, []).card(key), text = String(content);
+    const row = text.match(/<details data-notices><summary class="notice">([\s\S]*?)<\/summary>/)?.[1] ?? '';
+    return {title, text, lines: [...row.matchAll(/<(strong|small)>([\s\S]*?)<\/\1>/g)].map(m => m[2].replace(/<[^>]+>/g, ''))};
+  };
+  const {navigator: device, Path2D: path} = globalThis, noFetch = globalThis.fetch, set = (name, value) => Object.defineProperty(globalThis, name, {value, configurable: true, writable: true});
+  set('navigator', {onLine: true}); set('Path2D', class { rect() {} addPath() {} moveTo() {} lineTo() {} }); set('fetch', async () => { throw Error('No network'); });
+  try {
+    // One name in two zones that share a name, with other hours in the second, beside a marine notice.
+    const both = [[event(flood), event('High Surf Warning', {until: start + 3600})], [event(flood, {from: start + 7200}), event('Wind Advisory', {from: start + 10800})]];
+    for (const [key, name, access] of [['S', 'East Beach', 'Cabrillo Pavilion'], ['P', 'Stearns Wharf', 'wharf parking signs']]) {
+      const spot = await open(both, {key, sea: [event('Small Craft Advisory')]});
+      assert.deepEqual(spot.lines, ['High Surf Warning', COAST + ' until 8:00 am', 'Small Craft Advisory', 'Marine waters', flood, COAST + ' · ' + COAST + ' from 9:00 am']);
+      assert.equal(spot.title, key + ' · ' + name);
+      for (const part of ['Dec 26 · 7 am – 10 am PT', access, 'data-do="mapTrip"', 'Marker is approximate.', 'Other times &amp; regional notices (1)']) assert.ok(spot.text.includes(part), part);
+      assert.doesNotMatch(spot.text, /no dive recommendation/);
+    }
+    // The same notice in both zones for the same hours is one line. A restriction stays under it.
+    const closed = await open([[event(flood)], [event(flood)]], {limited: true});
+    assert.deepEqual(closed.lines, [flood, COAST]);
+    assert.ok(closed.text.indexOf('data-notices') < closed.text.indexOf('Access only · mapped restriction'));
+    // Other hours, another day, or no notice at all: the card is as it was.
+    for (const quiet of [await open([[event(flood, {until: start})]]), await open([[event(flood)]], {day: '2026-12-28'}), await open([])]) assert.ok(!quiet.lines.length && !quiet.text.includes('data-notices'));
+    // Without a check a known notice stays and says so, and an unread zone is not quiet.
+    assert.deepEqual((await open([[event(flood, {from: start + 3600})]], {landAge: null})).lines, [flood, COAST + ' (Recheck)', 'Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.']);
+    assert.deepEqual((await open([], {landAge: null})).lines, ['Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.']);
+    assert.deepEqual((await open([], {age: 7 * 3600, landAge: 60})).lines, ['Recheck marine bulletins']);
+    // The map opened with fresh checks and a signal. The card reads the clock and the signal again.
+    assert.deepEqual((await open([[event(flood)]], {age: 6 * 3600 + 30, now: now - 60})).lines, [flood, COAST + ' (Recheck)', 'Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.']);
+    set('navigator', {onLine: false});
+    assert.deepEqual((await open([[event(flood)]])).lines, [flood, COAST, 'Recheck marine bulletins']);
+  } finally { set('navigator', device); set('Path2D', path); set('fetch', noFetch); }
+});
+
 // The card of a restricted dive spot says so. The picture of that spot used to leave it out.
 test('the picture of a dive spot repeats that spot\'s own restriction, and no other picture has it', async t => {
   const {shoreline} = await load('dive'), {project} = await load('map'), {copy} = await load('share-image'), {outlook, windowStart} = await load('day'), {useSpanish, tr, hazard} = await load('ui'), styleGuide = await load('conditions');
