@@ -473,9 +473,10 @@ export async function addGuestEditions(dist) {
   edition.sw = replace(edition.sw, "'/maps/'+id+'.json'", "'/maps/'+id+(charts['/maps/'+id+'-land.json']?'-land':'')+'.json'");
   // The starter stands apart from the app, so it still runs when an app file is lost.
   // A page that arrived just before a release still asks for the one it names, so published starters stay.
-  const published = 'slow-start.7fee980d46b0b7e7.js';
-  await writeFile(join(root,published), await read(new URL('./guest/' + published, import.meta.url)), {flag:'wx'});
-  edition.staticFiles.push(published);
+  for (const published of ['slow-start.7fee980d46b0b7e7.js','slow-start.8738f4bd9e84a486.js']) {
+    await writeFile(join(root,published), await read(new URL('./guest/' + published, import.meta.url)), {flag:'wx'});
+    edition.staticFiles.push(published);
+  }
   const starter = (await transform(await read(new URL('./guest/slow-start.js', import.meta.url)), {target:'es2022',charset:'utf8',minify:true,legalComments:'inline'})).code;
   const starterName = 'slow-start.' + hash(starter) + '.js';
   await writeFile(join(root,starterName), starter, {flag:'wx'});

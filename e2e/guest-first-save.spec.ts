@@ -3,7 +3,7 @@
 // home page, as a new visitor does, and run the guest's real service worker on the loopback site of e2e/guest-home.spec.ts.
 import type {BrowserContext, Page} from '@playwright/test';
 import {test as base, expect} from './fixtures.ts';
-import {guestEdition, guestOrigin, type GuestOrigin} from './guest-edition.ts';
+import {guestEdition, guestOrigin, NEXT_APP, type GuestOrigin} from './guest-edition.ts';
 
 const test = base.extend<{site: GuestOrigin}>({
   site: async ({}, use) => { const site = await guestOrigin(); await use(site); await site.close(); },
@@ -140,6 +140,12 @@ function missingWorker(earlier: boolean): (source: string) => string {
 async function opensOffline({context}: Pick<Visit, 'context'>, address: string, day: string) {
   const page = await context.newPage(), response = await page.goto(address);
   expect(response?.fromServiceWorker()).toBe(true);
+  await showsTrip(page, day);
+  await page.close();
+}
+
+/** The saved departure, its forecast and its map, with no signal. */
+async function showsTrip(page: Page, day: string) {
   await expect(page.locator(`[data-do="${day}"]`)).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.chips .time')).toHaveText('1 pm');
   await expect(page.getByRole('main')).toContainText('Offline forecast');
@@ -147,7 +153,6 @@ async function opensOffline({context}: Pick<Visit, 'context'>, address: string, 
   await expect(page.locator('#chart[data-tiles]'), 'the map is drawn').toBeVisible();
   await expect(page.locator('#legend')).toContainText('Reef fish');
   await expect(page.locator('#legend')).not.toContainText('unavailable');
-  await page.close();
 }
 
 test.describe('first saved trip', () => {
@@ -364,6 +369,123 @@ test.describe('first saved trip', () => {
     await expect(again.locator('.snapshot .saving')).toHaveText(READY);
     await first.signal(false);
     await opensOffline(second, address, second.day);
+  });
+
+  // AGE-5688 (J298): a file of the next release was lost, then the signal. The tab said "Still trying…" for good, over a
+  // whole saved copy that a reload would have opened.
+  test('a tab stuck on the next release opens the saved trip and map when the signal goes', async ({page, context, site}) => {
+    const visit = await firstVisit(page, context, site), address = page.url();
+    await visit.save();
+    await expect(visit.ready).toBeVisible();
+    site.next = true;
+    site.lose = asked => asked.endsWith(NEXT_APP);
+    const tab = await context.newPage(), line = tab.locator('.splash p'), open = tab.getByRole('button', {name: 'Open saved copy', exact: true});
+    let loads = 0;
+    tab.on('domcontentloaded', () => { loads++; });
+    await tab.goto(address);
+    await expect(line).toHaveText('Slow connection. Still trying…');
+    await expect(open, 'a reload would bring the same broken page').toHaveCount(0);
+    await visit.signal(false);
+    await expect(open).toBeInViewport({ratio: 1});
+    await expect(line).toHaveText('Reconnect to open your coast.');
+    // The signal comes back without the file, then goes again.
+    await visit.signal(true);
+    await expect(line).toHaveText('Slow connection. Still trying…');
+    await expect(open).toHaveCount(0);
+    await visit.signal(false);
+    await expect(open).toBeVisible();
+    expect(loads, 'nothing reloads by itself').toBe(1);
+    await open.click();
+    await expect(tab.locator('.chips .time')).toHaveText('1 pm');
+    expect([tab.url(), loads]).toEqual([address, 2]);
+    await showsTrip(tab, visit.day);
+  });
+
+  // The device can hold other stores than the one behind the worker in control, and that one can lose a file. Only what a
+  // reload would open is offered.
+  for (const [what, offered] of [['beside an older store of another scope', true], ['that only other stores hold', false], ['without a file that only the app names', false]] as const) {
+    test(`a tab stuck on the next release ${offered ? 'is' : 'is not'} offered a saved copy ${what}`, async ({page, context, site}) => {
+      const visit = await firstVisit(page, context, site), address = page.url();
+      await visit.save();
+      await expect(visit.ready).toBeVisible();
+      site.next = true;
+      site.lose = asked => asked.endsWith(NEXT_APP);
+      const tab = await context.newPage(), line = tab.locator('.splash p'), open = tab.getByRole('button', {name: 'Open saved copy', exact: true});
+      let loads = 0;
+      tab.on('domcontentloaded', () => { loads++; });
+      await tab.goto(address);
+      await expect(line).toHaveText('Slow connection. Still trying…');
+      const changed = await tab.evaluate(async ({what, scope}) => {
+        const name = (await caches.keys()).find(key => !key.includes('-regions-'))!, own = await caches.open(name), held = await own.keys();
+        if (what.startsWith('without')) return (await Promise.all(held.filter(r => /\/day\.\w+\.js$/.test(r.url)).map(r => own.delete(r)))).length;
+        const waiting = name.replace(/\w{16}$/, 'f'.repeat(16)), other = name.replace(scope, '/rebuild-a/' + '0'.repeat(20) + '/');
+        const move = async (from: string, to: string) => {
+          const source = await caches.open(from), store = await caches.open(to);
+          for (const r of held) await store.put(r, (await source.match(r))!);
+          await caches.delete(from);
+        };
+        await move(name, waiting);
+        await caches.open(other);
+        if (what.startsWith('beside')) await move(waiting, name); // Now the newest.
+        return (await caches.keys()).length;
+      }, {what, scope: site.scope});
+      expect(changed, 'the forecast store and two more, or one file').toBe(what.startsWith('without') ? 1 : 3);
+      await visit.signal(false);
+      await expect(line).toHaveText('Reconnect to open your coast.');
+      if (offered) {
+        await open.click();
+        await expect(tab.locator('.chips .time')).toHaveText('1 pm');
+        expect([tab.url(), loads]).toEqual([address, 2]);
+        return showsTrip(tab, visit.day);
+      }
+      await tab.waitForTimeout(3000);
+      await expect(open).toHaveCount(0);
+      expect(loads, 'nothing reloads by itself').toBe(1);
+      site.lose = null;
+      await visit.signal(true);
+      await expect(tab.locator(`script[src$="${NEXT_APP}"]`)).toHaveCount(1);
+      await expect(tab.locator('.chips .time')).toHaveText('1 pm');
+      expect(tab.url()).toBe(address);
+    });
+  }
+
+  test('a tab stuck on the next release goes on by itself when the signal brings the file', async ({page, context, site}) => {
+    const visit = await firstVisit(page, context, site), address = page.url();
+    await visit.save();
+    await expect(visit.ready).toBeVisible();
+    site.next = true;
+    site.lose = asked => asked.endsWith(NEXT_APP);
+    const tab = await context.newPage();
+    await tab.goto(address);
+    await expect(tab.locator('.splash p')).toHaveText('Slow connection. Still trying…');
+    await visit.signal(false);
+    await expect(tab.getByRole('button', {name: 'Open saved copy', exact: true})).toBeVisible();
+    site.lose = null;
+    await visit.signal(true);
+    await expect(tab.locator(`[data-do="${visit.day}"]`)).toHaveAttribute('aria-pressed', 'true');
+    await expect(tab.locator('.chips .time')).toHaveText('1 pm');
+    await expect(tab.locator(`script[src$="${NEXT_APP}"]`), 'the next release').toHaveCount(1);
+    expect(tab.url()).toBe(address);
+  });
+
+  test('a first visit that loses the app and the signal is offered no copy, keeps its page and recovers', async ({page, context, site}) => {
+    const {staticFiles} = await guestEdition(), app = staticFiles.findLast(file => /^app\.\w{16}\.js$/.test(file))!;
+    site.lose = asked => asked.endsWith(app);
+    const address = site.origin + site.scope + '?place=morro-bay&view=trip', line = page.locator('.splash p');
+    await page.goto(address);
+    await expect(line).toHaveText('Slow connection. Still trying…');
+    site.down = true;
+    await context.setOffline(true);
+    await expect(line).toHaveText('Reconnect to open your coast.');
+    // Past the ten seconds after which a page that is still loading says it is slow.
+    await page.waitForTimeout(11_000);
+    await expect(line).toHaveText('Reconnect to open your coast.');
+    await expect(page.locator('.splash button')).toHaveCount(0);
+    expect(page.url()).toBe(address);
+    site.lose = null;
+    site.down = false;
+    await context.setOffline(false);
+    await expect(page.getByRole('main')).toContainText('Fishing outlook');
   });
 
   test('a browser that cannot store the app never promises it', async ({page, context, site}) => {
