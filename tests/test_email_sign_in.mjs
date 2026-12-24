@@ -9,6 +9,7 @@ import {clock, HOUR, MINUTE} from './helpers/trip-clock.mjs';
 
 const {app} = await import('../server/app.ts');
 const {prune, checkTrip} = await import('../server/trips.ts');
+const {plugs} = await import('../server/trip-plugs.ts');
 const {tripPageLink} = await import('../server/trip-page.ts');
 const {untilTicked} = await import('../server/terms.ts');
 const {TRIP_TERMS} = await import('../web/trip-page-terms.ts');
@@ -27,7 +28,8 @@ function world(t, {sender = true, start = FRIDAY} = {}) {
   s.mails = [];
   s.env.IDENTITY_PROVIDER = 'skippercast';
   s.env.ASSETS = {fetch: async () => new Response('', {status: 404})};
-  if (sender) s.env.EMAIL_SENDER = {send: async mail => { s.mails.push(mail); }};
+  plugs.letters = null; t.after(() => { plugs.letters = null; });
+  if (sender) plugs.letters = {send: async mail => { s.mails.push(mail); }};
   /** One browser: its own address and cookies. */
   s.browser = ({refuseCookies = false} = {}) => {
     const ip = `198.51.100.${++people % 250}`, jar = {};
@@ -234,7 +236,7 @@ test('without a sender the endpoint says so and stores no address, and that is h
   const root = new URL('../', import.meta.url), files = ['wrangler.jsonc', 'scripts/wrangler_config.mjs', ...readdirSync(new URL('.github/workflows', root)).map(f => '.github/workflows/' + f)];
   for (const file of files) assert.doesNotMatch(readFileSync(new URL(file, root), 'utf8'), /EMAIL_SENDER/, `${file}: a sender may only come with the privacy notice (S-06)`);
   // Accounts off: no email sign-in either.
-  s.env.EMAIL_SENDER = {send: async () => {}}; s.env.IDENTITY_PROVIDER = 'none';
+  plugs.letters = {send: async () => {}}; s.env.IDENTITY_PROVIDER = 'none';
   assert.equal((await s.browser().json('/api/email-link', {email: PAT})).status, 404);
   assert.equal(s.dump(), before);
 });
@@ -256,10 +258,10 @@ test('bad addresses, other origins and a caller who asks too often are refused; 
   assert.ok(statuses.includes(429)); assert.equal(statuses[0], 202); assert.equal(statuses.at(-1), 429);
 
   // The sender fails with the address in its error, and the database with the token in its own: neither is repeated.
-  s.env.EMAIL_SENDER = {send: async mail => { throw Error(`550 ${mail.to} ${mail.text}`); }};
+  plugs.letters = {send: async mail => { throw Error(`550 ${mail.to} ${mail.text}`); }};
   const c = s.browser(), failed = await c.json('/api/email-link', {email: PAT});
   assert.deepEqual([failed.status, failed.data], [202, {sent: true}], 'a refused address can not be told from another');
-  s.env.EMAIL_SENDER = {send: async mail => { s.mails.push(mail); }};
+  plugs.letters = {send: async mail => { s.mails.push(mail); }};
   const path = await s.link(c), prepare = s.env.DB.prepare;
   s.env.DB.prepare = q => { if (/email_links/.test(q)) throw Error(`${PAT} ${path}`); return prepare.call(s.env.DB, q); };
   const broken = [await c.get(path), await c.form(path), await c.json('/api/email-link', {email: PAT})];

@@ -21,7 +21,7 @@ import {buoyReading,pageAddress,tripPageLink,WENT_OUT} from './trip-page.ts';
 import {warningsOf} from './trip-kept.ts';
 import {begin,coverOf,memberFrom,personOf} from './cover.ts';
 import type {Cover,Person} from './cover.ts';
-import {plugs} from './trip-plugs.ts';
+import {emailOf,plugs} from './trip-plugs.ts';
 import type {Answer,Sender,TripMember} from './trip-plugs.ts';
 import {regions} from './config.ts';
 import {db,hash} from './http.ts';
@@ -83,7 +83,7 @@ export async function memberWatch(env:Env,owner:string,trips:TripRow[],now:numbe
     db(env).prepare("SELECT e.id AS event,e.trip_id,e.message,e.created_at,t.id AS trip,t.page_id FROM alert_events e LEFT JOIN trips t ON t.id=e.trip_id WHERE e.owner=? AND e.kind='stopped' AND e.status='pending' AND e.created_at>=? ORDER BY (SELECT MAX(m.at) FROM trip_message m WHERE m.trip_id=e.trip_id AND m.kind='stopped'),e.created_at LIMIT 5").bind(owner,recent),
     db(env).prepare('SELECT * FROM subscriptions WHERE owner=?').bind(owner)]);
   const subscriptions=phones!.results as SubscriptionRow[],sent=(rows!.results as MessageRow[]).map(sentOf);
-  const ready:Record<Channel,boolean>={push:subscriptions.length>0&&pushConfigured(env),email:plugs.email!==null,text:plugs.text!==null},channels=member.channels.filter(c=>ready[c]);
+  const ready:Record<Channel,boolean>={push:subscriptions.length>0&&pushConfigured(env),email:emailOf(env)!==null,text:plugs.text!==null},channels=member.channels.filter(c=>ready[c]);
   if(!channels.length)return person.from===null?null:{takes:()=>false,covered,check:()=>{throw Error('Not a trip of the schedule');},stopped:async()=>{}};
   const to:Recipient={owner,subscriptions,sent};
   return {takes:trip=>!['as before','unwatched'].includes(coverOf(person,trip)),covered,check:trip=>checkTrip(env,trip,member,channels,to,now,feeds,person),
@@ -180,7 +180,7 @@ async function send(env:Env,to:Recipient,{trip,link,messages,found,now,still:[st
       continue;
     }
     const {full,text}=due.message,expired:string[]=[],mail={owner,ref:id,subject:TITLE},out:Partial<Record<Channel,Said>>={};
-    await Promise.all(due.channels.map(async c=>{out[c]=c==='push'?await push(env,to.subscriptions,full,tag,link,expired):await say(env,c==='email'?plugs.email:plugs.text,{...mail,body:c==='email'?full:text});}));
+    await Promise.all(due.channels.map(async c=>{out[c]=c==='push'?await push(env,to.subscriptions,full,tag,link,expired):await say(env,c==='email'?emailOf(env):plugs.text,{...mail,body:c==='email'?full:text});}));
     // A receipt can be here before the answer: what it said stays, and from here on only what the row says counts.
     const [,read]=await db(env).batch<Record<Channel,Outcome|null>>([db(env).prepare("UPDATE trip_message SET push=CASE WHEN push='open' THEN ? ELSE push END,email=CASE WHEN email='open' THEN ? ELSE email END,text=CASE WHEN text='open' THEN ? ELSE text END,email_id=COALESCE(email_id,?),text_id=COALESCE(text_id,?),sending=NULL WHERE id=?")
       .bind(out.push?.status??null,out.email?.status??null,out.text?.status??null,out.email?.id??null,out.text?.id??null,id),
@@ -214,7 +214,7 @@ async function push(env:Env,subscriptions:SubscriptionRow[],full:string,tag:stri
   return {status:answers.includes('accepted')?'accepted':answers.includes('uncertain')?'open':'failed'};
 }
 /** A provider's id has a letter in it: a number or an address that a sender returns by mistake is not kept. */
-const PROVIDER_ID=/^(?=.*[A-Za-z])[A-Za-z0-9_-]{8,100}$/;
+export const PROVIDER_ID=/^(?=.*[A-Za-z])[A-Za-z0-9_-]{8,100}$/;
 /** One message to one sender. Whatever can't be told, an error, no answer in time or an answer that is none, is open: it may have gone. Nothing of an error is kept: it can carry the number. */
 async function say(env:Env,sender:Sender|null,message:Parameters<Sender['send']>[1]):Promise<Said>{
   if(!sender)return {status:'failed'};

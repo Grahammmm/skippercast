@@ -2,7 +2,6 @@
 // provider, extra allowed origins and a lazy identity resolver.
 import type {MiddlewareHandler} from 'hono';
 import {useBucket} from '../feeds.ts';
-import {useEmail} from '../email.ts';
 import {sessionUser, SIGN_IN_PATH} from '../auth.ts';
 import type {SessionUser} from '../auth.ts';
 import {db} from '../http.ts';
@@ -21,7 +20,6 @@ export const accountsEnabled = (provider: string): boolean => Object.hasOwn(IDEN
 export const context: MiddlewareHandler<AppEnv> = async (c, next) => {
   const env = c.env ?? {};
   useBucket(env);
-  useEmail(env);
   const provider = String(env.IDENTITY_PROVIDER ?? 'none');
   c.set('path', new URL(c.req.url).pathname);
   c.set('identityProvider', provider);

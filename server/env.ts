@@ -21,8 +21,6 @@ export interface Env {
   // Added only with ENABLE_ADVISOR=true (docs/plans/text-advisor/01-architecture.md):
   ADVISOR_MEDIA?: R2Bucket;          // r2_buckets: skippercast-advisor-media, private (never served directly)
   ADVISOR_QUEUE?: Queue<AdvisorMessage>; // queues.producers: skippercast-advisor (inbound messages to process)
-  // Not in any deploy config, and only tests set it: a sender in place of Postmark (server/email.ts).
-  EMAIL_SENDER?: EmailSender;
   // Variables (wrangler.jsonc "vars", or the dashboard)
   IDENTITY_PROVIDER?: string;        // "skippercast" (passkeys) or none
   BOAT_LOOKUP_ENABLED?: string;      // "false" is the kill switch

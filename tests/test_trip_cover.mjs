@@ -693,7 +693,7 @@ test('a trip begun on the home page is carried to the form, for a day, and nothi
 
 // ---- ports that aren't covered yet ------------------------------------------------------------------------------------------
 
-const letters = s => { const mails = []; s.env.EMAIL_SENDER = {send: async mail => { mails.push(mail); }}; return mails; };
+const letters = s => { const mails = []; plugs.letters = {send: async mail => { mails.push(mail); }}; return mails; };
 const linkOf = mail => /https:\/\/skippercast\.com(\/port-news\/[0-9a-f]{64})/.exec(mail.text)[1];
 const news = s => s.sql.prepare('SELECT email,port,confirmed_at FROM port_news ORDER BY rowid').all().map(r => ({...r}));
 const PAT = 'pat@example.com';
@@ -738,12 +738,12 @@ test('an address for a port counts once its link was confirmed, and the same lin
 test('the link of a letter that was sent opens its page and removes the address, also without a sender', async t => {
   const s = world(t, at(THU, 12)), mails = letters(s); for (const port of ['san-diego', 'monterey']) await s.call(null, 'POST', '/api/port-news', {email: PAT, port});
   const [one, two] = mails.map(linkOf), tap = path => s.call(null, 'POST', path, new URLSearchParams()); await tap(one + '/confirm'); assert.match((await s.call(null, 'GET', two)).text, /\/confirm"/);
-  delete s.env.EMAIL_SENDER;
+  plugs.letters = null;
   for (const lang of ['', '?lang=es']) for (const path of [one, two]) { const page = await s.call(null, 'GET', path + lang); assert.equal(page.status, 200); assert.match(page.text, /\/remove/); assert.doesNotMatch(page.text, /\/confirm/); assert.match(page.text, /p…@example\.com/); }
   assert.doesNotMatch((await s.call(null, 'GET', two)).text, /Shall we write/); assert.equal((await tap(two + '/confirm')).status, 404); assert.equal(news(s)[1].confirmed_at, null);
   assert.equal((await s.call(null, 'POST', '/api/port-news', {email: PAT, port: 'san-diego'})).status, 404);
   // Too old to confirm, and not deleted yet: it still opens, to remove.
-  mails.length = 0; Object.assign(s.env, {EMAIL_SENDER: {send: async () => {}}}); s.set(at(THU, 12) + 7 * 24 * HOUR); const old = await s.call(null, 'GET', two); assert.equal(old.status, 200); assert.doesNotMatch(old.text, /\/confirm/);
+  mails.length = 0; plugs.letters = {send: async () => {}}; s.set(at(THU, 12) + 7 * 24 * HOUR); const old = await s.call(null, 'GET', two); assert.equal(old.status, 200); assert.doesNotMatch(old.text, /\/confirm/);
   for (const path of [one, two]) assert.equal((await tap(path + '/remove')).status, 200); assert.deepEqual(news(s), []); assert.equal((await s.call(null, 'GET', one)).status, 404);
 });
 

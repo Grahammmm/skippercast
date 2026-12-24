@@ -1,7 +1,8 @@
-// What the paid trip watch gets from outside: who is a member, and the two ways out beside push. K-12 and K-13 bring the first, S-05 texts. Email is plugged in by
-// server/email.ts where a deployment has its settings. Until then nothing is, on the live site too: nobody is a member, and every trip gets the free alerts of trips.ts as before.
+// What the paid trip watch gets from outside: who is a member, and the two ways out beside push. K-12 and K-13 bring the first, S-05 texts. Email is
+// server/email.ts's, and on only where a deployment has its settings: ask emailOf, never the plug. On the live site nothing is on: nobody is a member, and every trip gets the free alerts of trips.ts as before.
 // What a trip is covered by, member or not, is decided in cover.ts from what is plugged in here.
 import type {Channel,Member,Remedy} from './trip-schedule.ts';
+import type {EmailSender} from './email.ts';
 import type {Env} from './env.ts';
 import type {TripRow} from './types.ts';
 
@@ -15,13 +16,16 @@ export interface TripMember {
 export type Answer={status:'accepted'|'open';id:string}|{status:'failed'};
 /** The sender finds the number or the address of `owner` itself: neither passes through here. `ref` is ours, new for each try, for a receipt that comes before the answer. */
 export interface Outgoing {owner:string;ref:string;subject:string;body:string}
-export interface Sender {send(env:Env,message:Outgoing):Promise<Answer>}
+export interface Sender {send(env:Env,message:Outgoing):Promise<Answer>; /** False: this deployment has it switched off. Without it, it is on. */ on?(env:Env):boolean}
 export interface Plugs {
   /** Null: there are no members. If it throws, the owner's check fails and is tried again. */ memberOf:((env:Env,owner:string,now:number)=>Promise<TripMember|null>)|null;
   /** K-13: the ways someone who doesn't pay has switched on. Null: push, and email if he has an address. */ waysOf:((env:Env,owner:string,now:number)=>Promise<Pick<TripMember,'channels'|'anyHour'>>)|null;
   /** K-13: another account with his telephone number has used up its free first trip (free_trip.began_at). Null: only the account counts. */ freeTripUsed:((env:Env,owner:string)=>Promise<boolean>)|null;
   /** K-12: our consent page, a path of this site, and whether a seat is free. Null: there is no offer anywhere. */ consent:{path:string;seats(env:Env):Promise<boolean>}|null;
   text:Sender|null; email:Sender|null;
+  /** Tests only: takes the sign-in links and the letters for other ports in place of server/email.ts. No setting of a deployment can put anything here. */ letters:EmailSender|null;
   /** What we do about a missed message, in the words of the terms. Null: the apology leaves it out. */ promises:Record<Remedy,string>|null;
   /** A sender that has not answered after this long counts as open, ms. */ waitMs:number}
-export const plugs:Plugs={memberOf:null,waysOf:null,freeTripUsed:null,consent:null,text:null,email:null,promises:null,waitMs:12000};
+export const plugs:Plugs={memberOf:null,waysOf:null,freeTripUsed:null,consent:null,text:null,email:null,letters:null,promises:null,waitMs:12000};
+/** The sender for trip messages by email, or null where it is off. Two deployments' settings can meet in one isolate while they are being changed, so it is asked of the env of the request at hand. */
+export const emailOf=(env:Env):Sender|null=>plugs.email&&(plugs.email.on?.(env)??true)?plugs.email:null;

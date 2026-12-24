@@ -11,7 +11,8 @@ import {answered,notNow,ownTrip,personAndOffer,sayWhy,WHY} from '../offer.ts';
 import type {Offer,Plan} from '../offer.ts';
 import {OFFER_COPY} from '../offer-copy.ts';
 import type {OfferCopy} from '../offer-copy.ts';
-import {plugs} from '../trip-plugs.ts';
+import {emailOf,plugs} from '../trip-plugs.ts';
+import type {Env} from '../env.ts';
 import {answer,fromThisSite,styles} from './trip-page.ts';
 import type {AppEnv} from '../env.ts';
 import type {TripRow} from '../types.ts';
@@ -74,8 +75,8 @@ const to=(path:string,trip:string,language:Language):Response=>new Response(null
 const dollars=(price:number,copy:OfferCopy)=>new Intl.NumberFormat(copy.locale,{style:'currency',currency:'USD',minimumFractionDigits:Number.isInteger(price)?0:2}).format(price);
 const price=(plan:Plan,copy:OfferCopy):Html=>html`<p><strong>${copy.price(dollars(plan.price,copy),plan.plan)}</strong> ${copy.covers[plan.plan](typeof plan.ends==='number'?String(plan.ends):new Intl.DateTimeFormat(copy.locale,{dateStyle:'long',timeZone:'UTC'}).format(Date.parse(plan.ends+'T12:00:00Z')))}</p>`;
 /** What every offer says. */
-const honest=(copy:OfferCopy):Html=>html`<h2>${copy.know}</h2>
-<ul><li>${copy.ways[plugs.text?'texts':plugs.email?'email':'push']}</li><li>${copy.early}</li><li>${copy.not}</li><li>${copy.aid}</li></ul>`;
+const honest=(copy:OfferCopy,env:Env):Html=>html`<h2>${copy.know}</h2>
+<ul><li>${copy.ways[plugs.text?'texts':emailOf(env)?'email':'push']}</li><li>${copy.early}</li><li>${copy.not}</li><li>${copy.aid}</li></ul>`;
 const go=(offer:Offer,plan:Plan,trip:TripRow,language:Language,words:string):Html=>html`<p><a class="button" href="${offer.consent}?${new URLSearchParams({plan:plan.plan,trip:trip.id,lang:language}).toString()}">${words}</a></p>`;
 const later=(trip:TripRow,language:Language,copy:OfferCopy):Html=>html`<form method="post" action="/offer/not-now?lang=${language}"><input type="hidden" name="trip" value="${trip.id}"><button type="submit">${copy.later}</button></form>`;
 /** The small card on the trip's page. The app draws its own (web/app/OfferCard.tsx). */
@@ -91,7 +92,7 @@ offerPages.get('/offer',guarded(async c=>{
 <ul>${copy.gets.map(line=>html`<li>${line}</li>`)}</ul>
 <h2>${copy.cost}</h2>
 ${price(offer.main,copy)}
-${honest(copy)}
+${honest(copy,c.env)}
 ${go(offer,offer.main,trip,language,copy.go)}
 ${later(trip,language,copy)}
 <p class="small">${copy.without}</p>`);
@@ -125,7 +126,7 @@ offerPages.get('/offer/pass',guarded(async c=>{
   if(!offer.pass||offer.full)return show(c,copy.thanks,html`<p>${copy.thanksText}</p>${home(copy)}`);
   return show(c,copy.pass,html`<p>${copy.passText}</p>
 ${price(offer.pass,copy)}
-${honest(copy)}
+${honest(copy,c.env)}
 ${go(offer,offer.pass,trip,language,copy.goPass)}
 <p><a class="button" href="/map">${copy.later}</a></p>`);
 }));

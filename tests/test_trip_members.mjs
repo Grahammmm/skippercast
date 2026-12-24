@@ -8,7 +8,7 @@ import {freeStory} from './fixtures/trip-members/free-story.mjs';
 
 const {app} = await import('../server/app.ts');
 const {TRIP_TERMS} = await import('../web/trip-page-terms.ts');
-const {plugs} = await import('../server/trip-plugs.ts');
+const {emailOf, plugs} = await import('../server/trip-plugs.ts');
 const {tripReceipt} = await import('../server/trip-members.ts');
 const {checkOwnerTrips, checkTrips, prune} = await import('../server/trips.ts');
 const {useBucket} = await import('../server/feeds.ts');
@@ -62,7 +62,7 @@ const windy = (s, from, wind = 17) => { s.wind = hour => hour >= from ? wind : 5
 test('who is no member gets what he got before, to the byte', async t => {
   const before = JSON.parse(readFileSync(new URL('./fixtures/trip-members/free-alerts.json', import.meta.url), 'utf8'));
   assert.ok(before.events.length > 60 && before.words.length > 60 && before.pushes.length >= before.words.length);
-  await t.test('as it is on the live site: nothing plugged in, and not one query more', async t => { assert.equal(plugs.memberOf, null); assert.equal(plugs.text, null); assert.equal(plugs.email, null); assert.deepEqual((await freeStory(t)).got, before); });
+  await t.test('as it is on the live site: nothing plugged in, and not one query more', async t => { assert.equal(plugs.memberOf, null); assert.equal(plugs.text, null); assert.equal(emailOf({}), null); assert.deepEqual((await freeStory(t)).got, before); });
   await t.test('with members and senders in the same world', async t => {
     const plugged = {...plugs}, sent = []; t.after(() => Object.assign(plugs, plugged));
     const sender = {send: async (env, message) => { sent.push(message.owner); return {status: 'accepted', id: 'made-up-id-1'}; }};

@@ -8,8 +8,8 @@ import {fakePostmark, statusCall} from './fixtures/shared-email/fake-postmark.ts
 import {clock, D1_QUERIES, HOUR, MINUTE, notice} from './helpers/trip-clock.mjs';
 
 const {app} = await import('../server/app.ts');
-const {plugs} = await import('../server/trip-plugs.ts');
-const {emailSender, useEmail} = await import('../server/email.ts');
+const {emailOf, plugs} = await import('../server/trip-plugs.ts');
+const {emailSender} = await import('../server/email.ts');
 const {checkOwnerTrips} = await import('../server/trips.ts');
 const {TRIP_TERMS} = await import('../web/trip-page-terms.ts');
 const {EMAIL_COPY} = await import('../web/account-email-copy.ts');
@@ -54,7 +54,7 @@ async function world(t, start = pacific(THU, 12), {on = true} = {}) {
   s.states = () => s.rows().map(r => `${r.kind} ${r.email}`);
   s.to = to => s.sql.prepare('UPDATE account_email SET email=?').run(to);
   s.dump = () => JSON.stringify(s.sql.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all().map(({name}) => [name, s.rows(`"${name}"`)]));
-  s.direct = (ref, body = 'Made up.') => { useEmail(s.env); return plugs.email.send(s.env, {owner: 'pat', ref, subject: 'SkipperCast trip update', body}); };
+  s.direct = (ref, body = 'Made up.') => { return plugs.email.send(s.env, {owner: 'pat', ref, subject: 'SkipperCast trip update', body}); };
   return s;
 }
 const REF = 'a1'.repeat(32), REF2 = 'b2'.repeat(32);
@@ -109,6 +109,12 @@ test('what is answered to the trip message', async t => {
     assert.deepEqual(await s.direct(REF), {status: 'failed'}); assert.equal(s.calls, 0); assert.deepEqual(s.rows('email'), []);
   });
   await t.test('the address is the one he has when it is sent', async t => { const s = await world(t); s.member(); await s.direct(REF); s.to('new@example.com'); await s.direct(REF2); assert.deepEqual(s.postmark.sent.map(m => m.To), [PAT, 'new@example.com']); });
+  for (const [what, sql] of [['changed', "UPDATE account_email SET email='new@example.com'"], ['deleted with its account', 'DELETE FROM account_email']]) await t.test(`the address is ${what} after it was read: nothing goes to the old one`, async t => {
+    const s = await world(t); s.member(); const {DB} = s.env;
+    s.env.DB = {...DB, batch: async list => { const done = await DB.batch(list); s.sql.exec(sql); return done; }};
+    assert.deepEqual(await s.direct(REF), {status: 'failed'}); assert.equal(s.calls, 0); s.env.DB = DB;
+    if (what === 'changed') { assert.equal((await s.direct(REF2)).status, 'accepted'); assert.deepEqual(s.postmark.sent.map(m => m.To), ['new@example.com']); }
+  });
   await t.test('a database that fails: before Postmark is asked it is failed, after it open; its error goes nowhere', async t => {
     const s = await world(t); s.member(); const {DB} = s.env, broken = which => { s.env.DB = {...DB, prepare: q => { if (which.test(q)) throw Error(PAT); return DB.prepare(q); }}; };
     broken(/account_email/); assert.deepEqual(await s.direct(REF), {status: 'failed'}); assert.equal(s.calls, 0);
@@ -156,12 +162,12 @@ test('more emails without an answer than one run has queries for: the trip check
   let runs = 1; for (let good = false; !good; runs++) { assert.ok(runs < 6); s.set(s.now + 15 * MINUTE); good = await s.tick().then(() => true, () => false); }
   assert.equal(left(), 0); assert.ok(s.rows('email').filter(r => r.about === null).every(r => r.reported_at)); t.diagnostic(`${runs} runs`);
 });
-test('the queue is the first thing a new Worker runs: email is plugged in there too', async t => {
-  const s = await world(t); s.member(); plugs.email = null; s.queued.push({owners: ['pat'], slot: 'made up'}); await s.deliver();
+test('the queue is the first thing a new Worker runs: email is there too', async t => {
+  const s = await world(t); s.member(); s.queued.push({owners: ['pat'], slot: 'made up'}); await s.deliver();
   assert.deepEqual(s.states(), ['first accepted']);
 });
 test('two checks of one trip at once send one email', async t => {
-  const s = await world(t); s.member(); useEmail(s.env);
+  const s = await world(t); s.member();
   await Promise.all([checkOwnerTrips(s.env, 'pat', s.now), checkOwnerTrips(s.env, 'pat', s.now)]); assert.equal(s.postmark.sent.length, 1);
 });
 
@@ -192,6 +198,11 @@ test('an email that comes back', async t => {
   await t.test('after an answer that nobody could read: our own number for it is enough', async t => {
     const s = await world(t); s.member(); s.postmark.next('taken, garbled'); await s.tick(); assert.deepEqual(s.states(), ['first open']); assert.equal(s.rows()[0].email_id, null);
     assert.equal((await s.status(s.postmark.bounce(s.postmark.sent[0], 'SoftBounce'))).status, 200); assert.deepEqual(s.states(), ['first failed']);
+  });
+  await t.test('it failed without an id of Postmark, and our own number has no letter in it', async t => {
+    const s = await world(t); s.member(); s.postmark.next('lost, no answer'); await s.tick(); const [row] = s.rows(), own = '7'.repeat(64);
+    s.sql.prepare("UPDATE email SET id=?,state='failed',problem='refused',message_id=NULL WHERE about=?").run(own, row.id);
+    await s.tick(pacific(THU, 12, 15)); assert.equal(s.rows().find(r => r.id === row.id).email, 'failed'); assert.ok(s.rows('email').find(r => r.id === own).reported_at);
   });
   await t.test('its call never came: the timer reads it', async t => {
     const s = await world(t); s.member(); await s.tick(); s.set(s.now + 5 * MINUTE); s.postmark.bounce(s.postmark.sent[0], 'SoftBounce');
@@ -239,15 +250,20 @@ test('Postmark says nothing, or says it late', async t => {
     s.set(pacific(THU, 12, 15)); await s.run(pacific(THU, 14));
     assert.deepEqual(s.states(), ['first accepted']); assert.equal(s.rows()[0].email_id, s.postmark.sent[0].MessageID); assert.equal(s.postmark.sent.length, 1);
   });
-  await t.test('older ones that can never be settled do not stand in its way', async t => {
+  await t.test('twenty others whose id no receipt would be taken with do not stand in its way', async t => {
     const s = await world(t); s.member(); s.postmark.next('taken, no answer'); await s.tick(); const [row] = s.rows(), before = s.now - MINUTE;
     const copy = s.sql.prepare(`INSERT INTO trip_message(${Object.keys(row)}) VALUES(${Object.keys(row).map(() => '?')})`);
     for (let i = 0; i < 20; i++) {
       copy.run(...Object.values({...row, id: 'made-up-' + i, key: 'made-up-' + i}));
-      // No id of a provider: it has no letter in it.
       s.sql.prepare("INSERT INTO email(id,kind,bulk,about,address_hash,state,attempts,tried_at,due_at,sent_at,message_id) VALUES(?,'trip',0,?,'made up','sent',1,?,?,?,?)").run('made-up-' + i, 'made-up-' + i, before, before, before, String(10000000 + i));
     }
-    await s.tick(pacific(THU, 12, 15)); assert.equal(s.rows().find(r => r.id === row.id).email, 'accepted');
+    // Twenty in a run, and the next run has the rest: none stays open, whatever its id looks like.
+    await s.tick(pacific(THU, 12, 15)); assert.equal(s.rows().filter(r => r.email === 'open').length, 1); await s.tick(pacific(THU, 12, 30));
+    assert.equal(s.rows().find(r => r.id === row.id).email, 'accepted'); assert.equal(s.rows().filter(r => r.email === 'open').length, 0);
+  });
+  await t.test('found only after three days: the message is told all the same', async t => {
+    const s = await world(t); s.member(); s.postmark.next('taken, no answer'); await s.tick(); const [row] = s.rows();
+    s.sql.exec('UPDATE trips SET enabled=0'); await s.tick(pacific(THU, 12, 15) + 72 * HOUR); assert.equal(s.rows().find(r => r.id === row.id).email, 'accepted');
   });
   await t.test('it never got it: open, and after half an hour it goes, as the schedule says', async t => {
     const s = await world(t); s.member(); s.postmark.next('lost, no answer'); await s.run(pacific(THU, 12, 30));
@@ -267,10 +283,10 @@ test('off, in each of its parts: no sender, no address stored, and not one query
     const before = s.dump();
     assert.equal(emailSender(s.env), null);
     const asked = await s.send('/api/email-link', {method: 'POST', body: {email: PAT}}); assert.equal(asked.status, 404); assert.equal(asked.data.available, false);
-    assert.deepEqual((await s.send('/api/email-link')).data, {available: false}); assert.equal((await s.send('/api/session')).data.email_link, undefined); assert.equal(plugs.email, null);
+    assert.deepEqual((await s.send('/api/email-link')).data, {available: false}); assert.equal((await s.send('/api/session')).data.email_link, undefined); assert.equal(emailOf(s.env), null);
     assert.equal((await s.status({RecordType: 'Bounce'})).status, 404);
     assert.equal(s.dump(), before);
-    await s.run(pacific(THU, 13)); assert.equal(plugs.email, null); assert.equal(s.calls, 0); assert.deepEqual(s.rows('email'), []); assert.equal(s.rows()[0].email, null);
+    await s.run(pacific(THU, 13)); assert.equal(emailOf(s.env), null); assert.equal(s.calls, 0); assert.deepEqual(s.rows('email'), []); assert.equal(s.rows()[0].email, null);
     return n;
   };
   let today; await t.test('no setting at all', async t => { today = await story(t, () => ({})); t.diagnostic('queries ' + today); assert.equal(today, TODAY); });
@@ -279,9 +295,16 @@ test('off, in each of its parts: no sender, no address stored, and not one query
   for (const [name, values] of Object.entries(wrong)) for (const value of values) await t.test(`${name}: ${JSON.stringify(value)}`, async t => {
     assert.equal(await story(t, token => ({...settingsOf(token), EMAIL_STATUS_PASSWORD: PASSWORD, [name]: value})), today);
   });
-  await t.test('taken away again: the plug goes too, and one that somebody else put in stays', async t => {
-    const s = await world(t); useEmail(s.env); assert.notEqual(plugs.email, null); s.env.EMAIL_NOTICE_LIVE = 'false'; useEmail(s.env); assert.equal(plugs.email, null);
-    const other = {send: async () => ({status: 'failed'})}; plugs.email = other; useEmail(s.env); assert.equal(plugs.email, other); s.env.EMAIL_NOTICE_LIVE = 'true'; useEmail(s.env); assert.equal(plugs.email, other);
+  for (const first of ['on', 'off']) await t.test(`two requests at once, one with the settings and one without: each has its own answer, the first is ${first}`, async t => {
+    const s = await world(t), on = s.env, off = {...on, EMAIL_NOTICE_LIVE: 'false'}; s.member(); const {DB} = on; let other = true;
+    // In the middle of the first one's work the other one runs from its start to its end.
+    const between = {...DB, batch: async list => { if (other) { other = false; s.env = first === 'on' ? off : on; await s.send('/api/session'); await checkOwnerTrips({...s.env, DB}, 'nobody', s.now); s.env = first === 'on' ? on : off; } return DB.batch(list); }};
+    await checkOwnerTrips({...(first === 'on' ? on : off), DB: between}, 'pat', s.now); assert.equal(other, false);
+    assert.deepEqual(s.states(), first === 'on' ? ['first accepted'] : [], first); assert.equal(s.postmark.sent.length, first === 'on' ? 1 : 0);
+  });
+  await t.test('a sender that stands in the settings is none', async t => {
+    const s = await world(t, pacific(THU, 12), {on: false}), mails = []; s.env.EMAIL_SENDER = {send: async mail => { mails.push(mail); }}; const before = s.dump();
+    assert.equal((await s.send('/api/email-link', {method: 'POST', body: {email: PAT}})).status, 404); assert.deepEqual(mails, []); assert.equal(s.dump(), before);
   });
   await t.test('no setting of it is in the deploy files', () => {
     const root = new URL('../', import.meta.url), files = ['wrangler.jsonc', 'scripts/wrangler_config.mjs', ...readdirSync(new URL('.github/workflows', root)).map(f => '.github/workflows/' + f)];

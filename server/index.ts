@@ -1,7 +1,7 @@
 // Worker entry (bundled by scripts/build-worker.mjs into dist/server/index.js).
 import {app} from './app.ts';
 import {useBucket} from './feeds.ts';
-import {emailTimer, useEmail} from './email.ts';
+import {emailTimer} from './email.ts';
 import {watchdog, liveFeed, startHourlyCheck} from './watchdog.ts';
 import {scheduleTripChecks, consumeTripChecks, consumeDeadLetters, TRIP_DLQ} from './trip-queue.ts';
 import type {TripCheckMessage} from './trip-queue.ts';
@@ -52,7 +52,6 @@ async function scheduled(controller: ScheduledController, env: Env, ctx: Executi
 // Text Advisor messages and their dead letters, then trip checks and theirs.
 async function queue(batch: MessageBatch<TripCheckMessage | AdvisorMessage>, env: Env): Promise<void> {
   useBucket(env);
-  useEmail(env);
   const started = Date.now();
   if (batch.queue === ADVISOR_DLQ_NAME) {
     const dead = await consumeAdvisorDeadLetters(batch as MessageBatch<AdvisorMessage>, env, {channelFor});
