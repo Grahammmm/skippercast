@@ -20,8 +20,8 @@ import {canonicalSpecies, reportSpeciesKey} from '../vision/species.ts';
 export interface DatedRuleEntry {
   id: string; title: string; rule: string; rule_wording?: string; jurisdiction: string; south_of_lat: number; line_name: string;
   north_of_lat?: number; species?: string[]; say_from?: string; excluded?: {species: string[]; rule: string};
-  /** Said by the photo ID reply beside the table row it quotes, for these species only (photoNotes). */
-  photo_note?: {species: string[]; en: string; es: string};
+  /** Said by the photo ID reply beside the table row it quotes, for these species only (photoNotes). `check` replaces the limit past valid_through. */
+  photo_note?: {species: string[]; en: string; es: string; check: {en: string; es: string}};
   valid_from: string; valid_through: string; extension: string | null; regulation: string;
   source_name: string; source_url: string; checked: string; status: 'active' | 'review';
 }
@@ -91,10 +91,12 @@ export function datedRules(regionId: string | null | undefined, date: string, en
 /**
  * The photo ID reply quotes one table row, not these entries. A limit that row does not carry (Northern vermilion beyond
  * 3 miles from 2027, under a row that says bag 4) is added from the entry's photo_note, with the entry's own source.
+ * Past the entry's end date (or with an unreadable one) the number is not repeated: its `check` sentence is said instead.
  */
 export function photoNotes(regionId: string | null | undefined, date: string, speciesKey: string, language: 'en' | 'es', entries: readonly DatedRuleEntry[] = DATED_RULES): {label: string; name: string; url: string; checked: string}[] {
   return datedRules(regionId, date, entries, speciesKey).flatMap(d => {
     const note = entries.find(e => e.id === d.id)?.photo_note;
-    return note?.species.includes(canonicalSpecies(speciesKey)) ? [{label: note[language], name: d.source_name, url: d.source_url, checked: d.checked}] : [];
+    if (!note?.species.includes(canonicalSpecies(speciesKey))) return [];
+    return [{label: (d.status === 'in_force' ? note : note.check)[language], name: d.source_name, url: d.source_url, checked: d.checked}];
   });
 }

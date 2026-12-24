@@ -30,9 +30,13 @@
       "line_name": "the Northern Groundfish Management Area, the Oregon line (42° N) to 40° 10' N",
       "species": ["rockfish"],
       "photo_note": {
-        "species": ["vermilion", "sunset-rockfish"],
+        "species": ["vermilion"],
         "en": "beyond 3 nautical miles from shore north of 40° 10' N the limit is 2 vermilion/sunset a day",
-        "es": "más allá de 3 millas náuticas de la costa al norte de 40° 10' N el límite es de 2 vermilion/sunset al día"
+        "es": "más allá de 3 millas náuticas de la costa al norte de 40° 10' N el límite es de 2 vermilion/sunset al día",
+        "check": {
+          "en": "beyond 3 nautical miles from shore north of 40° 10' N a different federal vermilion/sunset limit may apply: check CDFW",
+          "es": "más allá de 3 millas náuticas de la costa al norte de 40° 10' N puede aplicar otro límite federal de vermilion/sunset: consulte a CDFW"
+        }
       },
       "valid_from": "2027-01-01",
       "valid_through": "2028-12-31",
