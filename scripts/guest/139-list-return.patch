@@ -1,0 +1,125 @@
+--- a/app.js
++++ b/app.js
+@@ -107,6 +107,7 @@
+     endChoice();
+   }
+   if (action && !placing) handle(action);
++  if(front)picker?.keepList(c,e.target);
+   if (e.target===dialog && !e.target.closest('[data-do]')) {
+     const rect=dialog.getBoundingClientRect();
+     if (e.clientX<rect.left || e.clientX>rect.right || e.clientY<rect.top || e.clientY>rect.bottom) handle('dismiss');
+@@ -121,6 +122,7 @@
+     element('status').textContent='';
+     c.search=e.target.value;
+     picker.searchDirectory(c,element('directory'));
++    if(front)picker.keepWords(c);
+   }
+   if (e.target.type==='range') {
+     const {name,value}=e.target;
+@@ -636,7 +638,8 @@
+     });
+   }
+   if (reset) window.scrollTo(0,0);
++  if(reset && front)picker.returnToList(c,root);
+   restoreFocus?.();
+   if(c.r)void loadReasons();
+   if (c.view==='map') {
+     const plan=openPlan;
+@@ -773,6 +776,11 @@
+   if(supportsTarget(fish,place,id))return id;
+   return supportsTarget(fish,place,'reef-fish')?'reef-fish':'lingcod';
+ }
++function setStyle(value) {
++  if(guestOnly && !c.place && !profile.target)c.target=value==='Shore'?'surfperch':'reef-fish';
++  if(guestOnly && value!==c.mode)c.mapCamera=undefined;
++  c.mode=value;c.mapGroup='';
++}
+ function selectTarget(value) {
+   c.target=value;
+   c.mapGroup=substrate(c.guide?.species.find(s=>s.id===value),c.mode)||'';
+@@ -1004,6 +1012,11 @@
+       }
+       return;
+     }
++    const left=front && history.state?.list;
++    if(left){
++      ({search:c.search,coast:c.coast,list:c.list}=left);
++      if(modes.includes(left.mode))setStyle(left.mode);
++    }
+     render(true);
+     if(target && !c.planTarget)message('No trip outlook for that species. Choose a place to start over.');
+     if(url.hash.startsWith('#seeDay:'))message('Trip link unavailable. Choose a place.');
+@@ -1297,9 +1310,7 @@
+     case 'slot': c.slot=Number(value); keepAddress();refreshTrip(); return;
+     case 'setMode':
+       if(!modes.includes(value))return;
+-      if(guestOnly && !c.place && !profile.target)c.target=value==='Shore'?'surfperch':'reef-fish';
+-      if(guestOnly && value!==c.mode)c.mapCamera=undefined;
+-      c.mode=value;c.mapGroup='';keepAddress();
++      setStyle(value);keepAddress();
+       if(guestOnly && c.view==='places'){
+         picker.pickMode(c,root);
+         return;
+--- a/picker.js
++++ b/picker.js
+@@ -26,7 +26,7 @@
+       p.caution==='water'?' · '+tr('Water warning'):p.caution==='listed'?' · '+tr('Listed closed'):p.id==='c1432'?' · '+tr('Tamarack lot closed'):!p.region?' · '+tr('Outside coverage'):''}</small></span>
+   ${icon('next',17)}</a>`;
+ let entry,findCoast,closeNames,unavailable=false;
+-export function searchDirectory(ctx,box) {
++export function searchDirectory(ctx,box,ready=()=>{}) {
+   const draw=()=>{
+     // A new alias or style can keep a port but change the surrounding
+     // results. Keep its decoded picture while replacing the labels.
+@@ -51,7 +51,9 @@
+     const action=box.querySelector(':focus')?.getAttribute('data-do');
+     draw();
+     if(action)box.querySelector('[data-do="'+CSS.escape(action)+'"]')?.focus();
++    ready();
+   }).catch(()=>{});
++  else ready();
+ }
+ export function directory(ctx) {
+   const {list, search, coast, place, planTarget}=ctx;
+@@ -132,6 +134,41 @@
+     root.querySelector('[data-do="'+action+'"]')?.focus({preventScroll:true});
+   }else root.querySelectorAll('.depart button').forEach(b=>b.setAttribute('aria-pressed',String(b.getAttribute('data-do')===action)));
+ }
++// A trip opens as a page of its own, so Back loads the home address again. That
++// history entry alone keeps the list as the guest left it. The words never go
++// into an address, a request, storage or another entry.
++const control=node=>node.getAttribute('data-do') ?? node.getAttribute('href');
++let kept=0,typing;
++export function keepList({search,coast,list},node){
++  clearTimeout(typing);
++  typing=0;
++  kept=Date.now();
++  const used=node?.closest('a,button');
++  try{
++    history.scrollRestoration='manual';
++    history.replaceState({...history.state,list:{search,coast,list,mode:picked,down:scrollY,
++      used:used && control(used),ring:used?.matches(':focus-visible')}},'');
++  }catch{ /* The browser can refuse a change. */ }
++}
++// Safari refuses more than 100 changes in a short time, and would keep half a word.
++export function keepWords(ctx){
++  if(Date.now()-kept>500)keepList(ctx);
++  else typing||=setTimeout(()=>keepList(ctx),500);
++}
++export function returnToList(ctx,root){
++  const left=history.state?.list,box=root.querySelector('#directory');
++  if(!left)return;
++  picked=left.mode;
++  root.querySelector('[data-pick-coast]')?.setAttribute('href',pinAddress(ctx));
++  const ready=()=>{
++    // The coastal names can arrive after the guest has scrolled or chosen something.
++    if(!box.isConnected || document.activeElement!==document.body || scrollY)return;
++    window.scrollTo(0,left.down);
++    if(left.used)Array.from(root.querySelectorAll('a,button')).find(node=>control(node)===left.used)?.focus({focusVisible:left.ring});
++  };
++  if(ctx.search)searchDirectory(ctx,box,ready);
++  else ready();
++}
+ export function welcome(ctx,reset=false) {
+   if(reset)picked='';
+   const {place, search, planTarget} = ctx;
