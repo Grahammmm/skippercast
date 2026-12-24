@@ -17,7 +17,7 @@
 +// one from the future only a check after its arrival can lift. A marine row without
 +// a list of notices does not date anything. A land zone the region does not have
  // goes with the next full, later list, once its own notices are over.
--export function keepWarnings(next,held,now) {
+ export function keepWarnings(next,held,now) {
 -  if(!next || next===held)return next;
 -  const time=t=>Number.isFinite(t) && t<=now?t:0;
 -  [next,held]=[next,held].map(pack=>{
@@ -43,7 +43,6 @@
 -    const seen=Math.max(a,b);
 -    return !lost.length && zone.checked && a>=b?zone:{...zone,checked:null,...seen?{seen}:{},events:[...zone.events,...lost]};
 -  });
-+export function keepWarnings(next,held,now=nowSec()) {
 +  if(!next)return next;
 +  if(!held || next.id!==held.id)held={};
 +  const time=t=>Number.isFinite(t) && t<=now?t:0,at=z=>z.checked||z.seen||0;
@@ -76,37 +75,35 @@
 +  return pack;
  }
  export const bulletinPriority=(a,b)=>Number(!!a.expired)-Number(!!b.expired);
+--- a/reads.js
++++ b/reads.js
+@@ -5,5 +5,5 @@
+ if(names && !globalThis.firstReads)globalThis.firstReads=new Map(names.split(' ').map(path=>{
+   const reply=fetch(path,{credentials:'omit',redirect:'error',signal:AbortSignal.timeout(12000)});
+-  reply.catch(()=>{}); // app.js handles a failure.
++  reply.then(r=>{r.at=Math.floor(Date.now()/1000);},()=>{}); // app.js handles a failure.
+   return [path,reply];
+ }));
 --- a/app.js
 +++ b/app.js
-@@ -169,5 +169,5 @@
+@@ -25,4 +25,5 @@
+   const response = await (held.get(path) || fetch(path,{credentials:path===placesURL?'same-origin':'omit',redirect:'error',signal,
+     cache:fresh?'no-cache':'default'}));
++  const at=response.at||Math.floor(Date.now()/1000);
+   if (!response.ok) throw Error('Unavailable data');
+   if (response.headers.has('X-SC-Saved')) onCache();
+@@ -33,5 +34,6 @@
+     if(guestOnly)data.mapSpecies=data.mapSpecies?.filter(s=>!data.species.some(c=>c.id===s.id));
+   }
+-  return data;
++  // Judge a forecast by when it arrived, however late the rest is. A backup is no check.
++  return data?.saved && !data.recovery?(await import('./day.js')).keepWarnings(data,null,at):data;
+ };
+ // Near the edge of coverage a file can need several goes. Keep the opening
+@@ -169,5 +171,5 @@
      const late=!held || signal.aborted || nowSec()>from+3;
      if(waits && !late)return void ask(); // Let that answer in first.
 -    done({pack:last && pack?keepWarnings(pack,last,nowSec()):pack,late});
 +    done({pack:keepWarnings(pack,last,nowSec()),late});
      await new Promise(next=>setTimeout(next));
-   };
-@@ -857,5 +857,7 @@
-     return null;
-   });
-+  // Judge its times on arrival. The guide can take longer.
-   const forecast=load(regionURL(place.region),()=>{cached=true;},signal)
-+    .then(p=>planner.then(()=>keepWarnings(p)))
-     .catch(()=>recovery(place,choice.signal));
-   held.clear(); // Never answer a later choice or check with these.
-@@ -1451,5 +1453,5 @@
-   const asked=c.pack;
-   let last;
--  let pack=await freshForecast(place.region,null,saved=>load(regionURL(place.region),saved,undefined,true).then(p=>last=p),active);
-+  let pack=await freshForecast(place.region,null,saved=>load(regionURL(place.region),saved,undefined,true).then(p=>last=keepWarnings(p)),active);
-   // A saved answer proves nothing is current, but it can hold a later warning.
-   if(!pack && active() && c.pack && Number.isSafeInteger(last?.saved)){
---- a/coast.js
-+++ b/coast.js
-@@ -429,5 +429,6 @@
-     let cached=!navigator.onLine;
-     const request=load('/rebuild-a/9ba2424af790d98fda2a/data/'+spot.region+'.json',()=>{cached=true;},undefined,fresh)
--      .then(pack=>pack?.id===spot.region?{pack,cached}:null).catch(()=>null);
-+      // Judge its times on arrival. Every plan can use this answer again later.
-+      .then(pack=>pack?.id===spot.region?{pack:keepWarnings(pack),cached}:null).catch(()=>null);
-     return {region:spot.region,at:nowSec(),request,back};
    };

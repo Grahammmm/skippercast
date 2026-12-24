@@ -41,12 +41,12 @@ export function quickWorker(sw, replace) {
   before('    event.source?.postMessage({region:id,saved:displayed,ready', '    clearTimeout(limit);clearTimeout(timer);\n');
   before('function expectedType(path,response) {', `// Read a download to its end and report each piece as it arrives.
 async function whole(response,heard){
-  const reader=response.body?.getReader(),parts=[];
+  const reader=response.body?.getReader(),parts=[],at=seconds();
   for(let piece;reader && !(piece=await reader.read()).done;){
     heard();
     parts.push(piece.value);
   }
-  return new Response(new Blob(parts),response);
+  return Object.assign(new Response(new Blob(parts),response),{at});
 }
 `);
 

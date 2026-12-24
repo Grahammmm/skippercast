@@ -50,14 +50,17 @@ const tab = day => { let held = null; return async (answer, at) => held = day.ke
 /** A phone with the real worker. `answer` null is offline. The reply and the saved copy have to agree. */
 function phone(stored) {
   const path = scope + 'data/' + area.region + '.json', events = {}, store = new Map(stored ? [[path, Response.json(stored)]] : []);
-  let clock = T, next;
-  const self = {location: {origin}, registration: {scope: origin + scope}, clients: {matchAll: async () => []}, navigator: {}, addEventListener: (kind, run) => { events[kind] = run; }};
+  let clock = T, next, turn = 0, body = 0;
+  // The save lock comes free at `turn`, and the last of the body arrives at `body`.
+  const lock = {request: async (name, a, b) => { clock = Math.max(clock, turn); return (b || a)(); }};
+  const slow = answer => new Response(new ReadableStream({pull(to) { clock = Math.max(clock, body); to.enqueue(new TextEncoder().encode(JSON.stringify(answer))); to.close(); }}, {highWaterMark: 0}), {headers: {'Content-Type': 'application/json'}});
+  const self = {location: {origin}, registration: {scope: origin + scope}, clients: {matchAll: async () => []}, navigator: {get locks() { return turn ? lock : undefined; }}, addEventListener: (kind, run) => { events[kind] = run; }};
   const caches = {open: async () => ({match: async key => store.get(key)?.clone(), put: async (key, reply) => { store.set(key, reply.clone()); }, delete: async key => store.delete(key)})};
   runInNewContext(sw, {self, caches, URL, Headers, Response, AbortSignal, AbortController, Blob, setTimeout, clearTimeout, Date: class extends Date { static now() { return clock * 1000; } },
-    fetch: async url => { if (url !== path || !next) throw Error('Offline'); return Response.json(next); }});
-  const visit = async (answer, at) => {
+    fetch: async url => { if (url !== path || !next) throw Error('Offline'); return body ? slow(next) : Response.json(next); }});
+  const visit = async (answer, at, free = 0) => {
     let reply; const waits = [];
-    clock = at; next = answer;
+    clock = at; next = answer; turn = free; body = 0;
     events.fetch({request: {url: origin + path, method: 'GET', mode: 'cors', cache: 'no-cache', headers: new Headers()}, respondWith: p => { reply = p; }, waitUntil: p => waits.push(p)});
     const response = await reply, given = await response.json(); await Promise.all(waits);
     assert.equal(response.headers.has('X-SC-Saved'), !answer);
@@ -65,7 +68,7 @@ function phone(stored) {
     return given;
   };
   visit.saved = () => store.get(path).clone().json();
-  visit.tell = async (page, at) => { let done; clock = at; next = null; const sent = [];
+  visit.tell = async (page, at, {answer = null, free = 0, read = 0} = {}) => { let done; clock = at; next = answer; turn = free; body = read; const sent = [];
     events.message({data: {region: area.region, saved: page.saved, zones: page.zones, shore: page.shore, attempt: 1}, source: {postMessage: m => sent.push(m)}, waitUntil: p => { done = p; }}); await done; return sent; };
   return visit;
 }
@@ -121,6 +124,30 @@ test('without a signal the phone still has the warning, and no time ahead, after
   const visit = phone(pack(row(T + 480), {saved: T - 600})), sent = await visit.tell(day.keepWarnings(pack(row(T - 60, [gale]), {saved: T - 600}), null, T), T);
   assert.deepEqual(names(await visit.saved()), [gale.name]);
   for (const {update} of sent) if (update) assert.deepEqual(names(update), [gale.name]);
+});
+
+test('a wait for the save lock, or for the end of a download, does not make a time valid', async () => {
+  const day = await load('day'), late = T + 120, good = pack(row(T - 60, [gale]));
+  for (const at of [T, T + 1, T + 2]) {
+    const valid = at > T, wrong = pack(row(T + 1)), why = String(at - T), expected = valid ? [true, []] : [false, [gale.name]];
+    // Second, behind another save. Then a real clear, which waits too.
+    const visit = phone(good), after = await visit(wrong, at, late);
+    assert.deepEqual(read(day, after, late), expected, why);
+    assert.deepEqual(read(day, await visit(pack(row(T + 60)), late, late + 5), late + 5), [true, []], why + ', a real clear');
+    // First. The warning that follows is a check of its own.
+    const first = phone(), alone = await first(wrong, at, late);
+    assert.deepEqual(read(day, alone, late), [valid, []], why);
+    assert.deepEqual(read(day, await first(good, late, late + 5), late + 5), [true, valid ? [] : [gale.name]], why);
+    // A page of an earlier release reports the time as it came.
+    const told = phone(good); await told.tell(wrong, at, {free: late});
+    assert.deepEqual(read(day, await told.saved(), late), expected, why + ', from a page');
+    // Saving a trip reads its forecast to the end first.
+    const saving = phone(); await saving.tell({saved: wrong.saved}, at, {answer: wrong, free: late, read: T + 60});
+    assert.deepEqual(read(day, await saving.saved(), late), [valid, []], why + ', a slow download');
+  }
+  // What another answer stored during the wait keeps its own later check.
+  const visit = phone(pack(row(T + 60))); await visit.tell(good, T, {free: late});
+  assert.deepEqual(read(day, await visit.saved(), late), [true, []]);
 });
 
 test('a warning in a row with a wrong time or a damaged part is kept until a later check', async () => {
@@ -185,20 +212,46 @@ test('the app judges a time when the answer arrives, however long the page then 
   const app = await printEntry(entryText, await readFile(join(root, file('app')), 'utf8')), day = await load('day'), wrong = pack(row(T + 1)), good = pack(row(T - 50, [gale]));
   let clock = T;
   const keepWarnings = (next, held, at = clock) => day.keepWarnings(next, held, at), nowSec = () => clock, place = port('morro-bay');
-  // Opening a port, while the guide is slow.
+  const Clock = class extends Date { static now() { return clock * 1000; } }, path = scope + 'data/' + area.region + '.json';
+  // The page's own reader. The last of the body can arrive later than the reply.
+  const reader = app.match(/const load = async[\s\S]*?\n\};/)[0].replaceAll('import(', 'modules(');
+  const reply = (body = 0) => ({ok: true, headers: new Headers(), json: async () => { clock = Math.max(clock, body); return structuredClone(wrong); }});
+  const loader = (fetch, planner = Promise.resolve(), held = new Map()) => Function('held', 'fetch', 'placesURL', 'guideURL', 'guestOnly', 'tripCatalog', 'modules', 'Date', reader + 'return load;')(
+    held, fetch, '', '', true, null, () => planner.then(() => ({...day, keepWarnings})), Clock);
+  // Opening a port. The planner is there two minutes later, or the app itself is late for a reply that reads.js asked for.
   const opening = app.match(/const forecast = load\([\s\S]*?recovery\(place, choice\.signal\)\);/)[0];
   const open = Function('load', 'regionURL', 'place', 'signal', 'planner', 'keepWarnings', 'recovery', 'choice', 'nowSec', 'let cached;' + opening + 'return forecast;');
-  const arrived = await open(async () => wrong, id => id, place, null, Promise.resolve(), keepWarnings, () => null, {}, nowSec);
+  const early = await readFile(join(root, file('reads')), 'utf8');
+  for (const ahead of [false, true]) for (const at of [T, T + 1, T + 2]) {
+    const planner = Promise.withResolvers(), page = {AbortSignal, Date: Clock, document: {querySelector: () => ({getAttribute: () => path})}}, why = [ahead ? 'early read' : 'own read', at - T].join();
+    let asked = 0;
+    const fetch = async () => { asked++; return reply(); };
+    clock = at;
+    if (ahead) { runInNewContext(early, {...page, fetch, get globalThis() { return page; }}); await new Promise(setImmediate); clock = T + 60; }
+    const waiting = open(loader(fetch, planner.promise, page.firstReads), () => path, place, null, planner.promise, keepWarnings, () => assert.fail('no backup'), {}, nowSec);
+    await new Promise(setImmediate);
+    assert.equal(asked, 1, why + ', the request does not wait');
+    clock = T + 120; planner.resolve();
+    const answer = await waiting, valid = at > T;
+    assert.deepEqual([names(answer), answer.zones[0].checked, answer.saved, answer.points], [[], valid ? T + 1 : null, wrong.saved, wrong.points], why);
+    for (const [next, held] of [[answer, good], [good, answer]]) {
+      const both = keepWarnings(next, held);
+      assert.deepEqual(read(day, both, clock), valid ? [true, []] : [next === good, [gale.name]], why);
+      assert.deepEqual(read(day, keepWarnings(pack(row(T + 60)), both), clock), [true, []], why + ', a real clear');
+    }
+  }
+  clock = T;
   // The recheck of an open trip.
   const recheck = app.match(/let last;\s*let pack = await freshForecast\([\s\S]*?active\);/)[0];
   const again = await Function('load', 'regionURL', 'place', 'keepWarnings', 'freshForecast', 'active', 'nowSec', 'return (async()=>{' + recheck + 'return [pack,last];})()')(
-    async () => wrong, id => id, place, keepWarnings, (id, prior, ask) => ask(() => {}), () => true, nowSec);
+    loader(async () => reply(T + 60)), () => path, place, keepWarnings, (id, prior, ask) => ask(() => {}), () => true, nowSec);
+  clock = T;
   // A coast plan, which several styles can share for a minute.
   const coast = (await readFile(join(root, file('coast')), 'utf8')).match(/const ask=fresh=>\{[\s\S]*?\n {2}\};/)[0];
-  const ask = Function('navigator', 'load', 'spot', 'keepWarnings', 'nowSec', 'back', coast + 'return ask;')({onLine: true}, async () => wrong, {region: area.region}, keepWarnings, nowSec, 0);
+  const ask = Function('navigator', 'load', 'spot', 'keepWarnings', 'nowSec', 'back', coast + 'return ask;')({onLine: true}, loader(async () => reply(T + 60)), {region: area.region}, keepWarnings, nowSec, 0);
   const shared = (await ask().request).pack;
   clock = T + 120;
-  for (const answer of [arrived, ...again, shared]) {
+  for (const answer of [...again, shared]) {
     honest(answer, T);
     assert.deepEqual(read(day, keepWarnings(answer, null), clock), [false, []]);
     for (const [next, held] of [[answer, good], [good, answer]]) assert.deepEqual(names(keepWarnings(next, held)), [gale.name]);

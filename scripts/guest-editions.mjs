@@ -283,23 +283,25 @@ function rewrite(data,response){
 }
 async function keepPageWarnings(cache,path,page){
   if(!Array.isArray(page.zones))return;
+  const told=keepWarnings({id:path.slice(6,-5),zones:page.zones,shore:page.shore},null,seconds()); // Judged before the wait.
   await locked(path,async()=>{
     const last=await cache.match(scoped(path));
     if(!await forecastTime(path,last))return;
-    const held=await last.clone().json(),kept={...held,...keepWarnings({id:held.id,saved:held.saved,zones:page.zones,shore:page.shore},held,seconds()),saved:held.saved};
+    const held=await last.clone().json(),kept={...held,...keepWarnings({...told,saved:held.saved},held,seconds()),saved:held.saved};
     if(bulletins(kept)!==bulletins(held))await cache.put(scoped(path),rewrite(kept,last));
   });
 }
 function locked(path,run){
   return worker.navigator.locks ? worker.navigator.locks.request('forecast:'+scoped(path),run) : queued(path,run);
 }
-async function acceptForecast(cache,path,response) {`);
+async function acceptForecast(cache,path,response) {
+  const at=response.at||seconds(); // Its arrival. The lock can take longer.`);
   text = replace(text, `    if(!incoming || incoming<saved)
       return fallback(saved && last,new Response('No matching forecast',{status:503}));
 `, `    if(!incoming)return fallback(saved && last,new Response('No matching forecast',{status:503}));
     { // The first copy too: a check from the future must not count once that time has come.
       const next=await response.clone().json(),held=saved?await last.clone().json():null,older=incoming<saved;
-      const kept=keepWarnings(next,held,seconds());
+      const kept=keepWarnings(keepWarnings(next,null,at),held,seconds());
       if(bulletins(kept)!==bulletins(older?held:next)){
         const merged=rewrite(kept,older?last:response);
         try { await cache.put(scoped(path),merged.clone()); } catch { /* This answer still carries the warning. */ }
