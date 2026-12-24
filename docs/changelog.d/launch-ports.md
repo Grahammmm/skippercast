@@ -1,0 +1,1 @@
+- The public-pages switch now opens the six launch fishing-port guides without opening places, the weekly report, or the advisor’s species guides. A launch port can appear in search while its map region is still in preview, but only when it has a fresh forecast. A map region that turns active does not publish its other ports.

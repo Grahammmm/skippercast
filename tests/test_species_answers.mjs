@@ -150,7 +150,13 @@ test('the planner button opens the map with the fish; regions are the ones whose
 
 test('other slugs keep the 404, and with the advisor species pages on /species/* is theirs', async () => {
   assert.equal((await get('/species/vermilion')).status, 404);
-  const on = await get('/species/california-halibut', {PUBLIC_PAGES_ENABLED: 'true'});
+  // The port switch must not take these pages down: the advisor's own species pages stay closed under it.
+  for (const path of ANSWER_PATHS) {
+    const page = await get(path, {PUBLIC_PAGES_ENABLED: 'true'});
+    assert.equal(page.status, 200, path); assert.match(await page.text(), /<section class="species-answer"/, path);
+  }
+  assert.equal((await get('/species/vermilion', {PUBLIC_PAGES_ENABLED: 'true'})).status, 404);
+  const on = await get('/species/california-halibut', {TEXT_ADVISOR_ENABLED: 'true'});
   assert.doesNotMatch(await on.text(), /When and where to fish/, `the advisor's page answers (${on.status})`);
 });
 
