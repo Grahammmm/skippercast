@@ -45,12 +45,11 @@ export const portExists = (id: string): boolean => PORT_IDS.has(id) && Boolean(r
 /** Ports of active regions. */
 export const activePortIds = (): string[] => ports.ports.filter(p => regionConfig(p.region)?.status === 'active').map(p => p.id);
 
-// The launch exception is per port, never a promotion of its region or other pages.
-const LAUNCH_PORTS = new Set(['monterey', 'santa-cruz', 'pillar-point', 'bodega-bay']);
-export function launchablePort(id: string): boolean {
-  const region = regionConfig(portRegion(id));
-  return region?.status === 'active' || (region?.status === 'preview' && LAUNCH_PORTS.has(id));
-}
+// The ports whose pages passed the page check and the fact check (AGE-8471). A map region that turns active releases its
+// map, not its port pages: a port joins this list only when its own page has passed.
+const LAUNCH_PORTS = new Set(['morro-bay', 'port-san-luis', 'monterey', 'santa-cruz', 'pillar-point', 'bodega-bay']);
+export const launchablePort = (id: string): boolean =>
+  LAUNCH_PORTS.has(id) && ['active', 'preview'].includes(regionConfig(portRegion(id))?.status ?? '');
 
 const hasFreshForecast = (weather: Awaited<ReturnType<typeof portWeather>>): boolean =>
   weather.modelState === 'fresh' && weather.blocks.some(block => block.day);
@@ -278,7 +277,7 @@ ${region.status === 'preview' ? html`<p class="adv-note">${language === 'es'
 </header>
 <section class="adv-card adv-today adv-verdict-${verdict}" aria-labelledby="today-title">
 <h2 id="today-title">${copy.todayHeading}</h2>
-<p><strong class="adv-port-verdict">${missing ? copy.noForecast : copy.portVerdict[verdict]}</strong> ${reason}</p>
+<p data-port-outlook><strong class="adv-port-verdict">${missing ? copy.noForecast : copy.portVerdict[verdict]}</strong> ${reason}</p>
 ${switchedOn ? html`<p class="adv-note" data-port-answer-source><a href="${forecastUrl}">NOAA / NWS</a> · <time datetime="${date}">${date}</time></p>
 <p><a class="adv-button" href="${mapUrl}" data-port-map>${copy.openPortMap(name)}</a></p>` : ''}
 <p hidden data-port-expired="${replaceToday ? 'replace' : 'keep'}" role="status"><strong class="${replaceToday ? 'adv-port-verdict' : ''}">${replaceToday ? tripCopy.expired : tripCopy.expiredTimes}</strong> <a href="/ports/${id}?lang=${language}">${tripCopy.recheck}</a><br>${scores.month}</p>

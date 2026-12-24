@@ -321,6 +321,22 @@ test('unlisted preview ports stay noindex and a forecast outage removes the same
   } finally { pagesDeps.feeds = readFeed; both.sql.close(); pub.sql.close(); off.sql.close(); }
 });
 
+// A map-region release makes the region active. Its ports have not passed the page and fact checks, so nothing here may open them.
+test('a map region that turns active does not publish a port that is not on the launch list', {skip: sqliteUnavailable || false}, async () => {
+  const region = globalThis.REGIONS['fort-bragg-point-arena'], before = region.status, port = '/ports/noyo-harbor';
+  assert.equal(before, 'preview');
+  region.status = 'active';
+  const pub = site('public pages'), both = site('public pages and texting');
+  try {
+    assert.equal((await pub.get(port)).status, 404);
+    for (const path of ['/ports', '/ports/bodega-bay', '/widget/noyo-harbor']) assert.doesNotMatch((await pub.get(path)).text, /\/ports\/noyo-harbor/, path);
+    for (const web of [pub, both]) assert.deepEqual((await list(web, '/sitemap-advisor.xml')).filter(url => url.includes('/ports/')), launch.map(id => `${ORIGIN}/ports/${id}`));
+    assert.equal((await pub.get('/widget/noyo-harbor')).status, 200, 'the widget still answers, without the link');
+    assert.match((await pub.get('/widget/monterey')).text, /\/ports\/monterey/, 'control: a launch port is linked');
+    assert.ok(hidden(await both.get(port)), 'the advisor still serves it, but not to search engines');
+  } finally { region.status = before; pub.sql.close(); both.sql.close(); }
+});
+
 test('the stylesheet check finds a page that would ship unstyled', {skip: sqliteUnavailable || false}, async () => {
   const web = site('public pages and texting'), assets = globalThis.ADVISOR_ASSETS, missing = '/assets/missing.0123456789.css';
   const check = (page, path) => CHECKS.styles({web, page, path});
