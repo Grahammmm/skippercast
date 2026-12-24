@@ -202,7 +202,7 @@ test('7. each payment has its own 30 days for the full price, and a refunded yea
   await t.test('the service ends in the first year: both payments are worked out, each from its own days', async t => {
     // By hand. Said on April 3, 2028 at once: the first year has 366 days (February 29, 2028 is in it), April 6, 2027 to April 5, 2028. April 3 isn't used, so April 3, 4 and 5 are left: 8850 × 3 ÷ 366 = 72.5…, up to 73.
     // The second year, April 6, 2028 to April 5, 2029, hasn't begun: all 365 of 365 are left, 8850.
-    const s = await world(t); await through(s, CHARGE); s.set(at('2028-04-03', 12, 0, SUMMER)); await stopService(s.env, {lastDay: null, caseName: 'alerts missed', reason: 'made up', by: 'admin'}, s.now); assert.deepEqual(s.back().sort((a, b) => a - b), [73, PRICE]); assert.equal(await last(s), undefined);
+    const s = await world(t); await through(s, CHARGE); s.set(at('2028-04-03', 12, 0, SUMMER)); await stopService(s.env, {lastDay: null, caseName: 'alerts missed', reason: 'made up', by: 'admin'}, s.now); await s.tick(s.now + 15 * 60000); assert.deepEqual(s.back().sort((a, b) => a - b), [73, PRICE]); assert.equal(await last(s), undefined);
   });
   await t.test('in the second one: only that payment', async t => {
     // The last day is June 30, 2028. Used from April 6: 25 + 31 + 30 = 86 days of 365, 279 left: 8850 × 279 ÷ 365 = 6764.7…, up to 6765.

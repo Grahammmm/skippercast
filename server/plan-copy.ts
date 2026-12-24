@@ -73,6 +73,7 @@ const en={
     dead:'This link no longer works',deadText:'Ask for a new one, or sign in and cancel on the page of your plan.',wrong:'That is not an email address we can write to.',
     subject:'Your SkipperCast plan renews soon',stop:'Cancel the renewal here. The link opens a page with a button:',linkSubject:'Cancel your SkipperCast renewal',linkText:'You asked for a link to cancel the renewal of your plan. It opens a page with a button, and it works for one day. If you did not ask for it, do nothing: your plan stays as it is.',
     reminder:(price:string,day:string,last:string,until:string)=>`Your plan renews. On ${EN(day)}, or in the days right after if something holds it up, we charge ${price} to your card for another year, through ${EN(until)}. If you don't want that, cancel before ${EN(day)}. You then stay covered through ${EN(last)}, and nothing is charged.`,
+    moved:(day:string)=>`Your plan lasts longer than we wrote before, because we missed a message to you. So the charge comes later too: ${EN(day)} replaces the day we named before.`,
     triedAgain:(day:string)=>`Your card was declined for your next year. We try once more on ${EN(day)} or soon after, as long as you're covered.`,
     declined:(price:string,again:string,last:string)=>`Your card was declined for the ${price} of your next year. We try once more on ${EN(again)} or soon after, as long as you're covered, and then not again. You're covered through ${EN(last)}. After that day you can buy a plan again.`,
     over:{
@@ -140,6 +141,7 @@ const es:PlanCopy={
     dead:'Este enlace ya no funciona',deadText:'Pide uno nuevo, o inicia sesión y cancela en la página de tu plan.',wrong:'No podemos escribir a esa dirección de correo.',
     subject:'Tu plan de SkipperCast se renueva pronto',stop:'Cancela la renovación aquí. El enlace abre una página con un botón:',linkSubject:'Cancela la renovación de SkipperCast',linkText:'Pediste un enlace para cancelar la renovación de tu plan. Abre una página con un botón y funciona durante un día. Si no lo pediste, no hagas nada: tu plan sigue como está.',
     reminder:(price,day,last,until)=>`Tu plan se renueva. El ${ES(day)}, o en los días siguientes si algo lo retrasa, cobramos ${price} a tu tarjeta por otro año, hasta el ${ES(until)}, incluido. Si no lo quieres, cancela antes del ${ES(day)}. Entonces sigues cubierto hasta el ${ES(last)}, incluido, y no se cobra nada.`,
+    moved:day=>`Tu plan dura más de lo que te escribimos antes, porque no te enviamos un mensaje que debíamos enviarte. Por eso el cobro también es más tarde: el ${ES(day)} reemplaza el día que te dijimos antes.`,
     triedAgain:day=>`Tu tarjeta rechazó el pago de tu próximo año. Lo intentamos una vez más el ${ES(day)} o poco después, mientras estés cubierto.`,
     declined:(price,again,last)=>`Tu tarjeta rechazó los ${price} de tu próximo año. Lo intentamos una vez más el ${ES(again)} o poco después, mientras estés cubierto, y después ya no. Estás cubierto hasta el ${ES(last)}, incluido. Después de ese día puedes volver a comprar un plan.`,
     over:{

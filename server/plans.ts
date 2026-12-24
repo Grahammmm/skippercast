@@ -76,9 +76,9 @@ export async function planConsent(env:Env,now:number):Promise<{path:string;seats
 }
 /** Places held too long, or of a plan that is over by now, are free: nobody is told that it is full because the timer hasn't been yet. */
 async function hasPlace(env:Env,{seats}:Sale,now:number):Promise<boolean>{
-  const billing=billingOf(env)!,free=async()=>{const {held,taken}=await placesUsed(billing);return held+taken<seats;};
+  const run=counting(env),billing=billingOf(run.env)!,free=async()=>{const {held,taken}=await placesUsed(billing);return held+taken<seats;};
   if(await free())return true;
-  await everyMinute(billing,now);await freePlaces(env,billing,null,now);
+  await everyMinute(billing,now);await freePlaces(run.env,billing,null,now,run.room);
   return free();
 }
 
@@ -229,11 +229,7 @@ export async function stopService(env:Env,{lastDay,caseName,reason,by}:{lastDay:
   if(lastDay!==null&&(!/^\d{4}-\d{2}-\d{2}$/.test(lastDay)||!Number.isFinite(Date.parse(lastDay+'T12:00:00Z'))||nextDay(lastDay,0)!==lastDay||lastDay<nextDay(dayOf(now),NOTICE_DAYS)))return {error:`the last day has to be ${NOTICE_DAYS} days ahead or more`};
   const endsAt=lastDay===null?now:dayEnd(lastDay),noted=await noteStop(env,'service:'+endsAt,now);
   await db(env).prepare('INSERT INTO plan_stop(id,at,ends_at,reason,case_name,by_admin,noted_at) VALUES(?,?,?,?,?,?,?)').bind(crypto.randomUUID(),now,endsAt,reason.trim().slice(0,500),caseName,by,noted?now:null).run();
-  // Pages that are open now are closed. One that is paid all the same is refused, and refunded in full.
-  const billing=billingOf(env),open=(await db(env).prepare("SELECT order_id FROM billing_item WHERE kind='pay' AND state IN ('asking','open') LIMIT 50").all<{order_id:string}>()).results;
-  if(billing)for(const {order_id} of open)await expirePage(billing,order_id,now).catch(()=>logged('plan_page_not_closed'));
-  // A few pieces of work at once; a run has 50 database calls, and the timer does the rest.
-  let pieces=16;await settlePlans(env,now,null,()=>pieces-->0);
+  const run=counting(env);await settlePlans(run.env,now,null,run.room);
   return {endsAt};
 }
 
@@ -288,13 +284,19 @@ const OF='(?1 IS NULL OR o.account=?1)';
 /** This Worker run has database calls left for one more piece of work. */
 export type Room=()=>boolean;
 const ALWAYS:Room=()=>true;
+/** For a request that does work for more than one member: the same database, counting its calls as D1 does (a batch is one), and room while fewer than `most` are used. The timer does the rest. */
+function counting(env:Env,most=24):{env:Env;room:Room}{
+  const DB=env.DB!;let used=0;
+  return {env:{...env,DB:{prepare:(query:string)=>{used++;return DB.prepare(query);},batch:(list:D1PreparedStatement[])=>{used-=list.length-1;return DB.batch(list);}} as D1Database},room:()=>used<most};
+}
 /** Everything that is owed after a change, for one account or for all. Each part may fail alone; the timer comes again. True: there was no room for all of it. */
 export async function settlePlans(env:Env,now:number,account:string|null=null,left:Room=ALWAYS):Promise<boolean>{
   const billing=billingOf(env),d=db(env);let more=false;
   const room:Room=()=>{const yes=left();more||=!yes;return yes;},part=async(what:string,run:()=>Promise<unknown>)=>{if(room())try{await run();}catch{logged('plan_'+what+'_failed');}};
   await part('by_hand',()=>d.prepare(`UPDATE plan_order AS o SET ended_at=?2,ended_why='refund by hand' WHERE ${OF} AND o.paid_at IS NOT NULL AND o.refused IS NULL AND o.ended_at IS NULL AND ${REFUNDED('o')}`).bind(account,now).run());
   await part('days',async()=>{for(let round=1;await giveDays(env,account,now)&&round<100&&room();round++);});
-  await part('service_end',()=>endService(env,now));
+  await part('service_end',()=>endService(env,now,account));
+  if(billing&&account===null)await part('pages',()=>closeOpen(env,billing,now,room));
   await part('found',()=>findYears(env,account,now,room));
   if(account===null)await part('notes',()=>noteStops(env,now,room));
   await part('renewal',()=>renewPlans(env,billing&&{...billing,happened:news=>happened(env,news,false)},account,now,room));
@@ -322,11 +324,16 @@ async function giveDays(env:Env,account:string|null,now:number):Promise<boolean>
 }
 /** Days that he bought are left after this one. The ones we gave him are no part of the price. */
 const boughtAfter=(o:Order,day:string)=>lastDayOf(o,o.paid_at!)>day;
+/** We have said that the service ends: Stripe's pages that are still open are closed. One that is paid all the same is refused, and refunded in full. */
+async function closeOpen(env:Env,billing:Billing,now:number,room:Room):Promise<void>{
+  const {results}=await db(env).prepare("SELECT order_id FROM billing_item WHERE kind='pay' AND state IN ('asking','open') AND EXISTS (SELECT 1 FROM plan_stop) LIMIT 50").all<{order_id:string}>();
+  for(const {order_id} of results){if(!room())return;await expirePage(billing,order_id,now).catch(()=>logged('plan_page_not_closed'));}
+}
 /** The end of the service has come: what each plan that still covered gets back. A chargeback that is open waits for the bank; if we win it, he gets his days then. */
-async function endService(env:Env,now:number):Promise<void>{
+async function endService(env:Env,now:number,account:string|null):Promise<void>{
   const at=(await db(env).prepare('SELECT MIN(ends_at) AS at FROM plan_stop').first<{at:number|null}>())!.at;
   if(at===null||at>now)return;
-  const {results}=await db(env).prepare(`SELECT o.* FROM plan_order o WHERE o.paid_at IS NOT NULL AND o.refused IS NULL AND o.ended_at IS NULL AND o.covers_until>? AND NOT ${DISPUTED('o')} LIMIT 200`).bind(at).all<Order>();
+  const {results}=await db(env).prepare(`SELECT o.* FROM plan_order o WHERE ${OF} AND o.paid_at IS NOT NULL AND o.refused IS NULL AND o.ended_at IS NULL AND o.covers_until>?2 AND NOT ${DISPUTED('o')} LIMIT 200`).bind(account,at).all<Order>();
   if(results.length)await db(env).batch(results.map(o=>db(env).prepare("UPDATE plan_order SET ended_at=?,ended_why='service ended',refund_cents=? WHERE id=? AND ended_at IS NULL")
     .bind(at,unusedCents({price:o.price,paidAt:o.paid_at!,startsAt:o.starts_at,last:lastDayOf(o,o.paid_at!),endsAt:at}),o.id)));
 }
@@ -339,7 +346,7 @@ async function payBack(env:Env,billing:Billing,account:string|null,now:number,ro
   for(const {id,refund_cents,whole,row,rest} of results)if(rest>0){if(!room())return;await refund(billing,whole?{refund:'all-'+id,row}:{refund:'part-'+id,row,amount:Math.min(rest,refund_cents!)},now);}
 }
 /** The place of a plan goes with the order it began with, through all its years, and is free once none of them covers or can cover any more. */
-async function freePlaces(env:Env,billing:Billing,account:string|null,now:number,room:Room=ALWAYS):Promise<void>{
+async function freePlaces(env:Env,billing:Billing,account:string|null,now:number,room:Room):Promise<void>{
   const {results}=await db(env).prepare(`SELECT i.id FROM billing_item i JOIN plan_order o ON o.id=i.order_id WHERE ${OF} AND i.kind='pay' AND i.state='paid' AND i.given_back=0 AND o.paid_at IS NOT NULL AND ${FINAL('o')}
     AND NOT EXISTS (SELECT 1 FROM plan_order n WHERE n.first_order=o.id AND n.refused IS NULL AND CASE WHEN n.paid_at IS NULL THEN n.ended_at IS NULL AND n.open_until>? ELSE ${FINAL('n')} IS NOT 1 END) LIMIT 100`).bind(account,now,now,now,now,now,now,now).all<{id:string}>();
   for(const {id} of results){if(!room())return;await giveBackPlace(billing,id);}

@@ -64,7 +64,7 @@ const UNDER_WAY=(but='NULL',now='?')=>`(SELECT COUNT(*) FROM (SELECT i.id FROM b
 
 interface Next extends Order {state:string|null;attempt:number|null;tried_at:number|null;halted:number;old_until:number}
 interface Year extends Order {root:string}
-interface Said {key:string;told_at:number|null;tried_at:number|null;mail:string|null}
+interface Said {key:string;words:string;told_at:number|null;tried_at:number|null;mail:string|null}
 type Work=(()=>Promise<unknown>)|null;
 /** What one run hands on: `left`, so many charges may still be opened, beside those that UNDER_WAY has counted; `looks`, it is the timer's, which looks for open ones. */
 interface Run {env:Env;billing:Billing|null;said:Map<string,Said>;slots:{left:number};looks:boolean;now:number}
@@ -92,7 +92,7 @@ export async function renewPlans(env:Env,billing:Billing|null,account:string|nul
     d.prepare(`SELECT ${UNDER_WAY()} AS n`).bind(now)]);
   // What was written to them so far, in one call. Most of them only wait, for a month: one that has nothing to do now takes no call, or the later ones would never have their turn.
   const waiting=years!.results as Year[],asked=open!.results as Next[],said=new Map<string,Said>();
-  if(waiting.length+asked.length)for(const m of (await d.prepare('SELECT key,told_at,tried_at,mail FROM plan_message WHERE key IN (SELECT value FROM json_each(?))').bind(JSON.stringify([...waiting.flatMap(o=>[keyOf(o),...keysOf(o.id,o.covers_until!)]),...asked.flatMap(n=>[declinedKey(n),keyOf({id:n.prior,covers_until:n.old_until}),...keysOf(n.id,n.old_until)])])).all<Said>()).results)said.set(m.key,m);
+  if(waiting.length+asked.length)for(const m of (await d.prepare('SELECT key,words,told_at,tried_at,mail FROM plan_message WHERE key IN (SELECT value FROM json_each(?))').bind(JSON.stringify([...waiting.flatMap(o=>[keyOf(o),...keysOf(o.id,o.covers_until!)]),...asked.flatMap(n=>[declinedKey(n),keyOf({id:n.prior,covers_until:n.old_until}),...keysOf(n.id,n.old_until)])])).all<Said>()).results)said.set(m.key,m);
   const run:Run={env,billing,said,slots:{left:ASKED-(busy!.results[0] as {n:number}).n},looks:account===null,now};
   // Whose cover ends first goes first.
   for(const {work} of [...asked.map(n=>({until:n.old_until,work:goOn(run,n)})),...waiting.map(o=>({until:o.covers_until!,work:due(run,o)}))].sort((a,b)=>a.until-b.until))if(work){if(!room())return;await work();}
@@ -115,8 +115,8 @@ function due(run:Run,o:Year):Work{
   const {env,said,now}=run,until=o.covers_until!,last=dayOf(until-1),key=keyOf(o),limit=morning(chargeDay(last))-REMINDED,waits=waitsFor(env,o,until);
   const none=(why:Why):Work=>()=>over(env,o.root,why,now,'EXISTS (SELECT 1 FROM plan_order y WHERE y.id=? AND y.covers_until=?)',o.id,until).run(),first=before(run,o,none);
   if(first!=='now')return first;
-  // On the last day it is too late for a first charge: declined, it would have no second try.
-  if(now>=morning(last))return none('not charged');
+  // On the last day, from midnight on, it is too late for a first charge: declined, it would have no second try.
+  if(dayOf(now)>=last)return none('not charged');
   if(waits==='price')return none('price');
   if(waits)return said.has(waits.key)?null:()=>forGraham(env,waits.key,waits.words,now).run();
   return run.billing&&(()=>ask(run,o,key,limit,last));
@@ -135,7 +135,8 @@ async function ask(run:Run,o:Year,key:string,limit:number,last:string):Promise<v
 const yearAfter=async(prior:string):Promise<string>=>(await hash(prior+':next')).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12}).*$/,'$1-$2-$3-$4-$5');
 /**
  * The one place that has the module charge or send. Every stop is asked for again in the statement right before the call: this run may have been held up since it read the rows. From
- * there on it is the module's. `until`: the year before still ends then; if it ends later now, the charge has moved, and has a reminder of its own to wait for: a request that it has stored goes out even if he cancels in that moment, and that money goes back whole (acceptYear).
+ * there on it is the module's: a request that it has stored goes out even if he cancels in that moment, and that money goes back whole (acceptYear). `until`: the year before still
+ * ends then. If it ends later now, the charge has moved, and waits for a reminder of its own.
  */
 const stillOn=async({env,now}:Run,{id}:Pick<Order,'id'>,open:number|null,until:number|null,lookedBefore=now):Promise<boolean>=>plugs.noteStop!==null&&(await db(env).prepare(`UPDATE plan_order AS n SET open_until=COALESCE(?1,n.open_until),asked_at=IIF(?1 IS NULL,n.asked_at,?2),looked_at=?2 WHERE n.id=?3 AND (n.looked_at IS NULL OR n.looked_at<=?4) AND n.paid_at IS NULL AND n.ended_at IS NULL AND NOT ${RESTORING}
   AND EXISTS (SELECT 1 FROM users u WHERE u.id=n.account) AND EXISTS (SELECT 1 FROM plan_order o JOIN plan_order r ON r.id=n.first_order WHERE o.id=n.prior AND (?5 IS NULL OR o.covers_until=?5) AND o.paid_at IS NOT NULL AND o.refused IS NULL AND r.renews=1 AND NOT ${HALTED('r')}) AND ${UNDER_WAY('n.id','?2')}<${ASKED}`)
@@ -151,9 +152,12 @@ async function take(run:Run,n:Pick<Order,'id'|'first_order'|'price'|'language'>,
   if(got.state==='failed'||got.state==='unsent')await db(env).prepare('UPDATE plan_order SET open_until=MIN(open_until,?) WHERE id=? AND paid_at IS NULL').bind(now,n.id).run();
   else if(got.state!=='paid'&&!counted)slots.left--;
 }
-/** Nothing was taken for this year, and nothing will be. The payment that comes all the same finds the row ended. */
-async function endYear(env:Env,n:Pick<Order,'id'|'first_order'>,why:Why,now:number):Promise<void>{
-  await db(env).batch([db(env).prepare('UPDATE plan_order SET ended_at=?,ended_why=?,open_until=MIN(open_until,?) WHERE id=? AND paid_at IS NULL AND ended_at IS NULL AND NOT EXISTS (SELECT 1 FROM billing_item i WHERE i.id=plan_order.id AND i.state=\'paid\')').bind(now,why,now,n.id),
+/**
+ * Nothing was taken for this year, and nothing will be. The payment that comes all the same finds the row ended. `read`: what this was decided from. If the last day has moved since, or
+ * another run has gone to the module, nothing is ended, and the next run decides again.
+ */
+async function endYear(env:Env,n:Pick<Order,'id'|'first_order'>,why:Why,now:number,read:Next|null=null):Promise<void>{
+  await db(env).batch([db(env).prepare('UPDATE plan_order SET ended_at=?1,ended_why=?2,open_until=MIN(open_until,?1) WHERE id=?3 AND paid_at IS NULL AND ended_at IS NULL AND NOT EXISTS (SELECT 1 FROM billing_item i WHERE i.id=plan_order.id AND i.state=\'paid\') AND (?4 IS NULL OR asked_at IS ?5 AND EXISTS (SELECT 1 FROM plan_order p WHERE p.id=plan_order.prior AND p.covers_until=?4))').bind(now,why,n.id,read?.old_until??null,read?.asked_at??null),
     over(env,n.first_order!,why,now,'EXISTS (SELECT 1 FROM plan_order y WHERE y.id=? AND y.paid_at IS NULL AND y.ended_at IS NOT NULL)',n.id)]);
 }
 /**
@@ -184,7 +188,7 @@ export async function findYears(env:Env,account:string|null,now:number,room:Room
 
 /** A year that was asked for and isn't paid: what its charge came to, as the module has it. */
 function goOn(run:Run,n:Next):Work{
-  const {env,billing,said,now}=run,d=db(env),late=now>=n.old_until,last=dayOf(n.old_until-1),end=(why:Why)=>endYear(env,n,why,now);
+  const {env,billing,said,now}=run,d=db(env),late=now>=n.old_until,last=dayOf(n.old_until-1),end=(why:Why)=>endYear(env,n,why,now,n);
   if(n.state==='paid')return ()=>acceptYear(env,n,now);
   if(n.state==='asking'||n.state==='unknown'||n.state==='pending'){
     if(now>=Math.max(n.open_until!,n.old_until))return ()=>end('no answer');
@@ -195,12 +199,14 @@ function goOn(run:Run,n:Next):Work{
   if(n.asked_at!==null&&now-n.asked_at<RUN_ENDS&&(n.state===null||n.tried_at!<n.asked_at))return null;
   const again=n.state==='failed'?tryAgain(n.tried_at!,last,now):null;
   // On the last day it is too late for a first charge: declined, it would have no second try.
-  const finished=n.halted||late||n.state==='failed'&&n.attempt!>1||n.state!=='failed'&&(n.attempt??1)===1&&now>=morning(last);
+  const finished=n.halted||late||n.state==='failed'&&n.attempt!>1||n.state!=='failed'&&(n.attempt??1)===1&&dayOf(now)>=last;
   // If a message we missed has moved the last day since, the charge has moved with it: it waits for its new day, and for a reminder that names it.
   const ready=finished?'now':before(run,{...n,id:n.prior!,covers_until:n.old_until,root:n.first_order!},why=>()=>end(why));
   // Known by now: nothing was taken. So the old year ends on its own day, and its place among those under way is free.
-  const known=n.open_until!>now&&(n.state===null?ready!=='now'&&d.prepare('UPDATE plan_order SET open_until=?1 WHERE id=?2 AND paid_at IS NULL AND asked_at IS ?3 AND NOT EXISTS (SELECT 1 FROM billing_item i WHERE i.id=plan_order.id)').bind(now,n.id,n.asked_at):d.prepare('UPDATE plan_order SET open_until=? WHERE id=? AND paid_at IS NULL AND EXISTS (SELECT 1 FROM billing_item i WHERE i.id=plan_order.id AND i.state=? AND i.attempt=?)').bind(now,n.id,n.state,n.attempt));
-  const tell=again!==null&&!finished&&!said.has(declinedKey(n))&&message(env,declinedKey(n),n.account,MESSAGES[n.language].renewal.declined(dollars(n.price),again,last),now);
+  const known=n.open_until!>now&&(n.state===null?ready!=='now'&&d.prepare('UPDATE plan_order SET open_until=?1 WHERE id=?2 AND paid_at IS NULL AND asked_at IS ?3 AND NOT EXISTS (SELECT 1 FROM billing_item i WHERE i.id=plan_order.id)').bind(now,n.id,n.asked_at):d.prepare('UPDATE plan_order SET open_until=? WHERE id=? AND paid_at IS NULL AND EXISTS (SELECT 1 FROM billing_item i WHERE i.id=plan_order.id AND i.state=? AND i.attempt=?) AND asked_at IS ?').bind(now,n.id,n.state,n.attempt,n.asked_at));
+  // It names the day of the second try. While it hasn't gone out, a day that has moved is put right in it; after that the reminder says that its day replaces the earlier one.
+  const news=again===null||finished?'':MESSAGES[n.language].renewal.declined(dollars(n.price),again,last),sent=said.get(declinedKey(n));
+  const tell=news!==''&&(!sent?message(env,declinedKey(n),n.account,news,now):sent.told_at===null&&sent.mail===null&&sent.words!==news&&d.prepare('UPDATE plan_message SET words=? WHERE key=? AND told_at IS NULL AND mail IS NULL').bind(news,declinedKey(n)));
   const wait=!billing||again!==null&&now<morning(again)||n.state==='unsent'&&now<n.tried_at!+HOUR,waits=waitsFor(env,n,n.old_until),first=[known,tell].filter(q=>q!==false);
   if(ready!=='now')return first.length||ready?async()=>{if(first.length)await d.batch(first);await ready?.();}:null;
   if(!finished&&!wait&&waits&&waits!=='price'&&!said.has(waits.key))first.push(forGraham(env,waits.key,waits.words,now));
@@ -232,7 +238,9 @@ export async function acceptYear(env:Env,n:Order,now:number):Promise<void>{
 /** The reminder, until his mail service took it. An answer that stays open is no acceptance, and no second letter goes out. */
 async function remind(env:Env,o:Year,key:string,day:string,last:string,now:number):Promise<void>{
   const d=db(env),until=lastDayOf({...o,starts_at:o.covers_until},0),copy=MESSAGES[o.language].renewal;
-  await message(env,key,o.account,copy.reminder(dollars(o.price),day,last,until),now).run();
+  // He may have a letter with an earlier day already: a message we missed has moved it since.
+  await d.prepare("INSERT OR IGNORE INTO plan_message(key,account,words,at) SELECT ?1,?2,?3||CASE WHEN EXISTS (SELECT 1 FROM plan_message m WHERE m.key LIKE ?4 AND m.key<>?1 AND m.told_at IS NOT NULL) THEN ?5 ELSE '' END,?6 WHERE EXISTS (SELECT 1 FROM users WHERE id=?2)")
+    .bind(key,o.account,copy.reminder(dollars(o.price),day,last,until),o.id+':reminder:%',' '+copy.moved(day),now).run();
   if(!mailOn(env))return;
   const mine=await d.prepare(`UPDATE plan_message SET tries=tries+1,tried_at=?1 WHERE key=?2 AND told_at IS NULL AND mail IS NULL AND (tried_at IS NULL OR tried_at<=?1-?3) AND EXISTS (SELECT 1 FROM plan_order o JOIN plan_order r ON r.id=COALESCE(o.first_order,o.id) WHERE o.id=?4 AND o.covers_until=?5 AND ${RENEWS} AND NOT EXISTS (SELECT 1 FROM plan_order n WHERE n.prior=o.id AND (n.paid_at IS NOT NULL OR n.ended_at IS NOT NULL))) RETURNING tries,words`)
     .bind(now,key,AGAIN,o.id,o.covers_until).first<{tries:number;words:string}>();
