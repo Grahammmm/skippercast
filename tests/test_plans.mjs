@@ -93,3 +93,162 @@ test('4. No price, key or date of sale is in the repository; without the setting
     assert.ok(await covered(s, 'ann')); assert.equal((await s.list('ann')).next_trip.cover, 'member'); await s.refund('ann'); assert.deepEqual(s.back(), [7700]);
   });
 });
+
+// ---- cover --------------------------------------------------------------------------------------------------------------
+
+test('cover runs from the payment to midnight Pacific at the end of the last day, also over the change of the clocks', async t => {
+  for (const [plan, paid, end, last] of [
+    // The clocks go forward on March 14, 2027 and back on November 7. 90 days after March 1 is May 30.
+    ['pass', at(MON, 10), at('2027-05-31', 0, 0, '-07:00'), '2027-05-30'], ['pass', at('2027-03-13', 23, 59), at('2027-06-12', 0, 0, '-07:00'), '2027-06-11'], ['pass', at('2027-03-14', 0), at('2027-06-13', 0, 0, '-07:00'), '2027-06-12'],
+    ['pass', at('2027-08-20', 12, 0, '-07:00'), at('2027-11-19', 0), '2027-11-18'], ['founding', at(MON, 10), at('2028-06-01', 0, 0, '-07:00'), '2028-05-31'], ['founding', at('2027-04-30', 23, 0, '-07:00'), at('2028-06-01', 0, 0, '-07:00'), '2028-05-31']])
+    await t.test(`${plan}, ${new Date(paid).toISOString()}`, async t => {
+      // The pass is offered beside the founding plan, so that one is on sale all year here.
+      const s = await planWorld(t, paid, {sale: {...SALE, plans: [{...FOUNDING, until: '2027-12-31'}, PASS]}}); s.person('ann'); const {order} = await s.member('ann', last.startsWith('2028') ? new Date(paid + 3 * 24 * HOUR).toISOString().slice(0, 10) : new Date(paid + 2 * 24 * HOUR).toISOString().slice(0, 10), plan);
+      const cover = now => coverageOf(s.env, 'ann', now);
+      assert.equal((await cover(paid - 1)).covered, null); assert.deepEqual((await cover(paid)).covered, {order: order.id, plan, from: paid, until: end, since: paid, last});
+      assert.ok((await cover(end - 1)).covered); assert.deepEqual(await cover(end), {covered: null, ended: {order: order.id, plan, at: end, why: 'end of the plan'}});
+    });
+  assert.equal(dayEnd('2027-03-14') - dayEnd('2027-03-13'), 23 * HOUR); assert.equal(dayEnd('2027-11-07') - dayEnd('2027-11-06'), 25 * HOUR);
+});
+
+test('the days that are paid back: a day that he had to its midnight is used, the day on which we stop is not', () => {
+  const paidAt = at(MON, 10), given = {price: 1105, paidAt, last: '2027-05-30'};
+  // Stopped at once on the day he paid: 90 of 90. At midnight after March 2: 89 of 90, 1092.7…, up. On March 2 at noon: that day isn't used. On the last day: one day. After it: nothing.
+  for (const [endsAt, back] of [[at(MON, 15), 1105], [dayEnd(TUE), 1093], [at(TUE, 12), 1105], [at('2027-05-30', 12, 0, '-07:00'), 13], [dayEnd('2027-05-30'), 0]]) assert.equal(unusedCents({...given, endsAt}), back);
+});
+
+test('the free year of an account from before 2027 ends with its message, and it can buy nothing until then', async t => {
+  const s = await planWorld(t, at('2027-12-30', 10), {sale: {...SALE, plans: [{...PASS}]}}); s.person('old', '2026-12-31T23:59:59-08:00'); s.phone('old');
+  const [first, second] = [saved(await s.save('old', '2028-01-02', {carries: 'ends', last_day: '2027-12-31'})), saved(await s.save('old', '2028-01-03', {carries: 'ends', last_day: '2027-12-31'}))];
+  assert.equal((await covered(s, 'old')).order, null); assert.equal((await s.join('old', first, 'pass')).status, 404);
+  await s.run(at('2027-12-31', 23, 45)); assert.equal(s.ends('old').length, 0);
+  await s.run(at('2028-01-01', 6)); assert.deepEqual(s.ends('old').map(r => r.trip_id), [first, second]); assert.equal(await covered(s, 'old'), null);
+});
+
+// ---- the browser and Stripe are not believed --------------------------------------------------------------------------------
+
+test('plan, price and account come from us, whatever the browser sends', async t => {
+  const s = await planWorld(t, at(MON, 10)); s.person('ann'); s.person('pat'); const trip = await s.trip('ann', THU), his = await s.trip('pat', THU);
+  for (const [name, more, status] of [['the annual plan', {plan: 'annual'}, 404], ['the pass before "Not now"', {plan: 'pass'}, 404], ['no plan', {plan: 'constructor'}, 404], ['the trip of somebody else', {trip: his}, 404], ['a box not ticked', {agree: ''}, 400], ['the other box', {new: ''}, 400], ['a page from before a change', {seen: 'f'.repeat(24)}, 409]]) {
+    const r = await s.pay('ann', trip, 'founding', more); assert.equal(r.status, status, name); assert.equal(r.url, null, name);
+  }
+  assert.equal((await s.call('ann', 'POST', '/plan/pay', new URLSearchParams({trip, plan: 'founding', seen: 'x', agree: 'yes', new: 'yes'}), {'Sec-Fetch-Site': 'cross-site', Origin: 'https://example.com'})).status, 403);
+  assert.equal((await s.call(null, 'GET', `/plan/join?plan=founding&trip=${trip}`)).status, 401); assert.equal(s.bank.writes.length, 0);
+  const page = await s.join('ann', trip); assert.doesNotMatch(page.text, /<input[^>]*checked/, 'the boxes are not ticked'); assert.match(page.text, /\$77/); assert.match(page.text, /never renews/); assert.match(page.text, /before January 1, 2027/);
+  const r = await s.pay('ann', trip, 'founding', {price: '1', amount: '1', account: 'pat', seats: '99'}); assert.ok(r.url);
+  assert.deepEqual(s.bank.all('checkout.session').map(p => p.amount_total), [7700]); assert.equal(s.order('ann').account, 'ann'); assert.equal(s.order('pat'), undefined);
+  const agreed = {...s.sql.prepare('SELECT account,version,words,language,agreed_at,closed_at FROM plan_consent').get()}; assert.match(agreed.words, /You pay \$77 once[\s\S]*\[x\] No, I had no account before 2027/); assert.deepEqual([agreed.account, agreed.language, agreed.version, agreed.closed_at], ['ann', 'en', '2027-01', null]); assert.equal(Date.parse(agreed.agreed_at), s.now);
+  await s.hook(s.bank.finishPage(r.url)); assert.ok(await covered(s, 'ann'));
+  // The refund of somebody else, and his receipt.
+  await s.call('pat', 'POST', '/plan/refund', new URLSearchParams({order: s.order('ann').id})); assert.deepEqual(s.back(), []); assert.equal((await s.call('pat', 'GET', `/plan/done?order=${s.order('ann').id}`)).status, 404); assert.doesNotMatch((await s.call('pat', 'GET', '/plan')).text, /\$77/);
+  assert.equal((await s.pay('ann', trip)).status, 404, 'covered already: there is no offer');
+});
+
+test('Stripe\'s calls: forged, old, for the other product, for an order nobody knows, and lost', async t => {
+  const s = await planWorld(t, at(MON, 10)); s.person('ann'); const {url} = await s.pay('ann', await s.trip('ann', THU)), event = s.bank.finishPage(url);
+  for (const how of [{by: 'somebody else'}, {at: s.now - HOUR}, {signed: {other: true}}]) assert.equal((await s.hook(event, how)).status, 400);
+  assert.equal(await covered(s, 'ann'), null);
+  const other = s.bank.make('pi', 'payment_intent', {status: 'succeeded', amount: 5000, currency: 'usd', metadata: {product: 'another'}}); assert.equal((await s.hook(s.bank.event('payment_intent.succeeded', other))).status, 200); assert.deepEqual(s.told, [], 'not ours');
+  // Its event never comes: the hourly look finds it, once.
+  await s.tick(at(MON, 11)); assert.ok(await covered(s, 'ann')); assert.equal(s.notes('ann').length, 1); await s.hook(event); assert.equal(s.notes('ann').length, 1); assert.equal(s.places(), 1);
+  // Our order is gone, as after a restore: Graham hears of the money, and nothing else happens.
+  s.person('pat'); const his = await s.pay('pat', await s.trip('pat', THU)); s.sql.prepare("DELETE FROM plan_order WHERE account='pat'").run(); await s.hook(s.bank.finishPage(his.url)); await s.tick(at(MON, 11, 15));
+  assert.equal(s.told.filter(w => /an order we don't know/.test(w)).length, 1); assert.deepEqual(s.back(), []); assert.equal(await covered(s, 'pat'), null);
+});
+
+test('Stripe can\'t be reached: "try again in an hour", and nothing is charged twice', async t => {
+  const s = await planWorld(t, at(MON, 10)); s.person('ann'); const trip = await s.trip('ann', THU);
+  s.bank.down(true); const r = await s.pay('ann', trip); assert.equal(r.status, 503); assert.match(r.text, /Try again in an hour/);
+  s.bank.down(false); s.set(at(MON, 11)); const {url, text} = await s.pay('ann', trip); assert.ok(url, text); assert.equal((await s.pay('ann', trip)).url, url, 'the same page again');
+  await s.hook(s.bank.finishPage(url)); assert.equal(s.bank.all('payment_intent').length, 1); assert.equal(s.places(), 1); assert.equal(s.sql.prepare('SELECT COUNT(*) AS n FROM plan_order').get().n, 1);
+});
+
+// ---- money back ---------------------------------------------------------------------------------------------------------------
+
+test('the button: two taps are one refund, until the date in the setting or 30 days after he paid', async t => {
+  const s = await planWorld(t, at(MON, 10)); s.person('ann'); s.person('pat'); await s.member('ann', THU); assert.equal(s.order('ann').refund_until, '2027-05-15');
+  await Promise.all([s.refund('ann'), s.refund('ann'), s.refund('ann')]); assert.deepEqual(s.back(), [7700]); assert.equal(await covered(s, 'ann'), null); assert.equal(s.places(), 0); const after = (await s.call('ann', 'GET', '/plan')).text; assert.match(after, /You have no plan/); assert.doesNotMatch(after, /You&#39;re covered|a button on this page/, 'nothing there says that he is covered');
+  s.set(at('2027-04-30', 12, 0, '-07:00')); await s.member('pat', '2027-05-02'); assert.equal(s.order('pat').refund_until, '2027-05-30');
+  s.set(at('2027-05-31', 0, 0, '-07:00')); assert.match((await s.call('pat', 'GET', '/plan')).text, /time for a full refund is over/); await s.refund('pat'); assert.deepEqual(s.back(), [7700]); assert.ok(await covered(s, 'pat'));
+  s.set(at('2027-05-30', 23, 59, '-07:00')); await s.refund('pat'); assert.deepEqual(s.back(), [7700, 7700]);
+});
+
+test('Stripe turns a refund down: for us he is refunded, and Graham is told that the money is owed', async t => {
+  const s = await planWorld(t, at(MON, 10)); s.person('ann'); await s.member('ann', THU); await s.refund('ann'); assert.equal(await covered(s, 'ann'), null);
+  const [refund] = s.bank.all('refund'); refund.status = 'failed'; refund.failure_reason = 'expired_or_canceled_card'; await s.hook(s.bank.event('refund.failed', refund)); await s.tick(at(MON, 10, 15));
+  assert.equal(await covered(s, 'ann'), null); assert.equal(s.told.filter(w => /still owe the money: \$77\.00/.test(w)).length, 1); assert.equal(s.places(), 0);
+});
+
+test('an account that is exempt, or has a plan already, gets its money back at once and hears why', async t => {
+  const s = await planWorld(t, at(MON, 10)); s.person('ann'); const {url} = await s.pay('ann', await s.trip('ann', THU));
+  s.sql.prepare("UPDATE users SET created_at='2026-11-01T00:00:00.000Z' WHERE id='ann'").run(); await s.hook(s.bank.finishPage(url));
+  assert.deepEqual(s.back(), [7700]); assert.match(s.notes('ann')[0].words, /from before January 1, 2027, so everything is free/); assert.equal((await covered(s, 'ann')).order, null, 'the free year goes on'); assert.equal(s.places(), 0); assert.equal(s.ends('ann').length, 0);
+});
+
+test('an account that closes: its place is free, the full price goes back while the button would give it, and what he agreed to stays without his name', async t => {
+  const s = await planWorld(t, at(MON, 10)); for (const who of ['ann', 'pat', 'kim']) s.person(who); await s.member('ann', THU); const {url} = await s.pay('kim', await s.trip('kim', THU));
+  for (const who of ['ann', 'kim']) assert.equal((await s.call(who, 'DELETE', '/api/privacy', {})).status, 200);
+  assert.deepEqual(s.back(), [7700]); assert.equal(s.places(), 0);
+  const kept = s.sql.prepare('SELECT account,closed_at FROM plan_consent').all(); assert.equal(kept.length, 2); for (const row of kept) { assert.match(row.account, /^closed-/); assert.ok(row.closed_at); }
+  assert.equal(s.sql.prepare("SELECT COUNT(*) AS n FROM plan_message WHERE account IS NOT NULL").get().n, 0);
+  // She had Stripe's page open, and pays on it all the same.
+  await s.hook(s.bank.finishPage(url)); await s.tick(at(MON, 10, 45)); assert.deepEqual(s.back(), [7700, 7700]);
+  s.set(at('2027-04-20', 10, 0, '-07:00')); await s.member('pat', '2027-04-22'); s.set(at('2027-06-01', 10, 0, '-07:00')); await s.call('pat', 'DELETE', '/api/privacy', {}); await s.tick(); assert.equal(s.back().length, 2, 'the time of the button is over: nothing goes back'); assert.equal(s.places(), 0);
+});
+
+test('we end the service: who may, and the two cases without notice', async t => {
+  const s = await planWorld(t, at(MON, 10)); s.person('ann'); s.person('boss'); await s.member('ann', THU); s.set(at(TUE, 12));
+  const end = (who, body) => s.call(who, 'POST', '/api/plans/end', body);
+  assert.equal((await end('boss', {last_day: '2027-04-10', reason: 'made up'})).status, 404); s.sql.prepare("UPDATE users SET role='admin' WHERE id='boss'").run(); s.env.FLEET_ENABLED = 'true';
+  assert.equal((await end('ann', {last_day: '2027-04-10', reason: 'made up'})).status, 404); assert.equal((await end(null, {last_day: '2027-04-10', reason: 'made up'})).status, 404);
+  for (const body of [{reason: 'made up'}, {last_day: '2027-04-10'}, {last_day: '2027-04-10', reason: ' '}, {last_day: '2027-03-20', reason: 'made up'}, {last_day: '2027-02-31', reason: 'made up'}, {at_once: true, reason: 'made up'}, {at_once: true, case: 'tired', reason: 'made up'}, {last_day: '2027-04-10', at_once: true, case: 'alerts missed', reason: 'made up'}]) assert.equal((await end('boss', body)).status, 400, JSON.stringify(body));
+  assert.equal(s.sql.prepare('SELECT COUNT(*) AS n FROM plan_stop').get().n, 0);
+  const r = await end('boss', {at_once: true, case: 'alerts missed', reason: 'made up'}); assert.equal(r.status, 200, r.text); assert.equal(await covered(s, 'ann'), null);
+  // Stopped on March 2 at noon, so that day isn't used: all 457 of the 457 days.
+  assert.deepEqual(s.back(), [7700]); const row = s.sql.prepare('SELECT reason,case_name,by_admin FROM plan_stop').get(); assert.deepEqual({...row}, {reason: 'made up', case_name: 'alerts missed', by_admin: 'boss'});
+});
+
+// ---- the end of cover, trip by trip ------------------------------------------------------------------------------------------------
+
+test('somebody without a phone, an email or a number finds it in the app', async t => {
+  const s = await planWorld(t, at(MON, 10)); s.person('ann'); const {trip} = await s.member('ann', THU); s.set(at(TUE, 10)); await s.refund('ann'); await s.deliver();
+  const list = await s.list('ann'); assert.equal(list.events.filter(e => e.trip_id === trip && /no longer checking your limits/.test(e.message)).length, 1); assert.equal(s.ends('ann').length, 0); assert.match((await s.call('ann', 'GET', '/plan')).text, /on its way back/);
+});
+
+test('two trips that overlap when cover ends: no apology and no remedy for what was due while the second had no turn, in both orders', async t => {
+  for (const order of [['one', 'two'], ['two', 'one']]) await t.test(order.join(' before '), async t => {
+    const s = await planWorld(t, at(MON, 10)); s.person('ann'); s.phone('ann'); await s.member('ann', TUE); const ids = {}, hours = {one: [6, 13], two: [11, 17]};
+    for (const which of order) { const [start_hour, end_hour] = hours[which]; ids[which] = saved(await s.save('ann', THU, {start_hour, end_hour})); }
+    await s.run(at(WED, 12)); await s.refund('ann'); await s.deliver(); assert.deepEqual(s.ends('ann').map(r => r.trip_id), [ids.one, ids.two]);
+    await s.run(at(FRI, 6));
+    for (const id of Object.values(ids)) { const kinds = s.kinds('ann', id); assert.ok(!kinds.includes('missed'), `${kinds}`); assert.equal(kinds.filter(k => k === 'ended').length, 1); for (const once of ['evening', 'morning', 'first']) assert.ok(kinds.filter(k => k === once).length <= (once === 'first' ? 2 : 1), `${kinds}`); }
+    assert.equal(s.sql.prepare("SELECT COUNT(*) AS n FROM alert_events WHERE kind='missed-final'").get().n, 0); assert.equal(s.sql.prepare('SELECT COUNT(*) AS n FROM trip_remedy').get().n, 0);
+  });
+});
+
+test('a Worker that stops anywhere in a refund leaves nothing undone and does nothing twice', async t => {
+  let cases = 0;
+  for (let stop = 1; stop <= 60; stop++) {
+    let done = false;
+    await t.test(`after ${stop} calls`, async t => {
+      const s = await planWorld(t, at(MON, 10)); s.person('ann'); s.phone('ann'); await s.member('ann', THU); saved(await s.save('ann', FRI)); s.set(at(TUE, 10));
+      const {prepare, batch} = s.env.DB; let left = stop; const count = () => { if (--left < 0) throw Error('stopped'); };
+      s.env.DB.batch = list => { count(); return batch(list); };
+      s.env.DB.prepare = sql => { const q = prepare(sql); for (const name of ['first', 'all', 'run']) { const was = q[name]; q[name] = function () { count(); return was.call(this); }; } return q; };
+      await s.refund('ann').catch(() => {}); done = left > 0; Object.assign(s.env.DB, {prepare, batch}); cases++;
+      const pressed = s.order('ann').refund_all_at !== null; if (!pressed) await s.refund('ann');
+      for (const minute of [15, 30, 45, 60]) await s.tick(at(TUE, 10, minute));
+      assert.deepEqual(s.back(), [7700]); assert.equal(s.ends('ann').length, 2); assert.equal(s.notes('ann').filter(n => n.stage === 'refund').length, 1); assert.equal(s.places(), 0); assert.equal(await covered(s, 'ann'), null);
+    });
+    if (done) break;
+  }
+  t.diagnostic(`${cases} places to stop`); assert.ok(cases > 10);
+});
+
+test('"Full for now" says no number, takes an address only with a sender, and Graham hears once that places run out', async t => {
+  const s = await planWorld(t, at(MON, 10), {sale: {...SALE, seats: 2, tell_at: 1}}); for (const who of ['ann', 'pat', 'kim']) s.person(who); await s.member('ann', THU); await s.tick(at(MON, 10, 15)); await s.member('pat', THU); await s.tick(at(MON, 10, 30));
+  assert.deepEqual(s.told, ['1 of 2 places are taken. More places need your word: the number is in the setting.']);
+  const trip = await s.trip('kim', THU); for (const r of [await s.join('kim', trip), await s.call('kim', 'GET', `/offer?trip=${trip}&lang=en`)]) { assert.match(r.text, /Full for now/); assert.doesNotMatch(r.text, /type="email"|\b2 (of|places)|\$/); }
+  assert.equal((await s.call('kim', 'POST', '/plan/seat', new URLSearchParams({email: 'kim@example.com'}))).status, 404); assert.equal(s.sql.prepare('SELECT COUNT(*) AS n FROM port_news').get().n, 0);
+  await s.refund('pat'); assert.ok((await s.pay('kim', trip)).url, 'his place is hers at once');
+});

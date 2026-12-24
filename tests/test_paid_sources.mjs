@@ -1,4 +1,4 @@
-// PRODUCT 12.5: what a paid page, message or email can read is either in the public domain or openly licensed. This test lists every source of theirs, takes its rights from the
+// What a paid page, message or email can read is either in the public domain or openly licensed. This test lists every source of theirs, takes its rights from the
 // reviewed register (catalog/sources.json), and fails for any other, for a new feed or address in these files, and for a feed's part that isn't in the list.
 import assert from 'node:assert/strict';
 import {readdirSync, readFileSync} from 'node:fs';

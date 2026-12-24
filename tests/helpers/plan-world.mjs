@@ -33,7 +33,8 @@ export async function planWorld(t, start, {sale = SALE, limits = FROM, keys = tr
   s.bank = bank;
   s.person = (owner, created = '2027-02-15T12:00:00.000Z') => { s.sql.prepare('INSERT INTO users(id,created_at) VALUES(?,?)').run(owner, created); return owner; };
   s.call = async (owner, method, path, body, headers = {}) => {
-    s.sql.exec('DELETE FROM request_limits');
+    // The clock jumps over months: whose session has run out signs in again.
+    s.sql.exec('DELETE FROM request_limits'); s.sql.prepare('DELETE FROM sessions WHERE expires_at<=?').run(Math.floor(s.now / 1000));
     const form = body instanceof URLSearchParams;
     const r = await worker.fetch(new Request('https://skippercast.com' + path, {method, redirect: 'manual', headers: {...owner ? {'x-test-owner': owner} : {}, Origin: 'https://skippercast.com', 'Sec-Fetch-Site': 'same-origin', ...body ? {'Content-Type': form ? 'application/x-www-form-urlencoded' : 'application/json'} : {}, ...headers}, ...body ? {body: form ? String(body) : JSON.stringify(body)} : {}}), s.env);
     const text = await r.text(); let json = null; try { json = JSON.parse(text); } catch { /* a page */ }
