@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "revision": "2026-12-23-california-mendocino-age-7408",
-  "reviewed_at": "2026-12-23T13:52:23Z",
+  "revision": "2026-12-24-california-mendocino-age-7408",
+  "reviewed_at": "2026-12-24T16:46:01Z",
   "valid_from": "2026-01-01",
   "valid_through": "2027-03-31",
   "timezone": "America/Los_Angeles",
@@ -15,7 +15,7 @@
     "MPAs, current in-season actions, health and gear declarations, exact fishing method and possession of other species can restrict an otherwise open season. A season card does not clear a route or harbor entrance."
   ],
   "official_map_url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Mendocino",
-  "checked_at": "2026-12-23T13:52:24Z",
+  "checked_at": "2026-12-24T16:46:01Z",
   "review_required": [],
   "jurisdiction_id": "california-mendocino",
   "authority_hosts": [
@@ -47,14 +47,14 @@
       ]
     }
   ],
-  "review_record": "jurisdictions/reviews/2026-12-23-california-mendocino.json",
+  "review_record": "jurisdictions/reviews/2026-12-24-california-mendocino.json",
   "approved_rules_content_sha256": "5cef07f4ce2debf1458a9324289338a2b7362fb596d7635d137449cbf0aa5aad",
   "rules_review_status": "reviewed",
   "checks": {
     "rules-gear": {
       "status": "unchanged",
-      "checked_at": "2026-12-23T13:49:57Z",
-      "data_retrieved_at": "2026-12-23T13:49:57Z",
+      "checked_at": "2026-12-24T16:44:48Z",
+      "data_retrieved_at": "2026-12-24T16:44:48Z",
       "content_sha256": "04b8462a51b83d5e3460e5d803e8ebc9fc35f52b57b34654a9b396be36a7e558",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/General-Ocean-Fishing-Regs",
       "normalization": "text-and-links-v4",
@@ -62,8 +62,8 @@
     },
     "rules-invertebrates": {
       "status": "unchanged",
-      "checked_at": "2026-12-23T13:49:57Z",
-      "data_retrieved_at": "2026-12-23T13:49:57Z",
+      "checked_at": "2026-12-24T16:44:48Z",
+      "data_retrieved_at": "2026-12-24T16:44:48Z",
       "content_sha256": "6fa8d09c6f530755e1b5e887d3e6549671a99d4a0dce57812bb0fc0c5acfd10c",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/Invertebrate-Fishing-Regs",
       "normalization": "text-and-links-v4",
@@ -71,8 +71,8 @@
     },
     "rules-whales": {
       "status": "unchanged",
-      "checked_at": "2026-12-23T13:49:57Z",
-      "data_retrieved_at": "2026-12-23T13:49:57Z",
+      "checked_at": "2026-12-24T16:44:48Z",
+      "data_retrieved_at": "2026-12-24T16:44:48Z",
       "content_sha256": "0f81577501a4157daa7fb9d1cf6503db3bb3202b743f2e37151617bf114ca0b9",
       "url": "https://wildlife.ca.gov/Conservation/Marine/Whale-Safe-Fisheries",
       "normalization": "text-and-links-v4",
@@ -80,8 +80,8 @@
     },
     "rules-health": {
       "status": "unchanged",
-      "checked_at": "2026-12-23T13:49:57Z",
-      "data_retrieved_at": "2026-12-23T13:49:57Z",
+      "checked_at": "2026-12-24T16:44:48Z",
+      "data_retrieved_at": "2026-12-24T16:44:48Z",
       "content_sha256": "a41a9ef88bffbe5ed7a91a2e2efdd3b22db97768ef6a69d052a9e6bc85f31a91",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Health-Advisories",
       "normalization": "text-and-links-v4",
@@ -89,8 +89,8 @@
     },
     "rules-ocean": {
       "status": "unchanged",
-      "checked_at": "2026-12-23T13:49:57Z",
-      "data_retrieved_at": "2026-12-23T13:49:57Z",
+      "checked_at": "2026-12-24T16:44:48Z",
+      "data_retrieved_at": "2026-12-24T16:44:48Z",
       "content_sha256": "d3d91c464dd356fb6d07a1bbda60ae971fe94651828e36e82216cfa4b11c16b9",
       "url": "https://wildlife.ca.gov/Fishing/Ocean",
       "normalization": "text-and-links-v4",
@@ -98,8 +98,8 @@
     },
     "rules-groundfish": {
       "status": "unchanged",
-      "checked_at": "2026-12-23T13:49:57Z",
-      "data_retrieved_at": "2026-12-23T13:49:57Z",
+      "checked_at": "2026-12-24T16:44:48Z",
+      "data_retrieved_at": "2026-12-24T16:44:48Z",
       "content_sha256": "9cff8ec8f1368f26d094dd1aabef12f10d86260b1afc5a4c4d414ada3c728bf2",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
       "normalization": "text-and-links-v4",
@@ -107,8 +107,8 @@
     },
     "rules-inseason": {
       "status": "unchanged",
-      "checked_at": "2026-12-23T13:49:57Z",
-      "data_retrieved_at": "2026-12-23T13:49:57Z",
+      "checked_at": "2026-12-24T16:44:48Z",
+      "data_retrieved_at": "2026-12-24T16:44:48Z",
       "content_sha256": "94fb8c5c6627a81b8707ad28932b9b0d028b29e7428ec6e43155e46416ab2d40",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason",
       "normalization": "text-and-links-v4",
@@ -116,8 +116,8 @@
     },
     "rules-salmon": {
       "status": "unchanged",
-      "checked_at": "2026-12-23T13:49:57Z",
-      "data_retrieved_at": "2026-12-23T13:49:57Z",
+      "checked_at": "2026-12-24T16:44:48Z",
+      "data_retrieved_at": "2026-12-24T16:44:48Z",
       "content_sha256": "4146a7096805516e86fbeb82b3f4b58b291f7261c5daba78e9ad223e61b1f816",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Salmon",
       "normalization": "text-and-links-v4",
@@ -125,8 +125,8 @@
     },
     "rules-crab": {
       "status": "unchanged",
-      "checked_at": "2026-12-23T13:49:57Z",
-      "data_retrieved_at": "2026-12-23T13:49:57Z",
+      "checked_at": "2026-12-24T16:44:48Z",
+      "data_retrieved_at": "2026-12-24T16:44:48Z",
       "content_sha256": "7ade62a3489c0f0eab1ff38d9f64311afa41e021fb8f869cc14b868e68f23bf8",
       "url": "https://wildlife.ca.gov/Conservation/Marine/Invertebrates/Crabs",
       "normalization": "text-and-links-v4",
@@ -134,8 +134,8 @@
     },
     "rules-book": {
       "status": "unchanged",
-      "checked_at": "2026-12-23T13:49:57Z",
-      "data_retrieved_at": "2026-12-23T13:49:57Z",
+      "checked_at": "2026-12-24T16:44:48Z",
+      "data_retrieved_at": "2026-12-24T16:44:48Z",
       "content_sha256": "d0e1b4867bccc3ea33e16555fc638e61527b3a99148ae46a631173bc3bef90a1",
       "url": "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985",
       "normalization": "pdf-bytes-v1",
@@ -143,17 +143,17 @@
     },
     "rules-proposals": {
       "status": "unchanged",
-      "checked_at": "2026-12-23T13:49:57Z",
-      "data_retrieved_at": "2026-12-23T13:49:57Z",
-      "content_sha256": "66274ec1e3b7f48cecebaa97bb1b8f6cf23d66be7851be46ccdaa232c1b56ec2",
+      "checked_at": "2026-12-24T16:44:48Z",
+      "data_retrieved_at": "2026-12-24T16:44:48Z",
+      "content_sha256": "d52cc0c8eca2c25ce7ed4367fc422bd59adcbf320edcdd5cc0bc6cb81d54c954",
       "url": "https://fgc.ca.gov/Regulations/2026-New-and-Proposed",
       "normalization": "text-and-links-v4",
       "source_status": "ok"
     },
     "rules-tuna-federal": {
       "status": "unchanged",
-      "checked_at": "2026-12-23T13:49:57Z",
-      "data_retrieved_at": "2026-12-23T13:49:57Z",
+      "checked_at": "2026-12-24T16:44:48Z",
+      "data_retrieved_at": "2026-12-24T16:44:48Z",
       "content_sha256": "0799bb1a7b08712821a373e7fefec86f5c8b9898b47b5c76d20b8a206555922b",
       "url": "https://www.ecfr.gov/current/title-50/chapter-VI/part-660/subpart-K/section-660.721",
       "normalization": "ecfr-section-text-v1",
@@ -161,8 +161,8 @@
     },
     "rules-salmon-pdf": {
       "status": "unchanged",
-      "checked_at": "2026-12-23T13:49:57Z",
-      "data_retrieved_at": "2026-12-23T13:49:57Z",
+      "checked_at": "2026-12-24T16:44:48Z",
+      "data_retrieved_at": "2026-12-24T16:44:48Z",
       "content_sha256": "87f644927fa005c96536346d86c3a018d2eab8e5259b525405615a0877250e03",
       "url": "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=242581&inline=",
       "normalization": "pdf-bytes-v1",
@@ -170,8 +170,8 @@
     },
     "rules-groundfish-pdf": {
       "status": "unchanged",
-      "checked_at": "2026-12-23T13:49:57Z",
-      "data_retrieved_at": "2026-12-23T13:49:58Z",
+      "checked_at": "2026-12-24T16:44:48Z",
+      "data_retrieved_at": "2026-12-24T16:44:48Z",
       "content_sha256": "a73a1a94794b4a9fb9707610d7abd477aaae7588d246ad76cf7ace0d7e573c48",
       "url": "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=185054&inline=",
       "normalization": "pdf-bytes-v1",
@@ -179,8 +179,8 @@
     },
     "rules-pacific-halibut": {
       "status": "unchanged",
-      "checked_at": "2026-12-23T13:49:57Z",
-      "data_retrieved_at": "2026-12-23T13:49:58Z",
+      "checked_at": "2026-12-24T16:44:48Z",
+      "data_retrieved_at": "2026-12-24T16:44:48Z",
       "content_sha256": "92840762e7798b9346df5306b406ca32a8b2a06cba58b4ffcffd479012e79e81",
       "url": "https://wildlife.ca.gov/Conservation/Marine/Pacific-Halibut",
       "normalization": "text-and-links-v4",
@@ -188,8 +188,8 @@
     },
     "rules-mendocino": {
       "status": "unchanged",
-      "checked_at": "2026-12-23T13:49:57Z",
-      "data_retrieved_at": "2026-12-23T13:50:00Z",
+      "checked_at": "2026-12-24T16:44:48Z",
+      "data_retrieved_at": "2026-12-24T16:44:50Z",
       "content_sha256": "8bc823cf0572332080664992c736ef0b184ad3bc264eb3a4450e8910442777a6",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Mendocino",
       "normalization": "text-and-links-v4",
@@ -197,8 +197,8 @@
     },
     "mpa-russian-gulch": {
       "status": "unchanged",
-      "checked_at": "2026-12-23T13:49:57Z",
-      "data_retrieved_at": "2026-12-23T13:50:03Z",
+      "checked_at": "2026-12-24T16:44:48Z",
+      "data_retrieved_at": "2026-12-24T16:44:54Z",
       "content_sha256": "79ae6886e6a431b350dd0c7fc84e4fdcd016fa40cff8721e23d56ae2ff2e8598",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Russian-Gulch",
       "normalization": "text-and-links-v4",
@@ -206,8 +206,8 @@
     },
     "mpa-point-arena": {
       "status": "unchanged",
-      "checked_at": "2026-12-23T13:49:57Z",
-      "data_retrieved_at": "2026-12-23T13:50:03Z",
+      "checked_at": "2026-12-24T16:44:48Z",
+      "data_retrieved_at": "2026-12-24T16:44:54Z",
       "content_sha256": "afb0e7f019c416eee940a76eccea41d5f1ba733abc2224474b365cc2d7195571",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Point-Arena-Sea-Lion-Cove",
       "normalization": "text-and-links-v4",
@@ -215,8 +215,8 @@
     },
     "mpa-big-flat": {
       "status": "unchanged",
-      "checked_at": "2026-12-23T13:49:57Z",
-      "data_retrieved_at": "2026-12-23T13:50:06Z",
+      "checked_at": "2026-12-24T16:44:48Z",
+      "data_retrieved_at": "2026-12-24T16:44:57Z",
       "content_sha256": "9fd0c3943cdba015d53395329a15dc35ad5e27abb8d1295ff618e37ece3f93a1",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Big-Flat",
       "normalization": "text-and-links-v4",
@@ -224,8 +224,8 @@
     },
     "mpa-ten-mile": {
       "status": "unchanged",
-      "checked_at": "2026-12-23T13:49:57Z",
-      "data_retrieved_at": "2026-12-23T13:50:09Z",
+      "checked_at": "2026-12-24T16:44:48Z",
+      "data_retrieved_at": "2026-12-24T16:45:00Z",
       "content_sha256": "891baaee1f39f093b3b8bee83be517b542707b2511da2805d71ea45538eef9b2",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Ten-Mile",
       "normalization": "text-and-links-v4",
@@ -233,8 +233,8 @@
     },
     "mpa-double-cone": {
       "status": "unchanged",
-      "checked_at": "2026-12-23T13:49:57Z",
-      "data_retrieved_at": "2026-12-23T13:50:12Z",
+      "checked_at": "2026-12-24T16:44:48Z",
+      "data_retrieved_at": "2026-12-24T16:45:03Z",
       "content_sha256": "d7fbe7ab0e028f6bb835a85ce529805f1b8f35f71790b7538d7f1871ace3b2bb",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Double-Cone-Rock",
       "normalization": "text-and-links-v4",
@@ -242,8 +242,8 @@
     },
     "closure-vizcaino-rock": {
       "status": "unchanged",
-      "checked_at": "2026-12-23T13:49:57Z",
-      "data_retrieved_at": "2026-12-23T13:50:15Z",
+      "checked_at": "2026-12-24T16:44:48Z",
+      "data_retrieved_at": "2026-12-24T16:45:06Z",
       "content_sha256": "781657186009a153b80403990df8b2ba845d58089d1b67f378af2a1c32e07758",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Vizcaino-Rock",
       "normalization": "text-and-links-v4",
@@ -251,8 +251,8 @@
     },
     "mpa-mackerricher": {
       "status": "unchanged",
-      "checked_at": "2026-12-23T13:49:57Z",
-      "data_retrieved_at": "2026-12-23T13:50:18Z",
+      "checked_at": "2026-12-24T16:44:48Z",
+      "data_retrieved_at": "2026-12-24T16:45:09Z",
       "content_sha256": "386ced5bfdb774dbd842cf82f6c2d15b04e3591cd9c735a1348ecc2f9d339e13",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/MacKerricher",
       "normalization": "text-and-links-v4",
@@ -265,184 +265,184 @@
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/General-Ocean-Fishing-Regs",
       "approved_content_sha256": "04b8462a51b83d5e3460e5d803e8ebc9fc35f52b57b34654a9b396be36a7e558",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-23T13:52:23Z",
-      "review_note": "Bytes identical to the copy approved on main; no page is read anew (AGE-7408, card wording change of 2026-12-23)."
+      "reviewed_at": "2026-12-24T16:46:01Z",
+      "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-24)."
     },
     "rules-invertebrates": {
       "name": "CDFW invertebrate gear rules",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/Invertebrate-Fishing-Regs",
       "approved_content_sha256": "6fa8d09c6f530755e1b5e887d3e6549671a99d4a0dce57812bb0fc0c5acfd10c",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-23T13:52:23Z",
-      "review_note": "Bytes identical to the copy approved on main; no page is read anew (AGE-7408, card wording change of 2026-12-23)."
+      "reviewed_at": "2026-12-24T16:46:01Z",
+      "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-24)."
     },
     "rules-whales": {
       "name": "CDFW whale-safe crab restrictions",
       "url": "https://wildlife.ca.gov/Conservation/Marine/Whale-Safe-Fisheries",
       "approved_content_sha256": "0f81577501a4157daa7fb9d1cf6503db3bb3202b743f2e37151617bf114ca0b9",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-23T13:52:23Z",
-      "review_note": "Bytes identical to the copy approved on main; no page is read anew (AGE-7408, card wording change of 2026-12-23)."
+      "reviewed_at": "2026-12-24T16:46:01Z",
+      "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-24)."
     },
     "rules-health": {
       "name": "CDFW fishery health closures",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Health-Advisories",
       "approved_content_sha256": "a41a9ef88bffbe5ed7a91a2e2efdd3b22db97768ef6a69d052a9e6bc85f31a91",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-23T13:52:23Z",
-      "review_note": "Bytes identical to the copy approved on main; no page is read anew (AGE-7408, card wording change of 2026-12-23)."
+      "reviewed_at": "2026-12-24T16:46:01Z",
+      "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-24)."
     },
     "rules-ocean": {
       "name": "CDFW official regulation index",
       "url": "https://wildlife.ca.gov/Fishing/Ocean",
       "approved_content_sha256": "d3d91c464dd356fb6d07a1bbda60ae971fe94651828e36e82216cfa4b11c16b9",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-23T13:52:23Z",
-      "review_note": "Bytes identical to the copy approved on main; no page is read anew (AGE-7408, card wording change of 2026-12-23)."
+      "reviewed_at": "2026-12-24T16:46:01Z",
+      "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-24)."
     },
     "rules-groundfish": {
       "name": "CDFW groundfish",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
       "approved_content_sha256": "9cff8ec8f1368f26d094dd1aabef12f10d86260b1afc5a4c4d414ada3c728bf2",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-23T13:52:23Z",
-      "review_note": "Bytes identical to the copy approved on main; no page is read anew (AGE-7408, card wording change of 2026-12-23)."
+      "reviewed_at": "2026-12-24T16:46:01Z",
+      "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-24)."
     },
     "rules-inseason": {
       "name": "CDFW in-season changes",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason",
       "approved_content_sha256": "94fb8c5c6627a81b8707ad28932b9b0d028b29e7428ec6e43155e46416ab2d40",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-23T13:52:23Z",
-      "review_note": "Bytes identical to the copy approved on main; no page is read anew (AGE-7408, card wording change of 2026-12-23)."
+      "reviewed_at": "2026-12-24T16:46:01Z",
+      "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-24)."
     },
     "rules-salmon": {
       "name": "CDFW salmon",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Salmon",
       "approved_content_sha256": "4146a7096805516e86fbeb82b3f4b58b291f7261c5daba78e9ad223e61b1f816",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-23T13:52:23Z",
-      "review_note": "Bytes identical to the copy approved on main; no page is read anew (AGE-7408, card wording change of 2026-12-23)."
+      "reviewed_at": "2026-12-24T16:46:01Z",
+      "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-24)."
     },
     "rules-crab": {
       "name": "CDFW crab",
       "url": "https://wildlife.ca.gov/Conservation/Marine/Invertebrates/Crabs",
       "approved_content_sha256": "7ade62a3489c0f0eab1ff38d9f64311afa41e021fb8f869cc14b868e68f23bf8",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-23T13:52:23Z",
-      "review_note": "Bytes identical to the copy approved on main; no page is read anew (AGE-7408, card wording change of 2026-12-23)."
+      "reviewed_at": "2026-12-24T16:46:01Z",
+      "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-24)."
     },
     "rules-book": {
       "name": "CDFW 2026 ocean sport fishing booklet",
       "url": "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985",
       "approved_content_sha256": "d0e1b4867bccc3ea33e16555fc638e61527b3a99148ae46a631173bc3bef90a1",
       "normalization": "pdf-bytes-v1",
-      "reviewed_at": "2026-12-23T13:52:23Z",
-      "review_note": "Bytes identical to the copy approved on main; no page is read anew (AGE-7408, card wording change of 2026-12-23)."
+      "reviewed_at": "2026-12-24T16:46:01Z",
+      "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-24)."
     },
     "rules-proposals": {
       "name": "California FGC rulemaking: effective and pending changes",
       "url": "https://fgc.ca.gov/Regulations/2026-New-and-Proposed",
-      "approved_content_sha256": "66274ec1e3b7f48cecebaa97bb1b8f6cf23d66be7851be46ccdaa232c1b56ec2",
+      "approved_content_sha256": "d52cc0c8eca2c25ce7ed4367fc422bd59adcbf320edcdd5cc0bc6cb81d54c954",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-23T13:52:23Z",
-      "review_note": "Bytes identical to the copy approved on main; no page is read anew (AGE-7408, card wording change of 2026-12-23)."
+      "reviewed_at": "2026-12-24T16:46:01Z",
+      "review_note": "Read 2026-12-24 against the approved copy, word by word: only the harpoon and flying gaff tuna proposal changed (OAL file ID TBD to 2026-1223-02S; filed with OAL TBD to December 23, 2026). Its OAL decision, Secretary of State filing and effective date are still TBD. Meaning unchanged for every rule here."
     },
     "rules-tuna-federal": {
       "name": "Federal recreational Pacific tuna rules · 50 CFR 660.721",
       "url": "https://www.ecfr.gov/current/title-50/chapter-VI/part-660/subpart-K/section-660.721",
       "approved_content_sha256": "0799bb1a7b08712821a373e7fefec86f5c8b9898b47b5c76d20b8a206555922b",
       "normalization": "ecfr-section-text-v1",
-      "reviewed_at": "2026-12-23T13:52:23Z",
-      "review_note": "Bytes identical to the copy approved on main; no page is read anew (AGE-7408, card wording change of 2026-12-23)."
+      "reviewed_at": "2026-12-24T16:46:01Z",
+      "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-24)."
     },
     "rules-salmon-pdf": {
       "name": "CDFW 2026 ocean salmon season flyer · August update",
       "url": "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=242581&inline=",
       "approved_content_sha256": "87f644927fa005c96536346d86c3a018d2eab8e5259b525405615a0877250e03",
       "normalization": "pdf-bytes-v1",
-      "reviewed_at": "2026-12-23T13:52:23Z",
-      "review_note": "Bytes identical to the copy approved on main; no page is read anew (AGE-7408, card wording change of 2026-12-23)."
+      "reviewed_at": "2026-12-24T16:46:01Z",
+      "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-24)."
     },
     "rules-groundfish-pdf": {
       "name": "CDFW Mendocino groundfish season table",
       "url": "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=185054&inline=",
       "approved_content_sha256": "a73a1a94794b4a9fb9707610d7abd477aaae7588d246ad76cf7ace0d7e573c48",
       "normalization": "pdf-bytes-v1",
-      "reviewed_at": "2026-12-23T13:52:23Z",
-      "review_note": "Bytes identical to the copy approved on main; no page is read anew (AGE-7408, card wording change of 2026-12-23)."
+      "reviewed_at": "2026-12-24T16:46:01Z",
+      "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-24)."
     },
     "rules-pacific-halibut": {
       "name": "CDFW Pacific halibut season and quota",
       "url": "https://wildlife.ca.gov/Conservation/Marine/Pacific-Halibut",
       "approved_content_sha256": "92840762e7798b9346df5306b406ca32a8b2a06cba58b4ffcffd479012e79e81",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-23T13:52:23Z",
-      "review_note": "Bytes identical to the copy approved on main; no page is read anew (AGE-7408, card wording change of 2026-12-23)."
+      "reviewed_at": "2026-12-24T16:46:01Z",
+      "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-24)."
     },
     "rules-mendocino": {
       "name": "CDFW Mendocino management area rules",
       "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Mendocino",
       "approved_content_sha256": "8bc823cf0572332080664992c736ef0b184ad3bc264eb3a4450e8910442777a6",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-23T13:52:23Z",
-      "review_note": "Bytes identical to the copy approved on main; no page is read anew (AGE-7408, card wording change of 2026-12-23)."
+      "reviewed_at": "2026-12-24T16:46:01Z",
+      "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-24)."
     },
     "mpa-russian-gulch": {
       "name": "CDFW Russian Gulch SMCA",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Russian-Gulch",
       "approved_content_sha256": "79ae6886e6a431b350dd0c7fc84e4fdcd016fa40cff8721e23d56ae2ff2e8598",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-23T13:52:23Z",
-      "review_note": "Bytes identical to the copy approved on main; no page is read anew (AGE-7408, card wording change of 2026-12-23)."
+      "reviewed_at": "2026-12-24T16:46:01Z",
+      "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-24)."
     },
     "mpa-point-arena": {
       "name": "CDFW Point Arena and Sea Lion Cove MPAs",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Point-Arena-Sea-Lion-Cove",
       "approved_content_sha256": "afb0e7f019c416eee940a76eccea41d5f1ba733abc2224474b365cc2d7195571",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-23T13:52:23Z",
-      "review_note": "Bytes identical to the copy approved on main; no page is read anew (AGE-7408, card wording change of 2026-12-23)."
+      "reviewed_at": "2026-12-24T16:46:01Z",
+      "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-24)."
     },
     "mpa-big-flat": {
       "name": "CDFW Big Flat SMCA",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Big-Flat",
       "approved_content_sha256": "9fd0c3943cdba015d53395329a15dc35ad5e27abb8d1295ff618e37ece3f93a1",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-23T13:52:23Z",
-      "review_note": "Bytes identical to the copy approved on main; no page is read anew (AGE-7408, card wording change of 2026-12-23)."
+      "reviewed_at": "2026-12-24T16:46:01Z",
+      "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-24)."
     },
     "mpa-ten-mile": {
       "name": "CDFW Ten Mile SMR and SMCAs",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Ten-Mile",
       "approved_content_sha256": "891baaee1f39f093b3b8bee83be517b542707b2511da2805d71ea45538eef9b2",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-23T13:52:23Z",
-      "review_note": "Bytes identical to the copy approved on main; no page is read anew (AGE-7408, card wording change of 2026-12-23)."
+      "reviewed_at": "2026-12-24T16:46:01Z",
+      "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-24)."
     },
     "mpa-double-cone": {
       "name": "CDFW Double Cone Rock SMCA",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Double-Cone-Rock",
       "approved_content_sha256": "d7fbe7ab0e028f6bb835a85ce529805f1b8f35f71790b7538d7f1871ace3b2bb",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-23T13:52:23Z",
-      "review_note": "Bytes identical to the copy approved on main; no page is read anew (AGE-7408, card wording change of 2026-12-23)."
+      "reviewed_at": "2026-12-24T16:46:01Z",
+      "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-24)."
     },
     "closure-vizcaino-rock": {
       "name": "CDFW Vizcaino Rock seasonal special closure",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Vizcaino-Rock",
       "approved_content_sha256": "781657186009a153b80403990df8b2ba845d58089d1b67f378af2a1c32e07758",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-23T13:52:23Z",
-      "review_note": "Bytes identical to the copy approved on main; no page is read anew (AGE-7408, card wording change of 2026-12-23)."
+      "reviewed_at": "2026-12-24T16:46:01Z",
+      "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-24)."
     },
     "mpa-mackerricher": {
       "name": "CDFW MacKerricher SMCA",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/MacKerricher",
       "approved_content_sha256": "386ced5bfdb774dbd842cf82f6c2d15b04e3591cd9c735a1348ecc2f9d339e13",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-23T13:52:23Z",
-      "review_note": "Bytes identical to the copy approved on main; no page is read anew (AGE-7408, card wording change of 2026-12-23)."
+      "reviewed_at": "2026-12-24T16:46:01Z",
+      "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-24)."
     }
   },
   "species": {
