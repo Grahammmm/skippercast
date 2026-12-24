@@ -15,7 +15,7 @@ export interface Sent {trip:string; key:string; kind:MessageKind; /** Epoch ms. 
 export interface Member {/** The ways he has switched on. */ channels:readonly Channel[]; /** Null: this trip has no morning message. */ morningHour:number|null; /** Bad news by text at any hour. */ anyHour:boolean; plan:'paying'|'first free trip'|'exempt'|'free'}
 export type Remedy='renewal 30 days later'|'free trip given again';
 export interface Check {
-  id:string; /** His cover has ended: the key of the message that says so. Nothing else is decided then. */ ended?:string; /** No message that was due in this time, epoch ms, was owed: his cover had ended, and the trip was not watched. */ gap?:{from:number;to:number}|null;
+  id:string; /** His cover has ended: the key of the message that says so. Nothing else is decided then. */ ended?:string; /** No message that was due in this time, epoch ms, was owed: his cover had ended, and the trip was not watched. */ gap?:{from:number;to:number}|null; /** He paid until then, epoch ms, and not since: what was missed before it is owed as to a member. */ paidUntil?:number;
   /** When these dates, hours and limits were saved, epoch ms. */ savedAt:number; cancelled:boolean;
   /** Launch and end, epoch ms: tripSpan in trips.ts. */ span:{launch:number;end:number};
   /** What is known now. On the water `trip.from` is set. */ state:TripState;
@@ -138,25 +138,27 @@ export function tripSchedule(check:Check):Decision{
   for(const [i,{kind:which}] of lost.entries()){
     const key=`${base}:missed:${which}`,by=ways(key);
     // One free trip is given again once, however much of it was missed.
-    const remedy=state.warningsOnly?null:member.plan==='paying'?'renewal 30 days later':member.plan==='first free trip'&&i===0?'free trip given again':null;
+    const remedy=slots.find(slot=>slot.kind===which)!.end<=(check.paidUntil??0)?'renewal 30 days later':state.warningsOnly?null:member.plan==='paying'?'renewal 30 days later':member.plan==='first free trip'&&i===0?'free trip given again':null;
     if(!of(key).length)missed.push({key,which,remedy});
     if(by.length)add({key,kind:'missed',by,missed:{which,remedy:remedy&&promises[remedy]}});
   }
   if(at>end)return decision;
 
   // ---- what the trip itself calls for ----
-  const said=told(rows),out=at>=launch,moment:Moment=out?'out':at<evening.start?'early':'before';
+  // "Any earlier call is withdrawn": after the message that his cover ended he counts as told nothing, and a trip that is still compared with his limits gets a new call.
+  const endKey=state.warningsOnly?undefined:rows.findLast(r=>r.kind==='ended'&&arrived(r))?.key,live=endKey===undefined?rows:rows.slice(rows.findIndex(r=>r.key===endKey&&arrived(r))+1),calls=endKey===undefined?base:`${base}:after:${endKey}`;
+  const said=told(live),out=at>=launch,moment:Moment=out?'out':at<evening.start?'early':'before';
   /** Texts held since the last one that arrived, and not tried by text since: his texts know only what was said before them. */
-  const texted=rows.findLastIndex(r=>tells(r)&&reached(r,'text')),waiting=rows.filter((r,i)=>i>texted&&tells(r)&&r.channels.text==='held'&&!rows.slice(i+1).some(later=>later.key===r.key&&later.channels.text&&later.channels.text!=='held'));
-  const textSaid=waiting.length?told(rows.slice(0,rows.indexOf(waiting[0]!))):said;
+  const texted=live.findLastIndex(r=>tells(r)&&reached(r,'text')),waiting=live.filter((r,i)=>i>texted&&tells(r)&&r.channels.text==='held'&&!live.slice(i+1).some(later=>later.key===r.key&&later.channels.text&&later.channels.text!=='held'));
+  const textSaid=waiting.length?told(live.slice(0,live.indexOf(waiting[0]!))):said;
   // A fixed message is due from its hour until it arrives, the next one takes its place, or the trip begins. A trip saved within the hour still gets its morning message; after 6 pm it gets its first result instead of the evening one.
   const slot=out?undefined:slots.filter(s=>at>=s.start&&(savedAt<=s.start||s.kind==='morning'&&at<s.end)).at(-1),fixed=slot&&!rows.some(r=>r.kind===slot.kind&&arrived(r))?slot:null;
   const call=messageFor(said,state,fixed?.kind??moment);
   let fresh:Due|null=null;
   if(call){
     // Against a try that didn't arrive messageFor says too whether this is other news: only then it has tries of its own, and a key that names the try it follows.
-    const last=rows.findLast(r=>tells(r)&&tried(r)),lost=last&&!arrived(last)?last:null,same=lost?.kind===call.kind&&!messageFor(lost.found,state,moment)?lost.key:null;
-    const name=fixed?`${base}:${fixed.kind}`:`${base}:${call.kind}${said?':'+said.assessment.checked_at:''}`,key=same??name+(lost?':after:'+lost.at:''),bad=fixed?messageFor(textSaid,state,'before')?.always===true:call.always,by=ways(key);
+    const last=live.findLast(r=>tells(r)&&tried(r)),lost=last&&!arrived(last)?last:null,same=lost?.kind===call.kind&&!messageFor(lost.found,state,moment)?lost.key:null;
+    const name=fixed?`${base}:${fixed.kind}`:`${calls}:${call.kind}${said?':'+said.assessment.checked_at:''}`,key=same??name+(lost?':after:'+lost.at:''),bad=fixed?messageFor(textSaid,state,'before')?.always===true:call.always,by=ways(key);
     if(by.length)fresh=add({key,kind:call.kind,by,said,textSaid,always:uncapped(call),anyHour:bad&&member.anyHour||fixed?.kind==='morning'&&at<fixed.end,
       ...call.kind==='first'&&!call.always&&savedAt>evening.start?{quiet:'saved after 6 pm'}:{}});
   }
@@ -168,9 +170,9 @@ export function tripSchedule(check:Check):Decision{
     const row=waiting.at(-1)!,still=owed(row,textSaid);
     if(still)add({key:row.key,kind:still.kind,by:['text'],said:textSaid,always:uncapped(still),anyHour:still.always&&member.anyHour&&row.kind!=='evening'&&row.kind!=='morning'});
   }
-  const news=rows.filter(tells),failed=news.findLastIndex(r=>r.channels.text==='failed'),by=instead(news);
+  const news=live.filter(tells),failed=news.findLastIndex(r=>r.channels.text==='failed'),by=instead(news);
   if(!fresh&&by.length){
-    const row=news[failed]!,before=told(rows.slice(0,rows.indexOf(row))),still=owed(row,before);
+    const row=news[failed]!,before=told(live.slice(0,live.indexOf(row))),still=owed(row,before);
     if(still)add({key:row.key,kind:still.kind,by,said:before});
   }
   return decision;

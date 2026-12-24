@@ -184,18 +184,20 @@ export async function lookAt(env:Env,account:string,id:string,now:number):Promis
 
 // ---- refunds and ends -----------------------------------------------------------------
 /** SQL: the button gives the full price back for the order `plan_order`. Bound: today. */
-const REFUNDABLE=`paid_at IS NOT NULL AND refused IS NULL AND refund_all_at IS NULL AND COALESCE(ended_why,'') NOT IN ('refund','refund by hand') AND refund_until>=? AND NOT ${DISPUTED('plan_order')}`;
+const IN_TIME="paid_at IS NOT NULL AND refused IS NULL AND refund_all_at IS NULL AND COALESCE(ended_why,'') NOT IN ('refund','refund by hand') AND refund_until>=?",REFUNDABLE=`${IN_TIME} AND NOT ${DISPUTED('plan_order')}`;
+/** SQL: a bank has the money of the order `o` and has not decided. */
+const DECIDING=(o:string)=>`EXISTS (SELECT 1 FROM billing_dispute d JOIN billing_item i ON i.id=d.item_id WHERE i.order_id=${o}.id AND d.status NOT IN ('won','lost') AND d.status NOT LIKE 'warning%')`;
 /** Written down once: two taps at once are one refund. His cover ends with this statement, whatever Stripe says afterwards. */
 export async function refundAll(env:Env,account:string,id:string,now:number):Promise<boolean>{
   const {meta}=await db(env).prepare(`UPDATE plan_order SET refund_all_at=?,ended_at=COALESCE(ended_at,?),ended_why=COALESCE(ended_why,'refund') WHERE id=? AND account=? AND ${REFUNDABLE}`).bind(now,now,id,account,dayOf(now)).run();
   await settlePlans(env,now,account);
   return meta.changes>0;
 }
-export interface Mine {covered:Covered|null;orders:(Order&{refundable:number;refunded:number;disputed:number})[];/** We have said that the service ends: the last day. */ endsOn:string|null;notes:{words:string;at:number}[]}
+export interface Mine {covered:Covered|null;orders:(Order&{refundable:number;refunded:number;disputed:number;deciding:number})[];/** We have said that the service ends: the last day. */ endsOn:string|null;notes:{words:string;at:number}[]}
 /** Everything the page of his plan shows. The message of the receipt isn't among the others: the receipt says it, and "you're covered" would stand there after a refund too. */
 export async function mine(env:Env,account:string,now:number):Promise<Mine>{
   const [orders,notes,stop]=await db(env).batch<unknown>([
-    db(env).prepare(`SELECT *,${REFUNDABLE} AS refundable,${DISPUTED('plan_order')} AS disputed,COALESCE((SELECT SUM(r.amount) FROM billing_refund r JOIN billing_item i ON i.id=r.item_id WHERE i.order_id=plan_order.id AND r.state<>'owed'),0) AS refunded FROM plan_order WHERE account=? AND paid_at IS NOT NULL ORDER BY paid_at DESC LIMIT 20`).bind(dayOf(now),account),
+    db(env).prepare(`SELECT *,${REFUNDABLE} AS refundable,${DISPUTED('plan_order')} AS disputed,${DECIDING('plan_order')} AS deciding,COALESCE((SELECT SUM(r.amount) FROM billing_refund r JOIN billing_item i ON i.id=r.item_id WHERE i.order_id=plan_order.id AND r.state<>'owed'),0) AS refunded FROM plan_order WHERE account=? AND paid_at IS NOT NULL ORDER BY paid_at DESC LIMIT 20`).bind(dayOf(now),account),
     db(env).prepare("SELECT words,at FROM plan_message WHERE account=? AND key NOT LIKE '%:receipt' ORDER BY at DESC,rowid DESC LIMIT 10").bind(account),db(env).prepare('SELECT MIN(ends_at) AS at FROM plan_stop')]);
   const {at}=stop!.results[0] as {at:number|null};
   return {covered:(await coverageOf(env,account,now)).covered,orders:orders!.results as Mine['orders'],endsOn:at===null?null:dayOf(at-1),notes:notes!.results as Mine['notes']};
@@ -219,20 +221,33 @@ export async function stopService(env:Env,{lastDay,caseName,reason,by}:{lastDay:
 }
 
 export interface Closing {en:string;es:string;/** Sent back with his yes: it stands for these words, so for this day and this money. */ yes:string}
-/** What somebody with a paid plan has to say yes to before his account closes. Null: nothing that he paid for ends with it. */
-export async function closingOf(env:Env,account:string,now:number):Promise<Closing|null>{
-  if(!await db(env).prepare('SELECT 1 AS x FROM plan_order WHERE account=? AND paid_at IS NOT NULL LIMIT 1').bind(account).first())return null;
-  const {covered,orders}=await mine(env,account,now);if(!covered?.order)return null;
-  const back=orders.reduce((sum,o)=>sum+(o.refundable?Math.max(0,o.price-o.refunded):0),0),[en,es]=(['en','es'] as const).map(language=>MESSAGES[language].closing(covered.last,back?dollars(back):null)) as [string,string];
-  return {en,es,yes:(await hash(en+'\n'+es)).slice(0,24)};
-}
+/** SQL: what his payments are now, as far as it changes what closing his account means. Bound as ?1: the account. */
+const STANDS=`(SELECT COALESCE(group_concat(s,';'),'') FROM (SELECT o.id||','||COALESCE(o.ended_at,'')||','||COALESCE(o.refused,'')||','||${DISPUTED('o')}||${DECIDING('o')} AS s FROM plan_order o WHERE o.account=?1 AND o.paid_at IS NOT NULL ORDER BY o.id))`;
 /**
- * The account closes. Cover ends, its place is sold again, and whoever is still in the time of the full refund gets the full price. The order and what he agreed to stay as
+ * What somebody with a paid plan has to say yes to before his account closes. Null: nothing that he paid for ends with it. `same` goes first in the transaction that deletes:
+ * it fails, and all of it with it, when a payment came or changed since (`planChanged`). Then this has to be asked again.
+ */
+export async function closingOf(env:Env,account:string,now:number):Promise<{closing:Closing|null;same:D1PreparedStatement}>{
+  const {stands}=(await db(env).prepare(`SELECT ${STANDS} AS stands`).bind(account).first<{stands:string}>())!;
+  const same=db(env).prepare(`SELECT CASE WHEN ${STANDS} IS NOT ?2 THEN json('changed') END AS same`).bind(account,stands);
+  if(!stands)return {closing:null,same};
+  const {covered,orders,endsOn}=await mine(env,account,now),held=orders.find(o=>o.deciding&&o.ended_at===null&&o.refused===null&&o.covers_until!>now);
+  if(!covered?.order&&!held)return {closing:null,same};
+  const ends=endsOn!==null&&orders.some(o=>o.ended_at===null&&o.refused===null&&dayOf(o.covers_until!-1)>endsOn)?endsOn:null;
+  const back=orders.reduce((sum,o)=>sum+(o.refundable?Math.max(0,o.price-o.refunded):0),0),[en,es]=(['en','es'] as const).map(language=>[...covered?.order?[MESSAGES[language].closing(covered.last,back?dollars(back):null,ends)]:[],
+    ...held?[MESSAGES[language].closingHeld(dollars(held.price),held.refund_until>=dayOf(now))]:[]].join(' ')) as [string,string];
+  return {closing:{en,es,yes:(await hash(en+'\n'+es)).slice(0,24)},same};
+}
+/** `same` stopped the transaction: SQLite takes its word for a broken JSON. */
+export const planChanged=(error:unknown):boolean=>/malformed JSON/i.test(String((error as Error)?.message));
+/**
+ * The account closes. Cover ends, its place is sold again, and whoever is still in the time of the full refund gets the full price; if a bank has the
+ * money, only once it has decided for us (payBack). The order and what he agreed to stay as
  * records under a random id. Goes in the transaction that deletes the account; `closePages` after it.
  */
 export function closePlans(d:D1Database,account:string,now:number):D1PreparedStatement[]{
   const closed='closed-'+crypto.randomUUID();
-  return [d.prepare(`UPDATE plan_order SET refund_all_at=?,ended_at=COALESCE(ended_at,?),ended_why=COALESCE(ended_why,'account closed') WHERE account=? AND ${REFUNDABLE}`).bind(now,now,account,dayOf(now)),
+  return [d.prepare(`UPDATE plan_order SET refund_all_at=?,ended_at=COALESCE(ended_at,?),ended_why=COALESCE(ended_why,'account closed') WHERE account=? AND ${IN_TIME}`).bind(now,now,account,dayOf(now)),
     d.prepare("UPDATE plan_order SET ended_at=?,ended_why='account closed' WHERE account=? AND paid_at IS NOT NULL AND refused IS NULL AND ended_at IS NULL").bind(now,account),
     d.prepare('UPDATE plan_order SET account=? WHERE account=?').bind(closed,account),d.prepare('UPDATE plan_consent SET account=?,closed_at=? WHERE account=?').bind(closed,ISO(now),account),
     d.prepare('DELETE FROM plan_message WHERE account=?').bind(account),d.prepare('DELETE FROM plan_lapse WHERE owner=?').bind(account)];

@@ -77,8 +77,8 @@ test('3. The free first trip goes on in full after a chargeback, and its message
   const said = id => s.sql.prepare("SELECT message FROM alert_events WHERE kind='ended' AND trip_id=?").get(id).message;
   assert.match(said(first), /^Your plan no longer covers .*It goes on as your free first trip, and we still check it against your limits\. Any earlier call is withdrawn until our next message\.$/);
   assert.match(said(next), /^We're no longer checking your limits for /);
-  // The next message is due in the evening and brings the call.
-  assert.deepEqual(s.kinds('ann', first), ['first', 'ended']); await s.run(at(WED, 19)); assert.deepEqual(s.kinds('ann', first), ['first', 'ended', 'evening']);
+  // The next check brings the new call, also when the forecast is the same.
+  assert.deepEqual(s.kinds('ann', first), ['first', 'ended', 'first']); await s.run(at(WED, 19)); assert.deepEqual(s.kinds('ann', first), ['first', 'ended', 'first', 'evening']);
   assert.match(s.sql.prepare('SELECT last_assessment AS a FROM trips WHERE id=?').get(first).a, /within/);
 });
 
@@ -297,6 +297,36 @@ test('a chargeback that is won before anybody was told: no message that cover en
       await s.run(at(THU, 14)); if (kinds) assert.deepEqual(s.kinds('ann', trip), kinds); else assert.ok(!s.kinds('ann', trip).includes('missed')); assert.equal(s.ends('ann').length, Number(written));
       assert.equal(s.sql.prepare("SELECT COUNT(*) AS n FROM trip_remedy WHERE remedy='renewal 30 days later'").get().n, owed);
     });
+});
+
+test('an evening message that was missed before cover ended is still owed, with the 30 days, whether cover comes back or not', async t => {
+  for (const back of [true, false]) for (const free of [true, false]) await t.test(`${back ? 'it comes back' : 'it stays ended'}, ${free ? 'the free first trip' : 'another trip'}`, async t => {
+    const s = await planWorld(t, at(MON, 10)); s.person('ann'); s.phone('ann'); s.wind = () => 5; const {trip: first} = await s.member('ann', free ? THU : TUE), trip = free ? first : saved(await s.save('ann', THU));
+    await s.run(at(WED, 12)); assert.deepEqual(s.kinds('ann', trip), ['first']);
+    // No timer from 5 to 7:15 pm: the evening message is missed. Then the bank takes the money, and that is written down.
+    s.set(at(WED, 19, 15)); const said = s.bank.dispute(s.payment('ann'), 'needs_response'); await s.hook(said); await s.deliver();
+    if (back) { const dispute = s.bank.get(said.data.object.id); dispute.status = 'won'; s.set(at(WED, 21)); await s.hook(s.bank.event('charge.dispute.closed', dispute)); assert.ok(await covered(s, 'ann')); }
+    await s.run(at(THU, 14)); assert.equal(s.kinds('ann', trip).filter(k => k === 'missed').length, 1, s.kinds('ann', trip).join());
+    assert.deepEqual(s.sql.prepare('SELECT trip_id,remedy FROM trip_remedy').all().map(r => ({...r})), [{trip_id: trip, remedy: 'renewal 30 days later'}]);
+  });
+});
+
+test('nobody stays behind five hundred others when cover ends', async t => {
+  const s = await planWorld(t, at(MON, 10)); s.person('zoe'); s.phone('zoe'); const {trip} = await s.member('zoe', THU), row = s.sql.prepare('SELECT * FROM trips WHERE id=?').get(trip), bought = s.sql.prepare('SELECT * FROM plan_order').get();
+  const put = (table, r) => s.sql.prepare(`INSERT INTO ${table}(${Object.keys(r)}) VALUES(${Object.keys(r).map(() => '?')})`).run(...Object.values(r));
+  // Fifty-one people whose cover ended long ago, with ten trips ahead each. For half of them that was written down.
+  for (let i = 0; i < 51; i++) {
+    const who = 'ann' + String(i).padStart(2, '0'); s.person(who); put('plan_order', {...bought, id: 'made-up-' + i, account: who, ended_at: s.now - HOUR, ended_why: 'refund'});
+    for (let j = 0; j < 10; j++) { const id = `made-up-${i}-${j}`; put('trips', {...row, id, owner: who, page_id: null, created_at: new Date(s.now + HOUR).toISOString()}); if (i % 2) put('plan_lapse', {trip_id: id, owner: who, at: s.now - HOUR, seen: s.now - HOUR}); }
+  }
+  const {noteEnds} = await import('../server/cover-end.ts'), told = () => s.sql.prepare("SELECT COUNT(*) AS n FROM alert_events WHERE owner='zoe' AND kind='ended'").get().n;
+  for (const written of [false, true]) {
+    // Her second end: the first one is written down already.
+    if (written) { s.sql.exec("DELETE FROM alert_events WHERE owner='zoe'"); s.sql.prepare("UPDATE plan_lapse SET at=at-1 WHERE owner='zoe'").run(); }
+    s.sql.prepare("UPDATE plan_order SET ended_at=?,ended_why='refund' WHERE account='zoe'").run(s.now + 2 * HOUR + Number(written));
+    let runs = 0; for (; !told() && runs < 60; runs++) { let owners = 0; await noteEnds(s.env, s.now + 3 * HOUR + runs * 15 * MINUTE, null, () => ++owners <= 10); }
+    assert.ok(told() === 1, `not after ${runs} runs`); assert.ok(runs <= 14, String(runs));
+  }
 });
 
 test('the same for somebody who has only the app', async t => {
