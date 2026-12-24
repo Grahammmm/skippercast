@@ -728,10 +728,19 @@ test('a boat plan keeps the backup warning of its departure, as a comparison wit
     ['low visibility', trip({...same, hours: heavy([[8, 2000]])})], ['an old main run', trip({...same, windAt: late, seaAt: late})],
     ['an alert', trip(same, {pack: {...withPoint(ctx, same).pack, zones: zones({events: [gale]}).zones}})],
     ['no bulletin check', trip(same, {pack: {...withPoint(ctx, same).pack, zones: zones({checked: null}).zones}})],
-    ['a saved page', trip(same, {cached: true}), known.held], ['an offline page', trip(same, {offline: true}), known.held],
-    ['a plan from before the refresh', trip(same), good.held]]) {
+    ['a saved page', trip(same, {cached: true}), known.held], ['an offline page', trip(same, {offline: true}), known.held]]) {
     const got = await open(c, held);
     assert.ok(got.draft && got.reason.endsWith(ROUGHER), name + ': ' + got.reason);
+  }
+
+  // The open plan now rates the new main hours too. At the same height it already
+  // names the limit. If the backup climbs higher, both warnings must appear.
+  const held = (await open(trip({backup: undefined}))).held;
+  for (const [change, reason] of [[same, OVER], [{...same, backup: backup(4, 4.3)}, OVER + ' · ' + ROUGHER]]) {
+    const c = trip(change), refreshed = await open(c, held), reopened = await open(c);
+    assert.deepEqual([refreshed.stops, refreshed.draft, refreshed.reason, held.route.comparison], ['AB', 'Rough ride', reason, true]);
+    assert.deepEqual(held.route, reopened.held.route);
+    assert.equal(refreshed.menu, reopened.menu);
   }
 
   ui.useSpanish(spanish);
