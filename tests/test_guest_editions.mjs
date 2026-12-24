@@ -755,6 +755,24 @@ test('a typo finds the nearest names and an uncovered town leads to covered plac
   }
 });
 
+test('a pier is found by the words people add to its name, and no other word is ignored',async()=>{
+  const {searchCoast}=await load('coast-names');
+  const ids=query=>searchCoast(query).map(p=>p.id);
+  // J233: two of these found nothing, and Santa Cruz pier put Capitola Wharf (p14) first.
+  for(const query of ['Santa Cruz pier','Santa Cruz fishing pier','fishing pier santa cruz','Sánta Crúz Fishing','Santa Cruz fi','Santa Cruz fishin'])
+    assert.deepEqual(ids(query),['p75','p14'],query);
+  assert.deepEqual(ids('Santa Cruz Municipal Wharf'),['p75']);
+  assert.equal(ids('Santa Cruz Wharf')[0],'p75');
+  assert.deepEqual(ids('Capitola fishing pier'),['p14']);
+  // Names that have the word stay first, in their earlier order.
+  assert.equal(ids('San Diego fishing pier')[0],'p91');
+  assert.ok(ids('San Diego fishing pier').includes('p78'));
+  assert.deepEqual(ids('Los Angeles fishing pier').slice(0,3),['p88','p59','p90']);
+  assert.deepEqual(ids('Fish Rock'),['g1658539','g223539','g223537']);
+  for(const query of ['Santa Cruz fishing license','Santa Cruz big pier','Capitola Municipal Wharf','Davenport fishing pier',
+    'Santa Cruz Island fishing pier','Fish Rock pier','xyzzyqq fishing pier'])assert.deepEqual(ids(query),[],query);
+});
+
 test('coastal place names preserve islands, distinguish piers and keep closed places out of suggestions',async()=>{
   const {searchCoast,lookup}=await load('coast-names');
   const {nearby}=await load('coast');
