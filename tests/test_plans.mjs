@@ -6,8 +6,8 @@ import {ANNUAL, at, FOUNDING, HOUR, MINUTE, OWN, PASS, planWorld, SALE, saved, T
 const {plugs} = await import('../server/trip-plugs.ts');
 const {coverageOf, dayEnd, unusedCents} = await import('../server/coverage.ts');
 const {saleTerms} = await import('../server/sale.ts');
-const {stopService, settlePlans} = await import('../server/plans.ts');
-const {toldNow} = await import('../server/trip-members.ts');
+const {billingOf, onSale, stopService, takesKey} = await import('../server/plans.ts');
+const {callStripe} = await import('../server/billing/stripe.ts');
 
 const MON = '2027-03-01', TUE = '2027-03-02', WED = '2027-03-03', THU = '2027-03-04', FRI = '2027-03-05', KNOWS = {carries: 'warnings'};
 const covered = async (s, owner) => (await coverageOf(s.env, owner, s.now)).covered;
@@ -78,13 +78,17 @@ test('4. No price, key or date of sale is in the repository; without the setting
   const policy = JSON.parse(readFileSync(new URL('deployments/production.json', root), 'utf8')); assert.equal(policy.source_use, 'noncommercial'); assert.equal(policy.monetization, 'none');
   const wrong = {none: null, 'before the moment': {...SALE, opens: '2027-03-01T10:01-08:00'}, 'no moment': {...SALE, opens: undefined}, 'a day for the moment': {...SALE, opens: '2027-02-20'}, 'no seats': {...SALE, seats: 0}, 'seats as text': {...SALE, seats: '3'}, 'half a seat': {...SALE, seats: 2.5}, 'seats missing': {...SALE, seats: undefined},
     'told past the seats': {...SALE, tell_at: 4}, 'tell_at missing': {...SALE, tell_at: undefined}, 'no refund day': {...SALE, full_refund_until: null}, 'no such day': {...SALE, full_refund_until: '2027-02-30'}, 'one key more': {...SALE, currency: 'usd'}, 'no plans': {...SALE, plans: []}, 'one wrong plan': {...SALE, plans: [FOUNDING, {...PASS, price: '11'}]},
-    'the annual plan alone': {...SALE, plans: [ANNUAL]}, 'not from today': {...SALE, plans: [{...FOUNDING, from: TUE}]}, 'cut off': JSON.stringify(SALE).slice(0, -1)};
+    'the annual plan alone': {...SALE, plans: [ANNUAL]}, 'not from today': {...SALE, plans: [{...FOUNDING, from: TUE}]}, 'cut off': JSON.stringify(SALE).slice(0, -1),
+    // The pass has 90 days and the annual plan 12 months, and nothing else.
+    ...Object.fromEntries(['P1D', 'P89D', 'P91D', 'P090D', 'p90d', 'P3M', 90].map(ends => [`a pass of ${ends}`, {...SALE, plans: [FOUNDING, {...PASS, ends}]}])), ...Object.fromEntries(['P1M', 'P11M', 'P24M', 'P1Y', 'P365D'].map(ends => [`an annual plan of ${ends}`, {...SALE, plans: [FOUNDING, {...ANNUAL, ends}]}]))};
   for (const [name, sale] of Object.entries(wrong)) await t.test(name, async t => {
     const s = await planWorld(t, at(MON, 10), {sale}); s.person('ann'); s.phone('ann'); const trip = await s.trip('ann', THU);
     assert.equal((await s.call('ann', 'GET', `/offer?trip=${trip}`)).status, 404); assert.equal((await s.join('ann', trip)).status, 404);
     const r = await s.call('ann', 'POST', '/plan/pay', new URLSearchParams({trip, plan: 'founding', seen: 'x', agree: 'yes', new: 'yes'})); assert.equal(r.status, 404);
     assert.equal(s.bank.writes.length, 0); assert.equal(s.sql.prepare('SELECT COUNT(*) AS n FROM plan_order').get().n, 0);
     await s.run(at(WED, 19)); assert.deepEqual(s.kinds('ann', trip), ['first', 'evening'], 'his free trip is watched as before');
+    // These two are on sale by Tuesday. With all the others Stripe isn't even read.
+    if (!['before the moment', 'not from today'].includes(name)) assert.deepEqual(s.asked, []);
   });
   await t.test('without Stripe\'s secrets', async t => { const s = await planWorld(t, at(MON, 10), {keys: false}); s.person('ann'); assert.equal((await s.join('ann', await s.trip('ann', THU))).status, 404); assert.equal((await s.hook({})).status, 404); });
   await t.test('without the free limits', async t => { const s = await planWorld(t, at(MON, 10), {limits: null}); s.person('ann'); assert.equal((await s.join('ann', await s.trip('ann', THU))).status, 404); });
@@ -106,7 +110,7 @@ test('cover runs from the payment to midnight Pacific at the end of the last day
       const s = await planWorld(t, paid, {sale: {...SALE, plans: [{...FOUNDING, until: '2027-12-31'}, PASS]}}); s.person('ann'); const {order} = await s.member('ann', last.startsWith('2028') ? new Date(paid + 3 * 24 * HOUR).toISOString().slice(0, 10) : new Date(paid + 2 * 24 * HOUR).toISOString().slice(0, 10), plan);
       const cover = now => coverageOf(s.env, 'ann', now);
       assert.equal((await cover(paid - 1)).covered, null); assert.deepEqual((await cover(paid)).covered, {order: order.id, plan, from: paid, until: end, since: paid, last});
-      assert.ok((await cover(end - 1)).covered); assert.deepEqual(await cover(end), {covered: null, ended: {order: order.id, plan, at: end, why: 'end of the plan'}});
+      assert.ok((await cover(end - 1)).covered); assert.deepEqual(await cover(end), {covered: null, ended: {order: order.id, plan, at: end, why: 'end of the plan'}, breaks: []});
     });
   assert.equal(dayEnd('2027-03-14') - dayEnd('2027-03-13'), 23 * HOUR); assert.equal(dayEnd('2027-11-07') - dayEnd('2027-11-06'), 25 * HOUR);
 });
@@ -189,13 +193,14 @@ test('an account that is exempt, or has a plan already, gets its money back at o
 
 test('an account that closes: its place is free, the full price goes back while the button would give it, and what he agreed to stays without his name', async t => {
   const s = await planWorld(t, at(MON, 10)); for (const who of ['ann', 'pat', 'kim']) s.person(who); await s.member('ann', THU); const {url} = await s.pay('kim', await s.trip('kim', THU));
-  for (const who of ['ann', 'kim']) assert.equal((await s.call(who, 'DELETE', '/api/privacy', {})).status, 200);
+  const close = async who => { const asked = await s.call(who, 'DELETE', '/api/privacy', {}); return asked.status === 409 ? s.call(who, 'DELETE', '/api/privacy', {closing: asked.json.closing.yes}) : asked; };
+  for (const who of ['ann', 'kim']) assert.equal((await close(who)).status, 200);
   assert.deepEqual(s.back(), [7700]); assert.equal(s.places(), 0);
   const kept = s.sql.prepare('SELECT account,closed_at FROM plan_consent').all(); assert.equal(kept.length, 2); for (const row of kept) { assert.match(row.account, /^closed-/); assert.ok(row.closed_at); }
   assert.equal(s.sql.prepare("SELECT COUNT(*) AS n FROM plan_message WHERE account IS NOT NULL").get().n, 0);
   // She had Stripe's page open, and pays on it all the same.
   await s.hook(s.bank.finishPage(url)); await s.tick(at(MON, 10, 45)); assert.deepEqual(s.back(), [7700, 7700]);
-  s.set(at('2027-04-20', 10, 0, '-07:00')); await s.member('pat', '2027-04-22'); s.set(at('2027-06-01', 10, 0, '-07:00')); await s.call('pat', 'DELETE', '/api/privacy', {}); await s.tick(); assert.equal(s.back().length, 2, 'the time of the button is over: nothing goes back'); assert.equal(s.places(), 0);
+  s.set(at('2027-04-20', 10, 0, '-07:00')); await s.member('pat', '2027-04-22'); s.set(at('2027-06-01', 10, 0, '-07:00')); assert.equal((await close('pat')).status, 200); await s.tick(); assert.equal(s.back().length, 2, 'the time of the button is over: nothing goes back'); assert.equal(s.places(), 0);
 });
 
 test('we end the service: who may, and the two cases without notice', async t => {
@@ -254,4 +259,91 @@ test('"Full for now" says no number, takes an address only with a sender, and Gr
   const trip = await s.trip('kim', THU); for (const r of [await s.join('kim', trip), await s.call('kim', 'GET', `/offer?trip=${trip}&lang=en`)]) { assert.match(r.text, /Full for now/); assert.doesNotMatch(r.text, /type="email"|\b2 (of|places)|\$/); }
   assert.equal((await s.call('kim', 'POST', '/plan/seat', new URLSearchParams({email: 'kim@example.com'}))).status, 404); assert.equal(s.sql.prepare('SELECT COUNT(*) AS n FROM port_news').get().n, 0);
   await s.refund('pat'); assert.ok((await s.pay('kim', trip)).url, 'his place is hers at once');
+});
+
+// ---- the first review of the whole ---------------------------------------------------------------------------------------------------
+
+/** A Worker that stops where the end of cover would be written down: from there on nothing of this call works. */
+const stopsBeforeTheEnds = async (s, run) => {
+  const {prepare, batch} = s.env.DB; let stopped = false; const going = () => { if (stopped) throw Error('stopped'); };
+  s.env.DB.prepare = sql => { stopped ||= /LEFT JOIN plan_lapse/.test(sql); going(); return prepare(sql); }; s.env.DB.batch = list => { going(); return batch(list); };
+  await run().catch(() => {}); Object.assign(s.env.DB, {prepare, batch}); assert.ok(stopped);
+};
+
+test('a chargeback that is won before anybody was told: no message that cover ended, and the break excuses a missed message only where its end was written down', async t => {
+  for (const [name, written, won, kinds, owed] of [
+    ['an evening message was due meanwhile', false, at(WED, 20), ['first', 'missed', 'evening', 'morning'], 1],
+    ['none was due meanwhile', false, at(WED, 16), ['first', 'evening', 'morning'], 0],
+    ['its end was written down and told', true, at(WED, 20), null, 0]])
+    await t.test(name, async t => {
+      const s = await planWorld(t, at(MON, 10)); s.person('ann'); s.phone('ann'); const {trip} = await s.member('ann', THU); await s.run(at(TUE, 12)); assert.deepEqual(s.kinds('ann', trip), ['first']);
+      // The bank takes the money on Wednesday at 3 pm. After that no timer runs until the bank has decided for us.
+      s.set(at(WED, 15)); const said = s.bank.dispute(s.payment('ann'), 'needs_response');
+      if (written) { await s.hook(said); await s.deliver(); } else await stopsBeforeTheEnds(s, () => s.hook(said));
+      assert.equal(await covered(s, 'ann'), null); assert.equal(s.sql.prepare('SELECT COUNT(*) AS n FROM plan_lapse').get().n, Number(written));
+      const dispute = s.bank.get(said.data.object.id); dispute.status = 'won'; s.set(won); await s.hook(s.bank.event('charge.dispute.closed', dispute)); assert.ok(await covered(s, 'ann'));
+      await s.run(at(THU, 14)); if (kinds) assert.deepEqual(s.kinds('ann', trip), kinds); else assert.ok(!s.kinds('ann', trip).includes('missed')); assert.equal(s.ends('ann').length, Number(written));
+      assert.equal(s.sql.prepare("SELECT COUNT(*) AS n FROM trip_remedy WHERE remedy='renewal 30 days later'").get().n, owed);
+    });
+});
+
+test('a payment that we hear of late counts from when we heard of it, and never gives him a day less than the terms', async t => {
+  // The refund day of the setting is over early here, so the 30 days count.
+  const sale = {...SALE, full_refund_until: '2027-03-10'};
+  for (const [name, opened, paid, heard, last, back] of [
+    ['heard before midnight', at(MON, 23, 40), at(MON, 23, 50), at(MON, 23, 59), '2027-05-30', '2027-03-31'],
+    ['paid before midnight, found by the look after it', at(MON, 23, 40), at(MON, 23, 50), at(TUE, 0), '2027-05-31', '2027-04-01'],
+    ['paid after midnight', at(MON, 23, 40), at(TUE, 0, 5), at(TUE, 0, 6), '2027-05-31', '2027-04-01'],
+    ['its page had to close before midnight, so he paid before it', at(MON, 22, 30), at(MON, 22, 40), at(TUE, 0), '2027-05-30', '2027-03-31']])
+    await t.test(name, async t => {
+      const s = await planWorld(t, opened, {sale}); s.person('ann'); const trip = await s.trip('ann', THU); s.sql.prepare("INSERT INTO offer_answer(owner,trip_id,at) VALUES('ann',?,'x')").run(trip);
+      const {url} = await s.pay('ann', trip, 'pass'); s.set(paid); const event = s.bank.finishPage(url); s.set(heard); if (heard % HOUR) await s.hook(event); else await s.tick(heard);
+      const order = s.order('ann'); assert.equal((await covered(s, 'ann')).last, last); assert.equal(order.refund_until, back); assert.ok(order.paid_at >= paid && order.paid_at <= heard);
+    });
+});
+
+test('Stripe is called only while something is on sale or somebody has a payment, reads included', async t => {
+  await t.test('nothing on sale and no payment: not one call', async t => {
+    const s = await planWorld(t, at(MON, 10), {sale: null}); s.person('ann'); await s.trip('ann', THU); await s.run(at(MON, 12));
+    const other = s.bank.make('re', 'refund', {status: 'succeeded', amount: 5000, currency: 'usd', payment_intent: 'pi_other'}); assert.equal((await s.hook(s.bank.event('refund.created', other))).status, 200, 'the other product\'s event');
+    assert.deepEqual(s.asked, []);
+    s.env.TRIP_OFFER = JSON.stringify(SALE); await s.tick(at(MON, 13)); assert.ok(s.asked.length, 'from the moment it is on sale');
+  });
+  await t.test('the setting is broken after a sale: what the bank and the dashboard did is still found', async t => {
+    const s = await planWorld(t, at(MON, 10)); for (const who of ['ann', 'pat']) { s.person(who); await s.member(who, THU); } s.env.TRIP_OFFER = '{'; const [hers, his] = ['ann', 'pat'].map(who => s.payment(who));
+    s.bank.dispute(hers, 'needs_response'); s.bank.refundByHand(his, 7700); await s.tick(at(MON, 11)); assert.equal(await covered(s, 'ann'), null); assert.equal(await covered(s, 'pat'), null);
+    // A refund that Stripe turned away weeks later is told as well.
+    const [refund] = s.bank.all('refund'); refund.status = 'failed'; await s.tick(at('2027-03-20', 11)); assert.equal(s.told.filter(w => /still owe the money/.test(w)).length, 1);
+  });
+  await t.test('the setting is broken while a page is open: it is closed, and then nobody asks any more', async t => {
+    const s = await planWorld(t, at(MON, 10)); s.person('ann'); assert.ok((await s.pay('ann', await s.trip('ann', THU))).url); delete s.env.TRIP_OFFER;
+    await s.tick(at(MON, 10, 45)); assert.equal(s.bank.all('checkout.session')[0].status, 'expired'); s.asked.length = 0; await s.tick(at(WED, 12)); await s.tick(at(WED, 13)); assert.deepEqual(s.asked, []);
+  });
+});
+
+test('a key that the billing module refuses: nothing looks as if it were on sale', async t => {
+  // Made up here, letter by letter; none of them is a key.
+  const like = (...parts) => [...parts, 'x'.repeat(16)].join('_'), s = await planWorld(t, at(MON, 10)); s.person('ann'); const trip = await s.trip('ann', THU);
+  for (const key of [like('sk', 'test'), like('rk', 'test'), like('sk', 'live'), like('rk', 'live'), like('pk', 'test'), like('x', 'sk', 'test'), 'x']) {
+    s.env.STRIPE_SECRET_KEY = key; s.asked.length = 0; const answer = await takesKey(billingOf(s.env)); assert.deepEqual(s.asked, [], 'asking the module sends nothing');
+    assert.equal(answer, await callStripe(billingOf(s.env), '/v1/refunds', {}).then(() => true, () => false), 'the module\'s own rule');
+    assert.equal(await onSale(s.env, s.now) !== null, answer); assert.equal((await s.join('ann', trip)).status, answer ? 200 : 404); assert.equal((await s.call('ann', 'GET', `/offer?trip=${trip}`)).status, answer ? 200 : 404);
+  }
+  s.env.STRIPE_SECRET_KEY = like('sk', 'live'); s.asked.length = 0; assert.doesNotMatch(JSON.stringify(await s.list('ann')), /"offer"/); assert.equal((await s.pay('ann', trip)).status, 404); await s.tick(at(MON, 11)); assert.deepEqual(s.asked, []); assert.equal(s.order('ann'), undefined);
+});
+
+test('nothing is on sale while a source of the paid messages is undecided', async t => {
+  const s = await planWorld(t, at(MON, 10), {undecided: true}); s.person('ann'); const trip = await s.trip('ann', THU);
+  assert.ok(saleTerms(s.env), 'the setting is right'); assert.equal(await onSale(s.env, s.now), null); assert.equal((await s.join('ann', trip)).status, 404); assert.equal((await s.call('ann', 'GET', `/offer?trip=${trip}`)).status, 404); await s.tick(at(MON, 11)); assert.deepEqual(s.asked, []);
+});
+
+test('the end of cover is tried by every way he has on, at once; what failed beside one that arrived is not sent again', async t => {
+  for (const [name, fails, again] of [['none fails', []], ['push fails', ['push']], ['email fails', ['email']], ['email and text fail', ['email', 'text'], ['email']]]) await t.test(name, async t => {
+    const s = await planWorld(t, at(MON, 10)), sent = []; s.person('ann'); s.phone('ann'); const sender = way => ({async send() { sent.push(way); return fails.includes(way) ? {status: 'failed'} : {status: 'accepted', id: `made-up-${sent.length}`}; }});
+    Object.assign(plugs, {email: sender('email'), text: sender('text'), waysOf: async () => ({channels: ['push', 'email', 'text'], anyHour: false})}); if (fails.includes('push')) s.pushStatus = 500;
+    await s.member('ann', THU); s.set(at(MON, 11)); s.pushes.length = 0; sent.length = 0; await s.refund('ann'); await s.deliver();
+    const [first] = s.ends('ann'), ways = row => ['push', 'email', 'text'].filter(way => row[way]); assert.equal(first.at, s.now); assert.deepEqual(ways(first), ['push', 'email', 'text'], 'every way was tried, in the first message'); for (const way of ways(first)) assert.equal(first[way], fails.includes(way) ? 'failed' : 'accepted');
+    // K-08's rule for all bad news: once a way has it, it isn't sent again. Only a text that failed hands over, once, to a way that doesn't have it yet.
+    await s.run(at(MON, 14)); assert.deepEqual(s.ends('ann').slice(1).map(ways), again ? [again] : []); assert.equal(s.sql.prepare("SELECT status FROM alert_events WHERE kind='ended'").get().status, 'delivered');
+  });
 });

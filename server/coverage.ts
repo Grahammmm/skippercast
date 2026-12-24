@@ -1,6 +1,6 @@
 // What an account is covered by, and until when (K-12). This is the only place that works it out, from the rows, each time it is asked: nothing stores "has access".
 //
-//   A payment covers from the moment we heard of it (never later than its page could still be open) to the midnight, Pacific, that ends its last day.
+//   A payment covers from the moment we heard of it (never later than its page could still be open) to the midnight, Pacific, that ends its last day. Heard late, it can be a day more, never one less.
 //   It ends earlier when the refund is written down, when we end the service, or while a bank has the money back: from the day a chargeback opens, for good unless it is won.
 //   A question from a bank ("inquiry") moves no money and ends nothing. A payment that was refused (plans.ts) never covers.
 //   An account from before January 1, 2027 is covered through December 31, 2027 without a payment.
@@ -57,7 +57,9 @@ export const FINAL=(o:string)=>`(${o}.refused IS NOT NULL OR ${o}.ended_at<=? OR
 export type EndedWhy='refund'|'refund by hand'|'account closed'|'service ended'|'chargeback'|'end of the plan'|'end of the free year';
 export interface Covered {/** The payment: our order. Null: the free year. */ order:string|null; plan:string; /** Epoch ms, of this payment. */ from:number; until:number; /** Covered without a break since. */ since:number; /** The last day, Pacific. */ last:string}
 export interface Ended {order:string|null; plan:string; /** Epoch ms. The same for one end, however often it is asked. */ at:number; why:EndedWhy}
-export interface Coverage {covered:Covered|null; /** The last end of cover, while he has none. */ ended:Ended|null}
+/** A time without cover between two of his payments' stretches. */
+export interface Break {/** When cover ended, as in Ended. */ at:number; /** Covered without a break since, until then. */ since:number}
+export interface Coverage {covered:Covered|null; /** The last end of cover, while he has none. */ ended:Ended|null; /** While he is covered: the breaks before, the latest one first. */ breaks:Break[]}
 interface Row {id:string;plan:string;starts:number;ends:number;ended_at:number|null;ended_why:EndedWhy|null;stopped:number|null;disputes:string}
 interface Stretch {order:string|null;plan:string;from:number;to:number;why:EndedWhy}
 
@@ -76,13 +78,13 @@ export async function coverageOf(env:Env,account:string,now:number):Promise<Cove
   const [rows,user]=await db(env).batch<unknown>([db(env).prepare(`SELECT * FROM (${COVER} SELECT * FROM cover) c WHERE c.account=? ORDER BY c.starts,c.id`).bind(account),db(env).prepare('SELECT created_at FROM users WHERE id=?').bind(account)]);
   const all=(rows!.results as Row[]).flatMap(stretches),created=Date.parse((user!.results[0] as {created_at:string}|undefined)?.created_at??'');
   if(created<EXEMPT_BEFORE)all.push({order:null,plan:'free year',from:created,to:EXEMPT_UNTIL,why:'end of the free year'});
-  let since=0,last:Stretch|null=null;
+  let since=0,last:Stretch|null=null;const breaks:Break[]=[];
   for(const one of all.sort((a,b)=>a.from-b.from)){
     if(one.from>now)break;
-    if(!last||one.from>last.to){since=one.from;last=one;}
+    if(!last||one.from>last.to){if(last?.order)breaks.unshift({at:last.to,since});since=one.from;last=one;}
     else if(one.to>last.to)last=one;
   }
-  if(!last)return {covered:null,ended:null};
-  if(last.to<=now)return {covered:null,ended:{order:last.order,plan:last.plan,at:last.to,why:last.why}};
-  return {covered:{order:last.order,plan:last.plan,from:last.from,until:last.to,since,last:dayOf(last.to-1)},ended:null};
+  if(!last)return {covered:null,ended:null,breaks:[]};
+  if(last.to<=now)return {covered:null,ended:{order:last.order,plan:last.plan,at:last.to,why:last.why},breaks:[]};
+  return {covered:{order:last.order,plan:last.plan,from:last.from,until:last.to,since,last:dayOf(last.to-1)},ended:null,breaks};
 }

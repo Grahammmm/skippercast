@@ -12,7 +12,7 @@ import {db} from './http.ts';
 import {tripEnd} from './trip-page.ts';
 import {plugs} from './trip-plugs.ts';
 import {coverageOf,EXEMPT_BEFORE,EXEMPT_UNTIL,PACIFIC} from './coverage.ts';
-import type {Ended} from './coverage.ts';
+import type {Break,Ended} from './coverage.ts';
 import type {TripMember} from './trip-plugs.ts';
 import type {Env} from './env.ts';
 import type {TripRow} from './types.ts';
@@ -23,7 +23,7 @@ import type {TripRow} from './types.ts';
  */
 export type Cover='as before'|'member'|'exempt'|'first free trip'|'free'|'unwatched'|'numbers only';
 export interface Person {
-  /** He pays. */ paid:TripMember|null; /** His cover has ended, and he has none now. */ ended:Ended|null; /** For his trips that were ahead then: from the end until it was their turn nothing was owed for them. Epoch ms. */ gaps:Record<string,Gap>; exempt:boolean; /** Null: no limits now. */ from:string|null;
+  /** He pays. */ paid:TripMember|null; /** His cover has ended, and he has none now. */ ended:Ended|null; /** For his trips that were ahead then: from the end until it was their turn nothing was owed for them. Epoch ms. */ gaps:Record<string,Gap>; /** He pays, and had no cover for a time before: those breaks, the latest first, and for each trip the last end of cover that was written down for it (cover-end.ts). */ breaks:Break[]; noted:Record<string,number>; exempt:boolean; /** Null: no limits now. */ from:string|null;
   /** The trip that holds his free first one. */ first:{trip:string;began:boolean;given:boolean}|null;
   /** The next trip he saves would be watched in full, free. */ mayHaveFirst:boolean;
   /** His trips ahead that carry warnings only, the next one first. */ ahead:string[]; /** His trips since that day that are over, for the SQL below. */ over:{since:string;trips:[id:string,window:string|null][]}; /** He has an email address here. */ mail:boolean}
@@ -65,7 +65,7 @@ const MAY_HAVE_IT=`NOT EXISTS (SELECT 1 FROM free_trip f WHERE f.owner=? AND (EX
 const WARNINGS_ONLY=(t:string)=>`${t}.owner=? AND ${t}.created_at>=? AND ${t}.region IN (${Object.keys(regions).filter(id=>/^[a-z0-9-]+$/.test(id)&&watchedHere(id)).map(id=>`'${id}'`).join()}) AND NOT ${PLAIN(t)} AND ${t}.id NOT IN (SELECT trip_id FROM free_trip WHERE owner=${t}.owner)`;
 
 /** Where the limits don't count nothing of him matters but whether he pays. */
-const AS_BEFORE:Person={paid:null,ended:null,gaps:{},exempt:false,from:null,first:null,mayHaveFirst:false,ahead:[],over:{since:'',trips:[]},mail:false};
+const AS_BEFORE:Person={paid:null,ended:null,gaps:{},breaks:[],noted:{},exempt:false,from:null,first:null,mayHaveFirst:false,ahead:[],over:{since:'',trips:[]},mail:false};
 
 /** What a plug-in point throws stays there: it can carry a number or an address, and errors are logged. */
 async function asked<T>(ask:()=>Promise<T>,what:string):Promise<T>{try{return await ask();}catch{throw Error(what);}}
@@ -75,15 +75,24 @@ export async function waysFor(env:Env,owner:string,now:number,mail?:boolean):Pro
   const address=mail??await db(env).prepare('SELECT 1 AS x FROM account_email WHERE user_id=?').bind(owner).first()!==null;
   return {channels:['push',...address?['email' as const]:[]],anyHour:false};
 }
-async function planOf(env:Env,owner:string,now:number):Promise<{paid:TripMember|null;ended:Ended|null}>{
-  if(plugs.memberOf)return {paid:await asked(async()=>await plugs.memberOf!(env,owner,now)??null,'Who is a member could not be read'),ended:null};
-  if(!plansOn(env,now))return {paid:null,ended:null};
-  const {covered,ended}=await coverageOf(env,owner,now);
-  return {paid:covered?.order?{...await waysFor(env,owner,now),plan:'paying',since:covered.since,until:covered.last}:null,ended};
+async function planOf(env:Env,owner:string,now:number):Promise<{paid:TripMember|null;ended:Ended|null;breaks:Break[]}>{
+  if(plugs.memberOf)return {paid:await asked(async()=>await plugs.memberOf!(env,owner,now)??null,'Who is a member could not be read'),ended:null,breaks:[]};
+  if(!plansOn(env,now))return {paid:null,ended:null,breaks:[]};
+  const {covered,ended,breaks}=await coverageOf(env,owner,now);
+  return {paid:covered?.order?{...await waysFor(env,owner,now),plan:'paying',since:covered.since,until:covered.last}:null,ended,breaks:covered?.order?breaks:[]};
+}
+/**
+ * From when on a trip's messages are owed to somebody who pays. That is the start of his cover, and a break before it excuses what was missed in it, but only if its end was
+ * written down for this trip. A chargeback can be won before that: then nobody has told him that we had stopped, and the trip counts as watched all along.
+ */
+export function owedSince({breaks,noted}:Person,trip:TripRow,since:number):number{
+  for(const one of breaks){if(noted[trip.id]===one.at||Date.parse(trip.created_at)>=one.at)break;since=one.since;}
+  return since;
 }
 export async function personOf(env:Env,owner:string,now:number):Promise<Person>{
-  const {paid,ended}=await planOf(env,owner,now),from=limitsFrom(env,now);
-  if(from===null)return {...AS_BEFORE,paid,ended};
+  const {paid,ended,breaks}=await planOf(env,owner,now),from=limitsFrom(env,now);
+  const noted=breaks.length?Object.fromEntries((await db(env).prepare('SELECT trip_id,at FROM plan_lapse WHERE owner=?').bind(owner).all<{trip_id:string;at:number}>()).results.map(l=>[l.trip_id,l.at])):{};
+  if(from===null)return {...AS_BEFORE,paid,ended,breaks,noted};
   // A trip of the day before yesterday is over, overnight or not, in every zone.
   const since=nextDay(dateInZone(now,PACIFIC),-2),[who,recent,lapses]=await db(env).batch<unknown>([
     db(env).prepare(`SELECT (SELECT created_at FROM users WHERE id=o.owner) AS created_at,EXISTS (SELECT 1 FROM account_email WHERE user_id=o.owner) AS mail,f.trip_id,f.began_at,f.given,${USED_UP} AS used FROM (SELECT ? AS owner) o LEFT JOIN free_trip f ON f.owner=o.owner`).bind(owner),
@@ -95,7 +104,7 @@ export async function personOf(env:Env,owner:string,now:number):Promise<Person>{
   // One after the other: a trip has its turn once every one before it is over, and `seen` holds it where one before it was removed.
   const gaps:Record<string,Gap>={},lapsed=new Map((lapses?.results as {trip_id:string;at:number;seen:number}[]|undefined??[]).map(l=>[l.trip_id,l]));let turn=0;
   for(const t of his.filter(one=>one.warned)){const lapse=lapsed.get(t.id);if(lapse)gaps[t.id]={from:lapse.at,to:Math.max(lapse.seen,turn)};if(over.includes(t))turn=Math.max(turn,tripEnd(t,regionById(t.region)?.timezone??PACIFIC,now));}
-  return {paid,ended,gaps,exempt:now<EXEMPT_UNTIL&&opened<EXEMPT_BEFORE,from,first:row.trip_id===null?null:{trip:row.trip_id,began:row.began_at!==null,given:row.given===1},mayHaveFirst:may,
+  return {paid,ended,gaps,breaks,noted,exempt:now<EXEMPT_UNTIL&&opened<EXEMPT_BEFORE,from,first:row.trip_id===null?null:{trip:row.trip_id,began:row.began_at!==null,given:row.given===1},mayHaveFirst:may,
     ahead:ahead.filter(t=>t.warned).map(t=>t.id),over:{since,trips:over.map(t=>[t.id,t.hours])},mail:Boolean(row.mail)};
 }
 /** The same for whoever only shows or saves something. Without limits nobody has to be asked who he is there: all is as before, also while that can't be found out. */

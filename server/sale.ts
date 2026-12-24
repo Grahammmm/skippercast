@@ -6,7 +6,7 @@
 //   plans              a list with one entry for each plan and exactly these keys:
 //     plan   "founding", "annual" or "pass"
 //     price  dollars, a number with two decimals at most
-//     ends   founding: the last day it covers, "YYYY-MM-DD"; annual: its months, "P12M"; pass: its days, "P90D"
+//     ends   founding: the last day it covers, "YYYY-MM-DD"; annual: "P12M"; pass: "P90D"; no other length
 //     from   the first day it is on sale, Pacific, "YYYY-MM-DD"
 //     until  the last one. Founding always has one, before its cover ends. Null for the other two: on sale until further notice, their cover counts from the purchase
 // If any part of it is missing or wrong nothing is on sale anywhere, and nothing else changes: whoever has paid stays covered and can be refunded.
@@ -17,8 +17,14 @@ export interface Plan {plan:PlanName;price:number;/** A day, or a number of mont
 export interface Sale {/** Epoch ms. */ opens:number;seats:number;tellAt:number;refundUntil:string;plans:Plan[]}
 /** What can be bought. The annual plan has its place in the setting and nowhere else: it needs a saved card, a renewal box, a reminder and a way to cancel. */
 export const SOLD:ReadonlySet<PlanName>=new Set(['founding','pass']);
+/**
+ * Sources that a paid message reads and that are neither in the public domain nor openly licensed, by their id in catalog/sources.json. While one is here nothing is on sale
+ * (onSale in plans.ts). It leaves the list with a decision, in the change that brings it about: the register says that we may, or the messages stop reading it.
+ * tests/test_paid_sources.mjs fails for any other such source. Only tests change it at run time.
+ */
+export const UNDECIDED:Record<string,{licence:string;why:string;until:string}>={'cdfw-rules':{licence:'facts-only',why:'State fishing rules are facts, which nobody owns, but no licence says so.',until:'to be decided before anything is sold'}};
 
-const KEYS='ends,from,plan,price,until',SALE_KEYS='full_refund_until,opens,plans,seats,tell_at',LENGTH={annual:/^P([1-9]\d?)M$/,pass:/^P([1-9]\d{0,2})D$/};
+const KEYS='ends,from,plan,price,until',SALE_KEYS='full_refund_until,opens,plans,seats,tell_at',LENGTH={annual:{P12M:12},pass:{P90D:90}} as const;
 const MOMENT=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/;
 const isDay=(v:unknown):v is string=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T12:00:00Z'))&&new Date(v+'T12:00:00Z').toISOString().slice(0,10)===v;
 const isCount=(v:unknown,max:number):v is number=>Number.isInteger(v)&&(v as number)>=1&&(v as number)<=max;
@@ -29,8 +35,8 @@ function planOf(entry:unknown):Plan|null{
   if(plan!=='founding'&&plan!=='annual'&&plan!=='pass'||typeof price!=='number'||!(price>0&&price<1000)||Math.abs(price*100-Math.round(price*100))>1e-6)return null;
   if(!isDay(from)||until!==null&&(!isDay(until)||until<from))return null;
   if(plan==='founding')return isDay(ends)&&until!==null&&until<ends?{plan,price,ends,from,until}:null;
-  const length=typeof ends==='string'?LENGTH[plan].exec(ends)?.[1]:undefined;
-  return length?{plan,price,ends:Number(length),from,until}:null;
+  const length=typeof ends==='string'?new Map<string,number>(Object.entries(LENGTH[plan])).get(ends):undefined;
+  return length?{plan,price,ends:length,from,until}:null;
 }
 /** The setting as it stands. Null: there is none, or something in it is wrong. */
 export function saleTerms(env:Env):Sale|null{

@@ -1,5 +1,9 @@
 // Paid plans (K-12): buying, what a payment brings, refunds, and the end of the service. Stripe is the copied module's business (server/billing/); what an account is
-// covered by is server/coverage.ts's. Nothing can be bought until this deployment has the setting (server/sale.ts), Stripe's two secrets and the free limits (cover.ts).
+// covered by is server/coverage.ts's. Nothing can be bought until this deployment has the setting (server/sale.ts), Stripe's two secrets, with a key that the module takes, and
+// the free limits (cover.ts), and until every source of the paid messages is decided (UNDECIDED in sale.ts).
+//
+// Stripe is asked, and be it only to read, while something is on sale or somebody has a payment or an open page (asksStripe). So a missing or broken setting stops the sale and
+// not the look at what was sold: those people are still owed their refunds, and we have to hear of their chargebacks. Without a sale and without a payment there is no call.
 //
 // Every step is one statement that decides and writes at once, and everything that follows from what is written is done by settlePlans, from the rows, as often as it is
 // called: the refund that is owed, the place that goes back on sale, the messages. So a Worker that stops anywhere leaves nothing that the next run doesn't finish.
@@ -9,6 +13,7 @@
 // What Graham has to know or do is a row too, sent to plugs.tellGraham until it was taken.
 import {everyHour,everyMinute,expirePage,giveBackPlace,look,payPage,placesUsed,refund,takeEvent} from './billing/billing.ts';
 import type {Billing,News} from './billing/billing.ts';
+import {callStripe} from './billing/stripe.ts';
 import {noteEnds} from './cover-end.ts';
 import {limitsFrom,waysFor} from './cover.ts';
 import {coverageOf,dayEnd,dayOf,DISPUTED,EXEMPT_BEFORE,EXEMPT_UNTIL,FINAL,HAS_COVER,lastDayOf,PACIFIC,unusedCents} from './coverage.ts';
@@ -18,7 +23,7 @@ import {db} from './http.ts';
 import {localHour} from './alert-policy.ts';
 import {MESSAGES} from './plan-copy.ts';
 import type {Stage} from './plan-copy.ts';
-import {cents,saleTerms,SOLD} from './sale.ts';
+import {cents,saleTerms,SOLD,UNDECIDED} from './sale.ts';
 import type {Plan,PlanName,Sale} from './sale.ts';
 import {pushTo,say} from './trip-members.ts';
 import {plugs} from './trip-plugs.ts';
@@ -29,7 +34,7 @@ import type {SubscriptionRow} from './types.ts';
 export const PLAN_PATH='/plan';
 /** Only tests change it: where their made-up Stripe listens. */
 export const stripe:{api?:string}={};
-const PRODUCT='skippercast',CURRENCY='usd',HALF_HOUR=1800000;
+const PRODUCT='skippercast',CURRENCY='usd',HALF_HOUR=1800000,DAY=86400000;
 export interface Order {id:string;account:string;plan:PlanName;price:number;covers_day:string|null;covers_days:number|null;refund_until:string;language:'en'|'es';created_at:number;paid_at:number|null;covers_until:number|null;
   refused:'account closed'|'exempt'|'stopped'|'covered already'|null;ended_at:number|null;ended_why:string|null;refund_cents:number|null;refund_all_at:number|null}
 
@@ -39,16 +44,26 @@ export function billingOf(env:Env,origin:string=deployment.public_origin):Billin
   if(!key||!webhookSecret||!env.DB)return null;
   return {db:env.DB,product:PRODUCT,key,webhookSecret,back:{done:origin+PLAN_PATH+'/done',cancelled:origin+PLAN_PATH+'/back'},happened:news=>happened(env,news),...stripe.api?{api:stripe.api}:{}};
 }
+/**
+ * Whether the module takes this deployment's key. Its rule isn't repeated here: the module is asked for a write that it can never send, because it finds its own stop set and the
+ * write far too old. It answers that with nothing, and a key it refuses with an error, before anything goes to Stripe.
+ */
+export async function takesKey(billing:Billing):Promise<boolean>{
+  const db={prepare:()=>({first:async()=>({})})} as unknown as Billing['db'];
+  try{return await callStripe({...billing,db},'/','',{key:'never',firstUse:-Infinity})===null;}catch{return false;}
+}
 const logged=(event:string)=>{console.error(JSON.stringify({event}));};
 const stopSaid=async(env:Env):Promise<boolean>=>await db(env).prepare('SELECT 1 AS x FROM plan_stop').first()!==null;
 
 /** What is on sale now, or null: every reason not to sell is here. */
 export async function onSale(env:Env,now:number):Promise<Sale|null>{
-  const sale=saleTerms(env);
-  if(!sale||now<sale.opens||limitsFrom(env,now)===null||!billingOf(env)||await stopSaid(env))return null;
+  const sale=saleTerms(env),billing=billingOf(env);
+  if(!sale||now<sale.opens||Object.keys(UNDECIDED).length||limitsFrom(env,now)===null||!billing||!await takesKey(billing)||await stopSaid(env))return null;
   const today=dayOf(now),plans=sale.plans.filter(p=>SOLD.has(p.plan)&&p.from<=today&&(p.until===null||today<=p.until));
   return plans.length?{...sale,plans}:null;
 }
+/** Something is on sale, or Stripe may still have something to say about a payment: a page that is open or closed less than a day ago, or money that came, for good, because a bank can ask for it back late. */
+const asksStripe=async(env:Env,now:number,closed=now-DAY):Promise<boolean>=>await db(env).prepare("SELECT 1 AS x FROM billing_item WHERE state NOT IN ('expired','failed','unsent') OR closes_at>? LIMIT 1").bind(closed).first()!==null||await onSale(env,now)!==null;
 /** The consent page and whether a place is free, as K-11's offer asks for it (trip-plugs.ts). Null: there is no offer anywhere. */
 export async function planConsent(env:Env,now:number):Promise<{path:string;seats:(env:Env)=>Promise<boolean>}|null>{
   const sale=await onSale(env,now);
@@ -142,7 +157,10 @@ async function happened(env:Env,news:News):Promise<void>{
   // The other news changes nothing of his cover, his place or what he is owed.
   if(order&&['paid','refunded-by-hand','disputed','dispute-won','dispute-lost'].includes(what))await settlePlans(env,now,order.account);
 }
-/** The one statement that takes a payment or refuses it. The time is when we heard, at the latest when its page had to close: a payment found again after a restore keeps its days. */
+/**
+ * The one statement that takes a payment or refuses it. The time is when we heard, at the latest when its page had to close: a payment found again after a restore keeps its days.
+ * The module hands over no time of the payment itself. Both of these come after it, so a payment that we hear of past midnight brings a day more, never one less.
+ */
 async function accept(env:Env,order:Order,{key,row_id}:News,now:number):Promise<void>{
   const heard=(await db(env).prepare('SELECT MIN((SELECT at FROM billing_news WHERE key=?),(SELECT closes_at FROM billing_item WHERE id=?)) AS at').bind(key,row_id).first<{at:number}>())!.at;
   const until=[order.refund_until,nextDay(dayOf(heard),30)].sort()[1]!;
@@ -152,8 +170,9 @@ async function accept(env:Env,order:Order,{key,row_id}:News,now:number):Promise<
 }
 /** POST /api/stripe/webhook. */
 export async function planWebhook(env:Env,request:Request,now:number):Promise<Response>{
-  const billing=billingOf(env);
-  return billing?takeEvent(billing,request,now):new Response('Not found',{status:404});
+  const billing=billingOf(env);if(!billing)return new Response('Not found',{status:404});
+  // The other product's calls come here too, also before anything of ours was ever sold. An error would make Stripe send them for days. Once we had a page of our own, every call is looked at.
+  return await asksStripe(env,now,0)?takeEvent(billing,request,now):Response.json({result:'nothing sold'});
 }
 /** What became of an order, read from Stripe now. The return page asks. */
 export async function lookAt(env:Env,account:string,id:string,now:number):Promise<{order:Order;state:string|null}|null>{
@@ -305,13 +324,13 @@ async function write(env:Env,account:string,key:string,words:string,now:number):
 
 // ---- the timer --------------------------------------------------------------------------
 /**
- * The cron asks for this every quarter hour, in a queue message of its own (trip-queue.ts): places held too long, everything that is owed, and once an hour everything unsettled in Stripe, so a lost event costs an hour at most. `left`: this run may do more.
+ * The cron asks for this every quarter hour, in a queue message of its own (trip-queue.ts): places held too long, everything that is owed, and once an hour everything unsettled in Stripe, so a lost event costs an hour at most. Stripe only while it may have something to say (asksStripe). `left`: this run may do more.
  * True: something was left for lack of room, and wants another run at once.
  */
 export async function planTimer(env:Env,now:number,left:Room=ALWAYS):Promise<boolean>{
   const billing=billingOf(env);
   try{
-    if(billing){
+    if(billing&&await asksStripe(env,now)){
       const hour=ISO(Math.floor(now/3600000)*3600000),first=(await db(env).prepare("INSERT INTO job_state(key,value,updated_at) VALUES('plans.hour',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at WHERE job_state.value<excluded.value").bind(hour,ISO(now)).run()).meta.changes>0;
       await (first?everyHour:everyMinute)(billing,now);
     }

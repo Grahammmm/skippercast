@@ -19,7 +19,7 @@ import type {Channel,Check,Due,Outcome,Sent} from './trip-schedule.ts';
 import type {Found,MessageKind,TripState} from './trip-message.ts';
 import {buoyReading,pageAddress,tripPageLink,WENT_OUT} from './trip-page.ts';
 import {warningsOf} from './trip-kept.ts';
-import {begin,coverOf,memberFrom,personOf,waysFor} from './cover.ts';
+import {begin,coverOf,memberFrom,owedSince,personOf,waysFor} from './cover.ts';
 import type {Cover,Gap,Person} from './cover.ts';
 import {HAS_COVER} from './coverage.ts';
 import {plugs} from './trip-plugs.ts';
@@ -131,7 +131,7 @@ async function checkTrip(env:Env,trip:TripRow,member:TripMember,channels:Channel
   const found:Found={assessment,notices:warningsOf(zones.alerts,tripTimes(judged,zone)).map(({event,until})=>({event,until})),alertsRead:!zones.unread};
   const state:TripState={...found,trip:judged,zone,water:point?.name??trip.point,link:(trip.page_id?pageAddress(trip.page_id):await tripPageLink(env,trip.id)??'').replace(/^https:\/\//,''),
     warningsOnly:plan==='free',fogAt:seen.find(h=>h.fog)?.t??null,stormAt:seen.find(h=>h.storm)?.t??null,period:periods.length?Math.max(...periods):null,reviewedAt:finite(reviewed)?reviewed:null};
-  const check:Check={id:trip.id,savedAt:Math.max(Date.parse(trip.saved_at??trip.created_at)||0,member.since||0),cancelled:false,span,state,sent:to.sent,
+  const check:Check={id:trip.id,savedAt:Math.max(Date.parse(trip.saved_at??trip.created_at)||0,owedSince(person,trip,member.since||0)),cancelled:false,span,state,sent:to.sent,
     gap:person.gaps[trip.id]??null,member:{channels,morningHour:trip.morning_hour,anyHour:member.anyHour,plan},at:now,promises:plugs.promises??{'renewal 30 days later':'','free trip given again':''}};
   let decision=tripSchedule(check);
   // The buoy is read for the morning message alone, and stands in no comparison.

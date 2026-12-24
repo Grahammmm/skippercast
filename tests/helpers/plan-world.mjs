@@ -9,6 +9,7 @@ const {app} = await import('../../server/app.ts');
 const {plugs} = await import('../../server/trip-plugs.ts');
 const {stripe} = await import('../../server/plans.ts');
 const {useBucket} = await import('../../server/feeds.ts');
+const {UNDECIDED} = await import('../../server/sale.ts');
 
 export {HOUR, MINUTE, TICK};
 export const at = (date, hour, minute = 0, zone = '-08:00') => Date.parse(`${date}T00:00:00${zone}`) + hour * HOUR + minute * MINUTE;
@@ -18,9 +19,13 @@ export const SALE = {opens: '2027-02-20T09:00-08:00', seats: 3, tell_at: 2, full
 export const OWN = {region: 'morro-bay', travel_mode: 'boat', point: 'central', species: 'reef', start_hour: 6, end_hour: 13, launch_point: 'morro-bay-public-launch', boat_length_ft: 18, morning_hour: 4, wind_limit: 12, gust_limit: 18, sea_limit: 6, chop_limit: null};
 export const saved = r => { assert.equal(r.status, 201, r.text); return r.json.id; };
 
-export async function planWorld(t, start, {sale = SALE, limits = FROM, keys = true} = {}) {
+/** `undecided`: the sources nobody has decided on stay as they are, so nothing is on sale. Every other test sells as if that were done. */
+export async function planWorld(t, start, {sale = SALE, limits = FROM, keys = true, undecided = false} = {}) {
   const s = clock(t, start), before = {...plugs}, bank = await fakeStripe(start), worker = withSessions({fetch: (request, env) => app.fetch(request, env)}), inner = globalThis.fetch;
-  t.mock.method(globalThis, 'fetch', (input, init) => String(input.url ?? input).startsWith(bank.api) ? real(input, init) : inner(input, init));
+  // Every call to Stripe, reads too.
+  s.asked = [];
+  t.mock.method(globalThis, 'fetch', (input, init) => { const url = String(input.url ?? input); if (!url.startsWith(bank.api)) return inner(input, init); s.asked.push(`${init?.method ?? 'GET'} ${url.slice(bank.api.length)}`); return real(input, init); });
+  if (!undecided) { const open = {...UNDECIDED}; for (const id of Object.keys(open)) delete UNDECIDED[id]; t.after(() => { for (const [id, why] of Object.entries(open)) UNDECIDED[id] = why; }); }
   stripe.api = bank.api;
   t.after(() => { Object.assign(plugs, before); delete stripe.api; bank.close(); });
   useBucket(s.env);

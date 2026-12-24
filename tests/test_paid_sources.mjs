@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import {readdirSync, readFileSync} from 'node:fs';
 import test from 'node:test';
+import {UNDECIDED} from '../server/sale.ts';
 
 const root = new URL('../', import.meta.url), text = path => readFileSync(new URL(path, root), 'utf8');
 const register = new Map(JSON.parse(text('catalog/sources.json')).sources.map(source => [source.id, source]));
@@ -18,17 +19,19 @@ const READS = {
 /** Addresses that are only linked to, or that a phone's push goes to. */
 const LINKED = ['https://forecast.weather.gov', 'https://wildlife.ca.gov', 'https://creativecommons.org', 'https://skippercast.com', 'https://api.stripe.com'];
 const OPEN = new Set(['public-domain', 'public-domain-us-gov', 'CC0-1.0', 'CC-BY-4.0']);
-/** Passes neither way today, and stays until somebody decides: state rules are facts, which nobody owns, but no licence says so. A new one doesn't get in here by itself. */
-const UNDECIDED = {'cdfw-rules': 'facts-only'};
 const wrongs = id => {
   const rights = register.get(id)?.rights; if (!rights) return `${id} is not in the register`;
   // A record from before the display decision has no `public_display`; what counts is that nothing refuses it.
   if (rights.commercial_use !== 'allowed' || (rights.public_display ?? 'allowed') !== 'allowed') return `${id}: commercial use is ${rights.commercial_use}`;
-  return OPEN.has(rights.license) || UNDECIDED[id] === rights.license ? null : `${id}: ${rights.license} is neither public domain nor an open licence`;
+  return OPEN.has(rights.license) ? null : `${id}: ${rights.license} is neither public domain nor an open licence`;
 };
 
 test('every source of a paid page, message or email is in the public domain or openly licensed', () => {
-  assert.deepEqual([...new Set(Object.values(READS))].map(wrongs).filter(Boolean), []);
+  // The one exception, by name. While the list isn't empty nothing is on sale (onSale in server/plans.ts; tests/test_plans.mjs), so this build can be merged and can't sell.
+  assert.deepEqual(UNDECIDED, {'cdfw-rules': {licence: 'facts-only', why: 'State fishing rules are facts, which nobody owns, but no licence says so.', until: 'to be decided before anything is sold'}});
+  const fail = [...new Set(Object.values(READS))].filter(wrongs);
+  assert.deepEqual(fail.filter(id => UNDECIDED[id]?.licence !== register.get(id)?.rights?.license).map(wrongs), []);
+  assert.deepEqual(Object.keys(UNDECIDED).filter(id => !fail.includes(id)), [], 'decided, or no longer read: it leaves the list');
   // The check itself: what the register forbids for money, or doesn't know, fails.
   for (const id of ['open-meteo-api', 'mbari-seafloor-mapping', 'usgs-point-buchon', 'nowhere']) assert.ok(wrongs(id), id);
 });
