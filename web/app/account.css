@@ -76,8 +76,10 @@
 .app-terms { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-md); }
 .app-terms h3 { margin: 0; }
 #offer-card { margin-top: var(--space-3); }
-#accept-terms, #account-email-form { display: flex; flex-direction: column; gap: var(--space-2); }
+#accept-terms, #account-email-form, #account-weekend-form { display: flex; flex-direction: column; gap: var(--space-2); }
 #accept-terms button { align-self: flex-start; }
+.home-port-card .account-weekend-box { display: flex; align-items: center; gap: var(--space-3); min-height: var(--touch-min); color: var(--text); font-size: var(--text-15); }
+.home-port-card .account-weekend-box input { flex: none; width: 20px; height: 20px; min-height: 0; margin: 0; accent-color: var(--mint); }
 .app-alerts .app-terms-check { flex-direction: row; align-items: flex-start; gap: var(--space-3); min-height: var(--touch-min); color: var(--text); }
 .app-alerts .app-terms-check input { flex: none; width: var(--space-6); min-height: 0; height: var(--space-6); }
 .app-alerts .insight-card[open] > summary { color: var(--text); font-weight: var(--weight-semibold); }

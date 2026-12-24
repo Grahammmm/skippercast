@@ -43,6 +43,9 @@ Retention here is what the code does today, not a promise. "No automatic age-bas
 | `email_sweep` | How far Postmark's list of bounces has been read. One row per stream. No user data. | Not an age limit: the row is overwritten on each read. | `server/shared/email/status.ts` `sweepBounces` |
 | `email_stop` | Addresses nothing is sent to any more, by keyed hash, and why. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. **After a restore, a bounce or complaint since the backup is missing until `catchUp` has read it again.** | `server/shared/email/status.ts` |
 | `email_restore` | The newest restore of this database. While its `ended_at` is empty no email goes. One row. No user data. | Not an age limit: the row is overwritten by the next restore. | `server/shared/email/restore.ts` `catchUp` |
+| `weekend_email` | Who asked for the Thursday weekend letter: account, port, language, the box's words and the times. No address. Private. | Kept while the account is open, also after the box was unticked. Account deletion replaces the account with a random id; the row goes four years later, by `prune`. **After a restore, an untick or unsubscribe since the backup is missing until `weekendAgain` has made it again from the removal log.** | `server/weekend.ts` `forgetWeekend`, `pruneWeekend`, `weekendAgain` |
+| `weekend_text` | The words of the weekend letter and each letter of a week with something posted, with Graham's yes. No user data. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. | `server/weekend.ts` |
+| `weekend_sent` | Which account had the letter of which week. Private. | Deleted after 90 days by `prune`; account deletion removes the account's. | `server/weekend.ts` `forgetWeekend`, `pruneWeekend` |
 | `terms_acceptance` | Who ticked which version of the terms, with the box's words and the time. Private. | Kept while the account is open. Account deletion replaces the account with a random id; the row is deleted four years after that, by `prune`. **After a restore, an account deleted since the backup is back with its address: delete it again.** | `server/terms.ts` `closeTerms`, `pruneTerms`; `server/routes/account.ts` `DELETE /api/privacy` |
 | `job_state` | Shared key/value state for background jobs: advisor flow, link, share and once-markers, caption and graphic keys, fleet heartbeat and processed markers. | No whole-table age limit. Only the advisor keys named in `AGED_KEY_PREFIXES` (and the listed once-marker and graphic cases) are deleted 30 days after `updated_at`; `forgetContact` deletes a contact's keys; every other key stays until its job deletes or overwrites it. | `server/advisor/retention.ts` `pruneJobState`; `server/advisor/contacts.ts` `forgetContact` |
 | `advisor_contacts` | Text Advisor people: phone hash, encrypted phone, web session, Instagram id. Private. | Web-only contacts inactive 90 days are erased weekly through `forgetContact` (bounded per run); contacts reached by phone or Instagram have no age rule; "forget me" erases on request. | `server/advisor/retention.ts` `pruneContacts`; `server/advisor/contacts.ts` `forgetContact` |
@@ -219,6 +222,9 @@ UNION ALL SELECT 'email_sweep' AS table_name, COUNT(*) AS row_count FROM email_s
 UNION ALL SELECT 'email_stop' AS table_name, COUNT(*) AS row_count FROM email_stop
 UNION ALL SELECT 'email_restore' AS table_name, COUNT(*) AS row_count FROM email_restore
 UNION ALL SELECT 'email_links' AS table_name, COUNT(*) AS row_count FROM email_links
+UNION ALL SELECT 'weekend_email' AS table_name, COUNT(*) AS row_count FROM weekend_email
+UNION ALL SELECT 'weekend_text' AS table_name, COUNT(*) AS row_count FROM weekend_text
+UNION ALL SELECT 'weekend_sent' AS table_name, COUNT(*) AS row_count FROM weekend_sent
 UNION ALL SELECT 'terms_acceptance' AS table_name, COUNT(*) AS row_count FROM terms_acceptance
 UNION ALL SELECT 'job_state' AS table_name, COUNT(*) AS row_count FROM job_state
 UNION ALL SELECT 'advisor_contacts' AS table_name, COUNT(*) AS row_count FROM advisor_contacts
@@ -341,6 +347,9 @@ DROP TABLE IF EXISTS email;
 DROP TABLE IF EXISTS email_sweep;
 DROP TABLE IF EXISTS email_stop;
 DROP TABLE IF EXISTS email_restore;
+DROP TABLE IF EXISTS weekend_email;
+DROP TABLE IF EXISTS weekend_text;
+DROP TABLE IF EXISTS weekend_sent;
 DROP TABLE IF EXISTS terms_acceptance;
 DROP TABLE IF EXISTS users;
 DROP TABLE IF EXISTS comfort_feedback;

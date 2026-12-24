@@ -30,6 +30,7 @@ import {advisorPublic} from './routes/advisor.ts';
 import {fleetRouter} from './routes/fleet.ts';
 import {auth} from './routes/auth.ts';
 import {emailLink} from './routes/email-link.ts';
+import {weekendBox, weekendPages} from './routes/weekend.ts';
 import {session, privacy} from './routes/account.ts';
 import {terms} from './routes/terms.ts';
 import {boat} from './routes/boat.ts';
@@ -78,11 +79,14 @@ app.route('/', fleetRouter);
 app.route('/', auth);
 // /api/email-link and /sign-in/<token>: sign-in by email link (routes/email-link.ts).
 app.route('/', emailLink);
+// /email/unsubscribe/ and /admin/weekend: the Thursday weekend letter (routes/weekend.ts).
+app.route('/', weekendPages);
 app.route('/', session);
 // Everything below needs a signed-in user.
 app.use('/api/*', requireUser);
 app.route('/', boat);
 app.route('/', terms);
+app.route('/', weekendBox);
 app.route('/', trips);
 app.route('/', catchLog);
 app.route('/', spots);

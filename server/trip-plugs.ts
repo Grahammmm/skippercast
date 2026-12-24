@@ -25,8 +25,15 @@ export interface Plugs {
   /** K-12: our consent page, a path of this site, and whether a seat is free. Null: there is no offer anywhere. */ consent:{path:string;seats(env:Env):Promise<boolean>}|null;
   text:Sender|null; email:Sender|null;
   /** Tests only: takes the sign-in links and the letters for other ports in place of server/email.ts. No setting of a deployment can put anything here. */ letters:EmailSender|null;
+  /** What Graham has to know or do, in plain words that name nobody; `at`: epoch ms. The same shape as K-20's and K-12's. If it throws or takes too long it is called again. */ tellGraham:((env:Env,what:{at:number;words:string})=>Promise<void>)|null;
   /** What we do about a missed message, in the words of the terms. Null: the apology leaves it out. */ promises:Record<Remedy,string>|null;
   /** A sender that has not answered after this long counts as open, ms. */ waitMs:number}
-export const plugs:Plugs={memberOf:null,waysOf:null,freeTripUsed:null,consent:null,text:null,email:null,letters:null,promises:null,waitMs:12000};
+export const plugs:Plugs={memberOf:null,waysOf:null,freeTripUsed:null,consent:null,text:null,email:null,letters:null,tellGraham:null,promises:null,waitMs:12000};
+/** True once he was told. Nothing it throws is logged: it could name somebody. */
+export async function tellGraham(env:Env,what:{at:number;words:string}):Promise<boolean>{
+  const {tellGraham:tell,waitMs}=plugs;if(!tell)return false;
+  let timer:ReturnType<typeof setTimeout>|null=null;
+  try{return await Promise.race([tell(env,what).then(()=>true),new Promise<false>(late=>{timer=setTimeout(()=>late(false),waitMs);})]);}catch{return false;}finally{clearTimeout(timer);}
+}
 /** The sender for trip messages by email, or null where it is off. Two deployments' settings can meet in one isolate while they are being changed, so it is asked of the env of the request at hand. */
 export const emailOf=(env:Env):Sender|null=>plugs.email&&(plugs.email.on?.(env)??true)?plugs.email:null;

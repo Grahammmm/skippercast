@@ -13,13 +13,19 @@ import {hashAddress,idOf} from './shared/email/postmark.ts';
 import type {KindRules,Mailer,Store,Undelivered} from './shared/email/postmark.ts';
 import {takeStatus} from './shared/email/status.ts';
 import {PROVIDER_ID,toldNow,tripReceipt} from './trip-members.ts';
-import {plugs} from './trip-plugs.ts';
+import {plugs,tellGraham} from './trip-plugs.ts';
+import {unsubscribeAgain,unsubscribePage} from './shared/email/unsubscribe.ts';
+import {noteRemoval} from './shared/removals/removals.ts';
+import type {Kind as RemovalKind} from './shared/removals/removals.ts';
+import {deployment} from './config.ts';
+import {weekendSettings} from './weekend-settings.ts';
+import {WEEKEND_COPY} from '../web/weekend-copy.ts';
 import type {Env} from './env.ts';
 
-const KINDS={'sign-in':{neverKept:true},trip:{neverKept:true},'port-news':{neverKept:true}} satisfies Record<string,KindRules>;
+const KINDS={'sign-in':{neverKept:true},trip:{neverKept:true},'port-news':{neverKept:true},weekend:{neverKept:true,bulk:true}} satisfies Record<string,KindRules>;
 type Kind=keyof typeof KINDS;
 /** `key` stands for this one letter for ever: the same one twice sends one. It may not hold an address or a link's token. */
-export interface EmailMessage {to:string;subject:string;text:string;html:string;key:string;kind:Exclude<Kind,'trip'>}
+export interface EmailMessage {to:string;subject:string;text:string;html:string;key:string;kind:Exclude<Kind,'trip'|'weekend'>}
 /** Resolves once the mail service has taken the message. An error may name the address: it is never logged or shown. */
 export interface EmailSender {send(message:EmailMessage):Promise<void>}
 
@@ -32,7 +38,20 @@ function settings(env:Env):Settings|null{
   return live==='true'&&env.DB&&TOKEN.test(token)&&isAddress(from)&&isAddress(replyTo)&&KEY.test(hashKey)&&KEY.test(linkKey)&&hashKey!==linkKey?{token,from,replyTo,hashKey,linkKey}:null;
 }
 const NOTHING_KEPT:Store={keep:async()=>{throw Error('The words of an email are not kept');},read:async()=>null,remove:async()=>{}};
-const mailer=(env:Env,{token,from,replyTo,hashKey,linkKey}:Settings,database:D1Database=db(env)):Mailer<Kind>=>({db:database,token,kinds:KINDS,from:{name:'SkipperCast',address:from},replyTo,hashKey,linkKey,
+/** Bulk email, which is the weekend letter's alone: its stream is there only while that is on, so without it Postmark is asked about no other stream than before. */
+function bulkOf(env:Env,language:'en'|'es'):Pick<Mailer,'bulk'>{
+  const weekend=weekendSettings(env);return weekend?{bulk:bulk(env,language,weekend.stream,weekend.address)}:{};
+}
+const WHERE='skippercast',NO_BUCKET={put:async()=>{throw Error('no bucket');}} as unknown as R2Bucket;
+const bulk=(env:Env,language:'en'|'es',stream:string,postalAddress:string):NonNullable<Mailer['bulk']>=>({stream,postalAddress,page:`${deployment.public_origin}/email/unsubscribe/${language}`,removals:{bucket:env.REMOVALS??NO_BUCKET,where:WHERE},notNoted:()=>notNoted(env),words:WEEKEND_COPY[language].leave});
+/** It counts, but a restore would lose it: a person has to know. */
+async function notNoted(env:Env):Promise<void>{
+  console.error(JSON.stringify({event:'removal_not_noted'}));
+  await tellGraham(env,{at:Date.now(),words:'Somebody unsubscribed from the weekend letter. It counts, but it could not be written into the removal log. It has to be added there before this database is ever put back to an earlier day.'});
+}
+/** Notes that somebody took something back, for a restore. It never throws. */
+export async function noteOut(env:Env,kind:RemovalKind,who:string,at:number):Promise<void>{if(await noteRemoval(env.REMOVALS??NO_BUCKET,{where:WHERE,kind,who,change:'out',at})!=='noted')await notNoted(env);}
+const mailer=(env:Env,{token,from,replyTo,hashKey,linkKey}:Settings,database:D1Database=db(env),language:'en'|'es'='en'):Mailer<Kind>=>({...bulkOf(env,language),db:database,token,kinds:KINDS,from:{name:'SkipperCast',address:from},replyTo,hashKey,linkKey,
   store:NOTHING_KEPT,undelivered:problem=>undelivered(env,problem),
   bouncesUnread:async(stream,since)=>{console.error(JSON.stringify({event:'email_bounces_unread',stream,since:new Date(since).toISOString()}));}});
 
@@ -43,7 +62,7 @@ type Posted={state:'taken';id:string}|{state:'failed'}|{state:'unknown'};
 /** What the trip message keeps of an email: Postmark's id. Where there is none, or one that no receipt would be taken with, it is ours, with a letter in it for certain. */
 const receiptId=(id:string,given:string|null|undefined):string=>given&&PROVIDER_ID.test(given)?given:'email-'+id;
 /** One email, once for its key. `failed`: it didn't go, or came back. `unknown`: it may have gone. `still`: asked last, once the email is claimed; false, and nothing is handed over. */
-async function post(env:Env,set:Settings,key:string,letter:()=>Promise<Omit<Parameters<typeof send<Kind>>[1],'key'>|null>,still:()=>Promise<boolean>=async()=>true):Promise<Posted>{
+async function post(env:Env,set:Settings,key:string,letter:()=>Promise<Omit<Parameters<typeof send<Kind>>[1],'key'>|null>,still:()=>Promise<boolean>=async()=>true,language:'en'|'es'='en'):Promise<Posted>{
   const began=Date.now(),d=db(env);
   // The module's batch is its last step before Postmark: a database that stood still ends it there. Only for the call that claimed the email: another one asks Postmark
   // nothing, and what it reads is what became of the first.
@@ -51,7 +70,7 @@ async function post(env:Env,set:Settings,key:string,letter:()=>Promise<Omit<Para
   let email;try{email=await letter();}catch{return {state:'failed'};}
   if(!email)return {state:'failed'};
   try{
-    await send(mailer(env,set,inTime),{...email,key},began);
+    await send(mailer(env,set,inTime,language),{...email,key},began);
     const row=await d.prepare('SELECT state,problem,message_id FROM email WHERE id=?').bind(await idOf(key)).first<{state:string;problem:string|null;message_id:string|null}>();
     // One that Postmark took can have come back before this line, or before a second call.
     if(row?.state==='sent'&&row.message_id&&(row.problem===null||row.problem==='unknown'))return {state:'taken',id:receiptId(await idOf(key),row.message_id)};
@@ -112,6 +131,30 @@ export async function addressStopped(env:Env,address:string):Promise<boolean>{
   const set=settings(env);
   return set!==null&&await db(env).prepare("SELECT 1 FROM email_stop WHERE address_hash=? AND scope='all'").bind(await hashAddress(mailer(env,set),address)).first()!==null;
 }
+
+/** Email is on in this deployment. */
+export const emailOn=(env:Env):boolean=>settings(env)!==null;
+/** The keyed hash an address is known by here. Only where email is on. */
+export const addressHash=async(env:Env,address:string):Promise<string>=>hashAddress(mailer(env,settings(env)!),address);
+/** One weekend letter (server/weekend.ts), in the bulk stream and with the unsubscribe headers. `still` is asked right before Postmark. */
+export async function sendWeekend(env:Env,key:string,{language,...letter}:{language:'en'|'es';about:string;to:string;subject:string;text:string;html:string},still:()=>Promise<boolean>):Promise<Posted['state']>{
+  const set=settings(env);return set?(await post(env,set,'weekend:'+key,async()=>({kind:'weekend',...letter}),still,language)).state:'failed';
+}
+/** What unsubscribing needs, and no more: a link that was sent works also after the letters, or all email, were switched off. */
+const leaving=(env:Env,language:'en'|'es'='en'):Mailer|null=>{
+  const {EMAIL_HASH_KEY:hashKey='',EMAIL_LINK_KEY:linkKey=''}=env;
+  return env.DB&&KEY.test(hashKey)&&KEY.test(linkKey)?{...mailer(env,{token:'',from:'',replyTo:'',hashKey,linkKey}),bulk:bulk(env,language,'','')} as Mailer:null;
+};
+/** The page behind the link. `left` hears the hash of an address that was just taken off. Null: this deployment never sent one. */
+export async function unsubscribe(env:Env,token:string,request:Request,language:'en'|'es',now:number,left:(env:Env,address:string,now:number)=>Promise<void>):Promise<Response|null>{
+  const mail=leaving(env,language);if(!mail)return null;
+  const answer=await unsubscribePage(mail,token,request,now);
+  if(request.method==='POST'&&answer.status===200)await left(env,token.split('.')[0]!,now);
+  // The module writes its page in one language's frame.
+  return new Response((await answer.text()).replace('<html lang="en">',`<html lang="${language}">`),answer);
+}
+/** For a restore: this address was taken off. */
+export async function endBulk(env:Env,address:string,at:number):Promise<void>{const mail=leaving(env);if(!mail)throw Error('The keys of email are missing');await unsubscribeAgain(mail)(address,'out',at);}
 
 const DAY_MS=86400000,FOUND_AT_ONCE=20;
 /** Every quarter hour: asks Postmark about the emails that had no answer, and reads the bounces whose call never came. */

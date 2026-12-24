@@ -159,7 +159,7 @@ function buoy(data:TripPageData,copy:TripCopy,say:ReturnType<typeof words>,now:n
 }
 
 /** ECMWF's licence asks for its own words (as server/public-record-page.ts prints them). */
-const ECMWF=(year:string)=>`ECMWF data: Copyright © ${year} European Centre for Medium-Range Weather Forecasts (ECMWF). Source: www.ecmwf.int. Published under Creative Commons Attribution 4.0 International. Changed here: read at one point, converted to knots and feet, and put on the hour. ECMWF does not accept any liability for errors or omissions in the data, their availability, or any loss or damage arising from their use.`;
+export const ECMWF=(year:string)=>`ECMWF data: Copyright © ${year} European Centre for Medium-Range Weather Forecasts (ECMWF). Source: www.ecmwf.int. Published under Creative Commons Attribution 4.0 International. Changed here: read at one point, converted to knots and feet, and put on the hour. ECMWF does not accept any liability for errors or omissions in the data, their availability, or any loss or damage arising from their use.`;
 const credits=(copy:TripCopy,date:string):Html=>html`<h2>${copy.credits}</h2><p class="small">${copy.creditLines}</p>
 <p class="small" lang="en">${ECMWF(date.slice(0,4))} <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener noreferrer">CC BY 4.0</a></p>`;
 

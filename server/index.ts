@@ -2,6 +2,7 @@
 import {app} from './app.ts';
 import {useBucket} from './feeds.ts';
 import {emailTimer} from './email.ts';
+import {scheduleWeekend} from './weekend.ts';
 import {watchdog, liveFeed, startHourlyCheck} from './watchdog.ts';
 import {scheduleTripChecks, consumeTripChecks, consumeDeadLetters, TRIP_DLQ} from './trip-queue.ts';
 import type {TripCheckMessage} from './trip-queue.ts';
@@ -35,12 +36,14 @@ async function scheduled(controller: ScheduledController, env: Env, ctx: Executi
     advisorCron(env, started).catch(() => 'error' as const),
     startHourlyCheck(env, controller?.scheduledTime).catch(failed('hourly feed check')),
   ]).then(async ([dog, prune, trips, advisor, hourly]) => {
+    // After the bar report was read, and without a query: only on its two days, and only where the weekend letter is on (server/weekend.ts).
+    const weekend = await scheduleWeekend(env, started).then(() => true, () => { console.error('Cron weekend letter failed'); return false; });
     // Last, because after an outage of Postmark it can use up the queries of a run (it looks at 50 emails): the trip checks are queued by then, and the next
     // run goes on where it stopped. Nothing of its error is logged. Off: it does nothing (server/email.ts).
     const email = await emailTimer(env, started).then(() => true, () => { console.error('Cron email failed'); return false; });
     recordCron(env, {cron: controller?.cron || '', watchdog: dog?.action ?? 'error', trips: trips?.action ?? 'error', prune, advisor, ms: Date.now() - started,
       owners: trips?.owners, feed_age_minutes: dog?.age_minutes});
-    if (!dog || prune === 'failed' || !trips || trips.action === 'enqueue-failed' || advisor === 'error' || !hourly || !email) {
+    if (!dog || prune === 'failed' || !trips || trips.action === 'enqueue-failed' || advisor === 'error' || !hourly || !email || !weekend) {
       throw Error('cron run failed');
     }
   });

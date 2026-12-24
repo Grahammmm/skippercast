@@ -1,0 +1,1 @@
+- An email each Thursday at 5 pm in season, for people who tick a box of its own in the account panel: posted warnings and entrance restrictions first, then the weekend's forecast numbers for their port. It is off until its setting is made. A letter with something posted waits for an admin's yes. Migration 0034.

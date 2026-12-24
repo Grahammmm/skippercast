@@ -22,12 +22,15 @@ import {emailOf} from './trip-plugs.ts';
 import {checkOwnerTrips, ownersWithDueTrips} from './trips.ts';
 import type {FeedCache, OwnerPage} from './trips.ts';
 import {db} from './http.ts';
+import {weekendRun} from './weekend.ts';
+import type {WeekendMessage} from './weekend.ts';
 import type {Env} from './env.ts';
 
 export const TRIP_QUEUE = 'skippercast-trip-checks';
 export const TRIP_DLQ = 'skippercast-trip-checks-dlq';
 /** `tried`: how often this owner was already checked before the message was sent again. `owner` alone: a message from before several shared one. */
-export interface TripCheckMessage {owners?: string[]; owner?: string; /** Start of the quarter hour that queued it. */ slot: string; tried?: number; /** The first owner's last trip that a full run checked. */ after?: string}
+export interface TripCheckMessage {owners?: string[]; owner?: string; /** Start of the quarter hour that queued it. */ slot: string; tried?: number; /** The first owner's last trip that a full run checked. */ after?: string;
+  /** Not a trip check: a run of the Thursday weekend letter (weekend.ts), which goes through this queue because each of its runs has queries of its own. */ weekend?: WeekendMessage}
 
 /**
  * A Worker run may make 50 D1 queries on the free plan, and a run takes one message (scripts/wrangler_config.mjs). An owner with one trip and one
@@ -91,6 +94,11 @@ export async function consumeTripChecks(batch: MessageBatch<TripCheckMessage>, e
   const feeds: FeedCache = new Map(), run = counted(env);
   const out: ConsumeResult = {owners: 0, retried: 0, invalid: 0, checked: 0, changes: 0, delivered: 0, held: 0, in_app: 0};
   for (const message of batch.messages) {
+    if (message.body?.weekend) {
+      // The cron starts it again in a quarter hour, and nobody gets two. Nothing of the error is logged: it could name an address.
+      await weekendRun(run.env, message.body.weekend, now, run.left).catch(() => { console.error('A run of the weekend letter failed'); });
+      message.ack(); continue;
+    }
     const {owners, owner: single, slot, tried = 0, after} = message.body ?? {}, attempt = message.attempts + tried, failed: {owners: string[]; after?: string}[] = [];
     let onward: MessageSendRequest<TripCheckMessage>[] = [];
     // All its checks are used: one more retry only hands it to the dead-letter queue.

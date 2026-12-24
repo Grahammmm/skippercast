@@ -709,7 +709,7 @@ function signedOutHTML(t, mail) {
 // K-09: sign-in by email link (server/routes/email-link.ts). `mail` is {copy, email}, or null where the site has no email sender: then the panel is as it was.
 /** Whether this site sends links, with the signed-in account's address (null: none yet). Any failure reads as "no". */
 async function emailState() {
-  try { const data = await api('email-link'); return data?.available === true ? {email: typeof data.email === 'string' ? data.email : null, stopped: data.stopped === true} : null; } catch { return null; }
+  try { const data = await api('email-link'); return data?.available === true ? {email: typeof data.email === 'string' ? data.email : null, stopped: data.stopped === true, weekend: data.weekend ?? null} : null; } catch { return null; }
 }
 const emailFormHTML = (copy, add) => `<form id="account-email-form" novalidate>
     <label for="account-email">${esc(copy.label)}</label>
@@ -734,6 +734,37 @@ function wireEmailForm($, copy, lang, add, alive) {
       if (!alive()) return;
       if (error?.status === 400) wrong(); else note.textContent = error?.status === 429 ? copy.many : copy.failed;
     } finally { pending = false; button.removeAttribute('aria-disabled'); }
+  });
+}
+
+// K-19: the Thursday weekend letter (server/weekend.ts). `weekend` is the server's {on, port, version, ports} or {unsubscribed}; null, and nothing of it is drawn, where the letter is off
+// or the account has no confirmed address. The box is ticked only by whoever ticked it before.
+const weekendHTML = (copy, {on, port, ports, unsubscribed}) => `<h2 class="account-subhead" id="account-weekend-head">${esc(copy.head)}</h2>${unsubscribed ? `
+    <p class="home-port-fine">${esc(copy.unsubscribed)}</p>` : `
+    <form id="account-weekend-form" aria-labelledby="account-weekend-head" novalidate>
+    <label class="account-weekend-box"><input id="account-weekend" type="checkbox"${on ? ' checked' : ''} aria-describedby="account-weekend-note" /><span>${esc(copy.box)}</span></label>
+    <p id="account-weekend-note" class="home-port-fine">${esc(copy.note)}</p>
+    <label for="account-weekend-port">${esc(copy.port)}</label>
+    <select id="account-weekend-port" aria-describedby="account-weekend-status"><option value="">${esc(copy.choose)}</option>${ports.map(one => `<option value="${esc(one.id)}"${one.id === port ? ' selected' : ''}>${esc(one.name)}</option>`).join('')}</select>
+    <p id="account-weekend-status" class="home-port-feedback" role="status" aria-live="polite" aria-atomic="true"></p>
+    <div class="home-port-actions"><button type="submit" id="account-weekend-save">${esc(copy.save)}</button></div>
+  </form>`}`;
+function wireWeekendForm($, copy, lang, weekend, alive) {
+  const form = $('#account-weekend-form'), box = $('#account-weekend'), port = $('#account-weekend-port'), button = $('#account-weekend-save'), note = $('#account-weekend-status');
+  if (!form) return;
+  let pending = false;
+  port.addEventListener('change', () => port.removeAttribute('aria-invalid'));
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (pending) return;
+    const on = box.checked, chosen = weekend.ports.find(one => one.id === port.value);
+    if (on && !chosen) { note.textContent = copy.pick; port.setAttribute('aria-invalid', 'true'); port.focus(); return; }
+    pending = true; button.setAttribute('aria-disabled', 'true'); note.textContent = copy.saving;
+    try {
+      await api('weekend-email', {method: 'POST', body: on ? {on, port: chosen.id, version: weekend.version, lang} : {on}});
+      if (alive()) note.textContent = on ? copy.on(chosen.name) : copy.off;
+    } catch (error) { if (alive()) note.textContent = error?.status === 409 ? copy.changed : copy.failed; }
+    finally { pending = false; button.removeAttribute('aria-disabled'); }
   });
 }
 
@@ -806,7 +837,7 @@ function signedInHTML(session, passkeys, t, mail, kept) {
     <div class="home-port-actions"><button type="button" id="account-add">${esc(t('account.add'))}</button><button type="button" id="account-signout">${esc(t('account.signout'))}</button></div>${mail ? `
     <h2 class="account-subhead">${esc(mail.copy.head)}</h2>
     <p class="home-port-fine">${esc(!mail.email ? mail.copy.none : mail.stopped ? mail.copy.stopped(mail.email) : mail.copy.has(mail.email) + ' ' + mail.copy.change)}</p>
-    ${emailFormHTML(mail.copy, true)}` : ''}
+    ${emailFormHTML(mail.copy, true)}${mail.weekend ? weekendHTML(mail.weekendCopy, mail.weekend) : ''}` : ''}
     <h2 class="account-subhead">${esc(t('account.sessions.head'))}</h2>
     <ul id="account-sessions" class="account-passkeys"></ul>
     <p id="account-sessions-status" class="home-port-feedback" role="status" aria-live="polite" tabindex="-1"></p>
@@ -911,7 +942,7 @@ export async function openAccount(options = {}) {
   catch { paint(`<h1 id="account-title">${esc(t('account.title'))}</h1><p class="home-port-intro">${esc(t('account.offline'))}</p>`); return; }
   if (!session.signIn) { paint(`<h1 id="account-title">${esc(t('account.title'))}</h1><p class="home-port-intro">${esc(t('account.disabled'))}</p>`); return; }
 
-  const mail = state && {copy, ...state};
+  const mail = state && {copy, ...state, ...(state.weekend ? {weekendCopy: (await import('../web/weekend-copy.ts')).WEEKEND_COPY[t.lang].panel} : {})};
 
   if (!session.signedIn) {
     paint(signedOutHTML(t, mail));
@@ -1002,7 +1033,7 @@ export async function openAccount(options = {}) {
     let passkeys = [];
     try { passkeys = (await api('auth/passkeys')).passkeys; } catch (error) { status(passkeyMessage(error, t)); }
     paint(signedInHTML(session, passkeys, t, mail, copy.kept));
-    if (mail) { const form = $('#account-email-form'); wireEmailForm($, copy, t.lang, true, () => open === self && form.isConnected); }
+    if (mail) { const form = $('#account-email-form'); wireEmailForm($, copy, t.lang, true, () => open === self && form.isConnected); if (mail.weekend) wireWeekendForm($, mail.weekendCopy, t.lang, mail.weekend, () => open === self && form.isConnected); }
     const list = $('#log-list'), tripSelect = $('#log-trip'), older = $('#log-older'), retry = $('#log-retry'), logStatus = $('#log-status');
     // Saved trips (one read per render, independent of the log, passkeys and spots): they label the Trip choice and date the entries.
     // SC0922-03: the log is read a page at a time. `entries` holds every page shown so far in server order, `nextCursor` where the

@@ -1,6 +1,7 @@
 // Saved trips, push subscriptions and alert delivery: validation, the trip
 // check (per trip, per owner for the queue, paged for the manual job), and retention.
 import {pruneNews} from './port-news.ts';
+import {pruneWeekend} from './weekend.ts';
 import {buildPushPayload} from '@block65/webcrypto-web-push';
 import {advisoryApplies,assessTrip,alertDecision,openPoints,CHOP_GAPS,everyChop,saidChop,alertMessage,dateInZone,finite,localHour,planWindow as tripWindow,tripHours,tripTimes} from './alert-policy.ts';
 import type {Assessment,SeenHour} from './alert-policy.ts';
@@ -266,7 +267,7 @@ async function deliver(env:Env,event:AlertEventRow,now:number,retryOnly=false,sa
 export async function prune(env:Env,now=Date.now()):Promise<void>{
   const cutoff=new Date(now-90*86400000).toISOString();
   await db(env).batch([db(env).prepare('DELETE FROM request_limits WHERE expires_at<?').bind(Math.floor(now/1000)),
-    db(env).prepare('DELETE FROM sessions WHERE expires_at<?').bind(Math.floor(now/1000)),db(env).prepare('DELETE FROM auth_challenges WHERE expires_at<?').bind(Math.floor(now/1000)),db(env).prepare('DELETE FROM email_links WHERE expires_at<?').bind(Math.floor(now/1000)),pruneTerms(db(env),now),pruneNews(db(env),now),db(env).prepare('DELETE FROM comfort_feedback WHERE observed_at<?').bind(new Date(now-365*86400000).toISOString()),
+    db(env).prepare('DELETE FROM sessions WHERE expires_at<?').bind(Math.floor(now/1000)),db(env).prepare('DELETE FROM auth_challenges WHERE expires_at<?').bind(Math.floor(now/1000)),db(env).prepare('DELETE FROM email_links WHERE expires_at<?').bind(Math.floor(now/1000)),pruneTerms(db(env),now),pruneNews(db(env),now),...pruneWeekend(db(env),now),db(env).prepare('DELETE FROM comfort_feedback WHERE observed_at<?').bind(new Date(now-365*86400000).toISOString()),
     db(env).prepare('DELETE FROM delivery_receipts WHERE event_id IN (SELECT id FROM alert_events WHERE created_at<?)').bind(cutoff),db(env).prepare('DELETE FROM alert_events WHERE created_at<?').bind(cutoff),db(env).prepare('UPDATE catch_log SET trip_id=NULL WHERE EXISTS (SELECT 1 FROM trips WHERE trips.id=catch_log.trip_id AND trips.owner=catch_log.owner AND trips.date<?)').bind(cutoff.slice(0,10)),db(env).prepare('DELETE FROM trips WHERE date<?').bind(cutoff.slice(0,10))]);
 }
 export async function scheduledPrune(env:Env):Promise<'ok'|'failed'|'no-db'>{

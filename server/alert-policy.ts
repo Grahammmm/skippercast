@@ -80,7 +80,7 @@ export function tripHours(trip:AlertTrip):{start:number;end:number;depart:number
   return {start:Math.min(trip.start_hour,depart??trip.start_hour),end:Math.max(trip.end_hour,ret??trip.end_hour),depart,ret};
 }
 /** The feed's own completed_at: finite, at most 3 h old and at most 1 h ahead. */
-const feedTimeOk=(intelligence:ExternalJSON,now:number):boolean=>{const t=Date.parse(intelligence?.completed_at);return finite(t)&&now-t<=3*3600000&&t<=now+3600000;};
+export const feedTimeOk=(intelligence:ExternalJSON,now:number):boolean=>{const t=Date.parse(intelligence?.completed_at);return finite(t)&&now-t<=3*3600000&&t<=now+3600000;};
 /** A forecast model the policy reads: source ok, no error, run time finite, at most 36 h old and at most 1 h ahead. */
 const modelUsable=(intelligence:ExternalJSON,model:string,now:number):boolean=>{
   const m=intelligence?.forecast?.models?.[model],source=intelligence?.sources?.['model-'+model],run=m?.meta?.last_run_initialisation_time;

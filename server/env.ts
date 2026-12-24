@@ -76,8 +76,11 @@ export interface Env {
   EMAIL_REPLY_TO?: string;           // a mailbox that a person reads
   POSTMARK_SERVER_TOKEN?: string;    // secret: the API token of our own Postmark server
   EMAIL_HASH_KEY?: string;           // secret, 32 characters or more: hashes addresses. A new one forgets every bounce and complaint
-  EMAIL_LINK_KEY?: string;           // secret, another one: signs unsubscribe links, once there is bulk email
+  EMAIL_LINK_KEY?: string;           // secret, another one: signs the unsubscribe links of the weekend letter
   EMAIL_STATUS_PASSWORD?: string;    // secret, 32 characters or more: in the address Postmark calls about bounces. Missing: that address is closed, and bounces are read every quarter hour
+  // The Thursday weekend letter (K-19), read only in server/weekend-settings.ts, which says its form. In no deploy config. Missing or malformed: no box and no letter.
+  WEEKEND_EMAIL?: string;            // JSON: the switch, the season's first and last day, the postal address and Postmark's broadcast stream
+  REMOVALS?: R2Bucket;               // the private bucket of the removal log (server/shared/removals): unsubscribes a restore must not lose
   // Secrets (wrangler secret put)
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;

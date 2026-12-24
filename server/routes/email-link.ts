@@ -15,6 +15,7 @@ import {accountsEnabled,signInPath} from '../middleware/context.ts';
 import {rateLimit} from '../middleware/rate-limit.ts';
 import {answer,fromThisSite,styles} from './trip-page.ts';
 import {waitUntil} from './util.ts';
+import {weekendAsked,weekendOn} from '../weekend.ts';
 import type {AppEnv} from '../env.ts';
 
 export const emailLink=new Hono<AppEnv>();
@@ -25,7 +26,9 @@ emailLink.get('/api/email-link',rateLimit('PUBLIC_LIMITER','email-link'),async c
   const who=await c.var.identify();if(!who)return json({available:true});
   const email=await accountEmail(c.env,who.id);
   // It came back or complained: he has to know, and only he is told.
-  return json({available:true,email,...email!==null&&await addressStopped(c.env,email)?{stopped:true}:{}});
+  if(email===null)return json({available:true,email});
+  if(await addressStopped(c.env,email))return json({available:true,email,stopped:true});
+  return json({available:true,email,...weekendOn(c.env)?{weekend:await weekendAsked(c.env,who.id,email)}:{}});
 });
 emailLink.post('/api/email-link',async c=>{
   // Before anything is read or counted: without a sender not even a hash of the address is kept.
