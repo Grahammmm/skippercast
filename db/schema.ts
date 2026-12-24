@@ -1,4 +1,5 @@
-import {sqliteTable, text, integer, real, index, uniqueIndex, primaryKey} from 'drizzle-orm/sqlite-core';
+import {sql} from 'drizzle-orm';
+import {sqliteTable, text, integer, real, index, uniqueIndex, primaryKey, check} from 'drizzle-orm/sqlite-core';
 
 export const trips=sqliteTable('trips',{
   id:text('id').primaryKey(), owner:text('owner').notNull(), region:text('region').notNull(),
@@ -128,6 +129,29 @@ export const emailLinks=sqliteTable('email_links',{
 export const portNews=sqliteTable('port_news',{
   id:text('id').primaryKey(),email:text('email').notNull(),port:text('port').notNull(),askedAt:text('asked_at').notNull(),confirmedAt:text('confirmed_at'),
 },t=>[uniqueIndex('port_news_address').on(t.email,t.port)]);
+// 0033: every email that was handed to Postmark, and what came back (server/shared/email, whose own 0001_email.sql says what each column means;
+// server/email.ts joins it). No address and no word of an email: address_hash is a keyed hash. about: the trip_message row a trip's email belongs to.
+export const emails=sqliteTable('email',{
+  id:text('id').primaryKey(),kind:text('kind').notNull(),bulk:integer('bulk').notNull(),about:text('about'),addressHash:text('address_hash').notNull(),
+  state:text('state').notNull().default('waiting'),kept:integer('kept').notNull().default(0),removedAt:integer('removed_at'),
+  attempts:integer('attempts').notNull().default(0),triedAt:integer('tried_at'),dueAt:integer('due_at').notNull(),sentAt:integer('sent_at'),
+  messageId:text('message_id'),problem:text('problem'),reportedAt:integer('reported_at'),
+},t=>[uniqueIndex('email_message_id').on(t.messageId),index('email_by_state').on(t.state,t.dueAt),
+  index('email_to_report').on(t.id).where(sql`problem IS NOT NULL AND reported_at IS NULL`),index('email_to_forget').on(t.id).where(sql`kept = 1`)]);
+export const emailBounces=sqliteTable('email_bounce',{
+  id:integer('id').primaryKey(),emailId:text('email_id').notNull().references(()=>emails.id),type:text('type').notNull(),at:integer('at').notNull(),
+});
+export const emailSweeps=sqliteTable('email_sweep',{
+  stream:text('stream').primaryKey(),readTo:integer('read_to').notNull(),alertedAt:integer('alerted_at'),
+  turn:integer('turn').notNull().default(0),swept:integer('swept').notNull().default(0),
+});
+// Addresses nothing is sent to any more, by their hash. A new address of the same person isn't among them.
+export const emailStops=sqliteTable('email_stop',{
+  addressHash:text('address_hash').notNull(),scope:text('scope').notNull(),reason:text('reason').notNull(),at:integer('at').notNull(),
+},t=>[primaryKey({columns:[t.addressHash,t.scope]}),check('email_stop_scope',sql`scope IN ('all', 'bulk')`)]);
+export const emailRestores=sqliteTable('email_restore',{
+  onlyRow:integer('only_row').primaryKey(),number:integer('number').notNull(),beganAt:integer('began_at').notNull(),endedAt:integer('ended_at'),
+},()=>[check('email_restore_one',sql`only_row = 1`)]);
 // 0030: who ticked which version of the terms, with the box's words as shown (server/terms.ts). When the account closes, account becomes a
 // random id and closed_at is set; the row goes four years later.
 export const termsAcceptance=sqliteTable('terms_acceptance',{

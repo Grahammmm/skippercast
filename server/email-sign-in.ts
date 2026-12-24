@@ -38,7 +38,7 @@ export async function makeLink(env:Env,email:string,account:string|null,origin:s
   if(!stored.meta.changes)return null;
   const mail=LINK_COPY[language].mail,url=`${origin}/sign-in/${token}${language==='es'?'?lang=es':''}`;
   const [subject,text,button]=account?[mail.addSubject,mail.addText,mail.addButton]:[mail.subject,mail.text,mail.button];
-  return {to:email,subject,text:`${text}\n\n${url}\n\n${mail.life}\n${mail.ignore}\n`,
+  return {key:await hash(token),kind:'sign-in',to:email,subject,text:`${text}\n\n${url}\n\n${mail.life}\n${mail.ignore}\n`,
     html:html`<!doctype html><html lang="${language}"><body><p>${text}</p><p><a href="${url}">${button}</a></p><p>${mail.life}</p><p>${mail.ignore}</p></body></html>`.value};
 }
 

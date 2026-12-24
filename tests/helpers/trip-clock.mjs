@@ -42,8 +42,12 @@ export function clock(t, start) {
   let last = Promise.resolve(), used = null;   // `used`: D1 queries of the Worker run that is going on
   const call = () => { if (used !== null && ++used > D1_QUERIES) throw Error('Too many API requests by single Worker invocation'); };
   const invoke = async (what, run) => { used = 0; try { await run(); } finally { s.runs.push({what, queries: used}); used = null; } };
-  const DB = {prepare(query) { let args = []; const statement = sql.prepare(query); return {query, bind(...a) { args = a; return this; }, runNow: () => /^SELECT/.test(query) ? {results: statement.all(...args), meta: {changes: 0}} : {meta: {changes: Number(statement.run(...args).changes)}},
-    async first() { call(); return statement.get(...args) ?? null; }, async all() { call(); return {results: statement.all(...args)}; }, async run() { call(); return this.runNow(); }}; },
+  const DB = {prepare(query) { let args = []; const statement = sql.prepare(query); return {query, bind(...a) { args = a; return this; }, runNow() {
+      // As D1: a change with RETURNING gives its rows too.
+      if (!statement.columns().length) return {results: [], meta: {changes: Number(statement.run(...args).changes)}};
+      const results = statement.all(...args); return {results, meta: {changes: /^\s*(SELECT|WITH)/.test(query) ? 0 : results.length}};
+    },
+    async first(column) { call(); const row = statement.get(...args) ?? null; return row && column ? row[column] : row; }, async all() { call(); return {results: statement.all(...args)}; }, async run() { call(); return this.runNow(); }}; },
   async batch(list) { call(); return last = last.catch(() => {}).then(() => { sql.exec('BEGIN'); try { const out = list.map(q => q.runNow()); sql.exec('COMMIT'); return out; } catch (e) { sql.exec('ROLLBACK'); throw e; } }); }};
   const s = {
     sql, now: start, pushes: [], nwsReads: [], barReads: 0,

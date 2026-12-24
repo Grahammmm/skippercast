@@ -232,6 +232,13 @@
       "when": 1798039298732,
       "tag": "0032_port_news",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1798071782089,
+      "tag": "0033_email",
+      "breakpoints": true
     }
   ]
 }

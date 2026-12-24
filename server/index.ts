@@ -1,6 +1,7 @@
 // Worker entry (bundled by scripts/build-worker.mjs into dist/server/index.js).
 import {app} from './app.ts';
 import {useBucket} from './feeds.ts';
+import {emailTimer, useEmail} from './email.ts';
 import {watchdog, liveFeed, startHourlyCheck} from './watchdog.ts';
 import {scheduleTripChecks, consumeTripChecks, consumeDeadLetters, TRIP_DLQ} from './trip-queue.ts';
 import type {TripCheckMessage} from './trip-queue.ts';
@@ -21,7 +22,7 @@ export {app};
 
 // Cron (every 15 minutes): restart a stalled live refresh, start the hourly feed check, apply retention and,
 // when the trip queue is bound, queue the trip checks of this quarter hour,
-// and run the Text Advisor's hooks (a no-op unless TEXT_ADVISOR_ENABLED).
+// run the Text Advisor's hooks (a no-op unless TEXT_ADVISOR_ENABLED) and see what became of the emails (a no-op while email is off).
 // One `cron` analytics point per run records what each part did.
 async function scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
   useBucket(env);
@@ -33,10 +34,13 @@ async function scheduled(controller: ScheduledController, env: Env, ctx: Executi
     scheduleTripChecks(env, controller?.scheduledTime ?? started).then(result => { if (result.action !== 'no-queue') console.log(JSON.stringify({event: 'trip_check_schedule', ...result})); return result; }).catch(failed('trip checks')),
     advisorCron(env, started).catch(() => 'error' as const),
     startHourlyCheck(env, controller?.scheduledTime).catch(failed('hourly feed check')),
-  ]).then(([dog, prune, trips, advisor, hourly]) => {
+  ]).then(async ([dog, prune, trips, advisor, hourly]) => {
+    // Last, because after an outage of Postmark it can use up the queries of a run (it looks at 50 emails): the trip checks are queued by then, and the next
+    // run goes on where it stopped. Nothing of its error is logged. Off: it does nothing (server/email.ts).
+    const email = await emailTimer(env, started).then(() => true, () => { console.error('Cron email failed'); return false; });
     recordCron(env, {cron: controller?.cron || '', watchdog: dog?.action ?? 'error', trips: trips?.action ?? 'error', prune, advisor, ms: Date.now() - started,
       owners: trips?.owners, feed_age_minutes: dog?.age_minutes});
-    if (!dog || prune === 'failed' || !trips || trips.action === 'enqueue-failed' || advisor === 'error' || !hourly) {
+    if (!dog || prune === 'failed' || !trips || trips.action === 'enqueue-failed' || advisor === 'error' || !hourly || !email) {
       throw Error('cron run failed');
     }
   });
@@ -48,6 +52,7 @@ async function scheduled(controller: ScheduledController, env: Env, ctx: Executi
 // Text Advisor messages and their dead letters, then trip checks and theirs.
 async function queue(batch: MessageBatch<TripCheckMessage | AdvisorMessage>, env: Env): Promise<void> {
   useBucket(env);
+  useEmail(env);
   const started = Date.now();
   if (batch.queue === ADVISOR_DLQ_NAME) {
     const dead = await consumeAdvisorDeadLetters(batch as MessageBatch<AdvisorMessage>, env, {channelFor});

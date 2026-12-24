@@ -216,10 +216,12 @@ function rehearse(runbook) {
   const seedOrder = names.filter(n => n !== 'advisor_review_events').concat('advisor_review_events');
   seedOrder.filter(n => n !== 'd1_migrations').forEach((table, i) => {
     const columns = sql.prepare(`PRAGMA table_info(${table})`).all();
-    const rows = ZERO.has(table) ? 0 : (i % 2) + 1;
+    const rows = ZERO.has(table) ? 0 : table === 'email_restore' ? 1 : (i % 2) + 1;   // that table holds one row
     for (let n = 1; n <= rows; n++) {
       const values = columns.map(c => /int/i.test(c.type) ? n : /real/i.test(c.type) ? n + 0.5 : `${table}.${c.name}.${n}`);
       if (table === 'advisor_review_events') values[columns.findIndex(c => c.name === 'review_id')] = sql.prepare('SELECT id FROM advisor_reviews ORDER BY id LIMIT 1').get().id;
+      if (table === 'email_bounce') values[columns.findIndex(c => c.name === 'email_id')] = sql.prepare('SELECT id FROM email ORDER BY id LIMIT 1').get().id;
+      if (table === 'email_stop') values[columns.findIndex(c => c.name === 'scope')] = 'all';
       sql.prepare(`INSERT INTO ${table}(${columns.map(c => c.name).join(',')}) VALUES (${columns.map(() => '?').join(',')})`).run(...values);
     }
   });

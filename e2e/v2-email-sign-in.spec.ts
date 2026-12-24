@@ -12,11 +12,11 @@ test.beforeEach(async ({page}) => {
   });
 });
 
-async function stub(page: Page, {signedIn = false, link = true, email = null as string | null} = {}) {
+async function stub(page: Page, {signedIn = false, link = true, email = null as string | null, stopped = false} = {}) {
   const state = {signedIn, email, asked: 0, posts: [] as unknown[], status: 202};
   await page.route('**/api/session', r => r.fulfill({json: {signIn: '/#account', signedIn: state.signedIn, ...(state.signedIn ? {user: {display_name: 'Skipper'}, publicKey: null} : {}), ...(link ? {email_link: true} : {})}}));
   await page.route('**/api/email-link', r => {
-    if (r.request().method() === 'GET') { state.asked++; return r.fulfill({json: {available: true, ...(state.signedIn ? {email: state.email} : {})}}); }
+    if (r.request().method() === 'GET') { state.asked++; return r.fulfill({json: {available: true, ...(state.signedIn ? {email: state.email, ...(stopped ? {stopped} : {})} : {})}}); }
     state.posts.push(r.request().postDataJSON());
     return r.fulfill({status: state.status, json: state.status === 202 ? {sent: true} : {error: 'made up'}});
   });
@@ -112,6 +112,22 @@ test('the signed-in panel in Spanish shows the address, and says what is kept af
   await card.locator('summary').click();
   await expect(card).toContainText('guardamos un registro durante cuatro años');
   await v2.a11y('account-email-signed-in', '.account-card');
+  expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(pageErrors).toEqual([]);
+});
+
+for (const [lang, words, not] of [['en', "Our emails don't reach pat@example.com.", 'You can sign in with'], ['es', 'Nuestros correos no llegan a pat@example.com.', 'Puedes iniciar sesión con']] as const) test(`an address that sends mail back is said in the panel, with the form for another one (${lang})`, async ({page, pageErrors, v2}) => {
+  const state = await stub(page, {signedIn: true, email: 'pat@example.com', stopped: true});
+  await v2.open('app', lang === 'es' ? {...AREA, lang} : AREA);
+  await openPanel(page);
+  const card = page.locator('.account-card');
+  await expect(card).toContainText(words);
+  await expect(card).not.toContainText(not);
+  await v2.a11y('account-email-stopped', '.account-card');
+  await card.locator('#account-email').fill('new@example.com');
+  await page.keyboard.press('Enter');
+  await expect(card.locator('#account-email-status')).toContainText(lang === 'es' ? 'Revisa tu correo.' : 'Check your email.');
+  expect(state.posts).toEqual([{email: 'new@example.com', lang, add: true}]);
   expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   expect(pageErrors).toEqual([]);
 });

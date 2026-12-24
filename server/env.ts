@@ -21,7 +21,7 @@ export interface Env {
   // Added only with ENABLE_ADVISOR=true (docs/plans/text-advisor/01-architecture.md):
   ADVISOR_MEDIA?: R2Bucket;          // r2_buckets: skippercast-advisor-media, private (never served directly)
   ADVISOR_QUEUE?: Queue<AdvisorMessage>; // queues.producers: skippercast-advisor (inbound messages to process)
-  // Not in any deploy config: S-06 brings it with the privacy notice (server/email.ts). Absent: no email sign-in, no address stored.
+  // Not in any deploy config, and only tests set it: a sender in place of Postmark (server/email.ts).
   EMAIL_SENDER?: EmailSender;
   // Variables (wrangler.jsonc "vars", or the dashboard)
   IDENTITY_PROVIDER?: string;        // "skippercast" (passkeys) or none
@@ -71,6 +71,15 @@ export interface Env {
   // K-11 (repository variables copied by scripts/wrangler_config.mjs). Absent: everybody keeps what he has, and there is no offer.
   TRIP_LIMITS_FROM?: string;         // the moment the free limits count from, ISO with its offset; read only in server/cover.ts. Not to be set without K-12, which tells people when their cover ends
   TRIP_OFFER?: string;               // the plans on offer, JSON; read only in server/offer.ts, which says its form
+  // Email through Postmark (K-08), read only in server/email.ts. In no deploy config: they come with the new privacy notice. One of the first six missing or
+  // malformed: email is off, no address is stored and nothing is asked of the database.
+  EMAIL_NOTICE_LIVE?: string;        // "true": the privacy notice that speaks of email addresses is live
+  EMAIL_FROM?: string;               // the sending address, on our own domain, plain
+  EMAIL_REPLY_TO?: string;           // a mailbox that a person reads
+  POSTMARK_SERVER_TOKEN?: string;    // secret: the API token of our own Postmark server
+  EMAIL_HASH_KEY?: string;           // secret, 32 characters or more: hashes addresses. A new one forgets every bounce and complaint
+  EMAIL_LINK_KEY?: string;           // secret, another one: signs unsubscribe links, once there is bulk email
+  EMAIL_STATUS_PASSWORD?: string;    // secret, 32 characters or more: in the address Postmark calls about bounces. Missing: that address is closed, and bounces are read every quarter hour
   // Secrets (wrangler secret put)
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;

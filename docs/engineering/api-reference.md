@@ -536,11 +536,12 @@ An exception caught inside registration or login verification (a verifier error,
 
 ### Email link and terms
 
-Sign-in by email link (`server/routes/email-link.ts`, `server/email-sign-in.ts`). Without a sender (`server/email.ts`; none is configured today) nothing is read, counted or stored. No answer tells whether an address has an account.
+Sign-in by email link (`server/routes/email-link.ts`, `server/email-sign-in.ts`). Without a sender (`server/email.ts`; its settings are in `server/env.ts`, and none is made today) nothing is read, counted or stored. No answer tells whether an address has an account.
 
 | Method and path | Body | Success | Specific errors and limits |
 | --- | --- | --- | --- |
-| `GET /api/email-link` | none | `200` `{"available": <boolean>}`; signed in, also `"email"`: the account's address or null | — |
+| `GET /api/email-link` | none | `200` `{"available": <boolean>}`; signed in, also `"email"`: the account's address or null, and `"stopped": true` when an email to it came back or was marked as spam, so nothing is sent there any more | — |
+| `POST /email/status` | Postmark's call about a bounce or a complaint, with our password (Basic) and from Postmark's own addresses | `200` `{"result": "taken" \| "not ours" \| "ignored"}` | `403` from another address; `401` for a wrong password; `400` for a call that can't be read; `503` when it couldn't be stored, and Postmark calls again. While email is off, or without a password, the path is not there |
 | `POST /api/email-link` | `{email, lang?, add?}`; `add: true` adds the address to the signed-in account instead of signing in | `202` `{"sent": true}`, the same for every address, also when the address has had 3 links in 15 minutes and gets no more for now, and when sending fails | `404` `{"error": "Email sign-in is not available yet", "available": false}` without a sender; `400` `enter a valid email address`; `401` for `add` when signed out; `429` after 10 calls in 15 minutes per IP |
 | `GET /sign-in/:token` | none | `200` a page with one button. Changes nothing, as does `HEAD` | `404`, one page for a link that is late, used, unknown or not usable |
 | `POST /sign-in/:token` | none; same-origin form | `303` to `/sign-in/done` with the session cookie, or with the address added. Uses the link up | `403` from another site, or for an `add` link in a browser that isn't signed in to its account; `404` as above, also when another account has the address |

@@ -709,7 +709,7 @@ function signedOutHTML(t, mail) {
 // K-09: sign-in by email link (server/routes/email-link.ts). `mail` is {copy, email}, or null where the site has no email sender: then the panel is as it was.
 /** Whether this site sends links, with the signed-in account's address (null: none yet). Any failure reads as "no". */
 async function emailState() {
-  try { const data = await api('email-link'); return data?.available === true ? {email: typeof data.email === 'string' ? data.email : null} : null; } catch { return null; }
+  try { const data = await api('email-link'); return data?.available === true ? {email: typeof data.email === 'string' ? data.email : null, stopped: data.stopped === true} : null; } catch { return null; }
 }
 const emailFormHTML = (copy, add) => `<form id="account-email-form" novalidate>
     <label for="account-email">${esc(copy.label)}</label>
@@ -805,7 +805,7 @@ function signedInHTML(session, passkeys, t, mail, kept) {
     <p id="account-status" class="home-port-feedback" role="status"></p>
     <div class="home-port-actions"><button type="button" id="account-add">${esc(t('account.add'))}</button><button type="button" id="account-signout">${esc(t('account.signout'))}</button></div>${mail ? `
     <h2 class="account-subhead">${esc(mail.copy.head)}</h2>
-    <p class="home-port-fine">${esc(mail.email ? mail.copy.has(mail.email) + ' ' + mail.copy.change : mail.copy.none)}</p>
+    <p class="home-port-fine">${esc(!mail.email ? mail.copy.none : mail.stopped ? mail.copy.stopped(mail.email) : mail.copy.has(mail.email) + ' ' + mail.copy.change)}</p>
     ${emailFormHTML(mail.copy, true)}` : ''}
     <h2 class="account-subhead">${esc(t('account.sessions.head'))}</h2>
     <ul id="account-sessions" class="account-passkeys"></ul>
@@ -911,7 +911,7 @@ export async function openAccount(options = {}) {
   catch { paint(`<h1 id="account-title">${esc(t('account.title'))}</h1><p class="home-port-intro">${esc(t('account.offline'))}</p>`); return; }
   if (!session.signIn) { paint(`<h1 id="account-title">${esc(t('account.title'))}</h1><p class="home-port-intro">${esc(t('account.disabled'))}</p>`); return; }
 
-  const mail = state && {copy, email: state.email};
+  const mail = state && {copy, ...state};
 
   if (!session.signedIn) {
     paint(signedOutHTML(t, mail));

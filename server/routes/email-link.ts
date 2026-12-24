@@ -6,7 +6,7 @@ import {relyingParty,startSession} from '../auth.ts';
 import {accountEmail,addByLink,CALLER_LIMIT,cleanEmail,LINK_SECONDS,makeLink,maskEmail,openLink,signInByLink} from '../email-sign-in.ts';
 import {signInPage} from '../email-sign-in-view.ts';
 import type {SignInPage} from '../email-sign-in-view.ts';
-import {emailSender} from '../email.ts';
+import {addressStopped,emailSender,emailStatus} from '../email.ts';
 import {pageLanguage} from '../advisor/pages/render.ts';
 import {clientIP} from '../edge-cache.ts';
 import {origins} from '../config.ts';
@@ -22,8 +22,10 @@ const sender=(c:Context<AppEnv>)=>accountsEnabled(c.var.identityProvider)?emailS
 
 emailLink.get('/api/email-link',rateLimit('PUBLIC_LIMITER','email-link'),async c=>{
   if(!sender(c))return json({available:false});
-  const who=await c.var.identify();
-  return json({available:true,...who?{email:await accountEmail(c.env,who.id)}:{}});
+  const who=await c.var.identify();if(!who)return json({available:true});
+  const email=await accountEmail(c.env,who.id);
+  // It came back or complained: he has to know, and only he is told.
+  return json({available:true,email,...email!==null&&await addressStopped(c.env,email)?{stopped:true}:{}});
 });
 emailLink.post('/api/email-link',async c=>{
   // Before anything is read or counted: without a sender not even a hash of the address is kept.
@@ -42,6 +44,9 @@ emailLink.post('/api/email-link',async c=>{
   if(context)context.waitUntil(sending);else await sending;
   return json({sent:true},202);
 });
+
+// Postmark's call about an email that came back. Where email is off, or has no password for it, the path is no other than before.
+emailLink.post('/email/status',async(c,next)=>await emailStatus(c.env,c.req.raw,Date.now())??await next());
 
 emailLink.use('/sign-in/*',rateLimit('PUBLIC_LIMITER','sign-in'),async(c,next)=>{
   c.set('sealed',true);   // forms to ourselves only, no referrer: the address of the page is the key

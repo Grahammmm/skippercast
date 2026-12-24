@@ -1,0 +1,1 @@
+- Trip messages, sign-in links and the letters for other ports can go out by email through Postmark. It is off until all its settings are made, together with the new privacy notice: until then no address is stored and nothing changes for anyone. An address that sends mail back or complains gets no more, and the account panel says so. Migration 0033.

@@ -2,7 +2,7 @@
 // the free limits count (server/cover.ts) and this deployment has a sender (server/email.ts), which comes only with the new privacy notice. It counts once its link was confirmed; the same link, in every
 // letter, takes it off again. So the link's token is stored as it is: a later letter has to carry it, and all it can do is confirm or remove this one row.
 import ports from '../catalog/home-ports.json' with {type:'json'};
-import {budget,db} from './http.ts';
+import {budget,db,hash} from './http.ts';
 import {RateLimited} from './errors.ts';
 import {ADDRESS_LIMIT,LINK_SECONDS,LINK_TOKEN} from './email-sign-in.ts';
 import {html} from './advisor/pages/render.ts';
@@ -25,7 +25,8 @@ export async function askNews(env:Env,email:string,port:string,origin:string,lan
   const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
   const row=await db(env).prepare('INSERT INTO port_news(id,email,port,asked_at) VALUES(?,?,?,?) ON CONFLICT(email,port) DO UPDATE SET asked_at=excluded.asked_at RETURNING id').bind(token,email,port,iso(now)).first<{id:string}>();
   const copy=NEWS_COPY[language].mail,name=uncovered(port)??port,url=`${origin}/port-news/${row!.id}${language==='es'?'?lang=es':''}`;
-  return {to:email,subject:copy.subject(name),text:`${copy.text(name)}\n\n${url}\n\n${copy.ignore(CONFIRM_DAYS)}\n${copy.remove}\n`,
+  // Asked again it is the same link, but a letter of its own.
+  return {key:`${await hash(row!.id)}:${now}`,kind:'port-news',to:email,subject:copy.subject(name),text:`${copy.text(name)}\n\n${url}\n\n${copy.ignore(CONFIRM_DAYS)}\n${copy.remove}\n`,
     html:html`<!doctype html><html lang="${language}"><body><p>${copy.text(name)}</p><p><a href="${url}">${copy.button}</a></p><p>${copy.ignore(CONFIRM_DAYS)}</p><p>${copy.remove}</p></body></html>`.value};
 }
 const GOOD='(confirmed_at IS NOT NULL OR asked_at>?)';

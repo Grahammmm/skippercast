@@ -1,5 +1,5 @@
-// What the paid trip watch gets from outside: who is a member, and the two ways out beside push. K-12 and K-13 bring the first, S-05 texts, S-06 email.
-// Until then nothing is plugged in, on the live site too: nobody is a member, and every trip gets the free alerts of trips.ts as before.
+// What the paid trip watch gets from outside: who is a member, and the two ways out beside push. K-12 and K-13 bring the first, S-05 texts. Email is plugged in by
+// server/email.ts where a deployment has its settings. Until then nothing is, on the live site too: nobody is a member, and every trip gets the free alerts of trips.ts as before.
 // What a trip is covered by, member or not, is decided in cover.ts from what is plugged in here.
 import type {Channel,Member,Remedy} from './trip-schedule.ts';
 import type {Env} from './env.ts';

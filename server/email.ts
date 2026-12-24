@@ -1,10 +1,110 @@
-// Where the email sender plugs in (K-09). There is none yet: S-06 brings it, and it may come only together with the new privacy notice.
-// Until then emailSender() is null, POST /api/email-link answers that email sign-in isn't available, and no address is stored.
+// The way out by email (K-08): sign-in links, trip messages and the letters for other ports go through the company's email module (server/shared/email,
+// a copy nobody edits here) to Postmark. It is off, and then no address is stored and no query is made, until every setting below is there and right.
+//
+// No kind keeps its words: an email that Postmark was too busy for has failed. What goes to a member then is trip-schedule.ts's to decide, from what is
+// true at that moment, so an old "within" can't leave late. What the module still finds out by itself (an email without an answer, a bounce) runs on our
+// timer of a quarter hour, emailTimer, though it is made for every minute: Postmark's own call (emailStatus) is what tells of a bounce at once.
+//
+// Nothing here logs or throws an address, a link or a word of an email.
+import {accountEmail,cleanEmail} from './email-sign-in.ts';
+import {db} from './http.ts';
+import {everyMinute,send} from './shared/email/send.ts';
+import {hashAddress,idOf} from './shared/email/postmark.ts';
+import type {KindRules,Mailer,Store,Undelivered} from './shared/email/postmark.ts';
+import {takeStatus} from './shared/email/status.ts';
+import {tripReceipt} from './trip-members.ts';
+import {plugs} from './trip-plugs.ts';
+import type {Sender} from './trip-plugs.ts';
 import type {Env} from './env.ts';
 
-export interface EmailMessage {to:string;subject:string;text:string;html:string}
+const KINDS={'sign-in':{neverKept:true},trip:{neverKept:true},'port-news':{neverKept:true}} satisfies Record<string,KindRules>;
+type Kind=keyof typeof KINDS;
+/** `key` stands for this one letter for ever: the same one twice sends one. It may not hold an address or a link's token. */
+export interface EmailMessage {to:string;subject:string;text:string;html:string;key:string;kind:Exclude<Kind,'trip'>}
 /** Resolves once the mail service has taken the message. An error may name the address: it is never logged or shown. */
 export interface EmailSender {send(message:EmailMessage):Promise<void>}
 
-/** The sender of this deployment, or null. */
-export const emailSender=(env:Env):EmailSender|null=>typeof env.EMAIL_SENDER?.send==='function'?env.EMAIL_SENDER:null;
+interface Settings {token:string;from:string;replyTo:string;hashKey:string;linkKey:string}
+const TOKEN=/^[A-Za-z0-9_-]{16,100}$/,KEY=/^[\x21-\x7e]{32,200}$/;
+const isAddress=(value:unknown):value is string=>{try{return typeof value==='string'&&cleanEmail(value)===value.toLowerCase();}catch{return false;}};
+/** Every setting, or null: one that is missing or can't be right leaves email off. EMAIL_NOTICE_LIVE says that the privacy notice about addresses is live. */
+function settings(env:Env):Settings|null{
+  const {EMAIL_NOTICE_LIVE:live,POSTMARK_SERVER_TOKEN:token='',EMAIL_FROM:from,EMAIL_REPLY_TO:replyTo,EMAIL_HASH_KEY:hashKey='',EMAIL_LINK_KEY:linkKey=''}=env;
+  return live==='true'&&env.DB&&TOKEN.test(token)&&isAddress(from)&&isAddress(replyTo)&&KEY.test(hashKey)&&KEY.test(linkKey)&&hashKey!==linkKey?{token,from,replyTo,hashKey,linkKey}:null;
+}
+const NOTHING_KEPT:Store={keep:async()=>{throw Error('The words of an email are not kept');},read:async()=>null,remove:async()=>{}};
+const mailer=(env:Env,{token,from,replyTo,hashKey,linkKey}:Settings,database:D1Database=db(env)):Mailer<Kind>=>({db:database,token,kinds:KINDS,from:{name:'SkipperCast',address:from},replyTo,hashKey,linkKey,
+  store:NOTHING_KEPT,undelivered:problem=>undelivered(env,problem),
+  bouncesUnread:async(stream,since)=>{console.error(JSON.stringify({event:'email_bounces_unread',stream,since:new Date(since).toISOString()}));}});
+
+/** The module waits 10 seconds for Postmark. So no email is handed over later than this after we were asked, and none leaves after the 12 seconds of trip-plugs.ts. */
+const HAND_OVER_MS=1500;
+class TooLate extends Error{}
+type Posted={state:'taken';id:string}|{state:'failed'}|{state:'unknown'};
+/** One email, once for its key. `failed`: it didn't go, or came back. `unknown`: it may have gone. */
+async function post(env:Env,set:Settings,key:string,letter:()=>Promise<Omit<Parameters<typeof send<Kind>>[1],'key'>|null>):Promise<Posted>{
+  const began=Date.now(),d=db(env);
+  // The module's batch is its last step before Postmark: a database that stood still ends it there.
+  const inTime={prepare:(query:string)=>d.prepare(query),batch:async<T>(list:D1PreparedStatement[])=>{const done=await d.batch<T>(list);if(Date.now()-began>HAND_OVER_MS)throw new TooLate();return done;}} as D1Database;
+  let email;try{email=await letter();}catch{return {state:'failed'};}
+  if(!email)return {state:'failed'};
+  try{
+    await send(mailer(env,set,inTime),{...email,key},began);
+    const row=await d.prepare('SELECT state,problem,message_id FROM email WHERE id=?').bind(await idOf(key)).first<{state:string;problem:string|null;message_id:string|null}>();
+    // One that Postmark took can have come back before this line, or before a second call.
+    if(row?.state==='sent'&&row.message_id&&(row.problem===null||row.problem==='unknown'))return {state:'taken',id:row.message_id};
+    return {state:row&&['sent','failed','stopped'].includes(row.state)?'failed':'unknown'};
+  }catch(error){return {state:error instanceof TooLate?'failed':'unknown'};}
+}
+
+/** The sender of this deployment for sign-in links and the letters for other ports, or null. */
+export function emailSender(env:Env):EmailSender|null{
+  if(typeof env.EMAIL_SENDER?.send==='function')return env.EMAIL_SENDER;
+  const set=settings(env);
+  return set&&{async send({key,...letter}){if((await post(env,set,`${letter.kind}:${key}`,async()=>letter)).state!=='taken')throw Error('The letter was not taken');}};
+}
+/** Trip messages: the address is looked up now, and only one that its owner has confirmed is there. */
+const tripEmail:Sender={async send(env,{owner,ref,subject,body}){
+  const set=settings(env);if(!set)return {status:'failed'};
+  const posted=await post(env,set,'trip:'+ref,async()=>{const to=await accountEmail(env,owner);return to===null?null:{kind:'trip',about:ref,to,subject,text:body};});
+  // Without an id say() keeps none.
+  return posted.state==='taken'?{status:'accepted',id:posted.id}:posted.state==='failed'?{status:'failed'}:{status:'open',id:''};
+}};
+/** Plugs the trip messages in where this deployment has every setting. Called where a request or a batch of the queue begins: every check of a trip runs in one of them. A sender that somebody else plugged in stays. */
+export function useEmail(env:Env):void{
+  if(settings(env))plugs.email??=tripEmail;
+  else if(plugs.email===tripEmail)plugs.email=null;
+}
+
+/** An email that didn't arrive. A trip message then counts as failed, and the schedule takes the other ways. Whoever asked for a link asks again. */
+async function undelivered(env:Env,{id,kind,about,problem}:Undelivered):Promise<void>{
+  console.warn(JSON.stringify({event:'email_undelivered',kind,problem}));
+  // Unknown is what the message is already: open.
+  if(kind!=='trip'||about===null||problem==='unknown')return;
+  const sent=await db(env).prepare('SELECT message_id FROM email WHERE id=?').bind(id).first<{message_id:string|null}>();
+  // `about` is the row's own id and was there before the email, so "unknown" means that the row went with its account. One Postmark never took has only our id.
+  await tripReceipt(env,{channel:'email',id:sent?.message_id??id,ref:about},'failed');
+}
+
+/** Postmark's call about a bounce or a complaint. Null: this deployment takes none. */
+export async function emailStatus(env:Env,request:Request,now:number):Promise<Response|null>{
+  const set=settings(env),password=env.EMAIL_STATUS_PASSWORD??'';if(!set||!KEY.test(password))return null;
+  // Postmark calls again after an error.
+  try{return await takeStatus(mailer(env,set),password,request,now);}catch{console.error('An email status call could not be stored');return new Response('Try again',{status:503});}
+}
+/** This address came back or complained, so nothing is sent to it any more. */
+export async function addressStopped(env:Env,address:string):Promise<boolean>{
+  const set=settings(env);
+  return set!==null&&await db(env).prepare("SELECT 1 FROM email_stop WHERE address_hash=? AND scope='all'").bind(await hashAddress(mailer(env,set),address)).first()!==null;
+}
+
+const DAY_MS=86400000,FOUND_AT_ONCE=20;
+/** Every quarter hour: asks Postmark about the emails that had no answer, and reads the bounces whose call never came. */
+export async function emailTimer(env:Env,now:number):Promise<void>{
+  const set=settings(env);if(!set)return;
+  await everyMinute(mailer(env,set),now);
+  // Postmark had it after all. The message is told so, or the schedule would send it again after half an hour. The module looks for a day; due_at is when it looked last.
+  const {results}=await db(env).prepare("SELECT e.about AS ref,e.message_id AS id FROM email e JOIN trip_message m ON m.id=e.about WHERE e.state='sent' AND e.due_at>? AND e.kind='trip' AND (e.problem IS NULL OR e.problem='unknown') AND m.email='open' ORDER BY e.due_at LIMIT ?")
+    .bind(now-2*DAY_MS,FOUND_AT_ONCE).all<{ref:string;id:string}>();
+  for(const {ref,id} of results)await tripReceipt(env,{channel:'email',id,ref},'accepted',now);
+}
