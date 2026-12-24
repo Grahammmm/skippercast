@@ -75,13 +75,23 @@ test('a run has just gone to the module when he opens the cancel page: he reads 
     s.set(CHARGE + 5 * MINUTE); assert.match((await s.call('ann', 'GET', '/plan/cancel?lang=en')).text, PAYING); s.set(CHARGE + 16 * MINUTE); assert.match((await s.call('ann', 'GET', '/plan/cancel?lang=en')).text, NOTHING); await press(s); await through(s, GRACE); assert.equal(charges(s).length, 0);
   });
 });
-test('the year is paid, and something stops the renewal before we have written that down: the same as if it came a moment later', async t => {
-  for (const [name, stop] of Object.entries(STOPS)) await t.test(name, async t => {
-    const ends = []; for (const early of [true, false]) await t.test(early ? 'in between' : 'after', async t => {
-      const s = await world(t); await through(s, CHARGE - MINUTE); s.set(CHARGE); const then = async () => { s.set(s.now + 1000); await stop(s); }; let free = () => true; if (early) free = s.heldAfter(/^SELECT p\.covers_until,\(SELECT MIN\(at\)/, then); await settlePlans(s.env, CHARGE); assert.ok(free()); if (!early) await then(); await s.tick(CHARGE + HOUR); await s.tick(CHARGE + 2 * HOUR);
-      const now = await cover(s); ends.push({charges: charges(s).length, back: s.back().reduce((a, b) => a + b, 0), last: now.covered?.last, renews: now.covered?.renews, places: s.places()});
-    }); assert.equal(ends.length, 2); assert.deepEqual(ends[0], ends[1]); assert.equal(ends[0].charges, 1); if (name === 'he cancels') assert.deepEqual([ends[0].back, ends[0].last, ends[0].renews], [0, '2029-04-05', false]);
+const yearsMoney = s => s.sql.prepare("SELECT COALESCE(SUM(r.amount),0) AS n FROM billing_refund r JOIN billing_item i ON i.id=r.item_id WHERE i.kind='charge'").get().n;
+test('something stops the renewal a moment after the run began and before Stripe answered it: the payment never covers, and all of it goes back', async t => {
+  const GOES = /^UPDATE plan_order AS n SET open_until/;
+  for (const [name, stop] of Object.entries(STOPS)) for (const [which, moment] of [['the first charge', CHARGE], ['the second try', SECOND], ['the look for an open one', CHARGE + 15 * MINUTE]]) for (const later of [1, 1000, 14 * MINUTE]) await t.test(`${name}, ${which}, ${later} ms`, async t => {
+    const s = await world(t); await through(s, CHARGE - MINUTE); if (moment !== CHARGE) { s.bank.next(moment === SECOND ? 'declined' : 'taken, no answer'); await s.tick(CHARGE); } s.set(moment);
+    const free = s.heldAfter(GOES, async () => { s.set(moment + later); await stop(s); s.set(s.now + 1); }); await settlePlans(s.env, moment); assert.ok(free()); await s.tick(moment + HOUR); await s.tick(moment + 2 * HOUR);
+    const paid = charges(s).filter(p => p.status === 'succeeded'); assert.equal(paid.length, 1); const [year] = years(s); assert.ok(year.refused, 'never his'); assert.equal(yearsMoney(s), PRICE); assert.notEqual((await cover(s)).covered?.last, '2029-04-05'); await through(s, GRACE); assert.equal(yearsMoney(s), PRICE);
   });
+});
+test('the year is paid, and he cancels before we have written that down: it stays his, as if he had cancelled a moment later', async t => {
+  const READS = /^SELECT p\.covers_until,\(SELECT MIN\(at\)/, his = async s => { await s.tick(CHARGE + HOUR); await s.tick(CHARGE + 2 * HOUR); const {covered} = await cover(s); assert.deepEqual([charges(s).length, s.back(), covered.last, covered.renews, s.places()], [1, [], '2029-04-05', false, 1]); };
+  await t.test('while the run is held up', async t => { const s = await world(t); await through(s, CHARGE - MINUTE); s.set(CHARGE); const free = s.heldAfter(READS, async () => { s.set(CHARGE + 1000); await press(s); }); await settlePlans(s.env, CHARGE); assert.ok(free()); await his(s); });
+  await t.test('after the run stopped there', async t => { const s = await world(t); await through(s, CHARGE - MINUTE); s.set(CHARGE); const free = s.heldAfter(READS, () => { throw Error('the Worker has stopped'); }); await settlePlans(s.env, CHARGE).catch(() => {}); assert.ok(free()); assert.equal(years(s)[0].paid_at, null); s.set(CHARGE + 5 * MINUTE); const {text} = await press(s); assert.match(text, /Nothing more is charged\. You(&#39;|')re covered through April 5, 2029/); await his(s); });
+  await t.test('a moment later', async t => { const s = await world(t); await through(s, CHARGE); s.set(CHARGE + 1000); await press(s); await his(s); });
+});
+test('a stop long after the payment, which we write down only then, leaves him the year', async t => {
+  for (const name of ['a bank takes the first payment back', 'the first payment is refunded in Stripe']) await t.test(name, async t => { const s = await world(t); await through(s, CHARGE - MINUTE); s.set(CHARGE); const free = s.heldAfter(/^SELECT p\.covers_until,\(SELECT MIN\(at\)/, async () => { s.set(CHARGE + 16 * MINUTE); await STOPS[name](s); }); await settlePlans(s.env, CHARGE); assert.ok(free()); assert.equal(years(s)[0].refused, null); assert.equal(yearsMoney(s), 0); });
 });
 
 // ---- a payment that is there after a restore, while its year is gone --------------------------------------------------------
