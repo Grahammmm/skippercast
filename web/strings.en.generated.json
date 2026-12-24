@@ -1039,7 +1039,7 @@
 "season.aria":{"en":"{name} season {year}"},
 "season.heading":{"en":"{name} season · {year}"},
 "season.footer":{"en":"From the reviewed rules (revision {revision}). Not legal advice; check the official page. "},
-"season.moved":{"en":"An official page changed after we reviewed these rules, so we show no season here. Check the official page. "},
+"season.waiting":{"en":"An official page behind these rules is waiting for our review, so we show no season here. Check the official page. "},
 "season.month.1":{"en":"Jan"},
 "season.month.2":{"en":"Feb"},
 "season.month.3":{"en":"Mar"},

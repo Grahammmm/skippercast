@@ -1,28 +1,30 @@
-// A calendar of the registry's reviewed dates. It shows none once the daily check has read a cited page whose text is no longer the reviewed one.
+// A calendar of the registry's reviewed dates. It shows none while a cited page waits for a review.
 import {t, type Language} from './i18n.ts';
 import {CDFW_OCEAN, officialURL, ruleProfile, speciesPage, validRegulations, type RulesRegion} from './regs.ts';
 export type MonthState = 'open' | 'limits' | 'closed' | 'scheduled' | 'not-reviewed' | 'part' | 'area';
 // Geography is unknown until a location is chosen, so it outranks a closed reef member.
 const ORDER: MonthState[] = ['not-reviewed', 'area', 'closed', 'scheduled', 'limits', 'open'];
+const HASH = /^[a-f0-9]{64}$/;
 /**
- * The last text the daily check read of this official page isn't the reviewed one. A page it could not read today still counts by the text it read before,
- * and one it has never read proves nothing: the strip's footer names the review, and the rules card beside it says how old the check is.
+ * This official page waits for a review: it is on hold (no approved text), or the last text the daily check read of it isn't the approved one. A page it could
+ * not read today counts by the text it read before. One it has never read proves nothing: the strip's footer names the review, and the rules card beside it
+ * says how old the check is. A hold counts too, or a change would read "Open" again as soon as somebody holds the page back.
  */
-function changed(data: any, id: string): boolean {
-  const check = data.checks[id], source = data.sources[id];
-  return check?.status === 'changed' || /^[a-f0-9]{64}$/.test(check?.content_sha256 ?? '') && check.url === source.url
-    && check.normalization === source.normalization && check.content_sha256 !== source.approved_content_sha256;
+function waits(data: any, id: string): boolean {
+  const check = data.checks[id], source = data.sources[id], approved = source.approved_content_sha256;
+  return !HASH.test(approved ?? '') || check?.status === 'changed' || HASH.test(check?.content_sha256 ?? '') && check.url === source.url
+    && check.normalization === source.normalization && check.content_sha256 !== approved;
 }
 export function seasonYear(data: any, species: string, region: RulesRegion, year: number, lang: Language = 'en'): {
-  months: {month: number; state: MonthState; label: string}[]; revision: string; link: {href: string; label: string}; /** An official page changed after the review: no month shows a season. */ moved: boolean;
+  months: {month: number; state: MonthState; label: string}[]; revision: string; link: {href: string; label: string}; /** An official page waits for a review: no month shows a season. */ waiting: boolean;
 } | null {
   if (!Number.isInteger(year) || year < 1000 || year > 9999 || !validRegulations(data, region)) return null;
   const ids = species === 'reef' ? ['lingcod', 'rockfish'] : [species];
   const profiles = ids.map(id => ruleProfile(data, id, region));
   if (profiles.some(p => !p)) return null;
-  const moved = profiles.some(p => p.source_ids.some((id: string) => changed(data, id)));
+  const waiting = profiles.some(p => p.source_ids.some((id: string) => waits(data, id)));
   const stateOn = (day: string): MonthState => {
-    if (moved || data.rules_review_status !== 'reviewed' || day < data.valid_from || day > data.valid_through) return 'not-reviewed';
+    if (waiting || data.rules_review_status !== 'reviewed' || day < data.valid_from || day > data.valid_through) return 'not-reviewed';
     const states = profiles.map((p): MonthState => {
       const w = p.windows.find((w: any) => day >= w.start && day <= w.end);
       if (!w) return 'closed';
@@ -63,5 +65,5 @@ export function seasonYear(data: any, species: string, region: RulesRegion, year
     const area = profiles[0].source_ids.map((id: string) => officialURL(data.sources?.[id]?.url, region)).find(isArea);
     if (area) link = {href: area, label: link.label};
   }
-  return {months, revision: data.reviewed_at, link, moved};
+  return {months, revision: data.reviewed_at, link, waiting};
 }
