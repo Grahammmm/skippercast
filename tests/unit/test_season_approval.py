@@ -459,7 +459,7 @@ class Official:
         self.spoil.get(region, lambda receipt, now: None)(made, now)
         return made
 
-    def run(self, archive, day=0, areas=(('north-bay', 'south-bay'),)):
+    def run(self, archive, day=0, areas=(('north-bay', 'south-bay'),), said=True):
         rules = registry()
         rules['sources'] = {'rules-lingcod': {**rules['sources']['rules-lingcod'],
                                               'approved_content_sha256': hashlib.sha256(self.old.encode()).hexdigest()}}
@@ -468,8 +468,11 @@ class Official:
                  for n, area in enumerate(areas)]
         for n, text in self.approved.items():
             found[n][2]['sources']['rules-lingcod']['approved_content_sha256'] = hashlib.sha256(text.encode()).hexdigest()
-        return triage(found, archive, NOW + timedelta(days=day), self.receipt, self.fetch, pause=lambda seconds: None,
-                      uses=lambda *known: set() if known[-1] in self.elsewhere else every_page(*known))
+        result = triage(found, archive, NOW + timedelta(days=day), self.receipt, self.fetch, pause=lambda seconds: None,
+                        uses=lambda *known: set() if known[-1] in self.elsewhere else every_page(*known))
+        if said:
+            rules_card.mark_reported(archive, result['unused_cards'])
+        return result
 
 
 OLD = 'Updated March 1, 2027. Lingcod is open <April 1>. Two fish a day. Carry a descending device.\n'
@@ -704,6 +707,53 @@ def test_a_card_whose_page_nobody_uses_says_so_is_reported_once_and_goes_after_3
         assert official.run(tmp_path, day, areas)['unused_cards'] == [] and json.loads(path.read_text()) == card
     official.run(tmp_path, 31, areas)
     assert cards(tmp_path) == [] and not path.parent.exists()
+
+
+def test_an_old_reading_of_a_region_that_uses_the_page_no_more_keeps_no_card(tmp_path):
+    official = Official(OLD)
+    official.text = OLD.replace('April', 'May')
+    official.run(tmp_path)
+    assert len(cards(tmp_path)) == 1
+    # The north bay stops using it, and its receipt goes on saying that it changed. The south bay reads the approved text.
+    official.elsewhere, official.earlier, official.text = ['north-bay'], {'north-bay': official.text}, OLD
+    result = official.run(tmp_path, 1)
+    assert cards(tmp_path) == [] and result['changed'] == 0
+
+
+@pytest.mark.parametrize('silent', ['unread', 'out of scope'])
+def test_a_first_card_that_was_never_finished_does_not_stay(tmp_path, monkeypatch, silent):
+    for step in range(20):
+        archive, official = tmp_path / str(step), Official(OLD)
+        official.text = may = OLD.replace('April', 'May')
+        with monkeypatch.context() as patched:
+            stop_at(patched, step)
+            try:
+                official.run(archive)
+                break
+            except Stopped:
+                pass
+        official.unread = ['north-bay', 'south-bay'] if silent == 'unread' else []
+        official.spoil = {} if silent == 'unread' else {'north-bay': OUT_OF_SCOPE, 'south-bay': OUT_OF_SCOPE}
+        official.run(archive, 1)
+        assert list((archive / 'cards').glob('*')) == [], step
+        official.unread, official.spoil, official.text = [], {}, may
+        official.run(archive, 2)
+        assert len(cards(archive)) == 1, step
+    assert step >= 3
+
+
+def test_the_report_of_an_unused_card_is_made_again_when_the_run_stopped_before_it_was_out(tmp_path, monkeypatch, capsys):
+    official = Official(OLD)
+    official.text = OLD.replace('April', 'May')
+    official.run(tmp_path)
+    official.elsewhere = ['north-bay', 'south-bay']
+    page = [HOST + 'rules-lingcod']
+    assert official.run(tmp_path, 1, said=False)['unused_cards'] == page  # stopped after the card was marked
+    assert official.run(tmp_path, 2, said=False)['unused_cards'] == page
+    monkeypatch.setattr(rules_triage, 'triage', lambda *args, **kwargs: {'problems': [], 'unused_cards': page})
+    assert rules_triage.main(['--archive', str(tmp_path), '--root', str(ROOT)]) == 0
+    assert page[0] in capsys.readouterr().out
+    assert official.run(tmp_path, 3, said=False)['unused_cards'] == []
 
 
 def test_a_page_that_is_used_again_has_an_open_card_again(tmp_path):

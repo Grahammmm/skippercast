@@ -192,7 +192,7 @@ def _later(row, digest):
 
 def write_cards(archive, documents, text_of, used, now):
     """Bring ``archive/cards`` up to date. Returns the folders of the cards made or renewed now, and the addresses of
-    the pages with a card that nobody uses any more, each of them once.
+    the pages with a card that nobody uses any more, each of them until ``mark_reported`` hears that it was said.
 
     A card goes when its page is ``confirmed``: every region that uses it read it today as approved. When no region uses
     it (``used`` holds the addresses in use), the card says so and goes after 30 days."""
@@ -214,21 +214,27 @@ def write_cards(archive, documents, text_of, used, now):
             approved.setdefault(version, []).append(ident)
         meta = json.loads((archive / 'proposals' / digest[:16] / 'meta.json').read_text())
         about = {'url': url, 'content_sha256': digest, 'affected': sorted(row['affected']), 'approved': approved,
-                 'found_at': meta['found_at'], 'notes': ([SEVERAL] if len(row['seen']) > 1 else []) + _later(row, digest), 'unused_since': None}
+                 'found_at': meta['found_at'], 'notes': ([SEVERAL] if len(row['seen']) > 1 else []) + _later(row, digest), 'unused_since': None, 'reported': False}
         if _write(folder, about, text_of):
             made.append(str(folder))
     names = {_name(url) for url in used}
     for folder in sorted(shelf.glob('*')):
         last = _last(folder)
         if not last:
-            if folder.name not in names:
-                _close(folder)  # never finished
+            _close(folder)  # never finished, and there is nothing to finish it from now
         elif folder.name in names:  # open again when nobody used it for a while; a card that is whole and open stays as it is
-            _write(folder, {**last, 'unused_since': None}, text_of)
+            _write(folder, {**last, 'unused_since': None, 'reported': False}, text_of)
         elif last['unused_since'] and now - datetime.fromisoformat(last['unused_since']) >= KEPT:
             _close(folder)
         else:
             _write(folder, {**last, 'unused_since': last['unused_since'] or now.isoformat()}, text_of)
-            if not last['unused_since']:
+            if not last['reported']:
                 unused.append(last['url'])
     return made, unused
+
+
+def mark_reported(archive, urls):
+    """The report that names these pages is out, so the next one doesn't."""
+    for url in urls:
+        record = archive / 'cards' / _name(url) / 'about.json'
+        atomic_json(record, {**json.loads(record.read_text()), 'reported': True}, indent=2)

@@ -40,7 +40,7 @@ from skippercast.pipeline import cdfw_groundfish
 from skippercast.pipeline.collect import Client, source
 from skippercast.pipeline.regulation_review import jurisdiction_files, keeping_client
 from skippercast.pipeline.regulations import regional_source_ids, watch_jobs
-from skippercast.pipeline.rules_card import sentences, write_cards
+from skippercast.pipeline.rules_card import mark_reported, sentences, write_cards
 from skippercast.platform.contracts import REPO, atomic_json, read_json, within
 
 FEED = 'https://skippercast.com/feeds/data'
@@ -233,7 +233,8 @@ def read_state(jurisdictions, receipt, now, uses=every_page):
                 if now - checked > STALE_RECEIPT:
                     problems.append(f"{region['id']}: daily check is {int((now - checked).total_seconds() // 3600)} h old")
                 for source_id, check in data['checks'].items():
-                    if check['status'] == 'out-of-scope' or source_id not in sources:
+                    # Only a region that uses the page today has a say: an old reading of another one would keep a card for good.
+                    if check['status'] == 'out-of-scope' or source_id not in pages:
                         continue
                     found.add(source_id)
                     approved, digest = sources[source_id].get('approved_content_sha256'), check.get('content_sha256')
@@ -252,7 +253,7 @@ def read_state(jurisdictions, receipt, now, uses=every_page):
                         seen[digest] = max(read, seen.get(digest, NEVER))
                 for kind in ('species', 'areas'):
                     for row in data[kind].values():
-                        for source_id in row['required_sources']:
+                        for source_id in pages.intersection(row['required_sources']):
                             affected.setdefault(source_id, set()).add(f"{region['id']}: {row['name']}")
                 confirmed = {i for i in pages if _confirms(data['checks'].get(i), checked, now, sources[i].get('approved_content_sha256'))}
             except Exception as error:  # an unread receipt is reported, never taken as "unchanged"
@@ -518,7 +519,8 @@ def main(argv=None):
     result = triage(jurisdictions, args.archive, datetime.now(timezone.utc),
                     reader=command_reader(args.reader) if args.reader else None,
                     drafts=drafts, notices=fetch_notices, uses=pages_used(args.root))
-    print(json.dumps(result, indent=1))
+    print(json.dumps(result, indent=1), flush=True)
+    mark_reported(args.archive, result.get('unused_cards', ()))  # a run that stops before this says it again
     return 1 if result['problems'] else 0
 
 
