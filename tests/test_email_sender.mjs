@@ -12,6 +12,7 @@ const {emailOf, plugs} = await import('../server/trip-plugs.ts');
 const {emailSender} = await import('../server/email.ts');
 const {idOf} = await import('../server/shared/email/postmark.ts');
 const {checkOwnerTrips} = await import('../server/trips.ts');
+const {stopWatching} = await import('../server/trip-page.ts');
 const {TRIP_TERMS} = await import('../web/trip-page-terms.ts');
 const {EMAIL_COPY} = await import('../web/account-email-copy.ts');
 
@@ -266,6 +267,13 @@ test('Postmark says nothing, or says it late', async t => {
     const s = await world(t); s.member(); await s.tick(); const [row] = s.rows(); assert.equal(row.email, 'accepted');
     s.sql.prepare("UPDATE trip_message SET email='open',email_id=NULL WHERE id=?").run(row.id); s.sql.exec('UPDATE trips SET enabled=0');
     await s.tick(pacific(THU, 12, 15) + 72 * HOUR); assert.equal(s.rows().find(r => r.id === row.id).email, 'accepted'); assert.equal(s.postmark.sent.length, 1);
+  });
+  await t.test('the same for "stopped watching", when the trip itself is gone', async t => {
+    const s = await world(t); s.member(); await s.tick(); await stopWatching(s.env, s.sql.prepare('SELECT * FROM trips').get(), s.now);
+    s.sql.exec('DELETE FROM trips'); await s.run(s.now + 15 * MINUTE); const row = s.rows().at(-1); assert.deepEqual([row.kind, row.email], ['stopped', 'accepted']);
+    const sent = s.postmark.sent.length;
+    s.sql.prepare("UPDATE trip_message SET email='open',email_id=NULL WHERE id=?").run(row.id); s.sql.exec("UPDATE alert_events SET status='pending' WHERE kind='stopped'");
+    await s.run(s.now + HOUR); assert.equal(s.rows().find(r => r.id === row.id).email, 'accepted'); assert.equal(s.postmark.sent.length, sent);
   });
   await t.test('found only after three days: the message is told all the same', async t => {
     const s = await world(t); s.member(); s.postmark.next('taken, no answer'); await s.tick(); const [row] = s.rows();

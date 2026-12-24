@@ -103,9 +103,9 @@ const DAY_MS=86400000,FOUND_AT_ONCE=20;
 export async function emailTimer(env:Env,now:number):Promise<void>{
   const set=settings(env);if(!set)return;
   await everyMinute(mailer(env,set),now);
-  // Postmark had it after all. The message is told so, or the schedule would send it again after half an hour. That goes for every trip that can still be checked (DUE in
-  // trips.ts goes back two days), however long ago we heard of it. Each row that is found is settled by this, so none is in the way of another.
-  const open=(await db(env).prepare("SELECT m.id FROM trips t JOIN trip_message m ON m.trip_id=t.id WHERE t.enabled IN (0,1) AND t.date>=? AND m.email='open' AND m.email_id IS NULL")
+  // Postmark had it after all. The message is told so, or the schedule would send it again after half an hour. That goes for every message that can still be tried again, however long ago
+  // we heard of it: of a trip that can still be checked (DUE in trips.ts goes back two days), and "we've stopped watching", whose trip may be gone. Each row that is found is settled by this, so none is in the way of another.
+  const open=(await db(env).prepare("SELECT id FROM trip_message WHERE trip_id IN (SELECT id FROM trips WHERE enabled IN (0,1) AND date>=? UNION SELECT trip_id FROM alert_events WHERE kind='stopped' AND status='pending') AND email='open' AND email_id IS NULL")
     .bind(new Date(now-2*DAY_MS).toISOString().slice(0,10)).all<{id:string}>()).results;
   if(!open.length)return;
   const {results}=await db(env).prepare("SELECT about AS ref,id AS own,message_id AS id FROM email WHERE id IN (SELECT value FROM json_each(?)) AND state='sent' AND (problem IS NULL OR problem='unknown') ORDER BY sent_at LIMIT ?")
