@@ -2,8 +2,6 @@
 // advisor), list only pages that answer 200, and each indexable port and species page carries one
 // WebPage JSON-LD node whose strings are the ones the page shows. Offline: node:sqlite D1, committed
 // feed fixtures.
-import {PLACE_PATHS} from '../server/places.ts';
-import {WEEKLY_PATHS} from '../server/weekly-report.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -64,6 +62,8 @@ function seed() {
 }
 const withDb = fn => async () => { const {sql, db} = seed(); try { await fn(db); } finally { sql.close(); delete globalThis.caches; } };
 const activePorts = ports.ports.filter(p => Object.hasOwn(globalThis.REGIONS, p.region) && globalThis.REGIONS[p.region].status === 'active').map(p => `/ports/${p.id}`);
+// The captured fixture has full hours only at Morro Bay.
+const freshPorts = ['/ports/morro-bay'];
 
 dbTest('flag matrix: sitemap and robots.txt answer under advisor or public pages, else fall through; typos are off', withDb(async db => {
   const robots = robotsTxt(ORIGIN);
@@ -79,24 +79,24 @@ dbTest('flag matrix: sitemap and robots.txt answer under advisor or public pages
   assert.equal((await get('/sitemap-advisor.xml', {FLEET_ENABLED: 'true', DB: db})).status, 404, 'the fleet alone does not open the sitemap');
 }));
 
-dbTest('entries: ports of active regions and species always; boats only while the advisor is on; fleet vessels only while the fleet is on; a lastmod only on boats and the pages with a dated season status', withDb(async db => {
+dbTest('entries: only ports with fresh forecasts; species only while the advisor is public; boats only while the advisor is on; fleet vessels only while the fleet is on; a lastmod only on boats and the pages with a dated season status', withDb(async db => {
   const text = async env => await (await get('/sitemap-advisor.xml', {...env, DB: db})).text();
   const pagesOnly = await text(PUB), list = locs(pagesOnly).map(l => l.replace(ORIGIN, ''));
   assert.ok(activePorts.length >= 2 && activePorts.length < ports.ports.length, 'a draft-region port is excluded');
-  assert.deepEqual(list.filter(l => l.startsWith('/ports/')), activePorts);
+  assert.deepEqual(list.filter(l => l.startsWith('/ports/')), freshPorts);
   assert.ok(!list.some(l => l.includes('fort-bragg') || /ports\/(?:san-diego|crescent-city)/.test(l)), 'preview and draft regions absent');
-  assert.equal(list.filter(l => l.startsWith('/species/')).length, SPECIES_PAGE_KEYS.length + 1);
+  assert.equal(list.filter(l => l.startsWith('/species/')).length, 0);
   assert.equal(list.filter(l => l.startsWith('/boats/')).length, 0, 'advisor off: no advisor boats (they would 404)');
   const withAdvisor = await text({...PUB, ...ADV}), adv = locs(withAdvisor).map(l => l.replace(ORIGIN, ''));
+  assert.equal(adv.filter(l => l.startsWith('/species/')).length, SPECIES_PAGE_KEYS.length + 1);
   assert.deepEqual(adv.filter(l => l.startsWith('/boats/')), ['/boats/sea-example'], 'verified boats only');
   assert.match(withAdvisor, /boats\/sea-example<\/loc>\n    <lastmod>2026-09-27<\/lastmod>/);
   assert.deepEqual((await text({...PUB, FLEET_ENABLED: 'true'})).match(/boats\/[a-z-]+<\/loc>/g), ['boats/fleet-yes</loc>'], 'consenting vessel only, and no advisor boat');
   const everything = await text({...PUB, ...ADV, FLEET_ENABLED: 'true'}), all = locs(everything);
   assert.equal(new Set(all).size, all.length, 'every loc is unique');
   assert.ok(all.every(l => l.startsWith('https://')) && all.length < 50000);
-  const english = PLACE_PATHS.length + WEEKLY_PATHS.length; // place pages and the weekly report are English only
-  assert.equal(all.length, activePorts.length + SPECIES_PAGE_KEYS.length + 5 + english);
-  const both = all.length - english;
+  assert.equal(all.length, freshPorts.length + SPECIES_PAGE_KEYS.length + 5);
+  const both = all.length;
   assert.equal((everything.match(/hreflang="en"/g) || []).length, both); assert.equal((everything.match(/hreflang="es" href="[^"]+\?lang=es"/g) || []).length, both);
   for (const block of everything.split('<url>').slice(1)) if (/\/(?:ports|species)\//.test(block))
     assert.equal(block.includes('<lastmod>'), /\/species\/(?:in-season|rockfish|dungeness|salmon|lobster)</.test(block), block);
@@ -117,7 +117,11 @@ dbTest('cache: the public-pages flag changes the key, existing flag states keep 
   const store = new Map();
   globalThis.caches = {default: {async match(k) { return store.get(k.url)?.clone(); }, async put(k, v) { store.set(k.url, v.clone()); }}};
   assert.equal((await get('/sitemap-advisor.xml', {DB: db})).status, 404);
-  assert.equal((await get('/sitemap-advisor.xml', {...PUB, DB: db})).status, 200); assert.equal(store.size, 1);
+  const on = await get('/sitemap-advisor.xml', {...PUB, DB: db});
+  assert.equal(on.status, 200); assert.equal(on.headers.get('Cache-Control'), 'no-store');
+  assert.equal(store.size, 0, 'forecast-dependent sitemap is not stored');
+  assert.equal((await get('/sitemap-advisor.xml', {...ADV, DB: db})).status, 200);
+  assert.equal(store.size, 1, 'advisor-only sitemap can still be cached');
   assert.equal((await get('/sitemap-advisor.xml', {DB: db})).status, 404, 'off again: the cached 200 is not served');
   assert.equal((await get('/sitemap-advisor.xml', {...PUB, DB: db})).status, 200);
 }));
@@ -158,16 +162,16 @@ test('layout: geo only for finite in-range coordinates, the page node never reac
 
 dbTest('species page: Thing with the other language\'s name; a missing name is omitted, never empty; a synonym redirects without a node', withDb(async db => {
   for (const q of ['', '?lang=es']) {
-    const same = scripts(await (await get('/species/lingcod' + q, {...PUB, DB: db})).text())[0].find(n => n['@type'] === 'WebPage');
+    const same = scripts(await (await get('/species/lingcod' + q, {...ADV, ...PUB, DB: db})).text())[0].find(n => n['@type'] === 'WebPage');
     assert.equal(same.about.name, 'Lingcod'); assert.ok(!('alternateName' in same.about), 'Lingcod is Lingcod in both languages: no alternate');
-    const page = await (await get('/species/halibut' + q, {...PUB, DB: db})).text(), web = scripts(page)[0].find(n => n['@type'] === 'WebPage'), bits = pageBits(page);
+    const page = await (await get('/species/halibut' + q, {...ADV, ...PUB, DB: db})).text(), web = scripts(page)[0].find(n => n['@type'] === 'WebPage'), bits = pageBits(page);
     assert.equal(web.about['@type'], 'Thing'); assert.equal(web.url, bits.canonical); assert.equal(web.inLanguage, bits.lang); assert.equal(web.name, bits.title);
     assert.ok(visible(page).includes(web.about.name)); assert.ok(web.about.alternateName);
     assert.ok(![...allTypes(scripts(page)[0])].some(t => ['Review', 'AggregateRating', 'FAQPage', 'HowTo', 'Event', 'Product', 'Offer', 'Dataset'].includes(t)));
   }
-  const es = scripts(await (await get('/species/rockfish?lang=es', {...PUB, DB: db})).text())[0].find(n => n['@type'] === 'WebPage'), en = scripts(await (await get('/species/rockfish', {...PUB, DB: db})).text())[0].find(n => n['@type'] === 'WebPage');
+  const es = scripts(await (await get('/species/rockfish?lang=es', {...ADV, ...PUB, DB: db})).text())[0].find(n => n['@type'] === 'WebPage'), en = scripts(await (await get('/species/rockfish', {...ADV, ...PUB, DB: db})).text())[0].find(n => n['@type'] === 'WebPage');
   assert.equal(es.about.alternateName, en.about.name); assert.equal(en.about.alternateName, es.about.name); assert.notEqual(en.about.name, es.about.name);
-  const moved = await get('/species/california-halibut', {...PUB, DB: db});
+  const moved = await get('/species/california-halibut', {...ADV, ...PUB, DB: db});
   assert.equal(moved.status, 301); assert.equal(await moved.text(), '');
   const none = layout({language: 'es', kind: 'species', path: '/species/x', title: 'T', description: 'D', crumbs: [], body: html``, about: {type: 'Thing', name: 'N', alternateName: ''}}, {publicBase: ORIGIN, number: null});
   assert.ok(!('alternateName' in scripts(none)[0].find(n => n['@type'] === 'WebPage').about), 'an empty alternateName is omitted');
@@ -205,7 +209,7 @@ const alternates = page => [...page.matchAll(/<link rel="alternate" hreflang="([
 
 dbTest('hreflang: port and species pages name the bare address as x-default in both languages; boat and missing pages are unchanged', withDb(async db => {
   for (const path of ['/ports/morro-bay', '/species/halibut', '/species/yelloweye']) for (const q of ['', '?lang=es']) {
-    const page = await (await get(path + q, {...PUB, DB: db})).text();
+    const page = await (await get(path + q, {...ADV, ...PUB, DB: db})).text();
     assert.deepEqual(Object.fromEntries(alternates(page)), {en: ORIGIN + path, es: `${ORIGIN}${path}?lang=es`, 'x-default': ORIGIN + path}, path + q);
     assert.equal(alternates(page).length, 3, path + q);
   }
@@ -232,7 +236,7 @@ dbTest('sitemap: x-default on every port and species entry and on no boat entry'
     }
     else assert.ok(!block.includes('x-default'), loc);
   }
-  assert.equal((xml.match(/hreflang="x-default"/g) || []).length, activePorts.length + SPECIES_PAGE_KEYS.length + 3);
+  assert.equal((xml.match(/hreflang="x-default"/g) || []).length, freshPorts.length + SPECIES_PAGE_KEYS.length + 3);
 }));
 
 test('brandTitle: the brand stays while the title fits a search result and is dropped past it, never cut', () => {
@@ -262,7 +266,7 @@ test('leadDescription: the first sentence plus the pointer; a long sentence is c
 dbTest('search descriptions: each species leads with its own guide sentence, keeps the CDFW pointer, and stays within the limit; release pages keep their reminder', withDb(async db => {
   const seen = new Set();
   for (const key of SPECIES_PAGE_KEYS) for (const q of ['', '?lang=es']) {
-    const page = await (await get(`/species/${key}${q}`, {...PUB, DB: db})).text(), {title, description} = pageBits(page);
+    const page = await (await get(`/species/${key}${q}`, {...ADV, ...PUB, DB: db})).text(), {title, description} = pageBits(page);
     assert.ok(title.length <= TITLE_MAX, `${key}${q} title: ${title}`);
     assert.ok(!seen.has(description), `${key}${q} repeats a description`); seen.add(description);
     assert.doesNotMatch(description, /\(\S[^)]*\([^)]*\)\)/, `${key}${q}: no nested parentheses`);
@@ -278,7 +282,7 @@ dbTest('search descriptions: each species leads with its own guide sentence, kee
 dbTest('recent reports keep their port links without displacing guide facts in the search head', async () => {
   const {sql, db} = seed();
   const counts = JSON.stringify([{label: 'Pacific bluefin tuna', species_key: 'bluefin', kept: 42}]);
-  const env = {...PUB, DB: db}, path = '/species/bluefin';
+  const env = {...ADV, DB: db}, path = '/species/bluefin';
   try {
     // A verified older report must not turn into a recent catch just because its row is still published.
     sql.prepare(`UPDATE advisor_reports SET source='text', counts_json=?, report_date='2026-08-01',
@@ -310,10 +314,10 @@ dbTest('a guide with no description in one language falls back to the plain line
   const entry = speciesPages.species.albacore, saved = entry.description.es;
   entry.description.es = '';
   try {
-    const es = pageBits(await (await get('/species/albacore?lang=es', {...PUB, DB: db})).text()), en = pageBits(await (await get('/species/albacore', {...PUB, DB: db})).text());
+    const es = pageBits(await (await get('/species/albacore?lang=es', {...ADV, ...PUB, DB: db})).text()), en = pageBits(await (await get('/species/albacore', {...ADV, ...PUB, DB: db})).text());
     assert.equal(es.description, 'Cómo identificar esta especie: Albacora. Consulta las reglas de tu zona en el mapa del CDFW.');
     assert.doesNotMatch(es.description, /reglas vigentes|capturas recientes|undefined|null/);
     assert.match(en.description, /^Albacore are /); assert.match(en.description, /Find local fishing rules on the CDFW map\.$/);
   } finally { entry.description.es = saved; }
-  assert.match(pageBits(await (await get('/species/albacore?lang=es', {...PUB, DB: db})).text()).description, /^La albacora /, 'restored');
+  assert.match(pageBits(await (await get('/species/albacore?lang=es', {...ADV, ...PUB, DB: db})).text()).description, /^La albacora /, 'restored');
 }));

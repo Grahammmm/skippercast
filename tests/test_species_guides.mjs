@@ -104,7 +104,7 @@ test('every alias leads to a page that exists, and never hides one', () => {
 });
 
 test('guide pages answer first, show source and date, lead to the planner, and stay behind the public pages switch', {skip: sqliteUnavailable || false}, async () => {
-  const {sql, db} = advisorDatabase(), env = {PUBLIC_PAGES_ENABLED: 'true', DB: db};
+  const {sql, db} = advisorDatabase(), env = {TEXT_ADVISOR_ENABLED: 'true', DB: db};
   sql.exec(importer.rulesSql(importer.datasetRows(now), {origin: importer.DATASET_ORIGIN}));
   try {
     const sitemap = await (await get('/sitemap-advisor.xml', env)).text(), titles = new Set();

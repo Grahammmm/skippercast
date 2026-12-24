@@ -468,12 +468,13 @@ dbTest('ADVISOR_TEXTING_OPEN: texting paths answer as without the invite; the ch
   assert.equal((await (await get('/api/session', live)).json()).advisor, false, 'no chat entry on the site');
 });
 
-test('P2: port and species pages still follow PUBLIC_PAGES_ENABLED during the private preview; boat pages still follow the fleet', async () => {
+test('P2: only port pages follow PUBLIC_PAGES_ENABLED during the private preview; boat pages still follow the fleet', async () => {
   const get = (path, env) => quiet(() => worker.fetch(new Request(ORIGIN + path), {ASSETS, ...env})).then(r => r.value);
   const preview = {...ON, ADVISOR_WEB_INVITE: INVITE};
-  for (const path of ['/ports/morro-bay', '/species/lingcod', '/sitemap-advisor.xml']) {
+  for (const path of ['/ports/morro-bay', '/sitemap-advisor.xml']) {
     assert.equal((await get(path, {...preview, PUBLIC_PAGES_ENABLED: 'true'})).status, 503, `${path}: past the gate (no DB here)`);
   }
+  assert.equal((await get('/species/lingcod', {...preview, PUBLIC_PAGES_ENABLED: 'true'})).status, 404);
   assert.equal((await get('/boats/some-boat', {...preview, FLEET_ENABLED: 'true'})).status, 503, 'boat page: past the gate (no DB here)');
 });
 

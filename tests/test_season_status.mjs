@@ -124,7 +124,7 @@ test('what is in season lists every area, open first, and its short answer comes
 });
 
 test('the pages answer first, link to each other, and stay behind the public pages switch', {skip: sqliteUnavailable || false}, async () => {
-  const {sql, db} = advisorDatabase(), env = {PUBLIC_PAGES_ENABLED: 'true', DB: db}, before = pagesDeps.clock;
+  const {sql, db} = advisorDatabase(), env = {TEXT_ADVISOR_ENABLED: 'true', DB: db}, before = pagesDeps.clock;
   pagesDeps.clock = () => Date.parse('2026-12-22T20:00:00Z');
   const get = (path, vars) => worker.fetch(new Request(origin + path), {ASSETS: {fetch: async () => new Response('site', {status: 299})}, ...vars});
   try {
@@ -181,7 +181,7 @@ test('a changed page leaves no "open" standing on the readings that cite it, and
 });
 
 test('the public pages read the watch findings', {skip: sqliteUnavailable || false}, async () => {
-  const {sql, db} = advisorDatabase(), env = {PUBLIC_PAGES_ENABLED: 'true', DB: db}, before = pagesDeps.clock;
+  const {sql, db} = advisorDatabase(), env = {TEXT_ADVISOR_ENABLED: 'true', DB: db}, before = pagesDeps.clock;
   pagesDeps.clock = () => Date.parse('2026-12-22T20:00:00Z');
   sql.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?)')
     .run('advisor.rules.last_watch', JSON.stringify({changed_urls: [GROUNDFISH]}), '2026-12-22T14:15:00Z');

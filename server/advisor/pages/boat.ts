@@ -23,6 +23,7 @@ import {publicPhotos, reportsTable, publicFleetVessel, fleetProfile} from './dat
 import type {FleetProfile, PageDeps, ReportRow} from './data.ts';
 import {advisorPublicOn, advisorTextingOn} from '../gate.ts';
 import {fleetSettings} from '../../fleet/settings.ts';
+import {launchablePort} from './port.ts';
 import {publicPagesSettings} from '../../pages-settings.ts';
 import {FLEET_SLUG} from '../../fleet/display.ts';
 import type {PageLanguage} from '../../../web/advisor/copy.ts';
@@ -61,7 +62,7 @@ export async function boatPage(env: Env, slug: string, language: PageLanguage, s
   const verified = boat.status === 'verified';
   const port = portName(boat.port) ?? boat.port, lang = language === 'es' ? '?lang=es' : '';
   // With texting beside the private chat the port pages have their own switch (pagesGate): no link to a closed one (AGE-6621).
-  const portsOpen = advisor || publicPagesSettings(env).enabled;
+  const portsOpen = advisor || (publicPagesSettings(env).enabled && !!boat?.port && launchablePort(boat.port));
   // Hardening (threat model § 9.6): a pending boat's details are self-entered and unreviewed, so its page shows only
   // the name, the port, the badge and the note: no landing, reports, photos, booking link, phone or Instagram until
   // the team verifies it (anyone who texts the number could otherwise host a link under skippercast.com/boats/).

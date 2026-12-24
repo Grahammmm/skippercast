@@ -15,7 +15,7 @@ import type {AppEnv, Env} from '../env.ts';
 // web chat opens; every other advisor surface (pages, texting, webhooks, upload/export links,
 // schedules, the masthead hint) stays as if TEXT_ADVISOR_ENABLED were off. AGE-6621: with
 // ADVISOR_TEXTING_OPEN "true", texting (webhooks, links, schedules, boat pages) runs and only the
-// web chat stays private; port and species pages then still wait for PUBLIC_PAGES_ENABLED.
+// web chat stays private; port pages then wait for PUBLIC_PAGES_ENABLED; species guides still require the public advisor.
 const PREVIEW_PATHS = /^\/(?:chat\.html$|api\/advisor\/(?:web\/|health$|jobs\/))/;
 
 /** Whether everyone may use the web chat, so pages and the masthead may offer it: TEXT_ADVISOR_ENABLED and not the private preview. */
@@ -54,7 +54,12 @@ export const boatsGate: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next();
 };
 
-/** Port and species pages can be enabled independently of the text advisor. */
+/** The port routes and their sitemap can open independently of the text advisor. */
+export const speciesPagesGate: MiddlewareHandler<AppEnv> = async (c, next) => {
+  if (!advisorPublicOn(c.env)) return json({error: 'Not found'}, 404);
+  await next();
+};
+
 export const pagesGate: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (!advisorPublicOn(c.env) && !publicPagesSettings(c.env).enabled) return json({error: 'Not found'}, 404);
   await next();

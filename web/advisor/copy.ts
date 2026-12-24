@@ -605,7 +605,7 @@ const PAGES_EN: PageCopy = {
   portFactNote: 'All times are local. SunCalc estimates sunrise at the port. Low tide is a prediction at the station. A buoy can be miles away. Check the entrance separately. A dash means we can’t give a reading or rating.',
   uncheckedAlerts: 'We couldn’t confirm a recent alert check.',
   comfortNote: 'Comfort starts with the rougher hour for a midsize boat, using wind, gusts and waves. Rain and air outside 50–80 °F each cost a point. Long swell or limited data cap the result at 6. A marine warning or thunderstorm caps it at 1.',
-  fishingNote: 'A guide based on the season, tides, light and conditions. No catch is guaranteed.',
+  fishingNote: 'A guide based on the season, tides, light and conditions. The score does not predict what you will catch.',
   tripIdeaHeading: 'Your trip idea',
   tripSkip: day => day ? `Not today. Take another look on ${day}.` : 'Not today. Check again when the forecast updates.',
   portThunder: 'Thunderstorms could reach the water today.',
