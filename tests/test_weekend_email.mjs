@@ -137,7 +137,7 @@ test('off, in each of its parts: no box, no row, no letter, and not one query mo
   const wrong = {empty: '', 'not JSON': '{on', 'a list': '[]', 'null': 'null', 'the switch is off': {...SETTING, on: false}, 'the switch is a word': {...SETTING, on: 'true'}, 'no switch': noSwitch, 'no address': noAddress, 'an address with nothing in it': {...SETTING, address: '   '},
     'half an address': {...SETTING, address: 'Morro Bay'}, 'an address on two lines': {...SETTING, address: ADDRESS.replace(', ', '\n')}, 'an address that isn\'t text': {...SETTING, address: 93442}, 'no first day': {...SETTING, from: null}, 'a day that isn\'t one': {...SETTING, until: '2027-11-31'}, 'ends before it begins': {...SETTING, until: '2027-02-01'},
     'no stream': {...SETTING, stream: ''}, 'the stream of the trip messages': {...SETTING, stream: 'outbound'}, 'one key too many': {...SETTING, note: 'x'}};
-  for (const [what, value] of Object.entries(wrong)) await t.test(what, async t => { assert.equal(await story(t, env => { env.WEEKEND_EMAIL = typeof value === 'string' ? value : JSON.stringify(value); }), TODAY.on + (what === 'the switch is off' ? 6 : 0), 'switched off: one for each of the six quarter hours, for the removal log'); });
+  for (const [what, value] of Object.entries(wrong)) await t.test(what, async t => { assert.equal(await story(t, env => { env.WEEKEND_EMAIL = typeof value === 'string' ? value : JSON.stringify(value); }), TODAY.on + (what === 'the switch is off' ? 6 * 4 : 0), 'switched off, each of the six quarter hours: one for the removal log, three to read the bounces of the letter\'s stream'); });
   for (const name of ['REMOVALS', 'EMAIL_LINK_KEY']) await t.test('without ' + name, async t => {
     const s = await world(t, pacific(THU, 16, 45), {yes: false}); s.people(1); delete s.env[name]; await s.run(pacific(THU, 18)); assert.equal(s.postmark.tries(), 0); assert.deepEqual(s.rows('weekend_text'), []);
   });
@@ -214,6 +214,17 @@ test('the Worker stops in the middle of an unsubscribe by the link: his tick is 
 test('switched off, a link still works, and what the removal log didn\'t take gets there', async t => {
   const s = await world(t); await people(s, 'pat'); await s.tick(FIVE); const link = s.link(s.sent[0]); s.env.WEEKEND_EMAIL = JSON.stringify({...SETTING, on: false}); s.bucketDown = true;
   assert.equal((await s.send(link, {method: 'POST', who: null, form: ''})).status, 200); assert.ok(s.rows('weekend_email')[0].unnoted); s.bucketDown = false; await s.tick(FIVE + 15 * MINUTE); assert.equal(s.rows('weekend_email')[0].unnoted, null); assert.ok(s.notes.some(n => n.split('/')[2] === 'person'));
+});
+test('he unticks while the log is down, and closes his account before it is back: the untick is noted all the same, and nothing of him stays', async t => {
+  const s = await world(t); await people(s, 'pat'); const account = s.rows('weekend_email')[0].account; s.bucketDown = true; const at = s.now; assert.equal((await s.tick_('pat', false)).status, 200);
+  const {forgetWeekend} = await import('../server/weekend.ts'); await s.env.DB.batch(forgetWeekend(s.env.DB, account, s.now + MINUTE)); assert.ok(!JSON.stringify(s.rows('weekend_email')).includes(account));
+  await s.tick(FIVE); assert.equal(s.rows('job_state').filter(r => r.key.includes(account)).length, 1); s.bucketDown = false; await s.tick(FIVE + 15 * MINUTE);
+  const notes = s.notes.map(n => n.split('/')).filter(n => n[2] === 'person'); assert.deepEqual(notes.map(n => [n[3], Number(n[5])]), [['weekend-email:' + account, at]]); assert.equal(s.rows('job_state').filter(r => r.key.includes(account)).length, 0);
+  await s.tick(FIVE + 30 * MINUTE); assert.equal(s.notes.filter(n => n.split('/')[2] === 'person').length, 1);
+});
+test('switched off, what came of the letters that went out is still asked in their own stream', async t => {
+  const s = await world(t); await people(s, 'pat'); await s.tick(FIVE); assert.equal(s.sent.length, 1); s.sql.exec("UPDATE email SET state='sending',message_id=NULL,due_at=0 WHERE kind='weekend'"); s.env.WEEKEND_EMAIL = JSON.stringify({...SETTING, on: false});
+  const urls = []; s.onFetch = async url => { urls.push(url); }; await s.tick(FIVE + 15 * MINUTE); const asked = urls.filter(u => u.includes('/messages/outbound')); assert.ok(asked.length); assert.ok(asked.every(u => u.includes('messagestream=' + STREAM)), asked.join(' '));
 });
 test('nobody to tell: Postmark is asked about no other stream than without the letter', async t => {
   for (const tell of [true, false]) await t.test(tell ? 'somebody to tell' : 'nobody', async t => {

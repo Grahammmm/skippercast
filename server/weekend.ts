@@ -58,7 +58,7 @@ export async function askWeekend(env:Env,account:string,port:string,language:Lan
       .bind(crypto.randomUUID(),port,language,WEEKEND_VERSION,box+'\n'+note,iso(now),account,account)]);
   return true;
 }
-const NOTED='weekend-email:';
+const NOTED='weekend-email:',/** job_state: a note that is still to be made for an account that is closed by now. Beside no proof, and gone once it is noted. */OWED='weekend.unnoted:';
 /** The box is unticked. It is noted in the removal log first: if the Worker stops in between, the log has one too many and he sees that it failed, but no restore brings back a tick he took out. If the log doesn't answer, the untick counts and the row remembers it (`noteAgain`). */
 export async function leaveWeekend(env:Env,account:string,now:number):Promise<void>{
   if(!await db(env).prepare('SELECT 1 AS x FROM weekend_email WHERE account=? AND ended_at IS NULL').bind(account).first())return;
@@ -75,10 +75,12 @@ export async function leftByLink(env:Env,address:string,now:number):Promise<void
 }
 /** What the removal log didn't take is tried again, with the time it happened, until it stands there; and Graham is told if he couldn't be before. */
 async function noteAgain(env:Env):Promise<void>{
-  const {results}=await db(env).prepare('SELECT id,account,ended_at,unnoted FROM weekend_email WHERE unnoted IS NOT NULL ORDER BY ended_at LIMIT 5').all<{id:string;account:string;ended_at:string;unnoted:Unnoted}>();
+  const {results}=await db(env).prepare(`SELECT id,account,ended_at,unnoted FROM weekend_email WHERE unnoted IS NOT NULL
+    UNION ALL SELECT NULL,substr(key,${OWED.length+1}),json_extract(value,'$.at'),json_extract(value,'$.left') FROM job_state WHERE key>='${OWED}' AND key<'${OWED.slice(0,-1)};' ORDER BY 3 LIMIT 5`).all<{id:string|null;account:string;ended_at:string;unnoted:Unnoted}>();
   for(const {id,account,ended_at,unnoted} of results){
     const left=await noteOut(env,'person',NOTED+account,Date.parse(ended_at),unnoted);
-    if(left!==unnoted)await db(env).prepare('UPDATE weekend_email SET unnoted=? WHERE id=?').bind(left,id).run();
+    if(left!==unnoted)await (id?db(env).prepare('UPDATE weekend_email SET unnoted=? WHERE id=?').bind(left,id)
+      :left?db(env).prepare("UPDATE job_state SET value=json_set(value,'$.left',?) WHERE key=?").bind(left,OWED+account):db(env).prepare('DELETE FROM job_state WHERE key=?').bind(OWED+account)).run();
     if(left)return;
   }
 }
@@ -88,8 +90,10 @@ export function weekendAgain(env:Env):Partial<Record<Kind,Apply>>{
     if(who.startsWith(NOTED)&&change==='out')await db(env).prepare('UPDATE weekend_email SET ended_at=? WHERE account=? AND ended_at IS NULL AND agreed_at<=?').bind(iso(at),who.slice(NOTED.length),iso(at)).run();
   }};
 }
-/** With the account. The ticks stay as proof under a random id that leads nowhere, as those of the terms do (PRODUCT 13.1). Their own id is new too: `email.about` holds the old one beside the address's hash. */
-export const forgetWeekend=(d:D1Database,account:string,now:number):D1PreparedStatement[]=>[d.prepare('UPDATE weekend_email SET id=lower(hex(randomblob(16))),unnoted=NULL,account=?,ended_at=COALESCE(ended_at,?),closed_at=? WHERE account=?').bind('closed-'+crypto.randomUUID(),iso(now),iso(now),account),
+/** With the account. The ticks stay as proof under a random id that leads nowhere, as those of the terms do (PRODUCT 13.1). Their own id is new too: `email.about` holds the old one beside the address's hash. What the removal log still lacks stays to be noted. */
+export const forgetWeekend=(d:D1Database,account:string,now:number):D1PreparedStatement[]=>[
+  d.prepare("INSERT INTO job_state(key,value,updated_at) SELECT ?||account,json_object('at',MAX(ended_at),'left',MAX(unnoted)),? FROM weekend_email WHERE account=? AND unnoted IS NOT NULL GROUP BY account ON CONFLICT(key) DO NOTHING").bind(OWED,iso(now),account),
+  d.prepare('UPDATE weekend_email SET id=lower(hex(randomblob(16))),unnoted=NULL,account=?,ended_at=COALESCE(ended_at,?),closed_at=? WHERE account=?').bind('closed-'+crypto.randomUUID(),iso(now),iso(now),account),
   d.prepare('DELETE FROM weekend_sent WHERE account=?').bind(account)];
 export function pruneWeekend(d:D1Database,now:number):D1PreparedStatement[]{
   const closed=new Date(now);closed.setUTCFullYear(closed.getUTCFullYear()-4);
@@ -154,7 +158,7 @@ export async function release(env:Env,number:number,now:number):Promise<boolean>
 /** A message of the trip queue. No port: a run that looks for the ports somebody waits at. `after`: the last person the run before had. */
 export interface WeekendMessage {port?:string;after?:string}
 const enqueue=(env:Env,list:WeekendMessage[])=>env.TRIP_QUEUE!.sendBatch(list.map(weekend=>({body:{weekend,slot:''},contentType:'json' as const})));
-/** Every quarter hour, after the bar report has been read. Only its days and hours start a run. Switched off: one query, for what the removal log still lacks. No setting: none. */
+/** Every quarter hour, after the bar report has been read. Only its days and hours start a run. Switched off: one query, for what the removal log still lacks, and what noting it takes if there is something. No setting: none. */
 export async function scheduleWeekend(env:Env,now:number):Promise<void>{
   const set=weekendOn(env);
   if(set&&timeOf(set,now))await enqueue(env,[{}]);

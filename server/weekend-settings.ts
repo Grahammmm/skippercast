@@ -1,5 +1,5 @@
 // The one setting of the Thursday weekend letter (K-19), WEEKEND_EMAIL, a JSON object with exactly these keys:
-//   on       true, or false to switch it off. Leave the rest in place then: what the removal log didn't take is still tried again. Anything else, or no setting, is
+//   on       true, or false to switch it off. Leave the rest in place then: what the removal log didn't take is still tried again, and Postmark is still asked what came of the letters that went out. Anything else, or no setting, is
 //            as if there were no letter at all
 //   from     the first day of the season, Pacific, "YYYY-MM-DD"
 //   until    the last one

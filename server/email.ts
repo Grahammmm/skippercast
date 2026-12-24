@@ -38,16 +38,16 @@ function settings(env:Env):Settings|null{
   return live==='true'&&env.DB&&TOKEN.test(token)&&isAddress(from)&&isAddress(replyTo)&&KEY.test(hashKey)&&KEY.test(linkKey)&&hashKey!==linkKey?{token,from,replyTo,hashKey,linkKey}:null;
 }
 const NOTHING_KEPT:Store={keep:async()=>{throw Error('The words of an email are not kept');},read:async()=>null,remove:async()=>{}};
-/** Bulk email, which is the weekend letter's alone: its stream is there only while that is on and Graham can be told (weekendOn in weekend.ts), so without it Postmark is asked about no other stream than before. */
+/** Bulk email, which is the weekend letter's alone: its stream is there once it has a setting and Graham can be told. With the switch at false too: letters that went out before still have an outcome and bounces to be read. */
 function bulkOf(env:Env,language:'en'|'es'):Pick<Mailer,'bulk'>{
-  const weekend=plugs.tellGraham&&weekendSettings(env);return weekend?{bulk:bulk(env,language,weekend.stream,weekend.address)}:{};
+  const weekend=plugs.tellGraham&&(weekendSettings(env)??weekendSettings(env,false));return weekend?{bulk:bulk(env,language,weekend.stream,weekend.address)}:{};
 }
 const WHERE='skippercast',NO_BUCKET={put:async()=>{throw Error('no bucket');}} as unknown as R2Bucket;
 const bulk=(env:Env,language:'en'|'es',stream:string,postalAddress:string):NonNullable<Mailer['bulk']>=>({stream,postalAddress,page:`${deployment.public_origin}/email/unsubscribe/${language}`,removals:{bucket:env.REMOVALS??NO_BUCKET,where:WHERE},notNoted:async()=>{await notNoted(env);},words:WEEKEND_COPY[language].leave});
 /** It counts, but a restore would lose it: a person has to know. True once he was told. */
 async function notNoted(env:Env):Promise<boolean>{
   console.error(JSON.stringify({event:'removal_not_noted'}));
-  return tellGraham(env,{at:Date.now(),words:'Somebody unsubscribed from the weekend letter. It counts, but it could not be written into the removal log. It is tried again every quarter hour while the letter is on. Don\'t put this database back to an earlier day before the log answers again.'});
+  return tellGraham(env,{at:Date.now(),words:'Somebody unsubscribed from the weekend letter. It counts, but it could not be written into the removal log. It is tried again every quarter hour. Don\'t put this database back to an earlier day before the log answers again.'});
 }
 /** What is left to do about a note for the removal log: nothing; the note, and Graham knows; or the note, and he couldn't be told either. */
 export type Unnoted=null|'told'|'untold';
