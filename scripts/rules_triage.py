@@ -520,7 +520,8 @@ def main(argv=None):
                     reader=command_reader(args.reader) if args.reader else None,
                     drafts=drafts, notices=fetch_notices, uses=pages_used(args.root))
     print(json.dumps(result, indent=1), flush=True)
-    mark_reported(args.archive, result.get('unused_cards', ()))  # a run that stops before this says it again
+    with _one_run(args.archive):
+        mark_reported(args.archive, result.get('unused_cards', {}))  # a run that stops before this says it again
     return 1 if result['problems'] else 0
 
 

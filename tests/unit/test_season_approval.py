@@ -632,7 +632,7 @@ def test_a_region_whose_pages_cannot_be_worked_out_uses_all_of_them(tmp_path):
     rules = {**registry(), 'reviewed_regions': [{'id': 'north-bay'}, {'id': 'south-bay'}]}
     rules['sources'] = {'rules-lingcod': {**rules['sources']['rules-lingcod'], 'approved_content_sha256': hashlib.sha256(OLD.encode()).hexdigest()}}
     result = triage([('test-coast-0', JURISDICTION, rules)], tmp_path, NOW, official.receipt, official.fetch, pause=lambda seconds: None, uses=uses)
-    assert len(cards(tmp_path)) == 1 and result['unused_cards'] == []
+    assert len(cards(tmp_path)) == 1 and result['unused_cards'] == {}
     assert result['problems'] == [f'{region}: its pages could not be worked out (ValueError), so all of them count' for region in ('north-bay', 'south-bay')]
 
 
@@ -692,19 +692,19 @@ def test_a_card_whose_page_nobody_uses_says_so_is_reported_once_and_goes_after_3
     official = Official(OLD)
     official.run(tmp_path, areas=areas)
     official.text = OLD.replace('April', 'May')
-    assert official.run(tmp_path, areas=areas)['unused_cards'] == []
+    assert official.run(tmp_path, areas=areas)['unused_cards'] == {}
     [path] = cards(tmp_path)
     was = json.loads(path.read_text())
     official.elsewhere = ['north-bay']
-    assert official.run(tmp_path, 1, areas)['unused_cards'] == [] and json.loads(path.read_text())['title'] == was['title']  # one still does
+    assert official.run(tmp_path, 1, areas)['unused_cards'] == {} and json.loads(path.read_text())['title'] == was['title']  # one still does
     official.elsewhere = ['north-bay', 'south-bay']
-    assert official.run(tmp_path, 1, areas)['unused_cards'] == [HOST + 'rules-lingcod']
+    assert official.run(tmp_path, 1, areas)['unused_cards'] == {HOST + 'rules-lingcod': (NOW + timedelta(days=1)).isoformat()}
     card, html = json.loads(path.read_text()), (path.parent / 'card.html').read_text()
     assert card['details'].splitlines()[0] == NOBODY and html.split('<main>')[1].startswith(f'<p><strong>{NOBODY}</strong></p>')
     assert '[<May]' in card['details'] and card['title'] == 'No answer needed: Lingcod' and card['if_no'] == 'Nothing changes.'
     assert not any(words in json.dumps(card) + html for words in ('Until you answer', 'Season NOT CONFIRMED', 'Confirm the changed'))
     for day in (2, 30):
-        assert official.run(tmp_path, day, areas)['unused_cards'] == [] and json.loads(path.read_text()) == card
+        assert official.run(tmp_path, day, areas)['unused_cards'] == {} and json.loads(path.read_text()) == card
     official.run(tmp_path, 31, areas)
     assert cards(tmp_path) == [] and not path.parent.exists()
 
@@ -747,13 +747,46 @@ def test_the_report_of_an_unused_card_is_made_again_when_the_run_stopped_before_
     official.text = OLD.replace('April', 'May')
     official.run(tmp_path)
     official.elsewhere = ['north-bay', 'south-bay']
-    page = [HOST + 'rules-lingcod']
+    page = {HOST + 'rules-lingcod': (NOW + timedelta(days=1)).isoformat()}
     assert official.run(tmp_path, 1, said=False)['unused_cards'] == page  # stopped after the card was marked
-    assert official.run(tmp_path, 2, said=False)['unused_cards'] == page
+    for day in (2, 40):  # however late the next run comes
+        assert official.run(tmp_path, day, said=False)['unused_cards'] == page
     monkeypatch.setattr(rules_triage, 'triage', lambda *args, **kwargs: {'problems': [], 'unused_cards': page})
     assert rules_triage.main(['--archive', str(tmp_path), '--root', str(ROOT)]) == 0
-    assert page[0] in capsys.readouterr().out
-    assert official.run(tmp_path, 3, said=False)['unused_cards'] == []
+    assert list(page)[0] in capsys.readouterr().out
+    monkeypatch.undo()
+    assert official.run(tmp_path, 41, said=False)['unused_cards'] == {} and cards(tmp_path) == []
+
+
+def test_a_late_report_marks_only_the_time_it_names(tmp_path):
+    official = Official(OLD)
+    official.text = OLD.replace('April', 'May')
+    official.run(tmp_path)
+    both = ['north-bay', 'south-bay']
+    official.elsewhere = both
+    first = official.run(tmp_path, 1, said=False)['unused_cards']
+    official.elsewhere = []
+    official.run(tmp_path, 2)
+    official.elsewhere = both
+    second = official.run(tmp_path, 3, said=False)['unused_cards']
+    rules_card.mark_reported(tmp_path, first)  # the first run prints only now
+    assert official.run(tmp_path, 4, said=False)['unused_cards'] == second != first
+    shutil.rmtree(tmp_path / 'cards')
+    rules_card.mark_reported(tmp_path, second)  # the card is gone
+
+
+@pytest.mark.parametrize('lost', [('reported',), ('reported', 'unused_since', 'notes', 'found_at')])
+@pytest.mark.parametrize('used', [False, True])
+def test_a_card_of_an_older_form_does_not_stop_the_run(tmp_path, lost, used):
+    official = Official(OLD)
+    official.text = OLD.replace('April', 'May')
+    official.run(tmp_path)
+    [path] = cards(tmp_path)
+    record = path.with_name('about.json')
+    record.write_text(json.dumps({**{k: v for k, v in json.loads(record.read_text()).items() if k not in lost}, 'several': True}))
+    official.unread, official.elsewhere = ['north-bay', 'south-bay'], [] if used else ['north-bay', 'south-bay']
+    assert list(official.run(tmp_path, 1)['unused_cards']) == ([] if used else [HOST + 'rules-lingcod'])
+    assert cards(tmp_path) == [path]
 
 
 def test_a_page_that_is_used_again_has_an_open_card_again(tmp_path):
@@ -905,7 +938,7 @@ def test_a_half_written_card_is_made_whole_again_before_anybody_has_read_the_pag
             except Stopped:
                 pass
         day_with(official, then)
-        assert official.run(archive, 2)['unused_cards'] == []
+        assert official.run(archive, 2)['unused_cards'] == {}
         assert {p.name: p.read_text() for p in folder.glob('card.*')} == right and (folder / 'about.json').is_file(), step
     assert step >= 4
 

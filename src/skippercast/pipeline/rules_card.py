@@ -162,7 +162,7 @@ def _write(folder, about, text_of):
         return False
     if record.is_file():
         record.replace(folder / 'about.before.json')
-    again = bool(last) and (last['again'] or last['content_sha256'] != about['content_sha256'])
+    again = bool(last) and (last.get('again') or last['content_sha256'] != about['content_sha256'])
     content, page = card(about['url'], about['affected'], [(text_of(version), who) for version, who in about['approved'].items()],
                          text_of(about['content_sha256']), about['found_at'], again, about['notes'], bool(about['unused_since']))
     folder.mkdir(parents=True, exist_ok=True)
@@ -192,11 +192,12 @@ def _later(row, digest):
 
 def write_cards(archive, documents, text_of, used, now):
     """Bring ``archive/cards`` up to date. Returns the folders of the cards made or renewed now, and the addresses of
-    the pages with a card that nobody uses any more, each of them until ``mark_reported`` hears that it was said.
+    the pages with a card that nobody uses any more, with the time since when, until ``mark_reported`` hears that it was
+    said.
 
     A card goes when its page is ``confirmed``: every region that uses it read it today as approved. When no region uses
     it (``used`` holds the addresses in use), the card says so and goes after 30 days."""
-    shelf, made, unused = archive / 'cards', [], []
+    shelf, made, unused = archive / 'cards', [], {}
     for left in shelf.glob('.gone-*'):
         shutil.rmtree(left)
     for url, row in sorted(documents.items()):
@@ -220,21 +221,27 @@ def write_cards(archive, documents, text_of, used, now):
     names = {_name(url) for url in used}
     for folder in sorted(shelf.glob('*')):
         last = _last(folder)
+        if last:  # one of an older form lacks some of these
+            last = {'found_at': now.isoformat(), 'notes': [SEVERAL] if last.get('several') else [], 'unused_since': None, 'reported': False, 'again': False, **last}
         if not last:
             _close(folder)  # never finished, and there is nothing to finish it from now
         elif folder.name in names:  # open again when nobody used it for a while; a card that is whole and open stays as it is
             _write(folder, {**last, 'unused_since': None, 'reported': False}, text_of)
-        elif last['unused_since'] and now - datetime.fromisoformat(last['unused_since']) >= KEPT:
+        elif last['reported'] and now - datetime.fromisoformat(last['unused_since']) >= KEPT:
             _close(folder)
         else:
-            _write(folder, {**last, 'unused_since': last['unused_since'] or now.isoformat()}, text_of)
+            since = last['unused_since'] or now.isoformat()
+            _write(folder, {**last, 'unused_since': since}, text_of)
             if not last['reported']:
-                unused.append(last['url'])
+                unused[last['url']] = since
     return made, unused
 
 
-def mark_reported(archive, urls):
-    """The report that names these pages is out, so the next one doesn't."""
-    for url in urls:
+def mark_reported(archive, unused):
+    """The report that names these pages is out, so the next one doesn't. Another run may have been here since: a card that
+    went, or whose page became unused another time, isn't meant."""
+    for url, since in unused.items():
         record = archive / 'cards' / _name(url) / 'about.json'
-        atomic_json(record, {**json.loads(record.read_text()), 'reported': True}, indent=2)
+        about = json.loads(record.read_text()) if record.is_file() else {}
+        if about.get('unused_since') == since:
+            atomic_json(record, {**about, 'reported': True}, indent=2)
