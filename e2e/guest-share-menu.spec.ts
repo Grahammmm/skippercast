@@ -2,7 +2,7 @@
 // Share. On the built guest edition with an invented forecast. Links stay in the page and no request leaves the test.
 import type {Page} from '@playwright/test';
 import {test, expect} from './fixtures.ts';
-import {serveBoatRouting, serveGuest} from './guest-edition.ts';
+import {GUEST_START, serveBoatRouting, serveGuest, sharedGuestURL, sideScroll} from './guest-edition.ts';
 
 const DAY = '2026-12-18', SHARING = /\/sharing\.[0-9a-f]{16}\.js$/;
 const sizes = {phone: {width: 390, height: 844}, laptop: {width: 1440, height: 900}} as const;
@@ -86,6 +86,92 @@ test('a boat plan shared from Trip offers the plan or the forecast alone, one ch
   await page.getByRole('navigation', {name: 'Main'}).getByRole('button', {name: 'Map'}).click();
   await expect(page.getByRole('main')).toContainText('Weather used on all legs');
   expect(asked).toHaveLength(1);
+});
+
+for (const [reading, wind, seas] of [['seas', 4, 4.1], ['wind', 10.1, 2]] as const) test(`a boat plan is shared at the backup limits, and only compared once backup ${reading} pass them`, async ({page}, info) => {
+  const scope = await serveGuest(page, {warning: null}), read = GUEST_START - 3600, times = Array.from({length: 12}, (_, i) => GUEST_START + i * 3600);
+  await serveBoatRouting(page);
+  // The main forecast stays light until the last visit. Before that only the backup readings change.
+  let backup = {wind: 10, seas: 4}, own = {wind: 4, seas: 2};
+  await page.route('**' + scope + 'data/morro-bay.json', route => {
+    const run = {issued: read - 3600}, point = {windAt: read, seaAt: read, second: {windAt: read, seaAt: read, missing: []}, hours: times.map(t => [t, own.wind, own.wind + 2, 90, own.seas, 10, 2, 9, 20000]),
+      backup: [{...run, key: 'wind', name: 'NOAA GFS', alternate: false, values: times.map(t => [t, backup.wind])}, {...run, key: 'seas', name: 'ECMWF WAM', alternate: true, values: times.map(t => [t, backup.seas])}]};
+    return route.fulfill({json: {id: 'morro-bay', saved: read, points: {central: point, north: point, south: point}, buoys: [], tides: {},
+      zones: ['PZZ645', 'PZZ670'].map(zone => ({zone, checked: read, events: []})), shore: [{zone: 'CAZ340', checked: read, events: []}]}});
+  });
+  const SAID = 'Comparison only. No schedule or sharing. Backup wind or seas exceed the reference boat limits. Check marine bulletins.';
+  const main = page.getByRole('main'), dialog = page.getByRole('dialog'), copy = dialog.getByRole('button', {name: 'Copy link'}), nav = page.getByRole('navigation', {name: 'Main'});
+  const trip = scope + `?place=morro-bay#seeDay:trip:Boat:${DAY}:10:reef-fish`, planner = page.getByRole('dialog', {name: 'Plan a boat day'});
+
+  await page.goto(trip);
+  await expect(page.locator('.decision').first()).not.toContainText('Above comfort limits');
+  await page.getByRole('button', {name: /^Plan a boat day/}).click();
+  await planner.getByRole('combobox', {name: 'Back by'}).selectOption('14');
+  await expect(planner).toContainText('Leave at');
+  await planner.getByRole('button', {name: 'Share this plan'}).click();
+  await expect(dialog.getByRole('heading', {name: 'Share this boat plan'})).toBeVisible();
+  await expect(dialog.locator('[data-picture]')).toBeVisible();
+  const order = (await dialog.getByText(/ · Morro Bay Public Launch · 12 kt$/).innerText()).split(' · ')[0]!;
+  await copy.click();
+  await expect(dialog.getByText('Link copied')).toBeVisible();
+  const link = new URL(await copied(page));
+  expect(link.searchParams.get('plan')).toMatch(/^v1-/);
+
+  // The same link after the backup changed. The stops are there, with Trip's own warning in place of a schedule.
+  backup = {wind, seas};
+  await page.goto('about:blank');
+  await page.goto(await sharedGuestURL(link));
+  await expect(main.getByText(order, {exact: true})).toBeVisible();
+  await expect(main).toContainText('Draft · Recheck');
+  const compared = async () => {
+    await expect(dialog.getByRole('heading', {name: 'Comparison only'})).toBeVisible();
+    await expect(dialog).toContainText(SAID);
+    await expect(copy).toHaveCount(0);
+    await expect(dialog.locator('[data-picture], [data-do="sharePlan"]')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+  };
+  await page.getByRole('button', {name: 'Share or save map'}).click();
+  await page.screenshot({path: info.outputPath('received.png'), animations: 'disabled'});
+  await compared();
+  await nav.getByRole('button', {name: 'Trip'}).click();
+  await expect(page.locator('.decision').first()).toContainText('Backup wind or seas exceed the reference boat limits.');
+  await page.screenshot({path: info.outputPath('trip.png'), animations: 'disabled'});
+  await page.getByRole('button', {name: 'Share or save trip'}).click();
+  await compared();
+
+  // Planned again: the same comparison, which the map still opens. Without the route, the departure is shared as usual.
+  await page.goto('about:blank');
+  await page.goto(trip);
+  await expect(page.locator('.decision').first()).toContainText('Above comfort limits');
+  await page.getByRole('button', {name: /^Plan a boat day/}).click();
+  await planner.getByRole('combobox', {name: 'Back by'}).selectOption('14');
+  await expect(planner).toContainText(SAID);
+  await expect(planner).not.toContainText(/Leave at|Back around|Share this plan|Above limits|Limits unknown/);
+  await expect(planner).toContainText('Planning estimate · Not for navigation');
+  await page.screenshot({path: info.outputPath('planner.png'), animations: 'disabled'});
+  await planner.getByRole('button', {name: /^Show .+ on map$/}).click();
+  await expect(main).toContainText('Draft · Recheck');
+  expect(await sideScroll(page)).toBe(false);
+  await page.getByRole('button', {name: /^Edit stop order/}).click();
+  await planner.getByRole('button', {name: 'Hide route'}).click();
+  await nav.getByRole('button', {name: 'Trip'}).click();
+  await page.getByRole('button', {name: 'Share or save trip'}).click();
+  await expect(dialog.getByRole('heading', {name: 'Share this trip'})).toBeVisible();
+  await copy.click();
+  await expect(dialog.getByText('Link copied')).toBeVisible();
+  const departure = new URL(await copied(page));
+  expect([departure.searchParams.has('plan'), departure.hash]).toEqual([false, `#seeDay:trip:Boat:${DAY}:10:reef-fish`]);
+
+  // Once the main forecast has the same reading, the planner explains it once and still offers no schedule.
+  own = {wind, seas};
+  await page.goto('about:blank');
+  await page.goto(trip);
+  await page.getByRole('button', {name: /^Plan a boat day/}).click();
+  await planner.getByRole('combobox', {name: 'Back by'}).selectOption('14');
+  await expect(planner).toContainText(/Comparison only\. No schedule or sharing\. Conditions exceed the reference boat’s limits\. Compare another day\. At \d+ am, expect (seas of 4\.1 ft|wind of 10\.1 kt)/);
+  await expect(planner).not.toContainText(/Backup wind or seas|Leave at|Share this plan/);
+  await page.screenshot({path: info.outputPath('once.png'), animations: 'disabled'});
 });
 
 test('a trip with no plan is saved and shared with no choice to make', async ({page}) => {
