@@ -9,6 +9,7 @@ const {coverageOf} = await import('../server/coverage.ts');
 const {settlePlans, stopService} = await import('../server/plans.ts');
 const renewal = await import('../server/renewal.ts');
 const {plugs} = await import('../server/trip-plugs.ts');
+const {consumeTripChecks} = await import('../server/trip-queue.ts');
 
 const SUMMER = '-07:00', DAY = 24 * HOUR, PRICE = 8850, YEARLY = {...SALE, plans: [ANNUAL, PASS]};
 // Paid on April 5, 2027: reminded on March 3, 2028, charged on April 2 and once more on April 3, over with April 5.
@@ -96,11 +97,24 @@ test('a message that comes after the day until which a button gives the money ba
 });
 test('the day until which a button gives the money back is over: no message goes out with it, however it was held up', async t => {
   const RENEWED = /Your plan was renewed/, OVER = at('2028-05-03', 0, 0, SUMMER), sent = s => s.mail.filter(m => RENEWED.test(m.body)).map(m => m.body), waits = async t => { const s = await world(t); await through(s, CHARGE - MINUTE); plugs.email = null; await s.tick(CHARGE); assert.match(s.notes('ann').find(n => n.stage === 'renewed').words, /Until May 2, 2028 a button/); return s; };
-  await t.test('while it is being sent', async t => { const s = await waits(t); plugs.email = s.sender; s.set(OVER - 10 * MINUTE); const free = s.heldAfter(/^SELECT key,account,at FROM plan_message/, () => s.set(OVER + MINUTE)); await settlePlans(s.env, OVER - 10 * MINUTE); assert.ok(free()); assert.deepEqual(sent(s), []); await s.tick(OVER + HOUR); assert.equal(sent(s).length, 1); assert.doesNotMatch(sent(s)[0], /a button/); });
+  const others = (s, count) => { const {id: _, account: __, ...row} = root(s), keys = Object.keys(row); for (let i = 0; i < count; i++) { s.sql.prepare('INSERT INTO users(id,created_at) VALUES(?,?)').run('o' + i, '2027-02-15T12:00:00.000Z'); s.sql.prepare(`INSERT INTO plan_order(id,account,${keys}) VALUES(?,?,${keys.map(() => '?')})`).run(crypto.randomUUID(), 'o' + i, ...Object.values({...row, renews: 0, covers_until: OVER + 100 * DAY})); } };
+  await t.test('while the list is read', async t => { const s = await waits(t); plugs.email = s.sender; s.set(OVER - 10 * MINUTE); const free = s.heldAfter(/^SELECT key,account,at FROM plan_message/, () => s.set(OVER + MINUTE)); await settlePlans(s.env, OVER - 10 * MINUTE); assert.ok(free()); assert.equal(sent(s).length, 1); assert.doesNotMatch(sent(s)[0], /a button/); });
+  await t.test('while another one is being sent', async t => {
+    const s = await waits(t); others(s, 1); await s.tick(OVER - DAY); s.sql.prepare("UPDATE plan_message SET at=0 WHERE account='o0'").run(); plugs.email = s.sender; s.set(OVER - 10 * MINUTE);
+    const free = s.heldAfter(/^UPDATE plan_message SET tries=tries\+1/, () => s.set(OVER + MINUTE)); await settlePlans(s.env, OVER - 10 * MINUTE); assert.ok(free()); assert.deepEqual(sent(s), []); await s.tick(OVER + HOUR); assert.equal(sent(s).length, 1); assert.doesNotMatch(sent(s)[0], /a button/);
+  });
   await t.test('while it is being written', async t => { const s = await waits(t); s.sql.prepare("DELETE FROM plan_message WHERE key LIKE '%:renewed'").run(); s.set(OVER - 10 * MINUTE); const free = s.heldAfter(/^SELECT o\.\*,CASE WHEN o\.refused/, () => s.set(OVER - 1000)); await settlePlans(s.env, OVER - 10 * MINUTE); assert.ok(free()); assert.doesNotMatch(s.notes('ann').find(n => n.stage === 'renewed').words, /a button/); });
-  await t.test('while the messages of 250 others are still to be written', async t => {
-    const s = await waits(t), {id: _, account: __, ...row} = root(s), keys = Object.keys(row); for (let i = 0; i < 250; i++) { s.sql.prepare('INSERT INTO users(id,created_at) VALUES(?,?)').run('o' + i, '2027-02-15T12:00:00.000Z'); s.sql.prepare(`INSERT INTO plan_order(id,account,${keys}) VALUES(?,?,${keys.map(() => '?')})`).run(crypto.randomUUID(), 'o' + i, ...Object.values({...row, renews: 0, covers_until: OVER + 100 * DAY})); }
-    plugs.email = s.sender; s.set(OVER + HOUR); await settlePlans(s.env, s.now); assert.equal(sent(s).length, 1); assert.doesNotMatch(sent(s)[0], /a button/); assert.equal(s.sql.prepare("SELECT COUNT(*) AS n FROM plan_message WHERE account LIKE 'o%' AND key LIKE '%:receipt'").get().n, 250);
+  await t.test('and the room of a run is over when it gets to them: one goes, and another run is asked for', async t => {
+    const s = await waits(t); others(s, 1); plugs.email = s.sender; s.set(OVER + HOUR); let left = true; const free = s.heldAfter(/^SELECT key,account,at FROM plan_message/, () => { left = false; }); assert.equal(await settlePlans(s.env, s.now, null, () => left), true); assert.ok(free()); assert.equal(sent(s).length, 1); assert.doesNotMatch(sent(s)[0], /a button/); assert.equal(s.sql.prepare("SELECT tries FROM plan_message WHERE account='o0'").get().tries, 0);
+  });
+  await t.test('behind 1500 others, with the room that a run of the timer has', async t => {
+    const s = await waits(t), wrote = () => s.sql.prepare("SELECT COUNT(*) AS n FROM plan_message WHERE account LIKE 'o%'").get().n, tried = () => s.sql.prepare("SELECT COUNT(*) AS n FROM plan_message WHERE account LIKE 'o%' AND tries>0").get().n; others(s, 1500);
+    plugs.email = s.sender; s.set(OVER + HOUR); const asked = []; s.env.TRIP_QUEUE = {sendBatch: async list => { asked.push(...list); }};
+    const run = async () => { await consumeTripChecks({messages: [{body: {plans: 2, slot: 'made up'}, attempts: 1, ack() {}, retry() { assert.fail('retry'); }}]}, s.env, s.now); };
+    // The first run of an hour asks Stripe, which takes its room.
+    await run(); assert.equal(asked.length, 1, 'another run is asked for'); await run(); assert.equal(sent(s).length, 1, 'the oldest goes first'); assert.doesNotMatch(sent(s)[0], /a button/);
+    for (let i = 0, was = [wrote(), tried()]; i < 20; i++) { await run(); const now = [wrote(), tried()]; assert.ok(now[0] > was[0] || now[0] === 1500, 'more are written'); assert.ok(now[1] > was[1], 'more are sent'); was = now; }
+    assert.equal(wrote(), 1500);
   });
 });
 test('news that waited until it is over is neither written nor sent', async t => {

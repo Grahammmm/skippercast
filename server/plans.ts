@@ -320,7 +320,7 @@ export async function settlePlans(env:Env,now:number,account:string|null=null,le
   await part('renewal',()=>renewPlans(env,billing&&{...billing,happened:news=>happened(env,news,false)},account,now,room));
   if(billing){await part('refund',()=>payBack(env,billing,account,now,room));await part('places',()=>freePlaces(env,billing,account,now,room));}
   await part('ends',()=>noteEnds(env,now,account,room));
-  await part('messages',async()=>{await writeMessages(env,account,now,room);await tellSeats(env,now);await sendMessages(env,account,now,room);});
+  await part('messages',async()=>{await writeMessages(env,account,now);await tellSeats(env,now);await sendMessages(env,account,now,room);});
   return more;
 }
 const MISSED_DAYS=30;
@@ -381,24 +381,20 @@ export const reword=(env:Env,key:string,was:string,words:string,now:number,only=
 export const soon=(now:number):number=>Math.max(now,Date.now())+MINUTE;
 /** SQL: a receipt, a renewed year or the notice of the end no longer says how long he is covered by the order `o`: it has ended, its last day is over, a bank has the money, we end the service before that day, or nothing covers him now: a year that he has paid ahead doesn't while a bank has the money of the one before. `notice`: SQL, it is the one that says so. */
 const PAST=(o:string,notice:string,now:number)=>`(${o}.ended_at IS NOT NULL OR ${o}.covers_until<=${now} OR ${DISPUTED(o)} OR NOT ${HAS_COVER(o+'.account','NULL',String(now))} OR EXISTS (SELECT 1 FROM plan_stop s WHERE s.ends_at<=${now} OR NOT (${notice}) AND s.ends_at<${o}.covers_until))`;
-/** One message for each thing that happened to an order: its receipt, why it was refused, its refund, the notice that the service ends, and that end. What says that he is covered waits while a bank has the money, and isn't written once it is over. One that WAITS gets new words when they have changed: all of them are looked through before one is sent. */
-async function writeMessages(env:Env,account:string|null,now:number,room:Room):Promise<void>{
+/** One message for each thing that happened to an order: its receipt, why it was refused, its refund, the notice that the service ends, and that end. What says that he is covered waits while a bank has the money, and isn't written once it is over. A run writes a hundred at most, and the next one goes on, since a written one isn't looked at again. `keys`: instead, these that are about to be sent, and one that WAITS gets new words when they have changed. */
+async function writeMessages(env:Env,account:string|null,now:number,keys:string[]|null=null):Promise<void>{
   const kind=(at:number)=>`CASE WHEN o.refused IS NOT NULL THEN 'refused' WHEN o.starts_at>o.ended_at AND o.ended_why IN ('refund','refund by hand') THEN 'renewal refunded' WHEN o.refund_all_at IS NOT NULL OR o.ended_why='refund by hand' THEN 'refund' WHEN o.ended_why='service ended' THEN 'service ended' WHEN o.ended_at IS NULL AND o.covers_until>${at} AND EXISTS (SELECT 1 FROM plan_stop) AND NOT EXISTS (SELECT 1 FROM plan_order n WHERE n.prior=o.id AND n.paid_at IS NOT NULL AND n.refused IS NULL AND n.ended_at IS NULL) THEN 'notice' WHEN o.prior IS NOT NULL THEN 'renewed' ELSE 'receipt' END`,stage=kind(now),holds=(at:number)=>`NOT (${kind(at)} IN ('receipt','renewed','notice') AND ${PAST('o',`${kind(at)}='notice'`,at)})`;
-  for(let after='';room();){
-    const {results}=await db(env).prepare(`SELECT o.*,${stage} AS stage,(SELECT MIN(ends_at) FROM plan_stop) AS stops,EXISTS (SELECT 1 FROM plan_order r WHERE r.id=COALESCE(o.first_order,o.id) AND r.renews=1 AND r.renew_ended_at IS NULL) AS going,${COVERED_BY_OTHER('o.account','o.id',soon(now))} AS other,${STATE('o.account')} AS state,(SELECT m.words FROM plan_message m WHERE m.key=o.id||':'||${stage}) AS was
-      FROM plan_order o WHERE ${OF} AND o.id>?2 AND o.paid_at IS NOT NULL AND o.account NOT LIKE 'closed-%' AND NOT EXISTS (SELECT 1 FROM plan_message m WHERE m.key=o.id||':'||${stage} AND NOT (${WAITS('m',now)})) AND ${holds(now)} ORDER BY o.id LIMIT 100`)
-      .bind(account,after).all<Order&{stage:Stage;stops:number|null;going:number;other:number|null;state:string;was:string|null}>();
-    const list=results.flatMap(o=>{
-      const words=MESSAGES[o.language].of[o.stage]({plan:o.plan,price:dollars(o.price),last:dayOf(o.covers_until!-1),refundUntil:dayOf(soon(now))<=o.refund_until?o.refund_until:null,refused:o.refused,back:o.refund_cents===0?null:dollars(o.refund_cents),ends:o.stops===null?'':dayOf(Math.min(o.stops,o.covers_until!)-1),left:o.stops!==null&&boughtAfter(o,dayOf(o.stops-1)),
-      charge:o.going?chargeDay(dayOf(o.covers_until!-1)):null,until:o.other===null?null:dayOf(o.other-1)}),key=`${o.id}:${o.stage}`;
-      // Only while all that it was made of is still the same.
-      const only=`${STATE('?')} IS ? AND EXISTS (SELECT 1 FROM plan_order o WHERE o.id=? AND ${holds(soon(now))})`,values=[o.account,o.state,o.id];
-      return o.was===null?[message(env,key,o.account,words,now,only,...values)]:o.was===words?[]:[reword(env,key,o.was,words,now,only,...values)];
-    });
-    if(list.length)await db(env).batch(list);
-    if(results.length<100)return;
-    after=results.at(-1)!.id;
-  }
+  const {results}=await db(env).prepare(`SELECT o.*,${stage} AS stage,(SELECT MIN(ends_at) FROM plan_stop) AS stops,EXISTS (SELECT 1 FROM plan_order r WHERE r.id=COALESCE(o.first_order,o.id) AND r.renews=1 AND r.renew_ended_at IS NULL) AS going,${COVERED_BY_OTHER('o.account','o.id',soon(now))} AS other,${STATE('o.account')} AS state,(SELECT m.words FROM plan_message m WHERE m.key=o.id||':'||${stage}) AS was
+    FROM plan_order o WHERE ${OF} AND o.paid_at IS NOT NULL AND o.account NOT LIKE 'closed-%' AND CASE WHEN ?2 IS NULL THEN NOT EXISTS (SELECT 1 FROM plan_message m WHERE m.key=o.id||':'||${stage}) ELSE o.id IN (SELECT substr(value,1,36) FROM json_each(?2)) AND EXISTS (SELECT 1 FROM plan_message m WHERE m.key=o.id||':'||${stage} AND ${WAITS('m',now)}) END AND ${holds(now)} ORDER BY o.paid_at,o.id LIMIT 100`)
+    .bind(account,keys&&JSON.stringify(keys)).all<Order&{stage:Stage;stops:number|null;going:number;other:number|null;state:string;was:string|null}>();
+  const list=results.flatMap(o=>{
+    const words=MESSAGES[o.language].of[o.stage]({plan:o.plan,price:dollars(o.price),last:dayOf(o.covers_until!-1),refundUntil:dayOf(soon(now))<=o.refund_until?o.refund_until:null,refused:o.refused,back:o.refund_cents===0?null:dollars(o.refund_cents),ends:o.stops===null?'':dayOf(Math.min(o.stops,o.covers_until!)-1),left:o.stops!==null&&boughtAfter(o,dayOf(o.stops-1)),
+    charge:o.going?chargeDay(dayOf(o.covers_until!-1)):null,until:o.other===null?null:dayOf(o.other-1)}),key=`${o.id}:${o.stage}`;
+    // Only while all that it was made of is still the same.
+    const only=`${STATE('?')} IS ? AND EXISTS (SELECT 1 FROM plan_order o WHERE o.id=? AND ${holds(soon(now))})`,values=[o.account,o.state,o.id];
+    return o.was===null?[message(env,key,o.account,words,now,only,...values)]:o.was===words?[]:[reword(env,key,o.was,words,now,only,...values)];
+  });
+  if(list.length)await db(env).batch(list);
 }
 /** So many places are taken that Graham has to think about more: said once for each number in the setting. */
 async function tellSeats(env:Env,now:number):Promise<void>{
@@ -409,17 +405,20 @@ async function tellSeats(env:Env,now:number):Promise<void>{
 const TRIES=48;
 /**
  * SQL: the message `m` waited for a way to him, and what it says is over: that he is covered (PAST), or that a button gives the money back; that we try his card again, once we have, or his last
- * day or the renewal is over. He isn't told it any more. What came since has a message of its own.
+ * day or the renewal is over. He isn't told it any more. What came since has a message of its own. `button`: SQL, whether the day of the button counts.
  */
-const OVER=(m:string,now:number)=>`EXISTS (SELECT 1 FROM plan_order o WHERE o.id=substr(${m}.key,1,36) AND (${m}.key IN (o.id||':receipt',o.id||':renewed',o.id||':notice') AND (${PAST('o',`${m}.key=o.id||':notice'`,now)} OR o.refund_until<'${dayOf(now)}' AND (instr(${m}.words,'${BUTTON.en}') OR instr(${m}.words,'${BUTTON.es}')))
+const OVER=(m:string,now:number,button='1')=>`EXISTS (SELECT 1 FROM plan_order o WHERE o.id=substr(${m}.key,1,36) AND (${m}.key IN (o.id||':receipt',o.id||':renewed',o.id||':notice') AND (${PAST('o',`${m}.key=o.id||':notice'`,now)} OR ${button} AND o.refund_until<'${dayOf(now)}' AND (instr(${m}.words,'${BUTTON.en}') OR instr(${m}.words,'${BUTTON.es}')))
   OR ${m}.key=o.id||':declined:again' AND (o.paid_at IS NOT NULL OR o.ended_at IS NOT NULL OR EXISTS (SELECT 1 FROM billing_item i WHERE i.id=o.id AND i.attempt>1) OR EXISTS (SELECT 1 FROM plan_order p WHERE p.id=o.prior AND p.covers_until<=${now}) OR EXISTS (SELECT 1 FROM plan_order r WHERE r.id=o.first_order AND ${HALTED('r')}))))`;
 /** Push and email, or a text in texting hours for someone who has nothing else. Tried every half hour until one way took it. The page of his plan shows it all the same. */
 // As long as nobody can tell Graham anything his messages wait outside this list, or 25 of them would hold up everybody else's.
 async function sendMessages(env:Env,account:string|null,now:number,room:Room):Promise<void>{
-  const d=db(env),{results}=await d.prepare(`SELECT key,account,at FROM plan_message WHERE told_at IS NULL AND key NOT LIKE '%:reminder:%' AND tries<? AND (tried_at IS NULL OR tried_at<=?) AND (? IS NULL OR account IS NULL OR account=?) AND (account IS NOT NULL OR ?) AND NOT ${OVER('plan_message',now)} ORDER BY at,rowid LIMIT 25`)
+  const d=db(env),{results}=await d.prepare(`SELECT key,account,at FROM plan_message WHERE told_at IS NULL AND key NOT LIKE '%:reminder:%' AND tries<? AND (tried_at IS NULL OR tried_at<=?) AND (? IS NULL OR account IS NULL OR account=?) AND (account IS NOT NULL OR ?) AND NOT ${OVER('plan_message',now,'plan_message.mail IS NOT NULL')} ORDER BY at,rowid LIMIT 25`)
     .bind(TRIES,now-HALF_HOUR,account,account,plugs.tellGraham?1:0).all<{key:string;account:string|null;at:number}>();
-  for(const {key,account:to,at} of results){
-    if(!room())return;
+  // Two database calls for all of them, however many others wait. One whose button is over is in the list only while it can still get other words.
+  if(results.length)await writeMessages(env,account,now,results.map(m=>m.key));
+  // The first one goes without room, too: what a run does before this takes most of it, and new messages must not hold up the old ones. A run that began this part has calls enough for it (trip-queue.ts).
+  for(const [i,{key,account:to,at}] of results.entries()){
+    if(i&&!room())return;
     // Whoever makes this change sends it, with the words as they are now: a day in them may have moved since the list was read (`tell` in renewal.ts).
     const mine=await d.prepare(`UPDATE plan_message SET tries=tries+1,tried_at=? WHERE key=? AND told_at IS NULL AND (tried_at IS NULL OR tried_at<=?) AND NOT ${OVER('plan_message',soon(now))} RETURNING tries,mail,words`).bind(now,key,now-HALF_HOUR).first<{tries:number;mail:string|null;words:string}>();
     if(!mine)continue;
