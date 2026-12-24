@@ -36,4 +36,4 @@ CREATE TABLE `weekend_text` (
 	`approved_at` integer
 );
 --> statement-breakpoint
-CREATE UNIQUE INDEX `weekend_text_once` ON `weekend_text` (`kind`,`week`,`port`,`posted`,`forecast_at`);
+CREATE UNIQUE INDEX `weekend_text_words` ON `weekend_text` (`posted`) WHERE kind='words';

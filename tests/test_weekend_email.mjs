@@ -190,6 +190,45 @@ test('a gale is posted while the letters are about to go, or after his yes', asy
   });
 });
 
+test('nothing is said to be posted or not from an old reading: NWS answered a quarter hour ago and doesn\'t now', async t => {
+  const s = await world(t); s.people(2); s.readable = false; await s.tick(FIVE); s.readable = true; s.deaf.add(ZONE); s.alerts = {[ZONE]: [gale()]}; s.set(pacific(THU, 17, 15)); await s.run(pacific(THU, 17, 45)); assert.deepEqual(s.sent, []); assert.equal(s.told.length, 0);
+  s.deaf.clear(); await s.tick(pacific(THU, 18)); assert.deepEqual(s.sent, []); assert.ok(s.told.some(w => /Gale Warning/.test(w)));
+});
+test('a slow run hands on after a minute, and the next one reads what is posted, and the clock, again', async t => {
+  await t.test('a gale comes while the first letter goes, and no other run has seen it', async t => {
+    const s = await world(t); s.people(4); let once = true; s.onFetch = async url => { if (once && url.endsWith('/email')) { once = false; s.alerts = {[ZONE]: [gale()]}; s.set(s.now + 6 * MINUTE); } };
+    await s.tick(FIVE); assert.equal(s.sent.length, 1); assert.ok(s.told.some(w => /Gale Warning/.test(w))); assert.equal((await s.waiting()).length, 1);
+  });
+  await t.test('noon passes on Friday', async t => {
+    const s = await world(t); s.people(4); s.alerts = {[ZONE]: [gale()]}; await s.run(pacific(FRI, 11, 30)); await s.yes((await s.waiting())[0]);
+    let once = true; s.onFetch = async url => { if (once && url.endsWith('/email')) { once = false; s.set(pacific(FRI, 12, 1)); } }; await s.tick(pacific(FRI, 11, 45)); assert.equal(s.sent.length, 1);
+  });
+  await t.test('nothing changes: everybody gets his', async t => { const s = await world(t); s.people(6); s.onFetch = async url => { if (url.endsWith('/email')) s.set(s.now + MINUTE + 1000); }; await s.tick(FIVE); assert.equal(s.sent.length, 6); assert.equal(new Set(s.to()).size, 6); });
+});
+test('what is posted goes back to what it was, with the same forecast: the earlier yes is no yes to that, and the letter in between doesn\'t go', async t => {
+  const s = await world(t), one = [gale()], two = [gale(), notice('Small Craft Advisory', ZONE, pacific(SAT, 9), pacific(SAT, 21))]; s.people(2); s.built = FIVE; s.bar = bars(pacific(THU, 16), 'No Restrictions', 'No Restrictions'); const numbers = [];
+  for (const [i, alerts] of [one, two].entries()) { s.alerts = {[ZONE]: alerts}; await s.tick(FIVE + i * 15 * MINUTE); const [n] = await s.waiting(); numbers.push(n); assert.equal((await s.yes(n)).status, 303); if (!i) s.set(s.now + 10 * MINUTE); }
+  s.set(s.now + 6 * MINUTE); s.alerts = {[ZONE]: one}; await s.tick(FIVE + 30 * MINUTE); assert.deepEqual(s.sent, []); const [n] = await s.waiting(); assert.ok(n > numbers[1]); assert.equal((await s.waiting())[0], n, 'looking again makes no other text');
+  await s.yes(n); await s.tick(FIVE + 45 * MINUTE); assert.equal(s.sent.length, 2); assert.ok(s.sent.every(m => !/Small Craft/.test(m.Subject + m.TextBody)));
+});
+test('he reads the line about the offer in both languages, with its address, before he says yes, with the text itself and not only once for all', async t => {
+  const s = await world(t); await s.signIn('eva'); await s.tick_('eva', true, 'morro-bay', 'es'); s.alerts = {[ZONE]: [gale()]}; plugs.consent = {path: '/made-up', seats: async () => true};
+  Object.assign(s.env, {TRIP_LIMITS_FROM: '2027-03-01T00:00:00-08:00', TRIP_OFFER: JSON.stringify([{plan: 'annual', price: 1, ends: 'P12M', from: '2027-03-01', until: null}])});
+  await s.tick(FIVE); const [n] = await s.waiting(), shown = (await s.page()).text.split('<section>').at(-1).replaceAll('&#39;', "'").replaceAll('&quot;', '"').replaceAll('&amp;', '&'); await s.yes(n); await s.tick(FIVE + 15 * MINUTE);
+  const parts = s.sent[0].TextBody.split('\n\nUnsubscribe: ')[0].split('\n\n'); assert.ok(parts.some(p => /^A la venta ahora: .*https:/.test(p))); for (const part of parts) assert.ok(shown.includes(part), part); assert.match(shown, /On sale now: [^<]*https:/);
+});
+test('only one of the two forecasts: no letter says it is the higher of two', async t => {
+  for (const source of ['gfs_global', 'ecmwf_ifs025', 'ncep_gfswave016', 'ecmwf_wam']) await t.test('without ' + source, async t => {
+    const s = await world(t); s.people(1); s.without = source; await s.run(pacific(THU, 19)); assert.deepEqual(s.sent, []); s.without = null; await s.tick(pacific(THU, 19, 15)); assert.equal(s.sent.length, 1); assert.doesNotMatch(s.sent[0].TextBody, /No complete forecast/);
+  });
+});
+test('an untick or unsubscribe is in the removal log before it is in the database', async t => {
+  const s = await world(t); await people(s, 'pat', 'bea'); await s.tick(FIVE); const {DB} = s.env, stop = () => { s.env.DB = {...DB, prepare: q => { if (/^UPDATE weekend_email SET ended_at/.test(q)) throw Error('the Worker has stopped'); return DB.prepare(q); }}; };
+  stop(); assert.notEqual((await s.tick_('pat', false)).status, 200); await s.send(s.link(s.sent.find(m => m.To.startsWith('bea'))), {method: 'POST', who: null, form: ''}); s.env.DB = DB;
+  assert.equal(s.notes.filter(n => n.split('/')[2] === 'person').length, 2);
+});
+test('nobody to tell: it is off, box and all', async t => { const s = await world(t); s.people(1); plugs.tellGraham = null; assert.equal((await s.send('/api/email-link')).data.weekend, undefined); await s.run(pacific(FRI, 12)); assert.deepEqual(s.sent, []); });
+
 test('an entrance restriction holds Morro Bay and not Port San Luis', async t => {
   const s = await world(t); s.people(1); s.people(1, 'port-san-luis'); s.bar = bars(pacific(THU, 14), 'Restricted', '30 FT'); await s.run(FIVE); assert.deepEqual(s.to(), ['person-port-san-luis-0000@example.com']);
   const [n] = await s.waiting(); await s.yes(n); await s.tick(FIVE + 15 * MINUTE); assert.equal(s.sent.length, 2); assert.match(s.sent[1].Subject, /^Coast Guard entrance restriction/); assert.match(linesOf(s.sent[1])[0], /RESTRICTS boats 30 ft or less/);

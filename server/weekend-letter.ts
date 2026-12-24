@@ -13,7 +13,7 @@ import {readFeed} from './feeds.ts';
 import {ECMWF} from './trip-page-view.ts';
 import {warningsOf} from './trip-kept.ts';
 import type {Warning} from './trip-kept.ts';
-import {marineZone,tripZones} from './trip-zones.ts';
+import {marineZone,storedZones,tripZones} from './trip-zones.ts';
 import {TRIP_COPY} from '../web/trip-page-copy.ts';
 import type {TripCopy} from '../web/trip-page-copy.ts';
 import {WEEKEND_COPY} from '../web/weekend-copy.ts';
@@ -28,21 +28,30 @@ export const weekendPorts=():Port[]=>ports.ports.flatMap(({id,name,region:at,for
 
 const DAY=86400000,dayAfter=(day:string,n:number)=>new Date(Date.parse(day+'T12:00:00Z')+n*DAY).toISOString().slice(0,10);
 type PartName='evening'|'morning'|'afternoon';
-/** `missing`: Unix seconds of the hours without a wind, a gust or a sea from either model. */
+/** `missing`: Unix seconds of the hours without a wind, a gust and a sea from both forecasts. */
 interface Part {day:string;name:PartName;wind:Range;gust:Range;sea:Range;period:Range|null;missing:number[]}
 type Range=[low:number,high:number];
 export interface Numbers {forecastAt:number;parts:Part[]}
 const PARTS:[after:number,name:PartName,from:number,to:number][]=[[1,'evening',17,23],[2,'morning',0,11],[2,'afternoon',12,23],[3,'morning',0,11],[3,'afternoon',12,23]];
 const rangeOf=(values:(number|null)[]):Range|null=>{const read=values.filter(v=>v!==null);return read.length?[Math.min(...read),Math.max(...read)]:null;};
-/** The hours are read by assessTrip, the trip checks' own reader: which feed is too old, which model run, and the higher of two are decided there. Null: too old or missing, for any part of the weekend. */
+/** The two sources the letter names: NOAA's wind and wave models, and ECMWF's. */
+const SOURCES=[['gfs_global','ncep_gfswave016'],['ecmwf_ifs025','ecmwf_wam']];
+/**
+ * The hours are read by assessTrip, the trip checks' own reader: which feed is too old, which model run, and the higher of two are decided there. The letter says that
+ * each hour is the higher of two forecasts, so each source is also read alone: an hour that only one of them has counts as not complete and is named, though its
+ * numbers stay in the range. Null: too old or missing, or only one source, for any part of the weekend.
+ */
 export async function readNumbers({region,point}:Port,week:string,now:number):Promise<Numbers|null>{
-  const intel=await readFeed(region.intelligence_feed).catch(()=>null) as ExternalJSON,parts:Part[]=[];
+  const intel=await readFeed(region.intelligence_feed).catch(()=>null) as ExternalJSON,parts:Part[]=[],models=intel?.forecast?.models??{};
+  const alone=SOURCES.map(ids=>({...intel,forecast:{...intel?.forecast,models:Object.fromEntries(ids.map(id=>[id,models[id]]))}}));
+  const read=(feed:ExternalJSON,day:string,from:number,to:number):SeenHour[]=>{
+    const hours:SeenHour[]=[];assessTrip({region:region.id,point:point.id,species:'reef',date:day,start_hour:from,end_hour:to,wind_limit:null,gust_limit:null,sea_limit:null,travel_mode:'shore'} as unknown as TripRow,region,feed,null,[],now,null,null,hours);return hours;
+  };
+  const whole=(h:SeenHour|undefined)=>h!==undefined&&h.wind!==null&&h.gust!==null&&h.sea!==null;
   for(const [after,name,from,to] of PARTS){
-    const day=dayAfter(week,after),hours:SeenHour[]=[];
-    assessTrip({region:region.id,point:point.id,species:'reef',date:day,start_hour:from,end_hour:to,wind_limit:null,gust_limit:null,sea_limit:null,travel_mode:'shore'} as unknown as TripRow,region,intel,null,[],now,null,null,hours);
-    const whole=hours.filter(h=>h.wind!==null&&h.gust!==null&&h.sea!==null),[wind,gust,sea]=[rangeOf(hours.map(h=>h.wind)),rangeOf(hours.map(h=>h.gust)),rangeOf(hours.map(h=>h.sea))];
-    if(!whole.length||!wind||!gust||!sea)return null;
-    parts.push({day,name,wind,gust,sea,period:rangeOf(hours.map(h=>h.period)),missing:hours.filter(h=>!whole.includes(h)).map(h=>h.t)});
+    const day=dayAfter(week,after),hours=read(intel,day,from,to),each=alone.map(feed=>read(feed,day,from,to)),missing=hours.filter((_,i)=>!each.every(one=>whole(one[i]))).map(h=>h.t),[wind,gust,sea]=[rangeOf(hours.map(h=>h.wind)),rangeOf(hours.map(h=>h.gust)),rangeOf(hours.map(h=>h.sea))];
+    if(missing.length===hours.length||!wind||!gust||!sea)return null;
+    parts.push({day,name,wind,gust,sea,period:rangeOf(hours.map(h=>h.period)),missing});
   }
   return {forecastAt:Date.parse(intel.completed_at),parts};
 }
@@ -50,9 +59,13 @@ export async function readNumbers({region,point}:Port,week:string,now:number):Pr
 /** `restriction`: the Coast Guard's report that is in force. `line`: the entrance otherwise, only for Morro Bay. */
 export interface Posted {warnings:Warning[];restriction:BarReport|null;line:Pick<EntranceLine,'kind'|'report'>|null}
 export const isPosted=({warnings,restriction}:Posted):boolean=>warnings.length>0||restriction!==null;
-/** What is posted now for the port's water, beach and coast included, until the end of the weekend. Null: it could not be read in full, so nobody may say that there is nothing. */
+/** As long as the site's reader may hold an answer of NWS. */
+const READ_NOW_MS=5*60000;
+/** What is posted now for the port's water, beach and coast included, until the end of the weekend. Null: it could not be read in full, so nobody may say that there is nothing.
+ * The trip checks go on with a reading of up to an hour ago when NWS doesn't answer. The letter says what is posted now, so here that is no reading. */
 export async function readPosted(env:Env,port:Port,week:string,now:number):Promise<Posted|null>{
   const zones=await tripZones(env,port.region,port.point,'kayak',now,new Map());if(zones.unread)return null;
+  const {readAt}=await storedZones(env,port.region,port.point,'kayak',now);if(readAt===null||now-readAt>READ_NOW_MS)return null;
   const warnings=warningsOf(zones.alerts,[Math.floor(now/1000),Date.parse(dayAfter(week,4)+'T12:00:00Z')/1000]);
   const bar=port.id==='morro-bay'?entranceLine(await storedBarState(env),null,now):null,restriction=bar?.kind==='restricted'?bar.report:null;
   return {warnings,restriction,line:bar&&!restriction?{kind:bar.kind,report:bar.report}:null};

@@ -49,15 +49,16 @@ const forAdmin=(handle:(c:Context<AppEnv>)=>Promise<Response>)=>async(c:Context<
   if(!weekendOn(c.env)||!await isAdminUser(c.env.DB,(await c.var.identify())?.id))return next();
   c.set('sealed',true);return handle(c);
 };
-const NAMES:Record<Language,string>={en:'English',es:'Spanish'};
+const NAMES:Record<Language,string>={en:'English',es:'Spanish'},PRE='white-space:pre-wrap;overflow-wrap:anywhere';
+/** What the letter with the offer has and the plain one hasn't. */
+const offerOnly=({plain,offer}:Letters[Language]):string=>{const all=plain.text.split('\n\n');return offer.text.split('\n\n').filter(part=>!all.includes(part)).join('\n\n');};
 weekendPages.get('/admin/weekend',forAdmin(async c=>{
   const texts=await textsNow(c.env,Date.now());
   return show(c,'Weekend letters',html`<p>Your yes sends exactly the text you read here. If a warning changes, the text is a new one and asks again.</p>
 ${texts.map(text=>{
     const all=JSON.parse(text.letters) as Record<Language,string>|Letters,name=text.kind==='words'?'The words, once for all letters':weekendPorts().find(p=>p.id===text.port)?.name??text.port;
     return html`<section><h2>Text ${text.number}: ${name}</h2>
-${LANGUAGES.map(language=>{const one=all[language];return html`<h3>${NAMES[language]}</h3><pre lang="${language}" style="white-space:pre-wrap;overflow-wrap:anywhere">${typeof one==='string'?one:asRead(one.plain)}</pre>`;})}
-${text.kind==='week'?html`<p>While something is on sale, whoever can buy it also reads: "${WEEKEND_COPY.en.mail.offer}"</p>`:''}
+${LANGUAGES.map(language=>{const one=all[language];return html`<h3>${NAMES[language]}</h3><pre lang="${language}" style="${PRE}">${typeof one==='string'?one:asRead(one.plain)}</pre>${typeof one==='string'?'':html`<p>While something is on sale, whoever can buy it reads this as well, after the link to the NWS forecast:</p><pre lang="${language}" style="${PRE}">${offerOnly(one)}</pre>`}`;})}
 ${text.approved_at!==null?html`<p><strong>You said yes to this text.</strong></p>`:html`<form method="post" action="/admin/weekend/${text.number}"><button type="submit">Yes, send text ${text.number}</button></form>`}</section>`;})}`);
 }));
 weekendPages.post('/admin/weekend/:number',forAdmin(async c=>{

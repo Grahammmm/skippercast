@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "faf742ac-4e8d-43f1-a34a-205342810325",
+  "id": "574553b4-b920-4772-a6ad-430dbb4b17d1",
   "prevId": "888f3674-920b-4574-b5a9-adf37ca2f6b8",
   "tables": {
     "account_email": {
@@ -6333,16 +6333,13 @@
         }
       },
       "indexes": {
-        "weekend_text_once": {
-          "name": "weekend_text_once",
+        "weekend_text_words": {
+          "name": "weekend_text_words",
           "columns": [
-            "kind",
-            "week",
-            "port",
-            "posted",
-            "forecast_at"
+            "posted"
           ],
-          "isUnique": true
+          "isUnique": true,
+          "where": "kind='words'"
         }
       },
       "foreignKeys": {},

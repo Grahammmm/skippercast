@@ -54,7 +54,7 @@ export function clock(t, start) {
     /** Every Worker run with its D1 queries, every delivery of a queue message, and what the dead-letter queue got. */ runs: [], deliveries: [], dead: [],
     /** The bar report file: a text, null (not there), or an error to throw. Until a test sets it, "No Restrictions", new at every read. */ bar: undefined,
     /** The forecast is built every half hour until it stops; null: it can't be read at all. */ built: undefined, readable: true,
-    /** How far ahead the models reach, hours, and how old their run is. */ reach: 120, runAge: 6,
+    /** How far ahead the models reach, hours, and how old their run is. `without`: the model that failed. */ reach: 120, runAge: 6, without: null,
     wind: () => 5, sea: () => 2,
     /** The published daily feed (season rules) and live feed (buoy readings). */ daily: {}, live: null,
     /** Zone to its notices; a zone in `deaf` does not answer. */ alerts: {}, deaf: new Set(), pushStatus: 201,
@@ -70,7 +70,7 @@ export function clock(t, start) {
       wave_height: time.map(e => s.sea(e * 1000)), ...Object.fromEntries(KNOTS.map((k, i) => [k, time.map(e => s.wind(e * 1000) + 2 * i)]))};
     const hourly_units = {time: 'unixtime', wind_speed_10m: 'kn', wind_gusts_10m: 'kn', wind_direction_10m: '°', visibility: 'm', weather_code: 'wmo code', wave_height: 'ft', wave_period: 's', wind_wave_height: 'ft'};
     const ids = ['gfs_global', 'ecmwf_ifs025', 'ncep_gfswave016', 'ecmwf_wam'], point = {hourly, hourly_units};
-    return {region_id: region.id, completed_at: new Date(build).toISOString(), sources: Object.fromEntries(ids.map(id => ['model-' + id, {status: 'ok'}])),
+    return {region_id: region.id, completed_at: new Date(build).toISOString(), sources: Object.fromEntries(ids.map(id => ['model-' + id, {status: id === s.without ? 'failed' : 'ok'}])),
       forecast: {requested_points: region.forecast_points.map(p => [p.id, p.latitude, p.longitude]), models: Object.fromEntries(ids.map(id => [id, {meta: {last_run_initialisation_time: run, data_end_time: time.at(-1)}, data: region.forecast_points.map(() => point)}]))}};
   }
   t.mock.method(globalThis, 'fetch', async input => {
