@@ -292,9 +292,9 @@ export async function buildClient({root = 'dist', out = join(root, 'client'), co
   await copyStatic(root, out, {only: copy});
   const pointers = await copyReliefPointers(relief, out);
   const pageNames = pages(root);
-  // A static /robots.txt would win before the Worker could check the sitemap
-  // gate. Keep its exact bytes as the fallback behind the same stable URL.
-  if (existsSync(join(out, 'robots.txt'))) pageNames.push('robots.txt');
+  // These discovery assets must reach the Worker before the asset layer so
+  // the sitemap entries follow which public renderer is enabled.
+  for (const name of ['robots.txt', 'sitemap.xml']) if (existsSync(join(out, name))) pageNames.push(name);
   if (pageNames.includes('coverage.html')) {
     // Put the deployment's inventory in its own fingerprinted shell. A separately
     // cached JSON index could report false absences across publishes or rollbacks.

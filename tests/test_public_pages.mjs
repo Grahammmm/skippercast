@@ -47,7 +47,8 @@ test('default-off gate, strict flag parsing and other advisor paths remain dark'
   try {
     for (const flag of [undefined, '', 'yes', '1', 'tru', 'false']) {
       assert.equal(publicPagesSettings({PUBLIC_PAGES_ENABLED: flag}).enabled, false);
-      for (const path of ['/ports/morro-bay', '/species/lingcod']) {
+      // AGE-3645: the eight species answer pages (/species/lingcod among them) answer while these pages are off; vermilion stays dark.
+      for (const path of ['/ports/morro-bay', '/species/vermilion']) {
         const r = await get(path, {DB: db, PUBLIC_PAGES_ENABLED: flag});
         assert.equal(r.status, 404, `${flag}: ${path}`);
         const payload = await r.json(); assert.equal(payload.error, 'Not found'); assert.equal(typeof payload.request_id, 'string');
@@ -55,7 +56,7 @@ test('default-off gate, strict flag parsing and other advisor paths remain dark'
     }
     for (const flag of ['true', 'TRUE ']) {
       assert.equal((await get('/ports/morro-bay', {DB: db, PUBLIC_PAGES_ENABLED: flag})).status, 200);
-      assert.equal((await get('/species/lingcod', {DB: db, PUBLIC_PAGES_ENABLED: flag})).status, 404);
+      assert.equal((await get('/species/vermilion', {DB: db, PUBLIC_PAGES_ENABLED: flag})).status, 404);
     }
     assert.equal((await get('/ports/morro-bay', {...advisor, DB: db})).status, 200);
     for (const path of ['/api/advisor/health', '/media/test', '/u', '/text', '/qr/text.svg', '/chat.html']) {
@@ -67,7 +68,7 @@ test('default-off gate, strict flag parsing and other advisor paths remain dark'
 test('advisor-off port pages omit advisor affordances; the advisor keeps its own routes and affordances', async () => {
   const {sql, db} = advisorDatabase();
   try {
-    for (const path of ['/ports/morro-bay', '/species/lingcod']) {
+    for (const path of ['/ports/morro-bay', '/species/vermilion']) {
       const response = await get(path, {...pub, DB: db});
       assert.equal(response.status, path.startsWith('/ports') ? 200 : 404);
       const off = await response.text();

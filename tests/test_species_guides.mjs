@@ -12,6 +12,7 @@ globalThis.BUILD_ID = '0123456789';
 globalThis.SHELLS = {'/': '/index.0123456789.html'};
 globalThis.ADVISOR_ASSETS = {};
 const {default: worker} = await import('../server/index.ts');
+const {ANSWER_PATHS} = await import('../server/species-answers.ts');
 const {SPECIES_PAGE_KEYS, speciesPageKey} = await import('../server/advisor/pages/species.ts');
 const {ALL_SPECIES_KEYS} = await import('../server/advisor/vision/species.ts');
 const importer = await import('../scripts/advisor/import-rules.mjs');
@@ -109,7 +110,8 @@ test('guide pages answer first, show source and date, lead to the planner, and s
   try {
     const sitemap = await (await get('/sitemap-advisor.xml', env)).text(), titles = new Set();
     for (const [key, g] of Object.entries(guides)) {
-      assert.equal((await get(`/species/${key}`, {DB: db})).status, 404, `${key}: off by default`);
+      // AGE-3645: a guide that shares its address with an answer page leaves it to that page, which has no readable shell in this Worker.
+      assert.equal((await get(`/species/${key}`, {DB: db})).status, ANSWER_PATHS.includes(`/species/${key}`) ? 503 : 404, `${key}: off by default`);
       const response = await get(`/species/${key}`, env), page = await response.text(), seen = text(page);
       assert.equal(response.status, 200, key);
       assert.ok(page.includes(`<link rel="canonical" href="${origin}/species/${key}">`), key);

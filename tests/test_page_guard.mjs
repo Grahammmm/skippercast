@@ -4,6 +4,7 @@
 // wording and URL list of the static pages; this file finds what breaks between pages. Offline: the network is refused.
 // Known limit: links that a page's own script adds later are not seen, nor is a fragment on the map (its script reads it).
 // PAGE_GUARD_CSV=<file> also writes the result of every check for every page.
+import {ANSWER_PATHS} from '../server/species-answers.ts';
 import {PLACE_PATHS} from '../server/places.ts';
 import {REPORTS, WEEKLY_FEED, WEEKLY_PATHS} from '../server/weekly-report.ts';
 import test from 'node:test';
@@ -63,7 +64,8 @@ assert.ok(portSheets.length, 'the port planner imports its stylesheet');
 // The Worker's own pages link the chat page's built sheet and the port planner's.
 globalThis.ADVISOR_ASSETS = advisorAssetPaths({'chat.html': {isEntry: true, file: 'assets/chat.0123456789.js', css: ['assets/chat.0123456789.css']},
   [PORT_ENTRY]: {isEntry: true, file: buildScript('port', portScript), css: [buildSheet('port', portSheets)]}});
-const {buildId, shells} = await hashPages(built, PAGES, DIST);
+writeFileSync(join(built, 'sitemap.xml'), readFileSync(join(DIST, 'sitemap.xml')));
+const {buildId, shells} = await hashPages(built, [...PAGES, 'sitemap.xml'], DIST);
 globalThis.BUILD_ID = buildId; globalThis.SHELLS = shells;
 globalThis.DEPLOYMENT = json('deployments/production.json');
 globalThis.REGIONS = Object.fromEntries(readdirSync(join(ROOT, 'regions')).filter(id => existsSync(join(ROOT, 'regions', id, 'region.json')))
@@ -247,11 +249,12 @@ for (const setup of Object.keys(SETUPS)) test(`every public page holds together:
     assert.deepEqual(maps, [`${ORIGIN}/sitemap.xml`, ...served || advisor ? [`${ORIGIN}/sitemap-advisor.xml`] : []]);
     const lists = await Promise.all(maps.map(url => list(web, url.slice(ORIGIN.length))));
     for (const urls of lists) assert.ok(urls.every(url => url.startsWith(`${ORIGIN}/`)) && new Set(urls).size === urls.length, 'on this site, each listed once in its sitemap');
+    for (const path of ANSWER_PATHS) assert.equal(lists[0].includes(ORIGIN + path), !advisor, `${setup}: ${path} in the main sitemap`);
     const listed = [...new Set(lists.flat())];
     const paths = listed.map(url => url.slice(ORIGIN.length));
     assert.deepEqual(paths.filter(path => path.startsWith('/ports/')), served ? launch.map(id => `/ports/${id}`) : []);
-    for (const [family, listed] of [['/species/', Boolean(advisor)], ['/boats/', Boolean(advisor)]])
-      assert.equal(paths.some(path => path.startsWith(family)), listed, `${family} discovery follows its own switch`);
+    assert.equal(paths.some(path => path.startsWith('/boats/')), Boolean(advisor), 'boat discovery follows the advisor');
+    if (!advisor) assert.deepEqual(paths.filter(path => /^\/species(?:\/|$)/.test(path)).sort(), [...ANSWER_PATHS].sort(), 'only the eight answer pages, not the advisor guides');
 
     const pages = await Promise.all(paths.map(async path => ({path, page: await web.get(path)})));
     const titles = tally(pages, /<title>([^<]*)<\/title>/g), descriptions = tally(pages, /<meta name="description" content="([^"]*)"/g), rows = [], faults = [];
@@ -290,10 +293,11 @@ test('the port switch cannot serve or advertise places, weekly reports or adviso
         for (const path of ['/', '/report', '/llms.txt', '/sitemap.xml', '/sitemap-advisor.xml', '/robots.txt', '/ports', '/ports/morro-bay', '/species/lingcod']) {
           const text = (await web.get(path)).text;
           assert.doesNotMatch(text, /\/places(?:["/)<]|$)|\/report\/weekly/, `${setup}: ${path}`);
-          if (!SETUPS[setup].TEXT_ADVISOR_ENABLED) assert.doesNotMatch(text, /\/species(?:["/)<]|$)/, `${setup}: ${path}`);
+          if (!SETUPS[setup].TEXT_ADVISOR_ENABLED) for (const link of text.match(/\/species(?![a-z-])(?:\/[a-z-]+)?/g) ?? []) assert.ok(ANSWER_PATHS.includes(link), `${setup}: ${path} names ${link}`);
         }
         assert.equal((await web.get('/report')).status, 200);
-        assert.equal((await web.get('/species/lingcod')).status, SETUPS[setup].TEXT_ADVISOR_ENABLED ? 200 : 404);
+        assert.equal((await web.get('/species/lingcod')).status, 200, 'the answer page, or the guide of the public advisor');
+        assert.equal((await web.get('/species/vermilion')).status, SETUPS[setup].TEXT_ADVISOR_ENABLED ? 200 : 404);
       } finally { web.sql.close(); }
     }
   } finally { globalThis.fetch = network; }

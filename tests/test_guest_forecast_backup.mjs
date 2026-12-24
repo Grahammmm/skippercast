@@ -728,15 +728,95 @@ test('a boat plan keeps the backup warning of its departure, as a comparison wit
     ['low visibility', trip({...same, hours: heavy([[8, 2000]])})], ['an old main run', trip({...same, windAt: late, seaAt: late})],
     ['an alert', trip(same, {pack: {...withPoint(ctx, same).pack, zones: zones({events: [gale]}).zones}})],
     ['no bulletin check', trip(same, {pack: {...withPoint(ctx, same).pack, zones: zones({checked: null}).zones}})],
-    ['a saved page', trip(same, {cached: true}), known.held], ['an offline page', trip(same, {offline: true}), known.held],
-    ['a plan from before the refresh', trip(same), good.held]]) {
+    ['a saved page', trip(same, {cached: true}), known.held], ['an offline page', trip(same, {offline: true}), known.held]]) {
     const got = await open(c, held);
     assert.ok(got.draft && got.reason.endsWith(ROUGHER), name + ': ' + got.reason);
+  }
+
+  // The open plan now rates the new main hours too. At the same height it already
+  // names the limit. If the backup climbs higher, both warnings must appear.
+  const held = (await open(trip({backup: undefined}))).held;
+  for (const [change, reason] of [[same, OVER], [{...same, backup: backup(4, 4.3)}, OVER + ' · ' + ROUGHER]]) {
+    const c = trip(change), refreshed = await open(c, held), reopened = await open(c);
+    assert.deepEqual([refreshed.stops, refreshed.draft, refreshed.reason, held.route.comparison], ['AB', 'Rough ride', reason, true]);
+    assert.deepEqual(held.route, reopened.held.route);
+    assert.equal(refreshed.menu, reopened.menu);
   }
 
   ui.useSpanish(spanish);
   t.after(() => ui.useSpanish(undefined));
   assert.equal((await open(trip(rough))).reason, spanish.copy[ROUGHER]);
+});
+
+test('an open boat plan follows newer readings through the return, and only those', async t => {
+  const [{restoreCourse, routeCode, launches, itineraryKey}, {shortlist, project}, sharing, ui] = await Promise.all(['itinerary', 'spots', 'sharing', 'ui'].map(load));
+  const {ctx} = await region(undefined, {age: {[GFS]: 5 * HOUR}})(), slot = 10, back = 15, leave = day.windowStart(date, slot);
+  t.mock.timers.enable({apis: ['Date'], now: now * 1000});
+  const frame = [87600, 207800, 900, 900], launch = launches(home.id)[0];
+  const trip = (pack, over = {}) => { const c = {...ctx, slot, view: 'trip', heat: true, pack, ...over}; return {...c, r: day.outlook(c)}; };
+  const first = trip(ctx.pack), other = directory.ports.find(p => p.region === home.region && p.point !== home.point);
+  // As on the chart, each stop keeps the forecast it was listed with. The second one belongs to another point.
+  const cells = [[[-119.70, 34.37], home], [[-119.66, 34.36], other]].map(([xy, place]) => { const [x, y] = project(xy, frame);
+    return {x: Math.round(x), y: Math.round(y), distance: 5200, rating: {context: {...first, place: {...home, point: place.point}}}}; });
+  const code = routeCode(launch, back, 12, 'AB', shortlist(cells, frame[1]), frame);
+  const plan = () => restoreCourse({...first, view: 'map'}, code, cells, frame, now);
+  /** The next answer for this coast. `edit` changes the hours of the named points. */
+  const answer = (edit = h => h, {points = Object.keys(ctx.pack.points), at = now + 61, read = {}} = {}) => ({...structuredClone(ctx.pack), saved: at, zones: ctx.pack.zones.map(z => ({...z, checked: at})),
+    points: Object.fromEntries(Object.entries(ctx.pack.points).map(([id, p]) => [id, {...structuredClone(p), ...read, hours: points.includes(id) ? p.hours.map(edit).filter(Boolean) : p.hours}]))});
+  const only = (hour, change) => h => h[0] === leave + hour * HOUR ? change(h) : h;
+  /** What Trip, its Share menu and a tapped link say about `held` once `pack` is there. */
+  const open = async (held, pack, over = {}) => {
+    const c = {...trip(pack, {now: now + 61, ...over}), itinerary: held}, page = text(views.trip(c)), shared = {...c, view: 'map'};
+    const {draft, reason} = held.notice(c), menu = text(sharing.menu(shared)), status = {isConnected: true, textContent: ''};
+    if (draft) { await sharing.offer('copyPlan', shared, status, assert.fail); assert.equal(status.textContent, 'Comparison only. No schedule or sharing.'); }
+    assert.deepEqual([page.includes('Draft only.'), page.includes('Includes your return.'), /Copy link|Share an image/.test(menu), sharing.address(shared).includes('plan=')], [!!draft, !draft, !draft, !draft]);
+    return {draft, reason, route: held.route, message: picture.copy(shared, held).message};
+  };
+  const good = await open(plan(), ctx.pack);
+  assert.deepEqual([good.draft, good.route.worst, good.route.order], ['', 10, 'AB']);
+
+  // The same readings again, or a rough hour before the departure or after the return, leave every leg, time and word as it was.
+  for (const [name, edit] of Object.entries({'read again': undefined, 'an hour before': only(-1, h => h.with(4, 6.6)), 'an hour after': only(6, h => h.with(4, 6.6))}))
+    assert.deepEqual(await open(plan(), answer(edit)), good, name);
+  // Within the limits the plan stays, with the new rating.
+  const bumpy = await open(plan(), answer(h => h.with(4, 3)));
+  assert.deepEqual([bumpy.draft, bumpy.route.worst, bumpy.route.arrive], ['', 5, good.route.arrive]);
+  assert.match(bumpy.message, /^Lowest hourly comfort is 5 out of 10\./);
+
+  const LIMITS = 'Conditions exceed the reference boat’s limits.', MISSING = 'Some checks are missing. Refresh the plan.';
+  for (const [name, edit, draft, reason, options] of [
+    ['seas', h => h.with(4, 4.1), 'Rough ride', LIMITS], ['gusts', h => h.with(2, 16), 'Rough ride', LIMITS], ['visibility', h => h.with(8, 2000), 'Rough ride', LIMITS],
+    ['only the return', only(5, h => h.with(4, 4.1)), 'Rough ride', LIMITS], ['only the second stop', h => h.with(4, 4.1), 'Rough ride', LIMITS, {points: [other.point]}],
+    ['a missing hour', only(4, () => null), 'Recheck', MISSING], ['a missing reading', only(4, h => h.with(1, null)), 'Recheck', MISSING]]) {
+    const held = plan(), rough = answer(edit, options), got = await open(held, rough);
+    assert.deepEqual([got.draft, got.reason, got.route.order, got.route.stops.length], [draft, reason, 'AB', 2], name);
+    assert.doesNotMatch(got.message, /Lowest hourly comfort is (10|5)/, name);
+    // A copy of the earlier forecast, such as an open picture has, cannot bring the old rating back. A newer answer can.
+    assert.equal((await open(held, ctx.pack)).draft, draft, name);
+    assert.deepEqual(await open(held, answer(undefined, {at: now + 122}), {now: now + 122}), good, name);
+  }
+
+  // The same file, once its run is 18 hours old.
+  const aged = plan();
+  assert.deepEqual([13 * HOUR, 13 * HOUR + 1].map(s => { aged.notice({...trip(ctx.pack, {now: now + s}), itinerary: aged}); return aged.route.complete; }), [true, false]);
+  // Another day does not touch the plan.
+  const kept = plan(), before = kept.route, next = trip(answer(h => h.with(4, 6.6)), {day: day.shift(date, 1)});
+  assert.notEqual(itineraryKey(next), kept.key);
+  kept.notice({...next, itinerary: kept});
+  assert.equal(kept.route, before);
+
+  // On the water the hours already begun keep their rating. The hours ahead still count.
+  const late = leave + HOUR + 60, read = {windAt: late, seaAt: late, second: {windAt: late, seaAt: late, missing: []}};
+  for (const [edit, draft] of [[undefined, ''], [only(0, () => null), ''], [only(4, h => h.with(4, 4.1)), 'Rough ride'], [only(4, () => null), 'Recheck']]) {
+    const held = plan(), c = trip(answer(edit, {at: late, read}), {now: late});
+    assert.equal(held.notice({...c, itinerary: held}).draft, draft);
+  }
+
+  const spanish = await load('spanish');
+  ui.useSpanish(spanish);
+  t.after(() => ui.useSpanish(undefined));
+  const held = plan(), c = {...trip(answer(h => h.with(4, 4.1)), {now: now + 61}), itinerary: held};
+  assert.equal(held.notice(c).reason, spanish.copy[LIMITS]);
 });
 
 test('an open page is drawn again when the age it shows changes', async () => {

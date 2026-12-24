@@ -1,0 +1,113 @@
+--- a/share-image.js
++++ b/share-image.js
+@@ -1,5 +1,5 @@
+ import {clock,dateKey,shortDay,format,hourLabel,nowSec,outlook,windowLabel,windowStart} from './day.js';
+-import {nice,fishName,tr,hazard,guestOnly} from './ui.js';
++import {nice,fishName,tr,hazard,guestOnly,decimal,inches} from './ui.js';
+ import {paintDepth} from './depth.js';
+ import {diveTarget} from './source-links.js';
+
+@@ -13,6 +13,23 @@
+   return mode==='Shore' && r.reason!==warning?warning+' '+r.reason:warning;
+ }
+
++// What a dive picture says under its scores, in the words of the dive card. A notice
++// replaces the weather in the message, so these hours get their own wind, gusts, rain
++// and seas. The rain before departure is another window and keeps its own sentence.
++function diveNotes({style:d,warnings},message,stopped){
++  const wind=Number.isFinite(d.wind)?tr('Wind up to {0} kt',decimal(d.wind)):tr('Check the wind'),said=message.includes(wind);
++  const seas=tr('Offshore seas')+(Number.isFinite(d.offshore)?tr(' up to {0} ft',decimal(d.offshore)):tr(' unavailable'));
++  // A gust below the wind is not a usable reading.
++  const facts=[[!said && wind,Number.isFinite(d.gust) && d.gust>=d.wind && tr('gusts of {0} kt',decimal(d.gust)),
++    !said && d.rain>0 && tr('Rain')+' '+inches(d.rain)+' in'],[!message.includes(seas) && seas]]
++    .map(line=>line.filter(Boolean).join(' · ')).filter(Boolean).map(line=>line[0].toUpperCase()+line.slice(1));
++  const {rain,hours}=d.lead||{};
++  const before=[(rain>0 || hours<72) && (hours?tr('Port rain model · {0} in across {1} of 72 hours before departure.',inches(rain),hours):tr('No pre-trip rain history here.')),
++    hours<72 && tr('Check for recent runoff.'),(rain>0 || d.rain>0) && tr('Rain runoff can cloud shallow water.')].filter(Boolean).join(' ');
++  const lead=[!stopped && warnings.length>0 && tr('{0} · no dive recommendation.',hazard(warnings[0].name)),...said?[]:facts].filter(Boolean);
++  return [...lead.map(text=>({text,bold:true})),{text:[message,...said?facts.map(line=>line+'.'):[]].join(' '),message:true},{text:before}].filter(n=>n.text);
++}
++
+ export function copy(ctx,plan){
+   const {mode,place}=ctx,annual=ctx.view==='port' && ctx.guide.history[place.id];
+   const map=ctx.view==='map',point=map && !plan && ctx.closeUp;
+@@ -73,6 +90,7 @@
+     fishing:limited || draft?null:r.fishing.score,comfort:limited || draft?null:val,
+     comfortLabel:tr(r.estimate && r.comfortScore==null?'Est. comfort':r.style?.label||'Comfort'),
+     catchTotal:annual?annual.kept.toLocaleString('en-US'):null,
++    notes:mode==='Spearfishing' && !plan && !annual && r.style && diveNotes(r,guidance,restriction),
+     chart:map && mode!=='Shore',sample:ctx.pack?.saved?tr('Forecast saved {0} at {1} PT',format(ctx.pack.saved,{month:'short',day:'numeric'}),clock(ctx.pack.saved)):tr('Check the latest forecast')};
+ }
+
+@@ -269,17 +287,40 @@
+       }
+     }
+   };
++  // The notes of a dive picture share one size, the largest that fits above the footer.
++  const foot=height-(story?239:106);
++  const noteRows=size=>d.notes.flatMap((note,i)=>wrap(note.text,(note.bold?760:550)+' '+size).map((row,j)=>({...note,row,step:j?size+6:i?size+(size>28?14:8):0})));
++  const fits=(rows,y)=>y+rows.reduce((sum,r)=>sum+r.step,0)<=foot-28;
++  const writeNotes=y=>{
++    let size=36,rows=noteRows(size);
++    while(size>24 && !fits(rows,y))rows=noteRows(size-=2);
++    // The message names the worst notice first. Only its last names can go, as in every picture.
++    while(!fits(rows,y)){
++      const last=rows.findLastIndex(r=>r.message);
++      if(!rows[last-1]?.message)break;
++      rows.splice(last,1);
++      rows[last-1].row=rows[last-1].row.replace(/…?$/,'…');
++    }
++    for(const {row,bold,step} of rows)label(row,64,y+=step,size,ink,bold?760:550,946);
++  };
+   band(0,0,width,height,paper);
+   // Keep the 960 × 592 chart at native size on a Post and full width
+   // on a Story. Only the shorter format needs a tighter score panel.
+   const terrain=!!reef && !plan;
+   const top=story?150:0;
+   const artHeight=story?(terrain?666:560):(terrain?592:410);
+-  const panel=terrain && !story?
++  const base=122+top+artHeight+(story && !terrain?54:0);
++  const roomy={port:99,date:165,detail:225,titleSize:83,dateSize:43,detailSize:40,
++    y:273,height:194,name:63,score:153,size:83,inset:36,condition:story?290:258,message:52};
++  // Longer dive notes take their space from the headings and the scores, never from the chart.
++  const long=d.notes && !fits(noteRows(36),base+roomy.y+roomy.condition+roomy.message);
++  const panel=long && story && !terrain?
++    {port:85,date:144,detail:196,titleSize:76,dateSize:41,detailSize:38,
++      y:224,height:160,name:51,score:129,size:74,inset:28,condition:212,message:48}:
++    (terrain || long) && !story?
+     {port:68,date:119,detail:164,titleSize:66,dateSize:39,detailSize:36,
+       y:190,height:132,name:42,score:110,size:65,inset:22,condition:175,message:43}:
+-    {port:99,date:165,detail:225,titleSize:83,dateSize:43,detailSize:40,
+-      y:273,height:194,name:63,score:153,size:83,inset:36,condition:story?290:258,message:52};
++    roomy;
+   band(0,0,width,top+122,ink);
+   // Leave the chart, score and warning areas intact in both formats.
+   const header=d.guide?top-23:top,logo=d.guide?58:80;
+@@ -308,7 +349,6 @@
+   if(!source)label(d.fish,60,top+335,74,mint,700);
+   if(strip)band(0,122+top+artHeight-strip,width,strip,gold);
+   lines.forEach((line,i)=>label(line,64,122+top+artHeight-strip+45+i*46,36,ink,740,946));
+-  const base=122+top+artHeight+(story && !terrain?54:0);
+   label(d.port,60,base+panel.port,panel.titleSize,ink,825);
+   label(d.date,63,base+panel.date,panel.dateSize,teal,680);
+   label(d.detail,63,base+panel.detail,panel.detailSize,ink,610,d.estimate?545:950);
+@@ -361,9 +401,8 @@
+     d.crossings.forEach((line,i)=>label(line,64,condition+(i+1)*gap,Math.min(35,gap-4),ink,650,946));
+   }else{
+     label([d.condition,d.flags].filter(Boolean).join('   ·   '),64,condition,36,d.draft?'#89400a':teal,800);
+-    paragraph(d.message,condition+panel.message);
++    (d.notes?writeNotes:y=>paragraph(d.message,y))(condition+panel.message);
+   }
+-  const foot=height-(story?239:106);
+   band(62,foot-17,955,2,'#ccdbd1');
+   label(d.sample,64,foot+28,27,teal,630,635);
+   label('skippercast.com',1016,foot+28,30,ink,770,290,true);
+@@ -379,7 +418,7 @@
+   const subject=terrain && reef.getAttribute('aria-label') || d.label;
+   const example=terrain && reef.hasAttribute('data-drift') && tr('15 MIN DRIFT EXAMPLE');
+   canvas.setAttribute('aria-label',[d.port,d.date,subject,example,d.draft,d.guide && d.guide.replace(/\.$/,''),...checks.map(text=>text.replace(/\.$/,'')),d.detail,marks,facts,
+-    d.condition?.replace(/\.$/,''),d.flags,d.message.replace(/\.$/,''),route && tr('Planning estimate · Not for navigation'),
++    d.condition?.replace(/\.$/,''),d.flags,...(d.notes || [{text:d.message}]).map(note=>note.text.replace(/\.$/,'')),route && tr('Planning estimate · Not for navigation'),
+     d.approach && d.approach+' · '+tr('not assessed'),caution].filter(Boolean).join('. '));
+   return canvas;
+ }
