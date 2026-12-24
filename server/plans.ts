@@ -76,9 +76,9 @@ export async function planConsent(env:Env,now:number):Promise<{path:string;seats
 }
 /** Places held too long, or of a plan that is over by now, are free: nobody is told that it is full because the timer hasn't been yet. */
 async function hasPlace(env:Env,{seats}:Sale,now:number):Promise<boolean>{
-  const run=counting(env),billing=billingOf(run.env)!,free=async()=>{const {held,taken}=await placesUsed(billing);return held+taken<seats;};
+  const run=counting(env,16,24),billing=billingOf(env)!,free=async()=>{const {held,taken}=await placesUsed(billing);return held+taken<seats;};
   if(await free())return true;
-  await everyMinute(billing,now);await freePlaces(run.env,billing,null,now,run.room);
+  try{const mine=billingOf(run.env)!;await everyMinute(mine,now);await freePlaces(run.env,mine,null,now,run.room);}catch{logged('plan_places_not_freed');}
   return free();
 }
 
@@ -229,7 +229,7 @@ export async function stopService(env:Env,{lastDay,caseName,reason,by}:{lastDay:
   if(lastDay!==null&&(!/^\d{4}-\d{2}-\d{2}$/.test(lastDay)||!Number.isFinite(Date.parse(lastDay+'T12:00:00Z'))||nextDay(lastDay,0)!==lastDay||lastDay<nextDay(dayOf(now),NOTICE_DAYS)))return {error:`the last day has to be ${NOTICE_DAYS} days ahead or more`};
   const endsAt=lastDay===null?now:dayEnd(lastDay),noted=await noteStop(env,'service:'+endsAt,now);
   await db(env).prepare('INSERT INTO plan_stop(id,at,ends_at,reason,case_name,by_admin,noted_at) VALUES(?,?,?,?,?,?,?)').bind(crypto.randomUUID(),now,endsAt,reason.trim().slice(0,500),caseName,by,noted?now:null).run();
-  const run=counting(env);await settlePlans(run.env,now,null,run.room);
+  const run=counting(env,24,40);await settlePlans(run.env,now,null,run.room);
   return {endsAt};
 }
 
@@ -267,7 +267,7 @@ export function closePlans(d:D1Database,account:string,now:number,/** The order 
 }
 /** After the account has gone: its open page is closed, its refund goes out. Only its own: what is due for the others is the timer's, which counts its database calls. What fails here the timer does. */
 export async function closePages(env:Env,now:number,closed:string):Promise<void>{
-  const billing=billingOf(env);if(!billing)return;
+  env=counting(env,0,36).env;const billing=billingOf(env);if(!billing)return;
   try{
     const open=(await db(env).prepare("SELECT i.order_id FROM billing_item i JOIN plan_order o ON o.id=i.order_id WHERE i.kind='pay' AND i.state IN ('asking','open') AND o.account=?").bind(closed).all<{order_id:string}>()).results;
     for(const {order_id} of open)await expirePage(billing,order_id,now);
@@ -284,13 +284,24 @@ const OF='(?1 IS NULL OR o.account=?1)';
 /** This Worker run has database calls left for one more piece of work. */
 export type Room=()=>boolean;
 const ALWAYS:Room=()=>true;
-/** For a request that does work for more than one member: the same database, counting its calls as D1 does (a batch is one), and room while fewer than `most` are used. The timer does the rest. */
-function counting(env:Env,most=24):{env:Env;room:Room}{
-  const DB=env.DB!;let used=0;
-  return {env:{...env,DB:{prepare:(query:string)=>{used++;return DB.prepare(query);},batch:(list:D1PreparedStatement[])=>{used-=list.length-1;return DB.batch(list);}} as D1Database},room:()=>used<most};
+/**
+ * For a request, which has 50 database calls: the same database, counting them as D1 does (a batch is one). `room` while fewer than `most` are used, for work that comes in pieces. After `cap`
+ * the database answers no more: the billing module sends every refund that waits, whoever it is for, each time it is called, and takes no limit. It may be stopped anywhere, as when a
+ * Worker ends. So what the request does after that still has its calls, and the timer does the rest.
+ */
+function counting(env:Env,most:number,cap:number):{env:Env;room:Room}{
+  const DB=env.DB!,own=new WeakMap<object,D1PreparedStatement>();let used=0;
+  const call=async<T>(go:()=>Promise<T>):Promise<T>=>{if(used>=cap)throw new Error('This request has no database calls left.');used++;return go();};
+  const wrap=(q:D1PreparedStatement):D1PreparedStatement=>{
+    const w={bind:(...values:unknown[])=>wrap(q.bind(...values)),first:()=>call(()=>q.first()),all:()=>call(()=>q.all()),run:()=>call(()=>q.run())} as unknown as D1PreparedStatement;
+    own.set(w,q);return w;
+  };
+  return {env:{...env,DB:{prepare:(query:string)=>wrap(DB.prepare(query)),batch:(list:D1PreparedStatement[])=>call(()=>DB.batch(list.map(q=>own.get(q)??q)))} as D1Database},room:()=>used<most};
 }
 /** Everything that is owed after a change, for one account or for all. Each part may fail alone; the timer comes again. True: there was no room for all of it. */
 export async function settlePlans(env:Env,now:number,account:string|null=null,left:Room=ALWAYS):Promise<boolean>{
+  // For one account it is a request, or an event of Stripe's. The cap leaves room for a full refund with its news and messages, which takes the most calls.
+  if(account!==null)env=counting(env,0,40).env;
   const billing=billingOf(env),d=db(env);let more=false;
   const room:Room=()=>{const yes=left();more||=!yes;return yes;},part=async(what:string,run:()=>Promise<unknown>)=>{if(room())try{await run();}catch{logged('plan_'+what+'_failed');}};
   await part('by_hand',()=>d.prepare(`UPDATE plan_order AS o SET ended_at=?2,ended_why='refund by hand' WHERE ${OF} AND o.paid_at IS NOT NULL AND o.refused IS NULL AND o.ended_at IS NULL AND ${REFUNDED('o')}`).bind(account,now).run());
