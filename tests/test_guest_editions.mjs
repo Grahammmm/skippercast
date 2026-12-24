@@ -1944,11 +1944,11 @@ test('a dive picture gives its own wind, gusts and seas, and keeps the rain befo
   const day = '2026-12-27', slot = 10, start = windowStart(day, slot), soon = start - 90 * 3600;
   t.after(() => useSpanish(undefined));
   /** The notes of the picture. `before` and `during` are mm of rain an hour. */
-  const read = ({wind = 25.7, gust = 37.5, seas = 13.4, before, during = 0, alert = true, mode = 'Spearfishing', now = soon, ...over} = {}) => {
+  const read = ({wind = 25.7, gust = 37.5, seas = 13.4, before, during = 0, alert = true, zone = 'CAZ505', mode = 'Spearfishing', now = soon, ...over} = {}) => {
     const times = Array.from({length: 120}, (_, i) => now + i * 3600), events = alert ? [{name: 'Coastal Flood Advisory', from: start, until: start + 36000, expires: start + 36000}] : [];
     const point = {windAt: now, seaAt: now, hours: times.map(t => [t, wind, gust, 90, seas, 10, 2, 9, 9000]), ...before !== undefined && {coast: times.map(t => [t, wind, gust, t < start ? before : during])}};
     const ctx = {places, place, area, guide, day, slot, now, styleGuide: mode === 'Boat' ? undefined : styleGuide, mode, target: 'reef-fish', view: 'trip', heat: true,
-      pack: {id: place.region, saved: now, buoys: [], points: {[place.point]: point}, zones: area.zones.map(zone => ({zone, checked: now, events: []})), shore: [{zone: 'CAZ529', checked: now, events}]}, ...over};
+      pack: {id: place.region, saved: now, buoys: [], points: {[place.point]: point}, zones: area.zones.map(zone => ({zone, checked: now, events: []})), shore: [{zone, checked: now, events}]}, ...over};
     return copy({...ctx, r: outlook(ctx)});
   };
   const texts = options => read(options).notes.map(n => n.text);
@@ -1958,6 +1958,8 @@ test('a dive picture gives its own wind, gusts and seas, and keeps the rain befo
     const wind = tr('Wind up to {0} kt', '25.7'), gust = tr('gusts of {0} kt', '37.5'), seas = tr('Offshore seas') + tr(' up to {0} ft', '13.4');
     const rain = tr('Port rain model · {0} in across {1} of 72 hours before departure.', '3.4', 72), runoff = tr('Rain runoff can cloud shallow water.');
     assert.deepEqual(texts({before: 0}), [stop, wind + ' · ' + gust, seas, watch]);
+    // Bodega Bay needs CAZ505. A different zone keeps its notice but calls for a fresh check.
+    assert.deepEqual(texts({before: 0, zone: 'CAZ529'}), [stop, wind + ' · ' + gust, seas, tr('Check for updates on the {0} before leaving.', hazard('Coastal Flood Advisory'))]);
     assert.deepEqual(texts({before: 86.36 / 72}), [stop, wind + ' · ' + gust, seas, watch, rain + ' ' + runoff]);
     // Rain in the hours of the trip stands with the wind of those hours.
     assert.deepEqual(texts({before: 0, during: 2}), [stop, wind + ' · ' + gust + ' · ' + tr('Rain') + ' 0.24 in', seas, watch, runoff]);
