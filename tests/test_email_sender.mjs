@@ -10,6 +10,7 @@ import {clock, D1_QUERIES, HOUR, MINUTE, notice} from './helpers/trip-clock.mjs'
 const {app} = await import('../server/app.ts');
 const {emailOf, plugs} = await import('../server/trip-plugs.ts');
 const {emailSender} = await import('../server/email.ts');
+const {idOf} = await import('../server/shared/email/postmark.ts');
 const {checkOwnerTrips} = await import('../server/trips.ts');
 const {TRIP_TERMS} = await import('../web/trip-page-terms.ts');
 const {EMAIL_COPY} = await import('../web/account-email-copy.ts');
@@ -255,11 +256,16 @@ test('Postmark says nothing, or says it late', async t => {
     const copy = s.sql.prepare(`INSERT INTO trip_message(${Object.keys(row)}) VALUES(${Object.keys(row).map(() => '?')})`);
     for (let i = 0; i < 20; i++) {
       copy.run(...Object.values({...row, id: 'made-up-' + i, key: 'made-up-' + i}));
-      s.sql.prepare("INSERT INTO email(id,kind,bulk,about,address_hash,state,attempts,tried_at,due_at,sent_at,message_id) VALUES(?,'trip',0,?,'made up','sent',1,?,?,?,?)").run('made-up-' + i, 'made-up-' + i, before, before, before, String(10000000 + i));
+      s.sql.prepare("INSERT INTO email(id,kind,bulk,about,address_hash,state,attempts,tried_at,due_at,sent_at,message_id) VALUES(?,'trip',0,?,'made up','sent',1,?,?,?,?)").run(await idOf('trip:made-up-' + i), 'made-up-' + i, before, before, before, String(10000000 + i));
     }
     // Twenty in a run, and the next run has the rest: none stays open, whatever its id looks like.
     await s.tick(pacific(THU, 12, 15)); assert.equal(s.rows().filter(r => r.email === 'open').length, 1); await s.tick(pacific(THU, 12, 30));
     assert.equal(s.rows().find(r => r.id === row.id).email, 'accepted'); assert.equal(s.rows().filter(r => r.email === 'open').length, 0);
+  });
+  await t.test('Postmark\'s yes was stored, the Worker stopped before the message had it, and the timer failed for three days', async t => {
+    const s = await world(t); s.member(); await s.tick(); const [row] = s.rows(); assert.equal(row.email, 'accepted');
+    s.sql.prepare("UPDATE trip_message SET email='open',email_id=NULL WHERE id=?").run(row.id); s.sql.exec('UPDATE trips SET enabled=0');
+    await s.tick(pacific(THU, 12, 15) + 72 * HOUR); assert.equal(s.rows().find(r => r.id === row.id).email, 'accepted'); assert.equal(s.postmark.sent.length, 1);
   });
   await t.test('found only after three days: the message is told all the same', async t => {
     const s = await world(t); s.member(); s.postmark.next('taken, no answer'); await s.tick(); const [row] = s.rows();

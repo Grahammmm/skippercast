@@ -65,11 +65,13 @@ export function emailSender(env:Env):EmailSender|null{
   const set=settings(env);
   return set&&{async send({key,...letter}){if((await post(env,set,`${letter.kind}:${key}`,async()=>letter)).state!=='taken')throw Error('The letter was not taken');}};
 }
+/** The key of a trip message's email. */
+const tripKey=(ref:string)=>'trip:'+ref;
 /** Trip messages: the address is looked up now, and only one that its owner has confirmed is there. It is looked up again right before Postmark is asked: he may have changed it, or gone. */
 plugs.email={on:env=>settings(env)!==null,async send(env,{owner,ref,subject,body}){
   const set=settings(env);if(!set)return {status:'failed'};
   let to:string|null=null;
-  const posted=await post(env,set,'trip:'+ref,async()=>{to=await accountEmail(env,owner);return to===null?null:{kind:'trip',about:ref,to,subject,text:body};},async()=>await accountEmail(env,owner)===to);
+  const posted=await post(env,set,tripKey(ref),async()=>{to=await accountEmail(env,owner);return to===null?null:{kind:'trip',about:ref,to,subject,text:body};},async()=>await accountEmail(env,owner)===to);
   // Without an id say() keeps none.
   return posted.state==='taken'?{status:'accepted',id:posted.id}:posted.state==='failed'?{status:'failed'}:{status:'open',id:''};
 }};
@@ -101,8 +103,12 @@ const DAY_MS=86400000,FOUND_AT_ONCE=20;
 export async function emailTimer(env:Env,now:number):Promise<void>{
   const set=settings(env);if(!set)return;
   await everyMinute(mailer(env,set),now);
-  // Postmark had it after all. The message is told so, or the schedule would send it again after half an hour. Each of these rows is settled by that, so none is in the way of another. sent_at is when we heard of it, however old the email is.
-  const {results}=await db(env).prepare("SELECT e.about AS ref,e.id AS own,e.message_id AS id FROM email e JOIN trip_message m ON m.id=e.about WHERE e.state='sent' AND e.sent_at>? AND e.kind='trip' AND (e.problem IS NULL OR e.problem='unknown') AND m.email='open' AND m.email_id IS NULL ORDER BY e.sent_at LIMIT ?")
-    .bind(now-2*DAY_MS,FOUND_AT_ONCE).all<{ref:string;own:string;id:string}>();
+  // Postmark had it after all. The message is told so, or the schedule would send it again after half an hour. That goes for every trip that can still be checked (DUE in
+  // trips.ts goes back two days), however long ago we heard of it. Each row that is found is settled by this, so none is in the way of another.
+  const open=(await db(env).prepare("SELECT m.id FROM trips t JOIN trip_message m ON m.trip_id=t.id WHERE t.enabled IN (0,1) AND t.date>=? AND m.email='open' AND m.email_id IS NULL")
+    .bind(new Date(now-2*DAY_MS).toISOString().slice(0,10)).all<{id:string}>()).results;
+  if(!open.length)return;
+  const {results}=await db(env).prepare("SELECT about AS ref,id AS own,message_id AS id FROM email WHERE id IN (SELECT value FROM json_each(?)) AND state='sent' AND (problem IS NULL OR problem='unknown') ORDER BY sent_at LIMIT ?")
+    .bind(JSON.stringify(await Promise.all(open.map(({id})=>idOf(tripKey(id))))),FOUND_AT_ONCE).all<{ref:string;own:string;id:string}>();
   for(const {ref,own,id} of results)await tripReceipt(env,{channel:'email',id:receiptId(own,id),ref},'accepted',now);
 }
