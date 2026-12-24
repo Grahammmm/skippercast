@@ -123,6 +123,7 @@ test('the rendered salmon rows keep the full winter closures under their salmon 
   for (const zone of ['Fort Bragg', 'San Francisco', 'Monterey']) {
     assert.ok(renderedRows(groups.get(zone)).some(row => row.includes('<td>Closed Nov 1, 2026 to Apr 2, 2027</td>')), zone);
   }
+  assert.match(html, /If no row covers your date and zone, this page does not say whether salmon fishing is open: check CDFW\./);
   assert.doesNotMatch(html, /Statewide ocean waters/, 'a closure that ends on another date elsewhere is not statewide');
   for (const row of renderedRows(html).filter(row => row.includes('Closed window:'))) assert.match(row, /<td>Closed [^<]+<\/td>/);
 });

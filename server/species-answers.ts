@@ -149,6 +149,7 @@ ${missing.length ? `<p>The rules table has no ${esc(lower)} row for the ${esc(mi
 ${method ? `<p><strong>How to search:</strong> ${esc(method.method)}</p><p><strong>Timing:</strong> ${esc(method.timing)}</p>` : ''}
 <h2>Rules by ${salmon ? 'salmon zone' : 'management area'}</h2>
 <p><strong>Check current CDFW regulations before you fish.</strong> Rules change in season, and this page only repeats the rules table with the date each row was checked. Sources: ${sources.map(([url, label]) => sourceLink(url, label)).join('; ')}. CDFW in-season changes: ${sourceLink('https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason', 'wildlife.ca.gov')}.</p>
+${salmon ? '<p>The rows may not cover every date. If no row covers your date and zone, this page does not say whether salmon fishing is open: check CDFW.</p>' : ''}
 ${dated}${table}
 <p class="small">Seasons, limits and places on this page are planning references. They do not show where fish are or promise a catch.</p>`;
   return {heading: name, title, description, canonical: `${origin}/species/${fish.slug}`, updated, content};
