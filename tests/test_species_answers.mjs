@@ -106,11 +106,15 @@ test('no rules-table qualifier is dropped: the Southern July to September depth 
   }
 });
 
-test('the rockfish page gives the 2027 federal limit beside the state limit it differs from', () => {
-  const {content} = answerPage('rockfish', globalThis.REGIONS);
-  assert.match(content, /vermilion\/sunset 4 \(Northern GMA\)/);
-  assert.match(content, /<strong>From Jan 1, 2027:<\/strong> beyond 3 nautical miles from shore north of 40° 10&#39; N the limit is 2 vermilion\/sunset a day\. <a href="https:\/\/www\.govinfo\.gov\//);
-  assert.doesNotMatch(answerPage('yellowtail', globalThis.REGIONS).content, /From Jan 1, 2027/);
+test('rules that hold for a place, a method or their own dates are listed on the pages they concern', () => {
+  const list = slug => answerPage(slug, globalThis.REGIONS).content.split('These also apply:')[1].split('</ul>')[0];
+  for (const {slug} of ANSWER_SPECIES) assert.match(list(slug), /From Jul 3, 2026 to Mar 31, 2027: South of Pigeon Point .* when angling from shore .*wire or metallic lines or leaders/, slug);
+  const shown = pattern => ANSWER_SPECIES.map(s => s.slug).filter(slug => pattern.test(list(slug)));
+  assert.deepEqual(shown(/From Jan 1, 2027 to Dec 31, 2028: beyond 3 nautical miles from shore north of 40° 10&#39; N the limit is 2 vermilion\/sunset a day\. <a href="https:\/\/www\.govinfo\.gov\//), ['rockfish']);
+  assert.match(answerPage('rockfish', globalThis.REGIONS).content, /vermilion\/sunset 4 \(Northern GMA\)/, 'the state limit it differs from');
+  assert.deepEqual(shown(/Eight Groundfish Exclusion Areas/), ['lingcod', 'rockfish']);
+  assert.deepEqual(shown(/Smith River mouth/), ['chinook-salmon']);
+  assert.deepEqual(shown(/spear within 100 yards/), ['california-halibut', 'white-seabass', 'lingcod', 'rockfish', 'calico-bass', 'yellowtail']);
 });
 
 test('the rendered salmon rows keep the full winter closures under their salmon zones', async () => {

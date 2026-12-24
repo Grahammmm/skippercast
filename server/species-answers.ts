@@ -1,8 +1,8 @@
 // AGE-3645 (Duet task Grahammmm/duet-hermes#260): crawlable answer pages at /species/<slug> for eight California
 // sport fish, answering "when and where to fish for <fish> in California" from repository data only: the rules
 // table (catalog/advisor/ca-rules-2026.json, every row with its official source link and checked date), the map
-// regions whose targets include the fish (regions/*/region.json, injected as REGIONS), and the method and timing
-// notes already in catalog/search-methods.json. Rendered into the readable-page shell (dist/coast-readable.html),
+// regions whose targets include the fish (regions/*/region.json, injected as REGIONS), and the method
+// note already in catalog/search-methods.json. Rendered into the readable-page shell (dist/coast-readable.html),
 // so they look like /about and /methodology. They answer only while the advisor's own species pages are off
 // (routes/species-answers.ts); no catch, bite or hotspot claim is made, and every rules block says to check CDFW.
 import rulesTable from '../catalog/advisor/ca-rules-2026.json' with {type: 'json'};
@@ -31,12 +31,25 @@ interface Row {id: string; jurisdiction: string; species_key: string; species_la
   bag_notes: string | null; depth_limit_ft: number | null; gear_notes: string | null; season_open: string | null; season_close: string | null; area_notes: string | null;
   source_name: string; source_url: string; checked: string}
 const ROWS = rulesTable as Row[];
-/** Rules with their own dates that differ from a row still shown, e.g. the 2027 federal vermilion limit beyond 3 nautical miles. */
-const DATED = datedRules.rules.flatMap(r => r.species && r.photo_note && r.valid_from ? [{keys: r.species, from: r.valid_from, text: r.photo_note.en, url: r.source_url, source: r.source_name, checked: r.checked}] : []);
-const METHODS = searchMethods.species as Record<string, {method: string; timing: string}>;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+interface Also {applies: (keys: readonly string[], rows: readonly Row[]) => boolean; text: string; url: string; source: string; checked: string}
+const BOOKLET = {url: 'https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985', source: 'CDFW 2026 Ocean Sport Fishing Regulations', checked: '2026-12-23'};
+/** Rules no row of the table carries, because they hold for a place or a method and not for a fish and a season. */
+const PLACE_RULES: readonly Also[] = [
+  {...BOOKLET, applies: keys => keys.some(k => k === 'rockfish' || k === 'lingcod'), text: 'Eight Groundfish Exclusion Areas off Southern California are closed to rockfish and lingcod all year (14 CCR 27.50).'},
+  {applies: keys => keys.includes('salmon'), text: 'Some river mouths are closed to salmon: the Smith River mouth and the Klamath River mouth all year, with a larger Klamath closure in August, and the Eel River mouth in August and September (14 CCR 27.75).',
+    url: 'https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=242581&inline', source: 'CDFW 2026 Ocean Salmon Sport Regulations', checked: '2026-12-23'},
+  {...BOOKLET, applies: (_, rows) => rows.some(r => /spear/i.test(r.gear_notes ?? '')), text: 'No one may have or use a spear within 100 yards of the mouth of any stream in ocean waters north of Ventura County (14 CCR 28.90).'},
+];
+/** Rules with their own dates: gear rules for every fish, and a limit that differs from a row still shown (the 2027 federal vermilion limit). */
+const DATED: readonly Also[] = datedRules.rules.flatMap(r => {
+  const text = r.species ? r.photo_note?.en : r.rule;
+  return text ? [{applies: (keys: readonly string[]) => !r.species || r.species.some(k => keys.includes(k)), url: r.source_url, source: r.source_name, checked: r.checked,
+    text: `From ${day(r.valid_from) ?? r.valid_from} to ${day(r.valid_through) ?? r.valid_through}: ${text.replace(/\.$/, '')}.`}] : [];
+});
+const METHODS = searchMethods.species as Record<string, {method: string}>;
 const AREAS = coasts.regions as {id: string; name: string}[];
 type Region = {id: string; name?: string; status?: string; species?: readonly string[]};
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** "Apr 1" from MM-DD, "Nov 7, 2026" from YYYY-MM-DD; null for anything else. */
 function day(value: string): string | null {
@@ -134,7 +147,7 @@ export function answerPage(slug: string, regions: Readonly<Record<string, Region
   const description = `${name}: California seasons, limits and sizes by area, with official sources and a planner link. Check current CDFW regulations.`;
   const table = groups.map(g => `<h3>${esc(g.heading)}</h3><div class="forecast-table-wrap" role="region" tabindex="0" aria-label="${esc(g.name)} rules for ${esc(lower)}"><table><thead><tr><th scope="col">Rule, area and gear notes</th><th scope="col">Season</th><th scope="col">Daily limit and notes</th><th scope="col">Minimum size</th><th scope="col">Source (checked)</th></tr></thead><tbody>${
     g.rows.map(r => `<tr><td>${notes(r)}</td><td>${esc(seasonWords(r))}</td><td>${esc(limit(r))}</td><td>${r.size_min_in === null ? '—' : `${r.size_min_in} in`}</td><td>${sourceLink(r.source_url, r.source_name)} (${esc(r.checked)})</td></tr>`).join('')}</tbody></table></div>`).join('');
-  const dated = DATED.filter(d => d.keys.some(k => fish.keys.includes(k))).map(d => `<p><strong>From ${esc(day(d.from) ?? d.from)}:</strong> ${esc(d.text)}. ${sourceLink(d.url, d.source)} (${esc(d.checked)}).</p>`).join('');
+  const also = [...PLACE_RULES, ...DATED].filter(a => a.applies(fish.keys, rows)).map(a => `<li>${esc(a.text)} ${sourceLink(a.url, a.source)} (${esc(a.checked)})</li>`).join('');
   const newest = rows.find(r => r.checked === updated);
   const content = `<h1>${esc(name)}</h1>
 <p>Where and when to fish for ${esc(lower)} in California.</p>
@@ -146,11 +159,12 @@ ${newest ? `<p class="small">Last updated <time datetime="${esc(updated)}">${esc
 </section>
 ${missing.length ? `<p>The rules table has no ${esc(lower)} row for the ${esc(missing.join(', '))} management area${missing.length === 1 ? '' : 's'} yet. That does not mean there is no rule there: check CDFW.</p>` : ''}
 <p><strong>Map coverage:</strong> ${covered.length ? `SkipperCast maps ${esc(lower)} in ${covered.length} region${covered.length === 1 ? '' : 's'}: ${esc(covered.map(r => (r.name ?? r.id) + (r.status === 'active' ? '' : ' (preview)')).join(', '))}.` : `SkipperCast has no map target for ${esc(lower)} yet.`}</p>
-${method ? `<p><strong>How to search:</strong> ${esc(method.method)}</p><p><strong>Timing:</strong> ${esc(method.timing)}</p>` : ''}
+${method ? `<p><strong>How to search (general guidance):</strong> ${esc(method.method)}</p>` : ''}
 <h2>Rules by ${salmon ? 'salmon zone' : 'management area'}</h2>
 <p><strong>Check current CDFW regulations before you fish.</strong> Rules change in season, and this page only repeats the rules table with the date each row was checked. Sources: ${sources.map(([url, label]) => sourceLink(url, label)).join('; ')}. CDFW in-season changes: ${sourceLink('https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason', 'wildlife.ca.gov')}.</p>
 ${salmon ? '<p>The rows may not cover every date. If no row covers your date and zone, this page does not say whether salmon fishing is open: check CDFW.</p>' : ''}
-${dated}${table}
+<p><strong>These also apply:</strong></p><ul>${also}</ul>
+${table}
 <p class="small">Seasons, limits and places on this page are planning references. They do not show where fish are or promise a catch.</p>`;
   return {heading: name, title, description, canonical: `${origin}/species/${fish.slug}`, updated, content};
 }
