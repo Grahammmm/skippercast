@@ -253,6 +253,13 @@
       "when": 1798082394916,
       "tag": "0035_missed_days",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1798085127267,
+      "tag": "0036_annual_plan",
+      "breakpoints": true
     }
   ]
 }

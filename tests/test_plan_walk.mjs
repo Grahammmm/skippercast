@@ -9,7 +9,7 @@
 //   Each time his cover ends, the trip ahead gets one message, and no other time.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {at, FOUNDING, HOUR, MINUTE, planWorld, SALE} from './helpers/plan-world.mjs';
+import {ANNUAL, at, FOUNDING, HOUR, MINUTE, planWorld, SALE} from './helpers/plan-world.mjs';
 const {coverageOf} = await import('../server/coverage.ts');
 
 const START = at('2027-03-01', 10), TRIP = '2027-03-10', END = at('2027-03-09', 0), PRICE = 7700;
@@ -102,4 +102,73 @@ test('two people and the last place: every order', async t => {
     }
   });
   t.diagnostic(`${good.length} orders of two people's events in ${((performance.now() - began) / 1000).toFixed(1)} s`); assert.ok(good.length >= 30);
+});
+
+// ---- the annual plan, year by year -------------------------------------------------------------------------------------------
+//   The year ends on its last day, or 30 days later for a message we missed, and with it the reminder and the charge are 30 days later.
+//   While the renewal goes on he is reminded once, 30 days before the charge, and charged once, three days before the last day. Declined, he is told, and once more the next day.
+//   A charge that went through brings a year that begins where the old one ends. One that is found after he cancelled, or after a bank took money back, or after it was given up, goes back whole.
+//   While nobody knows, the old year goes on for three days at most.
+//   It doesn't go on after a cancel, a refund, a chargeback, two declines or no answer. The button gives back the new year, for 30 days, and the first one no more.
+//   A bank takes the cover of the year it was paid for, and of no other. The place is his until the last year that he has is over.
+const DAY = 24 * HOUR, SUMMER = '-07:00', YEAR = 8850, BOUGHT = at('2027-04-05', 10, 0, SUMMER), FIRST = at('2028-04-06', 0, 0, SUMMER), SECOND = at('2029-04-06', 0, 0, SUMMER), CHARGE = at('2028-04-02', 9, 0, SUMMER);
+const MOMENTS = [['reminder', at('2028-03-03', 9)], ['charge', CHARGE], ['look', CHARGE + HOUR], ['next day', CHARGE + DAY], ['last day over', FIRST], ['three days later', FIRST + 3 * DAY], ['Stripe is back', FIRST + 3 * DAY + HOUR]];
+const DAYS = {[FIRST]: at('2028-05-06', 0, 0, SUMMER), [SECOND]: at('2029-05-06', 0, 0, SUMMER)};
+/** What Stripe does with the first try and the second. */
+const CHARGES = {taken: [], 'declined, then taken': ['declined'], 'declined twice': ['declined', 'declined'], 'no answer, found by the look': ['taken, no answer'], 'no answer for days': ['taken, no answer']};
+const yearly = () => ({goes: true, end: FIRST, next: null, back: 0, charged: 0, said: new Set(['receipt']), later: [], bank: false, covered: true, ends: 0});
+function yearRule(m, what, kind, now) {
+  const over = reason => { if (m.goes) { m.goes = false; if (reason) m.said.add(reason); } }, paid = () => { m.next = {is: 'paid', end: SECOND, begins: m.end}; if (m.end !== FIRST) m.next.end = DAYS[SECOND]; m.said.add('renewed'); };
+  const found = () => { if (m.goes) paid(); else { m.next = {is: 'refused'}; m.back += YEAR; m.said.add('refused'); } };
+  if (what === 'reminder' && m.goes && m.end === FIRST) m.said.add('reminder');
+  // The end is 30 days later by now, so the day of the old charge is the day of the new reminder, one of its own.
+  if (what === 'charge' && m.goes && m.end !== FIRST) m.later = ['reminder'];
+  if (what === 'charge' && m.goes && m.end === FIRST) { m.charged++; if (kind === 'taken') paid(); else m.next = {is: kind.startsWith('declined') ? 'declined' : 'open'}; if (m.next.is === 'declined') m.said.add('declined:again'); }
+  if (what === 'look' && m.next?.is === 'open' && kind === 'no answer, found by the look') found();
+  if (what === 'next day' && m.next?.is === 'declined' && m.goes) { m.charged++; if (kind === 'declined, then taken') paid(); else over('renewal:again'); }
+  if (what === 'three days later' && m.next?.is === 'open' && now >= m.end) { m.next.is = 'given up'; over('renewal:again'); }
+  if (what === 'Stripe is back' && (m.next?.is === 'given up' || m.next?.is === 'open')) found();
+  if (what === 'cancel') over('renewal');
+  if (what === 'button' && m.next?.is === 'paid') { m.said.add(now < m.next.begins ? 'renewal refunded' : 'refund'); m.next.is = 'refunded'; m.back += YEAR; over(null); }
+  if (what === 'bank' && now < FIRST + 100 * DAY) { m.bank = true; over('renewal'); }
+  if (what === 'missed') { if (m.next?.is === 'paid') m.next.end = DAYS[m.next.end]; else if (now < m.end || m.next?.is === 'open') m.end = DAYS[m.end]; }
+  const first = !m.bank && (now < m.end || m.next?.is === 'open'), second = m.next?.is === 'paid' && now >= m.next.begins, was = m.covered;
+  m.covered = first || second; m.last = m.next?.is === 'paid' && (second || first) ? m.next.end : first && now < m.end ? m.end : null; if (was && !m.covered) m.ends++;
+  m.place = now < m.end || m.next?.is === 'open' || m.next?.is === 'paid';
+}
+async function walkYears(t, kind, events) {
+  const s = await planWorld(t, BOUGHT, {sale: {...SALE, plans: [ANNUAL]}}), m = yearly(), label = []; s.renewals(); s.person('ann'); s.address('ann'); await s.buys('ann'); const first = s.order('ann').id;
+  s.set(at('2028-02-20', 10)); assert.equal((await s.save('ann', '2028-04-20')).status, 201);
+  const check = async () => { await s.deliver(); const {covered} = await coverageOf(s.env, 'ann', s.now), at = label.join(' > '), stages = s.sql.prepare("SELECT key FROM plan_message WHERE account='ann'").all().map(r => r.key.split(':').slice(1).join(':').replace(/^reminder:.*/, 'reminder')).filter(x => x !== 'notice');
+    assert.equal(Boolean(covered), m.covered, `${at}: covered`); if (m.last) assert.equal(covered.until, m.last, `${at}: until`); if (covered) assert.equal(covered.renews, m.goes, `${at}: goes on`);
+    assert.equal(s.places(), Number(m.place), `${at}: places`); assert.equal(s.back().reduce((a, b) => a + b, 0), m.back, `${at}: went back`); assert.equal(s.bank.all('payment_intent').filter(p => p.off_session).length, m.charged, `${at}: tries`);
+    assert.deepEqual(stages.sort(), [...m.said, ...m.later].sort(), `${at}: told`); assert.equal(s.ends('ann').length, m.ends, `${at}: messages that his cover has ended`); };
+  const order = [undefined, ...MOMENTS];
+  for (const [i, moment] of order.entries()) {
+    if (moment) {
+      const [what, now] = moment; if (what === 'charge') s.bank.next(...CHARGES[kind]);
+      if (what === 'Stripe is back') s.bank.down(false); await s.tick(now); if (what === 'charge' && kind === 'no answer for days') s.bank.down(true);
+      label.push(what); yearRule(m, what, kind, now); await check();
+    }
+    for (const [where, event] of events) if (where === i) {
+      s.set(s.now + 5 * MINUTE);
+      if (event === 'cancel') await Promise.all([1, 2].map(() => s.call('ann', 'POST', '/plan/cancel', new URLSearchParams({}))));
+      if (event === 'button') await Promise.all([first, s.sql.prepare('SELECT id FROM plan_order WHERE prior=?').get(first)?.id ?? 'none', first].map(id => s.call('ann', 'POST', '/plan/refund', new URLSearchParams({order: id}))));
+      if (event === 'bank') { const payment = s.sql.prepare("SELECT payment_id AS id FROM billing_item WHERE kind='pay'").get().id; await s.hook(s.bank.dispute(s.bank.get(payment), 'needs_response')); }
+      if (event === 'missed') { s.sql.prepare("INSERT INTO trip_remedy(id,owner,trip_id,remedy,created_at) VALUES('m','ann','x','renewal 30 days later',?)").run(new Date(s.now).toISOString()); const {settlePlans} = await import('../server/plans.ts'); await settlePlans(s.env, s.now); }
+      label.push(event); yearRule(m, event, kind, s.now); await check();
+    }
+  }
+}
+test('the annual plan: every charge, with every event at every moment, agrees with the rule in words', async t => {
+  const began = performance.now(), EVENTS = ['cancel', 'button', 'bank', 'missed'], cases = [];
+  for (const kind of Object.keys(CHARGES)) { cases.push([kind, []]); for (const event of EVENTS) for (let i = 0; i < MOMENTS.length; i++) {
+    // With Stripe out of reach its button and the bank's event have nothing to go by, and once his year is over nobody misses a message.
+    // Before the charge it makes no difference what Stripe would do with it.
+    if (kind !== 'taken' && i < 2) continue; if (kind === 'no answer for days' && ['button', 'bank'].includes(event)) continue; if (i > 4 && event === 'missed') continue;
+    cases.push([kind, [[i, event]]]); } }
+  // Two events, one behind the other.
+  for (const [a, b] of [['cancel', 'button'], ['cancel', 'missed'], ['button', 'missed'], ['missed', 'cancel'], ['button', 'cancel'], ['bank', 'button']]) for (const [i, j] of [[0, 2], [1, 3], [2, 2], [2, 4], [3, 5]]) if (!(b === 'missed' && j > 4)) cases.push(['taken', [[i, a], [j, b]]]);
+  for (const [kind, events] of cases) await t.test(`${kind}: ${events.map(([i, e]) => `${e} after ${i ? MOMENTS[i - 1][0] : 'nothing'}`).join(', ') || 'nothing else'}`, t => walkYears(t, kind, events));
+  t.diagnostic(`${cases.length} orders of a year and the next in ${((performance.now() - began) / 1000).toFixed(1)} s`); assert.ok(cases.length > 100);
 });

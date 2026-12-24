@@ -30,7 +30,7 @@ export async function noteEnds(env:Env,now:number,account:string|null,room:()=>b
   const turn=Math.floor(now/900000)%2,place='plans.ends.'+turn,kept=account===null?(await d.prepare('SELECT value FROM job_state WHERE key=?').bind(place).first<{value:string}>())?.value:undefined;
   const [behind,trip]=kept===undefined?['','']:JSON.parse(kept) as [string,string];let last:string|null=null,left=false;
   const {results}=await d.prepare(`SELECT t.*,l.at AS noted FROM trips t LEFT JOIN plan_lapse l ON l.trip_id=t.id WHERE (?1 IS NULL OR t.owner=?1) AND t.enabled=1 AND t.date>=?2
-    AND (EXISTS (SELECT 1 FROM plan_order o WHERE o.account=t.owner AND o.paid_at IS NOT NULL AND o.refused IS NULL)${free?' OR EXISTS (SELECT 1 FROM users u WHERE u.id=t.owner AND u.created_at<?7)':''}) AND NOT ${HAS_COVER('t.owner').replace('c.ends>?','c.ends>?3')}
+    AND (EXISTS (SELECT 1 FROM plan_order o WHERE o.account=t.owner AND o.paid_at IS NOT NULL AND o.refused IS NULL)${free?' OR EXISTS (SELECT 1 FROM users u WHERE u.id=t.owner AND u.created_at<?7)':''}) AND NOT ${HAS_COVER('t.owner').replace('? BETWEEN','?3 BETWEEN')}
     ORDER BY (l.at IS NOT NULL)<>?4,(t.owner,t.id)<=(?5,?6),t.owner,t.id LIMIT 500`).bind(account,nextDay(dateInZone(now,PACIFIC),-2),now,turn,behind,trip,...free?[new Date(EXEMPT_BEFORE).toISOString()]:[]).all<TripRow&{noted:number|null}>();
   for(const owner of new Set(results.map(t=>t.owner))){
     if(!room()){left=true;break;}

@@ -15,8 +15,8 @@ import type {Env} from './env.ts';
 export type PlanName='founding'|'annual'|'pass';
 export interface Plan {plan:PlanName;price:number;/** A day, or a number of months or days. */ ends:string|number;from:string;until:string|null}
 export interface Sale {/** Epoch ms. */ opens:number;seats:number;tellAt:number;refundUntil:string;plans:Plan[]}
-/** What can be bought. The annual plan has its place in the setting and nowhere else: it needs a saved card, a renewal box, a reminder and a way to cancel. */
-export const SOLD:ReadonlySet<PlanName>=new Set(['founding','pass']);
+/** What can be bought, once the setting says so. How the annual plan renews is server/renewal.ts's. */
+export const SOLD:ReadonlySet<PlanName>=new Set(['founding','annual','pass']);
 /**
  * Sources that a paid message reads and that are neither in the public domain nor openly licensed, by their id in catalog/sources.json. While one is here nothing is on sale
  * (onSale in plans.ts). It leaves the list with a decision, in the change that brings it about: the register says that we may, or the messages stop reading it.

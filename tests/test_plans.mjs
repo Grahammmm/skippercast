@@ -90,7 +90,7 @@ test('4. No price, key or date of sale is in the repository; without the setting
   const policy = JSON.parse(readFileSync(new URL('deployments/production.json', root), 'utf8')); assert.equal(policy.source_use, 'noncommercial'); assert.equal(policy.monetization, 'none');
   const wrong = {none: null, 'before the moment': {...SALE, opens: '2027-03-01T10:01-08:00'}, 'no moment': {...SALE, opens: undefined}, 'a day for the moment': {...SALE, opens: '2027-02-20'}, 'no seats': {...SALE, seats: 0}, 'seats as text': {...SALE, seats: '3'}, 'half a seat': {...SALE, seats: 2.5}, 'seats missing': {...SALE, seats: undefined},
     'told past the seats': {...SALE, tell_at: 4}, 'tell_at missing': {...SALE, tell_at: undefined}, 'no refund day': {...SALE, full_refund_until: null}, 'no such day': {...SALE, full_refund_until: '2027-02-30'}, 'one key more': {...SALE, currency: 'usd'}, 'no plans': {...SALE, plans: []}, 'one wrong plan': {...SALE, plans: [FOUNDING, {...PASS, price: '11'}]},
-    'the annual plan alone': {...SALE, plans: [ANNUAL]}, 'not from today': {...SALE, plans: [{...FOUNDING, from: TUE}]}, 'cut off': JSON.stringify(SALE).slice(0, -1),
+    'not from today': {...SALE, plans: [{...FOUNDING, from: TUE}]}, 'cut off': JSON.stringify(SALE).slice(0, -1),
     // The pass has 90 days and the annual plan 12 months, and nothing else.
     ...Object.fromEntries(['P1D', 'P89D', 'P91D', 'P090D', 'p90d', 'P3M', 90].map(ends => [`a pass of ${ends}`, {...SALE, plans: [FOUNDING, {...PASS, ends}]}])), ...Object.fromEntries(['P1M', 'P11M', 'P24M', 'P1Y', 'P365D'].map(ends => [`an annual plan of ${ends}`, {...SALE, plans: [FOUNDING, {...ANNUAL, ends}]}]))};
   for (const [name, sale] of Object.entries(wrong)) await t.test(name, async t => {
@@ -121,7 +121,7 @@ test('cover runs from the payment to midnight Pacific at the end of the last day
       // The pass is offered beside the founding plan, so that one is on sale all year here.
       const s = await planWorld(t, paid, {sale: {...SALE, plans: [{...FOUNDING, until: '2027-12-31'}, PASS]}}); s.person('ann'); const {order} = await s.member('ann', last.startsWith('2028') ? new Date(paid + 3 * 24 * HOUR).toISOString().slice(0, 10) : new Date(paid + 2 * 24 * HOUR).toISOString().slice(0, 10), plan);
       const cover = now => coverageOf(s.env, 'ann', now);
-      assert.equal((await cover(paid - 1)).covered, null); assert.deepEqual((await cover(paid)).covered, {order: order.id, plan, from: paid, until: end, since: paid, last, stops: false});
+      assert.equal((await cover(paid - 1)).covered, null); assert.deepEqual((await cover(paid)).covered, {order: order.id, plan, from: paid, until: end, since: paid, last, stops: false, renews: false});
       assert.ok((await cover(end - 1)).covered); assert.deepEqual(await cover(end), {covered: null, ended: {order: order.id, plan, at: end, why: 'end of the plan'}, breaks: []});
     });
   assert.equal(dayEnd('2027-03-14') - dayEnd('2027-03-13'), 23 * HOUR); assert.equal(dayEnd('2027-11-07') - dayEnd('2027-11-06'), 25 * HOUR);
@@ -153,7 +153,7 @@ test('plan, price and account come from us, whatever the browser sends', async t
   const page = await s.join('ann', trip); assert.doesNotMatch(page.text, /<input[^>]*checked/, 'the boxes are not ticked'); assert.match(page.text, /\$77/); assert.match(page.text, /never renews/); assert.match(page.text, /before January 1, 2027/);
   const r = await s.pay('ann', trip, 'founding', {price: '1', amount: '1', account: 'pat', seats: '99'}); assert.ok(r.url);
   assert.deepEqual(s.bank.all('checkout.session').map(p => p.amount_total), [7700]); assert.equal(s.order('ann').account, 'ann'); assert.equal(s.order('pat'), undefined);
-  const agreed = {...s.sql.prepare('SELECT account,version,words,language,agreed_at,closed_at FROM plan_consent').get()}; assert.match(agreed.words, /You pay \$77 once[\s\S]*\[x\] No, I had no account before 2027/); assert.deepEqual([agreed.account, agreed.language, agreed.version, agreed.closed_at], ['ann', 'en', '2027-01', null]); assert.equal(Date.parse(agreed.agreed_at), s.now);
+  const agreed = {...s.sql.prepare('SELECT account,version,words,language,agreed_at,closed_at FROM plan_consent').get()}; assert.match(agreed.words, /You pay \$77 once[\s\S]*\[x\] No, I had no account before 2027/); assert.deepEqual([agreed.account, agreed.language, agreed.version, agreed.closed_at], ['ann', 'en', '2027-02', null]); assert.equal(Date.parse(agreed.agreed_at), s.now);
   await s.hook(s.bank.finishPage(r.url)); assert.ok(await covered(s, 'ann'));
   // The refund of somebody else, and his receipt.
   await s.call('pat', 'POST', '/plan/refund', new URLSearchParams({order: s.order('ann').id})); assert.deepEqual(s.back(), []); assert.equal((await s.call('pat', 'GET', `/plan/done?order=${s.order('ann').id}`)).status, 404); assert.doesNotMatch((await s.call('pat', 'GET', '/plan')).text, /\$77/);

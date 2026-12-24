@@ -243,7 +243,7 @@ const checkAgain=(env:Env,owner:string,now:number,delaySeconds=0)=>checkSoon(env
 
 /** A push service takes 4,096 bytes, encrypted. */
 const PUSH_MAX=3000;
-interface Said {status:'accepted'|'failed'|'open';id?:string}
+export interface Said {status:'accepted'|'failed'|'open';id?:string}
 /** To every phone of his: one that took it is enough. */
 export async function pushTo(env:Env,subscriptions:SubscriptionRow[],full:string,tag:string,link:string,expired:string[]=[]):Promise<Said>{
   // A tap opens the trip's page (dist/sw.js takes no other address), or the app when it has none.

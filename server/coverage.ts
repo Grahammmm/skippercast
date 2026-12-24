@@ -2,6 +2,8 @@
 //
 //   A payment covers from the moment we heard of it (never later than its page could still be open) to the midnight, Pacific, that ends its last day. Heard late, it can be a day more, never one less.
 //   It ends earlier when the refund is written down, when we end the service, or while a bank has the money back: from the day a chargeback opens, for good unless it is won.
+//   A year that was renewed is a payment of its own. It covers from the end of the year before, and that one goes on for three days at most while nobody can tell whether the card
+//   was charged (`open_until`, server/renewal.ts).
 //   A message that we missed moves the end 30 days later (plans.ts, giveDays), each one. Those days come after the ones he bought and are no part of the price.
 //   A question from a bank ("inquiry") moves no money and ends nothing. A payment that was refused (plans.ts) never covers.
 //   An account from before January 1, 2027 is covered through December 31, 2027 without a payment.
@@ -24,50 +26,66 @@ export function dayEnd(day:string):number{
 }
 const DAY=86400000;
 export const daysBetween=(from:string,to:string):number=>Math.round((Date.parse(to+'T12:00:00Z')-Date.parse(from+'T12:00:00Z'))/DAY);
-/** The last day a payment covers: the day the plan names, or so many days after the day he paid. The day of the payment itself is given on top. */
-export const lastDayOf=(plan:{covers_day:string|null;covers_days:number|null},paidAt:number):string=>plan.covers_day??nextDay(dayOf(paidAt),plan.covers_days!);
+/** What the length of a payment is counted from. */
+export interface Term {covers_day:string|null;covers_days:number|null;covers_months:number|null;/** Of a renewed year: the end of the one before. */ starts_at:number|null}
+/** The day before the first one that counts: the day he paid, which is given on top, or the last day of the year before. */
+const countsFrom=(plan:Pick<Term,'starts_at'>,paidAt:number):string=>dayOf(plan.starts_at===null?paidAt:plan.starts_at-1);
+/** The same day so many months later, or the last one of a month that is too short: February 29 and a year is February 28. */
+function monthsOn(day:string,months:number):string{
+  const [year,month,date]=day.split('-').map(Number) as [number,number,number],to=(y:number,m:number,d:number)=>new Date(Date.UTC(y,m,d,12)).toISOString().slice(0,10);
+  const last=to(year,month+months,0),same=last.slice(0,8)+String(date).padStart(2,'0');return same<last?same:last;
+}
+/** The last day a payment covers: the day the plan names, or so many days or months after the day he paid, or after the last day of the year before. */
+export const lastDayOf=(plan:Term,paidAt:number):string=>plan.covers_day??(plan.covers_months===null?nextDay(countsFrom(plan,paidAt),plan.covers_days!):monthsOn(countsFrom(plan,paidAt),plan.covers_months));
 
 /**
  * What we pay back when we end the service: price paid × days left ÷ days bought, rounded up to the cent.
- * A day is a calendar day, Pacific. The days bought are those after the day he paid, through the last day of the plan. A day is used once cover held to its midnight.
+ * A day is a calendar day, Pacific. The days bought are those after the day he paid, through the last day of the plan; of a renewed year those after the last day of the year before. A day is used once cover held to its midnight.
  * So a last day that he had in full isn't left, and one on which we stop before midnight is.
  */
-export function unusedCents({price,paidAt,last,endsAt}:{price:number;paidAt:number;last:string;endsAt:number}):number{
-  const bought=daysBetween(dayOf(paidAt),last),used=nextDay(dayOf(endsAt),-1),left=Math.min(bought,Math.max(0,daysBetween(used,last)));
+export function unusedCents({price,paidAt,startsAt=null,last,endsAt}:{price:number;paidAt:number;startsAt?:number|null;last:string;endsAt:number}):number{
+  const bought=daysBetween(countsFrom({starts_at:startsAt},paidAt),last),used=nextDay(dayOf(endsAt),-1),left=Math.min(bought,Math.max(0,daysBetween(used,last)));
   return bought<1?0:Math.floor((price*left+bought-1)/bought);
 }
 
 // ---- SQL ------------------------------------------------------------------------------
 const NEVER='9000000000000000';
+/** SQL: the module's row `i` is the payment of our order `o`: the page he paid on, or the charge of a renewed year, which has the id of our row. */
+export const PAYS=(i:string,o:string)=>`(${i}.id=${o}.id OR ${i}.order_id=${o}.id AND ${i}.kind='pay')`;
 /** Chargebacks of an order: [opened, won or null]. */
 const DISPUTES=`(SELECT json_group_array(json_array(COALESCE((SELECT n.at FROM billing_news n WHERE n.key=d.id||':disputed'),0),CASE WHEN d.status='won' THEN COALESCE((SELECT n.at FROM billing_news n WHERE n.key=d.id||':dispute-won'),0) END))
-  FROM billing_dispute d JOIN billing_item i ON i.id=d.item_id WHERE i.order_id=o.id AND d.status NOT LIKE 'warning%')`;
-/** Every payment that covers or covered: from `starts` to `ends`, without the time of its chargebacks. */
+  FROM billing_dispute d JOIN billing_item i ON i.id=d.item_id WHERE ${PAYS('i','o')} AND d.status NOT LIKE 'warning%')`;
+/** Every payment that covers or covered: from `starts` to `ends`, without the time of its chargebacks. `known`: its end if nothing were open about the next year. */
 const COVER=`WITH stopped AS (SELECT MIN(ends_at) AS at FROM plan_stop),
-  cover AS (SELECT o.id,o.account,o.plan,o.paid_at AS starts,o.ended_at,o.ended_why,stopped.at AS stopped,MIN(o.covers_until,COALESCE(o.ended_at,${NEVER}),COALESCE(stopped.at,${NEVER})) AS ends,${DISPUTES} AS disputes
+  cover AS (SELECT o.id,o.account,o.plan,COALESCE(o.starts_at,o.paid_at) AS starts,o.ended_at,o.ended_why,stopped.at AS stopped,MIN(o.covers_until,COALESCE(o.ended_at,${NEVER}),COALESCE(stopped.at,${NEVER})) AS known,
+      MIN(MAX(o.covers_until,COALESCE((SELECT n.open_until FROM plan_order n WHERE n.prior=o.id),0)),COALESCE(o.ended_at,${NEVER}),COALESCE(stopped.at,${NEVER})) AS ends,${DISPUTES} AS disputes
     FROM plan_order o,stopped WHERE o.paid_at IS NOT NULL AND o.refused IS NULL)`;
 /** SQL: an order `o` whose money a bank has, or has asked back and nobody has decided. */
-export const DISPUTED=(o:string)=>`EXISTS (SELECT 1 FROM billing_dispute d JOIN billing_item i ON i.id=d.item_id WHERE i.order_id=${o}.id AND d.status<>'won' AND d.status NOT LIKE 'warning%')`;
+export const DISPUTED=(o:string)=>`EXISTS (SELECT 1 FROM billing_dispute d JOIN billing_item i ON i.id=d.item_id WHERE ${PAYS('i',o)} AND d.status<>'won' AND d.status NOT LIKE 'warning%')`;
 /** SQL: the account, a column or `?`, has paid cover at the time bound. `but`: an order that doesn't count. */
-export const HAS_COVER=(account:string,but='NULL')=>`EXISTS (${COVER} SELECT 1 FROM cover c WHERE c.account=${account} AND c.id IS NOT ${but} AND c.ends>? AND NOT EXISTS (SELECT 1 FROM json_each(c.disputes) x WHERE json_extract(x.value,'$[1]') IS NULL))`;
+export const HAS_COVER=(account:string,but='NULL')=>`EXISTS (${COVER} SELECT 1 FROM cover c WHERE c.account=${account} AND c.id IS NOT ${but} AND ? BETWEEN c.starts AND c.ends-1 AND NOT EXISTS (SELECT 1 FROM json_each(c.disputes) x WHERE json_extract(x.value,'$[1]') IS NULL))`;
 /** SQL: a bank took the money of the order `o` back for good. */
-export const LOST=(o:string)=>`EXISTS (SELECT 1 FROM billing_dispute d JOIN billing_item i ON i.id=d.item_id WHERE i.order_id=${o}.id AND d.status='lost')`;
+export const LOST=(o:string)=>`EXISTS (SELECT 1 FROM billing_dispute d JOIN billing_item i ON i.id=d.item_id WHERE ${PAYS('i',o)} AND d.status='lost')`;
 /** SQL: nothing brings the cover of the order `o` back, so its place can be sold again. A chargeback that is still open keeps its place: it may be won. Bound: now, now, now. */
 export const FINAL=(o:string)=>`(${o}.refused IS NOT NULL OR ${o}.ended_at<=? OR ${o}.covers_until<=? OR EXISTS (SELECT 1 FROM plan_stop s WHERE s.ends_at<=?)
   OR ${LOST(o)})`;
+/** SQL: nothing is charged any more for the plan that began with the order `r`: that was written down, we end the service, one of its years was ended or refunded, or a bank took money of it back, won or not. */
+export const HALTED=(r:string)=>`(${r}.renew_ended_at IS NOT NULL OR EXISTS (SELECT 1 FROM plan_stop) OR EXISTS (SELECT 1 FROM plan_order y WHERE (y.id=${r}.id OR y.first_order=${r}.id)
+  AND (y.ended_at IS NOT NULL OR EXISTS (SELECT 1 FROM billing_dispute d JOIN billing_item i ON i.id=d.item_id WHERE ${PAYS('i','y')} AND d.status NOT LIKE 'warning%'))))`;
 
 // ---- the answer -----------------------------------------------------------------------
 export type EndedWhy='refund'|'refund by hand'|'account closed'|'service ended'|'chargeback'|'end of the plan'|'end of the free year';
-export interface Covered {/** The payment: our order. Null: the free year. */ order:string|null; plan:string; /** Epoch ms, of this payment. */ from:number; until:number; /** Covered without a break since. */ since:number; /** The last day, Pacific. */ last:string; /** We have said that the service ends. */ stops:boolean}
+export interface Covered {/** The payment: our order. Null: the free year. */ order:string|null; plan:string; /** Epoch ms, of this payment. */ from:number; until:number; /** Covered without a break since. */ since:number; /** The last day, Pacific. */ last:string; /** We have said that the service ends. */ stops:boolean; /** He is charged for another year before it ends. */ renews:boolean}
 export interface Ended {order:string|null; plan:string; /** Epoch ms. The same for one end, however often it is asked. */ at:number; why:EndedWhy}
 /** A time without cover between two of his payments' stretches. */
 export interface Break {/** When cover ended, as in Ended. */ at:number; /** Covered without a break since, until then. */ since:number}
 export interface Coverage {covered:Covered|null; /** The last end of cover, while he has none. */ ended:Ended|null; /** While he is covered: the breaks before, the latest one first. */ breaks:Break[]}
-interface Row {id:string;plan:string;starts:number;ends:number;ended_at:number|null;ended_why:EndedWhy|null;stopped:number|null;disputes:string}
+interface Row {id:string;plan:string;starts:number;known:number;ends:number;renews:number;ended_at:number|null;ended_why:EndedWhy|null;stopped:number|null;disputes:string}
 interface Stretch {order:string|null;plan:string;from:number;to:number;why:EndedWhy}
 
-function stretches(row:Row):Stretch[]{
-  const {id:order,plan,starts,ends}=row,why:EndedWhy=ends===row.ended_at?row.ended_why!:ends===row.stopped?'service ended':'end of the plan',out:Stretch[]=[];
+function stretches(row:Row,now:number):Stretch[]{
+  // Before his last day nobody says that he has more. After it, he is covered while the charge for the next year is open.
+  const {id:order,plan,starts}=row,ends=now<row.known?row.known:row.ends,why:EndedWhy=ends===row.ended_at?row.ended_why!:ends===row.stopped?'service ended':'end of the plan',out:Stretch[]=[];
   let from=starts;
   for(const [opened,won] of (JSON.parse(row.disputes) as [number,number|null][]).sort((a,b)=>a[0]-b[0])){
     if(opened>=ends||won!==null&&won<=Math.max(from,opened))continue;
@@ -78,16 +96,17 @@ function stretches(row:Row):Stretch[]{
   return out;
 }
 export async function coverageOf(env:Env,account:string,now:number):Promise<Coverage>{
-  const [rows,user]=await db(env).batch<unknown>([db(env).prepare(`SELECT * FROM (${COVER} SELECT * FROM cover) c WHERE c.account=? ORDER BY c.starts,c.id`).bind(account),db(env).prepare('SELECT created_at FROM users WHERE id=?').bind(account)]);
-  const all=(rows!.results as Row[]).flatMap(stretches),created=Date.parse((user!.results[0] as {created_at:string}|undefined)?.created_at??'');
+  const [rows,user]=await db(env).batch<unknown>([db(env).prepare(`SELECT * FROM (${COVER} SELECT cover.*,EXISTS (SELECT 1 FROM plan_order p JOIN plan_order r ON r.id=COALESCE(p.first_order,p.id) WHERE p.id=cover.id AND r.renews=1 AND NOT ${HALTED('r')}) AS renews FROM cover) c WHERE c.account=? ORDER BY c.starts,c.id`).bind(account),db(env).prepare('SELECT created_at FROM users WHERE id=?').bind(account)]);
+  const all=(rows!.results as Row[]).flatMap(row=>stretches(row,now)),created=Date.parse((user!.results[0] as {created_at:string}|undefined)?.created_at??'');
   if(created<EXEMPT_BEFORE)all.push({order:null,plan:'free year',from:created,to:EXEMPT_UNTIL,why:'end of the free year'});
   let since=0,last:Stretch|null=null;const breaks:Break[]=[];
   for(const one of all.sort((a,b)=>a.from-b.from)){
-    if(one.from>now)break;
+    // The next year is paid before this one ends: that is one cover.
+    if(one.from>now&&(!last||last.to<=now||one.from>last.to))break;
     if(!last||one.from>last.to){if(last?.order)breaks.unshift({at:last.to,since});since=one.from;last=one;}
     else if(one.to>last.to)last=one;
   }
   if(!last)return {covered:null,ended:null,breaks:[]};
   if(last.to<=now)return {covered:null,ended:{order:last.order,plan:last.plan,at:last.to,why:last.why},breaks:[]};
-  return {covered:{order:last.order,plan:last.plan,from:last.from,until:last.to,since,last:dayOf(last.to-1),stops:(rows!.results as Row[]).some(r=>r.stopped!==null)},ended:null,breaks};
+  return {covered:{order:last.order,plan:last.plan,from:last.from,until:last.to,since,last:dayOf(last.to-1),stops:(rows!.results as Row[]).some(r=>r.stopped!==null),renews:(rows!.results as Row[]).some(r=>r.id===last!.order&&r.renews===1)},ended:null,breaks};
 }

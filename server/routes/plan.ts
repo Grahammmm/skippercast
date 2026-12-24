@@ -4,6 +4,10 @@
 //   GET  /plan/done, /plan/back   where Stripe's page sends him: the first one reads the payment from Stripe, whatever the address says
 //   GET  /plan                    his plan: until when, each receipt, the messages about it
 //   GET  /plan/refund?order=, POST /plan/refund   the full price back, two taps
+//   GET  /plan/cancel, POST /plan/cancel          the renewal of an annual plan, two taps; for somebody who isn't signed in it asks for his address
+//   POST /plan/cancel/link        sends that address a link; the answer is the same for every address
+//   GET, POST /plan/cancel/<token>                the page behind the link: only its button cancels
+//   GET  /plan/again              where a message sends him to buy again
 //   POST /plan/seat               "Full for now": an address to write to when a place is free (server/port-news.ts)
 //   POST /api/stripe/webhook      Stripe's calls, checked by their signature
 //   POST /api/plans/end           an admin ends the service, with a date and a reason
@@ -14,19 +18,20 @@ import {html,pageLanguage} from '../advisor/pages/render.ts';
 import type {Html} from '../advisor/pages/render.ts';
 import {relyingParty} from '../auth.ts';
 import {origins} from '../config.ts';
-import {dayOf,daysBetween,lastDayOf} from '../coverage.ts';
-import {CALLER_LIMIT,cleanEmail,LINK_SECONDS} from '../email-sign-in.ts';
+import {coverageOf,dayOf,daysBetween,lastDayOf} from '../coverage.ts';
+import {ADDRESS_LIMIT,CALLER_LIMIT,cleanEmail,LINK_SECONDS} from '../email-sign-in.ts';
 import {emailSender} from '../email.ts';
 import {clientIP} from '../edge-cache.ts';
 import {RateLimited} from '../errors.ts';
-import {body,budget,hash,json,requireOrigin} from '../http.ts';
+import {body,budget,db,hash,json,requireOrigin} from '../http.ts';
 import {adminUser,NOT_FOUND} from '../middleware/admin.ts';
 import {signInPath} from '../middleware/context.ts';
 import {rateLimit} from '../middleware/rate-limit.ts';
 import {answered,ownTrip,personAndOffer} from '../offer.ts';
 import {OFFER_COPY} from '../offer-copy.ts';
-import {buy,canBuy,lookAt,mine,onSale,planWebhook,refundAll,stopService} from '../plans.ts';
+import {buy,canBuy,lookAt,mailOn,mine,onSale,planWebhook,refundAll,settlePlans,stopService} from '../plans.ts';
 import type {Mine} from '../plans.ts';
+import {cancelRenewal,chargeDay,linkOf,mailCancelLink,mayRenew,renewingOf} from '../renewal.ts';
 import {PLAN_COPY,VERSION} from '../plan-copy.ts';
 import type {Deal,PlanCopy} from '../plan-copy.ts';
 import {askNews,SEAT} from '../port-news.ts';
@@ -82,24 +87,27 @@ async function asked(c:C,tripId:unknown,name:unknown,now:number):Promise<Asked|R
   if(!trip||!sale||!await termsAccepted(c.env,owner))return none();
   const offer=await personAndOffer(c.env,trip,now);if(!offer)return none();
   const plan=name===offer.main.plan?offer.main:offer.pass&&name===offer.pass.plan&&await answered(c.env,trip)?offer.pass:null;
-  if(!plan||plan.plan==='annual')return none();
+  if(!plan)return none();
   if(!await canBuy(c.env,owner,now))return plain(c,wordsOf(c).notForYou,wordsOf(c).notForYouText,html`<p><a href="/plan${query(c)}">${wordsOf(c).manage}</a></p>`,409);
-  return {owner,trip,plan,sale,deal:{plan:plan.plan,price:money(Math.round(plan.price*100),c),day:typeof plan.ends==='string'?plan.ends:null,days:typeof plan.ends==='number'?plan.ends:null,refundUntil:sale.refundUntil}};
+  const annual=plan.plan==='annual',last=annual?lastDayOf({covers_day:null,covers_days:null,covers_months:plan.ends as number,starts_at:null},now):null;
+  return {owner,trip,plan,sale,deal:{plan:plan.plan,price:money(Math.round(plan.price*100),c),day:typeof plan.ends==='string'?plan.ends:null,days:!annual&&typeof plan.ends==='number'?plan.ends:null,refundUntil:sale.refundUntil,
+    charge:last!==null&&await mayRenew(c.env,owner)?chargeDay(last):null}};
 }
 /** Everything he agrees to, as it stands on the page, and a mark of it: a page that was opened before the price changed can't buy at the new one. */
-async function agreement(c:C,deal:Deal):Promise<{lines:string[];words:string;mark:string}>{
-  const copy=wordsOf(c),lines=copy.consent(deal),words=[...lines,'[x] '+copy.agree,`${copy.before} [x] ${copy.none}`].join('\n');
-  return {lines,words,mark:(await hash(VERSION+words)).slice(0,24)};
+async function agreement(c:C,deal:Deal,ticked=false):Promise<{lines:string[];words:string;box:string|null;mark:string}>{
+  const copy=wordsOf(c),lines=copy.consent(deal),box=deal.charge?copy.renew(deal.price,deal.charge):null,agreed=['[x] '+copy.agree,`${copy.before} [x] ${copy.none}`],words=(tick:string)=>[...lines,...box?[tick+box]:[],...agreed].join('\n');
+  return {lines,words:words(ticked?'[x] ':'[ ] '),box,mark:(await hash(VERSION+words(''))).slice(0,24)};
 }
 async function consentPage(c:C,{trip,plan,deal}:Asked,problem='',status=200):Promise<Response>{
-  const copy=wordsOf(c),{lines,mark}=await agreement(c,deal),signIn=signInPath(c.var.identityProvider);
+  const copy=wordsOf(c),{lines,box,mark}=await agreement(c,deal),signIn=signInPath(c.var.identityProvider);
   return show(c,copy.join[deal.plan],html`${problem?html`<p role="alert"><strong>${problem}</strong></p>`:''}
 <ul>${lines.map(line=>html`<li>${line}</li>`)}</ul>
 <h2>${copy.before}</h2>
 <p>${copy.beforeText}${signIn?html` <a href="${signIn}">${copy.beforeLink}</a>`:''}</p>
 <form method="post" action="/plan/pay${query(c)}">
 <input type="hidden" name="trip" value="${trip.id}"><input type="hidden" name="plan" value="${plan.plan}"><input type="hidden" name="seen" value="${mark}">
-<label class="trip-check"><input type="checkbox" name="new" value="yes" required><span>${copy.none}</span></label>
+${box?html`<fieldset><legend>${copy.renewTitle}</legend><label class="trip-check"><input type="checkbox" name="renew" value="yes"><span>${box}</span></label></fieldset>
+`:''}<label class="trip-check"><input type="checkbox" name="new" value="yes" required><span>${copy.none}</span></label>
 <label class="trip-check"><input type="checkbox" name="agree" value="yes" required><span>${copy.agree}</span></label>
 <p><button type="submit">${copy.pay}</button></p></form>
 <p><a href="/offer${query(c,{trip:trip.id})}">${copy.back}</a></p>`,status);
@@ -114,11 +122,11 @@ async function freeNow(c:C,{trip}:Asked,now:number):Promise<Response|null>{
 planPages.post('/plan/pay',guarded(async c=>{
   if(!fromThisSite(c.req.raw,c.var.extraOrigins))return refused(c);
   const now=Date.now(),form=await posted(c),found=await asked(c,form.trip,form.plan,now);if(found instanceof Response)return found;
-  const copy=wordsOf(c),{words,mark}=await agreement(c,found.deal);
+  const copy=wordsOf(c),{words,box,mark}=await agreement(c,found.deal,form.renew==='yes');
   if(form.seen!==mark)return consentPage(c,found,copy.changed,409);
   if(form.agree!=='yes'||form.new!=='yes')return consentPage(c,found,copy.tick,400);
   const {origin}=relyingParty(new URL(c.req.url),new Set([...origins,...c.var.extraOrigins]));
-  const got=await buy(c.env,origin,found.owner,found.plan,found.sale,{version:VERSION,words,language:languageOf(c)},now);
+  const got=await buy(c.env,origin,found.owner,found.plan,found.sale,{version:VERSION,words,language:languageOf(c),renew:form.renew==='yes'?box:null},now);
   if(got.state==='open'){
     // A form of ours may lead nowhere else (its policy), so the last step to Stripe is a link.
     const time=new Intl.DateTimeFormat(OFFER_COPY[languageOf(c)].locale,{timeStyle:'short',timeZone:PACIFIC}).format(got.until);
@@ -145,11 +153,19 @@ planPages.post('/plan/seat',guarded(async c=>{
 
 // ---- his plan ------------------------------------------------------------------------------
 const long=(ms:number)=>dayOf(ms);
-function receipts(c:C,{covered,orders,endsOn,notes}:Mine):Html{
+function renewal(c:C,{covered,orders,endsOn}:Mine):Html|string{
+  const {renewal:copy}=wordsOf(c),his=orders.find(o=>o.id===covered?.order);
+  if(!his||his.plan!=='annual'||endsOn!==null)return '';
+  if(!covered!.renews)return html`<p>${copy.off}</p>`;
+  const day=chargeDay(covered!.last);
+  return html`<p>${day<dayOf(Date.now())?copy.paying:copy.on(money(his.price,c),day)}</p><p><a class="button" href="/plan/cancel${query(c)}">${copy.cancel}</a></p>`;
+}
+function receipts(c:C,all:Mine):Html{
+  const {covered,orders,endsOn,notes}=all;
   const copy=wordsOf(c),his=orders.find(o=>o.id===covered?.order),bought=his?lastDayOf(his,his.paid_at!):'',days=his&&covered!.last===dayOf(his.covers_until!-1)?daysBetween(bought,covered!.last):0;
-  return html`<p>${covered?copy.covered(covered.last):copy.noPlan}${days>0?' '+copy.given(days):''}</p>${his&&endsOn===covered!.last?html`<p><strong>${copy.ends(endsOn,bought>endsOn)}</strong></p>`:''}
+  return html`<p>${covered?copy.covered(covered.last):copy.noPlan}${days>0?' '+copy.given(days):''}</p>${his&&endsOn===covered!.last?html`<p><strong>${copy.ends(endsOn,bought>endsOn)}</strong></p>`:''}${renewal(c,all)}
 ${orders.map(o=>html`<section class="gap"><h2>${copy.receipt}: ${copy.name[o.plan]}</h2>
-<p>${copy.paid(money(o.price,c),long(o.paid_at!))}. ${copy.never}</p>${o.refunded?html`<p>${copy.returned(money(o.refunded,c))}</p>`:''}${o.disputed?html`<p>${copy.disputed}</p>`:''}
+<p>${o.plan==='annual'?copy.paidYear(money(o.price,c),long(o.paid_at!))+'.':`${copy.paid(money(o.price,c),long(o.paid_at!))}. ${copy.never}`}</p>${o.refunded?html`<p>${copy.returned(money(o.refunded,c))}</p>`:''}${o.disputed?html`<p>${copy.disputed}</p>`:''}
 ${o.refundable?html`<p><a class="button" href="/plan/refund${query(c,{order:o.id})}">${copy.refundLink(money(o.price-(o.ended_why==='service ended'?o.refunded:0),c))}</a></p><p class="small">${copy.refundUntil(o.refund_until)}</p>`:!o.refunded&&!o.refused&&!o.disputed&&!o.refund_all_at?html`<p class="small">${copy.refundLate}</p>`:''}
 <p class="small">${copy.number}: ${o.id}</p></section>`)}
 ${notes.length?html`<h2>${copy.notes}</h2><ul>${notes.map(n=>html`<li>${n.words}</li>`)}</ul>`:''}`;
@@ -174,7 +190,9 @@ planPages.get('/plan/refund',guarded(async c=>{
   const copy=wordsOf(c),order=(await mine(c.env,owner,Date.now())).orders.find(o=>o.id===c.req.query('order'));
   if(!order?.refundable)return plain(c,copy.title,copy.refundLate,html`<p><a href="/plan${query(c)}">${copy.manage}</a></p>`,404);
   const price=money(order.price-order.refunded,c);
-  return show(c,copy.refundTitle,html`<p>${copy.refundText(price)}</p>
+  // A year that hasn't begun: only that one goes, and the cover lasts to the end of the year before.
+  const ahead=order.starts_at!==null&&order.starts_at>Date.now();
+  return show(c,copy.refundTitle,html`<p>${ahead?copy.refundAhead(price,dayOf(order.starts_at!-1)):copy.refundText(price)}</p>
 <form method="post" action="/plan/refund${query(c)}"><input type="hidden" name="order" value="${order.id}"><p><button type="submit">${copy.refundGo(price)}</button></p></form>
 <p><a href="/plan${query(c)}">${copy.keep}</a></p>`);
 }));
@@ -185,4 +203,61 @@ planPages.post('/plan/refund',guarded(async c=>{
   if(ORDER.test(id))await refundAll(c.env,owner,id,Date.now());
   // The same page after the first tap and after a second one: what is true now.
   return new Response(null,{status:303,headers:{Location:'/plan'+query(c),'Cache-Control':'private, no-store'}});
+}));
+
+// ---- the renewal of an annual plan -------------------------------------------------------------
+const manage=(c:C):Html=>html`<p><a href="/plan${query(c)}">${wordsOf(c).manage}</a></p>`;
+const button=(c:C,path:string):Html=>html`<form method="post" action="${path+query(c)}"><p><button type="submit">${wordsOf(c).renewal.go}</button></p></form>`;
+/** Once cancelled the page says until when he is covered. The rest follows from the rows, the message to him too. */
+async function cancelled(c:C,{id,account:owner}:{id:string;account:string}):Promise<Response>{
+  const now=Date.now(),{renewal:copy}=wordsOf(c);
+  await cancelRenewal(c.env,id,now);await settlePlans(c.env,now,owner);
+  return plain(c,copy.done,copy.doneText((await coverageOf(c.env,owner,now)).covered?.last??null));
+}
+function lostForm(c:C,problem=''):Promise<Response>{
+  const {renewal:copy,seat}=wordsOf(c),signIn=signInPath(c.var.identityProvider);
+  return show(c,copy.lost,html`${signIn?html`<p><a class="button" href="${signIn}">${OFFER_COPY[languageOf(c)].signInLink}</a></p>`:''}<p>${copy.lostText}</p>${problem?html`<p role="alert" id="cancel-problem"><strong>${problem}</strong></p>`:''}
+<form method="post" action="/plan/cancel/link${query(c)}"><p><label for="cancel-email">${seat.label}</label><br><input id="cancel-email" name="email" type="email" autocomplete="email" maxlength="254" required ${problem?html`aria-describedby="cancel-problem" aria-invalid="true"`:''}></p><p><button type="submit">${copy.send}</button></p></form>`,problem?400:200);
+}
+planPages.get('/plan/cancel',guarded(async c=>{
+  const who=await c.var.identify(),{renewal:copy}=wordsOf(c);if(!who)return lostForm(c);
+  return await renewingOf(c.env,who.id)?show(c,copy.cancelTitle,html`<p>${copy.cancelText}</p>${button(c,'/plan/cancel')}<p><a href="/plan${query(c)}">${wordsOf(c).keep}</a></p>`):plain(c,copy.nothing,copy.nothingText,manage(c));
+}));
+planPages.post('/plan/cancel',guarded(async c=>{
+  if(!fromThisSite(c.req.raw,c.var.extraOrigins))return refused(c);
+  const owner=await account(c);if(typeof owner!=='string')return owner;
+  const {renewal:copy}=wordsOf(c),order=await renewingOf(c.env,owner);
+  return order?cancelled(c,order):plain(c,copy.nothing,copy.nothingText,manage(c));
+}));
+planPages.post('/plan/cancel/link',guarded(async c=>{
+  if(!fromThisSite(c.req.raw,c.var.extraOrigins))return refused(c);
+  const {renewal:copy}=wordsOf(c),same=()=>plain(c,copy.sent,copy.sentText),now=Date.now();
+  if(!mailOn())return plain(c,copy.lost,copy.noMail,'',503);
+  let email:string;try{email=cleanEmail((await posted(c)).email);}catch{return lostForm(c,copy.wrong);}
+  // The limits of the sign-in letter: for one caller, and for one address, whose own is counted apart. Past them the answer is the same.
+  try{await budget(c.env,'plan-cancel:'+clientIP(c.req.raw),CALLER_LIMIT,LINK_SECONDS);await budget(c.env,'plan-cancel-to:'+email,ADDRESS_LIMIT,LINK_SECONDS);}catch(error){if(error instanceof RateLimited)return same();throw error;}
+  // Behind the answer, so that its time doesn't tell either.
+  const sending=mailCancelLink(c.env,email,languageOf(c),now).catch(()=>{console.error('Cancel letter could not be sent');}),context=waitUntil(c);
+  if(context)context.waitUntil(sending);else await sending;
+  return same();
+}));
+planPages.get('/plan/cancel/:token',guarded(async c=>{
+  const {renewal:copy}=wordsOf(c),token=c.req.param('token')!,link=await linkOf(c.env,token,Date.now());
+  if(!link)return plain(c,copy.dead,copy.deadText,html`<p><a href="/plan/cancel${query(c)}">${copy.lost}</a></p>`,404);
+  return link.renews?show(c,copy.cancelTitle,html`<p>${copy.cancelText}</p>${button(c,'/plan/cancel/'+token)}`):plain(c,copy.nothing,copy.nothingText);
+}));
+planPages.post('/plan/cancel/:token',guarded(async c=>{
+  if(!fromThisSite(c.req.raw,c.var.extraOrigins))return refused(c);
+  const {renewal:copy}=wordsOf(c),link=await linkOf(c.env,c.req.param('token')!,Date.now());
+  if(!link)return plain(c,copy.dead,copy.deadText,html`<p><a href="/plan/cancel${query(c)}">${copy.lost}</a></p>`,404);
+  return link.renews?cancelled(c,link):plain(c,copy.nothing,copy.nothingText);
+}));
+/** A plan is offered for a trip of his, and only once nothing covers him. */
+planPages.get('/plan/again',guarded(async c=>{
+  const owner=await account(c);if(typeof owner!=='string')return owner;
+  const now=Date.now(),{renewal:copy}=wordsOf(c),{covered}=await coverageOf(c.env,owner,now);
+  if(covered)return plain(c,copy.again,copy.againLater(covered.last),manage(c));
+  const {results}=await db(c.env).prepare('SELECT * FROM trips WHERE owner=? AND enabled=1 AND date>=? ORDER BY date,start_hour LIMIT 20').bind(owner,dayOf(now)).all<TripRow>();
+  for(const trip of results)if(await personAndOffer(c.env,trip,now))return new Response(null,{status:303,headers:{Location:'/offer'+query(c,{trip:trip.id}),'Cache-Control':'private, no-store'}});
+  return plain(c,copy.again,copy.againTrip,manage(c));
 }));

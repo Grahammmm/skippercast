@@ -170,7 +170,16 @@ export const planOrders=sqliteTable('plan_order',{
   coversDay:text('covers_day'),coversDays:integer('covers_days'),refundUntil:text('refund_until').notNull(),language:text('language').notNull(),createdAt:integer('created_at').notNull(),
   paidAt:integer('paid_at'),coversUntil:integer('covers_until'),refused:text('refused'),
   endedAt:integer('ended_at'),endedWhy:text('ended_why'),refundCents:integer('refund_cents'),refundAllAt:integer('refund_all_at'),
-},t=>[index('plan_order_account').on(t.account)]);
+  // 0036: the annual plan. covers_months: its length. renews: he ticked the box; renew_ended_*: nothing is charged any more, and why. Both stand on the first year's row.
+  // Each later year is a row of its own, written before Stripe is asked: first_order (whose card and place it goes on with), prior (the year before it), starts_at (epoch ms,
+  // where that one ends) and open_until (so long the year before goes on covering while nobody can tell whether the card was charged).
+  coversMonths:integer('covers_months'),renews:integer('renews').notNull().default(0),renewEndedAt:integer('renew_ended_at'),renewEndedWhy:text('renew_ended_why'),
+  firstOrder:text('first_order'),prior:text('prior'),startsAt:integer('starts_at'),openUntil:integer('open_until'),
+},t=>[index('plan_order_account').on(t.account),index('plan_order_first').on(t.firstOrder),uniqueIndex('plan_order_prior').on(t.prior)]);
+// 0036: the links that cancel a renewal without signing in. id: sha256 of the token, which only the letter has. expires_at: epoch ms.
+export const planLinks=sqliteTable('plan_link',{
+  id:text('id').primaryKey(),orderId:text('order_id').notNull(),expiresAt:integer('expires_at').notNull(),
+},t=>[index('plan_link_order').on(t.orderId)]);
 // 0034: what he agreed to before he paid, with its version, words and time. Kept four years after the account closes.
 export const planConsents=sqliteTable('plan_consent',{
   id:text('id').primaryKey(),orderId:text('order_id').notNull(),account:text('account').notNull(),version:text('version').notNull(),words:text('words').notNull(),
@@ -187,6 +196,8 @@ export const planLapses=sqliteTable('plan_lapse',{
 // 0034: a message about a plan, to its owner (account set) or to Graham (account null). Written before it is sent, sent until somebody took it.
 export const planMessages=sqliteTable('plan_message',{
   key:text('key').primaryKey(),account:text('account'),words:text('words').notNull(),at:integer('at').notNull(),tries:integer('tries').notNull().default(0),triedAt:integer('tried_at'),toldAt:integer('told_at'),
+  // 0036: its letter: null, not sent or refused; 'open', handed over and nobody knows, so it is never sent again; 'accepted'.
+  mail:text('mail'),
 },t=>[index('plan_message_account').on(t.account),index('plan_message_open').on(t.at).where(sql`told_at IS NULL`)]);
 
 // Small key/value state for the Worker's own background jobs (P3-04): e.g. the

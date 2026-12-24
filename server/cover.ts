@@ -79,7 +79,7 @@ async function planOf(env:Env,owner:string,now:number):Promise<{paid:TripMember|
   if(plugs.memberOf)return {paid:await asked(async()=>await plugs.memberOf!(env,owner,now)??null,'Who is a member could not be read'),ended:null,breaks:[]};
   if(!plansOn(env,now))return {paid:null,ended:null,breaks:[]};
   const {covered,ended,breaks}=await coverageOf(env,owner,now);
-  return {paid:covered?.order?{...await waysFor(env,owner,now),plan:'paying',since:covered.since,until:covered.last,stops:covered.stops}:null,ended,breaks:covered?.order?breaks:[]};
+  return {paid:covered?.order?{...await waysFor(env,owner,now),plan:'paying',since:covered.since,until:covered.renews?null:covered.last,stops:covered.stops}:null,ended,breaks:covered?.order?breaks:[]};
 }
 /**
  * From when on a trip's messages are owed to somebody who pays. That is the start of his cover, and a break before it excuses what was missed in it, but only if its end was
