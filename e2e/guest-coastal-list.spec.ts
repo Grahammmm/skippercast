@@ -8,7 +8,7 @@ import {GUEST_START, guestEdition, serveGuest, sideScroll} from './guest-edition
 const REGION = 'santa-cruz-monterey-bay', ZONES = ['CAZ509', 'CAZ529', 'CAZ530'], READ = GUEST_START - 3600;
 const FLOOD = {name: 'Coastal Flood Warning', from: READ, until: READ + 3 * 86400, expires: READ + 86400};
 const NOT_CHECKED = 'Coastal land alerts not checked. See weather.gov for flood and surf notices.', INCLUDED = 'Coastal land zones included.';
-type Row = {zone: string; checked: number; events: object[]} | null;
+type Row = {zone: string; checked: number | null; events: object[]} | null;
 const row = (zone: string, events: object[] = []): Row => ({zone, checked: READ, events});
 const all = (events: object[] = []): Row[] => ZONES.map((zone, i) => row(zone, i ? [] : events));
 /** Each keeps the first zone, which has the warning. */
@@ -34,6 +34,31 @@ async function alerts(page: Page): Promise<Locator> {
   await expect(sheet).toContainText('During this trip');
   return sheet;
 }
+
+test('Dive comfort stays at 1/10 with its reason when only the check of a named notice lapses', async ({page}, info) => {
+  const ADVISORY = {...FLOOD, name: 'Coastal Flood Advisory'}, unchecked = (list: Row[]) => list.map(z => z && {...z, checked: null});
+  const feed = {shore: all([ADVISORY])}, scope = await serve(page, feed), tile = page.locator('.score[data-do="comfort"]'), card = page.locator('[data-style="Spearfishing"]');
+  const visit = async (shore: Row[]) => { feed.shore = shore; await page.goto('about:blank'); await page.goto(scope + trip('Spearfishing')); await expect(card).toBeVisible(); };
+  await visit(all([ADVISORY]));
+  await expect(tile).toContainText('1/10');
+  await expect(card).not.toContainText('Recheck marine bulletins');
+  await shot(page, info, 'dive-checked');
+  await visit(unchecked(all([ADVISORY])));
+  await expect(page.locator('.decision')).toContainText('Coastal Flood Advisory');
+  await expect(card).toContainText('Recheck marine bulletins');
+  await shot(page, info, 'dive-lapsed');
+  await expect(tile).toContainText('1/10');
+  await tile.click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.locator('[data-why]').first()).toHaveText('A marine alert (Coastal Flood Advisory) sets this to 1/10. Marine alerts need a fresh check. Check the Coastal Flood Advisory and watch the entry with your buddy.');
+  await expect(sheet).toContainText('Dive comfort 1/10');
+  await page.screenshot({path: info.outputPath('dive-lapsed-reason.png')});
+  expect(await sideScroll(page)).toBe(false);
+  // Without a notice an unchecked dive keeps its own limit.
+  await visit(unchecked(all()));
+  await expect(tile).toContainText('3/10');
+  await expect(card).toContainText('Check marine bulletins');
+});
 
 for (const mode of ['Shore', 'Spearfishing']) test.describe(mode, () => {
   const card = (page: Page) => page.locator(`[data-style="${mode}"]`);
