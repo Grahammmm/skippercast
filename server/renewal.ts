@@ -41,6 +41,7 @@ const ASKED=3;
  */
 export const page={savesCard:false};
 /** The day on which the next year is charged, for a plan with this last day. */
+/** Three days before the last day, as the words of the box say (`renew` in plan-copy.ts). */
 export const chargeDay=(last:string):string=>nextDay(last,-CHARGE);
 /** Nine by the clock in California, also on the two days a year on which it changes. */
 const morning=(day:string):number=>['-08:00','-07:00'].map(zone=>Date.parse(`${day}T09:00:00${zone}`)).find(at=>localHour(at/1000,PACIFIC)===9)!;

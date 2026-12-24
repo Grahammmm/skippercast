@@ -43,7 +43,8 @@ const en={
     'It is a planning aid. We never say that a trip is safe. You decide, and you check NWS before you go.'],
   agree:'I have read this and agree to it.',
   /** The box, never ticked for him. With the consent it is stored as it stood, ticked or not. Stripe's page repeats it. */
-  renew:(price:string,day:string)=>`Renew my plan each year. The next charge is ${price} on ${EN(day)}, and it repeats each year until I cancel. You write to me 30 days before each charge. I can cancel any time on the page of my plan, or with a link you send me by email.`,renewTitle:'Renewal, if you want it',
+  // The rule, and the day it gives today: the year begins with the payment, which may come after midnight, and a message we missed makes it 30 days longer.
+  renew:(price:string,day:string)=>`Renew my plan each year, until I cancel. You charge ${price} three days before the last day I have paid for. If I pay today, the next charge is on ${EN(day)}. If my last day moves later, the charge moves with it. It never comes earlier. You write to me 30 days before each charge and name the day. I can cancel any time on the page of my plan, or with a link you send me by email.`,renewTitle:'Renewal, if you want it',
   before:'Did you have a SkipperCast account before January 1, 2027?',beforeText:"Then don't pay: it's free for you through 2027.",beforeLink:'Sign in with your passkey',none:'No, I had no account before 2027.',
   pay:'Go to payment',tick:'Tick both boxes to go on. Nothing was charged.',changed:'The offer has changed since you opened this page. Read it again. Nothing was charged.',back:'Back',
   held:'Your place is held',heldText:(time:string)=>`We hold it until ${time}. Nothing is charged until you pay on Stripe's page.`,stripe:"Pay on Stripe's page",
@@ -113,7 +114,7 @@ const es:PlanCopy={
     'No evalúa la niebla, los viajes mar adentro o dentro de la bahía de San Luis, ni los viajes en kayak, desde la orilla, de buceo o en barco chárter.',
     'Es una ayuda para planear. Nunca decimos que un viaje es seguro. Tú decides, y consultas el NWS antes de salir.'],
   agree:'Lo leí y estoy de acuerdo.',
-  renew:(price,day)=>`Renueven mi plan cada año. El próximo cobro es de ${price} el ${ES(day)}, y se repite cada año hasta que yo cancele. Me escriben 30 días antes de cada cobro. Puedo cancelar cuando quiera en la página de mi plan, o con un enlace que me envían por correo.`,renewTitle:'La renovación, si la quieres',
+  renew:(price,day)=>`Renueven mi plan cada año, hasta que yo cancele. Me cobran ${price} tres días antes del último día que pagué. Si pago hoy, el próximo cobro es el ${ES(day)}. Si mi último día pasa a ser más tarde, el cobro también. Nunca es antes. Me escriben 30 días antes de cada cobro y me dicen el día. Puedo cancelar cuando quiera en la página de mi plan, o con un enlace que me envían por correo.`,renewTitle:'La renovación, si la quieres',
   before:'¿Tenías una cuenta de SkipperCast antes del 1 de enero de 2027?',beforeText:'Entonces no pagues: es gratis para ti durante 2027.',beforeLink:'Inicia sesión con tu llave de acceso',none:'No, no tenía cuenta antes de 2027.',
   pay:'Ir al pago',tick:'Marca las dos casillas para continuar. No se cobró nada.',changed:'La oferta cambió desde que abriste esta página. Léela otra vez. No se cobró nada.',back:'Volver',
   held:'Tu lugar está reservado',heldText:time=>`Lo guardamos hasta las ${time}. No se cobra nada hasta que pagues en la página de Stripe.`,stripe:'Pagar en la página de Stripe',
