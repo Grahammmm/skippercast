@@ -16,7 +16,7 @@
 import {charge,look} from './billing/billing.ts';
 import type {Billing} from './billing/billing.ts';
 import {localHour} from './alert-policy.ts';
-import {coverageOf,dayEnd,dayOf,HALTED,lastDayOf,PACIFIC} from './coverage.ts';
+import {coverageOf,dayEnd,dayOf,HALTED,HALTED_BY,lastDayOf,TAKEN_BACK,PACIFIC} from './coverage.ts';
 import {db,hash} from './http.ts';
 import {LINK_TOKEN} from './email-sign-in.ts';
 import {MESSAGES} from './plan-copy.ts';
@@ -28,7 +28,7 @@ import {plugs} from './trip-plugs.ts';
 import {nextDay} from '../web/trip-form.ts';
 import type {Env} from './env.ts';
 
-const CHARGE=3,REMIND=30,OPEN=3,HOUR=3600000,DAY=86400000,/** Between the accepted reminder and the charge: time that has passed, not days of the calendar. */REMINDED=15*DAY,/** A reminder that was refused is tried again after this. */AGAIN=6*HOUR,/** An open charge is looked for again after this: once in a quarter hour, however many runs that has. */LOOK=HOUR/6;
+const CHARGE=3,REMIND=30,OPEN=3,HOUR=3600000,DAY=86400000,/** Between the accepted reminder and the charge: time that has passed, not days of the calendar. */REMINDED=15*DAY,/** A reminder that was refused is tried again after this. */AGAIN=6*HOUR,/** An open charge is looked for again after this: once in a quarter hour, however many runs that has. */LOOK=HOUR/6,/** Cloudflare ends a timer's run after this long, so whatever a run was about to do is done or will never be. */RUN_ENDS=HOUR/4;
 /**
  * So many charges at most wait for an answer at the same time; the others have their turn in a later run, the first to end first. The module's hourly look has no limit of its own, and
  * a Worker run has 50 database calls. Counted in server/billing/, that look takes 13 with everything around it in planTimer, and 9 more for each charge that it finds paid: 4 to settle it
@@ -57,14 +57,14 @@ const over=(env:Env,first:string,why:Why,now:number,and='1=1',...values:(string|
 /** SQL: the module's rows are being read back after a restore. Until that is done nothing is decided about a renewal. */
 const RESTORING='EXISTS (SELECT 1 FROM billing_stop)';
 /** SQL: how many charges are under way, without the year `but`: asked for by our row, or open at the module. One that it calls unknown isn't sent any more, and costs its look nothing. Bound: now. */
-const UNDER_WAY=(but='NULL')=>`(SELECT COUNT(*) FROM (SELECT i.id FROM billing_item i WHERE i.kind='charge' AND i.state IN ('asking','pending') UNION SELECT w.id FROM plan_order w WHERE w.prior IS NOT NULL AND w.paid_at IS NULL AND w.ended_at IS NULL AND w.open_until>?
+const UNDER_WAY=(but='NULL',now='?')=>`(SELECT COUNT(*) FROM (SELECT i.id FROM billing_item i WHERE i.kind='charge' AND i.state IN ('asking','pending') UNION SELECT w.id FROM plan_order w WHERE w.prior IS NOT NULL AND w.paid_at IS NULL AND w.ended_at IS NULL AND w.open_until>${now}
   AND NOT EXISTS (SELECT 1 FROM billing_item i WHERE i.id=w.id AND i.state IN ('unknown','paid'))) x WHERE x.id IS NOT ${but})`;
 
 interface Next extends Order {state:string|null;attempt:number|null;tried_at:number|null;halted:number;old_until:number}
 interface Year extends Order {root:string}
 interface Said {key:string;told_at:number|null;tried_at:number|null;mail:string|null}
 type Work=(()=>Promise<unknown>)|null;
-/** What one run hands on: `left`, so many charges may still be opened; `looks`, it is the timer's, which looks for open ones. */
+/** What one run hands on: `left`, so many charges may still be opened, beside those that UNDER_WAY has counted; `looks`, it is the timer's, which looks for open ones. */
 interface Run {env:Env;billing:Billing|null;said:Map<string,Said>;slots:{left:number};looks:boolean;now:number}
 /** The reminder names the day of the charge: with a later last day it is another one. */
 const keyOf=(o:Year):string=>`${o.id}:reminder:${chargeDay(dayOf(o.covers_until!-1))}`,declinedKey=(n:Next):string=>`${n.id}:declined:again`;
@@ -129,27 +129,29 @@ const yearAfter=async(prior:string):Promise<string>=>(await hash(prior+':next'))
  * The one place that has the module charge or send. Every stop is asked for again in the statement right before the call: this run may have been held up since it read the rows. From
  * there on it is the module's: a request that it has stored goes out even if he cancels in that moment, and that money goes back whole (acceptYear).
  */
-const stillOn=async({env,now}:Run,{id}:Pick<Order,'id'>,open:number|null,lookedBefore=now):Promise<boolean>=>plugs.noteStop!==null&&(await db(env).prepare(`UPDATE plan_order AS n SET open_until=COALESCE(?,n.open_until),looked_at=? WHERE n.id=? AND (n.looked_at IS NULL OR n.looked_at<=?) AND n.paid_at IS NULL AND n.ended_at IS NULL AND NOT ${RESTORING}
-  AND EXISTS (SELECT 1 FROM users u WHERE u.id=n.account) AND EXISTS (SELECT 1 FROM plan_order o JOIN plan_order r ON r.id=n.first_order WHERE o.id=n.prior AND o.paid_at IS NOT NULL AND o.refused IS NULL AND r.renews=1 AND NOT ${HALTED('r')}) AND ${UNDER_WAY('n.id')}<${ASKED}`)
-  .bind(open,now,id,lookedBefore,now).run()).meta.changes>0;
-/** The module's rows and key are made of ours, so whoever calls it again for the same try charges nothing twice. `open`: so long the year before covers on while nobody knows. */
-async function take(run:Run,n:Pick<Order,'id'|'first_order'|'price'|'language'>,attempt:number,open:number):Promise<void>{
+const stillOn=async({env,now}:Run,{id}:Pick<Order,'id'>,open:number|null,lookedBefore=now):Promise<boolean>=>plugs.noteStop!==null&&(await db(env).prepare(`UPDATE plan_order AS n SET open_until=COALESCE(?1,n.open_until),asked_at=IIF(?1 IS NULL,n.asked_at,?2),looked_at=?2 WHERE n.id=?3 AND (n.looked_at IS NULL OR n.looked_at<=?4) AND n.paid_at IS NULL AND n.ended_at IS NULL AND NOT ${RESTORING}
+  AND EXISTS (SELECT 1 FROM users u WHERE u.id=n.account) AND EXISTS (SELECT 1 FROM plan_order o JOIN plan_order r ON r.id=n.first_order WHERE o.id=n.prior AND o.paid_at IS NOT NULL AND o.refused IS NULL AND r.renews=1 AND NOT ${HALTED('r')}) AND ${UNDER_WAY('n.id','?2')}<${ASKED}`)
+  .bind(open,now,id,lookedBefore).run()).meta.changes>0;
+/**
+ * The module's rows and key are made of ours, so whoever calls it again for the same try charges nothing twice. `open`: so long the year before covers on while nobody knows. `counted`: it has its place already,
+ * from a run that stopped before it came to the module. */
+async function take(run:Run,n:Pick<Order,'id'|'first_order'|'price'|'language'>,attempt:number,open:number,counted=false):Promise<void>{
   const {env,billing,slots,now}=run;
-  if(slots.left<=0||!billing||!await stillOn(run,n,open))return;
+  if(slots.left<=0&&!counted||!billing||!await stillOn(run,n,open))return;
   const got=await charge(billing,{row:n.id,order:n.first_order!,attempt,amount:n.price,currency:CURRENCY,description:MESSAGES[n.language].product.annual},now);
   if(got===null)return endYear(env,n,'no card',now);
   if(got.state==='failed'||got.state==='unsent')await db(env).prepare('UPDATE plan_order SET open_until=MIN(open_until,?) WHERE id=? AND paid_at IS NULL').bind(now,n.id).run();
-  else if(got.state!=='paid')slots.left--;
+  else if(got.state!=='paid'&&!counted)slots.left--;
 }
 /** Nothing was taken for this year, and nothing will be. The payment that comes all the same finds the row ended. */
 async function endYear(env:Env,n:Pick<Order,'id'|'first_order'>,why:Why,now:number):Promise<void>{
-  await db(env).batch([db(env).prepare('UPDATE plan_order SET ended_at=?,ended_why=?,open_until=MIN(open_until,?) WHERE id=? AND paid_at IS NULL AND ended_at IS NULL').bind(now,why,now,n.id),
+  await db(env).batch([db(env).prepare('UPDATE plan_order SET ended_at=?,ended_why=?,open_until=MIN(open_until,?) WHERE id=? AND paid_at IS NULL AND ended_at IS NULL AND NOT EXISTS (SELECT 1 FROM billing_item i WHERE i.id=plan_order.id AND i.state=\'paid\')').bind(now,why,now,n.id),
     over(env,n.first_order!,why,now,'EXISTS (SELECT 1 FROM plan_order y WHERE y.id=? AND y.paid_at IS NULL AND y.ended_at IS NOT NULL)',n.id)]);
 }
 /**
  * After a restore: the module has a paid charge, read back from Stripe, under the id of the year behind one of ours, and that year is gone, its reminder too. The money was taken, so
  * nobody asks for the reminder any more. The year is made again as it was, from the time of the payment, and covers; or it is refused, and goes back whole, if the renewal was over by
- * then. What ended it later doesn't touch a year that he had paid. One that was refunded since comes back with its refund.
+ * then. What ended it later doesn't touch a year that he had paid. Only of a chargeback nobody knows any more when it came, so any one sends the year back whole. One that was refunded since comes back with its refund.
  */
 export async function findYears(env:Env,account:string|null,now:number,room:Room):Promise<void>{
   const d=db(env);
@@ -164,7 +166,7 @@ export async function findYears(env:Env,account:string|null,now:number,room:Room
       const until=o.covers_until!;
       found=(await d.prepare(`INSERT INTO plan_order(id,account,plan,price,covers_months,refund_until,language,created_at,first_order,prior,open_until,paid_at,starts_at,covers_until,refused)
         SELECT i.id,o.account,o.plan,o.price,o.covers_months,?,o.language,i.tried_at,r.id,o.id,i.tried_at,i.tried_at,o.covers_until,?,CASE WHEN NOT EXISTS (SELECT 1 FROM users u WHERE u.id=o.account) THEN 'account closed' WHEN EXISTS (SELECT 1 FROM plan_stop s WHERE s.at<=i.tried_at) THEN 'stopped'
-          WHEN o.refused IS NOT NULL OR r.renews=0 OR r.renew_ended_at<=i.tried_at OR i.tried_at>=? OR EXISTS (SELECT 1 FROM plan_order y WHERE (y.id=r.id OR y.first_order=r.id) AND y.ended_at<=i.tried_at) THEN 'renewal over' END
+          WHEN o.refused IS NOT NULL OR r.renews=0 OR i.tried_at>=? OR ${HALTED_BY('r','i.tried_at')} OR ${TAKEN_BACK('r')} THEN 'renewal over' END
         FROM billing_item i JOIN plan_order r ON r.id=i.order_id JOIN plan_order o ON o.id=? WHERE i.id=? AND i.state='paid' AND o.covers_until=? AND NOT ${RESTORING} ON CONFLICT DO NOTHING`)
         .bind(nextDay(dayOf(o.charged),30),dayEnd(lastDayOf({...o,starts_at:until},o.charged)),dayEnd(nextDay(dayOf(until-1),OPEN)),o.id,o.charge,until).run()).meta.changes>0||found;
     }
@@ -180,6 +182,8 @@ function goOn(run:Run,n:Next):Work{
     // Each is looked for by itself. The module's look for all of them stops at the first one that Stripe doesn't answer for, and the others would wait behind it.
     return run.looks&&billing&&!n.halted&&(n.looked_at??0)<=now-LOOK?async()=>{if(await stillOn(run,n,null,now-LOOK))await look(billing,n.id,now);}:null;
   }
+  // A run has just gone to have it charged, and may be held up on the way there: nobody knows yet.
+  if(n.asked_at!==null&&now-n.asked_at<RUN_ENDS&&(n.state===null||n.tried_at!<n.asked_at))return null;
   // Known by now: nothing was taken. So the old year ends on its own day.
   const known=n.state!==null&&n.open_until!>now&&d.prepare('UPDATE plan_order SET open_until=? WHERE id=? AND paid_at IS NULL AND EXISTS (SELECT 1 FROM billing_item i WHERE i.id=plan_order.id AND i.state=? AND i.attempt=?)').bind(now,n.id,n.state,n.attempt);
   const tell=n.state==='failed'&&n.attempt===1&&!n.halted&&!said.has(declinedKey(n))&&message(env,declinedKey(n),n.account,MESSAGES[n.language].renewal.declined(dollars(n.price),nextDay(dayOf(n.tried_at!)),last),now);
@@ -190,21 +194,22 @@ function goOn(run:Run,n:Next):Work{
     if(first.length)await d.batch(first);
     if(finished)return end(n.halted?'cancelled':n.state==='failed'?'declined':'not charged');
     if(waits==='price')return end('price');
-    await take(run,n,n.state==='failed'?2:n.attempt??1,dayEnd(nextDay(last,OPEN)));
+    await take(run,n,n.state==='failed'?2:n.attempt??1,dayEnd(nextDay(last,OPEN)),n.open_until!>now);
   };
 }
 /**
- * The charge went through. It covers from the end of the year before, or it is refused, by the one statement that takes it, and goes back whole (payBack in plans.ts): he cancelled
- * meanwhile, the account is gone, the service ends, or the days in which it could still have been taken are over. A restore can bring our row back from before its last try: the module then
+ * The charge went through. It covers from the end of the year before, or it is refused, by the one statement that takes it, and goes back whole (payBack in plans.ts): when we heard of the
+ * payment he had cancelled, we had ended the service, or the days in which it could still have been taken were over; or the account is gone. What came later doesn't touch a year that he had
+ * paid. A restore can bring our row back from before its last try: the module then
  * knows of a try that this row never asked for. Such a year is made again like one that is gone.
  */
 export async function acceptYear(env:Env,n:Order,now:number):Promise<void>{
   const row=await db(env).prepare("SELECT p.covers_until,(SELECT MIN(at) FROM billing_news WHERE row_id=?1 AND what='paid') AS at,EXISTS (SELECT 1 FROM billing_item i WHERE i.id=?1 AND i.tried_at>COALESCE(?3,0)) AS older FROM plan_order p WHERE p.id=?2").bind(n.id,n.prior,n.looked_at).first<{covers_until:number;at:number|null;older:number}>();
   if(row?.at==null)return;
   if(row.older){await db(env).prepare('DELETE FROM plan_order WHERE id=? AND paid_at IS NULL AND looked_at IS ?').bind(n.id,n.looked_at).run();return findYears(env,n.account,now,()=>true);}
-  await db(env).prepare(`UPDATE plan_order AS o SET paid_at=?1,starts_at=?2,covers_until=?3,refund_until=?4,open_until=MIN(o.open_until,?1),refused=CASE WHEN NOT EXISTS (SELECT 1 FROM users u WHERE u.id=o.account) THEN 'account closed' WHEN EXISTS (SELECT 1 FROM plan_stop) THEN 'stopped'
-      WHEN ?5>=MAX(?2,o.open_until) OR EXISTS (SELECT 1 FROM plan_order r WHERE r.id=o.first_order AND ${HALTED('r')}) THEN 'renewal over' END WHERE id=?6 AND paid_at IS NULL`)
-    .bind(row.at,row.covers_until,dayEnd(lastDayOf({...n,starts_at:row.covers_until},row.at)),nextDay(dayOf(row.at),30),now,n.id).run();
+  await db(env).prepare(`UPDATE plan_order AS o SET paid_at=?1,starts_at=?2,covers_until=?3,refund_until=?4,open_until=MIN(o.open_until,?1),refused=CASE WHEN NOT EXISTS (SELECT 1 FROM users u WHERE u.id=o.account) THEN 'account closed' WHEN EXISTS (SELECT 1 FROM plan_stop s WHERE s.at<=?1) THEN 'stopped'
+      WHEN o.ended_at IS NOT NULL OR ?1>=MAX(?2,o.open_until) OR EXISTS (SELECT 1 FROM plan_order r WHERE r.id=o.first_order AND ${HALTED_BY('r','?1')}) THEN 'renewal over' END WHERE id=?5 AND paid_at IS NULL`)
+    .bind(row.at,row.covers_until,dayEnd(lastDayOf({...n,starts_at:row.covers_until},row.at)),nextDay(dayOf(row.at),30),n.id).run();
 }
 
 // ---- what he and Graham read --------------------------------------------------------------
@@ -226,12 +231,12 @@ const GRAHAM:Partial<Record<Why,(price:string)=>string>>={
   'no card':price=>`A yearly plan does not renew: Stripe's module has no saved card for it. Nothing is charged (${price}).`,
   'not charged':price=>`A yearly plan ended without a charge of ${price}: it could not be asked for in time. Look at why.`,
 };
-/** SQL: a payment for a later year of the order `o` is with the module, and may still go through. */
-const PAYING=(o:string)=>`EXISTS (SELECT 1 FROM plan_order n JOIN billing_item i ON i.id=n.id WHERE n.first_order=${o}.id AND n.paid_at IS NULL AND i.state IN ('asking','unknown','pending','paid'))`;
-export const isPaying=async(env:Env,order:string):Promise<boolean>=>(await db(env).prepare(`SELECT ${PAYING('o')} AS x FROM plan_order o WHERE o.id=?`).bind(order).first<{x:number}>())?.x===1;
+/** SQL: a payment for a later year of the order `o` is with the module or on its way there, and may still go through. One that went through already is his: acceptYear is about to write it down. */
+const PAYING=(o:string,now:number)=>`EXISTS (SELECT 1 FROM plan_order n LEFT JOIN billing_item i ON i.id=n.id WHERE n.first_order=${o}.id AND n.paid_at IS NULL AND (i.state IN ('asking','unknown','pending') OR n.ended_at IS NULL AND n.asked_at>${now-RUN_ENDS} AND (i.id IS NULL OR i.state<>'paid' AND i.tried_at<n.asked_at)))`;
+export const isPaying=async(env:Env,order:string,now:number):Promise<boolean>=>(await db(env).prepare(`SELECT ${PAYING('o',now)} AS x FROM plan_order o WHERE o.id=?`).bind(order).first<{x:number}>())?.x===1;
 /** One message when it is over, and one to Graham where he has to know. A refund, the end of the service and a closed account have messages of their own. */
 async function say(env:Env,account:string|null,now:number):Promise<void>{
-  const {results}=await db(env).prepare(`SELECT o.*,${PAYING('o')} AS paying FROM plan_order o
+  const {results}=await db(env).prepare(`SELECT o.*,${PAYING('o',now)} AS paying FROM plan_order o
     WHERE (?1 IS NULL OR o.account=?1) AND o.renew_ended_at IS NOT NULL AND o.renew_ended_why NOT IN ('refund','service ended','account closed') AND o.account NOT LIKE 'closed-%' AND NOT EXISTS (SELECT 1 FROM plan_message m WHERE m.key IN (o.id||':renewal',o.id||':renewal:again')) LIMIT 25`).bind(account).all<Order&{paying:number}>();
   for(const o of results){
     const why=o.renew_ended_why as Exclude<Why,'refund'|'service ended'|'account closed'>,{covered}=await coverageOf(env,o.account,now),words=GRAHAM[why]?.(dollars(o.price));

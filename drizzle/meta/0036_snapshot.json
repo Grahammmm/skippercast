@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "d8ec0cd8-5114-43eb-b138-dbbd17ac9d05",
+  "id": "b42e5703-850b-4f30-aab2-f1c91da13992",
   "prevId": "d22ee60c-7810-4783-ab9a-94af209a5656",
   "tables": {
     "account_email": {
@@ -5787,6 +5787,13 @@
         },
         "looked_at": {
           "name": "looked_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "asked_at": {
+          "name": "asked_at",
           "type": "integer",
           "primaryKey": false,
           "notNull": false,

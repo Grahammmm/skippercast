@@ -16,6 +16,7 @@ ALTER TABLE `plan_order` ADD `prior` text;--> statement-breakpoint
 ALTER TABLE `plan_order` ADD `starts_at` integer;--> statement-breakpoint
 ALTER TABLE `plan_order` ADD `open_until` integer;--> statement-breakpoint
 ALTER TABLE `plan_order` ADD `looked_at` integer;--> statement-breakpoint
+ALTER TABLE `plan_order` ADD `asked_at` integer;--> statement-breakpoint
 CREATE INDEX `plan_order_first` ON `plan_order` (`first_order`);--> statement-breakpoint
 CREATE UNIQUE INDEX `plan_order_prior` ON `plan_order` (`prior`);--> statement-breakpoint
 ALTER TABLE `plan_stop` ADD `noted_at` integer;

@@ -211,7 +211,7 @@ const button=(c:C,path:string):Html=>html`<form method="post" action="${path+que
 async function cancelled(c:C,{id,account:owner}:{id:string;account:string}):Promise<Response>{
   const now=Date.now(),{renewal:copy}=wordsOf(c);
   await cancelRenewal(c.env,id,now);await settlePlans(c.env,now,owner);
-  return plain(c,copy.done,copy.doneText((await coverageOf(c.env,owner,now)).covered?.last??null,await isPaying(c.env,id)));
+  return plain(c,copy.done,copy.doneText((await coverageOf(c.env,owner,now)).covered?.last??null,await isPaying(c.env,id,now)));
 }
 function lostForm(c:C,problem=''):Promise<Response>{
   const {renewal:copy,seat}=wordsOf(c),signIn=signInPath(c.var.identityProvider);
@@ -221,7 +221,7 @@ function lostForm(c:C,problem=''):Promise<Response>{
 planPages.get('/plan/cancel',guarded(async c=>{
   const who=await c.var.identify(),{renewal:copy}=wordsOf(c);if(!who)return lostForm(c);
   const order=await renewingOf(c.env,who.id);
-  return order?show(c,copy.cancelTitle,html`<p>${copy.cancelText(await isPaying(c.env,order.id))}</p>${button(c,'/plan/cancel')}<p><a href="/plan${query(c)}">${wordsOf(c).keep}</a></p>`):plain(c,copy.nothing,copy.nothingText,manage(c));
+  return order?show(c,copy.cancelTitle,html`<p>${copy.cancelText(await isPaying(c.env,order.id,Date.now()))}</p>${button(c,'/plan/cancel')}<p><a href="/plan${query(c)}">${wordsOf(c).keep}</a></p>`):plain(c,copy.nothing,copy.nothingText,manage(c));
 }));
 planPages.post('/plan/cancel',guarded(async c=>{
   if(!fromThisSite(c.req.raw,c.var.extraOrigins))return refused(c);
@@ -244,7 +244,7 @@ planPages.post('/plan/cancel/link',guarded(async c=>{
 planPages.get('/plan/cancel/:token',guarded(async c=>{
   const {renewal:copy}=wordsOf(c),token=c.req.param('token')!,link=await linkOf(c.env,token,Date.now());
   if(!link)return plain(c,copy.dead,copy.deadText,html`<p><a href="/plan/cancel${query(c)}">${copy.lost}</a></p>`,404);
-  return link.renews?show(c,copy.cancelTitle,html`<p>${copy.cancelText(await isPaying(c.env,link.id))}</p>${button(c,'/plan/cancel/'+token)}`):plain(c,copy.nothing,copy.nothingText);
+  return link.renews?show(c,copy.cancelTitle,html`<p>${copy.cancelText(await isPaying(c.env,link.id,Date.now()))}</p>${button(c,'/plan/cancel/'+token)}`):plain(c,copy.nothing,copy.nothingText);
 }));
 planPages.post('/plan/cancel/:token',guarded(async c=>{
   if(!fromThisSite(c.req.raw,c.var.extraOrigins))return refused(c);

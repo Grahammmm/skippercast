@@ -73,6 +73,12 @@ export const FINAL=(o:string)=>`(${o}.refused IS NOT NULL OR ${o}.ended_at<=? OR
 export const HALTED=(r:string)=>`(${r}.renew_ended_at IS NOT NULL OR EXISTS (SELECT 1 FROM plan_stop) OR EXISTS (SELECT 1 FROM plan_order y WHERE (y.id=${r}.id OR y.first_order=${r}.id)
   AND (y.ended_at IS NOT NULL OR EXISTS (SELECT 1 FROM billing_dispute d JOIN billing_item i ON i.id=d.item_id WHERE ${PAYS('i','y')} AND d.status NOT LIKE 'warning%'))))`;
 
+/** SQL: a bank took money of the plan that began with the order `r` back at some time, won or not. `by`: what we had heard until then; the module keeps no other time of a chargeback. */
+export const TAKEN_BACK=(r:string,by=NEVER)=>`EXISTS (SELECT 1 FROM plan_order y JOIN billing_item i ON ${PAYS('i','y')} JOIN billing_dispute d ON d.item_id=i.id WHERE (y.id=${r}.id OR y.first_order=${r}.id) AND d.status NOT LIKE 'warning%'
+  AND COALESCE((SELECT n.at FROM billing_news n WHERE n.key=d.id||':disputed'),0)<=${by})`;
+/** SQL: HALTED as it was at the time `by`. A year that was paid before the renewal was over stays his. */
+export const HALTED_BY=(r:string,by:string)=>`(${r}.renew_ended_at<=${by} OR EXISTS (SELECT 1 FROM plan_stop s WHERE s.at<=${by}) OR EXISTS (SELECT 1 FROM plan_order y WHERE (y.id=${r}.id OR y.first_order=${r}.id) AND y.ended_at<=${by}) OR ${TAKEN_BACK(r,by)})`;
+
 // ---- the answer -----------------------------------------------------------------------
 export type EndedWhy='refund'|'refund by hand'|'account closed'|'service ended'|'chargeback'|'end of the plan'|'end of the free year';
 export interface Covered {/** The payment: our order. Null: the free year. */ order:string|null; plan:string; /** Epoch ms, of this payment. */ from:number; until:number; /** Covered without a break since. */ since:number; /** The last day, Pacific. */ last:string; /** We have said that the service ends. */ stops:boolean; /** He is charged for another year before it ends. */ renews:boolean}

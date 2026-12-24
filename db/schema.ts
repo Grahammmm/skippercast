@@ -179,6 +179,8 @@ export const planOrders=sqliteTable('plan_order',{
   firstOrder:text('first_order'),prior:text('prior'),startsAt:integer('starts_at'),openUntil:integer('open_until'),
   // looked_at: when the billing module was last asked about this later year.
   lookedAt:integer('looked_at'),
+  // asked_at: when a run last went to have it charged. Until the module knows of that try, nobody says that nothing more is charged.
+  askedAt:integer('asked_at'),
 },t=>[index('plan_order_account').on(t.account),index('plan_order_first').on(t.firstOrder),uniqueIndex('plan_order_prior').on(t.prior)]);
 // 0036: the links that cancel a renewal without signing in. id: sha256 of the token, which only the letter has. expires_at: epoch ms.
 export const planLinks=sqliteTable('plan_link',{
