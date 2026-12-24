@@ -1,18 +1,28 @@
-// A calendar of the registry's reviewed dates, not a current-source verification.
+// A calendar of the registry's reviewed dates. It shows none once the daily check has read a cited page whose text is no longer the reviewed one.
 import {t, type Language} from './i18n.ts';
 import {CDFW_OCEAN, officialURL, ruleProfile, speciesPage, validRegulations, type RulesRegion} from './regs.ts';
 export type MonthState = 'open' | 'limits' | 'closed' | 'scheduled' | 'not-reviewed' | 'part' | 'area';
 // Geography is unknown until a location is chosen, so it outranks a closed reef member.
 const ORDER: MonthState[] = ['not-reviewed', 'area', 'closed', 'scheduled', 'limits', 'open'];
+/**
+ * The last text the daily check read of this official page isn't the reviewed one. A page it could not read today still counts by the text it read before,
+ * and one it has never read proves nothing: the strip's footer names the review, and the rules card beside it says how old the check is.
+ */
+function changed(data: any, id: string): boolean {
+  const check = data.checks[id], source = data.sources[id];
+  return check?.status === 'changed' || /^[a-f0-9]{64}$/.test(check?.content_sha256 ?? '') && check.url === source.url
+    && check.normalization === source.normalization && check.content_sha256 !== source.approved_content_sha256;
+}
 export function seasonYear(data: any, species: string, region: RulesRegion, year: number, lang: Language = 'en'): {
-  months: {month: number; state: MonthState; label: string}[]; revision: string; link: {href: string; label: string};
+  months: {month: number; state: MonthState; label: string}[]; revision: string; link: {href: string; label: string}; /** An official page changed after the review: no month shows a season. */ moved: boolean;
 } | null {
   if (!Number.isInteger(year) || year < 1000 || year > 9999 || !validRegulations(data, region)) return null;
   const ids = species === 'reef' ? ['lingcod', 'rockfish'] : [species];
   const profiles = ids.map(id => ruleProfile(data, id, region));
   if (profiles.some(p => !p)) return null;
+  const moved = profiles.some(p => p.source_ids.some((id: string) => changed(data, id)));
   const stateOn = (day: string): MonthState => {
-    if (data.rules_review_status !== 'reviewed' || day < data.valid_from || day > data.valid_through) return 'not-reviewed';
+    if (moved || data.rules_review_status !== 'reviewed' || day < data.valid_from || day > data.valid_through) return 'not-reviewed';
     const states = profiles.map((p): MonthState => {
       const w = p.windows.find((w: any) => day >= w.start && day <= w.end);
       if (!w) return 'closed';
@@ -53,5 +63,5 @@ export function seasonYear(data: any, species: string, region: RulesRegion, year
     const area = profiles[0].source_ids.map((id: string) => officialURL(data.sources?.[id]?.url, region)).find(isArea);
     if (area) link = {href: area, label: link.label};
   }
-  return {months, revision: data.reviewed_at, link};
+  return {months, revision: data.reviewed_at, link, moved};
 }

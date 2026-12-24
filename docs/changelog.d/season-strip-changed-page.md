@@ -1,0 +1,1 @@
+- When an official page changes after we reviewed its rules, the season calendar on the Conditions view shows no open or closed months and links the official page, until the change is reviewed.

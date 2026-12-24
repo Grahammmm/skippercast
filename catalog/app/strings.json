@@ -1054,6 +1054,7 @@
     "season.aria": {"en": "{name} season {year}", "es": "Temporada de {name} {year}"},
     "season.heading": {"en": "{name} season · {year}", "es": "Temporada de {name} · {year}"},
     "season.footer": {"en": "From the reviewed rules (revision {revision}). Not legal advice; check the official page. ", "es": "De las reglas revisadas (revisión {revision}). No es asesoría legal; consulta la página oficial. "},
+    "season.moved": {"en": "An official page changed after we reviewed these rules, so we show no season here. Check the official page. ", "es": "Una página oficial cambió después de nuestra revisión de estas reglas, así que aquí no mostramos ninguna temporada. Consulta la página oficial. "},
     "season.month.1": {"en": "Jan", "es": "ene"},
     "season.month.2": {"en": "Feb", "es": "feb"},
     "season.month.3": {"en": "Mar", "es": "mar"},

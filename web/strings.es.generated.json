@@ -1039,6 +1039,7 @@
 "season.aria":"Temporada de {name} {year}",
 "season.heading":"Temporada de {name} · {year}",
 "season.footer":"De las reglas revisadas (revisión {revision}). No es asesoría legal; consulta la página oficial. ",
+"season.moved":"Una página oficial cambió después de nuestra revisión de estas reglas, así que aquí no mostramos ninguna temporada. Consulta la página oficial. ",
 "season.month.1":"ene",
 "season.month.2":"feb",
 "season.month.3":"mar",
