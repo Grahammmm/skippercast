@@ -130,7 +130,7 @@ test('4. Every opt-out: no request, no mark, no row; what was kept goes. The pag
   }
   assert.deepEqual(s.asks, []);
   // A browser that only says it in its requests.
-  for (const headers of [{DNT: '1'}, {'Sec-GPC': '1'}]) {
+  for (const headers of [{DNT: '1'}, {DNT: 'yes'}, {'Sec-GPC': '1'}]) {
     const b = s.browser({headers}); await b.visit('https://skippercast.com/?s=f1'); assert.equal(b.store.size, 0);
     assert.equal((await s.call(null, 'POST', '/api/visit', {code: 'f1', page: 'home', phone: 'other'}, headers)).status, 409);
   }
@@ -231,7 +231,7 @@ test('The code goes with the order: from the list only, "other" for a wrong or m
   const page = (await (async () => { s.person('sam'); return s.join('sam', await s.trip('sam', THU)); })()).text;
   assert.match(page, /<input type="hidden" name="code" value=""><script src="\/plan\/code\.js" defer><\/script>/);
   // A buyer who opts out: no field, no script, and no code on his order, whatever his form says.
-  for (const [who, headers] of [['dnt', {DNT: '1'}], ['gpc', {'Sec-GPC': '1'}]]) {
+  for (const [who, headers] of [['dnt', {DNT: '1'}], ['old', {DNT: 'yes'}], ['gpc', {'Sec-GPC': '1'}]]) {
     s.person(who); const trip = await s.trip(who, THU), shown = await s.call(who, 'GET', `/plan/join?plan=founding&trip=${trip}&lang=en`, undefined, headers); assert.equal(shown.status, 200); assert.doesNotMatch(shown.text, /<script|name="code"/);
     const seen = /name="seen" value="([0-9a-f]+)"/.exec(shown.text)[1], r = await s.call(who, 'POST', '/plan/pay?lang=en', new URLSearchParams({trip, plan: 'founding', seen, agree: 'yes', new: 'yes', code: 'f1'}), headers); assert.match(r.text, /checkout\.stripe\.test/); assert.equal(s.order(who).source, null);
   }

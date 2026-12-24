@@ -14,8 +14,8 @@ import type {Env} from './env.ts';
 
 /** The setting. */
 export const countOn=(env:Env):boolean=>env.VISIT_COUNT?.trim()==='true';
-/** The browser asks not to be counted; it says so with every request too. */
-export const optedOutBy=(request:Request):boolean=>request.headers.get('DNT')==='1'||request.headers.get('Sec-GPC')==='1';
+/** The browser asks not to be counted; it says so with every request too. The same values as web/opted-out.ts. */
+export const optedOutBy=(request:Request):boolean=>['1','yes'].includes(request.headers.get('DNT')??'')||request.headers.get('Sec-GPC')==='1';
 /** Whether a visit counts now. The database is asked last. */
 export const counting=async(env:Env,request:Request,now:number):Promise<boolean>=>countOn(env)&&!optedOutBy(request)&&await onSale(env,now)!==null;
 
