@@ -9,6 +9,8 @@ from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+PAGES,PAGES_PER_TOKEN=5000,25
+
 
 def main():
     deployment=json.loads(Path('deployments/production.json').read_text())
@@ -18,10 +20,13 @@ def main():
     client='SkipperCast-trip-monitor/0.3 (+'+deployment['public_origin']+')'
     request_url=os.environ['ACTIONS_ID_TOKEN_REQUEST_URL']+'&'+urlencode({'audience':url})
     # Neither identity token is logged or stored on disk.
-    with urlopen(Request(request_url,headers={'Authorization':'Bearer '+os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN'],'User-Agent':client}),timeout=20) as response:
-        token=json.load(response)['value']
+    def identity():
+        with urlopen(Request(request_url,headers={'Authorization':'Bearer '+os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN'],'User-Agent':client}),timeout=20) as response:
+            return json.load(response)['value']
     cursor=None;totals={k:0 for k in ('checked','changes','delivered','held','in_app')}
-    for _ in range(100):
+    # With email on a page can hold a single trip (server/trip-budget.ts). A token is good for ten minutes and 30 requests in one of them (server/http.ts), so a new one is asked for in time.
+    for page in range(PAGES):
+        if page%PAGES_PER_TOKEN==0:token=identity()
         request=Request(url,data=json.dumps({'cursor':cursor} if cursor else {}).encode(),headers={'Authorization':'Bearer '+token,'Content-Type':'application/json','User-Agent':client},method='POST')
         with urlopen(request,timeout=55) as response:result=json.load(response)
         for key in totals:totals[key]+=result[key]

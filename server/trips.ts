@@ -566,7 +566,7 @@ export async function checkTrips(env:Env,cursor=''):Promise<CheckResult>{
     if(scheduled(env,now)&&!watches.has(trip.owner))watches.set(trip.owner,await memberWatch(env,trip.owner,trips.filter(t=>t.owner===trip.owner),now,feeds));
     const watch=watches.get(trip.owner);
     if(run&&!run.room(watch?.takes(trip)?0:(trip.phones??0)*2))break;
-    results.push(await (watch?.takes(trip)?watch.check(trip):checkTrip(env,trip,now,feeds,undefined,watch?.covered(trip))));
+    results.push(await (watch?.takes(trip)?watch.check(trip):checkTrip(env,trip,now,feeds,run?()=>run.spare(trip.phones??0):undefined,watch?.covered(trip))));
   }
   await prune(env,now);
   const done=trips.slice(0,results.length);
@@ -577,7 +577,7 @@ export async function checkTrips(env:Env,cursor=''):Promise<CheckResult>{
  * Where to start; `room`: does a trip of someone with that many phones still fit this run; `spare`: does one more message to them. `next`, set here, is
  * the last trip done when one did not fit.
  */
-export interface OwnerPage {after?:string;room?:(phones:number)=>boolean;spare?:(phones:number)=>boolean;/** Does one more "stopped watching" fit. */ notice?:()=>boolean;next?:string}
+export interface OwnerPage {after?:string;room?:(phones:number)=>boolean;spare?:(phones:number)=>boolean;/** With email on: does one more "stopped watching" fit; if not, it goes on behind `next`. */ notice?:()=>boolean;next?:string}
 /**
  * The due trips of one owner after `page.after` (the queue consumer's unit of work). A trip that fails does not keep the ones behind it from being
  * checked; its error is thrown at the end.
@@ -595,7 +595,7 @@ export async function checkOwnerTrips(env:Env,owner:string,now=Date.now(),feeds:
     last=trip.id;
     try{results.push(await (his?his.check(trip):checkTrip(env,trip,now,feeds,()=>page.spare?.(trip.phones)??true,watch?.covered(trip))));done.push(trip);}catch(error){errors.push(error);}
   }
-  if(watch&&page.next===undefined)try{await watch.stopped(()=>{const fits=page.notice?.()??true;if(!fits)page.next=last;return fits;});}catch(error){errors.push(error);}
+  if(watch&&page.next===undefined)try{await watch.stopped(()=>{if(!page.notice)return page.room?.(0)??true;const fits=page.notice();if(!fits)page.next=last;return fits;});}catch(error){errors.push(error);}
   if(errors.length)throw errors[0];
   return tally(done,results);
 }

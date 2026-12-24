@@ -460,6 +460,24 @@ class PagesTest(unittest.TestCase):
             check_saved_trips.main()
         self.assertEqual(sent, [{}, {'cursor': 'pat'}, {'cursor': 'stopped:0'}])
 
+    def test_many_short_pages_are_all_read_with_a_new_token_in_time(self):
+        # With email on a page can hold a single trip.
+        tokens, asked = [], []
+
+        def answer(request, timeout):
+            if request.data is None:
+                tokens.append(f'made-up-{len(tokens)}')
+                return io.BytesIO(json.dumps({'value': tokens[-1]}).encode())
+            asked.append((json.loads(request.data).get('cursor'), request.get_header('Authorization')))
+            page = {'checked': 1, 'changes': 0, 'delivered': 0, 'held': 0, 'in_app': 0, 'next_cursor': str(len(asked)) if len(asked) < 230 else None}
+            return io.BytesIO(json.dumps(page).encode())
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(check_saved_trips, 'urlopen', answer), mock.patch.dict(os.environ, {
+                'ACTIONS_ID_TOKEN_REQUEST_URL': 'https://example.test/?a=1', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN': 'made-up', 'GITHUB_STEP_SUMMARY': os.path.join(folder, 'summary')}):
+            check_saved_trips.main()
+        self.assertEqual([cursor for cursor, _ in asked], [None, *map(str, range(1, 230))])
+        self.assertEqual([token for _, token in asked], [f'Bearer made-up-{n // 25}' for n in range(230)])
+
 
 if __name__ == '__main__':
     unittest.main()

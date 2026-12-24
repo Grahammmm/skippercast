@@ -11,6 +11,7 @@ const {app} = await import('../server/app.ts');
 const {emailOf, plugs} = await import('../server/trip-plugs.ts');
 const {emailSender} = await import('../server/email.ts');
 const {idOf} = await import('../server/shared/email/postmark.ts');
+const {hash} = await import('../server/http.ts');
 const {checkOwnerTrips, checkTrips} = await import('../server/trips.ts');
 const {stopWatching} = await import('../server/trip-page.ts');
 const {TRIP_TERMS} = await import('../web/trip-page-terms.ts');
@@ -249,7 +250,7 @@ test('no run and no page asks more of the database than the free plan allows, an
   const stopped = (s, who, n) => { for (let i = 0; i < n; i++) s.sql.prepare("INSERT INTO alert_events(id,trip_id,owner,kind,message,created_at) VALUES(?,?,?,'stopped','We have stopped.',?)").run(`${who}-${i}`, `gone-${who}-${i}`, who, new Date(s.now).toISOString()); };
   const trips = (s, who, more) => { const [row] = s.rows('trips').filter(r => r.owner === who); for (let i = 0; i < more; i++) { const r = {...row, id: `${row.id}-${i}`, page_id: null}; s.sql.prepare(`INSERT INTO trips(${Object.keys(r)}) VALUES(${Object.keys(r).map(() => '?')})`).run(...Object.values(r)); } };
   /** The manual job, page by page, each with its database calls. */
-  const job = async s => { const calls = []; let cursor = ''; do { let used = 0; const DB = {prepare: q => { used++; return s.env.DB.prepare(q); }, batch: list => { used -= list.length - 1; return s.env.DB.batch(list); }}, page = await checkTrips({...s.env, TRIP_QUEUE: undefined, DB}, cursor); calls.push(used); cursor = page.next_cursor; assert.equal(page.held, 0); assert.ok(calls.length < 60); } while (cursor); return calls; };
+  const job = async (s, held = false) => { const calls = []; let cursor = ''; do { let used = 0; const DB = {prepare: q => { used++; return s.env.DB.prepare(q); }, batch: list => { used -= list.length - 1; return s.env.DB.batch(list); }}, page = await checkTrips({...s.env, TRIP_QUEUE: undefined, DB}, cursor); calls.push(used); cursor = page.next_cursor; if (!held) assert.equal(page.held, 0); assert.ok(calls.length < 60); } while (cursor); return calls; };
   const told = (s, who, kind) => s.rows().filter(r => r.owner === who && r.kind === kind).map(r => r.email);
   await t.test('the manual job: eight people who stopped a watch, one of them five', async t => {
     const s = await world(t); people.forEach((who, i) => { s.member(who, mailTo(who)); stopped(s, who, i ? 1 : 5); }); s.sql.exec('DELETE FROM trips');
@@ -260,6 +261,17 @@ test('no run and no page asks more of the database than the free plan allows, an
     const s = await world(t); for (const who of people) { s.member(who, mailTo(who)); trips(s, who, 1); }
     const calls = await job(s); assert.ok(Math.max(...calls) <= D1_QUERIES - 3, String(calls)); t.diagnostic('calls by page: ' + calls);
     for (const who of people) assert.deepEqual(told(s, who, 'first'), ['accepted', 'accepted'], who); assert.equal(s.postmark.sent.length, 16);
+  });
+  for (const [phones, again] of [[3, true], [8, false]]) await t.test(`the manual job: a free trip with ${phones} phones, and five old alerts that only one of them took`, async t => {
+    const s = await world(t); s.member('ned', mailTo('ned')); plugs.memberOf = async () => null; const [trip] = s.rows('trips'), {endpoint, p256dh, auth} = (s.phone('ned'), s.rows('subscriptions')[0]), then = new Date(s.now - HOUR).toISOString();
+    for (let i = 1; i < phones; i++) s.sql.prepare('INSERT INTO subscriptions(id,owner,endpoint,p256dh,auth,created_at) VALUES(?,?,?,?,?,?)').run('phone-' + i, 'ned', endpoint + i, p256dh, auth, then);
+    await job(s, true); for (let i = 0; i < 5; i++) {
+      s.sql.prepare("INSERT INTO alert_events(id,trip_id,owner,kind,message,created_at,status,delivered_at) VALUES(?,?,'ned','changed','Made up.',?,'delivered',?)").run('old-' + i, trip.id, then, then);
+      for (let j = 1; j < phones; j++) s.sql.prepare("INSERT INTO delivery_receipts(id,event_id,subscription_id,status,attempt_at,http_status) VALUES(?,?,?,'failed',?,503)").run(await hash(`old-${i}:phone-${j}`), `old-${i}`, `phone-${j}`, then);
+    }
+    s.set(s.now + 15 * MINUTE); const before = s.rows('delivery_receipts').length, calls = await job(s, true); t.diagnostic('calls by page: ' + calls);
+    // With many phones they don't fit: the page ends in time, and the one phone had them.
+    assert.ok(Math.max(...calls) <= D1_QUERIES - 3, String(calls)); if (again) assert.ok(s.rows('delivery_receipts').length > before);
   });
   await t.test('the queue: four people in one message, each with three trips and a watch he stopped', async t => {
     const s = await world(t), four = people.slice(0, 4); for (const who of four) { s.member(who, mailTo(who)); trips(s, who, 2); stopped(s, who, 1); }

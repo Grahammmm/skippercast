@@ -98,7 +98,7 @@ export async function consumeTripChecks(batch: MessageBatch<TripCheckMessage>, e
     const list: unknown[] = Array.isArray(owners) && owners.length ? owners : [single];
     for (const [i, owner] of list.entries()) {
       if (typeof owner !== 'string' || !owner || owner.length > 200) { out.invalid++; continue; }
-      const from = !i && typeof after === 'string' ? {after} : {}, page: OwnerPage = {...from, room: run.room, spare: run.spare, notice: run.notice};
+      const from = !i && typeof after === 'string' ? {after} : {}, page: OwnerPage = {...from, room: run.room, spare: run.spare, ...emailOf(env) ? {notice: run.notice} : {}};
       // With email on it can be too much already to look who he is.
       if (emailOf(env) && !run.owner()) { onward = [{body: {owners: list.slice(i) as string[], slot: slot!}, contentType: 'json'}]; break; }
       try {
