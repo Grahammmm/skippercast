@@ -12,6 +12,8 @@ import type {Offer,Plan} from '../offer.ts';
 import {OFFER_COPY} from '../offer-copy.ts';
 import type {OfferCopy} from '../offer-copy.ts';
 import {plugs} from '../trip-plugs.ts';
+import {countOn} from '../visits.ts';
+import {codeOf} from '../../web/visit-codes.ts';
 import {answer,fromThisSite,styles} from './trip-page.ts';
 import {fullPage} from './full-page.ts';
 import type {AppEnv} from '../env.ts';
@@ -27,6 +29,11 @@ for(const path of ['/offer','/offer/*'])offerPages.use(path,rateLimit('PUBLIC_LI
   await next();
 });
 
+/** K-18: this page has no script, so somebody who isn't signed in takes the code he came by along to the page that counts him. */
+function onward(c:Context<AppEnv>,path:string):string{
+  const s=c.req.query('s');if(!s||!countOn(c.env)||c.req.path!=='/offer')return path;
+  const [page,hash]=path.split('#');return `${page}?s=${codeOf(s)}&from=offer${hash?'#'+hash:''}`;
+}
 export async function show(c:Context<AppEnv>,title:string,body:Html,status=200,plain=false):Promise<Response>{
   const language=languageOf(c),copy=OFFER_COPY[language],other=language==='es'?'en':'es',url=new URL(c.req.url);url.searchParams.set('lang',other);
   return answer(html`<!doctype html>
@@ -42,7 +49,7 @@ ${raw(plain?'':await styles(c))}
 </head>
 <body class="coast-readable trip-page">
 <a class="skip-link" href="#main">${copy.skipLink}</a>
-<header><a class="brand" href="/">SkipperCast</a>${c.req.method==='GET'&&!plain?html`<a class="trip-lang" href="${url.pathname+url.search}" hreflang="${other}" lang="${other}">${other==='es'?'Español':'English'}</a>`:''}</header>
+<header><a class="brand" href="${status===401?onward(c,'/'):'/'}">SkipperCast</a>${c.req.method==='GET'&&!plain?html`<a class="trip-lang" href="${url.pathname+url.search}" hreflang="${other}" lang="${other}">${other==='es'?'Español':'English'}</a>`:''}</header>
 <main id="main">
 <h1 id="title">${title}</h1>
 ${body}
@@ -64,7 +71,7 @@ export const guarded=(handle:(c:Context<AppEnv>)=>Promise<Response>)=>async(c:Co
 /** The trip and what its owner is offered for it, decided here at every step, whatever the request says. */
 async function asked(c:Context<AppEnv>,id:unknown):Promise<{trip:TripRow;offer:Offer}|Response>{
   const who=await c.var.identify(),copy=OFFER_COPY[languageOf(c)];
-  if(!who){const signIn=signInPath(c.var.identityProvider);return show(c,copy.signIn,html`<p>${copy.signInText}</p>${signIn?html`<p><a class="button" href="${signIn}">${copy.signInLink}</a></p>`:''}`,401);}
+  if(!who){const path=signInPath(c.var.identityProvider),signIn=path&&onward(c,path);return show(c,copy.signIn,html`<p>${copy.signInText}</p>${signIn?html`<p><a class="button" href="${signIn}">${copy.signInLink}</a></p>`:''}`,401);}
   const trip=typeof id==='string'&&TRIP_ID.test(id)?await ownTrip(c.env,who.id,id):null,offer=trip&&await personAndOffer(c.env,trip,Date.now());
   return trip&&offer?{trip,offer}:none(c);
 }

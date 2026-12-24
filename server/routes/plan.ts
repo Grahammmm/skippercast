@@ -32,6 +32,7 @@ import type {Deal,PlanCopy} from '../plan-copy.ts';
 import {askNews,SEAT} from '../port-news.ts';
 import type {Plan,Sale} from '../sale.ts';
 import {termsAccepted} from '../terms.ts';
+import {countOn,orderCode} from '../visits.ts';
 import {fullPage} from './full-page.ts';
 import {guarded,home,show} from './offer.ts';
 import {fromThisSite} from './trip-page.ts';
@@ -98,7 +99,7 @@ async function consentPage(c:C,{trip,plan,deal}:Asked,problem='',status=200):Pro
 <h2>${copy.before}</h2>
 <p>${copy.beforeText}${signIn?html` <a href="${signIn}">${copy.beforeLink}</a>`:''}</p>
 <form method="post" action="/plan/pay${query(c)}">
-<input type="hidden" name="trip" value="${trip.id}"><input type="hidden" name="plan" value="${plan.plan}"><input type="hidden" name="seen" value="${mark}">
+<input type="hidden" name="trip" value="${trip.id}"><input type="hidden" name="plan" value="${plan.plan}"><input type="hidden" name="seen" value="${mark}">${countOn(c.env)?html`<input type="hidden" name="code" value=""><script src="/plan/code.js" defer></script>`:''}
 <label class="trip-check"><input type="checkbox" name="new" value="yes" required><span>${copy.none}</span></label>
 <label class="trip-check"><input type="checkbox" name="agree" value="yes" required><span>${copy.agree}</span></label>
 <p><button type="submit">${copy.pay}</button></p></form>
@@ -118,7 +119,7 @@ planPages.post('/plan/pay',guarded(async c=>{
   if(form.seen!==mark)return consentPage(c,found,copy.changed,409);
   if(form.agree!=='yes'||form.new!=='yes')return consentPage(c,found,copy.tick,400);
   const {origin}=relyingParty(new URL(c.req.url),new Set([...origins,...c.var.extraOrigins]));
-  const got=await buy(c.env,origin,found.owner,found.plan,found.sale,{version:VERSION,words,language:languageOf(c)},now);
+  const got=await buy(c.env,origin,found.owner,found.plan,found.sale,{version:VERSION,words,language:languageOf(c),source:orderCode(c.env,form.code)},now);
   if(got.state==='open'){
     // A form of ours may lead nowhere else (its policy), so the last step to Stripe is a link.
     const time=new Intl.DateTimeFormat(OFFER_COPY[languageOf(c)].locale,{timeStyle:'short',timeZone:PACIFIC}).format(got.until);

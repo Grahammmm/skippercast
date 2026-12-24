@@ -19,11 +19,16 @@ export async function isAdminUser(db: D1Database | undefined, id: string | null 
   return (await db.prepare('SELECT role FROM users WHERE id=?').bind(id).first<{role: string | null}>())?.role === 'admin';
 }
 
+/** The signed-in admin's users.id, or null, whatever the advisor and the fleet are set to. Only the scorecard asks this (K-18); every other admin route asks adminUser. */
+export async function adminSignedIn(c: Context<AppEnv>): Promise<string | null> {
+  const id = c.var.owner || (await c.var.identify())?.id || null;
+  return await isAdminUser(c.env.DB, id) ? id : null;
+}
+
 /** The signed-in admin's users.id, or null (not signed in, not an admin, or both the advisor and the fleet are off). */
 export async function adminUser(c: Context<AppEnv>): Promise<string | null> {
   if (!advisorSettings(c.env).enabled && !fleetSettings(c.env).enabled) return null;
-  const id = c.var.owner || (await c.var.identify())?.id || null;
-  return await isAdminUser(c.env.DB, id) ? id : null;
+  return adminSignedIn(c);
 }
 
 export const NOT_FOUND = (): Response => json({error: 'Not found'}, 404);

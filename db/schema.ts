@@ -168,6 +168,7 @@ export const planOrders=sqliteTable('plan_order',{
   coversDay:text('covers_day'),coversDays:integer('covers_days'),refundUntil:text('refund_until').notNull(),language:text('language').notNull(),createdAt:integer('created_at').notNull(),
   paidAt:integer('paid_at'),coversUntil:integer('covers_until'),refused:text('refused'),
   endedAt:integer('ended_at'),endedWhy:text('ended_why'),refundCents:integer('refund_cents'),refundAllAt:integer('refund_all_at'),
+  source:text('source'), // 0035: the short code of the link the buyer first came by (web/visit-codes.ts). Null: nothing was counted when he bought
 },t=>[index('plan_order_account').on(t.account)]);
 // 0034: what he agreed to before he paid, with its version, words and time. Kept four years after the account closes.
 export const planConsents=sqliteTable('plan_consent',{
@@ -186,6 +187,16 @@ export const planLapses=sqliteTable('plan_lapse',{
 export const planMessages=sqliteTable('plan_message',{
   key:text('key').primaryKey(),account:text('account'),words:text('words').notNull(),at:integer('at').notNull(),tries:integer('tries').notNull().default(0),triedAt:integer('tried_at'),toldAt:integer('told_at'),
 },t=>[index('plan_message_account').on(t.account),index('plan_message_open').on(t.at).where(sql`told_at IS NULL`)]);
+
+// 0035: visitors, as totals of a day (Pacific) and nothing about a single visit (server/visits.ts). How they go is counted apart, so nothing ties the answer to an arrival.
+export const visitTotals=sqliteTable('visit_total',{
+  day:text('day').notNull(),code:text('code').notNull(),page:text('page').notNull(),phone:text('phone').notNull(),visits:integer('visits').notNull(),
+},t=>[primaryKey({columns:[t.day,t.code,t.page,t.phone]})]);
+export const visitWays=sqliteTable('visit_way',{
+  day:text('day').notNull(),code:text('code').notNull(),way:text('way').notNull(),visits:integer('visits').notNull(),
+},t=>[primaryKey({columns:[t.day,t.code,t.way]})]);
+// 0035: what an admin typed for a day of the scorecard (server/scorecard.ts): money spent and minutes worked. Null: not known.
+export const scoreDays=sqliteTable('score_day',{day:text('day').primaryKey(),spendCents:integer('spend_cents'),minutes:integer('minutes')});
 
 // Small key/value state for the Worker's own background jobs (P3-04): e.g. the
 // last live-conditions publication whose trip checks were queued. No user data.

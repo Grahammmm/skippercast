@@ -361,6 +361,13 @@ test('coast vars: COAST_FEEDS only is copied (trimmed, non-empty); the Worker de
   assert.match(workflow, /^ {10}COAST_FEEDS: \$\{\{ vars\.COAST_FEEDS \}\}$/m, 'deploy-cloudflare.yml passes COAST_FEEDS');
 });
 
+test('visit vars: the visitor count is off unless its variable is set; the labels, names of businesses, are never a deploy variable', () => {
+  const base = deployConfig(committed(), ID, 'skippercast-feeds'), on = deployConfig(committed(), ID, 'skippercast-feeds', '', {environ: {VISIT_COUNT: ' true ', VISIT_LABELS: '{"f1":"made up"}'}});
+  assert.equal(base.vars?.VISIT_COUNT, undefined); assert.deepEqual(on.vars, {...base.vars, VISIT_COUNT: 'true'});
+  const workflow = readFileSync(new URL('../.github/workflows/deploy-cloudflare.yml', import.meta.url), 'utf8');
+  assert.match(workflow, /VISIT_COUNT: \$\{\{ vars\.VISIT_COUNT \}\}/); assert.doesNotMatch(workflow, /VISIT_LABELS/);
+});
+
 test('trip vars: the free limits and the offer are copied by name, declared, passed by the workflow, and never in the public receipt', () => {
   const base = deployConfig(committed(), ID, 'skippercast-feeds'), on = deployConfig(committed(), ID, 'skippercast-feeds', '', {environ: {TRIP_LIMITS_FROM: ' 2027-01-20T09:00-08:00 ', TRIP_OFFER: '[]', TRIP_TOKEN: 'secret'}});
   assert.deepEqual(on.vars, {...base.vars, TRIP_LIMITS_FROM: '2027-01-20T09:00-08:00', TRIP_OFFER: '[]'});

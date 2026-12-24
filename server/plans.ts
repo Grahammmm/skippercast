@@ -36,7 +36,7 @@ export const PLAN_PATH='/plan';
 export const stripe:{api?:string}={};
 const PRODUCT='skippercast',CURRENCY='usd',HALF_HOUR=1800000,DAY=86400000;
 export interface Order {id:string;account:string;plan:PlanName;price:number;covers_day:string|null;covers_days:number|null;refund_until:string;language:'en'|'es';created_at:number;paid_at:number|null;covers_until:number|null;
-  refused:'account closed'|'exempt'|'stopped'|'covered already'|null;ended_at:number|null;ended_why:string|null;refund_cents:number|null;refund_all_at:number|null}
+  refused:'account closed'|'exempt'|'stopped'|'covered already'|null;ended_at:number|null;ended_why:string|null;refund_cents:number|null;refund_all_at:number|null;/** The link he first came by (visits.ts orderCode). */ source:string|null}
 
 /** The module as this deployment has it. Null without Stripe's secrets: then nothing is sold, and nothing can be refunded either. */
 export function billingOf(env:Env,origin:string=deployment.public_origin):Billing|null{
@@ -88,12 +88,12 @@ const MAY_BUY=`EXISTS (SELECT 1 FROM users WHERE id=?) AND NOT EXISTS (SELECT 1 
 const mayBuy=(account:string,now:number)=>[account,account,now,EXEMPT_UNTIL,ISO(EXEMPT_BEFORE),account,now,account];
 export async function canBuy(env:Env,account:string,now:number):Promise<boolean>{return await db(env).prepare('SELECT 1 AS x WHERE '+MAY_BUY).bind(...mayBuy(account,now)).first()!==null;}
 
-export interface Consent {version:string;words:string;language:'en'|'es'}
+export interface Consent {version:string;words:string;language:'en'|'es';/** K-18: the code of the link he first came by; null while nothing is counted. */ source?:string|null}
 /**
  * Holds a place for 30 minutes and opens Stripe's page. An account has one page at a time: the same plan again leads to the same page, another plan closes it first.
  * `later`: Stripe can't be reached. The order stays, so the next try goes on with it and nothing is charged twice.
  */
-export async function buy(env:Env,origin:string,account:string,plan:Plan,sale:Sale,{version,words,language}:Consent,now:number):Promise<Bought>{
+export async function buy(env:Env,origin:string,account:string,plan:Plan,sale:Sale,{version,words,language,source=null}:Consent,now:number):Promise<Bought>{
   const billing=billingOf(env);if(!billing||!SOLD.has(plan.plan))return {state:'not on sale'};
   const d=db(env),price=cents(plan),day=typeof plan.ends==='string'?plan.ends:null,days=typeof plan.ends==='number'?plan.ends:null;
   const alive=()=>d.prepare(`SELECT o.* FROM plan_order o WHERE o.account=? AND ${ALIVE('o')} ORDER BY o.created_at DESC LIMIT 1`).bind(account,now-HALF_HOUR/2).first<Order>();
@@ -109,8 +109,8 @@ export async function buy(env:Env,origin:string,account:string,plan:Plan,sale:Sa
   // Two tabs at once: one of them makes the order, the other one finds it.
   const id=crypto.randomUUID();
   const [made]=await d.batch([
-    d.prepare(`INSERT INTO plan_order(id,account,plan,price,covers_day,covers_days,refund_until,language,created_at) SELECT ?,?,?,?,?,?,?,?,? WHERE ${MAY_BUY} AND NOT EXISTS (SELECT 1 FROM plan_order o WHERE o.account=? AND ${ALIVE('o')})`)
-      .bind(id,account,plan.plan,price,day,days,sale.refundUntil,language,now,...mayBuy(account,now),account,now-HALF_HOUR/2),
+    d.prepare(`INSERT INTO plan_order(id,account,plan,price,covers_day,covers_days,refund_until,language,created_at,source) SELECT ?,?,?,?,?,?,?,?,?,? WHERE ${MAY_BUY} AND NOT EXISTS (SELECT 1 FROM plan_order o WHERE o.account=? AND ${ALIVE('o')})`)
+      .bind(id,account,plan.plan,price,day,days,sale.refundUntil,language,now,source,...mayBuy(account,now),account,now-HALF_HOUR/2),
     d.prepare(`INSERT INTO plan_consent(id,order_id,account,version,words,language,agreed_at) SELECT ?,o.id,o.account,?,?,?,? FROM plan_order o WHERE o.account=? AND ${ALIVE('o')} AND o.plan=? AND o.price=?`)
       .bind(crypto.randomUUID(),version,words,language,ISO(now),account,now-HALF_HOUR/2,plan.plan,price)]);
   const order=made!.meta.changes?{id}:await alive();

@@ -135,6 +135,12 @@ export const TRIP_VARS = ['TRIP_LIMITS_FROM', 'TRIP_OFFER'];
 /** The two settings of the paid trip watch from an environment: TRIP_VARS only, non-empty only. */
 export function tripVars(environ = {}) { return pickVars(TRIP_VARS, environ); }
 
+// K-18: the visitor count (server/visits.ts). Unset means that nobody is counted. Set it only once the privacy notice that names the count is live.
+export const VISIT_VARS = ['VISIT_COUNT'];
+
+/** The visitor count's plain var from an environment: VISIT_VARS only, non-empty only. */
+export function visitVars(environ = {}) { return pickVars(VISIT_VARS, environ); }
+
 // Public deploy receipt: enumerate names, never prefixes. Advisor phone/contact
 // settings and future *_ENABLED names are deliberately not public by default.
 export const DEPLOY_PUBLIC_VARS = Object.freeze([
@@ -197,7 +203,7 @@ export function deployConfig(text, databaseId, bucket, domains = '', {queues = f
     config.r2_buckets.push({...ADVISOR_BUCKET});
     config.vars = {...config.vars, ...advisorVars(environ)};
   }
-  const switches = {...fleetVars(environ), ...coastVars(environ), ...tripVars(environ)};
+  const switches = {...fleetVars(environ), ...coastVars(environ), ...tripVars(environ), ...visitVars(environ)};
   if (Object.keys(switches).length) config.vars = {...config.vars, ...switches};
   return config;
 }

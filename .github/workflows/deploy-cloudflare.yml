@@ -411,6 +411,8 @@ jobs:
           # Don't set the first one without K-12, which tells people when their cover ends (server/cover.ts).
           TRIP_LIMITS_FROM: ${{ vars.TRIP_LIMITS_FROM }}
           TRIP_OFFER: ${{ vars.TRIP_OFFER }}
+          # K-18: "true" counts visitors as daily totals (server/visits.ts). Only once the privacy notice that names the count is live.
+          VISIT_COUNT: ${{ vars.VISIT_COUNT }}
           # "true" binds the Analytics Engine dataset skippercast_events; docs/cloudflare.md#observability.
           ENABLE_ANALYTICS: ${{ vars.ENABLE_ANALYTICS }}
           # "false" turns off Workers Logs' per-request invocation log, whose message is the request URL
