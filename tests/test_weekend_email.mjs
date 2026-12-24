@@ -262,6 +262,15 @@ test('what the clock forbids while a run is under way stops it before the next l
   await t.test('a text he released', async t => {
     const s = await world(t); s.people(3); s.alerts = {[ZONE]: [gale()]}; s.built = FIVE; await s.tick(FIVE); await s.yes((await s.waiting())[0]); slow(s, 40 * SECOND); await s.tick(FIVE + 3 * HOUR - 30 * SECOND); assert.equal(s.sent.length, 1);
   });
+  await t.test('the minute ends between two letters, wherever the time goes: a gale posted meanwhile holds the rest', async t => {
+    for (const at of ['the hash of the address', 'the last question']) await t.test(at, async t => {
+      const s = await world(t); s.people(3); slow(s, 56 * SECOND); const {DB} = s.env, sign = crypto.subtle.sign; let once = true;
+      const jump = by => { if (once && s.sent.length === 1) { once = false; s.set(s.now + by); s.alerts = {[ZONE]: [gale()]}; } };
+      if (at === 'the hash of the address') t.mock.method(crypto.subtle, 'sign', async function (...a) { jump(5 * SECOND); return sign.apply(crypto.subtle, a); });
+      else s.env.DB = {...DB, prepare: q => { if (/INTO weekend_sent/.test(q)) jump(5 * SECOND); return DB.prepare(q); }};
+      await s.tick(FIVE); assert.equal(once, false); assert.equal(s.sent.length, 1);
+    });
+  });
   await t.test('noon on Friday', async t => {
     const s = await world(t); s.people(3); s.alerts = {[ZONE]: [gale()]}; await s.run(pacific(FRI, 11, 30)); await s.yes((await s.waiting())[0]); slow(s, 40 * SECOND); await s.tick(pacific(FRI, 12) - 30 * SECOND); assert.equal(s.sent.length, 1);
   });

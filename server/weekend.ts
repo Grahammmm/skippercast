@@ -207,14 +207,15 @@ export async function weekendRun(env:Env,{port:id,after=''}:WeekendMessage,now:n
     return;
   }
   const sale=await onSale(env,now),cost=LETTER+(sale?PERSON:0),{results}=await db(env).prepare(`SELECT w.id,w.account,w.language,a.email,u.created_at FROM ${WAITS} AND w.port=? AND w.account>? ORDER BY w.account LIMIT ${PEOPLE}`).bind(week,id,after).all<Waiting>();
-  /** By the clock of this moment, not of the run's start: his numbers aren't too old yet, and it is still the time for a letter. */
-  const ages=text??(found as {ages:Ages}).ages,holds=(ahead=0):boolean=>{const then=Date.now()+ahead,at=timeOf(set,then);return at?.week===week&&(at.phase==='letters'||text!==null&&at.phase==='waiting')&&fresh(ages,then);};
-  let last=after,done=0;const late=()=>Date.now()-now>RUN_MS||!holds(AHEAD_MS);
+  /** By the clock of this moment, not of the run's start: the run's minute isn't over, the numbers aren't too old yet, and it is still the time for a letter. */
+  const ages=text??(found as {ages:Ages}).ages,holds=(ahead=0):boolean=>{const then=Date.now()+ahead,at=timeOf(set,then);return then-now<=RUN_MS&&at?.week===week&&(at.phase==='letters'||text!==null&&at.phase==='waiting')&&fresh(ages,then);};
+  let last=after,done=0;
   for(const person of results){
-    if(left()<cost||late())break;
-    const which=sale&&await mayBuy(env,person,now)?'offer':'plain';if(late())break;   // that look can take long
+    if(left()<cost||!holds(AHEAD_MS))break;
+    const which=sale&&await mayBuy(env,person,now)?'offer':'plain',address=await addressHash(env,person.email);
+    if(!holds(AHEAD_MS))break;   // both can take long; from here on the hand-over has its own limit
     const {subject,text:body,html}=letters[person.language][which];
-    await one(env,person,{week,port:id,number:text?.number??null},{subject,text:body,html},now,holds);
+    await one(env,person,address,{week,port:id,number:text?.number??null},{subject,text:body,html},now,holds);
     last=person.account;done++;
   }
   // One that was too slow for even one letter ends here: the next quarter hour starts another.
@@ -222,8 +223,8 @@ export async function weekendRun(env:Env,{port:id,after=''}:WeekendMessage,now:n
 }
 /** The text he released is still the one that counts; or none waits for this port. Bound: number, week, port. */
 const STILL_GOOD="(SELECT MAX(IIF(approved_at IS NULL,-number,number)) FROM weekend_text t WHERE t.kind='week' AND t.week=? AND t.port=? AND t.number=(SELECT MAX(number) FROM weekend_text l WHERE l.kind='week' AND l.week=t.week AND l.port=t.port)) IS ?";
-async function one(env:Env,{id,account,email,language}:Waiting,{week,port,number}:{week:string;port:string;number:number|null},letter:{subject:string;text:string;html:string},now:number,holds:()=>boolean):Promise<void>{
-  const address=await addressHash(env,email);let asked=false;
+async function one(env:Env,{id,account,email,language}:Waiting,address:string,{week,port,number}:{week:string;port:string;number:number|null},letter:{subject:string;text:string;html:string},now:number,holds:()=>boolean):Promise<void>{
+  let asked=false;
   // The last question before Postmark: he still wants it, there, and it is still the right letter at the right time. The same statement writes down that he has had it.
   const still=async():Promise<boolean>=>{asked=true;return holds()&&(await db(env).prepare(`INSERT INTO weekend_sent(account,week,port,number,at) SELECT w.account,?,w.port,?,? FROM weekend_email w JOIN account_email a ON a.user_id=w.account
     WHERE w.id=? AND w.ended_at IS NULL AND w.port=? AND a.email=? AND NOT EXISTS (SELECT 1 FROM email_stop WHERE address_hash=?) AND ${STILL_GOOD} ON CONFLICT DO NOTHING`).bind(week,number,now,id,port,email,address,week,port,number).run()).meta.changes>0;};
