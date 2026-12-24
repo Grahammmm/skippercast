@@ -85,7 +85,7 @@ test('the rendered lingcod rows preserve the Northern combined limit and Souther
     && /10 — RCG complex 10 fish combined.*lingcod see 28\.27/.test(row)));
   assert.ok(rows.some(row => /<td>Lingcod<br>Statewide/.test(row) && /2 per day, separate from RCG/.test(row)));
   assert.ok(rows.some(row => /Southern Groundfish Management Area/.test(row)
-    && /fishing allowed only deeper than the 50 fm \(300 ft\) line/.test(row)
+    && /fishing allowed only seaward of the 50 fm \(300 ft\) Rockfish Conservation Area boundary line/.test(row)
     && /Oct 1 to Dec 31/.test(row)));
 });
 
