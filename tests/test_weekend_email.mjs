@@ -86,6 +86,7 @@ test('check 3: something is on sale: one line, for whoever doesn\'t pay and isn\
 test('check 4: one letter for each person and week, no old numbers, and off is off', async t => {
   await t.test('two runs at once, and again', async t => {
     const s = await world(t); s.people(12); await s.tick(FIVE); assert.equal(new Set(s.to()).size, 12); assert.equal(s.sent.length, 12);
+    s.runs.length = 0; await s.tick(FIVE + 15 * MINUTE); assert.equal(s.runs.length, 2, 'whoever had his is not looked at again: the cron, and one run that finds nobody');
     s.queued.push({weekend: {}}, {weekend: {}}); await s.deliver(); await s.run(pacific(FRI, 12)); assert.equal(s.sent.length, 12);
   });
   await t.test('a second run in the middle of the first', async t => {
