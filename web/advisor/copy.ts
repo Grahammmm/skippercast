@@ -806,7 +806,7 @@ const PAGES_ES: PageCopy = {
   portFactNote: 'Horas locales. SunCalc calcula el amanecer en el puerto. La bajamar es una predicción para la estación. La boya puede estar lejos. Revisa la entrada por separado. Un guion indica que falta una lectura o puntuación.',
   uncheckedAlerts: 'Falta una revisión reciente de avisos.',
   comfortNote: 'Comodidad toma la peor hora para una lancha mediana según el viento, las ráfagas y el oleaje. La lluvia y el aire fuera de 50–80 °F restan un punto cada uno. El oleaje largo o los datos limitados dejan un máximo de 6. Con aviso marino o tormenta eléctrica, el máximo es 1.',
-  fishingNote: 'Una guía según la temporada, las mareas, la luz y las condiciones. No garantiza capturas.',
+  fishingNote: 'Una guía según la temporada, las mareas, la luz y las condiciones. La puntuación no predice lo que pescarás.',
   tripIdeaHeading: 'Idea para tu salida',
   tripSkip: day => day ? `Hoy no. Vuelve a revisar el ${day}.` : 'Hoy no. Revisa el próximo pronóstico.',
   portThunder: 'Podría haber tormentas eléctricas en el mar hoy.',

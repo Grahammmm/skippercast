@@ -48,6 +48,8 @@ test('access types preserve dated restrictions and unknowns', () => {
   assert.equal(p['morro-bay'].parking.kind, 'free-launch');
   assert.match(PORT_PLAN_COPY.en.parking['free-launch'], /^Free ramp\. Parking is paid/);
   assert.match(PORT_PLAN_COPY.es.parking['free-launch'], /^Rampa gratuita\. El estacionamiento se paga/);
+  // The public outline starts 4.2 nautical miles from the Port San Luis breakwater.
+  assert.deepEqual(p['port-san-luis'].ground.miles, [4, 6]);
 });
 
 test('rounded distances require an approved ground and matching forecast point', () => {
