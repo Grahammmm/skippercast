@@ -114,20 +114,21 @@ async function wordsText(env:Env,now:number):Promise<Text>{
 }
 const latest=(env:Env,week:string,port:string)=>db(env).prepare("SELECT * FROM weekend_text WHERE kind='week' AND week=? AND port=? ORDER BY number DESC LIMIT 1").bind(week,port).first<Text>();
 /** The trip checks would still take its numbers: the feed's time and each model run's. */
-const fresh=(text:Text,now:number):boolean=>feedTimeOk({completed_at:iso(text.forecast_at)},now)&&runTimeOk(text.oldest_run,now);
+type Ages=Pick<Text,'forecast_at'|'oldest_run'>;
+const fresh=(text:Ages,now:number):boolean=>feedTimeOk({completed_at:iso(text.forecast_at)},now)&&runTimeOk(text.oldest_run,now);
 const LOOKED_AT_MS=HOUR;
 /**
  * The letters of a port as they stand now: `letters` may go at once, `text` needs his yes. Null: something can't be read, or it is too late for a first try.
  * Once a text waits, the port's letters wait all week, also when the warning is lifted. A text is made anew when what is posted has changed, or when its yes came
  * and its numbers have grown too old since. One he hasn't approved is made anew when he looks at it, so that he has the time to say yes to fresh numbers.
  */
-async function standing(env:Env,port:Port,{week,phase}:Time,now:number,looks=false):Promise<{letters:Letters}|{text:Text}|null>{
+async function standing(env:Env,port:Port,{week,phase}:Time,now:number,looks=false):Promise<{letters:Letters;ages:Ages}|{text:Text}|null>{
   const text=await latest(env,week,port.id);if(!text&&phase!=='letters')return null;
   const posted=await readPosted(env,port,week,now,looks);if(!posted)return null;
   const same=text!==null&&samePosted(JSON.parse(text.posted) as Posted,posted,now);
   if(text&&same&&(text.approved_at!==null||looks?fresh(text,now)&&(text.approved_at!==null||now-text.forecast_at<=LOOKED_AT_MS):true))return {text};
   const numbers=await readNumbers(port,week,now);if(!numbers)return null;
-  const letters=lettersOf(port,week,posted,numbers,now);if(!text&&!isPosted(posted))return {letters};
+  const letters=lettersOf(port,week,posted,numbers,now);if(!text&&!isPosted(posted))return {letters,ages:{forecast_at:numbers.forecastAt,oldest_run:numbers.oldestRun}};
   if(text&&same&&numbers.forecastAt===text.forecast_at)return {text};
   // Told already, if only its numbers are new and he hadn't answered. Of two runs at once only one writes: the other finds a newer text than the one it read, and
   // goes on with that if it says the same. What is posted can also go back to what it was: that is a new text too, and the earlier yes isn't one to it.
@@ -170,6 +171,8 @@ const WAITS='weekend_email w JOIN account_email a ON a.user_id=w.account JOIN us
 interface Waiting {id:string;account:string;language:Language;email:string;created_at:string}
 /** After this long a run hands on to a new one, which reads the warnings, the forecast and the clock again: they were read once, at its start. */
 const RUN_MS=60000;
+/** A letter is with Postmark this long after the look at the clock, or it doesn't go (HAND_OVER_MS in email.ts is less). */
+const AHEAD_MS=3000;
 /** The most database calls one letter takes, with and without a look at who he is; and people read at a time. */
 const LETTER=7,PERSON=4,PEOPLE=25;
 /** Something is on sale. K-12 has the last word on it: whoever moves the offer changes it here too. */
@@ -204,12 +207,14 @@ export async function weekendRun(env:Env,{port:id,after=''}:WeekendMessage,now:n
     return;
   }
   const sale=await onSale(env,now),cost=LETTER+(sale?PERSON:0),{results}=await db(env).prepare(`SELECT w.id,w.account,w.language,a.email,u.created_at FROM ${WAITS} AND w.port=? AND w.account>? ORDER BY w.account LIMIT ${PEOPLE}`).bind(week,id,after).all<Waiting>();
-  let last=after,done=0;const late=()=>Date.now()-now>RUN_MS;
+  /** By the clock of this moment, not of the run's start: his numbers aren't too old yet, and it is still the time for a letter. */
+  const ages=text??(found as {ages:Ages}).ages,holds=(ahead=0):boolean=>{const then=Date.now()+ahead,at=timeOf(set,then);return at?.week===week&&(at.phase==='letters'||text!==null&&at.phase==='waiting')&&fresh(ages,then);};
+  let last=after,done=0;const late=()=>Date.now()-now>RUN_MS||!holds(AHEAD_MS);
   for(const person of results){
     if(left()<cost||late())break;
     const which=sale&&await mayBuy(env,person,now)?'offer':'plain';if(late())break;   // that look can take long
     const {subject,text:body,html}=letters[person.language][which];
-    await one(env,person,{week,port:id,number:text?.number??null},{subject,text:body,html},now);
+    await one(env,person,{week,port:id,number:text?.number??null},{subject,text:body,html},now,holds);
     last=person.account;done++;
   }
   // One that was too slow for even one letter ends here: the next quarter hour starts another.
@@ -217,10 +222,10 @@ export async function weekendRun(env:Env,{port:id,after=''}:WeekendMessage,now:n
 }
 /** The text he released is still the one that counts; or none waits for this port. Bound: number, week, port. */
 const STILL_GOOD="(SELECT MAX(IIF(approved_at IS NULL,-number,number)) FROM weekend_text t WHERE t.kind='week' AND t.week=? AND t.port=? AND t.number=(SELECT MAX(number) FROM weekend_text l WHERE l.kind='week' AND l.week=t.week AND l.port=t.port)) IS ?";
-async function one(env:Env,{id,account,email,language}:Waiting,{week,port,number}:{week:string;port:string;number:number|null},letter:{subject:string;text:string;html:string},now:number):Promise<void>{
+async function one(env:Env,{id,account,email,language}:Waiting,{week,port,number}:{week:string;port:string;number:number|null},letter:{subject:string;text:string;html:string},now:number,holds:()=>boolean):Promise<void>{
   const address=await addressHash(env,email);let asked=false;
-  // The last question before Postmark: he still wants it, there, and it is still the right letter. The same statement writes down that he has had it.
-  const still=async():Promise<boolean>=>{asked=true;return (await db(env).prepare(`INSERT INTO weekend_sent(account,week,port,number,at) SELECT w.account,?,w.port,?,? FROM weekend_email w JOIN account_email a ON a.user_id=w.account
+  // The last question before Postmark: he still wants it, there, and it is still the right letter at the right time. The same statement writes down that he has had it.
+  const still=async():Promise<boolean>=>{asked=true;return holds()&&(await db(env).prepare(`INSERT INTO weekend_sent(account,week,port,number,at) SELECT w.account,?,w.port,?,? FROM weekend_email w JOIN account_email a ON a.user_id=w.account
     WHERE w.id=? AND w.ended_at IS NULL AND w.port=? AND a.email=? AND NOT EXISTS (SELECT 1 FROM email_stop WHERE address_hash=?) AND ${STILL_GOOD} ON CONFLICT DO NOTHING`).bind(week,number,now,id,port,email,address,week,port,number).run()).meta.changes>0;};
   const state=await sendWeekend(env,`${week}:${account}:${number??''}`,{language,about:id,to:email,...letter},still);
   // It never came to the question: the address came back once, or was taken off. He isn't tried again this week.

@@ -249,6 +249,23 @@ test('a slow look at who may buy ends the run before the letter, not after it', 
   Object.assign(s.env, {TRIP_LIMITS_FROM: '2027-03-01T00:00:00-08:00', TRIP_OFFER: JSON.stringify([{plan: 'annual', price: 1, ends: 'P12M', from: '2027-03-01', until: null}])});
   await s.tick(FIVE); assert.equal(slow, false); assert.deepEqual(s.sent, []); await s.tick(FIVE + 15 * MINUTE); assert.deepEqual(s.sent, []); assert.equal((await s.waiting()).length, 1);
 });
+test('what the clock forbids while a run is under way stops it before the next letter', async t => {
+  const SECOND = MINUTE / 60, slow = (s, by) => { let once = true; s.onFetch = async url => { if (once && url.endsWith('/email')) { once = false; s.set(s.now + by); } }; };
+  for (const [what, start, make] of [['the feed becomes too old', FIVE, s => { s.built = FIVE - 3 * HOUR + 30 * SECOND; }], ['a model run becomes too old', FIVE + HOUR - 30 * SECOND, s => { s.built = s.now; s.runAge = 35; }]]) await t.test(what, async t => {
+    const s = await world(t); s.people(3); s.set(start); make(s); slow(s, 40 * SECOND); await s.tick(start); assert.equal(s.sent.length, 1);
+    Object.assign(s, {built: undefined, runAge: 6}); await s.tick(start + 15 * MINUTE); assert.equal(s.sent.length, 3, 'the others get fresh numbers');
+  });
+  await t.test('before the first letter: a slow look at who may buy', async t => {
+    const s = await world(t); s.people(2); s.built = FIVE - 3 * HOUR + 30 * SECOND; Object.assign(plugs, {consent: {path: '/made-up', seats: async () => true}, memberOf: async () => { s.set(s.now + 40 * SECOND); return null; }});
+    Object.assign(s.env, {TRIP_LIMITS_FROM: '2027-03-01T00:00:00-08:00', TRIP_OFFER: JSON.stringify([{plan: 'annual', price: 1, ends: 'P12M', from: '2027-03-01', until: null}])}); await s.tick(FIVE); assert.deepEqual(s.sent, []);
+  });
+  await t.test('a text he released', async t => {
+    const s = await world(t); s.people(3); s.alerts = {[ZONE]: [gale()]}; s.built = FIVE; await s.tick(FIVE); await s.yes((await s.waiting())[0]); slow(s, 40 * SECOND); await s.tick(FIVE + 3 * HOUR - 30 * SECOND); assert.equal(s.sent.length, 1);
+  });
+  await t.test('noon on Friday', async t => {
+    const s = await world(t); s.people(3); s.alerts = {[ZONE]: [gale()]}; await s.run(pacific(FRI, 11, 30)); await s.yes((await s.waiting())[0]); slow(s, 40 * SECOND); await s.tick(pacific(FRI, 12) - 30 * SECOND); assert.equal(s.sent.length, 1);
+  });
+});
 test('the removal log and the way to Graham are both down: neither is forgotten', async t => {
   const s = await world(t); await people(s, 'pat', 'bea'); await s.tick(FIVE); s.bucketDown = true; const tell = plugs.tellGraham, at = s.now; plugs.tellGraham = async () => { throw Error('down'); };
   assert.equal((await s.tick_('pat', false)).status, 200); await s.send(s.link(s.sent.find(m => m.To.startsWith('bea'))), {method: 'POST', who: null, form: ''}); assert.deepEqual(s.rows('weekend_email').map(r => [!!r.ended_at, r.unnoted]), [[true, 'untold'], [true, 'untold']]);
