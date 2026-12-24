@@ -24,6 +24,13 @@ const charges = s => s.bank.all('payment_intent').filter(p => p.off_session), ro
 const years = s => s.sql.prepare('SELECT * FROM plan_order WHERE prior IS NOT NULL ORDER BY created_at').all().map(r => ({...r}));
 
 // ---- 2 ----------------------------------------------------------------------------------------------------------------------
+test('messages for Graham that nobody can take yet hold up no member\'s, and reach him once somebody can', async t => {
+  const s = await planWorld(t, at('2027-04-02', 10)), tell = plugs.tellGraham; plugs.tellGraham = null; s.person('ann'); s.phone('ann');
+  for (let i = 0; i < 30; i++) s.sql.prepare("INSERT INTO plan_message(key,account,words,at) VALUES(?,NULL,'Made up.',?)").run('made-up:' + i, s.now - HOUR);
+  s.sql.prepare("INSERT INTO plan_message(key,account,words,at) VALUES('made-up:ann','ann','Made up for Ann.',?)").run(s.now); await s.tick();
+  assert.ok(s.sql.prepare("SELECT told_at FROM plan_message WHERE key='made-up:ann'").get().told_at); assert.equal(s.told.length, 0);
+  plugs.tellGraham = tell; s.set(s.now + 15 * MINUTE); await s.tick(); assert.equal(s.told.length, 30);
+});
 test('2. twelve months by the calendar, to midnight Pacific, also from February 29 and over the changes of the clocks', async t => {
   const plan = {covers_day: null, covers_days: null, covers_months: 12, starts_at: null};
   for (const [paid, day] of [[at('2027-04-05', 0, 0, SUMMER), '2028-04-05'], [at('2027-04-05', 23, 59, SUMMER), '2028-04-05'], [at('2028-02-29', 12), '2029-02-28'], [at('2027-02-28', 12), '2028-02-28'], [at('2027-12-31', 23, 59), '2028-12-31'], [at('2027-03-14', 1, 59), '2028-03-14'], [at('2027-11-07', 0, 30, SUMMER), '2028-11-07']])
