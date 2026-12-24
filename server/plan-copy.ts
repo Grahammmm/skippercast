@@ -10,6 +10,9 @@ export interface Deal {plan:PlanName;price:string;/** The last day it covers, or
 const words=(locale:string)=>({long:(day:string)=>new Intl.DateTimeFormat(locale,{dateStyle:'long',timeZone:'UTC'}).format(Date.parse(day+'T12:00:00Z'))});
 const EN=words('en-US').long,ES=words('es-US').long;
 
+/** He stops the renewal while the payment for his next year is with Stripe: we can't call it back, only send it back. */
+const PAYING={en:'A payment for the next year is already with Stripe. It can still go through. If it does, we send all of it back to your card at once.',
+  es:'Un pago del próximo año ya está en Stripe. Todavía puede hacerse. Si se hace, te lo devolvemos completo a tu tarjeta enseguida.'};
 const en={
   product:{founding:'SkipperCast founding membership',annual:'SkipperCast annual plan',pass:'SkipperCast pass'},
   late:(price:string)=>`We couldn't give you a place: your payment came after it had been given back. You are not a member, and your full ${price} is on its way back to your card. It can take 5 to 10 days.`,
@@ -57,8 +60,8 @@ const en={
   notes:'Messages',manage:'Your plan and receipts',
   renewal:{
     on:(price:string,day:string)=>`It renews. The next charge is ${price} on ${EN(day)}, and we write to you 30 days before.`,off:"It doesn't renew. Nothing more is charged.",paying:'The payment for your next year is under way.',
-    cancel:'Cancel the renewal',cancelTitle:'Cancel the renewal',cancelText:"Your card isn't charged any more. You stay covered through the last day you have paid for.",go:'Yes, cancel the renewal',
-    nothing:'Nothing to cancel',nothingText:'No plan of yours renews. Nothing more is charged.',done:'The renewal is cancelled',doneText:(last:string|null)=>`Nothing more is charged.${last?` You're covered through ${EN(last)}.`:''} We also send you a message that says so.`,
+    cancel:'Cancel the renewal',cancelTitle:'Cancel the renewal',cancelText:(paying:boolean)=>`${paying?PAYING.en:"Your card isn't charged any more."} You stay covered through the last day you have paid for.`,go:'Yes, cancel the renewal',
+    nothing:'Nothing to cancel',nothingText:'No plan of yours renews. Nothing more is charged.',done:'The renewal is cancelled',doneText:(last:string|null,paying:boolean)=>`${paying?PAYING.en:'Nothing more is charged.'}${last?` You're covered through ${EN(last)}.`:''} We also send you a message that says so.`,
     lost:'Cancel without signing in',lostText:"If you can't sign in, give us the email address of your account. We send you a link that cancels the renewal.",send:'Send me the link',sent:'Look in your mail',sentText:'If this address belongs to a plan that renews, a link is on its way. It works for one day.',noMail:"We can't send email just now. Nothing was changed.",
     dead:'This link no longer works',deadText:'Ask for a new one, or sign in and cancel on the page of your plan.',wrong:'That is not an email address we can write to.',
     subject:'Your SkipperCast plan renews in 30 days',stop:'Cancel the renewal here. The link opens a page with a button:',linkSubject:'Cancel your SkipperCast renewal',linkText:'You asked for a link to cancel the renewal of your plan. It opens a page with a button, and it works for one day. If you did not ask for it, do nothing: your plan stays as it is.',
@@ -66,14 +69,14 @@ const en={
     triedAgain:(day:string)=>`Your card was declined for your next year. We try once more on ${EN(day)}.`,
     declined:(price:string,again:string,last:string)=>`Your card was declined for the ${price} of your next year. We try once more on ${EN(again)}, and then not again. You're covered through ${EN(last)}. After that day you can buy a plan again.`,
     over:{
-      cancelled:(last,paying)=>`You cancelled the renewal. Nothing more is charged.${last?` You're covered through ${EN(last)}.`:''}${paying?' If a payment for the next year was already on its way, all of it goes back to your card.':''}`,
+      cancelled:(last,paying)=>`You cancelled the renewal. ${paying?PAYING.en:'Nothing more is charged.'}${last?` You're covered through ${EN(last)}.`:''}`,
       declined:last=>`Your card was declined twice, so your plan doesn't renew. We don't try again.${last?` You're covered through ${EN(last)}. After that day you can buy a plan again.`:' You can buy a plan again.'}`,
       'no card':last=>`We have no card for your next year, so your plan doesn't renew. Nothing is charged.${last?` You're covered through ${EN(last)}. After that day you can buy a plan again.`:' You can buy a plan again.'}`,
       'no reminder':last=>`We couldn't get our reminder of the renewal to your mail in time. So your plan doesn't renew, and nothing is charged.${last?` You're covered through ${EN(last)}. After that day you can buy a plan again.`:' You can buy a plan again.'}`,
       price:last=>`The price of our plan has changed, and you agreed to the old one. So your plan doesn't renew, and nothing is charged.${last?` You're covered through ${EN(last)}. After that day you can buy a plan again.`:' You can buy a plan again.'}`,
       'no answer':()=>"We couldn't find out whether your card was charged for the next year, so your plan has ended. If the payment did go through, all of it goes back to your card. You can buy a plan again.",
       'not charged':last=>`Your plan doesn't renew, and nothing was charged for another year.${last?` You're covered through ${EN(last)}. After that day you can buy a plan again.`:' You can buy a plan again.'}`,
-      chargeback:()=>"Your bank asked for a payment of your plan back, so your plan doesn't renew any more. Nothing more is charged.",
+      chargeback:(_last,paying)=>`Your bank asked for a payment of your plan back, so your plan doesn't renew any more. ${paying?PAYING.en:'Nothing more is charged.'}`,
     } as Record<'cancelled'|'declined'|'no card'|'no reminder'|'price'|'no answer'|'not charged'|'chargeback',(last:string|null,paying:boolean)=>string>,
     again:'Buy a plan again',againLater:(day:string)=>`You're covered through ${EN(day)}. You can buy a plan again after that day.`,againTrip:'We offer a plan for a saved trip. Save your next trip first, and the offer is there.',
   },
@@ -124,8 +127,8 @@ const es:PlanCopy={
   notes:'Mensajes',manage:'Tu plan y tus recibos',
   renewal:{
     on:(price,day)=>`Se renueva. El próximo cobro es de ${price} el ${ES(day)}, y te escribimos 30 días antes.`,off:'No se renueva. No se cobra nada más.',paying:'El pago de tu próximo año está en camino.',
-    cancel:'Cancelar la renovación',cancelTitle:'Cancelar la renovación',cancelText:'Ya no se cobra nada a tu tarjeta. Sigues cubierto hasta el último día que pagaste.',go:'Sí, cancelar la renovación',
-    nothing:'No hay nada que cancelar',nothingText:'Ningún plan tuyo se renueva. No se cobra nada más.',done:'La renovación está cancelada',doneText:last=>`No se cobra nada más.${last?` Estás cubierto hasta el ${ES(last)}, incluido.`:''} También te enviamos un mensaje que lo dice.`,
+    cancel:'Cancelar la renovación',cancelTitle:'Cancelar la renovación',cancelText:paying=>`${paying?PAYING.es:'Ya no se cobra nada a tu tarjeta.'} Sigues cubierto hasta el último día que pagaste.`,go:'Sí, cancelar la renovación',
+    nothing:'No hay nada que cancelar',nothingText:'Ningún plan tuyo se renueva. No se cobra nada más.',done:'La renovación está cancelada',doneText:(last,paying)=>`${paying?PAYING.es:'No se cobra nada más.'}${last?` Estás cubierto hasta el ${ES(last)}, incluido.`:''} También te enviamos un mensaje que lo dice.`,
     lost:'Cancelar sin iniciar sesión',lostText:'Si no puedes iniciar sesión, danos la dirección de correo de tu cuenta. Te enviamos un enlace que cancela la renovación.',send:'Envíenme el enlace',sent:'Revisa tu correo',sentText:'Si esta dirección es de un plan que se renueva, un enlace va en camino. Funciona durante un día.',noMail:'Ahora no podemos enviar correos. No se cambió nada.',
     dead:'Este enlace ya no funciona',deadText:'Pide uno nuevo, o inicia sesión y cancela en la página de tu plan.',wrong:'No podemos escribir a esa dirección de correo.',
     subject:'Tu plan de SkipperCast se renueva en 30 días',stop:'Cancela la renovación aquí. El enlace abre una página con un botón:',linkSubject:'Cancela la renovación de SkipperCast',linkText:'Pediste un enlace para cancelar la renovación de tu plan. Abre una página con un botón y funciona durante un día. Si no lo pediste, no hagas nada: tu plan sigue como está.',
@@ -133,14 +136,14 @@ const es:PlanCopy={
     triedAgain:day=>`Tu tarjeta rechazó el pago de tu próximo año. Lo intentamos una vez más el ${ES(day)}.`,
     declined:(price,again,last)=>`Tu tarjeta rechazó los ${price} de tu próximo año. Lo intentamos una vez más el ${ES(again)}, y después ya no. Estás cubierto hasta el ${ES(last)}, incluido. Después de ese día puedes volver a comprar un plan.`,
     over:{
-      cancelled:(last,paying)=>`Cancelaste la renovación. No se cobra nada más.${last?` Estás cubierto hasta el ${ES(last)}, incluido.`:''}${paying?' Si un pago del próximo año ya iba en camino, se devuelve completo a tu tarjeta.':''}`,
+      cancelled:(last,paying)=>`Cancelaste la renovación. ${paying?PAYING.es:'No se cobra nada más.'}${last?` Estás cubierto hasta el ${ES(last)}, incluido.`:''}`,
       declined:last=>`Tu tarjeta fue rechazada dos veces, así que tu plan no se renueva. No lo intentamos más.${last?` Estás cubierto hasta el ${ES(last)}, incluido. Después de ese día puedes volver a comprar un plan.`:' Puedes volver a comprar un plan.'}`,
       'no card':last=>`No tenemos una tarjeta para tu próximo año, así que tu plan no se renueva. No se cobra nada.${last?` Estás cubierto hasta el ${ES(last)}, incluido. Después de ese día puedes volver a comprar un plan.`:' Puedes volver a comprar un plan.'}`,
       'no reminder':last=>`Nuestro aviso de la renovación no llegó a tu correo a tiempo. Por eso tu plan no se renueva, y no se cobra nada.${last?` Estás cubierto hasta el ${ES(last)}, incluido. Después de ese día puedes volver a comprar un plan.`:' Puedes volver a comprar un plan.'}`,
       price:last=>`El precio de nuestro plan cambió, y tú aceptaste el anterior. Por eso tu plan no se renueva, y no se cobra nada.${last?` Estás cubierto hasta el ${ES(last)}, incluido. Después de ese día puedes volver a comprar un plan.`:' Puedes volver a comprar un plan.'}`,
       'no answer':()=>'No pudimos saber si se cobró tu próximo año a tu tarjeta, así que tu plan terminó. Si el pago sí se hizo, se devuelve completo a tu tarjeta. Puedes volver a comprar un plan.',
       'not charged':last=>`Tu plan no se renueva, y no se cobró nada por otro año.${last?` Estás cubierto hasta el ${ES(last)}, incluido. Después de ese día puedes volver a comprar un plan.`:' Puedes volver a comprar un plan.'}`,
-      chargeback:()=>'Tu banco pidió la devolución de un pago de tu plan, así que tu plan ya no se renueva. No se cobra nada más.',
+      chargeback:(_last,paying)=>`Tu banco pidió la devolución de un pago de tu plan, así que tu plan ya no se renueva. ${paying?PAYING.es:'No se cobra nada más.'}`,
     },
     again:'Volver a comprar un plan',againLater:day=>`Estás cubierto hasta el ${ES(day)}, incluido. Después de ese día puedes volver a comprar un plan.`,againTrip:'Ofrecemos un plan para un viaje guardado. Guarda primero tu próximo viaje, y ahí está la oferta.',
   },

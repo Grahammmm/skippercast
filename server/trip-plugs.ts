@@ -1,4 +1,4 @@
-// What the paid trip watch gets from outside: the ways a person switched on, the two ways out beside push, and Graham. K-13 brings the first, S-05 texts, S-06 email, K-20 and S-09 the last.
+// What the paid trip watch gets from outside: the ways a person switched on, the two ways out beside push, and Graham. K-13 brings the first, S-05 texts, S-06 email, K-20 and S-09 the last, #4971 the log of what people took back.
 // Who is a member and where he agrees and pays is worked out from the rows (coverage.ts, plans.ts) unless something is plugged in here instead, as the tests do.
 // On the live site nothing is, and without the settings of cover.ts and sale.ts nobody is a member: every trip gets the free alerts of trips.ts as before.
 // What a trip is covered by, member or not, is decided in cover.ts from what is plugged in here.
@@ -25,6 +25,7 @@ export interface Plugs {
   /** Our consent page, a path of this site, and whether a seat is free. Null: plans.ts answers, and where nothing is on sale there is no offer anywhere. */ consent:{path:string;seats(env:Env):Promise<boolean>}|null;
   text:Sender|null; email:Sender|null;
   /** What Graham has to know or do, in plain words that name nobody; `at`: epoch ms. The same as K-20's. If it throws or takes too long it is called again. */ tellGraham:((env:Env,what:{at:number;words:string})=>Promise<void>)|null;
+  /** The removal log of #4971 (server/shared/removals), outside the database, so that a restore can't undo it: a renewal that was cancelled, and our end of the service. `who` is our own order id or the moment cover ends, never a person. True: noted. Null: nobody is offered a renewal and none is charged (renewal.ts). After a restore each note goes to `stopAgain` there. */ noteStop:((env:Env,what:{who:string;at:number})=>Promise<boolean>)|null;
   /** What we do about a missed message, in the words of the terms. Null: the apology leaves it out. */ promises:Record<Remedy,string>|null;
   /** A sender that has not answered after this long counts as open, ms. */ waitMs:number}
-export const plugs:Plugs={memberOf:null,waysOf:null,freeTripUsed:null,consent:null,text:null,email:null,tellGraham:null,promises:{'renewal 30 days later':'Your end or renewal date moves 30 days later.','free trip given again':'You get another free watched trip.'},waitMs:12000};
+export const plugs:Plugs={memberOf:null,waysOf:null,freeTripUsed:null,consent:null,text:null,email:null,tellGraham:null,noteStop:null,promises:{'renewal 30 days later':'Your end or renewal date moves 30 days later.','free trip given again':'You get another free watched trip.'},waitMs:12000};

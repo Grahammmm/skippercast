@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "4523f826-6d5e-4314-9a91-bac8d20c5965",
+  "id": "d8ec0cd8-5114-43eb-b138-dbbd17ac9d05",
   "prevId": "d22ee60c-7810-4783-ab9a-94af209a5656",
   "tables": {
     "account_email": {
@@ -5750,6 +5750,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "renew_noted_at": {
+          "name": "renew_noted_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "first_order": {
           "name": "first_order",
           "type": "text",
@@ -5773,6 +5780,13 @@
         },
         "open_until": {
           "name": "open_until",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "looked_at": {
+          "name": "looked_at",
           "type": "integer",
           "primaryKey": false,
           "notNull": false,
@@ -5850,6 +5864,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false
+        },
+        "noted_at": {
+          "name": "noted_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         }
       },

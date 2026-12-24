@@ -7,7 +7,8 @@ const {clock, HOUR, MINUTE, TICK} = await import('./trip-clock.mjs');
 const {fakeStripe} = await import('./fake-stripe.ts');
 const {app} = await import('../../server/app.ts');
 const {plugs} = await import('../../server/trip-plugs.ts');
-const {stripe} = await import('../../server/plans.ts');
+const {billingOf, stripe} = await import('../../server/plans.ts');
+const {afterRestore} = await import('../../server/billing/billing.ts');
 const {useBucket} = await import('../../server/feeds.ts');
 const {UNDECIDED} = await import('../../server/sale.ts');
 const {page: stripePage} = await import('../../server/renewal.ts');
@@ -24,8 +25,8 @@ export const saved = r => { assert.equal(r.status, 201, r.text); return r.json.i
 export async function planWorld(t, start, {sale = SALE, limits = FROM, keys = true, undecided = false} = {}) {
   const s = clock(t, start), before = {...plugs}, bank = await fakeStripe(start), worker = withSessions({fetch: (request, env) => app.fetch(request, env)}), inner = globalThis.fetch;
   // Every call to Stripe, reads too.
-  s.asked = [];
-  t.mock.method(globalThis, 'fetch', (input, init) => { const url = String(input.url ?? input); if (!url.startsWith(bank.api)) return inner(input, init); s.asked.push(`${init?.method ?? 'GET'} ${url.slice(bank.api.length)}`); return real(input, init); });
+  s.asked = []; /** Customers whose reads Stripe never answers. */ s.deafTo = new Set();
+  t.mock.method(globalThis, 'fetch', (input, init) => { const url = String(input.url ?? input); if (!url.startsWith(bank.api)) return inner(input, init); s.asked.push(`${init?.method ?? 'GET'} ${url.slice(bank.api.length)}`); if ([...s.deafTo].some(id => url.includes('customer=' + id))) return Promise.reject(Error('no answer')); return real(input, init); });
   if (!undecided) { const open = {...UNDECIDED}; for (const id of Object.keys(open)) delete UNDECIDED[id]; t.after(() => { for (const [id, why] of Object.entries(open)) UNDECIDED[id] = why; }); }
   stripe.api = bank.api;
   t.after(() => { Object.assign(plugs, before); delete stripe.api; bank.close(); });
@@ -61,8 +62,9 @@ export async function planWorld(t, start, {sale = SALE, limits = FROM, keys = tr
   /** Buys and pays, and Stripe says so. */
   s.member = async (owner, date, plan = 'founding') => { const trip = await s.trip(owner, date); if (plan === 'pass') s.sql.prepare("INSERT OR IGNORE INTO offer_answer(owner,trip_id,at) VALUES(?,?,'x')").run(owner, trip); const {url, text} = await s.pay(owner, trip, plan); assert.ok(url, text); const r = await s.hook(bank.finishPage(url)); assert.equal(r.status, 200, r.text); return {trip, order: s.order(owner)}; };
   // ---- the annual plan ----
-  /** The renewal box can be offered: a sender that is on, and a module that saves the card. */
-  s.savesCard = can => { stripePage.savesCard = can; }; s.renewals = () => { t.after(() => { stripePage.savesCard = false; }); s.savesCard(true); plugs.email = s.sender; };
+  /** The renewal box can be offered: a sender that is on, a log outside the database that takes what stops a renewal, and a module that saves the card. */
+  s.log = []; s.takesNotes = async (env, what) => { s.log.push(what); return true; };
+  s.savesCard = can => { stripePage.savesCard = can; }; s.renewals = () => { t.after(() => { stripePage.savesCard = false; }); s.savesCard(true); plugs.email = s.sender; plugs.noteStop = s.takesNotes; };
   s.address = owner => s.sql.prepare('INSERT INTO account_email(user_id,email,verified_at) VALUES(?,?,?)').run(owner, owner + '@example.com', new Date(s.now).toISOString());
   /** What Stripe's page and the module will do by themselves once `payPage` takes `permission`: the card he paid with is saved for his order. `charge` reads it from this row. This goes with the new copy. */
   s.saveCard = owner => { const {id: order} = s.order(owner), customer = bank.make('cus', 'customer', {}), card = bank.make('pm', 'payment_method', {type: 'card', customer: customer.id});
@@ -71,8 +73,18 @@ export async function planWorld(t, start, {sale = SALE, limits = FROM, keys = tr
   s.buys = async (owner, {renew = true} = {}) => { const trip = await s.trip(owner, new Date(s.now + 3 * 24 * HOUR).toISOString().slice(0, 10)), {url, text} = await s.pay(owner, trip, 'annual', renew ? {renew: 'yes'} : {}); assert.ok(url, text); assert.equal(s.order(owner).renews, Number(renew)); if (renew) s.saveCard(owner); const r = await s.hook(bank.finishPage(url)); assert.equal(r.status, 200, r.text); return trip; };
   /** From here on the database answers so many calls and then none. The function it returns puts it back and says whether it stopped anything. */
   s.stopAfter = calls => { const {prepare, batch} = s.env.DB; let used = 0; const going = () => { if (used++ >= calls) throw Error('stopped'); };
-    s.env.DB.prepare = query => { const q = prepare(query); for (const how of ['first', 'all', 'run']) { const real = q[how]; q[how] = async function () { going(); return real.call(this); }; } return q; }; s.env.DB.batch = async list => { going(); return batch(list); };
+    s.env.DB.prepare = query => { const q = prepare(query); for (const how of ['first', 'all', 'run']) { const real = q[how]; q[how] = async function (...a) { going(); return real.apply(this, a); }; } return q; }; s.env.DB.batch = async list => { going(); return batch(list); };
     return () => { Object.assign(s.env.DB, {prepare, batch}); return used > calls; }; };
+  /** The run that makes this statement next is held up right behind it until `what` is done. It goes on with what it knew before. */
+  s.heldAfter = (pattern, what) => { const {prepare, batch} = s.env.DB; let armed = true; const then = async query => { if (armed && pattern.test(query)) { armed = false; await what(); } };
+    s.env.DB.prepare = query => { const q = prepare(query); for (const how of ['first', 'all', 'run']) { const real = q[how]; q[how] = async function (...a) { const out = await real.apply(this, a); await then(query); return out; }; } return q; };
+    s.env.DB.batch = async list => { const out = await batch(list); for (const q of list) await then(q.query); return out; };
+    return () => { Object.assign(s.env.DB, {prepare, batch}); return !armed; }; };
+  /** A copy of the whole database as it is now. The function puts it back, as a restore does: everything since is gone, and Stripe keeps what it has. */
+  s.copy = () => { const tables = s.sql.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map(r => r.name), rows = tables.map(name => s.sql.prepare(`SELECT * FROM ${name}`).all()), since = s.now;
+    return () => { s.sql.exec('PRAGMA foreign_keys=OFF'); tables.forEach((name, i) => { s.sql.exec(`DELETE FROM ${name}`); for (const row of rows[i]) s.sql.prepare(`INSERT INTO ${name}(${Object.keys(row)}) VALUES(${Object.keys(row).map(() => '?')})`).run(...Object.values(row)); }); s.sql.exec('PRAGMA foreign_keys=ON'); return since; }; };
+  /** The module's own step after a restore, called each minute until it is done. `first`: what is done while everything still stands still. */
+  s.restored = async (since, first = async () => {}) => { const call = () => afterRestore(billingOf(s.env), since, s.now); assert.equal(await call(), null); await first(); for (let i = 0; i < 9; i++) { s.set(s.now + MINUTE); const strays = await call(); if (strays) return strays; } assert.fail('the restore never ended'); };
   s.order = owner => { const row = s.sql.prepare('SELECT * FROM plan_order WHERE account=? ORDER BY created_at DESC,rowid DESC').get(owner); return row && {...row}; };
   s.refund = owner => s.call(owner, 'POST', '/plan/refund', new URLSearchParams({order: s.order(owner)?.id ?? ''}));
   s.places = () => s.sql.prepare("SELECT COUNT(*) AS n FROM billing_item WHERE kind='pay' AND state='paid' AND given_back=0").get().n;

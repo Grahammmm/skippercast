@@ -18,7 +18,7 @@ import {noteEnds} from './cover-end.ts';
 import {limitsFrom,waysFor} from './cover.ts';
 import {coverageOf,dayEnd,dayOf,DISPUTED,EXEMPT_BEFORE,EXEMPT_UNTIL,FINAL,HAS_COVER,lastDayOf,LOST,PACIFIC,PAYS,unusedCents} from './coverage.ts';
 import type {Covered,Term} from './coverage.ts';
-import {acceptYear,chargeDay,renewPlans} from './renewal.ts';
+import {acceptYear,chargeDay,findYears,noteStop,noteStops,renewPlans} from './renewal.ts';
 import {deployment} from './config.ts';
 import {db,hash} from './http.ts';
 import {localHour} from './alert-policy.ts';
@@ -41,7 +41,7 @@ export const CURRENCY='usd';
 const PRODUCT='skippercast',HALF_HOUR=1800000,DAY=86400000;
 export interface Order extends Term {id:string;account:string;plan:PlanName;price:number;refund_until:string;language:'en'|'es';created_at:number;paid_at:number|null;covers_until:number|null;
   refused:'account closed'|'exempt'|'stopped'|'covered already'|'renewal over'|null;ended_at:number|null;ended_why:string|null;refund_cents:number|null;refund_all_at:number|null;
-  /** The annual plan (server/renewal.ts). */ renews:number;renew_ended_at:number|null;renew_ended_why:string|null;first_order:string|null;prior:string|null;open_until:number|null}
+  /** The annual plan (server/renewal.ts). */ renews:number;renew_ended_at:number|null;renew_ended_why:string|null;renew_noted_at:number|null;first_order:string|null;prior:string|null;open_until:number|null;looked_at:number|null}
 
 /** The module as this deployment has it. Null without Stripe's secrets: then nothing is sold, and nothing can be refunded either. */
 export function billingOf(env:Env,origin:string=deployment.public_origin):Billing|null{
@@ -161,9 +161,11 @@ async function happened(env:Env,news:News,settle=true):Promise<void>{
   const words=TELL[what]?.(news);
   if(words)await forGraham(env,'news:'+key,words,now).run();
   else if(!order&&(what==='paid'||what==='late'))await forGraham(env,'news:'+key,`Somebody paid ${dollars(news.amount)} for an order we don't know. Nothing was done with it. Payment ${news.stripe_id}.`,now).run();
-  if(order&&what==='paid')await (order.prior?acceptYear(env,order,now):accept(env,order,news,now));
-  // A charge without our row, as after a restore: the timer makes it again while the year is due (renewal.ts). After that only a person can say what he paid for.
-  if(what==='paid'&&order&&order.id!==news.row_id&&await db(env).prepare("SELECT 1 AS x FROM billing_item WHERE id=? AND kind='charge'").bind(news.row_id).first())await forGraham(env,'news:'+key,`A yearly charge of ${dollars(news.amount)} went through, and our row for that year is missing. Look whether his plan goes on: payment ${news.stripe_id}.`,now).run();
+  if(order&&what==='paid'&&order.id!==news.row_id&&await db(env).prepare("SELECT 1 AS x FROM billing_item WHERE id=? AND kind='charge'").bind(news.row_id).first()){
+    // A charge without our row, as after a restore: its year is made again (renewal.ts). Only where it fits none a person has to say what he paid for.
+    await findYears(env,order.account,now,ALWAYS);
+    if(!await db(env).prepare('SELECT 1 AS x FROM plan_order WHERE id=?').bind(news.row_id).first())await forGraham(env,'news:'+key,`A yearly charge of ${dollars(news.amount)} went through, and our row for that year is missing. Look whether his plan goes on: payment ${news.stripe_id}.`,now).run();
+  }else if(order&&what==='paid')await (order.prior?acceptYear(env,order,now):accept(env,order,news,now));
   if(order&&what==='late'&&!order.account.startsWith('closed-'))await message(env,key,order.account,MESSAGES[order.language].late(dollars(news.amount)),now).run();
   // The other news changes nothing of his cover, his place or what he is owed.
   if(settle&&order&&['paid','refunded-by-hand','disputed','dispute-won','dispute-lost',...order.prior?['failed']:[]].includes(what))await settlePlans(env,now,order.account);
@@ -188,8 +190,9 @@ export async function planWebhook(env:Env,request:Request,now:number):Promise<Re
 /** What became of an order, read from Stripe now. The return page asks. */
 export async function lookAt(env:Env,account:string,id:string,now:number):Promise<{order:Order;state:string|null}|null>{
   const mine=()=>db(env).prepare('SELECT * FROM plan_order WHERE id=? AND account=?').bind(id,account).first<Order>();
-  if(!await mine())return null;
-  const billing=billingOf(env),rows=billing?await look(billing,id,now):[];
+  const before=await mine();if(!before)return null;
+  // Once it is paid there is nothing to wait for here. The module would look for the charges of the later years too, and send one again whose renewal he has cancelled meanwhile.
+  const billing=billingOf(env),rows=billing&&before.paid_at===null?await look(billing,id,now):[];
   return {order:(await mine())!,state:rows.at(-1)?.state??null};
 }
 
@@ -223,8 +226,8 @@ export async function stopService(env:Env,{lastDay,caseName,reason,by}:{lastDay:
   if(!reason.trim())return {error:'say why'};
   if(lastDay===null?!(SAME_DAY as readonly string[]).includes(caseName??''):caseName!==null)return {error:'an end at once needs one of its two cases, and an end with a date has none'};
   if(lastDay!==null&&(!/^\d{4}-\d{2}-\d{2}$/.test(lastDay)||!Number.isFinite(Date.parse(lastDay+'T12:00:00Z'))||nextDay(lastDay,0)!==lastDay||lastDay<nextDay(dayOf(now),NOTICE_DAYS)))return {error:`the last day has to be ${NOTICE_DAYS} days ahead or more`};
-  const endsAt=lastDay===null?now:dayEnd(lastDay);
-  await db(env).prepare('INSERT INTO plan_stop(id,at,ends_at,reason,case_name,by_admin) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),now,endsAt,reason.trim().slice(0,500),caseName,by).run();
+  const endsAt=lastDay===null?now:dayEnd(lastDay),noted=await noteStop(env,'service:'+endsAt,now);
+  await db(env).prepare('INSERT INTO plan_stop(id,at,ends_at,reason,case_name,by_admin,noted_at) VALUES(?,?,?,?,?,?,?)').bind(crypto.randomUUID(),now,endsAt,reason.trim().slice(0,500),caseName,by,noted?now:null).run();
   // Pages that are open now are closed. One that is paid all the same is refused, and refunded in full.
   const billing=billingOf(env),open=(await db(env).prepare("SELECT order_id FROM billing_item WHERE kind='pay' AND state IN ('asking','open') LIMIT 50").all<{order_id:string}>()).results;
   if(billing)for(const {order_id} of open)await expirePage(billing,order_id,now).catch(()=>logged('plan_page_not_closed'));
@@ -257,9 +260,9 @@ export const planChanged=(error:unknown):boolean=>/malformed JSON/i.test(String(
  * money, only once it has decided for us (payBack). The order and what he agreed to stay as
  * records under a random id. Goes in the transaction that deletes the account; `closePages` after it.
  */
-export function closePlans(d:D1Database,account:string,now:number):D1PreparedStatement[]{
+export function closePlans(d:D1Database,account:string,now:number,/** The order whose end is noted outside the database already (noteClosing). */noted:string|null=null):D1PreparedStatement[]{
   const closed='closed-'+crypto.randomUUID();
-  return [d.prepare("UPDATE plan_order SET renew_ended_at=?,renew_ended_why='account closed' WHERE account=? AND renews=1 AND renew_ended_at IS NULL").bind(now,account),d.prepare('DELETE FROM plan_link WHERE order_id IN (SELECT id FROM plan_order WHERE account=?)').bind(account),
+  return [d.prepare("UPDATE plan_order SET renew_ended_at=?1,renew_ended_why='account closed',renew_noted_at=CASE WHEN id=?3 THEN ?1 END WHERE account=?2 AND renews=1 AND renew_ended_at IS NULL").bind(now,account,noted),d.prepare('DELETE FROM plan_link WHERE order_id IN (SELECT id FROM plan_order WHERE account=?)').bind(account),
     d.prepare(`UPDATE plan_order SET refund_all_at=?,ended_at=COALESCE(ended_at,?),ended_why=COALESCE(ended_why,'account closed') WHERE account=? AND ${IN_TIME}`).bind(now,now,account,dayOf(now)),
     d.prepare("UPDATE plan_order SET ended_at=?,ended_why='account closed' WHERE account=? AND paid_at IS NOT NULL AND refused IS NULL AND ended_at IS NULL").bind(now,account),
     d.prepare('UPDATE plan_order SET account=? WHERE account=?').bind(closed,account),d.prepare('UPDATE plan_consent SET account=?,closed_at=? WHERE account=?').bind(closed,ISO(now),account),
@@ -292,6 +295,8 @@ export async function settlePlans(env:Env,now:number,account:string|null=null,le
     AND (SELECT COALESCE(SUM(r.amount),0) FROM billing_refund r JOIN billing_item i ON i.id=r.item_id WHERE ${PAYS('i','o')} AND r.state<>'owed')>=o.price`).bind(account,now).run());
   await part('days',async()=>{for(let round=1;await giveDays(env,account,now)&&round<100&&room();round++);});
   await part('service_end',()=>endService(env,now));
+  await part('found',()=>findYears(env,account,now,room));
+  if(account===null)await part('notes',()=>noteStops(env,now,room));
   await part('renewal',()=>renewPlans(env,billing&&{...billing,happened:news=>happened(env,news,false)},account,now,room));
   if(billing){await part('refund',()=>payBack(env,billing,account,now,room));await part('places',()=>freePlaces(env,billing,now,room));}
   await part('ends',()=>noteEnds(env,now,account,room));
@@ -372,9 +377,11 @@ async function sendMessages(env:Env,account:string|null,now:number,room:Room):Pr
     if(told)await d.prepare('UPDATE plan_message SET told_at=? WHERE key=?').bind(now,key).run();
   }
 }
-async function tell(env:Env,what:{at:number;words:string}):Promise<boolean>{
+const tell=(env:Env,what:{at:number;words:string}):Promise<boolean>=>inTime(plugs.tellGraham!(env,what).then(()=>true));
+/** The answer of a plug, or false after plugs.waitMs. */
+export async function inTime(asked:Promise<boolean>):Promise<boolean>{
   let timer:ReturnType<typeof setTimeout>|null=null;
-  try{return await Promise.race([plugs.tellGraham!(env,what).then(()=>true),new Promise<false>(done=>{timer=setTimeout(()=>done(false),plugs.waitMs);})]);}finally{clearTimeout(timer);}
+  try{return await Promise.race([asked,new Promise<false>(done=>{timer=setTimeout(()=>done(false),plugs.waitMs);})]);}finally{clearTimeout(timer);}
 }
 /**
  * Whether email is on, and one letter by it. When K-08's sender comes (its `emailOf(env)` in trip-plugs.ts) these two lines ask that instead of the plug, and nothing else here changes.
@@ -409,7 +416,8 @@ export async function planTimer(env:Env,now:number,left:Room=ALWAYS):Promise<boo
   try{
     if(billing&&await asksStripe(env,now)){
       const hour=ISO(Math.floor(now/3600000)*3600000),first=(await db(env).prepare("INSERT INTO job_state(key,value,updated_at) VALUES('plans.hour',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at WHERE job_state.value<excluded.value").bind(hour,ISO(now)).run()).meta.changes>0;
-      await (first?everyHour:everyMinute)(billing,now);
+      // What follows from its news is done below for everybody, not once more for each of them: that look has no limit of its own (ASKED in renewal.ts).
+      await (first?everyHour:everyMinute)({...billing,happened:news=>happened(env,news,false)},now);
       if(first)await db(env).prepare('DELETE FROM plan_link WHERE expires_at<=?').bind(now).run();
     }
   }catch{logged('plan_timer_failed');}

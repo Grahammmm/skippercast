@@ -174,7 +174,11 @@ export const planOrders=sqliteTable('plan_order',{
   // Each later year is a row of its own, written before Stripe is asked: first_order (whose card and place it goes on with), prior (the year before it), starts_at (epoch ms,
   // where that one ends) and open_until (so long the year before goes on covering while nobody can tell whether the card was charged).
   coversMonths:integer('covers_months'),renews:integer('renews').notNull().default(0),renewEndedAt:integer('renew_ended_at'),renewEndedWhy:text('renew_ended_why'),
+  // renew_noted_at: when that was noted outside the database, where a restore can't undo it. Null: still to be noted.
+  renewNotedAt:integer('renew_noted_at'),
   firstOrder:text('first_order'),prior:text('prior'),startsAt:integer('starts_at'),openUntil:integer('open_until'),
+  // looked_at: when the billing module was last asked about this later year.
+  lookedAt:integer('looked_at'),
 },t=>[index('plan_order_account').on(t.account),index('plan_order_first').on(t.firstOrder),uniqueIndex('plan_order_prior').on(t.prior)]);
 // 0036: the links that cancel a renewal without signing in. id: sha256 of the token, which only the letter has. expires_at: epoch ms.
 export const planLinks=sqliteTable('plan_link',{
@@ -188,6 +192,8 @@ export const planConsents=sqliteTable('plan_consent',{
 // 0034: we end the service: when it was said, when cover ends (both epoch ms), why, and which admin did it. The earliest end counts. Any row stops sales.
 export const planStops=sqliteTable('plan_stop',{
   id:text('id').primaryKey(),at:integer('at').notNull(),endsAt:integer('ends_at').notNull(),reason:text('reason').notNull(),caseName:text('case_name'),by:text('by_admin').notNull(),
+  // 0036: when it was noted outside the database (server/renewal.ts). Null: still to be noted.
+  notedAt:integer('noted_at'),
 });
 // 0034: a trip that was ahead when its owner's cover ended. at: that end, epoch ms. seen: the last check that found it unwatched. No message that was due between the two was missed.
 export const planLapses=sqliteTable('plan_lapse',{

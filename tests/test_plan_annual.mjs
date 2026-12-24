@@ -11,8 +11,8 @@ const {cancelRenewal} = await import('../server/renewal.ts');
 const {plugs} = await import('../server/trip-plugs.ts');
 
 const SUMMER = '-07:00', PRICE = 8850, YEARLY = {...SALE, plans: [ANNUAL, PASS]};
-// Paid on Monday, April 5, 2027. By hand: the last day is April 5, 2028. Three days before it is April 2, the charge; 30 days before that March 3, the reminder; 15 days before March 18.
-const PAID = at('2027-04-05', 10, 0, SUMMER), REMIND = at('2028-03-03', 9), TOO_LATE = at('2028-03-19', 0, 0, SUMMER), CHARGE = at('2028-04-02', 9, 0, SUMMER), SECOND = at('2028-04-03', 9, 0, SUMMER);
+// Paid on Monday, April 5, 2027. By hand: the last day is April 5, 2028. Three days before it is April 2, the charge; 30 days before that March 3, the reminder; 15 times 24 hours before it 9 am on March 18.
+const PAID = at('2027-04-05', 10, 0, SUMMER), REMIND = at('2028-03-03', 9), LIMIT = at('2028-03-18', 9, 0, SUMMER), TOO_LATE = LIMIT + MINUTE, CHARGE = at('2028-04-02', 9, 0, SUMMER), SECOND = at('2028-04-03', 9, 0, SUMMER);
 const END = at('2028-04-06', 0, 0, SUMMER), GRACE = at('2028-04-09', 0, 0, SUMMER), NEXT_END = at('2029-04-06', 0, 0, SUMMER);
 const cover = (s, owner = 'ann') => coverageOf(s.env, owner, s.now), last = async (s, owner) => (await cover(s, owner)).covered?.last;
 const world = async (t, {renew = true, sale = YEARLY, start = PAID, who = ['ann']} = {}) => { const s = await planWorld(t, start, {sale}); s.renewals(); for (const one of who) { s.person(one); s.address(one); await s.buys(one, {renew}); } return s; };
@@ -154,7 +154,7 @@ test('3. the reminder goes by email 30 days before the charge, with price, day a
     for (let now = REMIND; now < TOO_LATE; now += 6 * HOUR) await s.tick(now); assert.ok(letters(refs.length), String(refs.length)); assert.equal(new Set(refs).size, refs.length, 'each try has a ref of its own'); assert.equal((await cover(s)).covered.renews, true);
     await s.tick(TOO_LATE); assert.equal((await cover(s)).covered.renews, false); assert.equal(s.told.filter(w => /no reminder was accepted 15 days before/.test(w)).length, 1); plugs.email = s.sender; await through(s, END); assert.equal(charges(s).length, 0); assert.equal((await cover(s)).ended.at, END); assert.ok(stages(s).includes('renewal:again'));
   });
-  for (const [name, when, charged] of [['accepted on the last evening that counts', TOO_LATE - MINUTE, 1], ['accepted at midnight, too late', TOO_LATE, 0]]) await t.test(name, async t => { const s = await world(t); plugs.email = null; await s.tick(REMIND); s.set(when); plugs.email = s.sender; await s.tick(when); await through(s, CHARGE); assert.equal(charges(s).length, charged); });
+  for (const [name, when, charged] of [['accepted at the last moment that counts', LIMIT, 1], ['accepted a minute too late', TOO_LATE, 0]]) await t.test(name, async t => { const s = await world(t); plugs.email = null; await s.tick(REMIND); s.set(when); plugs.email = s.sender; await s.tick(when); await through(s, CHARGE); assert.equal(charges(s).length, charged); });
 });
 
 // ---- 6 ----------------------------------------------------------------------------------------------------------------------
@@ -185,7 +185,7 @@ test('6. he cancels while the charge is under way and it succeeds: refunded in f
   assert.equal(charges(s).length, 1); assert.deepEqual(s.back(), [PRICE]); assert.equal(years(s)[0].refused, 'renewal over'); assert.equal(await last(s), '2028-04-05'); assert.equal(s.places(), 1); assert.ok(s.mail.some(m => /You cancelled the renewal/.test(m.body))); assert.ok(s.mail.some(m => /We sent your \$88\.50 back in full\. It was for another year/.test(m.body)));
   await s.tick(END); assert.equal((await cover(s)).ended.at, END); assert.equal(s.places(), 0); assert.deepEqual(s.back(), [PRICE]);
 });
-test('6. nobody knows yet whether it was charged when he cancels, and it is found to be paid', async t => { const s = await world(t); await through(s, CHARGE - MINUTE); s.bank.next('taken, no answer'); await s.tick(CHARGE); await s.call('ann', 'POST', '/plan/cancel', new URLSearchParams({})); assert.match(s.notes('ann').at(-1).words, /already on its way, all of it goes back/); await s.tick(CHARGE + HOUR); assert.deepEqual(s.back(), [PRICE]); assert.equal(await last(s), '2028-04-05'); });
+test('6. nobody knows yet whether it was charged when he cancels, and it is found to be paid', async t => { const s = await world(t); await through(s, CHARGE - MINUTE); s.bank.next('taken, no answer'); await s.tick(CHARGE); await s.call('ann', 'POST', '/plan/cancel', new URLSearchParams({})); assert.match(s.notes('ann').at(-1).words, /already with Stripe\..* all of it back to your card at once/); await s.tick(CHARGE + HOUR); assert.deepEqual(s.back(), [PRICE]); assert.equal(await last(s), '2028-04-05'); });
 
 // ---- 7 ----------------------------------------------------------------------------------------------------------------------
 test('7. each payment has its own 30 days for the full price, and a refunded year ends the cover where the year before ends', async t => {
