@@ -72,7 +72,14 @@ test('a run has just gone to the module when he opens the cancel page: he reads 
   });
   await t.test('a run that stopped there: after a quarter hour it is certain that nothing is charged', async t => {
     const s = await world(t); await through(s, CHARGE - MINUTE); s.set(CHARGE); const free = s.heldAfter(GOES, () => { throw Error('the Worker has stopped'); }); await settlePlans(s.env, CHARGE).catch(() => {}); assert.ok(free());
-    s.set(CHARGE + 5 * MINUTE); assert.match((await s.call('ann', 'GET', '/plan/cancel?lang=en')).text, PAYING); s.set(CHARGE + 16 * MINUTE); assert.match((await s.call('ann', 'GET', '/plan/cancel?lang=en')).text, NOTHING); await press(s); await through(s, GRACE); assert.equal(charges(s).length, 0);
+    s.set(CHARGE + 5 * MINUTE); assert.match((await s.call('ann', 'GET', '/plan/cancel?lang=en')).text, PAYING); s.set(CHARGE + 16 * MINUTE); assert.match((await s.call('ann', 'GET', '/plan/cancel?lang=en')).text, /After this we start no more charges/); assert.match((await press(s)).text, NOTHING); await through(s, GRACE); assert.equal(charges(s).length, 0);
+  });
+});
+test('he opens the cancel page before a run starts, and presses the button while it is at the module: the page had told him what happens to such a payment', async t => {
+  const link = s => /\/plan\/cancel\/[0-9a-f]{64}/.exec(s.mail.find(m => /Your plan renews/.test(m.body)).body)[0], SAYS = {en: /already on its way when you press the button, it can still go through\. Then we send all of it back to your card at once/, es: /ya está en camino cuando presionas el botón, todavía puede hacerse\. Entonces te lo devolvemos completo a tu tarjeta enseguida/};
+  for (const [way, path] of [['signed in', () => '/plan/cancel'], ['by the link', link]]) await t.test(way, async t => {
+    const s = await world(t), who = way === 'signed in' ? 'ann' : null; await through(s, CHARGE - MINUTE); for (const lang of ['en', 'es']) { const {text} = await s.call(who, 'GET', path(s) + '?lang=' + lang); assert.match(text, SAYS[lang]); assert.doesNotMatch(text, /isn(&#39;|')t charged any more|Ya no se cobra/); }
+    s.set(CHARGE); const free = s.heldAfter(/^UPDATE plan_order AS n SET open_until/, () => s.call(who, 'POST', path(s) + '?lang=en', new URLSearchParams({}))); await settlePlans(s.env, CHARGE); assert.ok(free()); await through(s, GRACE); assert.equal(charges(s).length, 1); assert.deepEqual(s.back(), [PRICE]); assert.equal((await cover(s)).ended.at, END);
   });
 });
 const yearsMoney = s => s.sql.prepare("SELECT COALESCE(SUM(r.amount),0) AS n FROM billing_refund r JOIN billing_item i ON i.id=r.item_id WHERE i.kind='charge'").get().n;
@@ -90,6 +97,15 @@ test('the year is paid, and he cancels before we have written that down: it stay
   await t.test('after the run stopped there', async t => { const s = await world(t); await through(s, CHARGE - MINUTE); s.set(CHARGE); const free = s.heldAfter(READS, () => { throw Error('the Worker has stopped'); }); await settlePlans(s.env, CHARGE).catch(() => {}); assert.ok(free()); assert.equal(years(s)[0].paid_at, null); s.set(CHARGE + 5 * MINUTE); const {text} = await press(s); assert.match(text, /Nothing more is charged\. You(&#39;|')re covered through April 5, 2029/); await his(s); });
   await t.test('the run stops, he cancels, and that run stops too', async t => { const s = await world(t); await through(s, CHARGE - MINUTE); s.set(CHARGE); const READ = () => s.heldAfter(READS, () => { throw Error('the Worker has stopped'); }); let free = READ(); await settlePlans(s.env, CHARGE).catch(() => {}); assert.ok(free()); s.set(CHARGE + 5 * MINUTE); free = READ(); await press(s); assert.ok(free()); assert.equal(years(s)[0].paid_at, null); await his(s); });
   await t.test('a moment later', async t => { const s = await world(t); await through(s, CHARGE); s.set(CHARGE + 1000); await press(s); await his(s); });
+});
+test('the year is paid, the run stops before we have written that down, and he cancels: what else sends a year back still does', async t => {
+  const READS = /^SELECT p\.covers_until,\(SELECT MIN\(at\)/, dead = s => s.heldAfter(READS, () => { throw Error('the Worker has stopped'); });
+  // The module has the year as paid; his cancel has marked it, and the run that would have taken it has stopped too.
+  const marked = async s => { let free = dead(s); await settlePlans(s.env, s.now).catch(() => {}); assert.ok(free()); s.set(s.now + 1000); free = dead(s); await press(s); assert.ok(free()); assert.deepEqual([years(s)[0].paid_at, years(s)[0].kept], [null, 1]); };
+  for (const [name, stop] of Object.entries(STOPS)) if (name !== 'he cancels') await t.test(name, async t => { const s = await world(t); await through(s, CHARGE - MINUTE); s.set(CHARGE); await marked(s); s.set(CHARGE + 5 * MINUTE); const free = dead(s); await Promise.resolve(stop(s)).catch(() => {}); free(); await s.tick(CHARGE + HOUR); await s.tick(CHARGE + 2 * HOUR); assert.ok(years(s)[0].refused, 'not his'); assert.equal(yearsMoney(s), PRICE); assert.notEqual((await cover(s)).covered?.last, '2029-04-05'); });
+  await t.test('we hear of the payment only after the days in which it could be taken', async t => { const s = await world(t); await through(s, CHARGE - MINUTE); s.bank.next('taken, no answer'); await s.tick(CHARGE); const {tried_at} = s.sql.prepare("SELECT tried_at FROM billing_item WHERE kind='charge'").get(); s.set(GRACE + MINUTE);
+    // As the module writes it when it hears so late; the cancel comes before our own look at it.
+    s.sql.prepare("UPDATE billing_item SET state='paid',payment_id=? WHERE kind='charge'").run(charges(s)[0].id); s.sql.prepare("INSERT INTO billing_news(key,row_id,what,at) SELECT id||':paid',id,'paid',? FROM billing_item WHERE kind='charge'").run(s.now); assert.ok(tried_at); await marked(s); await s.tick(s.now + HOUR); await s.tick(s.now + HOUR); assert.equal(years(s)[0].refused, 'renewal over'); assert.equal(yearsMoney(s), PRICE); });
 });
 test('the payment comes while his cancel is being noted outside the database: it came after the cancel, and all of it goes back', async t => {
   for (const [which, moment] of [['the first charge', CHARGE], ['the second try', SECOND]]) await t.test(which, async t => {

@@ -76,8 +76,8 @@ export const HALTED=(r:string)=>`(${r}.renew_ended_at IS NOT NULL OR EXISTS (SEL
 /** SQL: a bank took money of the plan that began with the order `r` back at some time, won or not. `by`: what we had heard until then; the module keeps no other time of a chargeback. */
 export const TAKEN_BACK=(r:string,by=NEVER)=>`EXISTS (SELECT 1 FROM plan_order y JOIN billing_item i ON ${PAYS('i','y')} JOIN billing_dispute d ON d.item_id=i.id WHERE (y.id=${r}.id OR y.first_order=${r}.id) AND d.status NOT LIKE 'warning%'
   AND COALESCE((SELECT n.at FROM billing_news n WHERE n.key=d.id||':disputed'),0)<=${by})`;
-/** SQL: HALTED as it was at the time `by`. A year that was paid before the renewal was over stays his. */
-export const HALTED_BY=(r:string,by:string)=>`(${r}.renew_ended_at<=${by} OR EXISTS (SELECT 1 FROM plan_stop s WHERE s.at<=${by}) OR EXISTS (SELECT 1 FROM plan_order y WHERE (y.id=${r}.id OR y.first_order=${r}.id) AND y.ended_at<=${by}) OR ${TAKEN_BACK(r,by)})`;
+/** SQL: HALTED as it was at the time `by`. A year that was paid before the renewal was over stays his. `kept`: his own cancel doesn't count, for it came after the payment. */
+export const HALTED_BY=(r:string,by:string,kept='0')=>`(${r}.renew_ended_at<=${by} AND NOT (${kept}=1 AND ${r}.renew_ended_why='cancelled') OR EXISTS (SELECT 1 FROM plan_stop s WHERE s.at<=${by}) OR EXISTS (SELECT 1 FROM plan_order y WHERE (y.id=${r}.id OR y.first_order=${r}.id) AND y.ended_at<=${by}) OR ${TAKEN_BACK(r,by)})`;
 
 // ---- the answer -----------------------------------------------------------------------
 export type EndedWhy='refund'|'refund by hand'|'account closed'|'service ended'|'chargeback'|'end of the plan'|'end of the free year';

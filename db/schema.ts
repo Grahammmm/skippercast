@@ -181,7 +181,7 @@ export const planOrders=sqliteTable('plan_order',{
   lookedAt:integer('looked_at'),
   // asked_at: when a run last went to have it charged. Until the module knows of that try, nobody says that nothing more is charged.
   askedAt:integer('asked_at'),
-  // kept: the module had this later year as paid at the moment he cancelled, so it is his.
+  // kept: the module had this later year as paid at the moment he cancelled, so his cancel doesn't send it back.
   kept:integer('kept').notNull().default(0),
 },t=>[index('plan_order_account').on(t.account),index('plan_order_first').on(t.firstOrder),uniqueIndex('plan_order_prior').on(t.prior)]);
 // 0036: the links that cancel a renewal without signing in. id: sha256 of the token, which only the letter has. expires_at: epoch ms.
