@@ -7,6 +7,7 @@ import vm from 'node:vm';
 import {at, planWorld, SALE, saved} from './helpers/plan-world.mjs';
 
 const {arrive, arrivedBy, phoneOf, sayWay} = await import('../web/visit.ts');
+const {startVisit} = await import('../web/visit-start.ts');
 const {CODES, LINKS, VISIT_KEY} = await import('../web/visit-codes.ts');
 const {CODE_SCRIPT, pageOf} = await import('../server/routes/visits.ts');
 const {labelsOf} = await import('../server/visits.ts');
@@ -147,6 +148,18 @@ test('4b. The count\'s own requests leave no point in the analytics, whatever th
   // Sent on to the site's own address before the count's route runs.
   for (const method of ['GET', 'POST']) { const r = await app.fetch(new Request('https://www.skippercast.com/api/visit', {method}), s.env); assert.ok(r.status >= 300 && r.status < 400, String(r.status)); }
   assert.deepEqual(points, []); await s.call(null, 'GET', '/api/trips'); assert.equal(points.length, 1);
+});
+
+test('4c. A marked page loads the count\'s script; under an opt-out it doesn\'t, and what was kept goes. A page without the mark loads nothing.', async t => {
+  const s = await world(t), start = (nav, content) => {
+    const b = s.browser({nav}), seen = []; b.store.set(VISIT_KEY, 'f1'); b.use();
+    globalThis.document = {querySelector: name => content && name === 'meta[name="skippercast-visit"]' ? {content} : null};
+    startVisit(async () => { seen.push('loaded'); return {arrive: page => seen.push(page)}; }); return settled().then(() => [...seen, b.store.size]);
+  };
+  assert.deepEqual(await start({}, 'port'), ['loaded', 'port', 1]); assert.deepEqual(await start({}, ''), [1]);
+  for (const nav of [{doNotTrack: '1'}, {doNotTrack: 'yes'}, {globalPrivacyControl: true}]) assert.deepEqual(await start(nav, 'home'), [0], JSON.stringify(nav));
+  // Both pages start it this way and no other.
+  for (const file of ['web/advisor/port.ts', 'web/landing/main.tsx']) { const text = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'); assert.match(text, /^startVisit\(\);$/m); assert.doesNotMatch(text, /visit\.ts'/); }
 });
 
 // ---- who counts, and when ------------------------------------------------------------------------------------------------

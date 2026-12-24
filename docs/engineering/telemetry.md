@@ -23,7 +23,7 @@ visitor, session or device id.
 Page telemetry keeps nothing in the browser and counts events. The visitor count (`web/visit.ts`, `server/visits.ts`, `/admin/scorecard`) counts a browser's first arrival once, as daily totals in D1. It is off without `VISIT_COUNT=true`, which is set only once the privacy notice that names it is live. Then:
 
 - The server marks the home page and the pages of the ports we cover with `<meta name="skippercast-visit">`; no other page loads the script.
-- The script stops at Do Not Track and Global Privacy Control, and removes what an earlier visit kept.
+- Under Do Not Track or Global Privacy Control the page doesn't load the script (`web/visit-start.ts`), and what an earlier visit kept is removed.
 - The browser keeps one value, `skippercast-visit-v1`: the short code of the first link it came by, and ` way` once it was counted how he goes. There is no number in it.
 - The codes are one list, `web/visit-codes.ts`. An unknown code counts as `other`; its text isn't sent.
 - D1 holds `visit_total` (day, code, page family, kind of phone) and `visit_way` (day, code, way), each with a number that goes up. If he buys, his order holds the code, unless his browser opts out. The count's own requests leave no `request` point.

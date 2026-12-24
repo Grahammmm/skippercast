@@ -18,7 +18,7 @@ import {saveData} from './save-data.ts';
 import {warmApp} from './warm.ts';
 import {Shoreline} from './Shoreline.tsx';
 import {initTelemetry} from '../telemetry.ts';
-import type {VisitPage} from '../visit-codes.ts';
+import {startVisit} from '../visit-start.ts';
 import {installDegradedWatch} from '../degraded.ts';
 import {initReadyLanguage, language, t} from './i18n.ts';
 import {applyLandingCopy} from './copy.ts';
@@ -76,9 +76,7 @@ const ready = initReadyLanguage();
 installDegradedWatch(); // SC1322-06: before any read, as web/app/main.tsx, so the cost-ceiling mark reaches the landing's notice.
 // Cookie-less funnel and error reporting, as v1's dist/boot.js; nothing is sent under Do Not Track or GPC (web/telemetry.ts).
 initTelemetry();
-// K-18: the visitor count loads only where the server has marked the page, which takes its setting.
-const counted = document.querySelector<HTMLMetaElement>('meta[name="skippercast-visit"]')?.content;
-if (counted) void import('../visit.ts').then(m => m.arrive(counted as VisitPage), () => {});
+startVisit();
 const profile = storedProfile();
 
 /** K-11: a trip begun here goes on to its form, once. Its module (web/watch-draft.ts) loads only where one is kept: the key is written out for that. */

@@ -3,10 +3,10 @@
 import './port.css';
 import {HOW_KEY, isHow, profileFor} from '../app/fishing-mode.ts';
 import {storedCruise} from '../cruise.ts';
+import {startVisit} from '../visit-start.ts';
 import {CRUISE_KEY, areaRun} from './port-run.ts';
 
-// K-18: the visitor count loads only where the server has marked the page, which takes its setting.
-if (document.querySelector('meta[name="skippercast-visit"]')) void import('../visit.ts').then(m => m.arrive('port'), () => {});
+startVisit();
 
 const map = document.querySelector<HTMLAnchorElement>('[data-port-map]');
 const href = map?.getAttribute('href');
