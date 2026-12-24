@@ -18,6 +18,8 @@ export function endedWords(trip:TripRow,after:Cover):string{
   const name=tripName(trip);
   // Where the region isn't active the free alerts go on comparing with his limits, so only the plan ends there.
   if(after==='as before')return `Your plan no longer covers ${name}. Any earlier call is withdrawn. The trip goes on with the free alerts.`;
+  // His free first trip keeps the full watch without a plan. After this message he counts as told nothing, so the next one that is due brings the call.
+  if(after==='first free trip')return `Your plan no longer covers ${name}. It goes on as your free first trip, and we still check it against your limits. Any earlier call is withdrawn until our next message.`;
   return `We're no longer checking your limits for ${name}. Any earlier call is withdrawn. `+(after==='unwatched'?'No more messages will come about this trip while another trip of yours is ahead.':'You still get official warnings and entrance restrictions for it, and we say when we could not check.');
 }
 /** Writes what is missing, for one account or for all. `ask`: a check of his trips is queued, which sends it. */

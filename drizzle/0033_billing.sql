@@ -29,11 +29,15 @@ CREATE TABLE billing_item (
   CHECK (kind <> 'pay' OR hold_until IS NOT NULL),
   CHECK (kind = 'charge' OR closes_at IS NOT NULL)
 );
+--> statement-breakpoint
 -- An order has one page at a time, and is paid once.
 CREATE UNIQUE INDEX billing_one_page ON billing_item (order_id)
   WHERE kind <> 'charge' AND (state IN ('asking', 'open', 'pending') OR (kind = 'pay' AND state = 'paid'));
+--> statement-breakpoint
 CREATE INDEX billing_item_by_order ON billing_item (order_id);
+--> statement-breakpoint
 CREATE INDEX billing_item_by_state ON billing_item (state);
+--> statement-breakpoint
 
 CREATE TABLE billing_refund (
   id TEXT PRIMARY KEY,           -- the product's own, and its key at Stripe; or Stripe's id if it was made in Stripe's dashboard
@@ -45,8 +49,11 @@ CREATE TABLE billing_refund (
   refund_id TEXT UNIQUE,         -- Stripe's
   problem TEXT
 );
+--> statement-breakpoint
 CREATE INDEX billing_refund_by_item ON billing_refund (item_id);
+--> statement-breakpoint
 CREATE INDEX billing_refund_by_state ON billing_refund (state);
+--> statement-breakpoint
 
 CREATE TABLE billing_dispute (
   id TEXT PRIMARY KEY,           -- Stripe's
@@ -54,6 +61,7 @@ CREATE TABLE billing_dispute (
   amount INTEGER NOT NULL,
   status TEXT NOT NULL           -- Stripe's word
 );
+--> statement-breakpoint
 
 -- What the product has still to be told. The key names what happened to which object, so a repeat adds nothing.
 CREATE TABLE billing_news (
@@ -71,7 +79,9 @@ CREATE TABLE billing_news (
   telling_at INTEGER,            -- a run is telling the product now, so another leaves it alone
   told_at INTEGER
 );
+--> statement-breakpoint
 CREATE INDEX billing_news_to_tell ON billing_news (at) WHERE told_at IS NULL;
+--> statement-breakpoint
 
 -- One row from a restore until Stripe has been read. While it is there, nothing is written to Stripe, and only `run` changes a row.
 CREATE TABLE billing_stop (

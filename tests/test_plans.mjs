@@ -70,6 +70,18 @@ test('3. A chargeback tells the member about every trip still ahead that it is n
   assert.equal(s.told.filter(w => /A bank has taken/.test(w)).length, 1);
 });
 
+test('3. The free first trip goes on in full after a chargeback, and its message says so.', async t => {
+  const s = await planWorld(t, at(MON, 10)); s.person('ann'); s.phone('ann'); s.wind = () => 5;
+  const first = saved(await s.save('ann', THU)); await s.member('ann', THU); const next = saved(await s.save('ann', FRI)); await s.run(at(WED, 12));
+  await s.hook(s.bank.dispute(s.payment('ann'), 'needs_response')); await s.deliver(); await s.run(at(WED, 13));
+  const said = id => s.sql.prepare("SELECT message FROM alert_events WHERE kind='ended' AND trip_id=?").get(id).message;
+  assert.match(said(first), /^Your plan no longer covers .*It goes on as your free first trip, and we still check it against your limits\. Any earlier call is withdrawn until our next message\.$/);
+  assert.match(said(next), /^We're no longer checking your limits for /);
+  // The next message is due in the evening and brings the call.
+  assert.deepEqual(s.kinds('ann', first), ['first', 'ended']); await s.run(at(WED, 19)); assert.deepEqual(s.kinds('ann', first), ['first', 'ended', 'evening']);
+  assert.match(s.sql.prepare('SELECT last_assessment AS a FROM trips WHERE id=?').get(first).a, /within/);
+});
+
 test('4. No price, key or date of sale is in the repository; without the setting nothing can be bought and nothing else changes.', async t => {
   const {readFileSync, readdirSync} = await import('node:fs'), root = new URL('../', import.meta.url);
   const files = [...readdirSync(new URL('server/', root)), ...readdirSync(new URL('server/routes/', root)).map(n => 'routes/' + n)].filter(n => /^(plan|sale|offer|cover|port-news|routes\/(plan|offer|full))/.test(n));
@@ -220,7 +232,7 @@ test('we end the service: who may, and the two cases without notice', async t =>
 test('somebody without a phone, an email or a number finds it in the app', async t => {
   const s = await planWorld(t, at(MON, 10)); s.person('ann'); const {trip} = await s.member('ann', THU); await s.run(at(TUE, 10));
   const stored = () => s.sql.prepare('SELECT last_assessment AS a FROM trips WHERE id=?').get(trip).a; assert.match(stored(), /within/); await s.refund('ann'); await s.deliver(); assert.equal(stored(), null, 'the call is withdrawn there too');
-  const list = await s.list('ann'); assert.equal(list.events.filter(e => e.trip_id === trip && /no longer checking your limits/.test(e.message)).length, 1); assert.equal(s.ends('ann').length, 0); assert.match((await s.call('ann', 'GET', '/plan')).text, /on its way back/);
+  const list = await s.list('ann'); assert.equal(list.events.filter(e => e.trip_id === trip && /^Your plan no longer covers/.test(e.message)).length, 1); assert.equal(s.ends('ann').length, 0); assert.match((await s.call('ann', 'GET', '/plan')).text, /on its way back/);
 });
 
 test('two trips that overlap when cover ends: no apology and no remedy for what was due while the second had no turn, in both orders', async t => {

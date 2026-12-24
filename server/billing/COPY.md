@@ -10,6 +10,9 @@ written to be copied into a public one.
 Don't patch the copy. A fault is mended in the original, and then all six files are copied again with the new commit and
 the new checksums. `tests/test_billing_copy.mjs` fails when a file differs from its line here.
 
+One thing is added here: the lines `--> statement-breakpoint` in the migration. Our tools run a migration statement by
+statement and split it there. The checksum is the one of the file without these lines, and the test takes them out first.
+
 ```
 c5aaf1a7b134538a82cbf1eecd0568606da5157998d031bee92d250ed23dd437  server/billing/billing.ts
 8ecc4907f9a5e278f29787b5d42d3a913149466b6f8726c9641047d1f96cd26b  server/billing/records.ts
