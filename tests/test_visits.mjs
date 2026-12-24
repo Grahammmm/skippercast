@@ -150,16 +150,25 @@ test('4b. The count\'s own requests leave no point in the analytics, whatever th
   assert.deepEqual(points, []); await s.call(null, 'GET', '/api/trips'); assert.equal(points.length, 1);
 });
 
-test('4c. A marked page loads the count\'s script; under an opt-out it doesn\'t, and what was kept goes. A page without the mark loads nothing.', async t => {
+test('4c. A marked page loads the count\'s script; under an opt-out it doesn\'t, and what was kept goes, on a page without the mark too. That page loads nothing.', async t => {
   const s = await world(t), start = (nav, content) => {
     const b = s.browser({nav}), seen = []; b.store.set(VISIT_KEY, 'f1'); b.use();
     globalThis.document = {querySelector: name => content && name === 'meta[name="skippercast-visit"]' ? {content} : null};
     startVisit(async () => { seen.push('loaded'); return {arrive: page => seen.push(page)}; }); return settled().then(() => [...seen, b.store.size]);
   };
   assert.deepEqual(await start({}, 'port'), ['loaded', 'port', 1]); assert.deepEqual(await start({}, ''), [1]);
-  for (const nav of [{doNotTrack: '1'}, {doNotTrack: 'yes'}, {globalPrivacyControl: true}]) assert.deepEqual(await start(nav, 'home'), [0], JSON.stringify(nav));
+  for (const nav of [{doNotTrack: '1'}, {doNotTrack: 'yes'}, {globalPrivacyControl: true}]) for (const page of ['home', '']) assert.deepEqual(await start(nav, page), [0], JSON.stringify(nav));
   // Both pages start it this way and no other.
   for (const file of ['web/advisor/port.ts', 'web/landing/main.tsx']) { const text = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'); assert.match(text, /^startVisit\(\);$/m); assert.doesNotMatch(text, /visit\.ts'/); }
+});
+
+test('4d. Whoever opts out while an answer is on its way keeps no mark, whatever the answer is.', async t => {
+  const s = await world(t), optOut = method => { const go = globalThis.fetch; globalThis.fetch = async (path, init = {}) => { const r = await go(path, init); if ((init.method ?? 'GET') === method) { globalThis.navigator.globalPrivacyControl = true; } return r; }; };
+  // The question is answered yes, and nothing is written or sent any more.
+  const a = s.browser(); a.use('https://skippercast.com/?s=f1'); optOut('GET'); await arrive('home'); await settled(); assert.deepEqual([a.store.size, s.visits(), s.asks.at(-1)], [0, 0, 'GET /api/visit']);
+  // A visit that was sent before it; and the way, refused while nothing is on sale: the old value doesn't come back.
+  const b = s.browser(); b.use('https://skippercast.com/?s=f1'); optOut('POST'); await arrive('home'); await settled(); assert.equal(b.store.size, 0);
+  s.env.TRIP_OFFER = ''; const c = s.browser(); c.store.set(VISIT_KEY, 'f1'); c.use(); optOut('POST'); sayWay('boat'); await settled(); assert.equal(c.store.size, 0);
 });
 
 // ---- who counts, and when ------------------------------------------------------------------------------------------------

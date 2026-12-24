@@ -22,9 +22,9 @@ export const phoneOf = (agent: string): Phone => /iPhone|iPod/.test(agent) ? 'ip
 
 const refused = () => optedOut(navigator, window as {doNotTrack?: string | null}) && (localStorage.removeItem(VISIT_KEY), true);
 const send = (what: object) => fetch(VISIT_PATH, {method: 'POST', keepalive: true, body: JSON.stringify(what)});
-/** The server said no, and so counted nothing: the value from before stands again. No answer at all, or a failure, may have been counted. */
+/** The server said no, and so counted nothing: the value from before stands again, unless he has opted out meanwhile. No answer at all, or a failure, may have been counted. */
 const undo = (answer: Response, before: string | null) => {
-  if (answer.status < 400 || answer.status > 499) return;
+  if (refused() || answer.status < 400 || answer.status > 499) return;
   // 410: the count has been switched off since, so nothing of it stays here.
   if (before === null || answer.status === 410) localStorage.removeItem(VISIT_KEY); else localStorage.setItem(VISIT_KEY, before);
 };
@@ -36,7 +36,7 @@ export async function arrive(page: VisitPage): Promise<void> {
     const code = arrivedBy(page, location.href, document.referrer);
     if (!code) return;
     const count = async () => {
-      if (localStorage.getItem(VISIT_KEY) !== null || (await (await fetch(VISIT_PATH)).json()).count !== true || localStorage.getItem(VISIT_KEY) !== null) return;
+      if (localStorage.getItem(VISIT_KEY) !== null || (await (await fetch(VISIT_PATH)).json()).count !== true || refused() || localStorage.getItem(VISIT_KEY) !== null) return;
       localStorage.setItem(VISIT_KEY, code);
       undo(await send({page, code, phone: phoneOf(navigator.userAgent)}), null);
     };
