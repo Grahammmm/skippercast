@@ -59,14 +59,25 @@ test.describe('guest app on a weak signal', () => {
   test.beforeEach(({}, info) => { test.skip(!['phone', 'laptop'].includes(info.project.name), 'Phone and desktop widths only'); });
 
   // The port list page does not name the planner's files. The starter finds them in the app, even if it arrives last.
-  test('a planner file that keeps dropping under the port list arrives before the page reopens', async ({page, pageErrors}) => {
+  test('a planner file that keeps dropping under the port list arrives before the page reopens', async ({page, pageErrors, browserName}) => {
+    // WebKit's error does not name the file. So note every script that failed, and the errors before the page reopened.
+    const failed = new Set<string>(), early: string[] = [];
+    let documents = 0;
+    page.on('request', request => { if (request.isNavigationRequest()) documents++; });
+    page.on('requestfailed', request => { if (request.resourceType() === 'script') failed.add(new URL(request.url()).pathname); });
+    page.on('response', reply => { if (!reply.ok() && reply.request().resourceType() === 'script') failed.add(new URL(reply.url()).pathname); });
+    page.on('pageerror', error => { if (documents === 1) early.push(String(error)); });
     const seen = await weak(page, '', 'outlook', drops => drops < 7, true);
     await expect.poll(() => seen.loads.length, {timeout: 40_000}).toBe(2);
     await page.getByRole('button', {name: /^Morro Bay/}).first().click();
     await expect(page).toHaveURL(/place=morro-bay/);
     await expect(page.getByRole('main')).toContainText('Fishing outlook');
     expect(seen.loads, 'one reopening, after the last drop').toEqual([0, 7]);
-    onlyLost(pageErrors);
+    if (browserName === 'webkit') {
+      expect([...failed], 'only the dropped file failed').toEqual([(await guestEdition()).scope + await active('outlook')]);
+      expect(early, 'one lost import, before the page reopened').toEqual(['TypeError: Importing a module script failed.']);
+      expect(pageErrors.splice(0), 'no other error').toEqual(early);
+    } else onlyLost(pageErrors);
   });
 
   test('the early reads only save time: without them the trip opens at once', async ({page, pageErrors}) => {

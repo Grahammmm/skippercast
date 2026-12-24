@@ -118,13 +118,16 @@ export async function serveBoatRouting(page: Page): Promise<void> {
   });
 }
 
-export interface GuestOrigin {origin: string; scope: string; requests: string[]; down: boolean; warning: string | null; locks: boolean; hold: ((address: string) => Promise<void> | undefined) | null; lose: ((address: string) => boolean) | null; worker: ((source: string) => string) | null; forecast: ((pack: any) => object) | null; launch: ((page: string) => string) | null; close(): Promise<void>}
+/** The app file of the next release (`next` below). */
+export const NEXT_APP = `app.${'0'.repeat(16)}.js`;
+export interface GuestOrigin {origin: string; scope: string; requests: string[]; down: boolean; warning: string | null; locks: boolean; hold: ((address: string) => Promise<void> | undefined) | null; lose: ((address: string) => boolean) | null; worker: ((source: string) => string) | null; forecast: ((pack: any) => object) | null; launch: ((page: string) => string) | null; next: boolean; close(): Promise<void>}
 
 /**
  * The site's own front door on a loopback port, for the home address and the guest service worker, which routes cannot
  * serve. Forecasts are synthetic: a light, steady week from now. Set `down` to refuse everything; `hold` delays an address
  * and `lose` drops its connection. `worker` changes the service worker's source, to serve one from another release.
  * `launch` does the same for the launch page.
+ * With `next` it is the next release: a page and a worker that name the same app `NEXT_APP`.
  * `forecast` changes the forecast of a region. A `warning` is in every zone, checked half a minute later. Without `locks` the worker runs as in a browser without Web Locks.
  */
 export async function guestOrigin(): Promise<GuestOrigin> {
@@ -142,11 +145,13 @@ export async function guestOrigin(): Promise<GuestOrigin> {
   const regions = new Map(edition.directory.areas.map(area => [scope + 'data/' + area.region + '.json', area]));
   const saved = Math.floor(Date.now() / 1000) - 60, first = Math.floor(saved / 3600) * 3600;
   const point = {windAt: saved, seaAt: saved, second: {windAt: saved, seaAt: saved, missing: []}, hours: Array.from({length: 192}, (_, i) => [first + i * 3600, 4, 6, 90, 2, 10, 2, 9, 15000])};
-  const state: GuestOrigin = {origin: '', scope, requests: [], down: false, warning: null, locks: true, hold: null, lose: null, worker: null, launch: null, forecast: null,
+  const app = edition.staticFiles.findLast(file => /^app\.\w{16}\.js$/.test(file))!;
+  const state: GuestOrigin = {origin: '', scope, requests: [], down: false, warning: null, locks: true, hold: null, lose: null, worker: null, launch: null, next: false, forecast: null,
     close: () => new Promise(done => { server.close(() => done()); server.closeAllConnections(); })};
   const server = createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', site), address = url.pathname + url.search;
     state.requests.push(address);
+    if (state.next) url.pathname = url.pathname.replace(NEXT_APP, app);
     await state.hold?.(address);
     if (state.down || state.lose?.(address)) { response.destroy(); return; }
     const area = regions.get(url.pathname);
@@ -159,9 +164,10 @@ export async function guestOrigin(): Promise<GuestOrigin> {
     const policy = answer.headers.get('Content-Security-Policy')?.replace('; upgrade-insecure-requests', '');
     response.writeHead(answer.status, {...Object.fromEntries(answer.headers), ...policy && {'content-security-policy': policy}});
     if (!state.locks && url.pathname === scope + 'sw.js') response.write("Object.defineProperty(self.navigator, 'locks', {value: undefined});\n");
-    const body = Buffer.from(await answer.arrayBuffer());
+    const body = Buffer.from(await answer.arrayBuffer()), page = answer.headers.get('Content-Type')?.startsWith('text/html');
     const change = url.pathname === scope + 'sw.js' ? state.worker : url.pathname === scope ? state.launch : null;
-    response.end(change ? change(body.toString()) : body);
+    if (state.next && (page || url.pathname === scope + 'sw.js')) response.end(body.toString().replaceAll(app, NEXT_APP).replace(/(const name = prefix \+ ')\w{16}/, '$1' + '0'.repeat(16)));
+    else response.end(change ? change(body.toString()) : body);
   });
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
   state.origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
