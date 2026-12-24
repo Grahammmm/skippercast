@@ -1850,8 +1850,10 @@ test('a beach or pier card names every notice for its hours, or the missing chec
   const day = '2026-12-26', slot = 7, start = windowStart(day, slot), now = Math.floor(Date.now() / 1000), COAST = 'Santa Barbara Coast', noop = () => {};
   const event = (name, times = {}) => ({name, from: start - 3600, until: start + 36000, expires: Math.max(now, start) + 36000, ...times}), flood = 'Coastal Flood Advisory';
   /** Open a card as the map does. It reads the clock itself, so the checks are as old as `age` seconds now. */
-  const open = async (land, {sea = [], age = 60, landAge = age, key = 'S', limited = false, ...over} = {}) => {
-    const shore = [['CAZ349', COAST], ['CAZ350', COAST]].map(([zone, name], i) => ({zone, name, checked: landAge === null ? null : now - landAge, events: land[i] ?? []}));
+  const open = async (land, {sea = [], age = 60, landAge = age, absent = '', key = 'S', limited = false, ...over} = {}) => {
+    // Every land zone the server reads for this region, less the one that is `absent`.
+    const shore = [['CAZ349', COAST], ['CAZ350', COAST], ['CAZ354', 'Ventura County Beaches']]
+      .map(([zone, name], i) => ({zone, name, checked: landAge === null ? null : now - landAge, events: land[i] ?? []})).filter(z => z.zone !== absent);
     const ctx = {places, place: places.ports.find(p => p.id === 'santa-barbara'), area, guide, day, slot, now: now - 60, offline: false, mode: 'Shore', target: 'surfperch', view: 'map', heat: true,
       pack: {id: region, saved: now - 60, buoys: [], points: {}, zones: area.zones.map((zone, i) => ({zone, checked: now - age, events: i ? [] : sea})), shore}, ...over};
     const pen = {save: noop, resetTransform: noop, restore: noop, isPointInPath: () => limited};
@@ -1881,6 +1883,9 @@ test('a beach or pier card names every notice for its hours, or the missing chec
     assert.deepEqual((await open([[event(flood, {from: start + 3600})]], {landAge: null})).lines, [flood, COAST + ' (Recheck)', 'Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.']);
     assert.deepEqual((await open([], {landAge: null})).lines, ['Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.']);
     assert.deepEqual((await open([], {age: 7 * 3600, landAge: 60})).lines, ['Recheck marine bulletins']);
+    // A list that lacks one zone keeps the checked notice of another and says the coast was not all read, for the beach and the pier.
+    for (const key of ['S', 'P']) for (const [land, absent] of [[[[event(flood)]], 'CAZ350'], [[[event(flood)]], 'CAZ354'], [[[], [event(flood)]], 'CAZ349']])
+      assert.deepEqual((await open(land, {key, absent})).lines, [flood, COAST, 'Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.'], key + absent);
     // The map opened with fresh checks and a signal. The card reads the clock and the signal again.
     assert.deepEqual((await open([[event(flood)]], {age: 6 * 3600 + 30, now: now - 60})).lines, [flood, COAST + ' (Recheck)', 'Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.']);
     set('navigator', {onLine: false});
