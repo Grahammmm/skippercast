@@ -4,6 +4,7 @@
 // wording and URL list of the static pages; this file finds what breaks between pages. Offline: the network is refused.
 // Known limit: links that a page's own script adds later are not seen, nor is a fragment on the map (its script reads it).
 // PAGE_GUARD_CSV=<file> also writes the result of every check for every page.
+import {ANSWER_PATHS} from '../server/species-answers.ts';
 import {PLACE_PATHS} from '../server/places.ts';
 import {REPORTS, WEEKLY_FEED, WEEKLY_PATHS} from '../server/weekly-report.ts';
 import test from 'node:test';
@@ -63,7 +64,8 @@ assert.ok(portSheets.length, 'the port planner imports its stylesheet');
 // The Worker's own pages link the chat page's built sheet and the port planner's.
 globalThis.ADVISOR_ASSETS = advisorAssetPaths({'chat.html': {isEntry: true, file: 'assets/chat.0123456789.js', css: ['assets/chat.0123456789.css']},
   [PORT_ENTRY]: {isEntry: true, file: buildScript('port', portScript), css: [buildSheet('port', portSheets)]}});
-const {buildId, shells} = await hashPages(built, PAGES, DIST);
+writeFileSync(join(built, 'sitemap.xml'), readFileSync(join(DIST, 'sitemap.xml')));
+const {buildId, shells} = await hashPages(built, [...PAGES, 'sitemap.xml'], DIST);
 globalThis.BUILD_ID = buildId; globalThis.SHELLS = shells;
 globalThis.DEPLOYMENT = json('deployments/production.json');
 globalThis.REGIONS = Object.fromEntries(readdirSync(join(ROOT, 'regions')).filter(id => existsSync(join(ROOT, 'regions', id, 'region.json')))
@@ -218,6 +220,7 @@ for (const setup of Object.keys(SETUPS).filter(name => name !== 'texting')) test
     assert.deepEqual(maps, [`${ORIGIN}/sitemap.xml`, ...served ? [`${ORIGIN}/sitemap-advisor.xml`] : []]);
     const lists = await Promise.all(maps.map(url => list(web, url.slice(ORIGIN.length))));
     for (const urls of lists) assert.ok(urls.every(url => url.startsWith(`${ORIGIN}/`)) && new Set(urls).size === urls.length, 'on this site, each listed once in its sitemap');
+    for (const path of ANSWER_PATHS) assert.equal(lists[0].includes(ORIGIN + path), !served, `${setup}: ${path} in the main sitemap`);
     const listed = [...new Set(lists.flat())];
     const paths = listed.map(url => url.slice(ORIGIN.length));
     for (const [family, least] of [['/ports/', served ? 2 : 0], ['/species/', served ? 10 : 0], ['/boats/', advisor ? 1 : 0]])
