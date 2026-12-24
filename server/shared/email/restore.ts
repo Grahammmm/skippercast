@@ -1,7 +1,7 @@
 // After a restore: marks what Postmark has sent since the restore point, so none of it is sent again, and reads who has
 // complained since.
 import { hashAddress, HOUR, readAll, streams, type Mailer } from "./postmark.ts";
-import { sweepBounces, sweepFrom } from "./status.ts";
+import { HOLDS, sweepBounces, sweepFrom } from "./status.ts";
 
 /**
  * How long a restored database sends nothing, so that Postmark's search can show what went just before. Postmark doesn't
@@ -58,11 +58,13 @@ export async function catchUp(mail: Mailer, { number, point }: Restore, now: num
       const found = db.prepare(
         `INSERT INTO email (id, kind, bulk, about, address_hash, state, due_at, sent_at, message_id)
          SELECT value ->> 'email', value ->> 'kind', value ->> 'bulk', value ->> 'about', value ->> 'hash', 'sent', value ->> 'at', value ->> 'at', value ->> 'message'
-         FROM json_each(?) WHERE value ->> 'message' NOT IN (SELECT message_id FROM email WHERE message_id IS NOT NULL)
+         FROM json_each(?1) WHERE ${HOLDS("?2")} AND value ->> 'message' NOT IN (SELECT message_id FROM email WHERE message_id IS NOT NULL)
          ON CONFLICT (id) DO UPDATE SET state = 'sent', sent_at = excluded.sent_at, message_id = excluded.message_id, problem = NULL WHERE message_id IS NULL`,
-      ).bind(JSON.stringify(sent.slice(first, first + 1000)));
+      ).bind(JSON.stringify(sent.slice(first, first + 1000)), number);
       // Bounces and complaints since then have to be read again too. In one step, so nobody sees these emails without knowing that.
-      await db.batch([found, sweepFrom(db, stream, point)]);
+      // Once another run has ended this restore, this changes nothing: the end would say that all is read while a new sweep is
+      // owed. An email that only this run was shown took Postmark longer than RESTORE_WAIT, which that end doesn't wait for either.
+      await db.batch([found, sweepFrom(db, stream, point, number)]);
     }
   }
   if (!(await sweepBounces(mail, now)) || !reapplied || now - ours.began_at < RESTORE_WAIT) return false;

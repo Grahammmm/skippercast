@@ -9,12 +9,12 @@ export async function unsubscribeLink(mail: Mailer, addressHash: string): Promis
   return `${mail.bulk!.page}/${addressHash}.${await mark(mail.linkKey, "unsubscribe", addressHash)}`;
 }
 
-const stopBulk = (mail: Mailer, addressHash: string, at: number) =>
+const stopBulk = (mail: Pick<Mailer, "db">, addressHash: string, at: number) =>
   mail.db.prepare("INSERT INTO email_stop (address_hash, scope, reason, at) VALUES (?, 'bulk', 'unsubscribed', ?) ON CONFLICT DO NOTHING")
     .bind(addressHash, at).run();
 
 /** For a restore, through `reapply` in shared/removals: makes an unsubscribe since the copy again. */
-export const unsubscribeAgain = (mail: Mailer): Apply => async (addressHash, change, at) => {
+export const unsubscribeAgain = (mail: Pick<Mailer, "db">): Apply => async (addressHash, change, at) => {
   if (change === "in") throw new Error("nothing here can undo an unsubscribe");
   await stopBulk(mail, addressHash, at);
 };
