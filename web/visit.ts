@@ -3,7 +3,7 @@
 //
 // The browser keeps one value and no number: the short code of the first link it came by, which is also the mark that it was counted, then ` way` once it
 // was counted how he goes. The order of the steps makes a browser count once at most: the server says that it would count, the mark is written, the count
-// goes out. An answer that is lost after that costs a visit and never adds one. Blocked storage: not counted.
+// goes out. An answer that is lost after that costs a visit and never adds one. Blocked storage, or no Web Locks (Safari before 15.4): not counted.
 // Under Do Not Track or Global Privacy Control nothing is asked, sent or kept, and what was kept before goes.
 // Erasable syntax only: Node tests import this file by type stripping.
 import {optedOut} from './opted-out.ts';
@@ -25,13 +25,14 @@ const send = (what: object) => fetch(VISIT_PATH, {method: 'POST', keepalive: tru
 /** The server said no, and so counted nothing: the value from before stands again. No answer at all, or a failure, may have been counted. */
 const undo = (answer: Response, before: string | null) => {
   if (answer.status < 400 || answer.status > 499) return;
-  if (before === null) localStorage.removeItem(VISIT_KEY); else localStorage.setItem(VISIT_KEY, before);
+  // 410: the count has been switched off since, so nothing of it stays here.
+  if (before === null || answer.status === 410) localStorage.removeItem(VISIT_KEY); else localStorage.setItem(VISIT_KEY, before);
 };
 
 /** The first arrival of this browser, once. */
 export async function arrive(page: VisitPage): Promise<void> {
   try {
-    if (refused()) return;
+    if (refused() || !navigator.locks) return;
     const code = arrivedBy(page, location.href, document.referrer);
     if (!code) return;
     const count = async () => {
@@ -39,8 +40,8 @@ export async function arrive(page: VisitPage): Promise<void> {
       localStorage.setItem(VISIT_KEY, code);
       undo(await send({page, code, phone: phoneOf(navigator.userAgent)}), null);
     };
-    // Two tabs opened at once: the second one waits, and finds the mark.
-    await (navigator.locks ? navigator.locks.request(VISIT_KEY, count) : count());
+    // Two tabs opened at once: the second one waits, and finds the mark. Without a lock both could count.
+    await navigator.locks.request(VISIT_KEY, count);
   } catch { /* storage blocked, no network: not counted */ }
 }
 

@@ -197,7 +197,7 @@ The same published-copy rules apply to `/api/coast/habitat/release`.
 
 ### `GET /api/visit`, `POST /api/visit`
 
-The visitor count ([client telemetry](telemetry.md)). Limited by `PUBLIC_LIMITER` to 60 a minute per IP. `GET` answers `{"count": boolean}`: `true` only with `VISIT_COUNT=true`, while something is on sale, for a browser that isn't signed in and sends neither `DNT: 1` nor `Sec-GPC: 1`. `POST` needs an allowed `Origin` and takes at most 256 bytes: an arrival `{code, page, phone}` or, signed in or not, `{code, way}`. It answers `204`, `409 {"count": false}` where the visit doesn't count, or `400` for any other field or value; an unknown `code` is stored as `other`.
+The visitor count ([client telemetry](telemetry.md)). Limited by `PUBLIC_LIMITER` to 60 a minute per IP. `GET` answers `{"count": boolean}`: `true` only with `VISIT_COUNT=true`, while something is on sale, for a browser that isn't signed in and sends neither `DNT: 1` nor `Sec-GPC: 1`. `POST` needs an allowed `Origin` and takes at most 256 bytes: an arrival `{code, page, phone}` or, signed in or not, `{code, way}`. It answers `204`, `409 {"count": false}` where the visit doesn't count, `410` without `VISIT_COUNT` (the browser then drops what it kept), or `400` for any other field or value; an unknown `code` is stored as `other`.
 
 ### `POST /api/telemetry`
 

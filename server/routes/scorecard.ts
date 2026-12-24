@@ -99,7 +99,7 @@ ${came?visitorTables(came,labels):UNREAD}
 ${paid?html`${memberTable(paid,labels)}<p class="small">A member is somebody whose plan covers him now, shown on the day he paid. After a refund he is out at once.</p>`:UNREAD}
 ${hand?form(/^\d{4}-\d{2}-\d{2}$/.test(asked)&&hand.week.some(one=>one.day===asked)?asked:today,hand,today):html`<h2>Money and hours</h2>${UNREAD}`}
 <h2>What is counted</h2>
-<p class="small">A visitor is one browser's first arrival while something is on sale: by a link of ours, or from a search that led past the home page. Days are Pacific. Nobody who is signed in is counted, and nobody whose browser sends Do Not Track or Global Privacy Control, or keeps nothing. So the true number is higher. A person with two browsers counts twice.</p>
+<p class="small">A visitor is one browser's first arrival while something is on sale: by a link of ours, or from a search that led past the home page. Days are Pacific. Nobody who is signed in is counted, and nobody whose browser sends Do Not Track or Global Privacy Control, keeps nothing, or is too old to be counted only once. So the true number is higher. A person with two browsers counts twice.</p>
 </main>
 </body>
 </html>

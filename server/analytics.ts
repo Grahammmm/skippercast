@@ -108,7 +108,8 @@ export const metrics: MiddlewareHandler<AppEnv> = async (c, next) => {
       const env = c.env;
       if (env?.ANALYTICS) {
         const route = routeOf(c), sampled = route.startsWith('/feeds') && status < 400;
-        if (!sampled || Math.random() < 1 / FEED_SAMPLE) {
+        // K-18: the visitor count keeps totals of a day only, so its requests leave no point of their own.
+        if (route !== '/api/visit' && (!sampled || Math.random() < 1 / FEED_SAMPLE)) {
           const cache = status < 500 ? c.res.headers.get('X-SC-Cache') : null;
           const colo = (c.req.raw as {cf?: {colo?: unknown}}).cf?.colo;
           const id = c.get('requestId');

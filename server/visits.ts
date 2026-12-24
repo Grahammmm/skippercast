@@ -31,8 +31,9 @@ export async function count(env:Env,input:Record<string,unknown>,now:number):Pro
   if(!exactly(input,'code,page,phone'))throw new ClientError('invalid visit');
   await db(env).prepare('INSERT INTO visit_total(day,code,page,phone,visits) VALUES(?,?,?,?,1) ON CONFLICT(day,code,page,phone) DO UPDATE SET visits=visits+1').bind(day,code,one(PAGES,input.page),one(PHONES,input.phone)).run();
 }
-/** What an order keeps of the link its buyer first came by. Null while nothing is counted: the notice isn't live then. */
-export const orderCode=(env:Env,text:unknown):Code|null=>countOn(env)?codeOf(text):null;
+/** An order of this buyer keeps the link he first came by: not while nothing is counted, because the notice isn't live then, and not under an opt-out. */
+export const keepsCode=(env:Env,request:Request):boolean=>countOn(env)&&!optedOutBy(request);
+export const orderCode=(env:Env,request:Request,text:unknown):Code|null=>keepsCode(env,request)?codeOf(text):null;
 
 const NAMES:Partial<Record<Code,string>>={txt:'Our texts',ig:'Instagram',fb:'Facebook',qr:'Printed QR code',club:'The club',ramp:'The ramp',search:'Search',other:'Other'};
 /** Every code with its label: VISIT_LABELS, JSON {"code":"label"}, over neutral ones. A setting that can't be read changes nothing. */

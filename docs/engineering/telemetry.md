@@ -26,7 +26,8 @@ Page telemetry keeps nothing in the browser and counts events. The visitor count
 - The script stops at Do Not Track and Global Privacy Control, and removes what an earlier visit kept.
 - The browser keeps one value, `skippercast-visit-v1`: the short code of the first link it came by, and ` way` once it was counted how he goes. There is no number in it.
 - The codes are one list, `web/visit-codes.ts`. An unknown code counts as `other`; its text isn't sent.
-- D1 holds `visit_total` (day, code, page family, kind of phone) and `visit_way` (day, code, way), each with a number that goes up. If he buys, his order holds the code.
+- D1 holds `visit_total` (day, code, page family, kind of phone) and `visit_way` (day, code, way), each with a number that goes up. If he buys, his order holds the code, unless his browser opts out. The count's own requests leave no `request` point.
+- A browser without Web Locks (Safari before 15.4) isn't counted, because two of its tabs could count twice.
 
 ## When nothing is sent
 

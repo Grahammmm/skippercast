@@ -71,12 +71,12 @@ test('1. Twenty staged visits count as 20; reloads, second pages and other links
 test('1b. Two tabs at once count once, and so does a browser whose answers are lost.', async t => {
   const s = await world(t), two = s.browser(); two.use('https://skippercast.com/?s=f1');
   await Promise.all([arrive('home'), arrive('home')]); assert.equal(s.visits(), 1);
-  // Without the Web Locks API the mark is looked at again before it is written.
-  const old = s.browser({nav: {locks: undefined}}); old.use('https://skippercast.com/?s=f1'); await Promise.all([arrive('home'), arrive('home')]); assert.equal(s.visits(), 2);
-  const lost = s.browser(); lost.lose = 'POST'; await lost.visit('https://skippercast.com/?s=f2'); assert.equal(s.visits(), 3, 'the server had counted it');
-  lost.lose = null; await lost.visit('https://skippercast.com/?s=f2'); assert.equal(s.visits(), 3, 'and doesn\'t again');
+  // Without the Web Locks API two tabs could both find no mark, so such a browser isn't counted, and nothing is asked.
+  const asked = s.asks.length, old = s.browser({nav: {locks: undefined}}); await old.visit('https://skippercast.com/?s=f1'); assert.deepEqual([s.visits(), old.store.size, s.asks.length], [1, 0, asked]);
+  const lost = s.browser(); lost.lose = 'POST'; await lost.visit('https://skippercast.com/?s=f2'); assert.equal(s.visits(), 2, 'the server had counted it');
+  lost.lose = null; await lost.visit('https://skippercast.com/?s=f2'); assert.equal(s.visits(), 2, 'and doesn\'t again');
   const early = s.browser(); early.lose = 'GET'; await early.visit('https://skippercast.com/?s=f2'); assert.equal(early.store.size, 0, 'no yes from the server, no mark');
-  early.lose = null; await early.visit('https://skippercast.com/?s=f2'); assert.equal(s.visits(), 4, 'counted at the next page');
+  early.lose = null; await early.visit('https://skippercast.com/?s=f2'); assert.equal(s.visits(), 3, 'counted at the next page');
 });
 
 test('2. A refunded member leaves the count the same day, and an account from before 2027 never counts as paying.', async t => {
@@ -139,12 +139,18 @@ test('4. Every opt-out: no request, no mark, no row; what was kept goes. The pag
   assert.deepEqual(columns('visit_total'), ['day', 'code', 'page', 'phone', 'visits']); assert.deepEqual(columns('visit_way'), ['day', 'code', 'way', 'visits']);
 });
 
+test('4b. The count\'s own requests leave no point in the analytics, whatever they are answered; other pages do.', async t => {
+  const s = await world(t), points = []; s.env.ANALYTICS = {writeDataPoint: point => points.push(point)};
+  await s.browser().visit('https://skippercast.com/?s=f1'); await s.call(null, 'POST', '/api/visit', {code: 'f1', way: 'yacht'}); await s.call(null, 'POST', '/api/visit', {code: 'f1', page: 'home', phone: 'other'}, {DNT: '1'});
+  assert.equal(s.visits(), 1); assert.deepEqual(points, []); await s.call(null, 'GET', '/api/trips'); assert.equal(points.length, 1);
+});
+
 // ---- who counts, and when ------------------------------------------------------------------------------------------------
 
 test('Without the setting nothing runs: no mark on a page, no row, the consent page as it was, no code on the order.', async t => {
   const s = await world(t, at(MON, 10), {on: false}); s.person('ann');
   assert.equal((await s.call(null, 'GET', '/api/visit')).json.count, false);
-  assert.equal((await s.call(null, 'POST', '/api/visit', {code: 'f1', page: 'home', phone: 'other'})).status, 409); assert.equal(s.visits(), 0);
+  assert.equal((await s.call(null, 'POST', '/api/visit', {code: 'f1', page: 'home', phone: 'other'})).status, 410); assert.equal(s.visits(), 0);
   const page = await s.join('ann', await s.trip('ann', THU)); assert.equal(page.status, 200); assert.doesNotMatch(page.text, /<script|name="code"/);
   await s.member('ann', THU); assert.equal(s.order('ann').source, null);
   assert.notEqual((await s.call(null, 'GET', '/plan/code.js')).status, 200);
@@ -190,8 +196,10 @@ test('How he goes is a total of its own, counted once for a counted browser; the
   const late = s.browser(); await late.visit('https://skippercast.com/?s=f1'); s.person('ann'); late.owner = 'ann'; await late.way('charter'); assert.deepEqual(s.ways(), ['2027-03-01 f1 kayak 1', '2027-03-01 f1 other 1']);
   const page = await s.card(), table = 'How visitors go'; assert.deepEqual(cells(page, 'Kayak', table), ['1', '0', '1', '1']); assert.deepEqual(cells(page, 'Not said', table), ['1', '0', '1', '1']);
   s.set(at(TUE, 9)); const third = s.browser(); third.store.set(VISIT_KEY, 'f1'); await third.way('boat'); assert.deepEqual(cells(await s.card(), 'Not said', table), ['0', '1', '0', '0'], 'never under zero');
-  // Turned down: said again at the next chance.
-  const early = s.browser(); early.store.set(VISIT_KEY, 'f1'); s.env.VISIT_COUNT = 'false'; await early.way('boat'); assert.equal(early.store.get(VISIT_KEY), 'f1');
+  // Turned down while nothing is on sale: said again at the next chance.
+  const early = s.browser(), sale = s.env.TRIP_OFFER; early.store.set(VISIT_KEY, 'f1'); s.env.TRIP_OFFER = ''; await early.way('boat'); assert.equal(early.store.get(VISIT_KEY), 'f1');
+  // Switched off since: the browser forgets, and asks no more.
+  s.env.TRIP_OFFER = sale; s.env.VISIT_COUNT = 'false'; const before = s.asks.length; await early.way('boat'); assert.equal(early.store.size, 0); await early.way('kayak'); assert.equal(s.asks.length, before + 1);
 });
 
 // ---- the pages that run it --------------------------------------------------------------------------------------------------
@@ -216,11 +224,16 @@ test('The code goes with the order: from the list only, "other" for a wrong or m
   }
   const page = (await (async () => { s.person('sam'); return s.join('sam', await s.trip('sam', THU)); })()).text;
   assert.match(page, /<input type="hidden" name="code" value=""><script src="\/plan\/code\.js" defer><\/script>/);
+  // A buyer who opts out: no field, no script, and no code on his order, whatever his form says.
+  for (const [who, headers] of [['dnt', {DNT: '1'}], ['gpc', {'Sec-GPC': '1'}]]) {
+    s.person(who); const trip = await s.trip(who, THU), shown = await s.call(who, 'GET', `/plan/join?plan=founding&trip=${trip}&lang=en`, undefined, headers); assert.equal(shown.status, 200); assert.doesNotMatch(shown.text, /<script|name="code"/);
+    const seen = /name="seen" value="([0-9a-f]+)"/.exec(shown.text)[1], r = await s.call(who, 'POST', '/plan/pay?lang=en', new URLSearchParams({trip, plan: 'founding', seen, agree: 'yes', new: 'yes', code: 'f1'}), headers); assert.match(r.text, /checkout\.stripe\.test/); assert.equal(s.order(who).source, null);
+  }
   assert.doesNotMatch(s.sql.prepare("SELECT words FROM plan_consent WHERE account='ann'").get().words, /f1|code/);
   assert.equal((await s.call('ann', 'GET', '/api/privacy')).json.plans.orders[0].source, 'f1', 'he can read it in his export');
   const script = await s.call(null, 'GET', '/plan/code.js'); assert.equal(script.text, CODE_SCRIPT); assert.match(script.headers.get('Content-Type'), /^text\/javascript/);
-  const fill = (kept, navigator = {}) => { const field = {value: ''}; vm.runInNewContext(CODE_SCRIPT, {navigator, window: {}, localStorage: {getItem: key => key === VISIT_KEY ? kept : null}, document: {querySelectorAll: () => [field]}}); return field.value; };
-  assert.deepEqual([fill('f1'), fill('f1 way'), fill(null), fill('f1', {globalPrivacyControl: true}), fill('f1', {doNotTrack: '1'})], ['f1', 'f1', '', '', '']);
+  const fill = (kept, navigator = {}) => { const field = {value: ''}; let gone = ''; vm.runInNewContext(CODE_SCRIPT, {navigator, window: {}, localStorage: {getItem: key => key === VISIT_KEY ? kept : null, removeItem: key => { gone = ' gone ' + key; }}, document: {querySelectorAll: () => [field]}}); return field.value + gone; };
+  assert.deepEqual([fill('f1'), fill('f1 way'), fill(null), fill('f1', {globalPrivacyControl: true}), fill('f1', {doNotTrack: '1'})], ['f1', 'f1', '', ' gone ' + VISIT_KEY, ' gone ' + VISIT_KEY]);
 });
 
 // ---- the scorecard -----------------------------------------------------------------------------------------------------------
@@ -240,7 +253,8 @@ test('Money and hours: an empty day is "missing" and never 0; what is wrong is s
   const s = await world(t), boss = s.admin(), put = (fields, headers) => s.call(boss, 'POST', '/admin/scorecard', new URLSearchParams(fields), headers), rows = () => s.sql.prepare('SELECT * FROM score_day ORDER BY day').all().map(row => Object.values(row));
   assert.deepEqual(cells(await s.card(), 'Money spent'), Array(4).fill('missing'));
   assert.equal((await put({day: MON, spend: '$12.50', hours: ''})).status, 303); assert.equal((await put({day: '2027-02-27', spend: '0', hours: '1.5'})).status, 303);
-  let page = await s.card(); assert.deepEqual(cells(page, 'Money spent'), ['$12.50', 'missing', '$12.50 \\+ 1 missing', '$12.50 \\+ 1 missing'].map(x => x.replace('\\', ''))); assert.deepEqual(cells(page, 'Your hours'), ['missing', 'missing', '1.5 h + 2 missing', '1.5 h + 2 missing']);
+  let page = await s.card(); assert.deepEqual(cells(page, 'Money spent'), ['$12.50', 'missing', '$12.50 + 5 missing', '$12.50 + 8 missing']); assert.deepEqual(cells(page, 'Your hours'), ['missing', 'missing', '1.5 h + 6 missing', '1.5 h + 9 missing'], 'sales opened on February 20: ten days, of which two were typed');
+  s.env.TRIP_OFFER = ''; assert.deepEqual(cells(await s.card(), 'Money spent'), ['$12.50', 'missing', '$12.50 + 5 missing', '$12.50 + 5 missing'], 'without a sale the seven days, never fewer'); s.env.TRIP_OFFER = JSON.stringify(SALE);
   page = await s.card('?day=2027-02-27'); assert.match(page, /id="day"[^>]*value="2027-02-27"/); assert.match(page, /id="spend"[^>]*value="0"/); assert.match(page, /id="hours"[^>]*value="1.5"/);
   await put({day: MON, spend: '', hours: '2'}); assert.deepEqual(rows().at(-1), [MON, null, 120]);
   const before = rows();

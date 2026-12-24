@@ -1,6 +1,6 @@
 // The visitor count's own routes (K-18, server/visits.ts), all of them silent without its setting:
 //   GET  /api/visit      {count}: whether this browser's visit would count now. Not for somebody signed in, and only while something is on sale.
-//   POST /api/visit      an arrival, or how he goes; 204, or 409 where it doesn't count
+//   POST /api/visit      an arrival, or how he goes; 204, 409 where it doesn't count, or 410 without the setting: then the browser drops what it kept
 //   GET  /plan/code.js   puts the code that this browser keeps into the consent page's hidden field (routes/plan.ts); that page has no other script
 //   the home page and the pages of the ports we cover are marked with their family, so the page's script knows that it may ask
 import {Hono} from 'hono';
@@ -20,6 +20,7 @@ visits.get('/api/visit',limit,async c=>json({count:await counting(c.env,c.req.ra
 visits.post('/api/visit',limit,async c=>{
   requireOrigin(c.req.raw,c.var.extraOrigins);
   const now=Date.now();
+  if(!countOn(c.env))return json({count:false},410);
   if(!await counting(c.env,c.req.raw,now))return json({count:false},409);
   const input=await body(c.req.raw,256);
   // How he goes is often said after the sign-in, by a browser that was counted before it.
@@ -29,7 +30,7 @@ visits.post('/api/visit',limit,async c=>{
 });
 
 /** The consent page works without it: then the order's code is `other`. The same opt-outs as web/opted-out.ts. */
-export const CODE_SCRIPT=`(()=>{try{const n=navigator,d=n.doNotTrack??window.doNotTrack;if(n.globalPrivacyControl===true||d==='1'||d==='yes')return;
+export const CODE_SCRIPT=`(()=>{try{const n=navigator,d=n.doNotTrack??window.doNotTrack;if(n.globalPrivacyControl===true||d==='1'||d==='yes'){localStorage.removeItem('${VISIT_KEY}');return}
 for(const f of document.querySelectorAll('input[name="code"]'))f.value=(localStorage.getItem('${VISIT_KEY}')??'').split(' ')[0]}catch{}})();
 `;
 visits.get('/plan/code.js',async(c,next)=>countOn(c.env)?new Response(CODE_SCRIPT,{headers:{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store'}}):next());

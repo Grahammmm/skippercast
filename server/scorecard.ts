@@ -6,6 +6,7 @@
 import {dayOf,DISPUTED,EXEMPT_BEFORE,HAS_COVER,PACIFIC} from './coverage.ts';
 import {regionById} from './config.ts';
 import {db} from './http.ts';
+import {saleTerms} from './sale.ts';
 import {tripEnd} from './trip-page.ts';
 import {nextDay} from '../web/trip-form.ts';
 import {codeOf} from '../web/visit-codes.ts';
@@ -76,9 +77,11 @@ export interface Sum {total:number;missing:number;days:number}
 export interface ByHand {spend:Sum[];minutes:Sum[];/** The last seven days, the newest first. */ week:Typed[]}
 export async function byHand(env:Env,now:number):Promise<ByHand>{
   const {today,yesterday,last}=spans(now),rows=new Map((await db(env).prepare('SELECT day,spend_cents,minutes FROM score_day ORDER BY day').all<Typed>()).results.map(row=>[row.day,row]));
-  const counted=(await db(env).prepare('SELECT MIN(day) AS day FROM visit_total').first<{day:string|null}>())?.day,first=[counted,...rows.keys()].filter(day=>day!=null).sort()[0]??today;
+  const counted=(await db(env).prepare('SELECT MIN(day) AS day FROM visit_total').first<{day:string|null}>())?.day;
+  // The start: the first day that anything is known of, the opening of sales, or the first of the seven days, whichever is earliest. What nobody typed since then is missing.
+  const opens=saleTerms(env)?.opens,first=[counted,...rows.keys(),opens===undefined?null:dayOf(opens),last[6]].filter((day):day is string=>day!=null).sort()[0]!;
   const every:string[]=[];for(let day=first;day<=today;day=nextDay(day))every.push(day);
-  const periods=[[today],[yesterday],last.filter(day=>day>=first),every];
+  const periods=[[today],[yesterday],last,every];
   const sum=(key:'spend_cents'|'minutes'):Sum[]=>periods.map(days=>days.reduce((all,day)=>{const n=rows.get(day)?.[key]??null;return n===null?{...all,missing:all.missing+1}:{...all,total:all.total+n};},{total:0,missing:0,days:days.length}));
   return {spend:sum('spend_cents'),minutes:sum('minutes'),week:last.map(day=>rows.get(day)??{day,spend_cents:null,minutes:null})};
 }
