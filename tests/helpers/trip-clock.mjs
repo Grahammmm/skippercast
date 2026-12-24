@@ -57,7 +57,7 @@ export function clock(t, start) {
     /** How far ahead the models reach, hours, and how old their run is. `without`: the model that failed. */ reach: 120, runAge: 6, without: null,
     wind: () => 5, sea: () => 2,
     /** The published daily feed (season rules) and live feed (buoy readings). */ daily: {}, live: null,
-    /** Zone to its notices; a zone in `deaf` does not answer. */ alerts: {}, deaf: new Set(), pushStatus: 201,
+    /** Zone to its notices; a zone in `deaf` does not answer. */ alerts: {}, deaf: new Set(), /** Changes an answer of NWS before it goes out: (zones, {body, at}). */ nws: null, pushStatus: 201,
   };
   const FEEDS = {async get(k) {
     const build = s.built ?? Math.floor(s.now / (30 * MINUTE)) * 30 * MINUTE, url = RAW + k;
@@ -85,8 +85,9 @@ export function clock(t, start) {
     const zones = new URL(url).searchParams.get('zone').split(',');
     s.nwsReads.push(...zones);
     if (zones.some(z => s.deaf.has(z))) return new Response('{}', {status: 503});
-    return new Response(JSON.stringify({type: 'FeatureCollection', updated: new Date(s.now).toISOString(), features: zones.flatMap(z => s.alerts[z] ?? [])}),
-      {headers: {'Content-Type': 'application/geo+json', Date: new Date(s.now).toUTCString()}});
+    const answer = {body: {type: 'FeatureCollection', updated: new Date(s.now).toISOString(), features: zones.flatMap(z => s.alerts[z] ?? [])}, at: s.now};
+    s.nws?.(zones, answer);
+    return new Response(JSON.stringify(answer.body), {headers: {'Content-Type': 'application/geo+json', Date: new Date(answer.at).toUTCString()}});
   });
   for (const level of ['log', 'warn', 'error']) t.mock.method(console, level, (...args) => logs.push(args.map(a => typeof a === 'string' ? a : JSON.stringify(a)).join(' ')));
   t.after(() => { useBucket({}); sql.close(); });

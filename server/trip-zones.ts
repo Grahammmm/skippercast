@@ -9,13 +9,15 @@ import type {ExternalJSON,ForecastPoint,Region} from './types.ts';
 /** These go in from the beach, so its land zones are theirs too. A boat, and a trip saved without an answer, has its marine zone only. */
 const FROM_THE_BEACH=new Set<string|null|undefined>(['kayak','shore','dive']);
 
-/** `alerts`: every notice known, also from a reading that is old or not complete. `unread`: no full reading in the last hour. `now`: this very call read every zone in full. */
+/** `alerts`: every notice known, also from a reading that is old or not complete. `unread`: no full reading in the last hour. `now`: this very call read every zone in full, from an answer of the last five minutes. */
 export interface ZoneReading {alerts:ExternalJSON[]; unread:boolean; now?:boolean}
 /** Parsed public inputs, shared by the trips of one check run (or queue batch). */
 export type FeedCache=Map<string,Promise<ExternalJSON>>;
 const KEY='nws_alerts.',ALERTS='https://api.weather.gov/alerts/active?zone=';
 /** An hour, less the five minutes readFeed may hold an answer. */
 export const ZONE_MEMORY_MS=55*60000;
+/** As long as readFeed may hold an answer; the land reader takes one of up to ten minutes, which is enough for the trip checks. */
+const ANSWER_MS=5*60000;
 
 /** The zone as read now (`at` null: not read, or not in full), with what is kept of it when that is not enough. */
 async function settle(env:Env,zone:string,at:number|null,alerts:ExternalJSON[],now:number):Promise<ZoneReading>{
@@ -33,8 +35,9 @@ const notice=(f:ExternalJSON)=>{
   return p&&typeof p==='object'&&!Array.isArray(p)?{event:p.event,onset:p.onset,ends:p.ends,expires:p.expires}:null;
 };
 async function marine(env:Env,zone:string,now:number):Promise<ZoneReading>{
-  const features=(await readFeed(ALERTS+zone).catch(()=>null))?.features,read=Array.isArray(features);
-  return settle(env,zone,read?now:null,read?features.map(notice):[],now);
+  // An answer that goes on on another page is not read in full: what it has applies, but it never says that there is nothing.
+  const answer=await readFeed(ALERTS+zone).catch(()=>null),features=Array.isArray(answer?.features)?answer.features as ExternalJSON[]:null;
+  return settle(env,zone,features&&!answer.pagination?.next?now:null,(features??[]).map(notice),now);
 }
 interface LandZone {zone:string; checked:number|null; events:{name:string;from:number;until:number;expires:number}[]}
 /**
@@ -48,9 +51,10 @@ async function land(env:Env,region:string,now:number):Promise<ZoneReading>{
   const url=ALERTS+[...zones].sort().join(','),only=(r:Request)=>r.url===url?fetch(r):Promise.resolve(new Response(null,{status:503}));
   const pack=await regionalReads({areas:[{region,zones:[],point:'',xy:[0,0]}],ports:[]},only as typeof fetch)(region).catch(()=>null) as {shore?:LandZone[]}|null;
   const iso=(seconds:number)=>new Date(seconds*1000).toISOString();
-  const readings=await Promise.all(zones.map(zone=>{
+  const readings=await Promise.all(zones.map(async zone=>{
     const row=pack?.shore?.find(z=>z.zone===zone);
-    return settle(env,zone,row?.checked?row.checked*1000:null,(row?.events??[]).map(e=>({event:e.name,onset:iso(e.from),ends:iso(e.until),expires:iso(e.expires)})),now);
+    const at=row?.checked?row.checked*1000:null,reading=await settle(env,zone,at,(row?.events??[]).map(e=>({event:e.name,onset:iso(e.from),ends:iso(e.until),expires:iso(e.expires)})),now);
+    return {...reading,now:at!==null&&now-at<=ANSWER_MS};
   }));
   return {alerts:readings.flatMap(r=>r.alerts),unread:readings.some(r=>r.unread),now:readings.every(r=>r.now)};
 }

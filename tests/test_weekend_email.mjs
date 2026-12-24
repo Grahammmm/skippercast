@@ -205,6 +205,18 @@ test('nor is the reading of a run half a minute ago, for the water or for the co
     s.deaf.clear(); s.queued.push({weekend: {port: 'morro-bay'}}); await s.deliver(); assert.equal(s.sent.length, 2);
   });
 });
+test('an answer of NWS that goes on on another page, or is older than five minutes, is no reading', async t => {
+  const more = {next: 'https://api.weather.gov/alerts/active?zone=made-up&cursor=2'};
+  for (const [what, nws] of [['the water, first of two pages', (zones, a) => { if (zones.includes(ZONE)) a.body.pagination = more; }], ['the coast, first of two pages', (zones, a) => { if (!zones.includes(ZONE)) a.body.pagination = more; }],
+    ['the coast, nine minutes old', (zones, a) => { if (!zones.includes(ZONE)) { a.at = Date.now() - 9 * MINUTE; a.body.updated = new Date(a.at).toISOString(); } }]]) await t.test(what, async t => {
+    const s = await world(t); s.people(2); s.nws = nws; await s.tick(FIVE); assert.deepEqual(s.sent, []); s.nws = null; await s.tick(FIVE + 15 * MINUTE); assert.equal(s.sent.length, 2);
+  });
+  await t.test('nor for a trip check: what is on the first page applies, and the zone counts as unread', async t => {
+    const s = await world(t), {tripZones} = await import('../server/trip-zones.ts'), {weekendPorts} = await import('../server/weekend-letter.ts');
+    const {region, point} = weekendPorts().find(p => p.id === 'morro-bay'), read = () => tripZones(s.env, region, point, null, s.now, new Map()); s.alerts = {[ZONE]: [gale()]}; s.nws = (_zones, a) => { a.body.pagination = more; };
+    const {alerts, unread} = await read(); assert.deepEqual([alerts.map(a => a.event), unread], [['Gale Warning'], true]);
+  });
+});
 test('the Worker stops in the middle of an unsubscribe by the link: his tick is out, also for his next address', async t => {
   const s = await world(t); await people(s, 'pat'); await s.tick(FIVE); const {DB} = s.env, link = s.link(s.sent[0]);
   s.env.DB = {...DB, prepare: q => { if (/INTO email_stop/.test(q)) throw Error('the Worker has stopped'); return DB.prepare(q); }}; assert.equal((await s.send(link, {method: 'POST', who: null, form: ''})).status, 503); s.env.DB = DB;
