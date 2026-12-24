@@ -46,6 +46,9 @@ const signal = async (context: BrowserContext, site: GuestOrigin, on: boolean) =
 async function save(page: Page, site: GuestOrigin, day: string, lang = 'en') {
   await page.goto(`${site.scope}?place=morro-bay&lang=${lang}#seeDay:trip:Spearfishing:${day}:10:halibut`);
   await expect(entry(page)).toBeVisible();
+  // Start this comparison from a downloaded forecast, before choosing a departure to keep.
+  await expect(page.locator('.snapshot')).toHaveAttribute('data-saved', 'true');
+  await expect(act(page, 'saveTrip')).toHaveAttribute('aria-pressed', 'false');
   await act(page, 'saveTrip').click();
   await act(page, 'pinTrip').click();
   await expect(act(page, 'saveTrip')).toHaveAttribute('aria-pressed', 'true');
