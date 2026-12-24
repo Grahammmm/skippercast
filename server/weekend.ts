@@ -74,8 +74,8 @@ export function weekendAgain(env:Env):Partial<Record<Kind,Apply>>{
     if(who.startsWith(NOTED)&&change==='out')await db(env).prepare('UPDATE weekend_email SET ended_at=? WHERE account=? AND ended_at IS NULL AND agreed_at<=?').bind(iso(at),who.slice(NOTED.length),iso(at)).run();
   }};
 }
-/** With the account. The ticks stay as proof under a random id that leads nowhere, as those of the terms do (PRODUCT 13.1). */
-export const forgetWeekend=(d:D1Database,account:string,now:number):D1PreparedStatement[]=>[d.prepare('UPDATE weekend_email SET account=?,ended_at=COALESCE(ended_at,?),closed_at=? WHERE account=?').bind('closed-'+crypto.randomUUID(),iso(now),iso(now),account),
+/** With the account. The ticks stay as proof under a random id that leads nowhere, as those of the terms do (PRODUCT 13.1). Their own id is new too: `email.about` holds the old one beside the address's hash. */
+export const forgetWeekend=(d:D1Database,account:string,now:number):D1PreparedStatement[]=>[d.prepare('UPDATE weekend_email SET id=lower(hex(randomblob(16))),account=?,ended_at=COALESCE(ended_at,?),closed_at=? WHERE account=?').bind('closed-'+crypto.randomUUID(),iso(now),iso(now),account),
   d.prepare('DELETE FROM weekend_sent WHERE account=?').bind(account)];
 export function pruneWeekend(d:D1Database,now:number):D1PreparedStatement[]{
   const closed=new Date(now);closed.setUTCFullYear(closed.getUTCFullYear()-4);

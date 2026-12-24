@@ -231,7 +231,8 @@ test('what was agreed is stored with its words, version and time; it goes with t
     const bucket = {list: async () => ({objects: s.notes.map(key => ({key})), truncated: false})}; await reapply(bucket, 'skippercast', s.now - HOUR, weekendAgain(s.env)); assert.equal(s.rows('email_stop').length, 1); assert.equal(s.rows('weekend_email').filter(r => r.ended_at).length, 2);
     s.set(s.now + MINUTE); await s.tick_('pat', true); await reapply(bucket, 'skippercast', s.now - HOUR, weekendAgain(s.env)); assert.equal(s.rows('weekend_email').filter(r => !r.ended_at).length, 1, 'a later tick stays'); s.sql.exec("DELETE FROM weekend_email WHERE account<>'" + id + "'");
   });
-  assert.equal((await s.send('/api/privacy', {method: 'DELETE', who: 'eva'})).status, 200); [row] = s.rows('weekend_email'); assert.match(row.account, /^closed-/); assert.ok(row.closed_at); assert.deepEqual(s.rows('weekend_sent'), []);
+  const before = s.rows('weekend_email').map(one => one.id);
+  assert.equal((await s.send('/api/privacy', {method: 'DELETE', who: 'eva'})).status, 200); [row] = s.rows('weekend_email'); assert.ok(s.rows('weekend_email').every(one => !before.includes(one.id)), 'no email row leads from the tick to an address'); assert.match(row.account, /^closed-/); assert.ok(row.closed_at); assert.deepEqual(s.rows('weekend_sent'), []);
   await s.tick(pacific(SAT, 9) + 4 * 366 * 24 * HOUR); assert.deepEqual(s.rows('weekend_email'), []);
 });
 test('the removal log: the bucket is down: it counts all the same, and a person is told', async t => { const s = await world(t); await people(s, 'pat'); s.bucketDown = true; assert.equal((await s.tick_('pat', false)).status, 200); assert.ok(s.rows('weekend_email')[0].ended_at); assert.ok(s.told.some(w => /removal log/.test(w))); });
