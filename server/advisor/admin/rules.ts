@@ -140,7 +140,8 @@ export interface RulesList {
   jurisdictions: string[]; regions: {id: string; jurisdiction: string}[]; species: {key: string; name: string}[];
 }
 
-const activeRegions = (): Region[] => Object.values((typeof REGIONS === 'undefined' ? {} : REGIONS) as Record<string, Region>).filter(r => r.status === 'active');
+const everyRegion = (): Region[] => Object.values((typeof REGIONS === 'undefined' ? {} : REGIONS) as Record<string, Region>);
+const activeRegions = (): Region[] => everyRegion().filter(r => r.status === 'active');
 
 /** Rules, by jurisdiction then species, with the editor's choices. */
 export async function listRules(db: D1Database, query: {jurisdiction?: string | null; status?: string | null}, now: number = Date.now()): Promise<RulesList | {error: string}> {
@@ -259,23 +260,25 @@ export function changedSources(regulations: unknown, jurisdiction: string): Chan
 }
 
 /**
- * What one feed positively read, by page, for the season pages' held findings. `clean`: today's copy was read and is the
- * approved one. `doubtful`: the check could not say (unavailable, another page, unreviewed, an old reading). A source a
- * region does not ask for ('out-of-scope') and a 'changed' one (changedSources) are neither.
+ * What one feed says about each page it cites, for the season pages: `moved` (changed), `clean` (today's copy was read and
+ * is the approved one), `doubtful` (listed, and neither: no check, unavailable, another page, unreviewed, an old reading).
+ * A source a region does not ask for ('out-of-scope') is none of them. null: the feed's rule checks cannot be read at
+ * all (no section, malformed, another jurisdiction), so it proves nothing about any page.
  */
-export function readPages(regulations: unknown, jurisdiction: string, now: number): {clean: string[]; doubtful: string[]} {
-  const regs = regulations as {jurisdiction_id?: unknown; checks?: Record<string, {status?: unknown; source_status?: unknown; url?: unknown; content_sha256?: unknown; data_retrieved_at?: unknown}>;
-    sources?: Record<string, {url?: unknown; approved_content_sha256?: unknown}>} | null;
-  const out = {clean: [] as string[], doubtful: [] as string[]};
-  if (!regs || typeof regs !== 'object' || !regs.checks || typeof regs.checks !== 'object') return out;
-  if (regs.jurisdiction_id !== undefined && regs.jurisdiction_id !== jurisdiction) return out;
-  for (const [id, check] of Object.entries(regs.checks)) {
-    const source = regs.sources?.[id], url = pageUrl(source?.url ?? check?.url, jurisdiction);
-    if (!url || check?.status === 'out-of-scope' || check?.status === 'changed') continue;
+export function readPages(regulations: unknown, jurisdiction: string, now: number): {moved: string[]; clean: string[]; doubtful: string[]} | null {
+  const regs = regulations as {jurisdiction_id?: unknown; checks?: Record<string, {status?: unknown; source_status?: unknown; url?: unknown; content_sha256?: unknown; data_retrieved_at?: unknown} | null>;
+    sources?: Record<string, {url?: unknown; approved_content_sha256?: unknown} | null>} | null;
+  const record = (v: unknown): boolean => typeof v === 'object' && v !== null && !Array.isArray(v);
+  if (!record(regs) || !record(regs!.checks) || !record(regs!.sources)) return null;
+  if (regs!.jurisdiction_id !== undefined && regs!.jurisdiction_id !== jurisdiction) return null;
+  const out = {moved: [] as string[], clean: [] as string[], doubtful: [] as string[]};
+  for (const id of new Set([...Object.keys(regs!.sources!), ...Object.keys(regs!.checks!)])) {
+    const source = regs!.sources![id], check = regs!.checks![id], url = pageUrl(source?.url ?? check?.url, jurisdiction);
+    if (!url || check?.status === 'out-of-scope') continue;
     const age = now - Date.parse(String(check?.data_retrieved_at));
     const same = check?.status === 'unchanged' && check.source_status === 'ok' && HEX64.test(String(check.content_sha256)) &&
       check.content_sha256 === source?.approved_content_sha256 && age >= -3600000 && age <= 36 * 3600000;
-    (same ? out.clean : out.doubtful).push(url);
+    (check?.status === 'changed' ? out.moved : same ? out.clean : out.doubtful).push(url);
   }
   return out;
 }
@@ -299,8 +302,9 @@ const putState = (db: D1Database, key: string, value: unknown, at: string): Prom
 export interface WatchResult {regions: number; unread: number; changed: number; opened: number; rows_marked: number}
 
 /**
- * The 'rules-watch' slot. For each active region, the daily feed's
- * regulations checks; a jurisdiction with 'changed' pages gets, once per set of
+ * The 'rules-watch' slot. Every region's daily feed is read for the pages the
+ * season pages cite (they cover areas no active region does). For each active
+ * region's regulations checks, a jurisdiction with 'changed' pages gets, once per set of
  * changed pages: its active rows put into review (the advisor then says
  * "double-check" and the species pages "under review"), the pages version
  * bumped, and an open 'rule' review whose ref names the finding stored in
@@ -311,16 +315,18 @@ export interface WatchResult {regions: number; unread: number; changed: number; 
 export async function watchRuleSources(env: Env, now: number, deps: {feeds?: (url: string) => Promise<unknown>} = {}): Promise<WatchResult> {
   const db = env.DB!, read = feedReader(deps), at = iso(now);
   const found = new Map<string, {regions: string[]; checked_at: string | null; sources: Map<string, ChangedSource>}>();
-  const regions = activeRegions(), clean = new Set<string>(), doubtful = new Set<string>();
-  let unread = 0;
-  for (const region of regions) {
+  const regions = activeRegions(), moved = new Set<string>(), clean = new Set<string>(), doubtful = new Set<string>();
+  let unread = 0, blind = false;
+  for (const region of everyRegion()) {
     const jurisdiction = region.jurisdiction_id;
     if (!jurisdiction || !JURISDICTIONS.has(jurisdiction)) continue;
-    const feed = await dailyFeed(region, read);
+    const feed = await dailyFeed(region, read), pages = feed && readPages(feed.regulations, jurisdiction, now);
+    if (!pages) blind = true;
+    for (const url of pages?.moved ?? []) moved.add(url);
+    for (const url of pages?.clean ?? []) clean.add(url);
+    for (const url of pages?.doubtful ?? []) doubtful.add(url);
+    if (region.status !== 'active') continue;
     if (!feed) { unread++; continue; }
-    const pages = readPages(feed.regulations, jurisdiction, now);
-    for (const url of pages.clean) clean.add(url);
-    for (const url of pages.doubtful) doubtful.add(url);
     const changed = changedSources(feed.regulations, jurisdiction);
     if (!changed.length) continue;
     const entry = found.get(jurisdiction) ?? {regions: [] as string[], checked_at: null as string | null, sources: new Map<string, ChangedSource>()};
@@ -348,9 +354,8 @@ export async function watchRuleSources(env: Env, now: number, deps: {feeds?: (ur
   }
   const result: WatchResult = {regions: regions.length, unread, changed: found.size, opened, rows_marked: marked};
   // The pages found changed, for the season pages (pages/season-status.ts). An earlier finding is dropped only when this
-  // run read every feed and every check of that page says it is the approved copy.
-  const moved = [...found.values()].flatMap(entry => [...entry.sources.values()].flatMap(s => s.url ?? []));
-  const held = (await watchedChanges(db)).filter(url => unread || doubtful.has(url) || !clean.has(url));
+  // run could read every region's checks, at least one read the approved copy and none left the page unproven.
+  const held = (await watchedChanges(db)).filter(url => blind || doubtful.has(url) || !clean.has(url));
   const changed_urls = [...new Set([...moved, ...held])].sort();
   await putState(db, LAST_WATCH_KEY, {checked_at: at, ...result, changed_urls}, at);
   return result;

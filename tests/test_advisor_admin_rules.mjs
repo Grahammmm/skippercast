@@ -338,6 +338,50 @@ dbTest('rules-watch: a changed CDFW page puts the jurisdiction’s active rows i
   assert.deepEqual([r.unread, r.changed], [1, 0]);
 });
 
+// #4969 RETURN: the season pages cover areas no active region does, and a page two regions cite is dropped only when
+// neither leaves it unproven.
+dbTest('rules-watch: a preview region counts for the season pages, and one unproven region keeps a finding', async t => {
+  const {env, sql} = setup(), preview = 'big-sur-coast';
+  REGIONS[preview] = read(`../regions/${preview}/region.json`);
+  t.after(() => { delete REGIONS[preview]; sql.close(); });
+  assert.equal(REGIONS[preview].status, 'preview');
+  const good = () => {
+    const feed = structuredClone(read('./fixtures/feeds/daily-latest.json')), regs = feed.regulations;
+    regs.checks['rules-central'] = {...regs.checks['rules-central'], status: 'unchanged', source_status: 'ok',
+      content_sha256: regs.sources['rules-central'].approved_content_sha256, data_retrieved_at: iso(T0)};
+    return feed;
+  };
+  const run = async (mine, theirs) => {
+    await quiet(() => watchRuleSources(env, T0, {feeds: async url => {
+      const feed = url === REGIONS[preview].daily_feed ? theirs : mine;
+      if (!feed) throw Error('down');
+      return url === REGIONS[preview].daily_feed ? {...feed, region_id: preview} : feed;
+    }}));
+    return watchedChanges(env.DB);
+  };
+  const edited = edit => { const feed = good(); edit(feed); return feed; };
+  const changed = edited(f => Object.assign(f.regulations.checks['rules-central'], {status: 'changed', content_sha256: 'a'.repeat(64)}));
+  const r = await quiet(() => watchRuleSources(env, T0, {feeds: async url => url === REGIONS[preview].daily_feed ? {...changed, region_id: preview} : good()}));
+  assert.deepEqual(await watchedChanges(env.DB), [CDFW], 'seen only by the preview region');
+  assert.deepEqual([r.value.regions, r.value.changed, r.value.rows_marked], [1, 0, 0], 'rule rows still follow active regions only');
+  for (const [why, theirs] of [
+    ['unreadable feed', null],
+    ['no section', edited(f => { delete f.regulations; })],
+    ['section is not an object', edited(f => { f.regulations = 'x'; })],
+    ['no checks', edited(f => { delete f.regulations.checks; })],
+    ['malformed checks', edited(f => { f.regulations.checks = []; })],
+    ['no sources', edited(f => { delete f.regulations.sources; })],
+    ['another jurisdiction', edited(f => { f.regulations.jurisdiction_id = 'california-southern'; })],
+    ['the page has no check', edited(f => { delete f.regulations.checks['rules-central']; })],
+    ['an empty check', edited(f => { f.regulations.checks['rules-central'] = null; })],
+    ['unavailable', edited(f => { f.regulations.checks['rules-central'].status = 'unavailable'; })],
+  ]) {
+    assert.deepEqual(await run(good(), theirs), [CDFW], why);
+    assert.deepEqual(await run(theirs, good()), [CDFW], `${why}, the other way round`);
+  }
+  assert.deepEqual(await run(good(), good()), [], 'both read the approved copy');
+});
+
 dbTest('the queue shows a rule-change item with the changed page, its fingerprints and the rows in review; Done closes it', async () => {
   const {sql, env, worker} = setup();
   sql.prepare("UPDATE advisor_rules SET status='active'").run();
