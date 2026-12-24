@@ -1,0 +1,1 @@
+- The card of a beach or pier stays open while you read it when the phone loses its signal or a newer forecast arrives. Before, it closed and left you on the map. It now takes in new, changed and ended notices by itself, asks for a recheck when one is due, and keeps your place on the card. A card you closed stays closed.
