@@ -48,6 +48,8 @@ After the read-back every run proves the two things only a real account can show
 
 To read this without a deploy, push the staging commit to the branch `staging-read`. Its job only reads: it prints the same lines and the minutes whose 99th percentile is over 10 ms. Cloudflare doesn't give the longest call. It also prints the Coast Guard's Morro Bay report three times: as weather.gov has it now, as staging stored it, and what the made-up trip `staging-trip-1` says of it. Staging's time there is the one its timer was due. A read that failed leaves the older time. The timer tries to read the file before it queues its checks, so when that time and the latest recorded check's slot and end are all in one quarter hour, the read was too. A check without news stores no new assessment, so that one can be older; the line says from which report it is.
 
+This line is the push that reads the clock test of December 23 to 26, 2026 (7:00 to 7:00 Pacific) after its end. What it found is in the log of its run.
+
 The last step prints how long the calls compute (the free plan allows 10 ms for each request) and how the clock test stands. The person `staging-clock` has one trip that no deploy moves. The 288 quarter hours before its start are known beforehand: `over` says how many have passed, `checked` how many of them have a check that ended in that same quarter hour, `first_missing` the first without one. The proof is 288, 288 and nothing missing. `last_claimed` is the quarter hour the timer last began, never more than 15 minutes ago. It says that the timer ran, not that the messages were sent.
 
 ### If the first deploy stops
