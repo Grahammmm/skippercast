@@ -505,7 +505,8 @@ const placeOf=async(env:Env):Promise<Place>=>(await db(env).prepare("SELECT (SEL
 const further=(from:Place,to:Place):boolean=>to.untold!==from.untold||to.list!==null&&(from.list===null||to.list>from.list||to.list===from.list&&to.after!>from.after!);
 /**
  * The cron asks for this every quarter hour, in a queue message of its own (trip-queue.ts): places held too long, everything that is owed, and once an hour everything unsettled in Stripe, so a lost event costs an hour at most. Stripe only while it may have something to say (asksStripe).
- * `left`: this run may do more. Its 26 calls that are left then are enough for the module's largest step (ROOM_FOR_ONE, 16) and what one piece of news takes here (5).
+ * `left`: this run may do more. Its 26 calls that are left then are enough for the module's largest step (ROOM_FOR_ONE, 16) and what one piece of news takes here (5). Without a queue
+ * nobody sets a `left`, and there is no next run before the next quarter hour: the look stops where these 21 are left, and goes on from there in the next hour.
  * The answer: something was left for lack of room, and wants another run at once. That one leaves out the part that is done, because both together don't fit one run, and the second would never have its turn. If Stripe is silent the look waits for the next hour.
  */
 export async function planTimer(env:Env,now:number,left:Room=ALWAYS,again:Again|null=null):Promise<Again|null>{
@@ -516,7 +517,7 @@ export async function planTimer(env:Env,now:number,left:Room=ALWAYS,again:Again|
       const hour=ISO(Math.floor(now/3600000)*3600000),first=(await db(env).prepare("INSERT INTO job_state(key,value,updated_at) VALUES('plans.hour',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at WHERE job_state.value<excluded.value").bind(hour,ISO(now)).run()).meta.changes>0;
       const from=await placeOf(env);let short=false;
       // What follows from its news is done below for everybody, not once more for each of them.
-      await (first||again==='now'?everyHour:everyMinute)({...billing,room:()=>{const yes=left();short||=!yes;return yes;},happened:news=>happened(env,news,false)},now);
+      await (first||again==='now'?everyHour:everyMinute)({...billing,room:()=>{const yes=left()&&callsLeft(env)>=ROOM_FOR_ONE+NEWS_TAKES;short||=!yes;return yes;},happened:news=>happened(env,news,false)},now);
       look=short&&further(from,await placeOf(env));
       if(first)await db(env).prepare('DELETE FROM plan_link WHERE expires_at<=?').bind(now).run();
     }

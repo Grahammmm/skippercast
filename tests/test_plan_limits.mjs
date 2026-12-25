@@ -80,6 +80,13 @@ test('the page behind Stripe\'s is asked before Stripe\'s call has come, with mu
   });
 });
 
+test('without a queue: a chargeback whose event was lost is found, also behind thirty refunds that stay under way at the bank', async t => {
+  const who = many(30), s = await world(t, [...who, 'zed']); for (const one of who) await s.refund(one); await s.tick(at(MON, 10, 15));
+  s.sql.exec("UPDATE billing_refund SET state='pending'"); for (const refund of s.bank.all('refund')) refund.status = 'pending'; s.bank.dispute(s.payment('zed'), 'needs_response'); delete s.env.TRIP_QUEUE;
+  const seen = () => s.sql.prepare('SELECT COUNT(*) AS n FROM billing_dispute').get().n; let hours = 0; s.runs.length = 0;
+  for (; !seen() && hours < 12; hours++) for (const minute of [0, 15, 30, 45]) await s.tick(at(MON, 11 + hours, minute)); t.diagnostic(`found after ${hours} hours`); assert.equal(seen(), 1); assert.equal(await covered(s, 'zed'), null);
+});
+
 test('Stripe says that somebody paid while twelve refunds wait: that call has enough of the database, he is covered, and each refund goes out once', async t => {
   const who = many(12), s = await world(t, who); s.bank.next(...who.map(() => 'lost, no answer')); for (const one of who) await s.refund(one); assert.equal(s.back().length, 0);
   s.person('new'); const {url} = await s.pay('new', await s.trip('new', THU)); assert.ok(url); const paid = s.bank.finishPage(url);
