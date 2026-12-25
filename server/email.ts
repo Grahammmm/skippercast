@@ -3,7 +3,8 @@
 //
 // No kind keeps its words: an email that Postmark was too busy for has failed. What goes to a member then is trip-schedule.ts's to decide, from what is
 // true at that moment, so an old "within" can't leave late. What the module still finds out by itself (an email without an answer, a bounce) runs on our
-// timer of a quarter hour, emailTimer, though it is made for every minute: Postmark's own call (emailStatus) is what tells of a bounce at once.
+// timer of a quarter hour, emailTimer, though it is made for every minute: Postmark's own call (emailStatus) is what tells of a bounce at once,
+// unless more than MOST_AT_A_CALL are waiting to be told.
 //
 // Nothing here logs or throws an address, a link or a word of an email.
 import {accountEmail,cleanEmail} from './email-sign-in.ts';
@@ -33,9 +34,11 @@ function settings(env:Env):Settings|null{
 }
 /** So many emails, and so many bounces, a step of the timer takes in one run: with the rest of the cron they stay below the 50 database calls of a run (tests/test_email_sender.mjs counts them). What is left waits a quarter hour. */
 const MOST=4;
+/** Postmark's call about one bounce is a run of its own, with nothing else in it. It tells what else waits too, three database calls for each, and the module picks by chance. */
+const MOST_AT_A_CALL=12;
 const NOTHING_KEPT:Store={keep:async()=>{throw Error('The words of an email are not kept');},read:async()=>null,remove:async()=>{}};
-const mailer=(env:Env,{token,from,replyTo,hashKey,linkKey}:Settings,database:D1Database=db(env)):Mailer<Kind>=>({db:database,token,kinds:KINDS,from:{name:'SkipperCast',address:from},replyTo,hashKey,linkKey,
-  store:NOTHING_KEPT,most:MOST,undelivered:problem=>undelivered(env,problem),
+const mailer=(env:Env,{token,from,replyTo,hashKey,linkKey}:Settings,database:D1Database=db(env),most=MOST):Mailer<Kind>=>({db:database,token,kinds:KINDS,from:{name:'SkipperCast',address:from},replyTo,hashKey,linkKey,
+  store:NOTHING_KEPT,most,undelivered:problem=>undelivered(env,problem),
   bouncesUnread:async(stream,since)=>{console.error(JSON.stringify({event:'email_bounces_unread',stream,since:new Date(since).toISOString()}));}});
 
 /** The module waits 10 seconds for Postmark. So no email is handed over later than this after we were asked, and none leaves after the 12 seconds of trip-plugs.ts. */
@@ -107,7 +110,7 @@ async function undelivered(env:Env,{id,kind,about,problem}:Undelivered):Promise<
 export async function emailStatus(env:Env,request:Request,now:number):Promise<Response|null>{
   const set=settings(env),password=env.EMAIL_STATUS_PASSWORD??'';if(!set||!KEY.test(password))return null;
   // Postmark calls again after an error.
-  try{return await takeStatus(mailer(env,set),password,request,now);}catch{console.error('An email status call could not be stored');return new Response('Try again',{status:503});}
+  try{return await takeStatus(mailer(env,set,db(env),MOST_AT_A_CALL),password,request,now);}catch{console.error('An email status call could not be stored');return new Response('Try again',{status:503});}
 }
 /** This address came back or complained, so nothing is sent to it any more. */
 export async function addressStopped(env:Env,address:string):Promise<boolean>{

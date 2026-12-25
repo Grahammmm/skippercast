@@ -744,12 +744,12 @@ function wireEmailAgain($, copy, email, alive) {
   let pending = false;
   button.addEventListener('click', async () => {
     if (pending) return;
-    pending = true; button.setAttribute('aria-disabled', 'true'); note.textContent = copy.sending;
+    pending = true; button.setAttribute('aria-disabled', 'true'); note.textContent = copy.againAsking;
     let said = copy.againUnclear, done = false;
     try {
       const {result} = await api('email-link/again', {method: 'POST', body: {}});
       if (result === 'lifted') { said = copy.againDone(email); done = true; } else if (result === 'kept') said = copy.againKept;
-    } catch (error) { if (error?.status === 429) said = copy.againMany; }
+    } catch (error) { said = {401: copy.againSignedOut, 404: copy.againGone, 429: copy.againMany}[error?.status] ?? said; }
     pending = false; if (!alive()) return;
     note.textContent = said; button.removeAttribute('aria-disabled');
     if (!done) return;

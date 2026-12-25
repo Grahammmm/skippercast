@@ -169,8 +169,8 @@ test('more emails without an answer, and more bounces, than one run has queries 
   const left = () => s.rows('email').filter(r => r.state === 'sending' || r.problem && !r.reported_at).length + 25 - s.rows('email_bounce').length;
   let runs = 0; for (let was = left(); left(); runs++, was = left()) { assert.ok(runs < 30); await s.tick(s.now + 15 * MINUTE); assert.ok(left() < was || runs < 5, 'each run gets further'); }
   // Four a step (MOST in server/email.ts), and for each at most 2 calls to find out, 2 to write a bounce down and 3 to tell its message. Which ones are told is chance, so most runs of this test see less.
-  // Two more are possible for trip emails that had arrived after all (tellTaken).
-  assert.ok(cron() <= quiet + 4 * (2 + 2 + 3) && quiet + 4 * 7 + 2 <= D1_QUERIES, String(cron())); t.diagnostic(`${runs} runs, ${cron()} queries at most, ${quiet} with nothing to do`);
+  // Three more are possible: for trip emails that had arrived after all (tellTaken, two), and for stopping what Postmark lists (stopListed).
+  assert.ok(cron() <= quiet + 4 * (2 + 2 + 3) && quiet + 4 * 7 + 3 <= D1_QUERIES, String(cron())); t.diagnostic(`${runs} runs, ${cron()} queries at most, ${quiet} with nothing to do`);
   assert.ok(s.rows().filter(r => r.id.startsWith('gone-')).every(r => r.email === 'failed')); assert.equal(s.rows('email_stop').length, 13);
 });
 
@@ -217,6 +217,13 @@ test('an email that comes back', async t => {
     const s = await world(t); s.member(); s.postmark.next('lost, no answer'); await s.tick(); const [row] = s.rows(), own = '7'.repeat(64);
     s.sql.prepare("UPDATE email SET id=?,state='failed',problem='refused',message_id=NULL WHERE about=?").run(own, row.id);
     await s.tick(pacific(THU, 12, 15)); assert.equal(s.rows().find(r => r.id === row.id).email, 'failed'); assert.ok(s.rows('email').find(r => r.id === own).reported_at);
+  });
+  await t.test('eleven others wait to be told: this one is told at once all the same, within the calls of one run', async t => {
+    const s = await world(t), {DB} = s.env; s.member(); await s.tick(); let used = 0;
+    for (let i = 0; i < 11; i++) s.sql.prepare("INSERT INTO email(id,kind,bulk,about,address_hash,state,attempts,tried_at,due_at,sent_at,message_id,problem) VALUES(?,'trip',0,?,?,'sent',1,?,?,?,?,'SoftBounce')").run('waits-' + i, 'gone-' + i, 'made up', s.now, s.now, s.now, 'message-' + i);
+    s.env.DB = {...DB, batch: list => { used++; return DB.batch(list); }, prepare: q => { const one = DB.prepare(q); for (const name of ['first', 'all', 'run']) { const call = one[name]; one[name] = function (...a) { used++; return call.apply(this, a); }; } return one; }};
+    assert.equal((await s.status(s.postmark.bounce(s.postmark.sent[0], 'SoftBounce'))).status, 200); s.env.DB = DB;
+    assert.equal(s.states()[0], 'first failed'); assert.ok(s.rows('email').every(r => r.reported_at)); assert.ok(used > 30 && used <= D1_QUERIES, String(used)); t.diagnostic(`${used} calls`);
   });
   await t.test('its call never came: the timer reads it', async t => {
     const s = await world(t); s.member(); await s.tick(); s.set(s.now + 5 * MINUTE); s.postmark.bounce(s.postmark.sent[0], 'SoftBounce');
@@ -295,7 +302,7 @@ test('an address that came back can be written to again, if its owner asks and P
 test('the account panel has the words for it in both languages', () => {
   for (const lang of ['en', 'es']) assert.ok(EMAIL_COPY[lang].panel.stopped(PAT).includes(PAT));
   assert.notEqual(EMAIL_COPY.en.panel.stopped(PAT), EMAIL_COPY.es.panel.stopped(PAT));
-  for (const key of ['again', 'againDone', 'againKept', 'againUnclear', 'againMany']) { const [en, es] = ['en', 'es'].map(lang => { const words = EMAIL_COPY[lang].panel[key]; return typeof words === 'function' ? words(PAT) : words; }); assert.ok(en && es && en !== es, key); }
+  for (const key of ['again', 'againAsking', 'againDone', 'againKept', 'againUnclear', 'againSignedOut', 'againGone', 'againMany']) { const [en, es] = ['en', 'es'].map(lang => { const words = EMAIL_COPY[lang].panel[key]; return typeof words === 'function' ? words(PAT) : words; }); assert.ok(en && es && en !== es, key); }
   assert.match(readFileSync(new URL('../dist/account.js', import.meta.url), 'utf8'), /mail\.stopped \? mail\.copy\.stopped\(mail\.email\)/);
 });
 
