@@ -34,11 +34,6 @@ const CHARGE=3,REMIND=30,OPEN=3,HOUR=3600000,DAY=86400000,/** Between the accept
  * room (planTimer) and goes on in the next one, so this only keeps the charges that nobody has an answer for few.
  */
 const ASKED=3;
-/**
- * Whether Stripe's page saves the card with the payment. The copied module can't yet: its payPage would have to take `permission`. Until it does nobody is asked whether his plan
- * shall renew, so none does. With the new copy this and its one reader below go. Only tests change it.
- */
-export const page={savesCard:false};
 /** The day on which the next year is charged, for a plan with this last day. */
 /** Three days before the last day, as the words of the box say (`renew` in plan-copy.ts). */
 export const chargeDay=(last:string):string=>nextDay(last,-CHARGE);
@@ -46,7 +41,7 @@ export const chargeDay=(last:string):string=>nextDay(last,-CHARGE);
 const morning=(day:string):number=>['-08:00','-07:00'].map(zone=>Date.parse(`${day}T09:00:00${zone}`)).find(at=>localHour(at/1000,PACIFIC)===9)!;
 const ISO=(ms:number)=>new Date(ms).toISOString();
 /** The box is for whoever we can remind, by a confirmed address and a sender that is on, and only while a cancel can be noted where no restore undoes it. */
-export const mayRenew=async(env:Env,account:string):Promise<boolean>=>page.savesCard&&plugs.noteStop!==null&&mailOn(env)&&await db(env).prepare('SELECT 1 AS x FROM account_email WHERE user_id=?').bind(account).first()!==null;
+export const mayRenew=async(env:Env,account:string):Promise<boolean>=>plugs.noteStop!==null&&mailOn(env)&&await db(env).prepare('SELECT 1 AS x FROM account_email WHERE user_id=?').bind(account).first()!==null;
 
 type Why='cancelled'|'declined'|'no card'|'no reminder'|'price'|'no answer'|'not charged'|'chargeback'|'refund'|'service ended'|'account closed';
 /** SQL: `o` is a year that he has, the last one so far, and it is to be followed by another one. `r` is the order it began with. */

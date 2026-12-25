@@ -1,0 +1,1 @@
+- Stripe's page saves the card with the payment of an annual plan, only for whoever ticked the renewal box, and shows the words of that box beside its button. Nothing is on sale.

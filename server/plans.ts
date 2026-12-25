@@ -123,7 +123,7 @@ export async function buy(env:Env,origin:string,account:string,plan:Plan,sale:Sa
   if(!order)return {state:'not for you'};
   if(!made!.meta.changes&&!same(order as Order))return {state:'later'};
   const open=()=>payPage(billing,{order:order.id,currency:CURRENCY,methods:['card'],amount:price,name:MESSAGES[language].product[plan.plan],places:sale.seats,
-    // With it Stripe's page saves the card too, and `charge` finds it for this order. The copy of the module can't yet (renewal.ts, `page`), and then nobody could tick the box.
+    // With it Stripe's page shows the line of the box again and saves the card, and `charge` finds it for this order once it is paid. An order keeps its `renews`, so its page never changes between the two.
     ...renews?{permission:renew!}:{}},now);
   let page=await open();
   if(page.state==='full'&&await hasPlace(env,sale,now))page=await open();
