@@ -1,7 +1,5 @@
 // K-12, part two: the annual plan. The year, the renewed one, its reminder and its charge, cancelling and refunds, on the real Worker app with a memory database and the billing
 // module's fake Stripe. Made-up people, prices and places; nothing leaves the machine. The numbers are those of the decisions in the task.
-//
-// The copied module can't save a card with a payment yet, so Stripe's part of that is played here, in `buys` (tests/helpers/plan-world.mjs, saveCard). Everything after it is the module's own.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {ANNUAL, at, FOUNDING, HOUR, MINUTE, PASS, planWorld, SALE} from './helpers/plan-world.mjs';
@@ -108,10 +106,10 @@ test('4. two runs at the same moment, and a run that stops anywhere: one row, on
 });
 
 test('4. Stripe turns the charge away, or there is no card: nothing is taken, and it is asked again once an hour until his last day', async t => {
-  const wrong = s => s.sql.exec("UPDATE billing_item SET method_id='pm_gone' WHERE kind='save'"), right = s => s.sql.prepare("UPDATE billing_item SET method_id=? WHERE kind='save'").run(s.bank.all('payment_method')[0].id);
+  const wrong = s => s.sql.exec("UPDATE billing_item SET method_id='pm_gone' WHERE kind='pay'"), right = s => s.sql.prepare("UPDATE billing_item SET method_id=? WHERE kind='pay'").run(s.bank.all('payment_method')[0].id);
   await t.test('mended two hours later', async t => { const s = await world(t); await through(s, CHARGE - MINUTE); wrong(s); await s.tick(CHARGE); const asked = () => s.bank.writes.filter(w => w.startsWith('/v1/payment_intents')).length; assert.equal(asked(), 1); await s.tick(CHARGE + 30 * MINUTE); assert.equal(asked(), 1); await s.tick(CHARGE + HOUR); assert.equal(asked(), 2); right(s); await s.tick(CHARGE + 2 * HOUR); assert.equal(charges(s).length, 1); assert.equal(await last(s), '2029-04-05'); assert.ok(!stages(s).includes('declined:again')); });
   await t.test('never mended', async t => { const s = await world(t); await through(s, CHARGE - MINUTE); wrong(s); await through(s, END); assert.equal(charges(s).length, 0); assert.equal((await cover(s)).ended.at, END); assert.equal(root(s).renew_ended_why, 'not charged'); assert.equal(s.told.filter(w => /could not be asked for in time/.test(w)).length, 1); });
-  await t.test('no card', async t => { const s = await world(t); await through(s, CHARGE - MINUTE); s.sql.exec("DELETE FROM billing_item WHERE kind='save'"); await s.tick(CHARGE); assert.equal(root(s).renew_ended_why, 'no card'); assert.equal(s.told.filter(w => /no saved card/.test(w)).length, 1); assert.equal(await last(s), '2028-04-05'); await through(s, END); assert.equal((await cover(s)).ended.at, END); });
+  await t.test('no card', async t => { const s = await world(t); await through(s, CHARGE - MINUTE); s.sql.exec("UPDATE billing_item SET method_id=NULL WHERE kind='pay'"); await s.tick(CHARGE); assert.equal(root(s).renew_ended_why, 'no card'); assert.equal(s.told.filter(w => /no saved card/.test(w)).length, 1); assert.equal(await last(s), '2028-04-05'); await through(s, END); assert.equal((await cover(s)).ended.at, END); });
 });
 
 test('4. a database put back from before the charge: the same year is made again, and nothing is charged twice', async t => {
@@ -213,7 +211,7 @@ test('7. each payment has its own 30 days for the full price, and a refunded yea
 // ---- 1 ----------------------------------------------------------------------------------------------------------------------
 test('1. the box is there only for somebody we can remind, it is unticked, and what stood beside it is stored', async t => {
   const s = await planWorld(t, PAID, {sale: YEARLY}); s.renewals(); s.person('ann'); const trip = await s.trip('ann', '2027-04-08'), consent = async () => (await s.join('ann', trip, 'annual')).text, BOX = /<input type="checkbox" name="renew"/;
-  assert.doesNotMatch(await consent(), BOX, 'no address'); assert.match(await consent(), /It never renews\. Nothing is charged later\./); s.address('ann'); plugs.email = null; assert.doesNotMatch(await consent(), BOX, 'no sender'); plugs.email = s.sender; s.savesCard(false); assert.doesNotMatch(await consent(), BOX, 'the module can\'t save a card'); s.savesCard(true);
+  assert.doesNotMatch(await consent(), BOX, 'no address'); assert.match(await consent(), /It never renews\. Nothing is charged later\./); s.address('ann'); plugs.email = null; assert.doesNotMatch(await consent(), BOX, 'no sender'); plugs.email = s.sender; const log = plugs.noteStop; plugs.noteStop = null; assert.doesNotMatch(await consent(), BOX, 'no log outside the database'); plugs.noteStop = log;
   const page = await consent(); assert.match(page, BOX); assert.doesNotMatch(page, /<input[^>]*checked/); assert.doesNotMatch(page, /name="renew"[^>]*required/); assert.match(page, /Renew my plan each year, until I cancel\. You charge \$88\.50 three days before the last day I have paid for, or in the days right after if something holds it up\. It never comes earlier\. If I pay today, that is April 2, 2028\. If my last day moves later, the charge moves with it\. You email me 30 days before that day, with the day and the price\. If the email can(?:&#39;|')t be sent then, you try again\. If it can(?:&#39;|')t be sent by 15 days before, you charge nothing and my plan ends\. I can cancel any time/); assert.match(page, /12 months/);
   const agreed = () => ({...s.sql.prepare('SELECT words FROM plan_consent ORDER BY rowid DESC').get()}).words;
   assert.ok((await s.pay('ann', trip, 'annual')).url); assert.equal(root(s).renews, 0); assert.match(agreed(), /^\[ \] Renew my plan each year, until I cancel\./m);
@@ -221,11 +219,35 @@ test('1. the box is there only for somebody we can remind, it is unticked, and w
   const {url} = await s.pay('ann', trip, 'annual', {renew: 'yes'}); assert.match(agreed(), /^\[x\] Renew my plan each year, until I cancel\. You charge \$88\.50 three days before the last day I have paid for, or in the days right after if something holds it up\. It never comes earlier\. If I pay today, that is April 2, 2028\./m); assert.equal(s.order('ann').renews, 1); assert.deepEqual(s.bank.all('checkout.session').map(p => p.status).sort(), ['expired', 'open']); await s.hook(s.bank.finishPage(url)); assert.ok((await cover(s)).covered.renews);
   assert.match(s.notes('ann')[0].words, /It renews each year: the next charge is \$88\.50 on April 2, 2028/);
 });
+// Stripe allows 1,200 characters beside its button: https://docs.stripe.com/api/checkout/sessions/create (custom_text.submit.message).
+for (const lang of ['en', 'es']) test(`1. Stripe's page saves the card only for whoever ticked the box, beside the words he agreed to: ${lang}`, async t => {
+  const s = await planWorld(t, PAID, {sale: YEARLY}); s.renewals(); s.person('ann'); s.address('ann'); const trip = await s.trip('ann', '2027-04-08');
+  const pay = async more => { const seen = /name="seen" value="([0-9a-f]+)"/.exec((await s.join('ann', trip, 'annual', lang)).text)[1]; return /href="(https:\/\/checkout\.stripe\.test\/[^"]+)"/.exec((await s.call('ann', 'POST', `/plan/pay?lang=${lang}`, new URLSearchParams({trip, plan: 'annual', seen, agree: 'yes', new: 'yes', ...more}))).text)[1]; };
+  const open = () => s.bank.all('checkout.session').find(p => p.status === 'open'), row = () => ({...s.sql.prepare("SELECT customer_id,method_id FROM billing_item WHERE kind='pay' ORDER BY rowid DESC").get()});
+  await pay({}); assert.deepEqual([open().customer, open().custom_text, open().payment_intent_data.setup_future_usage], [undefined, undefined, undefined]); assert.deepEqual(row(), {customer_id: null, method_id: null}); assert.equal(s.bank.all('customer').length, 0, 'Stripe hears of no customer');
+  const url = await pay({renew: 'yes'}), words = open().custom_text.submit.message, agreed = s.sql.prepare('SELECT words FROM plan_consent ORDER BY rowid DESC').get().words.split('\n');
+  assert.ok(agreed.includes('[x] ' + words), words); assert.ok(words.length <= 1200, String(words.length)); assert.equal(open().payment_intent_data.setup_future_usage, 'off_session'); assert.equal(open().customer, row().customer_id); assert.equal(s.bank.all('customer').length, 1);
+  assert.equal(row().method_id, null, 'nothing is saved before he has paid'); await s.hook(s.bank.finishPage(url)); const paid = s.bank.all('payment_intent')[0]; assert.equal(row().method_id, paid.payment_method);
+  await through(s, CHARGE); assert.equal(charges(s).length, 1); assert.deepEqual([charges(s)[0].payment_method, charges(s)[0].customer], [paid.payment_method, paid.customer], 'the card he paid with');
+});
+test('1. unticked and paid: no card stays with us', async t => { const s = await world(t, {renew: false}); assert.equal(s.sql.prepare('SELECT COUNT(*) AS n FROM billing_item WHERE method_id IS NOT NULL OR customer_id IS NOT NULL').get().n, 0); });
+test('1. Stripe gives no answer while the page is made: he presses again, and there is one page and one customer', async t => {
+  for (const [name, troubles] of [['the customer', ['lost, no answer']], ['the customer, made all the same', ['taken, no answer']], ['the page', [undefined, 'lost, no answer']], ['the page, made all the same', [undefined, 'taken, no answer']]]) await t.test(name, async t => {
+    const s = await planWorld(t, PAID, {sale: YEARLY}); s.renewals(); s.person('ann'); s.address('ann'); const trip = await s.trip('ann', '2027-04-08');
+    s.bank.next(...troubles); assert.equal((await s.pay('ann', trip, 'annual', {renew: 'yes'})).url, null); s.set(s.now + MINUTE); const {url, text} = await s.pay('ann', trip, 'annual', {renew: 'yes'}); assert.ok(url, text);
+    assert.equal(s.bank.all('customer').length, 1); assert.equal(s.bank.all('checkout.session').length, 1); await s.hook(s.bank.finishPage(url)); await through(s, CHARGE); assert.equal(charges(s).length, 1); assert.equal(years(s).length, 1);
+  });
+});
+test('1. he paid after the copy that the database is put back from: his card comes back with the payment, and the next year is charged once', async t => {
+  const s = await planWorld(t, PAID, {sale: YEARLY}); s.renewals(); s.person('ann'); s.address('ann'); const {url} = await s.pay('ann', await s.trip('ann', '2027-04-08'), 'annual', {renew: 'yes'}), back = s.copy();
+  s.set(PAID + 5 * MINUTE); await s.hook(s.bank.finishPage(url)); s.set(PAID + HOUR); await s.restored(back()); await s.tick(); assert.equal(await last(s), '2028-04-05'); assert.equal((await cover(s)).covered.renews, true);
+  await through(s, CHARGE); assert.equal(charges(s).length, 1); assert.equal(charges(s)[0].payment_method, s.bank.all('payment_intent')[0].payment_method); assert.equal(await last(s), '2029-04-05'); assert.deepEqual(s.back(), []);
+});
 test('1. he ticks the box before midnight and pays after it: his year ends a day later, and he is charged three days before its last day, as the box said', async t => {
   // April 5, 11:50 pm, and ten past midnight. By hand: the last day is April 6, 2028, and three days before it is April 3.
   const s = await planWorld(t, at('2027-04-05', 23, 50, SUMMER), {sale: YEARLY}); s.renewals(); s.person('ann'); s.address('ann'); const {url} = await s.pay('ann', await s.trip('ann', '2027-04-08'), 'annual', {renew: 'yes'}); assert.ok(url);
   assert.match(s.sql.prepare('SELECT words FROM plan_consent').get().words, /You charge \$88\.50 three days before the last day I have paid for, or in the days right after if something holds it up\. It never comes earlier\. If I pay today, that is April 2, 2028\. If my last day moves later, the charge moves with it/);
-  s.saveCard('ann'); s.set(at('2027-04-06', 0, 10, SUMMER)); await s.hook(s.bank.finishPage(url)); assert.equal(await last(s), '2028-04-06'); assert.match(s.notes('ann')[0].words, /the next charge is \$88\.50 on April 3, 2028/);
+  s.set(at('2027-04-06', 0, 10, SUMMER)); await s.hook(s.bank.finishPage(url)); assert.equal(await last(s), '2028-04-06'); assert.match(s.notes('ann')[0].words, /the next charge is \$88\.50 on April 3, 2028/);
   await s.tick(at('2028-03-04', 10, 0)); assert.match(reminders(s)[0].body, /On April 3, 2028, or in the days right after if something holds it up, we charge \$88\.50/); await s.tick(at('2028-04-02', 23, 59, SUMMER)); assert.equal(charges(s).length, 0); await s.tick(at('2028-04-03', 9, 0, SUMMER)); assert.equal(charges(s).length, 1);
 });
 test('1. unticked: the same year at the same price, and it ends', async t => { const s = await world(t, {renew: false}); assert.equal(await last(s), '2028-04-05'); assert.match(s.notes('ann')[0].words, /You paid \$88\.50, .* It ends then, and nothing more is charged\./); await through(s, END); assert.equal(s.mail.filter(m => /renew/i.test(m.body)).length, 0); assert.equal(charges(s).length, 0); assert.equal((await cover(s)).ended.at, END); assert.equal((await s.call('ann', 'POST', '/plan/cancel?lang=en', new URLSearchParams({}))).status, 200); });

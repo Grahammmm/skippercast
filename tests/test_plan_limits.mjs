@@ -97,6 +97,25 @@ test('Stripe says that somebody paid while twelve refunds wait: that call has en
   assert.ok(s.order('new').paid_at); assert.match(s.notes('new')[0].words, /You're covered/); assert.deepEqual(states(s), [{state: 'done', n: 12}]); assert.equal(s.back().length, 12);
 });
 
+test('somebody buys while twenty-five refunds of others wait: his request does only his own, and the timer sends each once', async t => {
+  const who = many(25), s = await world(t, who); s.bank.next(...who.map(() => 'lost, no answer')); for (const one of who) await s.refund(one); s.sql.exec("UPDATE billing_refund SET state='waiting'");
+  s.person('new'); const trip = await s.trip('new', THU); s.asked.length = 0; const free = s.stopAfter(50), {url, text} = await s.pay('new', trip); assert.equal(free(), false, '50 database calls are enough for both pages'); assert.ok(url, text);
+  assert.deepEqual(s.asked, ['POST /v1/checkout/sessions']); assert.deepEqual(states(s), [{state: 'waiting', n: 25}]);
+  for (let i = 1; i <= 4; i++) await s.tick(at(MON, 10, 15 * i)); assert.deepEqual(states(s), [{state: 'done', n: 25}]); assert.equal(s.back().length, 25);
+});
+test('he changes from one plan to another while refunds of others wait: the first page is closed, and if he has paid it he is covered by it', async t => {
+  const who = many(12); for (const paid of [false, true]) await t.test(paid ? 'paid' : 'not paid', async t => {
+    const s = await world(t, who); s.bank.next(...who.map(() => 'lost, no answer')); for (const one of who) await s.refund(one); s.sql.exec("UPDATE billing_refund SET state='waiting'");
+    s.person('new'); const trip = await s.trip('new', THU); s.sql.prepare("INSERT OR IGNORE INTO offer_answer(owner,trip_id,at) VALUES('new',?,'x')").run(trip); const first = await s.pay('new', trip, 'founding'); assert.ok(first.url); const event = paid ? s.bank.finishPage(first.url) : null;
+    const page = await s.join('new', trip, 'pass'), seen = /name="seen" value="([0-9a-f]+)"/.exec(page.text)[1], free = s.stopAfter(50), r = await s.call('new', 'POST', '/plan/pay?lang=en', new URLSearchParams({trip, plan: 'pass', seen, agree: 'yes', new: 'yes'})); assert.equal(free(), false);
+    assert.deepEqual(states(s), [{state: 'waiting', n: 12}]); const pages = s.bank.all('checkout.session').slice(0, -12).map(p => p.status).reverse();   // the newest comes first
+    if (!paid) { assert.match(r.text, /checkout\.stripe\.test/); assert.deepEqual(pages, ['expired', 'open']); return; }
+    assert.deepEqual(pages, ['complete']); assert.ok(r.to, 'to the page that looks at it'); assert.equal((await s.call('new', 'GET', r.to)).status, 200); assert.equal((await s.hook(event)).status, 200);
+    // The refunds that wait go first in Stripe's call, so his confirmation may be the timer's.
+    await s.tick(at(MON, 10, 15)); assert.equal((await coverageOf(s.env, 'new', s.now)).covered.plan, 'founding'); assert.equal(s.sql.prepare("SELECT COUNT(*) AS n FROM plan_order WHERE account='new' AND paid_at IS NOT NULL").get().n, 1);
+  });
+});
+
 test('we end the service for thirty people: every run stays below the limit, each has his money back once, and hears it once', async t => {
   const who = many(30), s = await world(t, who); s.set(at(MON, 11)); s.runs.length = 0;
   const free = s.stopAfter(50); await stopService(s.env, {lastDay: null, caseName: 'alerts missed', reason: 'made up', by: 'admin'}, s.now); assert.equal(free(), false, '50 database calls are enough');

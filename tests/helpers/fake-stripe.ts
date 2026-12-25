@@ -173,7 +173,11 @@ export async function fakeStripe(start: number) {
         page.setup_intent = make("seti", "setup_intent", { status: how === "bank to prove" ? "requires_action" : "succeeded", payment_method: method.id, metadata: page.setup_intent_data.metadata }).id;
       } else {
         const status = { card: "succeeded", bank: "processing", "bank to prove": "requires_action" }[how];
-        page.payment_intent = make("pi", "payment_intent", { status, amount: page.amount_total, currency: page.currency, metadata: page.payment_intent_data.metadata }).id;
+        const { metadata, setup_future_usage = null } = page.payment_intent_data;
+        // What pays is always named. It belongs to the customer, and can pay again, only if it was to be saved.
+        const customer = page.customer ?? null;
+        const method = make("pm", "payment_method", { type, customer: setup_future_usage && customer });
+        page.payment_intent = make("pi", "payment_intent", { status, amount: page.amount_total, currency: page.currency, metadata, setup_future_usage, customer, payment_method: method.id }).id;
       }
       Object.assign(page, { status: "complete", payment_status: how === "card" ? "paid" : "unpaid" });
       return event("checkout.session.completed", page);

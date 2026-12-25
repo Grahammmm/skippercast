@@ -11,7 +11,6 @@ const {billingOf, stripe} = await import('../../server/plans.ts');
 const {afterRestore} = await import('../../server/billing/billing.ts');
 const {useBucket} = await import('../../server/feeds.ts');
 const {UNDECIDED} = await import('../../server/sale.ts');
-const {page: stripePage} = await import('../../server/renewal.ts');
 
 export {HOUR, MINUTE, TICK};
 export const at = (date, hour, minute = 0, zone = '-08:00') => Date.parse(`${date}T00:00:00${zone}`) + hour * HOUR + minute * MINUTE;
@@ -62,15 +61,12 @@ export async function planWorld(t, start, {sale = SALE, limits = FROM, keys = tr
   /** Buys and pays, and Stripe says so. */
   s.member = async (owner, date, plan = 'founding') => { const trip = await s.trip(owner, date); if (plan === 'pass') s.sql.prepare("INSERT OR IGNORE INTO offer_answer(owner,trip_id,at) VALUES(?,?,'x')").run(owner, trip); const {url, text} = await s.pay(owner, trip, plan); assert.ok(url, text); const r = await s.hook(bank.finishPage(url)); assert.equal(r.status, 200, r.text); return {trip, order: s.order(owner)}; };
   // ---- the annual plan ----
-  /** The renewal box can be offered: a sender that is on, a log outside the database that takes what stops a renewal, and a module that saves the card. */
+  /** The renewal box can be offered: a sender that is on, and a log outside the database that takes what stops a renewal. */
   s.log = []; s.takesNotes = async (env, what) => { s.log.push(what); return true; };
-  s.savesCard = can => { stripePage.savesCard = can; }; s.renewals = () => { t.after(() => { stripePage.savesCard = false; }); s.savesCard(true); plugs.email = s.sender; plugs.noteStop = s.takesNotes; };
+  s.renewals = () => { plugs.email = s.sender; plugs.noteStop = s.takesNotes; };
   s.address = owner => s.sql.prepare('INSERT INTO account_email(user_id,email,verified_at) VALUES(?,?,?)').run(owner, owner + '@example.com', new Date(s.now).toISOString());
-  /** What Stripe's page and the module will do by themselves once `payPage` takes `permission`: the card he paid with is saved for his order. `charge` reads it from this row. This goes with the new copy. */
-  s.saveCard = owner => { const {id: order} = s.order(owner), customer = bank.make('cus', 'customer', {}), card = bank.make('pm', 'payment_method', {type: 'card', customer: customer.id});
-    s.sql.prepare("INSERT INTO billing_item(id,order_id,kind,amount,currency,state,tried_at,closes_at,customer_id,method_id) VALUES(?,?,'save',0,'usd','saved',?,?,?,?)").run('saved-' + order, order, s.now, s.now, customer.id, card.id); };
   /** Buys the annual plan and pays, with the box ticked or not. */
-  s.buys = async (owner, {renew = true} = {}) => { const trip = await s.trip(owner, new Date(s.now + 3 * 24 * HOUR).toISOString().slice(0, 10)), {url, text} = await s.pay(owner, trip, 'annual', renew ? {renew: 'yes'} : {}); assert.ok(url, text); assert.equal(s.order(owner).renews, Number(renew)); if (renew) s.saveCard(owner); const r = await s.hook(bank.finishPage(url)); assert.equal(r.status, 200, r.text); return trip; };
+  s.buys = async (owner, {renew = true} = {}) => { const trip = await s.trip(owner, new Date(s.now + 3 * 24 * HOUR).toISOString().slice(0, 10)), {url, text} = await s.pay(owner, trip, 'annual', renew ? {renew: 'yes'} : {}); assert.ok(url, text); assert.equal(s.order(owner).renews, Number(renew)); const r = await s.hook(bank.finishPage(url)); assert.equal(r.status, 200, r.text); return trip; };
   /** From here on the database answers so many calls and then none. The function it returns puts it back and says whether it stopped anything. */
   s.stopAfter = calls => { const {prepare, batch} = s.env.DB; let used = 0; const going = () => { if (used++ >= calls) throw Error('stopped'); };
     s.env.DB.prepare = query => { const q = prepare(query); for (const how of ['first', 'all', 'run']) { const real = q[how]; q[how] = async function (...a) { going(); return real.apply(this, a); }; } return q; }; s.env.DB.batch = async list => { going(); return batch(list); };
