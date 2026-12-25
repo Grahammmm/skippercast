@@ -30,9 +30,8 @@ import type {Env} from './env.ts';
 
 const CHARGE=3,REMIND=30,OPEN=3,HOUR=3600000,DAY=86400000,/** Between the accepted reminder and the charge: time that has passed, not days of the calendar. */REMINDED=15*DAY,/** A reminder that was refused is tried again after this. */AGAIN=6*HOUR,/** An open charge is looked for again after this: once in a quarter hour, however many runs that has. */LOOK=HOUR/6,/** Cloudflare ends a timer's run after this long, so whatever a run was about to do is done or will never be. */RUN_ENDS=HOUR/4;
 /**
- * So many charges at most wait for an answer at the same time; the others have their turn in a later run, the first to end first. The module's hourly look has no limit of its own, and
- * a Worker run has 50 database calls. Counted in server/billing/, that look takes 13 with everything around it in planTimer, and 9 more for each charge that it finds paid: 4 to settle it
- * (the row again, the stop, the row, the change) and 5 to tell us (claimed, our row, the year before, the year taken, told). 13 + 3 × 9 = 40, and 10 are left for open pages and refunds.
+ * So many charges at most wait for an answer at the same time; the others have their turn in a later run, the first to end first. The module's hourly look stops where a run has no more
+ * room (planTimer) and goes on in the next one, so this only keeps the charges that nobody has an answer for few.
  */
 const ASKED=3;
 /**

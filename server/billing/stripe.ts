@@ -2,12 +2,17 @@
 import type { D1Database } from "@cloudflare/workers-types";
 
 export interface Billing {
-  /** The product's own database, with the tables in migrations/0001_billing.sql. */
+  /** The product's own database, with the tables in migrations/. */
   db: D1Database;
   /** Written on everything we make in Stripe. Both products share one Stripe account, and each acts only on its own. */
   product: string;
-  /** A test-mode key. This version takes no other: https://docs.stripe.com/keys */
+  /** A test-mode key, unless `live` is set: https://docs.stripe.com/keys */
   key: string;
+  /**
+   * Real money. The key then has to be a live one, so neither kind is ever taken for the other. Set it only on a database that has
+   * no rows from test mode: a live key finds none of what they are about.
+   */
+  live?: true;
   /** The signing secret of this product's own webhook endpoint. */
   webhookSecret: string;
   /** Where Stripe's page sends the person afterwards. ?order= is added. Arriving at `done` proves nothing: call `look`. */
@@ -17,6 +22,12 @@ export interface Billing {
    * run, so it may hear one thing twice: use the key as the key of whatever it does.
    */
   happened(news: News): Promise<void>;
+  /**
+   * Whether this run may do one more thing. A product whose Worker may make only so many database calls says so here: yes while
+   * ROOM_FOR_ONE of them are left. What isn't done then is done by a later run. Without it a run does everything, and so does
+   * `afterRestore`: it needs all its calls in one run.
+   */
+  room?(): boolean;
   /** Only tests change these two. */
   api?: string;
   clock?: () => number;
@@ -105,7 +116,8 @@ export const SAME_KEY_FOR = 20 * 60 * MINUTE;
 export async function callStripe<T = StripeObject>(
   billing: Billing, path: string, params: Params | string, write?: { key: string; firstUse: number },
 ): Promise<{ status: number; body: T & Refusal } | null> {
-  if (!/^[rs]k_test_/.test(billing.key)) throw new Error("billing takes only a test-mode key");
+  const mode = billing.live ? "live" : "test";
+  if (!["rk", "sk"].some((kind) => billing.key.startsWith(`${kind}_${mode}_`))) throw new Error(`billing takes only a ${mode}-mode key here`);
   if (write) {
     const asked = clock(billing);
     if (await isStopped(billing)) return null;

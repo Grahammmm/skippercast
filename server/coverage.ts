@@ -114,8 +114,18 @@ function stretches(row:Row,now:number):Stretch[]{
   if(from<ends)out.push({order,plan,from,to:ends,why});
   return out;
 }
-export async function coverageOf(env:Env,account:string,now:number):Promise<Coverage>{
-  const [rows,user]=await db(env).batch<unknown>([db(env).prepare(`SELECT * FROM (${COVER} SELECT cover.*,EXISTS (SELECT 1 FROM plan_order p JOIN plan_order r ON r.id=COALESCE(p.first_order,p.id) WHERE p.id=cover.id AND r.renews=1 AND NOT ${HALTED('r')}) AS renews FROM cover) c WHERE c.account=? ORDER BY c.starts,c.id`).bind(account),db(env).prepare('SELECT created_at FROM users WHERE id=?').bind(account)]);
+const asked=(env:Env,account:string):D1PreparedStatement[]=>[db(env).prepare(`SELECT * FROM (${COVER} SELECT cover.*,EXISTS (SELECT 1 FROM plan_order p JOIN plan_order r ON r.id=COALESCE(p.first_order,p.id) WHERE p.id=cover.id AND r.renews=1 AND NOT ${HALTED('r')}) AS renews FROM cover) c WHERE c.account=? ORDER BY c.starts,c.id`).bind(account),db(env).prepare('SELECT created_at FROM users WHERE id=?').bind(account)];
+export const coverageOf=async(env:Env,account:string,now:number):Promise<Coverage>=>coverageFrom(await db(env).batch<unknown>(asked(env,account)),now);
+/** The same for many, a hundred of them in one database call. */
+export async function coveragesOf(env:Env,accounts:string[],now:number):Promise<Map<string,Coverage>>{
+  const out=new Map<string,Coverage>();
+  for(let from=0;from<accounts.length;from+=100){
+    const some=accounts.slice(from,from+100),read=await db(env).batch<unknown>(some.flatMap(account=>asked(env,account)));
+    some.forEach((account,i)=>out.set(account,coverageFrom(read.slice(2*i,2*i+2),now)));
+  }
+  return out;
+}
+function coverageFrom([rows,user]:D1Result<unknown>[],now:number):Coverage{
   const all=(rows!.results as Row[]).flatMap(row=>stretches(row,now)),created=Date.parse((user!.results[0] as {created_at:string}|undefined)?.created_at??'');
   if(created<EXEMPT_BEFORE)all.push({order:null,plan:'free year',from:created,to:EXEMPT_UNTIL,why:'end of the free year'});
   let since=0,last:Stretch|null=null;const breaks:Break[]=[];

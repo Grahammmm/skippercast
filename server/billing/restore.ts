@@ -1,7 +1,8 @@
 // Step 3 of every restore. The database went back to an earlier time and Stripe didn't, so rows are missing or behind.
 // The wider stop of every restore (ARCHITECTURE 8) is S-09's and the owner's restart card S-08's: lifting this stop lifts neither.
-import { find, finish, HOLD, readGivenBack, SLACK, take, UNSETTLED, type Item, type Kind } from "./records.ts";
+import { find, finish, givenBack, HOLD, SLACK, take, UNSETTLED, type Item, type Kind } from "./records.ts";
 import { clock, listStripe, mayWrite, MINUTE, type Billing, type StripeObject } from "./stripe.ts";
+import { inOrder } from "./turns.ts";
 
 /** What we wrote on a page or a payment when we made it, and the parts of it that never change. */
 interface Made extends StripeObject {
@@ -76,7 +77,7 @@ async function readStripe(billing: Billing, since: number, now: number): Promise
     await putBack(billing, made, late.includes(made.metadata!.row ?? ""));
     if ((await take(billing, made.object as Kind, made.id, now)) === null) return false;
   }
-  return readGivenBack(billing, now);
+  return inOrder(billing, givenBack(billing, now));
 }
 
 /** Writes back the row this was made from, or brings it up to this try. Reading the object again then says how it ended. */

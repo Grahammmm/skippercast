@@ -27,7 +27,7 @@ function unflatten(form: string): Record<string, any> {
 
 export async function fakeStripe(start: number) {
   // Made up at run time, so nothing shaped like a key is ever in the repository.
-  const key = ["sk", "test", randomBytes(12).toString("hex")].join("_");
+  let key = ["sk", "test", randomBytes(12).toString("hex")].join("_");
   const secret = randomBytes(24).toString("base64url");
   const things = new Map<string, Thing>();
   const kept = new Map<string, Reply & { form: string; at: number }>();
@@ -36,6 +36,7 @@ export async function fakeStripe(start: number) {
   const writes: string[] = [];
   let now = start;
   let down = false;
+  const silent = new Set<string>();
   let meanwhile: (() => unknown) | undefined;
 
   const seconds = () => Math.floor(now / 1000);
@@ -78,6 +79,7 @@ export async function fakeStripe(start: number) {
       const payment = make("pi", "payment_intent", {
         ...given, amount: Number(given.amount), metadata, status, last_payment_error: trouble === "declined" ? { code: "card_declined", decline_code: "insufficient_funds" } : null,
       });
+      payment.latest_charge = make("ch", "charge", { receipt_url: `https://pay.stripe.test/receipts/${payment.id}` }).id;
       return trouble === "declined" ? refuse("card_declined", 402, { payment_intent: payment }) : ok(payment);
     }
     if (path === "/v1/refunds") {
@@ -114,6 +116,7 @@ export async function fakeStripe(start: number) {
     if (down) return response.destroy();
     if (request.headers.authorization !== `Bearer ${key}` || !request.headers["stripe-version"]) return answer(refuse("api_key_invalid", 401));
     const { pathname, search } = new URL(request.url!, "http://stripe.test");
+    if ([...silent].some((id) => pathname.includes(id) || search.includes(id))) return answer(refuse("api_error", 500));
     if (request.method === "GET") return answer(read(pathname, unflatten(search.slice(1))));
     const once = String(request.headers["idempotency-key"]);
     writes.push(`${pathname} ${once}`);
@@ -147,6 +150,9 @@ export async function fakeStripe(start: number) {
       for (const page of all("checkout.session")) if (page.status === "open" && page.expires_at <= seconds()) Object.assign(page, { status: "expired", url: null });
     },
     down: (is: boolean) => void (down = is),
+    /** From now on it has trouble with these alone, whatever is asked about them. */
+    silentOn: (...ids: string[]) => (silent.clear(), ids.forEach((id) => silent.add(id))),
+    takesKey: (other: string) => void (key = other),
     /** The next call waits until this has happened. So its run is held up, and goes on afterwards with what it knew before. */
     meanwhile: (what: () => unknown) => void (meanwhile = what),
     /** The next writes meet these, in order. */

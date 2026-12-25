@@ -1,5 +1,5 @@
 import {sql} from 'drizzle-orm';
-import {sqliteTable, text, integer, real, index, uniqueIndex, primaryKey} from 'drizzle-orm/sqlite-core';
+import {customType,sqliteTable, text, integer, real, index, uniqueIndex, primaryKey} from 'drizzle-orm/sqlite-core';
 
 export const trips=sqliteTable('trips',{
   id:text('id').primaryKey(), owner:text('owner').notNull(), region:text('region').notNull(),
@@ -161,6 +161,9 @@ export const billingNews=sqliteTable('billing_news',{
 export const billingStop=sqliteTable('billing_stop',{
   id:integer('id').primaryKey(),restoredTo:integer('restored_to').notNull(),stoppedAt:integer('stopped_at').notNull(),run:integer('run').notNull().default(0),
 });
+// 0037 (0002_turn.sql of the module): where a run that had no more room stopped. `after` is a row's number or Stripe's id, so it has no type.
+const untyped=customType<{data:string|number}>({dataType:()=>''});
+export const billingTurns=sqliteTable('billing_turn',{name:text('name').primaryKey(),list:integer('list').notNull(),after:untyped('after').notNull()});
 
 // 0034 (K-12): one row for each paid plan somebody set out to buy. What was bought is written once: plan, price in cents, what it covers and until when a button
 // refunds it. `paid_at`, `covers_until` (epoch ms) and `refused` are written by the one statement that takes the payment; `ended_*` by the one that ends it before its
