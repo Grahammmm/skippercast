@@ -337,12 +337,17 @@ export async function noteStops(env:Env,now:number,room:Room):Promise<void>{
     await (who.startsWith('plan:')?db(env).prepare('UPDATE plan_order SET renew_noted_at=? WHERE id=?').bind(now,who.slice(5)):db(env).prepare('UPDATE plan_stop SET noted_at=? WHERE ends_at=? AND noted_at IS NULL').bind(now,Number(who.slice(8)))).run();
   }
 }
+/** What a note of the log is about, or null for one that isn't ours. */
+export const noteOf=(who:string):{order?:string;ends?:string}|null=>{
+  const order=/^plan:([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/.exec(who)?.[1],ends=/^service:(\d{12,14})$/.exec(who)?.[1];
+  return order||ends?{order,ends}:null;
+};
 /**
  * After a restore, for each note in the log since the copy, while the module still stands still: makes that stop again, as of its own time. Safe to call twice. It throws for a note that
  * isn't ours. An order that the copy doesn't have can't renew.
  */
 export async function stopAgain(env:Env,who:string,at:number):Promise<void>{
-  const order=/^plan:([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/.exec(who)?.[1],ends=/^service:(\d{12,14})$/.exec(who)?.[1];
+  const {order,ends}=noteOf(who)??{};
   if(order)await db(env).prepare("UPDATE plan_order SET renew_ended_at=MIN(COALESCE(renew_ended_at,?1),?1),renew_ended_why=COALESCE(renew_ended_why,'cancelled'),renew_noted_at=?1 WHERE id=?2 AND renews=1").bind(at,order).run();
   else if(ends)await db(env).prepare("INSERT INTO plan_stop(id,at,ends_at,reason,by_admin,noted_at) SELECT ?1,?2,?3,'Made again after a restore.','restore',?2 WHERE NOT EXISTS (SELECT 1 FROM plan_stop WHERE ends_at=?3)").bind(who,at,Number(ends)).run();
   else throw new Error('that is no note of a plan');

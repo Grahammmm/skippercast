@@ -514,17 +514,18 @@ export const NOTES=20;
  * The two steps of the runbook, asked for by an admin (POST /api/plans/restored), because nothing else may run on the restored database before. `to`: the restore point.
  * `notes`: everything stands still from the first call on, and each stop that the log outside has since that point is made again. Never the reading: a cancel that is still missing would let a renewal be charged.
  * `read`: Stripe is read, as far as one run gets, and the next call goes on there. It never begins a stop of its own, or one call too many would stop everything again.
+ * Both rules are the module's condition, asked in the statement that would break them. The first step makes its own condition false with the stop it sets, or with the earlier point it moves the stop to.
  * No person hears of anything here. What follows from the news is the timer's, once the site is open again.
  */
 export async function restorePlans(env:Env,{to,notes,read}:{to:number;notes:{who:string;at:number}[];read:boolean},now:number):Promise<{error:string}|{done:boolean;unmatched:string[]}>{
   env=counting(env,0,40).env;const billing=billingOf(env);if(!billing)return {error:'no payments are set up here'};
-  const quiet={...billing,happened:(news:News)=>happened(env,news,false)},stands=await db(env).prepare('SELECT 1 AS x FROM billing_stop WHERE stopped_at>?1 AND restored_to<=?1').bind(to).first()!==null;
+  const quiet={...billing,happened:(news:News)=>happened(env,news,false)},stands=`EXISTS (SELECT 1 FROM billing_stop WHERE stopped_at>${to} AND restored_to<=${to})`;
   if(read){
-    if(!stands)return {error:'no restore to this point is under way: it is done, or its first step is missing'};
-    const unmatched=await afterRestore(quiet,to,now);return {done:unmatched!==null,unmatched:unmatched??[]};
+    if(!await db(env).prepare(`SELECT 1 AS x WHERE ${stands}`).first())return {error:'no restore to this point is under way: it is done, or its first step is missing'};
+    const unmatched=await afterRestore(quiet,to,now,stands);return {done:unmatched!==null,unmatched:unmatched??[]};
   }
-  if(!stands)await afterRestore(quiet,to,now);
-  try{for(const {who,at} of notes)await stopAgain(env,who,at);}catch{return {error:'one of the notes is not a note of the plans, and those behind it were not entered'};}
+  await afterRestore(quiet,to,now,'NOT '+stands);
+  for(const {who,at} of notes)await stopAgain(env,who,at);
   return {done:false,unmatched:[]};
 }
 

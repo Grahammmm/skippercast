@@ -32,7 +32,7 @@ import {answered,ownTrip,personAndOffer} from '../offer.ts';
 import {OFFER_COPY} from '../offer-copy.ts';
 import {buy,canBuy,lookAt,mailOn,mine,NOTES,onSale,planWebhook,refundAll,restorePlans,settlePlans,stopService} from '../plans.ts';
 import type {Mine} from '../plans.ts';
-import {cancelRenewal,chargeDay,isPaying,isPayingFor,linkOf,mailCancelLink,mayRenew,renewingOf} from '../renewal.ts';
+import {cancelRenewal,chargeDay,isPaying,isPayingFor,linkOf,mailCancelLink,mayRenew,noteOf,renewingOf} from '../renewal.ts';
 import {PLAN_COPY,VERSION} from '../plan-copy.ts';
 import type {Deal,PlanCopy} from '../plan-copy.ts';
 import {askNews,SEAT} from '../port-news.ts';
@@ -75,6 +75,8 @@ planPages.post('/api/plans/restored',async c=>{
   if((input.notes===undefined)===(input.read===undefined)||input.read!==undefined&&input.read!==true)return json({error:'send notes, a list that may be empty, or read: true'},400);
   const notes=(Array.isArray(input.notes)?input.notes:input.read?[]:[null]) as ({who?:unknown;at?:unknown}|null)[];
   if(notes.length>NOTES||!notes.every(n=>typeof n?.who==='string'&&Number.isSafeInteger(n.at)))return json({error:`notes is a list of at most ${NOTES}, each with who and at`},400);
+  // Before anything is done: a cancel that is passed over would let its renewal be charged.
+  const wrong=notes.findIndex(n=>!noteOf(n!.who as string));if(wrong>=0)return json({error:`note ${wrong+1} is not a note of the plans: ${(notes[wrong]!.who as string).slice(0,80)}. Nothing was done with this call.`},400);
   const done=await restorePlans(c.env,{to,notes:notes as {who:string;at:number}[],read:input.read===true},now);
   return 'error' in done?json(done,409):json(done);
 });

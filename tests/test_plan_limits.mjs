@@ -168,8 +168,27 @@ test('after a restore: who may ask for it, what a call must say, and the end of 
   for (const by of [null, s.who[0]]) assert.equal((await s.step({notes: []}, by)).status, 404);
   const note = {who: 'service:' + ends, at: s.now};
   for (const body of [{}, {read: false}, {read: true, notes: []}, {notes: null}, {notes: [{who: 1, at: 1}]}, {notes: [{who: 'x'}]}, {notes: Array(21).fill(note)}, {notes: [], restored_to: 'yesterday'}, {notes: [], restored_to: new Date(s.now + MINUTE).toISOString()}]) assert.equal((await s.step(body)).status, 400, JSON.stringify(body));
-  assert.equal(s.stopped(), 0); const wrong = await s.step({notes: [note, {who: 'made-up-0', at: s.now}]}); assert.equal(wrong.status, 409); assert.equal(s.stopped(), 1, 'what is wrong with a note leaves the stop in place');
+  const wrong = await s.step({notes: [note, {who: 'made-up-0', at: s.now}]}); assert.equal(wrong.status, 400); assert.match(wrong.json.error, /^note 2 .*made-up-0/); assert.equal(s.stopped(), 0); assert.equal(s.sql.prepare('SELECT COUNT(*) AS n FROM plan_stop').get().n, 0, 'nothing of that call was done');
   for (let i = 0; i < 2; i++) assert.equal((await s.step({notes: Array(20).fill(note)})).status, 200); assert.equal(s.sql.prepare('SELECT COUNT(*) AS n FROM plan_stop WHERE ends_at=?').get(ends).n, 1);
+});
+
+test('after a restore: the first step never reads, whatever point it names, and the last note counts', async t => {
+  const s = await restoring(t, 1), ends = at('2027-05-01', 0, 0, '-07:00'), notes = Array(20).fill(null).map((_, i) => ({who: 'service:' + (ends + i), at: s.now})), row = () => ({...s.sql.prepare('SELECT restored_to,stopped_at FROM billing_stop').get()}), point = Date.parse(s.to);
+  s.set(point + 5 * MINUTE); await s.hook(s.bank.finishPage(s.urls[0])); s.set(point + 20 * MINUTE); s.putBack(); s.asked.length = 0;
+  // The restore that this copy was made in the middle of: its stop came back with the database, and this one stops anew.
+  s.sql.prepare('INSERT INTO billing_stop(id,restored_to,stopped_at,run) VALUES(1,?,?,0)').run(point - 120 * MINUTE, point - 60 * MINUTE); assert.equal((await s.step({notes: []})).status, 200); assert.deepEqual(row(), {restored_to: point - 120 * MINUTE, stopped_at: s.now}); s.sql.exec('DELETE FROM billing_stop');
+  // The point was named too late, and is put right five minutes on.
+  assert.equal((await s.step({notes: [], restored_to: new Date(point + 10 * MINUTE).toISOString()})).status, 200); s.set(s.now + 5 * MINUTE);
+  const r = await s.step({notes}); assert.deepEqual([r.status, r.json], [200, {done: false, unmatched: []}], r.text); assert.deepEqual(s.asked, [], 'Stripe is not read'); assert.equal(row().restored_to, point); assert.equal(s.sql.prepare('SELECT COUNT(*) AS n FROM plan_stop').get().n, 20);
+  // Now it is, from the earlier point.
+  let done = false; for (let i = 0; i < 9 && !done; i++) done = (await s.step({read: true})).json.done; assert.equal(done, true); assert.equal(s.stopped(), 0);
+});
+
+test('after a restore: of two calls that read at the same time, the later one doesn\'t stop everything again', async t => {
+  const s = await restoring(t, 1); s.set(s.now + MINUTE); s.putBack(); await s.step({notes: []}); s.set(s.now + 5 * MINUTE);
+  const read = async () => (await s.call('boss', 'POST', '/api/plans/restored', {restored_to: s.to, read: true})).json;
+  const held = s.heldAfter(/^SELECT 1 AS x WHERE EXISTS \(SELECT 1 FROM billing_stop/, async () => { for (let i = 0; i < 9 && !(await read()).done; i++); assert.equal(s.stopped(), 0); });
+  assert.equal((await read()).done, false); assert.ok(held()); assert.equal(s.stopped(), 0);
 });
 
 test('a restore that is not read to its end within an hour: Graham hears of it once', async t => {
