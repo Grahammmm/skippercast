@@ -2,18 +2,25 @@
 //
 // A page:   savePage stores a card or bank account and charges nothing. payPage takes one payment and holds a place.
 // A charge: charge takes one payment from the saved method. refund gives a payment back, whole or in part.
-// Later:    look, for one order or row; takeEvent, for Stripe's calls; everyMinute and everyHour, for a timer.
+// Later:    look, for one order or row; receiptPage, for one payment's page at Stripe; takeEvent, for Stripe's calls; everyMinute and everyHour, for a timer.
 // Rarely:   notInStripe, once a person has looked; afterRestore, before anything runs on a restored database.
 // Every result also reaches Billing.happened, so a product can act there and nowhere else.
 //
 // "asking" from any of them means nobody can tell yet, or nothing may be sent just now. Call again later with the same ids.
 import {
-  ask, endRefund, find, findItem, findRefund, findStuck, finish, FREE_AFTER, HOLD, isKind, move, readGivenBack, settle, settleRefund, take, UNSETTLED, type Item, type Refund, type State,
+  ask, endRefund, find, findItem, findRefund, findStuck, finish, FREE_AFTER, givenBack, HOLD, isKind, move, settle, settleRefund, take, UNSETTLED, type Item, type Refund, type State,
 } from "./records.ts";
 import { callStripe, clock, isFromStripe, isStopped, mayWrite, MINUTE, SAME_KEY_FOR, type Billing, type Params, type StripeObject } from "./stripe.ts";
+import { hasRoom, inOrder, inTurn, type List } from "./turns.ts";
 
 export { afterRestore } from "./restore.ts";
 export type { Billing, News } from "./stripe.ts";
+
+/**
+ * What `Billing.room` has to keep: the database calls of the longest single thing a run does, and of what still ends the run after
+ * it. Each statement of a batch counts. The calls that `happened` makes come on top.
+ */
+export const ROOM_FOR_ONE = 16;
 
 /** Stripe closes the page itself then, if we never manage to. It takes no less than 30 minutes from when it gets the call. */
 const STRIPE_CLOSES_AFTER = HOLD + 35 * MINUTE;
@@ -259,6 +266,14 @@ export async function notInStripe(billing: Billing, which: { row: string } | { r
 
 const findMade = ({ db }: Billing, refund: string) => db.prepare("SELECT * FROM billing_refund WHERE id = ?").bind(refund).first<Refund>();
 
+/** Stripe's own page for one payment that was made. Its address is asked for each time, as an old one closes. Null: there is none, or Stripe isn't answering. */
+export async function receiptPage(billing: Billing, row: string): Promise<string | null> {
+  const item = await findItem(billing, row);
+  if (!item?.payment_id) return null;
+  const answer = await callStripe<StripeObject & { latest_charge?: { receipt_url?: string | null } | null }>(billing, `/v1/payment_intents/${item.payment_id}`, { expand: ["latest_charge"] });
+  return (answer?.status === 200 && answer.body.latest_charge?.receipt_url) || null;
+}
+
 export interface Found extends Pick<Item, "id" | "kind" | "state" | "amount" | "currency" | "attempt" | "problem"> {
   /** Cents given back, or on their way back. */
   refunded: number;
@@ -268,7 +283,7 @@ export interface Found extends Pick<Item, "id" | "kind" | "state" | "amount" | "
 export async function look(billing: Billing, orderOrRow: string, now: number): Promise<Found[]> {
   const { db } = billing;
   if (!(await isStopped(billing))) {
-    await settleAll(billing, orderOrRow, now);
+    await inOrder(billing, unsettled(billing, orderOrRow, now));
     await finish(billing, now);
   }
   const { results } = await db.prepare(
@@ -301,36 +316,48 @@ export async function takeEvent(billing: Billing, request: Request, now: number)
 /** For a product that sells places: asks Stripe to close each page whose 30 minutes are up. */
 export async function everyMinute(billing: Billing, now: number): Promise<void> {
   if (await isStopped(billing)) return;
-  const { results } = await billing.db.prepare("SELECT * FROM billing_item WHERE kind = 'pay' AND state IN ('asking', 'open') AND hold_until <= ?").bind(now).all<Item>();
-  for (const item of results) if (!(await expire(billing, item, now))) break;
-  await finish(billing, now);
+  await inTurn(billing, "pages", [async () => {
+    const { results } = await billing.db.prepare("SELECT rowid, * FROM billing_item WHERE kind = 'pay' AND state IN ('asking', 'open') AND hold_until <= ? ORDER BY rowid").bind(now).all<Numbered<Item>>();
+    return results.map((item) => ({ key: item.rowid, take: () => expire(billing, item, now) }));
+  }]);
+  if (hasRoom(billing)) await finish(billing, now);
 }
 
 /**
  * Reads everything unsettled from Stripe, every refund that can still fail, and every dispute, so a lost event is repaired
  * within the hour. A write nobody can tell the outcome of is asked for again, and one that stays so holds up no other. Whatever
  * has been stuck for long is news.
- * It stops when Stripe doesn't answer; the next hour starts again.
+ * One that Stripe says nothing about holds up no other either. After three of them in a row, or with no more room, it stops, and the
+ * next hour goes on from there.
  */
 export async function everyHour(billing: Billing, now: number): Promise<void> {
   if (await isStopped(billing)) return;
-  const answered = (await settleAll(billing, null, now)) && (await readGivenBack(billing, now));
+  // What an earlier run left goes first, so a long look can't keep a refund or its news waiting for ever.
+  await finish(billing, now);
+  await inTurn(billing, "hour", [...unsettled(billing, null, now), ...givenBack(billing, now)]);
   await findStuck(billing, now);
-  if (answered) await everyMinute(billing, now);
-  else await finish(billing, now);
+  if (hasRoom(billing)) await everyMinute(billing, now);
 }
 
 /** A page we gave up without ever hearing whether it opened. In the day after it had to close, a payment there would still show. */
 const NEVER_CONFIRMED = `state = 'expired' AND problem = 'no_answer' AND session_id IS NULL AND closes_at > ?2 - ${24 * 60 * MINUTE}`;
 
-/** Everything unsettled of one order or row, or of all of them. False if Stripe isn't answering. */
-async function settleAll(billing: Billing, orderOrRow: string | null, now: number): Promise<boolean> {
+type Numbered<T> = T & { rowid: number };
+
+/** Everything unsettled of one order or row, or of all of them. */
+function unsettled(billing: Billing, orderOrRow: string | null, now: number): List[] {
   const { db } = billing;
-  const items = await db.prepare(`SELECT * FROM billing_item WHERE (${UNSETTLED} OR (${NEVER_CONFIRMED})) AND (?1 IS NULL OR order_id = ?1 OR id = ?1)`).bind(orderOrRow, now).all<Item>();
-  for (const item of items.results) if (!(await settle(billing, item, now))) return false;
-  const refunds = await db.prepare(
-    "SELECT r.* FROM billing_refund r JOIN billing_item i ON i.id = r.item_id WHERE r.state IN ('asking', 'pending', 'unknown') AND (?1 IS NULL OR i.order_id = ?1 OR i.id = ?1)",
-  ).bind(orderOrRow).all<Refund>();
-  for (const each of refunds.results) if (!(await settleRefund(billing, each, now))) return false;
-  return true;
+  return [
+    async () => {
+      const { results } = await db.prepare(`SELECT rowid, * FROM billing_item WHERE (${UNSETTLED} OR (${NEVER_CONFIRMED})) AND (?1 IS NULL OR order_id = ?1 OR id = ?1) ORDER BY rowid`)
+        .bind(orderOrRow, now).all<Numbered<Item>>();
+      return results.map((item) => ({ key: item.rowid, take: () => settle(billing, item, now) }));
+    },
+    async () => {
+      const { results } = await db.prepare(
+        "SELECT r.rowid, r.* FROM billing_refund r JOIN billing_item i ON i.id = r.item_id WHERE r.state IN ('asking', 'pending', 'unknown') AND (?1 IS NULL OR i.order_id = ?1 OR i.id = ?1) ORDER BY r.rowid",
+      ).bind(orderOrRow).all<Numbered<Refund>>();
+      return results.map((each) => ({ key: each.rowid, take: () => settleRefund(billing, each, now) }));
+    },
+  ];
 }

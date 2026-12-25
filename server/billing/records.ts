@@ -1,6 +1,7 @@
 // Turns what Stripe holds into our rows. Everything here starts from an object just read from Stripe, never from an
 // event's copy, and each row moves forward only, so a repeated, late or out-of-order event changes nothing.
 import { callStripe, encode, listStripe, mayWrite, MINUTE, SAME_KEY_FOR, type Billing, type News, type Params, type StripeObject } from "./stripe.ts";
+import { hasRoom, inTurn, type List } from "./turns.ts";
 
 export type State = "asking" | "open" | "pending" | "saved" | "paid" | "failed" | "unsent" | "unknown" | "expired" | "late";
 export interface Item {
@@ -219,10 +220,12 @@ async function itemPaidBy(billing: Billing, about: StripeRefund | Dispute, now: 
   return outcome === "taken" ? ((await find()) ?? unmatched(billing, about.id, now)) : outcome;
 }
 
+const refundState = ({ status }: StripeRefund) => (status === "succeeded" ? "done" : status === "failed" || status === "canceled" ? "owed" : "pending");
+
 async function takeRefund(billing: Billing, refund: StripeRefund, now: number): Promise<Outcome | null> {
   const item = await itemPaidBy(billing, refund, now);
   if (!item || typeof item === "string") return item;
-  const state = refund.status === "succeeded" ? "done" : refund.status === "failed" || refund.status === "canceled" ? "owed" : "pending";
+  const state = refundState(refund);
   const id = refund.metadata?.refund ?? refund.id;
   const { db } = billing;
   await db.batch([
@@ -336,22 +339,28 @@ export async function settleRefund(billing: Billing, refund: Refund, now: number
   return found !== null;
 }
 
-/** Reads every refund that can still fail, and every dispute, whoever made them. False if Stripe isn't answering. */
-export async function readGivenBack(billing: Billing, now: number): Promise<boolean> {
-  const lists = { "/v1/refunds": { created: { gte: Math.floor((now - REFUND_CAN_FAIL) / 1000) } }, "/v1/disputes": {} };
-  for (const [path, params] of Object.entries(lists)) {
+/** Every refund that can still fail, and every dispute, whoever made them. Those that stand here as they do at Stripe are left out. */
+export function givenBack(billing: Billing, now: number): List[] {
+  const list = (path: string, params: Params): List => async () => {
     const listed = await listStripe<StripeRefund | Dispute>(billing, path, params);
-    if (!listed) return false;
+    if (!listed) return null;
     // The other product's are on the list too.
-    const ours = await billing.db.prepare("SELECT payment_id FROM billing_item WHERE payment_id IN (SELECT value FROM json_each(?))")
-      .bind(JSON.stringify(listed.map((each) => each.payment_intent))).all<{ payment_id: string }>();
-    const paid = new Set<string | null>(ours.results.map((row) => row.payment_id));
-    for (const each of listed) {
-      if ((paid.has(each.payment_intent) || each.metadata?.product === billing.product) && (await takeObject(billing, each, now)) === null) return false;
-    }
-  }
-  return true;
+    const known = await billing.db.prepare(
+      `SELECT payment_id AS id, NULL AS stands FROM billing_item WHERE payment_id IN (SELECT value FROM json_each(?1))
+       UNION ALL SELECT refund_id, json_array(amount, state, problem) FROM billing_refund WHERE refund_id IN (SELECT value FROM json_each(?2))
+       UNION ALL SELECT id, json_array(amount, status) FROM billing_dispute WHERE id IN (SELECT value FROM json_each(?2))`,
+    ).bind(...[listed.map((each) => each.payment_intent), listed.map(({ id }) => id)].map((ids) => JSON.stringify(ids))).all<{ id: string; stands: string | null }>();
+    const stands = new Map<string | null, string | null>(known.results.map((row) => [row.id, row.stands]));
+    return listed
+      .filter((each) => (stands.has(each.payment_intent) || each.metadata?.product === billing.product) && stands.get(each.id) !== JSON.stringify(standing(each)))
+      .sort((a, b) => (a.id < b.id ? -1 : 1))
+      .map((each) => ({ key: each.id, take: async () => (await takeObject(billing, each, now)) !== null }));
+  };
+  return [list("/v1/refunds", { created: { gte: Math.floor((now - REFUND_CAN_FAIL) / 1000) } }), list("/v1/disputes", {})];
 }
+
+const standing = (each: StripeRefund | Dispute) =>
+  each.object === "refund" ? [each.amount, refundState(each as StripeRefund), word((each as StripeRefund).failure_reason)] : [each.amount, each.status];
 
 /**
  * Makes news of everything that should have ended long ago, from our own rows alone, so Stripe's silence hides nothing. A bank payment,
@@ -370,34 +379,40 @@ export async function findStuck(billing: Billing, now: number): Promise<void> {
   ).bind(now).run();
 }
 
-/** Sends every refund that is waiting, then tells the product what is new. Every way in ends here. */
+/** Sends the refunds that are waiting, then tells the product what is new, as far as there is room. Every way in ends here. */
 export async function finish(billing: Billing, now: number): Promise<void> {
   const { db } = billing;
   const waiting = await db.prepare("SELECT id FROM billing_refund WHERE state = 'waiting'").all<{ id: string }>();
   for (const { id } of waiting.results) {
+    if (!hasRoom(billing)) return;
     // Whoever makes this change sends it, so two runs can't both.
     const mine = await db.prepare(`UPDATE billing_refund SET state = 'asking', tried_at = ? WHERE id = ? AND state = 'waiting' AND ${mayWrite(billing)} RETURNING *`).bind(now, id).first<Refund>();
     if (mine && !(await sendRefund(billing, mine, now))) break;
   }
 
   const { results } = await db.prepare(
-    "SELECT key, what, order_id, row_id, refund, stripe_id, amount, currency, problem, time FROM billing_news WHERE told_at IS NULL ORDER BY at, rowid",
-  ).all<News>();
-  for (const news of results) {
-    // Stripe often sends two events about one payment at the same moment.
-    const mine = await db.prepare(`UPDATE billing_news SET telling_at = ?1 WHERE key = ?2 AND told_at IS NULL AND COALESCE(telling_at, 0) <= ?1 - ?3 AND ${mayWrite(billing)} RETURNING key`)
-      .bind(now, news.key, TELLING_TAKES).first();
-    if (!mine) continue;
-    try {
-      await billing.happened(news);
-    } catch (error) {
-      await db.prepare("UPDATE billing_news SET telling_at = NULL WHERE key = ?").bind(news.key).run();
-      // Its message could hold someone's details, so only its kind is kept.
-      console.error("billing news isn't delivered yet:", news.what, error instanceof Error ? error.name : "unknown");
-      continue;
-    }
-    await db.prepare("UPDATE billing_news SET told_at = ? WHERE key = ?").bind(now, news.key).run();
+    "SELECT rowid, key, what, order_id, row_id, refund, stripe_id, amount, currency, problem, time FROM billing_news WHERE told_at IS NULL ORDER BY rowid",
+  ).all<News & { rowid: number }>();
+  if (results.length) await inTurn(billing, "news", [async () => results.map(({ rowid, ...news }) => ({ key: rowid, take: () => tell(billing, news, now) }))]);
+}
+
+/** False if the product couldn't take it. */
+async function tell(billing: Billing, news: News, now: number): Promise<boolean> {
+  const { db } = billing;
+  // Stripe often sends two events about one payment at the same moment.
+  const mine = await db.prepare(`UPDATE billing_news SET telling_at = ?1 WHERE key = ?2 AND told_at IS NULL AND COALESCE(telling_at, 0) <= ?1 - ?3 AND ${mayWrite(billing)} RETURNING key`)
+    .bind(now, news.key, TELLING_TAKES).first();
+  if (!mine) return true;
+  try {
+    await billing.happened(news);
+  } catch (error) {
+    await db.prepare("UPDATE billing_news SET telling_at = NULL WHERE key = ?").bind(news.key).run();
+    // Its message could hold someone's details, so only its kind is kept.
+    console.error("billing news isn't delivered yet:", news.what, error instanceof Error ? error.name : "unknown");
+    return false;
   }
+  await db.prepare("UPDATE billing_news SET told_at = ? WHERE key = ?").bind(now, news.key).run();
+  return true;
 }
 
 /** Its request is made from what never changes, so it is the same each time. */
