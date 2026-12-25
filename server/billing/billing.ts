@@ -21,6 +21,11 @@ export type { Billing, News } from "./stripe.ts";
  * it. Each statement of a batch counts. The calls that `happened` makes come on top.
  */
 export const ROOM_FOR_ONE = 16;
+/**
+ * The same for calls to Stripe. The longest single thing takes 4, and one more for each further 100 entries of a list it has to read.
+ * Any call that `happened` makes to another service comes on top.
+ */
+export const STRIPE_FOR_ONE = 10;
 
 /** Stripe closes the page itself then, if we never manage to. It takes no less than 30 minutes from when it gets the call. */
 const STRIPE_CLOSES_AFTER = HOLD + 35 * MINUTE;

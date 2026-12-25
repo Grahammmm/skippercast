@@ -11,14 +11,14 @@
 //   the button         `refundAll`: the row says so once, access ends with it, and the refund id is made of the order, so two taps are one refund
 //   we end the service `stopService`: sales stop at once; at the end every plan that still covers gets its unused days back
 // What Graham has to know or do is a row too, sent to plugs.tellGraham until it was taken.
-import {ROOM_FOR_ONE,everyHour,everyMinute,expirePage,giveBackPlace,look,payPage,placesUsed,refund,takeEvent} from './billing/billing.ts';
+import {afterRestore,ROOM_FOR_ONE,STRIPE_FOR_ONE,everyHour,everyMinute,expirePage,giveBackPlace,look,payPage,placesUsed,refund,takeEvent} from './billing/billing.ts';
 import type {Billing,News} from './billing/billing.ts';
 import {callStripe} from './billing/stripe.ts';
 import {noteEnds} from './cover-end.ts';
 import {limitsFrom,waysFor} from './cover.ts';
 import {COVERED_BY_OTHER,coverageOf,dayEnd,dayOf,DISPUTED,EXEMPT_BEFORE,EXEMPT_UNTIL,FINAL,HALTED,HAS_COVER,lastDayOf,LOST,PACIFIC,PAYS,REFUNDED,STATE,unusedCents} from './coverage.ts';
 import type {Covered,Term} from './coverage.ts';
-import {acceptYear,chargeDay,findYears,noteClosed,noteStop,noteStops,PAYING,renewalOver,renewPlans,tryAgain} from './renewal.ts';
+import {acceptYear,chargeDay,findYears,noteClosed,noteStop,noteStops,PAYING,renewalOver,renewPlans,stopAgain,tryAgain} from './renewal.ts';
 import {deployment} from './config.ts';
 import {db,hash} from './http.ts';
 import {localHour} from './alert-policy.ts';
@@ -47,7 +47,8 @@ export interface Order extends Term {id:string;account:string;plan:PlanName;pric
 export function billingOf(env:Env,origin:string=deployment.public_origin):Billing|null{
   const {STRIPE_SECRET_KEY:key,STRIPE_WEBHOOK_SECRET:webhookSecret}=env;
   if(!key||!webhookSecret||!env.DB)return null;
-  return {db:env.DB,product:PRODUCT,key,webhookSecret,back:{done:origin+PLAN_PATH+'/done',cancelled:origin+PLAN_PATH+'/back'},happened:news=>happened(env,news),room:()=>callsLeft(env)>=ROOM_FOR_ONE+NEWS_TAKES,...env.STRIPE_LIVE==='true'?{live:true as const}:{},...stripe.api?{api:stripe.api}:{}};
+  return {db:env.DB,product:PRODUCT,key,webhookSecret,back:{done:origin+PLAN_PATH+'/done',cancelled:origin+PLAN_PATH+'/back'},happened:news=>happened(env,news),room:()=>roomFor(env),
+    fetch:(...given:Parameters<typeof fetch>)=>{went(env);return fetch(...given);},...env.STRIPE_LIVE==='true'?{live:true as const}:{},...stripe.api?{api:stripe.api}:{}};
 }
 /**
  * Whether the module takes this deployment's key. Its rule isn't repeated here: the module is asked for a write that it can never send, because it finds its own stop set and the
@@ -157,6 +158,8 @@ export const forGraham=(env:Env,key:string,words:string,now:number)=>db(env).pre
 
 /** Database calls that `happened` makes itself for one piece of news, without what follows from it. */
 const NEWS_TAKES=5;
+/** Calls to other services that one piece of news may bring: five phones at most (routes/subscriptions.ts), and a letter. */
+const NEWS_SENDS=6;
 /** Database calls that the module makes after `happened`: it notes that we were told, and where it stands. */
 const NEWS_ENDS=4;
 /** Told of everything that Stripe has confirmed, perhaps twice. What it throws is told again by the module. `settle`: not where settlePlans made the charge itself and goes on with the rest anyway. */
@@ -303,6 +306,13 @@ const ALWAYS:Room=()=>true;
 const LEFT=new WeakMap<object,()=>number>();
 /** How many database calls `counting` still lets through here. Where nothing counts: all that a Worker run has. */
 const callsLeft=(env:Env):number=>LEFT.get(env.DB!)?.()??50;
+/** Calls to other services that this run has made: Stripe, push, email, texts, Graham and the log outside. A Worker run has 50 of them on the free plan. Counted where `counting` counts, over all that is nested in it. */
+const OUT=new WeakMap<object,{made:number}>(),OUTSIDE=50;
+export const went=(env:Env,calls=1):void=>{const out=OUT.get(env.DB!);if(out)out.made+=calls;};
+/** What is left of them is enough for the module's longest single thing and for what one piece of news sends out here: a letter, and a push to each phone. */
+const outsideRoom=(env:Env):boolean=>OUTSIDE-(OUT.get(env.DB!)?.made??0)>=STRIPE_FOR_ONE+NEWS_SENDS;
+/** Room for one more thing of the module's, with the news of it. */
+const roomFor=(env:Env):boolean=>callsLeft(env)>=ROOM_FOR_ONE+NEWS_TAKES&&outsideRoom(env);
 /**
  * For a request, which has 50 database calls: the same database, counting them as D1 does (a batch is one). `room` while fewer than `most` are used, for work that comes in pieces. After `cap`
  * the database answers no more: the billing module sends the refunds that wait, whoever they are for, each time it is called, as far as its `room` goes. It may be stopped anywhere, as when a
@@ -317,15 +327,15 @@ function counting(env:Env,most:number,cap:number):{env:Env;room:Room}{
     own.set(w,q);return w;
   };
   const counted={prepare:(query:string)=>wrap(DB.prepare(query)),batch:(list:D1PreparedStatement[])=>call(()=>DB.batch(list.map(q=>own.get(q)??q)))} as D1Database;
-  LEFT.set(counted,()=>cap-used);
-  return {env:{...env,DB:counted},room:()=>used<most};
+  LEFT.set(counted,()=>cap-used);OUT.set(counted,OUT.get(DB)??{made:0});
+  const inner={...env,DB:counted};return {env:inner,room:()=>used<most&&outsideRoom(inner)};
 }
 /** Everything that is owed after a change, for one account or for all. Each part may fail alone; the timer comes again. True: there was no room for all of it. */
 export async function settlePlans(env:Env,now:number,account:string|null=null,left:Room=ALWAYS):Promise<boolean>{
   // For one account it is a request, or an event of Stripe's. The cap has room for a full refund with its news and the letter about it, which takes the most calls: 45 where the renewal was cancelled first.
   if(account!==null)env=counting(env,0,45).env;
   const d=db(env);let more=false;
-  const room:Room=()=>{const yes=left();more||=!yes;return yes;},mine=billingOf(env),part=async(what:string,run:()=>Promise<unknown>)=>{if(room())try{await run();}catch{logged('plan_'+what+'_failed');}};
+  const room:Room=()=>{const yes=left()&&outsideRoom(env);more||=!yes;return yes;},mine=billingOf(env),part=async(what:string,run:()=>Promise<unknown>)=>{if(room())try{await run();}catch{logged('plan_'+what+'_failed');}};
   // The timer is just settling for everybody. What its own refund brings to light is settled by the parts below and by the next run, not once more inside this one.
   const billing=mine&&(account===null?{...mine,room,happened:(news:News)=>happened(env,news,false)}:mine);
   await part('by_hand',()=>d.prepare(`UPDATE plan_order AS o SET ended_at=?2,ended_why='refund by hand' WHERE ${OF} AND o.paid_at IS NOT NULL AND o.refused IS NULL AND o.ended_at IS NULL AND ${REFUNDED('o')}`).bind(account,now).run());
@@ -466,7 +476,7 @@ async function sendMessages(env:Env,account:string|null,now:number,room:Room):Pr
     if(told)await d.prepare('UPDATE plan_message SET told_at=? WHERE key=?').bind(now,key).run();
   }
 }
-const tell=(env:Env,what:{at:number;words:string}):Promise<boolean>=>inTime(plugs.tellGraham!(env,what).then(()=>true));
+const tell=(env:Env,what:{at:number;words:string}):Promise<boolean>=>{went(env);return inTime(plugs.tellGraham!(env,what).then(()=>true));};
 /** The answer of a plug, or false after plugs.waitMs. */
 export async function inTime(asked:Promise<boolean>):Promise<boolean>{
   let timer:ReturnType<typeof setTimeout>|null=null;
@@ -476,7 +486,7 @@ export async function inTime(asked:Promise<boolean>):Promise<boolean>{
  * Whether email is on, and one letter by it. When K-08's sender comes (its `emailOf(env)` in trip-plugs.ts) these two lines ask that instead of the plug, and nothing else here changes.
  */
 export const mailOn=(_env:Env):boolean=>plugs.email!==null;
-export const sendMail=(env:Env,out:Outgoing):Promise<Said>=>say(env,plugs.email,out);
+export const sendMail=(env:Env,out:Outgoing):Promise<Said>=>{went(env);return say(env,plugs.email,out);};
 /**
  * The letter of a message. Each try has a `ref` of its own, because the sender takes one only once. It counts as handed over before it is: if nobody ever hears what became of it, no
  * second one goes out. Only a plain refusal lets the next try send again.
@@ -490,9 +500,33 @@ export async function letter(env:Env,key:string,tries:number,out:Omit<Outgoing,'
 }
 async function write(env:Env,account:string,key:string,words:string,now:number,{tries,mail:sent}:{tries:number;mail:string|null}):Promise<boolean>{
   const {channels}=await waysFor(env,account,now),phones=channels.includes('push')?(await db(env).prepare('SELECT * FROM subscriptions WHERE owner=?').bind(account).all<SubscriptionRow>()).results:[],mail=channels.includes('email')&&mailOn(env);
+  went(env,phones.length||1);   // the phones, or the text; a letter counts itself
   const link=deployment.public_origin+PLAN_PATH+(key.endsWith(':again')?'/again':''),out={owner:account,ref:key,subject:'SkipperCast: your plan',body:words+'\n'+link},hour=localHour(now/1000,PACIFIC);
   const said=await Promise.all([...phones.length?[pushTo(env,phones,words,key,link)]:[],...mail&&sent===null?[letter(env,key,tries,out)]:[],...!phones.length&&!mail&&channels.includes('text')&&plugs.text&&hour>=5&&hour<21?[say(env,plugs.text,{...out,body:`SkipperCast: ${words} ${link.replace('https://','')} Reply STOP to end`})]:[]]);
   return said.some(one=>one.status==='accepted');
+}
+
+// ---- after a restore of the database ------------------------------------------------------
+const HANGS='The database was put back over an hour ago, and what Stripe holds has still not been read to its end. Until it has, nobody is charged and no refund goes out. Go on with the runbook d1-restore, "Paid plans after any restore", step 3.';
+/** Notes of the log that one call takes: each is a statement. */
+export const NOTES=20;
+/**
+ * The two steps of the runbook, asked for by an admin (POST /api/plans/restored), because nothing else may run on the restored database before. `to`: the restore point.
+ * `notes`: everything stands still from the first call on, and each stop that the log outside has since that point is made again. Never the reading: a cancel that is still missing would let a renewal be charged.
+ * `read`: Stripe is read, as far as one run gets, and the next call goes on there. It never begins a stop of its own, or one call too many would stop everything again.
+ * Both rules are the module's condition, asked in the statement that would break them. The first step makes its own condition false with the stop it sets, or with the earlier point it moves the stop to.
+ * No person hears of anything here. What follows from the news is the timer's, once the site is open again.
+ */
+export async function restorePlans(env:Env,{to,notes,read}:{to:number;notes:{who:string;at:number}[];read:boolean},now:number):Promise<{error:string}|{done:boolean;unmatched:string[]}>{
+  env=counting(env,0,40).env;const billing=billingOf(env);if(!billing)return {error:'no payments are set up here'};
+  const quiet={...billing,happened:(news:News)=>happened(env,news,false)},stands=`EXISTS (SELECT 1 FROM billing_stop WHERE stopped_at>${to} AND restored_to<=${to})`;
+  if(read){
+    if(!await db(env).prepare(`SELECT 1 AS x WHERE ${stands}`).first())return {error:'no restore to this point is under way: it is done, or its first step is missing'};
+    const unmatched=await afterRestore(quiet,to,now,stands);return {done:unmatched!==null,unmatched:unmatched??[]};
+  }
+  await afterRestore(quiet,to,now,'NOT '+stands);
+  for(const {who,at} of notes)await stopAgain(env,who,at);
+  return {done:false,unmatched:[]};
 }
 
 // ---- the timer --------------------------------------------------------------------------
@@ -513,11 +547,12 @@ export async function planTimer(env:Env,now:number,left:Room=ALWAYS,again:Again|
   // All of the run is counted here, so whatever it calls knows what is left.
   env=counting(env,0,50).env;const billing=billingOf(env);let look=again==='later';
   try{
+    if(again===null)await db(env).prepare("INSERT OR IGNORE INTO plan_message(key,account,words,at) SELECT 'restore:'||stopped_at,NULL,?1,?2 FROM billing_stop WHERE stopped_at<=?2-3600000").bind(HANGS,now).run();
     if(billing&&(again===null||again==='now')&&await asksStripe(env,now)){
       const hour=ISO(Math.floor(now/3600000)*3600000),first=(await db(env).prepare("INSERT INTO job_state(key,value,updated_at) VALUES('plans.hour',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at WHERE job_state.value<excluded.value").bind(hour,ISO(now)).run()).meta.changes>0;
       const from=await placeOf(env);let short=false;
       // What follows from its news is done below for everybody, not once more for each of them.
-      await (first||again==='now'?everyHour:everyMinute)({...billing,room:()=>{const yes=left()&&callsLeft(env)>=ROOM_FOR_ONE+NEWS_TAKES;short||=!yes;return yes;},happened:news=>happened(env,news,false)},now);
+      await (first||again==='now'?everyHour:everyMinute)({...billing,room:()=>{const yes=left()&&roomFor(env);short||=!yes;return yes;},happened:news=>happened(env,news,false)},now);
       look=short&&further(from,await placeOf(env));
       if(first)await db(env).prepare('DELETE FROM plan_link WHERE expires_at<=?').bind(now).run();
     }
