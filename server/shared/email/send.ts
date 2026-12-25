@@ -1,8 +1,8 @@
 // Sending: a row first, then the send. Products copy this folder; it knows nothing about any of them.
 import type { D1PreparedStatement } from "@cloudflare/workers-types";
-import { callPostmark, hashAddress, HOUR, idOf, MINUTE, SHOWN_AFTER, streamOf, type Mailer } from "./postmark.ts";
+import { callPostmark, hashAddress, HOUR, idOf, MINUTE, mostOf, SHOWN_AFTER, streamOf, type Mailer } from "./postmark.ts";
 import { isCatchingUp } from "./restore.ts";
-import { nowSent, reportProblems, sweepBounces, sweepFrom } from "./status.ts";
+import { nowSent, reportProblems, someOf, STOP_AGAIN, STOPS, sweepBounces, sweepFrom } from "./status.ts";
 import { escape, unsubscribeLink } from "./unsubscribe.ts";
 
 /** After a try that Postmark was too busy to take: 1, 5 and 15 minutes, then it has failed. */
@@ -113,9 +113,9 @@ async function claimAndTry(mail: Mailer, id: string, message: string, now: numbe
   const answers = await mail.db.batch<Try & { bulk: number }>([
     ...first,
     mail.db.prepare(
-      `UPDATE email SET state = 'stopped', problem = (SELECT reason FROM email_stop s WHERE s.address_hash = email.address_hash AND s.scope = 'all')
+      `UPDATE email SET state = 'stopped', problem = (SELECT reason FROM email_stop s WHERE s.address_hash = email.address_hash AND s.scope = 'all' AND ${STOPS})
        WHERE id = ? AND state = 'waiting' AND EXISTS (
-         SELECT 1 FROM email_stop s WHERE s.address_hash = email.address_hash AND (s.scope = 'all' OR email.bulk))`,
+         SELECT 1 FROM email_stop s WHERE s.address_hash = email.address_hash AND (s.scope = 'all' OR email.bulk) AND ${STOPS})`,
     ).bind(id),
     // While the product holds it, or the database catches up after a restore, only a new email is claimed, as attempt 0: its
     // words have to be kept.
@@ -133,7 +133,7 @@ async function claimAndTry(mail: Mailer, id: string, message: string, now: numbe
 
   const { status = 0, body = {} } = (await callPostmark(mail, "/email", message)) ?? {};
   const { ErrorCode: code, MessageID: messageId } = body;
-  if (status === 200 && code === 0 && typeof messageId === "string") await nowSent(mail.db, claimed.id, messageId, now).run();
+  if (status === 200 && code === 0 && typeof messageId === "string") await mail.db.batch([nowSent(mail.db, claimed.id, messageId, now), ...(mail.asItGoes?.(claimed.id) ?? [])]);
   // Postmark was too busy to take it, so another try isn't a second send. No other answer is tried again:
   // https://postmarkapp.com/developer/api/overview#http-response-codes
   else if (status === 429) {
@@ -141,7 +141,11 @@ async function claimAndTry(mail: Mailer, id: string, message: string, now: numbe
     await (wait ? waitFor(mail, claimed, message, now + wait) : settle(mail, claimed, "failed", "gave-up"));
   } else if (status >= 400 && status < 500 && status !== 408) await refused(mail, claimed, code, now);
   // Anything else, a timeout or a fault on their side too, may have gone. findOutWhatWent asks.
-  else return false;
+  else {
+    const also = mail.asItGoes?.(claimed.id) ?? [];
+    if (also.length) await mail.db.batch(also);
+    return false;
+  }
   return true;
 }
 
@@ -176,7 +180,7 @@ async function refused(mail: Mailer, row: Try & { bulk: number }, code: unknown,
   await settle(mail, row, "failed", "refused");
   if (code !== 406) return;
   await mail.db.prepare(
-    "INSERT INTO email_stop (address_hash, scope, reason, at) SELECT address_hash, ?, 'refused', ? FROM email WHERE id = ? ON CONFLICT DO NOTHING",
+    `INSERT INTO email_stop (address_hash, scope, reason, at, news) SELECT address_hash, ?, 'refused', ?, 1 FROM email WHERE id = ? ${STOP_AGAIN}`,
   ).bind(row.bulk ? "bulk" : "all", now, row.id).run();
 }
 
@@ -188,8 +192,8 @@ async function refused(mail: Mailer, row: Try & { bulk: number }, code: unknown,
 async function findOutWhatWent(mail: Mailer, now: number): Promise<void> {
   const { results } = await mail.db.prepare(
     `SELECT id, kind, bulk, about, attempts, tried_at FROM email
-     WHERE state IN ('sending', 'unknown') AND due_at <= ?1 AND (state = 'sending' OR tried_at > ?2) ORDER BY due_at LIMIT 50`,
-  ).bind(now, now - LOOKED_FOR).all<Try & { bulk: number; tried_at: number }>();
+     WHERE state IN ('sending', 'unknown') AND due_at <= ?1 AND (state = 'sending' OR tried_at > ?2) ORDER BY due_at LIMIT ?3`,
+  ).bind(now, now - LOOKED_FOR, mostOf(mail)).all<Try & { bulk: number; tried_at: number }>();
   let answering = true;
   for (const row of results) {
     const stream = streamOf(mail, !!row.bulk);
@@ -200,7 +204,7 @@ async function findOutWhatWent(mail: Mailer, now: number): Promise<void> {
     const found = listed.find((message) => message.Metadata?.email === row.id);
     if (found) {
       // The sweep may have read past its bounce already, so it goes back to when this was sent.
-      await mail.db.batch([nowSent(mail.db, row.id, found.MessageID, now), sweepFrom(mail.db, stream, row.tried_at)]);
+      await mail.db.batch([nowSent(mail.db, row.id, found.MessageID, now), sweepFrom(mail.db, stream, row.tried_at), ...(mail.asItGoes?.(row.id) ?? [])]);
       continue;
     }
     const late = now - row.tried_at >= SHOWN_AFTER;
@@ -213,8 +217,8 @@ async function findOutWhatWent(mail: Mailer, now: number): Promise<void> {
 async function sendWhatIsDue(mail: Mailer, now: number): Promise<void> {
   // One that is held is due from now on, so the hour its store may be silent begins only once it is free.
   await mail.db.prepare(`UPDATE email SET due_at = ?1 WHERE state = 'waiting' AND due_at <= ?1 AND NOT ${mayGo(mail)}`).bind(now).run();
-  const { results } = await mail.db.prepare(`SELECT id, kind, about, attempts, due_at FROM email WHERE state = 'waiting' AND due_at <= ? AND ${mayGo(mail)} ORDER BY due_at LIMIT 50`)
-    .bind(now).all<Try & { due_at: number }>();
+  const { results } = await mail.db.prepare(someOf(`SELECT due_at AS row, id, kind, about, attempts, due_at FROM email WHERE state = 'waiting' AND due_at <= ?1 AND ${mayGo(mail)}`, "?2"))
+    .bind(now, mostOf(mail)).all<Try & { due_at: number }>();
   for (const row of results) {
     let message: string | null = null;
     try {
@@ -229,13 +233,13 @@ async function sendWhatIsDue(mail: Mailer, now: number): Promise<void> {
 }
 
 /**
- * Removes the words of every email whose outcome is known, and once more an hour later: a store that was slow may have
+ * Removes the words of emails whose outcome is known, and once more an hour later: a store that was slow may have
  * written them after the first time. If it isn't answering, the next minute asks again.
  */
 async function forgetWords(mail: Mailer, now: number): Promise<void> {
   const { results } = await mail.db.prepare(
-    "SELECT id, about, removed_at FROM email WHERE kept = 1 AND state NOT IN ('waiting', 'sending') AND (removed_at IS NULL OR removed_at <= ?)",
-  ).bind(now - HOUR).all<Try & { removed_at: number | null }>();
+    someOf("SELECT rowid AS row, id, about, removed_at FROM email WHERE kept = 1 AND state NOT IN ('waiting', 'sending') AND (removed_at IS NULL OR removed_at <= ?1)", "?2"),
+  ).bind(now - HOUR, mostOf(mail)).all<Try & { removed_at: number | null }>();
   for (const { id, about, removed_at } of results) {
     try {
       await mail.store.remove(id, about);

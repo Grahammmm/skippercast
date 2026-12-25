@@ -3,7 +3,8 @@
 //
 // No kind keeps its words: an email that Postmark was too busy for has failed. What goes to a member then is trip-schedule.ts's to decide, from what is
 // true at that moment, so an old "within" can't leave late. What the module still finds out by itself (an email without an answer, a bounce) runs on our
-// timer of a quarter hour, emailTimer, though it is made for every minute: Postmark's own call (emailStatus) is what tells of a bounce at once.
+// timer of a quarter hour, emailTimer, though it is made for every minute: Postmark's own call (emailStatus) is what tells of a bounce at once,
+// unless more than MOST_AT_A_CALL are waiting to be told.
 //
 // Nothing here logs or throws an address, a link or a word of an email.
 import {accountEmail,cleanEmail} from './email-sign-in.ts';
@@ -11,7 +12,7 @@ import {db} from './http.ts';
 import {everyMinute,send} from './shared/email/send.ts';
 import {hashAddress,idOf} from './shared/email/postmark.ts';
 import type {KindRules,Mailer,Store,Undelivered} from './shared/email/postmark.ts';
-import {takeStatus} from './shared/email/status.ts';
+import {liftStop,STOPS,takeStatus} from './shared/email/status.ts';
 import {PROVIDER_ID,toldNow,tripReceipt} from './trip-members.ts';
 import {plugs} from './trip-plugs.ts';
 import type {Env} from './env.ts';
@@ -31,9 +32,13 @@ function settings(env:Env):Settings|null{
   const {EMAIL_NOTICE_LIVE:live,POSTMARK_SERVER_TOKEN:token='',EMAIL_FROM:from,EMAIL_REPLY_TO:replyTo,EMAIL_HASH_KEY:hashKey='',EMAIL_LINK_KEY:linkKey=''}=env;
   return live==='true'&&env.DB&&TOKEN.test(token)&&isAddress(from)&&isAddress(replyTo)&&KEY.test(hashKey)&&KEY.test(linkKey)&&hashKey!==linkKey?{token,from,replyTo,hashKey,linkKey}:null;
 }
+/** So many emails, and so many bounces, a step of the timer takes in one run: with the rest of the cron they stay below the 50 database calls of a run (tests/test_email_sender.mjs counts them). What is left waits a quarter hour. */
+const MOST=4;
+/** Postmark's call about one bounce is a run of its own, with nothing else in it. It tells what else waits too, three database calls for each, and the module picks by chance. */
+const MOST_AT_A_CALL=12;
 const NOTHING_KEPT:Store={keep:async()=>{throw Error('The words of an email are not kept');},read:async()=>null,remove:async()=>{}};
-const mailer=(env:Env,{token,from,replyTo,hashKey,linkKey}:Settings,database:D1Database=db(env)):Mailer<Kind>=>({db:database,token,kinds:KINDS,from:{name:'SkipperCast',address:from},replyTo,hashKey,linkKey,
-  store:NOTHING_KEPT,undelivered:problem=>undelivered(env,problem),
+const mailer=(env:Env,{token,from,replyTo,hashKey,linkKey}:Settings,database:D1Database=db(env),most=MOST):Mailer<Kind>=>({db:database,token,kinds:KINDS,from:{name:'SkipperCast',address:from},replyTo,hashKey,linkKey,
+  store:NOTHING_KEPT,most,undelivered:problem=>undelivered(env,problem),
   bouncesUnread:async(stream,since)=>{console.error(JSON.stringify({event:'email_bounces_unread',stream,since:new Date(since).toISOString()}));}});
 
 /** The module waits 10 seconds for Postmark. So no email is handed over later than this after we were asked, and none leaves after the 12 seconds of trip-plugs.ts. */
@@ -105,12 +110,37 @@ async function undelivered(env:Env,{id,kind,about,problem}:Undelivered):Promise<
 export async function emailStatus(env:Env,request:Request,now:number):Promise<Response|null>{
   const set=settings(env),password=env.EMAIL_STATUS_PASSWORD??'';if(!set||!KEY.test(password))return null;
   // Postmark calls again after an error.
-  try{return await takeStatus(mailer(env,set),password,request,now);}catch{console.error('An email status call could not be stored');return new Response('Try again',{status:503});}
+  try{return await takeStatus(mailer(env,set,db(env),MOST_AT_A_CALL),password,request,now);}catch{console.error('An email status call could not be stored');return new Response('Try again',{status:503});}
 }
 /** This address came back or complained, so nothing is sent to it any more. */
 export async function addressStopped(env:Env,address:string):Promise<boolean>{
   const set=settings(env);
-  return set!==null&&await db(env).prepare("SELECT 1 FROM email_stop WHERE address_hash=? AND scope='all'").bind(await hashAddress(mailer(env,set),address)).first()!==null;
+  return set!==null&&await db(env).prepare(`SELECT 1 FROM email_stop s WHERE s.address_hash=? AND s.scope='all' AND ${STOPS}`).bind(await hashAddress(mailer(env,set),address)).first()!==null;
+}
+
+/**
+ * The person who is signed in wants our emails at the address of this account again, after one came back. That it is his was shown by the link he once used, and who he is by his session: no
+ * email is needed for either. Postmark decides. `kept`: a complaint, or something new stopped it meanwhile. `unclear`: ask again later. Null: there is no address, or email is off.
+ * The address may leave the account while we ask (he deletes it, or adds another). So it is looked up again right before the call, and once more with the lift.
+ */
+export async function writeAgain(env:Env,account:string,now:number):Promise<'lifted'|'kept'|'unclear'|null>{
+  const set=settings(env),email=set&&await accountEmail(env,account);if(!set||!email)return null;
+  const stopped=await addressStopped(env,email);
+  if(await accountEmail(env,account)!==email)return null;
+  if(!stopped)return 'lifted';
+  // The module writes once, the lift, and only if `news` is what it was before the call. One transaction with it, and before it: `news` rises if the address is no longer this account's.
+  const d=db(env),hash=await hashAddress(mailer(env,set),email);let gone=false;
+  const whileHis={prepare:(query:string)=>({bind:(...values:unknown[])=>{
+    const one=d.prepare(query).bind(...values);
+    return {first:(column:string)=>one.first(column),run:async()=>{
+      const [moved,lift]=await d.batch([d.prepare("UPDATE email_stop SET news=news+1 WHERE address_hash=? AND scope='all' AND NOT EXISTS (SELECT 1 FROM account_email WHERE user_id=? AND email=?)").bind(hash,account,email),one]);
+      gone=moved!.meta.changes>0;return lift;
+    }};
+  }})} as unknown as D1Database;
+  try{
+    const result=await liftStop(mailer(env,set,whileHis),email,now);
+    return gone?null:result;
+  }catch{console.error('An address could not be freed');return 'unclear';}
 }
 
 const DAY_MS=86400000,FOUND_AT_ONCE=20;

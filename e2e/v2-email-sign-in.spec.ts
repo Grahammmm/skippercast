@@ -132,6 +132,29 @@ for (const [lang, words, not] of [['en', "Our emails don't reach pat@example.com
   expect(pageErrors).toEqual([]);
 });
 
+for (const [lang, label, kept, unclear, out, gone, many, done, line] of [
+  ['en', 'Write to this address again', 'Enter another address below.', 'Wait a few minutes', 'signed out', 'no longer has this address', 'Wait 24 hours', 'Done. We\'ll write to pat@example.com again.', 'You can sign in with pat@example.com.'],
+  ['es', 'Volver a escribir a esta dirección', 'Escribe otra dirección abajo.', 'Espera unos minutos', 'sesión se cerró', 'ya no tiene esta dirección', 'Espera 24 horas', 'Listo. Volveremos a escribir a pat@example.com.', 'Puedes iniciar sesión con pat@example.com.'],
+] as const) test(`the owner of a stopped address turns our emails on again (${lang})`, async ({page, pageErrors, v2}) => {
+  await stub(page, {signedIn: true, email: 'pat@example.com', stopped: true});
+  const answers: [number, object][] = [[200, {result: 'kept'}], [200, {result: 'unclear'}], [503, {error: 'made up'}], [401, {error: 'made up'}], [404, {error: 'made up'}], [429, {error: 'made up'}], [200, {result: 'lifted'}]]; let asked = 0;
+  await page.route('**/api/email-link/again', r => { const [status, json] = answers[asked++]!; return r.fulfill({status, json}); });
+  await v2.open('app', lang === 'es' ? {...AREA, lang} : AREA);
+  await openPanel(page);
+  const card = page.locator('.account-card'), button = card.getByRole('button', {name: label}), note = card.locator('#account-email-again-status');
+  await button.focus();
+  for (const words of [kept, unclear, unclear, out, gone, many]) { await page.keyboard.press('Enter'); await expect(note).toContainText(words); await expect(button).toBeFocused(); }
+  await v2.a11y('account-email-again', '.account-card');
+  await page.keyboard.press('Enter');
+  await expect(note).toContainText(done);
+  await expect(note).toBeFocused();
+  await expect(card.locator('#account-email-again')).toBeHidden();
+  await expect(card.locator('#account-email-line')).toContainText(line);
+  expect(asked).toBe(7);
+  expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(pageErrors).toEqual([]);
+});
+
 test('the saved-trip sheet asks for the terms before it saves a trip, and only once', async ({page, pageErrors, v2, isMobile}) => {
   await stub(page, {signedIn: true});
   let ticked = false; const saved: unknown[] = [], ticks: unknown[] = [];

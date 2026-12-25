@@ -1,8 +1,8 @@
 // What a product hands this module, and the one place that calls Postmark.
-import type { D1Database, R2Bucket } from "@cloudflare/workers-types";
+import type { D1Database, D1PreparedStatement, R2Bucket } from "@cloudflare/workers-types";
 
 export interface Mailer<Kind extends string = string> {
-  /** The product's own database, with the tables in migrations/0001_email.sql. */
+  /** The product's own database, with the tables in migrations/. */
   db: D1Database;
   /** The API token of the product's own Postmark server. */
   token: string;
@@ -41,6 +41,11 @@ export interface Mailer<Kind extends string = string> {
    */
   mayGo?: string;
   /**
+   * Statements to run as soon as Postmark has taken an email, or may have: never while it waits or was refused. They may run
+   * again for the same email. Its row is written by then, and `tried_at` says when it left.
+   */
+  asItGoes?(id: string): D1PreparedStatement[];
+  /**
    * Takes over an email that didn't arrive. If it throws, it is asked again a minute later, so it may see one problem
    * twice: use the id and the problem together as the key of whatever it does. An "unknown" email that turns out to have
    * bounced comes once more, with that problem.
@@ -51,6 +56,11 @@ export interface Mailer<Kind extends string = string> {
    * told again a minute later, so use the stream and `since` together as the key of whatever it does.
    */
   bouncesUnread(stream: string, since: number): Promise<void>;
+  /**
+   * How many emails each step of `everyMinute` takes in one run, and how many bounces; 50 if it isn't given. The rest wait for the
+   * next minute. An email costs a step three database calls at most, and what the product's own functions make.
+   */
+  most?: number;
   /** Only tests change it. */
   api?: string;
 }
@@ -79,6 +89,8 @@ export interface Undelivered {
   /** Postmark's bounce type, or "refused", "gave-up" or "unknown". Only an unknown one may still have arrived. */
   problem: string;
 }
+
+export const mostOf = ({ most = 50 }: Mailer) => most;
 
 /** "outbound" is Postmark's default stream for everything that isn't bulk. */
 export const streamOf = (mail: Mailer, bulk: boolean) => (bulk ? (mail.bulk?.stream ?? "") : "outbound");

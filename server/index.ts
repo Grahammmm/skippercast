@@ -35,8 +35,7 @@ async function scheduled(controller: ScheduledController, env: Env, ctx: Executi
     advisorCron(env, started).catch(() => 'error' as const),
     startHourlyCheck(env, controller?.scheduledTime).catch(failed('hourly feed check')),
   ]).then(async ([dog, prune, trips, advisor, hourly]) => {
-    // Last, because after an outage of Postmark it can use up the queries of a run (it looks at 50 emails): the trip checks are queued by then, and the next
-    // run goes on where it stopped. Nothing of its error is logged. Off: it does nothing (server/email.ts).
+    // Last, so that the trip checks are queued by then. It takes a few emails a run, and the next run goes on (MOST in server/email.ts). Nothing of its error is logged. Off: it does nothing (server/email.ts).
     const email = await emailTimer(env, started).then(() => true, () => { console.error('Cron email failed'); return false; });
     recordCron(env, {cron: controller?.cron || '', watchdog: dog?.action ?? 'error', trips: trips?.action ?? 'error', prune, advisor, ms: Date.now() - started,
       owners: trips?.owners, feed_age_minutes: dog?.age_minutes});

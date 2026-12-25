@@ -33,6 +33,8 @@ export async function fakePostmark() {
   const bounces: Record<string, unknown>[] = [];
   const troubles: Trouble[] = [];
   const times = new Map<unknown, number>();
+  /** Postmark's own list of addresses it doesn't send to, on the stream that isn't bulk. */
+  const suppressed = new Map<string, string>();
   /** A test may set these. `down` is all of it, or one address. */
   const is = { now: () => Date.now(), down: false as boolean | string, slowToShow: 0 };
   let tries = 0;
@@ -64,6 +66,16 @@ export async function fakePostmark() {
         })),
       });
     }
+    if (pathname === "/message-streams/outbound/suppressions/delete") {
+      const { Suppressions } = JSON.parse(text) as { Suppressions: { EmailAddress: string }[] };
+      return answer(200, {
+        Suppressions: Suppressions.map(({ EmailAddress }) => {
+          if (suppressed.get(EmailAddress.toLowerCase()) === "SpamComplaint") return { EmailAddress, Status: "Failed", Message: "You do not have the required authority to change this suppression." };
+          suppressed.delete(EmailAddress.toLowerCase()); // one that wasn't there is "Deleted" too
+          return { EmailAddress, Status: "Deleted", Message: null };
+        }),
+      });
+    }
     tries++;
     return take(JSON.parse(text) as Sent, response, answer);
   });
@@ -73,6 +85,7 @@ export async function fakePostmark() {
     if (trouble === "busy") return answer(429, { ErrorCode: 0, Message: "Slow down" });
     if (trouble === "broken") return answer(500, { ErrorCode: 101, Message: "Oops" });
     if (trouble === "inactive address") return answer(422, { ErrorCode: 406, Message: `Inactive: ${email.To}` });
+    if (!trouble && email.MessageStream === "outbound" && suppressed.has(email.To.toLowerCase())) return answer(422, { ErrorCode: 406, Message: `Inactive: ${email.To}` });
     if (trouble === "bad request") return answer(422, { ErrorCode: 300, Message: "No" });
     if (typeof trouble === "number") return answer(trouble, { ErrorCode: 1, Message: "No" });
     if (trouble === "lost, no answer") return response.destroy();
@@ -92,6 +105,7 @@ export async function fakePostmark() {
     sent,
     tries: () => tries,
     is,
+    suppressed,
     /** The next sends meet these, in order. */
     next: (...trouble: Trouble[]) => void troubles.push(...trouble),
     /** Bounces an email Postmark took, and returns the call it would make to us. */
@@ -99,8 +113,9 @@ export async function fakePostmark() {
       const stops = Type === "HardBounce" || Type === "SpamComplaint";
       const event: Record<string, unknown> & { ID: number } = {
         RecordType: Type === "SpamComplaint" ? Type : "Bounce", ID: ++lastId, Type, MessageID: email.MessageID,
-        MessageStream: email.MessageStream, Email: email.To, Inactive: stops, Metadata: email.Metadata,
+        MessageStream: email.MessageStream, Email: email.To, Inactive: stops, BouncedAt: new Date(at).toISOString(), Metadata: email.Metadata,
       };
+      if (stops && email.MessageStream === "outbound") suppressed.set(email.To.toLowerCase(), Type);
       // Postmark's list leaves out the metadata that its call has.
       const { Metadata: _, ...listed } = event;
       bounces.push(listed);
