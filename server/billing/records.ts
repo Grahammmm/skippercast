@@ -57,6 +57,7 @@ interface Intent extends StripeObject {
   amount?: number;
   currency?: string;
   payment_method: string | null;
+  setup_future_usage?: string | null;
   last_payment_error?: { code?: string; decline_code?: string } | null;
   last_setup_error?: { code?: string; decline_code?: string } | null;
 }
@@ -67,6 +68,7 @@ interface Session extends StripeObject {
   url: string | null;
   payment_intent: Intent | null;
   setup_intent: Intent | null;
+  customer?: string | null;
 }
 interface StripeRefund extends StripeObject {
   created: number;
@@ -124,7 +126,7 @@ async function takeSession(billing: Billing, item: Item, session: Session, now: 
   if (item.kind === "charge" || (item.session_id ?? session.id) !== session.id || !sameMoney(item, session.amount_total, session.currency)) {
     return unmatched(billing, session.id, now);
   }
-  const facts = { session: session.id, url: session.url };
+  const facts = { session: session.id, url: session.url, customer: session.customer };
   if (session.status !== "complete") {
     await move(billing, item, session.status, facts, now);
     return "taken";
@@ -132,8 +134,10 @@ async function takeSession(billing: Billing, item: Item, session: Session, now: 
   // A finished page isn't a finished payment: a bank payment takes days, and a bank account may still have to be proved.
   const intent = item.kind === "save" ? session.setup_intent : session.payment_intent;
   const state = (intent && stateOf(intent, item)) ?? "pending";
+  // What paid may be used again only if Stripe says it was saved for that.
+  const isSaved = item.kind === "save" || intent?.setup_future_usage === "off_session";
   await move(billing, item, state, {
-    ...facts, problem: intent && whyNot(intent), method: item.kind === "save" ? intent?.payment_method : null, payment: item.kind === "pay" ? intent?.id : null,
+    ...facts, problem: intent && whyNot(intent), method: isSaved ? intent?.payment_method : null, payment: item.kind === "pay" ? intent?.id : null,
   }, now);
   return "taken";
 }
@@ -178,7 +182,7 @@ const MAY_FOLLOW: Record<Exclude<State, "asking" | "late">, State[]> = {
  */
 export async function move(
   billing: Billing, item: Item, to: keyof typeof MAY_FOLLOW,
-  facts: { session?: string | null; url?: string | null; payment?: string | null; method?: string | null; problem?: string | null }, now: number,
+  facts: { session?: string | null; url?: string | null; customer?: string | null; payment?: string | null; method?: string | null; problem?: string | null }, now: number,
 ): Promise<void> {
   const { db } = billing;
   await db.batch([
@@ -186,10 +190,10 @@ export async function move(
       `UPDATE billing_item SET
          state = CASE WHEN ?1 = 'paid' AND kind = 'pay' AND state IN ('expired', 'failed') THEN 'late' ELSE ?1 END,
          session_id = COALESCE(session_id, ?2), url = COALESCE(?3, url), payment_id = COALESCE(?4, payment_id),
-         method_id = COALESCE(?5, method_id), problem = ?6, request = NULL
+         method_id = COALESCE(?5, method_id), customer_id = COALESCE(customer_id, ?10), problem = ?6, request = NULL
        WHERE id = ?7 AND state IN (SELECT value FROM json_each(?8)) AND (kind <> 'charge' OR tries = ?9) AND ${mayWrite(billing)}`,
     ).bind(to, facts.session ?? null, facts.url ?? null, facts.payment ?? null, facts.method ?? null, word(facts.problem),
-      item.id, JSON.stringify(MAY_FOLLOW[to]), item.tries),
+      item.id, JSON.stringify(MAY_FOLLOW[to]), item.tries, facts.customer ?? null),
     db.prepare(
       `INSERT INTO billing_news (key, what, order_id, row_id, stripe_id, amount, currency, problem, time, at)
        SELECT id || ':' || attempt || ':' || tries || ':' || state, state, order_id, id, COALESCE(payment_id, session_id, customer_id), amount, currency, problem,
@@ -295,10 +299,13 @@ export async function settle(billing: Billing, item: Item, now: number): Promise
   return found !== null;
 }
 
-/** Stores a row's request and sends it. If one is stored already, that one is sent, so a key never carries two different requests. */
+/**
+ * Stores a row's request and sends it. If one is stored already, that one is sent, so a key never carries two different requests.
+ * One that names another customer than the row, or none where the row has one, is neither stored nor sent.
+ */
 export async function ask(billing: Billing, item: Item, params: Params, now: number): Promise<void> {
-  const stored = await billing.db.prepare(`UPDATE billing_item SET request = COALESCE(request, ?) WHERE id = ? AND state = 'asking' AND tries = ? AND ${mayWrite(billing)} RETURNING *`)
-    .bind(encode(params), item.id, item.tries).first<Item>();
+  const stored = await billing.db.prepare(`UPDATE billing_item SET request = COALESCE(request, ?) WHERE id = ? AND state = 'asking' AND tries = ? AND customer_id IS ? AND ${mayWrite(billing)} RETURNING *`)
+    .bind(encode(params), item.id, item.tries, params.customer ?? null).first<Item>();
   if (stored) await send(billing, stored, now);
 }
 

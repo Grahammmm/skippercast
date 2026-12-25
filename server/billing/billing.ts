@@ -1,6 +1,6 @@
 // What a product calls. Both products copy this folder; it knows nothing about either.
 //
-// A page:   savePage stores a card or bank account and charges nothing. payPage takes one payment and holds a place.
+// A page:   savePage stores a card or bank account and charges nothing. payPage takes one payment and holds a place, and can store what paid.
 // A charge: charge takes one payment from the saved method. refund gives a payment back, whole or in part.
 // Later:    look, for one order or row; receiptPage, for one payment's page at Stripe; takeEvent, for Stripe's calls; everyMinute and everyHour, for a timer.
 // Rarely:   notInStripe, once a person has looked; afterRestore, before anything runs on a restored database.
@@ -52,12 +52,18 @@ function checkCents(amount: number): void {
   if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error("an amount is a whole number of cents");
 }
 
+/** Stripe takes an empty line for none, and would save all the same. */
+function checkPermission(line: string): void {
+  if (!line.trim()) throw new Error("nothing is saved without a permission the person can read");
+}
+
 const LIVE_PAGE = "kind <> 'charge' AND (state IN ('asking', 'open', 'pending') OR (kind = 'pay' AND state = 'paid'))";
 const HOLDS_A_PLACE = "kind = 'pay' AND (state IN ('asking', 'open', 'pending') OR (state = 'paid' AND given_back = 0))";
 
 /** Opens Stripe's page that saves a card or bank account. `permission` is the line the person agrees to beside the button. */
 export function savePage(billing: Billing, page: Page & { permission: string }, now: number): Promise<Opened> {
-  return openPage(billing, page, { kind: "save", amount: 0, places: null }, now, async (item) => {
+  checkPermission(page.permission);
+  return openPage(billing, page, { kind: "save", amount: 0, places: null, saves: true }, now, async (item) => {
     const customer = item.customer_id ?? (await makeCustomer(billing, item));
     return customer ? {
       mode: "setup", customer, currency: item.currency,
@@ -66,16 +72,28 @@ export function savePage(billing: Billing, page: Page & { permission: string }, 
   });
 }
 
-/** Opens Stripe's page that takes one payment, and holds one of `places` for 30 minutes. `name` is what the page says is bought. */
-export function payPage(billing: Billing, page: Page & { amount: number; name: string; places: number }, now: number): Promise<Opened> {
+/**
+ * Opens Stripe's page that takes one payment, and holds one of `places` for 30 minutes. `name` is what the page says is bought.
+ * With `permission`, as in savePage, it also saves the card or bank account that pays, and once it is paid `charge` finds it.
+ */
+export function payPage(billing: Billing, page: Page & { amount: number; name: string; places: number; permission?: string }, now: number): Promise<Opened> {
   checkCents(page.amount);
-  return openPage(billing, page, { kind: "pay", amount: page.amount, places: page.places }, now, async (item) => ({
-    mode: "payment",
-    line_items: [{ quantity: 1, price_data: { currency: item.currency, unit_amount: item.amount, product_data: { name: page.name } } }],
-    // The price in the person's own currency would no longer match our row.
-    adaptive_pricing: { enabled: false },
-    payment_intent_data: { metadata: marks(billing, item) },
-  }));
+  const { permission } = page;
+  const saves = permission !== undefined;
+  if (saves) checkPermission(permission);
+  return openPage(billing, page, { kind: "pay", amount: page.amount, places: page.places, saves }, now, async (item) => {
+    const customer = saves ? (item.customer_id ?? (await makeCustomer(billing, item))) : null;
+    if (saves && !customer) return null;
+    return {
+      mode: "payment",
+      line_items: [{ quantity: 1, price_data: { currency: item.currency, unit_amount: item.amount, product_data: { name: page.name } } }],
+      // The price in the person's own currency would no longer match our row.
+      adaptive_pricing: { enabled: false },
+      payment_intent_data: { metadata: marks(billing, item), ...(saves && { setup_future_usage: "off_session" }) },
+      // https://docs.stripe.com/payments/save-during-payment
+      ...(customer && { customer, custom_text: { submit: { message: permission! } } }),
+    };
+  });
 }
 
 const marks = (billing: Billing, item: Item) => ({ product: billing.product, order: item.order_id, row: item.id });
@@ -84,12 +102,13 @@ const marks = (billing: Billing, item: Item) => ({ product: billing.product, ord
 async function makeCustomer(billing: Billing, item: Item): Promise<string | null> {
   const answer = await callStripe(billing, "/v1/customers", { metadata: { product: billing.product, order: item.order_id } }, { key: `customer:${item.id}`, firstUse: item.tried_at });
   if (answer?.status !== 200) return null;
-  await billing.db.prepare(`UPDATE billing_item SET customer_id = ? WHERE id = ? AND ${mayWrite(billing)}`).bind(answer.body.id, item.id).run();
+  // Only while no page was asked for without it. `ask` keeps the other side of this: a request goes out only with the customer its row has.
+  await billing.db.prepare(`UPDATE billing_item SET customer_id = ? WHERE id = ? AND request IS NULL AND state = 'asking' AND ${mayWrite(billing)}`).bind(answer.body.id, item.id).run();
   return answer.body.id;
 }
 
 async function openPage(
-  billing: Billing, { order, currency, methods }: Page, { kind, amount, places }: { kind: "save" | "pay"; amount: number; places: number | null }, now: number,
+  billing: Billing, { order, currency, methods }: Page, { kind, amount, places, saves }: { kind: "save" | "pay"; amount: number; places: number | null; saves: boolean }, now: number,
   describe: (item: Item) => Promise<Params | null>,
 ): Promise<Opened> {
   checkIds(order);
@@ -98,7 +117,11 @@ async function openPage(
   const live = () => db.prepare(`SELECT * FROM billing_item WHERE order_id = ? AND ${LIVE_PAGE}`).bind(order).first<Item>();
 
   const checkSame = (page: Item | null) => {
-    if (page && (page.kind !== kind || page.amount !== amount || page.currency !== currency)) throw new Error("this order has a different page");
+    if (!page) return;
+    // A page that saves has a customer, and no other has. Until it has one or Stripe is asked, it may still become either.
+    const isAsked = page.state !== "asking" || page.request !== null;
+    const differs = page.customer_id !== null ? !saves : isAsked && saves;
+    if (page.kind !== kind || page.amount !== amount || page.currency !== currency || differs) throw new Error("this order has a different page");
   };
 
   // The page this order already has may have closed, been paid, or outlived its hold.
@@ -110,9 +133,9 @@ async function openPage(
   // The count and the hold are one statement, so two people can't both take the last place.
   await db.prepare(
     `INSERT INTO billing_item (id, order_id, kind, amount, currency, state, tried_at, hold_until, closes_at, customer_id)
-     SELECT ?1, ?2, ?3, ?4, ?5, 'asking', ?6, ?7, ?9, (SELECT customer_id FROM billing_item WHERE order_id = ?2 AND kind = 'save' AND customer_id IS NOT NULL LIMIT 1)
+     SELECT ?1, ?2, ?3, ?4, ?5, 'asking', ?6, ?7, ?9, (SELECT customer_id FROM billing_item WHERE ?10 AND order_id = ?2 AND kind = 'save' AND customer_id IS NOT NULL LIMIT 1)
      WHERE ${mayWrite(billing)} AND (?8 IS NULL OR (SELECT COUNT(*) FROM billing_item WHERE ${HOLDS_A_PLACE}) < ?8) ON CONFLICT DO NOTHING`,
-  ).bind(crypto.randomUUID(), order, kind, amount, currency, now, kind === "pay" ? now + HOLD : null, places, now + (kind === "pay" ? STRIPE_CLOSES_AFTER : SAME_KEY_FOR)).run();
+  ).bind(crypto.randomUUID(), order, kind, amount, currency, now, kind === "pay" ? now + HOLD : null, places, now + (kind === "pay" ? STRIPE_CLOSES_AFTER : SAME_KEY_FOR), Number(saves)).run();
 
   // Another call may have stored its page since we looked.
   let item = await live();
@@ -126,6 +149,7 @@ async function openPage(
       success_url: withOrder(done, order), cancel_url: withOrder(cancelled, order),
     }, now);
     item = (await findItem(billing, item.id))!;
+    checkSame(item); // Another call may have decided meanwhile what kind of page it is.
   }
   await finish(billing, now);
   return { state: item.state, row: item.id, ...(item.state === "open" && item.url && { url: item.url }) };
@@ -176,7 +200,7 @@ const RESTORING = { state: "asking", problem: "restoring" } as const;
 export interface Charge {
   /** The product's own row. It is paid once, and keeps its amount: a changed charge is a new row. */
   row: string;
-  /** The order whose saved method pays. */
+  /** The order whose saved method pays: from its savePage, or its payPage with `permission`. */
   order: string;
   /** 1 the first time, then one more for each new try after a decline. The same number never charges twice. */
   attempt: number;
@@ -196,7 +220,7 @@ export async function charge(billing: Billing, { row, order, attempt, amount, cu
   checkCents(amount);
   if (await isStopped(billing)) return RESTORING;
   const { db } = billing;
-  const newest = "SELECT customer_id, method_id FROM billing_item WHERE order_id = ?2 AND kind = 'save' AND state = 'saved' ORDER BY rowid DESC LIMIT 1";
+  const newest = "SELECT customer_id, method_id FROM billing_item WHERE order_id = ?2 AND method_id IS NOT NULL AND ((kind = 'save' AND state = 'saved') OR (kind = 'pay' AND state = 'paid')) ORDER BY rowid DESC LIMIT 1";
   let mine = await db.prepare(
     `INSERT INTO billing_item (id, order_id, kind, amount, currency, state, attempt, tried_at, customer_id, method_id)
      SELECT ?1, ?2, 'charge', ?5, ?6, 'asking', ?3, ?4, customer_id, method_id FROM (${newest}) WHERE ${mayWrite(billing)} ON CONFLICT DO NOTHING RETURNING *`,
