@@ -74,7 +74,8 @@ export interface Env {
   // Secrets (wrangler secret put)
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
-  STRIPE_SECRET_KEY?: string;        // K-12: a test-mode key, the copied billing module takes no other; without it and the next one nothing is sold (server/plans.ts)
+  STRIPE_SECRET_KEY?: string;        // K-12: a test-mode key, or a live one where STRIPE_LIVE says so: the copied billing module takes no other; without it and the next one nothing is sold (server/plans.ts)
+  STRIPE_LIVE?: string;              // 'true': real money. Only on a database that never had a row from test mode; then STRIPE_SECRET_KEY has to be a live key
   STRIPE_WEBHOOK_SECRET?: string;    // the signing secret of this Worker's own Stripe endpoint, /api/stripe/webhook
   ANTHROPIC_API_KEY?: string;
   GITHUB_TOKEN?: string;             // cron watchdog and the advisor-media dispatch (TA-M1): Actions read and write

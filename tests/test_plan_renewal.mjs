@@ -140,6 +140,17 @@ test('what he hears about the end of his renewal is true when it goes, however l
   await t.test('it goes back while the words are put together', async t => { const s = await cancelled(t); plugs.email = s.sender; s.set(s.now + HOUR); const free = s.heldAfter(/^SELECT o\.\*,.* AS paying,[^]*ELSE o\.id=substr/, () => back(s)); await settlePlans(s.env, s.now); assert.ok(free()); assert.ok(letters(s).every(b => !COVERED.test(b))); await s.tick(s.now + HOUR); assert.equal(letters(s).length, 1); assert.doesNotMatch(letters(s)[0], COVERED); });
   await t.test('nobody knows whether the letter with the old words arrived: no other way brings them', async t => { const s = await cancelled(t); s.sql.prepare("UPDATE plan_message SET mail='open' WHERE key LIKE '%:renewal'").run(); s.set(s.now + MINUTE); await back(s); plugs.email = s.sender; await s.tick(s.now + HOUR); assert.equal(row(s).tries, 48); assert.equal(row(s).told_at, null); assert.deepEqual(letters(s), []); assert.ok(s.mail.some(m => /goes back to your card/.test(m.body)), 'the refund has its own'); });
 });
+test('the money goes back after he cancelled the renewal: the letters about both arrive once, also when the first try fails', async t => {
+  // `before`: other messages that wait for him. They take calls too, so the letter's turn comes at another place each time.
+  for (const fails of [false, true]) for (const before of [0, 1, 2]) await t.test(`${fails} ${before}`, async t => {
+    const s = await world(t); s.set(PAID + DAY); await s.tick(s.now); await renewal.cancelRenewal(s.env, root(s).id, s.now); s.mail.length = 0; if (fails) plugs.email = {send: async () => ({status: 'failed'})};
+    for (let i = 0; i < before; i++) s.sql.prepare("INSERT INTO plan_message(key,account,words,at) VALUES(?,'ann','A made-up line.',?)").run('made-up-' + i, s.now - 1000);
+    // One call more than this request has, or a letter begun with too few left, and nobody would ever send it.
+    s.set(s.now + MINUTE); const free = s.stopAfter(50); assert.equal((await s.call('ann', 'POST', '/plan/refund', new URLSearchParams({order: root(s).id}))).status, 303); assert.equal(free(), false, '50 database calls are enough');
+    assert.equal(s.sql.prepare("SELECT COUNT(*) AS n FROM plan_message WHERE mail='open'").get().n, 0, 'no letter was left halfway');
+    plugs.email = s.sender; for (let i = 1; i <= 4; i++) await s.tick(s.now + 15 * MINUTE); assert.equal(s.mail.filter(m => /goes back to your card/.test(m.body)).length, 1);
+  });
+});
 test('a message that is no longer what happened to the order is not sent, and the right one is', async t => {
   // The second year runs, and its money goes back. Then the days we gave him move the year before past that moment, so it was a year that hadn't begun.
   const FAILS = {send: async () => ({status: 'failed'})}, WRONG = /has ended|no longer check/, rows = s => s.sql.prepare("SELECT key,words,tries,told_at FROM plan_message WHERE key LIKE '%refund%' ORDER BY key").all();
@@ -480,8 +491,8 @@ test('three runs that stop before they come to the module keep no place: those t
 });
 test('the module\'s hourly look has room for every charge that may be open at once', async t => {
   const who = ['ann', 'pat', 'kim', 'lee', 'joe'], s = await world(t, {who, sale: {...YEARLY, seats: 9, tell_at: 9}}); await through(s, CHARGE - HOUR - MINUTE); s.bank.next(...[1, 2, 3].map(() => 'lost, no answer')); await s.tick(CHARGE); assert.equal(charges(s).length, 0);
-  // The worst case: none of them is found, each is sent again and paid. By hand: 13 calls around it and 9 for each charge.
-  s.runs.length = 0; s.logs.length = 0; await s.tick(CHARGE + HOUR); const most = Math.max(...s.runs.map(r => r.queries)); t.diagnostic(`${most} database calls at most`); assert.equal(most, 13 + 3 * 9); for (const one of who) assert.equal(await last(s, one), '2029-04-05'); assert.ok(!s.logs.some(l => /plan_\w+_failed/.test(l)));
+  // The worst case: none of them is found, each is sent again and paid. The look stops while there is still room for its largest step, and the next run goes on.
+  s.runs.length = 0; s.logs.length = 0; await s.tick(CHARGE + HOUR); const most = Math.max(...s.runs.map(r => r.queries)); t.diagnostic(`${most} database calls at most`); assert.ok(most <= 50); for (const one of who) assert.equal(await last(s, one), '2029-04-05'); assert.ok(!s.logs.some(l => /plan_\w+_failed/.test(l)));
 });
 test('forty charges are due while Stripe doesn\'t answer: no run asks the database too often, the first to end go first, and all are renewed before their last day', async t => {
   const who = Array.from({length: 40}, (_, i) => 'made-up-' + i), s = await world(t, {who, sale: {...YEARLY, seats: 50, tell_at: 50}}); await s.tick(REMIND); s.runs.length = 0; const open = () => s.sql.prepare("SELECT COUNT(*) AS n FROM billing_item WHERE kind='charge' AND state IN ('asking','pending','unknown')").get().n;

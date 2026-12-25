@@ -21,13 +21,14 @@ import {checkOwnerTrips, ownersWithDueTrips} from './trips.ts';
 import type {FeedCache, OwnerPage} from './trips.ts';
 import {plansOn} from './cover.ts';
 import {planTimer} from './plans.ts';
+import type {Again} from './plans.ts';
 import {db} from './http.ts';
 import type {Env} from './env.ts';
 
 export const TRIP_QUEUE = 'skippercast-trip-checks';
 export const TRIP_DLQ = 'skippercast-trip-checks-dlq';
 /** `tried`: how often this owner was already checked before the message was sent again. `owner` alone: a message from before several shared one. */
-export interface TripCheckMessage {/** Not trips: the work of the paid plans (server/plans.ts), in a run of its own so that it never takes a database call from a check. How many runs it may still take, one behind the other. */ plans?: number; owners?: string[]; owner?: string; /** Start of the quarter hour that queued it. */ slot: string; tried?: number; /** The first owner's last trip that a full run checked. */ after?: string}
+export interface TripCheckMessage {/** Not trips: the work of the paid plans (server/plans.ts), in a run of its own so that it never takes a database call from a check. How many runs it may still take, one behind the other. */ plans?: number; /** What the run before left to this one. */ again?: Again; owners?: string[]; owner?: string; /** Start of the quarter hour that queued it. */ slot: string; tried?: number; /** The first owner's last trip that a full run checked. */ after?: string}
 
 /**
  * A Worker run may make 50 D1 queries on the free plan, and a run takes one message (scripts/wrangler_config.mjs). An owner with one trip and one
@@ -115,7 +116,7 @@ export async function consumeTripChecks(batch: MessageBatch<TripCheckMessage>, e
     let onward: MessageSendRequest<TripCheckMessage>[] = [];
     if (message.body?.plans) {
       // It never fails as a whole, and what is left waits for the next quarter hour if the queue takes nothing.
-      try { if (await planTimer(run.env, now, run.more) && message.body.plans > 1) await env.TRIP_QUEUE!.sendBatch([{body: {plans: message.body.plans - 1, slot: slot!}, contentType: 'json'}]); } catch { console.error('Plans work failed'); }
+      try { const {plans} = message.body, again = await planTimer(run.env, now, run.more, message.body.again); if (again && plans > 1) await env.TRIP_QUEUE!.sendBatch([{body: {plans: plans - 1, again, slot: slot!}, contentType: 'json'}]); } catch { console.error('Plans work failed'); }
       message.ack(); continue;
     }
     // All its checks are used: one more retry only hands it to the dead-letter queue.
