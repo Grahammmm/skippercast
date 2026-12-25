@@ -268,10 +268,22 @@ test('an address that came back can be written to again, if its owner asks and P
   for (const [what, leave] of [['another address', "UPDATE account_email SET email='new@example.com'"], ['another account', "UPDATE account_email SET user_id='somebody else'"], ['deleted', 'DELETE FROM account_email']]) for (const when of ['before the call', 'during the call']) await t.test(`the address leaves his account ${when} (${what}): its stop stays, whoever has it now`, async t => {
     const s = await stopped(t), {DB} = s.env, {calls} = s, foreign = s.sql.prepare('PRAGMA foreign_keys').get().foreign_keys; let done = false; const go = () => { if (done) return; done = true; s.sql.exec(`PRAGMA foreign_keys=OFF; ${leave}; PRAGMA foreign_keys=${foreign}`); };
     if (when === 'during the call') s.onFetch = async () => { go(); };
-    else s.env.DB = {...DB, prepare: q => { if (q.startsWith('SELECT reason FROM email_stop')) go(); return DB.prepare(q); }};
+    else s.env.DB = {...DB, prepare: q => { if (q.startsWith('SELECT 1 FROM email_stop')) go(); return DB.prepare(q); }};
     assert.equal((await again(s)).status, 404, `${what}, ${when}`); assert.ok(done); s.env.DB = DB; s.onFetch = null;
     assert.deepEqual(s.rows('email_stop').map(r => r.reason), ['HardBounce'], `${what}, ${when}`); if (when === 'before the call') assert.equal(s.calls, calls);
     await link(s); assert.equal(s.postmark.sent.length, 1, 'and nothing is sent there');
+  });
+  await t.test('the address goes to another account while we ask, and the database fails after the call: its stop stays', async t => {
+    const s = await stopped(t), {DB} = s.env; let called = false, failed = 0; const fail = () => { failed++; throw Error('made up'); };
+    s.env.DB = {...DB, batch: async list => called && list.some(q => q.query.includes('email_stop')) ? fail() : DB.batch(list), prepare: q => {
+      const one = DB.prepare(q), run = one.run; if (q.startsWith('UPDATE email_stop')) one.run = async function () { return called ? fail() : run.call(this); }; return one;
+    }};
+    s.onFetch = async () => { called = true; s.sql.exec("PRAGMA foreign_keys=OFF; UPDATE account_email SET user_id='somebody else'"); };
+    assert.deepEqual((await again(s)).data, {result: 'unclear'}); assert.equal(failed, 1); s.env.DB = DB; assert.deepEqual(s.rows('email_stop').map(r => r.reason), ['HardBounce']);
+  });
+  await t.test('its new owner has freed it himself meanwhile: that stays', async t => {
+    const s = await stopped(t); s.onFetch = async () => { s.sql.exec("PRAGMA foreign_keys=OFF; UPDATE account_email SET user_id='somebody else'; UPDATE email_stop SET reason='lifted'"); };
+    assert.equal((await again(s)).status, 404); assert.deepEqual(s.rows('email_stop').map(r => r.reason), ['lifted']);
   });
   await t.test('only for himself, from our own site, and only where email is on', async t => {
     const s = await stopped(t), {calls} = s; assert.equal((await s.send('/api/email-link/again', {method: 'POST', body: {}, headers: {Origin: 'https://example.com', 'Sec-Fetch-Site': 'cross-site'}})).status, 400);
