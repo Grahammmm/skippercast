@@ -23,11 +23,13 @@ export interface Billing {
    */
   happened(news: News): Promise<void>;
   /**
-   * Whether this run may do one more thing. A product whose Worker may make only so many database calls says so here: yes while
-   * ROOM_FOR_ONE of them are left. What isn't done then is done by a later run. Without it a run does everything, and so does
-   * `afterRestore`: it needs all its calls in one run.
+   * Whether this run may do one more thing. A product whose Worker may make only so many calls says so here: yes while ROOM_FOR_ONE
+   * database calls and STRIPE_FOR_ONE calls to other services are left. What isn't done then is done by a later run. Without it a run
+   * does everything.
    */
   room?(): boolean;
+  /** How Stripe is called. A product that has to count those calls hands in a `fetch` that does. */
+  fetch?: typeof fetch;
   /** Only tests change these two. */
   api?: string;
   clock?: () => number;
@@ -127,7 +129,7 @@ export async function callStripe<T = StripeObject>(
   }
   const form = typeof params === "string" ? params : encode(params);
   try {
-    const response = await fetch(`${billing.api ?? "https://api.stripe.com"}${path}${write || !form ? "" : `?${form}`}`, {
+    const response = await (billing.fetch ?? fetch)(`${billing.api ?? "https://api.stripe.com"}${path}${write || !form ? "" : `?${form}`}`, {
       method: write ? "POST" : "GET",
       headers: {
         authorization: `Bearer ${billing.key}`,

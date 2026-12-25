@@ -36,6 +36,7 @@ export async function fakeStripe(start: number) {
   const writes: string[] = [];
   let now = start;
   let down = false;
+  let perPage = 2; // So reading only the first page shows.
   const silent = new Set<string>();
   let meanwhile: (() => unknown) | undefined;
 
@@ -102,8 +103,9 @@ export async function fakeStripe(start: number) {
     const found = all(object).filter((thing) =>
       thing.created >= Number(query.created?.gte ?? 0) && ["customer", "payment_intent"].every((name) => !query[name] || thing[name] === query[name]));
     const from = query.starting_after ? found.findIndex((thing) => thing.id === query.starting_after) + 1 : 0;
-    // Pages of two, so reading only the first one shows.
-    return { status: 200, body: { object: "list", data: found.slice(from, from + 2), has_more: found.length > from + 2 } };
+    const opened = Object.values(query.expand ?? {}).map((name) => (name as string).replace(/^data\./, ""));
+    const data = found.slice(from, from + perPage).map((thing) => ({ ...thing, ...Object.fromEntries(opened.map((name) => [name, things.get(thing[name]) ?? null])) }));
+    return { status: 200, body: { object: "list", data, has_more: found.length > from + perPage } };
   }
 
   const server = createServer(async (request, response) => {
@@ -150,6 +152,8 @@ export async function fakeStripe(start: number) {
       for (const page of all("checkout.session")) if (page.status === "open" && page.expires_at <= seconds()) Object.assign(page, { status: "expired", url: null });
     },
     down: (is: boolean) => void (down = is),
+    /** Its lists come in pages of 100, as we ask for them. */
+    wholePages: () => void (perPage = 100),
     /** From now on it has trouble with these alone, whatever is asked about them. */
     silentOn: (...ids: string[]) => (silent.clear(), ids.forEach((id) => silent.add(id))),
     takesKey: (other: string) => void (key = other),
