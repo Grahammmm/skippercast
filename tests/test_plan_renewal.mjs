@@ -142,8 +142,8 @@ test('what he hears about the end of his renewal is true when it goes, however l
 });
 test('the money goes back after he cancelled the renewal: the letters about both arrive once, also when the first try fails', async t => {
   // `before`: other messages that wait for him. They take calls too, so the letter's turn comes at another place each time.
-  for (const fails of [false, true]) for (const before of [0, 1, 2]) await t.test(`${fails} ${before}`, async t => {
-    const s = await world(t); s.set(PAID + DAY); await s.tick(s.now); await renewal.cancelRenewal(s.env, root(s).id, s.now); s.mail.length = 0; if (fails) plugs.email = {send: async () => ({status: 'failed'})};
+  for (const fails of [false, true]) for (const before of [0, 1, 2]) for (const phone of [false, true]) await t.test(`${fails} ${before} ${phone}`, async t => {
+    const s = await world(t); if (phone) s.phone('ann'); s.set(PAID + DAY); await s.tick(s.now); await renewal.cancelRenewal(s.env, root(s).id, s.now); s.mail.length = 0; if (fails) plugs.email = {send: async () => ({status: 'failed'})};
     for (let i = 0; i < before; i++) s.sql.prepare("INSERT INTO plan_message(key,account,words,at) VALUES(?,'ann','A made-up line.',?)").run('made-up-' + i, s.now - 1000);
     // One call more than this request has, or a letter begun with too few left, and nobody would ever send it.
     s.set(s.now + MINUTE); const free = s.stopAfter(50); assert.equal((await s.call('ann', 'POST', '/plan/refund', new URLSearchParams({order: root(s).id}))).status, 303); assert.equal(free(), false, '50 database calls are enough');

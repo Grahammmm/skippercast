@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {at, FOUNDING, MINUTE, planWorld, SALE} from './helpers/plan-world.mjs';
 
+const {coverageOf} = await import('../server/coverage.ts');
 const {billingOf, stopService, takesKey} = await import('../server/plans.ts');
 const {plugs} = await import('../server/trip-plugs.ts');
 const MON = '2027-03-01', THU = '2027-03-04';
 const many = n => Array.from({length: n}, (_, i) => 'made-up-' + i);
 const world = async (t, who) => { const s = await planWorld(t, at(MON, 10), {sale: {...SALE, seats: 40, tell_at: 40}}); for (const one of who) { s.person(one); s.phone(one); await s.member(one, THU); } return s; };
+const covered = async (s, owner) => (await coverageOf(s.env, owner, s.now)).covered;
 const states = s => s.sql.prepare('SELECT state,COUNT(*) AS n FROM billing_refund GROUP BY state').all().map(r => ({...r}));
 
 test('twenty refunds fail at the bank in the same hour: no run asks the database too often, and Graham hears of each once', async t => {
@@ -48,6 +50,34 @@ test('the cover of thirty people ends at the same midnight, with trips ahead: ea
   await s.tick(at(THU, 23, 45)); assert.equal(n('SELECT COUNT(*) AS n FROM plan_lapse'), 0); s.runs.length = 0;
   await s.tick(at(FRI, 0)); await s.tick(at(FRI, 0, 15)); assert.equal(n('SELECT COUNT(*) AS n FROM plan_lapse'), 30); assert.ok(Math.max(...s.runs.map(r => r.queries)) <= 50);
   await s.tick(at(FRI, 0, 30)); assert.equal(n("SELECT COUNT(*) AS n FROM alert_events WHERE kind='ended'"), 30);
+});
+
+test('a hundred and twenty former members plan another trip on the free alerts: whose cover ends then hears it in the same quarter hour', async t => {
+  const who = many(120), s = await planWorld(t, at(MON, 10), {sale: {...SALE, seats: 200, tell_at: 200}}); for (const one of [...who, 'new']) { s.person(one); s.phone(one); await s.member(one, THU); }
+  // Their cover ended before they made these trips, so nothing is ever written for them, and they are looked at in each round.
+  s.sql.exec("UPDATE plan_order SET ended_at=paid_at+1,ended_why='refund by hand' WHERE account<>'new'"); s.sql.exec("UPDATE trips SET created_at='2027-03-01T19:00:00.000Z',date='2027-03-20' WHERE owner<>'new'");
+  for (let i = 1; i <= 8; i++) await s.tick(at(MON, 11, 15 * i)); assert.equal(s.sql.prepare('SELECT COUNT(*) AS n FROM plan_lapse').get().n, 0);
+  s.set(at(MON, 13, 5)); s.sql.prepare("UPDATE plan_order SET ended_at=?,ended_why='refund by hand' WHERE account='new'").run(s.now); s.runs.length = 0; await s.tick(at(MON, 13, 15));
+  assert.deepEqual(s.sql.prepare("SELECT owner FROM alert_events WHERE kind='ended'").all().map(r => r.owner), ['new']); assert.ok(Math.max(...s.runs.map(r => r.queries)) <= 50); assert.ok(s.runs.length < 45, `${s.runs.length} runs`);
+});
+
+test('the timer sends a refund while news about others waits: what follows from that news is not done inside the same run', async t => {
+  for (const how of ['by hand', 'dispute']) await t.test(how, async t => {
+    const who = many(6), s = await world(t, who); await s.tick(at(MON, 10, 15)); const [owed, ...others] = who;
+    for (const one of others) { if (how === 'dispute') s.bank.dispute(s.payment(one), 'needs_response'); else s.bank.refundByHand(s.payment(one), 7700); for (let i = 0; i < 3; i++) s.sql.prepare("INSERT INTO plan_message(key,account,words,at) VALUES(?,?,'A made-up line.',?)").run(`${one}-${i}`, one, s.now); }
+    // Written down, and the request ended before the module had it.
+    s.sql.prepare("UPDATE plan_order SET refund_all_at=?,ended_at=?,ended_why='refund' WHERE account=?").run(s.now, s.now, owed);
+    s.runs.length = 0; await s.tick(at(MON, 11)); const most = Math.max(...s.runs.map(r => r.queries)); t.diagnostic(`${most} database calls at most, ${s.runs.length} runs`); assert.ok(most <= 40, String(most));
+    for (const one of who) assert.equal((await covered(s, one)), null, one); assert.equal(s.back().length, how === 'dispute' ? 1 : 6);
+  });
+});
+
+test('the page behind Stripe\'s is asked before Stripe\'s call has come, with much waiting for him: it stays below the limit and says that he is covered', async t => {
+  for (const lines of [0, 6, 25]) await t.test(String(lines), async t => {
+    const s = await world(t, []); plugs.email = s.sender; s.person('ann'); s.phone('ann'); s.address('ann'); const {url} = await s.pay('ann', await s.trip('ann', THU)); s.bank.finishPage(url);
+    for (let i = 0; i < lines; i++) s.sql.prepare("INSERT INTO plan_message(key,account,words,at) VALUES(?,'ann','A made-up line.',?)").run('made-up-' + i, s.now);
+    const free = s.stopAfter(50), r = await s.call('ann', 'GET', '/plan/done?order=' + s.order('ann').id); assert.equal(free(), false, '50 database calls are enough'); assert.equal(r.status, 200); assert.ok(s.order('ann').paid_at);
+  });
 });
 
 test('Stripe says that somebody paid while twelve refunds wait: that call has enough of the database, he is covered, and each refund goes out once', async t => {

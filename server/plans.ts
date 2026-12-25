@@ -199,7 +199,9 @@ export async function lookAt(env:Env,account:string,id:string,now:number):Promis
   const mine=()=>db(env).prepare('SELECT * FROM plan_order WHERE id=? AND account=?').bind(id,account).first<Order>();
   const before=await mine();if(!before)return null;
   // Once it is paid there is nothing to wait for here. The module would look for the charges of the later years too, and send one again whose renewal he has cancelled meanwhile.
-  const billing=billingOf(env),rows=billing&&before.paid_at===null?await look(billing,id,now):[];
+  // The page that asks still needs ten calls for itself. What doesn't fit the timer does.
+  const billing=billingOf(counting(env,0,40).env);let rows:Awaited<ReturnType<typeof look>>=[];
+  if(billing&&before.paid_at===null)try{rows=await look(billing,id,now);}catch{logged('plan_look_failed');}
   return {order:(await mine())!,state:rows.at(-1)?.state??null};
 }
 
@@ -318,14 +320,14 @@ function counting(env:Env,most:number,cap:number):{env:Env;room:Room}{
   LEFT.set(counted,()=>cap-used);
   return {env:{...env,DB:counted},room:()=>used<most};
 }
-/** So many people's ended cover a run of the timer looks at. */
-const ENDS=6;
 /** Everything that is owed after a change, for one account or for all. Each part may fail alone; the timer comes again. True: there was no room for all of it. */
 export async function settlePlans(env:Env,now:number,account:string|null=null,left:Room=ALWAYS):Promise<boolean>{
   // For one account it is a request, or an event of Stripe's. The cap has room for a full refund with its news and the letter about it, which takes the most calls: 45 where the renewal was cancelled first.
   if(account!==null)env=counting(env,0,45).env;
   const d=db(env);let more=false;
-  const room:Room=()=>{const yes=left();more||=!yes;return yes;},mine=billingOf(env),billing=mine&&(account===null?{...mine,room}:mine),part=async(what:string,run:()=>Promise<unknown>)=>{if(room())try{await run();}catch{logged('plan_'+what+'_failed');}};
+  const room:Room=()=>{const yes=left();more||=!yes;return yes;},mine=billingOf(env),part=async(what:string,run:()=>Promise<unknown>)=>{if(room())try{await run();}catch{logged('plan_'+what+'_failed');}};
+  // The timer is just settling for everybody. What its own refund brings to light is settled by the parts below and by the next run, not once more inside this one.
+  const billing=mine&&(account===null?{...mine,room,happened:(news:News)=>happened(env,news,false)}:mine);
   await part('by_hand',()=>d.prepare(`UPDATE plan_order AS o SET ended_at=?2,ended_why='refund by hand' WHERE ${OF} AND o.paid_at IS NOT NULL AND o.refused IS NULL AND o.ended_at IS NULL AND ${REFUNDED('o')}`).bind(account,now).run());
   await part('days',async()=>{for(let round=1;await giveDays(env,account,now)&&round<100&&room();round++);});
   await part('service_end',()=>endService(env,now,account));
@@ -334,8 +336,7 @@ export async function settlePlans(env:Env,now:number,account:string|null=null,le
   if(account===null)await part('notes',()=>noteStops(env,now,room));
   await part('renewal',()=>renewPlans(env,billing&&{...billing,happened:news=>happened(env,news,false)},account,now,room));
   if(billing){await part('refund',()=>payBack(env,billing,account,now,room));await part('places',()=>freePlaces(env,billing,account,now,room));}
-  // A few people in each run, or with many whose cover has ended the messages below would never have their turn.
-  await part('ends',async()=>{let people=0;more=await noteEnds(env,now,account,()=>left()&&(account!==null||people++<ENDS))||more;});
+  await part('ends',()=>noteEnds(env,now,account,room));
   await part('messages',async()=>{await writeMessages(env,account,now);await tellSeats(env,now);await sendMessages(env,account,now,room);});
   return more;
 }
@@ -434,8 +435,8 @@ const DUE=(m:string,now:number)=>`${m}.told_at IS NULL AND (${m}.tried_at IS NUL
  */
 const OVER=(m:string,now:number,button='1')=>`EXISTS (SELECT 1 FROM plan_order o WHERE o.id=substr(${m}.key,1,36) AND (${m}.key IN (o.id||':receipt',o.id||':renewed',o.id||':notice') AND (${PAST('o',`${m}.key=o.id||':notice'`,now)} OR ${button} AND o.refund_until<'${dayOf(now)}' AND (instr(${m}.words,'${BUTTON.en}') OR instr(${m}.words,'${BUTTON.es}')))
   OR ${m}.key=o.id||':declined:again' AND (o.paid_at IS NOT NULL OR o.ended_at IS NOT NULL OR EXISTS (SELECT 1 FROM billing_item i WHERE i.id=o.id AND i.attempt>1) OR EXISTS (SELECT 1 FROM plan_order p WHERE p.id=o.prior AND p.covers_until<=${now}) OR EXISTS (SELECT 1 FROM plan_order r WHERE r.id=o.first_order AND ${HALTED('r')}))))`;
-/** Database calls of one message, from its words to the note that it was told. */
-const LETTER=8;
+/** Database calls of one message, from its words to the note that it was told: nine for the end of a renewal, by push and email. */
+const LETTER=9;
 /** Push and email, or a text in texting hours for someone who has nothing else. Tried until one way took it (DUE). The page of his plan shows it all the same. */
 // As long as nobody can tell Graham anything his messages wait outside this list, or 25 of them would hold up everybody else's.
 async function sendMessages(env:Env,account:string|null,now:number,room:Room):Promise<void>{
@@ -508,7 +509,8 @@ const further=(from:Place,to:Place):boolean=>to.untold!==from.untold||to.list!==
  * The answer: something was left for lack of room, and wants another run at once. That one leaves out the part that is done, because both together don't fit one run, and the second would never have its turn. If Stripe is silent the look waits for the next hour.
  */
 export async function planTimer(env:Env,now:number,left:Room=ALWAYS,again:Again|null=null):Promise<Again|null>{
-  const billing=billingOf(env);let look=again==='later';
+  // All of the run is counted here, so whatever it calls knows what is left.
+  env=counting(env,0,50).env;const billing=billingOf(env);let look=again==='later';
   try{
     if(billing&&(again===null||again==='now')&&await asksStripe(env,now)){
       const hour=ISO(Math.floor(now/3600000)*3600000),first=(await db(env).prepare("INSERT INTO job_state(key,value,updated_at) VALUES('plans.hour',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at WHERE job_state.value<excluded.value").bind(hour,ISO(now)).run()).meta.changes>0;
