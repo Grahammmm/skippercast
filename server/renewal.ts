@@ -20,7 +20,7 @@ import {coverageOf,dayEnd,dayOf,HALTED,HALTED_BY,lastDayOf,REFUNDED,STATE,TAKEN_
 import {db,hash} from './http.ts';
 import {LINK_TOKEN} from './email-sign-in.ts';
 import {MESSAGES} from './plan-copy.ts';
-import {CURRENCY,dollars,forGraham,inTime,letter,mailOn,message,PLAN_PATH,reword,sendMail,soon,WAITS} from './plans.ts';
+import {CURRENCY,dollars,forGraham,inTime,letter,mailOn,message,PLAN_PATH,reword,sendMail,soon,WAITS,went} from './plans.ts';
 import type {Now,Order,Room} from './plans.ts';
 import {deployment} from './config.ts';
 import {cents,saleTerms} from './sale.ts';
@@ -317,7 +317,8 @@ export const linkOf=async(env:Env,token:string,now:number):Promise<{id:string;ac
 // ---- what a restore must not undo ---------------------------------------------------------
 /** Notes a stop outside the database, once it stands in the database: one that never happened must not come back after a restore. The timer notes what a run left (noteStops). `plan:` and our order id, or `service:` and when cover ends. Nothing else is in it. False: the log didn't take it. */
 export async function noteStop(env:Env,who:string,at:number):Promise<boolean>{
-  try{return plugs.noteStop!==null&&await inTime(plugs.noteStop(env,{who,at}));}catch{return false;}
+  if(plugs.noteStop===null)return false;
+  went(env);try{return await inTime(plugs.noteStop(env,{who,at}));}catch{return false;}
 }
 /** His account has closed, and a renewal ended with it. `closed`: the id under which its records stay. */
 export async function noteClosed(env:Env,closed:string,now:number):Promise<void>{

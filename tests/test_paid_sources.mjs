@@ -51,7 +51,9 @@ test('and they read nothing else', () => {
   assert.deepEqual([...hosts].filter(host => !LINKED.includes(host) && !READS[host]), [], 'an address that is neither a source nor a link');
   assert.deepEqual([...parts].filter(part => !READS[part]), [], 'a part of a feed that is not in the list');
   assert.deepEqual(Object.keys(READS).filter(what => !what.startsWith('https') && !parts.has(what)), [], 'and nothing in the list that nobody reads');
-  assert.deepEqual(readers.sort(), ['server/bar-report-read.ts', 'server/land-alerts.ts', 'server/trip-page.ts', 'server/trip-zones.ts', 'server/trips.ts'], 'who asks for data');
+  // plans.ts asks for no data: it hands the billing module a `fetch` that counts Stripe's calls, and calls it nowhere itself.
+  assert.equal(text('server/plans.ts').split('fetch:(...given:Parameters<typeof fetch>)=>{went(env);return fetch(...given);}').length, 2); assert.equal(text('server/plans.ts').match(/\bfetch\(/g).length, 1);
+  assert.deepEqual(readers.sort(), ['server/bar-report-read.ts', 'server/land-alerts.ts', 'server/plans.ts', 'server/trip-page.ts', 'server/trip-zones.ts', 'server/trips.ts'], 'who asks for data');
   // The forecast is built from NOAA's and ECMWF's own files. The free service that forbids commercial use isn't called.
   for (const name of readdirSync(new URL('src/skippercast/', root), {recursive: true})) if (String(name).endsWith('.py')) assert.doesNotMatch(text('src/skippercast/' + name), /api\.open-meteo\.com/, String(name));
 });

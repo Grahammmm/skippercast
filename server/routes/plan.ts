@@ -11,6 +11,7 @@
 //   POST /plan/seat               "Full for now": an address to write to when a place is free (server/port-news.ts)
 //   POST /api/stripe/webhook      Stripe's calls, checked by their signature
 //   POST /api/plans/end           an admin ends the service, with a date and a reason
+//   POST /api/plans/restored      an admin, after a restore of the database: first the stops noted since, then the reading of Stripe, call after call (docs/operations/runbooks/d1-restore.md)
 // Nothing here believes the browser: plan, price and account come from the setting, the trip's offer and the session.
 import {Hono} from 'hono';
 import type {Context} from 'hono';
@@ -29,7 +30,7 @@ import {signInPath} from '../middleware/context.ts';
 import {rateLimit} from '../middleware/rate-limit.ts';
 import {answered,ownTrip,personAndOffer} from '../offer.ts';
 import {OFFER_COPY} from '../offer-copy.ts';
-import {buy,canBuy,lookAt,mailOn,mine,onSale,planWebhook,refundAll,settlePlans,stopService} from '../plans.ts';
+import {buy,canBuy,lookAt,mailOn,mine,NOTES,onSale,planWebhook,refundAll,restorePlans,settlePlans,stopService} from '../plans.ts';
 import type {Mine} from '../plans.ts';
 import {cancelRenewal,chargeDay,isPaying,isPayingFor,linkOf,mailCancelLink,mayRenew,renewingOf} from '../renewal.ts';
 import {PLAN_COPY,VERSION} from '../plan-copy.ts';
@@ -64,6 +65,18 @@ planPages.post('/api/plans/end',async c=>{
   if((input.last_day===undefined)===(input.at_once===undefined)||input.at_once!==undefined&&input.at_once!==true)return json({error:'send last_day, or at_once with its case'},400);
   const done=await stopService(c.env,{lastDay:input.at_once?null:text(input.last_day)??'',caseName:text(input.case),reason:text(input.reason)??'',by},Date.now());
   return 'error' in done?json(done,400):json({sales:'stopped',last_day:dayOf(done.endsAt-1),ends_at:new Date(done.endsAt).toISOString()});
+});
+planPages.post('/api/plans/restored',async c=>{
+  if(!await adminUser(c))return NOT_FOUND();
+  requireOrigin(c.req.raw,c.var.extraOrigins);
+  const input=await body(c.req.raw,8192),now=Date.now(),to=typeof input.restored_to==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?Z$/.test(input.restored_to)?Date.parse(input.restored_to):NaN;
+  if(!(to<now))return json({error:'send restored_to, a time in the past, in UTC with a Z at its end'},400);
+  // Exactly one of the two steps.
+  if((input.notes===undefined)===(input.read===undefined)||input.read!==undefined&&input.read!==true)return json({error:'send notes, a list that may be empty, or read: true'},400);
+  const notes=(Array.isArray(input.notes)?input.notes:input.read?[]:[null]) as ({who?:unknown;at?:unknown}|null)[];
+  if(notes.length>NOTES||!notes.every(n=>typeof n?.who==='string'&&Number.isSafeInteger(n.at)))return json({error:`notes is a list of at most ${NOTES}, each with who and at`},400);
+  const done=await restorePlans(c.env,{to,notes:notes as {who:string;at:number}[],read:input.read===true},now);
+  return 'error' in done?json(done,409):json(done);
 });
 
 for(const path of ['/plan','/plan/*'])planPages.use(path,rateLimit('PUBLIC_LIMITER','plan'),async(c,next)=>{

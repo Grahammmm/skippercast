@@ -1,0 +1,1 @@
+- After a restore of the database an admin can have the paid plans read back from Stripe, with `POST /api/plans/restored`, over as many calls as it takes. Until that is done nobody is charged and no refund goes out, and the owner hears of a restore that hangs for an hour. The timer of the paid plans also counts its calls to Stripe, email and push. Nothing is on sale.
