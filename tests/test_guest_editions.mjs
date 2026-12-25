@@ -333,6 +333,17 @@ test('the packaged Trip and chart still fit the guest JavaScript budgets',async 
   assert.ok(chart.bytes<=38250,'Chart JavaScript: '+chart.bytes);
 });
 
+// A cut to save bytes can take a helper that only the entry uses. The entry takes its helpers when it runs,
+// so the bundler above finds nothing missing, and the page fails only when a guest sets an alert.
+test('the planner modules still have every helper that the entry takes from them', async () => {
+  const taken=(await printed()).match(/const \[([^\]]+)\] = await planner;/)[1].match(/\{[^}]+\}/g);
+  for(const [i,id] of ['connect','views','day'].entries()){
+    const names=taken[i].match(/\w+/g), module=await load(id);
+    assert.ok(names.length>3,id);
+    assert.deepEqual(names.filter(name=>module[name]===undefined),[],id);
+  }
+});
+
 test('without the guest mark, Save trip and the trip link keep their own sheets and need no share menu', async t => {
   const {panel}=await load('views'), {windowStart}=await load('day');
   t.after(()=>{delete globalThis.location;});
