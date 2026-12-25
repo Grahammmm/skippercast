@@ -100,7 +100,9 @@ export interface Consent {version:string;words:string;language:'en'|'es';/** The
  * `later`: Stripe can't be reached. The order stays, so the next try goes on with it and nothing is charged twice.
  */
 export async function buy(env:Env,origin:string,account:string,plan:Plan,sale:Sale,{version,words,language,renew}:Consent,now:number):Promise<Bought>{
-  const billing=billingOf(env);if(!billing||!SOLD.has(plan.plan))return {state:'not on sale'};
+  const module=billingOf(env);if(!module||!SOLD.has(plan.plan))return {state:'not on sale'};
+  // The module sends every refund that waits, whoever it is for, each time it is called and has room. Not in the request of somebody who is buying: that is the timer's. His own page needs no room.
+  const billing:Billing={...module,room:()=>false};
   const d=db(env),price=cents(plan),day=typeof plan.ends==='string'?plan.ends:null,months=plan.plan==='annual'?plan.ends as number:null,days=typeof plan.ends==='number'&&months===null?plan.ends:null,renews=Number(months!==null&&renew!==null);
   const alive=()=>d.prepare(`SELECT o.* FROM plan_order o WHERE o.account=? AND ${ALIVE('o')} ORDER BY o.created_at DESC LIMIT 1`).bind(account,now-HALF_HOUR/2).first<Order>();
   const same=(o:Order)=>o.plan===plan.plan&&o.price===price&&o.covers_day===day&&o.covers_days===days&&o.covers_months===months&&o.renews===renews&&o.refund_until===sale.refundUntil;
