@@ -21,8 +21,10 @@ import {html, raw, layout, copyFor, longDate} from './render.ts';
 import type {Html, SiteSettings} from './render.ts';
 import {publicPhotos, reportsTable, publicFleetVessel, fleetProfile} from './data.ts';
 import type {FleetProfile, PageDeps, ReportRow} from './data.ts';
-import {advisorPublicOn} from '../gate.ts';
+import {advisorPublicOn, advisorTextingOn} from '../gate.ts';
 import {fleetSettings} from '../../fleet/settings.ts';
+import {launchablePort} from './port.ts';
+import {publicPagesSettings} from '../../pages-settings.ts';
 import {FLEET_SLUG} from '../../fleet/display.ts';
 import type {PageLanguage} from '../../../web/advisor/copy.ts';
 import type {Env} from '../../env.ts';
@@ -44,32 +46,35 @@ const httpsUrl = (value: string | null): string | null => {
 
 /**
  * The page, or null for an unknown slug or a rejected boat. The route's gate passes when
- * either flag is on (CF-33): advisor boats are looked up only while the Text Advisor is on,
+ * either flag is on (CF-33): advisor boats are looked up only while texting is on,
  * registry vessels (and a linked advisor boat's registry section) only while FLEET_ENABLED is.
  */
 export async function boatPage(env: Env, slug: string, language: PageLanguage, settings: SiteSettings, deps: PageDeps = {}): Promise<string | null> {
-  const advisorOn = advisorPublicOn(env), fleetOn = fleetSettings(env).enabled;
+  // `advisor` false (the web chat is private) drops the call to action and the chat island.
+  const boatsOn = advisorTextingOn(env), advisor = advisorPublicOn(env), fleetOn = fleetSettings(env).enabled;
   if (!BOAT_SLUG.test(slug) && !(fleetOn && FLEET_SLUG.test(slug))) return null;
   const db = env.DB!, copy = copyFor(language), now = (deps.clock ?? Date.now)();
-  const boat = advisorOn && BOAT_SLUG.test(slug)
+  const boat = boatsOn && BOAT_SLUG.test(slug)
     ? await db.prepare("SELECT id,slug,name,landing,port,region,instagram,booking_url,phone_public,status,fleet_vessel_id FROM advisor_boats WHERE slug=? AND status IN ('verified','pending')")
       .bind(slug).first<BoatRow>()
     : null;
-  if (!boat) return fleetOn ? registryPage(db, slug, language, settings, now, advisorOn) : null;
+  if (!boat) return fleetOn ? registryPage(db, slug, language, settings, now, boatsOn, advisor) : null;
   const verified = boat.status === 'verified';
   const port = portName(boat.port) ?? boat.port, lang = language === 'es' ? '?lang=es' : '';
+  // With texting beside the private chat the port pages have their own switch (pagesGate): no link to a closed one (AGE-6621).
+  const portsOpen = advisor || (publicPagesSettings(env).enabled && !!boat?.port && launchablePort(boat.port));
   // Hardening (threat model § 9.6): a pending boat's details are self-entered and unreviewed, so its page shows only
   // the name, the port, the badge and the note: no landing, reports, photos, booking link, phone or Instagram until
   // the team verifies it (anyone who texts the number could otherwise host a link under skippercast.com/boats/).
   if (!verified) {
     const body = html`<header class="adv-title">
 <h1>${boat.name}</h1>
-<p class="adv-sub"><a href="/ports/${boat.port}${lang}">${copy.portTitle(port)}</a></p>
+<p class="adv-sub">${portsOpen ? html`<a href="/ports/${boat.port}${lang}">${copy.portTitle(port)}</a>` : port}</p>
 <p><span class="adv-badge adv-badge-pending">${copy.unverified}</span></p>
 <p class="adv-note">${copy.unverifiedNote}</p>
 </header>`;
     return layout({language, kind: 'boat', path: `/boats/${boat.slug}`, title: `${copy.boatTitle(boat.name)} · SkipperCast`, description: copy.boatDescription(boat.name, port),
-      image: null, crumbs: [{name: copy.boats, path: null}, {name: boat.name, path: `/boats/${boat.slug}`}], region: boat.region, noindex: true, body}, settings);
+      image: null, crumbs: [{name: copy.boats, path: null}, {name: boat.name, path: `/boats/${boat.slug}`}], region: boat.region, noindex: true, advisor, body}, settings);
   }
   const today = localDate(now, regionConfig(boat.region)?.timezone ?? PACIFIC);
   const [reports, photos] = await Promise.all([
@@ -82,7 +87,7 @@ export async function boatPage(env: Env, slug: string, language: PageLanguage, s
 
   const body = html`<header class="adv-title">
 <h1>${boat.name}</h1>
-<p class="adv-sub">${boat.landing ? copy.landing(boat.landing, port) : port} · <a href="/ports/${boat.port}${lang}">${copy.portTitle(port)}</a></p>
+<p class="adv-sub">${boat.landing ? copy.landing(boat.landing, port) : port}${portsOpen ? html` · <a href="/ports/${boat.port}${lang}">${copy.portTitle(port)}</a>` : ''}</p>
 <p><span class="adv-badge adv-badge-verified">${copy.verified}</span></p>
 </header>
 <section class="adv-card" aria-labelledby="reports-title">
@@ -107,29 +112,29 @@ ${instagram ? html`<li><a href="https://www.instagram.com/${instagram}/" rel="no
   const registry = vessel ? fleetSections(await fleetProfile(db, vessel, now), language) : null;
   return layout({language, kind: 'boat', path: `/boats/${boat.slug}`, title: `${copy.boatTitle(boat.name)} · SkipperCast`, description: copy.boatDescription(boat.name, port),
     image: photos[0]?.url ?? null, crumbs: [{name: copy.boats, path: null}, {name: boat.name, path: `/boats/${boat.slug}`}], region: boat.region,
-    noindex: false, body: registry ? html`${body}\n${registry}` : body}, settings);
+    noindex: false, advisor, body: registry ? html`${body}\n${registry}` : body}, settings);
 }
 
 // ---- CF-33: the charter fleet registry profile (charter-fleet design § 13) ----------------
 
 /** A registry-only page: a public fleet vessel by slug, else null. noindex until its operator consents. */
-async function registryPage(db: D1Database, slug: string, language: PageLanguage, settings: SiteSettings, now: number, advisorOn: boolean): Promise<string | null> {
+async function registryPage(db: D1Database, slug: string, language: PageLanguage, settings: SiteSettings, now: number, boatsOn: boolean, advisor: boolean): Promise<string | null> {
   const vessel = await publicFleetVessel(db, 'slug', slug);
   if (!vessel) return null;
   const copy = copyFor(language), profile = await fleetProfile(db, vessel, now);
   const port = portName(vessel.port_id), lang = language === 'es' ? '?lang=es' : '';
   // A vessel the team linked to a verified advisor boat has that boat's page as its main page: this one stays out of search.
-  const linked = advisorOn ? await db.prepare("SELECT 1 AS linked FROM advisor_boats WHERE fleet_vessel_id=? AND status='verified' LIMIT 1").bind(vessel.id).first() : null;
+  const linked = boatsOn ? await db.prepare("SELECT 1 AS linked FROM advisor_boats WHERE fleet_vessel_id=? AND status='verified' LIMIT 1").bind(vessel.id).first() : null;
   const where = profile.landing && port ? copy.landing(profile.landing, port) : profile.landing ?? port;
   const body = html`<header class="adv-title">
 <h1>${vessel.name}</h1>
-${where ? html`<p class="adv-sub">${where}${port && advisorOn ? html` · <a href="/ports/${vessel.port_id}${lang}">${copy.portTitle(port)}</a>` : ''}</p>` : ''}
+${where ? html`<p class="adv-sub">${where}${port && advisor ? html` · <a href="/ports/${vessel.port_id}${lang}">${copy.portTitle(port)}</a>` : ''}</p>` : ''}
 </header>
 ${fleetSections(profile, language)}`;
   return layout({language, kind: 'boat', path: `/boats/${vessel.slug}`, title: `${copy.fleetTitle(vessel.name)} · SkipperCast`,
     description: copy.fleetDescription(vessel.name, port ?? vessel.region), image: null,
     crumbs: [{name: copy.boats, path: null}, {name: vessel.name, path: `/boats/${vessel.slug}`}], region: vessel.region,
-    noindex: !profile.consented || Boolean(linked), advisor: advisorOn, body}, settings);
+    noindex: !profile.consented || Boolean(linked), advisor, body}, settings);
 }
 
 const decimal = (n: number): string => String(Math.round(n * 10) / 10);

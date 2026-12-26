@@ -1,0 +1,1 @@
+- The Kayak, Shore and Spear screens on the map name every National Weather Service surf, beach and coastal flood notice for the area first, for the hours it covers. When those alerts could not be checked, the screen says so.

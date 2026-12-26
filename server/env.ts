@@ -14,9 +14,10 @@ export interface Env {
   FEEDS?: R2Bucket;                  // r2_buckets: published feeds and tiles
   PUBLIC_LIMITER?: RateLimit;        // ratelimits: /api/om and /api/telemetry, 60 a minute per IP each
   FEED_LIMITER?: RateLimit;          // ratelimits: /feeds/, 300 a minute per IP
-  // Added to the deploy config only with ENABLE_ANALYTICS / ENABLE_QUEUES=true (scripts/wrangler_config.mjs):
+  // Added to the deploy config only with ENABLE_ANALYTICS / ENABLE_QUEUES / ENABLE_PRIVATE_ADMIN=true (scripts/wrangler_config.mjs):
   ANALYTICS?: AnalyticsEngineDataset; // analytics_engine_datasets: skippercast_events (server/analytics.ts)
   TRIP_QUEUE?: Queue<TripCheckMessage>; // queues.producers: skippercast-trip-checks (server/trip-queue.ts)
+  PRIVATE_ADMIN?: Fetcher;           // services: the owner's private pages, behind the admin check (routes/admin.ts)
   // Added only with ENABLE_ADVISOR=true (docs/plans/text-advisor/01-architecture.md):
   ADVISOR_MEDIA?: R2Bucket;          // r2_buckets: skippercast-advisor-media, private (never served directly)
   ADVISOR_QUEUE?: Queue<AdvisorMessage>; // queues.producers: skippercast-advisor (inbound messages to process)
@@ -30,7 +31,7 @@ export interface Env {
   // Text Advisor vars (repository variables copied by scripts/wrangler_config.mjs);
   // read only through advisorSettings() in server/advisor/settings.ts, which holds the defaults.
   TEXT_ADVISOR_ENABLED?: string;     // "true" turns the advisor on; anything else: every advisor route 404s
-  PUBLIC_PAGES_ENABLED?: string;     // public port and species pages independently of the advisor
+  PUBLIC_PAGES_ENABLED?: string;     // public launch port pages independently of the advisor
   ADVISOR_REPLIES_ENABLED?: string;  // "false" stores and acks inbound but sends nothing and calls no model
   ADVISOR_NUMBER?: string;           // the owned number, E.164 (+1XXXXXXXXXX)
   ADVISOR_CHANNEL?: string;          // outbound adapter: "bluebubbles" (default) or "twilio"
@@ -47,6 +48,7 @@ export interface Env {
   ADVISOR_DAILY_LLM_PER_IP?: string; // web chat model calls a day per client address
   ADVISOR_GLOBAL_DAILY_LLM_WEB?: string; // web chat model calls a day, part of ADVISOR_GLOBAL_DAILY_LLM
   ADVISOR_GLOBAL_DAILY_COLD?: string; // texts a day we start to numbers that never texted us
+  ADVISOR_COLD_INVITES?: string;     // "true": crew and skipper invites may go to numbers that never texted us; off by default
   ADVISOR_PUBLIC_BASE?: string;      // https base for links in replies and Meta-fetchable media
   ADVISOR_REGION_DEFAULT?: string;   // region id for contacts with no home port
   ADVISOR_BETA_REGIONS?: string;     // optional comma-separated pilot region ids
@@ -89,6 +91,7 @@ export interface Env {
   META_PAGE_ID?: string;             // Facebook Page and its Page token (does not expire; serves the Page and the IG account)
   META_PAGE_TOKEN?: string;
   ADVISOR_PHONE_KEY?: string;        // 32-byte master key (base64) for phone hashing and encryption
+  ADVISOR_TEXTING_OPEN?: string;     // "true": texting runs while ADVISOR_WEB_INVITE keeps the web chat private; no effect without the invite; off by default
   ADVISOR_WEB_INVITE?: string;       // fishing friend slice P1: set = private preview, the web chat answers only browsers admitted by this invite code (chat.html#invite=...); unset = open
   CF_ANALYTICS_TOKEN?: string;       // Analytics Engine SQL reads for the admin funnel
   CLOUDFLARE_ACCOUNT_ID?: string;    // TA-W4: the account the Analytics Engine SQL API reads (uploaded with CF_ANALYTICS_TOKEN)

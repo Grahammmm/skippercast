@@ -39,20 +39,24 @@ function fakeCache() {
   globalThis.caches = {default: {async match(k) { return data.get(k.url)?.clone(); }, async put(k, v) { data.set(k.url, v.clone()); }}};
   return data;
 }
+/** How long the edge may keep the page it stored last. The browser never keeps one. */
+const kept = cache => [...cache.values()].at(-1)?.headers.get('cache-control');
 
 test('default-off gate, strict flag parsing and other advisor paths remain dark', async () => {
   const {sql, db} = advisorDatabase();
   try {
     for (const flag of [undefined, '', 'yes', '1', 'tru', 'false']) {
       assert.equal(publicPagesSettings({PUBLIC_PAGES_ENABLED: flag}).enabled, false);
-      for (const path of ['/ports/morro-bay', '/species/lingcod']) {
+      // AGE-3645: the eight species answer pages (/species/lingcod among them) answer while these pages are off; vermilion stays dark.
+      for (const path of ['/ports/morro-bay', '/species/vermilion']) {
         const r = await get(path, {DB: db, PUBLIC_PAGES_ENABLED: flag});
         assert.equal(r.status, 404, `${flag}: ${path}`);
         const payload = await r.json(); assert.equal(payload.error, 'Not found'); assert.equal(typeof payload.request_id, 'string');
       }
     }
-    for (const flag of ['true', 'TRUE ']) for (const path of ['/ports/morro-bay', '/species/lingcod']) {
-      assert.equal((await get(path, {DB: db, PUBLIC_PAGES_ENABLED: flag})).status, 200, path);
+    for (const flag of ['true', 'TRUE ']) {
+      assert.equal((await get('/ports/morro-bay', {DB: db, PUBLIC_PAGES_ENABLED: flag})).status, 200);
+      assert.equal((await get('/species/vermilion', {DB: db, PUBLIC_PAGES_ENABLED: flag})).status, 404);
     }
     assert.equal((await get('/ports/morro-bay', {...advisor, DB: db})).status, 200);
     for (const path of ['/api/advisor/health', '/media/test', '/u', '/text', '/qr/text.svg', '/chat.html']) {
@@ -61,18 +65,20 @@ test('default-off gate, strict flag parsing and other advisor paths remain dark'
   } finally { sql.close(); }
 });
 
-test('advisor-off port and species pages omit advisor affordances; on preserves them', async () => {
+test('advisor-off port pages omit advisor affordances; the advisor keeps its own routes and affordances', async () => {
   const {sql, db} = advisorDatabase();
   try {
-    for (const path of ['/ports/morro-bay', '/species/lingcod']) {
-      const off = await (await get(path, {...pub, DB: db})).text();
-      const on = await (await get(path, {...advisor, DB: db})).text();
+    for (const path of ['/ports/morro-bay', '/species/vermilion']) {
+      const response = await get(path, {...pub, DB: db});
+      assert.equal(response.status, path.startsWith('/ports') ? 200 : 404);
+      const off = await response.text();
+      const on = await (await get(path, {...advisor, ADVISOR_NUMBER: `+1805555${'0123'}`, DB: db})).text();
       for (const s of ['adv-cta', '/qr/text.svg', 'advisor-chat', 'chat.0123abcdef.js']) {
         assert.ok(!off.includes(s), `${path} off: ${s}`);
         assert.ok(on.includes(s), `${path} on: ${s}`);
       }
     }
-    const moved = await get('/species/california-halibut?lang=es', {...pub, DB: db});
+    const moved = await get('/species/california-halibut?lang=es', {...advisor, DB: db});
     assert.equal(moved.status, 301);
     assert.equal(moved.headers.get('location'), '/species/halibut?lang=es');
   } finally { sql.close(); }
@@ -85,7 +91,7 @@ test('search metadata, map and server HTML are localized without stronger claims
   try {
     for (const [id, name, region] of [['morro-bay', 'Morro Bay', 'morro-bay'], ['noyo-harbor', 'Noyo Harbor · Fort Bragg', 'fort-bragg-point-arena']]) {
       for (const lang of ['en', 'es']) {
-        const page = await (await get(`/ports/${id}?lang=${lang}`, {...pub, DB: db})).text();
+        const page = await (await get(`/ports/${id}?lang=${lang}`, {...pub, ...advisor, DB: db})).text();
         const hasWeather = id === 'morro-bay';
         const title = hasWeather ? (lang === 'en' ? `${name} fishing conditions` : `Condiciones de pesca en ${name}`)
           : (lang === 'en' ? `${name} fishing guide` : `Guía de pesca en ${name}`);
@@ -221,7 +227,7 @@ test('conditions present cache; feed failure and expired run are noindex and nev
   try {
     const env = {...pub, DB: db};
     const r = await get('/ports/morro-bay', env), body = await r.text();
-    assert.equal(r.status, 200); assert.equal(r.headers.get('cache-control'), 'public, max-age=300');
+    assert.equal(r.status, 200); assert.deepEqual([r.headers.get('cache-control'), kept(cache)], ['no-cache', 'public, max-age=300']);
     assert.ok(!body.includes('name="robots"')); assert.match(body, /<time datetime="2026-09-28">2026-09-28<\/time>/);
     assert.equal((await get('/ports/morro-bay', env)).headers.get('x-sc-cache'), 'hit');
     cache.clear(); pagesDeps.feeds = async url => /intelligence/.test(url) ? null : daily;
@@ -240,7 +246,7 @@ test('conditions present cache; feed failure and expired run are noindex and nev
 });
 
 test('a fog forecast rules out Go, the boat run and a good-day reminder for that day', async () => {
-  const {db, sql} = advisorDatabase(), env = {...pub, DB: db};
+  const {db, sql} = advisorDatabase(), env = {...pub, ...advisor, DB: db};
   const {planningWeather} = await import('./_port_weather.mjs');
   const cache = fakeCache();
   try {
@@ -295,7 +301,7 @@ test('a fog forecast rules out Go, the boat run and a good-day reminder for that
 });
 
 test('a marine fog advisory overrides clear models and a storm watch excludes the next day', async () => {
-  const {db, sql} = advisorDatabase(), env = {...pub, DB: db};
+  const {db, sql} = advisorDatabase(), env = {...pub, ...advisor, DB: db};
   const {planningWeather} = await import('./_port_weather.mjs');
   const {sources, deps} = planningWeather(now), at = now + 17 * 60000;
   fakeCache();
@@ -324,7 +330,7 @@ test('a marine fog advisory overrides clear models and a storm watch excludes th
 });
 
 test('an expired bulletin without an event end never clears a trip or a reminder', async () => {
-  const {db, sql} = advisorDatabase(), env = {...pub, DB: db};
+  const {db, sql} = advisorDatabase(), env = {...pub, ...advisor, DB: db};
   const {planningWeather} = await import('./_port_weather.mjs');
   const {sources, deps} = planningWeather(now), at = now + 17 * 60000;
   const zone = sources['alerts-PZZ645'], cache = fakeCache();
@@ -372,7 +378,7 @@ test('an expired bulletin without an event end never clears a trip or a reminder
 });
 
 test('a cached Go, watch or station value never survives its source cutoff', async () => {
-  const {db, sql} = advisorDatabase(), env = {...pub, DB: db};
+  const {db, sql} = advisorDatabase(), env = {...pub, ...advisor, DB: db};
   const {planningWeather} = await import('./_port_weather.mjs');
   const hour = 3600000, cache = fakeCache(), read = () => get('/ports/morro-bay', env);
   try {
@@ -392,12 +398,12 @@ test('a cached Go, watch or station value never survives its source cutoff', asy
       pagesDeps.feeds = deps.feeds;
       pagesDeps.clock = () => at - 15000;
       const first = await read(), before = await first.text();
-      assert.equal(first.headers.get('cache-control'), 'public, max-age=15', field);
+      assert.deepEqual([first.headers.get('cache-control'), kept(cache)], ['no-cache', 'public, max-age=15'], field);
       assert.ok(before.includes(`data-until="${at}"`), field);
       pagesDeps.clock = () => at - 3000;
       const hit = await read();
       assert.equal(hit.headers.get('x-sc-cache'), 'hit', field);
-      assert.equal(hit.headers.get('cache-control'), 'public, max-age=3', field);
+      assert.equal(hit.headers.get('cache-control'), 'no-cache', field);
       pagesDeps.clock = () => at + delta;
       const expired = await read(), after = await expired.text();
       assert.equal(expired.headers.get('x-sc-cache'), 'miss', field);
@@ -414,7 +420,7 @@ test('a cached Go, watch or station value never survives its source cutoff', asy
 });
 
 test('a held forecast and its local reminder expire when the oldest primary run drops', async () => {
-  const {db, sql} = advisorDatabase(), env = {...pub, DB: db};
+  const {db, sql} = advisorDatabase(), env = {...pub, ...advisor, DB: db};
   const {planningWeather} = await import('./_port_weather.mjs');
   const hour = 3600000, drop = now + 17 * 60000;
   try {
@@ -447,7 +453,7 @@ test('a held forecast and its local reminder expire when the oldest primary run 
 });
 
 test('station and air labels follow the actual Pacific day and distinguish both fall hours', async () => {
-  const {db, sql} = advisorDatabase(), env = {...pub, DB: db};
+  const {db, sql} = advisorDatabase(), env = {...pub, ...advisor, DB: db};
   const {planningWeather} = await import('./_port_weather.mjs');
   try {
     for (const [when, low, tideLabel, airLabel = tideLabel] of [
@@ -473,16 +479,17 @@ test('station and air labels follow the actual Pacific day and distinguish both 
 });
 
 test('the next low tide changes between forecast hours even on a warm edge', async () => {
-  const {db, sql} = advisorDatabase(), env = {...pub, DB: db};
+  const {db, sql} = advisorDatabase(), env = {...pub, ...advisor, DB: db};
   const {planningWeather} = await import('./_port_weather.mjs');
   const {sources, deps} = planningWeather(now);
   const low = now + 17 * 60000, path = '/ports/morro-bay';
   sources.tides.data.predictions.unshift({time: new Date(low).toISOString(), type: 'L'});
   pagesDeps.feeds = deps.feeds;
-  fakeCache();
+  const cache = fakeCache();
   try {
     pagesDeps.clock = () => low - 15000;
     const before = await get(path, env);
+    assert.equal(kept(cache), 'public, max-age=15');
     assert.equal(before.headers.get('expires'), new Date(low).toUTCString());
     assert.match(await before.text(), /Next low tide<\/dt><dd>12:17 PM/);
     pagesDeps.clock = () => low - 3000;
@@ -497,14 +504,13 @@ test('the next low tide changes between forecast hours even on a warm edge', asy
     const after = await get(path, env);
     assert.match(await after.text(), /Next low tide<\/dt><dd>2:00 PM/);
     assert.equal(after.headers.get('x-sc-cache'), 'hit');
-    assert.equal(before.headers.get('cache-control'), 'public, max-age=15');
-    assert.equal(hit.headers.get('cache-control'), 'public, max-age=3');
-    assert.equal(after.headers.get('cache-control'), 'public, max-age=240');
+    for (const page of [before, hit, atLow, after]) assert.equal(page.headers.get('cache-control'), 'no-cache');
+    assert.equal(kept(cache), 'public, max-age=300');
   } finally { pagesDeps.clock = () => now; pagesDeps.feeds = fresh; delete globalThis.caches; sql.close(); }
 });
 
 test('a calm winter ride can still be too late for a daylight trip', async () => {
-  const {db, sql} = advisorDatabase(), env = {...pub, DB: db};
+  const {db, sql} = advisorDatabase(), env = {...pub, ...advisor, DB: db};
   const {planningWeather} = await import('./_port_weather.mjs');
   const last = Date.parse('2026-12-11T22:00:00Z'); // 2–4 pm PST. The next block crosses sunset.
   const {deps, intel, sources, air} = planningWeather(last - 7200000);
@@ -554,12 +560,12 @@ test('daylight suggestions never carry over past sunset at this harbor', async (
   const {match} = read('../catalog/home-ports.json').ports.find(p => p.id === 'morro-bay');
   const sunset = +getTimes(new Date(now), ...match).sunset;
   pagesDeps.feeds = planningWeather(now).deps.feeds;
-  fakeCache();
+  const cache = fakeCache();
   try {
     pagesDeps.clock = () => sunset - 30000;
     const before = await get('/ports/morro-bay', env);
     assert.match(await before.text(), /Daylight left today/);
-    assert.equal(before.headers.get('cache-control'), 'public, max-age=30');
+    assert.deepEqual([before.headers.get('cache-control'), kept(cache)], ['no-cache', 'public, max-age=30']);
     pagesDeps.clock = () => sunset;
     const after = await get('/ports/morro-bay', env);
     assert.equal(after.headers.get('x-sc-cache'), 'miss');
@@ -568,7 +574,7 @@ test('daylight suggestions never carry over past sunset at this harbor', async (
 });
 
 test('a warm cache cannot keep yesterday’s date or extend a forecast beyond its hour', async () => {
-  const {db, sql} = advisorDatabase(), env = {...pub, DB: db};
+  const {db, sql} = advisorDatabase(), env = {...pub, ...advisor, DB: db};
   const {planningWeather} = await import('./_port_weather.mjs');
   const midnight = Date.parse('2026-09-29T07:00:00Z'); // midnight PDT
   const {deps, intel} = planningWeather(midnight - 12 * 3600000);
@@ -579,12 +585,12 @@ test('a warm cache cannot keep yesterday’s date or extend a forecast beyond it
     for (const path of ['/ports/morro-bay', '/species/lingcod?lang=es']) {
       pagesDeps.clock = () => midnight - 15000;
       const first = await get(path, env);
-      assert.equal(first.headers.get('cache-control'), 'public, max-age=15');
+      assert.deepEqual([first.headers.get('cache-control'), kept(cache)], ['no-cache', 'public, max-age=15']);
       assert.equal((await first.text()).match(/<time datetime="([^"]+)"/)?.[1], '2026-09-28');
       pagesDeps.clock = () => midnight - 3000;
       const second = await get(path, env);
       assert.equal(second.headers.get('x-sc-cache'), 'hit');
-      assert.equal(second.headers.get('cache-control'), 'public, max-age=3');
+      assert.equal(second.headers.get('cache-control'), 'no-cache');
       pagesDeps.clock = () => midnight - 50;
       assert.equal((await get(path, env)).headers.get('cache-control'), 'no-store');
       // A slow cache read can begin yesterday and finish today.
@@ -628,23 +634,23 @@ test('/species and /ports list every page, lead the page trails and stay 404 wit
   const {sql, db} = advisorDatabase();
   try {
     const {SPECIES_PAGE_KEYS} = await import('../server/advisor/pages/species.ts');
-    const ports = read('../catalog/home-ports.json').ports.filter(p => REGIONS[p.region]);
+    const ports = read('../catalog/home-ports.json').ports.filter(p => REGIONS[p.region]?.status === 'active');
     for (const path of ['/species', '/ports']) for (const flag of [undefined, 'false']) assert.equal((await get(path, {DB: db, PUBLIC_PAGES_ENABLED: flag})).status, 404, `${path} ${flag}`);
     for (const [path, listed] of [['/species', SPECIES_PAGE_KEYS.map(k => `/species/${k}`)], ['/ports', ports.map(p => `/ports/${p.id}`)]]) for (const lang of ['', '?lang=es']) {
-      const page = await get(path + lang, {...pub, DB: db}), body = await page.text();
+      const page = await get(path + lang, {...pub, ...advisor, DB: db}), body = await page.text();
       assert.equal(page.status, 200); assert.ok(listed.length);
       for (const link of listed) assert.ok(body.includes(`href="${link}${lang}"`), `${path} ${link}`);
-      assert.ok(body.includes('href="/places"')); assert.doesNotMatch(body, /name="robots"/);
+      assert.ok(!body.includes('href="/places"')); assert.doesNotMatch(body, /name="robots"/);
       assert.ok(body.includes(`rel="canonical" href="https://skippercast.com${path}${lang}"`));
       const solo = await (await get(path + lang, {...advisor, DB: db})).text();
       assert.ok(!solo.includes('href="/places"'), 'no link to the place pages while they answer 404');
     }
     for (const [path, up] of [['/species/lingcod', '/species'], ['/species/in-season', '/species'], ['/ports/morro-bay', '/ports']]) {
-      const body = await (await get(path, {...pub, DB: db})).text(), trail = body.split('class="adv-crumbs"')[1].split('</nav>')[0];
+      const body = await (await get(path, {...pub, ...advisor, DB: db})).text(), trail = body.split('class="adv-crumbs"')[1].split('</nav>')[0];
       assert.ok(trail.includes(`href="${up}"`), path);
       assert.ok(body.includes(`"item":"https://skippercast.com${up}"`), `${path} BreadcrumbList`);
     }
-    const map = await (await get('/sitemap-advisor.xml', {...pub, DB: db})).text();
+    const map = await (await get('/sitemap-advisor.xml', {...pub, ...advisor, DB: db})).text();
     for (const path of ['/species', '/ports']) assert.ok(map.includes(`<loc>https://skippercast.com${path}</loc>`), path);
   } finally { sql.close(); }
 });
@@ -656,7 +662,7 @@ test('fish pages without a guide of their own lead on to others that exist', asy
     const linked = new Map();
     for (const [key, {related: next}] of related) {
       assert.ok(next.length >= 3 && !next.includes(key) && new Set(next).size === next.length, key);
-      const body = await (await get(`/species/${key}`, {...pub, DB: db})).text(), card = body.split('id="related-title"')[1].split('</nav>')[0];
+      const body = await (await get(`/species/${key}`, {...advisor, DB: db})).text(), card = body.split('id="related-title"')[1].split('</nav>')[0];
       for (const k of next) { assert.ok(card.includes(`href="/species/${k}"`), `${key} ${k}`); linked.set(k, (linked.get(k) ?? 0) + 1); }
     }
     for (const thin of ['sheephead', 'whitefish', 'white-seabass', 'yellowtail', 'barracuda', 'dorado']) assert.ok(related.some(([k]) => k === thin), thin);

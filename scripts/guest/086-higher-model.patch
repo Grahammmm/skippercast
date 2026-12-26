@@ -1,0 +1,338 @@
+--- a/conditions.js
++++ b/conditions.js
+@@ -2,5 +2,5 @@
+ // preference lives in this tab only. It is not an assessment of ability.
+ import {html,decimal,mi,inches,icon,row,external,tr,hazard} from './ui.js';
+-import {fresh,shortDay,clock,ashoreNotice} from './day.js';
++import {fresh,shortDay,clock,ashoreNotice,inSentence} from './day.js';
+ import {parkingNote} from './highlights.js';
+ 
+@@ -185,5 +185,8 @@
+   const buoy=pack.buoys?.find(b=>fresh(b.time,now,6) && b.time<=pack.saved && Number.isFinite(b.fahrenheit));
+   const color=point?.colors?.[place.id];
+-  return {
++  // No current wind or gust from one model for an hour: nothing was compared, so it counts as missing data.
++  const second=point?.second,gaps=second?.coast ?? second?.missing;
++  const compared=fresh(second?.windAt,now,18) && Array.isArray(gaps) && !times.some(t=>gaps.includes(t));
++  return {compared,
+     lead:ctx.mode==='Spearfishing' && length===3 && !ctx.offline && state.start>=now?
+       leadIn(point,grid,state.start,now,pack.saved):undefined,
+@@ -194,9 +197,15 @@
+ }
+ 
+-function bulletinNames(warnings){
++function bulletinNames(warnings,label=false){
+   const unexpired=warnings.filter(e=>!e.expired);
+-  return [...new Set((unexpired.length?unexpired:warnings).map(e=>e.name))].map(hazard).join(' · ');
++  const names=[...new Set((unexpired.length?unexpired:warnings).map(e=>e.name))].map(hazard).join(' · ');
++  return label?names:inSentence(names);
+ }
+ 
++// No surf height here: say so, and give the sea height offshore.
++const offshoreSeas=(feet,km=NaN)=>tr('Offshore seas')+(Number.isFinite(km)?tr(' ({0} mi away)',mi(km)):'')+
++  (Number.isFinite(feet)?tr(' up to {0} ft',decimal(feet)):tr(' unavailable'))+'.';
++const surfStatus=(d,place)=>checking(place)?tr('Checking the nearshore wave model…')+' ':!d.grid && tr('Nearshore waves unavailable. ');
++
+ // Preferences for planning. Neither a charter rating nor a dive score
+ // qualifies a boat watch. A missing local wave forecast stays unknown.
+@@ -211,9 +220,9 @@
+     const rough=m && (m.wave>5 || m.swell>5 || m.wind>15 || m.gust>22);
+     const roll=m && (m.wave>3 || m.swell>3 || m.wind>10 || m.gust>15);
+-    const comfortScore=active && !check ? bulletin?1:!m?null:rough?3:roll?6:9 : null;
++    const comfortScore=active && !check ? bulletin?1:!m?null:rough?3:roll?6:state.compared?9:null : null;
+     const title=bulletin?'Check your sailing':comfortScore==null?'Ask the landing':rough?'A rougher ride':roll?'Some roll likely':'Lighter seas';
+     const reason=bulletin?tr(state.warnings[0].expired?'Check for updates on the {0} before leaving.':
+       'Ask your captain about the {0} before traveling.',bulletinNames(state.warnings)):
+-      !m || check?tr('Confirm the sailing and latest conditions with the landing.'):
++      comfortScore==null?tr('Confirm the sailing and latest conditions with the landing.'):
+       tr('Wind up to {0} kt and seas up to {1} ft at {2} — confirm the sailing with your captain.',decimal(m.wind),decimal(m.wave),ctx.place.station);
+     return {comfortScore,title,reason,label:'Ride comfort',detail:comfortScore==null?'Recheck':bulletin?'Marine alert':'Charter',m};
+@@ -229,5 +238,6 @@
+   const waves=waterCost+(dive && surf && feet>=2?2:0);
+   const cost=windCost+waves+rainCost;
+-  const partial=!wet || !surf || !Number.isFinite(wind);
++  const seas=state.rows.filter(r=>valid(r[4])).map(r=>r[4]),offshore=seas.length===length?Math.max(...seas):null;
++  const partial=!wet || !surf || !Number.isFinite(wind) || !data.compared;
+   // Apply the missing-data reduction to the remaining Shore points.
+   // A flat ceiling made still and windy mornings look the same.
+@@ -244,6 +254,6 @@
+   const rainText=!wet?'':!rain?tr(' and no rain forecast'):rain<.1?tr(' and a trace of rain'):tr(' and {0} in of rain',inches(rain));
+   const reason=land?portWarning(state,mode):unread?tr('Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.'):dive && bulletin?tr('Check the {0} and watch the entry with your buddy.',hazard(bulletin)):
+-    windText+rainText+(surf?tr(' with {0} ft waves near {1}.',decimal(feet),data.grid?.name):tr(' — check surf at the entry.'));
+-  return {...data,cost,windCost,rainCost,waves,partial,comfortScore,title,reason,
++    windText+rainText+(surf?tr(' with {0} ft waves near {1}.',decimal(feet),data.grid?.name):tr(' — check surf at the entry.')+' '+offshoreSeas(offshore));
++  return {...data,offshore,cost,windCost,rainCost,waves,partial,comfortScore,title,reason,
+     diveAlert:dive && !check && bulletin,recheck:dive && check,label:dive?'Dive comfort':'Shore comfort',detail:
+     land?'Coastal alert':comfortScore==null?'Recheck':dive && bulletin?'Marine alert':partial?'Limited data':dive?'Surface only':'Nearshore'};
+@@ -280,13 +290,12 @@
+ export function summary({r,place,mode}){
+   const d=r.style,km=r.point?.seaKm?.[place.id];
+-  const status=checking(place)?tr('Checking the nearshore wave model…')+' ':!d.grid && tr('Nearshore waves unavailable. ');
+   return html`<p class="caption">${tr(mode)} · ${d.grid?.name||place.station}</p>
+     ${readings(d)}
+-    <p class="caption">${status}${tr('Offshore seas')}${Number.isFinite(km) && tr(' ({0} mi away)',mi(km))}${Number.isFinite(r.metrics?.wave)?tr(' up to {0} ft',decimal(r.metrics.wave)):tr(' unavailable')}${tr('. Check breaking waves at the entry.')}</p>`;
++    <p class="caption">${surfStatus(d,place)}${offshoreSeas(d.offshore,km).slice(0,-1)}${tr('. Check breaking waves at the entry.')}</p>`;
+ }
+ export function card(ctx){
+   const {r,place,mode,guide,diveLimit}=ctx,d=r.style;
+   const dive=mode==='Spearfishing',ref=guide.access[place.id],{buoy,color,grid}=d;
+-  const warning=r.warnings.length?row('warnings','warning',bulletinNames(r.warnings),!r.checked?'Recheck marine bulletins':ashoreNotice(r.warnings)?'Coast':'Marine waters'):
++  const warning=r.warnings.length?row('warnings','warning',bulletinNames(r.warnings,true),!r.checked?'Recheck marine bulletins':ashoreNotice(r.warnings)?'Coast':'Marine waters'):
+     !r.checked?row('warnings','warning','Check marine bulletins'):'';
+   if(mode==='Charter')return html`<section class="card inset" data-style="Charter">
+@@ -300,5 +309,5 @@
+     ${readings(d)}
+     <p class="caption">${place.station} · ${Number.isFinite(d.km) && tr('wind model {0} mi away · ',mi(d.km))}${grid?
+-      tr('{0} waves up to {1} s',grid.name,decimal(d.period)):tr('Check breaking surf locally')}.</p>
++      tr('{0} waves up to {1} s',grid.name,decimal(d.period))+'.':html`${surfStatus(d,place)}${offshoreSeas(d.offshore,r.point?.seaKm?.[place.id])} ${tr('Check breaking surf locally')}.`}</p>
+     ${dive?html`<dl class="factors">
+       ${stat('Water temperature',buoy?tr('Buoy')+' '+buoy.station+' · '+stampPT(buoy.time):'No recent buoy reading',number(buoy?.fahrenheit,'°F'))}
+--- a/day.js
++++ b/day.js
+@@ -102,4 +102,14 @@
+ }
+ export const bulletinPriority=(a,b)=>Number(!!a.expired)-Number(!!b.expired);
++// Current bulletins first, then the most serious. Same order as the other
++// pages: packages/coast/src/alert-order.ts, from the NWS hazard map.
++const hazards='tsunami warning|tornado|extreme wind|hurricane|typhoon|storm surge|special marine|storm|tsunami|gale|small craft|hazardous seas|'.split('|');
++const seriousness=({name})=>{
++  const text=name.trim().toLowerCase(),at=hazards.findIndex(h=>text.includes(h));
++  return at+(/(warning|tsunami (advisory|watch))$/.test(text)?0:/advisory$/.test(text)?20:/watch$/.test(text)?40:60);
++};
++export const worstFirst=(a,b)=>bulletinPriority(a,b) || seriousness(a)-seriousness(b);
++// Several names, joined by ' · ', inside one English sentence.
++export const inSentence=names=>spanish()?names:names.replace(/ · ([^·]*)$/,' and $1').replaceAll(' · ',', ');
+ 
+ // Flood, surf and wind notices for the beach use NWS land zones. A trip
+@@ -124,5 +134,5 @@
+     }
+   }
+-  return {warnings:warnings.sort(bulletinPriority),checked,landChecked};
++  return {warnings:warnings.sort(worstFirst),checked,landChecked};
+ }
+ 
+@@ -161,13 +171,18 @@
+   const usable = runs.every(t => fresh(t,now,36)) && fresh(matching?.saved,now,36);
+   const metrics = whole && usable ? limits(rows) : null;
++  // The rows hold the higher of the NOAA and ECMWF models. Without a current
++  // reading from both for each hour nothing was compared, so do not call it calm.
++  const second=point?.second;
++  const compared=[second?.windAt,second?.seaAt].every(t=>fresh(t,now,18)) && Array.isArray(second?.missing) &&
++    !rows.some(r=>second.missing.includes(r[0]));
+   const {lowVisibility,rough,swell}=boatLimits(rows);
+   let comfort = null, reason, title;
+   if (warnings.length) {
+     title = verified ? 'Marine alert' : 'Recheck the warning';
+-    const names=[...new Set(warnings.map(w => w.name))].map(hazard).join(' · ');
++    const list=[...new Set(warnings.map(w => w.name))].map(hazard).join(' · '),names=inSentence(list);
+     reason = !verified ? mode==='Boat' && warnings.some(e=>e.expires>now && e.until>now)?
+       tr('{0} on file — treat this as a poor time to head out until you check for updates.',names):
+       tr('Check for updates on the {0} before leaving.',names) :
+-      mode==='Boat' ? tr('The {0} makes this a poor time to head out by boat.',names) :
++      mode==='Boat' ? tr(list!==names?'The {0} make this a poor time to head out by boat.':'The {0} makes this a poor time to head out by boat.',names) :
+       mode==='Charter' ? tr('Ask your captain about the {0} before leaving.',names) : tr(ashoreNotice(warnings)?'Check the {0} before going to the shore.':'Check the {0} for these waters.',names);
+   } else if (mode !== 'Boat') {
+@@ -195,7 +210,7 @@
+   } else {
+     const bumpy = metrics.wind > 7 || metrics.gust > 11 || metrics.wave > 2.5 || metrics.swell > 2.5;
+-    comfort = bumpy ? 5 : 10;
+-    title = bumpy ? 'Bumpy at this point' : 'Calmer at this point';
+-    reason = 'Check warnings, harbor entrance and return route.';
++    comfort = bumpy ? 5 : compared ? 10 : null;
++    title = bumpy ? 'Bumpy at this point' : compared ? 'Calmer at this point' : 'Check before you go';
++    reason = comfort ? 'Check warnings, harbor entrance and return route.' : 'Some hours or readings are missing.';
+   }
+   // Only the original in-limit comfort value can qualify for a watch or
+@@ -204,5 +219,5 @@
+     ? warnings.length ? 1 : recent && metrics && (rough || swell || lowVisibility) ? 2 : comfort
+     : null;
+-  return {start,warnings,checked,landChecked:bulletin.landChecked,metrics,comfort,comfortScore:score,title,reason:tr(reason),recent,point,rows:usable?rows:[],matching};
++  return {start,warnings,checked,landChecked:bulletin.landChecked,metrics,compared,comfort,comfortScore:score,title,reason:tr(reason),recent,point,rows:usable?rows:[],matching};
+ }
+ 
+@@ -252,5 +267,5 @@
+     wind=Math.max(...rows.map(h=>h[1]));
+     sea=Math.max(...rows.map(h=>h[4]));
+-    source=label('NOAA GFS',r.point.windKm)+' · '+label('GFS-Wave',r.point.seaKm);
++    source=label('NOAA GFS',r.point.windKm)+' · '+label('GFS-Wave',r.point.seaKm)+(r.point.second?.windAt || r.point.second?.seaAt?' · ECMWF':'');
+   }else if(backup){
+     wind=backup.wind;sea=backup.seas;
+--- a/itinerary.js
++++ b/itinerary.js
+@@ -1,3 +1,3 @@
+-import {timeline,assess,clock,checkZones,bulletinPriority,nowSec,shortDay,hourLabel,windowLabel,windowStart,dateKey,boatLimits} from './day.js';
++import {timeline,assess,clock,checkZones,bulletinPriority,worstFirst,nowSec,shortDay,hourLabel,windowLabel,windowStart,dateKey,boatLimits} from './day.js';
+ import {daylight} from './outlook.js';
+ import {html,icon,external,fishName,tr,hazard} from './ui.js';
+@@ -108,5 +108,6 @@
+     const begin=t;
+     t+=leg.minutes*60;
+-    let ride=leg.comfort??10,known=true,above=!!leg.over;
++    let ride=leg.comfort??10,known=!leg.alone,above=!!leg.over;
++    if(!known)complete=false;
+     if(run){
+       if(!leg.weather)complete=directions=known=false;
+@@ -246,5 +247,5 @@
+       draft?'Conditions exceed the reference boat’s limits. Compare another day.':'Includes your return.');
+   return {...alerts,start:r.start,checked,draft,reason,returnAt,expired,basis:routeBasis(plan.route),
+-    hazard:alert && hazard(events[0]?.name || extra[0]),approach:approach(place.id),
++    hazard:alert && hazard([...events].sort(worstFirst)[0]?.name || extra[0]),approach:approach(place.id),
+     crossings:crossings(plan.route),
+     tripHours:hourLabel(slot)+'–'+hourLabel(plan.back)};
+--- a/transit.js
++++ b/transit.js
+@@ -16,9 +16,9 @@
+ // Use the returned model coordinates. Never interpolate across a missing
+ // wind or sea hour, substitute another cycle or treat a null as zero.
+-function series(model,points,fields,start,saved,now){
+-  const issue=model.meta.last_run_initialisation_time;
++function series(model,points,fields,start,saved,now,age=18){
++  const {last_run_initialisation_time:issue,data_end_time:end}=model.meta;
+   if(model.error || !Array.isArray(model.data) || model.data.length!==points.length ||
+      !Number.isSafeInteger(issue) || Date.parse(model.meta.cycle_iso)!==issue*1000 ||
+-     issue>saved || !fresh(issue,now,18))throw Error();
++     issue>saved || !fresh(issue,now,age))throw Error();
+   const cells=model.data.map((cell,i)=>{
+     const [id,y,x]=points[i],{longitude:lon,latitude:lat,hourly_units:units,hourly:h}=cell;
+@@ -29,5 +29,5 @@
+     for(const [j,t] of h.time.entries()){
+       if(!Number.isSafeInteger(t) || t%hour || j && h.time[j-1]>=t)throw Error();
+-      if(t<issue || t<start || t>start+12*hour)continue;
++      if(t<issue || t<start || t>start+12*hour || valid(end) && t>end)continue;
+       const values=fields.map(([k,,cap])=>valid(h[k][j]) && h[k][j]>=0 && h[k][j]<=cap?h[k][j]:null);
+       rows.push([t,...values]);
+@@ -38,4 +38,26 @@
+ }
+ 
++// Route legs read the higher of the NOAA and ECMWF models, like the point
++// readings. A missing NOAA hour stays missing. An hour without a usable
++// reading from both is `alone`: it never vouches for a calm leg. An old ECMWF
++// run can still add wind or seas. Return when this one stops vouching.
++function raise(cells,model,fields,points,start,saved,now){
++  const data=model?.data?.length===points.length?model.data:[],until=model?.meta?.last_run_initialisation_time+18*hour;
++  // A gust below its own wind is not a usable reading.
++  const usable=row=>row.every(valid) && !(row[1]<row[0]);
++  for(const [i,{rows}] of cells.entries()){
++    // One field of one cell at a time, under the checks a NOAA run passes. A gap leaves the rest.
++    const read=fields.map(field=>{
++      try{return new Map(series({...model,data:[data[i]]},[points[i]],[field],start,saved,now,Infinity).cells[0].rows);}
++      catch{return new Map();}
++    });
++    for(const row of rows){
++      const first=row.slice(1,fields.length+1),other=read.map(hours=>hours.get(row[0])??null),both=usable(other);
++      row.alone=!(until>now) || !both || !usable(first);
++      for(const [k,value] of other.entries())if(value!==null && first[k]!==null && (!k || both))row[k+1]=Math.max(first[k],value);
++    }
++  }
++  return until>now?until:Infinity;
++}
+ function forecastCells(region,feed,start,now){
+   try{
+@@ -46,5 +68,7 @@
+     const wind=series(feed.models.gfs_global,points,windFields,start,saved,now);
+     const sea=series(feed.models.ncep_gfswave016,points,seaFields,start,saved,now);
+-    const expires=Math.min(saved+6*hour,wind.issue+18*hour,sea.issue+18*hour);
++    const expires=Math.min(saved+6*hour,wind.issue+18*hour,sea.issue+18*hour,
++      raise(wind.cells,feed.models.ecmwf_ifs025,windFields.slice(0,2),points,start,saved,now),
++      raise(sea.cells,feed.models.ecmwf_wam,seaFields.slice(0,1),points,start,saved,now));
+     return expires>now?{region,wind,sea,expires}:null;
+   }catch{return null;}
+@@ -113,5 +137,5 @@
+ export function weatherField(data){
+   if(!data)return null;
+-  const model=source=>source.cells.map(c=>({...c,hours:new Map(c.rows.map(([at,...row])=>[at,row]))}));
++  const model=source=>source.cells.map(c=>({...c,hours:new Map(c.rows.map(row=>[row[0],Object.assign(row.slice(1),{alone:row.alone})]))}));
+   const air=model(data.wind),water=model(data.sea);
+   const frames=new Map(data.flow.rows.map(([at,rows])=>[at,currentFrame(rows)]));
+@@ -128,5 +152,5 @@
+     const limits=boatLimits([[t,wind,gust,windFrom,sea,period,swell,swellPeriod,visibility]]);
+     return {wind,gust,windFrom,sea,period,waveFrom,swell,swellPeriod,swellFrom,
+-      east:knots(2),north:knots(3),over:limits.lowVisibility||limits.rough||limits.swell};
++      east:knots(2),north:knots(3),alone:w.alone || s.alone,over:limits.lowVisibility||limits.rough||limits.swell};
+   };
+ }
+@@ -166,5 +190,5 @@
+   const opposed=.14*wind/10*(against(windFrom)+mixed*swell/4)+.16*chop*against(waveFrom);
+   const penalty=.20*chop+into+across+air+opposed;
+-  return {speed,through,penalty,into,across,air,opposed,comfort:sample.over?2:Math.max(3,10-Math.round(4*penalty))};
++  return {speed,through,penalty,into,across,air,opposed,alone:sample.alone,comfort:sample.over?2:Math.max(3,10-Math.round(4*penalty))};
+ }
+ 
+@@ -218,5 +242,5 @@
+ function evaluate(candidate,start,knots,field){
+   const {path,steps,nm,crossing,traffic}=candidate;
+-  let t=start,cost=0,comfort=10,above=0,slowest=knots,fastest=0;
++  let t=start,cost=0,comfort=10,above=0,alone=false,slowest=knots,fastest=0;
+   const exposure={into:0,across:0,air:0,opposed:0};
+   for(const step of steps){
+@@ -236,4 +260,5 @@
+       cost+=span*(1+state.penalty)/60;
+       if(state.comfort<=2)above+=span;
++      if(state.alone)alone=true;
+       exposure.into+=span*state.into;
+       exposure.across+=span*state.across;
+@@ -245,5 +270,5 @@
+     }
+   }
+-  return {path,nm,cost,comfort,notices:candidate.notices,seconds:t-start,exposure,above,over:above>0,slowest,fastest,crossing,traffic};
++  return {path,nm,cost,comfort,notices:candidate.notices,seconds:t-start,exposure,above,alone,over:above>0,slowest,fastest,crossing,traffic};
+ }
+ 
+--- a/views.js
++++ b/views.js
+@@ -74,4 +74,6 @@
+     <span class="number">${n==null?html`<em>${tr('Unavailable')}</em>`:html`${n}<em>/10</em>`}</span><small>${tr(detail)}</small></button>`;
+ }
++// Both models feed the readings, so the older run dates them.
++const oldestRun=p=>Math.min(p?.windAt,p?.seaAt,...[p?.second?.windAt,p?.second?.seaAt].filter(t=>t>0));
+ function forecastIssue({pack,r,offline}) {
+   if (!pack) return navigator.onLine?'Forecast update failed':'No saved forecast';
+@@ -94,5 +96,5 @@
+     <button data-do="refresh">${icon('refresh',16)} ${tr('Retry')}</button></div>${result}`;
+   const issue = forecastIssue(ctx), held = !!issue;
+-  const oldest=Math.min(r.point?.windAt,r.point?.seaAt);
++  const oldest=oldestRun(r.point);
+   const showIssue = held && !inDecision && !(ctx.view==='port' && issue===r.title);
+   return html`${guideNote(ctx)}<div class="snapshot ${held?'held':''}" data-saved="${String(ctx.regionReady)}">
+@@ -101,5 +103,5 @@
+         ${showIssue && html`<strong>${tr(issue)}</strong>`}
+         ${tr(pack.recovery&&!ctx.offline?'Backup ·':r.forecastGap?'Checked':held?'Saved':'Forecast ·')} ${shortDay(pack.saved)} <time>${clock(pack.saved)} PT</time>
+-        ${!r.backup && oldest>0 && oldest<=ctx.now && html`<br>NOAA GFS · ${tr('oldest run {0}',age(oldest,ctx.now))}`}
++        ${!r.backup && oldest>0 && oldest<=ctx.now && html`<br>NOAA GFS${r.point.second?.windAt && ' + ECMWF'} · ${tr('oldest run {0}',age(oldest,ctx.now))}`}
+         <b class="ready-note">${tr('Trip & map saved offline')}</b></span></span>
+       ${icon('info',16)}
+@@ -277,5 +279,5 @@
+ const age=(at,now)=>now-at<3600?tr('under 1h old'):tr('{0}h old',Math.floor((now-at)/3600));
+ export function forecastClock(r,now){
+-  const oldest=Math.min(r?.point?.windAt,r?.point?.seaAt);
++  const oldest=oldestRun(r?.point);
+   const main=oldest>0?age(oldest,now):'';
+   if(r?.backup)return (r.backupSaved||'')+r.backup.runs.map(run=>run.name+age(run.issued,now)).join();
+@@ -325,5 +327,7 @@
+     ${b.runs.map(run=>html`<p class="caption">${run.name} · ${stamp(run.issued)} · ${age(run.issued,now)}</p>`)}
+     ${r.estimate?estimateNote(r):html`<p>${tr('For reference only. Check current marine bulletins.')}</p>`}
+-    <details><summary>${tr('ECMWF credit and limits')}</summary>
++    ${ecmwfCredit()}</section>`;
++}
++const ecmwfCredit=()=>html`<details><summary>${tr('ECMWF credit and limits')}</summary>
+       <p lang="en">This service is based on data and products of the European Centre for Medium-Range Weather Forecasts (ECMWF).
+       SkipperCast samples forecast points, converts units and shows peak values.
+@@ -332,6 +336,5 @@
+       <p lang="en">ECMWF accepts no liability for errors, omissions, availability or losses from use.
+       ${external('https://apps.ecmwf.int/datasets/licences/general/','Full terms')}</p>
+-    </details></section>`;
+-}
++    </details>`;
+ export function trip(ctx) {
+   const notice=marine(ctx);
+@@ -529,5 +532,9 @@
+   const r = ctx.r, ref=tideReference(ctx);
+   const weather=html`
+-    <h3>${tr('Wind and seas')}</h3><p>${ctx.place.station} ${tr('· NOAA NCEP GFS wind')} ${r.point?.windAt?stamp(r.point.windAt):tr('unavailable')} ${tr('and GFS-Wave')} ${r.point?.seaAt?stamp(r.point.seaAt):tr('unavailable')}${tr('. Trip checks use one model family. SkipperCast forecast tiles.')}</p>
++    <h3>${tr('Wind and seas')}</h3><p>${ctx.place.station} ${tr('· NOAA NCEP GFS wind')} ${r.point?.windAt?stamp(r.point.windAt):tr('unavailable')} ${tr('and GFS-Wave')} ${r.point?.seaAt?stamp(r.point.seaAt):tr('unavailable')}.</p>
++    <p lang="en">ECMWF wind ${r.point?.second?.windAt?stamp(r.point.second.windAt):'unavailable'} and waves ${r.point?.second?.seaAt?stamp(r.point.second.seaAt):'unavailable'}.
++      Wind, gusts and seas show the higher of the NOAA and ECMWF readings each hour. Swell and period are NOAA only.
++      Without a current ECMWF reading we do not call a window calmer.</p>
++    ${ecmwfCredit()}
+     ${external(nws,'National Weather Service')} · ${external('https://open-meteo.com/','Open-Meteo format')}
+     <h3>${tr('Tides and observations')}</h3>

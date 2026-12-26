@@ -1,5 +1,6 @@
-// Original, reviewed vessel art and public trip examples. No activity, passenger
-// lists, catch reports, bookings, owner data, contacts or real-time availability.
+// charterPages builds the public pages: local contacts for each port, no boats.
+// boatPages builds the withheld profiles for tests and private drafts. A profile
+// returns to the public pages only after its owner approves it in writing.
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {html,external,icon} from '../../release/rebuild-a/client/rebuild-a/9ba2424af790d98fda2a/ui.js';
@@ -12,7 +13,7 @@ const area=id=>list+'near-'+id;
 
 const gear='https://morrobaylanding.com/services-sportfishing/';
 
-function page(title,body,assets,image,returnTo,label){
+function page(title,body,assets,image,returnTo,label,about='See the boat, plan the day and check costs with the operator.',guide=false){
   return html`<!doctype html><html lang="en"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
     <meta name="theme-color" content="#f5f7f2"><meta name="robots" content="noindex">
@@ -20,12 +21,12 @@ function page(title,body,assets,image,returnTo,label){
     <title>${title} · SkipperCast</title><link rel="icon" href="/art/mark.svg">
     <meta property="og:title" content="${title} · SkipperCast">
     <meta property="og:image" content="${image}">
-    <meta property="og:description" content="See the boat, plan the day and check costs with the operator.">
+    <meta property="og:description" content="${about}">
     <meta name="twitter:card" content="summary_large_image">
     <link rel="stylesheet" href="${assets.css}"><script type="module" src="${assets.js}"></script>
-    </head><body><header><nav aria-label="Boat guide">
+    </head><body><header><nav aria-label="Charter guide">
       <a href="${returnTo}">${icon('back',20)}<img alt="SkipperCast" width="30" height="30" src="/art/mark.svg">${label}</a>
-      <button id="share" hidden>${icon('link',18)} Share</button></nav></header>
+      <button id="share"${guide && html` aria-describedby="share-note"`} hidden>${icon('link',18)} Share${guide && '\u00a0guide'}</button></nav></header>
     <main>${body}</main><div role="status" id="status"></div></body></html>`;
 }
 
@@ -144,9 +145,35 @@ function profile(b,assets){
     </div></div>`,assets,hero,area(b.port),b.place+' boats');
 }
 
-// Official landing and operator pages for ports without a reviewed boat render.
-// Checked December 17, 2026. No schedule, price or seat is inferred here.
+// Official landing and operator pages. No schedule, price or seat is inferred
+// here. List a business that runs trips or the harbor, never a single boat or a
+// business that shares a withheld boat's name. Checked December 17, 2026, or
+// taken from the landings in regions/CA/fleet.json and harbor links in guide.json.
 const landings={
+  'morro-bay':[
+    ['Morro Bay Landing','Local charter landing','https://morrobaylanding.com/'],
+    ['Virg’s Landing','Local charter landing','https://www.virgslanding.com/'],
+  ],
+  'port-san-luis':[
+    ['Port San Luis Harbor District','Boating at the harbor','https://www.portsanluis.com/2202/Boating-and-Watersports'],
+  ],
+  'marina-del-rey':[
+    ['Marina Del Rey Sportfishing','Local charter landing','https://marinadelreysportfishing.com/'],
+  ],
+  'long-beach':[
+    ['Pierpoint Landing','Long Beach charter landing','https://www.pierpoint.net/'],
+    ['22nd Street Landing','San Pedro charter landing','https://www.22ndstreet.com/'],
+  ],
+  'newport-beach':[
+    ['Newport Landing','Local charter landing','https://www.newportlanding.com/'],
+    ['Davey’s Locker','Local charter landing','https://daveyslocker.com/'],
+  ],
+  'dana-point':[
+    ['Dana Wharf Sportfishing','Local charter landing','https://danawharf.com/'],
+  ],
+  'oceanside':[
+    ['Oceanside Sea Center','Local charter landing','https://www.oceansideseacenter.com/'],
+  ],
   'san-diego':[
     ['Seaforth Sportfishing','Boat options and charter rates','https://www.seaforthlanding.com/'],
     ['Point Loma Sportfishing','Trip schedule','https://www.pointlomasportfishing.com/'],
@@ -168,7 +195,7 @@ const landings={
     ['Bodega Bay Sportfishing','Boat and fishing trips','https://www.bodegacharters.com/'],
   ],
   'pillar-point':[
-    ['Queen of Hearts','Half Moon Bay fishing trips','https://bluefin.fishing/'],
+    ['Half Moon Bay Sportfishing','Local charter landing','https://www.fishingboat.com/'],
   ],
   'santa-cruz':[
     ['Stagnaro Sport Fishing','Private charters and rates','https://stagnaros.com/charters.html'],
@@ -183,23 +210,41 @@ const landings={
     ['Ventura Sportfishing','Schedule and rates','https://venturasportfishing.com/'],
   ],
 };
-function localCharters(p,assets){
+const about='Find local charter contacts for your port, then check dates and costs with the operator.';
+// Share on these pages is anonymous, and says so before anyone taps it.
+const shareNote=html`<p class="small" id="share-note">Share guide sends only this page, never a trip or date.</p>`;
+function localCharters(p,assets,targets){
   const image='/art/coasts/'+p.id+'.webp';
   const heading=p.name+' charters';
   return page(heading,html`<div class="browse local">
     <div class="scene"><img src="${image}" alt="" width="820" height="240"></div>
-    <p class="eyebrow">SkipperCast · Local operators</p>
+    <p class="eyebrow">SkipperCast · Charter guide</p>
     <h1>${heading}</h1>
-    <p>We don’t list individual ${p.name} boats yet. Book through one of these local operators instead.</p>
-    <p>Check the operator’s site for your date. Confirm the check-in time, gear and full fare before you pay.</p>
+    <p>We don’t list individual ${p.name} boats. Start with a local contact below.</p>
+    <p>Check your date with the operator. Confirm the check-in time, gear and full fare before you pay.</p>
+    ${shareNote}
     <div class="grid">${landings[p.id].map(([name,detail,url])=>{
       const u=new URL(url);
       if(u.protocol!=='https:'||u.username||u.password||u.port||u.search||u.hash)throw Error('Check landing page');
       return html`<a class="card" href="${url}" rel="noopener noreferrer" target="_blank"><div>
         <h2>${name}</h2><small>${detail}</small><p>${u.hostname.replace(/^www\./,'')}</p></div>${icon('open',18)}</a>`;
     })}</div>
-    <a class="all" href="/boats/all">See boats in other ports ${icon('arrow',16)}</a>
-  </div>`,assets,image,back(p.id),p.name);
+    <section class="card" id="trip" aria-labelledby="trip-invite" data-port="${p.id}" data-targets="${targets.get(p.id)}" hidden><div>
+      <h2 id="trip-invite">Inviting a friend?</h2>
+      <p><strong>${p.name} · <span id="trip-when"></span></strong></p>
+      <p>This is the departure you have open. To send it, open the trip and choose Share there. Your friend gets the same port, day, time, style and fish.</p>
+      <a class="all" href="/?place=${p.id}">Open trip to share ${icon('arrow',16)}</a></div></section>
+    <a class="all" href="/boats/all">See charters in other ports ${icon('arrow',16)}</a>
+  </div>`,assets,image,back(p.id),p.name,about,true);
+}
+function charterPorts(ports,assets,targets){
+  return page('Charters by port',html`<div class="browse local"><p class="eyebrow">SkipperCast · Charter guide</p>
+    <h1>Charters by port</h1>
+    <p>Choose a port to find local charter contacts. We don’t list individual boats.</p>
+    ${shareNote}
+    <div class="grid">${ports.map(p=>html`<a class="card" data-port="${p.id}"
+      data-targets="${targets.get(p.id)}" href="${area(p.id)}"><div><h2>${p.name}</h2><small>${p.group} Coast</small></div>${icon('next',18)}</a>`)}</div>
+  </div>`,assets,'/art/coasts/'+ports[0].id+'.webp','/?view=places','Choose port',about,true);
 }
 
 function collection(boats,p,assets,targets){
@@ -221,15 +266,30 @@ function collection(boats,p,assets,targets){
       ${icon('next',18)}</a>`)}</div></div>`,assets,list+boats[0].id+'-boat.webp',p?back(p.id):'/?view=places',p?p.name:'Choose port');
 }
 
-export async function boatPages(ports,set,species=[]){
-  const targets=new Map(ports.map(p=>[p.id,species.filter(s=>s.region_groups.includes(p.group)).map(s=>s.id).join(' ')]));
-  const boats=JSON.parse((await read('list.json')).toString());
-  const ids=new Set(),assets={};
-  for(const ext of ['css','js']){
-    const bytes=await read('day.'+ext);
-    assets[ext]=list+'day-'+digest(bytes).slice(0,16)+'.'+ext;
+const targetsFor=(ports,species)=>new Map(ports.map(p=>[p.id,species.filter(s=>s.region_groups.includes(p.group)).map(s=>s.id).join(' ')]));
+async function addAssets(set,script){
+  const assets={};
+  for(const [id,ext] of [['day','css'],[script,'js']]){
+    const bytes=await read(id+'.'+ext);
+    assets[ext]=list+id+'-'+digest(bytes).slice(0,16)+'.'+ext;
     set(assets[ext],'.'+ext,bytes);
   }
+  return assets;
+}
+
+export async function charterPages(ports,set,species=[]){
+  const assets=await addAssets(set,'charters'),targets=targetsFor(ports,species);
+  for(const p of ports){
+    if(!landings[p.id]?.length)throw Error('Add a local contact for '+p.id);
+    set(area(p.id),'.html',String(localCharters(p,assets,targets)));
+  }
+  set(list+'all','.html',String(charterPorts(ports,assets,targets)));
+}
+
+export async function boatPages(ports,set,species=[]){
+  const targets=targetsFor(ports,species);
+  const boats=JSON.parse((await read('list.json')).toString());
+  const ids=new Set(),assets=await addAssets(set,'day');
   for(const b of boats){
     if(!/^[a-z][a-z0-9-]{1,47}$/.test(b.id)||ids.has(b.id)||!ports.some(p=>p.id===b.port))throw Error('Check vessel ID');
     ids.add(b.id);
@@ -246,9 +306,7 @@ export async function boatPages(ports,set,species=[]){
   }
   for(const p of ports){
     const nearby=boats.filter(b=>b.port===p.id);
-    if(!nearby.length && !landings[p.id]?.length)throw Error('Add a local operator for '+p.id);
-    const guide=nearby.length?collection(nearby,p,assets,targets):localCharters(p,assets);
-    set(area(p.id),'.html',String(guide));
+    if(nearby.length)set(area(p.id),'.html',String(collection(nearby,p,assets,targets)));
   }
   set(list+'all','.html',String(collection(boats,null,assets,targets)));
 }

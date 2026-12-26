@@ -1,0 +1,78 @@
+--- a/dive.js
++++ b/dive.js
+@@ -220,7 +220,8 @@
+   }
+   if(!active)return;
+   const p=active,s=p.sample;
+-  return {title:p.letter+' · '+p.name,content:html`${top}
++  // The picture of this spot repeats its restriction, so the two go together.
++  return {title:p.letter+' · '+p.name,restriction:p.restriction,content:html`${top}
+     ${s && html`<p>${tr(s.match?'A survey shows matching bottom at this contour point.':ctx.habitat?.missing?'Bottom survey didn’t load.':'No verified bottom match at this depth point.')} ${tr(p.reading?'The pin marks the chart reading, measured from a historical shoreline. This coast may be inaccessible. Keep clear of channels, piers and boats.':'The pin marks the beach reference.')}</p>
+       <p>${s.exposure && s.source} ${tr('Land in the wave direction is only a clue. Waves can bend around it.')}</p>`}
+     ${visibility(d)}${!p.reading && html`<p>${p.parking} ${external(p.url,'Access reference')}</p>`}
+@@ -300,8 +301,8 @@
+       const {yards,max}=limits;
+       const items=list.map(p=>{
+         const sample='reading' in p?p.reading:approach({frame,point:p,max,yards,key,water,blocked,habitat:selection.habitat,lines:data?.lines||[]});
+-        const reason=!mask?'Restrictions layer missing':blocked(p.x,p.y)?'Mapped restriction · check limits':
+-          !max?'Set your max depth':!data?'No chart depths loaded':tr('No contour within {0} yd at {1} ft or shallower',yards,max);
++        const restriction=!mask?'Restrictions layer missing':blocked(p.x,p.y)?'Mapped restriction · check limits':'';
++        const reason=restriction || (!max?'Set your max depth':!data?'No chart depths loaded':tr('No contour within {0} yd at {1} ft or shallower',yards,max));
+         // Avoid a first choice for an entry far from the wave reference.
+         const loc=selection.place.id==='morro-bay'?[-120.87659,35.36503]:[-120.74368,35.16219];
+         const [a,b]=project(loc,frame);
+@@ -310,7 +311,7 @@
+         const source=near?tr('Wave direction at {0}.',grid.name):tr('Wave direction from the port model, {0} mi from port.',mi(modelKm));
+         const side=sample && exposure(sample,frame,near?local:bearings,water);
+         const order=near && sample?.match && side==='land'?2:near && sample?.match && side==='mixed'?1:0;
+-        return {...p,reason,order,sample:sample && {...sample,exposure:side,source}};
++        return {...p,restriction,reason,order,sample:sample && {...sample,exposure:side,source}};
+       });
+       const card=cards(selection,items,letter);
+       // Drop an edit that a later one replaced. Otherwise move the pins and
+--- a/share-image.js
++++ b/share-image.js
+@@ -30,6 +30,7 @@
+   const time=draft?tr('Comparison only'):plan?tr('Leave {0} · Back by {1} PT',clock(r.start),hourLabel(plan.back)):windowLabel(ctx.slot)+' PT';
+   const when=format(r.start,{weekday:'short',month:'short',day:'numeric',year:'numeric'});
+   const date=when+'   ·   '+time;
++  const restriction=point && ctx.spot.restriction;
+   const label=point?ctx.spot.title:plan?tr('Boat day'):annual?tr('Port highlights'):map?tr('Coast map'):tr('{0} trip',tr(mode));
+   const detail=annual?tr('{0} area · CDFW {1}',tr(annual.group),annual.year):
+     plan?plan.ramp.name+'   ·   '+plan.speed+' kt':tr(mode)+'   /   '+fish+(local?'   ·   '+tr('{0} forecast',local.station):'')+
+@@ -59,6 +60,9 @@
+     ...(notice?.crossings || []).map(line=>line+'.'),plan && tr('No harbor route. Check traffic and current rules.')].filter(Boolean).join(' ');
+   return {port:nice(place),date,label,detail,fish,estimate,visits,flags:flags.join(' · '),message:guidance,map,
+     guide:!annual && ctx.target==='dungeness' && (!map || ctx.heat) && tr('The dated guide lists a health closure. Check CDFW notices.'),
++    // Only the open card of a dive spot brings a restriction, so another spot or the whole day has none.
++    // A notice for these hours leads it, as on that card.
++    restricted:restriction?[r.warnings.length>0 && tr('{0} · no dive recommendation.',hazard(r.warnings[0].name)),tr(restriction)].filter(Boolean):[],
+     unfit:!annual && (!map || ctx.heat) && tr(diveTarget(ctx.target,mode)),
+     draft,alert:alerts||tr(notice?.draft),approach:notice?.approach,crossings:notice?.crossings,
+     condition:tr(alerts?(checked && route.complete?'Marine alert':'Recheck the warning'):
+@@ -297,13 +301,13 @@
+     label(tr('Planning estimate · Not for navigation'),36,top+artHeight+104,27,paper,780,555);
+     label(tr('No harbor route · Start offshore'),1044,top+artHeight+104,25,gold,670,428,true);
+   }
+-  // The target check takes the foot of the picture. Its pins move up, clear of it.
+-  const unfit=d.unfit?wrap(d.unfit,'740 36'):[],strip=unfit.length && unfit.length*46+22;
++  // A dive spot's restriction and the target check take the foot of the picture. Its pins move up, clear of them.
++  const checks=[...d.restricted,d.unfit].filter(Boolean),lines=checks.flatMap(text=>wrap(text,'740 36')),strip=lines.length && lines.length*46+22;
+   const marks=point?drawCourse(g,ctx.mapData,null,122+top,artHeight-strip,null,point):
+     !route && drawMedia(g,source,122+top,artHeight-strip,!!chart,ctx.closeUp?.letter,terrain);
+   if(!source)label(d.fish,60,top+335,74,mint,700);
+   if(strip)band(0,122+top+artHeight-strip,width,strip,gold);
+-  unfit.forEach((line,i)=>label(line,64,122+top+artHeight-strip+45+i*46,36,ink,740,946));
++  lines.forEach((line,i)=>label(line,64,122+top+artHeight-strip+45+i*46,36,ink,740,946));
+   const base=122+top+artHeight+(story && !terrain?54:0);
+   label(d.port,60,base+panel.port,panel.titleSize,ink,825);
+   label(d.date,63,base+panel.date,panel.dateSize,teal,680);
+@@ -374,7 +378,7 @@
+     tr('Fishing')+' '+(d.fishing??tr('unknown'))+', '+d.comfortLabel+' '+(d.comfort??tr('unknown'));
+   const subject=terrain && reef.getAttribute('aria-label') || d.label;
+   const example=terrain && reef.hasAttribute('data-drift') && tr('15 MIN DRIFT EXAMPLE');
+-  canvas.setAttribute('aria-label',[d.port,d.date,subject,example,d.draft,d.guide && d.guide.replace(/\.$/,''),d.unfit && d.unfit.replace(/\.$/,''),d.detail,marks,facts,
++  canvas.setAttribute('aria-label',[d.port,d.date,subject,example,d.draft,d.guide && d.guide.replace(/\.$/,''),...checks.map(text=>text.replace(/\.$/,'')),d.detail,marks,facts,
+     d.condition?.replace(/\.$/,''),d.flags,d.message.replace(/\.$/,''),route && tr('Planning estimate · Not for navigation'),
+     d.approach && d.approach+' · '+tr('not assessed'),caution].filter(Boolean).join('. '));
+   return canvas;

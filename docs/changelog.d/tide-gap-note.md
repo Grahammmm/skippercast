@@ -1,0 +1,1 @@
+- The guest app and the port pages say when tide times may be missing, and link the station. Half a tide list showed with no note.

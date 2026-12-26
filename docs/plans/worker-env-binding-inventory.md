@@ -4,7 +4,7 @@
 | --- | --- |
 | Worker `Env` inventory | 68 optional names: 9 bindings, 34 vars and 25 secrets (counting `EXTRA_ORIGINS` as a deployed secret). 66 are read in Worker code; none of the reads found lacks an `Env` declaration. |
 | Checked-in Wrangler config | 5 bindings (including `ASSETS`) and 4 vars. Cron is a trigger, not an `Env` name. |
-| Deploy adds more | 4 conditional bindings, 27 more vars and 24 conditional secret uploads. Three names read by the Worker have no checked-in deploy input: `BOAT_AI_MODEL`, `PUBLIC_PAGES_ENABLED`, `FLEET_PUBLIC_HEAT_ENABLED`. |
+| Deploy adds more | 4 conditional bindings, 28 more vars (including the later `PUBLIC_PAGES_ENABLED` wiring) and 24 conditional secret uploads. Two names read by the Worker have no checked-in deploy input: `BOAT_AI_MODEL`, `FLEET_PUBLIC_HEAT_ENABLED`. |
 | Declared but not read | `META_APP_ID` (uploaded when set) and `META_IG_TOKEN` (not uploaded). |
 | Most concrete discrepancy | The fleet public-heat runbook says the workflow passes its flag, but only the config generator accepts it; the checked-in workflow does not pass it. The route defaults off. See R2. |
 
@@ -47,7 +47,7 @@ Replace `NAME` with a table key. The first command gives 451 matches over 64 nam
 | `COST_CEILING_R2_READS_PER_DAY` | var | 28 | `wrangler.jsonc:41` | — | `docs/operations/cost-ceiling.md:50` | 1: `server/cost-ceiling.ts:45` (1) |
 | `EXTRA_ORIGINS` | secret | 29 | — | `W:354` → `S:164` | `docs/cloudflare.md:26`; `docs/operations/runbooks/secrets-rotation.md:16` | 1: `server/middleware/context.ts:28` (1) |
 | `TEXT_ADVISOR_ENABLED` | var | 32 | — | `W:362` → `G:189` | `docs/plans/text-advisor/01-architecture.md:43` | 1: `server/advisor/settings.ts:63` (1) |
-| `PUBLIC_PAGES_ENABLED` | var | 33 | — | — | `docs/plans/text-advisor/08-website.md:233`; `docs/engineering/subsystem-retirement.md:79` | 1: `server/pages-settings.ts:3` (1) |
+| `PUBLIC_PAGES_ENABLED` | var | 34 | — | `W:407` → `G:197–198` (nonblank only; independent of `ENABLE_ADVISOR`) | `docs/plans/text-advisor/08-website.md:233`; `docs/engineering/subsystem-retirement.md:79` | 1: `server/pages-settings.ts:3` (1) |
 | `ADVISOR_REPLIES_ENABLED` | var | 34 | — | `W:364` → `G:189` | `docs/operations/runbooks/secrets-rotation.md:34`; `docs/plans/text-advisor/01-architecture.md:185` | 1: `server/advisor/settings.ts:64` (1) |
 | `ADVISOR_NUMBER` | var | 35 | — | `W:367` → `G:189` | `docs/plans/text-advisor/01-architecture.md:186` | 1: `server/advisor/settings.ts:65` (1) |
 | `ADVISOR_CHANNEL` | var | 36 | — | `W:363` → `G:189` | `docs/plans/text-advisor/01-architecture.md:187` | 1: `server/advisor/settings.ts:61` (1) |
@@ -103,7 +103,8 @@ Replace `NAME` with a table key. The first command gives 451 matches over 64 nam
 ## R2. Missing, unused and unsafe-if-missing reads
 
 - **Read but absent from `Env`: none found.** The R1 scans and keyed/alias checks account for every name read. The two unused declarations are `META_APP_ID` (`server/env.ts:82`; the local token helper reads it at `scripts/advisor/meta-token.mjs:159`, but that is not the Worker) and `META_IG_TOKEN` (`server/env.ts:86`; `server/advisor/social/meta.ts:19,65,69` explains and shows the Page-token path).
-- **Read but not supplied by the checked-in deployment:** `BOAT_AI_MODEL` falls back to the built-in model (`server/boat-lookup.ts:25`); `PUBLIC_PAGES_ENABLED` defaults off, so port/species pages cannot be independently enabled through the workflow shown in R1 (`server/pages-settings.ts:3`, `server/advisor/gate.ts:39–41`). `FLEET_PUBLIC_HEAT_ENABLED` defaults off and the public heat route returns 404 without both fleet flags (`server/fleet/settings.ts:16–28`, `server/fleet/public-heat.ts:102–106`); compare `W:388–389` with `docs/operations/runbooks/fleet-public-heat.md:16,21`. The two beta lists, by contrast, are wired (`W:370–371`); only absent, blank or entirely invalid lists leave their scope unrestricted (`server/advisor/settings.ts:98–106`, `server/advisor/gate.ts:24–25`). No live switch state is inferred.
+- **Read but not supplied by the checked-in deployment:** `BOAT_AI_MODEL` falls back to the built-in model (`server/boat-lookup.ts:25`). `FLEET_PUBLIC_HEAT_ENABLED` defaults off and the public heat route returns 404 without both fleet flags (`server/fleet/settings.ts:16–28`, `server/fleet/public-heat.ts:102–106`); compare `W:388–389` with `docs/operations/runbooks/fleet-public-heat.md:16,21`. The two beta lists, by contrast, are wired (`W:370–371`); only absent, blank or entirely invalid lists leave their scope unrestricted (`server/advisor/settings.ts:98–106`, `server/advisor/gate.ts:24–25`). No live switch state is inferred.
+- **Public pages:** The deploy passes the `PUBLIC_PAGES_ENABLED` repository variable; the config generator omits it if unset or blank. The switch defaults off (`server/pages-settings.ts:3`).
 
 | Dependency | What fails or changes when absent, and where |
 | --- | --- |

@@ -10,6 +10,7 @@
 // common questions (questions.ts), which carry their own source and review date
 // and state a daily limit only while the rules card shows the same one.
 import speciesPages from '../../../catalog/advisor/species-pages.json' with {type: 'json'};
+import eatingAdvice from '../../../catalog/advisor/species-eating-advice.json' with {type: 'json'};
 import speciesGuides from '../../../catalog/advisor/species-guides.json' with {type: 'json'};
 import lookalikes from '../../../catalog/advisor/lookalikes.json' with {type: 'json'};
 import coasts from '../../../catalog/coasts.json' with {type: 'json'};
@@ -28,6 +29,7 @@ import {ruleReviewDate, type PageDeps} from './data.ts';
 import {agreesWithRules, questionsBlock, questionsFor} from './questions.ts';
 import {fishingSeason, MONTH_REVIEWED, MONTH_SOURCE} from './fishing-season.ts';
 import {seasonStatus} from './season-status.ts';
+import {watchedChanges} from '../admin/rules.ts';
 import {FISHING_COPY} from '../../../web/advisor/fishing-copy.ts';
 import type {PageCopy, PageLanguage} from '../../../web/advisor/copy.ts';
 import type {Env} from '../../env.ts';
@@ -110,11 +112,13 @@ const guideSources = (guide: SpeciesGuide, copy: PageCopy, language: PageLanguag
   return html`${copy.source}: ${links} · ${copy.checkedOn(longDate(guide.checked, language))}`;
 };
 
+/** Mid-sentence in English, only a place name keeps its capital: "striped bass", "Pismo clam", "China rockfish". */
+const spokenName = (name: string, language: PageLanguage): string => language === 'en' && !/^(?:California|China|Chinook|Pacific|Pismo)\b/.test(name) ? name.charAt(0).toLowerCase() + name.slice(1) : name;
+
 /** Key facts, one question per heading and the pages to read next. The guide's own text is English on both pages. */
 function guideCards(guide: SpeciesGuide, name: string, copy: PageCopy, language: PageLanguage): Html {
   const facts = (['scientific', 'size', 'range', 'depth'] as const).filter(f => guide.facts[f]);
-  // Mid-sentence in English, only a place name keeps its capital: "striped bass", "Pismo clam", "China rockfish".
-  const spoken = language === 'en' && !/^(?:California|China|Pacific|Pismo)\b/.test(name) ? name.charAt(0).toLowerCase() + name.slice(1) : name;
+  const spoken = spokenName(name, language);
   const answers = (['where', 'when', 'how', 'bait', 'apart', 'eat'] as const).filter(q => guide.guide[q]);
   return html`<section class="adv-card" aria-labelledby="facts-title">
 <h2 id="facts-title">${copy.factsHeading}</h2>
@@ -126,6 +130,14 @@ ${answers.map(q => html`<section class="adv-card" aria-labelledby="${q}-title">
 </section>`)}
 ${relatedCard(guide.related, copy, language)}`;
 }
+
+/** The state's eating advice for a fish without a guide. Its text is English on both pages, as in the guides. */
+const EATING = eatingAdvice.species as Record<string, {en: string; posters: string[]}>, POSTERS = eatingAdvice.posters as Record<string, {name: string; url: string}>;
+const eatCard = (eat: {en: string; posters: string[]}, name: string, copy: PageCopy, language: PageLanguage): Html => html`<section class="adv-card" aria-labelledby="eat-title">
+<h2 id="eat-title">${copy.guideQuestions.eat(spokenName(name, language))}</h2>
+<p lang="en">${eat.en}</p>
+<p class="adv-note">${copy.source}: ${eat.posters.map((id, i) => html`${i ? ' · ' : ''}<a href="${POSTERS[id]!.url}" rel="noopener">OEHHA, ${POSTERS[id]!.name}</a>`)} · ${copy.checkedOn(longDate(eatingAdvice.checked, language))}</p>
+</section>`;
 
 const relatedCard = (related: readonly string[], copy: PageCopy, language: PageLanguage): Html => html`<nav class="adv-card" aria-labelledby="related-title">
 <h2 id="related-title">${copy.relatedHeading}</h2>
@@ -258,7 +270,7 @@ export async function speciesPage(env: Env, key: string, language: PageLanguage,
   const applicable = release ? rules.filter(r => !r.group && r.row.bag_limit === 0) : rules;
   const card = rulesCard(applicable, copy, language, today, now, reminder);
   // The survey behind the monthly score has no boat catches of the guide fish. A mixed-fish score would contradict their months.
-  const open = seasonStatus(key, today, language);
+  const open = seasonStatus(key, today, language, await watchedChanges(db));
   const season = release || guide ? null : fishingSeason(today, key), rating = FISHING_COPY[language];
   const strategy = release ? null : strategyFor(key, settings.regionDefault);
   const how = (strategy?.how ?? []).map(pageSafe).filter((s): s is string => Boolean(s)).slice(0, 3);
@@ -313,6 +325,7 @@ ${shown.length ? html`<dl class="adv-facts">${shown.map(([k, v]) => html`<div><d
 </div>
 <p class="adv-note">${copy.methodReviews(longDate(primaryStrategies.reviewed_at, language), longDate(searchMethods.reviewed_at, language))}</p>` : html`<p>${copy.strategyNone}</p>`}
 </section>`}`}
+${!guide && Object.hasOwn(EATING, key) ? eatCard(EATING[key]!, name, copy, language) : ''}
 ${!guide && page.related ? relatedCard(page.related, copy, language) : ''}
 ${faq.card}
 ${sources.length ? html`<section class="adv-card" aria-labelledby="sources-title">

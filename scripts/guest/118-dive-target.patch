@@ -1,0 +1,257 @@
+--- a/source-links.js
++++ b/source-links.js
+@@ -12,6 +12,13 @@
+     ['reef-fish','rockfish','lingcod','cabezon','kelp-greenling'].includes(target);
+ }
+
++// What the dive map says of a target it does not compare. The one list for the
++// species picker, Trip, the map, the shared picture and every link.
++export function diveTarget(target,mode='Spearfishing') {
++  return mode!=='Spearfishing'?'':target==='lobster'?'Divers may take spiny lobster by hand only. Choose a finfish for spearfishing.':
++    ['dungeness','salmon'].includes(target)?'Choose another target for spearfishing.':'';
++}
++
+ export function ruleText(rules,translate=text=>text) {
+   if(!rules.length)return translate('Saved notices are limited. Verify openings and protected areas with CDFW.');
+   const notes=rules.map(r=>r.expired?'An older notice may have expired.':
+--- a/highlights.js
++++ b/highlights.js
+@@ -71,12 +71,13 @@
+   </section>`;
+ }
+
+-export function spotlight(ctx,id) {
++export function spotlight(ctx,id,notice) {
+   const card=leaders(ctx).find(c=>c.id===id);
+   if (!card) return null;
+   const r=outlook({...ctx,target:id}), months=peakMonths(ctx.place,id);
+   return html`<div class="species-hero">${fishArt(card.id,true)}</div><p class="caption">${nice(ctx.place)} · ${tr(ctx.mode)} · ${shortDay(r.start)} · ${windowLabel(r.slot)} PT</p>
+     <div class="outlook-top"><h3>${tr('Fishing outlook')}</h3><b>${r.fishing.score}/10</b></div>
++    ${notice}
+     ${ctx.why && html`<p data-why>${ctx.why.fishingWhy(r,ctx)}</p>`}
+     <p>${tr(r.fishing.source)} ${tr('· guide only')}</p>
+     ${r.comfort===null && html`<p class="score-cap">${ctx.why?.tripLine(r,ctx) ?? r.reason}</p>`}
+--- a/views.js
++++ b/views.js
+@@ -2,7 +2,7 @@
+ import {modes,reef,targetOptions,languageSwitch} from './places.js';
+ import { shift, dateKey, shortDay, windowLabel, weekday, hourLabel, dayStamp, fresh, slots,
+   nowSec, clock, format, outlook, timeline, mapChoices, ashore, ashoreNotice } from './day.js';
+-import {ruleText,ruleURL,tideReference,winterClosure} from './source-links.js';
++import {ruleText,ruleURL,tideReference,winterClosure,diveTarget} from './source-links.js';
+ import {highlights,spotlight,parkingNote} from './highlights.js';
+
+ const nws = 'https://www.weather.gov/marine/';
+@@ -133,6 +133,10 @@
+   return mode==='Boat' && m && m.gust>=m.wind && (rough || r.comfort)?tr('Seas peak at {0} ft and gusts at {1} kt.',decimal(m.wave),decimal(m.gust))+' '+
+     (rough?tr('Expect it to feel {0}.',tr('rough')):r.reason):r.reason;
+ }
++function unfit({target,mode},style='score-cap') {
++  const text=diveTarget(target,mode);
++  return text && html`<p class="${style}">${tr(text)}</p>`;
++}
+ function decision(ctx,notice) {
+   const {r}=ctx, hours=notice.tripHours;
+   const phase=windowPhase(notice,ctx.now);
+@@ -151,6 +155,7 @@
+       ${(r.title==='Low visibility' || r.title==='Above comfort limits' || r.warnings.some(e=>e.from>notice.returnAt)) &&
+         html`<div class="data-warning">${readings(r,ctx.mode)}</div>`}`}
+     ${ctx.mode==='Shore' && ctx.target==='bluefin' && html`<div class="data-warning">${tr('Bluefin tuna live offshore and are not a usual catch from shore. Choose another fish or a boat trip.')}</div>`}
++    ${unfit(ctx,'data-warning')}
+     <div class="scores">
+       ${score('scores','Fishing outlook',fish,scoreBasis(ctx,r,fish<4?'Poor':fish<7?'Fair':'Promising'))}
+       ${score('comfort',r.style?.label||'Comfort',comfort,r.style?r.style.detail:r.estimate?r.warnings.length?'Estimated · Alert on file':'Estimated':comfort===1?'Marine alert':comfort===2?'Poor':comfort===5?'Bumpy':comfort===10?'Calmer':ctx.mode!=='Boat'?'Boat only':'Check conditions')}
+@@ -391,7 +396,7 @@
+   // score and headline look like the local or passenger forecast.
+   if(guestOnly && ctx.mode!=='Boat' && !ctx.r.style)
+     return html`<p class="caption">${tr(ctx.mode)} · ${tr('Check local conditions')}</p>`;
+-  return html`<button class="link outlook-link" data-do="scores">${tr('Fishing outlook')} ${ctx.r.fishing.score}/10 · ${!ctx.pack && tr('No forecast · season guide')+' · '}${fishName(ctx.r.card)} ${icon('info',16)}</button>
++  return html`${unfit(ctx)}<button class="link outlook-link" data-do="scores">${tr('Fishing outlook')} ${ctx.r.fishing.score}/10 · ${!ctx.pack && tr('No forecast · season guide')+' · '}${fishName(ctx.r.card)} ${icon('info',16)}</button>
+     ${ctx.r.style && ctx.mode!=='Charter'?ctx.styleGuide.summary(ctx):html`${!ctx.r.backup && metrics(ctx.r)}<p class="caption">${ctx.place.station} ${tr('· wind and sea forecast')}</p>`}`;
+ }
+ export function port(ctx) {
+@@ -609,7 +614,7 @@
+
+ export const tripSummary=(name,start,slot,mode,card,back)=>html`<h3>${name} · ${shortDay(start)}</h3>
+     <p>${back?hourLabel(slot)+' – '+hourLabel(back):windowLabel(slot)} PT · ${tr(mode)} · ${fishName(card)}</p>
+-    ${crabGuide(card?.id,true)}`;
++    ${unfit({target:card?.id,mode})}${crabGuide(card?.id,true)}`;
+
+ export function shownPlan(ctx){
+   const {place,mode,day,slot,target,view,heat,itinerary:t}=ctx;
+@@ -671,7 +676,7 @@
+   const {r,guide,place}=ctx;
+   if (key.startsWith('spotlight:')) {
+     const id=key.split(':')[1], card=guide.species.find(s=>s.id===id);
+-    return sheet(fishName(card),spotlight(ctx,id));
++    return sheet(fishName(card),spotlight(ctx,id,unfit({...ctx,target:id})));
+   }
+   switch (key) {
+     case 'saveTrip': return guestSave(ctx);
+@@ -731,7 +736,7 @@
+       ${guestOnly && reef.includes(ctx.target) && (ctx.view!=='map'||ctx.heat) && html`<p class="current-fish">${icon('check',18)}
+         <span><strong>${tr('{0} only',fishName(r.card))}</strong><br>${tr('Choose Reef fish to include all three.')}</span></p>`}
+       ${options(targetOptions(guide.species,place).map(s=>s.id==='reef-fish'?
+-        [s.id,'Reef fish','Rockfish, lingcod, cabezon']:[s.id,s.name,s.id==='bluefin'?'Offshore · usually May–Oct':s.habitat?.group==='open'?'Open water':'']),'setTarget',ctx.view==='map'&&!ctx.heat?'':ctx.target)}
++        [s.id,'Reef fish','Rockfish, lingcod, cabezon']:[s.id,s.name,diveTarget(s.id,ctx.mode) || (s.id==='bluefin'?'Offshore · usually May–Oct':s.habitat?.group==='open'?'Open water':'')]),'setTarget',ctx.view==='map'&&!ctx.heat?'':ctx.target)}
+       ${guestOnly && external(rulesURL+'/Regulations/Salmon','Chinook salmon · 2026 season ended. Check dates.') }`);
+     case 'window': {
+       const alerts=marine(ctx);
+@@ -775,7 +780,7 @@
+       `;
+       const name=tr(r.style?.label || (r.estimate?'Comfort estimate':'Comfort'));
+       return sheet('Reading the scores',html`<h3 class="outlook-top">${name} <b>${value==null?tr('Check again'):value+'/10'}</b></h3>
+-        <p class="caption">${shortDay(r.start)} · ${windowLabel(r.slot)} PT</p>${note(why?.comfortWhy)}
++        <p class="caption">${shortDay(r.start)} · ${windowLabel(r.slot)} PT</p>${unfit(ctx)}${note(why?.comfortWhy)}
+         ${why && (r.comfort || r.estimate) && html`<p class="caption">${r.comfort?r.reason:tr('Some checks are missing. Confirm current marine alerts, the entrance and your return.')}</p>`}
+         ${fishingTop(ctx)}${note(why?.fishingWhy)}
+         <details class="spot-score" ${!why && html`open`}><summary>${tr('How scores work')}</summary><h3>${name}</h3>${comfort}${fish}</details>
+--- a/dive.js
++++ b/dive.js
+@@ -5,6 +5,8 @@
+ import * as styleGuide from './conditions.js';
+ import {segments} from './shore.js';
+ import {parkingNote} from './highlights.js';
++import {diveTarget} from './source-links.js';
++import {crabGuide} from './views.js';
+ import {rocks,sand,piers} from './shore-lines.js';
+ import {beaches} from './beaches.js';
+ import {holdReef,latitude} from './spots.js';
+@@ -141,16 +143,19 @@
+ export const clarity=styleGuide.clarity;
+-export function screenDive(ctx,d){
+-  const {r,now,target}=ctx;
+-  if(target==='lobster')return 'Divers may take spiny lobster by hand only. Choose a finfish for spearfishing.';
+-  if(target==='dungeness' || target==='salmon')return 'Choose another target for spearfishing.';
++// What the bulletins, the hour and the water say, whatever the target.
++function diveConditions(ctx,d,askDepth=true){
++  const {r,now}=ctx;
+   if(ctx.offline)return 'Offline. Recheck conditions before comparing.';
+   if(r.warnings.length)return tr('{0} · no dive recommendation.',hazard(r.warnings[0].name));
+   if(!r.checked)return 'Recheck marine bulletins before comparing.';
+   if(now>=r.start)return 'Window started. Choose a future departure.';
+-  if(!ctx.diveLimit)return 'Set your maximum depth to filter chart readings.';
++  if(askDepth && !ctx.diveLimit)return 'Set your maximum depth to filter chart readings.';
+   if(!r.recent || !d?.grid || d.partial)return 'Local conditions incomplete. Compare chart details only.';
+   if(d.feet>=3 || d.feet>=1.5 && d.period>=14 || d.wind>10 || d.gust>15)return 'Exposed conditions · no dive recommendation.';
+   if(clarity(d))return 'Check visibility in person before comparing.';
++}
++export function screenDive(ctx,d){
++  const {target}=ctx,first=diveTarget(target) || diveConditions(ctx,d);
++  if(first)return first;
+   if(['reef-fish','rockfish','lingcod','cabezon'].includes(target) && holdReef(ctx.day,ctx.place.center?.[1]||ctx.place.xy[1]))
+     return 'Check current groundfish limits first.';
+ }
+@@ -171,9 +176,11 @@
+ export function cards(ctx,items,key){
+   const {r}=ctx,d=r.style;
+   const headline=screenDive(ctx,d);
++  // Another target would not clear the water. Say what the conditions say too.
++  const caution=diveTarget(ctx.target) && diveConditions(ctx,d,false);
+   const active=items.find(p=>p.letter===key);
+   const title=fishName(r.card)+' · '+shortDay(r.start)+' · '+windowLabel(ctx.slot)+' PT';
+-  const top=html`<p>${title}</p>${headline && html`<p class="score-cap">${tr(headline)}</p>`}`;
++  const top=html`<p>${title}</p>${[headline,caution].map(line=>line && html`<p class="score-cap">${tr(line)}</p>`)}${crabGuide(ctx.target,true)}`;
+   if(key==='list'){
+     const choices=items.slice().sort((a,b)=>b.order-a.order);
+     const best=!headline && choices.find(p=>p.order>0);
+@@ -216,7 +223,7 @@
+   /** @returns {Array<ReturnType<typeof shoreRefs>[number] | ReturnType<typeof coastReadings>[number]>} */
+   const choices=(data,{max,yards})=>{
+     if(!data || !ctx.place.center || !max || !['rock','soft'].includes(key) ||
+-       ['lobster','dungeness','salmon'].includes(ctx.target))return refs;
++       diveTarget(ctx.target))return refs;
+     const edges=segments(key==='rock'?rocks:sand,frame);
+     const traffic=[...ctx.places.ports.filter(p=>p.center).map(p=>p.center),...piers.map(([_,x,y])=>[x,y])];
+     return [...coastReadings({frame,edges,lines:data.lines,habitat:ctx.habitat,key,
+@@ -240,7 +247,7 @@
+   };
+   const blocked=(x,y)=>!mask || inspect(mask,x,y);
+   const water=(x,y)=>inspect(coast,x,y);
+-  return {picks,cells:picks,name:p=>p.name,credit,note:note(),plain:true,
++  return {picks,cells:picks,name:p=>p.name,credit,note:note(),unfit:diveTarget(ctx.target),plain:true,
+     attach(_manifest,_canvas,button,_action,render){
+       redraw=()=>{
+         const line=button.querySelector('small');
+--- a/map.js
++++ b/map.js
+@@ -316,7 +316,8 @@
+   keyButton.innerHTML=String(guestOnly?
+     html`<span class="heat-key ${shore?'shore':heat?group.key:''}"><b>${heat && !rock && ctx.mode!=='Spearfishing' && html`<i></i>`}${heat?fishName(ctx.r.card):tr('No species')} ${icon('down',14)}</b>
+       ${available.includes('rock') && html`<small><i></i>${tr('Orange · surveyed rock')}</small>`}
+-      ${note && !spots?.lost && html`<small>${tr(note)}</small>`}</span>`:legend(heat,group,note));
++      ${note && !spots?.lost && html`<small>${tr(note)}</small>`}
++      ${shore?.unfit && html`<small>${tr(shore.unfit)}</small>`}</span>`:legend(heat,group,note));
+   // Every map that opens without its survey says so, and keeps its own button.
+   if(habitat.missing)detail.insertAdjacentHTML('beforebegin',String(html`<div class="strip" data-no-survey>${icon('warning',18)}
+     <span role="status">${tr('Bottom survey didn’t load. Closed areas are shown.')}</span> <button data-do="retryMap">${tr('Try again')}</button></div>`));
+--- a/share-image.js
++++ b/share-image.js
+@@ -1,6 +1,7 @@
+ import {clock,dateKey,shortDay,format,hourLabel,nowSec,outlook,windowLabel,windowStart} from './day.js';
+ import {nice,fishName,tr,hazard,guestOnly} from './ui.js';
+ import {paintDepth} from './depth.js';
++import {diveTarget} from './source-links.js';
+
+ // Layout uses only public selections. No page capture, private text or device location.
+ const ink='#082f38',teal='#086760',paper='#fcf9f0',mint='#c8f2dc',gold='#ffcc6f';
+@@ -58,6 +59,7 @@
+     ...(notice?.crossings || []).map(line=>line+'.'),plan && tr('No harbor route. Check traffic and current rules.')].filter(Boolean).join(' ');
+   return {port:nice(place),date,label,detail,fish,estimate,visits,flags:flags.join(' · '),message:guidance,map,
+     guide:!annual && ctx.target==='dungeness' && (!map || ctx.heat) && tr('The dated guide lists a health closure. Check CDFW notices.'),
++    unfit:!annual && (!map || ctx.heat) && tr(diveTarget(ctx.target,mode)),
+     draft,alert:alerts||tr(notice?.draft),approach:notice?.approach,crossings:notice?.crossings,
+     condition:tr(alerts?(checked && route.complete?'Marine alert':'Recheck the warning'):
+       notice?.draft==='Rough ride'?'Conditions exceed the reference boat’s limits.':
+@@ -244,15 +246,19 @@
+     if(actual>limit)g.font=weight+' '+Math.max(24,Math.floor(size*limit/actual))+'px DM, sans-serif';
+     g.fillText(text,x,y,limit);
+   };
++  const wrap=(message,font)=>{
++    g.font=font+'px DM, sans-serif';
++    const rows=[''];
++    for(const word of message.split(/\s+/)){
++      const next=[rows.at(-1),word].filter(Boolean).join(' ');
++      if(g.measureText(next).width>946)rows.push(word);
++      else rows[rows.length-1]=next;
++    }
++    return rows;
++  };
+   const paragraph=(message,y)=>{
+     for(let size=36;size>=24;size-=2){
+-      g.font='550 '+size+'px DM, sans-serif';
+-      const rows=[''];
+-      for(const word of message.split(/\s+/)){
+-        const next=[rows.at(-1),word].filter(Boolean).join(' ');
+-        if(g.measureText(next).width>946)rows.push(word);
+-        else rows[rows.length-1]=next;
+-      }
++      const rows=wrap(message,'550 '+size);
+       if(rows.length<=3 || size===24){
+         rows.slice(0,3).forEach((row,i)=>label(row+(i===2 && rows.length>3?'…':''),64,y+i*(size+6),size,ink,550,946));
+         return;
+@@ -291,9 +297,13 @@
+     label(tr('Planning estimate · Not for navigation'),36,top+artHeight+104,27,paper,780,555);
+     label(tr('No harbor route · Start offshore'),1044,top+artHeight+104,25,gold,670,428,true);
+   }
+-  const marks=point?drawCourse(g,ctx.mapData,null,122+top,artHeight,null,point):
+-    !route && drawMedia(g,source,122+top,artHeight,!!chart,ctx.closeUp?.letter,terrain);
++  // The target check takes the foot of the picture. Its pins move up, clear of it.
++  const unfit=d.unfit?wrap(d.unfit,'740 36'):[],strip=unfit.length && unfit.length*46+22;
++  const marks=point?drawCourse(g,ctx.mapData,null,122+top,artHeight-strip,null,point):
++    !route && drawMedia(g,source,122+top,artHeight-strip,!!chart,ctx.closeUp?.letter,terrain);
+   if(!source)label(d.fish,60,top+335,74,mint,700);
++  if(strip)band(0,122+top+artHeight-strip,width,strip,gold);
++  unfit.forEach((line,i)=>label(line,64,122+top+artHeight-strip+45+i*46,36,ink,740,946));
+   const base=122+top+artHeight+(story && !terrain?54:0);
+   label(d.port,60,base+panel.port,panel.titleSize,ink,825);
+   label(d.date,63,base+panel.date,panel.dateSize,teal,680);
+@@ -364,7 +374,7 @@
+     tr('Fishing')+' '+(d.fishing??tr('unknown'))+', '+d.comfortLabel+' '+(d.comfort??tr('unknown'));
+   const subject=terrain && reef.getAttribute('aria-label') || d.label;
+   const example=terrain && reef.hasAttribute('data-drift') && tr('15 MIN DRIFT EXAMPLE');
+-  canvas.setAttribute('aria-label',[d.port,d.date,subject,example,d.draft,d.guide && d.guide.replace(/\.$/,''),d.detail,marks,facts,
++  canvas.setAttribute('aria-label',[d.port,d.date,subject,example,d.draft,d.guide && d.guide.replace(/\.$/,''),d.unfit && d.unfit.replace(/\.$/,''),d.detail,marks,facts,
+     d.condition?.replace(/\.$/,''),d.flags,d.message.replace(/\.$/,''),route && tr('Planning estimate · Not for navigation'),
+     d.approach && d.approach+' · '+tr('not assessed'),caution].filter(Boolean).join('. '));
+   return canvas;

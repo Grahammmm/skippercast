@@ -105,6 +105,7 @@ export const ADMIN_COPY = {
   pageTitle: 'SkipperCast admin',
   brand: 'SkipperCast admin',
   navLabel: 'Admin views',
+  privatePages: 'Private pages',
   views: {queue: 'Queue', skippers: 'Skippers', rules: 'Rules', posts: 'Posts', funnel: 'Funnel', health: 'Health'},
   loading: 'Loading…',
   loadFailed: 'Could not load this view. Reload to try again.',
@@ -475,6 +476,7 @@ export interface PageCopy {
   home: string; ports: string; species: string; boats: string; breadcrumbs: string; skip: string; otherLanguage: string;
   openMap: string; terms: string; privacy: string; disclaimer: string; forecastNote: string;
   ctaHeading: string; ctaBody: string; ctaButton: string; ctaChat: string; ctaDefaultMessage: string; saveContact: string; qrAlt: string;
+  ctaTerms: string;   // AGE-6621: the consent line beside the number (Twilio campaign review; the owner approves the wording)
   notFoundTitle: string; notFoundBody: string;
   date: string; trip: string; anglers: string; catch: string;
   edited: string; released: (n: number) => string; releasedOnly: (n: number, label: string) => string;
@@ -492,7 +494,7 @@ export interface PageCopy {
   };
   noForecast: string; checkForecast: string;
   modelAge: (hours: number) => string;
-  ratings: readonly string[]; portFactNames: readonly string[]; portFactNote: string; readingMissing: string;
+  ratings: readonly string[]; portFactNames: readonly string[]; portFactNote: string; tideHole: string; readingMissing: string;
   uncheckedAlerts: string; comfortNote: string; fishingNote: string; biteHint: (names: string) => string;
   rideBasis: (hours: string) => string; limitedRide: string; afterHours: string;
   bumpierBy: (time: string) => string; noWindow: string;
@@ -555,6 +557,7 @@ const PAGES_EN: PageCopy = {
   ctaDefaultMessage: 'Hi SkipperCast',
   saveContact: 'Save the number',
   qrAlt: 'QR code: scan it to text SkipperCast',
+  ctaTerms: 'By texting this number you agree to get automated replies from SkipperCast. Msg frequency varies. Msg & data rates may apply. Reply STOP to opt out, HELP for help. You must be 18 or older.',
   notFoundTitle: 'Page not found',
   notFoundBody: 'We have no page at this address. The map has every port and species.',
   date: 'Date',
@@ -593,6 +596,7 @@ const PAGES_EN: PageCopy = {
   rideBasis: hours => `Wind, swell and comfort · ${hours} · midsize boat`,
   limitedRide: 'The comfort estimate is limited. We’re missing a wind chop reading or a fresh second forecast. The highest we’ll show is 6.',
   readingMissing: 'No current reading here. Check the station.',
+  tideHole: 'Some tide times may be missing. Check the station.',
   afterHours: 'Today’s daytime forecast has ended. Check the next few days.',
   bumpierBy: time => `Expect a bumpier ride by ${time}.`,
   noWindow: 'Boat outlook only. Check the entrance, beach or pier locally.',
@@ -601,7 +605,7 @@ const PAGES_EN: PageCopy = {
   portFactNote: 'All times are local. SunCalc estimates sunrise at the port. Low tide is a prediction at the station. A buoy can be miles away. Check the entrance separately. A dash means we can’t give a reading or rating.',
   uncheckedAlerts: 'We couldn’t confirm a recent alert check.',
   comfortNote: 'Comfort starts with the rougher hour for a midsize boat, using wind, gusts and waves. Rain and air outside 50–80 °F each cost a point. Long swell or limited data cap the result at 6. A marine warning or thunderstorm caps it at 1.',
-  fishingNote: 'A guide based on the season, tides, light and conditions. No catch is guaranteed.',
+  fishingNote: 'A guide based on the season, tides, light and conditions. The score does not predict what you will catch.',
   tripIdeaHeading: 'Your trip idea',
   tripSkip: day => day ? `Not today. Take another look on ${day}.` : 'Not today. Check again when the forecast updates.',
   portThunder: 'Thunderstorms could reach the water today.',
@@ -754,6 +758,7 @@ const PAGES_ES: PageCopy = {
   ctaDefaultMessage: 'Hola SkipperCast',
   saveContact: 'Guarda el número',
   qrAlt: 'Código QR: escanéalo para escribir a SkipperCast',
+  ctaTerms: 'Al escribir a este número aceptas recibir respuestas automáticas de SkipperCast. La frecuencia de mensajes varía. Pueden aplicarse tarifas de mensajes y datos. Responde STOP para darte de baja, AYUDA para ayuda. Debes tener 18 años o más.',
   notFoundTitle: 'Página no encontrada',
   notFoundBody: 'No hay ninguna página en esta dirección. El mapa tiene todos los puertos y especies.',
   date: 'Fecha',
@@ -792,6 +797,7 @@ const PAGES_ES: PageCopy = {
   rideBasis: hours => `Viento, oleaje y comodidad · ${hours} · lancha mediana`,
   limitedRide: 'La comodidad es una estimación limitada. Faltan datos del oleaje local o un segundo pronóstico reciente. El máximo es 6.',
   readingMissing: 'No hay datos actuales aquí. Consulta la estación.',
+  tideHole: 'Pueden faltar horas de marea. Consulta la estación.',
   afterHours: 'Ya terminó el pronóstico diurno de hoy. Mira los próximos días.',
   bumpierBy: time => `Se espera más movimiento para las ${time}.`,
   noWindow: 'Solo para embarcaciones. Confirma cómo están la entrada, la playa o el muelle.',
@@ -800,7 +806,7 @@ const PAGES_ES: PageCopy = {
   portFactNote: 'Horas locales. SunCalc calcula el amanecer en el puerto. La bajamar es una predicción para la estación. La boya puede estar lejos. Revisa la entrada por separado. Un guion indica que falta una lectura o puntuación.',
   uncheckedAlerts: 'Falta una revisión reciente de avisos.',
   comfortNote: 'Comodidad toma la peor hora para una lancha mediana según el viento, las ráfagas y el oleaje. La lluvia y el aire fuera de 50–80 °F restan un punto cada uno. El oleaje largo o los datos limitados dejan un máximo de 6. Con aviso marino o tormenta eléctrica, el máximo es 1.',
-  fishingNote: 'Una guía según la temporada, las mareas, la luz y las condiciones. No garantiza capturas.',
+  fishingNote: 'Una guía según la temporada, las mareas, la luz y las condiciones. La puntuación no predice lo que pescarás.',
   tripIdeaHeading: 'Idea para tu salida',
   tripSkip: day => day ? `Hoy no. Vuelve a revisar el ${day}.` : 'Hoy no. Revisa el próximo pronóstico.',
   portThunder: 'Podría haber tormentas eléctricas en el mar hoy.',

@@ -142,10 +142,28 @@ test('verdict source outside agreement additions is unchanged', async () => {
   // SC1222-05: only the explicit unit argument changed in the long-period hold.
   assert.equal(source.split('longPeriodHour(rated, tz, lang, u)').length, 2);
   source = source.replace('longPeriodHour(rated, tz, lang, u)', 'longPeriodHour(rated, tz, lang)');
+  // K-23: only a trip from the beach changed: its notices are named first and a missing land-zone check is said. Boat's code is untouched.
+  for (const [now, before] of [["import {airAlert, beachAlert, bySeriousness} from '../../packages/coast/src/alert-order.ts';\n", "import {bySeriousness} from '../../packages/coast/src/alert-order.ts';\n"],
+    [/\/\*\* K-23: the line it adds[^\n]*\nexport const LAND_CHECK_MISSING = [^\n]*\n/, ''], [/  \/\*\* K-23: what a trip from the beach reads[^\n]*\n  readonly notices\?: string;\n/, ''], [/\/\*\* K-23: every surf, beach and coastal flood notice[\s\S]*?\n\}\n\n/, ''], [/\/\*\*\n \* K-23: the hours each beach notice covers[\s\S]*?\n\}\n\n/, ''], [/\/\*\* K-23: the beach notices in force now[\s\S]*?\n\}\n\n/, ''],
+    [/  \/\/ A freeze or cold notice[^\n]*\n  const notices = [^\n]*\n  const others = [^\n]*\n/, ''], ['return {...first, verdict: ', 'return {verdict: '], ['return {...first, verdict,', 'return {verdict,'], ['if (others.length) limit = alertSentence(others,', 'if (alert) limit = alertSentence(brief.alerts,'],
+    [/  if \(brief\.missing\.includes\(LAND_CHECK_MISSING\)\) reasons[^\n]*\n/, ''], ['else if (!others.length && ', 'else if (!alert && '],
+    ['import {hazardEndMs, hazardStartMs} from', 'import {hazardStartMs} from'], [/  \/\/ The hours of a notice that is over by the hour asked about[^\n]*\n  const from = new Date\([^\n]*\n/, ''], ['brief.sunset, from);', 'brief.sunset, now);']]) {
+    assert.notEqual(source.search(now instanceof RegExp ? now : now.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), -1, String(now)); source = source.replace(now, before);
+  }
   // AGE-5688: only the alert sentence changed: the most serious alert leads, with its start when it is later.
   for (const [added, before] of [[/import \{(?:hazardStartMs|bySeriousness)\}.*\n/g, ''], [/\/\*\*\n \* The most serious alert leads\.[\s\S]*?\n\}\n\n/g, ''],
     [/alertSentence\(brief\.alerts, [^\n]*, limit\);/g, 'c.alert(alert.event, limit);']]) {
     assert.ok(added.test(source), String(added)); source = source.replace(added, before);
+  }
+  // AGE-3645: only the lists of hours changed: they hold every hour any scored model has, and a morning no list finishes counts the rest as missing.
+  for (const [added, before] of [[/\/\*\*\n \* The hours these timestamps span[\s\S]*?\n\}\n\n/g, ''],
+    [/  const listed = [^\n]*\n  \/\/ Any wind model[^\n]*\n  const windy = [^\n]*\n  const times = [^\n]*\n/g, "  const clock = (runs.gfs_global ?? runs.ecmwf_ifs025)?.data as {hourly?: {time?: unknown}} | undefined;\n  const times = Array.isArray(clock?.hourly?.time) ? (clock!.hourly!.time as unknown[]).filter(finite).map(t => t * 1000) : [];\n"],
+    [/ \* The hours have no gaps, and a morning runs to noon[^\n]*\n/g, ''],
+    [/  const filled = [\s\S]*?\n  \};\n/g, ''],
+    [/  if \(morning\.length\) \{\n[\s\S]*?\n  \}\n/g, "  if (morning.length) return {hours: morning, label: label(morning, 'noon'), covered: true, bounds: [morning[0]!, morning[0]! + (WINDOW_END_HOUR - local(morning[0]!, tz).hour) * HOUR]};\n"],
+    [/hours: on\.length \? filled\(on, on\.at\(-1\)!\) : on, /g, 'hours: on, '],
+    [/  const rows = hours\.map\(ms => \{ const hour = [^\n]*\n/g, "  const rows = hours.map(ms => ({ms, hour: byMs.get(ms)!, grade: GRADE[byMs.get(ms)!.verdict] ?? 'unknown' as DayVerdict}));\n"]]) {
+    assert.equal(source.match(added)?.length, 1, String(added)); source = source.replace(added, () => before);
   }
   const stripped = source.replace(/, agreement: (?:staleAgreement \? null : agreement|null)/g, '').split('\n').filter(line => !/agreement|Agreement/.test(line)).join('\n');
   assert.equal(createHash('sha256').update(stripped).digest('hex'), 'f7e95b3fec90ff2f6e603f5e33305536270e12ebf48ef9e18c6005301147a196');

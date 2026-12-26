@@ -18,6 +18,15 @@ function navigation(request){
   return mode==='navigate' || (!mode || mode==='same-origin') && /\btext\/html\b/i.test(request.headers.get('Accept')||'');
 }
 
+// Facebook, Instagram, Google and mail tools add a mark of their own to every link people tap. It names no place, so it
+// is dropped. With a mark in the address a visitor got the older app, and a shared trip was lost.
+const mark=/^(utm_\w+|fbclid|igsh|igshid|gclid|gbraid|wbraid|gad_\w+|dclid|msclkid|ttclid|twclid|mc_[ce]id|_gl)$/;
+function unmarked(address){
+  const url=new URL(address);
+  for(const key of [...url.searchParams.keys()])if(mark.test(key))url.searchParams.delete(key);
+  return url;
+}
+
 // Some link preview readers request */* or omit Accept entirely. Only a
 // complete public trip can take this path. Browser cache fills carry a mode.
 function tripPreview(request,url,directory){
@@ -31,6 +40,20 @@ function reply(request,edition,body,status,headers={}){
     ...edition.security,'Cache-Control':'no-store','Referrer-Policy':'no-referrer',
     ...(status===302?{}:{'X-Robots-Tag':'noindex, nofollow, noarchive'}),...headers
   }});
+}
+
+// The bare home address is the only guest page a search engine may list. Its
+// files and every link stay in the release scope. The language addresses are
+// excluded from search, so this page does not offer them as alternates.
+function homePage(request,edition){
+  const {html,scope,directory,staticFiles}=edition;
+  const page=guestDocument(html,new URL(origin+scope),directory,origin+'/',staticFiles)
+    .replace('<meta name="robots" content="noindex,nofollow,noarchive">\n','')
+    .replace(/<link rel="alternate" hreflang[^>]*>\n/g,'');
+  const response=reply(request,edition,page,200,{'Content-Type':'text/html; charset=utf-8',
+    'Cache-Control':documentPolicy,Vary:'Accept, Sec-Fetch-Mode'});
+  response.headers.delete('X-Robots-Tag');
+  return response;
 }
 
 // Old app URLs carry the plan in the fragment. Forward only the public
@@ -80,7 +103,7 @@ export function frontDoor(legacy,edition,entry='bridge'){
   const allowed=new Set(staticFiles);
   const primary=entry==='candidate';
   return {...legacy,async fetch(request,env,ctx){
-    const url=new URL(request.url),path=url.pathname;
+    const url=unmarked(request.url),path=url.pathname;
     const get=request.method==='GET'||request.method==='HEAD';
     const send=(...args)=>reply(request,edition,...args);
     const redirect=Location=>send(null,302,{Location});
@@ -102,6 +125,8 @@ export function frontDoor(legacy,edition,entry='bridge'){
       if(get && url.origin===origin){
         if(primary && (navigation(request) || tripPreview(request,url,directory))){
           if(path==='/'){
+            // Compare the address as it was asked for. With a mark or an empty query it is a second address for this page.
+            if(request.url===origin+'/')return homePage(request,edition);
             const query=planSearch(url,directory);
             if(query!==undefined)return redirect(scope+query);
             const unknown=unknownPlace(url,directory);
@@ -132,7 +157,7 @@ export function frontDoor(legacy,edition,entry='bridge'){
       // A connected launch of an installed guest client must honor an undo.
       // The service worker's own cache fill is not a navigation.
       if(!primary && navigation(request))return redirect('/');
-      const html=primary?guestDocument(edition.html,url,directory):edition.html;
+      const html=primary?guestDocument(edition.html,url,directory,undefined,staticFiles):edition.html;
       const page=primary && url.searchParams.has('card')?shareHTML(url,{...edition,html}):html;
       return send(page,200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':documentPolicy});
     }

@@ -1,0 +1,79 @@
+--- a/coast.js
++++ b/coast.js
+@@ -3,5 +3,5 @@
+ import {symbol} from './picker.js';
+ import {brand,icon,tr,hazard,spanish,html,external,decimal,inches,nice,fishName} from './ui.js';
+-import {dateKey,shift,shortDay,weekday,clock,slots,hourLabel,firstWindow,windowStart,windowLabel,nowSec,outlook,keepWarnings} from './day.js';
++import {dateKey,shift,shortDay,weekday,clock,slots,hourLabel,firstWindow,windowStart,windowLabel,nowSec,outlook,keepWarnings,ashore} from './day.js';
+ import {coastArt,languageSwitch} from './places.js';
+ import * as styleGuide from './conditions.js';
+@@ -356,4 +356,6 @@
+ }
+ let last,known,again,back=0;
++// Kept for each region, so a visit to another one does not lift a notice here.
++const regions=new Map();
+ // The reading last known, by the rule of the other plans: an older answer brings
+ // no old numbers, and only a newer, complete check of its zone lifts a notice.
+@@ -363,5 +365,5 @@
+ function keepPack(region,pack,missed){
+   // A row without a zone counts against its own answer only. No later one can check it.
+-  const held=known?.id===region?known:{id:region,zones:[],shore:[]},named=list=>list.filter(z=>z.zone);
++  const held=regions.get(region)||{id:region,zones:[],shore:[]},named=list=>list.filter(z=>z.zone);
+   const old={...held,zones:named(held.zones),shore:named(held.shore)};
+   const mark=(list,when)=>list.map(z=>when(z)?{...z,checked:null,seen:z.checked||z.seen}:z);
+@@ -371,4 +373,5 @@
+   known=keepWarnings({...pack||held,id:region,zones:next(pack?.zones,old.zones),shore:next(pack?.shore,old.shore)},old,nowSec());
+   if(missed)known={...known,zones:mark(known.zones,()=>true),shore:mark(known.shore,()=>true)};
++  regions.set(region,known);
+ }
+ // Returning to a tab or regaining Wi-Fi is not a fresh marine check.
+@@ -437,11 +440,14 @@
+   if(reading===last && (!response || response.cached))last=undefined;
+   if(!active() || !plan.isConnected)return;
+-  // Every kayak plan starts from the notices last known for its region.
++  // Kayak, shore and dive plans start from the notices last known for their region.
++  const live=mode==='Kayak' || ashore(mode);
+   const hold=answer=>{
+-    if(mode!=='Kayak')return answer;
++    if(!live)return answer;
+     keepPack(spot.region,answer?.pack,!answer || answer.cached);
+     return answer && {...answer,pack:known};
+   };
+-  const unread=()=>!known?.shore.length || known.shore.some(z=>!z.checked);
++  // Shore and dive plans count the marine zones as part of the same check.
++  const unread=()=>!known?.shore.length || known.shore.some(z=>!z.checked) ||
++    ashore(mode) && area.zones.some(code=>!known.zones.find(z=>z.zone===code)?.checked);
+   response=hold(response);
+   let lastView='',facilities,scored;
+@@ -452,6 +458,6 @@
+     const now=nowSec(),offline=!navigator.onLine || !!response && reading!==last;
+     if(windowStart(trip.day,trip.slot)<now)Object.assign(trip,firstWindow(now),{changed:true});
+-    // Without a forecast a kayak plan still names the notices last known.
+-    const pack=response?.pack || (mode==='Kayak'?{id:known.id,zones:known.zones,shore:known.shore}:undefined);
++    // Without a forecast these plans still name the notices last known.
++    const pack=response?.pack || (live?{id:known.id,zones:known.zones,shore:known.shore}:undefined);
+     const result=forecast(places,trip,pack,now,offline);
+     const booking=mode==='Charter';
+@@ -475,5 +481,8 @@
+     const key=d=>d.classList.contains('goal')?'target':d.querySelector('summary')?.textContent;
+     const opened=new Set([...plan.querySelectorAll('details[open]')].map(key));
+-    const focus=plan.contains(document.activeElement)?document.activeElement?.id:'';
++    // A date, an hour or a link has no id. Find it again by where it leads and what it says.
++    const at=plan.contains(document.activeElement)?document.activeElement:null,focus=at?.id;
++    const says=e=>[e.dataset.jump,e.getAttribute('href'),e.textContent].join();
++    const label=at && !focus?says(at):'';
+     plan.innerHTML=lastView=view;
+     // The launch form updates in place. Use its current settings and the
+@@ -499,4 +508,5 @@
+     };
+     if(focus)document.getElementById(focus)?.focus({preventScroll:true});
++    else if(label)[...plan.querySelectorAll('a,button,summary')].find(e=>says(e)===label)?.focus({preventScroll:true});
+   };
+   paint();
+@@ -524,5 +534,5 @@
+   let due=reading.back!==back?0:reading.at+(response && !response.cached && !unread()?600:60),asking=false;
+   const renew=async()=>{
+-    if(asking || document.hidden || !active() || !plan.isConnected || mode!=='Kayak')return;
++    if(asking || document.hidden || !active() || !plan.isConnected || !live)return;
+     if(!navigator.onLine){due=0;return;}
+     if(nowSec()<due)return;

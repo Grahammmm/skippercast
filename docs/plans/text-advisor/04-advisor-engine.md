@@ -38,7 +38,7 @@ Exact-match commands after trimming and lower-casing, in any language listed:
 | Input | Action |
 | --- | --- |
 | `stop`, `stopall`, `unsubscribe`, `cancel`, `end`, `quit`, `alto`, `parar` | set `stopped`; reply "SkipperCast: you're unsubscribed and won't get more texts. Reply START to resubscribe. In an emergency, call 911." (es: "SkipperCast: te diste de baja…") |
-| `start`, `unstop`, `yes` (when stopped), `empezar` | set `active`; reply the welcome |
+| `start`, `unstop`, `yes` (when stopped), `empezar` | set `active`; reply the welcome, or the terms ask (§ Terms) |
 | `help`, `ayuda`, `?` | the help text (what you can ask, message frequency and rates, STOP, "forget me", link) |
 | `forget me`, `delete my data`, `olvídame`, `borra mis datos` | ask "Reply DELETE within 24 hours to erase everything SkipperCast has about this number. This can't be undone." then on `delete` run the 02 § forget-me procedure. When stopped: run it at once and send nothing (02) |
 | `send me my data`, `export`, `mis datos` | export action |
@@ -96,7 +96,21 @@ headers and `pause_turn` handling as `lookupBoat`):
   classified as count board, 22 anglers…]").
 - `tools`: the set below, filtered by role (anglers never see skipper tools;
   nobody sees admin tools).
-- `max_tokens: 700`. No `temperature`: Claude Sonnet 5 returns a 400 for it.
+- `max_tokens: 2000`. The default model thinks first when a question needs it, and
+  that counts toward the limit; a full reply is about 200 tokens. A response
+  stopped at the limit is never sent, because half an answer can lose its
+  warning: the person gets "Let me check on that and get back to you" and a
+  `conversation` review opens with reason `cut_off` (AGE-6621), also when the
+  model had asked for a review itself. If it was sending the person to 911, or
+  said help was called, they get the fixed emergency text, never its first aid.
+  The same for every other way the API stops before the end (`refusal`, a full
+  context window).
+- The reply is the text of a finished last step. When the model sends the person
+  to 911 or the Coast Guard in a step before it, in the first sentence of the
+  reply or in a part that the length limit takes off, the fixed emergency text
+  goes out on its own before the reply, also when the API then fails (AGE-6621;
+  key `danger`, see "Someone in trouble").
+- No `temperature`: Claude Sonnet 5 returns a 400 for it.
 - Loop: at most 4 tool rounds, 30 s total; a fifth `tool_use` is not
   executed: the last text is the reply or, if none, "Let me check on that and
   get back to you" plus a `review.conversation` action with reason `tool_loop`.
@@ -264,6 +278,39 @@ and the web chat route). Where the code differs from the text above:
   (keys `advisor-llm:<contact>:<day>` and `global:advisor-llm:<day>`, UTC
   day). Each capped reply goes out once a day; the global one ("swamped")
   every time.
+- **Someone in trouble** (AGE-6621). After the commands and before the daily
+  message cap, on texts, DMs and the web chat, never on a public comment:
+  - A message that may mean danger (`safety.ts` `mayBeDanger`, a broad word
+    check) gets the 911 text at once: the consumer asks `alarmFor` and sends it
+    before it fetches a photo or starts the turn. Then the turn goes on as usual,
+    so a wrong guess costs one text and not the answer.
+  - It is always a text of its own, never part of an answer, and it is out before
+    any answer (`consumer.ts` `sayDanger`). So its row (key `danger`)
+    decides who sends it, also when two deliveries of one message run at the same
+    time: a retry never repeats it, and while another delivery is still sending
+    it, the answer waits (50 s at most). Refused: tried again, three times before
+    the answer. May have arrived (a 5xx, or its sender died): once more under the
+    next key (`danger-again`, `danger-last`), since twice is better than never.
+    Still not out: no answer goes and the queue tries the message again. The
+    person gets "Still working" in that same try, as after a failed model call.
+    That text and the apology wait for one more round of tries of the 911 text;
+    refused again, they go without it, since both name 911. Each claims the 911
+    text's row first, so no cron tick or other delivery sends that meanwhile.
+    Once the apology is out the row is `dropped`. After "Still working", or when
+    the apology is refused or may not have arrived, the 911 text is tried again.
+    While the relay is down the answer and the apology wait behind it, and
+    "Still working" is not sent. An answer that says the same text, as the prompt
+    asks, is sent without it. The web chat shows it with the answer, when the
+    turn ends.
+  - The clear cases (`protectiveAction`: a call for help, a person carried out by
+    a rip current, a storm over a small boat) end the turn with fixed text (NWS
+    steps, or 911 and VHF channel 16), intent `safety` and no model call.
+  - The word check misses many ways to say it. The system prompt therefore puts
+    danger before every other rule, and the replies sent when there is no answer
+    (limit, busy, tool loop, apology) say to call 911.
+  - Both stop ten messages past the daily cap, counted at the message itself:
+    on the day it was sent, without the texts that came after it. A new texter
+    gets the welcome after it. A stopped contact still gets nothing.
 - **Group chats** never reach the engine: the adapters drop them (03 §
   BlueBubbles "As built"), so stage 0 step 4 has no code.
 - **No API key.** Without `ANTHROPIC_API_KEY` the model turn answers the
@@ -291,8 +338,29 @@ and the web chat route). Where the code differs from the text above:
   mixed text); `null` keeps the stored language. A message in a `¿`/`¡`/`ñ`
   with one Spanish word and no English one also counts as Spanish. A Spanish
   command (`alto`, `ayuda`, …) is answered in Spanish.
-- **Welcome.** The first reply to a brand-new phone contact (no earlier
-  message) starts with the welcome ("… Msg frequency varies. Msg & data rates may apply. Reply HELP
+- **Terms** (AGE-6621, the owner's decision of 2026-12-22). Nobody who texts us gets an answer, a model call or a photo
+  fetched before they reply YES to "18 or older, and agree to our terms". The ask (`terms_ask`) takes the place of the first
+  welcome and goes out once per person. A later text that is not a yes gets `terms_remind`, once an hour (key
+  `terms.<hour>`, one id per person) and once more within an hour if it sounds like a yes, and a "no" gets nothing; one stored before the ask went out gets nothing more. A YES counts only
+  if the ask was out before it. `terms.ts` is strict: a yes and nothing but words that confirm it ("Yes, I'm over 18").
+  Anything more, a question too ("YES. What time is low tide?"), is asked again, because a missed yes costs one text and a wrong one is no agreement. "ok" is none.
+  Someone who says they are under 18 (`saysUnder18`) gets `terms_minor`, as often as the reminder. It is saved on the
+  contact when the text arrives (`terms_minor_at`), so every later turn erases what they sent (body and media links null), also one
+  that ends with safety advice or the daily limit. No later YES from that number counts until FORGET ME. Without "I'm", a number is an age only
+  as the whole text ("17"): "My son, 12, wants to go" and "What's the limit, 10?" come from adults.
+  A YES with a photo goes back to the queue too and is answered in its next turn. Opt-outs in other words are read as they are later
+  (`opt-out.ts`); one it misses gets the reminder, which names STOP. STOP, START, HELP, FORGET ME, the data export, the safety advice and the 911 text work without
+  it. Before the YES no model reads a call for help that the word list misses, so both texts name 911.
+  What they sent waits with intent `terms.wait`; an "ok" or "no" to the ask does not. The YES saves its time and message id on the contact and puts the texts of
+  the last 24 hours back in the queue; each gets a normal turn, photos included. With none waiting, `terms_agreed` says they
+  can ask. The web chat and Instagram do not ask here.
+- **Welcome.** The first reply to someone new who texts us starts with the welcome (the ask above, until they agree). Its outbound row has one id per
+  person (02 § advisor_messages), so of several turns at once only one sends it and the others wait for it. A failed one
+  goes out with the next answer, and so does one that is still held once the relay is back. While it is held or on its way,
+  the answers behind it are held too (`welcome-first`), and the cron sends it before them. Held again after a refusal, it keeps
+  its place before the answers that were held since, and it does not expire (01 § idempotency) while the person has a message
+  from the last 6 hours. Someone we answered before the row existed, or texted first (an invitation), is not new.
+  STOP, FORGET ME, the limit text and the warm-up text are answered without it, so it comes with the answer after them. The text is ("… Msg frequency varies. Msg & data rates may apply. Reply HELP
   for help, STOP to opt out.") and the contact card (a file on iMessage, the
   `/contact.vcf` link on SMS), once. Web visitors get neither.
 - **Stage 2.** Built here: the text admin fallback (08), the web phone-link
@@ -310,7 +378,7 @@ and the web chat route). Where the code differs from the text above:
   529 are retried once after 2 s; any other HTTP error throws, so the consumer
   retries the message. `pause_turn` is continued up to 3 times and its text is
   joined to the continuation. The 30 s budget ends the loop like a fifth
-  `tool_use`: the last text, or "Let me check on that and get back to you."
+  `tool_use`: the last text, or "Let me check on that and get back to you. In danger? Call 911."
   with a `conversation` review (reason `tool_loop`, or `model_timeout` for the
   budget).
 - **Post-processing order.** Strip markdown → rules guard (only when no

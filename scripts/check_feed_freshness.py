@@ -54,9 +54,8 @@ from pathlib import Path
 import re
 from urllib.request import Request, urlopen
 
-# The workers.dev host always serves the Worker (and R2). Set FEEDS_PUBLIC_BASE to
-# https://skippercast.com once that custom domain is attached (docs/cloudflare.md).
-DEFAULT_PUBLIC_BASE = "https://skippercast.g4651.workers.dev"
+# Used when FEEDS_PUBLIC_BASE is not set. The workers.dev host serves the feeds but not the app's files.
+DEFAULT_PUBLIC_BASE = "https://skippercast.com"
 RAW = "https://raw.githubusercontent.com/Grahammmm/skippercast/"
 FEED_PATH = "/feeds/conditions/latest.json"
 FEED = RAW + "conditions/latest.json"

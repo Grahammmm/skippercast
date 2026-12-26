@@ -1,0 +1,1 @@
+- The first Trip download is 222 bytes smaller, 60,743 instead of 60,965, and the chart 221 bytes smaller, 37,276 instead of 37,497. The new day module drops a seven-day search that nothing has called since the dive approach edition. Nothing changes on the page, and files already published keep their address and their bytes.

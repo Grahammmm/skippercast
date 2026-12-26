@@ -4,11 +4,12 @@ import {Hono} from 'hono';
 import type {MiddlewareHandler} from 'hono';
 import {regions, deployment} from '../config.ts';
 import {publicPagesSettings} from '../pages-settings.ts';
-import {placeContent, placeHtml, placePage, placesIndex, type PlaceContent, type Weather} from '../places.ts';
+import {nextIndexChange, nextPlaceChange, placeContent, placeHtml, placePage, placesIndex, type PlaceContent, type Weather} from '../places.ts';
 import {portWeather} from '../advisor/pages/port-weather.ts';
 import {feedReader} from '../advisor/data/feeds.ts';
 import {portRegion} from '../advisor/links.ts';
 import {addDays, localDate} from '../advisor/answers/time.ts';
+import {nextPageHour} from '../advisor/pages/render.ts';
 import {pagesDeps} from './advisor.ts';
 import {serveAsset, shellResponse} from './assets.ts';
 import {rateLimit} from '../middleware/rate-limit.ts';
@@ -21,7 +22,8 @@ const gate: MiddlewareHandler<AppEnv> = async (c, next) => publicPagesSettings(c
 for (const path of ['/places', '/places/:id']) placePages.on(['GET', 'HEAD'], path, gate, rateLimit('FEED_LIMITER', 'place-page'), async (c, next) => {
   const id = c.req.param('id'), place = id === undefined ? null : placePage(id);
   if (id !== undefined && !place) return next(); // the site's own 404 page
-  const origin = deployment.public_origin, now = (pagesDeps.clock ?? Date.now)();
+  const origin = deployment.public_origin, clock = pagesDeps.clock ?? Date.now, now = clock();
+  const shell = await shellResponse(c, '/coast-readable.html'), template = shell.ok ? await shell.text() : null;
   let content: PlaceContent, maxAge = 3600;
   if (place) {
     const region = regions[place.region ?? portRegion(place.port)!]!;
@@ -31,14 +33,19 @@ for (const path of ['/places', '/places/:id']) placePages.on(['GET', 'HEAD'], pa
     const today = localDate(now, region.timezone), on = (date: string): Promise<Weather | null> => portWeather(region, place.port, date, now, {feeds}, place.point_id).catch(() => null);
     let weather = await on(today);
     if (weather && !weather.remaining.length) weather = await on(addDays(today, 1)); // the outlook covers 6 am to 6 pm
-    // A stated alert check or forecast must not outlive its own clock.
-    maxAge = Math.max(0, Math.min(MAX_AGE, Math.floor(((weather?.validUntil ?? Infinity) - now) / 1000)));
-    content = placeContent(place, weather, origin);
-  } else content = placesIndex();
-  const shell = await shellResponse(c, '/coast-readable.html');
-  const body = shell.ok ? placeHtml(content, await shell.text(), origin) : null;
+    // No copy may outlive its alert check, forecast hour, coast warning or dated line, with or without weather. The reads above
+    // take time, so the words and the limit both come from the clock after them.
+    const at = clock(), until = Math.min(weather?.validUntil ?? Infinity, nextPageHour(now), nextPlaceChange(place, at));
+    maxAge = Math.max(0, Math.min(MAX_AGE, Math.floor((until - at) / 1000)));
+    content = placeContent(place, weather, origin, at);
+  } else {
+    const at = clock(); // after the shell read, which can take the page past a note's moment
+    maxAge = Math.max(0, Math.min(maxAge, Math.floor((nextIndexChange(at) - at) / 1000)));
+    content = placesIndex(at);
+  }
+  const body = template === null ? null : placeHtml(content, template, origin);
   if (body === null) return new Response('Readable page shell unavailable.', {status: 503, headers: {'Content-Type': 'text/plain;charset=utf-8', 'Cache-Control': 'no-store'}});
-  return new Response(c.req.method === 'HEAD' ? null : body, {headers: {'Content-Type': 'text/html;charset=utf-8', 'Cache-Control': `public, max-age=${maxAge}`}});
+  return new Response(c.req.method === 'HEAD' ? null : body, {headers: {'Content-Type': 'text/html;charset=utf-8', 'Cache-Control': maxAge > 0 ? `public, max-age=${maxAge}` : 'no-store'}});
 });
 
 // The home page and llms.txt name the index only while it answers, so neither ever links a 404.

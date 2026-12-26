@@ -57,8 +57,11 @@ const line = (v: unknown): [number, number][] | null => {
   for (const p of v) { if (!Array.isArray(p) || !num(p[0]) || !num(p[1]) || Math.abs(p[0]) > 180 || Math.abs(p[1]) > 90) return null; out.push([p[0], p[1]]); }
   return out;
 };
+/** The publisher refuses water outside -2 to 40 °C and errors over 5 °C (src/skippercast/pipeline/sst_fronts.py). On its 5 km grid that
+ *  whole range across two cells is under 7 °C per km, so more than this is a broken file, not a front (duet-hermes #591). */
+const MOST_C_PER_KM = 10, MOST_ERROR_C = 5;
 function front(v: unknown): Front | null {
-  if (!record(v) || !text(v.id) || !text(v.observed_at) || !num(v.strength_c_per_km) || v.strength_c_per_km <= 0 || !num(v.uncertainty_c) || v.uncertainty_c < 0
+  if (!record(v) || !text(v.id) || !text(v.observed_at) || !num(v.strength_c_per_km) || v.strength_c_per_km <= 0 || v.strength_c_per_km > MOST_C_PER_KM || !num(v.uncertainty_c) || v.uncertainty_c < 0 || v.uncertainty_c > MOST_ERROR_C
     || !num(v.band_half_width_km) || v.band_half_width_km < 0 || !record(v.geometry)) return null;
   const g = v.geometry, raw = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' && Array.isArray(g.coordinates) ? g.coordinates : null;
   const lines = raw?.map(line) ?? [];

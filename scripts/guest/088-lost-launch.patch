@@ -1,0 +1,13 @@
+--- a/app.js
++++ b/app.js
+@@ -596,3 +596,4 @@
+       element('spots').textContent='';
+-      root.querySelector('#chart+.spot-pin')?.remove();
++      // The launch, R, lies beside the chart. The navigation note can stand between them.
++      for(const pin of root.querySelectorAll('#chart~.spot-pin'))pin.remove();
+       finish?.();
+@@ -602,2 +603,4 @@
+       retry?.setAttribute('data-do','reload');
++      // The chart named this button for its stops. Its own words name it now.
++      retry?.removeAttribute('aria-label');
+       retry?.replaceChildren(tr('Try again'));

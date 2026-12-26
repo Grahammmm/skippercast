@@ -6,14 +6,14 @@
 // area closure rows, whose recurring closed window now carries that 2027 confirmation. Contracts, on the real dataset
 // seeded as the deploy seeds it (with and without the published feed), every row approved:
 // (1) a 2027-01-15 boat answer for rockfish, lingcod and cabezon, in every groundfish area, is closed or double-check,
-// never open: the Fish Brain gate (every row, host rows included) and the photo ID reply; (2) from Apr 1, 2027 the boat
+// never open: the every-row read (host rows included) and the photo ID reply; (2) from Apr 1, 2027 the boat
 // gate reads double-check, never a 2026 window as open, and the photo ID reply (Apr and Nov 2027) quotes no 2026 window
 // (fishid expired() honors "2026 only."); 2026 boat days, 2026 photo replies and 2027 shore days are unchanged.
 // Offline.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
+import {advisorDatabase, reviewedBy, sqliteUnavailable} from './_advisor_d1.mjs';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
 // One region per groundfish management area: Northern, Mendocino, San Francisco, Central, Southern.
@@ -44,7 +44,7 @@ const WINDOWS_2026 = /open Apr 1 to (Dec 31|Sep 30|Jun 30)|open Jul 1 to Sep 30|
 function approved(feed) {
   const now = Date.parse('2026-12-20T18:00:00Z');
   const {sql, db} = advisorDatabase();
-  if (feed) sql.exec(importer.rulesSql(importer.importRows(now)));
+  if (feed) sql.exec(importer.rulesSql(importer.importRows(now, reviewedBy(importer.regulationFiles(), now))));
   sql.exec(importer.rulesSql(importer.datasetRows(now), {origin: importer.DATASET_ORIGIN}));
   sql.prepare("UPDATE advisor_rules SET status='active', review_due='2099-01-01'").run();
   return {sql, db};

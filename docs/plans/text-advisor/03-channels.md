@@ -287,6 +287,15 @@ As built (crew consent)) and the admin's skipper invite. Each now passes
 (threat model § 9.3):
 
 - a stopped or blocked contact is refused;
+- a crew or skipper invitation to a number that has never texted us is
+  refused unless `ADVISOR_COLD_INVITES` is `true` (AGE-6621). Twilio's
+  campaign rules say consent cannot be asked for in a text the person has not
+  agreed to. A skipper or crew member texts us first; then they can be
+  invited, or register by text without an invitation. `deliver` in
+  `consumer.ts` checks this again right before every text (the web phone-link
+  code is the one exception), so an invitation that was held or failed while
+  the setting was on is not sent once it is off. Messages typed in a linked
+  web chat do not count as texts;
 - one number gets at most 2 of these a day and 5 in any 7 days, whoever asks
   (`request_limits` `advisor-out:to:<phone_hash>:<UTC day>`, kept 8 days);
 - per requester a day: 3 codes per web visitor (on top of the tool's own 3
@@ -419,6 +428,7 @@ Two runbooks (task TA-C1 wrote the first, TA-C7 the second):
   Apple Account alerts), the restart procedure, the held backlog, and when to
   escalate (relay down more than 48 h, the Apple Account suspended, or two
   outages in a month).
+- [Set up a new Twilio number](../../operations/runbooks/advisor-twilio-setup.md): launch without the Mac relay.
 - [Move the number to Twilio](../../operations/runbooks/advisor-port-to-twilio.md):
   the one-way switch, in order, with the paste-ready 10DLC package and the
   HELP/STOP wording.

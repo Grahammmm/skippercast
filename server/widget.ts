@@ -1,7 +1,6 @@
 // AGE-3645: the conditions widget other sites embed (docs/widget.md). GET /widget/<port-id> answers one small,
 // self-contained HTML document with no script, font, image, cookie or third-party request. It shows the port page's own
 // reads (server/advisor/pages/port-weather.ts), so a stale or missing source is a labelled gap here too, never calm water.
-import {getTimes} from 'suncalc';
 import {compass, forecastPointsMatch, readHour} from './advisor/answers/conditions.ts';
 import {forecastClock} from './advisor/answers/forecast-clock.ts';
 import {localDate} from './advisor/answers/time.ts';
@@ -10,7 +9,7 @@ import {regionConfig} from './advisor/data/regions.ts';
 import {PORT_IDS, portForecastPoint, portName, portPlace, portRegion} from './advisor/links.ts';
 import type {PageDeps} from './advisor/pages/data.ts';
 import {marineForecastURL} from './advisor/pages/port-plan.ts';
-import {alertOrder, portWeather} from './advisor/pages/port-weather.ts';
+import {alertOrder, combinedSeas, portWeather} from './advisor/pages/port-weather.ts';
 import {html, raw} from './advisor/pages/render.ts';
 import type {Html} from './advisor/pages/render.ts';
 
@@ -41,7 +40,8 @@ export function widgetTarget(port: string, publicPages: boolean): string {
   return `${ORIGIN}/map?${new URLSearchParams({region: portRegion(port)!, port, view: `${portPlace(port)!.join(',')},12`})}`;
 }
 
-interface Row {label: string; value: string | null; missing: string; note: string; old?: boolean}
+/** `old` says which run is past its limit, in the warning colour. */
+interface Row {label: string; value: string | null; missing: string; note: string; old?: string}
 export interface WidgetData {name: string; at: string; rows: Row[]; alert: Html;
   /** When a shared copy stops being handed out. */ expiresAt: number;
   /** When something shown stops being true: the forecast hour, a tide turn or a source or alert limit. */ deadline: number}
@@ -65,34 +65,41 @@ export async function widgetData(port: string, deps: PageDeps = {}): Promise<Wid
   const usable = intel && index >= 0 && runs.state !== 'unusable' && forecastPointsMatch(intel, region);
   const at = Math.floor(now / HOUR) * HOUR, h = usable ? readHour(intel, index, at / 1000) : null;
   const old = runs.state === 'held';
-  const basis = (model: string): string => {
+  const basis = (model: string, lead = 'Forecast'): string => {
     const issued = intel?.forecast?.models?.[model]?.meta?.last_run_initialisation_time;
-    return `Forecast for ${hourOf.format(at)}${Number.isFinite(issued) ? `, run ${day(issued * 1000, hourOf)}` : ''}`;
+    return `${lead} for ${hourOf.format(at)}${Number.isFinite(issued) ? `, run ${day(issued * 1000, hourOf)}` : ''}`;
   };
+  const OLD = 'Old forecast run';
   const from = (degrees: number | null) => degrees === null ? '' : ` from ${compass(degrees)}`;
   const wind = h && h.wind !== null && h.wind >= 0 ? `${Math.round(h.wind)} kt${from(h.wind_from)}` : null;
   const swell = h && h.swell !== null && h.swell >= 0 && h.swell_period !== null && h.swell_period > 0
     ? `${h.swell.toFixed(1)} ft at ${Math.round(h.swell_period)} s${from(h.swell_from)}` : null;
 
-  // One swell train can be small under a big wind sea, so the combined height is always beside it.
-  const seas = h && h.sea !== null && h.sea >= 0 ? `Combined seas ${h.sea.toFixed(1)} ft. ` : '';
+  // One swell train can be small under a big wind sea, so the combined height is always beside it, by the port page's own
+  // rule: the higher of the two wave models. A gap is named, also when the swell itself is missing.
+  // An old ECMWF run still counts, because it can only add height, so its age is said wherever it was compared.
+  const sea = h && combinedSeas(h), second = h && h.other_sea !== null && h.other_sea >= 0 ? h.other_sea : null, oldSecond = runs.stale.includes('ecmwf_wam');
+  const fromSecond = sea !== null && second !== null && second > h!.sea!;
+  const secondRun = fromSecond ? `ECMWF, ${oldSecond ? 'old ' : ''}run ${day(intel!.forecast.models.ecmwf_wam.meta.last_run_initialisation_time * 1000, hourOf)}` : '';
+  const seas = sea === null ? 'No combined seas reading. ' : `Combined seas ${sea.toFixed(1)} ft, ${second === null ? 'from one model only'
+    : fromSecond ? `higher of two models${oldSecond ? '' : `: ${secondRun}`}`
+    : `higher of two models${oldSecond ? ', the other from an old run' : ''}`}. `;
 
   const turn = (type: 'H' | 'L') => weather.turns.find(([s, kind, height]) => kind === type && s * 1000 > now && s * 1000 < now + 26 * HOUR && Number.isFinite(height));
-  const next = [turn('H'), turn('L')].filter(t => t !== undefined).sort((a, b) => a[0] - b[0]);
+  const pair = [turn('H'), turn('L')].filter(t => t !== undefined).sort((a, b) => a[0] - b[0]);
+  // High and low always take turns, and NOAA never lists them more than 18 hours apart here. Otherwise a turn is missing and "next" would name the wrong one.
+  const upTo = weather.turns.filter(([s]) => s <= (pair.at(-1)?.[0] ?? -Infinity)), first = Math.max(0, upTo.findLastIndex(([s]) => s * 1000 <= now));
+  const next = upTo.slice(first).every((t, i, all) => !i || (t[1] !== all[i - 1]![1] && t[0] - all[i - 1]![0] <= 18 * 3600)) ? pair : [];
   const tide = next.length === 2 ? next.map(([s, kind, height]) => `${kind === 'H' ? 'High' : 'Low'} ${day(s * 1000, clock)} (${height.toFixed(1)}\u00a0ft)`).join(', ') : null;
   const {water, stations} = weather;
 
-  const window = calmerWindow(weather, port, date);
   const rows: Row[] = [
-    {label: 'Wind', value: wind, missing: 'No current forecast', note: wind ? basis('gfs_global') : '', old: old && wind !== null},
-    {label: 'Swell', value: swell, missing: 'No current forecast', note: swell ? `${seas}${basis('ncep_gfswave016')}` : '', old: old && swell !== null},
+    {label: 'Wind', value: wind, missing: 'No current forecast', note: wind ? basis('gfs_global') : '', old: old && wind !== null ? OLD : ''},
+    {label: 'Swell', value: swell, missing: 'No current forecast', note: swell || sea !== null ? `${seas}${basis('ncep_gfswave016', fromSecond ? 'NOAA forecast' : undefined)}` : '',
+      old: [old && (swell !== null || sea !== null) && OLD, oldSecond && fromSecond && `Seas: ${secondRun}`].filter(Boolean).join('. ')},
     {label: 'Next tides', value: tide, missing: 'No current prediction', note: tide ? `NOAA prediction, ${stations?.tide_name ?? stations?.tide}` : ''},
     {label: 'Water', value: water ? `${water.value} °F` : null, missing: 'No recent reading',
       note: water ? `${water.name || 'NOAA buoy'} (${water.id}), ${day(water.at, clock)}` : stations?.nearshore_buoy ? `NOAA buoy ${stations.nearshore_buoy}` : ''},
-    {label: 'Easier boat ride', missing: 'Can’t tell yet', note: 'Daylight outlook for a midsize boat', value: window === null ? null
-      : window === 'none' ? 'None clear in the next 3 days'
-      : 'from' in window ? `Today, ${hourOf.format(window.from)}–${hourOf.format(window.to)}`
-      : new Intl.DateTimeFormat('en-US', {weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC'}).format(new Date(`${window.date}T12:00:00Z`))},
   ];
 
   const nws = html`<a href="${marineForecastURL(weather.forecastZone)}" target="_blank" rel="noopener">NWS marine forecast</a>`;
@@ -115,20 +122,6 @@ export async function widgetData(port: string, deps: PageDeps = {}): Promise<Wid
   const stamp = new Intl.DateTimeFormat('en-US', {weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone, timeZoneName: 'short'});
   const deadline = Math.min(at + HOUR, weather.validUntil, next[0] ? next[0][0] * 1000 : Infinity);
   return {name: portName(port)!, at: stamp.format(now), rows, alert, deadline, expiresAt: Math.min(now + WIDGET_MAX_AGE * 1000, deadline)};
-}
-
-/** The port page's own rule for a clear window: a fully rated daylight block with no rough, bar or visibility flag that day. */
-export function calmerWindow(weather: Pick<Awaited<ReturnType<typeof portWeather>>, 'now' | 'feels' | 'remaining' | 'coming' | 'barAt' | 'visibilityAt'>, port: string, date: string): {from: number; to: number} | {date: string} | 'none' | null {
-  const {now, feels, remaining, coming} = weather, [lat, lng] = portPlace(port)!;
-  const {sunrise, sunset} = getTimes(new Date(`${date}T20:00:00Z`), lat, lng);
-  const start = Math.max(now, sunrise?.getTime() ?? NaN), end = sunset?.getTime() ?? NaN;
-  if ((feels === 'nice' || feels === 'bumpy') && weather.barAt === undefined && weather.visibilityAt === undefined) {
-    const block = remaining.find(b => b.ride === 'nice' && b.from > now && b.from >= start && b.to < end);
-    if (block) return {from: block.from, to: block.to + 1};
-  }
-  const later = coming.find(d => d.ride === 'nice' && d.barAt === undefined && d.visibilityAt === undefined);
-  if (later) return {date: later.date};
-  return coming.some(d => d.ride === 'unknown') || (remaining.length > 0 && feels === 'unknown') ? null : 'none';
 }
 
 // The site's own colours (web/tokens.css; tests/test_widget.mjs compares them) in one inline sheet the policy allows by hash.
@@ -156,7 +149,7 @@ dd small{font-weight:400}
 .gap{color:var(--muted);font-weight:400}
 .old{color:var(--amber)}
 .foot b a{display:inline-block;padding:4px 0;font-size:13px}
-@media (min-width:560px){.wide dl{display:grid;grid-template-columns:repeat(5,1fr);gap:0 12px}}
+@media (min-width:560px){.wide dl{display:grid;grid-template-columns:repeat(4,1fr);gap:0 12px}}
 @media (min-width:300px) and (max-width:559px){.wide dl{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}}
 .expired{position:absolute;inset:0;display:grid;place-content:center;padding:16px;background:var(--panel);text-align:center;visibility:hidden;animation:expire 0s ${cover}s forwards}
 @keyframes expire{to{visibility:visible}}`;
@@ -198,7 +191,7 @@ export function widgetPage(data: WidgetData, look: WidgetLook, href: string): st
   return page(look, `${data.name} conditions`, html`<h1>${data.name} conditions</h1>
 <small>Updated ${data.at}</small>
 ${data.alert}
-<dl>${data.rows.map(r => html`<div><dt>${r.label}</dt><dd>${r.value ?? html`<span class="gap">${r.missing}</span>`}${r.old ? html`<small class="old">Old forecast run</small>` : ''}${r.note ? html`<small>${r.note}</small>` : ''}</dd></div>`)}</dl>
+<dl>${data.rows.map(r => html`<div><dt>${r.label}</dt><dd>${r.value ?? html`<span class="gap">${r.missing}</span>`}${r.old ? html`<small class="old">${r.old}</small>` : ''}${r.note ? html`<small>${r.note}</small>` : ''}</dd></div>`)}</dl>
 <p class="foot">${DISCLAIMER}<br>${credit(href)}</p>
 <p class="expired">This copy is out of date. Reload the page for current conditions.${credit(href)}</p>`);
 }

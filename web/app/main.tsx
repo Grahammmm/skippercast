@@ -18,6 +18,7 @@ import {bindShellTitle} from './LanguageChoice.tsx';
 import {App, bindStartupFreshness, loadRegion, narrow, NARROW_QUERY, regionInfo, regionLoad} from './App.tsx';
 import {loadPlans, regionPlans} from '../species.ts';
 import {failVerdictMetadata, beginVerdictRegion, bindBriefReport, currentBrief, ensureRegionalForecast, enableSavedBrief, noteRegionInfo, loadDailyFeed, needsDailyLoad, savedBrief, showSavedBrief, verdictEpoch} from '../brief/Brief.tsx';
+import {bindLandAlerts} from '../land-alerts.ts';
 import {regionPlace} from '../map/currents.ts';
 import {shownPresentation} from '../map/stage.ts';
 import {initTelemetry} from '../telemetry.ts';
@@ -92,6 +93,7 @@ async function start(): Promise<void> {
   // The brief's coast report where the region binds one, whichever layers are on: the same place the
   // Swell and Water temp layers ask for (web/app/MapStage.tsx), so the client requests it once.
   bindBriefReport(() => { const info = regionInfo.value; return info?.id === region.value ? regionPlace(info, profile.value, species.value ?? '') : null; });
+  bindLandAlerts();   // K-23: surf, beach and coastal flood notices for Kayak, Shore and Spear
   // Reuse the displayed brief's original source clocks. Connectivity and cache access
   // never re-date a reading, and a switched-out region cannot supply the masthead age.
   bindStartupFreshness(() => regionInfo.value?.id === region.value ? currentBrief(new Date())?.tiles ?? [] : []);

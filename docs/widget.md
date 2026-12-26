@@ -5,10 +5,10 @@ A site owner picks a place at [/widget](https://skippercast.com/widget), preview
 | Line | Source | When it cannot be read |
 | --- | --- | --- |
 | Marine alerts | NWS alerts for the port's zones, including any that start later, with the start time. An alert whose bulletin has expired is still named, marked as needing a check. Beach and coastal flood alerts are not included, and the widget says so | "Marine alerts could not be checked" |
-| Wind, swell (height, period, direction) with combined seas | The current hour of the GFS and GFS-Wave runs at the port's forecast point, with the run time | "No current forecast" |
+| Wind and swell (height, period, direction) | The current hour of the GFS and GFS-Wave runs at the port's forecast point, with the run time | "No current forecast" |
+| Combined seas, under the swell | The higher of the GFS-Wave and ECMWF WAM heights for that hour, by the port page's own rule (`combinedSeas` in `port-weather.ts`). It says when only one model has a height, and gives ECMWF's own run time when its height is the one shown. An ECMWF run past its limit still counts, because it can only add height, and is marked old | "No combined seas reading". ECMWF alone never fills a GFS-Wave gap |
 | Next tides | NOAA predictions for the port's tide station | "No current prediction" |
 | Water | The port's nearshore buoy, with the reading's time | "No recent reading" |
-| Easier boat ride | The next clear daylight block or day in the port page's midsize-boat outlook | "Can't tell yet" |
 
 It always says "Forecast data, not a safety assessment."
 

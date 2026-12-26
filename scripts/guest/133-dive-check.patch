@@ -1,0 +1,33 @@
+--- a/conditions.js
++++ b/conditions.js
+@@ -247,5 +247,6 @@
+   // for that beach. Show the notice, or the missing check, not a score.
+   const land=shore && ashoreNotice(state.warnings),unread=shore && !land && !state.landChecked;
+-  const comfortScore=!active || land || unread?null:dive && state.warnings.some(w=>!w.stale)?1:base!==null && dive?Math.min(base,check?3:7):base;
++  // A notice for this dive holds the score at 1 until a full check lifts it. Age alone never raises it.
++  const comfortScore=!active || land || unread?null:dive && state.warnings.some(w=>!w.stale)?1:base!==null && dive?Math.min(base,bulletin?1:check?3:7):base;
+   const title=comfortScore==null?'Check the coast':dive && bulletin?'Recheck the entry':
+     strong?'Strong coastal wind':feet>=5?'Big sets near shore':long?'Long sets near shore':dive?'Check the entry':
+@@ -260,5 +261,5 @@
+   const gap=!ctx.pack?0:(Number.isFinite(wind)?0:5)+(wet?0:3)+(waved && !surf?10:0);
+   return {...data,offshore,cost,gap,windCost,rainCost,waves,partial,comfortScore,title,reason,
+-    diveAlert:dive && !check && bulletin,recheck:dive && check,label:dive?'Dive comfort':'Shore comfort',detail:
++    diveAlert:dive && bulletin,recheck:dive && check,label:dive?'Dive comfort':'Shore comfort',detail:
+     land?'Coastal alert':comfortScore==null?'Recheck':dive && bulletin?'Marine alert':partial?'Limited data':dive?'Surface only':'Nearshore'};
+ }
+@@ -339,5 +340,5 @@
+     html`<p>${tr('The ride estimate uses wind, gusts, seas and swell at the forecast point. Higher seas or stronger wind lower it from 9 to 6 or 3. A checked marine alert scores 1. Your captain decides whether to sail.')}</p>`:
+     html`${d.comfortScore!=null && (d.diveAlert?
+-        html`<p><b>${tr('{0} sets dive comfort to 1/10.',hazard(d.diveAlert))}</b></p>`:
++        html`<p><b>${tr('{0} sets dive comfort to 1/10.',hazard(d.diveAlert))}</b>${d.recheck && html`<br>${tr('Marine alerts need a fresh check.')}`}</p>`:
+         html`<p><b>${deductions.join(' · ')||tr('No weather deductions')}</b>
+           ${d.recheck?html`<br>${tr('Recheck marine alerts. Limit 3/10.')}`:
+--- a/reasons.js
++++ b/reasons.js
+@@ -95,5 +95,5 @@
+     offline?'This saved copy can’t check for new marine alerts.':r.start+10800<=now?'Choose a future departure to compare conditions.':
+     'A fresh wind and wave forecast is needed.');
+-  if(d.diveAlert)return tr('A marine alert ({0}) sets this to {1}/10.',bulletins(warnings),score)+' '+r.reason;
++  if(d.diveAlert)return tr('A marine alert ({0}) sets this to {1}/10.',bulletins(warnings),score)+' '+(d.recheck?tr(unchecked)+' ':'')+r.reason;
+   const parts=[d.windCost && (d.gust>15 && d.gust>=d.wind?tr('gusts of {0} kt',decimal(d.gust)):tr('wind of {0} kt',decimal(d.wind))),
+     d.waves && tr(d.feet>=1.5 && d.period>=14?'waves up to {0} ft, up to {1} seconds apart':'waves up to {0} ft',decimal(d.feet),decimal(d.period)),

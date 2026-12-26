@@ -1,7 +1,7 @@
 // Text Advisor queue consumer (server/advisor/consumer.ts): ack, retry and
 // dead-letter paths with a fake MessageBatch like tests/test_trip_queue.mjs,
 // idempotent outbound rows across a retry, the held/dropped switches, the
-// hourly apology throttle, the 45 s hard stop (fake timers) and the inline
+// apology for each message, the 45 s hard stop (fake timers) and the inline
 // runner, against the real migrations in an in-memory SQLite.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,7 +19,7 @@ globalThis.DEPLOYMENT = read('../deployments/production.json');
 globalThis.SHELLS = {'/': '/index.0123456789.html'};
 globalThis.BUILD_ID = 'build-test';
 const {consumeAdvisor, consumeAdvisorDeadLetters, runInline, releaseHeld, warmUpHandler, reason, ADVISOR_QUEUE_NAME, ADVISOR_DLQ_NAME, TURN_TIMEOUT_MS,
-  WARM_UP_TEXT, STILL_WORKING_TEXT, ERROR_NOTICE_MS, SEND_MS, SEND_SKEW_MS} = await import('../server/advisor/consumer.ts');
+  WARM_UP_TEXT, STILL_WORKING_TEXT, SEND_MS, SEND_SKEW_MS} = await import('../server/advisor/consumer.ts');
 
 const APOLOGY = (await import('../server/advisor/strings.ts')).noAnswer('en', 'apology', 'imessage');
 
@@ -108,8 +108,16 @@ dbTest('a handler throw retries with backoff, puts the inbound back to queued wi
     assert.equal(batch.messages[0].outcome, 'retry'); assert.equal(batch.messages[0].delay, delay);
     const r = row(sql, 'in1');
     assert.equal(r.status, 'queued'); assert.ok(r.error.length <= 200); assert.match(r.error, /\[redacted\]/); assert.doesNotMatch(r.error, /8055550100/);
+    assert.deepEqual(ch.sent.map(m => m.text), [STILL_WORKING_TEXT], 'said at the first failure only');
   }
-  assert.equal(ch.sent.length, 0);
+  // Not to someone who opted out, nor in public.
+  for (const [opts, change] of [[{contactStatus: 'stopped'}, ''], [{}, "UPDATE advisor_messages SET body='STOP' WHERE id='in1'"], [{}, "UPDATE advisor_messages SET channel='instagram_comment' WHERE id='in1'; UPDATE advisor_contacts SET phone_hash=NULL,phone_enc=NULL,ig_sid='178'"]]) {
+    const other = setup(opts), silent = channel();
+    if (change) other.sql.exec(change);
+    await quiet(() => consumeAdvisor(batchOf(ADVISOR_QUEUE_NAME, [{message_id: 'in1'}]), {...ON, DB: other.db}, {channel: silent, handler}));
+    assert.equal(row(other.sql, 'in1').status, 'queued', change);
+    assert.deepEqual(silent.sent, [], change);
+  }
 });
 
 dbTest('a retry after a partial apply never resends a sent text; the outbound ids are the same', async () => {
@@ -122,7 +130,7 @@ dbTest('a retry after a partial apply never resends a sent text; the outbound id
   const first = batchOf(ADVISOR_QUEUE_NAME, [{message_id: 'in1'}]);
   await quiet(() => consumeAdvisor(first, {...ON, DB: db}, {channel: flaky, handler}));
   assert.equal(first.messages[0].outcome, 'ack', 'a send that threw is recorded unknown, not retried blindly');
-  const ids = [await outboundId('in1', 0), await outboundId('in1', 2)];
+  const ids = [await outboundId('in1', 0), await outboundId('in1', 1)];   // the review takes no number (AGE-6621)
   assert.deepEqual(outbound(sql).map(r => [r.id, r.status]).sort(), [[ids[0], 'sent'], [ids[1], 'unknown']].sort());
   // Re-delivery of the same message (e.g. the ack was lost): nothing is sent again.
   sql.prepare("UPDATE advisor_messages SET status='queued' WHERE id='in1'").run();
@@ -215,7 +223,7 @@ dbTest('TEXT_ADVISOR_ENABLED off: every message acked, the row dropped, no handl
   assert.equal(row(sql, 'in1').status, 'dropped'); assert.equal(result.dropped, 2); assert.equal(ch.sent.length, 0);
 });
 
-dbTest('dead letters: acked, inbound failed, one apology per contact per hour', async () => {
+dbTest('dead letters: acked, inbound failed, one apology for all that came before it', async () => {
   const {sql, db} = setup();
   sql.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,provider_id,body,status,created_at) VALUES('in2','c1','in','imessage','g2','again','queued',?)`).run(new Date(T0).toISOString());
   const ch = channel(), env = {...ON, DB: db};
@@ -226,11 +234,10 @@ dbTest('dead letters: acked, inbound failed, one apology per contact per hour', 
   assert.equal(row(sql, 'in1').status, 'failed'); assert.equal(row(sql, 'in2').status, 'failed');
   assert.deepEqual(ch.sent.map(m => m.text), [APOLOGY]);
   assert.equal(ch.sent[0].id, await outboundId('in1', 'error'));
-  assert.equal(sql.prepare('SELECT last_error_notice_at v FROM advisor_contacts').get().v, new Date(T0).toISOString());
-  // Within the hour: no second apology. After it: one more.
-  for (const [id, at, expected] of [['in3', T0 + ERROR_NOTICE_MS - 1000, 1], ['in4', T0 + ERROR_NOTICE_MS, 2]]) {
-    sql.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,provider_id,body,status,created_at) VALUES(?,'c1','in','imessage',?,'x','processing',?)`).run(id, id, new Date(at).toISOString());
-    await quiet(() => consumeAdvisorDeadLetters(batchOf(ADVISOR_DLQ_NAME, [{message_id: id}]), env, {channel: ch, now: () => at}));
+  // Sent before that apology and handled after it: no second one. Sent after it, a minute later: it gets its own (AGE-6621).
+  for (const [id, sent, expected] of [['in3', T0 - 1000, 1], ['in4', T0 + 60000, 2]]) {
+    sql.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,provider_id,body,status,created_at) VALUES(?,'c1','in','imessage',?,'x','processing',?)`).run(id, id, new Date(sent).toISOString());
+    await quiet(() => consumeAdvisorDeadLetters(batchOf(ADVISOR_DLQ_NAME, [{message_id: id}]), env, {channel: ch, now: () => T0 + 120000}));
     assert.equal(ch.sent.length, expected, `${id}: apologies so far`);
   }
 });
@@ -278,6 +285,13 @@ dbTest('runInline processes one message without a queue; a failure goes straight
   const other = setup(), ch2 = channel();
   const failed = (await quiet(() => runInline({...ON, DB: other.db}, 'in1', {channel: ch2, handler: async () => { throw Error('boom'); }}))).value;
   assert.equal(failed.failed, 1); assert.equal(row(other.sql, 'in1').status, 'failed'); assert.deepEqual(ch2.sent.map(m => m.text), [APOLOGY]);
+  // In the web chat each request shows its own: nothing later would (AGE-6621). By text the first covers a message sent before it.
+  for (const [name, count] of [['web', 2], ['bluebubbles', 1]]) {
+    const {sql: two, db: twoDb} = setup(), ch3 = {...channel(), name};
+    two.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,provider_id,body,status,created_at) VALUES('in2','c1','in','imessage','g2','again','queued',?)`).run(new Date(T0).toISOString());
+    for (const id of ['in1', 'in2']) await quiet(() => runInline({...ON, DB: twoDb}, id, {channel: ch3, now: () => T0, handler: async () => { throw Error('boom'); }}));
+    assert.equal(ch3.sent.length, count, name);
+  }
 });
 
 dbTest('without a channel (before TA-C1) a send is recorded failed, the turn still completes', async () => {
@@ -304,10 +318,12 @@ dbTest('the Worker queue() routes advisor batches and records a queue_batch poin
 // ---- fishing friend slice P2: while the private preview invite is set, only the web chat is answered ----
 
 const PREVIEW = {...ON, ADVISOR_WEB_INVITE: 'preview-invite-code-0001'};
+const TEXTING_OPEN = {...PREVIEW, ADVISOR_TEXTING_OPEN: 'true'};   // AGE-6621: texting runs beside the private chat
 
 dbTest('P2: queued work from a text channel is dropped unanswered during the private preview (no handler call); without the invite it runs', async () => {
-  for (const [env, expected] of [[PREVIEW, 'dropped'], [{...PREVIEW, ADVISOR_WEB_INVITE: '  '}, 'done'], [ON, 'done']]) {
-    const {sql, db} = setup(), ch = channel();
+  for (const [env, expected, name] of [[PREVIEW, 'dropped'], [{...PREVIEW, ADVISOR_WEB_INVITE: '  '}, 'done'], [TEXTING_OPEN, 'done'], [ON, 'done'],
+    [TEXTING_OPEN, 'dropped', 'instagram'], [ON, 'done', 'instagram']]) {   // opening texting does not open Instagram
+    const {sql, db} = setup(), ch = Object.assign(channel(), name ? {name} : {});
     let called = false;
     const batch = batchOf(ADVISOR_QUEUE_NAME, [{message_id: 'in1'}]);
     await quiet(() => consumeAdvisor(batch, {...env, DB: db}, {channel: ch, handler: async () => { called = true; return {actions: [{type: 'send_text', text: 'hi'}], intent: 'chat'}; }}));
@@ -319,22 +335,23 @@ dbTest('P2: queued work from a text channel is dropped unanswered during the pri
 });
 
 dbTest('P2: dead letters send no apology by text during the private preview; the control still apologises', async () => {
-  for (const [env, apologies] of [[PREVIEW, 0], [ON, 1]]) {
+  for (const [env, apologies] of [[PREVIEW, 0], [TEXTING_OPEN, 1], [ON, 1]]) {
     const {sql, db} = setup(), ch = channel();
     const {value} = await quiet(() => consumeAdvisorDeadLetters(batchOf(ADVISOR_DLQ_NAME, [{message_id: 'in1'}]), {...env, DB: db}, {channel: ch, now: () => T0}));
     assert.equal(row(sql, 'in1').status, 'failed');
     assert.equal(value.apologies, apologies); assert.equal(ch.sent.length, apologies);
-    assert.equal(sql.prepare('SELECT last_error_notice_at v FROM advisor_contacts').get().v, apologies ? new Date(T0).toISOString() : null, 'the hourly claim is not spent');
+    assert.equal(outbound(sql).length, apologies, 'and none waits');
   }
 });
 
-dbTest('P2: held outbound texts are not released during the private preview (they still age out)', async () => {
-  for (const [env, released] of [[PREVIEW, 0], [ON, 1]]) {
-    const {sql, db} = setup(), ch = channel();
+dbTest('P2: held outbound texts are not released during the private preview or while replies are off (they still age out)', async () => {
+  const quietly = {...TEXTING_OPEN, ADVISOR_REPLIES_ENABLED: 'false'};   // AGE-6621: the soft switch sends nothing
+  for (const [env, skipped] of [[PREVIEW, 'private-preview'], [quietly, 'replies-off'], [TEXTING_OPEN, null], [ON, null]]) {
+    const {sql, db} = setup(), ch = channel(), released = skipped ? 0 : 1;
     sql.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,error,created_at) VALUES('h1','c1','out','imessage','later','held','relay-down',?)`).run(new Date(T0 - 60000).toISOString());
     const {value} = await quiet(() => releaseHeld({...env, DB: db}, {channelFor: () => ch, sleep: async () => {}}, T0));
     assert.equal(value.released, released); assert.equal(ch.sent.length, released);
-    assert.equal(value.skipped, released ? null : 'private-preview');
+    assert.equal(value.skipped, skipped);
     assert.equal(row(sql, 'h1').status, released ? 'sent' : 'held');
   }
 });

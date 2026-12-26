@@ -1,0 +1,24 @@
+--- a/highlights.js
++++ b/highlights.js
+@@ -50,12 +50,6 @@
+   const refs=guide.access[place.id], facilities=listedAccess(refs);
+   if (!refs) return '';
+-  const boat={}[place.id];
+   const origin=annual?.url || local?.url;
+   const trip=guestOnly && interactive?'#from='+[place.id,ctx.mode,ctx.day,ctx.slot,ctx.target].join(':'):'';
+-  const sailing=trip && globalThis.history?.state?.sailing;
+-  const samePort=sailing && sailing.port===place.id;
+-  const direct=!samePort?'':sailing.id===boat?.[0]?sailing.choices:
+-    (sailing.choices.match(/&(?:adults|rods?|tackle|kits)=\d+/g)||[]).join('');
+-  const directory=samePort?'&resume='+sailing.id+sailing.choices:'';
+   return html`<section class="card inset highlights">
+     <div class="section-line"><h2>${tr('Port highlights')}</h2>
+@@ -74,7 +68,5 @@
+     ${refs.ground && html`<p class="port-fact">${icon('clock',16)}<span>${tr('Example ·')} ${runExample(refs.ground)}</span></p>`}
+     ${interactive && !guide.examples && html`<div id="boats" class="boat-list">
+-      ${boat && html`<a href="/rebuild-a/9ba2424af790d98fda2a/boats/${boat[0]}${trip}${direct}"><img src="/rebuild-a/9ba2424af790d98fda2a/boats/${boat[0]}-mini.webp" alt="" loading="lazy" width="120" height="60">
+-        <div><strong>${boat[1]}</strong><small>${tr('See a fishing day')}</small></div>${icon('next',17)}</a>`}
+-      <a href="/rebuild-a/9ba2424af790d98fda2a/boats/near-${place.id}${trip}${directory}">${tr(boat?'Explore boats in this area':'Find local charters')} ${icon('arrow',18)}</a></div>`}
++      <a href="/rebuild-a/9ba2424af790d98fda2a/boats/near-${place.id}${trip}">${tr('Find local charters')} ${icon('arrow',18)}</a></div>`}
+   </section>`;
+ }

@@ -83,7 +83,7 @@ total per message, after which the person gets "Still working on that, one
 moment" and the message is retried once with `retry({delaySeconds: 20})`.
 The handler receives an `AbortSignal` that fires at the hard stop (pass it to
 every `fetch`). If the retry also runs past 45 s the message is marked
-`failed` and the contact gets the hourly-throttled apology, as on the
+`failed` and the contact gets the apology, as on the
 dead-letter path. Without a queue (`runInline`) nothing retries, so a failed
 or timed-out turn goes straight to that dead-letter handling.
 
@@ -111,6 +111,7 @@ server/advisor/
   intents.ts         cheap pre-router (keywords, language detect, commands) before any model call
   opt-out.ts         an opt-out in a person's own words, inside a longer message
   danger.ts          whether a text may mean that someone is in danger now
+  terms.ts           the reply to the 18+ and terms question
   prompts/           system prompts and few-shots as .ts string exports, one file per role
   tools/             one file per Claude tool (schema + executor), see 04 § tools
   channels/
@@ -200,10 +201,12 @@ Runtime vars (all optional, read only through `advisorSettings()`):
 | `ADVISOR_DAILY_LLM_PER_IP` | `30` | Web chat model calls a day per client address (hashed), so new cookies do not reset the per-contact cap; the daily message cap is also applied per address on the web. |
 | `ADVISOR_GLOBAL_DAILY_LLM_WEB` | `400` | Web chat model calls a day, carved out of `ADVISOR_GLOBAL_DAILY_LLM`: web turns count against both, so the text channels always keep the rest (threat model § 9.3). |
 | `ADVISOR_GLOBAL_DAILY_COLD` | `50` | Texts a day we start (web phone-link codes, crew invitations, admin skipper invites) to numbers that have never texted us (`server/advisor/outbound-guard.ts`; threat model § 9.3). |
+| `ADVISOR_COLD_INVITES` | `false` | `true` lets crew and skipper invitations go to numbers that have never texted us. Off, the person texts first and can then be invited (AGE-6621; 03 § As built (hardening: texts we start)). |
+| `ADVISOR_TEXTING_OPEN` | `false` | `true` runs texting while `ADVISOR_WEB_INVITE` keeps the web chat private (AGE-6621): webhooks, `/text`, `/qr/*`, `/contact.vcf`, upload and export links, boat pages, schedules and every send. The chat, its entry on the site and web phone-link codes stay closed; port and species pages still wait for `PUBLIC_PAGES_ENABLED`. Instagram and Facebook stay off too, whatever `ADVISOR_SOCIAL_ENABLED` and `ADVISOR_INBOX_ENABLED` say. No effect without the invite. |
 | `ADVISOR_PUBLIC_BASE` | `https://skippercast.com` | Base for links in replies and for Meta-fetchable media URLs. |
 | `ADVISOR_REGION_DEFAULT` | `morro-bay` | Region assumed when a contact has no home port yet. |
 | `ADVISOR_AUTO_PUBLISH_AFTER` | `5` | SC-5: clean reports before auto-publish is offered. |
-| `ADVISOR_SOCIAL_ENABLED` | `false` | Publishing to Meta; off means drafts queue but nothing posts. |
+| `ADVISOR_SOCIAL_ENABLED` | `false` | Publishing to Meta; off means drafts queue but nothing posts, and anglers are not asked to share a photo (06 § As built (TA-I3)). Counts as off while `ADVISOR_WEB_INVITE` is set, as does `ADVISOR_INBOX_ENABLED`. |
 | `ADVISOR_INBOX_ENABLED` | `false` | IG DM and comment handling (needs Meta review). |
 | `ADVISOR_BEST_BETS` | `false` | Fishing friend: offers `get_best_bets` (Morro Bay reef grounds, conditions + mapped structure) and the BEST BETS prompt rule. Repository variable passed by the deploy workflow; switch-on order in the [private preview runbook](../../operations/runbooks/advisor-private-preview.md). |
 | `ADVISOR_HOWD_IT_GO` | `false` | Fishing friend slice 8: a one-day `get_best_bets` call records the person's trip and the web chat asks "how'd it go?" after it (`server/advisor/outcomes.ts`). Repository variable passed by the deploy workflow. |
@@ -224,7 +227,7 @@ secret disables the feature that needs it with a logged warning):
 | `META_IG_USER_ID`, `META_IG_TOKEN` | Instagram professional account id and long-lived token |
 | `META_PAGE_ID`, `META_PAGE_TOKEN` | Facebook Page id and non-expiring Page token |
 | `ADVISOR_PHONE_KEY` | 32-byte master key (base64); HKDF derives the phone-hash and phone-encryption subkeys (02) |
-| `ADVISOR_WEB_INVITE` | Fishing friend slice P1: set = private preview; the web chat answers only browsers admitted with this code through `/chat.html#invite=<code>` (08 § Web chat). Slice P2: while set, every other advisor surface (pages, texting, webhooks, links, schedules, the masthead hint) stays as with the advisor off (`advisorPublicOn` in `server/advisor/gate.ts`). Unset = open. Set by hand with `wrangler secret put` before the advisor switches go on ([private preview runbook](../../operations/runbooks/advisor-private-preview.md)); not passed by the deploy workflow. |
+| `ADVISOR_WEB_INVITE` | Fishing friend slice P1: set = private preview; the web chat answers only browsers admitted with this code through `/chat.html#invite=<code>` (08 § Web chat). Slice P2: while set, and `ADVISOR_TEXTING_OPEN` is not `true`, every other advisor surface (pages, texting, webhooks, links, schedules, the masthead hint) stays as with the advisor off (`advisorPublicOn` and `advisorTextingOn` in `server/advisor/gate.ts`). Unset = open. Set by hand with `wrangler secret put` before the advisor switches go on ([private preview runbook](../../operations/runbooks/advisor-private-preview.md)); not passed by the deploy workflow. |
 | `CF_ANALYTICS_TOKEN` | already a GitHub secret for `ops-report.yml`; also passed to the Worker for the admin funnel's Analytics Engine SQL reads (08) |
 | `CLOUDFLARE_ACCOUNT_ID` | already a GitHub secret (the deploy's account); uploaded to the Worker with `CF_ANALYTICS_TOKEN` (TA-W4), only when that token is set, for the SQL API's URL |
 | `R2_ADVISOR_TOKEN` | GitHub secret only (never the Worker): an R2 token scoped to `skippercast-advisor-media` for the media runner job; `R2_PUBLISH_TOKEN` is scoped to the feeds bucket and is not reused |
@@ -277,9 +280,18 @@ Nothing under `src/`, `regions/`, `research/`, `atlas/`, `catalog/*.json`
 - A send that fails after the provider accepted it (timeout) is marked
   `unknown`; the next cron run reconciles by querying the provider
   (BlueBubbles `GET /api/v1/message/:guid`, Twilio message status) before any retry.
+- The first time a turn fails, the contact gets "Still working on that, one
+  moment. In danger? Call 911." (key `still-working`, once per message), because
+  the model may be down for minutes. Not where nothing tries again (the web chat),
+  not for a STOP or a public comment (AGE-6621).
 - The DLQ consumer logs counts and acks; the contact gets one apology text
-  ("Sorry, something went wrong on my end. Please send that again.") at most
-  once per hour, recorded in `advisor_contacts.last_error_notice_at`.
+  ("Sorry, something went wrong on my end. Please send that again."), unless one
+  covers it: one that went out since that message came in. Whoever claims an
+  apology row asks for the others in that same statement (`claimRow`), so two
+  workers, or a worker and the cron, never send two. While another one is on its
+  way the row is `held` and the cron decides: `dropped` if that one went out, sent
+  if it did not. When the 911 text of the message is refused, its apology always
+  goes (AGE-6621).
 - The relay watchdog (`cron.ts`): every 15 minutes `GET {BLUEBUBBLES_URL}/api/v1/ping`;
   three consecutive failures write `job_state` key `advisor.relay` = `down`, log an error
   line (Cloudflare alerting picks it up like the trip watchdog), and the
@@ -293,6 +305,11 @@ Nothing under `src/`, `regions/`, `research/`, `atlas/`, `catalog/*.json`
   held rows oldest first through the contact's current adapter. So a held row
   goes out through BlueBubbles on recovery, or through Twilio once the owner
   has switched; one still held after 6 hours is failed either way.
+  AGE-6621: while a message's 911 text is not out, `sendOnce` holds every other
+  text about that message to the same person, even if the relay comes back
+  meanwhile, and `releaseHeld` sends the 911 text before the others. While the
+  relay refuses it, they all wait for the next tick. A retry of the message
+  sends it as soon as the relay is back, without waiting for the cron.
 
 ## Security notes (summary; threat-model task has the full list)
 

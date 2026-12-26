@@ -3,7 +3,6 @@
 // enough sourced facts for a page of its own (catalog/public-places.json); the rest stay rows on /places. Rendered in
 // the readable shell, like /report and /about. English only. No catch, safety or price claim.
 import places from '../catalog/public-places.json' with {type: 'json'};
-import pierData from '../catalog/advisor/fish-brain-piers.json' with {type: 'json'};
 import launchData from '../catalog/launch-points.json' with {type: 'json'};
 import portData from '../catalog/home-ports.json' with {type: 'json'};
 import accessData from '../catalog/advisor/port-access.json' with {type: 'json'};
@@ -26,7 +25,15 @@ interface Page {id: string; name: string; kind: string; ref?: number; point?: [n
   answer: string; answerSource: SourceKey; facts: [string, string, SourceKey][]; qa: [string, string, SourceKey][]}
 const PAGES = places.pages as unknown as Page[];
 const PIERS = places.piers as unknown as [number, string, string, string, true?][];
-const NOTICES = new Map((places.notices as [number, string, string][]).map(([id, words, url]) => [id, {words, url}]));
+/** A pier's note on /places. One that stops being true at a known moment (`at`) has the words that hold from then on. */
+const NOTICES = new Map((places.notices as [number, string, string, string?, string?][]).map(([id, words, url, at, later]) => [id, {words, url, at, later}]));
+/** A dated coast warning, shown on every page in its counties until this moment, then dropped. */
+const WARNINGS = places.coast_warnings as {counties: string[]; until: string; words: string; source: SourceKey}[];
+/** Words on a page that stop being true at a known moment (`at`), with the words that hold from then on. */
+type Dated = {places: string[]; at: string; old: string; new: string};
+const DATED = places.dated_lines as Dated[];
+/** The same for a fact's label, matched whole: a label such as "Parking closed" states the claim as much as its value does. */
+const DATED_LABELS = places.dated_labels as Dated[];
 const PAGE_BY_PIER = new Map(PAGES.filter(p => p.ref).map(p => [p.ref!, p]));
 const ACCESS = accessData.ports as Record<string, {launch: {name: string; url?: string} | null; beach: {name: string; url: string} | null}>;
 const BAY = new Set(['Alameda', 'Contra Costa', 'Marin', 'Napa', 'San Francisco', 'San Mateo', 'Solano', 'Sonoma']);
@@ -34,6 +41,22 @@ const NORTH = new Set(['Del Norte', 'Humboldt', 'Mendocino']);
 export const PLACES_UPDATED = places.updated;
 export const PLACE_PATHS: readonly string[] = ['/places', ...PAGES.map(p => `/places/${p.id}`)];
 export const placePage = (id: string): Page | null => PAGES.find(p => p.id === id) ?? null;
+
+/** The page as it reads at `now`: every dated line past its moment has its later words, wherever the page shows it. */
+export function placeAt(p: Page, now: number): Page {
+  const due = (list: Dated[]) => list.filter(d => d.places.includes(p.id) && Date.parse(d.at) <= now), lines = due(DATED), labels = due(DATED_LABELS);
+  if (!lines.length && !labels.length) return p;
+  const said = (words: string) => lines.reduce((text, d) => text.replaceAll(d.old, () => d.new), words);
+  const label = (words: string) => said(labels.reduce((text, d) => text === d.old ? d.new : text, words));
+  return {...p, title: said(p.title), description: said(p.description), answer: said(p.answer), ...p.water ? {water: {...p.water, words: said(p.water.words)}} : {},
+    facts: p.facts.map(([k, v, s]) => [label(k), said(v), s]), qa: p.qa.map(([q, a, s]) => [said(q), said(a), s])};
+}
+const nextAfter = (moments: (string | undefined)[], now: number) => Math.min(...moments.map(at => Date.parse(at ?? '')).filter(at => at > now));
+/** The next moment a warning or a dated line on this page changes. No copy of the page may be reused after it. */
+export const nextPlaceChange = (p: Page, now: number): number => nextAfter([...[...DATED, ...DATED_LABELS].filter(d => d.places.includes(p.id)).map(d => d.at),
+  ...WARNINGS.filter(w => w.counties.includes(countyOf(p))).map(w => w.until)], now);
+/** The next moment a note on /places changes. */
+export const nextIndexChange = (now: number): number => nextAfter([...NOTICES.values()].map(n => n.at), now);
 
 const link = (url: string, text: string) => `<a href="${esc(url)}"${url.startsWith('/') ? '' : ' rel="noopener"'}>${esc(text)}</a>`;
 /** A link that stands in a list: its box is at least 24 px high (WCAG 2.2, 2.5.8) with a gap to the next line. */
@@ -46,8 +69,8 @@ const launchOf = (p: Page) => launchData.launch_points.find(l => l.id === p.laun
 /** [latitude, longitude] of the place in its own source record. */
 export function placePoint(p: Page): [number, number] {
   if (p.point) return p.point; // CDFW ds3090
-  const launch = launchOf(p), pier = pierData.piers.find(x => x.source_objectid === p.ref);
-  return launch ? [launch.latitude, launch.longitude] : [pier!.point[1]!, pier!.point[0]!];
+  const launch = launchOf(p)!;
+  return [launch.latitude, launch.longitude];
 }
 const countyOf = (p: Page) => p.county ?? PIERS.find(row => row[0] === p.ref)?.[2] ?? 'San Luis Obispo';
 /** The NWS office that issues beach and coastal flood alerts for the county. */
@@ -74,14 +97,15 @@ function forecast(p: Page, w: Weather | null): string {
   const dated = new Intl.DateTimeFormat('en-US', {weekday: 'long', month: 'short', day: 'numeric', timeZone: 'America/Los_Angeles'});
   const time = new Intl.DateTimeFormat('en-US', {hour: 'numeric', timeZone: 'America/Los_Angeles'});
   const rows = (w?.modelState === 'fresh' ? w.remaining : []).filter(b => b.day?.wind_kt || b.day?.swell_ft || b.day?.seas_ft);
-  // An alert whose bulletin has run out stays named until the event ends, as the port page and the widget do, but never as in effect.
-  const events = (lapsed: boolean) => [...new Set((w?.warnings ?? []).filter(a => (typeof a.expiredAt === 'number') === lapsed).map(a => a.event))];
+  // A renewal supersedes an expired bulletin only for the same event in the same zone.
+  const label = (a: {event: string; zone: string}) => `${a.event} (${a.zone})`;
+  const events = (lapsed: boolean) => [...new Set((w?.warnings ?? []).filter(a => (typeof a.expiredAt === 'number') === lapsed).map(label))];
   const alerts = events(false), lapsed = events(true).filter(event => !alerts.includes(event));
   // An alert that starts after the hours in the table still counts: name it with its start, never "no alert".
   const at = new Intl.DateTimeFormat('en-US', {weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Los_Angeles'});
-  const later = [...new Set((w?.later ?? []).map(a => `${a.event}, from ${at.format(a.start)}${typeof a.expiredAt === 'number' ? ' (bulletin now expired)' : ''}`))];
-  const named = [alerts.length ? `Alerts in effect or due: ${alerts.join(', ')}.` : '',
-    lapsed.length ? `In the last bulletin, now expired: ${lapsed.join(', ')}. Check for an update.` : '', later.length ? `Starting later: ${later.join('; ')}.` : ''].filter(Boolean).join(' ');
+  const later = [...new Set((w?.later ?? []).map(a => `${label(a)}, from ${at.format(a.start)}${typeof a.expiredAt === 'number' ? ' (bulletin now expired; check for an update)' : ''}`))];
+  const named = [alerts.length ? `Alerts in effect or due: ${alerts.join('; ')}.` : '',
+    lapsed.length ? `In the last bulletin, now expired: ${lapsed.join('; ')}. Check for an update.` : '', later.length ? `Starting later: ${later.join('; ')}.` : ''].filter(Boolean).join(' ');
   const alert = named ? `<p><strong>${esc(named)}</strong> Read the full text for zones ${esc(w!.zones.join(' and '))} at ${link('https://www.weather.gov/marine/', 'NWS marine forecasts')}.</p>`
     : w?.checked ? `<p>No alert was listed for marine zones ${esc(w.zones.join(' and '))} at the last check.</p>`
     : `<p>Marine alerts could not be checked just now. Read them at ${link('https://www.weather.gov/marine/', 'NWS marine forecasts')}.</p>`;
@@ -96,11 +120,13 @@ const source = (key: SourceKey) => { const s = places.sources[key]; return `${li
 const json = (value: unknown) => `<script type="application/ld+json">${JSON.stringify(value).replaceAll('<', '\\u003c')}</script>`;
 export interface PlaceContent {title: string; heading: string; description: string; path: string; content: string; data: string}
 
-export function placeContent(p: Page, weather: Weather | null, origin: string): PlaceContent {
+export function placeContent(page: Page, weather: Weather | null, origin: string, now = weather?.now ?? Date.now()): PlaceContent {
+  const p = placeAt(page, now);
   const here = placePoint(p), launch = launchOf(p), path = `/places/${p.id}`, county = countyOf(p);
   const coast = coasts.regions.find(c => c.packages.includes(portData.ports.find(o => o.id === p.port)?.region ?? ''))?.id;
-  const near = PAGES.filter(o => o !== p).map(o => ({o, d: miles(here, placePoint(o))})).sort((a, b) => a.d - b.d).slice(0, 5);
-  const pier = p.kind === 'pier', used = new Set<SourceKey>([p.answerSource, ...p.facts.map(f => f[2]), ...p.qa.map(q => q[2]), ...p.water?.sources ?? [], 'cdfw-mpas', pier ? 'cdfw-pier-rule' : p.kind === 'beach' ? 'cdfw-license' : 'dbw', ...pier ? ['cdfw-piers' as const] : []]);
+  const near = PAGES.filter(o => o !== page).map(o => ({o, d: miles(here, placePoint(o))})).sort((a, b) => a.d - b.d).slice(0, 5);
+  const warnings = WARNINGS.filter(n => n.counties.includes(county) && now < Date.parse(n.until));
+  const pier = p.kind === 'pier', used = new Set<SourceKey>([p.answerSource, ...p.facts.map(f => f[2]), ...p.qa.map(q => q[2]), ...p.water?.sources ?? [], ...warnings.map(n => n.source), 'cdfw-mpas', pier ? 'cdfw-pier-rule' : p.kind === 'beach' ? 'cdfw-license' : 'dbw', ...pier ? ['cdfw-piers' as const] : []]);
   const facts: [string, string][] = [['Type', pier ? 'Public pier' : p.kind === 'ramp' ? 'Boat ramp' : p.kind === 'hoist' ? 'Boat launch and hoist' : p.kind === 'beach' ? 'Beach' : 'Beach launch'],
     ...p.facts.map(([label, words]) => [label, words] as [string, string]),
     ...launch ? [['Address', launch.address], ...launch.trailer_parking ? [['Trailer spaces', String(launch.trailer_parking)]] : [], ...launch.boarding_floats ? [['Boarding floats', String(launch.boarding_floats)]] : [],
@@ -113,7 +139,7 @@ export function placeContent(p: Page, weather: Weather | null, origin: string): 
 <h1>${esc(p.name)}</h1>
 <p><strong>${esc(p.answer)}</strong></p>
 <p class="small">Source: ${source(p.answerSource)}.</p>
-${p.water ? `<p><strong>${esc(p.water.words)}</strong> ${link(p.water.url, p.water.link)} before you go in or fish from the sand.</p>\n` : ''}<p><a class="button" href="${esc(plan(p))}">${p.point_id ? 'Choose a place in the planner' : `See this week near ${esc(portName(p.port))} in the planner`}</a></p>
+${warnings.map(n => `<p><strong>${esc(n.words)}</strong> ${link(places.sources[n.source].url, 'Read the current alerts')} before you go.</p>\n`).join('')}${p.water ? `<p><strong>${esc(p.water.words)}</strong> ${link(p.water.url, p.water.link)} before you go in or fish from the sand.</p>\n` : ''}<p><a class="button" href="${esc(plan(p))}">${p.point_id ? 'Choose a place in the planner' : `See this week near ${esc(portName(p.port))} in the planner`}</a></p>
 ${forecast(p, weather)}
 <h2>Key facts</h2><dl>${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
 <h2>${esc(a![0])}</h2><p>${esc(a![1])}</p>
@@ -133,11 +159,11 @@ ${forecast(p, weather)}
     + json({'@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: faq.map(([q, words]) => ({'@type': 'Question', name: q, acceptedAnswer: {'@type': 'Answer', text: words}}))})};
 }
 
-export function placesIndex(): PlaceContent {
+export function placesIndex(now = Date.now()): PlaceContent {
   const area = (region: string, county: string) => coasts.regions.find(c => c.packages.includes(region))?.id ?? (region === 'outer-islands-borderland' ? 'southern' : BAY.has(county) ? 'san-francisco' : 'southern');
   const pierRow = ([ref, name, county, region, closed]: typeof PIERS[number]) => {
     const page = PAGE_BY_PIER.get(ref), notice = NOTICES.get(ref);
-    const note = notice ? ` · ${row(notice.url, notice.words)}` : closed ? ' · CDFW lists it as closed' : '';
+    const note = notice ? ` · ${row(notice.url, notice.at && Date.parse(notice.at) <= now ? notice.later! : notice.words)}` : closed ? ' · CDFW lists it as closed' : '';
     return `<li>${page ? row(`/places/${page.id}`, name) : esc(name)} · ${esc(county)} County${note}${region ? '' : ' · outside our forecast area'}</li>`;
   };
   const sections = coasts.regions.map(c => {

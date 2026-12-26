@@ -1,0 +1,1 @@
+- On a weak signal the port list, your saved trip and shared maps come up sooner, and the offline copy can finish. If a map file is lost, the app asks for it again before it says the map is unavailable.

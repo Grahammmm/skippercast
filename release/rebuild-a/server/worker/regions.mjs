@@ -1,5 +1,5 @@
 // No account, report or browser input crosses this boundary. Only public regional GETs.
-import {advisories,currentPairs,project,stamp} from '../tools/feeds.mjs';
+import {advisories,olderTrips,project,stamp} from '../tools/feeds.mjs';
 
 // Station IDs and reviewed alternates from regions/<id>/region.json at
 // Grahammmm/skippercast a86b4d2918658c16720f289a933ae5c2de0753ff.
@@ -132,9 +132,10 @@ function bulletins(list,request,clock,skip=undefined) {
 
 // Only request the zone narrative if a selectable point lacks wind or
 // combined seas. Neither this text nor a saved forecast supplies a rating.
+// A trip counts only if a page from before edition 120 can read it too.
 function covered(p,now){
-  const available=currentPairs(p,now),start=Math.floor(now/3600)*3600;
-  for(let t=start;t<start+7*86400;t+=3600)if(!available.has(t))return false;
+  const has=olderTrips(p,now),start=Math.floor(now/3600)*3600;
+  for(let t=start;t<=start+7*86400-10800;t+=3600)if(!has.has(t))return false;
   return true;
 }
 

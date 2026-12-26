@@ -301,7 +301,7 @@ const loadPost = (db: D1Database, id: string): Promise<PostRow | null> =>
 
 /** Why this deploy cannot publish now, or null. */
 function cannotPublish(env: Env): string | null {
-  if (!advisorSettings(env).socialEnabled) return 'social publishing is switched off (ADVISOR_SOCIAL_ENABLED)';
+  if (!advisorSettings(env).socialEnabled) return 'social publishing is switched off (ADVISOR_SOCIAL_ENABLED), or the private preview holds it (ADVISOR_WEB_INVITE)';
   if (!metaConfigured(env)) return 'the Meta secrets are not set';
   return null;
 }

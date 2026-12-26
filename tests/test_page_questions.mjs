@@ -150,7 +150,7 @@ dbTest('no card and no FAQPage: a fish without a question, a release-only fish, 
 
 dbTest('port pages: only the ports the source covers; a noindex page shows the card without JSON-LD', async () => {
   const {db} = advisorDatabase();
-  const body = async (id, language = 'en') => (await portPage({DB: db}, id, language, settings, deps)).body;
+  const body = async (id, language = 'en') => (await portPage({DB: db, PUBLIC_PAGES_ENABLED: 'true'}, id, language, settings, deps)).body;
   const titles = page => [...page.matchAll(/<section class="adv-card" id="questions"[\s\S]*?<\/section>/g)].flatMap(m => [...m[0].matchAll(/<h3>(.*?)<\/h3>/g)].map(h => unescape(h[1])));
   const title = (id, l = 'en') => QUESTIONS.find(q => q.id === id).question[l];
   assert.deepEqual(titles(await body('morro-bay')), [], 'north of Point Arguello');
@@ -170,6 +170,7 @@ test('FAQPage JSON-LD follows indexability and cannot break out of its script', 
 
 dbTest('the pages stay off until PUBLIC_PAGES_ENABLED or the advisor is on', async () => {
   const {db} = advisorDatabase();
-  const response = await worker.fetch(new Request('https://skippercast.com/species/lingcod'), {DB: db, ASSETS: {fetch: async () => new Response('site', {status: 299})}});
+  // AGE-3645: /species/lingcod is an answer page while these are off (tests/test_species_answers.mjs); vermilion has only the advisor's.
+  const response = await worker.fetch(new Request('https://skippercast.com/species/vermilion'), {DB: db, ASSETS: {fetch: async () => new Response('site', {status: 299})}});
   assert.equal(response.status, 404);
 });

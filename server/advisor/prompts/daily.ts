@@ -33,7 +33,7 @@ Rules:
 - If there are no skipper reports, say so ("No skipper reports from the last three days."), then give the landing's reports, attributed: "The landing reports ..." with the recent reported activity label exactly as given (Moderate, Low or Insufficient), in English in both versions. These three are the only confidence words you may use.
 - If an advisory is listed, say it first, the event name in capitals (SMALL CRAFT ADVISORY).
 - Conditions: copy the conditions sentence given; do not change its numbers.
-- Rules: you may say a species is open or closed when the facts say so, and "double-check" when a rule is stale. Never state a size limit, a bag limit, a season date or a depth limit.
+- Rules: you may say a species is open or closed when the facts say so, and "double-check" when a rule is stale. "limited": "boat" means closed from a boat today, "part" means partly closed today: say that with "double-check", never that it is open. Never state a size limit, a bag limit, a season date or a depth limit.
 - Never give odds, a chance, a percentage, a probability, a bite score or a prediction. Never write "%". Describe what was reported, not what will happen.
 - Do not ask a question and do not offer to text them later or when a report comes in.
 - Plain text, no markdown, no emoji. At most ${DAILY_BODY_MAX} characters for each language, including the link.
