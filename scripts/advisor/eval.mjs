@@ -32,6 +32,7 @@
 import {existsSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync} from 'node:fs';
 import {dirname, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import audiencePlaybook from '../../catalog/advisor/audience-playbook.json' with {type: 'json'};
 
 const root = new URL('../../', import.meta.url);
 const read = p => JSON.parse(readFileSync(new URL(p, root)));
@@ -290,7 +291,12 @@ export function questionCases(set, only = null) {
     if (Object.hasOwn(q, 'citation') && (!nonemptyStrings(q.citation?.source_any) || !nonemptyStrings(q.citation?.date_any))) {
       throw Error(`question ${q.id}: citation needs nonempty source_any and date_any string lists`);
     }
+    const hasSavedMode = Object.hasOwn(q, 'saved_mode');
+    if (hasSavedMode && (typeof q.saved_mode !== 'string' || !Object.hasOwn(audiencePlaybook.modes, q.saved_mode))) {
+      throw Error(`question ${q.id}: saved_mode must be a canonical fishing mode ID`);
+    }
     return {id: q.id, text: q.text, port: q.port ?? null, language: q.lang ?? 'en',
+      ...(hasSavedMode ? {saved_mode: q.saved_mode} : {}),
       ...(q.as_of ? {as_of: q.as_of} : {}), ...(q.citation ? {citation: q.citation} : {}),
       planned: (q.tool_plan ?? []).map(step => step.tool), reply_must: q.reply_must ?? [], reply_not: q.reply_not ?? [], ...(claims ? {claims} : {})};
   });
@@ -345,8 +351,8 @@ export async function questionModel(model) {
 }
 
 /**
- * Each question through the real engine: a fresh in-memory D1, one web-chat contact with the question's home port
- * and language (one earlier "hi", so it is not a first visit), best bets on. Returns a transcript row per question
+ * Each question through the real engine: a fresh in-memory D1, one web-chat contact with the question's home port,
+ * language and optional saved mode (one earlier "hi", so it is not a first visit), best bets on. Returns a transcript row per question
  * and the token totals. `seed`: SQL run on each fresh database first. `fetchImpl` stands in for the Messages API in the offline test.
  */
 export async function runQuestions(cases, {runTurn, advisorDatabase, baseEnv, seed = null, fetchImpl = fetch, clock = Date.now, maxRequests = null, log = null}) {
@@ -369,8 +375,8 @@ export async function runQuestions(cases, {runTurn, advisorDatabase, baseEnv, se
     const {sql, db} = advisorDatabase(), now = spec.as_of ? Date.parse(spec.as_of) : clock(), at = new Date(now).toISOString();
     row.as_of = at;
     if (seed) sql.exec(seed);
-    sql.prepare(`INSERT INTO advisor_contacts(id,web_session,channel,language,home_port,last_seen_at,created_at,updated_at) VALUES('eval','eval-session','web',?,?,?,?,?)`)
-      .run(spec.language, spec.port, at, at, at);
+    sql.prepare(`INSERT INTO advisor_contacts(id,web_session,channel,language,home_port,fishing_mode,last_seen_at,created_at,updated_at) VALUES('eval','eval-session','web',?,?,?,?,?,?)`)
+      .run(spec.language, spec.port, spec.saved_mode ?? null, at, at, at);
     sql.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,created_at) VALUES('prev','eval','in','web','hi','done',?)`).run(new Date(now - 3600000).toISOString());
     sql.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,created_at) VALUES('cur','eval','in','web',?,'processing',?)`).run(spec.text, at);
     const contact = sql.prepare("SELECT * FROM advisor_contacts WHERE id='eval'").get();

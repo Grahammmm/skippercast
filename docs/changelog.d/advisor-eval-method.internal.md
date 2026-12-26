@@ -1,0 +1,1 @@
+- Seed each offline advisor evaluation contact with its case’s saved fishing method, when specified.
