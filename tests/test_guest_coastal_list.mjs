@@ -288,8 +288,10 @@ test('Dive comfort does not rise when only the check of a named notice lapses', 
       assert.deepEqual({...lapsed.picture, comfort: 3}, before.picture, label); assert.match(lapsed.picture.message, /Check for updates on the Coastal Flood Advisory before leaving/, label);
       assert.match(lapsed.page, /Recheck the entry.*Dive comfort.*>1<em>\/10.*Recheck marine bulletins/s, label);
       assert.match(lapsed.windows, /Comfort 1\/10/, label);
-      assert.match(lapsed.scores, /A marine alert \(Coastal Flood Advisory\) sets this to 1\/10\. Marine alerts need a fresh check\. Check the Coastal Flood Advisory and watch the entry with your buddy\./, label);
-      assert.match(lapsed.scores, /Coastal Flood Advisory sets dive comfort to 1\/10\.<\/b><br>Marine alerts need a fresh check\./, label);
+      // An expired bulletin also says when it ended, between the notice and the check it needs.
+      const ended = why.startsWith('the bulletin') ? 'Bulletin expired [^.]+ PT\\. ' : '';
+      assert.match(lapsed.scores, new RegExp(`A marine alert \\(Coastal Flood Advisory\\) sets this to 1/10\\. ${ended}Marine alerts need a fresh check\\. Check the Coastal Flood Advisory and watch the entry with your buddy\\.`), label);
+      assert.match(lapsed.scores, new RegExp(`Coastal Flood Advisory sets dive comfort to 1/10\\.</b><br>${ended}Marine alerts need a fresh check\\.`), label);
       assert.doesNotMatch(lapsed.scores, /Recheck marine alerts\. Limit 3|holds? this to|No weather deductions/, label);
     }
     // A current notice beside a zone that was not checked scored 1 already, but its reason named missing readings and a limit of 3.
