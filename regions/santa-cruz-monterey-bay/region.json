@@ -308,6 +308,7 @@
     }
   },
   "assets": {
+    "federal_groundfish": "data/noaa-federal-areas.json",
     "atlas": "regions/santa-cruz-monterey-bay/atlas.json",
     "habitats": "regions/santa-cruz-monterey-bay/habitats.json",
     "protected_areas": "regions/santa-cruz-monterey-bay/protected-areas.geojson",

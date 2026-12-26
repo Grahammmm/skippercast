@@ -484,6 +484,7 @@
     }
   },
   "assets": {
+    "federal_groundfish": "data/noaa-federal-areas.json",
     "atlas": "data/atlas.json",
     "habitats": "data/habitat-regions.json",
     "protected_areas": "data/protected-areas.geojson",

@@ -98,6 +98,8 @@ export function isOceanKey(url, origin) {
 export const DAILY_PARTS = ['regulations', 'mpa-boundaries', 'additional-closures', 'brief'];
 /** The /api/daily URL for one part: the same string the page requests, so a saved copy matches. */
 export const dailyPartPath = (regionId, part) => `/api/daily?region=${encodeURIComponent(regionId)}&part=${encodeURIComponent(part)}`;
+export const FEDERAL_GROUNDFISH_ASSET = 'data/noaa-federal-areas.json';
+export const FEDERAL_GROUNDFISH_FEED = `/feeds/${FEDERAL_GROUNDFISH_ASSET}`;
 
 /**
  * Everything a region's pages load, as absolute URLs: the region directory,
@@ -113,6 +115,7 @@ export function packRequests({origin, region, config, shared = [], extra = []}) 
     'regions/index.json', config || `regions/${id}/region.json`, `regions/${id}/manifest.json`, `regions/${id}/coverage.json`,
     `regions/${id}/strategies.json`, `regions/${id}/intelligence.json`,
     ...Object.values(region.assets || {}).filter(v => typeof v === 'string' && v),
+    ...(region.assets?.federal_groundfish === FEDERAL_GROUNDFISH_ASSET ? [FEDERAL_GROUNDFISH_FEED] : []),
     ...shared,
     ...['daily_feed', 'conditions_feed', 'intelligence_feed', 'habitat_feed'].map(k => region[k]).filter(v => typeof v === 'string' && v),
     `/api/forecast?region=${encodeURIComponent(id)}`, `/api/intelligence?region=${encodeURIComponent(id)}`,

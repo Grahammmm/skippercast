@@ -325,6 +325,7 @@
     }
   },
   "assets": {
+    "federal_groundfish": "data/noaa-federal-areas.json",
     "atlas": "regions/bodega-point-reyes/atlas.json",
     "habitats": "regions/bodega-point-reyes/habitats.json",
     "protected_areas": "regions/bodega-point-reyes/protected-areas.geojson",

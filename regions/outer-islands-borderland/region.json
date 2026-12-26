@@ -464,6 +464,7 @@
     }
   },
   "assets": {
+    "federal_groundfish": "data/noaa-federal-areas.json",
     "atlas": "regions/outer-islands-borderland/atlas.json",
     "habitats": "regions/outer-islands-borderland/habitats.json",
     "protected_areas": "regions/outer-islands-borderland/protected-areas.geojson",

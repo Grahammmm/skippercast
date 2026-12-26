@@ -111,7 +111,7 @@ test('rendered_headline_uses_geometry_not_display_zero', () => {
     assert.match(html, /data-where="near"/);
     assert.match(s, lang === 'en' ? /Low accuracy/ : /Precisión baja/);
     assert.match(s, lang === 'en' ? /Position accuracy: ±13\.\d nmi \(25\.0 km\)/ : /Precisión de la posición: ±13[.,]\d nmi/);
-    assert.match(s, lang === 'en' ? /Official CDFW rules govern/ : /Rigen las reglas oficiales del CDFW/);
+    assert.match(s, lang === 'en' ? /official rules control.*NOAA groundfish rules/ : /rigen las reglas oficiales.*Reglas y límites de pesca de fondo de NOAA/);
   }
   // Exact contact still reads inside in the same view.
   const touching = fix(25000, {latitude: 0.005, longitude: 0});

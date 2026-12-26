@@ -3003,6 +3003,13 @@
     "trip.pos.stale": {"en": "These boundaries were last checked {date}, more than 36 hours ago. They may be out of date.", "es": "Estos límites se revisaron por última vez el {date}, hace más de 36 horas. Pueden estar desactualizados."},
     "trip.pos.checkedOn": {"en": "Boundaries last checked {date}", "es": "Límites revisados por última vez el {date}"},
     "trip.pos.layerClosures": {"en": "NOAA groundfish exclusion areas", "es": "áreas de exclusión de pesca de fondo de NOAA"},
+    "trip.pos.layerFederalGroundfish": {"en": "NOAA groundfish areas", "es": "áreas de pesca de fondo de NOAA"},
+    "trip.pos.layerStateBoundaries": {"en": "CDFW protected areas", "es": "áreas protegidas del CDFW"},
+    "trip.pos.unverified": {"en": "A boundary source could not be confirmed as current. Check the official rules before fishing.", "es": "No pudimos confirmar que una fuente de límites esté actualizada. Consulta las reglas oficiales antes de pescar."},
+    "trip.pos.mappedInside": {"en": "You are inside the mapped {name}", "es": "Estás dentro del área cartografiada {name}"},
+    "trip.pos.mappedNear": {"en": "You are near the mapped {name}", "es": "Estás cerca del área cartografiada {name}"},
+    "trip.pos.applicabilityUnknown": {"en": "Whether this area is closed to your fishing is unknown. Restrictions can depend on the fishery, gear and date.", "es": "No sabemos si esta área está cerrada para tu pesca. Las restricciones pueden depender de la pesquería, el arte de pesca y la fecha."},
+    "trip.pos.noaaLink": {"en": "NOAA groundfish rules and boundaries", "es": "Reglas y límites de pesca de fondo de NOAA"},
     "trip.pos.incompleteHeadline": {"en": "We can't tell whether you are outside the closed areas", "es": "No podemos saber si estás fuera de las áreas cerradas"},
     "trip.pos.incomplete": {"en": "Part of the boundary data is not on this device ({layers}), and nothing we do have puts you in or near a closure. A closure from the missing data could be where you are, so this is not an all-clear. Save the legal files again while you have a connection.", "es": "Falta una parte de los datos de límites en este dispositivo ({layers}), y nada de lo que sí tenemos te sitúa en un cierre ni cerca de uno. Un cierre de los datos que faltan podría estar donde estás, así que esto no es una autorización. Guarda de nuevo los archivos legales cuando tengas conexión."},
     "trip.pos.incompleteNear": {"en": "Part of the boundary data is not on this device ({layers}), so there may be other, closer closures that are not shown here.", "es": "Falta una parte de los datos de límites en este dispositivo ({layers}), así que puede haber otros cierres, más cercanos, que no se muestran aquí."},
@@ -3016,7 +3023,7 @@
     "trip.pos.denied": {"en": "Location permission is blocked for this site. Allow location in your browser settings, then tap the button again. Your position was not checked.", "es": "El permiso de ubicación está bloqueado para este sitio. Permite la ubicación en los ajustes del navegador y toca el botón otra vez. Tu posición no se revisó."},
     "trip.pos.unavailable": {"en": "No position fix (no GPS signal, or it took too long). Move to open sky and try again. Your position was not checked.", "es": "Sin posición (sin señal GPS o tardó demasiado). Ve a cielo abierto e inténtalo otra vez. Tu posición no se revisó."},
     "trip.pos.unsupported": {"en": "This browser cannot read a position. Your position was not checked.", "es": "Este navegador no puede leer una posición. Tu posición no se revisó."},
-    "trip.pos.official": {"en": "Official CDFW rules govern. This is a planning aid, not a legal ruling.", "es": "Rigen las reglas oficiales del CDFW. Esto es una ayuda de planificación, no una resolución legal."},
+    "trip.pos.official": {"en": "This checks mapped CDFW protected areas and NOAA groundfish areas, not every fishing restriction. Boundaries are approximate; official rules control.", "es": "Esta revisión usa las áreas protegidas cartografiadas del CDFW y las áreas de pesca de fondo de NOAA, no todas las restricciones de pesca. Los límites son aproximados; rigen las reglas oficiales."},
     "trip.pos.officialLink": {"en": "Check the official rules", "es": "Consulta las reglas oficiales"}
   }
 }

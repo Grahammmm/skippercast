@@ -476,6 +476,7 @@
     }
   },
   "assets": {
+    "federal_groundfish": "data/noaa-federal-areas.json",
     "atlas": "regions/santa-barbara-channel/atlas.json",
     "habitats": "regions/santa-barbara-channel/habitats.json",
     "protected_areas": "regions/santa-barbara-channel/protected-areas.geojson",

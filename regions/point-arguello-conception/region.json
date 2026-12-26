@@ -348,6 +348,7 @@
     }
   },
   "assets": {
+    "federal_groundfish": "data/noaa-federal-areas.json",
     "atlas": "regions/point-arguello-conception/atlas.json",
     "habitats": "regions/point-arguello-conception/habitats.json",
     "protected_areas": "regions/point-arguello-conception/protected-areas.geojson",

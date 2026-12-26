@@ -10,7 +10,7 @@ import {packFiles, v2Pack} from '../web/trip-runtime.ts';
 import {publishedChartFiles} from '../web/chart-files.ts';
 import {getRegion} from '../dist/region.js';
 import {savePack} from '../dist/offline-pack.js';
-import {PACK_META} from '../dist/offline-core.js';
+import {FEDERAL_GROUNDFISH_ASSET, FEDERAL_GROUNDFISH_FEED, PACK_META} from '../dist/offline-core.js';
 
 const ORIGIN = 'https://s.test', PAGE = ORIGIN + '/map', ID = getRegion().id;
 const NAMES = {
@@ -177,6 +177,17 @@ test('one listed file answers 404, one throws, one is the worker\'s saved answer
   assert.equal(r.meta.v2.shell.requested - r.meta.v2.shell.saved, 3);
   assert.ok(!r.meta.missing.includes(urlOf(NAMES.index)), 'a v2 miss is not moved to the top-level list');
   assert.equal(r.meta.bytes, r.storedBytes, 'bytes exclude the failed bodies');
+});
+
+test('a 404 from the NOAA feed does not prevent saving the regional pack and bundled boundaries', async () => {
+  const feed = ORIGIN + FEDERAL_GROUNDFISH_FEED, saved = `${ORIGIN}/${FEDERAL_GROUNDFISH_ASSET}`;
+  assert.equal(getRegion().assets.federal_groundfish, FEDERAL_GROUNDFISH_ASSET);
+  const r = await run({serve: url => url === feed ? new Response(null, {status: 404}) : url === saved ? Response.json({fixture: true}) : null});
+  assert.equal(r.error, undefined, String(r.error));
+  assert.ok(PACK_META in r.stored);
+  assert.ok(r.stored[saved]);
+  assert.equal(r.stored[feed], undefined);
+  assert.deepEqual(r.meta.missing.filter(url => url === feed), [feed]);
 });
 
 test('cancelling while a side file is fetched stops the save and leaves no pack', async () => {

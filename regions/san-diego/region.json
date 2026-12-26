@@ -372,6 +372,7 @@
     }
   },
   "assets": {
+    "federal_groundfish": "data/noaa-federal-areas.json",
     "atlas": "regions/san-diego/atlas.json",
     "habitats": "regions/san-diego/habitats.json",
     "protected_areas": "regions/san-diego/protected-areas.geojson",

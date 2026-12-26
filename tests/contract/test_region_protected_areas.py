@@ -50,3 +50,17 @@ def test_saved_closed_areas_were_asked_for_the_whole_region(region_id):
     sources = {s['id']: s for s in read('catalog/sources.json')['sources']}
     result = assess_snapshot_binding(region, read(f'dist/{region["assets"]["protected_areas"]}'), sources)
     assert result.covered, f'{region_id}: {result.reason}'
+
+
+@pytest.mark.parametrize('region_id', REGIONS)
+def test_region_binds_official_federal_geometry(region_id):
+    region = read(f'regions/{region_id}/region.json')
+    if region['status'] == 'draft':
+        return
+    # The shared NOAA capture covers every region, including points near a
+    # region seam. This also prevents an overlapping region from losing its
+    # offline binding even if the live feed is still available in CI.
+    path = 'data/noaa-federal-areas.json'
+    assert region['assets'].get('federal_groundfish') == path
+    assert read(f'dist/regions/{region_id}/region.json')['assets'].get('federal_groundfish') == path
+    assert read(f'dist/regions/{region_id}/manifest.json')['assets']['federal_groundfish']['path'] == path

@@ -1,0 +1,1 @@
+- The map’s closed-area check now uses NOAA groundfish boundaries along the California coast. It names nearby mapped areas and says when their status can’t be confirmed.

@@ -347,6 +347,7 @@
     }
   },
   "assets": {
+    "federal_groundfish": "data/noaa-federal-areas.json",
     "atlas": "regions/humboldt-bay-cape-mendocino/atlas.json",
     "habitats": "regions/humboldt-bay-cape-mendocino/habitats.json",
     "protected_areas": "regions/humboldt-bay-cape-mendocino/protected-areas.geojson",
