@@ -1,5 +1,6 @@
 """EC0 seafloor error-correction contract: tolerance, shoal, no-deepening, independence, block class, receipts."""
 import copy, functools, json, math, re  # noqa: E401
+from decimal import Decimal
 import pytest
 from skippercast.platform import seafloor_ec as ec
 from tests._support import ROOT
@@ -53,6 +54,37 @@ def test_independence_and_block_class():
     assert [ec.block_class(c) for c in ([10, 10, 40], [10, 20, 30], [30, 30], [10, 11], [30, 0], [10, 50], [30, 10])] == \
         ['unresolved', 'filled', 'verified', 'measured', 'unresolved', 'unresolved', 'measured']
     assert {ec.REASON_OF(c) for c in (40, 41, 42, 43, 0)} == set(ec.UNRESOLVED_REASONS) and ec.REASON_OF(10) == 'measured'
+
+
+@pytest.mark.parametrize('helper', [ec.CLASS_OF, ec.REASON_OF])
+@pytest.mark.parametrize('code', [99, -1, False, True, [10], {'code': 10}, None, '10', 10 + 0j, math.nan])
+def test_provenance_helpers_name_invalid_codes(helper, code):
+    with pytest.raises(ValueError, match='^unknown provenance code:'):
+        helper(code)
+
+
+def test_known_provenance_codes_keep_their_class_and_reason():
+    for name, code in ec.CODES.items():
+        cls, _, detail = name.partition('-')
+        assert ec.CLASS_OF(code) == cls
+        assert ec.REASON_OF(code) == (detail or cls)
+    assert ec.CLASS_OF(10.0) == 'measured' and ec.REASON_OF(Decimal('41')) == 'conflict'
+
+
+@pytest.mark.parametrize('cell', [0, -1, True, False, math.nan, math.inf, -math.inf, '2', None, [2], 2j,
+                                  Decimal('sNaN'), Decimal('Infinity')])
+def test_hole_max_cells_refuses_invalid_sizes(cell):
+    with pytest.raises(ValueError, match='^cell size must be a positive finite number$'):
+        ec.THRESHOLDS.hole_max_cells(cell)
+
+
+@pytest.mark.parametrize(('cell', 'expected'), [(1e-200, 9), (Decimal('1e-200'), 9), (Decimal('4'), 4),
+                                               (8.0, 1), (math.nextafter(8., math.inf), 0),
+                                               (1e200, 0), (10**400, 0)])
+def test_hole_max_cells_handles_valid_extremes(cell, expected):
+    assert ec.THRESHOLDS.hole_max_cells(cell) == expected
+
+
 def test_check_receipt_names_the_failing_key_and_doc_rule():
     assert [ec.check_receipt(d['schema'], d) for d in (APPLY, DETECT, VERIFY, REGION)] == [[]] * 4  # complete controls
     assert all(json.dumps(d, allow_nan=False) for d in (APPLY, DETECT, VERIFY, REGION))  # the canonical writer agrees
