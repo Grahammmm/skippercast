@@ -2628,6 +2628,16 @@ test('the new app loads its own stylesheet online and offline while guides keep 
   const style = edition.staticFiles.findLast(name=>/^style\.[a-f0-9]{16}\.css$/.test(name));
   assert.ok(style);
   assert.ok(edition.html.includes('href="' + scope + style + '"'));
+  // Only the frozen loading sheet may be inlined. Keep script restrictions and every other directive unchanged.
+  const parts = [...edition.html.matchAll(/<style>([\s\S]*?)<\/style>/g)];
+  assert.equal(parts.length,1);
+  const loading = parts[0][1], digest = createHash('sha256').update(loading).digest('base64');
+  assert.match(loading,/\.splash:not\(:has\(button,noscript a\)\)::after/);
+  const policy = 'Content-Security-Policy';
+  assert.deepEqual(edition.security,{...original.security,
+    [policy]:original.security[policy].replace("style-src-elem 'self';","style-src-elem 'self' 'sha256-"+digest+"';")});
+  assert.ok(edition.html.includes('<link rel="preload" href="' + scope + style + '" as="style">'));
+  assert.doesNotMatch(edition.html,/<link rel="stylesheet"/);
   assert.ok(edition.sw.includes("'/" + style + "'"));
   assert.ok(edition.sw.includes("'/style.css'"));
   const css = await read(join(root,style));
