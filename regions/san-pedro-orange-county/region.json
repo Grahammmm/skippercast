@@ -395,6 +395,7 @@
     }
   },
   "assets": {
+    "federal_groundfish": "data/noaa-federal-areas.json",
     "atlas": "regions/san-pedro-orange-county/atlas.json",
     "habitats": "regions/san-pedro-orange-county/habitats.json",
     "protected_areas": "regions/san-pedro-orange-county/protected-areas.geojson",

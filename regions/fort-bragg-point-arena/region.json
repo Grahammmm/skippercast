@@ -298,6 +298,7 @@
     }
   },
   "assets": {
+    "federal_groundfish": "data/noaa-federal-areas.json",
     "atlas": "regions/fort-bragg-point-arena/atlas.json",
     "habitats": "regions/fort-bragg-point-arena/habitats.json",
     "protected_areas": "regions/fort-bragg-point-arena/protected-areas.geojson",

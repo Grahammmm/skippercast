@@ -328,6 +328,7 @@
     }
   },
   "assets": {
+    "federal_groundfish": "data/noaa-federal-areas.json",
     "atlas": "regions/trinidad-klamath/atlas.json",
     "habitats": "regions/trinidad-klamath/habitats.json",
     "protected_areas": "regions/trinidad-klamath/protected-areas.geojson",

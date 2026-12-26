@@ -521,6 +521,7 @@
     }
   },
   "assets": {
+    "federal_groundfish": "data/noaa-federal-areas.json",
     "atlas": "regions/channel-islands-north/atlas.json",
     "habitats": "regions/channel-islands-north/habitats.json",
     "protected_areas": "regions/channel-islands-north/protected-areas.geojson",

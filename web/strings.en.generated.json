@@ -2985,6 +2985,13 @@
 "trip.pos.stale":{"en":"These boundaries were last checked {date}, more than 36 hours ago. They may be out of date."},
 "trip.pos.checkedOn":{"en":"Boundaries last checked {date}"},
 "trip.pos.layerClosures":{"en":"NOAA groundfish exclusion areas"},
+"trip.pos.layerFederalGroundfish":{"en":"NOAA groundfish areas"},
+"trip.pos.layerStateBoundaries":{"en":"CDFW protected areas"},
+"trip.pos.unverified":{"en":"A boundary source could not be confirmed as current. Check the official rules before fishing."},
+"trip.pos.mappedInside":{"en":"You are inside the mapped {name}"},
+"trip.pos.mappedNear":{"en":"You are near the mapped {name}"},
+"trip.pos.applicabilityUnknown":{"en":"Whether this area is closed to your fishing is unknown. Restrictions can depend on the fishery, gear and date."},
+"trip.pos.noaaLink":{"en":"NOAA groundfish rules and boundaries"},
 "trip.pos.incompleteHeadline":{"en":"We can't tell whether you are outside the closed areas"},
 "trip.pos.incomplete":{"en":"Part of the boundary data is not on this device ({layers}), and nothing we do have puts you in or near a closure. A closure from the missing data could be where you are, so this is not an all-clear. Save the legal files again while you have a connection."},
 "trip.pos.incompleteNear":{"en":"Part of the boundary data is not on this device ({layers}), so there may be other, closer closures that are not shown here."},
@@ -2998,6 +3005,6 @@
 "trip.pos.denied":{"en":"Location permission is blocked for this site. Allow location in your browser settings, then tap the button again. Your position was not checked."},
 "trip.pos.unavailable":{"en":"No position fix (no GPS signal, or it took too long). Move to open sky and try again. Your position was not checked."},
 "trip.pos.unsupported":{"en":"This browser cannot read a position. Your position was not checked."},
-"trip.pos.official":{"en":"Official CDFW rules govern. This is a planning aid, not a legal ruling."},
+"trip.pos.official":{"en":"This checks mapped CDFW protected areas and NOAA groundfish areas, not every fishing restriction. Boundaries are approximate; official rules control."},
 "trip.pos.officialLink":{"en":"Check the official rules"}
 }

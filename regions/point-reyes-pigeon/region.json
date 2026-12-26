@@ -316,6 +316,7 @@
     }
   },
   "assets": {
+    "federal_groundfish": "data/noaa-federal-areas.json",
     "atlas": "regions/point-reyes-pigeon/atlas.json",
     "habitats": "regions/point-reyes-pigeon/habitats.json",
     "protected_areas": "regions/point-reyes-pigeon/protected-areas.geojson",

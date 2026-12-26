@@ -285,7 +285,9 @@ test('the screen says inside / near / outside <area name>, the distance, the acc
   assert.match(outside, /Nearest closure: 0\.7 nmi \(1\.2 km\) away/);
   for (const s of [inside, near, outside]) {
     assert.match(s, /Position accuracy: ±8 m \(26 ft\)/);
-    assert.match(s, /Official CDFW rules govern/);
+    assert.match(s, /not every fishing restriction/);
+    assert.match(s, /official rules control/);
+    assert.match(s, /NOAA groundfish rules and boundaries/);
     assert.match(s, /Check the official rules/);
     assert.match(s, /within 70 m \(230 ft\) of a boundary plus your position accuracy/);
   }
@@ -335,7 +337,16 @@ test('Spanish', () => {
   const es = text(html(checked('near', {distanceM: 42}), 'saved', 'es'));
   assert.match(es, /Estás cerca de Point Buchon State Marine Reserve/);
   assert.match(es, /Consulta las reglas oficiales/);
-  assert.match(es, /Rigen las reglas oficiales del CDFW/);
+  assert.match(es, /rigen las reglas oficiales/);
+  assert.match(es, /Reglas y límites de pesca de fondo de NOAA/);
+});
+
+test('a mapped Yelloweye area never reads as clear or as a confirmed fishing prohibition', () => {
+  const fix = fixOf(OUTSIDE, 8);
+  const shown = html(done({located: {ok: true, fix}, reading: {kind: 'conditional', name: 'Point St. George YRCA', inside: true, fix,
+    clock: 'ok', checkedAt: FRESH, stale: false}}));
+  assert.match(shown, /data-where="unknown"/);
+  assert.match(text(shown), /inside the mapped Point St. George YRCA.*closed to your fishing is unknown/);
 });
 
 test('no background tracking or notification code in the check', () => {

@@ -306,6 +306,7 @@
     }
   },
   "assets": {
+    "federal_groundfish": "data/noaa-federal-areas.json",
     "atlas": "regions/south-big-sur-san-simeon/atlas.json",
     "habitats": "regions/south-big-sur-san-simeon/habitats.json",
     "protected_areas": "regions/south-big-sur-san-simeon/protected-areas.geojson",

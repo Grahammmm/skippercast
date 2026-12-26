@@ -3,9 +3,10 @@
 // not stored, not sent, and dropped when the trip dialog closes. A saved legal pack answers the boundary files with no signal.
 import {useEffect, useRef, useState} from 'preact/hooks';
 import {region} from '../state.ts';
-import {listPacks, loadProtectedScreen, tripOpen} from '../trip.ts';
+import {listPacks, tripOpen} from '../trip.ts';
 import {language} from '../i18n.ts';
-import {checkPosition, packState, type HeldScreen, type PackState} from '../position-check.ts';
+import {checkPosition, packState, type PackState} from '../position-check.ts';
+import {loadPositionBoundaries} from '../map/position-boundaries.ts';
 import {PositionView, type PositionState} from './PositionView.tsx';
 
 const IDLE: PositionState = {phase: 'idle'};
@@ -32,10 +33,8 @@ export function PositionCheck() {
   const check = () => {
     const mine = ++run.current, asked = id;
     setHeld({id: asked, state: {phase: 'reading'}});
-    void checkPosition(async () => {
-      const loaded = await loadProtectedScreen(asked);
-      return loaded.state === 'loaded' ? loaded.screen as unknown as HeldScreen : null;
-    }).then(result => { if (run.current === mine && now.current.open && now.current.id === asked) setHeld({id: asked, state: {phase: 'done', result}}); });
+    void checkPosition(() => asked ? loadPositionBoundaries(asked) : Promise.resolve(null))
+      .then(result => { if (run.current === mine && now.current.open && now.current.id === asked) setHeld({id: asked, state: {phase: 'done', result}}); });
   };
   const state = open && held.id === id ? held.state : IDLE;
   const pack = packed.id === id ? packed.pack : 'unknown';

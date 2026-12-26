@@ -2985,6 +2985,13 @@
 "trip.pos.stale":"Estos límites se revisaron por última vez el {date}, hace más de 36 horas. Pueden estar desactualizados.",
 "trip.pos.checkedOn":"Límites revisados por última vez el {date}",
 "trip.pos.layerClosures":"áreas de exclusión de pesca de fondo de NOAA",
+"trip.pos.layerFederalGroundfish":"áreas de pesca de fondo de NOAA",
+"trip.pos.layerStateBoundaries":"áreas protegidas del CDFW",
+"trip.pos.unverified":"No pudimos confirmar que una fuente de límites esté actualizada. Consulta las reglas oficiales antes de pescar.",
+"trip.pos.mappedInside":"Estás dentro del área cartografiada {name}",
+"trip.pos.mappedNear":"Estás cerca del área cartografiada {name}",
+"trip.pos.applicabilityUnknown":"No sabemos si esta área está cerrada para tu pesca. Las restricciones pueden depender de la pesquería, el arte de pesca y la fecha.",
+"trip.pos.noaaLink":"Reglas y límites de pesca de fondo de NOAA",
 "trip.pos.incompleteHeadline":"No podemos saber si estás fuera de las áreas cerradas",
 "trip.pos.incomplete":"Falta una parte de los datos de límites en este dispositivo ({layers}), y nada de lo que sí tenemos te sitúa en un cierre ni cerca de uno. Un cierre de los datos que faltan podría estar donde estás, así que esto no es una autorización. Guarda de nuevo los archivos legales cuando tengas conexión.",
 "trip.pos.incompleteNear":"Falta una parte de los datos de límites en este dispositivo ({layers}), así que puede haber otros cierres, más cercanos, que no se muestran aquí.",
@@ -2998,6 +3005,6 @@
 "trip.pos.denied":"El permiso de ubicación está bloqueado para este sitio. Permite la ubicación en los ajustes del navegador y toca el botón otra vez. Tu posición no se revisó.",
 "trip.pos.unavailable":"Sin posición (sin señal GPS o tardó demasiado). Ve a cielo abierto e inténtalo otra vez. Tu posición no se revisó.",
 "trip.pos.unsupported":"Este navegador no puede leer una posición. Tu posición no se revisó.",
-"trip.pos.official":"Rigen las reglas oficiales del CDFW. Esto es una ayuda de planificación, no una resolución legal.",
+"trip.pos.official":"Esta revisión usa las áreas protegidas cartografiadas del CDFW y las áreas de pesca de fondo de NOAA, no todas las restricciones de pesca. Los límites son aproximados; rigen las reglas oficiales.",
 "trip.pos.officialLink":"Consulta las reglas oficiales"
 }
