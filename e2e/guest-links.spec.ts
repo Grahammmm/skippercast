@@ -3,7 +3,7 @@
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {test, expect} from './fixtures.ts';
-import {serveDraftBoats, serveGuest} from './guest-edition.ts';
+import {GUEST_START, guestEdition, serveDraftBoats, serveGuest, sharedGuestURL} from './guest-edition.ts';
 
 const SIZES: Record<string, {width: number; height: number}> = {phone: {width: 390, height: 844}, laptop: {width: 1440, height: 900}};
 
@@ -31,6 +31,41 @@ test.describe('guest links', () => {
     await page.goto(scope + '?place=san-diego&view=map');
     await expect(page.locator('#chart')).toHaveAttribute('data-span', /^\d{1,5}$/);
     expect(Number(await page.locator('#chart').getAttribute('data-span'))).toBeLessThan(50000);
+  });
+
+  for (const preview of [true, false]) test(`${preview ? 'starting over from a fragmentless preview resets' : 'comparing ports keeps'} the outing`, async ({page}) => {
+    const day = '2026-12-19', jump = `#seeDay:trip:Shore:${day}:13:surfperch`;
+    const warning = 'Coastal Flood Warning', saved = GUEST_START - 3600;
+    const {directory} = await guestEdition();
+    await page.route('**' + scope + 'data/*.json', route => {
+      const region = new URL(route.request().url()).pathname.split('/').at(-1)?.replace('.json', '');
+      const area = directory.areas.find(p => p.region === region);
+      if (!area) return route.fallback();
+      const hours = Array.from({length: 48}, (_, i) => [GUEST_START + i * 3600, 4, 6, 90, 2, 10, 2, 9, 15000]);
+      const points = Object.fromEntries([area, ...directory.ports.filter(p => p.region === region)]
+        .map(p => [p.point, {seaAt: saved, windAt: saved, hours, coast: hours.map(([t]) => [t, 4, 6, 0])}]));
+      return route.fulfill({json: {id: region, saved, points, buoys: [], tides: {}, zones: [], shore: region === 'morro-bay'
+        ? [{zone: 'CAZ340', checked: saved, events: [{name: warning, from: GUEST_START, until: GUEST_START + 48 * 3600, expires: GUEST_START + 48 * 3600}]}] : []}});
+    });
+    const link = new URL(`https://skippercast.com/?place=morro-bay&lang=en${preview ? `&card=Shore.${day}.13.surfperch` : jump}`);
+    const target = preview ? new URL(await sharedGuestURL(link)) : new URL(scope + link.search + link.hash, link.origin);
+    await page.goto(target.pathname + target.search + target.hash);
+    const port = page.getByRole('button', {name: preview ? /^Plan my own trip · Change place, Morro Bay$/ : 'Change place, Morro Bay'});
+    await expect(port).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`${jump}$`));
+    await expect(page.locator('.decision').first()).toContainText(warning);
+    await port.click();
+    await page.locator('#search').fill('Monterey');
+    await page.locator('#directory [data-do="choose:monterey"]').click();
+    await expect(page.getByRole('button', {name: 'Change place, Monterey'})).toBeVisible();
+    await expect(page).toHaveURL(preview ? /#seeDay:trip:Boat:2026-12-18:7:reef-fish$/ : new RegExp(`${jump}$`));
+    await expect(page.locator('.decision').first()).not.toContainText(warning);
+    if (preview) {
+      await page.goBack();
+      await page.goBack();
+      await expect(port).toBeVisible();
+      await expect(page.locator('.decision').first()).toContainText(warning);
+    }
   });
 
   test('an unknown place says so and does not open the last port', async ({page}) => {
