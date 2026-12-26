@@ -1,0 +1,1 @@
+- Trim the Trip and Chart downloads while keeping both score explanations available when you tap a score.
