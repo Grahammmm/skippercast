@@ -1,0 +1,1 @@
+- When a trip has a complete, current forecast, its heading and time now name the models behind the scores and their age, even when backup readings are listed for reference. "Saved" is kept for offline pages, "Backup forecast" for real gaps and recovered copies, and a rougher backup still warns in every fishing style.

@@ -1,0 +1,87 @@
+--- a/itinerary.js
++++ b/itinerary.js
+@@ -1,3 +1,3 @@
+-import {timeline,assess,clock,checkZones,bulletinPriority,worstFirst,nowSec,shortDay,hourLabel,windowLabel,windowStart,dateKey,boatLimits} from './day.js';
++import {timeline,assess,clock,checkZones,bulletinPriority,worstFirst,nowSec,shortDay,hourLabel,windowLabel,windowStart,dateKey,boatLimits,fresh} from './day.js';
+ import {daylight} from './outlook.js';
+ import {html,icon,external,fishName,tr,hazard} from './ui.js';
+@@ -61,7 +61,7 @@
+   const cache=new Map();
+   return (destination,t)=>{
+-    const base=destination.rating?.context || ctx, key=[base.place.point,...base.area.zones].join('/');
++    const place=destination.rating?.context?.place || ctx.place, key=[place.point,...ctx.area.zones].join('/');
+     if(!cache.has(key)){
+-      const series=timeline(base),rows=new Map();
++      const base={...ctx,place},series=timeline(base),rows=new Map();
+       for(const h of series){
+         const r=assess(base,h.t,1);
+@@ -237,7 +237,31 @@
+ }
+
++// How many of the runs and reads behind a rating are still recent enough.
++const recent=({pack,now})=>[pack?.saved,...Object.values(pack?.points||{}).flatMap(p=>
++  [p.windAt,p.seaAt,p.second?.windAt,p.second?.seaAt])].filter(t=>fresh(t,now,18)).length;
++// A plan can stay open while newer readings arrive or its own get too old.
++// Rate the same stops in the same order again. The water route and its
++// weather stay, and expire on their own. An older copy never replaces a newer.
++function follow(ctx,plan,ramp,points,at,route){
++  let {pack}=ctx,count=recent(ctx);
++  return next=>{
++    const left=recent(next);
++    if(!next.pack || next.pack===pack && left===count || next.pack.saved<pack?.saved)return route;
++    pack=next.pack;count=left;
++    const before=at,read=tripHours({...next,offline:false,cached:false}),now=next.now;
++    // An hour that has begun gets no new rating. Keep the one it had.
++    at=next.r.start<now?(p,t)=>{
++      const row=read(p,t);
++      return t<now && !row?.over && !valid(row?.comfort)?before(p,t):row;
++    }:read;
++    return route=orderDay({...plan,backup:backupLimit(next.r)},ramp,points,at).find(d=>d.order===route.order) ||
++      {...route,complete:false,comparison:true};
++  };
++}
++
+ // Use the current pack, including after a bulletin expires on an open map.
+ export function boatNotice(ctx){
+   const plan=ctx.itinerary;
++  if(plan.follow && plan.key===itineraryKey(ctx))plan.route=plan.follow(ctx);
+   const {area={zones:[]},place,pack,slot,r}=ctx;
+   const matching=area.region===place.region && pack?.id===place.region?pack:null;
+@@ -341,6 +365,6 @@
+   if(ctx.mode!=='Boat' || !cell.letter || !plan || (!plan.shown && !editing) ||
+      plan.key!==itineraryKey(ctx) || ctx.r.start<now)return;
++  if(plan.notice?.({...ctx,now}).draft || plan.route.comparison)return;
+   const {route,ramp,speed}=plan;
+-  if(route.comparison || plan.notice?.({...ctx,now}).draft)return;
+   const i=route.stops.findIndex(s=>s.letter===cell.letter && s.x===cell.x && s.y===cell.y);
+   if(i<0)return;
+@@ -504,5 +528,5 @@
+   const ramp=launches(ctx.place.id).find(p=>p.id===Number(id));
+   const plan=settings(ctx,back,speed);
+-  const route=orderDay(plan,ramp,pointsFor(picks,frame),at).find(d=>d.order===order);
++  const points=pointsFor(picks,frame),route=orderDay(plan,ramp,points,at).find(d=>d.order===order);
+   if(!route)return null;
+   // A link represents the order the sender shared. A redraw of this same
+@@ -510,5 +534,6 @@
+   const key=itineraryKey(ctx),prior=ctx.itinerary;
+   const preferred=prior?.key===key && prior.code===code?prior.preferred:order;
+-  return {key,notice:boatNotice,visit:scheduledStop,offerBoat,ramp,back,speed,route,shown:true,code,picks,preferred};
++  return {key,notice:boatNotice,visit:scheduledStop,offerBoat,ramp,back,speed,route,shown:true,code,picks,preferred,
++    follow:follow(ctx,plan,ramp,points,at,route)};
+ }
+
+@@ -597,4 +622,5 @@
+       }
+       ctx.itinerary={key,notice:boatNotice,visit:scheduledStop,offerBoat,ramp,back,speed,route,shown,preferred,
++        follow:follow(ctx,plan,ramp,points,at,route),
+         code:routeCode(ramp,back,speed,route.order,picks,frame)};
+       const highlight=focus=>trace(savedCourse(ctx,picks,project),focus);
+--- a/app.js
++++ b/app.js
+@@ -1406,5 +1406,5 @@
+   // A refresh must not switch a forecast-only copy back to a full plan.
+   if (open && changed && open!=='spot' && !(c.view==='trip' && shownPlan(c) &&
+-    (open==='saveTrip' || open==='tripLink'))) show(open);
++    ['saveTrip','tripLink'].includes(open))) show(open);
+ }
+ function showForecastResult(text,announce=true) {

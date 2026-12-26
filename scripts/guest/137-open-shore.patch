@@ -1,0 +1,135 @@
+--- a/app.js
++++ b/app.js
+@@ -1389,6 +1389,8 @@
+     dialog.replaceChildren();
+     message('Map refreshed. Reopen the spot or plan.');
+   }
++  // A beach or pier card that is being read stays open and takes in the news itself.
++  if(c.pick?.keep?.(dialog,changed)){paintedForecast=forecastClock(c.r,c.now);paintedAt=c.now;return;}
+   const open=activePanel;
+   if (dateKey(before)!==dateKey(c.now)) refreshTrip();
+   else if (c.view==='chat' || (c.view==='map' && !changed)) {
+--- a/map.js
++++ b/map.js
+@@ -254,7 +254,7 @@
+     }else render();
+   }
+   holder.classList.toggle('marks',!!picks);
+-  ctx.pick=async (key,stale)=>{
++  ctx.pick=async (key,stale,again)=>{
+     if(key==='R'){
+       clear(); // An earlier survey reply describes other water.
+       return course && launch?.card(course.ramp);
+@@ -262,8 +262,8 @@
+     if(shore){
+       const point=shore.picks.find(p=>p.letter===key);
+       const outer=manifest.outerCoast && point===pier;
+-      if(point)center(point.x,point.y,outer?15000:shore.span||1800);
+-      const card=await shore.card(key);
++      if(point && !again)center(point.x,point.y,outer?15000:shore.span||1800);
++      const card=await shore.card(key,again);
+       if(outer && card)return {...card,content:html`<p class="score-cap">${tr('The bay shoreline is missing here. P marks the meeting point.')}</p>${card.content}`};
+       return card;
+     }
+@@ -307,6 +307,7 @@
+     }
+     return spot;
+   };
++  ctx.pick.keep=shore?.keep;
+   // A named shore beach now has its own action beside the habitat chooser.
+   const beach=sheet.querySelector('.beach-access span')?.textContent;
+   const original=beach===spots?.note?'':spots?.note;
+--- a/shore.js
++++ b/shore.js
+@@ -3,7 +3,7 @@
+ import {html,external,row,decimal,icon,fishName,tr,hazard} from './ui.js';
+ import {load,rate} from './conditions.js';
+ import {parkingNote} from './highlights.js';
+-import {crabGuide,warnings} from './views.js';
++import {crabGuide,warnings,mapClock,mapView,linkLabel} from './views.js';
+ import {shortDay,windowLabel,nowSec,outlook,clock} from './day.js';
+ import {routePins} from './course.js';
+ import {sand,rocks,piers} from './shore-lines.js';
+@@ -123,6 +123,44 @@
+     ${row('mapTrip','clock','Shore conditions',period)}${row('pin:list','map','Compare shore spots')}`};
+ }
+
++// Lay a newer card over the open one. Parts that say the same stay as they
++// are, opened times stay open, and a reader further down keeps their line.
++function renew(dialog,sheet,content){
++  const next=document.createElement('div'),old=[...sheet.children],kept=new Set(),focus=document.activeElement;
++  next.innerHTML=String(content);
++  const times=box=>[...box.querySelectorAll('[data-notices],[data-notices] details')],opened=times(sheet);
++  times(next).forEach((node,i)=>{node.open=!!opened[i]?.open;});
++  const parts=[...next.children].map(node=>{
++    const same=old.find(o=>!kept.has(o) && o.isEqualNode(node));
++    if(same)kept.add(same);
++    return same||node;
++  });
++  if(kept.size===old.length && parts.length===old.length)return;
++  const line=dialog.querySelector('.sheet-top').getBoundingClientRect().bottom;
++  const first=dialog.scrollTop>0 && old.find(o=>o.getBoundingClientRect().bottom>line),top=first && first.getBoundingClientRect().top;
++  const inside=sheet.contains(focus);
++  // Some browsers would also move the scroll by themselves.
++  dialog.style.overflowAnchor='none';
++  for(const node of old)if(!kept.has(node))node.remove();
++  parts.forEach((node,i)=>{if(sheet.children[i]!==node)sheet.insertBefore(node,sheet.children[i]||null);});
++  if(kept.has(first))dialog.scrollTop+=first.getBoundingClientRect().top-top;
++  dialog.style.overflowAnchor='';
++  if(inside && !focus.isConnected)([...sheet.querySelectorAll('summary,a,button')].find(node=>node.textContent===focus.textContent) ||
++    sheet.querySelector('[data-notices]>summary') || dialog.querySelector('[data-do=dismiss]')).focus({preventScroll:true});
++}
++// What the map itself says about the forecast, without drawing the chart again.
++function restate(ctx){
++  mapClock(ctx,document.querySelector('.map-clock'));
++  document.querySelector('.tools>.offline')?.remove();
++  if(ctx.offline)document.querySelector('.tools').insertAdjacentHTML('afterbegin',String(html`<span class="offline">${linkLabel(ctx)}</span>`));
++  const panel=document.getElementById('key-panel'),next=document.createElement('template');
++  next.innerHTML=String(mapView(ctx));
++  const saved=next.content.querySelector('.map-saved'),saving=next.content.querySelector('.saving');
++  panel.querySelector('.map-saved')?.remove();
++  if(saved)panel.prepend(saved);
++  if(saving && !panel.querySelector('.saving'))panel.querySelector('.map-actions').before(saving);
++}
++
+ const credit=html`<p>${tr('Orange marks historical shore type. A sandy shore can suit surf fish. Exposed rock is a clue for reef species, never proof of depth, kelp or access.')}</p>
+   <p>NOAA &amp; CDFW · ${external('https://filelib.wildlife.ca.gov/public/BDB/GIS/BIOS/metadata/DS3115.html','ESI 2002/06')}
+     · ${external('https://www.arcgis.com/home/item.html?id=397f7591998d45b18bc2e2007b1e8d2a','CDFW piers')}
+@@ -135,7 +173,7 @@
+     const limited=!mask || g.isPointInPath(mask,x,y,'evenodd');
+     g.restore();return limited;
+   };
+-  const picks=access(ctx,key,frame,project,blocked).filter(p=>!p.outside);
++  const {start}=ctx.r,picks=access(ctx,key,frame,project,blocked).filter(p=>!p.outside);
+   const request=()=>{if(!ctx.offline && navigator.onLine)return load(ctx.place,ctx.mode,nowSec(),()=>{});};
+   void request();
+   const kind=key==='surf'?'Sandy beach':key==='rock'?'Exposed rock':'';
+@@ -148,10 +186,26 @@
+   }
+   return {picks,cells:picks,name:p=>p.name,credit,note:lines.length?tr('Orange · {0}',tr(kind)):tr('Access only'),
+     pins:(g,group,view)=>routePins(g,group,view,picks.map(p=>p.letter)),
+-    async card(letter){
++    // The guest is reading a beach or pier of this chart and departure while the forecast or
++    // the signal changes. Say what is known now, then again with the waves.
++    // An answer for a card that was closed, left or replaced is dropped.
++    keep(dialog,changed){
++      const {pick,closeUp}=ctx,sheet=dialog.querySelector('.sheet-content');
++      // Its own sheet carries the share button. The sheets opened from it do not.
++      if(!dialog.open || !dialog.querySelector('[data-do=shareSpot]') || ctx.r.start!==start || !picks.includes(closeUp))return false;
++      const live=()=>dialog.open && sheet.isConnected && ctx.pick===pick && ctx.closeUp===closeUp;
++      const read=async again=>{
++        const spot=await pick(closeUp.letter,undefined,again);
++        if(spot && live())renew(dialog,sheet,(ctx.spot=spot).content);
++      };
++      restate(ctx);
++      void read(true).then(()=>{if(changed && navigator.onLine && live())return read();}).catch(()=>{});
++      return true;
++    },
++    async card(letter,again){
+       // Opening a shared map may skip Trip or beat the CDIP response.
++      if(!again)await request();
+       const selection={...ctx};
+-      await request();
+       selection.now=nowSec();
+       selection.offline=selection.offline || !navigator.onLine;
+       // The bulletins too can be older, or newer, than when the map opened.

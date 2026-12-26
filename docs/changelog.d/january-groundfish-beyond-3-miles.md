@@ -1,0 +1,1 @@
+- Rockfish cards say that the federal rule opens cabezon and kelp greenling beyond 3 miles from January 1 and that California has not confirmed it, and the Northern vermilion limit says 2 beyond 3 miles.

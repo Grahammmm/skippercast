@@ -80,7 +80,7 @@ test('a page for several piers shows no single position, and the bay pages show 
   for (const id of ['coronado-ferry-landing-pier', 'j-street-pier-chula-vista']) assert.match(text(show(id).content), /forecast on this page is for the open ocean, not the bay/, id);
 });
 
-test('a page for several piers is measured from the closest one, on its own list and on other pages', () => {
+test('a page for several piers or ramps is measured from the closest one, on its own list and on other pages', () => {
   const points = json('tests/fixtures/checked-pier-positions.json'), ramps = json('tests/fixtures/checked-ramp-positions.json'), grouped = p => Boolean(p.members || p.several), groups = data.pages.filter(grouped), pages = new Map(all.map(p => [p.id, placePage(p.id)]));
   const miles = (a, b) => Math.hypot((a[0] - b[0]) * 69.05, (a[1] - b[1]) * 69.17 * Math.cos((a[0] + b[0]) * Math.PI / 360));
   const of = p => p.members ? p.members.map(ref => points[ref]) : p.several ? ramps[p.id] : [placePoint(p)], closest = (a, b) => Math.min(...of(a).flatMap(x => of(b).map(y => miles(x, y))));
@@ -102,6 +102,11 @@ test('a page for several piers is measured from the closest one, on its own list
     assert.equal(/measured from the closest one/.test(content), grouped(p) || rows.some(([, id]) => grouped(pages.get(id))), p.id);
   }
   assert.ok(group > 0 && single > 0, 'both directions are covered');
+});
+
+test('a group missing member coordinates does not show distances based on its first member', () => {
+  const page = {...placePage('alameda-county-piers'), member_points: undefined};
+  assert.doesNotMatch(placeContent(page, weather, origin).content, /Other places nearby|measured from the closest one/);
 });
 
 test('Point Arena Pier uses the water and marine zone it stands on', async () => {

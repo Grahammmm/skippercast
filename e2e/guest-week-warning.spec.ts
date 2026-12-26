@@ -1,0 +1,190 @@
+// AGE-5688: a guest on Friday sees which other day has a marine notice at the chosen hours, before opening that day.
+// The built guest edition with invented weather and notices. Every request is answered here or refused.
+import type {Locator, Page} from '@playwright/test';
+import {test, expect} from './fixtures.ts';
+import {GUEST_START, serveGuest, sideScroll} from './guest-edition.ts';
+
+const HOUR = 3600, SAT = GUEST_START + 27 * HOUR, DAY = 24 * HOUR, now = GUEST_START - HOUR;   // Saturday, Dec 19, 10 am
+interface Feed {events: [from: number, until: number][]; hours?: number; checked?: number | null}
+
+async function serve(page: Page, feed: Feed): Promise<string> {
+  await page.route('**/*', route => route.abort('blockedbyclient'));
+  const scope = await serveGuest(page);
+  await page.route('**' + scope + 'data/morro-bay.json', route => {
+    const {events, hours = 200, checked = now} = feed;
+    const point = {seaAt: now, windAt: now, second: {seaAt: now, windAt: now, missing: []}, hours: Array.from({length: hours}, (_, i) => [GUEST_START + i * HOUR, 10, 15, 90, 4, 10, 2, 9, 9000])};
+    return route.fulfill({json: {id: 'morro-bay', saved: now, points: {central: point, north: point, south: point}, buoys: [], tides: {}, shore: [], zones: ['PZZ645', 'PZZ670'].map((zone, i) =>
+      ({zone, checked, events: i ? [] : events.map(([from, until]) => ({name: 'Small Craft Advisory', from, until, expires: until}))}))}});
+  });
+  return scope;
+}
+const trip = (mode: string, day = '2026-12-18', lang = 'en') => `?place=morro-bay&lang=${lang}#seeDay:trip:${mode}:${day}:10:reef-fish`;
+const week = (page: Page) => page.locator('.trip-head .days button');
+const marked = (page: Page) => page.locator('.trip-head .days button:has(svg)').evaluateAll(all => all.map(b => b.getAttribute('data-do')!.slice(-2)).join(' '));
+
+/** Each mark lies inside its own button, clear of the date and the score, and the week needs no scrolling. */
+async function fits(page: Page): Promise<void> {
+  const rows = await week(page).evaluateAll(all => all.map(b => {
+    const box = (r: DOMRect) => ({left: r.left, right: r.right, top: r.top, bottom: r.bottom}), icon = b.querySelector('svg'), text = document.createRange();
+    text.selectNodeContents(b.querySelector('b')!.firstChild!);
+    return {button: box(b.getBoundingClientRect()), date: box(text.getBoundingClientRect()), score: box(b.querySelector('strong')!.getBoundingClientRect()),
+      name: box(b.querySelector('span')!.getBoundingClientRect()), icon: icon && box(icon.getBoundingClientRect())};
+  }));
+  expect(rows).toHaveLength(7);
+  for (const {button, date, score, name, icon} of rows) {
+    expect(button.bottom - button.top).toBeCloseTo(rows[0].button.bottom - rows[0].button.top, 1);
+    expect(Math.abs((date.left + date.right) / 2 - (button.left + button.right) / 2), 'the date stays centered').toBeLessThan(1);
+    if (!icon) continue;
+    expect(icon.left).toBeGreaterThanOrEqual(date.right - .5);
+    expect(icon.right).toBeLessThanOrEqual(button.right + .5);
+    expect(icon.top).toBeGreaterThanOrEqual(name.bottom - 2);
+    expect(icon.bottom).toBeLessThanOrEqual(score.top + 1);
+  }
+  expect(await page.locator('.trip-head .days').evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
+  expect(await sideScroll(page)).toBe(false);
+}
+
+const sizes = [[320, 568], [390, 844], [1280, 800]] as const;
+for (const mode of ['Charter', 'Boat']) for (const [width, height] of sizes) test(`${mode} at ${width} px: Saturday's notice shows on Friday and stays put`, async ({page}, info) => {
+  await page.setViewportSize({width, height});
+  const feed: Feed = {events: []}, scope = await serve(page, feed), sat = page.locator('.trip-head [data-do="day:2026-12-19"]');
+  const open = async (link: string) => { await page.goto('about:blank'); await page.goto(scope + link); await expect(page.locator('.decision [data-do=comfort] .number')).toBeVisible(); };
+  const shot = (name: string) => page.screenshot({path: info.outputPath(name + '.png'), animations: 'disabled'});
+  await open(trip(mode));
+  await expect(sat).not.toHaveAccessibleDescription(/Small Craft/);
+  expect(await marked(page)).toBe('');
+  const [height0, name, score] = [(await sat.boundingBox())!.height, await sat.getAttribute('aria-label'), await sat.locator('strong').textContent()];
+  await shot('friday-clear');
+
+  // The same fishing number, and now a mark on Saturday alone.
+  feed.events = [[SAT, SAT + 3 * HOUR]];
+  await open(trip(mode));
+  await expect(sat).toHaveAttribute('aria-pressed', 'false');
+  await expect(sat).toHaveAccessibleName(name!);
+  await expect(sat).toHaveAccessibleDescription(/^December 19, 2026 · 10 am – 1 pm PT · .*Small Craft Advisory/);
+  expect([await marked(page), await sat.locator('strong').textContent(), (await sat.boundingBox())!.height]).toEqual(['19', score, height0]);
+  await fits(page);
+  await shot('friday-warned');
+  await sat.focus();
+  await page.keyboard.press('Enter');
+  await expect(sat).toHaveAttribute('aria-pressed', 'true');
+  await expect(sat).toBeFocused();
+  await expect(page.locator('.decision')).toContainText('Small Craft Advisory');
+  await expect(page.locator('.decision [data-do=comfort] .number')).toHaveText('1/10');
+  expect(await marked(page)).toBe('19');
+  await fits(page);
+  await shot('saturday-open');
+  await week(page).first().click();
+  await expect(week(page).first()).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.decision')).not.toContainText('Small Craft Advisory');
+  expect(await marked(page)).toBe('19');
+
+  // Another departure on the same day, whose hours the notice does not reach.
+  await page.locator('.chips [data-do=window]').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.locator('.days button:has(svg)')).toHaveCount(1);
+  await shot('hours-sheet');
+  await dialog.locator('[data-do$=":13"]').click();
+  await expect(page.locator('.trip-head .week-label')).toContainText('1 pm – 4 pm');
+  expect(await marked(page)).toBe('');
+
+  // A whole week of notices, some days without weather.
+  Object.assign(feed, {events: [[now, now + 9 * DAY]], hours: 60});
+  for (const lang of ['en', 'es']) {
+    await open(trip(mode, '2026-12-19', lang));
+    await expect.poll(() => marked(page)).toBe('18 19 20 21 22 23 24');
+    await expect(sat).toHaveAccessibleDescription(lang === 'en' ? /Small Craft Advisory/ : /^19 de diciembre de 2026 .*Advertencia para embarcaciones pequeñas/);
+    await expect(page.locator('.trip-head [data-limited]').first()).toBeVisible();
+    await fits(page);
+    await shot('whole-week-' + lang);
+  }
+});
+
+/** Larger text alone, from each element's own size. The icons keep theirs. */
+const enlarge = (days: Locator, scale: number) => days.evaluate((strip, by) => {
+  const all = [...strip.querySelectorAll<HTMLElement>('button, button :is(span, b, strong)')];
+  const sizes = all.map(e => Number(e.dataset.size ??= String(parseFloat(getComputedStyle(e).fontSize))));
+  all.forEach((e, i) => e.style.setProperty('font-size', sizes[i] * by + 'px', 'important'));
+}, scale);
+
+// Bug caught: with larger text the marks left their own buttons, by up to 10 px, and stood at the next date.
+for (const width of [320, 390]) for (const lang of ['en', 'es']) test(`larger text at ${width} px in ${lang}: each mark stays in its own day`, async ({page}, info) => {
+  await page.setViewportSize({width, height: 844});
+  const feed: Feed = {events: []}, scope = await serve(page, feed);
+  for (const [name, until, count] of [['one', SAT + 3 * HOUR, 1], ['seven', now + 9 * DAY, 7]] as const) {
+    feed.events = [[count === 1 ? SAT : now, until]];
+    await page.goto('about:blank');
+    await page.goto(scope + trip('Boat', '2026-12-18', lang));
+    await expect(week(page).locator('svg')).toHaveCount(count);
+    await page.evaluate(async () => { await document.fonts.ready; });
+    await page.locator('.chips [data-do=window]').click();
+    const sheet = page.getByRole('dialog').locator('.days');
+    await expect(sheet.locator('svg')).toHaveCount(count);
+    for (const days of [sheet, page.locator('.trip-head .days')]) {
+      const place = days === sheet ? 'sheet' : 'trip';
+      if (place === 'trip') { await page.keyboard.press('Escape'); await expect(sheet).toHaveCount(0); }
+      for (const scale of [1, 1.25, 1.5, 2]) {
+        await enlarge(days, scale);
+        const seen = await days.evaluate(strip => ({scroll: strip.scrollWidth - strip.clientWidth, buttons: [...strip.querySelectorAll('button')].map(button => {
+          const box = button.getBoundingClientRect(), text = (e: Element) => { const r = document.createRange(); r.selectNodeContents(e.firstChild!); return r.getBoundingClientRect(); };
+          const [name, date, score] = ['span', 'b', 'strong'].map(tag => text(button.querySelector(tag)!)), icon = button.querySelector('svg')?.getBoundingClientRect();
+          return {width: box.width, height: box.height, center: (date.left + date.right - box.left - box.right) / 2,
+            // The least room between each text and the button's edges, then around the mark: date, edge, weekday, score.
+            text: Math.min(...[name, date, score].flatMap(r => [r.left - box.left, box.right - r.right, r.top - box.top, box.bottom - r.bottom])),
+            icon: icon && [icon.left - date.right, box.right - icon.right, icon.top - name.bottom, score.top - icon.bottom]};
+        })}));
+        const at = `${name} ${place} ${scale}`;
+        await info.attach(at, {body: JSON.stringify(seen), contentType: 'application/json'});
+        expect(seen.buttons, at).toHaveLength(7);
+        for (const {height, center, text, icon} of seen.buttons) {
+          expect(height, at).toBeCloseTo(seen.buttons[0].height, 1);
+          expect(Math.abs(center), at + ': the date stays centered').toBeLessThan(1);
+          expect(text, at + ': no text is cut off').toBeGreaterThanOrEqual(-.1);
+          if (icon) expect(Math.min(...icon), at + ': the mark is inside').toBeGreaterThanOrEqual(-.1);
+        }
+        if (scale === 1) {
+          expect(seen.scroll, at).toBeLessThanOrEqual(0);
+          for (const button of seen.buttons) expect(Math.abs(button.width - seen.buttons[0].width), at + ': equal days').toBeLessThan(.1);
+        }
+        expect(await sideScroll(page), at).toBe(false);
+        await page.screenshot({path: info.outputPath(at.replaceAll(' ', '-') + '.png'), animations: 'disabled'});
+      }
+    }
+    // The last day can still be reached and opened at twice the size.
+    const last = week(page).last();
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport({ratio: .99});
+    await page.screenshot({path: info.outputPath(name + '-trip-2-end.png'), animations: 'disabled'});
+    await last.click();
+    await expect(last).toHaveAttribute('aria-pressed', 'true');
+  }
+});
+
+test('single-digit dates, a missed check and a saved copy keep the mark without calling the notice current', async ({page, context}, info) => {
+  await page.setViewportSize({width: 320, height: 568});
+  const feed: Feed = {events: [[SAT, SAT + 3 * HOUR]], checked: null}, scope = await serve(page, feed), sat = page.locator('.trip-head [data-do="day:2026-12-19"]');
+  await page.goto(scope + trip('Boat'));
+  await expect(sat).toHaveAccessibleDescription(/ · Check alerts · Small Craft Advisory on file — treat this as a poor time to head out until you check for updates\.$/);
+  await fits(page);
+  await context.setOffline(true);
+  await expect(sat).toHaveAccessibleDescription(/ · Offline · Small Craft Advisory on file/);
+  await fits(page);
+  await page.screenshot({path: info.outputPath('offline.png'), animations: 'disabled'});
+  await context.setOffline(false);
+  // No notice and no check: nothing is marked, and the week does not say it is clear.
+  feed.events = [];
+  await page.goto('about:blank');
+  await page.goto(scope + trip('Boat'));
+  await expect(sat).toHaveAccessibleDescription(/ · Check alerts$/);
+  expect(await marked(page)).toBe('');
+  // New Year's week, from a page opened two weeks later.
+  const later = GUEST_START + 14 * DAY;
+  await page.clock.setFixedTime(new Date((later - HOUR) * 1000));
+  feed.events = [[later, later + 9 * DAY]];
+  await page.goto('about:blank');
+  await page.goto(scope + trip('Charter', '2027-01-02'));
+  await expect.poll(() => marked(page)).toBe('01 02 03 04 05 06 07');
+  await expect(sat).toHaveCount(0);
+  await fits(page);
+  await page.screenshot({path: info.outputPath('single-digits.png'), animations: 'disabled'});
+});

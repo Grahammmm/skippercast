@@ -31,10 +31,11 @@ import {advisorBarCheck, withBarHold} from './bar.ts';
 import type {Advisory, DayConditions, Window} from './conditions.ts';
 import {coversLanding, reportEvidence, CONFIDENCE_WORDS} from './confidence.ts';
 import type {Confidence, LandingReport} from './confidence.ts';
-import {boatSeasonGap, gearBan, gearBansAt, closedOn, closedWindow, lapsedWith, lookupGateRules, sharedClosure} from './rules.ts';
+import {boatSeasonGap, closedWindow, closedZone, gearBan, lookupGateRules} from './rules.ts';
 import type {Rule} from './rules.ts';
-import {dailyInputs, seasonOpen} from './reports.ts';
-import {closureWords, expired, pickRule, speciesLabel} from './fishid.ts';
+import {dailyInputs} from './reports.ts';
+import {seasonDay} from './season-day.ts';
+import {closureWords, pickRule, speciesLabel} from './fishid.ts';
 import {daysBetween, localDate} from './time.ts';
 import {canonicalSpecies, reportSpeciesKey} from '../vision/species.ts';
 import {t} from '../strings.ts';
@@ -142,19 +143,10 @@ export async function tripConditions(input: ConditionsInput, opts: PlanningOptio
 // ---- season, activity, confidence -----------------------------------------------------------
 
 export type SeasonStatus = 'open' | 'limited' | 'closed' | 'no_rule';
-export interface Season {status: SeasonStatus; stale: boolean; source_name: string | null; source_url: string | null; checked: string | null; line: string; link: string}
+/** `also`: the source of a second limit the line names beside the deciding one. */
+export interface Season {status: SeasonStatus; stale: boolean; source_name: string | null; source_url: string | null; checked: string | null; also?: {source_name: string; source_url: string; checked: string}[]; line: string; link: string}
 
-/**
- * How a row's named closed window (rules.ts closedWindow) binds on `date`: null outside it; 'limited' when it is boat-only or
- * another row of the same level reads open that day (the Southern Oct-Dec nearshore closure beside the offshore-only season,
- * AGE-915), so shore, dive or other fish may still be legal; 'full' otherwise. A limited closure is never reported as closed
- * nor as open.
- */
-export function closureOn(rules: readonly Rule[], row: Rule, date: string): 'full' | 'limited' | null {
-  if (!closedOn(row, date)) return null;
-  if (closedWindow(row)!.boat) return 'limited';
-  return rules.some(o => o !== row && o.applies_as === row.applies_as && !closedOn(o, date) && seasonOpen(o, date) === true) ? 'limited' : 'full';
-}
+export {closureOn} from './season-day.ts';
 
 /**
  * The season on the trip dates from the rules table, as words only (no rule number: get_rules quotes those). Like the photo
@@ -164,7 +156,8 @@ export function closureOn(rules: readonly Rule[], row: Rule, date: string): 'ful
  * (AGE-915, #4544). The trip's quoted row (source, checked day) stays pickRule over all its dates; stale if any day's is,
  * or if a day is read against a row whose dated bounds ended before it (expired: no row states that day's season), so an
  * expired dated row never reads as a plain closure. Such a day reads closed, never open: an expired closure-only row (no
- * bounds, no bag) would otherwise read as year-round (AGE-915). A day on which a row of the quoted level lapsed
+ * bounds, no bag) would otherwise read as year-round (AGE-915). A lapsed bag limit with no season and no closure (leopard
+ * shark, "2026 only.") reads open and stale: due for a check, not closed (duet-hermes #596). A day on which a row of the quoted level lapsed
  * (evidenceLapsed: "2026 only." in 2027) is stale too, so it is never a plain "open" (#4676). A closure on another row that
  * binds the fish (sharedClosure: the rockfish boat closure over a copper's own limit row) decides the day it covers.
  */
@@ -173,25 +166,22 @@ export async function seasonFor(db: D1Database, region: string, speciesKey: stri
   const rules = await lookupGateRules(db, {region, speciesKey, now});
   const row = pickRule(rules, dates);
   if (!row) return {status: 'no_rule', stale: false, source_name: null, source_url: null, checked: null, line: t(language, 'planning_season_none', {species: label, link}), link};
-  const days = dates.map(d => {
-    const own = pickRule(rules, [d]) ?? row;
-    const shared = sharedClosure(rules, own, [d]), shut = shared && closedOn(shared, d) ? shared : own;
-    const closure = closureOn(rules, shut, d), gone = shut === own && expired(own, d), open = seasonOpen(own, d);
-    const value = closure === 'full' ? false : closure === 'limited' ? 'limited' as const : gone ? false : open === false && boatSeasonGap(rules, own) ? 'limited' as const : open;
-    // A ban on one kind of gear leaves the season open for the others: limited, under the ban's own row and source.
-    const ban = value === false || value === 'limited' ? undefined : gearBansAt(rules, d)[0];
-    return {own: ban ?? shut, stale: gearBan(own) !== null || own.stale || shut.stale || gone || lapsedWith(rules, own, shared, d), value: ban ? 'limited' as const : value};
-  });
+  const days = dates.map(d => seasonDay(rules, d, row)!);
   const values = days.map(d => d.value);
-  const status: SeasonStatus = values.includes(false) ? 'closed' : values.includes('limited') ? 'limited' : 'open';
+  // A health closure with no end date outranks the season: closed where it covers the region, limited where it covers part.
+  const zone = closedZone(rules, region);
+  const status: SeasonStatus = values.includes(false) || zone?.all ? 'closed' : zone || values.includes('limited') ? 'limited' : 'open';
   const stale = row.stale || days.some(d => d.stale);
   const key = status === 'closed' ? (stale ? 'planning_season_closed_stale' : 'planning_season_closed')
     : status === 'limited' ? (stale ? 'planning_season_limited_stale' : 'planning_season_limited')
     : (stale ? 'planning_season_open_stale' : 'planning_season_open');
   const limited = status === 'limited' ? days.find(d => d.value === 'limited')?.own : undefined;
-  const closure = !limited ? '' : gearBan(limited) ? limited.species_label : closureWords(closedWindow(limited) ?? boatSeasonGap(rules, limited)!, limited.species_label, language);
-  const cited = limited ?? (status === 'closed' ? days.find(d => d.value === false)!.own : row); // the row that decides the answer
-  return {status, stale, source_name: cited.source_name, source_url: cited.source_url, checked: cited.reviewed_at.slice(0, 10), line: t(language, key, {species: label, link, closure}), link};
+  const words = !limited ? '' : gearBan(limited) ? limited.species_label : closureWords(closedWindow(limited) ?? boatSeasonGap(rules, limited)!, limited.species_label, language);
+  // A partial health closure does not replace another limit on the open part (the crab trap ban to Jan 2): both are said.
+  const closure = status === 'limited' && zone ? [t(language, 'planning_zone_closure', {species: label, south: zone.south, north: zone.north}), words].filter(Boolean).join('; ') : words;
+  const cited = zone?.row ?? limited ?? (status === 'closed' ? days.find(d => d.value === false)!.own : row); // the row that decides the answer
+  const source = (r: Rule) => ({source_name: r.source_name, source_url: r.source_url, checked: r.reviewed_at.slice(0, 10)});
+  return {status, stale, ...source(cited), ...(limited && limited !== cited ? {also: [source(limited)]} : {}), line: t(language, key, {species: label, link, closure}), link};
 }
 
 /** The feed species a ladder is computed for: a region target as it is ('reef'), else the catalog key a report files it under (vermilion → rockfish). */

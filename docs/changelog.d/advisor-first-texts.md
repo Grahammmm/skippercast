@@ -1,0 +1,1 @@
+- Text Advisor (preview): a new texter always gets the welcome once, before any answer, and every text gets one answer when several arrive together or a try fails.

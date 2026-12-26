@@ -1,0 +1,1 @@
+- A boat day you left open now follows each new forecast on Trip too, through your return. If the new readings pass the boat limits, or an hour is missing, the plan becomes a comparison: no times, route link or picture. If they still fit, the plan stays as it was with its current rating.

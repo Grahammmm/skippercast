@@ -8,7 +8,8 @@ const file = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'
 const data = json('catalog/public-places.json'), ports = json('catalog/home-ports.json').ports;
 globalThis.REGIONS = Object.fromEntries([...new Set([...ports.map(p => p.region), ...data.pages.map(p => p.region).filter(Boolean)])].map(id => [id, json(`regions/${id}/region.json`)]));
 globalThis.DEPLOYMENT = json('deployments/production.json'); globalThis.BUILD_ID = '0123456789'; globalThis.SHELLS = {'/coast-readable.html': '/coast-readable.html'};
-const {default: worker} = await import('../server/index.ts');
+// The unmounted place renderer still has to obey its expiry contract.
+const {placePages: worker} = await import('../server/routes/places.ts');
 const {pagesDeps} = await import('../server/routes/advisor.ts');
 const {placeAt, placePage, nextPlaceChange, nextIndexChange} = await import('../server/places.ts');
 const env = {PUBLIC_PAGES_ENABLED: 'true', ASSETS: {fetch: async request => new URL(request.url).pathname.startsWith('/coast-readable') ? new Response(file('dist/coast-readable.html')) : new Response('', {status: 404})}};

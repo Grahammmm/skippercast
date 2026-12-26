@@ -1,0 +1,34 @@
+--- a/transit.js
++++ b/transit.js
+@@ -30,3 +30,4 @@
+       if(!Number.isSafeInteger(t) || t%hour || j && h.time[j-1]>=t)throw Error();
+-      if(t<issue || t<start || t>start+12*hour || valid(end) && t>end)continue;
++      // One more row than the twelve hours need, for the gust of the last.
++      if(t<issue || t<start || t>start+13*hour || valid(end) && t>end)continue;
+       const values=fields.map(([k,,cap])=>valid(h[k][j]) && h[k][j]>=0 && h[k][j]<=cap?h[k][j]:null);
+@@ -43,6 +44,9 @@
+ // run can still add wind or seas. Return when this one stops vouching.
++// A wind row has the peak gust of the hour that ends there. Give each hour the
++// gust dated at its end, in both models, before anything is compared. All other
++// readings are for the start of the hour. Without that next gust it is missing.
+ function raise(cells,model,fields,points,start,saved,now){
+   const data=model?.data?.length===points.length?model.data:[],until=model?.meta?.last_run_initialisation_time+18*hour;
+-  // A gust below its own wind is not a usable reading.
++  // A gust below the wind of its hour is not a usable reading.
+   const usable=row=>row.every(valid) && !(row[1]<row[0]);
+   for(const [i,{rows}] of cells.entries()){
+@@ -53,7 +57,10 @@
+     });
+-    for(const row of rows){
+-      const first=row.slice(1,fields.length+1),other=read.map(hours=>hours.get(row[0])??null),both=usable(other);
+-      row.alone=!(until>now) || !both || !usable(first);
+-      for(const [k,value] of other.entries())if(value!==null && first[k]!==null && (!k || both))row[k+1]=Math.max(first[k],value);
++    for(const [j,row] of rows.entries()){
++      const t=row[0],next=rows[j+1];
++      if(fields.length>1)row[2]=next?.[0]===t+hour?next[2]:null;
++      const first=row.slice(1,fields.length+1),other=read.map((hours,k)=>hours.get(k?t+hour:t)??null);
++      row.alone=!(until>now) || !usable(other) || !usable(first);
++      // A gust counts without the wind of its hour, but not below it.
++      for(const [k,value] of other.entries())if(value!==null && first[k]!==null && !(value<other[0]))row[k+1]=Math.max(first[k],value);
+     }
+   }

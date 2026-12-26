@@ -1,0 +1,1 @@
+- A second trip you open on your first visit, in another tab, now saves for offline use too. Before, if its page was still loading when the first trip finished installing the app, it said "Couldn't finish the offline copy" however often you pressed Retry save. It now stores its own forecast, map and depths without a reload.

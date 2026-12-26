@@ -1,0 +1,107 @@
+--- a/day.js
++++ b/day.js
+@@ -104,4 +104,13 @@
+ }
+
++// The build writes the land zones of each region here from the list the server
++// reads: the digits of each, by the first nine letters of the region. A list
++// covers the region with one row for each and no others.
++const coastal={};
++const covers=(rows,id)=>{
++  const due=coastal[id?.slice(0,9)]?.match(/.../g);
++  return !!due && rows.length===due.length && due.every(n=>rows.some(z=>z?.zone==='CAZ'+n));
++};
++const readable=e=>!!e?.name && !!e.name.trim && [e.from,e.until,e.expires].every(Number.isFinite) && e.until>e.from;
+ // A backup lacks a fresh check even when a bulletin has time left.
+ // Keep the expired rows for the notice and all rating checks.
+@@ -111,8 +120,25 @@
+ // could not check, keep both sets of warnings and do not call the zone checked.
+ // `seen` orders warnings from an incomplete reading. It cannot clear one.
++// In the land list a damaged or repeated row, or one from the future, is not a
++// check. It keeps the notices that can be read. A zone the region does not have
++// goes with the next full, later list, once its own notices are over.
+ export function keepWarnings(next,held,now) {
+-  if(!next || next===held || next.id!==held?.id || !Array.isArray(next.zones) || !Array.isArray(held.zones))return next;
++  if(!next || next===held)return next;
++  const time=t=>Number.isFinite(t) && t<=now?t:0;
++  [next,held]=[next,held].map(pack=>{
++    if(!pack?.shore)return pack;
++    const rows=new Map();
++    for(const z of [].concat(pack.shore)){
++      const zone=z?.zone||'',twin=rows.get(zone),events=Array.isArray(z?.events)?z.events:[];
++      const good=zone && !twin && events===z.events && events.every(readable) && [z.checked,z.seen].every(t=>t==null || time(t));
++      rows.set(zone,good?z:{...twin,...z,zone,checked:null,seen:Math.max(...[z,twin].flatMap(r=>[time(r?.checked),time(r?.seen)])),
++        events:[...twin?.events||[],...events.filter(e=>e?.name?.trim)]});
++    }
++    return {...pack,shore:[...rows.values()]};
++  });
++  if(next.id!==held?.id || !Array.isArray(next.zones) || !Array.isArray(held.zones))return next;
+   const at=z=>z.checked||z.seen||0,same=(a,b)=>['name','from','until','expires'].every(k=>a[k]===b[k]);
+-  const merge=(list,known)=>[...list,...known.filter(k=>!list.some(z=>z.zone===k.zone)).map(k=>({zone:k.zone,name:k.name,events:[]}))].map(zone=>{
++  const merge=(list,known,full)=>[...list,...known.filter(k=>!list.some(z=>z.zone===k.zone) &&
++    !(full && list.every(z=>z.checked>at(k)) && !k.events.some(e=>e.until>now))).map(k=>({zone:k.zone,name:k.name,events:[]}))].map(zone=>{
+     const old=known.find(z=>z.zone===zone.zone),a=at(zone),b=old?at(old):0;
+     if(!Array.isArray(old?.events) || !Array.isArray(zone.events))return zone;
+@@ -124,5 +150,5 @@
+   });
+   // The coastal land list is not in every answer.
+-  const land=Array.isArray(held.shore)?{shore:merge(Array.isArray(next.shore)?next.shore:[],held.shore)}:Array.isArray(next.shore)?{shore:next.shore}:{};
++  const land=Array.isArray(held.shore)?{shore:merge(next.shore||[],held.shore,covers(next.shore||[],next.id))}:Array.isArray(next.shore)?{shore:next.shore}:{};
+   return {...next.saved<held.saved?held:next,zones:merge(next.zones,held.zones),...land};
+ }
+@@ -144,18 +170,18 @@
+ /** @param {import('../types/model.js').Area} area @param {import('../types/model.js').Pack | null} pack */
+ export function checkZones(area, pack, start, now, duration=3, mode='') {
+-  const warnings = [], land = ashore(mode) ? pack?.shore || [] : [];
+-  let checked = !!area.zones.length && (!ashore(mode) || land.length > 0), landChecked = land.length > 0;
+-  const missed = list => { checked = false; if (list === land) landChecked = false; };
+-  for (const [code,list] of [...area.zones.map(z => [z,pack?.zones]),...land.map(z => [z.zone,land])]) {
+-    const zones = list?.filter(z => z.zone === code) || [];
+-    const z = zones[0];
+-    if (zones.length !== 1 || !fresh(z?.checked,now,6) || !Array.isArray(z?.events)) missed(list);
+-    for (const e of z?.events || []) {
+-      if (![e.from,e.until,e.expires].every(Number.isFinite) || e.until <= e.from || !e.name) { missed(list); continue; }
++  const warnings = [], shore = ashore(mode), rows = shore && Array.isArray(pack?.shore) ? pack.shore : [];
++  let landChecked = covers(rows,pack?.id);
++  let checked = !!area.zones.length && (!shore || landChecked);
++  for (const [zones,land] of [...area.zones.map(code => [pack?.zones?.filter(z => z.zone === code) || [],false]),...rows.map(z => [[z],true])]) {
++    const missed = () => { checked = false; if (land) landChecked = false; };
++    const z = zones[0], events = Array.isArray(z?.events) && z.events;
++    if (zones.length !== 1 || !fresh(z?.checked,now,6) || !events) missed();
++    for (const e of events || []) {
++      if (!readable(e)) { missed(); continue; }
+       if (e.from < start + duration*3600 && e.until > start) {
+         const expired=e.expires<=now;
+-        warnings.push({...e, zone:code, land:list===land, expired, stale:expired || !fresh(z.checked,now,6)});
++        warnings.push({...e, zone:z.zone, land, expired, stale:expired || !fresh(z.checked,now,6)});
+       }
+-      if (e.expires <= now && e.until > now) missed(list);
++      if (e.expires <= now && e.until > now) missed();
+     }
+   }
+--- a/views.js
++++ b/views.js
+@@ -551,5 +551,5 @@
+     ${selected.length?selected.map(entry):r.checked && r.draft!=='Marine alert' && html`<p>${tr('No listed alert overlaps this window.')}</p>`}
+     ${zones.map(z=>html`<p class="caption">${z.zone}${z.name && ' · '+z.name} · ${z.checked?tr('Checked {0}',stamp(z.checked)):tr(z.events.length?'Saved bulletin · recheck':'Check unavailable')}</p>`)}
+-    ${ashore(ctx.mode) && html`<p class="caption">${tr(ctx.pack?.shore?.length?'Coastal land zones included. Heat, cold and air quality notices are not listed.':'Coastal land alerts not checked. See weather.gov for flood and surf notices.')}</p>`}
++    ${ashore(ctx.mode) && html`<p class="caption">${tr(r.landChecked?'Coastal land zones included. Heat, cold and air quality notices are not listed.':'Coastal land alerts not checked. See weather.gov for flood and surf notices.')}</p>`}
+     ${other.length>0 && html`<details class="other-alerts"><summary>${tr('Other times & regional notices ({0})',other.length)}</summary>${other.map(entry)}</details>`}
+     <p>${tr('Check local harbor conditions, access and the full return route. These are regional readings, not clearance to leave.')}</p>`;
+--- a/coast.js
++++ b/coast.js
+@@ -364,9 +364,11 @@
+ // time that says more.
+ function keepPack(region,pack,missed){
+-  // A row without a zone counts against its own answer only. No later one can check it.
++  pack=keepWarnings(pack,null,nowSec());
++  // A marine row without a zone counts against its own answer only. No later one can check it.
+   const held=regions.get(region)||{id:region,zones:[],shore:[]},named=list=>list.filter(z=>z.zone);
+-  const old={...held,zones:named(held.zones),shore:named(held.shore)};
++  const old={...held,zones:named(held.zones)};
+   const mark=(list,when)=>list.map(z=>when(z)?{...z,checked:null,seen:z.checked||z.seen}:z);
+-  const rows=list=>(Array.isArray(list)?list:[]).map(z=>z?.zone && Array.isArray(z.events)?z:{...z,zone:z?.zone||'',checked:null,events:[]});
++  const rows=list=>(Array.isArray(list)?list:[]).map(z=>z?.zone && Array.isArray(z.events) && z.events.every(e=>e?.name)?z:
++    {...z,zone:z?.zone||'',checked:null,events:Array.isArray(z?.events)?z.events.filter(e=>e?.name):[]});
+   const key=e=>[e.name,e.from,e.until,e.expires].join(),more=(z,o)=>z.events.some(e=>!o.events.some(n=>key(n)===key(e)));
+   const next=(list,before)=>mark(rows(list),z=>missed || before.some(o=>o.zone===z.zone && (o.checked?z.checked===o.checked && more(z,o):z.checked<=o.seen)));

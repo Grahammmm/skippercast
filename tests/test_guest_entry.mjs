@@ -23,13 +23,17 @@ test('only a primary home navigation switches, and a connected guest launch hono
     for (const mode of ['navigate', 'same-origin']) {
       const home = await worker.fetch(request('/', mode));
       const guest = await worker.fetch(request(scope, mode));
-      const switched = entry === 'candidate';
-      const redirect = switched ? home : guest;
-      assert.equal(redirect.status, 302);
-      assert.equal(redirect.headers.get('location'), switched ? scope : '/');
-      assert.equal(redirect.headers.get('cache-control'), 'no-store');
-      if (switched) assert.match(await guest.text(), /data-guest-only/);
-      else assert.equal(await home.text(), origin + '/');
+      if (entry === 'candidate') {
+        for (const page of [home, guest]) {
+          assert.equal(page.status, 200);
+          assert.match(await page.text(), /data-guest-only/);
+        }
+        continue;
+      }
+      assert.equal(guest.status, 302);
+      assert.equal(guest.headers.get('location'), '/');
+      assert.equal(guest.headers.get('cache-control'), 'no-store');
+      assert.equal(await home.text(), origin + '/');
     }
     await original(request('/', 'same-origin', '*/*'));
     await original(request('https://other.example/'));
@@ -46,6 +50,44 @@ test('only a primary home navigation switches, and a connected guest launch hono
       assert.equal((await worker.fetch(request(scope + path))).status, 404);
     }
   }
+});
+
+// G decision 3434 (AGE-5688): search may list the bare home address, and no other guest address.
+test('the bare home address serves the planner to visitors and search, and no other address does', async () => {
+  const worker = frontDoor({fetch: req => new Response(req.url, {status: 202})}, edition, 'candidate');
+  const guest = await worker.fetch(request(scope)), page = await guest.text();
+  const crawler = {headers: {Accept: 'text/html,application/xhtml+xml,*/*;q=0.8'}};
+  for (const req of [request('/'), request('/', 'same-origin'), new Request(origin, crawler), new Request(origin + '/', {...crawler, method: 'HEAD'})]) {
+    const home = await worker.fetch(req), html = await home.text();
+    assert.equal(home.status, 200);
+    assert.equal(home.headers.get('location'), null);
+    assert.equal(home.headers.get('x-robots-tag'), null);
+    assert.equal(home.headers.get('vary'), 'Accept, Sec-Fetch-Mode', 'the older page still answers other requests here');
+    for (const [name, value] of guest.headers) if (name !== 'x-robots-tag') assert.equal(home.headers.get(name), value, name);
+    if (req.method === 'HEAD') { assert.equal(html, ''); continue; }
+    // The same page, less its search exclusion and the language addresses that keep one.
+    assert.doesNotMatch(html, /noindex|nofollow|noarchive|hreflang/);
+    assert.equal(html, page.replace(/<meta name="robots"[^>]*>\n/, '').replace(/<link rel="alternate" hreflang[^>]*>\n/g, '')
+      .replace('rel="canonical" href="' + origin + scope, 'rel="canonical" href="' + origin + '/'));
+    assert.deepEqual(html.match(/rel="canonical" href="[^"]*"/g), ['rel="canonical" href="https://skippercast.com/"']);
+  }
+  // Any query leaves for an address that search is told to skip. A mark that an app or a campaign adds is a query too.
+  for (const query of ['?', '?lang=en', '?lang=es', '?view=places', '?place=morro-bay', '?place=atlantis', '?fbclid=x', '?fbclid', '?gclid=x', '?utm_source=x&utm_medium=y',
+    '?lang=es&fbclid=x', '?utm_source=x&place=morro-bay']) for (const method of ['GET', 'HEAD']) for (const headers of [{'Sec-Fetch-Mode': 'navigate', Accept: 'text/html'}, crawler.headers]) {
+    const moved = await worker.fetch(new Request(origin + '/' + query, {method, headers}));
+    assert.equal(moved.status, 302, query);
+    const next = await worker.fetch(new Request(new URL(moved.headers.get('location'), origin), {method, headers}));
+    assert.match(next.headers.get('x-robots-tag'), /noindex/, query);
+    if (method === 'GET') assert.match(await next.text(), /<meta name="robots" content="noindex/, query);
+  }
+  // A mark alone opens the page that a link without it opened, and an undo gives both back to the older page.
+  const marked = await worker.fetch(request('/?fbclid=x')), undo = frontDoor({fetch: req => new Response(req.url, {status: 202})}, edition);
+  assert.equal(await (await worker.fetch(request(marked.headers.get('location')))).text(), page);
+  for (const path of ['/', '/?fbclid=x']) assert.equal(await (await undo.fetch(request(path))).text(), origin + path);
+  // Unknown queries, other hosts, writes and cache fills keep the older page.
+  for (const req of [request('/?note=example'), request('/?note=example&fbclid=x'), request('/?lang=en&note=example'), request('/index.html'), request('https://www.skippercast.com/'),
+    request('/', 'cors', '*/*'), new Request(origin + '/', {headers: {Accept: '*/*'}}), new Request(origin + '/', {method: 'POST', headers: {Accept: 'text/html'}})])
+    assert.equal((await worker.fetch(req)).status, 202, req.url);
 });
 
 test('a port or area shortcut opens its requested guest view without taking over saved maps', async () => {
@@ -303,6 +345,30 @@ test('a home link to a place nobody lists opens the place list and says so', asy
   for (const query of ['?region=morro-bay&place=atlantis', '?coast=central&place=atlantis', '?place=atlantis&place=monterey',
     ...[...olderPlaces].filter(id => ![...directory.ports, ...directory.areas].some(p => p.id === id)).map(id => '?place=' + id)])
     assert.equal((await worker.fetch(request('/' + query))).status, 202, query);
+});
+
+test('a mark that Facebook, Google or a campaign adds to a link does not lead to the older app', async () => {
+  const legacy = {fetch: async req => new Response(req.url, {status: 202})};
+  const worker = frontDoor(legacy, edition, 'candidate'), prior = '/rebuild-a/11111111111111111111/';
+  const trip = '?place=monterey&view=map&layer=species&card=Boat.2026-12-24.7.halibut';
+  for (const mark of ['fbclid=IwAR0x_y-z', 'gclid=Cj0x', 'gad_source=1&gbraid=0AA', 'utm_source=news&utm_medium=email', 'igsh=MWx0', 'ttclid=x', 'msclkid=x', 'mc_cid=x&mc_eid=y']) {
+    for (const [from, to] of [['/', ''], ['/?lang=es', '?lang=es'], ['/' + trip, trip], ['/?view=places', '?view=places'], ['/?view=map', 'coverage'],
+      ['/?place=half-moon-bay', '?place=unknown'], [prior + trip, trip], [prior + 'species/lingcod', 'species/lingcod']]) {
+      const [path, query] = from.split('?');
+      for (const marked of [path + '?' + [query, mark].filter(Boolean).join('&'), path + '?' + [mark, query].filter(Boolean).join('&')]) {
+        const response = await worker.fetch(request(marked));
+        assert.equal(response.status, 302, marked);
+        assert.equal(response.headers.get('location'), scope + to, marked);
+      }
+    }
+    // The page itself is the same with a mark, its preview picture too. The older map still gets the whole address.
+    assert.equal(await (await worker.fetch(request(scope + trip + '&' + mark))).text(), await (await worker.fetch(request(scope + trip))).text());
+    const old = request('/map?region=morro-bay&' + mark);
+    assert.equal(await (await worker.fetch(old)).text(), old.url);
+  }
+  // Any other word still counts as somebody's own field.
+  for (const path of ['/?place=monterey&note=fbclid', '/?place=monterey&my_utm_source=x', '/?place=monterey&fbclid2=x'])
+    assert.equal((await worker.fetch(request(path))).status, 202, path);
 });
 
 test('a wrong guide address gets the page-not-found page, and an old guide link opens the current guide', async () => {

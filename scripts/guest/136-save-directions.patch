@@ -1,0 +1,31 @@
+--- a/style.css
++++ b/style.css
+@@ -341,4 +341,8 @@
+ /* A saved departure has its own line. Any other says only what was downloaded. */
+ .saving:empty,.snapshot .saving:not(:empty)~.ready-note{display:none}
++/* Only a saved, complete trip says how to come back. The installed app has no bookmarks. */
++.snapshot .reopen{display:block;font-weight:500}
++.snapshot:not([data-saved=true]) .reopen,.saving:empty+.reopen{display:none}
++@media (display-mode:standalone){.reopen.reopen{display:none}}
+ @keyframes late{from,to{visibility:hidden}}
+ #status:has(.sr){clip-path:inset(100%);pointer-events:none}
+--- a/views.js
++++ b/views.js
+@@ -117,5 +117,5 @@
+         ${backup?backup.runs.map(run=>html`<br>${run.name} · ${age(run.issued,ctx.now)}`):
+           main && html`<br>NOAA GFS${(r.point.second?.windAt || r.point.second?.seaAt) && ' + ECMWF'} · ${tr('oldest run {0}',main)}`}
+-        ${saving(ctx)}<b class="ready-note" lang="en">Forecast &amp; map downloaded</b></span></span>
++        ${saving(ctx)}${ctx.view==='trip' && html`<b class="reopen" lang="en">Bookmark this page to reopen offline.</b>`}<b class="ready-note" lang="en">Forecast &amp; map downloaded</b></span></span>
+       ${icon('info',16)}
+     </button>
+--- a/sharing.js
++++ b/sharing.js
+@@ -197,5 +197,7 @@
+     // Only a saved departure is called a saved trip: here, in About and after a retry.
+     c.stored=text && 'Trip and map saved.';
+-    c.whole=text && c.regionReady && tr('This trip and map are saved for offline use. Recheck conditions online for Comfort.');
++    // The worker covers the app's own address, not the home page or a shared link.
++    c.whole=text && c.regionReady && html`${tr('This trip and map are saved for offline use. Recheck conditions online for Comfort.')}
++      <span class="reopen" lang="en">To reopen the trip offline, bookmark the Trip page in this browser. The home page and shared links need a connection.</span>`;
+     document.querySelectorAll('.saving').forEach(node=>{
+       node.innerHTML=String(html`${c.saving}`);

@@ -390,6 +390,34 @@ class RawCoverageTests(unittest.TestCase):
     def summary(self):
         return se.raw_window_summary(self.fleet, 'synthetic', 999000123, self.start, self.end, self.start, self.end)
 
+    def test_the_separate_open_waters_store_is_read_too(self):
+        raw = self.fleet / 'synthetic' / 'ais' / 'open-waters' / 'raw'
+        raw.mkdir(parents=True)
+        for day in self.days[:2]:
+            self.database(day)                      # aisstream's last days
+        at = int((self.start + timedelta(days=1, hours=6)).timestamp() * 1000)
+        for day in self.days[2:]:                   # after the switch only Open Waters writes
+            with closing(sqlite3.connect(raw / (day + '.sqlite'))) as conn, conn:
+                for table in ('positions', 'discovery'):
+                    conn.execute(f'create table {table}(mmsi integer,ts integer,received_at integer)')
+                conn.execute('create table statics(mmsi integer,ts integer,source text,name text,call_sign text,ship_type integer)')
+                if day == '2026-06-02':
+                    conn.execute('insert into positions values(?,?,?)', (999000123, at, at))
+                    conn.execute('insert into statics values(?,?,?,?,?,?)', (999000123, at, 'open-waters', 'TEST BOAT', 'WTS1', 30))
+        result = self.summary()
+        self.assertEqual((result['coverage'], result['messages'], result['missing_days']), ('raw-window-readable', 1, []))
+        found = se.read_identity_observations(self.fleet, 'synthetic', 999000123, self.start, self.end)
+        self.assertEqual({(source, field, value) for source, field, value, _ in found},
+                         {('open-waters', 'mmsi', '999000123'), ('open-waters', 'vessel_name', 'TEST BOAT'),
+                          ('open-waters', 'call_sign', 'WTS1'), ('open-waters', 'ship_type', '30')})
+
+    def test_one_unreadable_store_makes_the_day_unreadable(self):
+        raw = self.fleet / 'synthetic' / 'ais' / 'open-waters' / 'raw'
+        raw.mkdir(parents=True)
+        self.database(self.days[1])
+        (raw / (self.days[1] + '.sqlite')).write_bytes(b'not a database')
+        self.assertEqual(self.summary()['unreadable_days'], [self.days[1]])
+
     def test_multiday_window_includes_return_partitions_and_missing_buffer_is_partial(self):
         start = datetime(2026, 10, 1, 14, tzinfo=timezone.utc)
         end = datetime(2026, 10, 4, 20, tzinfo=timezone.utc)

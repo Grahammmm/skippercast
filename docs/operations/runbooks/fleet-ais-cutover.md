@@ -55,7 +55,7 @@ jq '.last_error, .messages_per_min, .sources' ~/.local/share/skippercast/fleet/C
 - `sources["open-waters"].connected` is `true`, and its `messages` count rises between heartbeats.
 - `sources.aisstream` is still connected. If it is not, roll back (below): the old feed comes first until the switch.
 
-The hourly health check looks at the newest message from **either** feed. While aisstream is live it cannot see a silent Open Waters feed, so repeat this check each day of the run.
+The hourly health check looks at the feed that trips come from: the region's `source`. If the listener's file does not name that feed, for example because the listener was not restarted after a config change, the check reports no messages rather than another feed's. A manual `process --source` run does not change this. While that is aisstream it cannot see a silent Open Waters feed, so repeat this check each day of the run. If the run is still side by side when aisstream ends, the check opens an issue after two hours: trips have stopped, even though Open Waters is live.
 
 | `last_error` | Likely cause |
 | --- | --- |

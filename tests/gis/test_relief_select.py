@@ -346,8 +346,9 @@ def test_coned_resample_gives_way_to_the_finer_survey_in_every_manifest(tmp_path
     fill = (-40 - 5 * at[None, :] - 3 * at[:, None]).astype('float32')
     fill[:, 30:] += 4 * (at[30:] - 1)
     raw = raster(tmp_path / 'coned.tif', fill)
-    blue = raster(tmp_path / 'blue.tif', np.full((16, 16), -55, dtype='float32'), 4)
-    normalized(cache, blue, np.full((16, 16), -55, dtype='float32'), cell=4)
+    bottom = (-55 + np.random.default_rng(828).normal(0, 0.05, (16, 16))).astype('float32')  # a measured one bends
+    blue = raster(tmp_path / 'blue.tif', bottom, 4)
+    normalized(cache, blue, bottom, cell=4)
     put(region / 'census.json', dict(summary={'region': region.name},
                                      files=[row_for(raw, 'usgs-coned-ca-8658'), row_for(blue, 'noaa-bluetopo')]))
     put(tmp_path / 'registry.json', {'sources': [registry_row('usgs-coned-ca-8658'), registry_row('noaa-bluetopo')]})
