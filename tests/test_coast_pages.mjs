@@ -27,9 +27,12 @@ function withoutPageData(html){
  return html.replace(block,'');
 }
 
-test('default readable report explicitly labels SLO reference without native controls or JS',async()=>{
+test('default readable report labels the county example and selected hour without exposing internal copy',async()=>{
  const response=await serveCoastPage(request(),options()),html=await response.text();
- assert.equal(response.status,200);assert.match(html,/SLO reference report/);assert.match(html,/Wind \/ gust/);assert.match(html,/8 \/ 12 kt/);assert.doesNotMatch(withoutPageData(html),/<script|<select|type=["']range|<canvas/i);assert.match(html,/2026-10-07T11:50:00Z/);assert.match(html,/2026-10-07T10:30:00Z/);
+ assert.equal(response.status,200);assert.match(html,/San Luis Obispo County example: Morro Bay &amp; Point Estero/);
+ assert.match(html,/Selected hour: <time datetime="2026-10-07T12:00:00\.000Z">[^<]*5:00 AM PDT<\/time><\/p>/);
+ assert.doesNotMatch(html,/no shared map geography|The shared workspace supplies/);
+ assert.match(html,/Wind \/ gust/);assert.match(html,/8 \/ 12 kt/);assert.doesNotMatch(withoutPageData(html),/<script|<select|type=["']range|<canvas/i);assert.match(html,/2026-10-07T11:50:00Z/);assert.match(html,/2026-10-07T10:30:00Z/);
 });
 test('readable and information pages carry a canonical, description and share metadata',async()=>{
  for(const path of ['/report','/about','/methodology']){
@@ -86,7 +89,7 @@ test('the readable report labels the selected hour and says plainly when a sourc
  const beach=sampledAt=>({areaId:'central',name:'Beach',status:'Rain Advisory',...(sampledAt?{sampledAt}:{}),fetchedAt:'2026-10-07T11:50:00Z',url:'https://example.com/'});
  const text=async data=>await(await serveCoastPage(request('/report'),options(data))).text();
  const missing=await text({...report,sources:[{...report.sources[0],issuedAt:undefined}],waterQuality:[beach()]});
- assert.match(missing,/<p>Selected hour: <time datetime="2026-10-07T12:00:00.000Z">Oct 7, 2026, 5:00 AM PDT<\/time> \(<code>2026-10-07T12:00:00.000Z<\/code>\)\.<\/p>/);
+ assert.match(missing,/<p>Selected hour: <time datetime="2026-10-07T12:00:00\.000Z">Oct 7, 2026, 5:00 AM PDT<\/time><\/p>/);
  assert.doesNotMatch(missing,/Selected UTC hour/);
  assert.match(missing,/forecast · ok\. Issue time not published by the source; retrieved <time datetime="2026-10-07T11:50:00Z">/);
  assert.match(missing,/Rain Advisory · sample date not published · retrieved <time datetime="2026-10-07T11:50:00Z">/);

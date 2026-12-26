@@ -116,7 +116,7 @@ test('readable report shows applicable alerts and distinguishes checked empty fr
  for(const [name,report,want=expectation(report)] of cases){
   const {status,html}=await render(report),found=gaps(html,want);
   assert.equal(status,200,name);
-  assert.match(html,/SLO reference report/,name);assert.match(html,/8 \/ 12 kt/,name);assert.ok(html.includes(at),name);
+  assert.match(html,/San Luis Obispo County example:/,name);assert.match(html,/8 \/ 12 kt/,name);assert.ok(html.includes(at),name);
   assert.deepEqual(found,[],name);
   if(name==='applicable'){
    assert.ok(html.includes(`<time datetime="${A_OVERLAP.effective}">`));
@@ -132,7 +132,7 @@ test('active alert snapshot cannot establish past-hour coverage',async()=>{
  for(const report of [withAlerts([]),withAlerts([alert('old','Storm Warning',{effective:iso(-25*H),expires:iso(-23*H)})])]){
   const {status,html}=await render(report,`?region=morro-bay&hour=${encodeURIComponent(yesterday)}`);
   assert.equal(status,200);
-  assert.ok(html.includes(`<code>${yesterday}</code>`));
+  assert.ok(html.includes(`Selected hour: <time datetime="${yesterday}">`));
   assert.match(html,/Marine alert source unavailable/);
   assert.doesNotMatch(html,/No active marine alerts were reported/);
  }
@@ -222,8 +222,8 @@ test('explicit reviewed area and selected hour, not the reference area or wall c
  for(const [selected,shown,excluded] of [[at,A_OTHER_AREA,northLater],[late,northLater,A_OTHER_AREA]]){
   const {status,html}=await render(report,`?region=cambria-san-simeon&area=north&hour=${encodeURIComponent(selected)}`);
   assert.equal(status,200);
-  assert.match(html,/Sources bound to the selected reviewed map area/);
-  assert.ok(html.includes(`<code>${selected}</code>`));
+  assert.match(html,/Selected area: Cambria &amp; San Simeon/);
+  assert.ok(html.includes(`Selected hour: <time datetime="${selected}">`));
   assert.ok(html.includes(shown.url));
   assert.ok(!html.includes(excluded.url));
   assert.ok(!html.includes(A_OVERLAP.url));
