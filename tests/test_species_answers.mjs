@@ -147,7 +147,7 @@ test('the rendered salmon rows keep the full winter closures under their salmon 
   for (const row of renderedRows(html).filter(row => row.includes('Closed window:'))) assert.match(row, /<td>Closed [^<]+<\/td>/);
 });
 
-test('the planner button opens the map with the fish; regions are the ones whose targets include it', () => {
+test('the planner button opens the map with a fish and region only when both are mapped', () => {
   const halibut = answerPage('california-halibut', globalThis.REGIONS);
   assert.match(halibut.content, /<a class="button" href="\/\?region=morro-bay&amp;target=halibut">/);
   const calico = answerPage('calico-bass', globalThis.REGIONS);
@@ -159,7 +159,8 @@ test('the planner button opens the map with the fish; regions are the ones whose
   const striped = answerPage('striped-bass', globalThis.REGIONS);
   assert.match(striped.content, /no map target for striped bass yet/);
   assert.match(striped.content, /<td>All year<\/td>/);
-  assert.match(striped.content, /<a class="button" href="\/">Open the map planner<\/a>/);
+  assert.match(striped.content, /<a class="button" href="\/map">Open the map planner<\/a>/);
+  assert.match(answerPage('california-halibut', {}).content, /<a class="button" href="\/map">/);
 });
 
 test('other slugs keep the 404, and with the advisor species pages on /species/* is theirs', async () => {
