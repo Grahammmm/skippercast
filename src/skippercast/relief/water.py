@@ -162,13 +162,8 @@ def _buffer(geometry, radius):
     return geometry.buffer(radius, quad_segs=_QUAD_SEGS)
 
 
-class _EastContact(ValueError):
-    def __init__(self, details):
-        self.details = details
-        super().__init__(self.reason())
-
-    def reason(self, **context):
-        return f'{_EAST_REFUSAL}: {receipts.canonical({**self.details, **context}).decode()}'
+def _east_refusal(details):
+    return f'{_EAST_REFUSAL}: {receipts.canonical(details).decode()}'
 
 
 def _east_contact(kept, east):
@@ -218,7 +213,10 @@ def _cut_east(ocean, frame, east, seed, lines, close_m, connect_m):
         except (GEOSException, ProjError):
             # A diagnostic failure must not change the hold or echo library errors.
             details = {'contact_details': 'unavailable'}
-        raise _EastContact(details) from None
+        # ocean_polygon callers get a plain ValueError; the stage reads the measured contact from it.
+        error = ValueError(_east_refusal(details))
+        setattr(error, 'east_contact', details)
+        raise error from None
     arcs = shapely.line_merge(kept.boundary.intersection(cut_union.buffer(0.5)))
     return kept, cut_pieces + detached, list(_line_parts(arcs))
 
@@ -975,17 +973,18 @@ def build(ctx, out_dir):
         water, report = ocean_polygon(lines, frame, close_m=close_m, connect_m=CONNECT_M,
                                       closures=[(row['id'], row['line']) for row in closures], islands=islands,
                                       open_east_below=open_east, open_frame=island_frame, connect_pad_km=pad)
-    except _EastContact as exc:
+    except ValueError as exc:  # For example no west-connected ocean, or an east leak after the cuts.
+        contact = getattr(exc, 'east_contact', None)
+        if contact is None:
+            raise receipts.Held(str(exc)) from None
         # The same held receipt already pins the region and shoreline inputs by role and SHA-256.
         _, south, east, north = connect
-        raise receipts.Held(exc.reason(
-            frame_wgs84=frame, connect_frame_wgs84=connect,
-            checked_east_lon_lat=[[east, south if open_east is None else open_east], [east, north]],
-            shoreline_proxy='NOAA CUSP bulk archives' if bulk else 'NOAA CUSP manifest tiles',
-            bathymetry_vertical_datum='unknown',
-        )) from None
-    except ValueError as exc:  # For example no west-connected ocean.
-        raise receipts.Held(str(exc)) from None
+        raise receipts.Held(_east_refusal({
+            **contact, 'frame_wgs84': frame, 'connect_frame_wgs84': connect,
+            'checked_east_lon_lat': [[east, south if open_east is None else open_east], [east, north]],
+            'shoreline_proxy': 'NOAA CUSP bulk archives' if bulk else 'NOAA CUSP manifest tiles',
+            'bathymetry_vertical_datum': 'unknown',
+        })) from None
     names = {row['id']: row['name'] for row in closures}
     for row in report.get('approximate_closures', []):
         row['name'] = names[row['id']]

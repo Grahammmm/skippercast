@@ -29,6 +29,7 @@ def _cut(ocean, east=_EAST):
 def _refused(ocean, east=_EAST):
     with pytest.raises(ValueError, match='^ocean still reaches the east frame after connectivity cuts: ') as caught:
         _cut(ocean, east)
+    assert caught.type is ValueError
     return str(caught.value), json.loads(str(caught.value).partition(': ')[2])
 
 
