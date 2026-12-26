@@ -32,7 +32,9 @@ function comfortReason(weather: Weather, language: PageLanguage, hour: Intl.Date
   const direction = (v: number | null) => v === null ? '' : t.from(t.directions[Math.round(v / 45) % 8]!);
   // NOAA alone supplies the period. Don't attach it to a higher ECMWF height.
   const seas = t.seas(n(r.sea)) + (r.sea === h.sea ? period(h.sea_period) : '');
-  const wind = t.wind(n(r.wind), r.gust === null ? null : n(r.gust)) +
+  // A gust valid for the lighter model can still be below the displayed wind.
+  const gust = r.gust !== null && r.gust >= r.wind ? n(r.gust) : null;
+  const wind = t.wind(n(r.wind), gust) +
     (r.wind === h.wind && (r.gust === null || r.gust === h.gust) ? direction(h.wind_from) : '');
   const costs = chargedCosts(r.costs);
   const factors: [number, string][] = [[costs.seas, seas], [costs.wind, wind],
