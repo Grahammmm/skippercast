@@ -1,0 +1,1 @@
+- The home page leaves out invalid buoy wind and swell directions while still showing usable readings from those buoys.
