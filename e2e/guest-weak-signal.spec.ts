@@ -237,6 +237,11 @@ test.describe('guest app on a weak signal', () => {
     };
     await retry.click();
     await reopened();
+    // Closing the planner can queue a resize and a chart paint. Finish that paint
+    // before simulating the next loss so the chart stays blank for this check.
+    await page.evaluate(() => new Promise<void>(done => {
+      requestAnimationFrame(() => requestAnimationFrame(() => done()));
+    }));
     await lose();
     await expect(retry).toBeVisible();
     await expect(launch).toHaveCount(0);
