@@ -48,6 +48,9 @@ function clockNote(clock: Clock, checkedAt: string | null, lang: Language) {
     : <p class="pos-line pos-small">{t('trip.pos.checkedOn', lang, {date})}</p>;
 }
 
+const mappedText = ({inside, name}: {inside: boolean; name: string}, lang: Language) =>
+  t(inside ? 'trip.pos.mappedInside' : 'trip.pos.mappedNear', lang, {name});
+
 export function PositionView({state, pack, onCheck, lang}: {state: PositionState; pack: PackState; onCheck: () => void; lang: Language}) {
   const busy = state.phase === 'reading', done = state.phase === 'done' ? state.result : null;
   const reading = done && 'reading' in done ? done.reading : null;
@@ -78,7 +81,7 @@ export function PositionView({state, pack, onCheck, lang}: {state: PositionState
           {reading.clock !== 'ok' && clockNote(reading.clock, reading.checkedAt, lang)}
         </> : null}
         {reading?.kind === 'conditional' ? <>
-          <p class="pos-verdict" data-where="unknown">{t(reading.inside ? 'trip.pos.mappedInside' : 'trip.pos.mappedNear', lang, {name: reading.name})}</p>
+          <p class="pos-verdict" data-where="unknown">{mappedText(reading, lang)}</p>
           <p class="pos-warn">{t('trip.pos.applicabilityUnknown', lang)}</p>
           {reading.stale && reading.clock === 'ok' ? <p class="pos-warn">{t('trip.pos.unverified', lang)}</p> : clockNote(reading.clock, reading.checkedAt, lang)}
         </> : null}
@@ -90,6 +93,10 @@ export function PositionView({state, pack, onCheck, lang}: {state: PositionState
           <p class="pos-line">{checked.fix.accuracyM === null ? t('trip.pos.accuracyUnknown', lang) : t('trip.pos.accuracy', lang, {distance: distanceText(checked.fix.accuracyM, lang)})}</p>
           {checked.lowAccuracy ? <p class="pos-warn">{t('trip.pos.lowAccuracy', lang)}</p> : null}
           {checked.missing.length ? <p class="pos-warn">{t('trip.pos.incompleteNear', lang, {layers: layerNames(checked.missing, lang)})}</p> : null}
+          {checked.conditional ? <>
+            <p class="pos-line">{mappedText(checked.conditional, lang)}</p>
+            <p class="pos-warn">{t('trip.pos.applicabilityUnknown', lang)}</p>
+          </> : null}
           {checked.stale && checked.clock === 'ok' && !checked.missing.length ? <p class="pos-warn">{t('trip.pos.unverified', lang)}</p> : clockNote(checked.clock, checked.checkedAt, lang)}
           <p class="pos-small">{t('trip.pos.margin', lang, {distance: distanceText(PLANNING_MARGIN_M, lang)})}</p>
         </> : null}

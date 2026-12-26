@@ -308,6 +308,13 @@ test('far from every closure, low accuracy, stale boundaries: each is said plain
   assert.match(text(html(checked('outside'))), new RegExp(`Boundaries last checked ${new Intl.DateTimeFormat('en-US', {timeZone: 'America/Los_Angeles', dateStyle: 'medium'}).format(new Date(FRESH))}`));
 });
 
+test('a named NOAA boundary with unknown applicability is shown beside the checked result and missing-layer notice', () => {
+  const markup = html(checked('near', {distanceM: 22, stale: true, missing: ['mpa-boundaries'],
+    conditional: {name: 'Test YRCA', inside: false}}));
+  assert.match(markup, /data-where="near"/);
+  assert.match(text(markup), /You are near Point Buchon State Marine Reserve.*CDFW protected areas.*You are near the mapped Test YRCA.*Whether this area is closed to your fishing is unknown/);
+});
+
 test('permission denied, no fix, no API, no boundaries, outside coverage and no pack: plain words, no verdict', () => {
   const refused = reason => text(html(done({located: {ok: false, reason}})));
   assert.match(refused('denied'), /Location permission is blocked for this site/);

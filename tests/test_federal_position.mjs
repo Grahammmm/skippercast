@@ -72,3 +72,25 @@ test('a NOAA hit survives missing state data but outside remains unknown', async
   assert.deepEqual(hit.missing, ['mpa-boundaries']);
   assert.equal(readingFor(fix(outside), screen).kind, 'incomplete');
 });
+
+test('a nearby NOAA boundary cannot replace a state result or a missing-coverage warning', () => {
+  const square = (west, name, conditional) => ({conditional, properties: {NAME: name}, geometry: {
+    type: 'Polygon', coordinates: [[[west, 0], [west + 0.001, 0], [west + 0.001, 0.001], [west, 0.001], [west, 0]]],
+  }});
+  const here = fix([0, 0.0005]);
+  const state = square(0.0002, 'Test State Reserve', false);
+  const yr = square(0.00027, 'Test YRCA', true);
+  const screen = (features, missing = [], coverFootprint = true) => ({
+    heldBoundaries: () => ({features, current: !missing.length, missing, checked_at: recent}),
+    coversGeometry: geometry => geometry.type === 'Point' || coverFootprint,
+  });
+  const near = readingFor(here, screen([state, yr], ['federal-extra']));
+  assert.equal(near.kind, 'checked');
+  assert.equal(near.where, 'near');
+  assert.equal(near.name, 'Test State Reserve');
+  assert.deepEqual(near.conditional, {name: 'Test YRCA', inside: false});
+  assert.deepEqual(near.missing, ['federal-extra']);
+  assert.equal(readingFor(here, screen([yr], ['mpa-boundaries'])).kind, 'incomplete');
+  assert.equal(readingFor(here, screen([yr], [], false)).kind, 'not-covered');
+  assert.equal(readingFor(here, screen([yr])).kind, 'conditional');
+});

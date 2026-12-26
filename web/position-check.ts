@@ -29,6 +29,8 @@ export function readPosition(geolocation: Pick<Geolocation, 'getCurrentPosition'
   });
 }
 
+type ConditionalHit = {name: string; inside: boolean};
+
 export type Reading =
   /** No boundary data on this device (nothing saved and no connection, or the screen could not load). Never "clear". */
   | {kind: 'no-boundaries'}
@@ -37,12 +39,12 @@ export type Reading =
   /** Some configured boundary layer is not on this device, and nothing held puts the position inside or near a closure: "outside" and "nearest closure" would be claims about data we lack. */
   | {kind: 'incomplete'; fix: Fix; missing: readonly string[]; clock: Clock; checkedAt: string | null}
   /** A named NOAA boundary is mapped, but the check does not decide if its restrictions apply. */
-  | {kind: 'conditional'; fix: Fix; name: string; inside: boolean; clock: Clock; checkedAt: string | null; stale: boolean}
+  | ({kind: 'conditional'; fix: Fix; clock: Clock; checkedAt: string | null; stale: boolean} & ConditionalHit)
   | {kind: 'unverified'; fix: Fix; clock: Clock; checkedAt: string | null}
   | {kind: 'checked'; fix: Fix; where: 'inside' | 'near' | 'outside'; name: string | null; distanceM: number | null;
     lowAccuracy: boolean; /** Not current: a layer is missing, or the check times are old, in the future or unreadable. */ stale: boolean;
     /** Configured layers not on this device (so a closer or further closure may exist); empty when the data is whole. */ missing: readonly string[];
-    clock: Clock; checkedAt: string | null};
+    clock: Clock; checkedAt: string | null; conditional?: ConditionalHit};
 
 /** geo-screen's search bound (its FAR_M, not exported): a closure whose box is further than this from the place is not measured there. */
 const SEARCH_BOUND_M = 20000;
@@ -97,17 +99,20 @@ export function readingFor(fix: Fix, screen: HeldScreen | null | undefined): Rea
   const inside = verdict.inside || near?.touching === true, name = near ? near.name : verdict.name, metres = near ? near.distanceM : verdict.distanceM;
   const where = inside ? 'inside' : metres !== null && metres <= reach ? 'near' : 'outside';
   const missing = held.missing ?? [], clock = held.clock ?? (held.current ? 'ok' : 'old');
-  if (where !== 'inside') {
-    const point = pointGeometry(fix.longitude, fix.latitude);
-    const conditional = held.features.filter(f => f.conditional && withinMargin(point, f.geometry, reach));
-    const hit = nearestHeld(fix, conditional);
-    if (hit?.name) return {kind: 'conditional', fix, name: hit.name, inside: hit.touching, clock, checkedAt: held.checked_at, stale: !held.current};
-  }
   if (missing.length && where === 'outside') return {kind: 'incomplete', fix, missing, clock, checkedAt: held.checked_at};
   if (where === 'outside' && !coversAccuracy(screen, fix)) return {kind: 'not-covered', fix};
+  let conditional: ConditionalHit | undefined;
+  if (where !== 'inside') {
+    const point = pointGeometry(fix.longitude, fix.latitude);
+    const hit = nearestHeld(fix, held.features.filter(f => f.conditional && withinMargin(point, f.geometry, reach)));
+    if (hit?.name) {
+      conditional = {name: hit.name, inside: hit.touching};
+      if (where === 'outside') return {kind: 'conditional', fix, ...conditional, clock, checkedAt: held.checked_at, stale: !held.current};
+    }
+  }
   if (where === 'outside' && held.requireCurrentOutside && !held.current) return {kind: 'unverified', fix, clock, checkedAt: held.checked_at};
   return {kind: 'checked', fix, where, name, distanceM: metres, lowAccuracy: fix.accuracyM === null || fix.accuracyM > LOW_ACCURACY_M,
-    stale: !held.current, missing, clock, checkedAt: held.checked_at};
+    stale: !held.current, missing, clock, checkedAt: held.checked_at, ...(conditional && {conditional})};
 }
 
 export type PositionResult = {located: {ok: false; reason: 'unsupported' | 'denied' | 'unavailable'}} | {located: {ok: true; fix: Fix}; reading: Reading};
