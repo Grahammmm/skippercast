@@ -1,0 +1,17 @@
+--- a/app.js
++++ b/app.js
+@@ -276,2 +276,9 @@
+ if(front)window.addEventListener('pagehide',endChoice);
++// Paint the loading screen while the full sheet downloads. Wait for that
++// sheet before replacing it with a trip, even when the scripts are cached.
++const theme=document.querySelector('link[as=style]');
++const styled=theme && new Promise((done,fail)=>{
++  theme.onload=done;theme.onerror=fail;
++  theme.rel='stylesheet';
++});
+ Promise.all([patient(placesURL).catch(()=>null),loadLanguage().then(ready=>{
+@@ -280,3 +287,3 @@
+   return ready;
+-})]).then(([places,ready])=>{
++}),styled]).then(([places,ready])=>{
+   if(ready)return places?start(places):fail();
