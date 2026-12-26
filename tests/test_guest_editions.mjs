@@ -2124,7 +2124,9 @@ test('the score, its explanation and the map picker use the same forecast',async
   assert.match(String(panel('comfort',ctx)),/Comfort <b>1\/10<\/b>/);
   const picker=String(panel('window',ctx));
   assert.match(picker,/data-do="warnings".*Gale Watch/s);
-  assert.equal((picker.match(/Gale Watch/g)||[]).length,1);
+  // One visible row names the notice. Its day says it too, to a screen reader.
+  assert.equal((picker.replace(/ aria-description="[^"]*"/g,'').match(/Gale Watch/g)||[]).length,1);
+  assert.deepEqual([...picker.matchAll(/data-do="day:(\S+)"[^>]* aria-description="[^"]*Gale Watch/g)].map(m=>m[1]),[day]);
   for(const z of pack.zones)z.events=[];
   ctx.r=outlook(ctx);
   assert.doesNotMatch(String(panel('window',ctx)),/data-do="warnings"/);
@@ -2434,6 +2436,57 @@ test('both date strips compare the chosen hours and mark a missing day before a 
       assert.equal(attrs.includes('Limited data'),i===2);
     }
   }
+});
+
+// Bug caught: a Friday guest saw the same Saturday button with and without a Small Craft Advisory at the chosen hours.
+test('the week marks each Boat or Charter day whose own hours have a marine notice', async () => {
+  const [{trip,panel},{outlook,windowStart},styleGuide,ui,words] = await Promise.all(['views','day','conditions','ui','spanish'].map(id=>load(id)));
+  const [places,guide] = await Promise.all(['places','guide'].map(data));
+  const place = places.ports.find(p=>p.id==='morro-bay'), area = places.areas.find(a=>a.region===place.region);
+  const today = '2026-12-18', now = windowStart(today,6), hour = 3600, sat = windowStart('2026-12-19',10);
+  const hours = Array.from({length:200},(_,i)=>[now+i*hour,4,6,90,2,10,2,9,9000]), point = {windAt:now,seaAt:now,second:{windAt:now,seaAt:now,missing:[]},hours};
+  const event = (from,until,more) => ({name:'Small Craft Advisory',from,until,expires:until,...more});
+  /** The week for one visit: the date and spoken text of every marked day, and each button as text. */
+  const week = (events,{mode='Charter',checked=now,open=trip,...more}={}) => {
+    const pack = {id:place.region,saved:now,points:{[place.point]:point},zones:area.zones.map((zone,i)=>({zone,checked,events:i?[]:events})),shore:[],buoys:[]};
+    const ctx = {place,places,area,guide,styleGuide,pack,view:'trip',mode,target:'reef-fish',day:today,slot:10,now,...more};
+    const buttons = [...String(open({...ctx,r:outlook(ctx)})).matchAll(/<button data-do="day:(.*?)".*?<\/button>/gs)];
+    assert.equal(buttons.length,7);
+    const marked = buttons.filter(([b])=>b.includes('<svg')).map(([b,day])=>[day,b.match(/aria-description="([^"]+)"/)[1]]);
+    for (const [b] of buttons) if (!b.includes('<svg')) assert.doesNotMatch(b,/Small Craft|captain|Check for updates/);
+    return {marked,days:marked.map(([day])=>day.slice(-2)).join(' '),plain:buttons.map(([b])=>b.replace(/<svg.*?<\/svg>/s,'').replace(/ aria-description="[^"]+"/,''))};
+  };
+  const during = [event(sat,sat+3*hour)], when = 'December 19, 2026 · 10 am – 1 pm PT · ';
+  const said = {Charter:'Ask your captain about the Small Craft Advisory before traveling.',Boat:'The Small Craft Advisory makes this a poor time to head out by boat.'};
+  for (const mode of ['Charter','Boat']) for (const open of [trip,ctx=>panel('window',ctx)]) {
+    assert.deepEqual(week(during,{mode,open}).marked,[['2026-12-19',when+said[mode]]]);
+    // Opening the day, or another one, keeps the mark where it was.
+    for (const day of ['2026-12-19','2026-12-20']) assert.equal(week(during,{mode,open,day}).days,'19');
+    assert.equal(week([],{mode,open}).days,'');
+  }
+  // Without the mark the button is as it was: its name, date and number.
+  assert.match(week(during).plain[1],/<span>Sat<\/span> <b>19<\/b>\s*<strong aria-hidden="true">[\d.]+<\/strong><\/button>$/);
+  // The hours decide, to the second. Each departure has its own answer.
+  for (const [from,until,slot,days] of [[3*hour-1,9*hour,10,'19'],[3*hour,9*hour,10,''],[-9*hour,0,10,''],[-9*hour,1,10,'19'],[3*hour,6*hour,13,'19'],[3*hour,6*hour,7,'']])
+    assert.equal(week([event(sat+from,sat+until)],{slot}).days,days,[from,until,slot].join());
+  assert.equal(week([event(now,now+9*24*hour)]).days,'18 19 20 21 22 23 24');
+  // Marine notices do not rate a beach or a dive here, and another region's bulletins are not this trip's.
+  for (const mode of ['Shore','Spearfishing']) assert.equal(week(during,{mode}).days,'');
+  assert.equal(week(during,{pack:null}).days,'');
+  assert.equal(week(during,{pack:{id:'monterey',saved:now,points:{},zones:[{zone:area.zones[0],checked:now,events:during}]}}).days,'');
+  // A saved or unchecked notice keeps its mark, with that said first. An expired one asks for updates. No check alone gives no mark.
+  assert.equal(week(during,{offline:true}).marked[0][1],when+'Offline · '+said.Charter);
+  assert.equal(week(during,{checked:now-7*hour}).marked[0][1],when+'Check alerts · '+said.Charter);
+  assert.equal(week(during,{mode:'Boat',offline:true}).marked[0][1],when+'Offline · Small Craft Advisory on file — treat this as a poor time to head out until you check for updates.');
+  assert.equal(week([event(sat,sat+hour,{expires:now})]).marked[0][1],when+'Check alerts · Check for updates on the Small Craft Advisory before leaving.');
+  assert.equal(week([],{checked:null}).days,'');
+  // A departure that began keeps its mark. One that ended loses it.
+  const first = windowStart(today,10), all = [event(first,first+9*hour)];
+  assert.match(week(all,{now:first+hour,checked:first}).marked[0][1],/ PT · Window started · .*Small Craft Advisory/);
+  assert.equal(week(all,{now:first+3*hour,checked:first}).days,'');
+  ui.useSpanish(words);
+  try { assert.match(week(during).marked[0][1],/^19 de diciembre de 2026 · .* PT · Antes de viajar, consulta con el capitán sobre la alerta \(Advertencia para embarcaciones pequeñas\)\.$/); }
+  finally { ui.useSpanish(undefined); }
 });
 
 test('a returned plan uses the chosen port, species, day, hour, view and layer only', async () => {
