@@ -47,10 +47,23 @@ test('each of the eight answer pages is a crawlable page with its own canonical,
     assert.equal(schema.url, `https://skippercast.com${path}`);
     const box = html.match(/<section class="species-answer"[^>]*>(.*?)<\/section>/s)[1];
     assert.ok(box.replace(/<[^>]+>/g, ' ').trim().split(/\s+/).length <= 60, `${path}: answer box word count`);
-    assert.match(box, /<time datetime="\d{4}-\d{2}-\d{2}">.*<a href="https:\/\//s);
+    const newest = box.match(/Last updated <time datetime="(\d{4}-\d{2}-\d{2})">([^<]+)<\/time> \(newest rules check: <a href="(https:\/\/[^"]+)"/);
+    assert.ok(newest, `${path}: dated answer with a source link`);
+    const [, date, label, url] = newest;
+    const citations = [...html.matchAll(/<a href="(https:\/\/[^"]+)"[^>]*>[^<]+<\/a> \((\d{4}-\d{2}-\d{2})\)/g)];
+    assert.equal(date, citations.map(m => m[2]).sort().at(-1), `${path}: newest displayed citation date`);
+    assert.ok(citations.some(m => m[1] === url && m[2] === date), `${path}: answer links to a citation checked on that date`);
+    assert.equal(label, new Intl.DateTimeFormat('en-US', {dateStyle: 'medium', timeZone: 'UTC'}).format(new Date(date)), path);
+    const slug = path.slice('/species/'.length);
+    assert.equal(answerPage(slug, globalThis.REGIONS).updated, date, `${path}: update metadata agrees`);
+    if (slug === 'chinook-salmon') {
+      const tiedRow = rules.find(r => r.species_key === 'salmon' && r.checked === date);
+      assert.ok(tiedRow, `${path}: table row ties the newest note`);
+      assert.equal(url, new URL(tiedRow.source_url).href.replaceAll('&', '&amp;'), `${path}: keep the table source on a tie`);
+    }
     assert.equal([...box.matchAll(/class="button"/g)].length, 1, path);
     assert.ok(new Set([...html.matchAll(/href="(\/(?!\/)[^"]*)"/g)].map(m => m[1])).size >= 4, path);
-    assert.match(html, /Last updated <time datetime="\d{4}-\d{2}-\d{2}">/);
+
     assert.match(html, /<strong>Check current CDFW regulations before you fish\.<\/strong>/);
     assert.match(html, /href="https:\/\/wildlife\.ca\.gov\/Fishing\/Ocean\/Regulations\/Inseason"/);
     assert.match(html, /<header><a class="brand" href="\/">SkipperCast<\/a>/, 'the site shell');
@@ -65,7 +78,6 @@ test('the rules shown are the rules-table rows for the fish, each with its offic
     const page = answerPage(fish.slug, globalThis.REGIONS), rows = rules.filter(r => fish.keys.includes(r.species_key)
       || (fish.slug === 'lingcod' && r.species_key === 'rockfish' && /\blingcod\b/i.test(r.species_label)));
     assert.ok(rows.length, fish.slug);
-    assert.equal(page.updated, rows.map(r => r.checked).sort().at(-1));
     assert.equal((page.content.match(/<tr><td>/g) ?? []).length, rows.length, `${fish.slug}: one table row per rules row`);
     for (const r of rows) assert.ok(page.content.includes(`(${r.checked})`) && page.content.includes(new URL(r.source_url).href.replaceAll('&', '&amp;')), r.id);
   }
