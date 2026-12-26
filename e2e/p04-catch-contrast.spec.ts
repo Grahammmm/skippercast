@@ -353,7 +353,9 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // AGE-3645 app.css adds only .map-entry and its descendants. The static entry in dist/app.html
   // is removed before mount in main.tsx and is absent from Reports and CatchCards.
   // K-23: app.css appends one .app-beach-notice rule (coral text over the verdict) and gives the phone sheet a 220 px peek while that notice shows; the Reports catch sheet mounts no verdict, and no catch paint, backing or threshold changes. Rebound from the final bytes.
-  "web/app/app.css": "eda7db03a6f50920a8301c6b1d977578fff5b05661dbcbec983c8d52ba484621",
+  // AGE-9026: app.css only lets the phone profile row (.app-profile) wrap, and keeps it one row in landscape; the Reports
+  // catch sheet mounts no profile row, and no catch paint, backing or threshold changes (layout only).
+  "web/app/app.css": "061d0fec91876e080b632dc8ea5c573947ca632ac3ef8cbeb2f332ee6362cc0b",
   // SCA-479: app.css deletes only the earlier of two byte-identical phone account-trigger blocks (the .app-account[data-top] rules); the surviving copy is unchanged, the Reports catch sheet mounts no account menu, and no catch paint or backing changes. Rebound from the final bytes.
   // SC1407-15: decorative route swatch only; no Reports count paint/backing or threshold change.
   // UXFIX-10: app.css appends only a scoped .app-account[data-top] block (the phone top-card account button: icon size, visually hidden label, open-state colour, z-index while its panel is open); the Reports catch sheet mounts no account menu, so no catch paint or backing changes. Rebound from the final bytes.
