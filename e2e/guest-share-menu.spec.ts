@@ -1,5 +1,6 @@
 // AGE-5688: the share menu's choice between a whole boat plan and its forecast lives in sharing.js, which loads on the first
 // Share. On the built guest edition with an invented forecast. Links stay in the page and no request leaves the test.
+import {readFile} from 'node:fs/promises';
 import type {Page} from '@playwright/test';
 import {test, expect} from './fixtures.ts';
 import {GUEST_START, serveBoatRouting, serveGuest, sharedGuestURL, sideScroll} from './guest-edition.ts';
@@ -271,6 +272,96 @@ test('a trip with no plan is saved and shared with no choice to make', async ({p
   await expect(dialog.getByRole('button', {name: 'Save on this device'})).toHaveCount(0);
   await expect(dialog.getByRole('button', {name: 'Forget saved trip'})).toBeVisible();
   expect(asked).toHaveLength(1);
+});
+
+// An advisory that begins after the departure forecast but before the planned return
+// belongs on the local comparison. It must never unlock a schedule, copy, or share.
+for (const sample of ['en', 'es', 'another zone missing', 'after return'] as const) test(`J426: download the warning for the entire boat day (${sample})`, async ({page}, info) => {
+  const es = sample === 'es', partial = sample === 'another zone missing', later = sample === 'after return';
+  const scope = await serveGuest(page, {warning: null}), saved = GUEST_START - 3600;
+  await serveBoatRouting(page);
+  const advisory = es ? 'Advertencia para embarcaciones pequeñas' : 'Small Craft Advisory';
+  const from = GUEST_START + (later ? 7 * 3600 + 1 : 6 * 3600), until = from + 7200;
+  await page.route('**' + scope + 'data/morro-bay.json', route => {
+    // The late event must not produce a picture even when rough seas at the return keep this a draft.
+    const hours = Array.from({length: 12}, (_, i) => [GUEST_START + i * 3600, 4, 6, 90, later && i === 7 ? 4.2 : 2, 10, 2, 9, 20000]);
+    const point = {windAt: saved, seaAt: saved, second: {windAt: saved, seaAt: saved, missing: []}, hours};
+    const events = [{name: 'Small Craft Advisory', from, until, expires: until}];
+    if (partial) events.push({name: 'Gale Warning', from: from + 3600, until, expires: until});
+    return route.fulfill({json: {id: 'morro-bay', saved, points: {central: point, north: point, south: point}, buoys: [], tides: {},
+      zones: (partial ? ['PZZ645'] : ['PZZ645', 'PZZ670']).map(zone => ({zone, checked: saved, events})), shore: [{zone: 'CAZ340', checked: saved, events: []}]}});
+  });
+  await page.goto(scope + `?place=morro-bay&lang=${es ? 'es' : 'en'}#seeDay:trip:Boat:${DAY}:10:reef-fish`);
+  const dialog = page.getByRole('dialog'), trip = page.locator('.decision').first();
+  await expect(trip).toBeVisible();
+  await expect(trip).not.toContainText(advisory);
+  await page.locator('[data-do="dayPlan"]:visible').first().click();
+  await dialog.getByRole('combobox', {name: es ? 'Límite de regreso' : 'Back by'}).selectOption('14');
+  if (!later) await expect(dialog).toContainText(advisory);
+  await dialog.getByRole('button', {name: es ? /^Ver .+ en el mapa$/ : /^Show .+ on map$/}).click();
+  await page.locator('.tabs [data-do="view:trip"]:visible').first().click();
+  if (!later) await expect(trip).toContainText(advisory);
+  await page.getByRole('button', {name: es ? 'Compartir o guardar la salida' : 'Share or save trip'}).click();
+  if (later) {
+    await expect(dialog).toBeVisible();
+    await expect(dialog).not.toContainText(advisory);
+    await expect(dialog.locator('[data-warning-picture]')).toHaveCount(0);
+    await expect(dialog).toContainText('Comparison only. No schedule or sharing. Conditions exceed the reference boat’s limits.');
+    await expect(dialog.locator('[data-picture], [data-do="copyPlan"], [data-do="sharePlan"]')).toHaveCount(0);
+    return;
+  }
+  const blocked = async () => {
+    await expect(dialog.getByRole('heading', {name: es ? 'Solo para comparar' : 'Comparison only'})).toBeVisible();
+    await expect(dialog).toContainText(advisory);
+    await expect(dialog.locator('[data-do="copyPlan"], [data-do="sharePlan"], [data-picture-share], [data-picture]')).toHaveCount(0);
+    expect(await copied(page)).toBe('');
+  };
+  await blocked();
+  const warning = dialog.locator('[data-warning-picture]');
+  await warning.locator('summary').click({timeout: 5000});
+  const image = warning.getByRole('img');
+  await expect(image).toHaveAccessibleName(new RegExp(advisory));
+  if (partial) {
+    await expect(image).toHaveAccessibleName(/Gale Warning from 2:00 pm/);
+    await expect(image).toHaveAccessibleName(/Recheck the warning/);
+  }
+  await expect(image).toHaveAccessibleName(es ? /10:00–14:00 PT/ : /10 am–2 pm PT/);
+  await expect(image).toHaveAccessibleName(es ? /desde las 13:00/ : /from 1:00 pm/);
+  await expect(image).toHaveAccessibleName(es ? /No usar para navegar/ : /Not for navigation/);
+  await expect(image).not.toHaveAccessibleName(/order|Cruise|A → B|12 kt|\d+\.\d+ nmi/);
+  const button = warning.getByRole('button', {name: es ? 'Descargar PNG' : 'Download PNG'});
+  await expect(button).toBeEnabled();
+  await expect(button).toBeInViewport({ratio: 1});
+  expect(await sideScroll(page)).toBe(false);
+  await page.screenshot({path: info.outputPath('comparison.png')});
+  const [download] = await Promise.all([page.waitForEvent('download'), button.click()]);
+  expect(download.suggestedFilename()).toMatch(/^skippercast-comparison-.*\.png$/);
+  const savedImage = info.outputPath('warning.png');
+  await download.saveAs(savedImage);
+  // Check the downloaded file itself. A blank or stale PNG could pass the label check.
+  const encoded = (await readFile(savedImage)).toString('base64');
+  expect(await image.evaluate(async (art: HTMLCanvasElement, encoded) => {
+    const file = new Image();
+    file.src = 'data:image/png;base64,' + encoded;
+    await file.decode();
+    const {width, height} = art;
+    if (file.naturalWidth !== width || file.naturalHeight !== height || width !== 1080) return false;
+    const board = document.createElement('canvas');
+    board.width = width;
+    board.height = height;
+    const paint = board.getContext('2d')!;
+    paint.drawImage(file, 0, 0);
+    const actual = paint.getImageData(0, 0, width, height).data;
+    const expected = art.getContext('2d')!.getImageData(0, 0, width, height).data;
+    return actual.some((v, i) => i % 4 === 0 && v !== actual[0]) && actual.every((v, i) => v === expected[i]);
+  }, encoded)).toBe(true);
+  await blocked();
+  // Keeping the menu open is not permission to use an outdated image.
+  await page.clock.setFixedTime(new Date((GUEST_START + 3 * 3600) * 1000));
+  await button.click();
+  await expect(button).toBeDisabled();
+  await expect(image).toHaveCount(0);
+  await blocked();
 });
 
 test('without the menu’s file, Share opens nothing and says to reconnect', async ({page}) => {
