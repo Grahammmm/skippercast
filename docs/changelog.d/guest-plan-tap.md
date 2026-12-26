@@ -1,0 +1,1 @@
+- On a shared trip, tapping Plan a boat day once now opens the planner even when the fish guide finishes loading while the map or weather is still on the way.
