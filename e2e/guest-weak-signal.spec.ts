@@ -6,17 +6,20 @@ import {test, expect} from './fixtures.ts';
 import {guestEdition, serveBoatRouting, serveGuest} from './guest-edition.ts';
 
 const active = async (id: string): Promise<string> => (await guestEdition()).staticFiles.findLast(f => new RegExp(`^${id}\\.[0-9a-f]{16}\\.js$`).test(f))!;
-/** Open the guest app at `search` and drop `id`.js while `lost` says so, then wait for `held`. Counts the page's loads, and the drops before each. */
-async function weak(page: Page, search: string, id: string, lost: (drops: number) => boolean, slowStarter = false, held?: Promise<void>) {
-  const seen = {loads: [] as number[], drops: 0}, scope = await serveGuest(page, held && {warning: null});
+async function serveOpening(page: Page, scope: string, render: (html: string) => string) {
   const {frontDoor} = await import(new URL('../dist/server/worker/front-door.mjs', import.meta.url).href);
   const site = frontDoor({fetch() { throw Error('The guest page fell through to the older app'); }}, await guestEdition(), 'candidate');
   await page.route(url => url.pathname === scope, async route => {
     if (route.request().resourceType() !== 'document') return route.fallback();
-    seen.loads.push(seen.drops);
     const sent = await site.fetch(new Request('https://skippercast.com' + scope + new URL(route.request().url()).search, {headers: {Accept: 'text/html'}}));
-    return route.fulfill({contentType: 'text/html', headers: {'Content-Security-Policy': sent.headers.get('Content-Security-Policy')}, body: await sent.text()});
+    return route.fulfill({contentType: 'text/html', headers: {'Content-Security-Policy': sent.headers.get('Content-Security-Policy')}, body: render(await sent.text())});
   });
+}
+
+/** Open the guest app at `search` and drop `id`.js while `lost` says so, then wait for `held`. Counts the page's loads, and the drops before each. */
+async function weak(page: Page, search: string, id: string, lost: (drops: number) => boolean, slowStarter = false, held?: Promise<void>) {
+  const seen = {loads: [] as number[], drops: 0}, scope = await serveGuest(page, held && {warning: null});
+  await serveOpening(page, scope, html => { seen.loads.push(seen.drops); return html; });
   let dropped = () => {};
   const first = new Promise<void>(done => { dropped = done; });
   await page.route(`**${scope}${await active(id)}`, async route => {
@@ -104,8 +107,32 @@ test.describe('guest app on a weak signal', () => {
     } else onlyLost(pageErrors);
   });
 
-  test('the early reads only save time: without them the trip opens at once', async ({page, pageErrors}) => {
-    const seen = await weak(page, '?place=morro-bay&view=trip', 'reads', () => true);
+  for (const early of [true, false]) test(`linked Trip keeps the advisory with the first reader ${early ? 'present' : 'missing'}`, async ({page}) => {
+    const scope = await serveGuest(page, {warning: 'Small Craft Advisory'});
+    await serveOpening(page, scope, html => early ? html : html.replace(/<script data-reads="[^"]+">[^<]*<\/script>/, ''));
+    const files: string[] = [];
+    page.on('request', r => files.push(new URL(r.url()).pathname.slice(scope.length)));
+    let release = () => {};
+    const waiting = new Promise<void>(done => { release = done; });
+    await page.route(`**${scope}${await active('app')}`, async route => { await waiting; await route.fallback(); });
+    const forecast = 'data/morro-bay.json', guide = 'data/guide.json';
+    const day = '2026-12-18';
+    try {
+      await page.goto(scope + '?place=morro-bay&view=trip#seeDay:trip:Boat:' + day + ':10:reef-fish', {waitUntil: 'commit'});
+      if (early) {
+        await expect.poll(() => files.includes(forecast) && files.includes(guide)).toBe(true);
+        await expect(page.locator('.decision')).toHaveCount(0);
+      }
+    } finally { release(); }
+    await expect(page.locator('.decision .why')).toContainText('Small Craft Advisory');
+    await expect(page.locator('.decision .when')).toContainText('10 am – 1 pm');
+    await expect(page.locator('[data-do="day:' + day + '"]')).toHaveAttribute('aria-pressed', 'true');
+    for (const file of [forecast, guide]) expect(files.filter(name => name === file)).toHaveLength(1);
+    expect(files).not.toContain(await active('reads'));
+  });
+
+  test('the external reader on an old port link can be lost without blocking the trip', async ({page, pageErrors}) => {
+    const seen = await weak(page, '?place=morro-bay', 'reads', () => true);
     await expect(page.getByRole('main')).toContainText('Fishing outlook');
     expect(seen.drops).toBeGreaterThan(0);
     expect(seen.loads).toHaveLength(1);

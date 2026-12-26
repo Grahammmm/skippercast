@@ -490,7 +490,14 @@ export async function addGuestEditions(dist) {
   edition.staticFiles.push(starterName);
   const appTag = '<script type="module" src="' + edition.scope + active(edition,'app') + '"';
   edition.html = replace(edition.html, appTag, '<script async src="' + edition.scope + starterName + '"></script>\n' + appTag);
-  // Inline only the loading rules, including the no-motion and retry states.
+  // The linked Trip can request its data without a round trip for this file.
+  // Pin the reviewed reader. A new reader needs a new decision about inlining it.
+  const reader = await read(join(root, active(edition,'reads')));
+  if (createHash('sha256').update(reader).digest('hex') !== 'f0853e284beabab7fa05da20577eaf061f929572e85443bda2e882f5ca4bd1c7')
+    throw Error('Recheck the linked Trip reader');
+  const code = '{' + reader + '}'; // Keep its module variables local to the block.
+  edition.tripReader = {code, digest:createHash('sha256').update(code).digest('base64')};
+  // Inline the loading rules, including the no-motion and retry states.
   // This frozen sheet contains no visitor data. Keep the full Trip sheet on
   // its own URL for caching and for older tabs.
   const savedCSS = await read(join(root,'style.a32f401c39fb0cba.css'));

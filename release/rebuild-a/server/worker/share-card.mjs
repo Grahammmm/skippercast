@@ -15,22 +15,23 @@ function named(html,root,files,ids,list){
   return html.replace(/(?:<link rel="modulepreload" [^>]*fetchpriority="low">\s*)+/,planner=>list?links:links+planner);
 }
 
-// A linked place cannot answer before its forecast and the guide arrive, and
-// app.js asks for them only after the directory. Start both ahead of it.
-// Two tags, one download and one run: Safari holds an async module until the
-// ordinary ones have run, and Chrome holds an ordinary one for the stylesheet.
-// app.js waits for this file when it is late, and goes on when it is lost.
-function reads(html,root,files,region){
+// Start the forecast and guide together. A dated trip can show its forecast
+// while the guide is still arriving. Other views keep both module tags for
+// Safari and Chrome, which wait on different files before running a module.
+function reads(html,root,files,region,code){
   const [script,guide]=[/^reads\.([a-f0-9]+\.)?js$/,/^data\/guide\.([a-f0-9]+\.)?json$/].map(r=>files.findLast(f=>r.test(f)));
   if(!script || !guide)return html;
+  const data=' data-reads="'+root+'data/'+region+'.json '+root+guide+'"';
+  // Only the two public paths vary. The text of the script is fixed at build time.
+  if(code)return html.replace('<script type="module"',app=>'<script'+data+'>'+code+'</script>\n'+app);
   const src=' src="'+root+script+'"';
   return html.replace('<script type="module"',app=>'<script type="module" async fetchpriority="high"'+src+
-    ' data-reads="'+root+'data/'+region+'.json '+root+guide+'"></script>\n<script type="module"'+src+'></script>\n'+app);
+    data+'></script>\n<script type="module"'+src+'></script>\n'+app);
 }
 
 // Initial HTML, including visits without JavaScript. Only known public
 // places and views participate in the language links. Leave robots alone.
-export function guestDocument(html,url,directory,base=site+url.pathname,files=[]){
+export function guestDocument(html,url,directory,base=site+url.pathname,files=[],tripReader){
   const p=url.searchParams,es=p.getAll('lang').length===1 && p.get('lang')==='es';
   const clean=new URLSearchParams(),view=p.get('view');
   const place=[...directory.areas,...directory.ports||[]].find(a=>a.id===p.get('place'));
@@ -67,7 +68,7 @@ export function guestDocument(html,url,directory,base=site+url.pathname,files=[]
     }
   }
   let opening=named(page,url.pathname,files,first,list);
-  if(place && view!=='places')opening=reads(opening,url.pathname,files,place.region);
+  if(place && view!=='places')opening=reads(opening,url.pathname,files,place.region,view==='trip' && tripReader?.code);
   if(!es)return opening;
   return opening.replace('<html lang="en"','<html lang="es"')
     .replaceAll('SkipperCast · Fishing forecasts, tides and maps','SkipperCast · Pesca en California')
