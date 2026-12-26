@@ -1,0 +1,161 @@
+name: Deploy the staging copy
+
+# Deploys the test copy of SkipperCast to a separate, free Cloudflare account that holds nothing else
+# (docs/staging.md). It runs only when someone with write access pushes to the branch `staging`: never on main, a
+# pull request, a schedule or by hand. A push to `staging-read` starts the job `read`, which changes nothing there. This repository is public, so no pull request may start it: a pull request,
+# from a fork or not, isn't a push to `staging`, and GitHub gives a fork's jobs no secrets.
+#
+# It reads the BP_TEST_ secrets and no other, and no repository variable. The two Cloudflare ones are handed only to
+# the steps that call Cloudflare, never to the install or the build. scripts/staging/plan.mjs refuses every
+# production name before anything is written and again on the file that is deployed; scripts/staging/account.mjs
+# refuses any account but the test one before it makes anything there.
+on:
+  push:
+    branches: [staging, staging-read]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event_name == 'push' && github.repository == 'Grahammmm/skippercast' && github.ref == 'refs/heads/staging'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - name: Stop before checkout while a key is missing
+        env:
+          HAVE: >-
+            ${{ secrets.BP_TEST_CLOUDFLARE_ACCOUNT_ID != '' && secrets.BP_TEST_CLOUDFLARE_API_TOKEN != '' &&
+            secrets.BP_TEST_PHONE_HASH_KEY != '' && secrets.BP_TEST_LINK_SIGNING_KEY != '' &&
+            secrets.BP_TEST_SESSION_SIGNING_KEY != '' && secrets.BP_TEST_TEST_CALLER_KEY != '' }}
+        run: |
+          if [ "$HAVE" != "true" ]; then
+            echo "::error::Staging isn't set up yet: the test account's keys are not all in this repository's secrets, so nothing was deployed."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Check the plan before anything is installed or written
+        run: node scripts/staging/plan.mjs plan "$GITHUB_SHA" 00000000-0000-0000-0000-000000000000
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10
+      - name: Install locked web dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build Worker and fingerprinted site
+        run: |
+          pnpm build
+          node scripts/check_client.mjs
+      - name: Install locked Wrangler
+        run: bash scripts/deploy-tools/install.sh
+      - name: Build the staging Worker without an account
+        run: |
+          "$WRANGLER" deploy --dry-run --config wrangler.staging.json --outdir "$RUNNER_TEMP/staging-bundle"
+      - name: Check the test account, then make its database, bucket and queues if missing
+        id: account
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.BP_TEST_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.BP_TEST_CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node scripts/staging/account.mjs address
+          node scripts/staging/account.mjs usage
+          node scripts/staging/account.mjs prepare
+      - name: Plan again with the real database, and check the file that will be deployed
+        env:
+          DATABASE_ID: ${{ steps.account.outputs.id }}
+        run: |
+          node scripts/staging/plan.mjs plan "$GITHUB_SHA" "$DATABASE_ID"
+          node scripts/staging/plan.mjs check "$GITHUB_SHA" "$DATABASE_ID"
+      - name: Migrate, deploy and add the made-up people
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.BP_TEST_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.BP_TEST_CLOUDFLARE_ACCOUNT_ID }}
+          BP_TEST_PHONE_HASH_KEY: ${{ secrets.BP_TEST_PHONE_HASH_KEY }}
+          BP_TEST_LINK_SIGNING_KEY: ${{ secrets.BP_TEST_LINK_SIGNING_KEY }}
+          BP_TEST_SESSION_SIGNING_KEY: ${{ secrets.BP_TEST_SESSION_SIGNING_KEY }}
+          BP_TEST_TEST_CALLER_KEY: ${{ secrets.BP_TEST_TEST_CALLER_KEY }}
+        run: |
+          keys="$RUNNER_TEMP/staging-keys.json"
+          trap 'rm -f -- "$keys"' EXIT
+          node scripts/staging/plan.mjs secrets "$keys"
+          "$WRANGLER" d1 migrations apply skippercast-staging --remote --config wrangler.staging.json
+          "$WRANGLER" deploy --config wrangler.staging.json --secrets-file "$keys" --message "staging $GITHUB_SHA run $GITHUB_RUN_ID"
+          "$WRANGLER" d1 execute skippercast-staging --remote --yes --config wrangler.staging.json --file scripts/staging/seed.sql
+      - name: Read the staging address back until it answers with this commit
+        env:
+          SITE: ${{ steps.account.outputs.site }}
+        run: bash scripts/staging/read_back.sh "$SITE" "$GITHUB_SHA"
+      - name: Prove that a trip saved here never reaches the live site
+        env:
+          SITE: ${{ steps.account.outputs.site }}
+        run: node scripts/staging/prove.mjs trip "$SITE"
+      - name: Write the live forecast with a made-up run
+        env:
+          SITE: ${{ steps.account.outputs.site }}
+        run: node scripts/staging/prove.mjs plant "$SITE" made-up-latest.json
+      - name: Put the made-up forecast and its switch in staging's own bucket
+        id: plant
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.BP_TEST_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.BP_TEST_CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          "$WRANGLER" r2 object put skippercast-feeds-staging/conditions/latest.json --file made-up-latest.json --remote --config wrangler.staging.json
+          echo on > made-up-switch
+          "$WRANGLER" r2 object put skippercast-feeds-staging/staging/test-feeds-on --file made-up-switch --remote --config wrangler.staging.json
+      - name: Prove that staging can't publish to the live site
+        env:
+          SITE: ${{ steps.account.outputs.site }}
+        run: node scripts/staging/prove.mjs feed "$SITE" test made-up-latest.json
+      # Also when the proof fails. Never when an earlier check stopped the job: then this may be another account.
+      - name: Take the made-up forecast and its switch away again
+        if: always() && (steps.plant.outcome == 'success' || steps.plant.outcome == 'failure')
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.BP_TEST_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.BP_TEST_CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          "$WRANGLER" r2 object delete skippercast-feeds-staging/staging/test-feeds-on --remote --config wrangler.staging.json
+          "$WRANGLER" r2 object delete skippercast-feeds-staging/conditions/latest.json --remote --config wrangler.staging.json
+      - name: Read the live forecast back
+        env:
+          SITE: ${{ steps.account.outputs.site }}
+        run: node scripts/staging/prove.mjs feed "$SITE" live
+      - name: Say how long the calls compute
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.BP_TEST_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.BP_TEST_CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node scripts/staging/account.mjs computing
+          "$WRANGLER" d1 execute skippercast-staging --remote --yes --config wrangler.staging.json --command "SELECT * FROM staging_clock"
+
+  # Says how the clock test stands and how long the calls compute, while the code under test stays as it is.
+  read:
+    if: github.event_name == 'push' && github.repository == 'Grahammmm/skippercast' && github.ref == 'refs/heads/staging-read'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Read the clock test and the computing time
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.BP_TEST_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.BP_TEST_CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node scripts/staging/account.mjs clock
+          node scripts/staging/account.mjs computing
+          node scripts/staging/account.mjs entrance

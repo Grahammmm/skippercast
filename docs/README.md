@@ -121,6 +121,7 @@ One page per guarded behaviour in the coast tools and the fleet and advisor code
 | --- | --- |
 | [production-operations.md](production-operations.md) | Processes, cadences, failure behaviour, deployment, private records and retention |
 | [cloudflare.md](cloudflare.md) | Running on SkipperCast's own Cloudflare account: Worker, D1, R2, watchdog, deploy, cost |
+| [staging.md](staging.md) | The separate test copy: how to deploy it, see its version, mix branches on it and delete it, and what it may never hold |
 | [data-feed-readme.md](data-feed-readme.md) | README published on the `data` feed branch |
 | [operations/release-process.md](operations/release-process.md) | Versions, tags, changelog and deploying a release |
 | [operations/incident-response.md](operations/incident-response.md) | Severity levels, who acts, and postmortems |
