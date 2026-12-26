@@ -74,6 +74,13 @@ class HeadingIdTest(unittest.TestCase):
 
 
 class CommittedPageTest(unittest.TestCase):
+    def test_public_copy_omits_internal_habitat_and_trip_check_names(self):
+        for path in ('docs/species-research.md', 'dist/species-research.html'):
+            with self.subTest(path=path):
+                copy = (ROOT / path).read_text().casefold()
+                for term in ('build_habitat_regions.py', 'personal monitor'):
+                    self.assertFalse(term in copy, f'{term!r} should not appear in the public copy')
+
     def test_render_of_the_real_document_is_the_committed_page(self):
         page = render((ROOT / 'docs/species-research.md').read_text()) + '\n'
         self.assertTrue(page == (ROOT / 'dist/species-research.html').read_text(), 'committed page changed')
