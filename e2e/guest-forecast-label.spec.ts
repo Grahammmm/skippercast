@@ -8,7 +8,7 @@ const HOUR = 3600, READ = GUEST_START - HOUR, RUN = READ - 13 * HOUR; // Read at
 const MAIN = 'NOAA GFS + ECMWF · oldest run 13h old', ROUGHER = 'Backup wind or seas exceed the reference boat limits. Check marine bulletins.';
 const dated = (word: string, line = 'NOAA GFS \\+ ECMWF · oldest run 13h old') => new RegExp(`^\\s*${word} Dec 18 6:00 am PT\\s+${line}`);
 const STANDS_IN = 'NOAA GFS · 13h old\\s*ECMWF WAM · 13h old';
-interface Feed {list: boolean; gap?: boolean; old?: boolean; noSeaTime?: boolean; single?: boolean; seas?: number; unread?: boolean; warning?: string; down?: boolean; recovery?: boolean; asked: number}
+interface Feed {list: boolean; gap?: boolean; readings?: number[]; old?: boolean; noSeaTime?: boolean; single?: boolean; seas?: number; unread?: boolean; warning?: string; down?: boolean; recovery?: boolean; asked: number}
 
 /** Serve San Diego from `feed`, which a test changes between answers. Any address outside the edition is refused. */
 async function serve(page: Page, feed: Feed): Promise<string> {
@@ -19,7 +19,7 @@ async function serve(page: Page, feed: Feed): Promise<string> {
     const run = (key: string, name: string, value: number, alternate = false) => ({key, name, issued: RUN, alternate, values: times.map(t => [t, value])});
     // The gap is 11 am, inside the 10 am trip.
     const point = {seaAt: feed.noSeaTime ? null : main, windAt: main, second: single ? {seaAt: null, windAt: null, missing: []} : {seaAt: RUN, windAt: RUN, missing: []},
-      hours: times.map(t => [t, 4, 6, 90, gap && t === GUEST_START + 4 * HOUR ? null : 2, 10, 2, 9, 9000]), ...list ? {backup: [run('wind', 'NOAA GFS', 4), run('seas', 'ECMWF WAM', seas, true)]} : {}};
+      hours: times.map(t => feed.readings ? [t, ...feed.readings] : [t, 4, 6, 90, gap && t === GUEST_START + 4 * HOUR ? null : 2, 10, 2, 9, 9000]), ...list ? {backup: [run('wind', 'NOAA GFS', 4), run('seas', 'ECMWF WAM', seas, true)]} : {}};
     const events = warning ? [{name: warning, from: READ, until: GUEST_START + 12 * HOUR, expires: GUEST_START + 12 * HOUR}] : [];
     return {id: 'san-diego', saved: READ, buoys: [], tides: {}, shore: [], zones: area.zones.map(zone => ({zone, checked: unread || recovery ? null : READ, events})), ...recovery ? {recovery} : {},
       points: Object.fromEntries([area, ...directory.ports.filter(p => p.region === 'san-diego')].map(p => [p.point, point]))};
@@ -242,4 +242,23 @@ test('the Spanish page names the forecast and its age', async ({page}) => {
   await expect(stamp(page)).toHaveText(/^\s*Pronóstico · .* PT\s+NOAA GFS \+ ECMWF · .*13/);
   await expect(heading(page)).not.toContainText('alternativo');
   await expect(stamp(page)).not.toContainText('Guardado');
+});
+
+test('the Spanish hourly heading for seas matches the summary and stays distinct from swell', async ({page}) => {
+  const scope = await serve(page, {list: false, asked: 0, readings: [9.4, 12.6, 310, 3.7, 12, 2.3, 9, 20000]});
+  for (const lang of ['en', 'es']) {
+    await page.goto(scope + trip('Boat', lang));
+    const summary = page.locator('.readings');
+    await expect(summary.locator('.measures small').nth(2)).toHaveText(lang === 'es' ? 'Oleaje' : 'Seas');
+    await expect(summary.locator('.measures strong')).toHaveText(['9.4 kt', '12.6 kt', '3.7 ft', '12 s']);
+    await summary.locator('[data-do=hours]').click();
+    const table = page.getByRole('dialog').getByRole('table');
+    await expect(table).toBeVisible();
+    const compact = (s: string) => s.replace(/\s+/g, ' ').trim();
+    const labels = (await table.locator('thead th').allInnerTexts()).map(compact);
+    expect(labels.slice(2, 4)).toEqual(lang === 'es' ? ['Oleaje ft / s', 'Mar de fondo ft / s'] : ['Sea ft / s', 'Swell ft / s']);
+    const cells = table.locator('tr.chosen').first().locator('td');
+    expect((await cells.allInnerTexts()).slice(0, 3).map(compact)).toEqual(['9.4 12.6', '3.7 12', '2.3 9']);
+    expect(await sideScroll(page)).toBe(false);
+  }
 });
