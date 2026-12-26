@@ -266,7 +266,7 @@ export function readWcofs(c: FeedCurrents | undefined, pointIds: readonly string
  * The surface current row from the feed's WCOFS native-cell samples: the sampled cell nearest the mark within
  * 1.5 grid lengths, else the regional point's own sample (named, no distance).
  */
-function currentRow(f: Feed, points: readonly {id: string; lat: number; lon: number}[], mark: LatLon, regional: number, at: number, now: number, tz: string, lang: Language): MarkReading {
+function currentRow(f: Feed, points: readonly {id: string; lat: number; lon: number}[], mark: LatLon, regional: number, at: number, now: number, tz: string, lang: Language, pointName: (id: string) => string): MarkReading {
   const c = f.currents, name = CURRENT_MODEL, resolution = finite(c?.resolution_km) ? c.resolution_km : null;
   const grid = gridText(resolution === null ? 'unstated' : `about ${km1(resolution)} km`, lang);
   const current = readWcofs(c, points.map(p => p.id));
@@ -280,7 +280,7 @@ function currentRow(f: Feed, points: readonly {id: string; lat: number; lon: num
   const reach = CELL_REACH * (resolution ?? 0);
   const near = nearestCell(at_t.map(x => ({...x, requested: {lat: points[x.index]!.lat, lon: points[x.index]!.lon}, cell: {lat: x.s[1], lon: x.s[2]}})), mark, reach);
   const pick: {point: string; s: CurrentSample; km?: number} | null = near ?? at_t.find(x => x.index === regional) ?? null;
-  if (!pick) return gapRow('Current', name, grid, t('markForecast.gap.noCell', lang, {model: name, hour: hourText(hr, tz, lang), km: km1(reach), point: pointId}), {point: pointId, issuedAt: issued});
+  if (!pick) return gapRow('Current', name, grid, t('markForecast.gap.noCell', lang, {model: name, hour: hourText(hr, tz, lang), km: km1(reach), point: pointName(pointId)}), {point: pointId, issuedAt: issued});
   const [, lat, lon, speed, toward] = pick.s;
   return {label: 'Current', model: name, grid, value: t('markForecast.towardTrue', lang, {speed: fixed(lang === 'en' ? speed : Number(speed.toFixed(2)), 2, lang), degrees: Math.round(toward)}), gap: '', point: pick.point,
     cell: pick.km === undefined ? null : {lat, lon, km: pick.km}, validAt: hr, issuedAt: issued};
@@ -290,7 +290,8 @@ function currentRow(f: Feed, points: readonly {id: string; lat: number; lon: num
  * The forecast for a mark at `mark` and the dock's hour `at` (epoch ms), from the regional forecast `f` as the
  * brief loaded it; null without that region's feed or its regional point.
  */
-export function markForecast(f: ConditionsForecast | null, region: string, mark: LatLon, at: number, now: number, tz: string, lang: Language = 'en', u: Units = units.value): MarkForecast | null {
+export function markForecast(f: ConditionsForecast | null, region: string, mark: LatLon, at: number, now: number, tz: string, lang: Language = 'en', u: Units = units.value,
+  pointName: (id: string) => string = id => id): MarkForecast | null {
   const feed = f?.region === region ? f.feed as Feed | undefined : undefined;
   const points = feed && feed.region_id === region ? feedPoints(feed) : null;
   if (!f || !feed || !points) return null;
@@ -300,14 +301,14 @@ export function markForecast(f: ConditionsForecast | null, region: string, mark:
     family, label: FAMILIES[family].label,
     rows: [modelRow('Wind', FAMILIES[family].wind, feed, points, regional, at, now, tz, lang, u), modelRow('Seas', FAMILIES[family].wave, feed, points, regional, at, now, tz, lang, u)],
   }));
-  return {kind: 'points', at, point: f.point.id, families, current: currentRow(feed, points, mark, regional, at, now, tz, lang)};
+  return {kind: 'points', at, point: f.point.id, families, current: currentRow(feed, points, mark, regional, at, now, tz, lang, pointName)};
 }
 
-/** A row's source line: model, grid, where it was read, and its hour when that differs from the dock's. */
-export function readingSource(r: MarkReading, at: number, tz: string, lang: Language = 'en'): string {
+/** A row's source line: model, grid, where it was read, and its hour when that differs from the dock's. `pointName` words the point's id. */
+export function readingSource(r: MarkReading, at: number, tz: string, lang: Language = 'en', pointName: (id: string) => string = id => id): string {
   return [
     t('markForecast.src.model', lang, {model: r.model, grid: r.grid}),
-    r.cell ? t('markForecast.src.cell', lang, {km: km1(r.cell.km)}) : r.point ? t('markForecast.src.point', lang, {point: r.point}) : '',
+    r.cell ? t('markForecast.src.cell', lang, {km: km1(r.cell.km)}) : r.point ? t('markForecast.src.point', lang, {point: pointName(r.point)}) : '',
     r.validAt !== null && r.validAt !== at ? t('markForecast.valid', lang, {hour: hourText(r.validAt, tz, lang)}) : '',
     r.issuedAt !== null && r.value !== null ? t('markForecast.src.run', lang, {run: runText(r.issuedAt, tz, lang)}) : '',
   ].filter(Boolean).join(' · ');
