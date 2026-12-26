@@ -43,7 +43,8 @@ test.describe('names for a pier', () => {
       await expect(page.getByRole('heading', {level: 1, name: 'Plan a fishing trip'})).toBeVisible();
       expect(page.url()).toBe(site.origin + '/');
     }
-    expect([...opened]).toEqual([site.origin + site.scope + '#coast:p75']);
+    // Shore was chosen, so the wharf opens in it (J323).
+    expect([...opened]).toEqual([site.origin + site.scope + '#coast:p75:Shore']);
   });
 
   test('J233: the wharf is found and opened by keyboard, and stays listed while the name is typed', async ({page}) => {
@@ -127,6 +128,8 @@ test.describe('names for a pier', () => {
     const said: string[] = [], search = page.locator('#search'), row = rows(page).first();
     context.on('console', message => said.push(message.text()));
     const open = async (name: string) => { await row.click(); await expect(page.getByRole('heading', {level: 1, name, exact: true})).toBeVisible(); };
+    // Navigation can finish before the directory has painted its first controls.
+    await expect(search).toBeVisible();
     const fresh = await list(page);
     expect(fresh).toMatchObject(home);
     await shore(page);

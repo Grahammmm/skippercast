@@ -645,6 +645,50 @@ test('the first action opens the pin map and only a chosen style skips the quest
   assert.match(String(welcome(ctx,true)),/data-pick-coast href="#coast:map:morro-bay"/);
 });
 
+// J323: a style chosen at the home address was lost at a town, and All places then planned a boat trip.
+test('a place opens in the chosen style, and only one known style in the address of the list counts',async()=>{
+  const {outputFiles}=await build({absWorkingDir:root,entryPoints:[file('picker')],write:false,bundle:true,format:'cjs'});
+  const page={module:{exports:{}},URL,location:{href:''},history:{state:null,replaceState(state,title,url){page.location.href=String(url);}},
+    document:{documentElement:{hasAttribute:k=>k==='data-guest-only'}}};
+  runInNewContext(outputFiles[0].text,page);
+  const {welcome,pickMode,placesLink}=page.module.exports,base='https://sc.test'+scope,list=base+'?view=places';
+  const picker={querySelector:()=>null,querySelectorAll:()=>[]};
+  const open=(address,more)=>{
+    page.location.href=address;
+    const ctx={places:edition.directory,search:'',list:'ports',coast:'South',mode:'Boat',...more},set=[];
+    const text=String(welcome(ctx,true,mode=>{set.push(mode);ctx.mode=mode;}));
+    return {ctx,set,avalon:text.match(/href="(#coast:avalon[^"]*)"/)?.[1],pressed:[...text.matchAll(/data-do="setMode:(\w+)" aria-pressed="true"/g)].map(m=>m[1])};
+  };
+  for(const mode of ['Shore','Spearfishing','Boat','Charter']){
+    assert.equal(placesLink(mode),scope+'?view=places&style='+mode);
+    const {ctx,...shown}=open('https://sc.test'+placesLink(mode));
+    assert.deepEqual(shown,{set:[mode],avalon:'#coast:avalon:'+mode,pressed:[mode]});
+    // The next choice replaces it. No other part of the address changes.
+    pickMode(Object.assign(ctx,{mode:'Charter'}),picker);
+    assert.equal(page.location.href,list+'&style=Charter');
+  }
+  // Kayak has no place in the list. It is left out, not sent as another style.
+  for(const mode of ['Kayak','Pier','constructor','',undefined])assert.equal(placesLink(mode),scope+'?view=places');
+  const plain={set:[],avalon:'#coast:avalon',pressed:['Boat']};
+  for(const query of ['','&style=','&style=Kayak','&style=Pier','&style=shore','&style=constructor','&style=Shore%0A','&style=Shore&style=Shore','&mode=Shore']){
+    const {ctx,...shown}=open(list+query);
+    assert.deepEqual(shown,plain,query);
+  }
+  // The home address, an address without the list and a species guide keep their own ways.
+  for(const address of ['https://sc.test/',base,base+'?style=Shore']){
+    const {ctx,...shown}=open(address);
+    assert.deepEqual(shown,plain,address);
+    pickMode(Object.assign(ctx,{mode:'Shore'}),picker);
+    assert.equal(page.location.href,address);
+  }
+  const planTarget={id:'halibut',name:'California halibut',region_groups:['South']};
+  assert.deepEqual(open(list+'&style=Shore#target=halibut',{planTarget}).set,[]);
+  // Back from a port: its trip has the later style, and hands over its own departure.
+  const back=open(list+'&style=Shore',{place:edition.directory.ports[0],mode:'Charter'});
+  assert.deepEqual([back.set,back.avalon,back.pressed],[[],'#coast:avalon',['Charter']]);
+  assert.equal(page.location.href,list+'&style=Charter');
+});
+
 // J240: Back loads the home address again. Safari refuses more than 100 changes to an entry in a short time.
 test('the home entry keeps the last words typed in few writes, and a tap keeps its own place at once',async()=>{
   const {outputFiles}=await build({absWorkingDir:root,entryPoints:[file('picker')],write:false,bundle:true,format:'cjs'});
