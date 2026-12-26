@@ -1,0 +1,1 @@
+- The offline Central Coast packet comparison recomputes saved QA and envelope receipt generations before trusting their links.
