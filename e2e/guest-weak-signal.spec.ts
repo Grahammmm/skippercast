@@ -58,6 +58,30 @@ async function alwaysWarned(page: Page) {
 test.describe('guest app on a weak signal', () => {
   test.beforeEach(({}, info) => { test.skip(!['phone', 'laptop'].includes(info.project.name), 'Phone and desktop widths only'); });
 
+  test('tapping the startup retry opens the requested planner after its app file returns', async ({page}, info) => {
+    test.skip(info.project.name !== 'phone', 'Touch retry');
+    let gone = true;
+    await page.exposeFunction('restoreStartupFile', () => { gone = false; });
+    await page.addInitScript(() => document.addEventListener('click', event => {
+      if (event.isTrusted && event.target instanceof HTMLButtonElement && event.target.textContent === 'Try again') {
+        void (window as unknown as {restoreStartupFile: () => Promise<void>}).restoreStartupFile();
+      }
+    }, {capture: true}));
+    const search = '?place=morro-bay&view=trip';
+    const seen = await weak(page, search, 'app', () => gone);
+    const address = page.url(), splash = page.locator('main.splash');
+    const retry = splash.getByRole('button', {name: 'Try again', exact: true});
+    await expect(retry).toBeInViewport();
+    expect(seen.drops).toBeGreaterThan(0);
+    expect(seen.loads).toEqual([0]);
+    await retry.tap();
+    await expect(page.getByRole('main')).toContainText('Fishing outlook');
+    await expect(page.getByRole('main')).toContainText('Morro Bay');
+    await expect(page).toHaveURL(address);
+    await expect(retry).toHaveCount(0);
+    expect(seen.loads).toEqual([0, seen.drops]);
+  });
+
   // The port list page does not name the planner's files. The starter finds them in the app, even if it arrives last.
   test('a planner file that keeps dropping under the port list arrives before the page reopens', async ({page, pageErrors, browserName}) => {
     // WebKit's error does not name the file. So note every script that failed, and the errors before the page reopened.

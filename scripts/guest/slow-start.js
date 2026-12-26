@@ -7,7 +7,12 @@
 (()=>{
   const slow='Slow connection. Still trying…', lost='Reconnect to open your coast.';
   const find=tag=>document.querySelector(tag);
-  let busy=false, checks=0;
+  let busy=false, checks=0, retryWait;
+  const retry=document.createElement('button');
+  retry.type='button';
+  retry.textContent=document.documentElement.lang==='es'?'Volver a intentar':'Try again';
+  retry.className='primary';
+  retry.onclick=()=>retryWait?.();
   const say=(text,button='')=>{
     const line=find('.splash p');
     if(!line || find('.splash button'))return;
@@ -27,7 +32,14 @@
         const text=await read(url,cache);
         if(navigator.onLine)return text; // A worker answers without a signal too. Never reopen by itself then.
       }catch{ /* Not yet. */ }
-      await new Promise(resolve=>setTimeout(resolve,wait));
+      await new Promise(resolve=>{
+        // A tap skips this wait, not the file check. Keep the tab here until the files and page are back.
+        const resume=()=>{retryWait=undefined;retry.disabled=true;resolve();};
+        const timer=setTimeout(resume,wait);
+        retryWait=()=>{clearTimeout(timer);resume();};
+        retry.disabled=false;
+        if(navigator.onLine)say(slow,retry);
+      });
     }
   };
   /** Fetch each file, then those it names: a page its own files, the app its planner's. The page of the port list does
@@ -48,7 +60,8 @@
     const check=++checks;
     window.ononline=window.onoffline=tell;
     offer.remove();
-    if(navigator.onLine)return busy?say(slow):why?location.reload():say('The connection is too slow or keeps dropping. Reload to try again.');
+    if(navigator.onLine)return busy?say(slow,retryWait?retry:''):why?location.reload():say('The connection is too slow or keeps dropping. Reload to try again.');
+    retry.remove();
     say(lost);
     try{
       // A reload opens what the worker in control holds. The device can also hold stores of another scope, or of a
@@ -68,7 +81,7 @@
         tell();
         // The page itself comes last: never trade this screen for the browser's own error page.
         walk(new Set([...document.querySelectorAll('[rel=modulepreload],[rel=stylesheet],[type=module]')].map(tag=>tag.href || tag.src)),get)
-          .then(()=>get(location.href,'no-store')).then(()=>location.reload());
+          .then(()=>get(location.href,'no-store')).then(()=>{retry.remove();location.reload();});
       }
     }catch{ /* Nowhere to count the reopenings. */ }
     return busy;
