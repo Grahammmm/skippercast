@@ -35,7 +35,7 @@ def _counts(feed: str, source: str) -> bool:
     """Whether a stored position is evidence for its feed: Open Waters positions from an ending source are not."""
     # aiscast's peer relay preserves the source kind and adds ':<peer name>'.
     kind = source.partition(":")[0]
-    return kind == "aisstream" if feed == "aisstream" else kind not in ENDING
+    return kind == "aisstream" if feed == "aisstream" else kind.strip().casefold() not in ENDING
 
 
 def compare(store: AisStore, start_ms: int, end_ms: int) -> dict:

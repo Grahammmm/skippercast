@@ -12,7 +12,7 @@ import unittest
 from unittest import mock
 
 from skippercast.fleet.ais.__main__ import main
-from skippercast.fleet.ais.compare_sources import HOUR_MS, SETTLE_MS, assess
+from skippercast.fleet.ais.compare_sources import HOUR_MS, SETTLE_MS, assess, compare
 from skippercast.fleet.ais.listener import Geofence
 from skippercast.fleet.ais.sources.base import AisPosition
 from skippercast.fleet.ais.sources.open_waters import OpenWatersPosition
@@ -96,8 +96,12 @@ class ShareTest(VerdictCase):
 
     def test_positions_relayed_from_aisstream_do_not_count(self):
         self.old(range(20), range(24))
-        self.new(range(20), range(24), source='aisstream')
-        self.new(range(20), range(24), source='aisstream:example-hub')
+        for source in ('aisstream', 'aisstream:example-hub', ' aisstream ', 'AISStream :example-hub'):
+            self.new(range(20), range(24), source=source)
+        self.assertEqual(compare(self.store, START, START + 24 * HOUR_MS), {
+            'aisstream': {'positions': 20 * 24 * 2, 'vessels': 20},
+            'open-waters': {'positions': 0, 'vessels': 0},
+        })
         result = self.assess()
         self.assertEqual((result['verdict'], result['vessels']['open_waters']), ('NO-GO', 0))
         self.assertIn('Open Waters was heard in 0 of 24 hours', result['reasons'])
@@ -105,9 +109,12 @@ class ShareTest(VerdictCase):
     def test_positions_from_aishub_do_not_count_because_it_ends_too(self):
         # Every boat is heard through AISHub, and two through a volunteer receiver as well: only those two stay after January 1.
         self.old(range(20), range(24))
-        self.new(range(20), range(24), source='aishub')
-        self.new(range(20), range(24), source='aishub:example-hub')
-        self.new(range(2), range(24))
+        for source in ('aishub', 'aishub:example-hub', 'AISHub', ' AISHub :example-hub'):
+            self.new(range(20), range(24), source=source)
+        self.new([0], range(24), source='station:aisstream')
+        self.new([1], range(24), source='aisstream2:example')
+        self.assertEqual(compare(self.store, START, START + 24 * HOUR_MS)['open-waters'],
+                         {'positions': 2 * 24 * 2, 'vessels': 2})
         result = self.assess()
         self.assertEqual((result['verdict'], result['vessels']['open_waters']), ('NO-GO', 2))
         self.assertIn("Open Waters heard 2 of aisstream's 20 fleet boats; 90% is needed", result['reasons'])
