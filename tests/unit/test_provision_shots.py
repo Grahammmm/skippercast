@@ -13,6 +13,7 @@ import pytest
 
 from scripts.relief import provision_shots as P
 from scripts.relief import run_region as rr
+from tests._support import fake_shots_browser
 
 
 def checkout(path, lock='lock: 1\n', packages=('@playwright/test', 'esbuild')):
@@ -85,7 +86,7 @@ def test_an_installed_package_at_another_version_than_the_pin_is_refused(tmp_pat
     assert P.main(['--donor', str(stale), '--root', str(fresh)]) == 3
     assert 'donor cannot serve' in capsys.readouterr().err and not (fresh / 'node_modules').exists()
     (stale / 'node_modules/later/package.json').write_text('{"version": "6.22.0"}\n')
-    assert rr.shots_runtime_problem(config) is None
+    assert rr.shots_runtime_problem(config, browser=False) is None
     (stale / 'package.json').write_text('{"dependencies": ')
     assert 'package.json cannot be read' in str(rr.shots_runtime_problem(config))
 
@@ -107,6 +108,26 @@ def test_an_installed_manifest_of_the_wrong_shape_is_refused(tmp_path, damaged):
     (root / 'node_modules/later/package.json').write_text(damaged)
     problem = str(rr.shots_runtime_problem(rr.Config(node_modules=root / 'node_modules')))
     assert 'damaged package.json for later' in problem
+
+
+def test_a_browser_at_another_revision_than_playwright_pins_is_refused(tmp_path):
+    """Channel Islands North 2026-12-22: the packages were updated, their Chromium was not, and shots failed."""
+    root = checkout(tmp_path / 'root')
+    config = rr.Config(node_modules=root / 'node_modules', browsers_path=str(tmp_path / 'browsers'))
+    assert 'cannot read the Chromium revision' in str(rr.shots_runtime_problem(config))
+    fake_shots_browser(root / 'node_modules', tmp_path / 'browsers', revision='1248')
+    assert rr.shots_runtime_problem(config) is None
+    pinned = root / 'node_modules/playwright-core/browsers.json'
+    pinned.write_text(pinned.read_text().replace('1248', '1259'))
+    problem = str(rr.shots_runtime_problem(config))
+    assert f'revision 1259 is not installed in {tmp_path / "browsers"}' in problem
+    assert ".bin/playwright install chromium'" in problem
+    assert rr.shots_runtime_problem(config, browser=False) is None  # provisioning links packages only
+    (tmp_path / 'browsers/chromium_headless_shell-1259').mkdir()  # a download that stopped half way
+    assert 'is not installed' in str(rr.shots_runtime_problem(config))
+    for damaged in ('[]', '{"browsers": {"name": 1}}', '{"browsers": []}'):
+        pinned.write_text(damaged)
+        assert 'cannot read the Chromium revision' in str(rr.shots_runtime_problem(config))
 
 
 def test_the_printed_recovery_command_runs_as_displayed(tmp_path):
