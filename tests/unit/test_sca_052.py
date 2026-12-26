@@ -26,7 +26,7 @@ def evidence(request, tmp_path):
 
     adapter_id = "operator-site" if kind == "facts" else "file-import"
     binding = SimpleNamespace(id="synthetic", adapter=adapter_id)
-    region = SimpleNamespace(sources=[binding], enabled_sources=lambda: [binding], binding=lambda _: binding)
+    region = SimpleNamespace(id="SYN", sources=[binding], enabled_sources=lambda: [binding], binding=lambda _: binding)
     ctx = cast(RunContext, SimpleNamespace(run_dir=run.dir, region=region))
 
     def write(rows):

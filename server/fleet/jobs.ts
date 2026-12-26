@@ -22,11 +22,13 @@
 //        ops, changed, counts}; 400 {error, errors: [{index, op, error}]} with
 //        nothing written. Each call records a fleet_runs row
 //        '<run_id>:registry.<batch>' (step 'registry', sink 'worker'); the first
-//        'ok' for that id is kept.
+//        'ok' for that id is kept. Operations about a boat on the do-not-collect list are
+//        dropped before validation and counted as `refused` (do-not-collect.ts).
 import {body} from '../http.ts';
 import {ClientError} from '../errors.ts';
 import {applyRegistry, MAX_OPS, REGION, RUN_ID, validateRegistry} from './registry.ts';
 import type {ApplyResult, OpFailure} from './registry.ts';
+import {screenOps} from './do-not-collect.ts';
 
 export const MAX_REGISTRY_BYTES = 1024 * 1024;
 export const PAGE = {operators: 500, vessels: 100, reviews: 500} as const;
@@ -134,11 +136,11 @@ export async function registry(db: D1Database, request: Request): Promise<Result
   if (!Number.isInteger(batch) || (batch as number) < 0 || (batch as number) > 99999) return {status: 400, body: {error: 'invalid batch'}};
   if (!Array.isArray(ops)) return {status: 400, body: {error: 'ops must be an array'}};
   if (ops.length > MAX_OPS) return {status: 413, body: {error: `at most ${MAX_OPS} operations per request`}};
-  const callId = `${runId}:registry.${batch}`, envelope = {region, runId, ops};
+  const callId = `${runId}:registry.${batch}`, screened = await screenOps(db, ops), envelope = {region, runId, ops: screened.ops};
 
   const validated = await validateRegistry(db, envelope);
   if (!validated.ok) {
-    const errors: OpFailure[] = validated.errors;
+    const errors: OpFailure[] = validated.errors.map(e => ({...e, index: screened.index[e.index]!}));
     await recordCall(db, callId, region, startedAt, 'failed', {ops: ops.length, rejected: errors.length}, `invalid operations: first at index ${errors[0]!.index}`);
     return {status: 400, body: {error: 'invalid operations', errors}};
   }
@@ -148,6 +150,7 @@ export async function registry(db: D1Database, request: Request): Promise<Result
     await recordCall(db, callId, region, startedAt, 'failed', {ops: ops.length}, 'write failed').catch(() => {});
     throw error;
   }
-  await recordCall(db, callId, region, startedAt, 'ok', {ops: ops.length, changed: result.changed, kinds: result.counts}, null);
-  return {status: 200, body: {ok: true, run_id: runId, batch, ops: ops.length, changed: result.changed, counts: result.counts}};
+  const refused = screened.refused ? {refused: screened.refused} : {};
+  await recordCall(db, callId, region, startedAt, 'ok', {ops: ops.length, changed: result.changed, kinds: result.counts, ...refused}, null);
+  return {status: 200, body: {ok: true, run_id: runId, batch, ops: ops.length, changed: result.changed, counts: result.counts, ...refused}};
 }

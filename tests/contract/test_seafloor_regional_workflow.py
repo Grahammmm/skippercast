@@ -1,7 +1,7 @@
 """Regional publisher isolation and retry identity must survive workflow edits."""
 import unittest
 from tests._support import ROOT
-from tests.contract.test_trip_check_loop import jobs
+from tests.contract.test_feed_workflows import jobs
 
 
 class RegionalWorkflowTests(unittest.TestCase):

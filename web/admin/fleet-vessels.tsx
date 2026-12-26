@@ -6,17 +6,18 @@
 // with its pin and winning fact, every fact with its source link, method, confidence
 // and history, then offerings, aliases, changes, AIS watch, trips, linked advisor
 // boats and open reviews. Saving a field posts an admin fact that pins it
-// (server/fleet/admin/vessels.ts); Unpin releases it. The name stays with the
+// (server/fleet/admin/vessels.ts); Unpin releases it. Erasing a boat: ./fleet-erase.tsx. The name stays with the
 // resolver, which owns name normalisation (design § 7). Strings: ./fleet-copy.ts.
 import {useEffect, useState} from 'preact/hooks';
 import type {ComponentChildren} from 'preact';
 import {ADMIN_COPY} from '../advisor/copy.ts';
 import {FLEET_COPY as COPY} from './fleet-copy.ts';
 import {ApiError, MAP_CONSENTS, PROFILE_STATUSES, VESSEL_CLASSES, VESSEL_STATUSES, WATERS, editFleetVessel, getFleetVessel, getFleetVessels, httpsUrl,
-  valueText, vesselIsPublic, when} from './api.ts';
+  valueText, when} from './api.ts';
 import type {FleetFact, FleetFieldValue, FleetPin, FleetVesselDetail, FleetVesselEdit, FleetVesselQuery, FleetVesselRow} from './api.ts';
 import {fleetHref, fleetVesselHref} from './route.ts';
 import {JsonValue, Pair, RegionFilter} from './fleet-review.tsx';
+import {EraseBoat, Erasures} from './fleet-erase.tsx';
 import {claimLine} from '../fleet.ts';
 
 const errorText = (e: unknown): string => (e instanceof ApiError && e.status !== 500 ? e.message : ADMIN_COPY.decisionFailed);
@@ -95,6 +96,7 @@ export function FleetVessels({region}: {region: string}) {
         </div>
       )}
       {next && state === 'ready' ? <button type="button" class="admin-button" onClick={() => void load(next)}>{ADMIN_COPY.more}</button> : null}
+      <Erasures />
     </section>
   );
 }
@@ -160,7 +162,7 @@ export function FleetVesselView({id}: {id: string}) {
       {state === 'loading' ? <p>{ADMIN_COPY.loading}</p>
         : state === 'missing' ? <p class="admin-error" role="alert">{COPY.vesselMissing}</p>
         : state === 'failed' || !detail ? <p class="admin-error" role="alert">{ADMIN_COPY.loadFailed}</p>
-        : <VesselDetail detail={detail} onEdit={edit} />}
+        : <><VesselDetail detail={detail} onEdit={edit} /><EraseBoat detail={detail} onChange={() => { getFleetVessel(id).then(setDetail).catch(() => setState('failed')); }} /></>}
     </section>
   );
 }
@@ -285,7 +287,7 @@ function PublicState({detail, onEdit}: {detail: FleetVesselDetail; onEdit: OnEdi
     <section class="admin-card" aria-labelledby="fleet-public-heading">
       <h2 id="fleet-public-heading">{COPY.publicHeading}</h2>
       {v.removal_requested_at ? <p><span class="admin-reason is-due">{COPY.removalRequested(when(v.removal_requested_at))}</span></p>
-        : vesselIsPublic(v) ? <p>{COPY.publicShown(v.slug)}</p> : <p>{COPY.publicHidden}</p>}
+        : v.has_page ? <p>{COPY.publicShown(v.slug)}</p> : <p>{COPY.publicHidden}</p>}
       <dl class="admin-fields">
         <Pair label={COPY.fieldLabels.status!}>{shown('status', v.status)}</Pair>
         <Pair label={COPY.fieldLabels.profile_status!}>{shown('profile_status', v.profile_status)}</Pair>

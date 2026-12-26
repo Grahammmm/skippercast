@@ -9,6 +9,7 @@
 //                                       changes, AIS watch rows, recent trips, linked advisor boats, open reviews
 //   POST /api/admin/fleet/vessels/:id   {fields?: {<column>: value|null}, unpin?: [<column>], removal_requested?: true}
 //   POST /api/admin/fleet/vessels/:id/link-advisor   {boat_id, unlink?: true}
+//   .../:id/erase and .../:id/legal-demand           fleet/erase.ts
 //
 // An edit is an admin fact and a pin (design § 5, § 7): for each column it writes a
 // fleet_vessel_facts row with source_id 'admin', source_url 'admin:<users.id>', method
@@ -20,11 +21,14 @@
 // changing the value; the next resolver run may then replace it. completeness is the
 // resolver's to recompute. A null value clears the column and is recorded as an admin
 // fact whose value is null (the admin's "no value").
+import {hasPage, yesAfterMoveSql} from '../display.ts';
 import {canonicalJson, factId, valueKey} from '../ids.ts';
 import type {JsonValue} from '../ids.ts';
 import {checkVesselColumn} from '../registry.ts';
 import {pinnedNames} from '../jobs.ts';
 import {tripActivityClaims} from '../activity.ts';
+import {loadList} from '../do-not-collect.ts';
+import {comesBackHidden, holdOf} from '../erase.ts';
 import type {AdminOutcome} from '../../advisor/admin/skippers.ts';
 import {validId} from '../../advisor/admin/skippers.ts';
 
@@ -105,9 +109,9 @@ export async function editStatements(db: D1Database, vessel: string, cols: Recor
   let pins = 'pinned_json';
   const pinArgs: SqlValue[] = [];
   for (const col of names) { pins = `json_set(${pins},'$."${col}"',json(?))`; pinArgs.push(JSON.stringify({by, at: now, fact_id: facts[col]})); }
-  const sets = names.map(c => `${c}=?`).join(',');
+  const sets = [...names.map(c => `${c}=?`), ...(names.includes('operator_id') ? [yesAfterMoveSql('?')] : [])].join(',');
   statements.push(db.prepare(`UPDATE fleet_vessels SET ${sets},pinned_json=${pins},updated_at=? WHERE id=?${cond}`)
-    .bind(...names.map(c => cols[c]!), ...pinArgs, now, vessel, ...gargs));
+    .bind(...names.map(c => cols[c]!), ...(names.includes('operator_id') ? [cols.operator_id!] : []), ...pinArgs, now, vessel, ...gargs));
   return {statements, facts};
 }
 
@@ -187,7 +191,7 @@ const VALUE_COLUMNS = EDITABLE.filter(c => c !== 'map_display_consent');
 export async function vesselDetail(db: D1Database, id: string): Promise<Record<string, unknown> | null> {
   const row = await vesselRow(db, id);
   if (!row) return null;
-  const [facts, currentFacts, aliases, offerings, changes, watch, trips, boats, reviews, operator] = await Promise.all([
+  const [facts, currentFacts, aliases, offerings, changes, watch, trips, boats, reviews, operator, has_page] = await Promise.all([
     db.prepare(`SELECT id,field,value_json,source_id,source_url,method,confidence,rights,retrieved_at,first_seen_at,last_seen_at,superseded_at,superseded_by,run_id
       FROM fleet_vessel_facts WHERE vessel_id=? ORDER BY field,superseded_at IS NOT NULL,retrieved_at DESC,id LIMIT ?`).bind(id, DETAIL_LIMITS.facts + 1).all<FactRow>(),
     // Winning provenance is not a projection of the bounded history page. Keep
@@ -205,6 +209,7 @@ export async function vesselDetail(db: D1Database, id: string): Promise<Record<s
     db.prepare('SELECT id,slug,name,port,status FROM advisor_boats WHERE fleet_vessel_id=? ORDER BY slug').bind(id).all(),
     db.prepare("SELECT id,kind,score,opened_at FROM fleet_reviews WHERE subject_id=? AND status='open' ORDER BY opened_at DESC,id").bind(id).all(),
     row.operator_id ? db.prepare('SELECT id,slug,name,consent_status,outreach_status FROM fleet_operators WHERE id=?').bind(row.operator_id).first() : Promise.resolve(null),
+    hasPage(db, id),
   ]);
   const pins = parse(row.pinned_json), pinAll = !pins || typeof pins !== 'object' || Array.isArray(pins);
   const pinOf = (col: string): unknown => pinAll ? true : (pins as Record<string, unknown>)[col] ?? null;
@@ -223,7 +228,7 @@ export async function vesselDetail(db: D1Database, id: string): Promise<Record<s
   const claims = await tripActivityClaims(db, trips.results.map(trip => ({id: trip.id,
     identityConfirmed: !!row.mmsi && trip.mmsi === row.mmsi && !!(row.uscg_doc || row.state_reg)})));
   return {
-    vessel: {...vessel, waters: parse(waters_json as string | null), pinned: pinnedNames(pinned_json)},
+    vessel: {...vessel, has_page, waters: parse(waters_json as string | null), pinned: pinnedNames(pinned_json)},
     fields,
     facts: facts.results.slice(0, DETAIL_LIMITS.facts).map(({value_json, ...f}) => ({...f, value: parse(value_json)})),
     facts_truncated: facts.results.length > DETAIL_LIMITS.facts,
@@ -233,7 +238,7 @@ export async function vesselDetail(db: D1Database, id: string): Promise<Record<s
     changes: changes.results.map(({before_json, after_json, ...c}) => ({...c, before: parse(before_json), after: parse(after_json)})),
     watch: watch.results,
     trips: trips.results.map(trip => ({...trip, claims: claims.get(trip.id) ?? []})),
-    advisor_boats: boats.results, open_reviews: reviews.results, operator,
+    advisor_boats: boats.results, open_reviews: reviews.results, operator, legal_demand: await holdOf(db, id),
   };
 }
 
@@ -255,6 +260,11 @@ export async function editVessel(db: D1Database, id: string, input: EditInput, b
   if (!Array.isArray(unpin) || unpin.length > EDITABLE.length || !unpin.every(c => typeof c === 'string' && (EDITABLE as readonly string[]).includes(c)))
     return {status: 'invalid', error: 'unpin must be a list of editable columns'};
   if (unpin.some(c => c in edit.cols)) return {status: 'invalid', error: 'a column cannot be set and unpinned in one edit'};
+  // The pin is what tells a boat we hid from one nobody has reviewed yet (display.ts CLOSED).
+  const unpinStatus = unpin.includes('profile_status'), staysPinned = {status: 'conflict', error: 'this boat is hidden: it stays pinned until you list it again'} as const;
+  // An edit of its own, so a conflict has written nothing.
+  if (unpinStatus && (unpin.length > 1 || Object.keys(edit.cols).length || input.removal_requested !== undefined)) return {status: 'invalid', error: 'unpin profile_status in an edit of its own'};
+  if (unpinStatus && vessel.profile_status === 'hidden') return staysPinned;
   if (input.removal_requested !== undefined && input.removal_requested !== true) return {status: 'invalid', error: 'removal_requested must be true'};
   // An operator's removal request hides the boat (US-C3); its date is kept if the boat is later unhidden.
   const removal = input.removal_requested === true;
@@ -265,12 +275,21 @@ export async function editVessel(db: D1Database, id: string, input: EditInput, b
   if (!readablePins(vessel.pinned_json)) return {status: 'conflict', error: 'pinned_json is unreadable; repair it before editing'};
   const problem = await checkReferences(db, vessel, edit.cols);
   if (problem) return {status: 'invalid', error: problem};
+  // A boat under a legal demand stays hidden and keeps its operator's notes (erase.ts).
+  if ((removal || edit.cols.profile_status === 'listed' || (edit.cols.map_display_consent ?? 'none') !== 'none') && await holdOf(db, id))
+    return {status: 'conflict', error: 'this boat is under a legal demand: it stays hidden and nothing about it is deleted'};
+  if ((edit.cols.profile_status === 'listed' || (edit.cols.map_display_consent ?? 'none') !== 'none') && await comesBackHidden(db, id))
+    return {status: 'conflict', error: 'this boat was erased and came back with an old copy of the database: it stays hidden until it can be erased again'};
+  // An import by hand obeys the do-not-collect list too: no other row may become an erased boat.
+  const c = edit.cols as Record<string, string | null>;
+  if (Object.keys(c).length && await (await loadList(db)).refuses({doc: c.uscg_doc, reg: c.state_reg, hin: c.hull_id, mmsi: c.mmsi, cs: c.call_sign, names: [c.name]}))
+    return {status: 'invalid', error: 'that name or number belongs to a boat whose owner had it erased'};
 
   const statements: D1PreparedStatement[] = [];
   if (Object.keys(edit.cols).length) statements.push(...(await editStatements(db, id, edit.cols, edit.values, by, now)).statements);
   if (unpin.length) {
     const paths = (unpin as string[]).map(c => `'$."${c}"'`).join(',');
-    statements.push(db.prepare(`UPDATE fleet_vessels SET pinned_json=json_remove(pinned_json,${paths}),updated_at=? WHERE id=?`).bind(now, id));
+    statements.push(db.prepare(`UPDATE fleet_vessels SET pinned_json=json_remove(pinned_json,${paths}),updated_at=? WHERE id=?${unpinStatus ? " AND profile_status<>'hidden'" : ''}`).bind(now, id));
   }
   if (removal) {
     statements.push(db.prepare('UPDATE fleet_vessels SET removal_requested_at=COALESCE(removal_requested_at,?),updated_at=? WHERE id=?').bind(now, now, id));
@@ -279,6 +298,8 @@ export async function editVessel(db: D1Database, id: string, input: EditInput, b
     statements.push(db.prepare('DELETE FROM fleet_outreach WHERE operator_id=(SELECT operator_id FROM fleet_vessels WHERE id=?)').bind(id));
   }
   await db.batch(statements);
+  // Another admin hid it since it was read above.
+  if (unpinStatus && await db.prepare("SELECT 1 AS x FROM fleet_vessels WHERE id=? AND profile_status='hidden'").bind(id).first()) return staysPinned;
   return {status: 'ok', value: (await vesselDetail(db, id))!};
 }
 

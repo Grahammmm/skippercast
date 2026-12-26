@@ -99,7 +99,7 @@ test('the account export holds the spot and its note, and deleting the account r
   const out = await (await call(env, '/api/privacy', {owner: 'alice'})).json();
   assert.deepEqual(out.saved_spots.map(s => [s.name, s.note, s.lat, s.lon]), [[SPOT.name, NOTE, SPOT.lat, SPOT.lon]]);
   assert.ok(!JSON.stringify(out).includes('SPOTNAME-bob'), "bob's spot is not in alice's export");
-  assert.equal((await call(env, '/api/privacy', {owner: 'alice', method: 'DELETE', body: {}})).status, 200);
+  assert.equal((await call(env, '/api/privacy', {owner: 'alice', method: 'DELETE', body: {confirmed: true}})).status, 200);
   assert.equal(count(sql, 'alice'), 0);
   assert.equal(count(sql, 'bob'), 1, "bob's spot is untouched");
   sql.close();
@@ -119,7 +119,7 @@ test('no spot name, note or coordinate reaches any public page or feed, and no p
     }
     assert.equal((await call(env, '/api/spots')).status, 401, 'anonymous gets no list');
   } finally { globalThis.fetch = original; }
-  const root = fileURLToPath(new URL('..', import.meta.url)), allowed = new Set(['server/routes/spots.ts', 'server/routes/account.ts', 'server/app.ts', 'db/schema.ts', 'dist/account.js', 'web/planner.ts', 'web/saved-spots.ts', 'web/map/saved-spots.ts']);
+  const root = fileURLToPath(new URL('..', import.meta.url)), allowed = new Set(['server/routes/spots.ts', 'server/routes/account.ts', 'server/records.ts', 'server/app.ts', 'db/schema.ts', 'dist/account.js', 'web/planner.ts', 'web/saved-spots.ts', 'web/map/saved-spots.ts']);
   const hits = [];
   const walk = dir => { for (const name of readdirSync(dir)) { const full = join(dir, name), rel = full.slice(root.length).replaceAll('\\', '/').replace(/^\//, '');
     if (name === 'node_modules' || name.startsWith('.') || rel === 'dist/client' || rel === 'dist/server') continue;

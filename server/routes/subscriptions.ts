@@ -1,9 +1,11 @@
 // Web Push subscriptions (allow-listed push services, five devices per person).
 import {Hono} from 'hono';
-import {validateSubscription, pushConfigured, sendPush} from '../trips.ts';
+import {dropPhone, validateSubscription, pushConfigured, sendPush} from '../trips.ts';
 import type {SubscriptionRow} from '../types.ts';
 import {json, body, db, hash, budget} from '../http.ts';
 import {ClientError} from '../errors.ts';
+import {accountGone, signedOut} from '../middleware/auth.ts';
+import {THERE} from '../records.ts';
 import type {AppEnv} from '../env.ts';
 
 export const subscriptions = new Hono<AppEnv>();
@@ -14,9 +16,10 @@ subscriptions.post('/api/subscription', async c => {
   const s = validateSubscription(await body(c.req.raw)), id = await hash(s.endpoint);
   // One conditional write enforces both rules when SQLite runs it: a new device needs a free slot (an owned device may always refresh),
   // and a conflicting endpoint is only updated, keys only, when the same owner holds it. Concurrent requests cannot pass a stale pre-check.
-  const written = await d.prepare('INSERT INTO subscriptions(id,owner,endpoint,p256dh,auth,created_at) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM subscriptions WHERE id=? AND owner=?) OR (SELECT COUNT(*) FROM subscriptions WHERE owner=?) < 5 ON CONFLICT(id) DO UPDATE SET p256dh=excluded.p256dh,auth=excluded.auth WHERE subscriptions.owner=excluded.owner')
-    .bind(id, owner, s.endpoint, s.keys.p256dh, s.keys.auth, new Date().toISOString(), id, owner, owner).run();
+  const written = await d.prepare(`INSERT INTO subscriptions(id,owner,endpoint,p256dh,auth,created_at) SELECT ?,?,?,?,?,? WHERE (EXISTS (SELECT 1 FROM subscriptions WHERE id=? AND owner=?) OR (SELECT COUNT(*) FROM subscriptions WHERE owner=?) < 5) AND ${THERE} ON CONFLICT(id) DO UPDATE SET p256dh=excluded.p256dh,auth=excluded.auth WHERE subscriptions.owner=excluded.owner`)
+    .bind(id, owner, s.endpoint, s.keys.p256dh, s.keys.auth, new Date().toISOString(), id, owner, owner, owner).run();
   if (written.meta.changes > 0) return json({enabled: true});
+  if (await accountGone(c)) return signedOut(c);
   // Nothing was written. This read only chooses the refusal wording; it never authorizes a write.
   const existing = await d.prepare('SELECT owner FROM subscriptions WHERE id=?').bind(id).first<{owner: string}>();
   return json({error: existing && existing.owner !== owner ? 'Subscription belongs to another signed-in user' : LIMIT_MESSAGE}, 409);
@@ -64,7 +67,7 @@ subscriptions.post('/api/subscription/test', async c => {
   const {status} = await sendPush(c.env, row, {title: 'SkipperCast', body: 'SkipperCast test notification. Trip alerts will arrive like this.', eventId: 'test:' + crypto.randomUUID(), url: '/map#alerts'});
   if (status === 'accepted') return json({sent: true});
   if (status === 'expired') {
-    await d.prepare('DELETE FROM subscriptions WHERE id=? AND owner=?').bind(row.id, owner).run();
+    await dropPhone(c.env, row);
     return json({error: 'This device is no longer subscribed. Press Enable to set it up again.'}, 410);
   }
   return json({error: 'The push service did not accept the test notification. Try again later.'}, 502);

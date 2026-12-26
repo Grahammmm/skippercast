@@ -191,8 +191,8 @@
       "es": "Ya estás registrado con {name}. Mándame la pizarra del día cuando llegues."
     },
     "register_done": {
-      "en": "Got it. {name} is set up. Your reports will show on skippercast.com/boats/{slug} once the team confirms the boat, usually same day. Text me a photo of today's count board whenever you're in.",
-      "es": "Listo. {name} está registrado. Tus reportes saldrán en skippercast.com/boats/{slug} cuando el equipo confirme el barco, normalmente el mismo día. Mándame una foto de la pizarra del día cuando llegues."
+      "en": "Got it. {name} is set up. The team confirms the boat, usually same day. Text me a photo of today's count board whenever you're in.",
+      "es": "Listo. {name} está registrado. El equipo confirma el barco, normalmente el mismo día. Mándame una foto de la pizarra del día cuando llegues."
     },
     "consent_ask": {
       "en": "One more thing: OK for SkipperCast to post your photos and videos on our Instagram and Facebook, always credited and tagged to {name}? Reply YES.",
@@ -245,6 +245,10 @@
     "boat_verified": {
       "en": "{name} is verified. Your page: skippercast.com/boats/{slug}",
       "es": "{name} está verificado. Tu página: skippercast.com/boats/{slug}"
+    },
+    "boat_verified_no_page": {
+      "en": "{name} is verified.",
+      "es": "{name} está verificado."
     },
     "boat_rejected": {
       "en": "We couldn't confirm {name} yet. Someone from the SkipperCast team will reach out.",
@@ -917,10 +921,6 @@
     "comment_id": {
       "en": "Reply here with a photo of your fish and we'll name the likely species and its look-alikes. You can also send it on the web: {guide} or by text: {text}",
       "es": "Responde aquí con una foto de tu pez y te diremos la especie probable y sus parecidas. También puedes mandarla en la web: {guide} o por mensaje: {text}"
-    },
-    "comment_boats": {
-      "en": "These are the boats that report to us, with their booking links: {guide} Questions? Text us: {text}",
-      "es": "Estos son los barcos que nos reportan, con sus enlaces para reservar: {guide} ¿Preguntas? Escríbenos por mensaje: {text}"
     },
     "igdm_continue": {
       "en": "Easier by text? Keep going with us by text message: {{link:text:igdm}}",

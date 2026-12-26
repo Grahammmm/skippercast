@@ -18,6 +18,7 @@ import {writePoint} from './analytics.ts';
 import {regionById} from './config.ts';
 import {hash} from './http.ts';
 import {ClientError} from './errors.ts';
+import {SOURCES} from '../web/visit-codes.ts';
 import type {Env} from './env.ts';
 
 export const FUNNEL_EVENTS = ['port_selected', 'map_viewed', 'spot_saved', 'offline_saved',
@@ -25,7 +26,7 @@ export const FUNNEL_EVENTS = ['port_selected', 'map_viewed', 'spot_saved', 'offl
   'advisor_port_view', 'advisor_species_view', 'advisor_boat_view', 'advisor_cta'] as const;
 export type FunnelEvent = typeof FUNNEL_EVENTS[number];
 /** TA-W1: visit sources a funnel event may carry (the page URL's `s`: advisor texts, Instagram, Facebook, the QR code). */
-export const SOURCES = ['txt', 'ig', 'fb', 'qr'] as const;
+export {SOURCES};
 export const ERROR_KINDS = ['error', 'rejection'] as const;
 /** Largest accepted body, in bytes; a full client batch is well under half of it. */
 export const MAX_BODY = 4096;

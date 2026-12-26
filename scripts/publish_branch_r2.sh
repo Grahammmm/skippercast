@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Mirror the committed contents of a published feed worktree to Cloudflare R2.
-#   scripts/publish_branch_r2.sh <worktree> <conditions|data|forecasts>
+#   scripts/publish_branch_r2.sh <worktree> data
+# (conditions and forecasts have no branch: scripts/publish_r2.py publishes them from their folder.)
 # Archives the worktree's committed HEAD, never untracked files. A data mirror
 # checks that this exact commit is still on origin before promoting it in R2.
 # Without Cloudflare credentials this does nothing. With credentials, an upload

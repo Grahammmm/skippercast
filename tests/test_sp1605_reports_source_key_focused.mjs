@@ -1,7 +1,7 @@
 import './fixtures/sp1605_reports_source_key/offline.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {load, transport, labels, grounds, response, flush, A, B} from './fixtures/sp1605_reports_source_key/harness.mjs';
+import {load, transport, labels, evidence, feedOf, response, flush, A, B} from './fixtures/sp1605_reports_source_key/harness.mjs';
 
 function deferredTransport({badFirstDiscussions = false} = {}) {
   const waiting = [], calls = [];
@@ -9,46 +9,46 @@ function deferredTransport({badFirstDiscussions = false} = {}) {
   const fetchFn = async url => {
     calls.push(String(url));
     // The first load's discussions feed carries a null candidate: the REAL discussions mapper
-    // rejects that load. (A malformed charter ground no longer rejects; it only empties that section.)
+    // rejects that load.
     if (badFirstDiscussions && url === '/feeds/data/recent-intel.json' && intelCalls++ === 0) {
       return response({schema_version: 1, generated_at: new Date().toISOString(), health: {status: 'ok'}, candidates: [null]});
     }
-    if (url === A || url === B) return new Promise(resolve => waiting.push({url, resolve}));
+    const region = [A, B].find(id => url === feedOf(id));
+    if (region) return new Promise(resolve => waiting.push({region, resolve}));
     return transport()(url);
   };
   return {waiting, calls, fetchFn};
 }
-async function start(m, source, fetchFn) {
+async function start(m, region, fetchFn, target = 'reef') {
   // Attach rejection handling immediately, before any controlled completion.
-  const result = m.openReports('synthetic-region', 'reef', source, fetchFn).then(() => null, error => error);
+  const result = m.openReports(region, target, fetchFn).then(() => null, error => error);
   await flush();
   return {result};
 }
-function finish(slot, label) { slot.resolve(response(grounds(label))); }
+function finish(slot, label) { slot.resolve(response(evidence(label, slot.region))); }
 function view(m) {
   m.effects.length = 0;
   return m.render(m.h(m.Reports));
 }
 
-test('A2: A to B to null uses only matching settled source; structured identities do not collide', async () => {
+test('A2: region A to B to one without evidence uses only matching settled data', async () => {
   const m = await load(), calls = [], fetchFn = transport(calls);
-  await m.openReports('synthetic-region', 'reef', A, fetchFn);
+  await m.openReports(A, 'reef', fetchFn);
   assert.deepEqual(labels(m), ['Synthetic A']);
-  await m.openReports('synthetic-region', 'reef', B, fetchFn);
+  await m.openReports(B, 'reef', fetchFn);
   assert.deepEqual(labels(m), ['Synthetic B']);
-  await m.openReports('synthetic-region', 'reef', null, fetchFn);
+  await m.openReports('synthetic-region', 'reef', fetchFn);
   assert.equal(labels(m), null);
-  assert.equal(calls.length, 8);
-  await m.openReports('x:y', 'z', A, fetchFn);
+  assert.equal(calls.length, 6, 'the discussions and the evidence feed, once per region');
   const previous = m.reportsData.peek().key;
-  await m.openReports('x', 'y:z', A, fetchFn);
+  await m.openReports('synthetic-region', 'halibut', fetchFn);
   assert.notEqual(m.reportsData.peek().key, previous);
 });
 
 test('A2: identical pending inputs coalesce; a settled load with failed sections is read again (SC1737-06)', async () => {
   const m = await load(), d = deferredTransport();
   const first = await start(m, A, d.fetchFn);
-  await m.openReports('synthetic-region', 'reef', A, d.fetchFn);
+  await m.openReports(A, 'reef', d.fetchFn);
   assert.equal(d.waiting.length, 1);
   finish(d.waiting[0], 'Synthetic A');
   assert.equal(await first.result, null);
@@ -78,25 +78,24 @@ test('A3: obsolete successes in both orders, ABA and return to settled data cann
     assert.strictEqual(m.reportsData.peek(), snapshot);
     assert.deepEqual(labels(m), ['Current B']);
   }
-  // Null participates in pending identity too, in both directions/orders.
-  for (const [before, after] of [[null, A], [A, null]]) {
+  // The target participates in pending identity too, in both directions/orders.
+  for (const [before, after] of [['reef', 'halibut'], ['halibut', 'reef']]) {
     for (const oldFirst of [true, false]) {
-      const n = await load(), waiting = [];
-      const fetchFn = async url => String(url).endsWith('/latest.json')
-        ? new Promise(resolve => waiting.push(resolve)) : transport()(url);
-      const previous = await start(n, before, fetchFn), next = await start(n, after, fetchFn);
-      assert.equal(waiting.length, 2);
+      const n = await load(), d = deferredTransport();
+      const previous = await start(n, A, d.fetchFn, before), next = await start(n, A, d.fetchFn, after);
+      assert.equal(d.waiting.length, 2);
       if (oldFirst) {
-        waiting[0](new Response('unavailable', {status: 503}));
+        finish(d.waiting[0], 'Obsolete target');
         assert.equal(await previous.result, null);
         assert.equal(n.reportsData.peek(), null);
       }
-      waiting[1](new Response('unavailable', {status: 503}));
+      finish(d.waiting[1], 'Current target');
       assert.equal(await next.result, null);
       const currentSnapshot = n.reportsData.peek();
-      if (!oldFirst) { waiting[0](new Response('unavailable', {status: 503})); assert.equal(await previous.result, null); }
+      if (!oldFirst) { finish(d.waiting[0], 'Obsolete target'); assert.equal(await previous.result, null); }
       assert.strictEqual(n.reportsData.peek(), currentSnapshot);
-      assert.deepEqual(labels(n), after === A ? ['Synthetic A'] : null);
+      assert.equal(currentSnapshot.key, `${A}:${after}`);
+      assert.deepEqual(labels(n), ['Current target']);
     }
   }
   const m = await load(), d = deferredTransport();
@@ -127,12 +126,12 @@ test('A3: obsolete rejection in both orders cannot clear or overwrite current-so
     const m = await load(), d = deferredTransport({badFirstDiscussions: true});
     const old = await start(m, A, d.fetchFn), current = await start(m, B, d.fetchFn);
     // A malformed discussions feed (see deferredTransport) makes the REAL mapper reject the old
-    // load once its charter source settles. Transport failures themselves are handled per-section, below.
+    // load once its evidence feed settles. Transport failures themselves are handled per-section, below.
     const rejectOld = () => finish(d.waiting[0], 'Obsolete A');
     if (oldFirst) {
       rejectOld();
       assert.ok(await old.result instanceof TypeError);
-      await m.openReports('synthetic-region', 'reef', B, d.fetchFn);
+      await m.openReports(B, 'reef', d.fetchFn);
       assert.equal(d.waiting.length, 2, 'old finally cannot clear current pending identity');
     }
     finish(d.waiting[1], 'Current B');
@@ -144,11 +143,11 @@ test('A3: obsolete rejection in both orders cannot clear or overwrite current-so
   }
 });
 
-test('A3/A4: a current charter source failure stays unavailable without reviving old evidence', async () => {
+test('A3/A4: a current evidence failure stays unavailable without reviving old evidence', async () => {
   const m = await load();
-  await m.openReports('synthetic-region', 'reef', A, transport());
-  await m.openReports('synthetic-region', 'reef', B, async url => {
-    if (url === B) throw new Error('synthetic source failure');
+  await m.openReports(A, 'reef', transport());
+  await m.openReports(B, 'reef', async url => {
+    if (url === feedOf(B)) throw new Error('synthetic source failure');
     return transport()(url);
   });
   assert.equal(labels(m), null);
@@ -160,7 +159,6 @@ test('A3/A4: a current charter source failure stays unavailable without reviving
   assert.match(html, /No catch score is assumed/);
   assert.match(html, /Recent discussion search is unavailable/);
   assert.match(html, /seasonal watch for this coast is unavailable/);
-  assert.match(html, /No geographically specific charter evidence/);
   assert.doesNotMatch(html, /Synthetic A/);
 });
 
@@ -172,12 +170,11 @@ test('A4: legacy source-less preloaded data renders unchanged; its failed sectio
     m.regionInfo.value = null;
     const loaded = {key: 'synthetic-region:reef', data: {evidence: null,
       discussions: {status: 'unavailable', candidates: [], checkedQueries: 0, totalQueries: 0},
-      watch: null, charters: null}};
+      watch: null}};
     m.reportsData.value = loaded;
     const html = view(m);
     assert.doesNotMatch(html, /Loading dated reports/);
     assert.match(html, /Recent discussion search is unavailable/);
-    assert.match(html, /No geographically specific charter evidence/);
     assert.equal(m.effects.length, 1);
     m.effects.shift()();
     assert.strictEqual(m.reportsData.peek(), loaded, 'old data stays on screen while the new read runs');
@@ -188,38 +185,35 @@ test('A4: legacy source-less preloaded data renders unchanged; its failed sectio
   } finally { globalThis.fetch = original; }
 });
 
-test('A4: actual Reports admission and effect use current region, target and source before/after loading', async () => {
+test('A4: actual Reports admission and effect use the current region and target before/after loading', async () => {
   const m = await load(), calls = [], original = globalThis.fetch;
   const synthetic = transport(calls);
   globalThis.fetch = async url => url === 'data/coasts.json' ? new Response('no', {status: 503}) : synthetic(url);
   try {
     m.region.value = 'synthetic-region'; m.species.value = 'reef';
-    m.regionInfo.value = {id: 'synthetic-region', charters: null};
+    m.regionInfo.value = {id: 'synthetic-region'};
     let html = view(m);
     assert.match(html, /Loading dated reports/);
     assert.equal(m.effects.length, 1);
     m.effects.shift()(); await flush();
-    assert.match(view(m), /No geographically specific charter evidence/);
-    for (const [source, shown, stale] of [[A, 'Synthetic A', null], [B, 'Synthetic B', 'Synthetic A'], [null, null, 'Synthetic B']]) {
-      m.regionInfo.value = {id: 'synthetic-region', charters: source};
+    assert.match(view(m), /No catch score is assumed/);
+    for (const [region, shown, stale] of [[A, 'Synthetic A', null], [B, 'Synthetic B', 'Synthetic A'], ['synthetic-region', null, 'Synthetic B']]) {
+      m.region.value = region; m.regionInfo.value = {id: region};
       html = view(m);
       assert.match(html, /Loading dated reports/, 'stale data withheld BEFORE effect');
       if (stale) assert.ok(!html.includes(stale));
       m.effects.shift()(); await flush();
       html = view(m);
       if (shown) assert.ok(html.includes(shown));
-      else assert.match(html, /No geographically specific charter evidence/);
+      else assert.match(html, /No catch score is assumed/);
       if (stale) assert.ok(!html.includes(stale));
     }
-    // Mismatched region metadata cannot contribute a source path.
-    m.regionInfo.value = {id: 'other-region', charters: A};
-    assert.match(view(m), /No geographically specific charter evidence/);
     m.species.value = 'halibut';
     assert.match(view(m), /Loading dated reports/);
     m.region.value = 'other-region';
     assert.match(view(m), /Loading dated reports/);
-    assert.equal(calls.filter(url => url === A).length, 1);
-    assert.equal(calls.filter(url => url === B).length, 1);
+    assert.equal(calls.filter(url => url === feedOf(A)).length, 1);
+    assert.equal(calls.filter(url => url === feedOf(B)).length, 1);
     // Seasonal policy stays in the actual watch mapper, including stale links.
     const catalog = {regions: [], target_names: {yellowtail: 'Yellowtail'}};
     const coast = {id: 'central', name: 'Central', watch: ['yellowtail']};

@@ -19,6 +19,7 @@ import {AccountMenu} from './AccountMenu.tsx';
 import {DegradedNotice as SharedDegradedNotice} from '../degraded-notice.tsx';
 import {loadRegionPorts} from '../ports.ts';
 import {currentRegionPreview} from '../region-preview.ts';
+import {activityAccess} from '../map/fleet.ts';
 
 /** A view's name in `lang` (the catalogue's shell.view.*); rendering passes the language it reads from the signal. */
 export const viewLabel = (view: AppView, lang: Language = 'en'): string => t(`shell.view.${view}`, lang);
@@ -26,10 +27,10 @@ export const viewLabel = (view: AppView, lang: Language = 'en'): string => t(`sh
 export const VIEW_LABELS: Readonly<Record<AppView, string>> = {coast: viewLabel('coast'), conditions: viewLabel('conditions'), history: viewLabel('history'), fleet: viewLabel('fleet'), reports: viewLabel('reports'), plan: viewLabel('plan')};
 /** The tab icons of the mobile nav (§ 6 mobile). */
 export const VIEW_ICONS: Readonly<Record<AppView, IconName>> = {coast: 'map', conditions: 'wind', history: 'history', fleet: 'fleet', reports: 'chart', plan: 'chart'};
-/** The masthead's views: all five (FE-52 adds Reports). */
+/** The masthead's views (FE-52 adds Reports). Fleet is listed only for an admin the server admitted: a visitor has nothing to act on there. */
 export const MASTHEAD_VIEWS: readonly AppView[] = ['coast', 'conditions', 'history', 'fleet', 'reports'];
 /** The mobile nav's four tabs (§ 6 mobile). Fleet leaves the bar while it has nothing a user can act on
- * (G 2026-11-01, AIS research-only); re-add it when it does. It stays on the desktop masthead and at ?view=fleet. */
+ * (G 2026-11-01, AIS research-only); re-add it when it does. It stays at ?view=fleet. */
 export const TAB_VIEWS: readonly AppView[] = ['coast', 'conditions', 'history', 'reports'];
 
 
@@ -85,7 +86,7 @@ export function ViewNav({href, icons = false, class: cls}: {href?: string; icons
   return (
     <nav aria-label={t('shell.views', lang)} class={cls}>
       <ul class="app-views">
-        {(icons ? TAB_VIEWS : MASTHEAD_VIEWS).map(v => (
+        {(icons ? TAB_VIEWS : MASTHEAD_VIEWS.filter(v => v !== 'fleet' || activityAccess.value)).map(v => (
           <li key={v}>
             <a href={withParams(base, {view: viewParam(v)})} aria-current={v === current ? 'page' : undefined} data-view={v}
               onClick={event => { event.preventDefault(); if (appView.value !== v) navigate(withParams(location.href, {view: viewParam(v)})); }}>

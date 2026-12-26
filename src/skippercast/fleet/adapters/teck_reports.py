@@ -33,6 +33,7 @@ from urllib.parse import urljoin, urlsplit
 from ... import http
 from ...pipeline import collect
 from ._html import LayoutError, Node, parse
+from ..do_not_collect import guard
 from .base import Candidate, Fact, RunContext
 
 if TYPE_CHECKING:
@@ -247,6 +248,7 @@ def match_port(region: "FleetRegion", place: str | None) -> str | None:
 
 def teck_client(ctx: RunContext) -> collect.Client:
     """``collect``'s Client over the run's FleetSession, reading through the collector's cache."""
+    guard(collect.http_cache(), ctx.region.id)   # keeps no page that names a boat its owner had erased
     return collect.client_factory(ctx.net, cache=collect.http_cache())(ctx.clock())
 
 

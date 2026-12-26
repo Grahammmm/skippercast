@@ -30,7 +30,7 @@ import {coastData} from '../coast-data.ts';
 import {PROFILE_TABLE} from '../profile.ts';
 import {DEFAULT_ZONE} from '../zone.ts';
 import {profile, region, species} from '../state.ts';
-import {assetLoader} from './charter-grounds.ts';
+import {assetLoader} from './asset-loader.ts';
 import type {ChartMark} from './coastline.ts';
 import type {Engine, Overlay} from './engine.ts';
 import type {MarkScreen} from './habitat.ts';

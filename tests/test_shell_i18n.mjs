@@ -66,7 +66,7 @@ test('shell_es_views_sheet_and_aria: names, aria labels and the phone sheet foll
     reports: m.render(m.h(m.ReportsLink, {})), views: ['coast', 'conditions', 'history', 'fleet', 'reports', 'plan'].map(v => m.viewLabel(v, 'es'))}));
   assert.deepEqual(es.views, ['Costa', 'Condiciones', 'Historial', 'Flota', 'Informes', 'Plan']);
   assert.match(es.nav, /<nav aria-label="Vistas">/);
-  assert.deepEqual([...es.nav.matchAll(/>([^<>]+)<\/a>/g)].map(x => x[1]), ['Costa', 'Condiciones', 'Historial', 'Flota', 'Informes']);
+  assert.deepEqual([...es.nav.matchAll(/>([^<>]+)<\/a>/g)].map(x => x[1]), ['Costa', 'Condiciones', 'Historial', 'Informes'], 'Fleet is for an admitted admin only (K-17)');
   assert.deepEqual([...es.tabs.matchAll(/>([^<>]+)<\/a>/g)].map(x => x[1]), ['Costa', 'Condiciones', 'Historial', 'Informes'], 'Fleet stays off the phone tabs');
   const keys = html => [...html.matchAll(/href="([^"]+)"[^>]*data-view="(\w+)"|data-view="(\w+)"/g)].map(x => (x[1] ?? '') + (x[2] ?? x[3]));
   assert.deepEqual(keys(es.nav), keys(en.nav), 'hrefs and data-view keys are the English ones');

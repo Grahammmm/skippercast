@@ -1,120 +1,16 @@
-"""Trip checks run in their own job (scripts/trip_check_loop.py runs scripts/check_saved_trips.py) and cannot fail the conditions publisher."""
+"""The manual saved-trip fallback reads all pages once, independently of feed publication."""
+import io
 import json
 import os
 from pathlib import Path
-import re
 import subprocess
 import tempfile
 import textwrap
 import unittest
+from unittest import mock
 
-from scripts.trip_check_loop import watch
+from scripts import check_saved_trips
 from tests._support import ROOT
-
-
-class Clock:
-    def __init__(self):
-        self.now = 0.0
-
-    def sleep(self, seconds):
-        self.now += seconds
-
-    def __call__(self):
-        return self.now
-
-
-RUN = 'run-7'
-PRIOR = ('run-6', 'p')  # the generation an earlier run published
-
-
-def gen(cycle):
-    return RUN, cycle
-
-
-def run_watch(reads, finished_after=None, results=None, once=False, budget=10_000, linger=0, check_seconds=0):
-    """reads: public receipt per poll, (run_id, published_at) or None when unknown."""
-    clock, reads, polls, checked = Clock(), list(reads), [0], []
-    results = list(results or [])
-
-    def generation():
-        return reads.pop(0) if len(reads) > 1 else reads[0]
-
-    def finished():
-        polls[0] += 1
-        return finished_after is not None and polls[0] >= finished_after
-
-    def check():
-        checked.append(clock.now)
-        clock.now += check_seconds
-        return results.pop(0) if results else True
-    counts = watch(generation=generation, run_id=RUN, finished=finished, check=check, sleep=clock.sleep,
-                   clock=clock, deadline=budget, poll=60, settle=90, linger=linger, once=once)
-    return counts, checked, clock.now
-
-
-class WatchTests(unittest.TestCase):
-    def test_checks_once_per_new_publication_after_settling(self):
-        (checks, failures, unknown), checked, _ = run_watch(
-            [PRIOR, PRIOR, gen('a'), gen('a'), gen('b')], finished_after=5)
-        self.assertEqual((checks, failures, unknown), (2, 0, False))
-        self.assertEqual(checked[0], 60 * 2 + 90)  # third read saw a, then settled
-
-    def test_stops_when_refresh_finishes_after_checking_its_last_publication(self):
-        # The refresh job published "a" and finished before the same poll read them.
-        (checks, _, _), _, now = run_watch([PRIOR, gen('a')], finished_after=2)
-        self.assertEqual(checks, 1)
-        self.assertLess(now, 1000)
-
-    def test_keeps_reading_for_the_linger_window_after_refresh_finishes(self):
-        # An edge may serve the last generation up to a cache window after the job ends.
-        for reads, expected in (([PRIOR, PRIOR, gen('a')], 1), ([PRIOR, PRIOR, PRIOR, gen('a')], 0)):
-            with self.subTest(reads=len(reads)):
-                (checks, _, _), _, now = run_watch(reads, finished_after=1, linger=120)
-                self.assertEqual(checks, expected)
-                self.assertLessEqual(now, 120 + 90)
-
-    def test_final_receipt_is_read_after_a_check_runs_past_the_linger_window(self):
-        # Contract: the watcher never stops on a receipt read older than the linger window. Bug caught: refresh
-        # already finished, the first read saw cached A, settle (90 s) + a failed check (30 s) reached the 120 s
-        # deadline and the loop exited without reading the final generation B the edge serves after 60 s.
-        (checks, failures, unknown), checked, now = run_watch(
-            [gen('a'), gen('b')], finished_after=1, linger=120, results=[False, True], check_seconds=30)
-        self.assertEqual((checks, failures, unknown), (2, 1, False))
-        self.assertEqual(checked, [90, 120 + 90])  # b read at 120 (after the window), settled, checked
-        self.assertEqual(now, 120 + 90 + 30)
-
-    def test_final_read_after_the_window_that_sees_nothing_new_stops_without_another_poll(self):
-        # Bug caught: an extra read/poll after the final read would let a never-ending linger run to the budget.
-        (checks, _, unknown), checked, now = run_watch(
-            [gen('a')], finished_after=1, linger=120, check_seconds=30)
-        self.assertEqual((checks, unknown), (1, False))
-        self.assertEqual(checked, [90])
-        self.assertEqual(now, 120)  # one read at 120, then stop
-
-    def test_failed_delivery_is_counted_and_later_publications_are_still_checked(self):
-        (checks, failures, _), _, _ = run_watch([PRIOR, gen('a'), gen('b')], results=[False, True], finished_after=3)
-        self.assertEqual((checks, failures), (2, 1))
-
-    def test_once_stops_after_the_first_check(self):
-        (checks, _, _), _, _ = run_watch([gen('a'), gen('b'), gen('c')], once=True)
-        self.assertEqual(checks, 1)
-
-    def test_budget_bounds_the_job_when_refresh_state_is_unknown(self):
-        (checks, _, unknown), _, now = run_watch([PRIOR], budget=600)
-        self.assertEqual((checks, unknown), (0, False))
-        self.assertLessEqual(now, 660)
-
-    def test_unknown_read_is_not_a_publication_and_a_seen_generation_is_not_rechecked(self):
-        # Includes an edge briefly serving the older generation again.
-        (checks, _, unknown), _, _ = run_watch([gen('a'), None, gen('b'), gen('a'), gen('b')], finished_after=5)
-        self.assertEqual((checks, unknown), (2, False))
-
-
-def jobs(workflow):
-    """Top-level job blocks of a workflow file, by job id (text-level; no YAML dependency)."""
-    body = workflow.split('\njobs:\n', 1)[1]
-    parts = re.split(r'^  ([a-z][a-z0-9_-]*):\n', body, flags=re.M)
-    return dict(zip(parts[1::2], parts[2::2]))
 
 
 def run_block(block):
@@ -138,88 +34,23 @@ def run_shell(script, mocks, **values):
 
 class LiveWorkflowTests(unittest.TestCase):
     def setUp(self):
-        self.text = (ROOT / '.github' / 'workflows' / 'live-conditions.yml').read_text()
-        self.jobs = jobs(self.text)
-
-    def test_manual_feed_jobs_are_main_only_and_check_out_the_main_controller(self):
-        # A branch chosen in Run workflow must not select the publisher scripts.
-        # Scheduled and push runs retain the event's original checkout revision, except in the live job: it can wait
-        # hours for its turn and then runs 5.5 hours, so it always takes main as it is when it starts.
         import yaml
 
-        for name, job_name in (('daily-data', 'refresh'), ('forecast-tiles', 'build'),
-                               ('live-conditions', 'refresh'), ('live-conditions', 'notify')):
-            with self.subTest(workflow=name, job=job_name):
-                source = ROOT / '.github' / 'workflows' / f'{name}.yml'
-                workflow = yaml.safe_load(source.read_text())
-                job = workflow['jobs'][job_name]
-                condition = "github.ref == 'refs/heads/main'"
-                if name == 'daily-data':  # the hourly check's own request may leave the refresh out
-                    condition = ("${{ !cancelled() && " + condition +
-                                 " && (needs.due.result == 'skipped' || needs.due.outputs.due == 'true') }}")
-                if job_name == 'notify':
-                    condition += " && (vars.ENABLE_QUEUES != 'true' || inputs.check_trips)"
-                self.assertEqual(job.get('if'), condition)
-                self.assertEqual(workflow['permissions'], {})
-                self.assertEqual(job['permissions']['contents'], 'read' if job_name == 'notify' else 'write')
-                local = [step.get('with', {}) for step in job['steps']
-                         if step.get('uses', '').startswith('actions/checkout@')
-                         and 'repository' not in step.get('with', {})]
-                self.assertEqual(len(local), 1)
-                self.assertEqual(local[0].get('ref'), 'refs/heads/main' if name == 'live-conditions' else
-                                 "${{ github.event_name == 'workflow_dispatch' && 'refs/heads/main' || '' }}")
+        self.workflow = yaml.safe_load((ROOT / '.github/workflows/live-conditions.yml').read_text())
+        self.notify = self.workflow['jobs']['notify']
 
-    def test_workflow_grants_nothing_by_default(self):
-        header = self.text.split('\njobs:\n', 1)[0]
-        self.assertIn('\npermissions: {}\n', header)
-        self.assertEqual(set(self.jobs), {'refresh', 'notify', 'next'})
+    def test_one_dispatch_runs_the_direct_check_once_without_a_publisher(self):
+        # test_feed_workflows pins dispatch, checkout and permissions. A second
+        # run step or matrix could still deliver the same manual check twice.
+        self.assertEqual(set(self.workflow['jobs']), {'notify'})
+        self.assertNotIn('needs', self.notify)
+        self.assertNotIn('strategy', self.notify)
+        commands = [step['run'] for step in self.notify['steps'] if 'run' in step]
+        self.assertEqual(commands, ['python scripts/check_saved_trips.py'])
 
-    def test_publisher_can_push_but_has_no_identity_token_or_actions_write(self):
-        refresh = self.jobs['refresh']
-        self.assertIn('contents: write', refresh)
-        self.assertNotIn('id-token', refresh)
-        self.assertNotIn('actions:', refresh)
-        self.assertIn('live_loop.py --skip-trips', refresh)
-        self.assertNotIn('check_saved_trips', refresh)
-
-    def test_only_notify_gets_the_oidc_identity_and_it_cannot_push(self):
-        notify = self.jobs['notify']
-        self.assertIn('id-token: write', notify)
-        self.assertIn('contents: read', notify)
-        self.assertNotIn('contents: write', notify)
-        self.assertNotIn('actions: write', notify)
-        self.assertNotIn('needs:', notify)  # runs beside the publisher, never gates it
-        self.assertIn('scripts/trip_check_loop.py', notify)
-        self.assertEqual(sum('id-token: write' in block for block in self.jobs.values()), 1)
-
-    def test_notify_steps_aside_for_the_queue_but_stays_a_manual_trigger(self):
-        # With ENABLE_QUEUES=true the Worker's cron queues trip checks
-        # (server/trip-queue.ts); the job then runs only when dispatched with check_trips.
-        notify = self.jobs['notify']
-        self.assertIn("if: github.ref == 'refs/heads/main' && (vars.ENABLE_QUEUES != 'true' || inputs.check_trips)", notify)
-        header = self.text.split('\njobs:\n', 1)[0]
-        self.assertRegex(header, r'workflow_dispatch:\n    inputs:\n      check_trips:\n(?:        .*\n)*?        type: boolean\n        default: false')
-
-    def test_only_next_can_dispatch_and_it_holds_no_secrets(self):
-        chain = self.jobs['next']
-        self.assertIn('actions: write', chain)
-        self.assertIn('needs: refresh', chain)
-        self.assertIn('gh workflow run live-conditions.yml', chain)
-        self.assertNotIn('secrets.', chain)
-        self.assertNotIn('actions: write', self.jobs['refresh'] + self.jobs['notify'])
-        self.assertEqual({name for name, block in self.jobs.items() if 'actions: write' in block}, {'next'})
-        self.assertNotIn('feed-freshness.yml', self.text)  # the site's cron starts it (server/watchdog.ts)
-
-    def test_loop_starts_only_from_schedule_or_dispatch_never_push(self):
-        # A push run always waited behind the running loop's concurrency group and was cancelled.
-        header = self.text.split('\njobs:\n', 1)[0]
-        self.assertIn('\n  schedule:\n', header)
-        self.assertIn('\n  workflow_dispatch:\n', header)
-        self.assertNotIn('\n  push:\n', header)
-        for name, block in self.jobs.items():
-            self.assertNotIn("github.event_name == 'push'", block, name)
-            self.assertNotIn("github.event_name != 'push'", block, name)
-        self.assertIn('live_loop.py --skip-trips --budget-minutes 330', self.jobs['refresh'])
+    def test_another_dispatch_cannot_interrupt_a_page_walk(self):
+        self.assertEqual(self.workflow['concurrency'], {'group': 'saved-trip-check', 'cancel-in-progress': False})
+        self.assertEqual(self.notify['timeout-minutes'], 15)
 
     def test_scheduler_identity_still_names_this_workflow(self):
         # job-auth.js pins workflow_ref to this file, so trip checks must stay in it.
@@ -290,7 +121,7 @@ class TokenScopeTests(unittest.TestCase):
     """Data jobs prefer the R2-only token; only the deploy uses the broad Cloudflare token alone."""
 
     def test_data_workflows_prefer_the_r2_publish_token(self):
-        for name in ('daily-data.yml', 'live-conditions.yml', 'forecast-tiles.yml', 'seafloor.yml'):
+        for name in ('daily-data.yml', 'seafloor.yml'):
             text = (ROOT / '.github' / 'workflows' / name).read_text()
             self.assertIn('CLOUDFLARE_API_TOKEN: ${{ secrets.R2_PUBLISH_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}', text, name)
             self.assertNotIn('CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}', text, name)
@@ -340,6 +171,62 @@ class TokenScopeTests(unittest.TestCase):
         self.assertEqual(repr(workflow).count(narrow), 2)
         self.assertNotIn(broad, repr(stage))
         self.assertNotIn(broad, repr(workflow.get('env', {})))
+
+
+class PagesTest(unittest.TestCase):
+    def test_the_first_page_is_asked_for_without_a_cursor(self):
+        # The endpoint refuses any cursor that isn't text (tests/test_job_cursor.mjs).
+        sent, pages = [], [{'next_cursor': 'pat'}, {'next_cursor': 'stopped:0'}, {'next_cursor': None}]
+
+        def answer(request, timeout):
+            if request.data is None:
+                return io.BytesIO(json.dumps({'value': 'made-up'}).encode())
+            sent.append(json.loads(request.data))
+            return io.BytesIO(json.dumps({'checked': 1, 'changes': 0, 'delivered': 0, 'held': 0, 'in_app': 0, **pages[len(sent) - 1]}).encode())
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(check_saved_trips, 'urlopen', answer), mock.patch.dict(os.environ, {
+                'ACTIONS_ID_TOKEN_REQUEST_URL': 'https://example.test/?a=1', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN': 'made-up', 'GITHUB_STEP_SUMMARY': os.path.join(folder, 'summary')}):
+            check_saved_trips.main()
+        self.assertEqual(sent, [{}, {'cursor': 'pat'}, {'cursor': 'stopped:0'}])
+
+    def pages(self, cursors, seconds=0):
+        """What the fallback asks for, and with which token, when the pages answer with these cursors and take so long."""
+        tokens, asked, clock = [], [], [1000.0]
+
+        def answer(request, timeout):
+            if request.data is None:
+                tokens.append(f'made-up-{len(tokens)}')
+                return io.BytesIO(json.dumps({'value': tokens[-1]}).encode())
+            asked.append((json.loads(request.data).get('cursor'), request.get_header('Authorization')))
+            clock[0] += seconds
+            page = {'checked': 1, 'changes': 0, 'delivered': 0, 'held': 0, 'in_app': 0, 'next_cursor': cursors(len(asked))}
+            return io.BytesIO(json.dumps(page).encode())
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(check_saved_trips, 'urlopen', answer), \
+                mock.patch.object(check_saved_trips.time, 'monotonic', lambda: clock[0]), mock.patch.dict(os.environ, {
+                'ACTIONS_ID_TOKEN_REQUEST_URL': 'https://example.test/?a=1', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN': 'made-up', 'GITHUB_STEP_SUMMARY': os.path.join(folder, 'summary')}):
+            try:
+                check_saved_trips.main()
+            except RuntimeError as error:
+                return asked, str(error)
+        return asked, None
+
+    def test_all_pages_are_read_however_many_with_a_new_token_in_time(self):
+        # With email on a page can hold a single trip.
+        asked, error = self.pages(lambda n: str(n) if n < 6030 else None)
+        self.assertIsNone(error)
+        self.assertEqual([cursor for cursor, _ in asked], [None, *map(str, range(1, 6030))])
+        self.assertEqual([token for _, token in asked], [f'Bearer made-up-{n // 25}' for n in range(6030)])
+
+    def test_slow_pages_get_a_new_token_before_the_old_one_ends(self):
+        asked, error = self.pages(lambda n: str(n) if n < 40 else None, seconds=55)
+        self.assertIsNone(error)
+        self.assertEqual([token for _, token in asked], [f'Bearer made-up-{n // 6}' for n in range(40)])
+
+    def test_pages_that_stay_in_one_place_end(self):
+        asked, error = self.pages(lambda n: 'stopped:7')
+        self.assertIn('no longer moves on', error)
+        self.assertLess(len(asked), 110)
 
 
 if __name__ == '__main__':

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://skippercast.com/schemas/forecast-index.schema.json",
   "title": "SkipperCast forecast build index",
-  "description": "index.json on the forecasts branch, written by forecast.build.build(): one status row per model. A failed model keeps its previous tiles when kept_previous is true.",
+  "description": "index.json of the forecasts feed, written by forecast.build.build(): one status row per model. A failed model keeps its previous tiles when kept_previous is true. input_at is when the provider last answered; kept tiles keep that time.",
   "type": "object",
   "required": ["schema_version", "generated_at", "box", "models"],
   "properties": {
@@ -30,7 +30,8 @@
               "state": {"enum": ["built", "current"]},
               "cycle": {"$ref": "common.schema.json#/$defs/timestamp"},
               "built_at": {"$ref": "common.schema.json#/$defs/timestamp"},
-              "tiles": {"type": "integer", "minimum": 1}
+              "tiles": {"type": "integer", "minimum": 1},
+              "input_at": {"$ref": "common.schema.json#/$defs/timestamp"}
             },
             "additionalProperties": false
           },
@@ -40,7 +41,8 @@
             "properties": {
               "status": {"const": "failed"},
               "issue": {"type": "string", "maxLength": 300},
-              "kept_previous": {"type": "boolean"}
+              "kept_previous": {"type": "boolean"},
+              "input_at": {"$ref": "common.schema.json#/$defs/timestamp"}
             },
             "additionalProperties": false
           }

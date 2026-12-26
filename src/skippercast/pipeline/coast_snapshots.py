@@ -31,7 +31,7 @@ from ..util.units import KT_PER_MS
 from .goes_frames import CAPABILITIES_URL, MAX_MS, MIN_MS, epoch, iso
 
 COUNTY, REGION = "slo", "morro-bay"
-OCEAN_FEED_URL = f"https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/{REGION}/intelligence.json"
+OCEAN_FEED_URL = f"https://skippercast.com/feeds/conditions/regions/{REGION}/intelligence.json"
 HOUR, SKEW = 3_600_000, 300_000
 FIELDS_FORECAST = ["latitude", "longitude", "speed_knots", "toward_degrees"]
 FIELDS_RADAR = FIELDS_FORECAST + ["hdop", "radar_count"]

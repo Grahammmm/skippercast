@@ -94,7 +94,6 @@ def test_c3_report_exit_and_stale_event_survive_a_fold(tmp_path, monkeypatch, ca
     base = "https://site.example"
     feeds = {
         f"{base}/feeds/conditions/latest.json": live,
-        freshness.FEED: live,
         f"{base}/feeds/data/latest.json": data,
         freshness.RAW + "data/latest.json": data,
     }
@@ -115,7 +114,6 @@ def test_c3_report_exit_and_stale_event_survive_a_fold(tmp_path, monkeypatch, ca
     }
     assert capsys.readouterr().out.splitlines() == [
         "Public conditions feed (https://site.example/feeds/conditions/latest.json) is fresh: published 0.0 h ago.",
-        "GitHub conditions branch is fresh: published 0.0 h ago.",
         "Live conditions feed: 1 critical source(s) degraded past 12 h while others of the same kind are not "
         "(partial outage; reported, does not fail).",
         "- over buoy-out (observation): failed, no data time (critical, limit 12 h)",
