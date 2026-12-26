@@ -482,7 +482,7 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // AGE-3645 changes only the appCss binding and its applicability note. The contrast
   // calculation, rendered catch input, assertions and thresholds remain unchanged.
   // K-23: check_contrast.mjs changes only the appCss surface hash and its comment; contrast() and every gate are unchanged. Rebound from the final bytes.
-  "scripts/check_contrast.mjs": "f449c2af92af7fe05e847db93245f08ea3f0ee31065fcc0a1688071361afc67b",
+  "scripts/check_contrast.mjs": "38b90a28f0b1b0aa0393dc979998e06588aaf5c273b9eef7b39ab94227f2fbe7",
   // SC1407-15: only appCss/Legend surface hashes, shifted citations and applicability comments change; contrast() and all gates unchanged.
   // SCA-479: check_contrast.mjs changes only the appCss surface hash and its comment; contrast() is untouched. Rebound from the final bytes.
   // UXFIX-10: check_contrast.mjs changes only the appCss surface hash and its comment; contrast() is untouched. Rebound from the final bytes.
