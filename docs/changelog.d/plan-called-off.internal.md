@@ -1,0 +1,1 @@
+- Whoever cancels the renewal of a yearly plan is not charged by a request that got no answer from Stripe before. Until now that request could go out again for 20 hours, and the money was sent back. Nothing is on sale.

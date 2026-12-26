@@ -219,6 +219,14 @@ test('1. the box is there only for somebody we can remind, it is unticked, and w
   const {url} = await s.pay('ann', trip, 'annual', {renew: 'yes'}); assert.match(agreed(), /^\[x\] Renew my plan each year, until I cancel\. You charge \$88\.50 three days before the last day I have paid for, or in the days right after if something holds it up\. It never comes earlier\. If I pay today, that is April 2, 2028\./m); assert.equal(s.order('ann').renews, 1); assert.deepEqual(s.bank.all('checkout.session').map(p => p.status).sort(), ['expired', 'open']); await s.hook(s.bank.finishPage(url)); assert.ok((await cover(s)).covered.renews);
   assert.match(s.notes('ann')[0].words, /It renews each year: the next charge is \$88\.50 on April 2, 2028/);
 });
+test('1. He sends the form in English, goes back and sends it in Spanish: a page of its own with the Spanish words, and the first one is closed', async t => {
+  const s = await planWorld(t, PAID, {sale: YEARLY}); s.renewals(); s.person('ann'); s.address('ann'); const trip = await s.trip('ann', '2027-04-08'), pages = () => s.bank.all('checkout.session');
+  const pay = async (lang, more = {renew: 'yes'}) => { const seen = /name="seen" value="([0-9a-f]+)"/.exec((await s.join('ann', trip, 'annual', lang)).text)[1]; await s.call('ann', 'POST', `/plan/pay?lang=${lang}`, new URLSearchParams({trip, plan: 'annual', seen, agree: 'yes', new: 'yes', ...more})); const open = pages().filter(p => p.status === 'open'); assert.equal(open.length, 1); return open[0]; };
+  const en = await pay('en'), es = await pay('es'), agreed = s.sql.prepare('SELECT words FROM plan_consent ORDER BY rowid DESC').get().words; assert.notEqual(en.id, es.id); assert.notEqual(en.custom_text.submit.message, es.custom_text.submit.message); assert.ok(agreed.includes('[x] ' + es.custom_text.submit.message));
+  assert.equal((await pay('es')).id, es.id, 'the same words: the same page'); assert.equal(pages().length, 2);
+  // Without the box Stripe's page has no words of ours, so the language changes nothing there.
+  const plain = await pay('en', {}); assert.equal((await pay('es', {})).id, plain.id);
+});
 // Stripe allows 1,200 characters beside its button: https://docs.stripe.com/api/checkout/sessions/create (custom_text.submit.message).
 for (const lang of ['en', 'es']) test(`1. Stripe's page saves the card only for whoever ticked the box, beside the words he agreed to: ${lang}`, async t => {
   const s = await planWorld(t, PAID, {sale: YEARLY}); s.renewals(); s.person('ann'); s.address('ann'); const trip = await s.trip('ann', '2027-04-08');
