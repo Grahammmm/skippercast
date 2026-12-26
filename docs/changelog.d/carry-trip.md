@@ -1,0 +1,1 @@
+- Changing the place of a trip to a pier or beach now keeps its day, hour, fishing style and fish. If the fish is not offered on that coast, the page says which one replaces it before you plan.

@@ -895,6 +895,51 @@ test('a species guide finds places on its own coasts and hands over the fish and
   assert.deepEqual(nearby(lookup('p75'),'Shore','lingcod'),nearby(lookup('p75'),'Shore','reef-fish'));
 });
 
+// J251: Change place, then a pier, started again at the next departure with another fish and did not say so.
+test('a place opened from a trip takes its departure, and names a fish it cannot take',async()=>{
+  const {carryTrip,readTrip,methodChoices,forecast}=await load('coast');
+  const {tripCatalog}=await load('places');
+  const {windowStart}=await load('day');
+  const places=await data('places'),guide=await data('guide'),day='2026-12-26',now=windowStart('2026-12-23',10);
+  places.targets=tripCatalog(places.targets,true);
+  const from=(mode,target,more)=>({place:places.ports[0],mode,day,slot:7,target,...more});
+  const carry=(id,mode,fish)=>{
+    const {hash,replaced}=carryTrip(places,from(mode,fish),'#coast:'+id),trip=readTrip(hash,now);
+    assert.deepEqual([trip.spot.id,trip.choosing,trip.mode,trip.day,trip.slot,trip.changed],[id,true,mode,day,7,false]);
+    // The style it names opens for the fish it names.
+    assert.equal(methodChoices(places,trip).find(c=>c.key===mode).href,['#coast',id,mode,day,7,trip.target].join(':'));
+    return [trip.target,replaced?.id];
+  };
+  assert.deepEqual(carry('p86','Shore','surfperch'),['surfperch',undefined]);
+  // The usual fish of a style are suggestions. Another one stays on the coasts its guide covers.
+  assert.deepEqual(carry('p1','Shore','dungeness'),['dungeness',undefined]);
+  assert.deepEqual(carry('p1','Boat','dungeness'),['dungeness',undefined]);
+  assert.deepEqual(carry('olde-port-beach','Shore','white-seabass'),['white-seabass',undefined]);
+  assert.deepEqual(carry('p86','Shore','dungeness'),['halibut','dungeness']);
+  assert.deepEqual(carry('p86','Boat','dungeness'),['reef-fish','dungeness']);
+  assert.deepEqual(carry('p1','Boat','yellowtail'),['reef-fish','yellowtail']);
+  // The same answer as the guide's own link, for every fish, style and coast.
+  for(const id of ['p1','p75','p86'])for(const mode of ['Shore','Boat','Charter','Spearfishing'])for(const {id:fish} of places.targets){
+    const guided=forecast(places,readTrip(['#coast',id,mode,day,7,fish].join(':'),now),null,now,false).target;
+    assert.deepEqual(carry(id,mode,fish),guided===fish?[fish,undefined]:[carry(id,mode,'')[0],fish],[id,mode,fish].join(' '));
+  }
+  // Shore lists striped bass, but not in the South.
+  assert.deepEqual(carry('p75','Shore','striped-bass'),['striped-bass',undefined]);
+  assert.deepEqual(carry('p86','Shore','striped-bass'),['halibut','striped-bass']);
+  // Reef fish is listed for every style and includes these.
+  for(const mode of ['Shore','Boat','Charter','Spearfishing'])assert.deepEqual(carry('p86',mode,'lingcod'),['lingcod',undefined],mode);
+  // Every fish a port trip can have has a name here, so none is replaced in silence.
+  for(const {id} of tripCatalog(guide.species,true))assert.ok(places.targets.some(s=>s.id===id),id);
+  // No open trip, a place outside the forecast area, an unknown place or an address with its own trip: nothing to add.
+  for(const trip of [undefined,from('Shore','surfperch',{place:null}),from('Shore','surfperch',{day:''})])
+    assert.equal(carryTrip(places,trip,'#coast:p86'),undefined);
+  const {searchCoast}=await load('coast-names');
+  const outside=['bay','creek','point','marina','beach','pier','cove'].flatMap(word=>searchCoast(word,p=>!p.region))[0];
+  assert.ok(outside);
+  for(const hash of ['#coast:'+outside.id,'#coast:constructor','#coast:p86:Shore','#coast:p86:Shore:2026-12-24:10:halibut','#coast:map:san-diego'])
+    assert.equal(carryTrip(places,from('Shore','surfperch'),hash),undefined,hash);
+});
+
 test('coastal place names preserve islands, distinguish piers and keep closed places out of suggestions',async()=>{
   const {searchCoast,lookup}=await load('coast-names');
   const {nearby}=await load('coast');
