@@ -12,6 +12,13 @@ interface Context {
 }
 interface Target {key: string; age?: number}
 
+type FishingLimit = 'alert' | 'readings' | 'thunder' | 'entrance' | 'rough' | 'visibility';
+
+/** The natural top of the scale isn't a weather limit. */
+export function bindingFishingLimit(beforeCap: number, cap: number, cause: FishingLimit): FishingLimit | null {
+  return cap < 10 && beforeCap > cap ? cause : null;
+}
+
 export function fishingOutlook(ctx: Context, mode: Mode, target?: Target) {
   const {id, date, weather, sunrise, sunset} = ctx;
   const shore = mode === 'pier' || mode === 'shore';
@@ -53,10 +60,9 @@ export function fishingOutlook(ctx: Context, mode: Mode, target?: Target) {
     const cap = Math.min(result.cap, localCap);
     const beforeCap = result.base + result.tide + result.light + result.reports - penalty;
     const value = Math.max(0, Math.min(cap, beforeCap));
-    const limit: 'alert' | 'readings' | 'thunder' | 'entrance' | 'rough' | 'visibility' | null =
-      beforeCap <= cap ? null : result.cap <= localCap ? (result.alert ? 'alert' : 'readings') :
+    const limit = bindingFishingLimit(beforeCap, cap, result.cap <= localCap ? (result.alert ? 'alert' : 'readings') :
       localCap === weights.warningCap ? (stormAlert ? 'alert' : storm || h.thunder ? 'thunder' : 'readings') :
-      localCap === weights.advisoryCap ? (entrance ? 'entrance' : h.rough ? 'rough' : h.fog ? 'visibility' : 'readings') : 'readings';
+      localCap === weights.advisoryCap ? (entrance ? 'entrance' : h.rough ? 'rough' : h.fog ? 'visibility' : 'readings') : 'readings');
     const drivers = {...result.drivers, readings: result.drivers.readings || (gap > 0 && result.cost < weights.penaltyMax)};
     return {at: h.at, value: Math.round(value * 10) / 10, light: result.light, water: result.tide,
       penalty, recent: result.reports, cap, limit, drivers, tide: result.hasTide, partial: result.partial || stormUnread || entranceUnread || rideUnread(h.at)};
