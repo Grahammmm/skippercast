@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import test from 'node:test';
-import {createFeedReader, feedKey, readBucketJSON, RELEASE_CACHE_BYTES, RELEASE_CACHE_ENTRIES, serveFeed, useBucket} from '../server/feeds.ts';
+import {createFeedReader, feedKey, readBucketJSON, RELEASE_CACHE_BYTES, RELEASE_CACHE_ENTRIES, RELEASE_LOAD_BYTES, RELEASE_LOAD_STALE_MS, RELEASE_LOADS, serveFeed, useBucket} from '../server/feeds.ts';
 import {meter, readsToday, resetMeter} from '../server/cost-ceiling.ts';
 
 const RAW = 'https://raw.githubusercontent.com/Grahammmm/skippercast/';
@@ -96,7 +96,7 @@ test('two same-generation misses do one table GET/hash, through a fresh cost met
     useBucket({FEEDS: meter(f.bucket)});  // request 2: a new wrapper around the same bucket
     const r = await serveTile();
     assert.equal(r.status, 200); assert.equal(r.headers.get('X-Feed-Generation'), release.generation);
-    useBucket({FEEDS: meter(f.bucket)});  // two concurrent misses share one in-flight check
+    useBucket({FEEDS: meter(f.bucket)});  // two concurrent operations use the held table
     const [a, b] = await Promise.all([readBucketJSON(MANIFEST), readBucketJSON(TILE)]);
     assert.equal(a.cycle, 'one'); assert.equal(b.cycle, 'one');
     assert.equal(tableReads(f), 1, 'one release-table GET for four operations');
@@ -232,69 +232,125 @@ test('an oversized table in flight does not make a resolving miss evict an extra
   } finally { useBucket(null); }
 });
 
-// Contract: actual release-table GETs are bounded and overflow waits FIFO. Bug: capping only tracked promises
-// lets uncached misses start GETs immediately even when all slots are occupied.
-test('release GETs are capped; overflow waits FIFO and reads uncached', async () => {
-  const f = fixture(), cap = RELEASE_CACHE_ENTRIES;
-  const gens = Array.from({length: cap + 2}, (_, i) => f.release('p' + i).generation);
-  const keys = gens.map(g => `forecasts/.r2-releases/${g}.json`);
-  const started = [], gates = new Map(), fetches = [];
-  const turn = () => new Promise(resolve => setImmediate(resolve));
-  const get = f.bucket.get;
-  let holding = true, active = 0, peak = 0;
+// INC-300. A table read that has not answered must not hold up another request: workerd cancels a request that
+// awaits another request's work (HTTP 500). Believable bug: sharing the pending load, or queueing behind it.
+function heldReads(f) {
+  const gates = [], get = f.bucket.get;
+  let holding = true;
   f.bucket.get = async key => {
-    if (!holding || !key.includes('/.r2-releases/')) return get(key);
-    started.push(key); peak = Math.max(peak, ++active);
-    try {
-      if (!gates.has(key)) {
-        let release;
-        const wait = new Promise(resolve => release = resolve);
-        gates.set(key, {wait, release});
-      }
-      await gates.get(key).wait;
-      return await get(key);
-    } finally { active--; }
+    if (holding && key.includes('/.r2-releases/')) await new Promise(open => gates.push(open));
+    return get(key);
   };
-  const request = g => { point(f, g); const fetch = readBucketJSON(MANIFEST); fetches.push(fetch); return fetch; };
+  return {gates, open: () => { holding = false; for (const open of gates.splice(0)) open(); }, pass: () => { holding = false; }};
+}
+const turn = () => new Promise(resolve => setImmediate(resolve));
+const within = (promise, ms = 500) => {
+  let timer;
+  return Promise.race([promise, new Promise(resolve => { timer = setTimeout(resolve, ms, 'still waiting'); })]).finally(() => clearTimeout(timer));
+};
+const serveManifest = () => serveFeed(new Request('https://x/feeds/forecasts/m/manifest.json'), '/feeds/forecasts/m/manifest.json');
+async function retryable(response, label) {
+  assert.notEqual(response, 'still waiting', label);
+  assert.equal(response.status, 503, label);
+  assert.equal(response.headers.get('Cache-Control'), 'no-store', label);
+  assert.equal(response.headers.get('Retry-After'), '1', label);
+  assert.deepEqual(await response.json(), {error: 'Feed unavailable'}, label);
+}
+
+test('a request never waits on another request\'s table load, held or queued', async () => {
+  const f = fixture(), {generation} = f.release('one'); useBucket({FEEDS: f.bucket});
+  const held = heldReads(f), first = [];
+  try {
+    for (let i = 0; i < RELEASE_CACHE_ENTRIES; i++) first.push(readBucketJSON(MANIFEST));
+    await turn();
+    held.pass();  // the earlier reads stay unanswered; later ones answer at once
+    const served = await within(serveManifest());
+    assert.notEqual(served, 'still waiting', 'it awaited a load or a slot that belongs to another request');
+    assert.equal(served.status, 200);
+    assert.equal(served.headers.get('X-Feed-Generation'), generation);
+  } finally { held.open(); await Promise.allSettled(first); useBucket(null); }
+});
+
+test('table loads past the count bound fail at once with a retryable 503, and finishing one frees its slot', async () => {
+  const f = fixture(); useBucket({FEEDS: f.bucket});
+  const held = heldReads(f), loads = [];
+  try {
+    for (let i = 0; i < RELEASE_LOADS; i++) { f.release('n' + i); loads.push(readBucketJSON(MANIFEST)); await turn(); }
+    assert.equal(held.gates.length, RELEASE_LOADS, 'every load up to the bound reads for itself');
+    f.release('over');
+    await retryable(await within(serveManifest()), 'the excess request');
+    await assert.rejects(within(readBucketJSON(MANIFEST)), /loads busy/);
+    assert.equal(held.gates.length, RELEASE_LOADS, 'a refused load never starts its table read');
+    held.gates.shift()();
+    await loads[0];
+    held.pass();
+    assert.equal((await serveManifest()).status, 200, 'the freed slot serves again');
+  } finally { held.open(); await Promise.allSettled(loads); useBucket(null); }
+});
+
+test('table loads past the byte bound are refused before the body is read; one large table alone still loads', async () => {
+  const f = fixture(), get = f.bucket.get, size = RELEASE_LOAD_BYTES - 1;
+  let bodies = 0, open;
+  const gate = new Promise(resolve => { open = resolve; });
+  f.bucket.get = async key => {
+    const object = await get(key);
+    return key.includes('/.r2-releases/') ? {...object, size, arrayBuffer: async () => { bodies++; await gate; return object.arrayBuffer(); }} : object;
+  };
+  useBucket({FEEDS: f.bucket});
+  let first;
+  try {
+    f.release('large'); first = readBucketJSON(MANIFEST);
+    for (let i = 0; i < 5 && !bodies; i++) await turn();
+    assert.equal(bodies, 1);
+    f.release('second');
+    await retryable(await within(serveManifest()), 'a second table that does not fit');
+    assert.equal(bodies, 1, 'its body was never read');
+    open();
+    assert.equal((await first).cycle, 'large');
+    assert.equal((await serveManifest()).status, 200, 'the bytes are given back');
+  } finally { open(); await first?.catch(() => {}); useBucket(null); }
+});
+
+test('slots of requests the runtime cancelled mid-read are taken back after the stale time', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: Date.now()});
+  const f = fixture(); useBucket({FEEDS: f.bucket});
+  const held = heldReads(f), lost = [];
+  try {
+    for (let i = 0; i < RELEASE_LOADS; i++) { f.release('s' + i); lost.push(readBucketJSON(MANIFEST)); await turn(); }
+    f.release('next');
+    held.pass();
+    t.mock.timers.tick(RELEASE_LOAD_STALE_MS - 1);
+    await assert.rejects(readBucketJSON(MANIFEST), /loads busy/);
+    t.mock.timers.tick(1);
+    assert.equal((await readBucketJSON(MANIFEST)).cycle, 'next');
+  } finally { held.open(); await Promise.allSettled(lost); useBucket(null); }
+});
+
+// middleware/error.ts rethrows outside /api/, so an exception escaping serveFeed is a bare HTTP 500.
+for (const [name, part] of [['release pointer', '/.r2-current.json'], ['release table', '/.r2-releases/'], ['file', '/.r2-objects/']]) {
+  test(`a failed ${name} read is a retryable 503, and the failure is not remembered`, async () => {
+    const f = fixture(), get = f.bucket.get; f.release('flaky-' + name);
+    let fail = true;
+    f.bucket.get = async key => { if (fail && key.includes(part)) { fail = false; throw Error('internal error (10001)'); } return get(key); };
+    useBucket({FEEDS: f.bucket});
+    try {
+      await retryable(await serveManifest(), name);
+      assert.equal((await serveManifest()).status, 200);
+    } finally { useBucket(null); }
+  });
+}
+
+test('a failed re-read after a stale If-Range is a retryable 503', async () => {
+  const f = fixture(), get = f.bucket.get; f.release('if-range');
+  f.bucket.get = async (key, options) => {
+    if (!key.includes('/.r2-objects/')) return get(key);
+    if (options?.onlyIf?.get('If-Match')) throw Error('internal error (10001)');
+    return {...await get(key), range: {offset: 0, length: 1}};
+  };
   useBucket({FEEDS: f.bucket});
   try {
-    for (const g of gens.slice(0, cap)) request(g);
-    await turn();
-    assert.deepEqual(started, keys.slice(0, cap), 'the first batch occupies every slot');
-
-    const duplicate = request(gens[0]);
-    request(gens[cap]);
-    useBucket({FEEDS: Object.freeze({get: f.bucket.get})});
-    request(gens[cap + 1]);  // an untaggable bucket must use the same cap and queue
-    useBucket({FEEDS: f.bucket});
-    await turn();
-    assert.equal(started.length, cap, 'neither overflow GET starts while full, and the duplicate coalesces');
-
-    gates.get(keys[0]).release();
-    assert.equal((await fetches[0]).cycle, 'p0');
-    assert.equal((await duplicate).cycle, 'p0');
-    await turn();
-    assert.deepEqual(started, keys.slice(0, cap + 1), 'only the first waiter starts when one slot opens');
-    gates.get(keys[1]).release();
-    await fetches[1];
-    await turn();
-    assert.deepEqual(started, keys, 'the second waiter starts next, even though it cannot be cached');
-    for (const {release} of gates.values()) release();
-    await Promise.all(fetches);
-    assert.equal(peak, cap, 'actual concurrent GETs never exceeded the cap');
-
-    holding = false;
-    const reads = tableReads(f);
-    for (const g of gens.slice(0, cap)) { point(f, g); await readBucketJSON(MANIFEST); }
-    assert.equal(tableReads(f), reads, 'the first entry-bound fetches were held');
-    point(f, gens[cap]); await readBucketJSON(MANIFEST);
-    assert.equal(tableReads(f), reads + 1, 'a fetch past the in-flight bound was not held');
-  } finally {
-    holding = false;
-    for (const {release} of gates.values()) release();
-    await Promise.allSettled(fetches);
-    useBucket(null);
-  }
+    await retryable(await serveFeed(new Request('https://x/feeds/forecasts/m/manifest.json', {headers: {Range: 'bytes=0-0', 'If-Range': '"stale"'}}), '/feeds/forecasts/m/manifest.json'), 'whole-object re-read');
+  } finally { useBucket(null); }
 });
 
 test('a legacy prefix is never remembered: its first release applies at once', async () => {
