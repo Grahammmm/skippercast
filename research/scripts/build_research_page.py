@@ -52,8 +52,8 @@ def render(markdown_text):
       '<!-- FE-61 part 2: the v2 tokens and the readable pages\' sheet (FE-86), as sources.html. -->'
       '<link rel="stylesheet" href="../web/tokens.css"><link rel="stylesheet" href="coast-readable.css"></head>'
       '<body class="coast-readable"><a class="skip-link" href="#content">Skip to content</a><header><a class="brand" href="./">SkipperCast</a>'
-      '<nav aria-label="Public information"><a href="/map">Back to the map</a><a href="/sources">Sources &amp; methods</a>'
-      '<a href="/methodology">Methods</a><a href="/coverage">Coverage map</a>'
+      '<nav aria-label="Public information"><a href="/coverage">Choose a map region</a><a href="/sources">Sources &amp; methods</a>'
+      '<a href="/methodology">Methods</a>'
       '<a href="/about#cost">Cost and accounts</a><a href="/privacy">Privacy</a></nav></header>'
       '<main id="content">'+'\n'.join(out)+'</main></body></html>')
 
