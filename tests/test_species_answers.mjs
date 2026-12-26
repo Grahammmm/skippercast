@@ -6,6 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
+import {advisorDatabase} from './_advisor_d1.mjs';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
 globalThis.REGIONS = Object.fromEntries(readdirSync(new URL('../regions/', import.meta.url), {withFileTypes: true})
@@ -16,6 +17,7 @@ globalThis.SHELLS = {'/': '/index.0123456789.html', '/coast-readable.html': '/co
 globalThis.BUILD_ID = 'build-test';
 const {default: worker} = await import('../server/index.ts');
 const {ANSWER_SPECIES, ANSWER_PATHS, answerPage, seasonWords} = await import('../server/species-answers.ts');
+const {pagesDeps} = await import('../server/routes/advisor.ts');
 
 const shell = readFileSync(new URL('../dist/coast-readable.html', import.meta.url), 'utf8');
 const ASSETS = {fetch: async request => new URL(request.url).pathname === '/coast-readable.0123456789'
@@ -158,6 +160,41 @@ test('other slugs keep the 404, and with the advisor species pages on /species/*
   assert.equal((await get('/species/vermilion', {PUBLIC_PAGES_ENABLED: 'true'})).status, 404);
   const on = await get('/species/california-halibut', {TEXT_ADVISOR_ENABLED: 'true'});
   assert.doesNotMatch(await on.text(), /When and where to fish/, `the advisor's page answers (${on.status})`);
+});
+
+test('served launch guides link to named public port pages only while those pages are enabled', async () => {
+  const {db, sql} = advisorDatabase();
+  const env = {DB: db, PUBLIC_PAGES_ENABLED: 'true'};
+  const {clock, feeds} = pagesDeps;
+  pagesDeps.clock = () => Date.parse('2026-09-28T19:00:00Z');
+  pagesDeps.feeds = async () => null;
+  const allowed = new Set(['morro-bay', 'port-san-luis', 'monterey', 'santa-cruz', 'pillar-point', 'bodega-bay']);
+  const visited = new Set();
+  try {
+    for (const path of ANSWER_PATHS) {
+      const off = await get(path, {...env, PUBLIC_PAGES_ENABLED: 'false'});
+      assert.equal(off.status, 200, path);
+      assert.doesNotMatch(await off.text(), /href="\/(?:ports|places)\//, path);
+      const on = await get(path, env);
+      assert.equal(on.status, 200, path);
+      const body = await on.text();
+      const links = [...body.matchAll(/<a href="\/ports\/([a-z-]+)">([^<]+)<\/a>/g)];
+      assert.ok(links.length, `${path}: at least one server-rendered port link`);
+      assert.doesNotMatch(body, /href="\/places\//, path);
+      for (const [, id, name] of links) {
+        assert.ok(allowed.has(id), `${path}: ${id} must be a launch port`);
+        if (visited.has(id)) continue;
+        visited.add(id);
+        const port = await get(`/ports/${id}`, env);
+        assert.equal(port.status, 200, id);
+        assert.ok((await port.text()).match(/<h1[^>]*>([^<]+)<\/h1>/)?.[1].startsWith(`${name} `), id);
+      }
+    }
+    assert.deepEqual(visited, allowed);
+  } finally {
+    Object.assign(pagesDeps, {clock, feeds});
+    sql.close();
+  }
 });
 
 test('the static sitemap lists the eight answer pages', () => {

@@ -128,8 +128,9 @@ function sourceLink(url: string, label: string): string {
 }
 
 export interface AnswerPage {heading: string; title: string; description: string; canonical: string; updated: string; content: string}
+type PublicPort = {id: string; name: string; region: string};
 /** The page for one fish; null for a slug that is not one of the eight. */
-export function answerPage(slug: string, regions: Readonly<Record<string, Region>>, origin = 'https://skippercast.com'): AnswerPage | null {
+export function answerPage(slug: string, regions: Readonly<Record<string, Region>>, origin = 'https://skippercast.com', publicPorts: readonly PublicPort[] = []): AnswerPage | null {
   const fish = answerSpecies(slug);
   if (!fish) return null;
   const rows = ROWS.filter(r => fish.keys.includes(r.species_key)
@@ -139,6 +140,10 @@ export function answerPage(slug: string, regions: Readonly<Record<string, Region
   const covered = fish.target ? Object.values(regions).filter(r => r.species?.includes(fish.target!)).sort((a, b) => (a.name ?? a.id).localeCompare(b.name ?? b.id)) : [];
   const home = covered.find(r => r.status === 'active') ?? covered[0];
   const planner = fish.target && home ? `/?region=${encodeURIComponent(home.id)}&target=${encodeURIComponent(fish.target)}` : '/';
+  const coveredRegions = new Set(covered.map(r => r.id));
+  const relatedPorts = publicPorts.filter(port => coveredRegions.has(port.region));
+  // When no mapped region has a launch port, show general port conditions, not a species recommendation.
+  const portLinks = (relatedPorts.length ? relatedPorts : publicPorts).map(({id, name}) => `<a href="/ports/${encodeURIComponent(id)}">${esc(name)}</a>`);
   const method = fish.method ? METHODS[fish.method] : undefined;
   const sources = [...new Map(rows.map(r => [r.source_url, r.source_name])).entries()];
   const groups = salmon
@@ -160,6 +165,7 @@ export function answerPage(slug: string, regions: Readonly<Record<string, Region
 ${newest ? `<p class="small">Last updated <time datetime="${esc(updated)}">${esc(day(updated) ?? updated)}</time> (newest rules check: ${sourceLink(newest.source_url, 'Official source')}).</p>` : ''}
 <p><a class="button" href="${esc(planner)}">${fish.target ? `Plan a ${esc(lower)} trip in the map` : 'Open the map planner'}</a> (requires JavaScript).</p>
 </section>
+${portLinks.length ? `<p><strong>Port conditions:</strong> ${portLinks.join(' · ')}</p>` : ''}
 ${missing.length ? `<p>The rules table has no ${esc(lower)} row for the ${esc(missing.join(', '))} management area${missing.length === 1 ? '' : 's'} yet. That does not mean there is no rule there: check CDFW.</p>` : ''}
 <p><strong>Map coverage:</strong> ${covered.length ? `SkipperCast maps ${esc(lower)} in ${covered.length} region${covered.length === 1 ? '' : 's'}: ${esc(covered.map(r => (r.name ?? r.id) + (r.status === 'active' ? '' : ' (preview)')).join(', '))}.` : `SkipperCast has no map target for ${esc(lower)} yet.`}</p>
 ${method ? `<p><strong>How to search (general guidance):</strong> ${esc(method.method)}</p>` : ''}
