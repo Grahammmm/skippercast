@@ -665,7 +665,9 @@ test('the home entry keeps the last words typed in few writes, and a tap keeps i
   for(let n=1;n<=200;n++){ctx.search='s'.repeat(n);keepWords(ctx);pass(50);}
   assert.ok(writes<=21,writes+' writes in ten seconds');
   pass(500);
-  assert.deepEqual(history.state,{initialPlace:'',list:{search:'s'.repeat(200),coast:'South',list:'ports',mode:'',down:54}});
+  const {id}=history.state.list;
+  assert.equal(typeof id,'number');
+  assert.deepEqual(history.state,{initialPlace:'',list:{id,search:'s'.repeat(200),coast:'South',list:'ports',mode:'',down:54}});
   // A letter still waiting cannot replace the row that opened the trip.
   const row={getAttribute:name=>name==='href'?'#coast:p75':null,matches:()=>false};
   ctx.search='Santa Cruz pie';keepWords(ctx);
@@ -686,6 +688,31 @@ test('the home entry keeps the last words typed in few writes, and a tap keeps i
   pass(500);
   assert.equal(history.state.list.search,'Avila Pier');
   assert.equal(on.size,0);
+  // A species guide opens a trip in the same page. A letter still waiting then belongs to the list that was left.
+  ctx.planTarget={id:'lingcod'};
+  ctx.search='Capitol';keepWords(ctx);pass(100);
+  ctx.search='Capitola';keepWords(ctx);
+  ctx.planTarget=undefined;
+  history.state=null;
+  pass(500);
+  assert.equal(history.state,null);
+  ctx.search='Avila';keepWords(ctx);pass(100);
+  ctx.search='Avila Pier';keepWords(ctx);pass(500);
+  assert.equal(history.state.list.search,'Avila Pier');
+  // A trip, a plain entry or another list gets no waiting letter, from the timer or on leaving. Back is in guest-pier-search.spec.ts.
+  ctx.planTarget={id:'lingcod'};
+  const first=history.state;
+  for(const other of [null,{initialPlace:''},{fromCard:true},{list:{id:2,search:'Monterey'}}]){
+    history.state=first;
+    ctx.search='Capitol';keepWords(ctx);
+    ctx.search='Capitola';keepWords(ctx);
+    history.state=other;
+    const before=JSON.stringify(other);
+    for(const leave of on.values())leave();
+    pass(500);
+    assert.equal(JSON.stringify(history.state),before);
+    assert.equal(on.size,0);
+  }
   refuse=true;
   assert.doesNotThrow(()=>keepList(ctx,{closest:()=>null}));
 });
@@ -804,7 +831,7 @@ test('a typo finds the nearest names and an uncovered town leads to covered plac
     assert.equal(names(typo)[0],name);
   }
   for(const query of ['','sf','xyzzyqq','constructor'])assert.deepEqual(names(query),[],query);
-  assert.ok(closeNames('montery',all,false).every(o=>o.place),'a species plan offers ports and regions only');
+  assert.ok(closeNames('montery',all,()=>false).every(o=>o.place),'a species plan offers no coastal name that its fish does not reach');
   for(const spot of coastSites.filter(p=>!p.region)){
     const near=nearestCovered(places,spot);
     assert.equal(near.length,3,spot.name);
@@ -828,6 +855,44 @@ test('a pier is found by the words people add to its name, and no other word is 
   assert.deepEqual(ids('Fish Rock'),['g1658539','g223539','g223537']);
   for(const query of ['Santa Cruz fishing license','Santa Cruz big pier','Capitola Municipal Wharf','Davenport fishing pier',
     'Santa Cruz Island fishing pier','Fish Rock pier','xyzzyqq fishing pier'])assert.deepEqual(ids(query),[],query);
+});
+
+// J243: from a species guide the search had no piers or beaches, and a coastal page exchanged the fish for another one.
+test('a species guide finds places on its own coasts and hands over the fish and style',async()=>{
+  const {searchCoast,lookup}=await load('coast-names');
+  const {readTrip,forecast,methodChoices,serviceTrip,nearby}=await load('coast');
+  const {tripCatalog}=await load('places');
+  const {windowStart}=await load('day');
+  const places=await data('places'),day='2026-12-24',now=windowStart(day,7);
+  places.targets=tripCatalog(places.targets,true);
+  const offered=id=>{
+    const groups=places.targets.find(s=>s.id===id).region_groups;
+    return p=>places.areas.some(a=>a.region===p.region && groups.includes(a.group));
+  };
+  assert.deepEqual(searchCoast('Santa Cruz Municipal Wharf',offered('lingcod')).map(p=>p.id),['p75']);
+  assert.deepEqual(searchCoast('Santa Cruz fishing pier',offered('kelp-bass')),[]);
+  // Twelve results are shown. A common word must not spend them on other coasts and then seem to find nothing.
+  for(const word of ['cove','beach','pier']){
+    const south=searchCoast(word,offered('kelp-bass'));
+    assert.equal(south.length,12,word);
+    assert.ok(south.every(offered('kelp-bass')),word);
+  }
+  const open=(place,mode,fish)=>readTrip(['#coast',place,mode,day,10,fish].join(':'),now);
+  const fish=trip=>{const {target,state}=forecast(places,trip,null,now,false);return [target,state.card?.id];};
+  for(const id of ['lingcod','rockfish','cabezon','kelp-greenling','dungeness','white-seabass'])for(const mode of ['Shore','Spearfishing','Boat','Charter']){
+    const trip=open('p75',mode,id);
+    if(!offered(id)(trip.spot))continue;
+    assert.deepEqual(fish(trip),[id,id],mode+' '+id);
+    assert.equal(methodChoices(places,trip).find(c=>c.key===mode).href,'#coast:p75:'+mode+':'+day+':10:'+id);
+    assert.ok(serviceTrip(trip,forecast(places,trip,null,now,false)).endsWith(':'+mode+':'+day+':10:'+id));
+  }
+  // A fish that is not found on this coast, and one that is usual for the style, keep their earlier rules.
+  assert.deepEqual(fish(open('p75','Shore','lobster')),['surfperch','surfperch']);
+  assert.deepEqual(fish(open('p75','Shore','constructor')),['surfperch','surfperch']);
+  assert.equal(methodChoices(places,open('avalon','Boat','yellowtail')).find(c=>c.key==='Shore').card.id,'surfperch');
+  // My boat is highlighted at first. Correcting it on the coastal page must not cost the fish.
+  for(const id of ['lingcod','rockfish'])for(const c of methodChoices(places,open('p75','Boat',id)))assert.equal(c.card.id,id,c.key);
+  assert.deepEqual(nearby(lookup('p75'),'Shore','lingcod'),nearby(lookup('p75'),'Shore','reef-fish'));
 });
 
 test('coastal place names preserve islands, distinguish piers and keep closed places out of suggestions',async()=>{
