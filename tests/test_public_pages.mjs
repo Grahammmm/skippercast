@@ -644,7 +644,8 @@ test('/species and /ports list every page, lead the page trails and stay 404 wit
     for (const [path, listed] of [['/species', SPECIES_PAGE_KEYS.map(k => `/species/${k}`)], ['/ports', ports.map(p => `/ports/${p.id}`)]]) for (const lang of ['', '?lang=es']) {
       const page = await get(path + lang, {...pub, ...advisor, DB: db}), body = await page.text();
       assert.equal(page.status, 200); assert.ok(listed.length);
-      for (const link of listed) assert.ok(body.includes(`href="${link}${lang}"`), `${path} ${link}`);
+      // Port links name the page's language even in English, so a Spanish phone keeps the visitor's choice (AGE-9142).
+      for (const link of listed) assert.ok(body.includes(`href="${link}${lang || (path === '/ports' ? '?lang=en' : '')}"`), `${path} ${link}`);
       assert.ok(!body.includes('href="/places"')); assert.doesNotMatch(body, /name="robots"/);
       assert.ok(body.includes(`rel="canonical" href="https://skippercast.com${path}${lang}"`));
       const solo = await (await get(path + lang, {...advisor, DB: db})).text();
