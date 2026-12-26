@@ -315,6 +315,10 @@ test('Trip and chart share the same score without downloading the old explanatio
   assert.match(old.explainFishing(result), /Fishing 7\.5\/10/);
   assert.deepEqual(current.fishingHour(input, state, at), result);
   assert.equal(current.explainFishing, undefined);
+  // Leave the unused developer notes in the source. Keep the links and every input.
+  const {notes, ...weights} = old.weights;
+  assert.ok(notes.basis);
+  assert.deepEqual(current.weights, weights);
 });
 
 test('the packaged Trip and chart still fit the guest JavaScript budgets',async t=>{
