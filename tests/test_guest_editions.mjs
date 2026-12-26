@@ -356,6 +356,22 @@ test('the packaged Trip and chart still fit the guest JavaScript budgets',async 
   t.diagnostic('Trip JS '+trip.bytes+' B, chart JS '+chart.bytes+' B');
   assert.ok(trip.bytes<=61000,'Trip JavaScript: '+trip.bytes);
   assert.ok(chart.bytes<=38250,'Chart JavaScript: '+chart.bytes);
+
+  // Opening the planner after the chart downloads only the additional modules.
+  // Match the preview's Brotli level for static scripts and count each URL once.
+  const packed=async name=>brotliCompressSync(await readFile(join(root,name)),
+    {params:{[constants.BROTLI_PARAM_QUALITY]:10}}).length;
+  const boat=await size([file('itinerary')]);
+  const extra=boat.entries.filter(name=>!chart.entries.includes(name));
+  for(const id of ['itinerary','plotter','transit','planned-stops'])assert.ok(extra.includes(file(id)),id);
+  for(const id of ['chart-frame','chart-frame-north','chart-frame-central']){
+    const coast=file(id);
+    assert.ok(!extra.includes(coast),'Only load the requested coast');
+    assert.ok(await packed(coast)<=49500,'Coast JavaScript: '+coast);
+  }
+  const planner=(await Promise.all(extra.map(packed))).reduce((a,b)=>a+b,0);
+  t.diagnostic('Additional boat planner JS '+planner+' B');
+  assert.ok(planner<=30500,'Additional boat planner JavaScript: '+planner);
 });
 
 // A cut to save bytes can take a helper that only the entry uses. The entry takes its helpers when it runs,

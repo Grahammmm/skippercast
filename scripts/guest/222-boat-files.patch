@@ -1,0 +1,6 @@
+--- a/itinerary.js
++++ b/itinerary.js
+@@ -8,2 +8,2 @@
+ export {chartGrid} from './planned-stops.js';
+-export {travel} from './planned-stops.js';
++export {travel};
