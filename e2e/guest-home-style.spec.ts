@@ -230,6 +230,26 @@ test('J323: a place outside the forecast area hands the style to the nearest one
   await expect.poll(() => pressed(page)).toEqual(['Charter']);
 });
 
+test('J417: a nearby place keeps Kayak instead of opening a boat trip', async ({page, site}, info) => {
+  // Pillar Point has no Kayak forecast. Its plain port link opened My boat.
+  const outside = site.scope + '#coast:g277593:Kayak:' + TIME;
+  const near = page.locator('#water-plan a.row');
+  for (const [index, id] of ['p106', 'g229920'].entries()) {
+    await page.goto(outside);
+    await expect(near.locator('strong')).toHaveText(['Agua Vista Pier', 'Ocean Beach']);
+    const next = near.nth(index);
+    const target = '#coast:' + id + ':Kayak:' + TIME;
+    await expect(next).toHaveAttribute('href', target);
+    if (info.project.name === 'phone') await next.tap();
+    else await next.press('Enter');
+    await expect(method(page)).toHaveText('Kayak');
+    expect(hash(page)).toBe(target);
+  }
+  await page.goto(site.scope + '#coast:g277593:Boat:' + TIME);
+  await expect(near).toHaveCount(3);
+  await expect(near.filter({hasText: 'Pillar Point'})).toHaveAttribute('href', site.scope + '?place=pillar-point#seeDay:trip:Boat:' + TIME);
+});
+
 test('J323: older coastal links open as they did', async ({page, site}) => {
   const visit = async (address: string) => { await page.goto('about:blank'); await page.goto(site.scope + address); };
   await visit('#coast:p75');
