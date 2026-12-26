@@ -2352,9 +2352,9 @@ test('a saved dive trip keeps the rain before it, with its date, and calls missi
   const [places, guide] = await Promise.all(['places', 'guide'].map(data)), place = places.ports.find(p => p.id === 'morro-bay'), area = places.areas.find(a => a.region === place.region);
   const start = windowStart('2026-12-27', 10), saved = windowStart('2026-12-23', 5), NONE = 'No pre-trip rain history here. Check for recent runoff.';
   t.after(() => useSpanish(undefined));
-  const read = ({mm = 13.462 / 72, hours = 72, windAt = saved, now = saved + 600, offline = true, mode = 'Spearfishing', pack: change = {}, coast} = {}) => {
+  const read = ({mm = 13.462 / 72, hours = 72, windAt = saved, seaAt = saved, now = saved + 600, offline = true, mode = 'Spearfishing', pack: change = {}, coast} = {}) => {
     const times = Array.from({length: 120}, (_, i) => saved + i * 3600), rows = times.filter(t => t >= start - hours * 3600).map(t => [t, 12, 14, t < start ? mm : 0]);
-    const point = {windAt, seaAt: saved, second: {windAt: saved, seaAt: saved, missing: [], coast: []}, hours: times.map(t => [t, 12, 14, 90, 2, 10, 2, 9, 9000]), coast: coast === undefined ? rows : coast};
+    const point = {windAt, seaAt, second: {windAt: saved, seaAt: saved, missing: [], coast: []}, hours: times.map(t => [t, 12, 14, 90, 2, 10, 2, 9, 9000]), coast: coast === undefined ? rows : coast};
     const pack = change && {id: place.region, saved, buoys: [], points: {[place.point]: point}, zones: area.zones.map(zone => ({zone, checked: saved, events: []})), shore: [], ...change};
     const ctx = {places, place, area, guide, pack, mode, now, offline}, state = assess(ctx, start, 3), style = rate(ctx, state, 3);
     return {style, text: String(card({...ctx, r: {...state, style}})).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')};
@@ -2364,7 +2364,12 @@ test('a saved dive trip keeps the rain before it, with its date, and calls missi
   assert.match(online.text, / Port rain model · 0\.53 in across 72 of 72 hours before departure\. /);
   assert.doesNotMatch(online.text, /Saved forecast/);
   assert.match(offline.text, /Rain runoff can cloud shallow water\. Unknown/);
-  assert.match(offline.text, /Saved forecast · Dec 23 · 5:00 am PT\. Port rain model · 0\.53 in across 72 of 72 hours before departure\./);
+  // The primary rain model, the wave model and the save can have three different times.
+  const earlier = read({windAt: saved - 5 * 3600, seaAt: saved - 2 * 3600});
+  assert.match(earlier.text, /Dec 23 · 12:00 am PT\. Port rain model · 0\.53 in across 72 of 72 hours before departure\./);
+  assert.doesNotMatch(earlier.text, /(?:3|5):00 am PT\. Port rain model/);
+  assert.equal(earlier.style.comfortScore, null);
+  assert.match(offline.text, /Saved forecast · model run Dec 23 · 5:00 am PT\. Port rain model · 0\.53 in across 72 of 72 hours before departure\./);
   assert.doesNotMatch(offline.text, /Wind may disturb/);
   // Nothing is scored from it, and a saved copy still has no comfort number.
   assert.equal(offline.style.comfortScore, null);
@@ -2377,7 +2382,7 @@ test('a saved dive trip keeps the rain before it, with its date, and calls missi
   for (const [name, options] of Object.entries(unknown)) for (const offline of [true, false]) {
     const {text} = read({...options, offline});
     assert.ok(text.includes(NONE), name);
-    assert.doesNotMatch(text, /Port rain model|Rain runoff/, name);
+    assert.doesNotMatch(text, /Port rain model|Rain runoff|Saved forecast · model run/, name);
   }
   // 18 hours is the limit of the saved copy, as before.
   assert.match(read({now: saved + 18 * 3600}).text, /Port rain model · 0\.53/);
