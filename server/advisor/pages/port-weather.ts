@@ -179,15 +179,18 @@ export async function portWeather(region: Region, port: string, date: string, no
     const time = at / 1000, h = readHour(intel, index, time);
     const code = sample(at, 'weather_code', 'wmo code');
     const rain = sample(at, 'precipitation', 'mm'), temp = sample(at, 'temperature_2m', '°F');
-    const secondWindUnread = indexedAt('ecmwf_ifs025', time) && (h.other_wind === null || h.other_gust === null || h.other_gust < h.other_wind);
-    const secondHeightUnread = indexedAt('ecmwf_wam', time) && h.other_sea === null;
-    // What Fishing must count as the worst it could be. An hour with no model at all has every one of these.
-    const unread = {wind: secondWindUnread || h.wind === null || h.wind < 0 || h.gust === null || h.gust < h.wind,
-      height: secondHeightUnread || h.sea === null || h.sea < 0 || h.swell === null || h.swell < 0,
+    const primaryUnread = {wind: h.wind === null || h.wind < 0 || h.gust === null || h.gust < h.wind,
+      height: h.sea === null || h.sea < 0 || h.swell === null || h.swell < 0,
       period: !((h.sea_period ?? 0) > 0 && (h.swell_period ?? 0) > 0),
       sky: code === null || !Number.isInteger(code) || code < 0 || code > 99};
-    const complete = !Object.values(unread).some(Boolean) && (h.chop === null || h.chop >= 0) &&
+    // Comfort can still describe valid measurements with its existing limited estimate.
+    const complete = !Object.values(primaryUnread).some(Boolean) &&
+      [h.chop, h.other_wind, h.other_sea].every(v => v === null || v >= 0) &&
       rain !== null && rain >= 0 && temp !== null;
+    // Fishing counts a lost secondary cell as the worst it could be, even when Comfort can still be rated.
+    const secondWindUnread = indexedAt('ecmwf_ifs025', time) && (h.other_wind === null || h.other_gust === null || h.other_gust < h.other_wind);
+    const secondHeightUnread = indexedAt('ecmwf_wam', time) && h.other_sea === null;
+    const unread = {...primaryUnread, wind: primaryUnread.wind || secondWindUnread, height: primaryUnread.height || secondHeightUnread};
     return {h, complete, unread, rain, temp, visibility: sample(at, 'visibility', 'm'),
       fog: code === 45 || code === 48, thunder: code !== null && THUNDER.has(code)};
   };
