@@ -1,0 +1,1 @@
+- Closing your account now stops private saves still in progress. An outing can no longer link to a trip you just deleted.
