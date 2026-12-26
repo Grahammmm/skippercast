@@ -7,7 +7,7 @@ import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
 
 Object.assign(globalThis, {REGIONS: {}, DEPLOYMENT: {}, SHELLS: {}, BUILD_ID: 'synthetic'});
 const {decideReview} = await import('../server/advisor/admin/decisions.ts');
-const {teamSender} = await import('../server/advisor/consumer.ts');
+const {teamSender, SEND_MS, SEND_SKEW_MS, STOP_POLL_MS} = await import('../server/advisor/consumer.ts');
 const dbTest = (name, fn) => test(name, {skip: sqliteUnavailable || false}, async () => {
   const {fetch} = globalThis, {log} = console;
   globalThis.fetch = forbidden;
@@ -202,9 +202,18 @@ dbTest('F01-01 the winning reply survives interruption and cannot be replaced by
   for (const stage of ['before intent', 'after intent', 'before send acknowledgement', 'after send acknowledgement']) {
     const s = setup('conversation'), delivered = [];
     const reply = {reply: 'Synthetic reply'};
+    // Only a lost write before acknowledgement leaves a send in flight. With time frozen at T0,
+    // the retry must poll for the full claim window. Count each requested delay without sleeping.
+    const expectedPolls = stage === 'before send acknowledgement' ? Math.ceil((SEND_MS + SEND_SKEW_MS) / STOP_POLL_MS) : 0;
+    let polls = 0;
     const run = (decision, input = {}, db = s.db) => s.invoke(decision, input, {send: teamSender({DB: db}, {
       channelFor: () => ({name: 'web', send: async m => { delivered.push(m.id); return {providerId: null, status: 'sent'}; }}),
       now: () => T0,
+      sleep: async ms => {
+        assert.equal(ms, STOP_POLL_MS, stage);
+        polls++;
+        assert.ok(polls <= expectedPolls, stage);
+      },
     })}, db);
     const intent = stage.endsWith('intent');
     const fail = cutWrite(s.db, intent ? /^INSERT INTO advisor_review_events/ : /^UPDATE advisor_messages SET status=\?,provider_id=/,
@@ -228,6 +237,7 @@ dbTest('F01-01 the winning reply survives interruption and cannot be replaced by
       assert.deepEqual(s.audit().map(a => [a.id, a.decision]), [[persisted.id, 'approved']]);
       assert.equal(s.sql.prepare('SELECT intent FROM advisor_review_events WHERE id=?').get(persisted.id).intent, null);
     }
+    assert.equal(polls, expectedPolls, stage);
     s.sql.close();
   }
 });
