@@ -106,14 +106,22 @@ export async function widgetData(port: string, deps: PageDeps = {}): Promise<Wid
   const names = (list: readonly {event: string}[]) => [...new Set(list.map(a => a.event))];
   const brief = (events: string[]) => `${events.slice(0, 2).join(', ')}${events.length > 2 ? ` and ${events.length - 2} more` : ''}`;
   const active = names(weather.warnings.filter(w => w.expiredAt === null)), lapsed = names(weather.warnings.filter(w => w.expiredAt !== null));
-  // A gale that starts tonight is not "none listed". Every later alert is named with its first start, the most serious first,
-  // so a small craft advisory that starts sooner never hides it.
-  const upcoming = names([...weather.later].sort((a, b) => alertOrder(a.event) - alertOrder(b.event) || a.start - b.start)).filter(event => !active.includes(event))
-    .map(event => ({event, start: Math.min(...weather.later.filter(a => a.event === event).map(a => a.start))}));
+  // Only a current bulletin for the same zone and interval replaces an expired one. An active warning of the same name
+  // must not hide the recheck. Keep the first start per name and expiry status, most serious first as before.
+  const currentLater = weather.later.filter(a => a.expiredAt === null);
+  const expired = (a: typeof weather.later[number]) => a.expiredAt !== null;
+  const upcoming = weather.later
+    .filter(a => expired(a)
+      ? !currentLater.some(b => b.event === a.event && b.zone === a.zone && b.start === a.start && b.end === a.end)
+      : !active.includes(a.event))
+    .sort((a, b) => alertOrder(a.event) - alertOrder(b.event) || a.start - b.start)
+    .filter((a, i, list) => list.findIndex(b => b.event === a.event && expired(b) === expired(a)) === i);
   const none = !active.length && !upcoming.length && !lapsed.length;
   const lines = [
     active.length ? html`<strong>${brief(active)}</strong> in effect or expected. ` : '',
-    ...upcoming.map(({event, start}) => html`<strong>${event}</strong> from ${day(start, clock)}. `),
+    ...upcoming.map(a => expired(a)
+      ? html`The expired bulletin listed <strong>${a.event}</strong> from ${day(a.start, clock)}. Check for an update. `
+      : html`<strong>${a.event}</strong> from ${day(a.start, clock)}. `),
     lapsed.length ? html`<strong>${brief(lapsed)}</strong> was in the last bulletin, now expired. Check for an update. ` : '',
     !none ? '' : weather.checkedAt ? html`No marine alerts listed at ${day(Date.parse(weather.checkedAt), clock)}. ` : 'Marine alerts could not be checked. ',
   ];
