@@ -69,7 +69,10 @@ export async function indexablePortIds(deps: PageDeps): Promise<string[]> {
   const candidates = ports.ports.filter(port => launchablePort(port.id));
   const checked = await Promise.all(candidates.map(async ({id, region: regionId}) => {
     const region = regionConfig(regionId)!;
-    return hasFreshForecast(await portWeather(region, id, localDate(now, region.timezone), now, {feeds})) ? id : null;
+    // The station fallback supplies water display, not forecast eligibility.
+    // Omit that feed role, not its URL: daily or intelligence may share it.
+    const weather = await portWeather({...region, conditions_feed: undefined}, id, localDate(now, region.timezone), now, {feeds});
+    return hasFreshForecast(weather) ? id : null;
   }));
   return checked.filter(id => id !== null);
 }
