@@ -235,6 +235,15 @@ class RunAllTests(unittest.TestCase):
         # A recent issue time must not mask a frozen observation clock.
         frozen["data"] = {"sample_at": "2026-09-01T12:00:00Z", "issued_at": RECENT}
         self.assertIn("warn chlorophyll (grid): stale, data 631.6 h old", self.run_all(feeds)[1])
+        # An unreadable observation must not fall back to the issue or retrieval clock.
+        for stamp in ("invalid", RECENT.removesuffix("Z"), "2026-09-31T19:00:00Z"):
+            with self.subTest(sample_at=stamp):
+                frozen["data"] = {"sample_at": stamp, "issued_at": RECENT}
+                bits, message = self.run_all(feeds)
+                self.assertEqual(bits, 0, message)
+                self.assertIn("warn chlorophyll (grid): unknown, no data time (advisory)", message)
+                self.assertEqual(frozen["data"], {"sample_at": stamp, "issued_at": RECENT})
+                self.assertEqual(frozen["status"], "ok")
         # Control: an issued-only record (a forecast run) is judged by its issue time.
         frozen["data"] = {"issued_at": RECENT}
         self.assertNotIn("warn chlorophyll", self.run_all(feeds)[1])

@@ -131,9 +131,9 @@ def data_time(source):
     data = source.get("data")
     if not isinstance(data, dict):
         return None
-    # The observation clock wins, as in collect.source(): a recent issue time must not
-    # make a frozen sample look current. issued_at stands in only when no sample time exists.
-    return parse_time(data.get("sample_at")) or parse_time(data.get("issued_at"))
+    # Choose the clock before parsing, as in collect.source(): an unreadable sample
+    # is not an absent sample and must not be made current by a recent issue time.
+    return parse_time(data.get("sample_at") or data.get("issued_at"))
 
 
 def data_age_hours(source, feed, *, require_data_time=False):
