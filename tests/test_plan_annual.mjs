@@ -227,6 +227,15 @@ test('1. He sends the form in English, goes back and sends it in Spanish: a page
   // Without the box Stripe's page has no words of ours, so the language changes nothing there.
   const plain = await pay('en', {}); assert.equal((await pay('es', {})).id, plain.id);
 });
+test('1. He sends the form in English and in Spanish at the same moment: only the words that his page shows are kept as agreed', async t => {
+  const s = await planWorld(t, PAID, {sale: YEARLY}); s.renewals(); s.person('ann'); s.address('ann'); const trip = await s.trip('ann', '2027-04-08'), seen = {};
+  for (const lang of ['en', 'es']) seen[lang] = /name="seen" value="([0-9a-f]+)"/.exec((await s.join('ann', trip, 'annual', lang)).text)[1];
+  const send = lang => s.call('ann', 'POST', `/plan/pay?lang=${lang}`, new URLSearchParams({trip, plan: 'annual', seen: seen[lang], agree: 'yes', new: 'yes', renew: 'yes'}));
+  // The Spanish one has found no open page yet when the English one makes its own.
+  let first; const free = s.heldAfter(/^SELECT o\.\*,\(SELECT c\.words/, async () => { first = await send('en'); }), second = await send('es'); assert.ok(free());
+  assert.match(first.text, /checkout\.stripe\.test/); assert.doesNotMatch(second.text, /checkout\.stripe\.test/); assert.match(second.text, /No se cobró nada/);
+  const pages = s.bank.all('checkout.session'), agreed = s.sql.prepare('SELECT words FROM plan_consent').all(); assert.deepEqual([pages.length, agreed.length], [1, 1]); assert.ok(agreed[0].words.includes('[x] ' + pages[0].custom_text.submit.message));
+});
 // Stripe allows 1,200 characters beside its button: https://docs.stripe.com/api/checkout/sessions/create (custom_text.submit.message).
 for (const lang of ['en', 'es']) test(`1. Stripe's page saves the card only for whoever ticked the box, beside the words he agreed to: ${lang}`, async t => {
   const s = await planWorld(t, PAID, {sale: YEARLY}); s.renewals(); s.person('ann'); s.address('ann'); const trip = await s.trip('ann', '2027-04-08');
