@@ -1,0 +1,1 @@
+- Searching for the second place in a port's name, such as Half Moon Bay for Pillar Point, now lists that port first when you choose My boat or Charter.
