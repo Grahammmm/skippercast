@@ -2,11 +2,13 @@
 import assert from 'node:assert/strict';
 import {execFileSync, spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
 import {cell, percent, readScorecard, renderScorecard, UNREADABLE} from '../dist/skill-page.js';
+import {hashPages} from '../scripts/client-build.mjs';
+import {prepareCatalogue} from '../web/i18n-catalogue.ts';
 
 const NOW = Date.parse('2026-11-01T12:00:00Z');
 const index = {regions: [{id: 'morro-bay', name: 'Morro Bay'}]};
@@ -66,6 +68,50 @@ test('below the minimum sample no percentage is shown: zero, minimum minus one, 
   assert.match(cell(row({n: 30, within: 24}), 30, 7), /<strong>80%<\/strong>/);
   assert.ok(!cell(row({n: 30, within: null, enough: false}), 30, 7).includes('%'), 'enough days and runs are separate from n');
   assert.match(cell(undefined, 30, 30), /Not enough data yet <small>\(last 30 days\)/, 'a missing row is not a score and not zero');
+});
+
+test('each supplied support count must meet the published minimum in either scorecard window', async () => {
+  await prepareCatalogue('es');
+  const minimum = {valid_times: 31, days: 6, runs: 4};
+  for (const window_days of [7, 30]) {
+    const otherWindow = window_days === 7 ? 30 : 7;
+    for (const [field, threshold] of Object.entries(minimum)) {
+      for (const value of [threshold, threshold - 1, null, String(threshold), -1, threshold + 0.5, 1e100]) {
+        const scores = [row({...minimum, window_days, n: 500, within: 420, [field]: value}),
+          row({window_days: otherWindow})]; // Historical row with no distinct counts.
+        const card = readScorecard(file({minimum, scores}), index, NOW);
+        for (const lang of ['en', 'es']) {
+          const html = renderScorecard(card, lang);
+          assert.match(html, /<strong>80%<\/strong>/, 'the other window’s historical score still renders');
+          if (value === threshold) {
+            assert.match(html, /<strong>84%<\/strong> <small>\(420 (?:of|de) 500 /);
+          } else {
+            assert.doesNotMatch(html, /<strong>84%<\/strong>/, `${lang}, ${window_days} days, ${field}=${JSON.stringify(value)}`);
+            const expected = lang === 'es' ? `Aún no hay suficientes datos <small>(500 comprobados, últimos ${window_days} días)`
+              : `Not enough data yet <small>(500 checked, last ${window_days} days)`;
+            assert.ok(html.includes(expected), `missing low-data cell: ${expected}`);
+          }
+        }
+      }
+    }
+  }
+});
+
+test('the saved scorecard applies the support gate to both windows', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'skill-saved-'));
+  t.after(() => rmSync(dir, {recursive: true, force: true}));
+  mkdirSync(join(dir, 'data'));
+  mkdirSync(join(dir, 'regions'));
+  writeFileSync(join(dir, 'regions/index.json'), JSON.stringify(index));
+  const scores = [row({days: 6}), row({window_days: 30, n: 120, within: 90, runs: 2}),
+    row({lead_hours: 48, within: 27, valid_times: 30})];
+  writeFileSync(join(dir, 'data/forecast-skill.json'), JSON.stringify(file({scores})));
+  writeFileSync(join(dir, 'skill.html'), readFileSync(new URL('../dist/skill.html', import.meta.url)));
+  const {buildId} = await hashPages(dir, ['skill.html'], dir);
+  const saved = readFileSync(join(dir, `skill.${buildId}.html`), 'utf8').match(/<noscript>([\s\S]*?)<\/noscript>/)?.[1] ?? '';
+  assert.match(saved, /Not enough data yet <small>\(45 checked, last 7 days\)/);
+  assert.match(saved, /Not enough data yet <small>\(120 checked, last 30 days\)/);
+  assert.deepEqual(saved.match(/<strong>\d+%<\/strong>/g), ['<strong>60%</strong>']);
 });
 
 test('0% and 100% are real results and neither is rounded into the other', () => {
