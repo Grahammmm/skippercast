@@ -4,7 +4,8 @@ The daily job already reads every cited page and publishes whether it still matc
 copy. This reads those published receipts, keeps a copy of each approved page (so a later change
 has an old text to set beside the new one), and writes a bundle the first time a changed page is
 seen: old text, new text, their difference, what it affects and, for the groundfish page, what the
-table reader makes of it. Pages are requested only when a copy is missing, one at a time.
+table reader makes of it. Each changed page also gets one card for Graham, in the archive's cards folder
+(skippercast.pipeline.rules_card); nothing sends it. Pages are requested only when a copy is missing, one at a time.
 
 It also asks the Federal Register for the newest rules that name the recreational groundfish
 section (50 CFR 660.360): one request, or more when it must page back to a document it has recorded.
@@ -38,12 +39,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from skippercast.pipeline import cdfw_groundfish
 from skippercast.pipeline.collect import Client, source
 from skippercast.pipeline.regulation_review import jurisdiction_files, keeping_client
-from skippercast.pipeline.regulations import watch_jobs
-from skippercast.platform.contracts import REPO, atomic_json
+from skippercast.pipeline.regulations import regional_source_ids, watch_jobs
+from skippercast.pipeline.rules_card import mark_reported, sentences, write_cards
+from skippercast.platform.contracts import REPO, atomic_json, read_json, within
 
 FEED = 'https://skippercast.com/feeds/data'
 PAUSE_SECONDS = 5
 STALE_RECEIPT = timedelta(hours=72)
+CONFIRMS = timedelta(hours=24)  # a receipt, and the read it reports, that may close a card
+NEVER = datetime.min.replace(tzinfo=timezone.utc)  # a reading that gives no time is older than any other
 MAX_READS = 6  # per run; the rest wait for the next one
 REVIEW_NOTICE = timedelta(days=21)  # said this long before a reviewed period ends
 PAGE_LIMIT = 40000  # characters of page text or difference put in one prompt
@@ -181,55 +185,113 @@ def save_notices(archive, fetch, now, pause):
     return saved
 
 
-def read_state(jurisdictions, receipt, now):
-    """Every cited document as today's receipts report it, keyed by URL, each region's watch state, and
-    what could not be read."""
-    documents, regions, problems = {}, {}, []
+def every_page(jurisdiction, registry, region):
+    return set(registry['sources'])
+
+
+def pages_used(root):
+    """The pages that a region goes by, as today's registry has it: worked out as the daily job does."""
+    def uses(jurisdiction, registry, region):
+        return set(regional_source_ids(jurisdiction, registry, read_json(within(root, f'regions/{region}/region.json'))))
+    return uses
+
+
+def _moment(text):
+    """A time with its offset; one without is refused, since it can't be set beside the others."""
+    moment = datetime.fromisoformat(text.replace('Z', '+00:00'))
+    if moment.tzinfo is None:
+        raise ValueError('time without an offset')
+    return moment
+
+
+def _confirms(check, checked, now, approved):
+    """Whether the receipt of a region that uses the page says that it read it today and that it is the approved one."""
+    today = lambda moment: timedelta(hours=-1) <= now - moment <= CONFIRMS
+    return (bool(check) and today(checked) and check['status'] == 'unchanged' and bool(approved)
+            and check.get('content_sha256') == approved and bool(check.get('data_retrieved_at')) and today(_moment(check['data_retrieved_at'])))
+
+
+def read_state(jurisdictions, receipt, now, uses=every_page):
+    """Every cited document that a region uses as today's receipts report it, keyed by URL, each region's watch state,
+    what could not be read, and the URLs in use."""
+    documents, regions, problems, used, unconfirmed, approved_reads = {}, {}, [], set(), set(), {}
     for ident, jurisdiction, registry in jurisdictions:
-        checks, affected = {}, {}
+        sources, here = registry['sources'], set()
+        found, matching, affected, versions, failed = set(), set(), {}, {}, {}
         for region in registry.get('reviewed_regions', []):
             try:
+                pages = uses(jurisdiction, registry, region['id'])
+            except Exception as error:
+                problems.append(f"{region['id']}: its pages could not be worked out ({type(error).__name__}), so all of them count")
+                pages = set(sources)
+            here |= pages
+            confirmed = set()
+            try:
                 data = receipt(region['id'], now)
-                checked = datetime.fromisoformat(data['checked_at'].replace('Z', '+00:00'))
+                checked = _moment(data['checked_at'])
                 regions[region['id']] = (data.get('rules_watch') or {}).get('state', 'unknown')
                 if now - checked > STALE_RECEIPT:
                     problems.append(f"{region['id']}: daily check is {int((now - checked).total_seconds() // 3600)} h old")
                 for source_id, check in data['checks'].items():
-                    if check['status'] != 'out-of-scope' and checks.get(source_id, {}).get('status') != 'changed':
-                        checks[source_id] = check
+                    # Only a region that uses the page today has a say: an old reading of another one would keep a card for good.
+                    if check['status'] == 'out-of-scope' or source_id not in pages:
+                        continue
+                    found.add(source_id)
+                    approved, digest = sources[source_id].get('approved_content_sha256'), check.get('content_sha256')
+                    if check['status'] == 'unchanged':
+                        matching.add(source_id)
+                    elif check['status'] in ('unavailable', 'identity-mismatch', 'normalization-mismatch'):
+                        failed.setdefault(source_id, set()).add(check['status'])  # another region's good answer does not hide it
+                    if check['status'] not in ('changed', 'unchanged'):
+                        continue
+                    read = _moment(check['data_retrieved_at']) if check.get('data_retrieved_at') else NEVER
+                    if digest and digest == approved:
+                        url = sources[source_id]['url']
+                        approved_reads[url] = max((read, region['id'], digest), approved_reads.get(url, (NEVER, '', '')))
+                    elif check['status'] == 'changed':
+                        seen = versions.setdefault(source_id, {})
+                        seen[digest] = max(read, seen.get(digest, NEVER))
                 for kind in ('species', 'areas'):
                     for row in data[kind].values():
-                        for source_id in row['required_sources']:
+                        for source_id in pages.intersection(row['required_sources']):
                             affected.setdefault(source_id, set()).add(f"{region['id']}: {row['name']}")
+                confirmed = {i for i in pages if _confirms(data['checks'].get(i), checked, now, sources[i].get('approved_content_sha256'))}
             except Exception as error:  # an unread receipt is reported, never taken as "unchanged"
                 problems.append(f"{region['id']}: receipt unreadable ({type(error).__name__})")
-        for source_id, spec in registry['sources'].items():
-            check = checks.get(source_id)
-            if not check:
+            unconfirmed |= {sources[i]['url'] for i in pages - confirmed}
+        used |= {sources[i]['url'] for i in here}
+        for source_id, spec in sources.items():
+            approved = spec.get('approved_content_sha256')
+            if approved:
+                problems += [f'{ident}:{source_id}: {status}' for status in sorted(failed.get(source_id, ()))]
+            if source_id not in found & here:
                 continue
             row = documents.setdefault(spec['url'], {
                 'watch': jurisdiction['watches'][source_id], 'source_id': source_id, 'approved': set(),
-                'changed': {}, 'matching': set(), 'used_by': [], 'affected': set(), 'registries': []})
-            approved = spec.get('approved_content_sha256')
+                'changed': {}, 'seen': {}, 'copies': set(), 'matching': set(), 'used_by': [], 'affected': set(), 'registries': []})
             if approved:
                 row['approved'].add(approved)
-                if check['status'] == 'unchanged':
-                    row['matching'].add(approved)  # today's page is the approved one, so it can be copied
-            if check['status'] == 'changed' and check.get('content_sha256') != approved:
+            if source_id in versions:
+                seen = versions[source_id]
                 # Each jurisdiction's own reviewed copy: two may have approved different versions of one page.
-                row['changed'].setdefault(check['content_sha256'], {})[ident] = approved
+                row['changed'].setdefault(max(seen, key=lambda digest: (seen[digest], digest)), {})[ident] = approved
+                row['copies'].add((approved, ident))
+                for digest, read in seen.items():
+                    row['seen'][digest] = max(read, row['seen'].get(digest, NEVER))
                 row['used_by'].append(f'{ident}:{source_id}')
                 row['affected'] |= affected.get(source_id, set())
                 row['registries'].append(registry)
-            elif approved and check['status'] in ('unavailable', 'identity-mismatch', 'normalization-mismatch'):
-                problems.append(f"{ident}:{source_id}: {check['status']}")
-    return documents, regions, problems
+            elif approved and source_id in matching:
+                row['matching'].add(approved)  # today's page is the approved one, so it can be copied
+    for url, row in documents.items():
+        row['confirmed'] = url not in unconfirmed  # every region that uses it; one that nobody uses is not here
+        row['approved_read'] = approved_reads.get(url)
+    return documents, regions, problems, used
 
 
 def _diff(old, latest):
     """The changed sentences with a little around them; the saved page text is mostly one long line."""
-    before, after = ([s for line in text.splitlines() for s in re.split(r'(?<=[.;:!?]) ', line)] for text in (old, latest))
-    return '\n'.join(unified_diff(before, after, 'reviewed', 'today', n=2, lineterm=''))
+    return '\n'.join(unified_diff(sentences(old), sentences(latest), 'reviewed', 'today', n=2, lineterm=''))
 
 
 def _records(row):
@@ -369,13 +431,13 @@ def review_due(jurisdictions, now):
 
 
 def triage(jurisdictions, archive, now, receipt=fetch_receipt, fetch=fetch_page, pause=time.sleep, reader=None,
-           drafts=None, notices=None):
+           drafts=None, notices=None, uses=every_page):
     with _one_run(archive):
-        return _triage(jurisdictions, archive, now, receipt, fetch, pause, reader, drafts, notices)
+        return _triage(jurisdictions, archive, now, receipt, fetch, pause, reader, drafts, notices, uses)
 
 
-def _triage(jurisdictions, archive, now, receipt, fetch, pause, reader, drafts, notices):
-    documents, regions, problems = read_state(jurisdictions, receipt, now)
+def _triage(jurisdictions, archive, now, receipt, fetch, pause, reader, drafts, notices, uses):
+    documents, regions, problems, used = read_state(jurisdictions, receipt, now, uses)
     federal = []
     if notices:
         try:
@@ -421,6 +483,7 @@ def _triage(jurisdictions, archive, now, receipt, fetch, pause, reader, drafts, 
                 (building / 'prompt.md').write_text(_prompt(url, row, versions, latest))
                 atomic_json(building / 'meta.json', meta, indent=2)
             bundles.append(str(folder))
+    cards, unused = write_cards(archive, documents, lambda digest: _text(archive, digest), used, now)
     calls, proposals = 0, []
     if reader:
         calls, proposals, failed = read_bundles(archive, reader, documents, drafting=drafts is not None)
@@ -430,7 +493,7 @@ def _triage(jurisdictions, archive, now, receipt, fetch, pause, reader, drafts, 
         opened, failed = drafts(archive, documents)
         problems += failed
     return {'documents': len(documents), 'changed': sum(bool(r['changed']) for r in documents.values()),
-            'fetched': fetched, 'new_bundles': bundles, 'proposals': proposals, 'problems': problems, 'regions': regions,
+            'fetched': fetched, 'new_bundles': bundles, 'cards': cards, 'unused_cards': unused, 'proposals': proposals, 'problems': problems, 'regions': regions,
             'review_due': review_due(jurisdictions, now), 'federal_notices': federal,
             'model_calls': calls, 'draft_prs': opened}
 
@@ -455,8 +518,10 @@ def main(argv=None):
             return draft_all(args.root, archive, documents)
     result = triage(jurisdictions, args.archive, datetime.now(timezone.utc),
                     reader=command_reader(args.reader) if args.reader else None,
-                    drafts=drafts, notices=fetch_notices)
-    print(json.dumps(result, indent=1))
+                    drafts=drafts, notices=fetch_notices, uses=pages_used(args.root))
+    print(json.dumps(result, indent=1), flush=True)
+    with _one_run(args.archive):
+        mark_reported(args.archive, result.get('unused_cards', {}))  # a run that stops before this says it again
     return 1 if result['problems'] else 0
 
 
