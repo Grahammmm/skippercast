@@ -29,16 +29,37 @@ type Snapshot = {generation: string; files: Record<string, string>};
 const SNAPSHOTS = new Set(['conditions', 'data', 'forecasts']);
 const HASH = /^[a-f0-9]{64}$/;
 
-/** Fetch, hash-check and parse one release table. Throws on a missing, corrupt or malformed table. */
+// The release-table loads in flight are bounded by count and by table bytes, and a load past either bound fails at
+// once (serveFeed answers a retryable 503) instead of waiting. A request the runtime cancels mid-read never reaches
+// its `finally`, so a slot older than RELEASE_LOAD_STALE_MS is taken back.
+export const RELEASE_LOADS = 32;
+export const RELEASE_LOAD_BYTES = 24 * 1024 * 1024;
+export const RELEASE_LOAD_STALE_MS = 30_000;
+const inFlight = new Set<{started: number; bytes: number}>();
+const busy = () => Error('Feed release loads busy');
+
+/** Fetch, hash-check and parse one release table. Throws on a missing, corrupt or malformed table, or past a load bound. */
 async function loadRelease(selected: Pick<R2Bucket, 'get'>, prefix: string, generation: string): Promise<Snapshot & {bytes: number}> {
-  const object = await selected.get(`${prefix}/.r2-releases/${generation}.json`);
-  if (!object) throw Error('Feed release snapshot unavailable');
-  const bytes = await object.arrayBuffer();
-  const actual = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(x => x.toString(16).padStart(2, '0')).join('');
-  if (actual !== generation) throw Error('Feed release snapshot hash mismatch');
-  const snapshot = JSON.parse(new TextDecoder().decode(bytes));
-  if (snapshot?.schema_version !== 1 || !snapshot.files || typeof snapshot.files !== 'object' || Array.isArray(snapshot.files)) throw Error('Invalid feed release snapshot');
-  return {generation, files: Object.freeze(snapshot.files), bytes: bytes.byteLength};
+  const slot = {started: Date.now(), bytes: 0};
+  for (const other of inFlight) if (slot.started - other.started >= RELEASE_LOAD_STALE_MS) inFlight.delete(other);
+  if (inFlight.size >= RELEASE_LOADS) throw busy();
+  inFlight.add(slot);
+  try {
+    const object = await selected.get(`${prefix}/.r2-releases/${generation}.json`);
+    if (!object) throw Error('Feed release snapshot unavailable');
+    // R2 states the size before the body is read. One load alone is always allowed, however large its table.
+    let held = 0;
+    for (const other of inFlight) held += other.bytes;
+    const size = Number.isFinite(object.size) ? object.size : RELEASE_CACHE_BYTES;
+    if (held > 0 && held + size > RELEASE_LOAD_BYTES) { await object.body?.cancel().catch(() => {}); throw busy(); }
+    slot.bytes = size;
+    const bytes = await object.arrayBuffer();
+    const actual = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(x => x.toString(16).padStart(2, '0')).join('');
+    if (actual !== generation) throw Error('Feed release snapshot hash mismatch');
+    const snapshot = JSON.parse(new TextDecoder().decode(bytes));
+    if (snapshot?.schema_version !== 1 || !snapshot.files || typeof snapshot.files !== 'object' || Array.isArray(snapshot.files)) throw Error('Invalid feed release snapshot');
+    return {generation, files: Object.freeze(snapshot.files), bytes: bytes.byteLength};
+  } finally { inFlight.delete(slot); }
 }
 
 /**
@@ -52,20 +73,9 @@ async function loadRelease(selected: Pick<R2Bucket, 'get'>, prefix: string, gene
  */
 export const RELEASE_CACHE_ENTRIES = 8;
 export const RELEASE_CACHE_BYTES = 8 * 1024 * 1024;
-const releases = new Map<string, {table: Promise<Snapshot>; bytes: number}>();  // held: verified, sized, counted against both bounds
-const loading = new Map<string, Promise<Snapshot>>();  // in flight: not held, so never counted against (or evicting from) the cache
-let activeReleaseLoads = 0;
-const releaseWaiters: Array<() => void> = [];
-async function withReleaseSlot<T>(load: () => Promise<T>): Promise<T> {
-  if (activeReleaseLoads < Math.max(1, RELEASE_CACHE_ENTRIES)) activeReleaseLoads++;
-  else await new Promise<void>(ready => releaseWaiters.push(ready));
-  try { return await load(); } finally {
-    const next = releaseWaiters.shift();
-    // Hand the slot directly to the oldest waiter so a new arrival cannot jump the queue.
-    if (next) next();
-    else activeReleaseLoads--;
-  }
-}
+// INC-300: a request never awaits a load or a slot that another request started. workerd cancels such a request as
+// hung (error 1101, HTTP 500), so a table not already held is read by the request that needs it.
+const releases = new Map<string, {table: Snapshot; bytes: number}>();  // held: verified, sized, counted against both bounds
 // The per-request cost meter (cost-ceiling.ts) wraps the bound bucket in a fresh Proxy with only a `get` trap, so
 // own-property definition and lookup reach the bucket itself: the tag names the bucket, not the wrapper.
 const NAMESPACE = Symbol('skippercast.feedReleaseNamespace');
@@ -86,23 +96,14 @@ function trimReleases(): void {
   }
 }
 function releaseTable(selected: Pick<R2Bucket, 'get'>, prefix: string, generation: string): Promise<Snapshot> {
-  const load = () => loadRelease(selected, prefix, generation);
   const id = RELEASE_CACHE_ENTRIES > 0 ? namespaceOf(selected) : null;
-  if (id === null) return withReleaseSlot(load);
-  const name = `${id}/${prefix}/${generation}`, held = releases.get(name);
-  if (held) { releases.delete(name); releases.set(name, held); return held.table; }
-  const pending = loading.get(name);
-  if (pending) return pending;
-  // Overflow waits for a slot and reads uncached; it never enters the coalescing map or the held cache.
-  if (activeReleaseLoads >= RELEASE_CACHE_ENTRIES) return withReleaseSlot(load);
-  const table = withReleaseSlot(() => load().then(({bytes, ...snapshot}) => {
-    loading.delete(name);
-    // Held only once its size is known; an oversized table is served but never held and evicts nothing.
-    if (bytes <= RELEASE_CACHE_BYTES) { releases.set(name, {table: Promise.resolve(snapshot), bytes}); trimReleases(); }
-    return snapshot;
-  }, (error: unknown) => { loading.delete(name); throw error; }));
-  loading.set(name, table);
-  return table;
+  const name = id === null ? null : `${id}/${prefix}/${generation}`, held = name === null ? undefined : releases.get(name);
+  if (held) { releases.delete(name!); releases.set(name!, held); return Promise.resolve(held.table); }
+  return loadRelease(selected, prefix, generation).then(({bytes, ...table}) => {
+    // Held only once verified and sized; an oversized table is served but never held and evicts nothing.
+    if (name !== null && bytes <= RELEASE_CACHE_BYTES && !releases.has(name)) { releases.set(name, {table, bytes}); trimReleases(); }
+    return table;
+  });
 }
 
 /** Capture the bucket and pin each prefix once for a multi-file operation. */
@@ -324,7 +325,14 @@ export async function serveFeed(request: Request, path: string, assets: Fetcher 
   const withheld = withholdsCatch(logicalKey);
   const edge: {cache: Cache | null; hit?: Response} = selected && !survey && !positive && !withheld && !logicalKey.startsWith('tiles/seafloor/') ? await edgeLookup(request, logicalKey, build) : {cache: null};
   if (edge.hit) return edge.hit;
-  const target = await resolver(selected)(logicalKey);
+  // INC-300: outside /api/ an escaped exception is a bare 500 (middleware/error.ts), so a failed storage read or a
+  // busy isolate answers a 503 the reader can retry.
+  const unreadable = (error: unknown) => {
+    console.error('Feed storage unavailable', {key: logicalKey, reason: String((error as Error).message).slice(0, 200)});
+    return new Response(JSON.stringify({error: 'Feed unavailable'}), {status: 503, headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Retry-After': '1'}});
+  };
+  let target: Awaited<ReturnType<ReturnType<typeof resolver>>>;
+  try { target = await resolver(selected)(logicalKey); } catch (error) { return unreadable(error); }
   if (target.missing) return new Response('Not found', {status: 404, headers: {'Cache-Control': 'no-store'}});
   const key = target.key;
   // Seafloor source/cache/review prefixes are never feeds. Public archives
@@ -382,7 +390,9 @@ export async function serveFeed(request: Request, path: string, assets: Fetcher 
     // Seafloor archives are gated on a live publication receipt and never cached.
     const fill = edge.cache && !seafloor ? edgeFill(edge.cache, request, key, logicalKey, headers, ctx, build, selected) : undefined;
     const conditional = conditionalHeaders(request);
-    let object = await selected.get(key, {range: request.headers, onlyIf: conditional}) as R2Object | R2ObjectBody | null;
+    let object: R2Object | R2ObjectBody | null;
+    try { object = await selected.get(key, {range: request.headers, onlyIf: conditional}) as R2Object | R2ObjectBody | null; }
+    catch (error) { return unreadable(error); }
     if (object) {
       if (publication && object.customMetadata?.sha256 !== expectedHash) {
         return new Response('Seafloor archive revision unavailable', {status: 503, headers});
@@ -401,7 +411,9 @@ export async function serveFeed(request: Request, path: string, assets: Fetcher 
       if (object.range && request.headers.has('Range') && !ifRangeHolds(request.headers.get('If-Range'), object.httpEtag, object.uploaded instanceof Date ? object.uploaded.getTime() : undefined)) {
         // If-Range failed: ignore Range and send the whole file, read only at the ETag just checked so no two versions are joined.
         await (object.body as ReadableStream | null)?.cancel().catch(() => {});
-        const whole = await selected.get(key, {onlyIf: new Headers({'If-Match': object.httpEtag})}) as R2Object | R2ObjectBody | null;
+        let whole: R2Object | R2ObjectBody | null;
+        try { whole = await selected.get(key, {onlyIf: new Headers({'If-Match': object.httpEtag})}) as R2Object | R2ObjectBody | null; }
+        catch (error) { return unreadable(error); }
         if (!whole || !('body' in whole) || whole.httpEtag !== object.httpEtag) {
           if (whole && 'body' in whole) await (whole.body as ReadableStream | null)?.cancel().catch(() => {});
           return new Response('Feed object changed; retry', {status: 503, headers: {'Cache-Control': 'no-store', 'Retry-After': '1'}});
