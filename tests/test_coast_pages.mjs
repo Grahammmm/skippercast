@@ -419,6 +419,29 @@ test('an impossible reading is a gap, a zero is a reading, and a future beach sa
  assert.match(await page(water('2026-11-07T12:00:00Z')),/Open · sample date not published/);
  assert.match(await page(water('2026-10-05T12:00:00Z')),/Open · sample Oct 5, 2026/);
 });
+// Individually in-range readings can still contradict their companion in the same sample.
+test('readable report keeps valid primary and independent wind and wave readings',async()=>{
+ for(const [label,[windKnots,gustKnots,waveFt,wavePeriodS],[wind,height,period]] of [
+  ['contradictory',[16,4,4,0],['16 / —','4.0','—']],
+  ['before rounding',[16.4,16.3,0.04,0],['16 / —','0.0','—']],
+  ['equal wind and gust',[16,16,4,11],['16 / 16','4.0','11']],
+  ['calm',[0,0,0,0],['0 / 0','0.0','0']],
+  ['missing primaries',[null,4,null,0],['— / 4','—','0']],
+  ['invalid primaries',[201,4,126,0],['— / 4','—','0']],
+  ['missing companions',[16,null,4,null],['16 / —','4.0','—']],
+  ['valid pairs',[16,22,4,11],['16 / 22','4.0','11']],
+ ]){
+  const data=structuredClone(report),pair={windKnots,gustKnots,waveFt,wavePeriodS};
+  Object.assign(data.forecasts[0].hours[0],pair);
+  Object.assign(data.observations[0],pair);
+  Object.assign(data.nearshore[0].hours[0],{waveFt,periodS:wavePeriodS});
+  const response=await serveCoastPage(request(),options(data)),html=await response.text();
+  assert.equal(response.status,200,label);
+  assert.deepEqual([...html.matchAll(/<dt>Wind \/ gust<\/dt><dd>([^<]+)<\/dd>/g)].map(match=>match[1]),[`${wind} kt`,`${wind} kt`],label);
+  for(const heading of ['Offshore seas','Waves'])assert.ok(html.includes(`<dt>${heading} / period</dt><dd>${height} ft / ${period} s</dd>`),`${label}: ${heading}`);
+  assert.ok(html.includes(`<p>${height} ft · ${period} s. Original model sample <time datetime="${at}">`),`${label}: nearshore`);
+ }
+});
 test('an unreadable alert neither hides a gale beside it nor reads as no alerts',async()=>{
  const gale={event:'Gale Warning',areaIds:['central'],effective:'2026-10-07T11:00:00Z',onset:'2026-10-07T11:00:00Z',ends:'2026-10-07T23:00:00Z',expires:'2026-10-07T23:00:00Z',url:'https://www.weather.gov/'};
  const source={id:'nws-alerts',label:'NWS marine alerts',kind:'advisory',url:'https://www.weather.gov/',outcome:'ok',issuedAt:null,fetchedAt:'2026-10-07T11:50:00Z'};
