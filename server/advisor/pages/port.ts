@@ -271,6 +271,19 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
   // Low tide, daylight and the source clocks can change between forecast hours.
   const until = Math.min(nextPageHour(now), now + PORT_MAX_AGE * 1000, weather.validUntil, low?.at ?? Infinity,
     plan?.windowStart ?? Infinity, sunset && +sunset > now ? +sunset : Infinity);
+  const leadDays = switchedOn && launchablePort(id) && weather.modelState === 'fresh' && hasLaterDays && until > now;
+  const calendar = new Intl.DateTimeFormat(locale, {weekday: 'short', month: 'short', day: 'numeric', timeZone});
+  const nextDays = html`<section data-port-forecast class="adv-card" aria-labelledby="next-days-title">
+<h2 id="next-days-title">${copy.nextDaysHeading}</h2>
+${leadDays && weather.modelAge !== null ? html`<p class="adv-note">${copy.modelAge(weather.modelAge)}</p>` : ''}
+${feels !== 'unknown' || hasLaterDays ? html`<ul class="adv-port-days">${days.map(d => {
+    const label = leadDays ? calendar.format(new Date(`${d.date}T20:00:00Z`)) : dayLabel(d.date);
+    const when = html`<time datetime="${d.date}">${label}</time>`;
+    return html`<li class="adv-verdict-${d.verdict}">${leadDays && d.date !== date && d.verdict !== 'unknown'
+      ? html`<a data-port-day-map href="${`${mapUrl}&day=${d.date}`}"><span class="adv-visually-hidden">${copy.openPortMap(name)} · </span>${when}</a>` : when}<strong>${d.verdict === 'unknown' ? copy.portRide.unknown : copy.portVerdict[d.verdict]}</strong></li>`;
+  })}</ul>` : ''}
+<p>${betterNote}</p>
+</section>`;
 
   const body = html`<header class="adv-title">
 <h1>${title}</h1>
@@ -286,6 +299,7 @@ ${switchedOn ? html`<p class="adv-note" data-port-answer-source><a href="${forec
 <p><a class="adv-button" href="${mapUrl}" data-port-map>${copy.openPortMap(name)}</a></p>` : ''}
 <p hidden data-port-expired="${replaceToday ? 'replace' : 'keep'}" role="status"><strong class="${replaceToday ? 'adv-port-verdict' : ''}">${replaceToday ? tripCopy.expired : tripCopy.expiredTimes}</strong> <a href="/ports/${id}?lang=${language}">${tripCopy.recheck}</a><br>${scores.month}</p>
 </section>
+${leadDays ? nextDays : ''}
 <p class="adv-watch-result" hidden data-watch-result data-until="${until}" data-reload="${tripCopy.watchRefresh}">${outlook}</p>
 ${highlights?.strip}
 <div data-port-forecast class="adv-outlook-block">
@@ -336,11 +350,7 @@ ${weather.barAt !== undefined && (warnings.length || weather.thunder || plan?.la
 ${plan?.evidence}
 ${highlights?.evidence}
 </details>
-<section data-port-forecast class="adv-card" aria-labelledby="next-days-title">
-<h2 id="next-days-title">${copy.nextDaysHeading}</h2>
-${feels !== 'unknown' || hasLaterDays ? html`<ul class="adv-port-days">${days.map(d => html`<li class="adv-verdict-${d.verdict}"><time datetime="${d.date}">${dayLabel(d.date)}</time><strong>${d.verdict === 'unknown' ? copy.portRide.unknown : copy.portVerdict[d.verdict]}</strong></li>`)}</ul>` : ''}
-<p>${betterNote}</p>
-</section>
+${leadDays ? '' : nextDays}
 ${partnerCards(partnerReports(id, date, deps.partners))}
 ${plan?.spots}
 <section class="adv-card" aria-labelledby="seasons-title">
