@@ -1,0 +1,21 @@
+--- a/style.css
++++ b/style.css
+@@ -806 +806 @@
+-  [data-guest-only] .screen-map:has(.language){--head:clamp(208px,100vw - var(--rail) - env(safe-area-inset-right) - 305px,400px)}
++  [data-guest-only] .screen-map:has(.language){--head:clamp(224px,100vw - var(--rail) - env(safe-area-inset-right) - 305px,400px)}
+@@ -864,2 +864,15 @@
+ @media(max-height:490px) and (min-width:480px) and (max-width:759px){
++  [data-guest-only] .screen-map .top{padding-inline:5px 2px;gap:0}
++  /* Leave the first row beside the port and its three actions. A long clock
++     can then use the full next row without squeezing the fishing style. */
++  [data-guest-only] .screen-map .map-tools{padding-inline:4px;flex-wrap:wrap}
++  [data-guest-only] .screen-map .map-mode{margin-left:calc(var(--head) - 4px);min-height:max(44px,2.8em);flex:1 1 min-content}
++  [data-guest-only] .screen-map .map-clock{flex:1 1 9em}
++  /* Size the scrolling key against the chart, below the controls. */
++  [data-guest-only] .screen-map .map-page{position:relative;display:grid;grid-template: auto minmax(0,1fr) / minmax(0,1fr)}
++  [data-guest-only] .screen-map #ocean{min-height:0}
++  [data-guest-only] .screen-map .map-sheet{grid-area:2/1}
++  [data-guest-only] .screen-map .heat-key{flex-wrap:wrap;row-gap:2px}
++  [data-guest-only] .screen-map :is(.north,.scale){line-height:1;padding-block:2px}
++  [data-guest-only] .screen-map .north{top:4px}
+   [data-guest-only] .screen-map .tools{gap:0}
