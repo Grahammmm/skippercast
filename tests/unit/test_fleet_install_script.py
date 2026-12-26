@@ -101,8 +101,8 @@ if args[:2] == ["--user", "restart"]:
     values = dict(line.split("=", 1) for line in env.read_text(encoding="utf-8").splitlines())
     path = Path(values["SKIPPERCAST_FLEET_VAR"]) / region / "ais/heartbeat.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    # The script compares the heartbeat with its own wall clock, as the real listener would.
-    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    # Activation has just written this synthetic env file; use that time for the stub's first beat.
+    now = datetime.fromtimestamp(env.stat().st_mtime, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     messages = os.environ.get("STUB_MESSAGES", "1") == "1"
     path.write_text(json.dumps({"schema_version": 1, "git_sha": values["SKIPPERCAST_GIT_SHA"],
                                 "started_at": now, "written_at": now, "connected": messages,
