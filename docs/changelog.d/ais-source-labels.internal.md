@@ -1,0 +1,1 @@
+- Exclude ending AIS sources from Open Waters replacement evidence even when their source kind has mixed case or padding. Stored attribution is unchanged.
