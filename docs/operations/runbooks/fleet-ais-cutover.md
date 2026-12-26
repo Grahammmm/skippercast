@@ -32,7 +32,7 @@ Read from the provider's documentation on December 22, 2026. The `welcome` frame
 
 1. Check that the current listener is healthy: `jq '{connected, last_message_at, messages_per_min}' ~/.local/share/skippercast/fleet/CA/ais/heartbeat.json`.
 2. Write down the deployed revision for rollback, before anything is installed: `readlink ~/.local/share/skippercast/app/current`.
-3. **Graham:** create a personal token at <https://openwaters.io/ais/token/>. Then, in the runner user's shell (step 4 says why), from a checkout of `main`, run the block below and paste the token at the prompt. Never paste it in an issue, a PR or a log. This also deploys that checkout to the listener and restarts it; aisstream stays the only feed until step 2. Later deploys keep the stored token.
+3. **Graham:** create a personal token at <https://openwaters.io/ais/token/>. Wait for any older installer or rollback to finish before the first install: older scripts do not take the new shared lock. Then, in the runner user's shell (step 4 says why), from a checkout of `main`, run the block below and paste the token at the prompt. Never paste it in an issue, a PR or a log. This also deploys that checkout to the listener and restarts it; aisstream stays the only feed until step 2. Use the updated installer for later deploys and rollbacks so both take the lock and keep the stored token.
 
    ```bash
    export XDG_RUNTIME_DIR="/run/user/$(id -u)"
@@ -69,7 +69,7 @@ The hourly health check looks at the feed that trips come from: the region's `so
 | `HandshakeError 401` | The token is wrong, expired or revoked |
 | `HandshakeError 429` | Too many connects, or a third stream on the token |
 | `ProtocolError` or `ConnectionClosed 1008` | The server refused the token, the box or the number of streams, or we read too slowly |
-| `no message for 120 s` | The stream is open but nothing is heard |
+| `no message for 120 s` | No decoded record arrived before the deadline, which also covers connecting and subscribing. This alone does not identify the failing source or step. |
 
 ## 4. Test the alert: stop the feeds for two hours
 

@@ -8,17 +8,18 @@ systemd, no network, no pip download: the fake revision's `fleet` extra is empty
 import os
 from pathlib import Path
 import re
+import select
 import shutil
 import stat
 import subprocess
 import sys
 import tempfile
-import textwrap
 import unittest
 
 from tests._support import ROOT
 
 SCRIPT = ROOT / 'scripts' / 'fleet' / 'install_listener.sh'
+CONFIG_HELPER = SCRIPT.with_name('listener_install_config.py')
 UNIT = ROOT / 'scripts' / 'fleet' / 'skippercast-fleet-ais@.service'
 RUNBOOK = ROOT / 'docs' / 'operations' / 'runbooks' / 'fleet-ais-down.md'
 KEY = 'synthetic0key0for0tests0only0f00d'
@@ -28,7 +29,7 @@ GIT = shutil.which('git')
 
 
 def code_lines(text):
-    """Script lines without comments (heredoc Python included; it never prints the key either)."""
+    """Shell lines without comments."""
     return [line for line in text.splitlines() if not line.lstrip().startswith('#')]
 
 
@@ -49,8 +50,10 @@ class InstallScriptStaticTests(unittest.TestCase):
     def test_secret_is_never_echoed(self):
         # Python handles the keys; the shell must never expand them, even in a test.
         self.assertNotRegex('\n'.join(code_lines(self.text)), r'\$\{?(AISSTREAM_API_KEY|OPENWATERS_TOKEN)')
-        self.assertIn('os.environ.get("AISSTREAM_API_KEY"', self.text)
-        self.assertIn('0o600', self.text)
+        helper = CONFIG_HELPER.read_text(encoding='utf-8')
+        self.assertIn('else os.environ', helper)
+        self.assertIn('supplied.get("AISSTREAM_API_KEY")', helper)
+        self.assertIn('0o600', helper)
 
     def test_never_pipes_into_an_early_exit(self):
         # Under pipefail, `cmd | grep -q` fails at random: grep exits on its first match and
@@ -80,25 +83,31 @@ class RunbookTests(unittest.TestCase):
         self.assertNotRegex(text, r'gh workflow run[^\n`]*--ref', 'the workflow runs only from main')
 
 
-STUB_SYSTEMCTL = r'''#!/usr/bin/env bash
-echo "systemctl $*" >> "$STUB_LOG"
-[ "${STUB_NO_MANAGER:-}" = 1 ] && [ "$*" = "--user show-environment" ] && exit 1
-if [ "$1 $2" = "--user restart" ]; then
-  region=${3#skippercast-fleet-ais@}; region=${region%.service}
-  sha=$(sed -n 's/^SKIPPERCAST_GIT_SHA=//p' "$HOME/.config/skippercast/fleet-ais.env")
-  var=$(sed -n 's/^SKIPPERCAST_FLEET_VAR=//p' "$HOME/.config/skippercast/fleet-ais.env")
-  mkdir -p "$var/$region/ais"
-  # The script compares the heartbeat with its own wall clock, as the real listener's would be.
-  now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  python3 - "$var/$region/ais/heartbeat.json" "$sha" "${STUB_MESSAGES:-1}" "$now" <<'PY'
-import json, sys
-path, sha, messages, now = sys.argv[1], sys.argv[2], sys.argv[3] == "1", sys.argv[4]
-json.dump({"schema_version": 1, "git_sha": sha, "started_at": now, "written_at": now, "connected": messages,
-           "last_message_at": now if messages else None, "messages_per_min": 12.0 if messages else 0.0,
-           "last_error": None}, open(path, "w"))
-PY
-fi
-exit 0
+STUB_SYSTEMCTL = r'''#!/usr/bin/env python3
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import sys
+
+args = sys.argv[1:]
+with open(os.environ["STUB_LOG"], "a", encoding="utf-8") as log:
+    log.write("systemctl " + " ".join(args) + "\n")
+if args == ["--user", "show-environment"] and os.environ.get("STUB_NO_MANAGER") == "1":
+    sys.exit(1)
+if args[:2] == ["--user", "restart"]:
+    region = args[2].removeprefix("skippercast-fleet-ais@").removesuffix(".service")
+    env = Path.home() / ".config/skippercast/fleet-ais.env"
+    values = dict(line.split("=", 1) for line in env.read_text(encoding="utf-8").splitlines())
+    path = Path(values["SKIPPERCAST_FLEET_VAR"]) / region / "ais/heartbeat.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # The script compares the heartbeat with its own wall clock, as the real listener would.
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    messages = os.environ.get("STUB_MESSAGES", "1") == "1"
+    path.write_text(json.dumps({"schema_version": 1, "git_sha": values["SKIPPERCAST_GIT_SHA"],
+                                "started_at": now, "written_at": now, "connected": messages,
+                                "last_message_at": now if messages else None,
+                                "messages_per_min": 12.0 if messages else 0.0, "last_error": None}), encoding="utf-8")
 '''
 
 STUB_JOURNALCTL = '#!/usr/bin/env bash\necho "journalctl $*" >> "$STUB_LOG"\necho "stub journal line"\n'
@@ -154,6 +163,7 @@ class InstallScriptRunTests(unittest.TestCase):
             (self.repo / rel).write_text(body, encoding='utf-8')
         (self.repo / 'scripts/fleet').mkdir(parents=True)
         shutil.copy2(SCRIPT, self.repo / 'scripts/fleet/install_listener.sh')
+        shutil.copy2(CONFIG_HELPER, self.repo / 'scripts/fleet' / CONFIG_HELPER.name)
         shutil.copy2(SCRIPT.with_name('check_listener_heartbeat.py'), self.repo / 'scripts/fleet/check_listener_heartbeat.py')
         shutil.copy2(UNIT, self.repo / 'scripts/fleet' / UNIT.name)
         self.git('init', '-q')
@@ -170,14 +180,17 @@ class InstallScriptRunTests(unittest.TestCase):
         self.git('commit', '-q', '-m', message)
         return self.git('rev-parse', 'HEAD')
 
-    def run_script(self, *args, key=KEY, trace=False, script=None, **env):
+    def invocation(self, *args, key: str | None = KEY, trace=False, script=None, **env):
         environ = {'PATH': f'{self.bin}{os.pathsep}{os.environ.get("PATH", "")}', 'HOME': str(self.home),
                    'STUB_LOG': str(self.log), 'XDG_RUNTIME_DIR': str(self.tmp), 'PYTHON': sys.executable,
                    'HEARTBEAT_TIMEOUT': '2', 'HEARTBEAT_POLL': '0.2', 'LANG': 'C.UTF-8', **env}
         if key is not None:
             environ['AISSTREAM_API_KEY'] = key
         script = script or self.repo / 'scripts/fleet/install_listener.sh'
-        command = [BASH, *(['-x'] if trace else []), str(script), *args]
+        return [BASH, *(['-x'] if trace else []), str(script), *args], environ
+
+    def run_script(self, *args, **options):
+        command, environ = self.invocation(*args, **options)
         result = subprocess.run(command, env=environ, capture_output=True, text=True, timeout=120)
         output = result.stdout + result.stderr
         self.assertTrue(KEY not in output and STORED_KEY not in output, 'the aisstream key reached the output')
@@ -241,7 +254,8 @@ class InstallScriptRunTests(unittest.TestCase):
         result = self.run_script('--region', 'CA', key='', trace=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('no AISSTREAM_API_KEY in the environment or', result.stderr)
-        self.assertEqual(list(self.home.iterdir()), [])
+        self.assertEqual(list(self.app.iterdir()), [self.app / '.install.lock'])
+        self.assertFalse(self.env_file.parent.exists())
 
         body = f'# Not a key assignment: {STORED_KEY}\nSKIPPERCAST_GIT_SHA={self.shas[0]}\n'
         self.seed_env(body)
@@ -250,7 +264,8 @@ class InstallScriptRunTests(unittest.TestCase):
         self.assertIn('no AISSTREAM_API_KEY in the environment or', result.stderr)
         self.assertEqual(self.env_file.read_text(encoding='utf-8'), body)
         self.assertEqual(set(self.home.rglob('*')), {
-            self.home / '.config', self.env_file.parent, self.env_file})
+            self.home / '.config', self.env_file.parent, self.env_file,
+            self.app.parents[2], self.app.parents[1], self.app.parent, self.app, self.app / '.install.lock'})
 
     def test_refuses_without_a_user_manager(self):
         result = self.run_script('--region', 'CA', STUB_NO_MANAGER='1')
@@ -266,7 +281,7 @@ class InstallScriptRunTests(unittest.TestCase):
         self.assertIn('value not shown', result.stderr)
         self.assertNotIn('"x"', result.stdout + result.stderr)
         self.assertEqual(self.env_file.read_text(encoding='utf-8'), body)
-        self.assertFalse(self.app.exists())
+        self.assertEqual(list(self.app.iterdir()), [self.app / '.install.lock'])
 
     def test_rollback_to_the_previous_revision_keeps_the_key(self):
         self.assertEqual(self.run_script('--region', 'CA').returncode, 0)
@@ -301,7 +316,7 @@ class InstallScriptRunTests(unittest.TestCase):
         helper = self.repo / 'scripts/fleet/check_listener_heartbeat.py'
         launcher = self.tmp / 'launcher'
         launcher.mkdir()
-        for path in (self.repo / 'scripts/fleet/install_listener.sh', helper):
+        for path in (self.repo / 'scripts/fleet/install_listener.sh', self.repo / 'scripts/fleet' / CONFIG_HELPER.name, helper):
             shutil.copy2(path, launcher / path.name)
         helper.unlink()
         old = self.commit('before the helper')
@@ -373,11 +388,43 @@ class InstallScriptRunTests(unittest.TestCase):
         self.assertEqual(self.env_values()['OPENWATERS_TOKEN'], token)
 
         before = self.env_file.read_text(encoding='utf-8')
-        result = self.run_script('--region', 'CA', trace=True, OPENWATERS_TOKEN=f'{token} "x"')
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn('OPENWATERS_TOKEN has unexpected characters', result.stderr)
-        self.assertNotIn(token, result.stdout + result.stderr)
-        self.assertEqual(self.env_file.read_text(encoding='utf-8'), before)
+        for supplied in (f'{token} "x"', f' {token}', f'{token} ', f'{token}\n', ' ' * 12):
+            result = self.run_script('--region', 'CA', trace=True, OPENWATERS_TOKEN=supplied)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('OPENWATERS_TOKEN has unexpected characters', result.stderr)
+            self.assertNotIn(token, result.stdout + result.stderr)
+            self.assertEqual(self.env_file.read_text(encoding='utf-8'), before)
+
+    def test_redeploy_and_rollback_read_the_env_after_waiting_for_the_first_writer(self):
+        import fcntl  # POSIX only, like this class
+
+        self.assertEqual(self.run_script('--region', 'CA').returncode, 0)
+        original = self.env_file.read_text(encoding='utf-8')
+        store = self.env_values()['SKIPPERCAST_FLEET_VAR']
+        new_store = str(self.tmp / 'store-changed-by-first-install')
+        token = 'synthetic-open-waters-fixture'
+        for args in ((), ('--rollback', self.shas[0])):
+            with self.subTest(args=args):
+                self.env_file.write_text(original, encoding='utf-8')
+                command, environ = self.invocation('--region', 'CA', *args, key=None)
+                with (self.app / '.install.lock').open('r+b') as lock:
+                    fcntl.flock(lock, fcntl.LOCK_EX)
+                    writer = subprocess.Popen(command, env=environ, stdout=subprocess.PIPE,
+                                              stderr=subprocess.STDOUT, text=True)
+                    pipe = writer.stdout
+                    assert pipe is not None
+                    self.addCleanup(pipe.close)
+                    self.addCleanup(writer.kill)
+                    self.assertTrue(select.select([pipe], [], [], 10)[0], 'writer never reached the lock')
+                    self.assertIn('waiting for another install or rollback', pipe.readline())
+                    # Stand in for the first install's write while it still holds the lock.
+                    first = original.replace(store, new_store) if args else original
+                    self.env_file.write_text(f'{first}OPENWATERS_TOKEN={token}\n', encoding='utf-8')
+                output = writer.communicate(timeout=30)[0]
+                self.assertEqual(writer.returncode, 0, output)
+                self.assertNotIn(token, output)
+                self.assertEqual(self.env_values()['OPENWATERS_TOKEN'], token)
+                self.assertEqual(self.env_values()['SKIPPERCAST_FLEET_VAR'], new_store if args else store)
 
     def test_keeps_only_recent_revisions(self):
         for age, name in enumerate(('second', 'third', 'fourth')):
