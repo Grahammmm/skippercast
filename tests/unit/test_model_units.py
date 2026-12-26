@@ -1,10 +1,12 @@
-"""SC2007-11: the daily model check verifies every requested hourly variable's unit."""
+"""The regional model loader checks units and binds sampled cells to requested points."""
+from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from skippercast.pipeline import collect
+from skippercast.pipeline import collect, intelligence
 from skippercast.pipeline.collect import expected_units, model_loader
+from skippercast.util.time import stamp
 
 POINTS = [("A", 35.3, -120.9), ("B", 35.4, -121.0)]
 TIMES = [1790000000, 1790003600]
@@ -27,10 +29,14 @@ def point(model, **override):
     return {"latitude": 35.3, "longitude": -120.9, "utc_offset_seconds": 0, "hourly_units": units, "hourly": hourly}
 
 
-def run(monkeypatch, model, points):
-    monkeypatch.setattr(collect.forecast_local, "meta", lambda m, c: {"last_run_initialisation_time": 1790000000})
+def mock_sample(monkeypatch, points, issued=TIMES[0]):
+    monkeypatch.setattr(collect.forecast_local, "meta", lambda m, c: {"last_run_initialisation_time": issued})
     monkeypatch.setattr(collect.forecast_local, "sample", lambda m, params, c: points)
-    _, load = model_loader(model, POINTS)
+
+
+def run(monkeypatch, model, points, requested_points=POINTS):
+    mock_sample(monkeypatch, points)
+    _, load = model_loader(model, requested_points)
     return load(None)
 
 
@@ -41,6 +47,7 @@ def test_all_units_right_returns_record(monkeypatch, model):
     assert record["sample_at"] == "2026-09-21T14:13:20Z"
     assert len(record["points"]) == 2 and record["meta"]["last_run_initialisation_time"] == 1790000000
     assert [p["name"] for p in record["requested_points"]] == ["A", "B"]
+    assert record["points"] == [point(model), point(model)]  # both nearby requests may share a cell
 
 
 @pytest.mark.parametrize("model,var,unit", [
@@ -81,3 +88,90 @@ def test_every_requested_variable_has_one_expected_unit(model, wave):
     variables = requested(model)
     assert len(variables) == len(set(variables))
     assert set(expected_units(wave)) == set(variables)
+
+
+@pytest.fixture(params=["gfs_global", "ecmwf_wam"])
+def wind_or_wave(request):
+    return request.param
+
+
+FAR = [POINTS[0], ("B", 38.0, -124.0)]
+
+
+def test_same_count_swapped_cells_are_rejected(monkeypatch, wind_or_wave):
+    a = point(wind_or_wave)
+    b = {**a, "latitude": FAR[1][1], "longitude": FAR[1][2]}
+    assert run(monkeypatch, wind_or_wave, [a, b], FAR)["points"] == [a, b]
+    with pytest.raises(ValueError, match=r"Forecast point 1 latitude"):
+        run(monkeypatch, wind_or_wave, [b, a], FAR)
+
+
+@pytest.mark.parametrize("latitude,longitude,axis", [
+    (35.35, -121.35, None),   # exact product boundary on both axes
+    (34.65, -120.65, None),
+    (35.3501, -121.0, "latitude"),
+    (35.0, -121.3501, "longitude"),
+    (35.0, -122.0, "longitude"),
+    (-72.0, 35.0, "latitude"),  # axes transposed, both numbers in geographic ranges
+])
+def test_single_response_axis_boundaries(monkeypatch, wind_or_wave, latitude, longitude, axis):
+    lat, lon = (35.0, -72.0) if latitude == -72.0 else (35.0, -121.0)
+    query = [("A", lat, lon)]
+    row = {**point(wind_or_wave), "latitude": latitude, "longitude": longitude}
+    if axis is None:
+        assert run(monkeypatch, wind_or_wave, row, query)["points"] == [row]
+    else:
+        with pytest.raises(ValueError, match=rf"Forecast point 1 {axis}"):
+            run(monkeypatch, wind_or_wave, row, query)
+
+
+@pytest.mark.parametrize("axis,value", [
+    ("latitude", None), ("longitude", None),
+    ("latitude", "35.3"), ("longitude", True),
+    ("latitude", float("nan")), ("longitude", float("inf")),
+    ("latitude", 91), ("longitude", -181),
+])
+def test_bad_coordinates_on_second_row_fail_the_model(monkeypatch, wind_or_wave, axis, value):
+    good = point(wind_or_wave)
+    bad = dict(good)
+    if value is None:
+        del bad[axis]
+    else:
+        bad[axis] = value
+    with pytest.raises(ValueError, match=rf"Forecast point 2 {axis}"):
+        run(monkeypatch, wind_or_wave, [good, bad])
+
+
+@pytest.mark.parametrize("prior_age", [None, 6, 38])
+def test_bad_new_cell_does_not_replace_or_refresh_prior(monkeypatch, wind_or_wave, prior_age):
+    a = point(wind_or_wave)
+    b = {**a, "latitude": FAR[1][1], "longitude": FAR[1][2]}
+    region = {"forecast_points": [dict(name=n, latitude=lat, longitude=lon) for n, lat, lon in FAR],
+              "intelligence": {"verification_stations": []}}
+    now = datetime.fromtimestamp(TIMES[0], timezone.utc)
+    clock = now
+    monkeypatch.setattr(collect, "stamp", lambda value=None: stamp(clock if value is None else value))
+    prior = None
+    if prior_age is not None:
+        issue = now - timedelta(hours=prior_age)
+        clock = issue + timedelta(hours=1)
+        mock_sample(monkeypatch, [a, b], int(issue.timestamp()))
+        prior = intelligence.model_source(wind_or_wave, region, clock, None)
+        assert prior["status"] == "ok"
+    clock = now
+    mock_sample(monkeypatch, [b, a])
+    result = intelligence.model_source(wind_or_wave, region, now, prior)
+    assert result["checked_at"] == stamp(now)
+    assert result["issue"].startswith("ValueError: Forecast point 1 latitude")
+    health = intelligence.collection_health({result["id"]: result})
+    assert health["status"] == "degraded" and health["issues"] == [result["id"]]
+    assert intelligence.model_verification_records(wind_or_wave, result, 2, []) == []
+    if prior is None:
+        assert result["status"] == "failed" and result["data"] is None
+        assert "last_success_at" not in result and "data_retrieved_at" not in result
+    else:
+        assert result["status"] == "retained"
+        assert result["data"] == prior["data"]
+        assert collect.age_hours(result["data"]["sample_at"], now) == prior_age
+        assert result["last_success_at"] == prior["last_success_at"]
+        assert result["data_retrieved_at"] == prior["data_retrieved_at"]
