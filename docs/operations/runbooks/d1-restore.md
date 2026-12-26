@@ -43,6 +43,7 @@ Retention here is what the code does today, not a promise. "No automatic age-bas
 | `billing_news` | What Stripe confirmed and when. It dates payments and chargebacks for the cover of a plan. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. Never prune it: `server/coverage.ts` reads it. | `server/billing/`; `server/coverage.ts` |
 | `billing_stop` | One row while a restore is being read back from Stripe. No user data. | Removed by `afterRestore` when it is done. | `server/billing/restore.ts` |
 | `billing_turn` | Where a run that had no more room stopped in its round. No user data. | Not an age limit: the row is overwritten, and removed when a run gets all the way round. | `server/billing/turns.ts` |
+| `billing_off` | Yearly charges that were called off, by the id of our own order. No user data. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. | `server/billing/billing.ts` |
 | `plan_order` | Each paid plan somebody set out to buy: account, plan, price, days, when it was paid, ended or refunded. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. Account deletion puts a random id in place of the account. **After a restore, an order from after the backup is missing: its payment comes back from Stripe, and Graham is told that it fits no order.** A year that was paid since the backup is made again from its payment, with the same id, also when its reminder is gone; it covers, or goes back whole if the renewal was over by then. **A cancel since the backup is made again from the log outside the database: see [paid plans after any restore](#paid-plans-after-any-restore).** | `server/plans.ts` `closePlans`; `server/renewal.ts` |
 | `plan_link` | The links that cancel a renewal without signing in: a hash, the order, its end. Private. | Removed within the hour after it has run out: a day for one that was asked for, the end of the plan's year for the one in a reminder. Account deletion removes them. | `server/plans.ts` `planTimer`; `server/renewal.ts` |
 | `plan_consent` | What a buyer agreed to: its words, version, language and time. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. Account deletion puts a random id in place of the account and sets `closed_at`; to be kept four years from then. | `server/plans.ts` `closePlans` |
@@ -226,6 +227,7 @@ UNION ALL SELECT 'billing_item' AS table_name, COUNT(*) AS row_count FROM billin
 UNION ALL SELECT 'billing_news' AS table_name, COUNT(*) AS row_count FROM billing_news
 UNION ALL SELECT 'billing_stop' AS table_name, COUNT(*) AS row_count FROM billing_stop
 UNION ALL SELECT 'billing_turn' AS table_name, COUNT(*) AS row_count FROM billing_turn
+UNION ALL SELECT 'billing_off' AS table_name, COUNT(*) AS row_count FROM billing_off
 UNION ALL SELECT 'plan_order' AS table_name, COUNT(*) AS row_count FROM plan_order
 UNION ALL SELECT 'plan_consent' AS table_name, COUNT(*) AS row_count FROM plan_consent
 UNION ALL SELECT 'plan_stop' AS table_name, COUNT(*) AS row_count FROM plan_stop
@@ -356,6 +358,7 @@ DROP TABLE IF EXISTS billing_item;
 DROP TABLE IF EXISTS billing_news;
 DROP TABLE IF EXISTS billing_stop;
 DROP TABLE IF EXISTS billing_turn;
+DROP TABLE IF EXISTS billing_off;
 DROP TABLE IF EXISTS plan_order;
 DROP TABLE IF EXISTS plan_consent;
 DROP TABLE IF EXISTS plan_stop;

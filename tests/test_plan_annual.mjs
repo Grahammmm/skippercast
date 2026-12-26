@@ -219,6 +219,32 @@ test('1. the box is there only for somebody we can remind, it is unticked, and w
   const {url} = await s.pay('ann', trip, 'annual', {renew: 'yes'}); assert.match(agreed(), /^\[x\] Renew my plan each year, until I cancel\. You charge \$88\.50 three days before the last day I have paid for, or in the days right after if something holds it up\. It never comes earlier\. If I pay today, that is April 2, 2028\./m); assert.equal(s.order('ann').renews, 1); assert.deepEqual(s.bank.all('checkout.session').map(p => p.status).sort(), ['expired', 'open']); await s.hook(s.bank.finishPage(url)); assert.ok((await cover(s)).covered.renews);
   assert.match(s.notes('ann')[0].words, /It renews each year: the next charge is \$88\.50 on April 2, 2028/);
 });
+test('1. He sends the form in English, goes back and sends it in Spanish: a page of its own with the Spanish words, and the first one is closed', async t => {
+  const s = await planWorld(t, PAID, {sale: YEARLY}); s.renewals(); s.person('ann'); s.address('ann'); const trip = await s.trip('ann', '2027-04-08'), pages = () => s.bank.all('checkout.session');
+  const pay = async (lang, more = {renew: 'yes'}) => { const seen = /name="seen" value="([0-9a-f]+)"/.exec((await s.join('ann', trip, 'annual', lang)).text)[1]; await s.call('ann', 'POST', `/plan/pay?lang=${lang}`, new URLSearchParams({trip, plan: 'annual', seen, agree: 'yes', new: 'yes', ...more})); const open = pages().filter(p => p.status === 'open'); assert.equal(open.length, 1); return open[0]; };
+  const en = await pay('en'), es = await pay('es'), agreed = s.sql.prepare('SELECT words FROM plan_consent ORDER BY rowid DESC').get().words; assert.notEqual(en.id, es.id); assert.notEqual(en.custom_text.submit.message, es.custom_text.submit.message); assert.ok(agreed.includes('[x] ' + es.custom_text.submit.message));
+  assert.equal((await pay('es')).id, es.id, 'the same words: the same page'); assert.equal(pages().length, 2);
+  // Without the box Stripe's page has no words of ours, so the language changes nothing there.
+  const plain = await pay('en', {}); assert.equal((await pay('es', {})).id, plain.id);
+});
+test('1. He sends the form in English and in Spanish at the same moment: only the words that his page shows are kept as agreed', async t => {
+  const s = await planWorld(t, PAID, {sale: YEARLY}); s.renewals(); s.person('ann'); s.address('ann'); const trip = await s.trip('ann', '2027-04-08'), seen = {};
+  for (const lang of ['en', 'es']) seen[lang] = /name="seen" value="([0-9a-f]+)"/.exec((await s.join('ann', trip, 'annual', lang)).text)[1];
+  const send = lang => s.call('ann', 'POST', `/plan/pay?lang=${lang}`, new URLSearchParams({trip, plan: 'annual', seen: seen[lang], agree: 'yes', new: 'yes', renew: 'yes'}));
+  // The Spanish one has found no open page yet when the English one makes its own.
+  let first; const free = s.heldAfter(/^SELECT o\.\*,\(SELECT c\.words/, async () => { first = await send('en'); }), second = await send('es'); assert.ok(free());
+  assert.match(first.text, /checkout\.stripe\.test/); assert.doesNotMatch(second.text, /checkout\.stripe\.test/); assert.match(second.text, /No se cobró nada/);
+  const pages = s.bank.all('checkout.session'), agreed = s.sql.prepare('SELECT words FROM plan_consent').all(); assert.deepEqual([pages.length, agreed.length], [1, 1]); assert.ok(agreed[0].words.includes('[x] ' + pages[0].custom_text.submit.message));
+});
+for (const [name, other] of [['in the other language', {renew: 'yes'}], ['without the box', {}]]) test(`1. He sends the form, and once more ${name} before the first page is made: one page takes money, and it has an order`, async t => {
+  const s = await planWorld(t, PAID, {sale: YEARLY}); s.renewals(); s.person('ann'); s.address('ann'); const trip = await s.trip('ann', '2027-04-08'), seen = {};
+  for (const lang of ['en', 'es']) seen[lang] = /name="seen" value="([0-9a-f]+)"/.exec((await s.join('ann', trip, 'annual', lang)).text)[1];
+  const send = (lang, more) => s.call('ann', 'POST', `/plan/pay?lang=${lang}`, new URLSearchParams({trip, plan: 'annual', seen: seen[lang], agree: 'yes', new: 'yes', ...more})), url = r => /href="(https:\/\/checkout\.stripe\.test\/[^"]+)"/.exec(r.text)?.[1];
+  // The first one has its order and no page yet.
+  let second; const free = s.heldAfter(/^INSERT INTO plan_consent/, async () => { second = await send('es', other); }), first = await send('en', {renew: 'yes'}); assert.ok(free());
+  assert.equal(url(first), undefined); assert.match(first.text, /Nothing was charged/); assert.ok(url(second)); assert.deepEqual(s.bank.all('checkout.session').map(p => p.status).sort(), ['expired', 'open']);
+  await s.hook(s.bank.finishPage(url(second))); assert.ok((await cover(s)).covered); assert.equal(s.places(), 1); assert.deepEqual(s.back(), []); assert.ok(!s.told.some(w => /an order we don't know/.test(w)));
+});
 // Stripe allows 1,200 characters beside its button: https://docs.stripe.com/api/checkout/sessions/create (custom_text.submit.message).
 for (const lang of ['en', 'es']) test(`1. Stripe's page saves the card only for whoever ticked the box, beside the words he agreed to: ${lang}`, async t => {
   const s = await planWorld(t, PAID, {sale: YEARLY}); s.renewals(); s.person('ann'); s.address('ann'); const trip = await s.trip('ann', '2027-04-08');

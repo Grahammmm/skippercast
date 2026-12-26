@@ -95,6 +95,9 @@ export const encode = (params: Params) => new URLSearchParams(flatten(params)).t
 /** True from a restore until `afterRestore` has read what Stripe holds. */
 export const isStopped = async ({ db }: Billing) => (await db.prepare("SELECT 1 FROM billing_stop").first()) !== null;
 
+/** Whether the product has called this charge off. */
+export const isCalledOff = async ({ db }: Billing, row: string) => (await db.prepare("SELECT 1 FROM billing_off WHERE id = ?").bind(row).first()) !== null;
+
 /**
  * Every statement that changes a page, charge, refund or dispute carries this. So a run that began before a stop changes nothing
  * after it, and during the stop only the newest run of `afterRestore` does.
@@ -113,16 +116,17 @@ export const SAME_KEY_FOR = 20 * 60 * MINUTE;
 
 /**
  * Stripe's answer, or null when it says nothing of what came of the call. With `write` it is one, and every write to Stripe is
- * made here: no later than SAME_KEY_FOR after its key's first use, and over within 70 seconds of finding no stop.
+ * made here: no later than SAME_KEY_FOR after its key's first use, and over within 70 seconds of finding no stop, and the charge's
+ * `row` not called off.
  */
 export async function callStripe<T = StripeObject>(
-  billing: Billing, path: string, params: Params | string, write?: { key: string; firstUse: number },
+  billing: Billing, path: string, params: Params | string, write?: { key: string; firstUse: number; row?: string },
 ): Promise<{ status: number; body: T & Refusal } | null> {
   const mode = billing.live ? "live" : "test";
   if (!["rk", "sk"].some((kind) => billing.key.startsWith(`${kind}_${mode}_`))) throw new Error(`billing takes only a ${mode}-mode key here`);
   if (write) {
     const asked = clock(billing);
-    if (await isStopped(billing)) return null;
+    if ((await isStopped(billing)) || (write.row && (await isCalledOff(billing, write.row)))) return null;
     // Nothing may come between these lines and the call.
     const at = clock(billing);
     if (at - asked > MINUTE || at - write.firstUse >= SAME_KEY_FOR) return null;

@@ -1,1 +1,1 @@
-- Somebody who buys a plan no longer sends the waiting refunds of others in his own request, which could take more calls than one request has. The timer sends them. Nothing is on sale.
+- Somebody who buys a plan no longer sends the waiting refunds of others in his own request, which could take more calls than one request has. The timer sends them; only where every place is held may his request send one of them. Nothing is on sale.

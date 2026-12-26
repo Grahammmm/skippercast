@@ -18,7 +18,7 @@ import {noteEnds} from './cover-end.ts';
 import {limitsFrom,waysFor} from './cover.ts';
 import {COVERED_BY_OTHER,coverageOf,dayEnd,dayOf,DISPUTED,EXEMPT_BEFORE,EXEMPT_UNTIL,FINAL,HALTED,HAS_COVER,lastDayOf,LOST,PACIFIC,PAYS,REFUNDED,STATE,unusedCents} from './coverage.ts';
 import type {Covered,Term} from './coverage.ts';
-import {acceptYear,chargeDay,findYears,noteClosed,noteStop,noteStops,PAYING,renewalOver,renewPlans,stopAgain,tryAgain} from './renewal.ts';
+import {acceptYear,callOffYears,chargeDay,findYears,noteClosed,noteStop,noteStops,PAYING,renewalOver,renewPlans,stopAgain,tryAgain} from './renewal.ts';
 import {deployment} from './config.ts';
 import {db,hash} from './http.ts';
 import {localHour} from './alert-policy.ts';
@@ -101,11 +101,13 @@ export interface Consent {version:string;words:string;language:'en'|'es';/** The
  */
 export async function buy(env:Env,origin:string,account:string,plan:Plan,sale:Sale,{version,words,language,renew}:Consent,now:number):Promise<Bought>{
   const module=billingOf(env);if(!module||!SOLD.has(plan.plan))return {state:'not on sale'};
-  // The module sends every refund that waits, whoever it is for, each time it is called and has room. Not in the request of somebody who is buying: that is the timer's. His own page needs no room.
+  // The module sends every refund that waits, whoever it is for, each time it is called and has room. Not beside somebody's own page: that is the timer's, and only `hasPlace` below does a little of it, where every place is held.
+  // Making and closing a page needs no room. The news of a first page that was paid does, and is told by /plan/done, where he is sent then.
   const billing:Billing={...module,room:()=>false};
   const d=db(env),price=cents(plan),day=typeof plan.ends==='string'?plan.ends:null,months=plan.plan==='annual'?plan.ends as number:null,days=typeof plan.ends==='number'&&months===null?plan.ends:null,renews=Number(months!==null&&renew!==null);
-  const alive=()=>d.prepare(`SELECT o.* FROM plan_order o WHERE o.account=? AND ${ALIVE('o')} ORDER BY o.created_at DESC LIMIT 1`).bind(account,now-HALF_HOUR/2).first<Order>();
-  const same=(o:Order)=>o.plan===plan.plan&&o.price===price&&o.covers_day===day&&o.covers_days===days&&o.covers_months===months&&o.renews===renews&&o.refund_until===sale.refundUntil;
+  const alive=()=>d.prepare(`SELECT o.*,(SELECT c.words FROM plan_consent c WHERE c.order_id=o.id ORDER BY c.rowid DESC LIMIT 1) AS agreed FROM plan_order o WHERE o.account=? AND ${ALIVE('o')} ORDER BY o.created_at DESC LIMIT 1`).bind(account,now-HALF_HOUR/2).first<Order&{agreed:string|null}>();
+  // Stripe's page shows the words of the box for as long as it is open. In another language, or past midnight with another day, he gets a page of its own, or it would show other words than those he agreed to.
+  const same=(o:Order&{agreed:string|null})=>(!renews||o.agreed===words)&&o.plan===plan.plan&&o.price===price&&o.covers_day===day&&o.covers_days===days&&o.covers_months===months&&o.renews===renews&&o.refund_until===sale.refundUntil;
   const before=await alive();
   if(before&&!same(before)){
     await expirePage(billing,before.id,now);
@@ -119,16 +121,18 @@ export async function buy(env:Env,origin:string,account:string,plan:Plan,sale:Sa
   const [made]=await d.batch([
     d.prepare(`INSERT INTO plan_order(id,account,plan,price,covers_day,covers_days,covers_months,renews,refund_until,language,created_at) SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE ${MAY_BUY} AND NOT EXISTS (SELECT 1 FROM plan_order o WHERE o.account=? AND ${ALIVE('o')})`)
       .bind(id,account,plan.plan,price,day,days,months,renews,sale.refundUntil,language,now,...mayBuy(account,now),account,now-HALF_HOUR/2),
-    d.prepare(`INSERT INTO plan_consent(id,order_id,account,version,words,language,agreed_at) SELECT ?,o.id,o.account,?,?,?,? FROM plan_order o WHERE o.account=? AND ${ALIVE('o')} AND o.plan=? AND o.price=? AND o.renews=?`)
-      .bind(crypto.randomUUID(),version,words,language,ISO(now),account,now-HALF_HOUR/2,plan.plan,price,renews)]);
+    d.prepare(`INSERT INTO plan_consent(id,order_id,account,version,words,language,agreed_at) SELECT ?,o.id,o.account,?,?,?,? FROM plan_order o WHERE o.account=? AND ${ALIVE('o')} AND o.plan=? AND o.price=? AND o.renews=? AND (o.renews=0 OR NOT EXISTS (SELECT 1 FROM plan_consent c WHERE c.order_id=o.id AND c.words<>?))`)
+      .bind(crypto.randomUUID(),version,words,language,ISO(now),account,now-HALF_HOUR/2,plan.plan,price,renews,words)]);
   const order=made!.meta.changes?{id}:await alive();
   if(!order)return {state:'not for you'};
-  if(!made!.meta.changes&&!same(order as Order))return {state:'later'};
+  if(!made!.meta.changes&&!same(order as Order&{agreed:string|null}))return {state:'later'};
   const open=()=>payPage(billing,{order:order.id,currency:CURRENCY,methods:['card'],amount:price,name:MESSAGES[language].product[plan.plan],places:sale.seats,
     // With it Stripe's page shows the line of the box again and saves the card, and `charge` finds it for this order once it is paid. An order keeps its `renews`, so its page never changes between the two.
     ...renews?{permission:renew!}:{}},now);
   let page=await open();
   if(page.state==='full'&&await hasPlace(env,sale,now))page=await open();
+  // Another tab with other words may have taken this order for one that never got a page (forget), just before it had one. Whoever paid there would have no plan. From here on nothing removes it.
+  if(page.state!=='full'&&!await d.prepare('SELECT 1 AS x FROM plan_order WHERE id=?').bind(order.id).first()){await expirePage(billing,order.id,now);return {state:'later'};}
   if(page.state==='open'&&page.url){
     const {hold_until}=(await d.prepare('SELECT hold_until FROM billing_item WHERE id=?').bind(page.row!).first<{hold_until:number}>())!;
     return {state:'open',url:page.url,until:hold_until};
@@ -347,6 +351,8 @@ export async function settlePlans(env:Env,now:number,account:string|null=null,le
   await part('found',()=>findYears(env,account,now,room));
   if(account===null)await part('notes',()=>noteStops(env,now,room));
   await part('renewal',()=>renewPlans(env,billing&&{...billing,happened:news=>happened(env,news,false)},account,now,room));
+  // Whatever ended a renewal, and only once that is written down (renewPlans).
+  await part('call_off',()=>callOffYears(env,account,now));
   if(billing){await part('refund',()=>payBack(env,billing,account,now,room));await part('places',()=>freePlaces(env,billing,account,now,room));}
   await part('ends',()=>noteEnds(env,now,account,room));
   await part('messages',async()=>{await writeMessages(env,account,now);await tellSeats(env,now);await sendMessages(env,account,now,room);});
@@ -528,6 +534,8 @@ export async function restorePlans(env:Env,{to,notes,read}:{to:number;notes:{who
   }
   await afterRestore(quiet,to,now,'NOT '+stands);
   for(const {who,at} of notes)await stopAgain(env,who,at);
+  // The copy may hold a request that got no answer, for a year that was cancelled since. The module takes this during its stop too.
+  if(notes.length)await callOffYears(env,null,now);
   return {done:false,unmatched:[]};
 }
 
@@ -551,6 +559,8 @@ export async function planTimer(env:Env,now:number,left:Room=ALWAYS,again:Again|
   try{
     if(again===null)await db(env).prepare("INSERT OR IGNORE INTO plan_message(key,account,words,at) SELECT 'restore:'||stopped_at,NULL,?1,?2 FROM billing_stop WHERE stopped_at<=?2-3600000").bind(HANGS,now).run();
     if(billing&&(again===null||again==='now')&&await asksStripe(env,now)){
+      // The look sends again what got no answer.
+      await callOffYears(env,null,now);
       const hour=ISO(Math.floor(now/3600000)*3600000),first=(await db(env).prepare("INSERT INTO job_state(key,value,updated_at) VALUES('plans.hour',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at WHERE job_state.value<excluded.value").bind(hour,ISO(now)).run()).meta.changes>0;
       const from=await placeOf(env);let short=false;
       // What follows from its news is done below for everybody, not once more for each of them.
