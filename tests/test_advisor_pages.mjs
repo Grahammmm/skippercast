@@ -272,6 +272,28 @@ dbTest('Fishing counts a missing reading against the day while Comfort requires 
   sql.close();
 });
 
+dbTest('public port Comfort pairs gusts with the displayed wind in English and Spanish', async t => {
+  const {db, sql} = seed();
+  t.after(() => sql.close());
+  const {intel, deps} = planningWeather(NOW);
+  const point = intel.forecast.requested_points.findIndex(([id]) => id === 'central');
+  const second = intel.forecast.models.ecmwf_ifs025.data[point].hourly;
+  for (const [wind, gust] of [[14, null], [14, 9], [14, 18], [4, 6]]) {
+    second.wind_speed_10m.fill(wind);
+    second.wind_gusts_10m.fill(gust);
+    for (const lang of ['en', 'es']) {
+      const {body} = await portPage({DB: db, PUBLIC_PAGES_ENABLED: 'true'}, 'morro-bay', lang, {publicBase: ORIGIN, number: null}, deps);
+      const reason = visible(body.match(/<p [^>]*data-score-reason="comfort">[^]*?<\/p>/)?.[0] ?? '');
+      const invalid = gust === null || gust < wind;
+      const windCopy = lang === 'en' ? `${wind} kt winds` : `viento de ${wind} kt`;
+      const gustCopy = lang === 'en' ? 'gusting to' : 'con ráfagas de';
+      assert.ok(reason.includes(invalid ? windCopy : `${windCopy} ${gustCopy} ${gust} kt`), reason);
+      if (invalid) assert.ok(!reason.includes(gustCopy), reason);
+      assert.equal(reason.includes(lang === 'en' ? 'Missing readings limit the estimate.' : 'La falta de datos limita la estimación.'), invalid, reason);
+    }
+  }
+});
+
 dbTest('a flagged bar hour withholds the boat idea without claiming an official closure', async t => {
   const {db, sql} = seed();
   t.after(() => sql.close());
