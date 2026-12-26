@@ -8,13 +8,13 @@ AIS data stays internal only. Print counts, never an MMSI, a position or a vesse
 
 ## Not ready yet
 
-The side-by-side run (steps 1 to 5) needs gap 1 closed. The switch (step 6) needs all four closed.
+The side-by-side run (steps 1 to 5) needs gap 1 closed. The switch (step 6) needs all four closed. Gaps 1 to 3 are closed in code; gap 4 is Graham's decision.
 
 | # | Gap | Where |
 | --- | --- | --- |
-| 1 | The installer writes only the aisstream key. It rewrites `fleet-ais.env`, so an Open Waters token added by hand is lost at the next install. It also refuses to install without an aisstream key. | `scripts/fleet/install_listener.sh` (`listener_env`) |
-| 2 | The processor cannot read Open Waters. Its rows go to a separate store (`ais/open-waters/`), and the processor knows only `aisstream` and `marinecadastre`. After a switch, trips and activity would stop with no error. The Worker's own source lists leave it out too. | `src/skippercast/fleet/ais/process.py` (`STORES`, `SOURCE_RIGHTS`, `SOURCE_PRECEDENCE`), `server/fleet/activity.ts`, `map.ts`, `watch.ts` |
-| 3 | The adapter keeps positions only. Names, call signs and vessel types (`ShipStaticData`, `StaticDataReport`) are dropped, so matching a new vessel to a boat would have nothing to go on. | `src/skippercast/fleet/ais/sources/open_waters.py` |
+| 1 | **Closed.** The installer stores `OPENWATERS_TOKEN` next to the aisstream key and keeps it across redeploys and rollbacks. It still needs an aisstream key, and reuses the stored one. | `scripts/fleet/install_listener.sh` (`listener_env`) |
+| 2 | **Closed by #4724.** The processor and the Worker read the Open Waters store (`ais/open-waters/`). | `src/skippercast/fleet/ais/process.py`, `server/fleet/activity.ts`, `map.ts`, `watch.ts` |
+| 3 | **Closed by #4724.** Names, call signs and vessel types are kept, so new vessels can still be matched to boats. | `src/skippercast/fleet/ais/sources/open_waters.py` |
 | 4 | The free token is for non-commercial use. Paid use needs a paid plan, or a receiver that qualifies as a contributor. | **Graham** decides |
 
 ## Provider limits
@@ -30,9 +30,15 @@ Read from the provider's documentation on December 22, 2026. The `welcome` frame
 
 ## 1. Prepare
 
-1. **Graham:** create a personal token at <https://openwaters.io/ais/token/> and give it to the installer the way gap 1's fix describes. Never paste it in an issue, a PR or a log.
-2. Check that the current listener is healthy: `jq '{connected, last_message_at, messages_per_min}' ~/.local/share/skippercast/fleet/CA/ais/heartbeat.json`.
-3. Write down the deployed revision for rollback: `readlink ~/.local/share/skippercast/app/current`.
+1. Check that the current listener is healthy: `jq '{connected, last_message_at, messages_per_min}' ~/.local/share/skippercast/fleet/CA/ais/heartbeat.json`.
+2. Write down the deployed revision for rollback, before anything is installed: `readlink ~/.local/share/skippercast/app/current`.
+3. **Graham:** create a personal token at <https://openwaters.io/ais/token/>. Wait for any older installer or rollback to finish before the first install: older scripts do not take the new shared lock. Then, in the runner user's shell (step 4 says why), from a checkout of `main`, run the block below and paste the token at the prompt. Never paste it in an issue, a PR or a log. This also deploys that checkout to the listener and restarts it; aisstream stays the only feed until step 2. Use the updated installer for later deploys and rollbacks so both take the lock and keep the stored token.
+
+   ```bash
+   export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+   read -rs -p 'Open Waters token: ' OPENWATERS_TOKEN; echo; export OPENWATERS_TOKEN
+   bash scripts/fleet/install_listener.sh --region CA; unset OPENWATERS_TOKEN
+   ```
 
 ## 2. Turn on the side-by-side run
 
@@ -63,7 +69,7 @@ The hourly health check looks at the feed that trips come from: the region's `so
 | `HandshakeError 401` | The token is wrong, expired or revoked |
 | `HandshakeError 429` | Too many connects, or a third stream on the token |
 | `ProtocolError` or `ConnectionClosed 1008` | The server refused the token, the box or the number of streams, or we read too slowly |
-| `no message for 120 s` | The stream is open but nothing is heard |
+| `no message for 120 s` | No decoded record arrived before the deadline, which also covers connecting and subscribing. This alone does not identify the failing source or step. |
 
 ## 4. Test the alert: stop the feeds for two hours
 

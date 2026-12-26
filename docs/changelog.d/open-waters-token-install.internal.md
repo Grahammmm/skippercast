@@ -1,0 +1,1 @@
+- Fleet AIS: the listener installer now stores the Open Waters token and keeps it across redeploys and rollbacks, so the side-by-side run can start.

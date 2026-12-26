@@ -13,9 +13,9 @@
 #      fleet.json loads with that interpreter;
 #   2. repoints app/current at it (app/previous keeps the revision it replaced);
 #   3. writes ~/.config/skippercast/fleet-ais.env with mode 0600 (AISSTREAM_API_KEY,
-#      SKIPPERCAST_FLEET_VAR, SKIPPERCAST_GIT_SHA, and SKIPPERCAST_AIS_RESUME=1 while live
-#      tracking is resumed: SKIPPERCAST_AIS_RESUME=1 or 0 in the caller's environment sets
-#      or clears it, unset keeps the file's value);
+#      SKIPPERCAST_FLEET_VAR, SKIPPERCAST_GIT_SHA, OPENWATERS_TOKEN once one was given, and
+#      SKIPPERCAST_AIS_RESUME=1 while live tracking is resumed: SKIPPERCAST_AIS_RESUME=1 or 0
+#      in the caller's environment sets or clears it, unset keeps the file's value);
 #   4. installs the user unit skippercast-fleet-ais@.service, enables and restarts
 #      skippercast-fleet-ais@<REGION>;
 #   5. fails unless this revision's heartbeat shows messages or an intentional pause
@@ -27,8 +27,9 @@
 # revision's unit, restarts and runs the same heartbeat check. Runbook:
 # docs/operations/runbooks/fleet-ais-down.md.
 #
-# The aisstream key is never traced or printed. Python uses AISSTREAM_API_KEY when non-empty,
-# otherwise it reuses the key in the existing env file. Rollback always uses the file.
+# Neither the aisstream key nor the Open Waters token is traced or printed. Python uses
+# AISSTREAM_API_KEY and OPENWATERS_TOKEN when non-empty, otherwise it reuses the value in the
+# existing env file. Rollback always uses the file. Install and rollback share one app lock.
 # Owner, once per box: `sudo loginctl enable-linger <runner user>` so the user's systemd
 # manager runs without a login session.
 set +x
@@ -71,12 +72,6 @@ UNIT_DIR="$HOME/.config/systemd/user"
 UNIT_TEMPLATE=skippercast-fleet-ais@.service
 UNIT="skippercast-fleet-ais@$REGION.service"
 FLEET_VAR=${SKIPPERCAST_FLEET_VAR:-$HOME/.local/share/skippercast/fleet}
-if [ "$MODE" = rollback ] && [ -f "$ENV_FILE" ]; then
-  # A rollback keeps the store the unit already uses, whatever the caller's shell says.
-  KEPT_VAR=$(sed -n 's/^SKIPPERCAST_FLEET_VAR=//p' "$ENV_FILE" | tail -n 1)
-  FLEET_VAR=${KEPT_VAR:-$FLEET_VAR}
-fi
-HEARTBEAT="$FLEET_VAR/$REGION/ais/heartbeat.json"
 ARCHIVE_PATHS=(pyproject.toml src regions catalog schemas jurisdictions scripts/fleet)
 
 # systemctl --user from a runner job: the job has no login session, so point it at the
@@ -85,7 +80,8 @@ export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
 
 preflight() {
-  "$PYTHON" -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null \
+  command -v flock >/dev/null || die "flock is missing (util-linux)"
+  "$PYTHON" "$SCRIPT_DIR/listener_install_config.py" check-python 2>/dev/null \
     || die "$PYTHON is missing or older than 3.11 (set PYTHON=/path/to/python3)"
   systemctl --user show-environment >/dev/null 2>&1 \
     || die "no user systemd manager for $(id -un) (owner step: sudo loginctl enable-linger $(id -un))"
@@ -94,70 +90,7 @@ preflight() {
 # listener_env [<sha> <fleet var>]: validate the key before building, then use the
 # same lookup when writing the 0600 env file at activation. Never export the file's key.
 listener_env() {
-  "$PYTHON" - "$ENV_FILE" "$MODE" "$@" <<'PY'
-import os
-import re
-import sys
-
-path, mode, *write_args = sys.argv[1:]
-key = "" if mode == "rollback" else os.environ.get("AISSTREAM_API_KEY", "")
-if not key:
-    try:
-        with open(path, encoding="utf-8") as handle:
-            for line in handle:
-                name, sep, value = line.partition("=")
-                if sep and name.strip() == "AISSTREAM_API_KEY":
-                    key = value.strip()
-    except FileNotFoundError:
-        if mode == "rollback":
-            sys.exit("install_listener: no env file to roll back with; run a full install")
-    except (OSError, UnicodeError):
-        sys.exit("install_listener: cannot read fleet-ais.env (contents not shown)")
-    if not key:
-        if mode == "rollback":
-            sys.exit("install_listener: no AISSTREAM_API_KEY in fleet-ais.env; run a full install")
-        sys.exit("install_listener: no AISSTREAM_API_KEY in the environment or fleet-ais.env (owner step: supply the key)")
-key = key.strip()
-if not re.fullmatch(r"[A-Za-z0-9._~+/=-]{8,512}", key):
-    sys.exit("install_listener: AISSTREAM_API_KEY has unexpected characters (value not shown)")
-# Live tracking resume switch: 1 resumes, 0 keeps the automatic pause; unset (and every
-# rollback) keeps what the env file holds, so a redeploy never flips it.
-resume = "" if mode == "rollback" else os.environ.get("SKIPPERCAST_AIS_RESUME", "").strip()
-if resume not in ("", "0", "1"):
-    sys.exit("install_listener: SKIPPERCAST_AIS_RESUME must be 1 (resume live tracking) or 0 (keep the pause)")
-if not resume:
-    try:
-        with open(path, encoding="utf-8") as handle:
-            for line in handle:
-                name, sep, value = line.partition("=")
-                if sep and name.strip() == "SKIPPERCAST_AIS_RESUME":
-                    resume = value.strip()
-    except FileNotFoundError:
-        pass
-    except (OSError, UnicodeError):
-        sys.exit("install_listener: cannot read fleet-ais.env (contents not shown)")
-if not write_args:
-    sys.exit(0)
-sha, fleet_var = write_args
-if not re.fullmatch(r"/[^\s\"'\\$`#]*", fleet_var):
-    sys.exit("install_listener: SKIPPERCAST_FLEET_VAR must be an absolute path without spaces or quotes")
-body = f"AISSTREAM_API_KEY={key}\nSKIPPERCAST_FLEET_VAR={fleet_var}\nSKIPPERCAST_GIT_SHA={sha}\n"
-if resume == "1":
-    body += "SKIPPERCAST_AIS_RESUME=1\n"
-tmp = f"{path}.tmp-{os.getpid()}"
-fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-try:
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        os.fchmod(handle.fileno(), 0o600)
-        handle.write(body)
-        handle.flush()
-        os.fsync(handle.fileno())
-    os.replace(tmp, path)
-except BaseException:
-    if os.path.exists(tmp):
-        os.unlink(tmp)
-    raise
-PY
+  "$PYTHON" "$SCRIPT_DIR/listener_install_config.py" env "$ENV_FILE" "$MODE" "$@"
 }
 
 write_env() {
@@ -191,33 +124,7 @@ build_revision() {
   done
   note "copying $sha to $dir"
   git -C "$source" archive --format=tar "$sha" -- "${present[@]}" | tar -x -C "$dir"
-  "$PYTHON" - "$dir/pyproject.toml" > "$dir/.fleet-requirements.txt" <<'PY'
-import re
-import sys
-import tomllib
-
-with open(sys.argv[1], "rb") as handle:
-    project = tomllib.load(handle)["project"]
-extras = project.get("optional-dependencies", {})
-requirements, seen = list(project.get("dependencies", [])), set()
-
-
-def add(extra):
-    if extra in seen:
-        return
-    seen.add(extra)
-    for requirement in extras.get(extra, []):
-        own = re.fullmatch(r"skippercast\[([\w,-]+)\]", requirement.replace(" ", ""))
-        if own:
-            for name in own.group(1).split(","):
-                add(name)
-        else:
-            requirements.append(requirement)
-
-
-add("fleet")
-print("\n".join(dict.fromkeys(requirements)))
-PY
+  "$PYTHON" "$SCRIPT_DIR/listener_install_config.py" requirements "$dir/pyproject.toml" > "$dir/.fleet-requirements.txt"
   note "building the virtualenv ($(wc -w < "$dir/.fleet-requirements.txt" | tr -d ' ') packages from the fleet extra)"
   "$PYTHON" -m venv --without-pip "$dir/.venv"
   if [ -s "$dir/.fleet-requirements.txt" ] && grep -q '[^[:space:]]' "$dir/.fleet-requirements.txt"; then
@@ -226,8 +133,7 @@ PY
       --require-virtualenv -r "$dir/.fleet-requirements.txt"
   fi
   note "checking regions/$REGION/fleet.json loads with this revision"
-  PYTHONPATH="$dir/src" "$dir/.venv/bin/python" -c \
-    'import sys; from skippercast.fleet.config import load_region; load_region(sys.argv[1])' "$REGION" \
+  "$dir/.venv/bin/python" "$SCRIPT_DIR/listener_install_config.py" check-region "$dir" "$REGION" \
     || die "regions/$REGION/fleet.json does not load at $sha"
   touch "$dir/.complete"
 }
@@ -294,18 +200,30 @@ prune() {
 }
 
 preflight
+mkdir -p "$APP"
+# Hold one lock for all regions: env file, revision links and pruning are shared.
+# Take it before any env/link read and keep it through the restart and heartbeat check.
+exec 9<>"$APP/.install.lock"
+if ! flock -n 9; then
+  note "waiting for another install or rollback to finish"
+  flock -w 900 9 || die "another install or rollback still holds the app install lock"
+fi
 if [ "$MODE" = install ]; then
   listener_env
+elif [ -f "$ENV_FILE" ]; then
+  # A rollback keeps the store the unit already uses, whatever the caller's shell says.
+  KEPT_VAR=$(sed -n 's/^SKIPPERCAST_FLEET_VAR=//p' "$ENV_FILE" | tail -n 1)
+  FLEET_VAR=${KEPT_VAR:-$FLEET_VAR}
 fi
-mkdir -p "$APP"
+HEARTBEAT="$FLEET_VAR/$REGION/ais/heartbeat.json"
 
 if [ "$MODE" = install ]; then
   SOURCE=${SKIPPERCAST_SOURCE:-$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel)}
   SHA=$(git -C "$SOURCE" rev-parse HEAD)
   [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || die "cannot read the checkout's commit"
-  # The build (git, pip, the revision's own code) runs without the key in its environment:
-  # same effect as `env -u AISSTREAM_API_KEY`, which cannot wrap a shell function.
-  (unset AISSTREAM_API_KEY; build_revision "$SOURCE" "$SHA")
+  # The build (git, pip, the revision's own code) runs without the keys in its environment:
+  # same effect as `env -u`, which cannot wrap a shell function.
+  (unset AISSTREAM_API_KEY OPENWATERS_TOKEN; build_revision "$SOURCE" "$SHA")
 else
   if [ -n "$ROLLBACK_SHA" ]; then
     SHA=$ROLLBACK_SHA
