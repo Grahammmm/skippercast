@@ -7,11 +7,12 @@ import {addDays, localDate, PACIFIC} from '../answers/time.ts';
 import {html, layout, copyFor, longDate, brandTitle} from './render.ts';
 import type {Html, SiteSettings} from './render.ts';
 import type {PageCopy, PageLanguage} from '../../../web/advisor/copy.ts';
+import {ruleReviewsFor, type RuleReview} from '../../../web/rule-reviews.ts';
 
 export type SeasonState = 'open' | 'closed' | 'check';
 interface Span {from: string; through: string | null; status?: SeasonState; text: string; sources: string[]; read: string}
 interface Question {question: string; check: string; spans: Span[]}
-interface Row {fish: string | null; label: string; areas: string[]; where: string | null; check: string; spans: Span[]}
+interface Row {fish: string | null; label: string; winter_label?: 'reef' | 'nearshore'; areas: string[]; where: string | null; check: string; spans: Span[]}
 export interface SeasonData {max_age_days: number; areas: Record<string, {name: string; line: string; url: string}>;
   answers: Record<string, Question>; rows: Row[]; questions: Record<string, Question[]>}
 export const SEASONS = file as unknown as SeasonData;
@@ -48,9 +49,21 @@ function cite(span: Span | null, check: string, copy: PageCopy, language: PageLa
 const badge = (state: SeasonState, copy: PageCopy): Html =>
   html`<span class="adv-state adv-state-${state === 'check' ? 'unknown' : state}">${copy.ruleState[state === 'check' ? 'unknown' : state]}</span>`;
 
-function rowItem(row: Row, name: string, today: string, copy: PageCopy, language: PageLanguage, changed: readonly string[]): Html {
+const WINTER_LABELS = {
+  reef: {en: 'Rockfish and lingcod, by boat', es: 'Peces de roca y bacalao largo, desde embarcación'},
+  nearshore: {en: 'Nearshore rockfish, by boat', es: 'Peces de roca de aguas cercanas a la costa, desde embarcación'},
+};
+const winterReviews = (area: string, day: string) => ruleReviewsFor(`california-${area}`, day, 'boat').filter(r => r.related);
+function reviewItem(review: RuleReview, lang: PageLanguage): Html | '' {
+  const words = review.localized?.[lang];
+  return words ? html`<li><strong class="adv-state adv-state-unknown">${words.label}</strong><br>
+${words.reason} <small><a href="${review.source}" rel="noopener">${words.linkLabel}</a></small></li>` : '';
+}
+
+function rowItem(row: Row, name: string, today: string, copy: PageCopy, language: PageLanguage, changed: readonly string[], split = false): Html {
   const span = current(row.spans, today, undefined, changed);
-  return html`<li><strong lang="en">${name}</strong> ${badge(span?.status ?? 'check', copy)}<br>
+  const winter = split && row.winter_label ? WINTER_LABELS[row.winter_label][language] : null;
+  return html`<li><strong lang="${winter ? language : 'en'}">${winter ?? name}</strong> ${badge(span?.status ?? 'check', copy)}<br>
 <span lang="en">${span?.text ?? unread(row.spans, today)}</span> <small>${cite(span, row.check, copy, language)}</small></li>`;
 }
 function answered(q: Question, id: string, today: string, copy: PageCopy, language: PageLanguage, changed: readonly string[], more: Html | '' = ''): Html {
@@ -68,7 +81,7 @@ export function seasonStatus(key: string, today: string, language: PageLanguage,
   if (!Object.hasOwn(SEASONS.answers, key)) return null;
   const copy = copyFor(language), rows = SEASONS.rows.filter(r => r.fish === key), lang = language === 'es' ? '?lang=es' : '';
   return {
-    top: answered(SEASONS.answers[key]!, 'season-title', today, copy, language, changed, html`<ul class="adv-list">${rows.map(r => rowItem(r, r.where!, today, copy, language, changed))}</ul>
+    top: answered(SEASONS.answers[key]!, 'season-title', today, copy, language, changed, html`<ul class="adv-list">${rows.map(r => rowItem(r, r.where!, today, copy, language, changed, r.areas.some(area => winterReviews(area, today).length > 0)))}</ul>
 <p><a class="adv-button" href="/?view=places${language === 'es' ? '&lang=es' : ''}">${copy.planTrip}</a></p>
 <p class="adv-note"><a href="${IN_SEASON_PATH}${lang}" lang="en">See everything in season by area</a></p>`),
     questions: html`${SEASONS.questions[key]!.map((q, i) => answered(q, `season-q${i + 1}`, today, copy, language, changed))}`,
@@ -95,11 +108,11 @@ export function inSeasonPage(language: PageLanguage, settings: SiteSettings, clo
 <p><a class="adv-button" href="/?view=places${language === 'es' ? '&lang=es' : ''}">${copy.planTrip}</a></p>
 <ul class="adv-inline">${areas.map(([id, a]) => html`<li><a href="#${id}" lang="en">${a.name}</a></li>`)}</ul>
 </section>
-${areas.map(([id, a]) => html`<section class="adv-card" aria-labelledby="${id}">
+${areas.map(([id, a]) => { const reviews = winterReviews(id, today); return html`<section class="adv-card" aria-labelledby="${id}">
 <h2 id="${id}" lang="en">What is open in the ${a.name} area?</h2>
 <p class="adv-note" lang="en">${a.line}. <a href="${a.url}" rel="noopener">CDFW page for this area</a></p>
-<ul class="adv-list">${SEASONS.rows.filter(r => r.areas.includes(id)).sort((x, y) => order.indexOf(stateOf(x)) - order.indexOf(stateOf(y))).map(r => rowItem(r, r.label, today, copy, language, changed))}</ul>
-</section>`)}
+<ul class="adv-list">${SEASONS.rows.filter(r => r.areas.includes(id)).sort((x, y) => order.indexOf(stateOf(x)) - order.indexOf(stateOf(y))).map(r => rowItem(r, r.label, today, copy, language, changed, reviews.length > 0))}${reviews.map(r => reviewItem(r, language))}</ul>
+</section>`; })}
 <nav class="adv-card" aria-labelledby="related-title">
 <h2 id="related-title">${copy.relatedHeading}</h2>
 <ul class="adv-inline">${Object.entries(SEASONS.answers).map(([key, q]) => html`<li><a href="/species/${key}${lang}" lang="en">${q.question}</a></li>`)}</ul>
