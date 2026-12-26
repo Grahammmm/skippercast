@@ -1,0 +1,8 @@
+--- a/views.js
++++ b/views.js
+@@ -58,1 +58,1 @@
+-    const phase=windowPhase(r,ctx.now),alert=['Boat','Charter'].includes(ctx.mode) && phase!=='Window ended' && r.warnings.length>0;
++    const phase=windowPhase(r,ctx.now),alert=phase!=='Window ended' && (ashore(ctx.mode)?ashoreNotice(r.warnings) && alertNames(r.warnings):r.warnings.length>0 && r.reason);
+@@ -60,1 +60,1 @@
+-    return html`<button data-do="day:${day}" aria-label="${tr('{0} {1} · Fishing {2} out of 10',name,Number(day.slice(-2)),score)}" aria-description="${format(t,{month:'long',day:'numeric',year:'numeric'})} · ${window} PT${phase?' · '+tr(phase):''}${r===best?' · '+tr('highest'):limit}${alert&&' · '+r.reason}"
++    return html`<button data-do="day:${day}" aria-label="${tr('{0} {1} · Fishing {2} out of 10',name,Number(day.slice(-2)),score)}" aria-description="${format(t,{month:'long',day:'numeric',year:'numeric'})} · ${window} PT${phase?' · '+tr(phase):''}${r===best?' · '+tr('highest'):limit}${alert&&' · '+alert}"
