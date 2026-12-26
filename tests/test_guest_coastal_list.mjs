@@ -311,7 +311,7 @@ test('Dive comfort does not rise when only the check of a named notice lapses', 
         // A saved dive keeps the three hours of rain in this fixture. An old forecast must not supply them.
         const rain = more?.offline ? 'Port rain model · 0 in across 3 of 72 hours before departure. Check for recent runoff.'
           : 'No pre-trip rain history here. Check for recent runoff.';
-        const date = more?.offline ? 'Saved forecast · Dec 23 · 6:59 am PT. ' : '';
+        const date = more?.offline ? 'Saved forecast · model run Dec 23 · 6:00 am PT. ' : '';
         const note = '<p class="caption">' + date + rain + '</p>';
         const beforeExit = '\n      <p class="caption">Check surge and the exit in person.';
         assert.ok(expected.page.includes(beforeExit));
