@@ -1,0 +1,1 @@
+- Places: guide pages for 22 more boat ramps on 15 pages, from Humboldt Bay to San Diego, with fees, hours, parking and what to know about the harbor entrance, each fact with its source and date.
