@@ -16,6 +16,7 @@ test('the port page shows aggregate species and seasons without trip details, wi
   await expect(page.getByRole('heading', {name: 'Should I go?'})).toBeVisible();
   // This run has no Worker-side forecast. Avoid repeating ten empty labels.
   await expect(page.locator('.adv-port-hours, .adv-port-days')).toHaveCount(0);
+  await expect(page.locator('[data-port-day-map]')).toHaveCount(0);
   await expect(page.locator('.adv-port-lines')).toContainText('Too little information to rate the ride by hour');
   await expect(page.getByRole('region', {name: 'Next few days'})).toContainText('reliable outlook');
   const reports = page.locator('.adv-port-catches');
@@ -187,6 +188,9 @@ test('an open or restored tab retires all favorable weather even without a saved
   // At five knots, reaching the far end and returning can use both hours.
   await page.addInitScript(() => localStorage.setItem('skippercast-cruise-v1', '{"knots":5}'));
   await page.goto('/ports/morro-bay');
+  const next = page.locator('.adv-today + [aria-labelledby="next-days-title"]');
+  await expect(next).toBeInViewport();
+  await expect(next.locator('[data-port-day-map]').first()).toHaveAttribute('href', morroMap + '&day=2026-09-29');
   await expect(page.locator('[data-port-watch] input')).not.toBeChecked();
   await expect(page.locator('.adv-port-verdict:visible')).toHaveText('Go');
   await expect(page.locator('.adv-port-lines')).toContainText('Wind and waves look manageable');
@@ -197,6 +201,8 @@ test('an open or restored tab retires all favorable weather even without a saved
   await expect(page.locator('[data-run-slow]')).toBeVisible();
   const forecast = page.locator('.adv-port-ratings, .adv-port-facts, .adv-trip, [aria-labelledby="water-title"], .adv-mini, [aria-labelledby="next-days-title"]').filter({visible: true});
   await expect(forecast).toHaveCount(6);
+  await page.locator('[data-trip-choice] select').selectOption('kayak');
+  await expect(next.locator('[data-port-day-map]').first()).toHaveAttribute('href', new URL(morroMap + '&day=2026-09-29&profile=kayak', page.url()).href);
   const end = Number(await page.locator('[data-watch-result]').getAttribute('data-until'));
   await page.clock.fastForward(end - now + 1);
   for (const restored of [false, true]) {
