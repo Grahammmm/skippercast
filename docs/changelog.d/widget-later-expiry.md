@@ -1,0 +1,1 @@
+- The conditions widget keeps the start time of a later marine warning when its bulletin has expired and tells readers to check for an update.

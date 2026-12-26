@@ -100,6 +100,36 @@ test('“none listed” is never said while a later or lapsed alert is known', a
   for (const text of [lapsed, clear]) assert.match(text, /Beach and coastal flood alerts are separate/);
 });
 
+test('later warnings distinguish expired bulletins from current and renewed ones', async t => {
+  const at = hours => new Date(now + hours * HOUR).toISOString();
+  const gale = (start, expires, end = start + 8) => ({event: 'Gale Warning', onset: at(start), ends: at(end), expires: at(expires)});
+  const stale = gale(14, -1), later = gale(14, 20), active = gale(-2, 5);
+  const expired = 'The expired bulletin listed <strong>Gale Warning</strong> from 8:00 PM. Check for an update. ';
+  const current = '<strong>Gale Warning</strong> from 8:00 PM. ';
+  const running = '<strong>Gale Warning</strong> in effect or expected. ';
+  for (const [name, first, second, copy] of [
+    ['later expired', [stale], [], expired],
+    ['later current', [later], [], current],
+    ['active expired', [gale(-2, -1)], [], '<strong>Gale Warning</strong> was in the last bulletin, now expired. Check for an update. '],
+    ['active in the other zone', [active], [stale], running + expired],
+    ['quiet', [], [], 'No marine alerts listed at 6:00 AM. '],
+    ['missing zone', [], null, 'Marine alerts could not be checked. '],
+    ['same zone and interval renewed', [stale, later, gale(18, -1)], [active], running + expired.replace('8:00 PM', 'Tue 12:00 AM')],
+    ['same zone and interval renewed without an active gale', [later, stale], [], current],
+    ['same start but different end is not a renewal', [stale, gale(14, 20, 24)], [], expired + current],
+    ['same interval in another zone is not a renewal', [stale], [later], expired + current],
+  ]) await t.test(name, async () => {
+    use(w => {
+      w.sources['alerts-PZZ645'].data.alerts = first;
+      if (second === null) delete w.sources['alerts-PZZ670'];
+      else w.sources['alerts-PZZ670'].data.alerts = second;
+    });
+    const response = await get('/widget/morro-bay'), page = await response.text();
+    assert.equal(response.status, 200);
+    assert.equal(page.match(/<p class="alert(?: on)?">(.*?)<a /)?.[1], copy);
+  });
+});
+
 test('a gale is named even when a smaller alert starts first or is already running', async () => {
   const at = hours => new Date(now + hours * HOUR).toISOString();
   const alert = (event, from, to) => ({event, onset: at(from), ends: at(to), expires: at(40)});
