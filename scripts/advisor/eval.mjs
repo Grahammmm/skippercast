@@ -24,6 +24,9 @@
 //   ANTHROPIC_API_KEY=... node scripts/advisor/eval.mjs [--suite system|daily|caption] [--case <name>] [--model <id>]
 //   ANTHROPIC_API_KEY=... node scripts/advisor/eval.mjs --questions <file> --model <id> [--max-requests <n>] [--seed <sql>] [--case <id>] [--out <file>]
 //   node scripts/advisor/eval.mjs --questions <file> --rules-coverage [--case <id>] [--out <file>]
+//   node scripts/advisor/eval.mjs --forecast-coverage <file> --case B03|B04
+//     Offline input: {as_of: "YYYY-MM-DDTHH:mm:ssZ", messages: [...]} for one turn, with the model-facing
+//     tool_use and tool_result blocks. Only the coverage verdict is printed; exit 1 means the forecast check failed.
 //
 // Exit code: 0 when every case ran (whatever the diff says), 1 on a setup error or an incomplete questions run.
 import {existsSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync} from 'node:fs';
@@ -33,6 +36,8 @@ import {pathToFileURL} from 'node:url';
 const root = new URL('../../', import.meta.url);
 const read = p => JSON.parse(readFileSync(new URL(p, root)));
 export const SUITES = ['system', 'daily', 'caption'];
+// B03: a week leaving Morro in a small boat. B04: tomorrow's Morro bar question (forecast coverage, not bar clearance).
+const FORECAST_CASES = {B03: {start: 0, days: 7, max: 1}, B04: {start: 1, days: 1, max: 0}};
 
 /** Match the Worker build: state folders and draft regions are not injected. */
 export function questionRegions() {
@@ -48,11 +53,12 @@ export function questionRegions() {
 
 export function parseArgs(argv) {
   const out = {only: null, model: null, suite: null, help: false, questions: null, out: null, seed: null, maxRequests: null};
-  const options = new Map([['--case', 'only'], ['--model', 'model'], ['--questions', 'questions'],
+  const options = new Map([['--case', 'only'], ['--model', 'model'], ['--questions', 'questions'], ['--forecast-coverage', 'forecastCoverage'],
     ['--out', 'out'], ['--seed', 'seed'], ['--suite', 'suite'], ['--max-requests', 'maxRequests']]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--help' || a === '-h') { out.help = true; continue; }
+
     if (a === '--rules-coverage') {
       if (out.rulesCoverage) throw Error(`${a} given twice`);
       out.rulesCoverage = true;
@@ -60,10 +66,17 @@ export function parseArgs(argv) {
     }
     const key = options.get(a);
     if (!key) throw Error(`unknown option ${a}`);
-    if (out[key] !== null) throw Error(`${a} given twice`);
+    if (out[key] != null) throw Error(`${a} given twice`);
     const value = argv[++i];
     if (!value?.trim() || value.trimStart().startsWith('-')) throw Error(`${a} requires ${key === 'only' ? 'a case ID' : 'a value'}`);
     out[key] = value;
+  }
+  if (out.forecastCoverage) {
+    if (!Object.hasOwn(FORECAST_CASES, out.only)) throw Error('--forecast-coverage requires --case B03 or B04');
+    if (Object.entries(out).some(([k, v]) => !['forecastCoverage', 'only', 'help'].includes(k) && v !== null)) {
+      throw Error('--forecast-coverage cannot be combined with other eval options');
+    }
+    return out;
   }
   if (out.suite && ![...SUITES, 'questions'].includes(out.suite)) throw Error(`unknown suite ${out.suite} (${SUITES.join(', ')}, questions)`);
   if (out.questions && !out.suite) out.suite = 'questions';
@@ -504,9 +517,61 @@ async function rulesCoverage(args) {
   return 0;
 }
 
+async function forecastCoverage({forecastCoverage: file, only}) {
+  const fail = reason => { console.log(`${only} FAIL: ${reason}`); return 1; };
+  let input;
+  try { input = JSON.parse(readFileSync(file, 'utf8')); } catch { return fail('cannot read forecast replay JSON'); }
+  const asOf = input?.as_of, now = typeof asOf === 'string' ? Date.parse(asOf) : NaN;
+  if (!Number.isFinite(now) || new Date(now).toISOString().replace('.000Z', 'Z') !== asOf) {
+    return fail('forecast replay requires a real UTC as_of timestamp');
+  }
+  if (!Array.isArray(input.messages)) return fail('forecast replay requires messages');
+
+  const {addDays, localDate, PACIFIC} = await import('../../server/advisor/answers/time.ts');
+  const {windowEpochs} = await import('../../server/advisor/answers/conditions.ts');
+  const {BLOCKS} = await import('../../server/advisor/score/best-bets.ts');
+  const today = localDate(now), [, lastHourEnd] = windowEpochs(today, PACIFIC, BLOCKS.at(-1));
+  const {start, days, max} = FORECAST_CASES[only];
+  const expected = new Set(Array.from({length: days}, (_, i) => addDays(today, start + i)));
+  const blocks = input.messages.flatMap(m => Array.isArray(m?.content)
+    ? m.content.map(block => ({role: m.role, block})) : []);
+  const used = new Set(), seen = new Set(), noCalls = new Set();
+  for (const [i, {role, block}] of blocks.entries()) {
+    if (role !== 'assistant' || block?.type !== 'tool_use' || block.name !== 'get_best_bets') continue;
+    const id = block.id;
+    if (typeof id !== 'string' || !id.trim() || used.has(id)) return fail('missing or ambiguous get_best_bets tool use ID');
+    used.add(id);
+    const matches = blocks.filter(b => b.role === 'user' && b.block?.type === 'tool_result' && b.block.tool_use_id === id);
+    if (matches.length !== 1 || blocks.indexOf(matches[0]) <= i) return fail('missing or ambiguous get_best_bets tool result');
+    const result = matches[0].block;
+    if (result.is_error || typeof result.content !== 'string') return fail('unreadable get_best_bets result');
+    let forecast;
+    try { forecast = JSON.parse(result.content); } catch { return fail('unreadable get_best_bets result'); }
+    if (forecast?.port !== 'morro-bay' || forecast.angler !== 'small_boat') return fail('expected morro-bay and small_boat');
+    if (!Array.isArray(forecast.go_no_go) || !forecast.go_no_go.length) return fail('missing dated get_best_bets calls');
+    for (const day of forecast.go_no_go) {
+      if (!expected.has(day?.date)) return fail('unexpected date in get_best_bets result');
+      if (!['go', 'no-go', 'no-call', 'day-over'].includes(day.call)) return fail('invalid small-boat forecast call');
+      if (day.call === 'day-over' && (day.date !== today || !(now > lastHourEnd))) {
+        return fail('day-over is only valid for today after fishing hours');
+      }
+      seen.add(day.date);
+      if (day.call === 'no-call') noCalls.add(day.date); // A later rated reply cannot erase a no-call.
+    }
+  }
+  if (!used.size) return fail('missing get_best_bets tool use');
+  const missing = [...expected].filter(d => !seen.has(d));
+  if (missing.length) return fail(`missing expected dates: ${missing.join(', ')}`);
+  const count = `${noCalls.size} no-call day${noCalls.size === 1 ? '' : 's'}`;
+  if (noCalls.size > max) return fail(`${count} (max ${max})`);
+  console.log(`${only} PASS: ${count} (max ${max})`);
+  return 0;
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  if (args.help) { console.log('ANTHROPIC_API_KEY=... node scripts/advisor/eval.mjs [--suite system|daily|caption] [--case <name>] [--model <id>]\n   or: ... --questions <file> --model <id> [--max-requests <n>] [--seed <sql>] [--case <id>] [--out <file>]\n   or: node scripts/advisor/eval.mjs --questions <file> --rules-coverage [--case <id>] [--out <file>]'); return 0; }
+  if (args.help) { console.log('ANTHROPIC_API_KEY=... node scripts/advisor/eval.mjs [--suite system|daily|caption] [--case <name>] [--model <id>]\n   or: ... --questions <file> --model <id> [--max-requests <n>] [--seed <sql>] [--case <id>] [--out <file>]\n   or: node scripts/advisor/eval.mjs --questions <file> --rules-coverage [--case <id>] [--out <file>]\n   or: node scripts/advisor/eval.mjs --forecast-coverage <file> --case B03|B04'); return 0; }
+  if (args.forecastCoverage) return forecastCoverage(args);
   if (args.rulesCoverage) return rulesCoverage(args);
   if (!process.env.ANTHROPIC_API_KEY) { console.error('ANTHROPIC_API_KEY is not set; this eval calls the real model and never runs in CI.'); return 1; }
   globalThis.REGIONS = args.suite === 'questions' ? questionRegions()

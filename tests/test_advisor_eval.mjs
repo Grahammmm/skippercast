@@ -21,12 +21,67 @@ test('parseArgs: suites, case, model; unknown options and suites fail', () => {
   assert.deepEqual(parseArgs(['--suite', 'daily', '--case', 'daily-landing-only', '--model', 'm']), {only: 'daily-landing-only', model: 'm', suite: 'daily', help: false, questions: null, out: null, seed: null, maxRequests: null});
   assert.throws(() => parseArgs(['--suite', 'everything']), /unknown suite/);
   assert.throws(() => parseArgs(['--fast']), /unknown option/);
+  assert.throws(() => parseArgs(['--forecast-coverage', 'replay.json']), /requires --case B03 or B04/);
+  assert.throws(() => parseArgs(['--forecast-coverage', 'replay.json', '--case', 'B03', '--model', 'm']), /cannot be combined/);
+  assert.throws(() => parseArgs(['--forecast-coverage', 'replay.json', '--forecast-coverage', 'other.json']), /given twice/);
 });
 
 test('judge (system): length, markdown, a refusal that is not one, banned text', () => {
   const fixture = {expect: {intent: 'refused', reply_not_contains: ['%']}};
   assert.deepEqual(judge(fixture, 'Only fishing questions here.', 'refused'), []);
   assert.deepEqual(judge(fixture, `**${'x'.repeat(480)} 50%`, 'chat'), ['over 480 characters (486)', 'markdown or an unresolved placeholder', 'intent chat, expected refused', 'contains "%"']);
+});
+
+test('offline forecast replay checks the Morro small-boat tool result, not the reply', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'advisor-forecast-'));
+  t.after(() => rmSync(dir, {recursive: true, force: true}));
+  const input = join(dir, 'forecast.json'), offline = join(dir, 'offline.mjs');
+  writeFileSync(offline, 'globalThis.fetch = () => { process.exit(99); };\n');
+  const as_of = '2026-12-31T02:30:00Z'; // Dec 30, 18:30 in Morro Bay; week crosses New Year.
+  const today = {date: '2026-12-30', call: 'day-over'}, tomorrow = {date: '2026-12-31', call: 'no-go'};
+  const unknown = {date: '2027-01-01', call: 'no-call'};
+  const week = [today, tomorrow, unknown, ...['02', '03', '04', '05'].map(d => ({date: `2027-01-${d}`, call: 'go'}))];
+  const wire = (days, extra = {}, id = 'forecast') => [
+    {role: 'assistant', content: [{type: 'tool_use', id, name: 'get_best_bets'}]},
+    {role: 'user', content: [{type: 'tool_result', tool_use_id: id,
+      content: JSON.stringify({port: 'morro-bay', angler: 'small_boat', go_no_go: days, ...extra})}]},
+  ];
+  const run = (id, messages, clock = as_of) => {
+    writeFileSync(input, JSON.stringify({as_of: clock, messages}));
+    return spawnSync(process.execPath, ['--import', offline, script, '--forecast-coverage', input, '--case', id],
+      {env: {}, encoding: 'utf8', timeout: 5000});
+  };
+  for (const [id, result, expected] of [
+    ['B03', run('B03', wire(week)), /B03 PASS: 1 no-call day/],
+    ['B04', run('B04', wire([tomorrow])), /B04 PASS: 0 no-call days/],
+  ]) {
+    assert.equal(result.status, 0, `${id}: ${result.stderr || result.stdout}`);
+    assert.match(result.stdout, expected);
+  }
+
+  const missing = wire(week).slice(0, 1);
+  const malformed = wire(week);
+  malformed[1].content[0].content = '{not json';
+  const wrongId = wire(week);
+  wrongId[1].content[0].tool_use_id = 'another-tool';
+  const tooMany = week.map(d => d === tomorrow ? {...d, call: 'no-call'} : d);
+  for (const [result, expected] of [
+    [run('B03', wire(week, {port: 'port-san-luis'})), /expected morro-bay and small_boat/],
+    [run('B03', wire(week, {angler: 'charter'})), /expected morro-bay and small_boat/],
+    [run('B03', [{role: 'assistant', content: 'All seven days have coverage.'}]), /missing get_best_bets tool use/],
+    [run('B03', missing), /missing or ambiguous get_best_bets tool result/],
+    [run('B03', wrongId), /missing or ambiguous get_best_bets tool result/],
+    [run('B03', malformed), /unreadable get_best_bets result/],
+    [run('B03', wire(week.slice(1))), /missing expected dates: 2026-12-30/],
+    [run('B04', wire([tomorrow, unknown])), /unexpected date in get_best_bets result/],
+    [run('B03', wire(week), '2026-12-30T20:00:00Z'), /day-over is only valid for today after fishing hours/],
+    [run('B04', wire([{...tomorrow, call: 'day-over'}])), /day-over is only valid for today after fishing hours/],
+    [run('B03', [...wire(tooMany), ...wire(week, {}, 'retry')]), /2 no-call days \(max 1\)/],
+    [run('B04', wire([{...tomorrow, call: 'no-call'}])), /1 no-call day \(max 0\)/],
+  ]) {
+    assert.equal(result.status, 1, result.stderr || result.stdout);
+    assert.match(result.stdout, expected);
+  }
 });
 
 test('judgeDaily: the recorded answers pass their own case; odds, an unverified boat, a rejected text and length are flagged', () => {
