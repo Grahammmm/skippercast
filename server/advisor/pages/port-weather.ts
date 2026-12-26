@@ -161,25 +161,33 @@ export async function portWeather(region: Region, port: string, date: string, no
   const {checked, checkedAt, expiredAt} = alerts;
   const clock = forecastClock(intel, now, 'at');
   const conditions = intel && location && clock.state !== 'unusable' ? windowsAt(intel, region, location.id) : null;
-  const model = intel?.forecast?.models?.gfs_global;
+  const models = intel?.forecast?.models, model = models?.gfs_global;
   const airModel = location && clock.state === 'fresh' && !model?.error && forecastPointsMatch(intel, region) ? model?.data?.[index] : null;
   const sample = (at: number, field: string, unit: string) =>
     forecastSample(airModel, field, at / 1000, unit, Number.isFinite(model?.meta?.data_end_time) ? model.meta.data_end_time : null);
+  // Only a fresh, indexed row that covers this hour can have a lost cell.
+  // A missing model, a point it doesn't serve or an hour outside its run is not a gap.
+  const indexedAt = (id: 'ecmwf_ifs025' | 'ecmwf_wam', time: number): boolean => {
+    const second = models?.[id], times = second?.data?.[index]?.hourly?.time;
+    const issued = second?.meta?.last_run_initialisation_time;
+    const end = second?.meta?.data_end_time;
+    return !!airModel && !second?.error && !clock.stale.includes(id) && Array.isArray(times) &&
+      Number.isFinite(issued) && issued * 1000 <= now + HOUR &&
+      (!Number.isFinite(end) || time <= end) && times.includes(time);
+  };
   const hourAt = (at: number) => {
-    const h = readHour(intel, index, at / 1000);
+    const time = at / 1000, h = readHour(intel, index, time);
     const code = sample(at, 'weather_code', 'wmo code');
     const rain = sample(at, 'precipitation', 'mm'), temp = sample(at, 'temperature_2m', '°F');
-    // Never let a negative or missing primary reading count as a calm hour.
-    const valid = h.wind !== null && h.wind >= 0 && h.gust !== null && h.gust >= h.wind &&
-      h.sea !== null && h.sea >= 0 && h.sea_period !== null && h.sea_period > 0 &&
-      h.swell !== null && h.swell >= 0 && h.swell_period !== null && h.swell_period > 0 &&
-      [h.chop, h.other_wind, h.other_sea].every(v => v === null || v >= 0);
-    const complete = valid && code !== null && Number.isInteger(code) && code >= 0 && code <= 99 &&
-      rain !== null && rain >= 0 && temp !== null;
+    const secondWindUnread = indexedAt('ecmwf_ifs025', time) && (h.other_wind === null || h.other_gust === null || h.other_gust < h.other_wind);
+    const secondHeightUnread = indexedAt('ecmwf_wam', time) && h.other_sea === null;
     // What Fishing must count as the worst it could be. An hour with no model at all has every one of these.
-    const unread = {wind: h.wind === null || h.wind < 0 || h.gust === null || h.gust < h.wind,
-      height: h.sea === null || h.sea < 0 || h.swell === null || h.swell < 0,
-      period: !((h.sea_period ?? 0) > 0 && (h.swell_period ?? 0) > 0), sky: code === null};
+    const unread = {wind: secondWindUnread || h.wind === null || h.wind < 0 || h.gust === null || h.gust < h.wind,
+      height: secondHeightUnread || h.sea === null || h.sea < 0 || h.swell === null || h.swell < 0,
+      period: !((h.sea_period ?? 0) > 0 && (h.swell_period ?? 0) > 0),
+      sky: code === null || !Number.isInteger(code) || code < 0 || code > 99};
+    const complete = !Object.values(unread).some(Boolean) && (h.chop === null || h.chop >= 0) &&
+      rain !== null && rain >= 0 && temp !== null;
     return {h, complete, unread, rain, temp, visibility: sample(at, 'visibility', 'm'),
       fog: code === 45 || code === 48, thunder: code !== null && THUNDER.has(code)};
   };
