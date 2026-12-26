@@ -143,7 +143,8 @@ class LiveWorkflowTests(unittest.TestCase):
 
     def test_manual_feed_jobs_are_main_only_and_check_out_the_main_controller(self):
         # A branch chosen in Run workflow must not select the publisher scripts.
-        # Scheduled and push runs retain the event's original checkout revision.
+        # Scheduled and push runs retain the event's original checkout revision, except in the live job: it can wait
+        # hours for its turn and then runs 5.5 hours, so it always takes main as it is when it starts.
         import yaml
 
         for name, job_name in (('daily-data', 'refresh'), ('forecast-tiles', 'build'),
@@ -165,7 +166,7 @@ class LiveWorkflowTests(unittest.TestCase):
                          if step.get('uses', '').startswith('actions/checkout@')
                          and 'repository' not in step.get('with', {})]
                 self.assertEqual(len(local), 1)
-                self.assertEqual(local[0].get('ref'),
+                self.assertEqual(local[0].get('ref'), 'refs/heads/main' if name == 'live-conditions' else
                                  "${{ github.event_name == 'workflow_dispatch' && 'refs/heads/main' || '' }}")
 
     def test_workflow_grants_nothing_by_default(self):

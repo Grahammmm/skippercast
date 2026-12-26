@@ -52,7 +52,8 @@ class PublicRouteTests(unittest.TestCase):
     def test_public_route_default_and_override(self):
         with patch.dict(os.environ, {"FEEDS_PUBLIC_BASE": ""}):
             self.assertEqual(public_url(), DEFAULT_PUBLIC_BASE + "/feeds/conditions/latest.json")
-            self.assertEqual(DEFAULT_PUBLIC_BASE, "https://skippercast.g4651.workers.dev")
+            # The only address that serves both the feeds and the app; the workers.dev one answers 404 for the app.
+            self.assertEqual(DEFAULT_PUBLIC_BASE, "https://skippercast.com")
         with patch.dict(os.environ, {"FEEDS_PUBLIC_BASE": "https://site.example/"}):
             self.assertEqual(public_url(), self.PUBLIC)
         self.assertEqual(public_url("https://other.example"), "https://other.example/feeds/conditions/latest.json")
