@@ -50,7 +50,7 @@ export function cell(row, minimum, window, lang = 'en') {
 export function renderScorecard(card, lang = 'en', {snapshot = false} = {}) {
   const stamp = card.future ? text(t('future', lang))
     : `${text(t('published', lang))} <time datetime="${text(new Date(card.generated).toISOString())}">${text(new Date(card.generated).toISOString().slice(0, 16).replace('T', ' '))} UTC</time>.`;
-  const formatTime = ms => new Date(ms).toISOString().replace('T', ' ').replace(/\.000Z$/, ' UTC').replace(/Z$/, ' UTC');
+  const formatTime = ms => new Date(ms).toISOString().replace('T', ' ').replace(lang === 'en' ? /\.\d{3}Z$/ : /\.000Z$/, ' UTC').replace(/Z$/, ' UTC');
   const context = card.future ? '' : `<p>${text(t('anchored', lang))}</p>${!snapshot && card.now - card.generated > MAX_AGE ? `<p role="status"><strong>${text(t('stale', lang))}</strong></p>` : ''}`
     + WINDOWS.map(days => `<p>${text(t('bounds', lang, {days, start: formatTime(card.generated - days * 86_400_000), end: formatTime(card.generated)}))}</p>`).join('');
   const skipped = [card.skippedPorts && t('skippedPorts', lang, {n: card.skippedPorts}), card.skippedRows && t('skippedRows', lang, {n: card.skippedRows})].filter(Boolean);
