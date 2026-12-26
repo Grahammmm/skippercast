@@ -15,6 +15,14 @@ const workflow = readFileSync(fileURLToPath(new URL('../.github/workflows/ci.yml
 const job = workflow.split(/^  e2e:\n/m)[1]?.split(/^  [a-z][\w-]*:\n/m)[0] ?? '';
 const offenders = job.split('\n').filter(line => !/^\s*#/.test(line) && /\bE2E_\w+/.test(line) && /github\.event_name/.test(line));
 
+test('the live weights name one positive share for each configured shard', () => {
+  const total = Number(/--shard="\$SHARD\/(\d+)"/.exec(job)?.[1]);
+  const weights = /^\s*PWTEST_SHARD_WEIGHTS:\s*'([\d:]+)'\s*$/m.exec(job)?.[1].split(':').map(Number);
+  assert.ok(total > 0);
+  assert.equal(weights?.length, total);
+  assert.ok(weights.every(n => Number.isSafeInteger(n) && n > 0));
+});
+
 test('ci.yml e2e job never sets an E2E_* variable from github.event_name', () => {
   assert.ok(job.includes('E2E_WIDE'), 'the e2e job was not found in ci.yml (key renamed?)');
   assert.deepEqual(offenders, [],
