@@ -1,0 +1,1 @@
+{"region_id":"crescent-city","generated_at":"2026-12-26T12:02:24Z","status":"degraded","critical_available":true,"sources_ok":47,"sources_total":53,"issues":["currents","acspo-sst","goes-sst","sardine-habitat","chl-anomaly","gliders"]}

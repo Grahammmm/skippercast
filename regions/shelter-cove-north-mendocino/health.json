@@ -1,0 +1,1 @@
+{"region_id":"shelter-cove-north-mendocino","generated_at":"2026-12-26T12:02:24Z","status":"degraded","critical_available":true,"sources_ok":46,"sources_total":51,"issues":["currents","buoy-46213","buoy-46213-swell","acspo-sst","goes-sst","chl-anomaly","gliders"]}

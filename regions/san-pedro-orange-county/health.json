@@ -1,0 +1,1 @@
+{"region_id":"san-pedro-orange-county","generated_at":"2026-12-26T12:02:24Z","status":"degraded","critical_available":true,"sources_ok":41,"sources_total":45,"issues":["currents","harbor","goes-sst","gliders"]}

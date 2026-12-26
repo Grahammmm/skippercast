@@ -1,0 +1,1 @@
+{"region_id":"humboldt-bay-cape-mendocino","generated_at":"2026-12-26T12:02:24Z","status":"degraded","critical_available":true,"sources_ok":50,"sources_total":55,"issues":["currents","acspo-sst","goes-sst","chl-anomaly","gliders"]}
