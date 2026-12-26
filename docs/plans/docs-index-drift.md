@@ -395,7 +395,7 @@ The text in the first column is the proposed path relative to `docs/README.md`; 
 > | [`operations/runbooks/r2-snapshots.md`](../operations/runbooks/r2-snapshots.md) | Coherent R2 feed publication |
 > | [`operations/runbooks/region-promotion.md`](../operations/runbooks/region-promotion.md) | Check a region before promotion |
 > | [`operations/runbooks/relief-rollback.md`](../operations/runbooks/relief-rollback.md) | Runbook: roll back a regional relief release |
-> | [`operations/runbooks/research-daily-enc-unavailable.md`](../operations/runbooks/research-daily-enc-unavailable.md) | research-daily: NOAA ENC hazard step unavailable |
+> | `operations/runbooks/research-daily-enc-unavailable.md` | research-daily: NOAA ENC hazard step unavailable |
 > | [`operations/runbooks/trip-checks.md`](../operations/runbooks/trip-checks.md) | Runbook: saved-trip alerts are late or missing |
 > | [`operations/station-failover.md`](../operations/station-failover.md) | Station priorities |
 > | [`perf/tile-cost.md`](../perf/tile-cost.md) | Per-view request and byte audit (BF-tile-cost) |

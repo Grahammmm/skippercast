@@ -29,10 +29,11 @@ const {adminRoutes} = await import('../server/routes/admin.ts');
 const {default: worker} = await import('../server/index.ts');
 const P = await import('../server/advisor/social/publish.ts');
 const meta = await import('../server/advisor/social/meta.ts');
-const {advisorCron} = await import('../server/advisor/cron.ts');
+const {advisorCron, SLOTS} = await import('../server/advisor/cron.ts');
 const {byteRange} = await import('../server/routes/advisor.ts');
 const {outboundId} = await import('../server/advisor/ids.ts');
 const {publishedTo} = await import('../web/admin/posts-form.ts');
+const {advisorSettings} = await import('../server/advisor/settings.ts');
 
 const dbTest = (name, fn) => test(name, {skip: sqliteUnavailable || false}, fn);
 const fixture = name => JSON.parse(readFileSync(new URL(`./fixtures/advisor/meta/${name}.json`, import.meta.url)));
@@ -92,6 +93,7 @@ function setup({env = {}, boat = {}} = {}) {
   sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, iso(T0));
   sql.prepare(`INSERT INTO advisor_contacts(id,phone_hash,phone_enc,channel,role,language,boat_id,status,last_seen_at,created_at,updated_at) VALUES('c1','h-c1','ENC-c1','imessage','skipper',?,'b1',?,?,?,?)`)
     .run(boat.language ?? 'en', boat.contactStatus ?? 'active', iso(T0), iso(T0), iso(T0));
+  sql.prepare("INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,created_at) VALUES('in-c1','c1','in','imessage','register my boat','done',?)").run(iso(T0 - 2 * 86400000));
   sql.prepare(`INSERT INTO advisor_boats(id,slug,name,port,region,instagram,owner_contact_id,status,consent_photos_at,consent_revoked_at,created_at,updated_at) VALUES('b1','sea-example','Sea Example','morro-bay','morro-bay',?,'c1',?,?,?,?,?)`)
     .run(boat.instagram === undefined ? 'seaexample' : boat.instagram, boat.status ?? 'verified', iso(T0 - 2 * 86400000), boat.revoked ?? null, iso(T0), iso(T0));
   const points = analytics(), channel = recorder(), bucket = memoryBucket();
@@ -580,6 +582,29 @@ dbTest('the cron tick runs publishDue (not a daily slot)', async () => {
   assert.equal(value, 'ok');
   assert.equal(postRow(s.sql).status, 'posted');
   assert.equal(s.channel.sent.length, 1);
+});
+
+// Contract (AGE-6621): opening texting beside the private web chat is not a yes to post. With every social switch and key set and an
+// approved post due, the private preview holds the publisher, the calendar, both Meta reads, every social slot and "post now".
+dbTest('texting open beside the private chat posts nothing to Instagram or Facebook, on a schedule or by hand; without the invite the same post goes out', async () => {
+  const SUNDAY = Date.parse('2026-10-05T00:30:00Z'), social = ['daily-post', 'weekly-roundup', 'morning-stories', 'insights'];   // 17:30 on a Sunday: all four are due
+  for (const [invite, posted] of [['invite-code-0123456789', false], ['  ', true]]) {
+    const s = setup({env: {ADVISOR_WEB_INVITE: invite, ADVISOR_TEXTING_OPEN: 'true', ADVISOR_INBOX_ENABLED: 'true'}}), fake = graphFake(), ran = [];
+    addMedia(s.sql, 'm1'); addPost(s.sql, {scheduled: iso(SUNDAY - HOUR)});
+    addPost(s.sql, {id: 'invited', scheduled: null, collaborators: ['seaexample']});
+    s.sql.prepare("UPDATE advisor_posts SET status='posted',collab_status='invited',ig_media_id='1',posted_at=? WHERE id='invited'").run(iso(SUNDAY - HOUR));
+    const slots = SLOTS.filter(slot => social.includes(slot.name)).map(slot => ({...slot, run: async () => { ran.push(slot.name); }}));
+    slots.push({name: 'texting-slot', time: {local: '07:00'}, run: async () => { ran.push('texting-slot'); }});
+    const {value} = await quiet(() => advisorCron(s.env, SUNDAY, {slots, consumer: {channelFor: () => s.channel}, publish: {fetcher: fake.fetcher, sleep: async () => {}, now: () => SUNDAY}}));
+    assert.equal(value, 'ok');
+    assert.equal(postRow(s.sql).status, posted ? 'posted' : 'approved');
+    assert.deepEqual(ran, posted ? [...social, 'texting-slot'] : ['texting-slot'], 'the schedule for texting still runs');
+    if (posted) continue;
+    assert.equal((await app(s, fake).post('/api/admin/posts/p1/publish')).status, 409);
+    assert.deepEqual([fake.calls.length, s.channel.sent.length], [0, 0]);
+    // The social inbox reads the same setting (social/inbox.ts inboxReady).
+    assert.equal(advisorSettings(s.env).inboxEnabled, false);
+  }
 });
 
 // ---- GET /media for Meta: story.jpg and the video with ranges ---------------------------------------------------------------

@@ -52,7 +52,8 @@ class PublicRouteTests(unittest.TestCase):
     def test_public_route_default_and_override(self):
         with patch.dict(os.environ, {"FEEDS_PUBLIC_BASE": ""}):
             self.assertEqual(public_url(), DEFAULT_PUBLIC_BASE + "/feeds/conditions/latest.json")
-            self.assertEqual(DEFAULT_PUBLIC_BASE, "https://skippercast.g4651.workers.dev")
+            # The only address that serves both the feeds and the app; the workers.dev one answers 404 for the app.
+            self.assertEqual(DEFAULT_PUBLIC_BASE, "https://skippercast.com")
         with patch.dict(os.environ, {"FEEDS_PUBLIC_BASE": "https://site.example/"}):
             self.assertEqual(public_url(), self.PUBLIC)
         self.assertEqual(public_url("https://other.example"), "https://other.example/feeds/conditions/latest.json")
@@ -321,7 +322,8 @@ class RunAllTests(unittest.TestCase):
                           **{f"{self.BASE}/feeds/forecasts/{model}/manifest.json": {"cycle_iso": "2026-09-27T12:00:00Z"}
                              for model in FORECASTS["models"]},
                           f"{self.BASE}/feeds/{FORECASTS['intelligence']['path']}": {"completed_at": RECENT}})
-        with tempfile.TemporaryDirectory() as tmp, patch("scripts.check_feed_freshness.published_regions", return_value=[]):
+        with tempfile.TemporaryDirectory() as tmp, patch("scripts.check_feed_freshness.published_regions", return_value=[]), \
+                patch("scripts.check_feed_freshness.check_app", return_value=(0, "app")):  # test_feed_freshness_app.py
             report = Path(tmp) / "report.json"
             with self.assertRaises(SystemExit) as exited:
                 main(["--public-base", self.BASE, "--report", str(report)], site, NOW)

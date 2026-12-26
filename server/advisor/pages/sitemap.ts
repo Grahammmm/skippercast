@@ -1,11 +1,10 @@
 // GET /sitemap-advisor.xml (08 § Public pages; TA-W1): the port pages of the
-// active regions, every species page and the verified boats' pages, each in
+// active regions, every species page, the two lists of them and the verified boats' pages, each in
 // English with its Spanish alternate, generated from D1 on request (the route
 // caches it for an hour). Served while the advisor or PUBLIC_PAGES_ENABLED is on (pagesGate);
 // robots.txt names it under the same switch. Only pages that answer 200 are listed.
 import {SPECIES_PAGE_KEYS} from './species.ts';
 import {IN_SEASON_PATH, SEASONS} from './season-status.ts';
-import {activePortIds} from './port.ts';
 import {escapeHtml} from './render.ts';
 import {publicVesselSql} from '../../fleet/display.ts';
 
@@ -25,8 +24,10 @@ const VERIFIED_LINK_EXCLUSION = "AND NOT EXISTS (SELECT 1 FROM advisor_boats b W
  * revoked). With `advisor` on, a vessel a verified advisor boat links to is left out (that
  * boat's page is the main one and the registry page is noindex); with it off the boat's page
  * answers 404 and the registry page is indexable, so the linked vessel is listed.
+ * Port IDs are supplied by the route after checking forecast availability. Species guides follow the public advisor.
  */
-export async function sitemapEntries(db: D1Database, {fleet = false, advisor = true}: {fleet?: boolean; advisor?: boolean} = {}): Promise<{path: string; lastmod: string | null}[]> {
+interface SitemapOptions {fleet?: boolean; advisor?: boolean; species?: boolean; portIds?: string[]}
+export async function sitemapEntries(db: D1Database, {fleet = false, advisor = true, species = true, portIds = []}: SitemapOptions = {}): Promise<{path: string; lastmod: string | null}[]> {
   const boats = !advisor ? [] : (await db.prepare(`SELECT b.slug, (SELECT MAX(r.report_date) FROM advisor_reports r WHERE r.boat_id=b.id AND r.status='published') AS lastmod
       FROM advisor_boats b WHERE b.status='verified' ORDER BY b.slug LIMIT 5000`).all<{slug: string; lastmod: string | null}>()).results;
   const vessels = fleet ? (await db.prepare(`SELECT v.slug, substr(v.updated_at,1,10) AS lastmod FROM fleet_vessels v JOIN fleet_operators o ON o.id=v.operator_id
@@ -34,22 +35,24 @@ export async function sitemapEntries(db: D1Database, {fleet = false, advisor = t
         ${advisor ? VERIFIED_LINK_EXCLUSION : ''}
       ORDER BY v.slug LIMIT 5000`).all<{slug: string; lastmod: string | null}>()).results : [];
   return [
-    ...activePortIds().map(id => ({path: `/ports/${id}`, lastmod: null})),
+    {path: '/ports', lastmod: null},
+    ...portIds.map(id => ({path: `/ports/${id}`, lastmod: null})),
+    ...species ? [{path: '/species', lastmod: null},
     {path: IN_SEASON_PATH, lastmod: READ},
-    ...SPECIES_PAGE_KEYS.map(key => ({path: `/species/${key}`, lastmod: Object.hasOwn(SEASONS.answers, key) ? READ : null})),
+    ...SPECIES_PAGE_KEYS.map(key => ({path: `/species/${key}`, lastmod: Object.hasOwn(SEASONS.answers, key) ? READ : null}))] : [],
     ...boats.map(b => ({path: `/boats/${b.slug}`, lastmod: b.lastmod})),
     ...vessels.map(v => ({path: `/boats/${v.slug}`, lastmod: v.lastmod})),
   ];
 }
 
 /** The sitemap XML (sitemaps.org 0.9 with xhtml:link alternates for ?lang=es). */
-export async function sitemapXml(db: D1Database, base: string, options: {fleet?: boolean; advisor?: boolean} = {}): Promise<string> {
+export async function sitemapXml(db: D1Database, base: string, options: SitemapOptions = {}): Promise<string> {
   const entries = await sitemapEntries(db, options);
   const url = (path: string, es = false) => escapeHtml(`${base}${path}${es ? '?lang=es' : ''}`);
   const items = entries.map(e => `  <url>\n    <loc>${url(e.path)}</loc>\n${e.lastmod && /^\d{4}-\d{2}-\d{2}$/.test(e.lastmod) ? `    <lastmod>${e.lastmod}</lastmod>\n` : ''}`
     + `    <xhtml:link rel="alternate" hreflang="en" href="${url(e.path)}"/>\n    <xhtml:link rel="alternate" hreflang="es" href="${url(e.path, true)}"/>\n`
     // Port and species pages answer the bare address in the visitor's language (their head says the same).
-    + `${/^\/(?:ports|species)\//.test(e.path) ? `    <xhtml:link rel="alternate" hreflang="x-default" href="${url(e.path)}"/>\n` : ''}  </url>\n`).join('');
+    + `${/^\/(?:ports|species)(?:\/|$)/.test(e.path) ? `    <xhtml:link rel="alternate" hreflang="x-default" href="${url(e.path)}"/>\n` : ''}  </url>\n`).join('');
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${items}</urlset>\n`;
 }
 

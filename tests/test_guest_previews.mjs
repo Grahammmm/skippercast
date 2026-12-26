@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
+import {inflateSync} from 'node:zlib';
 import edition from '../release/rebuild-a/server/edition.mjs';
 import {frontDoor,picture,regionPack} from '../release/rebuild-a/server/worker/front-door.mjs';
+import {bySeriousness} from '../packages/coast/src/alert-order.ts';
 
 const kit=new URL('../release/rebuild-a/',import.meta.url);
 const {files}=JSON.parse(await readFile(new URL('guest.json',kit)));
@@ -11,6 +13,39 @@ const origin='https://skippercast.com', base=origin+edition.scope;
 const plan='?place=morro-bay&view=map&layer=species&plan=v1-1465-12-12-CBA-1ec9y1nx-1eb9y1nx-1ed9y1nx&card=Boat.2026-12-18.7.reef-fish';
 const worker=entry=>frontDoor({fetch:()=>assert.fail('No upstream reads')},edition,entry);
 const silent={fetch:()=>assert.fail('No art needed')};
+
+test('home links give preview readers the trip picture without moving older maps or cache fills',async()=>{
+  const fallback={fetch:req=>new Response(req.url,{status:202})};
+  const active=frontDoor(fallback,edition,'candidate'),undo=frontDoor(fallback,edition,'bridge');
+  const read=(suffix,headers={},method='GET')=>new Request(origin+'/'+suffix,{method,headers});
+  const shore='?place=monterey&lang=en&card=Shore.2026-12-24.7.reef-fish';
+  for(const query of [plan,shore]){
+    for(const headers of [{Accept:'*/*'},{}])for(const method of ['GET','HEAD']){
+      const request=read(query,headers,method);
+      const response=await active.fetch(request);
+      assert.equal(response.status,302);
+      assert.equal(response.headers.get('location'),edition.scope+query);
+      assert.match(response.headers.get('cache-control'),/no-store/);
+      assert.equal(await response.text(),'');
+      assert.equal((await undo.fetch(request)).status,202);
+    }
+    const html=await (await active.fetch(new Request(base+query,{headers:{Accept:'*/*'}}))).text();
+    const image=base+'share.png'+query.replaceAll('&','&amp;');
+    assert.ok(html.includes('property="og:image" content="'+image+'"'));
+    assert.ok(html.includes('name="twitter:image" content="'+image+'"'));
+    assert.match(html,query===plan?/C → B → A/:/Monterey · Shore trip/);
+  }
+  const any={Accept:'*/*'};
+  for(const query of ['', '?view=map','?place=morro-bay','map?region=morro-bay',shore+'&note=example',
+    shore+'&place=monterey',shore.replace('12-24','02-31'),shore.replace('reef-fish','unknown'),
+    plan.replace('CBA','CAA'),plan.replace('morro-bay','monterey')]){
+    assert.equal((await active.fetch(read(query,any))).status,202,query);
+  }
+  for(const req of [read(shore,{...any,'Sec-Fetch-Mode':'same-origin'}),read(plan,{Accept:'application/json'}),
+    read(plan,{Accept:'*/*;q=0'}),read(shore,any,'POST'),new Request('https://other.example/'+shore,{headers:any})]){
+    assert.equal((await active.fetch(req)).status,202);
+  }
+});
 
 test('a shared route has a single preview with the actual plan, and ordinary pages keep their head',async()=>{
   const read=async (query,entry='candidate')=>worker(entry).fetch(new Request(base+query),{ASSETS:silent});
@@ -31,7 +66,9 @@ test('a shared route has a single preview with the actual plan, and ordinary pag
     const plain=await (await read(suffix)).text(),en=base+suffix;
     const prefix=en+(suffix?'&amp;':'?')+'lang=';
     const english=prefix+'en',es=prefix+'es';
-    assert.equal(plain,edition.html.replace('</head>','<link rel="canonical" href="'+en+'">\n'+
+    // The port list leaves the planner's files to app.js. A trip still names them.
+    const shell=suffix?edition.html:edition.html.replace(/(?:<link rel="modulepreload" [^>]*fetchpriority="low">\s*)+/,'');
+    assert.equal(plain,shell.replace('</head>','<link rel="canonical" href="'+en+'">\n'+
       '<link rel="alternate" hreflang="en" href="'+english+'">\n'+
       '<link rel="alternate" hreflang="es" href="'+es+'">\n</head>'));
   }
@@ -225,4 +262,126 @@ test('a preview includes the launch advisory and the watch starting at the reque
   assert.match(outlook(day,pack,now).note,/Gale Watch.*Recheck/);
   watch.name='Untrusted notice';
   assert.doesNotMatch(outlook(day,pack,now).note,/Untrusted/);
+});
+
+// The palette index of every pixel, read back from the finished PNG.
+const pixels=async blob=>{
+  const b=Buffer.from(await blob.arrayBuffer()),data=[];
+  for(let at=8;at<b.length;at+=12+b.readUInt32BE(at))if(b.toString('latin1',at+4,at+8)==='IDAT')data.push(b.subarray(at+8,at+8+b.readUInt32BE(at)));
+  const raw=inflateSync(Buffer.concat(data)),px=Buffer.alloc(1200*630);
+  assert.equal(raw.length,1201*630);
+  for(let y=0;y<630;y++)for(let x=0;x<1200;x++){
+    const a=x?px[y*1200+x-1]:0,u=y?px[(y-1)*1200+x]:0,c=x&&y?px[(y-1)*1200+x-1]:0,p=a+u-c;
+    const [pa,pb,pc]=[a,u,c].map(v=>Math.abs(p-v));
+    px[y*1200+x]=raw[y*1201+1+x]+[0,a,u,(a+u)>>1,pa<=pb&&pa<=pc?a:pb<=pc?u:c][raw[y*1201]];
+  }
+  return px;
+};
+
+test('a shared picture names every alert it has room for, most serious first, and says when others are left out',async()=>{
+  const {decodeCard,details,outlook}=await import('../release/rebuild-a/server/worker/card-info.mjs');
+  const {landZones}=await import('../release/rebuild-a/server/worker/regions.mjs');
+  const {drawCard}=await import('../release/rebuild-a/server/worker/card-layout.mjs');
+  const {metrics}=await import('../release/rebuild-a/server/worker/card-type.mjs');
+  const afloat=['Tsunami Warning','Tsunami Advisory','Tsunami Watch','Hurricane Force Wind Warning','Hurricane Force Wind Watch',
+    'Special Marine Warning','Storm Warning','Storm Watch','Gale Warning','Gale Watch','Hazardous Seas Warning','Hazardous Seas Watch','Small Craft Advisory'];
+  const ashore=[...afloat,'High Wind Watch',...['Coastal Flood','High Surf'].flatMap(s=>[s+' Warning',s+' Advisory',s+' Watch']),'Beach Hazards Statement'];
+  const order=(a,b)=>bySeriousness({event:a},{event:b});
+  const width=s=>Array.from(s,c=>metrics[32][c][5]).reduce((a,b)=>a+b,0);
+  const links={Route:plan};
+  for(const style of ['Boat','Charter'])links[style]='?place=morro-bay&card='+style+'.2026-12-18.7.reef-fish';
+  for(const style of ['Shore','Spearfishing'])links[style]='?place=monterey&card='+style+'.2026-12-18.7.reef-fish';
+  for(const [style,query] of Object.entries(links)){
+    const land=/^S/.test(style),names=land?ashore:afloat,other=land?'Coastal alert':'Marine alert';
+    const read=(events,lang='')=>{
+      const trip=decodeCard(new URL(base+query.replace('&card=',lang+'&card=')),edition.directory),now=trip.at-3600;
+      const code=land?landZones.get(trip.area.region)[0]:trip.area.zones[0],back=trip.at+trip.duration*3600;
+      const rows=events.map(e=>({from:trip.at,until:back+1,expires:back,...e.name?e:{name:e}}));
+      const pack={id:trip.area.region,saved:now,zones:[],shore:[],[land?'shore':'zones']:[{zone:code,checked:now,events:rows}]};
+      const {note,...rest}=outlook(trip,pack,now),lines=note.split('\n');
+      // No line is ever cut, or drawn below 30 px. The last of several shares its row with skippercast.com.
+      lines.forEach((line,i)=>assert.ok(width(line)*30/32<=(lines.length===1?745:i<lines.length-1?1090:780),line));
+      assert.ok(lines.length<=3,note);
+      return {trip,now,back,pack,...rest,note,parts:lines.flatMap(line=>line.split(' · '))};
+    };
+    for(const name of names)assert.deepEqual(read([name]).parts,[name,'Recheck before leaving'],style);
+    // The page's own order decides which names stay. A name is on the picture or the picture says there are more.
+    const eight=land?['Coastal Flood Advisory','High Surf Advisory','High Surf Warning','Coastal Flood Warning','Storm Warning','Special Marine Warning','Tsunami Watch','Tsunami Warning']:
+      ['Small Craft Advisory','Hazardous Seas Warning','Storm Watch','Gale Warning','Storm Warning','Special Marine Warning','Tsunami Watch','Tsunami Warning'];
+    const sets=[names,eight,...names.flatMap((a,i)=>names.slice(i+1).flatMap((b,j)=>[[b,a],...names.slice(i+j+2).map(c=>[c,b,a])]))];
+    // An expired bulletin asks for a recheck at every length, and only the names of a very long list give way to it.
+    const expired={name:'Gale Watch',expires:0};
+    for(const set of sets)for(const old of [[],[expired]]){
+      const {note,parts}=read([...old,...set]),shown=parts.filter(p=>!/^(More alerts|Recheck|Recheck alerts)$/.test(p));
+      const left=set.filter(name=>!shown.includes(name));
+      assert.ok(shown.length && shown.every((name,i)=>set.includes(name) && (!i || order(shown[i-1],name)<=0)),note);
+      for(const name of left)assert.ok(order(shown.at(-1),name)<=0,note+' leaves out '+name);
+      assert.equal(/^Recheck( alerts)?$/.test(parts.at(-1)),old.length>0,note);
+      assert.equal(parts.at(-1-old.length)==='More alerts',left.length>0,note);
+      if(set!==names)assert.deepEqual(left,[],note);
+    }
+    // An unlisted event is never printed. It leads a named alert, except a tsunami warning.
+    assert.equal(read(['Untrusted notice']).note,other+' · Recheck before leaving');
+    assert.equal(read(['Untrusted notice','Gale Warning']).note,other+' · Gale Warning');
+    assert.equal(read(['Untrusted notice','Tsunami Warning']).note,'Tsunami Warning · '+other);
+    // Only the exact statement is named, and only on a trip that reads land zones. Spanish has no reviewed name for it.
+    const beach='Beach Hazards Statement';
+    for(const name of [beach.toLowerCase(),beach+' ',beach+' for a named beach'])assert.equal(read([name]).note,other+' · Recheck before leaving');
+    if(!land)assert.equal(read([beach]).note,'Marine alert · Recheck before leaving');
+    assert.equal(read([beach],'&lang=es').note,read(['Untrusted notice'],'&lang=es').note);
+    const coastal=[beach,'Coastal Flood Advisory','Coastal Flood Warning'];
+    if(land)for(const set of [coastal,coastal.toReversed()])assert.equal(read(set).note,'Coastal Flood Warning\nCoastal Flood Advisory · Beach Hazards Statement');
+    // The four alerts of a live Crescent City trip: both warnings, then both watches, in any feed order.
+    const wind='High Wind Watch',four=['Storm Warning','Gale Warning',wind,'Coastal Flood Watch'];
+    for(const name of [wind.toLowerCase(),wind+' ',wind+' for a named beach','High Wind Warning'])assert.equal(read([name]).note,other+' · Recheck before leaving');
+    if(!land)assert.equal(read([wind]).note,'Marine alert · Recheck before leaving');
+    assert.equal(read([wind],'&lang=es').note,read(['Untrusted notice'],'&lang=es').note);
+    if(land)for(const set of [four,four.toReversed(),[wind,'Coastal Flood Watch','Storm Warning','Gale Warning']]){
+      assert.deepEqual(read(set).parts,four);
+      assert.deepEqual(read([expired,...set]).parts,[...four,'Recheck alerts']);
+    }
+    // The eight, an unlisted notice and an expired bulletin still fit together.
+    const full=read([expired,'Untrusted notice',...eight]);
+    assert.deepEqual(full.parts.slice(0,2),['Tsunami Warning',other]);
+    assert.deepEqual(full.parts.slice(1,-1).toSorted(),[other,...eight.filter(name=>name!=='Tsunami Warning')].toSorted());
+    assert.equal(full.parts.at(-1),land?'Recheck':'Recheck alerts');
+    const most='Tsunami Warning · '+other+' · Hurricane Force Wind Warning\nSpecial Marine Warning · Storm Warning · Tsunami Advisory\nTsunami Watch · Gale Warning · More alerts';
+    assert.equal(read(['Untrusted notice',...names]).note,most);
+    const longest=read([expired,'Untrusted notice',...names]);
+    assert.equal(longest.note,most.replace('Gale Warning · More alerts','More alerts · Recheck alerts'));
+    // A plan covers its return hour. A forecast card ends before it.
+    const back=read(['Tsunami Warning']).back;
+    const late=read([{name:'Tsunami Warning',from:back,until:back+3600,expires:back}]);
+    assert.equal(late.note,style==='Route'?'Tsunami Warning · Recheck before leaving':style==='Shore'?'Check wind, surf and local access':'Check weather and marine alerts');
+    // Spanish has no reviewed tsunami name yet, so it keeps its general label and never shows the English one.
+    assert.equal(read(['Tsunami Warning','Gale Warning'],'&lang=es').note,(land?'Alerta costera':'Alerta marina')+' · Aviso de galerna');
+    const three=read(land?['Coastal Flood Advisory','Coastal Flood Warning','Tsunami Warning']:['Small Craft Advisory','Gale Warning','Tsunami Warning']);
+    if(land)assert.equal(three.note,'Tsunami Warning\nCoastal Flood Warning · Coastal Flood Advisory');
+    // The Worker's own picture: the alert ink is all there, and the trip, route and address lose nothing to it.
+    const art=await readFile(new URL('client'+edition.scope+'art/cards/'+three.trip.place.id+'.png',kit));
+    const digest=async blob=>createHash('sha256').update(new Uint8Array(await blob.arrayBuffer())).digest('hex');
+    const ink=(px,[x,y,right,bottom],from,to)=>{
+      let n=0;
+      for(let j=y;j<bottom;j++)for(let i=x;i<right;i++)n+=px[j*1200+i]>from && px[j*1200+i]<to;
+      return n;
+    };
+    const all=[0,216,1200,630],plain=await pixels(await drawCard(art,{...details(three.trip),note:' '}));
+    for(const {trip,now,pack,alert,note} of [three,read(eight),full,longest,...land?[read(coastal),read(four),read([expired,...four])]:[]]){
+      const storage={open:async()=>({match:async key=>key===base+'data/'+pack.id+'.json'?Response.json(pack):undefined})};
+      const png=await picture(new URL(base+'share.png'+query),edition,{fetch:async()=>new Response(art)},storage,now);
+      assert.equal(await digest(png),await digest(await drawCard(art,{...details(trip),alert,note})),style);
+      const px=await pixels(png),n=note.split('\n').length,base32=n>2?610:596;
+      assert.ok(px.subarray(0,1200*385).equals(plain.subarray(0,1200*385)),'the place and date stay put');
+      for(const [from,to] of [[160,176],[176,192],[192,208],[224,240]])assert.equal(ink(px,all,from,to),ink(plain,all,from,to),style+' ink '+from);
+      let rust=0;
+      for(let i=0;i<n;i++){
+        const y=base32-38*(n-1-i),row=ink(px,[54,y-25,i<n-1?1146:836,y+9],240,256);
+        assert.ok(row>500,note);
+        rust+=row;
+      }
+      assert.ok(n<2 || base32-38*(n-1)-25>489,'below the trip box');
+      assert.equal(rust,ink(px,all,240,256),'no alert ink outside its rows');
+      assert.equal(ink(px,[870,base32-25,1146,base32+9],176,192),ink(plain,[870,571,1146,605],176,192),'skippercast.com is whole');
+    }
+  }
 });

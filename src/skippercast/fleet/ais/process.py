@@ -110,10 +110,16 @@ SOURCE_PRECEDENCE = ("aisstream", "open-waters", "datalastic", "marinecadastre")
 STORES: dict[str, Callable[[Path], AisStore]] = {"aisstream": AisStore, "open-waters": OpenWatersFeed,
                                                  "marinecadastre": lambda root: AisStore(Path(root) / "backfill")}
 HOOKS = ("refresh_watch", "match")
+
 HEARTBEAT_FIELDS = ("source", "written_at", "started_at", "last_message_at", "connected", "paused", "messages_per_min",
                     "watched_messages_per_min", "vessels", "reconnects", "queue_depth", "watch_size", "git_sha")
 
 log = logging.getLogger("skippercast.fleet.ais.process")
+
+
+def primary_source(region) -> str:
+    """The feed the region's trips come from: its ``ais.source`` (aisstream if that source has no store here)."""
+    return region.ais.source if region.ais.source in STORES else "aisstream"
 
 
 # ---------------------------------------------------------------- the Worker
@@ -507,12 +513,30 @@ def historical_targets(worker: Worker, region_id: str) -> dict[int, VesselRef]:
     return targets
 
 
+def trip_feed_clock(beat: Mapping, source: str) -> dict:
+    """``last_message_at``, ``connected`` and ``paused`` of the feed that trips come from, never of another one.
+
+    The listener's own clock is the newest message of any feed. A listener that does not name ``source`` (a config it has not
+    been restarted with, an old file, a broken document) says nothing about it: no message time, so the health check is stale."""
+    feeds = beat.get("sources")
+    if "sources" not in beat:
+        if beat.get("source") == source:   # one feed: the document is about it
+            return {}
+    elif isinstance(feeds, dict) and isinstance(feeds.get(source), dict):
+        return {"last_message_at": feeds[source].get("last_message_at"), "connected": feeds[source].get("connected") is True}
+    log.warning("heartbeat.json has no clock for the region's trip feed %s", source)
+    return {"last_message_at": None, "connected": False, "paused": False}   # another feed's pause excuses nothing
+
+
 def push_heartbeat(ctx: Context) -> dict:
-    now, state = ctx.now_ms, ctx.state
+    """The region's one shared health record. It is about the configured trip feed whatever ``--source`` this run reads,
+    so a manual run beside the scheduled one writes the same clock and hour counts, in either order."""
+    now, state, primary = ctx.now_ms, ctx.state, primary_source(ctx.region)
+    store = ctx.store if ctx.source == primary else STORES[primary](ctx.root)
     current = now // HOUR * HOUR
     first = max(state.get("hours_done", 0), current - HOURS_BACK * HOUR)
     for hour in range(first, current + HOUR, HOUR):
-        state.set_hour(hour, hour_counts(ctx.store, hour, now))
+        state.set_hour(hour, hour_counts(store, hour, now))
     beat = None
     try:
         beat = json.loads((ctx.root / "heartbeat.json").read_text(encoding="utf-8"))
@@ -531,6 +555,7 @@ def push_heartbeat(ctx: Context) -> dict:
             delta = (reconnects, dropped)
         state.add_listener_counts(current, *delta)
         state.put("listener", {"started_at": beat.get("started_at"), "reconnects": reconnects, "dropped": dropped})
+        beat = {**beat, **trip_feed_clock(beat, primary)}
         sent = {k: beat[k] for k in HEARTBEAT_FIELDS if beat.get(k) is not None}
         sent["dropped"] = dropped
     ctx.worker.post("heartbeat", {"region": ctx.region.id, "heartbeat": sent, "hours": state.hours(first),
@@ -700,7 +725,7 @@ def run(region, worker: Worker, *, root: Path | None = None, now_ms: int | None 
     run that starts before the aisstream cutoff and reaches retention after it keeps history; a
     fixed ``now_ms`` without a ``clock`` holds that time throughout."""
     if source is None:
-        source = region.ais.source if region.ais.source in STORES else "aisstream"
+        source = primary_source(region)
     if source not in STORES:
         raise ValueError(f"no raw store for source {source!r} yet")
     if clock is None:
@@ -747,7 +772,7 @@ def run(region, worker: Worker, *, root: Path | None = None, now_ms: int | None 
             if not paused():   # live retention can take long enough to cross the cutoff
                 from .backfill import retention as backfill_retention   # lazy: backfill imports this module
                 counts["backfill_retention"] = backfill_retention(root, region, now, stop=paused)
-        if window is None:
+        if window is None and source == primary_source(region):   # another feed's run is not the scheduled processor
             worker.post("activity", {"region": region.id, "processed": {"run_id": ctx.run_id, "counts": counts}})
         state.log_run(ctx.run_id, ctx.computed_at, iso_utc(round(time.time() * 1000)), counts)
         return counts

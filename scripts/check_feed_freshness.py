@@ -33,6 +33,8 @@ hours unseen. Each model past its limit is one stale_event; the run fails only
 when every model of a kind (wind or waves) is past its limit. The intelligence
 layers have their own limit in the same file (catalog/forecast-health.json).
 
+Last, the app itself: the packs it serves must hold a forecast and tides for every region (check_app).
+
 The public route (`<FEEDS_PUBLIC_BASE>/feeds/<branch>/latest.json`) is what
 users get, so it decides the result. The GitHub branch copy is fetched second
 and its age reported as a secondary signal: a fresh branch next to a stale
@@ -52,9 +54,8 @@ from pathlib import Path
 import re
 from urllib.request import Request, urlopen
 
-# The workers.dev host always serves the Worker (and R2). Set FEEDS_PUBLIC_BASE to
-# https://skippercast.com once that custom domain is attached (docs/cloudflare.md).
-DEFAULT_PUBLIC_BASE = "https://skippercast.g4651.workers.dev"
+# Used when FEEDS_PUBLIC_BASE is not set. The workers.dev host serves the feeds but not the app's files.
+DEFAULT_PUBLIC_BASE = "https://skippercast.com"
 RAW = "https://raw.githubusercontent.com/Grahammmm/skippercast/"
 FEED_PATH = "/feeds/conditions/latest.json"
 FEED = RAW + "conditions/latest.json"
@@ -517,6 +518,95 @@ def check_intelligence(base, now, fetch=fetch_json, events=None):
     return 0 if ok else PARTIAL, message
 
 
+APP_FEED = "app forecast and tides"  # the one alert for every region; its issue is found by this name
+
+
+def app_forecast(point, wanted, clock):
+    """(hours among `wanted` that pair wind with seas at one forecast point, ages in hours of the runs behind them).
+
+    The app's own rule (skippercast-next tools/feeds.mjs, currentPairs): `backup` lists every series it may use; without it
+    only the two main runs count. A run past the app's limit counts for nothing, so an old pack cannot look current.
+    """
+    series = point.get("backup") or [
+        {"key": key, "name": "NOAA", "issued": point.get(run), "values": [[row[0], row[column]] for row in point["hours"]]}
+        for key, run, column in (("wind", "windAt", 1), ("seas", "seaAt", 4))]
+    hours, ages = {"wind": set(), "seas": set()}, []
+    for row in series:
+        if row["issued"] is None:  # the app has no run of this model
+            continue
+        age = (clock - row["issued"]) / 3600
+        used = {time for time, value in row["values"] if value is not None} & wanted
+        if used and 0 <= age <= FORECASTS["app"]["max_run_age_hours"][row["name"].split()[0]]:
+            hours[row["key"]] |= used
+            ages.append(age)
+    return hours["wind"] & hours["seas"], ages
+
+
+def app_gaps(region, pack, clock):
+    """(what the app cannot show for this region, ages of the runs it shows). Raises when the pack is not a readable one."""
+    spec, start = FORECASTS["app"], int(clock // 3600 * 3600)
+    wanted = set(range(start, start + spec["hours_ahead"] * 3600, 3600))
+    if pack["id"] != region or not pack["points"]:
+        raise ValueError("no forecast point of this region")
+    gaps, ages = [], []
+    for name, point in pack["points"].items():
+        hours, runs = app_forecast(point, wanted, clock)
+        ages += runs if hours else []
+        if not hours:
+            instead = ("the coastal text" if pack.get("coastal") else
+                       "an older saved forecast" if point.get("previous") or point.get("lastBackup") else "nothing")
+            gaps.append(f"no current forecast at {name}, the app has {instead}")
+        elif hours != wanted:
+            gaps.append(f"{len(wanted - hours)} of the next {len(wanted)} h have no forecast at {name}")
+    tides = pack.get("tides")
+    current = tides and clock - tides["checked"] <= spec["max_tide_age_hours"] * 3600
+    if not current or {kind for time, kind, _ in tides["turns"] if clock <= time <= clock + 86400} != {"H", "L"}:
+        gaps.append("no tides")
+    return gaps, ages
+
+
+def check_app(base, now, fetch=fetch_json, events=None):
+    """Whether the app has a forecast for the next days and tides in every region. Return (status bits, message).
+
+    Fresh feeds do not prove it: on 2026-12-21 a failed tide read left 17 of 21 regions without tides, and no feed was
+    late. This reads the packs the served edition gives its visitors. STALE when no region is complete, PARTIAL when some
+    are not or the edition is unknown. All regions share one event, because one lost provider can hit every one of them.
+    """
+    spec, clock = FORECASTS["app"], now.timestamp()
+    index = json.loads((ROOT / HEALTH["regions"]["index"]).read_text())
+    regions = [row["id"] for row in index["regions"] if row["id"] not in spec["not_in_app"]]
+
+    def read(region):
+        url = public_url(base, f"{scope}data/{region}.json")
+        pack, error = fetched(url, fetch)
+        if error is not None:
+            pack, error = fetched(url, fetch)  # once more: one lost request is not an outage
+        if error is not None:
+            return [f"could not be fetched: {error}"], []
+        try:
+            return app_gaps(region, pack, clock)
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError) as error:
+            return [f"unreadable: {type(error).__name__} {error}"], []
+
+    try:
+        scope = fetch(f"{RAW}{fetch(public_url(base, '/deploy.json'))['commit']}/{spec['edition']}")["scope"]
+    except Exception as error:  # network, HTTP, JSON or shape
+        message = f"{spec['label']} could not be checked: the served edition is unknown ({error!r})."
+        if events is not None:
+            events.append({**stale_event(APP_FEED, None, None, now, None), "says": message, "known": False})
+        return PARTIAL, message
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        found = dict(zip(regions, pool.map(read, regions)))
+    lines = [f"- {region}: {'; '.join(gaps)}" for region, (gaps, _) in found.items() if gaps]
+    oldest = max((age for _, ages in found.values() for age in ages), default=None)
+    message = "\n".join([f"{spec['label']} is {'incomplete' if lines else 'complete'}: {len(regions) - len(lines)} of {len(regions)} "
+                         f"regions have wind and seas for the next {spec['hours_ahead']} h and tides, "
+                         f"{'no current run' if oldest is None else f'oldest run {oldest:.1f} h old'} ({scope}).", *lines])
+    if lines and events is not None:
+        events.append({**stale_event(APP_FEED, None, None, now, None), "says": message, "known": True})
+    return STALE if len(lines) == len(regions) else PARTIAL if lines else 0, message
+
+
 def write_report(path, status, events=()):
     """The workflow's view of one run: what failed (stale, degraded), what was only reported (partial), and
     one stale_event per stale feed (read by scripts/feed_stale_alert.py)."""
@@ -551,7 +641,7 @@ def main(argv=None, fetch=fetch_json, now=None):
     events = []
     status, message = run_all(args.public_base, now, fetch, live_max_age_hours=args.max_age_hours,
                               data_max_age_hours=args.data_max_age_hours, live_github=args.github_url, events=events)
-    for extra in (check_forecasts, check_intelligence):
+    for extra in (check_forecasts, check_intelligence, check_app):
         extra_status, extra_message = extra(args.public_base, now, fetch, events=events)
         status |= extra_status
         message += "\n\n" + extra_message

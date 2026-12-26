@@ -20,7 +20,7 @@ import rasterio
 from rasterio.warp import transform, transform_bounds
 from rasterio.windows import Window
 
-from . import normalize_window, receipts
+from . import coarse_fill, normalize_window, receipts
 
 REPO = Path(__file__).resolve().parents[3]
 SHA = re.compile(r'[0-9a-f]{64}')
@@ -433,6 +433,10 @@ def main(argv=None):
                     report['reason'] = str(exc)
             order = {'certified-support': 0, 'estimated': 1, 'compiled': 2}
             sources.sort(key=lambda s: (order[s['priority_class']], s['resolution_m'], s['id']))
+            dropped = coarse_fill.replace(sources, output, region.dir / 'select')
+            for report in reports:
+                if report.get('id') in dropped:
+                    report['coarse_fill_cells_dropped'] = dropped[report['id']]
             tables = {'sources': {'schema_version': 1, 'scope': 'public', 'sources': sources},
                       'native': [s for s in sources if s['max_zoom'] is not None],
                       'selection': {'schema_version': 1, 'scope': 'public', 'region': region.id, 'files': reports,
@@ -441,7 +445,8 @@ def main(argv=None):
                 (output / f'{name}.json').write_bytes(receipts.canonical(table))
             return {'selected': len(sources), 'census_files': len(reports)}
 
-        code = receipts.stage_digest([('select.py', __file__), ('normalize_window.py', normalize_window.__file__)])
+        code = receipts.stage_digest([('select.py', __file__), ('normalize_window.py', normalize_window.__file__),
+                                      ('coarse_fill.py', coarse_fill.__file__)])
         stage = receipts.StageRun(region, 'select', produce, code,
                                   upstream=upstream, plan=plan)
         result = receipts.run_stage(stage)

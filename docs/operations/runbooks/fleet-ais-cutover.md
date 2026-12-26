@@ -61,7 +61,7 @@ jq '.last_error, .messages_per_min, .sources' ~/.local/share/skippercast/fleet/C
 - `sources["open-waters"].connected` is `true`, and its `messages` count rises between heartbeats.
 - `sources.aisstream` is still connected. If it is not, roll back (below): the old feed comes first until the switch.
 
-The hourly health check looks at the newest message from **either** feed. While aisstream is live it cannot see a silent Open Waters feed, so repeat this check each day of the run.
+The hourly health check looks at the feed that trips come from: the region's `source`. If the listener's file does not name that feed, for example because the listener was not restarted after a config change, the check reports no messages rather than another feed's. A manual `process --source` run does not change this. While that is aisstream it cannot see a silent Open Waters feed, so repeat this check each day of the run. If the run is still side by side when aisstream ends, the check opens an issue after two hours: trips have stopped, even though Open Waters is live.
 
 | `last_error` | Likely cause |
 | --- | --- |
@@ -120,7 +120,7 @@ Keep `--var`. A login shell does not have the listener's environment, and withou
 
 The window ends on the last full hour that closed at least 10 minutes ago. Open Waters runs about 1.5 minutes behind and the listener writes in batches, so the newest minutes may not be stored yet. The command only reads; the listener can keep running.
 
-It counts the vessels aisstream heard that Open Waters also heard on its own. Positions Open Waters relays from aisstream do not count, because they stop when aisstream does.
+It counts the vessels aisstream heard that Open Waters also heard on its own. Positions Open Waters relays from aisstream or AISHub do not count. aisstream shuts down, and AISHub no longer allows its positions to be passed on: Open Waters [loses both on January 1, 2027](https://openwaters.io/updates/ais-coverage-is-changing/). A report heard by several receivers carries the source that delivered it first, so the share can be slightly low.
 
 **`GO`** needs all of these:
 

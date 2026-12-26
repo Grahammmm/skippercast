@@ -24,7 +24,8 @@ default ``--survey none`` skips both and packages relief without survey layers, 
 With --census, census-bind runs before select. Normalize separately, per source. Select reads
 the resulting cache and the source-label file given by --provenance (without it, select falls
 back to $SC_RELIEF_PROVENANCE, else PROVENANCE-LABELS.json in the working directory; an --inputs
-record can SHA-256 pin it). Zone fills omitted coarse and water paths from done stage receipts;
+record can SHA-256 pin it). The run holds right after select while select skipped a BlueTopo original
+that reaches the region for want of a normalized twin in that cache. Zone fills omitted coarse and water paths from done stage receipts;
 when using stage coarse it defaults the source ID to the family in the receipted coarse.json.
 ``--shore-edge`` (needs --water) also passes that NOAA ocean GeoJSON to tiles, so the relief ends at
 the official shoreline with an anti-aliased edge and z14-15 native gaps show the mosaic overview
@@ -128,7 +129,7 @@ not stop the chain.
 
 Exit codes: 0 chain complete (or dry run), 2 usage error or stage not available, 3 a guard
 or input check refused, 4 held right after select because select skipped census rows whose path
-crosses a symlink, or because selected originals lack the reviewed
+crosses a symlink, or BlueTopo originals with no normalized twin, or because selected originals lack the reviewed
 grid spacing their ft-v3 contours need (``original_spacing.py`` names them and pins them), 5 region
 already running or three runs already on the box (3 when
 that cannot be established), 6 stopped by this run's own stop file, anything else is the code of
@@ -185,7 +186,7 @@ STOP_FILE_NAMES = ('LOCAL-STOP', 'UNITFEED-STOP')
 
 EXIT_USAGE = 2  # also: region.py reports an unknown stage with 2
 EXIT_REFUSED = 3
-EXIT_HELD = 4  # held after select: census rows skipped behind a symlink, or contours withheld (original_spacing.py)
+EXIT_HELD = 4  # held after select: rows skipped (symlink, BlueTopo with no twin) or contours withheld
 EXIT_RUNNING = 5
 EXIT_STOPPED = 6  # this run's own stop file: distinct from 3/5, which waiters retry
 
@@ -312,6 +313,57 @@ def symlinked_census_rows(out, region):
             'then rerun with the --census/--census-sha256 it prints')
 
 
+# select's reasons for a BlueTopo original it can only read through a normalized twin (the original has three bands).
+NO_TWIN_SKIPS = ('not an admissible single-band projected metre elevation grid', 'no_admissible_normalized_twin')
+
+
+def census_paths_outside(cfg, out, region, region_config=None):
+    """Census paths whose footprint does not reach the region's box (select's own --region-config or default).
+
+    select rejects a raw three-band original before it looks at where it lies, so its reason cannot say this.
+    A box or footprint that cannot be read proves nothing: such a row is not listed, so it still holds.
+    """
+    config = region_config or Path(cfg.region_py).resolve().parents[2] / 'regions' / region / 'region.json'
+    try:
+        west, south, east, north = json.loads(Path(config).read_bytes())['bounds']
+        outside = set()
+        for row in json.loads((Path(out) / region / 'census.json').read_bytes())['files']:
+            box = row.get('bounds_wgs84')
+            if box and (box[2] <= west or box[0] >= east or box[3] <= south or box[1] >= north):
+                outside.add(row['path'])
+    except (OSError, ValueError, TypeError, LookupError, AttributeError):
+        return set()
+    return outside
+
+
+def unnormalized_bluetopo(cfg, out, region, norm, select_argv=()):
+    """After select: why the run must stop because select skipped BlueTopo originals with no twin, or None.
+
+    select records such a row as skipped and carries on, so the region builds without BlueTopo and nothing
+    fails (Channel Islands North and Point Reyes-Pigeon Point built that way with the tiles on disk).
+    """
+    path = Path(out) / region / 'select' / 'selection.json'
+    try:
+        files = json.loads(path.read_bytes()).get('files', [])
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, AttributeError) as exc:
+        return f'cannot read {path} to check for BlueTopo originals without a normalized twin: {exc!r}'
+    rows = [row for row in files if isinstance(row, dict) and row.get('source_id') == 'noaa-bluetopo'
+            and row.get('reason') in NO_TWIN_SKIPS]
+    if rows:
+        argv = list(select_argv)
+        config = argv[argv.index('--region-config') + 1] if '--region-config' in argv[:-1] else None
+        outside = census_paths_outside(cfg, out, region, config)
+        rows = [row for row in rows if row.get('path') not in outside]
+    if not rows:
+        return None
+    return (f'{region}: select skipped {len(rows)} BlueTopo originals that have no normalized twin in {norm} '
+            f'(first {rows[0].get("path")}). Normalize each one into that cache: {cfg.python} {cfg.region_py} '
+            f'normalize --source PATH --family nbs_bluetopo --region {region} --out {out} --cache {norm}; '
+            'or name a cache that already holds them with --norm. Then rerun')
+
+
 @dataclass
 class Config:
     """Every host-dependent value, so a test can point it at a temporary directory."""
@@ -389,19 +441,49 @@ def stage_prefix(cfg):
     return ('ionice', '-c3') if night_active(cfg) else cfg.prefix
 
 
-SHOTS_PACKAGES = ('@playwright/test', 'esbuild')  # what scripts/relief/qa_shots.mjs imports
+SHOTS_PACKAGES = ('@playwright/test', 'esbuild')  # what scripts/relief/qa_shots.mjs imports itself
 
 
 def shots_runtime_problem(cfg):
     """Why this checkout cannot run the shots stage, or None.
 
-    A fresh producer worktree has no node_modules. Without this check a run spends hours in
-    tiles and contours and only then fails at shots.
+    A fresh producer worktree has no node_modules, and an older one can lack a package added since or
+    still hold the version before an update. Without this check a run spends hours in tiles and contours
+    and only then fails at shots, or screenshots the map with other libraries than the site ships.
+    qa_shots.mjs bundles web/map, so every runtime dependency of the checkout's package.json is needed.
+    An exact version pin must be the installed version; a range is only checked for presence.
     """
-    missing = [name for name in SHOTS_PACKAGES if not (cfg.node_modules / name / 'package.json').is_file()]
-    if not missing:
+    manifest = cfg.node_modules.parent / 'package.json'
+    try:
+        declared = json.loads(manifest.read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        declared = {}
+    except (OSError, ValueError) as exc:
+        return f'shots-runtime: {manifest} cannot be read: {exc}'
+    if not isinstance(declared, dict):
+        return f'shots-runtime: {manifest} cannot be read: not a JSON object'
+    development, runtime = (declared.get(key, {}) for key in ('devDependencies', 'dependencies'))
+    if not all(isinstance(table, dict) and all(isinstance(pin, str) for pin in table.values())
+               for table in (development, runtime)):
+        return f'shots-runtime: {manifest} cannot be read: a dependency list is not names to version strings'
+    pins = {**development, **runtime}
+    missing, other = [], []
+    for name in dict.fromkeys((*SHOTS_PACKAGES, *sorted(runtime))):
+        try:
+            installed = json.loads((cfg.node_modules / name / 'package.json').read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            missing.append(name)
+            continue
+        if not isinstance(installed, dict):
+            other.append(f'a damaged package.json for {name}')
+            continue
+        pin = pins.get(name, '')
+        if re.fullmatch(r'\d+\.\d+\.\d+([-+][\w.+-]+)?', pin) and installed.get('version') != pin:
+            other.append(f'{name} {installed.get("version")} where package.json pins {pin}')
+    wrong = ([f'no {", ".join(missing)}'] if missing else []) + other
+    if not wrong:
         return None
-    return (f'shots-runtime: {cfg.node_modules} has no {", ".join(missing)} (a fresh worktree does not inherit '
+    return (f'shots-runtime: {cfg.node_modules} has {"; ".join(wrong)} (a fresh worktree does not inherit '
             "the main clone's packages); link a matching-lock donor's with "
             f"'{PROVISION_COMMAND} --donor <checkout>', then rerun")
 
@@ -1422,6 +1504,8 @@ def run_locked(cfg, region, out, norm, through, extra, inputs, basemap):
                 log.step(step, 0, state, seconds)
                 say(f'run_region: stage {label}: exit 0 ({seconds:.1f}s)' + (', unchanged' if state == 'unchanged' else ''))
                 if stage == 'select' and not attest and (held := symlinked_census_rows(out, region)
+                                                         or unnormalized_bluetopo(cfg, out, region, norm,
+                                                                                  extra.get('select', ()))
                                                          or cfg.spacing_check(cfg, out, region,
                                                                               **selected_set(extra))):
                     return end('stopped', EXIT_HELD, f'HELD after select: {held}')

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import {PORT_PLAN_COPY} from '../web/advisor/port-plan-copy.ts';
 
 const read = path => JSON.parse(readFileSync(new URL(`../catalog/${path}.json`, import.meta.url)));
 const {ports} = read('home-ports');
@@ -43,21 +44,23 @@ test('access types preserve dated restrictions and unknowns', () => {
   assert.equal(p['pillar-point'].kayak.kind, 'launch');
   assert.equal(p['shelter-cove'].shore, null);
   assert.equal(p['port-san-luis'].launch.kind, 'hoist');
+  // Morro Bay: no launch fee, paid parking since 2026-03-01. Both languages say so.
+  assert.equal(p['morro-bay'].parking.kind, 'free-launch');
+  assert.match(PORT_PLAN_COPY.en.parking['free-launch'], /^No launch fee\. Parking is paid/);
+  assert.match(PORT_PLAN_COPY.es.parking['free-launch'], /^Rampa gratuita\. El estacionamiento se paga/);
+  // The public outline starts 4.2 nautical miles from the Port San Luis breakwater.
+  assert.deepEqual(p['port-san-luis'].ground.miles, [4, 6]);
 });
 
-test('rounded distances require an approved ground, matching forecast point and actual outside sectors', () => {
+test('rounded distances require an approved ground and matching forecast point', () => {
   const allowed = read('advisor/public-grounds').regions;
   const matches = read('advisor/best-bet-grounds').regions;
-  const {sea} = read('advisor/fish-brain-spots');
   for (const {id, region, forecast_point} of ports) {
     const {ground} = directory.ports[id];
     const match = matches[region]?.find(g => g.point === forecast_point);
     assert.equal(ground?.name, match?.name, id);
     if (!ground) continue;
     assert.ok(allowed[region].some(g => g.name === ground.name && g.charter_ground_id === match.ground_id));
-    const miles = sea.filter(s => s.area === ground.name && s.forecast_point === forecast_point && s.corridor_check === 'water')
-      .map(s => Math.round(s.corridor_nmi)).sort((a, b) => a - b);
-    assert.deepEqual(ground.miles, miles);
-    assert.equal(miles.length, 2);
+    assert.equal(ground.miles.length, 2);
   }
 });

@@ -49,7 +49,7 @@ const encoder = new TextEncoder();
 
 interface TwilioConfig {sid: string; token: string; auth: string}
 /** The account sid and auth token when both are set and the sid is well formed. */
-function twilioConfig(env: Env): TwilioConfig | null {
+export function twilioConfig(env: Env): TwilioConfig | null {
   const sid = (env.TWILIO_ACCOUNT_SID ?? '').trim(), token = (env.TWILIO_AUTH_TOKEN ?? '').trim();
   if (!SID.test(sid) || !token) return null;
   return {sid, token, auth: 'Basic ' + btoa(`${sid}:${token}`)};
@@ -169,6 +169,15 @@ const MEDIA_ID = /^[\w-]{1,64}$/;
 const DERIVED = /^advisor\/derived\/([\w-]{1,64})\/public\.jpg$/;
 const PUBLIC_STATES = new Set(['approved', 'posted']);
 
+/** 21610: Twilio holds a STOP from this number, so the contact is stopped here too (FC-4). */
+async function stopRecipient(env: Env, phone: string): Promise<void> {
+  if (!env.DB || !env.ADVISOR_PHONE_KEY) return;
+  const hash = await phoneHash(await deriveKeys(env.ADVISOR_PHONE_KEY), phone);
+  const contact = await env.DB.prepare('SELECT id FROM advisor_contacts WHERE phone_hash=?').bind(hash).first<{id: string}>();
+  if (contact) await applyStop(env.DB, contact.id);
+  advisorLog('warn', 'advisor_twilio_opted_out', {stopped: Boolean(contact)});
+}
+
 /** Build the Twilio adapter. `fetcher` is injectable for tests (default: the global fetch). */
 export function createTwilio(options: TwilioOptions = {}): ChannelAdapter & {mediaUrls(env: Env, keys: string[]): Promise<string[] | string>} {
   const doFetch: Fetcher = (url, init) => (options.fetcher ?? fetch)(url, init);
@@ -217,15 +226,6 @@ export function createTwilio(options: TwilioOptions = {}): ChannelAdapter & {med
       urls.push(`${base}/media/${row.id}.jpg`);
     }
     return urls;
-  }
-
-  /** 21610: Twilio holds a STOP from this number, so the contact is stopped here too (FC-4). */
-  async function stopRecipient(env: Env, phone: string): Promise<void> {
-    if (!env.DB || !env.ADVISOR_PHONE_KEY) return;
-    const hash = await phoneHash(await deriveKeys(env.ADVISOR_PHONE_KEY), phone);
-    const contact = await env.DB.prepare('SELECT id FROM advisor_contacts WHERE phone_hash=?').bind(hash).first<{id: string}>();
-    if (contact) await applyStop(env.DB, contact.id);
-    advisorLog('warn', 'advisor_twilio_opted_out', {stopped: Boolean(contact)});
   }
 
   async function send(message: OutboundMessage, env: Env, left?: TimeLeft): Promise<SendResult> {
@@ -331,7 +331,12 @@ export async function statusCallback(request: Request, env: Env): Promise<'unaut
   const sid = params.get('MessageSid') ?? params.get('SmsSid') ?? '', status = params.get('MessageStatus') ?? params.get('SmsStatus') ?? '';
   if (!env.DB || !MESSAGE_SID.test(sid)) return 'ok';
   const row = await env.DB.prepare("SELECT id,contact_id FROM advisor_messages WHERE direction='out' AND channel='sms' AND provider_id=? LIMIT 1").bind(sid).first<{id: string; contact_id: string}>();
-  if (!row) return 'ok';
+  if (!row) {
+    // The report can beat Twilio's answer to our own send, so no row has this sid yet. An opt-out still counts (AGE-6621).
+    const to = e164(params.get('To'));
+    if (Number(params.get('ErrorCode')) === OPTED_OUT && to) await stopRecipient(env, to);
+    return 'ok';
+  }
   if (status === 'delivered' || status === 'sent') {
     await env.DB.prepare("UPDATE advisor_messages SET status='sent',error=NULL,sent_at=COALESCE(sent_at,?) WHERE id=? AND status IN ('sending','unknown','sent')")
       .bind(new Date().toISOString(), row.id).run();

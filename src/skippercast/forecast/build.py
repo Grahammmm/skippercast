@@ -190,7 +190,7 @@ def fetch_model(model, cycle, workers=16, log=log_err):
 
     started = time.time()
     if model.family == 'ecmwf':
-        workers = min(workers, 8)  # ECMWF's bucket throttles bursts harder than NOAA's
+        workers = min(workers, 8)  # ECMWF's portal, the second host, limits connections
     with ThreadPoolExecutor(max_workers=max(1, workers // 4)) as pool:
         results = dict(pool.map(step_job, model.steps))
     log(f'{model.id}: {len(results)} steps downloaded and decoded in {time.time() - started:.0f}s')

@@ -253,11 +253,16 @@ Public pages in `server/advisor/pages/`, routes in `server/routes/advisor.ts`
   decisions bump `advisor.pages.version` in `admin/decisions.ts`
   `decideReview`, so the admin app and the text admin purge alike: a boat
   verified or rejected, a photo approved, re-credited or taken back, a report
-  published, edited or rejected.
+  published, edited or rejected. The version also names the number the page
+  offers, and every page goes to the browser as `no-cache` (only the edge keeps
+  a copy), so a number or replies switch that is turned on, off or changed shows
+  on the next visit (AGE-6621).
 - **CTA.** `sms:<ADVISOR_NUMBER>?&body=<message> [via web]` (the port page
   pre-fills "What's biting out of <port>?", which the daily pre-router answers
-  without a model call), with "Save the number" and the QR image; without a
-  number it links `/chat.html`.
+  without a model call), with "Save the number", the QR image and the
+  consent line; without a number, or while texting is held or
+  `ADVISOR_REPLIES_ENABLED` is off, it links `/chat.html` if the chat is public
+  and is left out if not.
 - **Sitemap and robots.** `GET /sitemap-advisor.xml` (1 h) answers while
   `TEXT_ADVISOR_ENABLED` or `PUBLIC_PAGES_ENABLED` is on (`pagesGate`) and lists only
   pages that answer 200: ports of active regions and every species page always, verified
@@ -347,7 +352,8 @@ TypeScript so the tests load them). Where the code differs from the table above:
   attachment`, `private, no-store`).
 - **Block.** `{blocked: true|false}`. Blocking keeps the status the contact
   had in `job_state` `advisor.block.<id>`; unblocking restores it, so a
-  contact that had texted STOP stays stopped. START never lifts a block
+  contact that had texted STOP, before the block or during it, stays stopped.
+  START never lifts a block
   (`contacts.ts` `applyStart`).
 - **Tests.** `tests/test_advisor_admin_skippers.mjs`; `e2e/admin.spec.ts` opens
   Skippers and a contact with axe.

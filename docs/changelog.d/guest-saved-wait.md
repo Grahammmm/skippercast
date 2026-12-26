@@ -1,0 +1,1 @@
+- If the signal goes while SkipperCast is still opening, the screen now says to reconnect instead of "Still trying". When your phone holds a whole saved copy of the app, "Open saved copy" opens it on the same screen.

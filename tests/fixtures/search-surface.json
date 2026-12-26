@@ -17,6 +17,15 @@
     "https://skippercast.com/status",
     "https://skippercast.com/coverage",
     "https://skippercast.com/skill",
+    "https://skippercast.com/widget",
+    "https://skippercast.com/species/california-halibut",
+    "https://skippercast.com/species/white-seabass",
+    "https://skippercast.com/species/lingcod",
+    "https://skippercast.com/species/rockfish",
+    "https://skippercast.com/species/calico-bass",
+    "https://skippercast.com/species/yellowtail",
+    "https://skippercast.com/species/striped-bass",
+    "https://skippercast.com/species/chinook-salmon",
     "https://skippercast.com/species-research.html",
     "https://skippercast.com/commercial-ais.html",
     "https://skippercast.com/privacy",
@@ -52,6 +61,12 @@
       "robots": [],
       "canonical": [
         "https://skippercast.com/skill"
+      ]
+    },
+    "widget.html": {
+      "robots": [],
+      "canonical": [
+        "https://skippercast.com/widget"
       ]
     },
     "licenses.html": {

@@ -1,0 +1,1 @@
+- The week on Trip at skippercast.com now marks each day that has a marine notice during your departure hours, on Boat and Charter. Before, a Small Craft Advisory on Saturday showed only after you opened Saturday. Screen readers hear the notice with the full date and hours. A saved or unchecked notice is read with “Offline” or “Check alerts”.

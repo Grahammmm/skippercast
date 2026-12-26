@@ -174,6 +174,22 @@ test('a marine alert makes the day Rough and leads the sentence', () => {
   assert.equal(v.score, null, 'under an alert no hour score is shown');
 });
 
+test('the most serious alert leads the day, and one that starts later hides nothing (AGE-5688)', () => {
+  const sca = {event: 'Small Craft Advisory', effective: '2026-10-13T10:00:00Z', expires: null}, gale = {event: 'Gale Warning', effective: '2026-10-13T10:00:00Z', expires: null};
+  const shoreDay = {profile: 'shore', shore: {hours: TIMES.map(t => ({at: new Date(t * 1000).toISOString(), verdict: 'Calmer', reasons: ['Small surf']}))}};
+  for (const [name, limit] of [['boat', alerts => boatVerdict(brief({alerts}), forecast(), NOW, TZ).limit], ['shore', alerts => profileVerdict(brief({...shoreDay, alerts}), NOW, TZ).limit]]) {
+    assert.match(limit([sca, gale]), /^Gale Warning in effect\. /, name);
+    // At 5 am the first rated hour is 8 am. A 7 am warning is still in the future.
+    const later = {...gale, onset: '2026-10-13T14:00:00Z'};
+    assert.match(limit([sca, later]), /^Gale Warning from 7 am\. Small Craft Advisory in effect\. /, name);
+    assert.match(limit([later]), /^Gale Warning from 7 am\. (?!.*in effect)/, name);
+    assert.match(limit([{...gale, onset: NOW.toISOString()}]), /^Gale Warning in effect\. /, name);
+    assert.match(limit([sca, {...gale, onset: '2026-10-14T03:00:00Z'}]), /^Gale Warning from 8 pm\. Small Craft Advisory in effect\. /, name);
+    assert.match(limit([{...gale, onset: '2026-10-14T03:00:00Z'}]), /^Gale Warning from 8 pm\. (?!.*in effect)/, name);
+    assert.match(limit([{event: 'Gale Watch'}, sca]), /^Small Craft Advisory in effect\. /, name);
+  }
+});
+
 test('Unknown without a forecast, or with no wind and seas in the window', () => {
   const none = boatVerdict(brief(), null, NOW, TZ);
   assert.deepEqual([none.verdict, none.limit], ['unknown', 'No forecast for this day yet.']);
@@ -296,4 +312,57 @@ test('SC1222-05 profile reason numbers convert, wording and decisions kept; unkn
   assert.equal(profileVerdict(b, NOW, TZ, 'en', U('mph', 'ft')).limit, 'Strong wind (29 mph, gust 36) onshore, heavy seas (9 ft at 8 s) at 8 am.');
   assert.equal(profileVerdict(day(['sea state uncertain (5 kt, 9 ft)']), NOW, TZ, 'en', U('kmh', 'm')).limit, 'Sea state uncertain (5 kt, 9 ft) at 8 am.');
   assert.equal(profileVerdict(b, NOW, TZ, 'en', U('kmh', 'm')).verdict, profileVerdict(b, NOW, TZ).verdict);
+});
+
+// ---- an hour one model's list lacks ----
+
+test('an hour the wind model skips still counts in the brief and the hourly table, and an hour in neither model is said to be missing', async () => {
+  const {hourlyTable} = await import('../web/hourly-table.ts');
+  const ten = hourAt(10), rough = {at: t => t === ten ? {wave_height: 12, wam: 12, wind_wave_height: 11} : {}};
+  const edit = (f, ids, change) => { for (const id of ids) { const h = f.models[id].data.hourly, n = h.time.indexOf(ten); for (const k of Object.keys(h)) h[k] = change(h[k], n); } return f; };
+  const cut = (values, n) => values.filter((_, i) => i !== n), models = ['gfs_global', 'ncep_gfswave016', 'ecmwf_ifs025', 'ecmwf_wam'];
+  const say = f => boatVerdict(brief(), f, NOW, TZ);
+  assert.equal(say(forecast(rough)).verdict, 'rough');
+  for (const [name, change] of [['missing', cut], ['repeated', (v, n) => [...v.slice(0, n + 1), ...v.slice(n)]], ['reversed', v => v.toReversed()], ['the list ends there', (v, n) => v.slice(0, n)]]) {
+    const f = edit(forecast(rough), ['gfs_global'], change), seen = say(f);
+    assert.deepEqual([seen.verdict, seen.window], ['rough', '8 am–noon'], name); assert.match(seen.limit, /10 am/, name);
+    const {rows} = hourlyTable(f, null, DATE, TZ, NOW);
+    assert.deepEqual([rows.length, rows[10].seas], [24, 12], name);
+  }
+  const gap = edit(forecast(), models, cut), held = say(gap);
+  assert.deepEqual([held.verdict, held.window], ['marginal', '8 am–noon']); assert.match(held.held, /1 of 4 hours/);
+  const row = hourlyTable(gap, null, DATE, TZ, NOW).rows[10];
+  assert.deepEqual([row.seas, row.wind, row.score], [null, null, null]);
+  // One broken timestamp invents no hours; with no wind model at all the brief is as before.
+  assert.equal(feedReader(edit(forecast(), ['ncep_gfswave016'], v => [...v, 9e11]), NOW).times.length <= TIMES.length + 1, true);
+  assert.deepEqual(feedReader(forecast({drop: ['gfs_global', 'ecmwf_ifs025']}), NOW).times, []);
+});
+
+test('a morning only the other models cover is rated on them, and one no model finishes is said to be missing', async () => {
+  const {hourlyTable} = await import('../web/hourly-table.ts');
+  const ten = hourAt(10), noaa = ['gfs_global', 'ncep_gfswave016'], ecmwf = ['ecmwf_ifs025', 'ecmwf_wam'];
+  const end = (f, ids, n = f.models.gfs_global.data.hourly.time.indexOf(ten)) => { for (const id of ids) { const h = f.models[id].data.hourly; for (const k of Object.keys(h)) h[k] = h[k].slice(0, n); } return f; };
+  const say = f => boatVerdict(brief(), f, NOW, TZ);
+  for (const [name, values] of [['WAM seas', {wam: 12}], ['ECMWF wind', {ecmwf_wind: 32, ecmwf_gust: 40}]]) {
+    const f = end(forecast({at: t => t === ten ? values : {}}), noaa), seen = say(f);
+    assert.deepEqual([seen.verdict, seen.window], ['rough', '8 am–noon'], name); assert.match(seen.limit, /10 am/, name);
+    const {rows} = hourlyTable(f, null, DATE, TZ, NOW);
+    assert.equal(rows.length, 24, name); assert.deepEqual([verdictFor({conditions: rows[10].score}), rows[10].limited, rows[10].seas], ['no-go', true, null], name);
+  }
+  assert.equal(say(end(forecast(), noaa)).verdict, 'marginal', 'one calm model alone is a limited estimate');
+  assert.equal(say(end(forecast({at: t => t === ten ? {wam: 12, wave_height: 12} : {}}), ['gfs_global', 'ecmwf_ifs025'])).verdict, 'marginal', 'the score needs a wind: seas alone leave the hours missing, never Comfortable');
+  const short = say(end(forecast(), [...noaa, ...ecmwf]));
+  assert.deepEqual([short.verdict, short.window], ['marginal', '8 am–noon']); assert.match(short.held, /2 of 4 hours/);
+});
+
+test('a kayak or shore morning whose graded hours stop early or skip one is said to be missing them', () => {
+  const graded = keep => TIMES.filter((_, i) => keep(i)).map(t => ({at: new Date(t * 1000).toISOString(), verdict: 'Calmer', reasons: ['Light wind']}));
+  for (const profile of ['kayak', 'shore', 'spear']) {
+    const say = keep => profileVerdict(brief({profile, [profile]: {hours: graded(keep)}}), NOW, TZ);
+    assert.deepEqual([say(() => true).verdict, say(() => true).held], ['comfortable', null], profile);
+    for (const [keep, count] of [[i => i < 10, 2], [i => i !== 10, 1]]) {
+      const v = say(keep);
+      assert.deepEqual([v.verdict, v.window], ['marginal', '8 am–noon'], profile); assert.match(v.held, new RegExp(`${count} of 4`), profile);
+    }
+  }
 });

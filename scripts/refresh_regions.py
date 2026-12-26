@@ -15,6 +15,7 @@ import argparse
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
+from zoneinfo import ZoneInfo
 import shutil
 import sys
 import time
@@ -23,6 +24,7 @@ from skippercast.platform.contracts import REPO, atomic_json, load_region, read_
 from skippercast.runs import RunManifest
 from skippercast.pipeline.collect import begin_run, collect as daily
 from skippercast.pipeline.live import collect as live
+from skippercast.pipeline import cdfw_groundfish, rules_watch
 from skippercast.pipeline.regulation_review import coverage
 from skippercast.pipeline.sst_fronts import publish_region
 
@@ -80,6 +82,15 @@ def publish_fronts(ident, output, now):
         print(f"::warning title=Region {ident} SST fronts not written::{type(error).__name__}: {str(error)[:300]}",file=sys.stderr)
 
 
+def previous_receipt(previous_root, ident):
+    """Yesterday's rules receipt, for its clocks; one that cannot be read starts them again."""
+    if not previous_root: return None
+    try:
+        return read_json(previous_root/"regions"/ident/"regulations-health.json")
+    except (OSError, ValueError):
+        return None
+
+
 def refresh_region(kind, region, output, previous_root, now, default, manifest=None):
     """Collect and write one region; return its index row. Raises on failure."""
     started=time.monotonic()
@@ -113,6 +124,12 @@ def refresh_region(kind, region, output, previous_root, now, default, manifest=N
         rules_health['region_id'] = ident
         active = {s for target in region['species'] for s in (['lingcod', 'rockfish'] if target == 'reef' else [target])}
         rules_health['species'] = {k: v for k, v in rules_health['species'].items() if k in active}
+        rules_watch.carry(rules_health, previous_receipt(previous_root, ident), now)
+        groundfish = data['sources'].get(cdfw_groundfish.SOURCE_ID) or {}
+        if groundfish.get('status') == 'ok' and (groundfish.get('data') or {}).get('tables'):
+            rules_health['groundfish_tables'] = cdfw_groundfish.judge(
+                data['regulations'], groundfish['data']['tables'],
+                now.astimezone(ZoneInfo(data['regulations']['timezone'])).year)
     atomic_json(target/"latest.json",data,kind=kind+"-feed")  # validated before the region's first write
     atomic_json(target/"health.json",{"region_id":ident,"generated_at":data["generated_at"],**data["health"]})
     if kind=="daily":

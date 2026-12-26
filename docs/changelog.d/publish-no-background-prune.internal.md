@@ -1,0 +1,1 @@
+- A feed publishing run, or a pull request test, can no longer fail because git cleans up in the background and removes the folder the run is just making.

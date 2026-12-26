@@ -1,0 +1,1 @@
+- The Rules & closures card on Trip and Port says "Rules may have changed. Check CDFW." and links to the area's official page when our daily check of the rules is stale or more than three days old. If only an access or closure notice is stale, the card names it. The check runs as you reach the card, so Trip and the map open without it.

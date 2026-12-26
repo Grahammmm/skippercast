@@ -1,0 +1,27 @@
+--- a/day.js
++++ b/day.js
+@@ -435,24 +435,4 @@
+ }
+
+-// Check seven actual Pacific calendar dates even across the hour change.
+-// Only compare the rated three-hour windows. A lower sea height breaks ties.
+-export function matchingDays(ctx) {
+-  const {rule,place,now,mode}=ctx;
+-  if (!validRule(rule) || ctx.offline || !ctx.pack || !ctx.guide.species.some(
+-    s=>s.id===rule.target && s.region_groups.includes(place.group))) return [];
+-  const result=[];
+-  for (let n=0;n<7;n++) {
+-    const day=shift(dateKey(now),n);
+-    const windows=slots.map(slot=>outlook({...ctx,target:rule.target,day,slot}))
+-      .filter(r=>matches(r,rule,mode))
+-      .sort((a,b)=>(b.comfort??0)-(a.comfort??0) || (rule.fishing ? b.fishing.score-a.fishing.score : 0)
+-        || (a.metrics?.wave??0)-(b.metrics?.wave??0));
+-    if (!windows.length) continue;
+-    const {start,comfort,fishing}=windows[0];
+-    result.push({key:watchKey(place,mode)+'@'+day,day,start,comfort,fishing:fishing.score});
+-  }
+-  return result;
+-}
+-
+ /** @param {import('../types/model.js').Question} context */
+ export function outlook(context,duration=3) {

@@ -35,9 +35,10 @@ import {inBetaScope} from './gate.ts';
 import {webInviteOn} from './channels/web.ts';
 import {advisorLog} from './log.ts';
 import {localClock, DEFAULT_TZ} from './cron.ts';
-import {parseCommand, normalizeCommand, detectLanguage, chooseLanguage, twilioConfirmsStop} from './intents.ts';
+import {parseCommand, normalizeCommand, optOutLanguage, detectLanguage, chooseLanguage, twilioConfirmsStop} from './intents.ts';
 import type {Command} from './intents.ts';
-import {t, both} from './strings.ts';
+import {agrees, nearlyAgrees} from './terms.ts';
+import {t, both, noAnswer} from './strings.ts';
 import type {StringKey} from './strings.ts';
 import {resolveLinks, portRegion, portName} from './links.ts';
 import {resolvePort} from './answers/resolve.ts';
@@ -50,10 +51,10 @@ import {uploadLinkText} from './tools/send_upload_link.ts';
 import {contactCardAction} from './tools/send_contact_card.ts';
 import {linkKey, takeDaily, LINK_GUESSES_PER_DAY} from './tools/offer_text_link.ts';
 import type {PendingLink} from './tools/offer_text_link.ts';
-import {sha256} from './ids.ts';
+import {sha256, outboundId} from './ids.ts';
 import type {Action, AdvisorContactRow, AdvisorMessageRow, AdvisorSettings, EngineDeps, EngineResult, Handler, Language} from './types.ts';
 // TA-I1: skipper registration, consent and crew (05), and the contact brief's boat lines.
-import {SKIPPER_FLOWS, boatsForContact, consentState, readFlow, readCrewInvite, revokePhotos, FLOW_MAX_AGE_MS} from './intake/skippers.ts';
+import {SKIPPER_FLOWS, boatsForContact, consentState, isNo, isYes, readFlow, readCrewInvite, revokePhotos, FLOW_MAX_AGE_MS} from './intake/skippers.ts';
 // TA-I2: reports (pending confirmation, count text, corrections, the media-only skipper path) and their brief lines.
 import {REPORT_FLOWS, reportBrief} from './intake/reports.ts';
 // TA-I3: an angler's photos (fish ID, the AC-1 share offer and credit).
@@ -61,14 +62,16 @@ import {ANGLER_FLOWS, readShare} from './intake/anglers.ts';
 // TA-A1: the plain "what's biting" pre-router and the day's answer in the situation brief.
 import {DAILY_FLOWS, storedDaily} from './answers/reports.ts';
 import {capReply, rulesGuard, stripMarkdown} from './reply.ts';
-import {claimedAction, emergency, emergencyDuringReview, previewReference, protectiveAction} from './safety.ts';
+import {besidesEmergency, claimedAction, emergency, emergencyDuringReview, emergencyFor, previewReference, protectiveAction, sendsForHelp} from './safety.ts';
+import {mayBeDanger} from './danger.ts';
 // TA-A2: the advisory backstop on planning turns.
 import {leadsWithAdvisory} from './answers/planning.ts';
 // TA-S6: Instagram comments (a keyword's private reply, a question's public reply) and the DM "continue by text" line.
 import {classifyComment, keywordReply} from './social/inbox.ts';
 
 export const API = 'https://api.anthropic.com/v1/messages';
-export const MAX_TOKENS = 700;
+/** The model may think first, and that counts too: a full reply is about 200 tokens, the rest is room to think (AGE-6621). */
+export const MAX_TOKENS = 2000;
 export const MAX_TOOL_ROUNDS = 4;
 export const MAX_PAUSES = 3;
 export const TURN_BUDGET_MS = 30_000;
@@ -84,11 +87,18 @@ export const LIST_INTENTS: ReadonlySet<string> = new Set(['trips']);
 export const COMMENT_TOOLS: ReadonlySet<string> = new Set(['get_port_report', 'get_conditions', 'get_rules', 'get_species', 'get_strategy', 'get_trips']);
 /** TA-S6: every third Instagram DM reply ends with the "continue by text" line (09 § Inbox). */
 export const TEXT_NUDGE_EVERY = 3;
-/** Replies that never carry it: commands, guards and caps. */
-const NO_NUDGE: ReadonlySet<string> = new Set(['stop', 'start', 'help', 'forget', 'forget.ask', 'export', 'held', 'blocked', 'stopped', 'capped', 'global_cap', 'upload_link']);
+/** How many messages past the daily cap still get safety advice, so it cannot be used to run up texts (AGE-6621). */
+const SAFETY_PAST_CAP = 10;
+/** Replies that never carry it: safety advice, commands, guards and caps. */
+const NO_NUDGE: ReadonlySet<string> = new Set(['safety', 'stop', 'start', 'help', 'forget', 'forget.ask', 'export', 'held', 'blocked', 'stopped', 'capped', 'global_cap', 'upload_link']);
 
 /** TA-S6: a contact known only by its Instagram id (a DM or a comment), with no number to text. */
 export const isInstagramOnly = (contact: Pick<AdvisorContactRow, 'phone_enc' | 'web_session' | 'ig_sid'>): boolean => !contact.phone_enc && !contact.web_session && Boolean(contact.ig_sid);
+
+/** A turn by text message: not the web chat, Instagram or a public comment. */
+const isTexting = (contact: AdvisorContactRow, message: AdvisorMessageRow): boolean => message.channel !== 'web' && !isWebOnly(contact) && !isInstagramOnly(contact);
+/** Someone who texts us but has not yet said they are 18 or older and agree to the terms (AGE-6621): no answer, and no photo is fetched. */
+export const awaitsTerms = (contact: AdvisorContactRow, message: AdvisorMessageRow): boolean => isTexting(contact, message) && !contact.terms_agreed_at;
 
 /** ipHash (hardening): the web chat's hashed client address, for the per-address caps (web turns only). */
 export interface EngineInput {env: Env; contact: AdvisorContactRow; message: AdvisorMessageRow; now: number; deps?: EngineDeps; signal?: AbortSignal; ipHash?: string}
@@ -125,6 +135,9 @@ function mediaIds(json: string | null): string[] {
   try { const v = JSON.parse(json); return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []; } catch { return []; }
 }
 
+/** Intents answered without the welcome, or not at all: someone new whose first text was one of these is still owed it. */
+const NO_WELCOME = "'stop','stopped','blocked','out_of_scope','forget.ask','export','empty','unconfigured','capped'";
+
 /** A text action with every {{link:...}} placeholder resolved (at most one link). */
 function textAction(settings: AdvisorSettings, text: string): Action {
   return {type: 'send_text', text: resolveLinks(text, settings.publicBase).text};
@@ -133,18 +146,20 @@ function textAction(settings: AdvisorSettings, text: string): Action {
 // ---- Stage 0 helpers ---------------------------------------------------------------
 
 /**
- * Inbound messages from this contact today (America/Los_Angeles), this one
- * included, read from advisor_messages so a retried message counts once.
- * advisor_contacts.messages_today/messages_day are set to the same value
- * (02 § advisor_contacts) for the admin view.
+ * A message's place among the contact's inbound messages of the day it was sent (America/Los_Angeles), read from
+ * advisor_messages so a retried message counts once. Neither the texts behind it in a burst nor the time it is handled
+ * change it (AGE-6621). advisor_contacts.messages_today/messages_day hold all of today's (02 § advisor_contacts) for the
+ * admin view.
  */
-export async function messagesToday(db: D1Database, contact: Pick<AdvisorContactRow, 'id'>, now: number): Promise<number> {
-  const today = localClock(now, DEFAULT_TZ).date;
-  const since = new Date(now - 27 * 3600000).toISOString();
-  const rows = (await db.prepare("SELECT created_at FROM advisor_messages WHERE contact_id=? AND direction='in' AND created_at>=? LIMIT 2000").bind(contact.id, since).all<{created_at: string}>()).results;
-  const n = rows.filter(r => localClock(Date.parse(r.created_at), DEFAULT_TZ).date === today).length;
-  await db.prepare('UPDATE advisor_contacts SET messages_today=?,messages_day=? WHERE id=?').bind(n, today, contact.id).run();
-  return n;
+export async function messagesToday(db: D1Database, contact: Pick<AdvisorContactRow, 'id'>, now: number, message: Pick<AdvisorMessageRow, 'id' | 'created_at'>): Promise<number> {
+  const dayOf = (at: string | number): string => localClock(typeof at === 'string' ? Date.parse(at) : at, DEFAULT_TZ).date;
+  const today = dayOf(now), sent = dayOf(message.created_at);
+  const since = new Date(Math.min(now, Date.parse(message.created_at)) - 27 * 3600000).toISOString();
+  const rows = (await db.prepare(`SELECT created_at,(created_at,rowid)<=(SELECT created_at,rowid FROM advisor_messages WHERE id=?) AS counts FROM advisor_messages
+    WHERE contact_id=? AND direction='in' AND created_at>=? LIMIT 2000`).bind(message.id, contact.id, since).all<{created_at: string; counts: number}>()).results
+    .map(r => ({counts: r.counts, day: dayOf(r.created_at)}));
+  await db.prepare('UPDATE advisor_contacts SET messages_today=?,messages_day=? WHERE id=?').bind(rows.filter(r => r.day === today).length, today, contact.id).run();
+  return rows.filter(r => r.counts && r.day === sent).length;
 }
 
 /** One use of a day counter in request_limits (UTC day, the routes/boat.ts idiom). Returns the new count. */
@@ -162,7 +177,7 @@ interface HistoryRow {id: string; direction: 'in' | 'out'; body: string | null; 
 /** The contact's earlier messages: the last 12 or the last 48 hours, whichever is fewer, oldest first. */
 export async function history(db: D1Database, contactId: string, messageId: string, now: number): Promise<HistoryRow[]> {
   const since = new Date(now - HISTORY_MS).toISOString();
-  const rows = (await db.prepare("SELECT id,direction,body,media_json,intent,status,created_at FROM advisor_messages WHERE contact_id=? AND id<>? AND created_at>=? AND NOT (direction='out' AND status='failed') ORDER BY created_at DESC, id DESC LIMIT ?")
+  const rows = (await db.prepare("SELECT id,direction,body,media_json,intent,status,created_at FROM advisor_messages WHERE contact_id=? AND id<>? AND created_at>=? AND NOT (direction='out' AND status IN ('failed','dropped')) ORDER BY created_at DESC, id DESC LIMIT ?")
     .bind(contactId, messageId, since, HISTORY_TURNS).all<HistoryRow>()).results;
   return rows.reverse();
 }
@@ -268,17 +283,25 @@ const count = (v: unknown): number => typeof v === 'number' && Number.isFinite(v
 class BudgetSpent extends Error { constructor() { super('advisor turn budget spent'); this.name = 'BudgetSpent'; } }
 
 export interface ModelTurn {
-  text: string; toolsCalled: string[]; usableRules: boolean; actions: Action[]; outcome: 'ok' | 'tool_loop' | 'budget';
+  text: string; toolsCalled: string[]; usableRules: boolean; actions: Action[]; outcome: 'ok' | 'tool_loop' | 'budget' | 'cut_off';
   /** TA-A2: the first get_conditions result with an advisory: its line (reply language) and events, for the advisory backstop. */
   advisory?: {line: string; events: string[]} | null;
+  /** The model called stop_texts: the person asked for the texts to end (AGE-6621). */
+  stop?: boolean;
+  /** A step sent the person to 911, or said help was called, and `text` may not say so: it is only a finished last step's (AGE-6621). */
+  sentForHelp?: boolean;
 }
+// A reply the model finished, or a step it goes on from. Anything else (max_tokens, refusal, a full context window) is cut off.
+const FINISHED = new Set(['end_turn', 'stop_sequence', 'tool_use', 'pause_turn']);
 
 /**
  * Claude with tools: at most MAX_TOOL_ROUNDS executed tool rounds; a fifth
  * tool_use is not executed (outcome 'tool_loop'). pause_turn continues the
  * assistant turn (as lookupBoat does) up to MAX_PAUSES times. 429/529 are
  * retried once after 2 s; any other HTTP error throws (the consumer retries
- * the message). The 30 s budget ends the loop with outcome 'budget'; the
+ * the message), unless an earlier step sent the person to 911. A response the
+ * model did not finish (MAX_TOKENS, a refusal, one pause too many) ends the loop
+ * with outcome 'cut_off'. Only a finished answer gives a text. The 30 s budget ends it with outcome 'budget'; the
  * consumer's hard-stop signal aborts it with an error.
  */
 export async function modelTurn(args: {env: Env; settings: AdvisorSettings; system: unknown[]; messages: ApiMessage[]; tools: readonly AdvisorTool[];
@@ -292,8 +315,9 @@ export async function modelTurn(args: {env: Env; settings: AdvisorSettings; syst
   // No temperature, top_p or top_k: the default model returns a 400 for them.
   const request = {model: settings.model, max_tokens: MAX_TOKENS, system: args.system, tools: claudeTools(tools), messages};
   const toolsCalled: string[] = [], actions: Action[] = [];
-  let usableRules = false, rounds = 0, pauses = 0, lastText = '', carry = '';
+  let usableRules = false, rounds = 0, pauses = 0, lastText = '', carry = '', sentForHelp = false;
   let advisory: ModelTurn['advisory'] = null;
+  const end = (outcome: ModelTurn['outcome']): ModelTurn => ({text: outcome === 'ok' ? lastText : '', toolsCalled, usableRules, actions, outcome, advisory, sentForHelp});
 
   async function call(): Promise<ApiResponse> {
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -327,15 +351,23 @@ export async function modelTurn(args: {env: Env; settings: AdvisorSettings; syst
       // Text continued after a pause_turn belongs to the same assistant turn.
       const raw = carry + content.filter(b => b.type === 'text' && typeof b.text === 'string').map(b => b.text).join('');
       carry = '';
+      const uses = content.filter(b => b.type === 'tool_use' && typeof b.id === 'string' && typeof b.name === 'string');
+      // An opt-out ends the turn here, whatever else the model called or wrote and however often: a later call could fail and lose it.
+      const optOut = uses.find(use => use.name === 'stop_texts');
+      if (optOut && !(await dispatchTool(optOut.name!, optOut.input, ctx, tools)).isError) return {text: '', toolsCalled: [...toolsCalled, optOut.name!], usableRules, actions: [], outcome: 'ok', stop: true};
+      // An answer cut off at the limit: its text may stop mid-sentence and its tool call may be incomplete, so runTurn sends neither.
+      const answered = data.stop_reason !== 'pause_turn' && (data.stop_reason !== 'tool_use' || !uses.length) && FINISHED.has(data.stop_reason ?? 'end_turn');
+      if (!answered) sentForHelp ||= sendsForHelp(raw);
+      if (!FINISHED.has(data.stop_reason ?? 'end_turn')) return end('cut_off');
       if (raw.trim()) lastText = raw.trim();
       if (data.stop_reason === 'pause_turn' && pauses < MAX_PAUSES) {
         pauses++; carry = raw;
         messages.push({role: 'assistant', content});
         continue;
       }
-      const uses = content.filter(b => b.type === 'tool_use' && typeof b.id === 'string' && typeof b.name === 'string');
-      if (data.stop_reason !== 'tool_use' || !uses.length) return {text: lastText, toolsCalled, usableRules, actions, outcome: 'ok', advisory};
-      if (rounds >= MAX_TOOL_ROUNDS) return {text: lastText, toolsCalled, usableRules, actions, outcome: 'tool_loop', advisory};
+      if (answered) return end('ok');
+      if (data.stop_reason === 'pause_turn') return end('cut_off');
+      if (rounds >= MAX_TOOL_ROUNDS) return end('tool_loop');
       rounds++;
       const results: unknown[] = [];
       for (const use of uses) {
@@ -352,7 +384,8 @@ export async function modelTurn(args: {env: Env; settings: AdvisorSettings; syst
       messages.push({role: 'assistant', content}, {role: 'user', content: results});
     }
   } catch (error) {
-    if (error instanceof BudgetSpent) return {text: lastText, toolsCalled, usableRules, actions, outcome: 'budget', advisory};
+    if (error instanceof BudgetSpent) return end('budget');
+    if (sentForHelp && !signal?.aborted) return end('cut_off');   // the 911 text now, not another try in 20 s
     throw error;
   }
 }
@@ -368,6 +401,7 @@ function advisoryOf(result: unknown): {line: string; events: string[]} | null {
 // ---- the turn ----------------------------------------------------------------------------
 
 const SPANISH_COMMANDS = new Set(['alto', 'parar', 'empezar', 'ayuda', 'olvídame', 'olvidame', 'borra mis datos', 'borrar', 'mis datos', 'mándame un enlace', 'mandame un enlace', 'enlace']);
+const spanishCommand = (text: string): boolean => SPANISH_COMMANDS.has(normalizeCommand(text)) || optOutLanguage(text) === 'es';
 
 /**
  * The engine. See the file header for the stages. TA-S6: an Instagram DM's
@@ -412,6 +446,39 @@ async function textNudge(input: EngineInput, result: EngineResult): Promise<Engi
   return {...result, actions};
 }
 
+/** BF-advisor-beta: whether the pilot leaves this person out, by region or by the language the reply would use. */
+function outsideBeta(env: Env, contact: AdvisorContactRow, settings: AdvisorSettings, reply: Language): boolean {
+  const scope = betaScope(env);
+  return Boolean(scope.regions || scope.langs) && !inBetaScope(scope, contact.home_port ? portRegion(contact.home_port) : settings.regionDefault, reply);
+}
+
+/**
+ * The 911 text for a message that may mean danger, else null (AGE-6621). The consumer sends it before it fetches a photo or
+ * starts the turn, so no download, cap, pending question or failing model holds it up. The turn then goes on as usual: a wrong
+ * guess costs one text, not the answer.
+ */
+export async function alarmFor({env, contact, message, now}: Pick<EngineInput, 'env' | 'contact' | 'message' | 'now'>): Promise<string | null> {
+  const text = String(message.body ?? '').trim();
+  if (contact.status !== 'active' || message.channel === 'instagram_comment' || parseCommand(text) || !mayBeDanger(text)) return null;
+  const settings = advisorSettings(env), language = chooseLanguage(contact.language, detectLanguage(text), null).reply;
+  if (outsideBeta(env, contact, settings, language) || await messagesToday(env.DB!, contact, now, message) > settings.dailyMessagesPerContact + SAFETY_PAST_CAP) return null;
+  return emergencyFor(text, language);
+}
+
+/**
+ * The name of the reminder that this text gets, or null (AGE-6621): to reply YES ('terms'), or that we are only for adults ('terms.minor').
+ * One of each an hour: both name 911, and somebody in trouble in words no list knows must not meet silence for a day. A text that sounds
+ * like a yes but is none gets one more, or they think they agreed.
+ */
+async function reminderKey(db: D1Database, contact: AdvisorContactRow, message: AdvisorMessageRow, name: 'terms' | 'terms.minor'): Promise<`terms.${string}` | null> {
+  const at = Date.parse(message.created_at), hour = Math.floor(at / 3600000), again = `${hour}.yes`;
+  const ids = await Promise.all([hour, again, hour - 1, `${hour - 1}.yes`].map(which => outboundId(contact.id, `${name}.${which}`)));
+  const recent = (await db.prepare("SELECT id FROM advisor_messages WHERE id IN (?,?,?,?) AND status<>'failed' AND created_at>? AND COALESCE(in_reply_to,'')<>?")
+    .bind(...ids, new Date(at - 3600000).toISOString(), message.id).all<{id: string}>()).results.map(row => row.id);
+  if (!recent.length) return `${name}.${hour}`;
+  return nearlyAgrees(message.body ?? '') && !recent.includes(ids[1]!) && !recent.includes(ids[3]!) ? `${name}.${again}` : null;
+}
+
 async function answerTurn(input: EngineInput): Promise<EngineResult> {
   const {env, contact, message, now, signal} = input;
   const deps = input.deps ?? {};
@@ -423,21 +490,20 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
 
   // Stage 0: the soft switch, blocked and stopped contacts.
   if (!settings.repliesEnabled) return done([], 'held');
-  if (contact.status === 'blocked') return done([], 'blocked');
-  const command = parseCommand(text);
+  // A row that already stopped them, by its words (inbound.ts) or by the model in an earlier try, is a STOP and is not read again.
+  const command = message.intent === 'stop' ? 'stop' : parseCommand(text);
+  // A STOP from a blocked contact is not answered, but it must hold once an admin lifts the block (AGE-6621).
+  if (contact.status === 'blocked') return done(command === 'stop' && message.channel !== 'instagram_comment' ? [{type: 'set_status', status: 'stopped'}] : [], 'blocked');
   // BF-advisor-beta: outside the pilot's regions or languages gets no advisor reply. The region is the
   // home port's (null when that port is unknown) else ADVISOR_REGION_DEFAULT; the language is the one the reply would use.
-  const scope = betaScope(env);
-  let outsideScope = false;
-  if (scope.regions || scope.langs) {
-    const reply = chooseLanguage(contact.language, (command && SPANISH_COMMANDS.has(normalizeCommand(text)) ? 'es' : null) ?? detectLanguage(text), null).reply;
-    outsideScope = !inBetaScope(scope, contact.home_port ? portRegion(contact.home_port) : settings.regionDefault, reply);
-  }
+  const outsideScope = outsideBeta(env, contact, settings, chooseLanguage(contact.language, (command && spanishCommand(text) ? 'es' : null) ?? detectLanguage(text), null).reply);
   // Opt-out and privacy controls are not pilot features. Keep their confirmations and
   // actions reachable, but never interpret public comments as contact commands.
   const privacyCommand = command === 'stop' || command === 'forget' || command === 'delete' || command === 'export';
   if (outsideScope && (!privacyCommand || message.channel === 'instagram_comment')) return done([], 'out_of_scope');
-  if (contact.status === 'stopped') {
+  // The STOP that stopped them was saved when it arrived (inbound.ts) and still has its confirmation to come, below.
+  const confirms = command === 'stop' && message.intent === 'stop' && message.channel !== 'instagram_comment';
+  if (contact.status === 'stopped' && !confirms) {
     // Erasing needs no START (AGE-6621). Nothing may be sent to ask "are you sure?", so FORGET ME itself erases, and so does
     // the DELETE we asked for before the STOP. The consumer sends no confirmation to a stopped contact.
     if (message.channel !== 'instagram_comment' && (command === 'forget' || (command === 'delete' && await forgetAsked(db, contact.id, message.id, now, true))))
@@ -458,44 +524,63 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   }
 
   // Language (FC-6): the reply follows this message; the stored language follows two in a row.
-  const commandLanguage: Language | null = command ? (SPANISH_COMMANDS.has(normalizeCommand(text)) ? 'es' : null) : null;
+  const commandLanguage: Language | null = command && spanishCommand(text) ? 'es' : null;
   const detected = commandLanguage ?? detectLanguage(text);
   const language: Language = chooseLanguage(contact.language, detected, null).reply;
   const say = (key: StringKey, vars: Record<string, string | number> = {}): Action => textAction(settings, t(language, key, vars));
-  // Stage 1, STOP: decided without reading anything, and saved first, so nothing can hold it up or fail it (AGE-6621). No
+  const sayNone = (key: StringKey, vars: Record<string, string | number> = {}): Action => textAction(settings, noAnswer(language, key, message.channel, vars));
+  // Stage 1, STOP: decided without reading anything, so nothing can hold up or fail its confirmation (AGE-6621). It was saved
+  // with the text; saving it again stops someone whose later START was handled first: when in doubt, no texts. No
   // other turn may text this person while our confirmation goes out (consumer.ts sendOnce). Twilio answers its own STOP words
   // on SMS and refuses our confirmation (21610), so it is skipped for those (03 § Twilio "As built"). It does not know ALTO
   // or PARAR unless the owner adds them, so we confirm them.
-  if (command === 'stop' && !comment) {
+  const stop = (extra: Partial<EngineResult> = {}): EngineResult => {
     const answered = settings.channel === 'twilio' && contact.channel === 'sms' && twilioConfirmsStop(text);
-    return done([{type: 'set_status', status: 'stopped'}, ...(answered ? [] : [say('stop_done')]), ...revokePhotos(text)], 'stop');
-  }
+    return done([{type: 'set_status', status: 'stopped'}, ...(answered ? [] : [say('stop_done')]), ...revokePhotos(text)], 'stop', extra);
+  };
+  if (command === 'stop' && !comment) return stop();
   const rows = await history(db, contact.id, message.id, now);
   const previousIn = [...rows].reverse().find(r => r.direction === 'in');
-  const isNew = !(await db.prepare('SELECT 1 AS x FROM advisor_messages WHERE contact_id=? AND id<>? LIMIT 1').bind(contact.id, message.id).first());
+  // Our own replies to this message do not count: the 911 text may be stored already, and a retry must still welcome them.
+  const isNew = !(await db.prepare("SELECT 1 AS x FROM advisor_messages WHERE contact_id=? AND id<>? AND COALESCE(in_reply_to,'')<>? LIMIT 1").bind(contact.id, message.id, message.id).first());
   const {store} = chooseLanguage(contact.language, detected, previousIn ? detectLanguage(previousIn.body ?? '') : null);
   const languageUpdate: Action[] = store ? [{type: 'contact_update', fields: {language: store}}] : [];
-  // The first reply to a brand-new phone contact says who we are, rates and HELP/STOP (the 10DLC promise), once.
-  const welcomeFirst = (): Action[] => {
-    // TA-S6: no texting welcome (rates, HELP, STOP) on Instagram: it is not a text message.
-    if (!isNew || isWebOnly(contact) || isInstagramOnly(contact)) return [];
-    const card = contactCardAction({contact, language, settings});
-    return [say('welcome'), ...(card ? [card] : [])];
-  };
+  // The first reply to anyone who texts us says who we are, the rates and HELP/STOP (the 10DLC promise), once. Texts can be
+  // stored, handled and retried in any order, so "is this the first?" has no safe answer. The welcome's row has one id per
+  // person instead: whichever turn stores it first sends it (AGE-6621). A turn may leave it out only once it has been sent,
+  // by another message's turn: this one's own retry, a failed one, a held one and one on its way are for the consumer to sort out.
+  // TA-S6: no texting welcome (rates, HELP, STOP) on Instagram or the web: neither is a text message.
+  // Until they agree to the terms, the welcome is the text that asks them to.
+  const texting = isTexting(contact, message), asking = awaitsTerms(contact, message);
+  const given = texting ? await db.prepare('SELECT status,in_reply_to,created_at,sent_at FROM advisor_messages WHERE id=?').bind(await outboundId(contact.id, 'welcome')).first<{status: string; in_reply_to: string | null; created_at: string; sent_at: string | null}>() : null;
+  const perContact = texting && (given ? ['failed', 'held', 'sending'].includes(given.status) || given.in_reply_to === message.id
+    // No such row: new, unless we answered them before the welcome had one, or texted them first (an invitation says who we are).
+    : asking || !await db.prepare(`SELECT 1 AS x FROM advisor_messages m WHERE contact_id=? AND id<>? AND CASE direction WHEN 'in' THEN status='done' AND COALESCE(intent,'') NOT IN (${NO_WELCOME})
+        ELSE NOT EXISTS (SELECT 1 FROM advisor_messages i WHERE i.id=m.in_reply_to AND i.contact_id=m.contact_id) END LIMIT 1`).bind(contact.id, message.id).first());
+  const welcome = (): Action => ({...say(asking ? 'terms_ask' : 'welcome'), key: 'welcome', perContact} as Action);
+  const card = (): Action[] => { const action = contactCardAction({contact, language, settings}); return action ? [{...action, key: 'card', perContact: true} as Action] : []; };
+  const welcomeFirst = (): Action[] => !perContact ? [] : [welcome(), ...(asking ? [] : card())];
 
   // Stage 1: the other commands. Like STOP, they work even past the daily cap.
   if (command && command !== 'upload_link' && !comment) {
-    const result = await commandTurn(command, {env, contact, settings, language, say, welcomeFirst, db, message, now, languageUpdate});
+    const result = await commandTurn(command, {env, contact, settings, language, say, welcome, welcomeFirst, db, message, now, languageUpdate});
     if (result) return result;
   }
   // DELETE without a pending FORGET ME is not a command; do not fall through to chat outside the pilot.
   if (outsideScope) return done([], 'out_of_scope');
 
+  // Someone in trouble (AGE-6621), on every channel but a public comment: the clear cases (safety.ts) end here with fixed advice
+  // and no model call. It comes before the caps, and before an intake flow can take a short distress message for a name or photo
+  // credit. A new texter still gets the welcome, after it.
+  const sent = await messagesToday(db, contact, now, message);
+  const guidance = !comment && sent <= settings.dailyMessagesPerContact + SAFETY_PAST_CAP ? protectiveAction(text, language) : null;
+  // The 911 text has gone out already (alarmFor), under this key: nobody gets it twice.
+  if (guidance) return done([{...textAction(settings, guidance), ...(guidance === emergencyFor(text, language) ? {key: 'danger'} : {})} as Action, ...languageUpdate, ...welcomeFirst()], 'safety');
+
   // Stage 0: the daily message cap (OP-3): one "limit" text a day, on the first message over it.
-  const sent = await messagesToday(db, contact, now);
   if (sent > settings.dailyMessagesPerContact) {
     const target = contact.home_port ? `port:${contact.home_port}` : 'home';
-    return done(sent === settings.dailyMessagesPerContact + 1 && !comment ? [say('capped', {target})] : [], 'capped');
+    return done(sent === settings.dailyMessagesPerContact + 1 && !comment ? [sayNone('capped', {target})] : [], 'capped');
   }
   // Hardening (threat model § 9.3): on the web a new cookie is a new contact, so the message cap also holds per client address.
   const web = message.channel === 'web';
@@ -503,9 +588,33 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
     const fromIp = await countToday(db, `advisor-msg-ip:${input.ipHash}`, now);
     if (fromIp > settings.dailyMessagesPerContact) {
       const target = contact.home_port ? `port:${contact.home_port}` : 'home';
-      return done(fromIp === settings.dailyMessagesPerContact + 1 ? [say('capped', {target})] : [], 'capped');
+      return done(fromIp === settings.dailyMessagesPerContact + 1 ? [sayNone('capped', {target})] : [], 'capped');
     }
   }
+
+  // 18+ and the terms (AGE-6621, decided by the owner 2026-12-22): nobody who texts us gets an answer, and none of their photos is fetched, before
+  // their YES. The commands, the safety advice and the 911 text above work without it. What they asked waits, and is answered
+  // after the YES (consumer.ts applyAgree). The first ask goes out once per person, in place of the welcome. A text stored
+  // before it went out needs no second one; a later text that is not a YES gets a short reminder (reminderKey). A retry of the YES agrees again.
+  // A YES counts only when the ask was out before it, so one that is still being sent, or is held, is no question yet.
+  // A YES with a photo waits like the texts before it: it goes back to the queue (intent 'terms.wait') and its next turn answers it.
+  const agreed = agrees(text), more = media.length > 0;
+  if (asking || (contact.terms_message_id === message.id && message.intent !== 'terms.wait')) {
+    const asked = given && !['failed', 'held', 'sending'].includes(given.status) && (given.sent_at ?? given.created_at) < message.created_at;
+    const remind = async (name: 'terms' | 'terms.minor', text: StringKey): Promise<Action[]> => {
+      const key = await reminderKey(db, contact, message, name);
+      return key ? [{...say(text), key, perContact: true} as Action] : [];
+    };
+    // Somebody who said they are under 18 (saved when that text arrived, inbound.ts) stays without answers, whatever they say later,
+    // until FORGET ME. The consumer erases what they sent, also in a turn that ended above.
+    if (contact.terms_minor_at) return done([...welcomeFirst(), ...languageUpdate, ...await remind('terms.minor', 'terms_minor')], 'terms.minor');
+    if (asked && agreed) return done([{type: 'agree', language, more}, ...card()], more ? 'terms.wait' : 'agree');
+    // Nothing to answer later: a YES nobody asked for, and an "ok" or "no" to the ask itself. A "no" needs no reminder.
+    const noQuestion = !more && (agreed || (asked && (isYes(text) || isNo(text))));
+    return done([...welcomeFirst(), ...languageUpdate, ...(asked && !isNo(text) ? await remind('terms', 'terms_remind') : [])], noQuestion ? 'terms.ask' : 'terms.wait');
+  }
+  // A YES from before the one on record, handled late, said nothing about what we asked since (a report, a crew).
+  if (texting && contact.terms_agreed_at && message.created_at < contact.terms_agreed_at && agreed && !more) return done([], 'terms.ask');
 
   // Stage 2: the upload-link request (04 § stage 2).
   if (command === 'upload_link' && !comment) {
@@ -513,11 +622,7 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
     return done([...welcomeFirst(), ...languageUpdate, textAction(settings, link)], 'upload_link');
   }
 
-  // Private preview: after commands and caps, before a pending intake flow
-  // can mistake a short distress message for a name or photo credit.
   const preview = web && webInviteOn(env);
-  const guidance = preview && protectiveAction(text, language);
-  if (guidance) return done([textAction(settings, guidance), ...languageUpdate], 'safety');
 
   // Stage 2: deterministic flows (not for a public comment, TA-S6).
   const flow: FlowContext = {env, contact, message, now, deps, signal, settings, language, text, media, db, carry: []};
@@ -544,12 +649,12 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   if (!env.ANTHROPIC_API_KEY) {
     // Not configured yet: the warm-up text alone, as before the engine (no model, no welcome).
     advisorLog('warn', 'advisor_model_not_configured', {});
-    return done([...languageUpdate, ...(comment ? [] : [say('warming_up')])], 'unconfigured');
+    return done([...languageUpdate, ...(comment ? [] : [sayNone('warming_up')])], 'unconfigured');
   }
   if (await countToday(db, `advisor-llm:${contact.id}`, now) > settings.dailyLlmPerContact) {
     const n = await countToday(db, `advisor-llm-capped:${contact.id}`, now);
     const target = contact.home_port ? `port:${contact.home_port}` : 'home';
-    return done(n === 1 && !comment ? [say('capped', {target})] : [], 'capped');
+    return done(n === 1 && !comment ? [sayNone('capped', {target})] : [], 'capped');
   }
   // Hardening (threat model § 9.3): web chat turns have their own budget. Per client address (new cookies do not reset it),
   // and ADVISOR_GLOBAL_DAILY_LLM_WEB, carved out of the global cap: a web turn counts against both, so however busy the
@@ -558,24 +663,25 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
     if (input.ipHash && await countToday(db, `advisor-llm-ip:${input.ipHash}`, now) > settings.dailyLlmPerIp) {
       const n = await countToday(db, `advisor-llm-ip-capped:${input.ipHash}`, now);
       const target = contact.home_port ? `port:${contact.home_port}` : 'home';
-      return done(n === 1 ? [say('capped', {target})] : [], 'capped');
+      return done(n === 1 ? [sayNone('capped', {target})] : [], 'capped');
     }
     if (await countToday(db, 'global:advisor-llm-web', now) > settings.globalDailyLlmWeb) {
       advisorLog('warn', 'advisor_global_cap', {limit: settings.globalDailyLlmWeb, channel: 'web'});
-      return done([say('global_cap')], 'global_cap');
+      return done([sayNone('global_cap')], 'global_cap');
     }
   }
   if (await countToday(db, 'global:advisor-llm', now) > settings.globalDailyLlm) {
     advisorLog('warn', 'advisor_global_cap', {limit: settings.globalDailyLlm});
-    return done(comment ? [] : [say('global_cap')], 'global_cap');
+    return done(comment ? [] : [...welcomeFirst(), sayNone('global_cap')], 'global_cap');
   }
 
-  // TA-S6: a public comment reply reads data only. Slice P2: no phone linking during the private preview.
-  const toolSettings = {...settings, preview: webInviteOn(env)};
+  // TA-S6: a public comment reply reads data only. Slice P2: no phone linking during the private preview. The preview is the web chat's:
+  // a text answered beside it (ADVISOR_TEXTING_OPEN) gets the public prompt and tools.
+  const toolSettings = {...settings, preview};
   const tools = comment ? toolsForRole(contact, toolSettings).filter(tool => COMMENT_TOOLS.has(tool.name)) : toolsForRole(contact, toolSettings);
   const ctx: ToolContext = {env, contact, message, deps, db, language, settings, now};
   const approach = tools.some(tool => tool.name === 'get_approach');
-  const system = [{type: 'text', text: systemPrompt(language, {bestBets: tools.some(tool => tool.name === 'get_best_bets'), ...(toolSettings.preview ? {textLink: false} : {}), ...(approach ? {approach} : {})}), cache_control: {type: 'ephemeral'}},
+  const system = [{type: 'text', text: systemPrompt(language, {bestBets: tools.some(tool => tool.name === 'get_best_bets'), ...(toolSettings.preview ? {textLink: false} : {}), ...(approach ? {approach} : {}), ...(tools.some(tool => tool.name === 'stop_texts') ? {} : {stop: false})}), cache_control: {type: 'ephemeral'}},
     {type: 'text', text: turnRules(contact) + (preview ? previewReference(text) : '')}];
   const brief = await briefs(db, contact, settings, language, isNew, now, message.created_at, approach);
   const usage: LlmUsage = {model: settings.model, turns: 0, input_tokens: 0, output_tokens: 0, web_search_requests: 0};
@@ -593,15 +699,20 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
     advisorLog(outcome === 'ok' ? 'info' : 'warn', 'advisor_model_turn', {intent: intentNow, outcome, model: usage.model, turns: usage.turns, input_tokens: usage.input_tokens, output_tokens: usage.output_tokens});
   }
 
+  // The model read an opt-out: the same result as the word STOP, and nothing else this turn found or wrote.
+  if (turn.stop) return stop({usage, model: settings.model});
   const actions: Action[] = [...welcomeFirst(), ...languageUpdate];
   let intent = intentOf(turn, tools);
   let reply = stripMarkdown(turn.text);
+  // Half an answer can lose its warning (AGE-6621): modelTurn gives none of it, first aid included. If it was sending the person to 911, or
+  // said help was called, they get the fixed text; if not, the check-back line below, also when the model had asked for a review.
+  const finished = turn.outcome === 'ok';
   // The model cannot issue receipts, even after a successful dispatchTool:
   // the consumer hasn't written the review yet. Never acknowledge a fallback
   // review (timeout, rule guard), a failed call, or an unrelated action.
   const claim = claimedAction(reply);
-  const reviewing = claim === 'review' || turn.toolsCalled.includes('escalate');
-  const urgent = claim === 'dispatch' ? emergency[language] : reviewing && emergencyDuringReview(reply, language);
+  const reviewing = finished && (claim === 'review' || turn.toolsCalled.includes('escalate'));
+  const urgent = claim === 'dispatch' ? emergency[language] : reviewing && (emergencyDuringReview(reply, language) ?? (turn.sentForHelp ? emergency[language] : null));
   if (urgent) {
     reply = urgent;
   } else if (reviewing) {
@@ -617,10 +728,10 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
     else if (reason === 'prompt_injection' || reason === 'refused') reply = t(language, 'refusal');
     else reply = language === 'es' ? 'No puedo confirmar una revisión interna.' : "I can't confirm an internal review.";
   }
-  if (turn.outcome !== 'ok') {
-    // A fifth tool_use, or the 30 s budget: the last text if any, else "let me check" and a review (04).
-    if (!reply) reply = t(language, 'tool_loop');
-    actions.push({type: 'review_open', kind: 'conversation', refId: message.id, reason: turn.outcome === 'tool_loop' ? 'tool_loop' : 'model_timeout'});
+  if (!finished) {
+    // A fifth tool_use, the 30 s budget or a cut-off answer: "let me check" and a review (04), unless they are sent to 911 below.
+    if (!turn.sentForHelp) reply = noAnswer(language, 'tool_loop', message.channel);
+    actions.push({type: 'review_open', kind: 'conversation', refId: message.id, reason: turn.outcome === 'budget' ? 'model_timeout' : turn.outcome});
   }
   // TA-I1: a tool that texted for itself (register_boat's question) needs no filler when the model added nothing.
   if (!reply && !comment && turn.outcome === 'ok' && turn.actions.some(a => a.type === 'send_text')) {
@@ -628,7 +739,7 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
     return done(actions, intent, {usage, model: settings.model});
   }
   if (!reply && comment) return done(actions.filter(a => a.type === 'review_open' || a.type === 'contact_update'), 'comment.unanswered', {usage, model: settings.model});
-  if (!reply) reply = t(language, 'not_understood');
+  if (!reply && !turn.sentForHelp) reply = noAnswer(language, 'not_understood', message.channel);
   if (!turn.usableRules) {
     const guarded = rulesGuard(reply, language);
     if (guarded.fired) {
@@ -639,11 +750,11 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   }
   // TA-A2 (AD-4): a deterministic backstop like the rules guard: when the turn's conditions had an advisory and the
   // reply does not lead with it, the advisory line goes first.
-  if (turn.advisory && !leadsWithAdvisory(reply, turn.advisory.events)) {
+  if (turn.advisory && reply && !leadsWithAdvisory(reply, turn.advisory.events)) {
     reply = `${turn.advisory.line} ${reply}`;
     advisorLog('warn', 'advisor_advisory_backstop', {intent, events: turn.advisory.events.length});
   }
-  const resolved = resolveLinks(reply, settings.publicBase);
+  const whole = reply, resolved = resolveLinks(reply, settings.publicBase);
   reply = LIST_INTENTS.has(intent) ? resolved.text : capReply(resolved.text, resolved.links);
   if ([REFUSAL_EN, ABUSE_EN, ...both('refusal'), ...both('abuse_stop')].some(line => reply.startsWith(line))) intent = 'refused';
   // TA-S6: a comment's answer is one public reply; only reviews and the stored language go with it.
@@ -653,7 +764,12 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
     if (intent === 'refused' || turn.outcome !== 'ok') return done(kept, 'comment.unanswered', {usage, model: settings.model});
     return done([{type: 'comment_reply', mode: 'public', text: reply}, ...kept], intent, {usage, model: settings.model});
   }
-  actions.push({type: 'send_text', text: reply}, ...turn.actions);
+  // The model sends them to 911 (AGE-6621): an earlier step, the start of the answer, or a part of it that the length limit took off. The fixed
+  // text then goes out on its own, before the answer (consumer.ts sayDanger), so nothing that happens to the answer loses it. It stands
+  // last here, and an answer that said nothing else keeps its place, so a retry finds every text under the same id.
+  const besides = besidesEmergency(reply), opening = reply.split(/(?<=[.!?])\s/)[0]!;
+  const help = turn.sentForHelp || besides !== reply.trim() || sendsForHelp(opening) || (sendsForHelp(whole) && !sendsForHelp(reply));
+  actions.push({type: 'send_text', text: help ? besides : reply}, ...turn.actions, ...(help ? [{...textAction(settings, emergencyFor(text, language)), key: 'danger'} as Action] : []));
   return done(actions, intent, {usage, model: settings.model});
 }
 
@@ -665,7 +781,7 @@ function intentOf(turn: ModelTurn | null, tools: readonly AdvisorTool[]): string
 
 interface CommandContext {
   env: Env; contact: AdvisorContactRow; settings: AdvisorSettings; language: Language; db: D1Database; message: AdvisorMessageRow; now: number;
-  say: (key: StringKey, vars?: Record<string, string | number>) => Action; welcomeFirst: () => Action[]; languageUpdate: Action[];
+  say: (key: StringKey, vars?: Record<string, string | number>) => Action; welcome: () => Action; welcomeFirst: () => Action[]; languageUpdate: Action[];
 }
 
 /** Whether the last message before this one was a FORGET ME we answered within a day; `pastStop` looks past STOP and what was ignored after it. */
@@ -681,9 +797,9 @@ async function commandTurn(command: Command, c: CommandContext): Promise<EngineR
   const {contact, language, say} = c;
   switch (command) {
     case 'start':
-      if (contact.status === 'stopped') return {actions: [{type: 'set_status', status: 'active'}, ...c.languageUpdate, say('welcome')], intent: 'start'};
+      if (contact.status === 'stopped') return {actions: [{type: 'set_status', status: 'active'}, ...c.languageUpdate, c.welcome()], intent: 'start'};
       if (normalizeCommand(c.message.body ?? '') === 'yes') return null;
-      return {actions: [...c.languageUpdate, say('welcome')], intent: 'start'};
+      return {actions: [...c.languageUpdate, c.welcome()], intent: 'start'};
     case 'help':
       return {actions: [...c.welcomeFirst(), ...c.languageUpdate, say('help')], intent: 'help'};
     case 'forget':

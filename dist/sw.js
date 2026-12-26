@@ -66,6 +66,11 @@ const CATCH_KEY = [/^\/feeds\/data\/(?:regions\/[a-z0-9-]+\/)?(?:latest|history\
 function isCatchKey(url, origin) {
   try { const u = new URL(url); return HIDE_RESTRICTED_CATCH && u.origin === origin && CATCH_KEY.some(p => p.test(u.pathname)); } catch { return false; }
 }
+// Files the site no longer ships (server/catch-boundary.ts, same lists): boat names (AGE-5688, apart from the flag as there)
+// and charter catch reports. A copy saved earlier stays on the phone, but the worker answers "not found" itself, online or
+// not, so neither that copy nor the browser's HTTP cache brings it back.
+const WITHHELD_FILES = new Set(['/data/ais-evidence.json', ...(HIDE_RESTRICTED_CATCH ? ['/data/charter-grounds.json', '/data/daily-evidence.json'] : [])]);
+const isWithheldFile = (url, origin) => { const u = new URL(url); return u.origin === origin && WITHHELD_FILES.has(u.pathname); };
 /** True for a JSON object that carries no charter catch rows, catch context or catch source. */
 function catchFree(body) {
   const record = value => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -92,6 +97,7 @@ function reportWithoutCatch(report) {
 
 /** Which strategy answers this request, or null to leave it to the network. */
 function routeFor(request, origin) {
+  if (isWithheldFile(request.url, origin)) return 'withheld';
   if (request.method === 'GET' && new URL(request.url).origin === origin && basemapKey(request)) return 'basemap';
   if (request.method !== 'GET' || request.headers.has('range')) return null;
   const url = new URL(request.url);
@@ -488,7 +494,8 @@ async function basemap(event) {
 function handleFetch(event, origin = self.location.origin) {
   const route = routeFor(event.request, origin);
   if (!route) return null;
-  event.respondWith(route === 'coastal' ? networkFirstCoastal(event) : route === 'data' ? networkFirstData(event)
+  event.respondWith(route === 'withheld' ? new Response(null, {status: 404})
+    : route === 'coastal' ? networkFirstCoastal(event) : route === 'data' ? networkFirstData(event)
     : route === 'basemap' ? basemap(event)
     : route === 'shell' ? shell(event)
     : route === 'tile' ? tile(event)
@@ -561,5 +568,15 @@ self.addEventListener('push',event=>{
   event.waitUntil(self.registration.showNotification(data.title||'SkipperCast',{body:data.body,tag:data.eventId,renotify:false,data:{url:ALERTS_URL},icon:'/app-icon.svg'}));
 });
 self.addEventListener('notificationclick',event=>{
-  event.notification.close();event.waitUntil((async()=>{const origin=self.location.origin,windows=await clients.matchAll({type:'window',includeUncontrolled:true});const target=windows.find(w=>new URL(w.url).origin===origin);if(target){await target.navigate(alertsTarget(target.url,origin));return target.focus();}return clients.openWindow(ALERTS_URL);})());
+  event.notification.close();
+  event.waitUntil((async()=>{
+    const origin=self.location.origin;
+    for(const open of await clients.matchAll({type:'window',includeUncontrolled:true})){
+      if(new URL(open.url).origin!==origin)continue;
+      // Another page is another window object: the one from before navigate() is gone by then.
+      try{const shown=await open.navigate(alertsTarget(open.url,origin));return (shown??open).focus();}
+      catch{/* The front page has its own worker. Browsers refuse to let this one steer that window. */}
+    }
+    return clients.openWindow(ALERTS_URL);
+  })());
 });

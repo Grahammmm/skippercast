@@ -10,6 +10,7 @@
 // common questions (questions.ts), which carry their own source and review date
 // and state a daily limit only while the rules card shows the same one.
 import speciesPages from '../../../catalog/advisor/species-pages.json' with {type: 'json'};
+import eatingAdvice from '../../../catalog/advisor/species-eating-advice.json' with {type: 'json'};
 import speciesGuides from '../../../catalog/advisor/species-guides.json' with {type: 'json'};
 import lookalikes from '../../../catalog/advisor/lookalikes.json' with {type: 'json'};
 import coasts from '../../../catalog/coasts.json' with {type: 'json'};
@@ -28,6 +29,7 @@ import {ruleReviewDate, type PageDeps} from './data.ts';
 import {agreesWithRules, questionsBlock, questionsFor} from './questions.ts';
 import {fishingSeason, MONTH_REVIEWED, MONTH_SOURCE} from './fishing-season.ts';
 import {seasonStatus} from './season-status.ts';
+import {watchedChanges} from '../admin/rules.ts';
 import {FISHING_COPY} from '../../../web/advisor/fishing-copy.ts';
 import type {PageCopy, PageLanguage} from '../../../web/advisor/copy.ts';
 import type {Env} from '../../env.ts';
@@ -35,14 +37,16 @@ import type {Env} from '../../env.ts';
 export const SPECIES_CATCH_DAYS = PAGE_CATCH_DAYS;
 export const SPECIES_MAX_AGE = 900;       // 08: edge 15 min
 
-interface SpeciesPage {names: {en: string; es: string}; parent: string | null; description: {en: string; es: string}; sources: string[]}
+interface SpeciesPage {names: {en: string; es: string}; parent: string | null; description: {en: string; es: string}; sources: string[]; /** Pages to read next. */ related?: string[]}
 // A fish the advisor does not name (striped bass, corbina) has a guide instead of a method summary: a sourced where, when
 // and what it eats (species-guides.json, AGE-3645).
-interface SpeciesGuide {names: SpeciesPage['names']; rules_key: string | null; description: SpeciesPage['description']; cues: {en: string[]; es: string[]};
-  guide: {where: string; when: string; bait: string | null}; facts: Record<'scientific' | 'size' | 'range' | 'depth', string | null>; related: string[]; sources: string[]; checked: string}
+// Text with no Spanish yet shows its English on both pages.
+interface SpeciesGuide {names: {en: string; es?: string}; rules_key: string | null; description: {en: string; es?: string}; cues: {en: string[]; es?: string[]};
+  guide: {where: string; when: string; bait: string | null; how?: string | null; apart?: string | null; eat?: string}; facts: Record<'scientific' | 'size' | 'range' | 'depth', string | null>; related: string[]; sources: string[]; checked: string}
 const GUIDES = speciesGuides.species as Record<string, SpeciesGuide>;
 const ALIASES = speciesGuides.aliases as Record<string, string>;
-const PAGES: Record<string, SpeciesPage> = {...speciesPages.species, ...Object.fromEntries(Object.entries(GUIDES).map(([key, g]) => [key, {...g, parent: null}]))};
+const PAGES: Record<string, SpeciesPage> = {...speciesPages.species, ...Object.fromEntries(Object.entries(GUIDES).map(([key, g]) => [key,
+  {sources: g.sources, names: {en: g.names.en, es: g.names.es ?? g.names.en}, description: {en: g.description.en, es: g.description.es ?? g.description.en}, parent: null}]))};
 interface Lookalike {lookalikes: string[]; source: string}
 const LOOKALIKES = lookalikes.species as Record<string, Lookalike>;
 const COASTS = coasts.regions as {id: string; name: string}[];
@@ -108,12 +112,14 @@ const guideSources = (guide: SpeciesGuide, copy: PageCopy, language: PageLanguag
   return html`${copy.source}: ${links} · ${copy.checkedOn(longDate(guide.checked, language))}`;
 };
 
+/** Mid-sentence in English, only a place name keeps its capital: "striped bass", "Pismo clam", "China rockfish". */
+const spokenName = (name: string, language: PageLanguage): string => language === 'en' && !/^(?:California|China|Chinook|Pacific|Pismo)\b/.test(name) ? name.charAt(0).toLowerCase() + name.slice(1) : name;
+
 /** Key facts, one question per heading and the pages to read next. The guide's own text is English on both pages. */
 function guideCards(guide: SpeciesGuide, name: string, copy: PageCopy, language: PageLanguage): Html {
   const facts = (['scientific', 'size', 'range', 'depth'] as const).filter(f => guide.facts[f]);
-  // Mid-sentence in English, only a place name keeps its capital: "striped bass", "Pismo clam".
-  const spoken = language === 'en' && !/^(?:California|Pacific|Pismo)\b/.test(name) ? name.charAt(0).toLowerCase() + name.slice(1) : name;
-  const answers = (['where', 'when', 'bait'] as const).filter(q => guide.guide[q]);
+  const spoken = spokenName(name, language);
+  const answers = (['where', 'when', 'how', 'bait', 'apart', 'eat'] as const).filter(q => guide.guide[q]);
   return html`<section class="adv-card" aria-labelledby="facts-title">
 <h2 id="facts-title">${copy.factsHeading}</h2>
 <dl class="adv-facts">${facts.map(f => html`<div><dt>${copy.guideFacts[f]}</dt><dd lang="${f === 'scientific' ? 'la' : 'en'}">${guide.facts[f]}</dd></div>`)}</dl>
@@ -122,11 +128,23 @@ ${answers.map(q => html`<section class="adv-card" aria-labelledby="${q}-title">
 <h2 id="${q}-title">${copy.guideQuestions[q](spoken)}</h2>
 <p lang="en">${guide.guide[q]}</p>
 </section>`)}
-<nav class="adv-card" aria-labelledby="related-title">
-<h2 id="related-title">${copy.relatedHeading}</h2>
-<ul class="adv-inline">${guide.related.map(k => html`<li><a href="/species/${k}${language === 'es' ? '?lang=es' : ''}">${PAGES[k]!.names[language]}</a></li>`)}</ul>
-</nav>`;
+${relatedCard(guide.related, copy, language)}`;
 }
+
+/** The state's eating advice for a fish without a guide. Its text is English on both pages, as in the guides. */
+const EATING = eatingAdvice.species as Record<string, {en: string; posters: string[]}>, POSTERS = eatingAdvice.posters as Record<string, {name: string; url: string}>;
+const eatCard = (eat: {en: string; posters: string[]}, name: string, copy: PageCopy, language: PageLanguage): Html => html`<section class="adv-card" aria-labelledby="eat-title">
+<h2 id="eat-title">${copy.guideQuestions.eat(spokenName(name, language))}</h2>
+<p lang="en">${eat.en}</p>
+<p class="adv-note">${copy.source}: ${eat.posters.map((id, i) => html`${i ? ' · ' : ''}<a href="${POSTERS[id]!.url}" rel="noopener">OEHHA, ${POSTERS[id]!.name}</a>`)} · ${copy.checkedOn(longDate(eatingAdvice.checked, language))}</p>
+</section>`;
+
+const relatedCard = (related: readonly string[], copy: PageCopy, language: PageLanguage): Html => html`<nav class="adv-card" aria-labelledby="related-title">
+<h2 id="related-title">${copy.relatedHeading}</h2>
+<ul class="adv-inline">${related.map(k => html`<li><a href="/species/${k}${language === 'es' ? '?lang=es' : ''}">${PAGES[k]!.names[language]}</a></li>`)}</ul>
+</nav>`;
+/** Every species page with its name, for the index. */
+export const speciesNames = (language: PageLanguage): {key: string; name: string}[] => SPECIES_PAGE_KEYS.map(key => ({key, name: PAGES[key]!.names[language]}));
 
 /** Active and review rows of every jurisdiction for the key (and its group), the default region's jurisdiction first, never retired. */
 export async function speciesRules(db: D1Database, key: string, firstJurisdiction: string | null): Promise<PageRule[]> {
@@ -237,7 +255,8 @@ export async function speciesPage(env: Env, key: string, language: PageLanguage,
   const name = page.names[language];
   const look = lookalikeEntry(key);
   const guide = Object.hasOwn(GUIDES, key) ? GUIDES[key]! : null;
-  const cues = guide ? guide.cues[language] : speciesCues(key, language);
+  const cues = guide ? guide.cues[language] ?? guide.cues.en : speciesCues(key, language);
+  const english = guide && language === 'es' && !guide.description.es ? html` lang="en"` : '';
   const release = PROTECTED.find(p => p.key === key && p.must_release);
   const reminder = release ? html`<p class="adv-warn">${copy.releaseReminder}
 <a href="${release.source}" rel="noopener">${copy.releaseSource}</a></p>` : undefined;
@@ -251,7 +270,7 @@ export async function speciesPage(env: Env, key: string, language: PageLanguage,
   const applicable = release ? rules.filter(r => !r.group && r.row.bag_limit === 0) : rules;
   const card = rulesCard(applicable, copy, language, today, now, reminder);
   // The survey behind the monthly score has no boat catches of the guide fish. A mixed-fish score would contradict their months.
-  const open = seasonStatus(key, today, language);
+  const open = seasonStatus(key, today, language, await watchedChanges(db));
   const season = release || guide ? null : fishingSeason(today, key), rating = FISHING_COPY[language];
   const strategy = release ? null : strategyFor(key, settings.regionDefault);
   const how = (strategy?.how ?? []).map(pageSafe).filter((s): s is string => Boolean(s)).slice(0, 3);
@@ -274,7 +293,7 @@ ${release ? card : ''}
 ${open?.top}
 <section class="adv-card" aria-labelledby="about-title">
 <h2 id="about-title" class="adv-visually-hidden">${name}</h2>
-<p>${page.description[language]}</p>
+<p${english}>${page.description[language]}</p>
 ${guide ? html`<p class="adv-note">${guideSources(guide, copy, language)}</p>` : ''}
 ${release || open ? '' : html`<p><a class="adv-button" href="/?view=places${language === 'es' ? '&lang=es' : ''}">${copy.planTrip}</a></p>`}
 ${guide ? '' : html`<p><strong>${rating.monthly} · ${season ? Math.round(season.points) : 0}/10</strong> · <time datetime="${today}">${today}</time></p>
@@ -286,7 +305,7 @@ ${season ? html`<p>${rating.season}</p>
 </section>
 <section class="adv-card" aria-labelledby="id-title">
 <h2 id="id-title">${copy.idHeading}</h2>
-${cues.length ? html`<ul class="adv-list">${cues.map(c => html`<li>${c}</li>`)}</ul>` : html`<p>${copy.idNone}</p>`}
+${cues.length ? html`<ul class="adv-list"${english}>${cues.map(c => html`<li>${c}</li>`)}</ul>` : html`<p>${copy.idNone}</p>`}
 ${others.length ? html`<h3>${copy.lookalikesHeading}</h3><ul class="adv-inline">${others.map(k => html`<li><a href="/species/${k}${lang}">${PAGES[k]!.names[language]}</a></li>`)}</ul>` : ''}
 </section>
 ${open?.questions}
@@ -306,6 +325,8 @@ ${shown.length ? html`<dl class="adv-facts">${shown.map(([k, v]) => html`<div><d
 </div>
 <p class="adv-note">${copy.methodReviews(longDate(primaryStrategies.reviewed_at, language), longDate(searchMethods.reviewed_at, language))}</p>` : html`<p>${copy.strategyNone}</p>`}
 </section>`}`}
+${!guide && Object.hasOwn(EATING, key) ? eatCard(EATING[key]!, name, copy, language) : ''}
+${!guide && page.related ? relatedCard(page.related, copy, language) : ''}
 ${faq.card}
 ${sources.length ? html`<section class="adv-card" aria-labelledby="sources-title">
 <h2 id="sources-title">${copy.sourcesHeading}</h2>
@@ -318,5 +339,5 @@ ${guide ? html`<p class="adv-note">${copy.checkedOn(longDate(guide.checked, lang
   return layout({language, kind: 'species', path: `/species/${key}`, title: brandTitle(!release && !guide && title.length > TITLE_MAX ? copy.speciesTitle(name, false) : title),
     description: release ? `${name} · ${copy.releaseReminder} ${copy.releaseSource}` : leadDescription(page.description[language], pointer) ?? `${copy.speciesRecognize(name)} ${pointer}`,
     about: {type: 'Thing', name, ...(page.names[language === 'es' ? 'en' : 'es'] ? {alternateName: page.names[language === 'es' ? 'en' : 'es']} : {})},
-    questions: faq.questions, crumbs: [{name: copy.species, path: null}, {name, path: `/species/${key}`}], advisor: 'enabled' in settings && settings.enabled === true, body}, settings);
+    questions: faq.questions, crumbs: [{name: copy.species, path: '/species'}, {name, path: `/species/${key}`}], advisor: 'enabled' in settings && settings.enabled === true, body}, settings);
 }

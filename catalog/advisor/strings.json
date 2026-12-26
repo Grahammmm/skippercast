@@ -1,18 +1,38 @@
 {
   "schema_version": 1,
-  "description": "Every user-facing string the Text Advisor engine sends without the model (docs/plans/text-advisor/04-advisor-engine.md), in English and Spanish. server/advisor/strings.ts t(language, key, vars) reads this file; {name} is a variable, {{link:...}} a placeholder server/advisor/links.ts resolves. tests/test_advisor_strings.mjs requires both languages for every key and the same variables in each. The help text is the wording of docs/operations/runbooks/advisor-port-to-twilio.md § HELP and STOP wording: change both together. The welcome carries the 10DLC promise (Msg & data rates, HELP, STOP).",
+  "description": "Every user-facing string the Text Advisor engine sends without the model (docs/plans/text-advisor/04-advisor-engine.md), in English and Spanish. server/advisor/strings.ts t(language, key, vars) reads this file; {name} is a variable, {{link:...}} a placeholder server/advisor/links.ts resolves. tests/test_advisor_strings.mjs requires both languages for every key and the same variables in each. The help text is the wording of docs/operations/runbooks/advisor-port-to-twilio.md § HELP and STOP wording: change both together. The welcome carries the 10DLC promise (Msg & data rates, HELP, STOP), and so does terms_ask, which takes its place until the person agrees.",
   "strings": {
     "welcome": {
       "en": "SkipperCast here. Ask me about conditions, rules or recent catches, or send a fish photo for an ID. Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.",
       "es": "Aquí SkipperCast. Pregúntame por condiciones, reglas o capturas recientes, o mándame la foto de un pez para identificarlo. La frecuencia de mensajes varía. Pueden aplicarse tarifas de mensajes y datos. Responde AYUDA para ayuda, STOP para darte de baja."
     },
+    "terms_ask": {
+      "en": "SkipperCast: fishing conditions, rules, reports and fish IDs. In danger? Call 911. For answers, reply YES if you are 18 or older and agree to our terms: skippercast.com/terms.html Privacy: skippercast.com/privacy.html Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.",
+      "es": "SkipperCast: condiciones, reglas, capturas e identificación de peces. ¿En peligro? Llama al 911. Para recibir respuestas, responde SÍ si tienes 18 años o más y aceptas los términos: skippercast.com/terms.html Privacidad: skippercast.com/privacy.html La frecuencia de mensajes varía. Pueden aplicarse tarifas de mensajes y datos. Responde AYUDA para ayuda, STOP para darte de baja."
+    },
+    "terms_remind": {
+      "en": "In danger? Call 911. For answers, reply YES if you are 18 or older and agree to our terms: skippercast.com/terms.html Reply STOP to end all texts.",
+      "es": "¿En peligro? Llama al 911. Para recibir respuestas, responde SÍ si tienes 18 años o más y aceptas los términos: skippercast.com/terms.html Responde STOP para darte de baja."
+    },
+    "terms_minor": {
+      "en": "SkipperCast texts are only for people 18 or older, so we erased yours. In danger? Call 911. Reply FORGET ME to erase your number too, or STOP to end all texts.",
+      "es": "Los mensajes de SkipperCast son solo para personas de 18 años o más, así que borramos los tuyos. ¿En peligro? Llama al 911. Responde OLVÍDAME para borrar también tu número o STOP para darte de baja."
+    },
+    "terms_agreed": {
+      "en": "Thanks. What would you like to know about fishing?",
+      "es": "Gracias. ¿Qué quieres saber de la pesca?"
+    },
     "help": {
-      "en": "SkipperCast fishing texts: conditions, rules, catch reports, fish IDs. Msg frequency varies. Msg & data rates may apply. Reply STOP to opt out, FORGET ME to erase your data. Help: skippercast.com",
-      "es": "SkipperCast, mensajes de pesca: condiciones, reglas, capturas e identificación de peces. La frecuencia de mensajes varía. Pueden aplicarse tarifas de mensajes y datos. Responde STOP para darte de baja u OLVÍDAME para borrar tus datos. Ayuda: skippercast.com"
+      "en": "SkipperCast fishing texts: conditions, rules, catch reports, fish IDs. In danger? Call 911. Msg frequency varies. Msg & data rates may apply. Reply STOP to opt out, FORGET ME to erase your data. Help: skippercast.com",
+      "es": "SkipperCast, mensajes de pesca: condiciones, reglas, capturas e identificación de peces. ¿En peligro? Llama al 911. La frecuencia de mensajes varía. Pueden aplicarse tarifas de mensajes y datos. Responde STOP para darte de baja u OLVÍDAME para borrar tus datos. Ayuda: skippercast.com"
     },
     "stop_done": {
-      "en": "SkipperCast: you're unsubscribed and won't get more texts. Reply START to resubscribe.",
-      "es": "SkipperCast: te diste de baja y ya no te mandaremos mensajes. Responde START para volver a recibirlos."
+      "en": "SkipperCast: you're unsubscribed and won't get more texts. Reply START to resubscribe. In an emergency, call 911.",
+      "es": "SkipperCast: te diste de baja y ya no te mandaremos mensajes. Responde START para volver a recibirlos. En una emergencia, llama al 911."
+    },
+    "stop_line": {
+      "en": "Reply STOP to end all texts.",
+      "es": "Responde STOP para darte de baja."
     },
     "forget_ask": {
       "en": "Reply DELETE within 24 hours to erase everything SkipperCast has about this number. This can't be undone.",
@@ -31,12 +51,12 @@
       "es": "No puedo preparar tus datos en este momento. Inténtalo más tarde."
     },
     "capped": {
-      "en": "You've reached today's message limit. Ask again tomorrow, or see {{link:{target}}}",
-      "es": "Llegaste al límite de mensajes de hoy. Pregunta otra vez mañana, o mira {{link:{target}}}"
+      "en": "You've reached today's message limit. In danger? Call 911. Otherwise, ask again tomorrow, or see {{link:{target}}}",
+      "es": "Llegaste al límite de mensajes de hoy. ¿En peligro? Llama al 911. Si no, pregunta otra vez mañana, o mira {{link:{target}}}"
     },
     "global_cap": {
-      "en": "I'm swamped right now. Try again in a bit, or see {{link:home}}",
-      "es": "Estoy saturado en este momento. Inténtalo en un rato, o mira {{link:home}}"
+      "en": "I'm swamped right now. In danger? Call 911. Otherwise, try again in a bit, or see {{link:home}}",
+      "es": "Estoy saturado en este momento. ¿En peligro? Llama al 911. Si no, inténtalo en un rato, o mira {{link:home}}"
     },
     "upload_link": {
       "en": "Send full-size photos or videos here, good for 24 hours: {link}",
@@ -59,8 +79,8 @@
       "es": "Perdona, no te entendí. ¿Qué quieres saber de la pesca?"
     },
     "tool_loop": {
-      "en": "Let me check on that and get back to you.",
-      "es": "Déjame revisarlo y te aviso."
+      "en": "Let me check on that and get back to you. In danger? Call 911.",
+      "es": "Déjame revisarlo y te aviso. ¿En peligro? Llama al 911."
     },
     "escalated": {
       "en": "Saved for internal SkipperCast review. This does not request emergency help.",
@@ -450,6 +470,10 @@
       "en": "{scope}: closed from a boat {from} to {to}",
       "es": "{scope}: cerrada desde embarcación del {from} al {to}"
     },
+    "rule_cited": {
+      "en": "{part} ({source}, checked {date})",
+      "es": "{part} ({source}, revisadas {date})"
+    },
     "rule_season_opens": {
       "en": "opens {open}; closing date not listed",
       "es": "abre el {open}; fecha de cierre no indicada"
@@ -501,6 +525,10 @@
     "fishid_nice_shot": {
       "en": "Nice shot. Want me to ID a fish, or can we share this with credit?",
       "es": "Buena foto. ¿Quieres que identifique un pez, o la compartimos con crédito?"
+    },
+    "fishid_nice_shot_id": {
+      "en": "Nice shot. Want me to ID a fish? Reply ID.",
+      "es": "Buena foto. ¿Quieres que identifique un pez? Responde ID."
     },
     "fishid_choose_action": {
       "en": "Which would you like? Reply ID to identify a fish or SHARE to let us share the photo with credit.",
@@ -557,6 +585,18 @@
     "daily_conditions_none": {
       "en": "Today's forecast isn't in yet.",
       "es": "El pronóstico de hoy todavía no llega."
+    },
+    "daily_alerts_unchecked": {
+      "en": "I couldn't check NWS marine alerts just now, so look at the NWS marine forecast.",
+      "es": "No pude revisar las alertas marinas del NWS, así que consulta el pronóstico marino del NWS."
+    },
+    "daily_forecast_old": {
+      "en": "That forecast is getting old, so check a newer one before you go.",
+      "es": "Ese pronóstico ya es viejo, así que busca uno más nuevo antes de salir."
+    },
+    "daily_forecast_unread": {
+      "en": "I couldn't read the forecast just now, so any wind and seas here may be old.",
+      "es": "No pude leer el pronóstico, así que el viento y el mar de aquí pueden ser viejos."
     },
     "daily_seas": {
       "en": "seas {range} ft at {period} s",
@@ -654,6 +694,10 @@
       "en": "The {species} season shows a limited closure that day ({closure}), but that rule is due for review, so double-check: {link}",
       "es": "La temporada de {species} aparece con un cierre parcial ese día ({closure}), pero esa regla está pendiente de revisión, confírmala: {link}"
     },
+    "planning_zone_closure": {
+      "en": "{species} closed from {south} to {north} until CDFW lifts it",
+      "es": "{species} cerrado de {south} a {north} hasta que CDFW lo levante"
+    },
     "planning_season_none": {
       "en": "I have no reviewed rule for {species}, so check the current CDFW rules: {link}",
       "es": "No tengo una regla revisada para {species}, así que revisa las reglas vigentes de CDFW: {link}"
@@ -675,12 +719,12 @@
       "es": "{a} o {b}"
     },
     "still_working": {
-      "en": "Still working on that, one moment",
-      "es": "Sigo con eso, un momento"
+      "en": "Still working on that, one moment. In danger? Call 911.",
+      "es": "Sigo con eso, un momento. ¿En peligro? Llama al 911."
     },
     "apology": {
-      "en": "Sorry, something went wrong on my end. Please send that again.",
-      "es": "Perdón, algo falló de mi lado. Por favor mándalo otra vez."
+      "en": "Sorry, something went wrong on my end. Please send that again. In danger? Call 911.",
+      "es": "Perdón, algo falló de mi lado. Por favor mándalo otra vez. ¿En peligro? Llama al 911."
     },
     "ad2_line": {
       "en": "General areas only; I don't share anyone's numbers.",

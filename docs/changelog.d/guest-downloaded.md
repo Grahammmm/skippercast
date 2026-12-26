@@ -1,0 +1,1 @@
+- Opening a trip no longer says "Trip & map saved offline" before you save it. The line now reads "Forecast & map downloaded", and About adds "Trip not saved." Only the departure you save on this device is called saved, also after you change the day or remove it in another tab.

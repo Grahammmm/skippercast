@@ -1,0 +1,1 @@
+- When the backup forecast for your departure is rougher than the main one, Plan a boat day, the map and Share now keep the warning Trip already shows. The plan and any link to it still open, but only as a comparison: no times, route sharing or picture. You can still share the departure on its own.

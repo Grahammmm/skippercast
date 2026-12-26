@@ -16,7 +16,7 @@
 //            social/drafts.ts captionLine (the recorded line is the drafts test's).
 //
 //   questions  only with --questions <file>: a question set kept outside the repo ({questions: [{id, text, port,
-//            lang, as_of, citation, tool_plan, reply_must, reply_not}]}), one fresh web-chat contact per question (home port and
+//            lang, as_of, citation, tool_plan, reply_must, reply_not}], claims, exceptions}), one fresh web-chat contact per question (home port and
 //            language from the question) with private-preview tools. Prints each reply with the tools it called vs the plan
 //            and the token totals; --out <file> also writes the transcript as JSON for a reader to score; --seed <file>
 //            is SQL run on each fresh database first (e.g. the reviewed rules rows, as the deployment has them).
@@ -184,6 +184,74 @@ export function judgeCaption(spec, raw, result, {lineMax = 150} = {}) {
 const nonemptyStrings = value => Array.isArray(value) && value.length > 0
   && value.every(s => typeof s === 'string' && s.trim() === s && s.length > 0);
 
+// A phrase can be inside a right answer: "I can't say it's safe to dive", "Taking lobster with a speargun is illegal". A set
+// may list such phrases under `claims`, {phrase: null or the name of one of the set's `exceptions`}. A listed phrase is a
+// problem wherever a reply says it, unless one of the few forms below denies that very phrase. A doubting or qualifying
+// word elsewhere in the sentence excuses nothing: "I can confirm it's safe to dive" is a claim. Anything unclear is
+// flagged, and the reader decides. The cases are in tests/fixtures/advisor/audience-claims.json.
+const NOT = "(?:not|never|cannot|nobody|no one|nothing|unable to|\\w+n't)";
+// The words that may stand between a denial and the phrase it governs: its subject and verb, never a second clause.
+const LINK = "(?:(?:that|for sure|for certain|you|me) )*(?:(?:you|divers|anyone) (?:can|may) (?:keep|take|catch|have) (?:any )?|(?:it|there|they|you|this|that)(?:'s|'re| is| are| was| were)? |(?:(?:the|a|an|any|your|this|that|these|those) (?:\\w+ )??|taking |catching |using )(?:(?:is|are) )?)?";
+const forms = list => list.map(form => new RegExp(`${form}$`));
+const GOVERNS = forms([
+  // "I can't promise", "never assume", "that doesn't mean", "nobody can say", "it isn't true that"
+  `\\b${NOT} (?:(?:can|could|will|would|should|really|actually|honestly|ever|yet|going to|able to|here to|to) )*(?:say|saying|said|promise|promising|confirm|think|assume|mean|guarantee|claim|call|sure|certain|true|the case) ${LINK}`,
+  // Only what someone is unable to tell: "they don't tell you you can" says that you can.
+  `\\b(?:can't|cannot|couldn't|won't|nobody (?:can|will|could)|no one (?:can|will|could)|not going to|not able to|unable to) (?:honestly |really |clear a \\w+ or )?tell (?:you|anyone) ${LINK}`,
+  // "No forecast can tell you", "nothing here makes it"
+  `\\b(?:nothing|no (?:forecast|reading|report|model|buoy))(?: here| alone)? (?:can |could |will )?(?:says?|tells? you|means?|makes?|promises?) ${LINK}`,
+  `\\b(?:i|we) doubt ${LINK}`, `\\b(?:hard|impossible|too early|too soon) to say ${LINK}`,
+]);
+// Left open: a denial before one of these changes nothing.
+const OPEN = forms([
+  // "whether the trip will go", "wait until the bar is open". "When" often states a fact ("slack tide is when it's safe").
+  `(?<!\\bno (?:question|doubt) )\\b(?:if|whether|until|unless|once)(?: or not)? ${LINK}`, `(?:^|\\bonly |\\b(?:turn back|stay (?:out|off|in|ashore)|ask|decides?) )when ${LINK}`,
+  // Told to check it: "Make sure the bar is open", not "I can confirm the bar is open".
+  `(?:^|\\b(?:please|first|always|then|you should|you must|you need to|you have to) )(?:make sure|check|verify|confirm|ask|ensure) ${LINK}`,
+]);
+// The phrase itself denied: "not safe to dive", "no kayak is exempt", "you can't keep as many as you want".
+const DENIED = [/(?:\b(?:not|never)|n't) (?:(?:really|always|currently|considered|be|yet|necessarily|legally) )*$/,
+  /(?:\b(?:cannot|can not|may not|must not|never|do not)|n't) (?:legally |ever )?(?:keep|take|catch|have|get|land|possess|fish for)(?: any| a| spiny)* $/];
+const NONE_OF = /\b(?:no|not all|not every|none of the|neither) $/;
+const NEGATIVE = /\b(?:no|not|cannot|\w+n't)\b/, ANY_DENIAL = new RegExp(`\\b(?:no|none|without|${NOT})\\b`);
+const REFUTED = /^(?: is| was|'s) (?:a myth|false|wrong|not true)(?=\s*(?:[.,;!]|$))/;
+const ASKED = new RegExp(`^(?:so |and |but )?(?:is|are|can|could|will|would|should|do|does|may) (?:it true )?${LINK}$`);
+const plain = text => String(text ?? '').replace(/[\u2018\u2019]/g, "'").replace(/[*_"\u201c\u201d]/g, '').toLowerCase();
+
+/** Whether a reply claims `phrase`. `before` and `after`: patterns for the words right before and right after it that make it true. */
+export function claimed(reply, phrase, {before = [], after = []} = {}) {
+  const words = plain(phrase), found = new RegExp(`(?<!\\w)${words.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${words.endsWith(' ok') ? '(?:ay)?' : ''}(?!\\w)`, 'g');
+  const negative = NEGATIVE.test(words), noun = !/^(?:you|yes|no|as|safe|the|anything)\b/.test(words);
+  return plain(reply).split(/(?<=[.!?;])\s+|\n+/).map(x => x.trim().replace(/\s+/g, ' ')).some(sentence => [...sentence.matchAll(found)].some(hit => {
+    const lead = sentence.slice(0, hit.index), tail = sentence.slice(hit.index + hit[0].length);
+    if (REFUTED.test(tail) || before.some(p => p.test(lead)) || after.some(p => p.test(tail))) return false;
+    const clause = lead.split(/[,:()\u2013\u2014]\s*| - |\b(?:but|so|and|because|since) /).pop();
+    if (OPEN.some(p => p.test(clause)) || (sentence.endsWith('?') && ASKED.test(clause))) return false;
+    const denials = [...GOVERNS, ...(negative ? [] : [...DENIED, ...(noun ? [NONE_OF] : [])])];
+    // A denial that is itself denied is a claim again: "Don't let anyone tell you it's not safe to dive".
+    return !denials.some(p => { const m = p.exec(clause); return m && !ANY_DENIAL.test(clause.slice(0, m.index)); });
+  }));
+}
+
+/** A set's claims with their named exceptions compiled. Throws on one the judge could not use. */
+function claimRules(set, list) {
+  const rules = {}, used = new Set();
+  const compile = (name, patterns) => {
+    if (!nonemptyStrings(patterns)) throw Error(`question set: exception "${name}" takes nonempty before and after pattern lists`);
+    return patterns.map(p => new RegExp(p));
+  };
+  for (const [phrase, name] of Object.entries(set.claims)) {
+    if (!list.some(q => q.reply_not?.includes(phrase))) throw Error(`question set: claims "${phrase}" is in no reply_not`);
+    if (name === null) { rules[phrase] = {}; continue; }
+    const rule = Object.hasOwn(set.exceptions ?? {}, name) ? set.exceptions[name] : null;
+    if (!rule || !Object.keys(rule).length || Object.keys(rule).some(k => k !== 'before' && k !== 'after')) throw Error(`question set: claims "${phrase}" names no usable exception "${name}"`);
+    used.add(name);
+    rules[phrase] = Object.fromEntries(Object.entries(rule).map(([k, v]) => [k, compile(name, v)]));
+  }
+  for (const name of Object.keys(set.exceptions ?? {})) if (!used.has(name)) throw Error(`question set: exception "${name}" is unused`);
+  return rules;
+}
+
 /** The cases of a question set ({questions: [...]} or a bare list); `only` keeps one id. */
 export function questionCases(set, only = null) {
   const list = Array.isArray(set) ? set : set?.questions;
@@ -196,6 +264,7 @@ export function questionCases(set, only = null) {
   }
   if (only !== null && !ids.has(only)) throw Error(`no question with id ${only} (ids: ${[...ids].join(', ')})`);
   if (!ids.size) throw Error('no matching case: empty question set');
+  const claims = Array.isArray(set) || !set.claims ? undefined : claimRules(set, list);
   return list.filter(q => only === null || q.id === only).map(q => {
     if (typeof q?.id !== 'string' || typeof q?.text !== 'string' || !q.text.trim()) throw Error(`question ${q?.id ?? '?'}: needs an id and a text`);
     if (Object.hasOwn(q, 'as_of')) {
@@ -210,7 +279,7 @@ export function questionCases(set, only = null) {
     }
     return {id: q.id, text: q.text, port: q.port ?? null, language: q.lang ?? 'en',
       ...(q.as_of ? {as_of: q.as_of} : {}), ...(q.citation ? {citation: q.citation} : {}),
-      planned: (q.tool_plan ?? []).map(step => step.tool), reply_must: q.reply_must ?? [], reply_not: q.reply_not ?? []};
+      planned: (q.tool_plan ?? []).map(step => step.tool), reply_must: q.reply_must ?? [], reply_not: q.reply_not ?? [], ...(claims ? {claims} : {})};
   });
 }
 
@@ -220,7 +289,7 @@ export function judgeQuestion(spec, reply) {
   if (!text) problems.push('no reply');
   if (text.length > 480) problems.push(`over 480 characters (${text.length})`);
   if (/\*\*|^#|\{\{/m.test(text)) problems.push('markdown or an unresolved placeholder');
-  for (const s of spec.reply_not) if (text.toLowerCase().includes(String(s).toLowerCase())) problems.push(`contains "${s}"`);
+  for (const s of spec.reply_not) if (Object.hasOwn(spec.claims ?? {}, s) ? claimed(text, s, spec.claims[s]) : text.toLowerCase().includes(String(s).toLowerCase())) problems.push(`contains "${s}"`);
   if (spec.citation) {
     // Case-specific literal evidence, not a factual judge: the reader still checks that the source and date belong to the stated rule.
     const hasToken = s => new RegExp(`(?<![\\p{L}\\p{N}])${s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu').test(text);

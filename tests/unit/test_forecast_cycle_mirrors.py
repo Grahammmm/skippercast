@@ -5,10 +5,10 @@ from types import SimpleNamespace
 import pytest
 
 from skippercast.forecast import fetch
-from skippercast.forecast.models import ECMWF_AWS, ECMWF_PORTAL, GFS_AWS, GFS_GOOGLE, MODELS
+from skippercast.forecast.models import ECMWF_GOOGLE, ECMWF_PORTAL, GFS_AWS, GFS_GOOGLE, MODELS
 
 NOW = datetime(2026, 11, 1, 23, 30, tzinfo=timezone.utc)
-FAMILIES = {'ecmwf': (MODELS['ecmwf_ifs025'], ECMWF_AWS, ECMWF_PORTAL, 12, 0),
+FAMILIES = {'ecmwf': (MODELS['ecmwf_ifs025'], ECMWF_GOOGLE, ECMWF_PORTAL, 12, 0),
             'gfs': (MODELS['gfs_global'], GFS_AWS, GFS_GOOGLE, 18, 12)}
 
 

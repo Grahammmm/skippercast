@@ -336,20 +336,24 @@ test('the v2 masthead links to the web chat while the advisor is on', async ({pa
   expect(pageErrors).toEqual([]);
 });
 
-test('the sitemap lists the port and species pages; the pages\' JSON-LD WebPage names its own canonical, and only on indexable pages', async ({page, request}) => {
+test('with the port switch off the sitemap lists the species pages and no port; the pages\' JSON-LD WebPage names its own canonical, and only on indexable pages', async ({page, request}) => {
   const sitemap = await request.get('/sitemap-advisor.xml');
   expect(sitemap.status()).toBe(200);
   const xml = await sitemap.text();
-  for (const path of ['/ports/morro-bay', '/species/lingcod']) expect(xml).toContain(`<loc>https://skippercast.com${path}</loc>`);
+  expect(xml).toContain('<loc>https://skippercast.com/species/lingcod</loc>');
+  // This run has PUBLIC_PAGES_ENABLED off. tests/test_page_guard.mjs checks that the six launch ports are listed when it is on.
+  expect(xml).not.toContain('https://skippercast.com/ports/');
   const robots = await request.get('/robots.txt');
   expect(robots.status()).toBe(200);
   expect((await robots.text()).split('\n')).toEqual(expect.arrayContaining([
     'Sitemap: https://skippercast.com/sitemap.xml', 'Sitemap: https://skippercast.com/sitemap-advisor.xml',
   ]));
-  for (const path of ['/ports/morro-bay', '/species/lingcod']) {   // the port page is noindex when this run has no forecast feed
+  for (const path of ['/ports/morro-bay', '/species/lingcod']) {   // the port page is noindex while its switch is off
     await page.goto(path);
     const web = JSON.parse(await page.locator('script[type="application/ld+json"]').first().textContent() ?? '[]').find((n: {'@type': string}) => n['@type'] === 'WebPage');
-    if (await page.locator('meta[name="robots"][content="noindex"]').count()) { expect(web).toBeUndefined(); continue; }
+    const noindex = await page.locator('meta[name="robots"][content="noindex"]').count();
+    expect(noindex, path).toBe(path.startsWith('/ports/') ? 1 : 0);
+    if (noindex) { expect(web).toBeUndefined(); continue; }
     expect(web.url).toBe(await page.locator('link[rel="canonical"]').getAttribute('href'));
     expect(web.name).toBe(await page.title());
   }

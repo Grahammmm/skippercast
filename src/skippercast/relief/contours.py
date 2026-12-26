@@ -304,7 +304,7 @@ def trace(job):
         if support is not None and receipts.sha256_file(support) != row['support_sha256']:
             raise ValueError(f'{ident}: selected support raster hash changed')
         with tool.open_geotiff(path, normalized=True) as grid:
-            original, declared = row['sha256'], datum
+            original, declared = row.get('original_sha256') or row['sha256'], datum
             if sidecar is not None:
                 if receipts.sha256_file(sidecar) != side_pin:
                     raise ValueError(f'{ident}: selected sidecar hash changed')
@@ -450,7 +450,7 @@ def _trace_v3_grid(tool, view, region, source, native_ids, entry, *, metre=False
     if receipts.sha256_file(path) != row['sha256']:
         raise ValueError(f'{ident}: selected grid hash changed')
     with tool.open_geotiff(path, normalized=True) as grid, contextlib.ExitStack() as stack:
-        original, datum = row['sha256'], source.get('vertical_datum')
+        original, datum = row.get('original_sha256') or row['sha256'], source.get('vertical_datum')
         measured = None
         if sidecar is not None:
             if receipts.sha256_file(sidecar) != side_pin or receipts.sha256_file(support) != row['support_sha256']:

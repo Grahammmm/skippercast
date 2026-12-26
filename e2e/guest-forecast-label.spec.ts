@@ -1,0 +1,179 @@
+// AGE-5688: a trip with a complete, current main forecast names that forecast and its age, also when the file lists backup readings.
+// The built guest edition with an invented San Diego forecast. No request leaves the test.
+import type {Page, TestInfo} from '@playwright/test';
+import {test, expect} from './fixtures.ts';
+import {GUEST_START, guestEdition, serveGuest, sideScroll} from './guest-edition.ts';
+
+const HOUR = 3600, READ = GUEST_START - HOUR, RUN = READ - 13 * HOUR; // Read at 6 am, from runs 13 hours old.
+const MAIN = 'NOAA GFS + ECMWF · oldest run 13h old', ROUGHER = 'Backup wind or seas exceed the reference boat limits. Check marine bulletins.';
+const dated = (word: string, line = 'NOAA GFS \\+ ECMWF · oldest run 13h old') => new RegExp(`^\\s*${word} Dec 18 6:00 am PT\\s+${line}`);
+const STANDS_IN = 'NOAA GFS · 13h old\\s*ECMWF WAM · 13h old';
+interface Feed {list: boolean; gap?: boolean; old?: boolean; single?: boolean; seas?: number; unread?: boolean; warning?: string; down?: boolean; recovery?: boolean; asked: number}
+
+/** Serve San Diego from `feed`, which a test changes between answers. Any address outside the edition is refused. */
+async function serve(page: Page, feed: Feed): Promise<string> {
+  await page.route('**/*', route => route.fulfill({status: 404}));
+  const scope = await serveGuest(page), {directory} = await guestEdition(), area = directory.areas.find(a => a.region === 'san-diego')!;
+  const pack = (recovery = false) => {
+    const {list, gap, old, single, seas = 2, unread, warning} = feed, times = Array.from({length: 12}, (_, i) => GUEST_START + i * HOUR), main = old ? READ - 19 * HOUR : RUN;
+    const run = (key: string, name: string, value: number, alternate = false) => ({key, name, issued: RUN, alternate, values: times.map(t => [t, value])});
+    // The gap is 11 am, inside the 10 am trip.
+    const point = {seaAt: main, windAt: main, second: single ? {seaAt: null, windAt: null, missing: []} : {seaAt: RUN, windAt: RUN, missing: []},
+      hours: times.map(t => [t, 4, 6, 90, gap && t === GUEST_START + 4 * HOUR ? null : 2, 10, 2, 9, 9000]), ...list ? {backup: [run('wind', 'NOAA GFS', 4), run('seas', 'ECMWF WAM', seas, true)]} : {}};
+    const events = warning ? [{name: warning, from: READ, until: GUEST_START + 12 * HOUR, expires: GUEST_START + 12 * HOUR}] : [];
+    return {id: 'san-diego', saved: READ, buoys: [], tides: {}, shore: [], zones: area.zones.map(zone => ({zone, checked: unread || recovery ? null : READ, events})), ...recovery ? {recovery} : {},
+      points: Object.fromEntries([area, ...directory.ports.filter(p => p.region === 'san-diego')].map(p => [p.point, point]))};
+  };
+  await page.route('**' + scope + 'data/san-diego.json', route => {
+    feed.asked++;
+    return feed.down ? route.fulfill({status: 503}) : route.fulfill({json: pack()});
+  });
+  await page.route('**' + scope + 'data/backup/san-diego.json', route => feed.recovery ? route.fulfill({json: pack(true)}) : route.fulfill({status: 503}));
+  return scope;
+}
+const trip = (mode: string, lang = 'en') => `?place=san-diego&view=trip&lang=${lang}#seeDay:trip:${mode}:2026-12-18:10:reef-fish`;
+const heading = (page: Page) => page.locator('.decision .hero-top').first(), stamp = (page: Page) => page.locator('.trip-head .snapshot [data-do=sources]');
+const comfort = (page: Page) => page.locator('.decision .score').nth(1), again = (page: Page) => page.locator('.trip-head .snapshot [data-do=refresh]');
+const shot = (page: Page, info: TestInfo, name: string) => page.screenshot({path: info.outputPath(name + '.png'), animations: 'disabled'});
+const sizes = {phone: {width: 390, height: 844}, laptop: {width: 1440, height: 900}} as const;
+test.beforeEach(async ({page}, info) => page.setViewportSize(sizes[info.project.name as keyof typeof sizes] ?? sizes.phone));
+
+/** The trip as from its main forecast: no failure in the heading, no save in the date, and the models with their age. */
+async function current(page: Page, line?: string) {
+  await expect(heading(page)).toContainText('Should I go?');
+  await expect(stamp(page)).toHaveText(dated('Forecast ·', line));
+  await expect(page.locator('.trip-head .snapshot')).not.toHaveClass(/held/);
+}
+
+for (const [mode, score] of [['Boat', '10/10'], ['Charter', '9/10']] as const) {
+  test(`${mode}: a list of backup readings does not rename a complete forecast`, async ({page, v2}, info) => {
+    const feed: Feed = {list: false, asked: 0}, scope = await serve(page, feed);
+    await page.goto(scope + trip(mode));
+    await expect(comfort(page)).toContainText(score);
+    await current(page);
+    const scores = await page.locator('.decision .scores').innerText(), why = await page.locator('.decision .why').innerText();
+    feed.list = true;
+    await page.reload();
+    await expect(comfort(page)).toContainText(score);
+    await current(page);
+    expect([await page.locator('.decision .scores').innerText(), await page.locator('.decision .why').innerText()]).toEqual([scores, why]);
+    // The list itself stays on the page, for reference.
+    const list = page.locator('.stack .card', {has: page.getByRole('heading', {name: 'Backup forecast'})});
+    await expect(list).toContainText('For reference only. Check current marine bulletins.');
+    await expect(page.locator('.readings')).toContainText('Peak wind and seas');
+    expect(await sideScroll(page)).toBe(false);
+    await expect(again(page)).toBeInViewport({ratio: 1});
+    await v2.a11y('guest forecast label ' + mode, '.snapshot');
+    await shot(page, info, 'both');
+    await stamp(page).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('All times are Pacific. Forecast · Dec 18 at 6:00 am PT. The trip and map are not yet saved together on this device.');
+    await shot(page, info, 'about');
+    await page.keyboard.press('Escape');
+    await page.locator('.readings [data-do=hours]').click();
+    await expect(dialog.locator('.snapshot')).toContainText(MAIN);
+    await page.keyboard.press('Escape');
+    // The direct check asks once more and changes nothing here.
+    const asked = feed.asked;
+    await again(page).click();
+    await expect.poll(() => feed.asked).toBe(asked + 1);
+    await current(page);
+    await page.locator('.tabs [data-do="view:port"]').click();
+    await expect(page.locator('#main > .snapshot [data-do=sources]')).toHaveText(dated('Forecast ·'));
+    await shot(page, info, 'port');
+  });
+
+  test(`${mode}: a gap or an old run keeps the backup heading until a complete answer arrives`, async ({page}, info) => {
+    const feed: Feed = {list: true, asked: 0}, scope = await serve(page, feed);
+    for (const name of ['gap', 'old'] as const) {
+      Object.assign(feed, {gap: name === 'gap', old: name === 'old'});
+      // Each page is complete before the next one opens, so no request is cut off.
+      if (name === 'gap') await page.goto(scope + trip(mode));
+      else await page.reload();
+      await expect(page.locator('.decision')).toContainText('Backup forecast');
+      await expect(stamp(page)).toHaveText(dated('Checked', STANDS_IN));
+      await expect(stamp(page)).not.toContainText('oldest run');
+      await expect(comfort(page)).not.toContainText(score);
+      await expect(page.locator('.readings')).toContainText('See the backup forecast for this window.');
+      await shot(page, info, name);
+    }
+    feed.old = false;
+    await again(page).click();
+    await expect(comfort(page)).toContainText(score);
+    await current(page);
+  });
+}
+
+test('a missing bulletin check still says so and stays one tap away', async ({page}, info) => {
+  const feed: Feed = {list: true, unread: true, warning: 'Small Craft Advisory', asked: 0}, scope = await serve(page, feed);
+  await page.goto(scope + trip('Charter'));
+  await expect(comfort(page)).toContainText('Unavailable');
+  await expect(page.locator('.decision .why')).toContainText('Small Craft Advisory');
+  await current(page);
+  await comfort(page).click();
+  await expect(page.getByRole('dialog').locator('[data-why]').first()).toContainText('Marine bulletins need a fresh check.');
+  await page.keyboard.press('Escape');
+  await shot(page, info, 'unread');
+  feed.unread = false;
+  await again(page).click();
+  await expect(comfort(page)).toContainText('1/10');
+  await expect(page.locator('.decision .why')).toContainText('Small Craft Advisory');
+});
+
+test('without ECMWF only NOAA is named, and the ride is not rated', async ({page}) => {
+  const scope = await serve(page, {list: true, single: true, asked: 0});
+  await page.goto(scope + trip('Charter'));
+  await expect(comfort(page)).toContainText('Unavailable');
+  await current(page, 'NOAA GFS · oldest run 13h old');
+});
+
+test('a rougher backup warns above a Charter score', async ({page}, info) => {
+  const scope = await serve(page, {list: true, seas: 6.6, asked: 0});
+  await page.goto(scope + trip('Charter'));
+  await expect(comfort(page)).toContainText('9/10');
+  await expect(heading(page)).toContainText(ROUGHER);
+  await expect(stamp(page)).toHaveText(dated('Checked'));
+  await expect(again(page)).toBeVisible();
+  expect(await sideScroll(page)).toBe(false);
+  await shot(page, info, 'rougher');
+});
+
+test('a lost signal and a recovered copy say so and name what they show', async ({page, context}, info) => {
+  const feed: Feed = {list: true, asked: 0}, scope = await serve(page, feed);
+  await page.goto(scope + trip('Charter'));
+  await current(page);
+  await context.setOffline(true);
+  await expect(heading(page)).toContainText('Offline forecast');
+  await expect(stamp(page)).toHaveText(dated('Saved'));
+  await expect(comfort(page)).toContainText('Unavailable');
+  await shot(page, info, 'offline');
+  await context.setOffline(false);
+  await expect(comfort(page)).toContainText('9/10');
+  await current(page);
+  // With a gap, the backup readings are the ones on the page.
+  feed.gap = true;
+  await page.reload();
+  await expect(heading(page)).toContainText('Backup forecast');
+  await context.setOffline(true);
+  await expect(heading(page)).toContainText('Saved backup forecast');
+  await expect(stamp(page)).toHaveText(dated('Saved', STANDS_IN));
+  await shot(page, info, 'offline-gap');
+  await context.setOffline(false);
+  // The forecast fails on arrival and the recovery copy answers.
+  Object.assign(feed, {gap: false, down: true, recovery: true});
+  await page.goto('about:blank');
+  await page.goto(scope + trip('Charter'));
+  await expect(heading(page)).toContainText('Backup forecast');
+  await expect(stamp(page)).toHaveText(dated('Backup ·'));
+  await expect(comfort(page)).toContainText('Unavailable');
+  await expect(again(page)).toBeVisible();
+  await shot(page, info, 'recovery');
+});
+
+test('the Spanish page names the forecast and its age', async ({page}) => {
+  const scope = await serve(page, {list: true, asked: 0});
+  await page.goto(scope + trip('Boat', 'es'));
+  await expect(stamp(page)).toHaveText(/^\s*Pronóstico · .* PT\s+NOAA GFS \+ ECMWF · .*13/);
+  await expect(heading(page)).not.toContainText('alternativo');
+  await expect(stamp(page)).not.toContainText('Guardado');
+});

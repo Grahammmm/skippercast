@@ -5,7 +5,8 @@ policy instead of a copy per module:
 
 - one User-Agent, `SkipperCast/<version> (+https://skippercast.com)`;
 - HTTPS only, to hosts on an allowlist (built from `catalog/sources.json`, the
-  region and jurisdiction files, and `EXTRA_HOSTS`; callers may pass their own);
+  region and jurisdiction files, and `EXTRA_HOSTS`; callers may pass their own),
+  and never to a fishing-report site (`REPORT_SITES`), whatever the allowlist says;
 - each hop is resolved once, every resolved address must be public, and the
   connection is made to that checked address while TLS still verifies the
   certificate for the hostname (SNI), so DNS cannot change between the check and
@@ -84,6 +85,8 @@ EXTRA_HOSTS = frozenset({
     # Daily and live collectors (pipeline/collect.py, live.py, ocean.py, wave_ensemble.py)
     "api.weather.gov", "api.tidesandcurrents.noaa.gov", "www.ndbc.noaa.gov",
     "services2.arcgis.com", "www.socalfishreports.com", "www.ecfr.gov",
+    # Fishing-rules triage: one search of published federal groundfish rules a day (scripts/rules_triage.py)
+    "www.federalregister.gov",
     "opendap.co-ops.nos.noaa.gov", "nomads.ncep.noaa.gov", "aa.usno.navy.mil", "tgftp.nws.noaa.gov", "thredds.cdip.ucsd.edu",
     "waterservices.usgs.gov", "www.ncei.noaa.gov", "erddap.sccoos.org", "ifcb.caloos.org",
     # SkipperCast's own published forecast tiles and API (forecast/local.py)
@@ -92,11 +95,16 @@ EXTRA_HOSTS = frozenset({
     "forecast.weather.gov", "www.morrobayca.gov", "wildlife.ca.gov", "www.virgslanding.com",
     # Forecast model grids (forecast/models.py, forecast/ensemble.py)
     "noaa-gfs-bdp-pds.s3.amazonaws.com", "storage.googleapis.com", "noaa-gefs-pds.s3.amazonaws.com",
-    "ecmwf-forecasts.s3.eu-central-1.amazonaws.com", "data.ecmwf.int",
+    "data.ecmwf.int",
     # Seafloor originals and references (seafloor/io.py, fetch.py, reference.py)
     "noaa-ocs-nationalbathymetry-pds.s3.amazonaws.com", "cmgds.marine.usgs.gov",
     "pubs.usgs.gov", "data.ngdc.noaa.gov", "naciscdn.org",
 })
+# Fishing-report sites (TECK.net's network and 976-TUNA). Their terms ask for written permission before
+# automated reading, so no session opens them or a subdomain. A host leaves this list only after counsel's
+# yes is recorded in docs/legal/data-rights-register.md, Blocker B7.
+REPORT_SITES = ("socalfishreports.com", "sandiegofishreports.com", "norcalfishreports.com", "oregonfishreports.com",
+                "sportfishingreport.com", "976-tuna.com")
 # Configuration files whose URLs the collectors fetch.
 ALLOWLIST_SOURCES = ("catalog/sources.json", "catalog/coasts.json", "regions/*/region.json",
                      "jurisdictions/*.json")
@@ -148,6 +156,10 @@ class BodyTooLarge(ContractError):
 
 class DisallowedHost(SourceError, ValueError):
     """The URL, host, port or resolved address is outside policy. Not retried."""
+
+
+class PausedHost(DisallowedHost):
+    """A fishing-report site (`REPORT_SITES`): not read until counsel clears it."""
 
 
 # ---- receipts and responses -------------------------------------------------------
@@ -253,6 +265,9 @@ class Allowlist:
 
     def __or__(self, other: Iterable[str]) -> "Allowlist":
         return Allowlist([*self.exact, *("*" + s for s in self.suffixes), *(["*"] if self.any else []), *other])
+
+
+_PAUSED = Allowlist([*REPORT_SITES, *("*." + site for site in REPORT_SITES)])
 
 
 def config_hosts(root: Path | None = None) -> frozenset[str]:
@@ -562,6 +577,9 @@ class Session:
         if parts.scheme != "https" or not host or parts.username or parts.password:
             raise DisallowedHost(f"Expected a public HTTPS URL: {url}")
         host = _normal_host(host)
+        if host in _PAUSED:  # before the allowlist: a caller's own list or `*` does not reopen it
+            raise PausedHost(f"{host} is a fishing-report site, not read until counsel clears it "
+                             "(docs/legal/data-rights-register.md, Blocker B7)")
         if port not in self.ports:
             raise DisallowedHost(f"Port {port} is not permitted: {url}")
         if host in {"localhost", "metadata.google.internal"} or host.endswith((".local", ".internal", ".localhost")):

@@ -74,6 +74,23 @@ test('a stored note follows the status as stored, with one Hazard note prefix an
   assert.equal(lineOf(assessed('within limits', ['  spaced, as stored.  '])), `${prefix}within your saved limits Hazard note:   spaced, as stored.  `);
 });
 
+test('a season that is closed or not confirmed, hours not checked and gaps stand beside the status word', () => {
+  const stored = extra => JSON.stringify({status: 'within limits', legal: 'reviewed season', ...extra}), words = prefix + 'within your saved limits';
+  const CHANGED = 'Rules changed or need a fresh source check';
+  for (const [extra, said] of [
+    [{legal: 'closed', rules: ['Outside the reviewed species season']}, 'Season closed: Outside the reviewed species season.'],
+    [{legal: 'restricted', rules: ['Hoop nets only.']}, 'Season restricted: Hoop nets only.'],
+    [{legal: 'unverified', rules: ['Trip-date rules unavailable', CHANGED]}, `Season NOT CONFIRMED: Trip-date rules unavailable; ${CHANGED}.`],
+    [{legal: 'constructor', rules: [CHANGED]}, `Season NOT CONFIRMED: ${CHANGED}.`],
+    [{unchecked: '8 am to 9 am'}, 'Not checked: 8 am to 9 am.'],
+    [{notes: ['Fog not checked', 'Thunderstorms not checked']}, 'Fog not checked. Thunderstorms not checked.'],
+    [{legal: 'closed', rules: ['Outside the reviewed species season'], unchecked: '9 am', notes: ['Fog not checked'], hazards: [BAR]}, `Season closed: Outside the reviewed species season. Not checked: 9 am. Fog not checked. Hazard note: ${BAR}`],
+  ]) assert.equal(lineOf(stored(extra)), `${words}. ${said}`);
+  assert.equal(lineOf(stored({rules: [], notes: null})), words);
+  // A list that can't be read never leaves a clean-looking word.
+  for (const bad of [{rules: 'closed'}, {rules: [7]}, {notes: {}}, {notes: ['']}, {unchecked: 9}, {unchecked: ' '}]) assert.equal(lineOf(stored(bad)), prefix + 'check incomplete', JSON.stringify(bad));
+});
+
 test('mixed notes are all shown, unmerged, in stored order, duplicates kept, and the status word never changes', () => {
   const stored = Object.freeze([SWELL, BAR_UNJUDGED]);
   const trips = Object.freeze([Object.freeze(trip({last_assessment: assessed('above limits', stored)}))]);

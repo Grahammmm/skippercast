@@ -352,7 +352,8 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // R8 t_febd442e (phone status column): only the phone .app-presentation top offset (layout only; the Reports catch sheet mounts no map stage); no catch paint, backing or threshold changes. Rebound from the final bytes.
   // AGE-3645 app.css adds only .map-entry and its descendants. The static entry in dist/app.html
   // is removed before mount in main.tsx and is absent from Reports and CatchCards.
-  "web/app/app.css": "9d199855bf34760aaa3051a54d51ccda653607a1105eab0a9b9f6457ff3ff4af",
+  // K-23: app.css appends one .app-beach-notice rule (coral text over the verdict) and gives the phone sheet a 220 px peek while that notice shows; the Reports catch sheet mounts no verdict, and no catch paint, backing or threshold changes. Rebound from the final bytes.
+  "web/app/app.css": "eda7db03a6f50920a8301c6b1d977578fff5b05661dbcbec983c8d52ba484621",
   // SCA-479: app.css deletes only the earlier of two byte-identical phone account-trigger blocks (the .app-account[data-top] rules); the surviving copy is unchanged, the Reports catch sheet mounts no account menu, and no catch paint or backing changes. Rebound from the final bytes.
   // SC1407-15: decorative route swatch only; no Reports count paint/backing or threshold change.
   // UXFIX-10: app.css appends only a scoped .app-account[data-top] block (the phone top-card account button: icon size, visually hidden label, open-state colour, z-index while its panel is open); the Reports catch sheet mounts no account menu, so no catch paint or backing changes. Rebound from the final bytes.
@@ -478,7 +479,8 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // AGE-2481 (phone Look for face): check_contrast.mjs changes only the appCss surface hash and its comment (app.css adds only the scoped .app-rail-look/.app-rail-pick/.app-rail-face rules on existing text roles); contrast() and every gate are unchanged. Rebound from the final bytes.
   // AGE-3645 changes only the appCss binding and its applicability note. The contrast
   // calculation, rendered catch input, assertions and thresholds remain unchanged.
-  "scripts/check_contrast.mjs": "0a79d5c4308defc3cfab9bd54d229f904aba02f486126e492c49ec04edce58e5",
+  // K-23: check_contrast.mjs changes only the appCss surface hash and its comment; contrast() and every gate are unchanged. Rebound from the final bytes.
+  "scripts/check_contrast.mjs": "f449c2af92af7fe05e847db93245f08ea3f0ee31065fcc0a1688071361afc67b",
   // SC1407-15: only appCss/Legend surface hashes, shifted citations and applicability comments change; contrast() and all gates unchanged.
   // SCA-479: check_contrast.mjs changes only the appCss surface hash and its comment; contrast() is untouched. Rebound from the final bytes.
   // UXFIX-10: check_contrast.mjs changes only the appCss surface hash and its comment; contrast() is untouched. Rebound from the final bytes.

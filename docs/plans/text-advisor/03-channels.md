@@ -103,7 +103,9 @@ export interface ChannelAdapter {
 ```
 
 `left` (AGE-6621) is the time the sender still has (01 § Idempotency). An adapter
-makes every provider call through `withinClaim(fetcher, left)`, which refuses a
+makes every provider call through `withinClaim(fetcher, left)`, which asks `left`
+with nothing between the answer and the call (it also marks the text as being
+handed over, 02 § Retention and deletion), refuses a
 call once no time is left (`failed`, `send-expired`; the rest of a text already
 partly sent is `unknown`) and ends one still open at that moment.
 
@@ -192,8 +194,8 @@ omitted in the text for brevity.
     (`/api/advisor/inbound/twilio/<token>`, `/api/advisor/inbound/twilio-status/<token>`)
     and share the BlueBubbles route's rate limit, on top of the signature. The
     Twilio console's "A message comes in" URL is therefore
-    `https://skippercast.com/api/advisor/inbound/twilio/<ADVISOR_WEBHOOK_TOKEN>`
-    (HTTP POST). A signature whose `AccountSid` parameter is not
+    `https://skippercast.com/api/advisor/inbound/twilio/<ADVISOR_WEBHOOK_TOKEN>#rc=3&rp=all`
+    (HTTP POST; the ending makes Twilio try again after a `503`, port runbook step 5). A signature whose `AccountSid` parameter is not
     `TWILIO_ACCOUNT_SID` is also rejected.
   - **STOP/HELP forwarding** (AGE-6621, from Twilio's docs read 2026-12-21:
     help article 223134027 and the Advanced Opt-Out tutorial; not yet seen on a
@@ -227,7 +229,8 @@ omitted in the text for brevity.
     21610 stops the contact (by phone hash) and fails with `opted-out`. The
     status callback maps `sent`/`delivered` to `sent` and
     `undelivered`/`failed` to `failed` with `twilio-<ErrorCode>` (02 has no
-    delivered column, as for BlueBubbles); a 21610 there also stops the contact.
+    delivered column, as for BlueBubbles); a 21610 there also stops the contact,
+    found by number when the report arrives before we have saved the sid.
   - **`StatusCallback`** is omitted when `ADVISOR_WEBHOOK_TOKEN` is unset;
     `send` fails with `not-configured` without `TWILIO_FROM` (unset until a port).
   - `scripts/advisor/relay-check.mjs --twilio` fetches the account, sends one
@@ -284,6 +287,15 @@ As built (crew consent)) and the admin's skipper invite. Each now passes
 (threat model § 9.3):
 
 - a stopped or blocked contact is refused;
+- a crew or skipper invitation to a number that has never texted us is
+  refused unless `ADVISOR_COLD_INVITES` is `true` (AGE-6621). Twilio's
+  campaign rules say consent cannot be asked for in a text the person has not
+  agreed to. A skipper or crew member texts us first; then they can be
+  invited, or register by text without an invitation. `deliver` in
+  `consumer.ts` checks this again right before every text (the web phone-link
+  code is the one exception), so an invitation that was held or failed while
+  the setting was on is not sent once it is off. Messages typed in a linked
+  web chat do not count as texts;
 - one number gets at most 2 of these a day and 5 in any 7 days, whoever asks
   (`request_limits` `advisor-out:to:<phone_hash>:<UTC day>`, kept 8 days);
 - per requester a day: 3 codes per web visitor (on top of the tool's own 3
@@ -416,6 +428,7 @@ Two runbooks (task TA-C1 wrote the first, TA-C7 the second):
   Apple Account alerts), the restart procedure, the held backlog, and when to
   escalate (relay down more than 48 h, the Apple Account suspended, or two
   outages in a month).
+- [Set up a new Twilio number](../../operations/runbooks/advisor-twilio-setup.md): launch without the Mac relay.
 - [Move the number to Twilio](../../operations/runbooks/advisor-port-to-twilio.md):
   the one-way switch, in order, with the paste-ready 10DLC package and the
   HELP/STOP wording.
