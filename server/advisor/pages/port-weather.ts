@@ -112,7 +112,8 @@ async function readings(feed: ExternalJSON, stations: RegionStations | undefined
       snapshot = stationClock(live.generated_at);
     }
   }
-  let low: {at: number; retrieved: number; id: string; name: string} | null = null;
+  let nextLowAt: number | undefined;
+  let lowClashes = false;
   const extra = await prediction;
   const limit = STATION_PREDICTION_STALE_HOURS * HOUR;
   const tides = !local ? primary : freshForPage(extra?.generated_at, now, limit) ? extra?.sources?.tides : null;
@@ -121,14 +122,20 @@ async function readings(feed: ExternalJSON, stations: RegionStations | undefined
       sourceStation(tides, tides.data.station)?.id === tide && tides.data.timezone === 'UTC' && plausibleTides(tides.data.predictions)
       && freshForPage(retrieved, now, limit);
   if (tide && matched) {
-    for (const row of tides.data.predictions) {
+    const predictions: ({type?: unknown; time?: unknown} | null)[] = tides.data.predictions;
+    for (const row of predictions) {
       const at = stationClock(row?.time);
-      if (row?.type === 'L' && at > now && at < now + 24 * HOUR && (!low || at < low.at)) {
-        low = {at, retrieved: stationClock(retrieved), id: tide, name: stations.tide_name ?? ''};
+      if (row?.type === 'L' && at > now && at < now + 24 * HOUR && (nextLowAt === undefined || at < nextLowAt)) {
+        nextLowAt = at;
       }
     }
+    // A time-only high can contradict the first low too. Keep that low as the cutoff for gap checks and expiry.
+    lowClashes = nextLowAt !== undefined && predictions.some(row => row?.type === 'H' && stationClock(row.time) === nextLowAt);
   }
-  return {water, low, tides: matched ? tides : null, validUntil: Math.min(
+  const low = tide && nextLowAt !== undefined && !lowClashes
+    ? {at: nextLowAt, retrieved: stationClock(retrieved), id: tide, name: stations?.tide_name ?? ''} : null;
+  return {water, low, nextLowAt, tides: matched ? tides : null, validUntil: Math.min(
+    lowClashes ? nextLowAt ?? Infinity : Infinity,
     water ? Math.min(snapshot, water.at) + STATION_OBSERVATION_STALE_HOURS * HOUR : Infinity,
     matched ? Math.min(stationClock(retrieved), extra ? stationClock(extra.generated_at) : Infinity) + limit : Infinity)};
 }
@@ -250,7 +257,7 @@ export async function portWeather(region: Region, port: string, date: string, no
   }
   const turns = [...extrema.values()].sort((a, b) => a[0] - b[0]);
   // The next low tide is only the next one if no turn before it is lost.
-  const holed = tideHole(turns, now / 1000, (observations.low?.at ?? now + 24 * HOUR) / 1000, area?.stations?.tide);
+  const holed = tideHole(turns, now / 1000, (observations.nextLowAt ?? now + 24 * HOUR) / 1000, area?.stations?.tide);
   const ratedHours = blocks.flatMap(block => [0, 1].map(i => {
     const at = block.from + i * HOUR;
     const row = block.hours[i], h = row?.h;
