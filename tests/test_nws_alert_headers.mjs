@@ -22,7 +22,7 @@ const sentUA = init => init?.headers?.['User-Agent'];
 
 test('an api.weather.gov read sends exactly the NWS User-Agent and Accept headers', async () => {
   assert.ok(Object.isFrozen(NWS_HEADERS));
-  await withFetch(() => Response.json({features: [{properties: {event: 'Small Craft Advisory'}}]}), async calls => {
+  await withFetch(() => Response.json({type: 'FeatureCollection', features: [{properties: {event: 'Small Craft Advisory'}}]}, {headers: {'Content-Type': 'application/geo+json', Date: new Date().toUTCString()}}), async calls => {
     const value = await readFeed(ALERTS);
     assert.equal(value.features[0].properties.event, 'Small Craft Advisory');
     assert.equal(calls.length, 1);
@@ -101,7 +101,7 @@ async function tripIssues(nws) {
 }
 
 test('with the User-Agent the trip check reads NWS advisories; a 403 regardless still fails closed', async () => {
-  const requireUA = (url, init) => sentUA(init) === UA ? Response.json({features: []}) : new Response('{"title":"Forbidden"}', {status: 403});
+  const requireUA = (url, init) => sentUA(init) === UA ? Response.json({type: 'FeatureCollection', features: []}, {headers: {'Content-Type': 'application/geo+json', Date: new Date().toUTCString()}}) : new Response('{"title":"Forbidden"}', {status: 403});
   const issues = await tripIssues(requireUA);
   assert.equal(issues.includes('Marine advisories unavailable'), false, issues.join('; '));
   const refused = await tripIssues(() => new Response('{"title":"Forbidden"}', {status: 403}));

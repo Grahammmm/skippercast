@@ -475,20 +475,71 @@ export async function readFeed(url: string): Promise<ExternalJSON> { return crea
 // api.weather.gov requires an identifying User-Agent; sent to that exact https host only.
 export const NWS_HEADERS = Object.freeze({'User-Agent': 'SkipperCast-worker (+https://skippercast.com)', Accept: 'application/geo+json'});
 
+const NWS_MAX_AGE = 10 * 60_000, NWS_CLOCK_SKEW = 60_000;
+const NWS_RECEIVED = 'X-SC-NWS-Received', NWS_DATE = 'X-SC-NWS-Date', NWS_AGE = 'X-SC-NWS-Age';
+
+function checkNwsTransport(response: Response, now: number, cached: boolean): void {
+  const headers = response.headers;
+  if(response.status!==200 || headers.has('Content-Range') || headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase()!=='application/geo+json') {
+    throw Error('Invalid NWS active-alert response');
+  }
+  // Cache API can set its own Date/Age. Use the original HTTP evidence and add time spent in our cache.
+  // `updated` dates the bulletin content; it can stay old in quiet zones even on a fresh HTTP response.
+  const received = cached ? Number(headers.get(NWS_RECEIVED)) : now;
+  const date = parseHttpDate(headers.get(cached ? NWS_DATE : 'Date') ?? '');
+  const age = headers.get(cached ? NWS_AGE : 'Age');
+  const ageMs = age === null ? 0 : /^\d+$/.test(age) ? Number(age) * 1000 : NaN;
+  if(!Number.isSafeInteger(received) || received<=0 || received>now+NWS_CLOCK_SKEW ||
+     !Number.isFinite(date) || date>received+NWS_CLOCK_SKEW || !Number.isSafeInteger(ageMs) ||
+     Math.max(0, received-date, ageMs)+Math.max(0, now-received)>NWS_MAX_AGE) {
+    throw Error('Invalid or stale NWS active-alert HTTP age');
+  }
+}
+
+function decodeNwsBulletin(text: string): ExternalJSON {
+  let value: ExternalJSON;
+  // JSON.parse errors can include a slice of the response body.
+  try { value=JSON.parse(text); } catch { throw Error('Invalid NWS active-alert JSON'); }
+  if(value?.type!=='FeatureCollection' || !Array.isArray(value.features)) throw Error('Invalid NWS active-alert collection');
+  const page = value.pagination;
+  if(page!=null && (typeof page!=='object' || Array.isArray(page) || page.next!=null)) {
+    throw Error('Incomplete NWS active-alert collection');
+  }
+  return value;
+}
+
 async function readUpstreamFeed(url: string): Promise<ExternalJSON> {
   let stage='r2';
   try{
     // Never a published feed (those are R2 only); NWS alerts and other reviewed public URLs.
     stage='cache';
-    const key=new Request(url);let cache:Cache|null|undefined,cached:Response|undefined;
+    const key=new Request(url),target=new URL(url),nws=target.protocol==='https:'&&target.hostname==='api.weather.gov';
+    const active=nws&&target.pathname==='/alerts/active';
+    let cache:Cache|null|undefined,cached:Response|undefined;
     // The named cache is optional; a cache failure must never disable public feeds.
     try{cache=await (globalThis as {caches?:CacheStorage}).caches?.open('skippercast-public-feeds-v1');cached=await cache?.match(key);}catch{cache=null;}
-    if(cached)return cached.json();
+    if(cached){
+      if(!active)return cached.json();
+      // Old entries stored only generic JSON and lost the source HTTP headers. Read the usual URL instead.
+      if(cached.headers.has(NWS_RECEIVED) || cached.headers.get('Content-Type')!=='application/json'){
+        checkNwsTransport(cached,Date.now(),true);
+        return decodeNwsBulletin(await cached.text());
+      }
+    }
     // Workers supports manual redirects; response.ok rejects every 3xx below.
-    const target=new URL(url),nws=target.protocol==='https:'&&target.hostname==='api.weather.gov';
     stage='fetch';const response=await fetch(url,{signal:AbortSignal.timeout(18000),redirect:'manual',...(nws?{headers:NWS_HEADERS}:{})});
-    if(!response.ok)throw Error('feed HTTP '+response.status);stage='decode';const text=await response.text();if(text.length>15000000)throw Error('feed too large');const value=JSON.parse(text);
-    stage='cache-write';if(cache)try{await cache.put(key,new Response(text,{headers:{'Content-Type':'application/json','Cache-Control':'public,max-age=300'}}));}catch{console.warn('Public feed cache write unavailable');}return value;
+    if(!response.ok)throw Error('feed HTTP '+response.status);
+    stage='decode';const received=Date.now();if(active)checkNwsTransport(response,received,false);
+    const text=await response.text();if(text.length>15000000)throw Error('feed too large');const value=active?decodeNwsBulletin(text):JSON.parse(text);
+    stage='cache-write';if(cache)try{
+      const headers=new Headers({'Content-Type':'application/json','Cache-Control':'public,max-age=300'});
+      if(active){
+        headers.set('Content-Type',response.headers.get('Content-Type')!);
+        headers.set(NWS_RECEIVED,String(received));headers.set(NWS_DATE,response.headers.get('Date')!);
+        const age=response.headers.get('Age');if(age!==null)headers.set(NWS_AGE,age);
+      }
+      await cache.put(key,new Response(text,{headers}));
+    }catch{console.warn('Public feed cache write unavailable');}return value;
   }catch(error){
     // Only reviewed, public feed URLs reach here. Never include request headers.
     console.error('Regional feed unavailable',{stage,host:new URL(url).host,reason:String((error as Error).message).slice(0,200)});throw error;
