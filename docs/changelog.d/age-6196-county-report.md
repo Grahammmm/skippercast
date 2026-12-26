@@ -1,0 +1,1 @@
+- Make the county report's example and selected hour clearer without changing its forecast, coverage or marine warnings.
