@@ -138,7 +138,7 @@ export function answerPage(slug: string, regions: Readonly<Record<string, Region
   const salmon = slug === 'chinook-salmon';
   const covered = fish.target ? Object.values(regions).filter(r => r.species?.includes(fish.target!)).sort((a, b) => (a.name ?? a.id).localeCompare(b.name ?? b.id)) : [];
   const home = covered.find(r => r.status === 'active') ?? covered[0];
-  const planner = fish.target && home ? `/?region=${encodeURIComponent(home.id)}&target=${encodeURIComponent(fish.target)}` : '/';
+  const planner = fish.target && home ? `/?region=${encodeURIComponent(home.id)}&target=${encodeURIComponent(fish.target)}` : '/map';
   const coveredRegions = new Set(covered.map(r => r.id));
   const relatedPorts = publicPorts.filter(port => coveredRegions.has(port.region));
   // When no mapped region has a launch port, show general port conditions, not a species recommendation.
