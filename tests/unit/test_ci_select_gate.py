@@ -16,6 +16,8 @@ from tests._support import ROOT
 EVENTS = ('pull_request', 'push', 'schedule', 'merge_group', 'workflow_dispatch')
 RESULTS = ('success', 'failure', 'cancelled', 'skipped', '', 'pending')
 BOOLS = ('true', 'false', '')
+BROWSER_JOBS = ('e2e', *(f'e2e-{n}' for n in range(2, 9)))
+BROWSER_KEYS = tuple(f'BROWSER_{n}' for n in range(1, 9))
 
 
 def run_gate(event, env, summary=None):
@@ -28,7 +30,8 @@ def run_gate(event, env, summary=None):
 
 
 def env_of(gate='success', core='true', survey='true', web='true', check='success', tests='success'):
-    return dict(GATE=gate, CORE=core, SURVEY=survey, WEB=web, CHECK=check, TESTS=tests)
+    return dict(GATE=gate, CORE=core, SURVEY=survey, WEB=web, CHECK=check, TESTS=tests,
+                **dict.fromkeys(BROWSER_KEYS, 'skipped' if web == 'false' else 'success'))
 
 
 class GateParityTest(unittest.TestCase):
@@ -36,8 +39,27 @@ class GateParityTest(unittest.TestCase):
         for event, gate, check, tests, survey in itertools.product(EVENTS, RESULTS, RESULTS, RESULTS, BOOLS):
             env = env_of(gate=gate, survey=survey, check=check, tests=tests)
             code, _, _ = run_gate(event, env)
-            want = ci_select.evidence(event, gate, 'true', survey, 'true', check, tests)
+            want = ci_select.evidence(event, gate, 'true', survey, 'true', check, tests,
+                                      *(env[key] for key in BROWSER_KEYS))
             self.assertEqual(code, 0 if want else 1, (event, gate, check, tests, survey))
+
+    def test_each_selected_shard_must_report_success(self):
+        for event, key, result in itertools.product(EVENTS, BROWSER_KEYS, RESULTS[1:]):
+            env = env_of()
+            if result == '':
+                del env[key]
+            else:
+                env[key] = result
+            self.assertEqual(run_gate(event, env)[0], 1, (event, key, result))
+
+    def test_browser_skips_need_an_explicit_no_web_pr_selection(self):
+        env = env_of(web='false')
+        self.assertEqual(run_gate('pull_request', env)[0], 0)
+        self.assertEqual(run_gate('pull_request', dict(env, WEB=''))[0], 1)
+        self.assertEqual(run_gate('pull_request', dict(env, GATE='failure'))[0], 1)
+        self.assertEqual(run_gate('pull_request', dict(env, BROWSER_8=''))[0], 1)
+        for event in EVENTS[1:]:
+            self.assertEqual(run_gate(event, env)[0], 1, event)
 
     def test_malformed_selection_and_all_false_fail_closed(self):
         for core, survey, web in (('yes', 'true', 'true'), ('true', '1', 'true'), ('true', 'true', ''),
@@ -112,9 +134,17 @@ class WorkflowWiringTest(unittest.TestCase):
         gate = [step for step in self.steps if step.get('name', '').startswith('Roll-up gate')]
         self.assertEqual(len(gate), 1)
         self.command = gate[0]['run']
+        self.gate_env = gate[0]['env']
 
     def test_required_job_keeps_its_contract_and_truthful_step_name(self):
-        self.assertIn('needs: [changes, survey-tests, check]', self.job)
+        jobs = self.workflow['jobs']
+        self.assertCountEqual(jobs['survey-science']['needs'], ['changes', 'survey-tests', 'check', *BROWSER_JOBS])
+        self.assertCountEqual(jobs['e2e-flake-rates']['needs'], BROWSER_JOBS)
+        for key, job_id in zip(BROWSER_KEYS, BROWSER_JOBS, strict=True):
+            self.assertEqual(self.gate_env[key], '${{ needs.' + job_id + '.result }}')
+            self.assertEqual(jobs[job_id]['needs'], 'changes')
+            self.assertEqual(jobs[job_id]['if'], jobs['e2e']['if'])
+            self.assertEqual(jobs[job_id]['steps'], jobs['e2e']['steps'])
         self.assertTrue(self.workflow['jobs']['survey-science']['if'].startswith('${{ !cancelled() && '))
         self.assertIn('TESTS: ${{ needs.survey-tests.result }}', self.job)
         self.assertRegex(self.command, re.compile(r'^python3 scripts/ci_select\.py --gate$', re.M))

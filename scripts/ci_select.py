@@ -66,7 +66,10 @@ def changed_paths(base, head):
     return [os.fsdecode(path) for path in result.stdout.split(b'\0') if path]
 
 
-def evidence(event, gate, core, survey, web, check, tests):
+BROWSER_RESULTS = tuple(f'BROWSER_{index}' for index in range(1, 9))
+
+
+def evidence(event, gate, core, survey, web, check, tests, *browsers):
     """Required context succeeds only on complete classification + job evidence.
 
     Even a passing GIS job cannot hide a cancelled/failed selector. Skipped science
@@ -82,7 +85,10 @@ def evidence(event, gate, core, survey, web, check, tests):
         return False
     if not any(value == 'true' for value in (core, survey, web)):
         return False
-    return tests == ('success' if survey == 'true' else 'skipped')
+    # Browser skips are allowed only on a PR with an explicit no-web selection.
+    browser_result = 'skipped' if web == 'false' else 'success'
+    return (tests == ('success' if survey == 'true' else 'skipped')
+            and browsers == (browser_result,) * len(BROWSER_RESULTS))
 
 
 def fixtures():
@@ -99,6 +105,7 @@ def fixtures():
     # Exercise the required-context decision on real GitHub result vocabulary.
     # Only explicit success can provide evidence; no truthy substring matching.
     results = ('success', 'failure', 'cancelled', 'skipped', '', 'pending')
+    browsers = ('success',) * len(BROWSER_RESULTS)
     for event in ('pull_request', 'push', 'schedule', 'merge_group', 'workflow_dispatch'):
         for gate in results:
             for check in results:
@@ -108,18 +115,20 @@ def fixtures():
                             survey == 'true' and tests == 'success'
                             or event == 'pull_request' and survey == 'false' and tests == 'skipped'
                         ))
-                        actual = evidence(event, gate, 'true', survey, 'true', check, tests)
+                        actual = evidence(event, gate, 'true', survey, 'true', check, tests, *browsers)
                         if actual != wanted:
                             raise AssertionError((event, gate, check, tests, survey))
                         count += 1
-    if evidence('pull_request', 'success', 'false', 'false', 'false', 'success', 'skipped'):
+    if evidence('pull_request', 'success', 'false', 'false', 'false', 'success', 'skipped',
+                *(('skipped',) * len(BROWSER_RESULTS))):
         raise AssertionError('an empty selection cannot authorize a pass')
     print(f'{count + 1} selector/evidence fixtures passed')
 
 
-GATE_NAMES = ('GATE', 'CORE', 'SURVEY', 'WEB', 'CHECK', 'TESTS')
+GATE_NAMES = ('GATE', 'CORE', 'SURVEY', 'WEB', 'CHECK', 'TESTS', *BROWSER_RESULTS)
 # Result variable -> the upstream job it reports (for the readable summary).
-UPSTREAM_JOBS = (('GATE', 'changes'), ('CHECK', 'check'), ('TESTS', 'survey-tests'))
+UPSTREAM_JOBS = (('GATE', 'changes'), ('CHECK', 'check'), ('TESTS', 'survey-tests'),
+                 *((var, f'e2e ({index})') for index, var in enumerate(BROWSER_RESULTS, 1)))
 DECISIVE = ('failure', 'cancelled')
 
 
