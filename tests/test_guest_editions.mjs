@@ -1644,6 +1644,48 @@ test('the guest uses browser order only when the link and device give no languag
   }
 });
 
+test('a look kept by an earlier release still compares, and the signed-in app needs no style rating for one',async()=>{
+  // Outside a guest page nothing waits for the style module, which only a guest page loads.
+  const {lastLook,tripFor}=await load('connect'),{comparison}=await load('views');
+  const key='rebuild-a-look-v1',now=1798048800,saved=new Map(),node={isConnected:true};
+  const globals=['document','localStorage','navigator'].map(name=>[name,Object.getOwnPropertyDescriptor(globalThis,name)]);
+  const stub=(name,value)=>Object.defineProperty(globalThis,name,{value,writable:true,configurable:true});
+  const ctx={place:{id:'ventura'},mode:'Shore',target:'surfperch',day:'2026-12-27',slot:10,now,offline:false,pack:{saved:now-60},
+    r:{point:{windAt:now-900,seaAt:now-900},checked:true,recent:true,forecastGap:false,fishing:{score:2.2}}};
+  const digest=createHash('sha256').update(JSON.stringify(tripFor(ctx))).digest(),match=Array.from(digest).join('.');
+  const prior={match,at:now-3600,file:now-3700,wind:now-7200,sea:now-7200,checked:true,recent:true,offline:false,gap:false,score:4};
+  try{
+    stub('document',{hidden:false});
+    stub('localStorage',{getItem:name=>saved.get(name)??null,setItem:(name,value)=>saved.set(name,value)});
+    stub('navigator',{locks:{request:async(_name,run)=>run()}});
+    saved.set(key,JSON.stringify(prior));
+    const change=await lastLook(ctx,node);
+    assert.deepEqual(change.before,prior);
+    assert.match(String(comparison(change)),/Fishing outlook changed from 4 to 2\.2\/10\./);
+    assert.deepEqual(JSON.parse(saved.get(key)),{match,...change.check});
+    // A look from more than seven days ago is not compared.
+    saved.set(key,JSON.stringify({...prior,at:now-8*86400,file:now-8*86400-60}));
+    assert.equal(await lastLook({...ctx,day:'2026-12-28'},node),undefined);
+    assert.equal(JSON.parse(saved.get(key)).score,2.2);
+    // A denied read says nothing about the kept look. It writes nothing and starts no visit.
+    const kept=JSON.stringify(prior),{getItem}=localStorage;
+    saved.set(key,kept);
+    localStorage.getItem=()=>{throw new Error('denied');};
+    assert.equal(await lastLook(ctx,node),undefined);
+    assert.equal(saved.get(key),kept);
+    localStorage.getItem=getItem;
+    assert.deepEqual((await lastLook(ctx,node)).before,prior);
+    // Malformed text and no text are both replaced by this look.
+    for(const [day,text] of [['2026-12-29','{not json'],['2026-12-30',null]]){
+      if(text)saved.set(key,text);else saved.delete(key);
+      assert.equal(await lastLook({...ctx,day},node),undefined);
+      assert.equal(JSON.parse(saved.get(key)).score,2.2);
+    }
+  }finally{
+    for(const [name,value] of globals)if(value)Object.defineProperty(globalThis,name,value);else delete globalThis[name];
+  }
+});
+
 test('a copied trip and each alternate override either language preference for this visit only',async()=>{
   const {loadLanguage,pageLanguage}=await load('places');
   const {useSpanish}=await load('ui');
