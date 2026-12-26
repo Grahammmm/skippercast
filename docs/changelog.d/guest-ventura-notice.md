@@ -1,0 +1,1 @@
+- Trip, Port and the list of map spots for Ventura now say which part of Ventura Pier is closed, beyond Beach House Fish, and where to check for reopening. They only gave a date before. The page of the pier already said so.

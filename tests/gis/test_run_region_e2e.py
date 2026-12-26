@@ -21,7 +21,7 @@ from shapely.geometry import box, mapping
 
 from scripts.relief import r8_packet, region as cli, run_region
 from skippercast.relief import contours, envelope, mosaic, package, pmtiles_v3, qa, receipts, select, shots
-from tests._support import FIXTURES, ROOT
+from tests._support import FIXTURES, ROOT, fake_shots_browser
 from tests.gis.test_relief_qa import shot_png, write_json
 
 
@@ -198,7 +198,8 @@ def test_guarded_tiny_release_through_envelope(tmp_path, monkeypatch, blank_char
         for name in run_region.SHOTS_PACKAGES:
             (root / 'node_modules' / name).mkdir(parents=True)
             (root / 'node_modules' / name / 'package.json').write_text('{}')
-        node_modules = {'node_modules': root / 'node_modules'}
+        node_modules = {'node_modules': root / 'node_modules',
+                        'browsers_path': fake_shots_browser(root / 'node_modules', root / 'browsers')}
     proc = root / 'proc'
     (proc / 'pressure').mkdir(parents=True)
     (proc / 'pressure/cpu').write_text('some avg60=1.00\n')
