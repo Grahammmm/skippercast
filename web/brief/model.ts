@@ -12,7 +12,9 @@
 //   stale (shown with its age), never silently replaced.
 //
 // Erasable syntax only: Node tests import this file by type stripping.
-import {buildDaily, dateKey, type DailyBrief} from '../../packages/coast/src/daily.ts';
+import {beachAlert} from '../../packages/coast/src/alert-order.ts';
+import {hazardEndMs, hazardStartMs} from '../../packages/coast/src/alert-window.ts';
+import {buildDaily, dateKey, LAND_ALERT_SOURCE, type DailyBrief} from '../../packages/coast/src/daily.ts';
 import type {ComfortLimits} from '../../packages/coast/src/limits.ts';
 import {periodSecondsText} from '../../packages/coast/src/period-display.ts';
 import {resolveReportBinding, type CoastReportContext} from '../../packages/coast/src/state/report-binding.ts';
@@ -41,6 +43,8 @@ export const LOCAL_REPORT_LINE = {
 } as const;
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+/** A feed list's readable rows. A list that is not one reads as empty, so one broken source never takes the whole brief down. */
+const rows = (value: unknown): Record<string, unknown>[] => Array.isArray(value) ? value.filter(row => !!row && typeof row === 'object') : [];
 const round = (value: number, digits = 1) => Number(value.toFixed(digits));
 const COMPASS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
 /** The advisory row's hazard onset: carried when it is text, marked unreadable when present but not text (never the message time). */
@@ -161,7 +165,7 @@ export function briefFromDaily(daily: DailyBrief, basis: BriefBasis, context: Br
     tiles: [wind, swell, water, tide], windows: daily.windows, caveat: profileSemantics(profile).caveat,
     notice: beachNotice(report, area, now), fleet,
     localReport: basis === 'coast-report' ? {available: true, text: LOCAL_REPORT_LINE.available} : {available: false, text: LOCAL_REPORT_LINE.unavailable},
-    spear: daily.spear, shore: daily.shore, bar: daily.bar, kayak: daily.kayak, limits: daily.limits, alerts: daily.alerts, missing: daily.missing, gaps: context.gaps ?? [], tides: daily.tides, tideEvents: daily.tideEvents, entranceTide: {events: report.tideEvents, fresh: tide.state === 'fresh', source: tide.source}, tideDatum: datum, sunrise: daily.sunrise, sunset: daily.sunset,
+    spear: daily.spear, shore: daily.shore, bar: daily.bar, kayak: daily.kayak, limits: daily.limits, alerts: daily.alerts, over: daily.over ?? [], missing: daily.missing, gaps: context.gaps ?? [], tides: daily.tides, tideEvents: daily.tideEvents, entranceTide: {events: report.tideEvents, fresh: tide.state === 'fresh', source: tide.source}, tideDatum: datum, sunrise: daily.sunrise, sunset: daily.sunset,
   };
 }
 
@@ -192,7 +196,7 @@ export function fleetLine(reports: readonly LandingReport[], ports: string | rea
   const today = dateKey(now, timezone), start = new Date(`${today}T12:00:00.000Z`);
   start.setUTCDate(start.getUTCDate() - (FLEET_WINDOW_DAYS - 1));
   const first = start.toISOString().slice(0, 10);
-  const trips = reports.filter(item => atPort(item.port, names) && item.date >= first && item.date <= today && item.boat);
+  const trips = (rows(reports) as unknown as LandingReport[]).filter(item => typeof item.port === 'string' && atPort(item.port, names) && item.date >= first && item.date <= today && item.boat);
   const boats = new Set(trips.map(item => item.boat));
   if (!boats.size) return null;
   // The ports that reported, in the order of the region's landing names.
@@ -218,7 +222,7 @@ export function chlorophyllNear(daily: RegionalDailyFeed | null | undefined, lat
   const source = daily?.sources.chlorophyll;
   const data = source?.data;
   if (!source || !sourceOk(source) || !data || typeof data.sample_at !== 'string') return null;
-  const values = ((data.samples as Record<string, unknown>[] | undefined) ?? [])
+  const values = rows(data.samples)
     .filter(row => finite(row.chlorophyll) && finite(row.latitude) && finite(row.longitude)
       && Math.hypot((row.latitude as number) - lat, ((row.longitude as number) - lon) * Math.cos(lat * Math.PI / 180)) <= CHLOROPHYLL_RADIUS_DEG)
     .map(row => row.chlorophyll as number).sort((a, b) => a - b);
@@ -228,7 +232,29 @@ export function chlorophyllNear(daily: RegionalDailyFeed | null | undefined, lat
   return {mgM3: median, sampleAt: data.sample_at, cells: values.length, label: source.name, url: source.url};
 }
 
+/** A region's beach and coastal land zones as the page last read them (web/land-alerts.ts); `failed` when the newest read did not answer. */
+export type LandReading = {zones: readonly {zone: string; checked: number | null; events: readonly {name: string; from: number; until: number}[]}[]; failed: boolean};
+
+/**
+ * K-23: the report for a trip from the beach, with the surf, beach and coastal flood notices of the region's land zones.
+ * A complete reading replaces the report's own copies, which carry the bulletin's expiry and not the hazard's end.
+ * Without a complete reading what is known stays and the check is marked failed: a missing one never reads as no notice.
+ * Then a notice of the same name takes the place of a copy only when it covers the copy's start and end: another zone's may begin sooner or go on.
+ */
+export function withLandAlerts(report: Report, land: LandReading | null | undefined, profile: Profile): Report {
+  if (profile === 'boat') return report;
+  const iso = (s: number) => new Date(s * 1000).toISOString(), zones = land?.zones ?? [], checks = zones.map(z => z.checked);
+  const complete = !land?.failed && checks.length > 0 && checks.every(finite);
+  const notices: Alert[] = zones.flatMap(z => z.events.filter(e => beachAlert(e.name)).map(e => ({id: `${z.zone}-${e.name}-${e.from}`, event: e.name, headline: e.name, description: '',
+    effective: iso(e.from), expires: iso(e.until), url: `https://forecast.weather.gov/MapClick.php?zoneid=${z.zone}`})));
+  const own = report.alerts.filter(a => !beachAlert(a.event) || (!complete && !notices.some(n => n.event === a.event && hazardStartMs(n) <= hazardStartMs(a) && hazardEndMs(n) >= hazardEndMs(a))));
+  return {...report, alerts: [...notices, ...own], sources: [...report.sources, {id: LAND_ALERT_SOURCE, label: 'NWS beach and coastal land zones', url: 'https://www.weather.gov/', kind: 'forecast',
+    outcome: complete ? 'ok' : 'error', fetchedAt: complete ? iso(Math.min(...checks as number[])) : new Date(0).toISOString()}]};
+}
+
 export type CoastBriefInput = {report: Report; county: County; areaId: string; profile: Profile; date: string; now: Date; at?: string; reports?: readonly LandingReport[]; port?: string | readonly string[];
+  /** The region's land-zone reading; anything but Boat says it was not checked without one. */
+  land?: LandReading | null;
   /** The region's daily feed, read for satellite chlorophyll near the area. */
   daily?: RegionalDailyFeed;
   /** The user's own comfort limits for the profile (web/limits.ts); the defaults when absent. */
@@ -239,8 +265,8 @@ export function buildCoastBrief(input: CoastBriefInput): Brief {
   const area = input.county.areas.find(item => item.id === input.areaId);
   if (!area) throw new RangeError(`No coast area ${input.areaId}`);
   const chlorophyll = chlorophyllNear(input.daily, area.lat, area.lon);
-  const report = chlorophyll ? {...input.report, chlorophyll} : input.report;
-  const daily = buildDaily(report, input.county, area, input.profile, input.date, input.now, input.limits);
+  const report = withLandAlerts(chlorophyll ? {...input.report, chlorophyll} : input.report, input.land, input.profile);
+  const daily = buildDaily(report, input.county, area, input.profile, input.date, input.now, input.limits, input.at);
   // The coast report producer requests both the curve and events in MLLW (pipeline/coast_report.py).
   return briefFromDaily(daily, 'coast-report', {...input, report, area, tideDatum: 'MLLW', charterReports: input.daily?.charter_reports, gaps: reportGaps(report, input.county, area, input.now)});
 }
@@ -271,22 +297,27 @@ export function regionalReport(daily: RegionalDailyFeed, forecast: RegionalForec
   // No unitless regional format is documented; don't assume units for a missing label.
   const labels = buoy?.data?.units;
   const units = labels && typeof labels === 'object' && !Array.isArray(labels) ? labels as Record<string, unknown> : null;
-  const observations: Observation[] = ((buoy?.data?.observations as Record<string, unknown>[] | undefined) ?? []).map(row => {
+  const observations: Observation[] = rows(buoy?.data?.observations).map(row => {
     const reading = (field: string, unit: string, scale = 1) => {
       const value = row[field];
       return units && Object.hasOwn(units, field) && units[field] === unit && finite(value) ? value * scale : null;
     };
-    const waterC = reading('WTMP', 'degC');
+    const water = reading('WTMP', 'degC'), waterC = water !== null && water >= -3 && water < 45 ? water : null; // the live feed's own limits
     return {
       stationId: station, observedAt: String(row.time), url: buoyUrl,
       waveFt: reading('WVHT', 'm', M_TO_FT), wavePeriodS: reading('DPD', 'sec'), waterTempF: waterC === null ? null : waterC * 9 / 5 + 32,
       windKnots: reading('WSPD', 'm/s', MS_TO_KT), gustKnots: reading('GST', 'm/s', MS_TO_KT), directionDeg: reading('MWD', 'degT'),
     };
   });
-  const tideEvents: TideEvent[] = ((tides?.data?.predictions as Record<string, unknown>[] | undefined) ?? [])
+  const predictions = rows(tides?.data?.predictions);
+  // No California tide reaches 30 ft: such a height means the series is broken, so none of it is used.
+  const tideEvents: TideEvent[] = (predictions.some(row => finite(row.height_ft) && Math.abs(row.height_ft) >= 30) ? [] : predictions)
     .filter(row => finite(row.height_ft) && (row.type === 'H' || row.type === 'L') && typeof row.time === 'string' && Number.isFinite(Date.parse(row.time)))
     .map(row => ({at: String(row.time), heightFt: row.height_ft as number, type: row.type as 'H' | 'L'}));
-  const alerts: Alert[] = advisories.flatMap(source => ((source.data?.alerts as Record<string, unknown>[] | undefined) ?? []).map(row => ({
+  // A notice nobody can read could be a gale: it is not shown, and its zone counts as not checked.
+  const named = (row: Record<string, unknown>): boolean => typeof row.event === 'string' && !!row.event.trim();
+  const readable = (source: RegionalSource): boolean => { const list = source.data?.alerts; return Array.isArray(list) && rows(list).length === list.length && rows(list).every(named); };
+  const alerts: Alert[] = advisories.flatMap(source => rows(source.data?.alerts).filter(named).map(row => ({
     id: String(row.id), event: String(row.event), headline: String(row.headline ?? row.event), description: '',
     effective: typeof row.effective === 'string' ? row.effective : null, expires: typeof (row.ends ?? row.expires) === 'string' ? String(row.ends ?? row.expires) : null, url: source.url,
     ...hazardOnset(row.onset),
@@ -297,7 +328,7 @@ export function regionalReport(daily: RegionalDailyFeed, forecast: RegionalForec
   if (buoy) sources.push({id: buoy.id, label: buoyStation?.backupFor ? `NDBC ${stationText(buoyStation)}` : buoy.name, url: buoyUrl, kind: 'observation', outcome: sourceOk(buoy) ? 'ok' : 'error', fetchedAt: sourceClock(buoy)});
   if (tides) sources.push({id: tides.id, label: tideName ?? tides.name, url: tideUrl ?? tides.url, kind: 'prediction', outcome: sourceOk(tides) ? 'ok' : 'error', fetchedAt: sourceClock(tides)});
   // The oldest advisory check stands for all: buildDaily withholds windows unless it is fresh.
-  if (alertCheck) sources.push({id: 'nws-alerts', label: alertCheck.name, url: alertCheck.url, kind: 'forecast', outcome: advisories.every(sourceOk) ? 'ok' : 'error', fetchedAt: alertCheck.checked_at});
+  if (alertCheck) sources.push({id: 'nws-alerts', label: alertCheck.name, url: alertCheck.url, kind: 'forecast', outcome: advisories.every(item => sourceOk(item) && readable(item)) ? 'ok' : 'error', fetchedAt: alertCheck.checked_at});
   const area: Area = {id: place.id, name: place.name, coast: place.name, mapLabel: place.name, lat: place.lat, lon: place.lon, landLat: place.lat, landLon: place.lon,
     modes: ['boat', 'shore', 'spear'], exposure: '', accessNote: '', targets: {boat: [], shore: [], spear: []}, waterQualityUrl: ''};
   const county: County = {id: daily.region_id, name: place.name, shortName: place.name, brand: 'SkipperCast', brandPrefix: '', defaultAreaId: place.id,
@@ -313,12 +344,25 @@ export function regionalReport(daily: RegionalDailyFeed, forecast: RegionalForec
   return {report, county, area, tideDatum, buoyBackupFor: buoyStation?.backupFor ?? null};
 }
 
-export type RegionalBriefInput = {daily: RegionalDailyFeed; forecast: RegionalForecast | null; place: RegionalPlace; profile: Profile; date: string; now: Date; at?: string; limits?: ComfortLimits | null};
+/**
+ * The feed with a 'missing' alert check for each of the region's marine zones it leaves out, or whose entry is not an alert check
+ * (duet-hermes #591). The collector writes one entry per zone, "missing" when it could not read it; a feed that simply lacks the entry
+ * read as checked, with no alerts. A feed with no alert check at all stays as it is: the brief already says the check is missing.
+ */
+export function withAlertZones(feed: RegionalDailyFeed, zones: readonly string[] = []): RegionalDailyFeed {
+  const checks = Object.values(feed.sources).filter(item => item?.kind === 'advisory'), absent = zones.filter(zone => feed.sources[`alerts-${zone}`]?.kind !== 'advisory');
+  if (!checks.length || !absent.length) return feed;
+  const missing = absent.map((zone): [string, RegionalSource] => [`alerts-${zone}`, {id: `alerts-${zone}`, name: `NWS ${zone} advisories`, kind: 'advisory',
+    url: `https://api.weather.gov/alerts/active/zone/${zone}`, checked_at: checks[0]!.checked_at, status: 'missing'}]);
+  return {...feed, sources: {...feed.sources, ...Object.fromEntries(missing)}};
+}
+
+export type RegionalBriefInput = {land?: LandReading | null; daily: RegionalDailyFeed; forecast: RegionalForecast | null; place: RegionalPlace; profile: Profile; date: string; now: Date; at?: string; limits?: ComfortLimits | null};
 
 /** The regional brief: buildDaily over the converted regional feeds; the local-report line is unavailable. */
 export function buildRegionalBrief(input: RegionalBriefInput): Brief {
-  const {report, county, area, tideDatum, buoyBackupFor} = regionalReport(input.daily, input.forecast, input.place);
-  const daily = buildDaily(report, county, area, input.profile, input.date, input.now, input.limits);
+  const {report: base, county, area, tideDatum, buoyBackupFor} = regionalReport(input.daily, input.forecast, input.place), report = withLandAlerts(base, input.land, input.profile);
+  const daily = buildDaily(report, county, area, input.profile, input.date, input.now, input.limits, input.at);
   return briefFromDaily(daily, 'regional', {report, county, area, profile: input.profile, now: input.now, at: input.at, reports: input.daily.reports ?? [], port: input.daily.landing_names ?? input.place.port, tideDatum, buoyBackupFor,
     charterReports: input.daily.charter_reports, gaps: sourceGaps(input.daily, input.now)});
 }
@@ -427,12 +471,13 @@ export type BriefInput = {
   regional: {daily: RegionalDailyFeed; forecast: RegionalForecast | null; place: RegionalPlace};
   profile: Profile; date: string; now: Date; at?: string;
   limits?: ComfortLimits | null;
+  land?: LandReading | null;
 };
 
 /** The coast report only where resolveReportBinding binds the place and a report is loaded; the regional brief elsewhere. */
 export function buildBrief(input: BriefInput): Brief {
-  const {profile, date, now, at, regional, limits} = input;
+  const {profile, date, now, at, regional, limits, land} = input;
   const binding = input.coast ? resolveReportBinding(input.context) : null;
-  if (input.coast && binding) return buildCoastBrief({...input.coast, areaId: binding.areaId, profile, date, now, at, reports: regional.daily.reports ?? [], port: regional.daily.landing_names ?? regional.place.port, daily: regional.daily, limits});
-  return buildRegionalBrief({...regional, profile, date, now, at, limits});
+  if (input.coast && binding) return buildCoastBrief({...input.coast, areaId: binding.areaId, profile, date, now, at, reports: regional.daily.reports ?? [], port: regional.daily.landing_names ?? regional.place.port, daily: regional.daily, limits, land});
+  return buildRegionalBrief({...regional, profile, date, now, at, limits, land});
 }

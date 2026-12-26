@@ -1,0 +1,67 @@
+--- a/style.css
++++ b/style.css
+@@ -339,6 +339,6 @@
+ .saving i{font-style:normal}
+ .snapshot:not([data-saved=true]) .saving{animation:late .5s}
+-/* With a saved trip, only that departure is called saved. */
+-.saving:empty,.snapshot .saving[data-pinned=true]~.ready-note{display:none}
++/* A saved departure has its own line. Any other says only what was downloaded. */
++.saving:empty,.snapshot .saving:not(:empty)~.ready-note{display:none}
+ @keyframes late{from,to{visibility:hidden}}
+ #status:has(.sr){clip-path:inset(100%);pointer-events:none}
+--- a/views.js
++++ b/views.js
+@@ -101,5 +101,5 @@
+ const guideNote=ctx=>ctx.guide.missing && html`<div class="strip" data-no-guide>${icon('warning',18)} <span>${tr('Fish guide didn’t load. Rules, access and catch notes are missing.')}</span>
+     <button data-do="reload">${icon('refresh',16)} ${tr('Retry')}</button></div>`;
+-const saving=ctx=>html`<b class="saving" data-pinned="${String(!!ctx.pin)}">${ctx.saving}</b>`;
++const saving=ctx=>html`<b class="saving">${ctx.saving}</b>`;
+ function snapshot(ctx, inDecision=false) {
+   const {pack,r} = ctx;
+@@ -117,5 +117,5 @@
+         ${backup?backup.runs.map(run=>html`<br>${run.name} · ${age(run.issued,ctx.now)}`):
+           main && html`<br>NOAA GFS${(r.point.second?.windAt || r.point.second?.seaAt) && ' + ECMWF'} · ${tr('oldest run {0}',main)}`}
+-        ${saving(ctx)}<b class="ready-note">${tr('Trip & map saved offline')}</b></span></span>
++        ${saving(ctx)}<b class="ready-note" lang="en">Forecast &amp; map downloaded</b></span></span>
+       ${icon('info',16)}
+     </button>
+@@ -573,5 +573,5 @@
+     <p>${tr('Help:')} <a href="/rebuild-a/9ba2424af790d98fda2a/how-we-score">${tr('how the scores work')}</a> · ${external('https://wildlife.ca.gov/Fishing/Ocean',tr('current CDFW rules'))}</p>`}
+     <h3>${ctx.area.name}</h3><p>${tr('All times are Pacific.')} ${ctx.pack ? tr(r.forecastGap?'Last check ':ctx.offline?'Saved ':forecastIssue(ctx)?'Last check ':'Forecast ·')+' '+stamp(ctx.pack.saved)+'.' : tr('No saved data.')}</p>
+-    <p>${tr(ctx.regionReady?'This trip and map are saved for offline use. Recheck conditions online for Comfort.':'The trip and map are not yet saved together on this device.')}</p>
++    <p>${ctx.whole || (ctx.regionReady?html`<b lang="en">Forecast &amp; map downloaded. Trip not saved.</b>`:tr('The trip and map are not yet saved together on this device.'))}</p>
+     ${guestOnly && html`<p>${tr('We combine public and partner data to help you plan. Check current rules, local conditions and access before you go.')}</p>`}
+     ${forecastReference(ctx)}
+--- a/app.js
++++ b/app.js
+@@ -141,5 +141,5 @@
+     return void keep().then(()=>kept.opens(ready,told)).catch(()=>false).then(whole=>offlineSave(whole,attempt,true));
+   if(told){
+-    c.saving && c.fix || message(saveNotice.text+tr(ready?'Trip and map saved.':'Couldn’t finish the offline copy. Try again.'),!saveNotice.text && c.saving);
++    c.saving && c.fix || message(saveNotice.text+tr(ready?c.stored||(saveNotice.text?'':'Forecast checked.'):'Couldn’t finish the offline copy. Try again.'),!saveNotice.text && c.saving);
+     saveNotice=null;
+   }
+--- a/sharing.js
++++ b/sharing.js
+@@ -181,7 +181,9 @@
+     const text=state(),waiting=text && sw && c.pack && c.regionReady===null;
+     c.saving=text && words(text);
++    // Only a saved departure is called a saved trip: here, in About and after a retry.
++    c.stored=text && 'Trip and map saved.';
++    c.whole=text && c.regionReady && tr('This trip and map are saved for offline use. Recheck conditions online for Comfort.');
+     document.querySelectorAll('.saving').forEach(node=>{
+       node.innerHTML=String(html`${c.saving}`);
+-      node.setAttribute('data-pinned',String(!!readPin()));
+     });
+     clearTimeout(limit);clearTimeout(later);
+@@ -247,5 +249,9 @@
+   addEventListener('offline',show);
+   // Another tab saved or removed a trip.
+-  addEventListener('storage',show);
++  addEventListener('storage',()=>{
++    const was=!!c.saving;
++    show();
++    if(was!==!!c.saving)save(c.regionReady); // Also redraws an open About.
++  });
+   return {show,
+     heard:text=>html`<span class="sr">${words(text)}</span>`,

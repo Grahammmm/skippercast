@@ -15,7 +15,8 @@ globalThis.BUILD_ID = 'build-test';
 const importer = await import('../scripts/advisor/import-rules.mjs');
 const {answerFor} = await import('../server/advisor/answers/fishid.ts');
 const {seasonFor} = await import('../server/advisor/answers/planning.ts');
-const {closedOn, closedWindow, lookupGateRules} = await import('../server/advisor/answers/rules.ts');
+const {closedOn, closedWindow, lookupGateRules, reefLegal} = await import('../server/advisor/answers/rules.ts');
+const {everyRowLegal, shutDays} = await import('../server/advisor/score/legal.ts');
 
 const dbTest = (name, fn) => test(name, {skip: sqliteUnavailable || false}, fn);
 const NOW = Date.parse('2026-12-22T20:00:00Z');
@@ -37,6 +38,98 @@ function approved(t, feed) {
     rowFor: (key, region, at) => answerFor({candidates: [{species_key: key, label: key, confidence: 0.95, cues: []}], needs_better_photo: false, reason: null, provider: 'claude', model: 'm', ms: 1}, {db, region, now: Date.parse(at), language: 'en'}),
     season: (key, region, day, at) => seasonFor(db, region, key, key, [day], Date.parse(at), 'en')};
 }
+
+dbTest('the feed alone: the gap between two reviewed seasons reads double-check and the later one is used when it opens', async t => {
+  const {sql, db} = advisorDatabase();
+  t.after(() => sql.close());
+  sql.exec(importer.rulesSql(importer.importRows(NOW)));
+  sql.prepare("UPDATE advisor_rules SET status='active', review_due='2099-01-01', reviewed_at='2026-12-22T00:00:00.000Z'").run();  // not the day of the last source review
+  const ask = day => seasonFor(db, 'san-diego', 'sheephead', 'sheephead', [day], Date.parse(`${day}T20:00:00Z`), 'en');
+  for (const day of ['2027-01-15', '2027-02-28']) {
+    const gap = await ask(day);
+    assert.deepEqual([gap.status, gap.stale], ['closed', true], `${day}: ${gap.line}`);
+    assert.match(gap.line, /double-check/);
+  }
+  for (const day of ['2027-03-01', '2027-03-31']) {
+    const open = await ask(day);
+    assert.deepEqual([open.status, open.stale], ['open', false], `${day}: ${open.line}`);
+  }
+  assert.equal((await ask('2027-04-01')).stale, true, 'past the last reviewed day');
+  // Asked before the gap, about days at the gap and the reopening: the requested day decides, not the day of asking.
+  const early = day => seasonFor(db, 'san-diego', 'sheephead', 'sheephead', [day], Date.parse('2026-12-31T20:00:00Z'), 'en');
+  for (const [day, status, stale] of [['2026-12-31', 'open', false], ['2027-01-01', 'closed', true], ['2027-02-28', 'closed', true],
+    ['2027-03-01', 'open', false], ['2027-03-31', 'open', false], ['2027-04-01', 'closed', true]]) {
+    const trip = await early(day);
+    assert.deepEqual([trip.status, trip.stale], [status, stale], `${day} asked on Dec 31: ${trip.line}`);
+  }
+  // The later season's row changes nothing while the current one runs: best bets needs every row of a fish to agree.
+  const rows = await lookupGateRules(db, {region: 'san-diego', speciesKey: 'sheephead', now: NOW});
+  assert.equal(rows.length, 2);
+  assert.deepEqual(everyRowLegal(rows, 'sheephead', ['2026-12-23']).closed, undefined);
+  assert.equal(everyRowLegal(rows, 'sheephead', ['2026-12-23']).double_check, undefined);
+  assert.equal(shutDays([rows], ['sheephead'], ['2026-12-23']).size, 0);
+});
+
+dbTest('the published feed alone: sheephead is closed in the gap and open again on March 1, on every page and reply (duet-hermes #601)', async t => {
+  const {sql, db} = advisorDatabase();
+  t.after(() => sql.close());
+  sql.exec(importer.rulesSql(importer.importRows(NOW)));
+  sql.prepare("UPDATE advisor_rules SET status='active'").run();                       // the import's own review_due, March 22
+  const {portSeasons} = await import('../server/advisor/pages/port.ts'), {speciesPage} = await import('../server/advisor/pages/species.ts'), {getRules} = await import('../server/advisor/tools/get_rules.ts');
+  const region = 'san-diego', noon = day => Date.parse(`${day}T20:00:00Z`);
+  const photo = async day => (await answerFor({candidates: [{species_key: 'sheephead', label: 'sheephead', confidence: 0.95, cues: []}], needs_better_photo: false, reason: null, provider: 'claude', model: 'm', ms: 1},
+    {db, region, now: noon(day), language: 'en'})).text;
+  const told = async (day, asked = day) => (await getRules.run({species_key: 'sheephead', region, date: day}, {db, now: noon(asked), contact: {}, settings: {regionDefault: region}})).result.rules
+    .map(r => [r.season_open, r.season_close, r.stale]);
+  for (const [day, status, open, close] of [['2026-12-31', 'open', 'Mar 1', 'Dec 31'], ['2027-01-01', 'closed', 'Mar 1', 'Dec 31'], ['2027-02-28', 'closed', 'Mar 1', 'Dec 31'], ['2027-03-01', 'open', 'Mar 1', 'Mar 31']]) {
+    const season = await seasonFor(db, region, 'sheephead', 'sheephead', [day], noon(day), 'en'), text = await photo(day);
+    const gap = status === 'closed';
+    assert.deepEqual([season.status, season.stale], [status, gap], `${day}: ${season.line}`);
+    if (gap) assert.match(text, /due for review, so double-check/, day);
+    else assert.ok(text.includes(`12 in. minimum, bag 2, open ${open} to ${close}`), `${day}: ${text}`);
+    if (!gap) assert.doesNotMatch(text, /due for review/, day);
+    assert.deepEqual(await portSeasons(db, region, ['sheephead'], day, noon(day)), [gap ? 'review' : status], day);
+    const page = await speciesPage({DB: db}, 'sheephead', 'en', {regionDefault: region}, {clock: () => noon(day)});
+    assert.match(page, new RegExp(day < '2027' ? 'Mar 1, 2026[^<]*Dec 31, 2026' : 'Mar 1, 2027[^<]*Mar 31, 2027'), day);
+    assert.deepEqual(await told(day), [day < '2027-03-01' ? ['2026-03-01', '2026-12-31', gap] : ['2027-03-01', '2027-03-31', false]], day);
+  }
+  assert.deepEqual(await told('2027-03-10', '2026-12-22'), [['2027-03-01', '2027-03-31', false]], 'a March trip asked about in December');
+  // Past its last reviewed season the row is due for a check: no date is made up.
+  const april = await seasonFor(db, region, 'sheephead', 'sheephead', ['2027-04-01'], noon('2027-04-01'), 'en');
+  assert.deepEqual([april.status, april.stale], ['closed', true], april.line);
+  assert.match(await photo('2027-04-01'), /due for review/);
+});
+
+// The best-bets reader, asked before a gap about days in it, at the reopening and past the last reviewed window. Its two
+// reef fish have one season in today's feed, so the second case gives rockfish a gap to show the later row decides.
+dbTest('the feed alone: reef decisions for days across a gap, asked before it (duet-hermes #601)', async t => {
+  const before = Date.parse('2026-12-22T20:00:00Z'), days = ['2026-12-31', '2027-01-01', '2027-03-01', '2027-04-15', '2027-07-15', '2028-01-15'];
+  const seeded = rows => {
+    const {sql, db} = advisorDatabase();
+    t.after(() => sql.close());
+    sql.exec(importer.rulesSql(rows));
+    sql.prepare("UPDATE advisor_rules SET status='active', review_due='2099-01-01'").run();
+    return db;
+  };
+  const decide = async (db, day) => {
+    const {legal, shut} = await reefLegal(db, 'san-diego', [day], before);
+    return [legal.map(l => l.closed ? 'closed' : l.double_check ? 'double_check' : 'open'), shut.has(day)];
+  };
+  const feed = seeded(importer.importRows(NOW)), real = [];
+  for (const day of days) real.push([day, ...await decide(feed, day)]);
+  // Open on the last day of the reviewed season; shut from Jan 1. Nothing past the reviewed windows ever reads open.
+  const reef = (day, status, shut) => [day, [status, status], shut];
+  assert.deepEqual(real, [reef('2026-12-31', 'open', false), ...days.slice(1).map(day => reef(day, 'closed', true))]);
+  const w = (start, end) => ({start, end});
+  const gapped = seeded(importer.importRows(NOW, [{jurisdiction: 'california-southern', data: {sources: {}, official_map_url: 'https://example.invalid/map',
+    reviewed_at: '2026-12-22T17:00:00Z', species: {rockfish: {name: 'Rockfish', bag: '10 fish', season: 'Two seasons',
+      windows: [w('2026-04-01', '2026-12-31'), w('2027-04-01', '2027-12-31')]}}}}]));
+  const made = [];
+  for (const day of days) { const [legal, shut] = await decide(gapped, day); made.push([day, legal[0], shut]); }
+  // Gap, then the later season from its own row, then closed past it. Not "shut": lingcod has no row in this made-up feed.
+  assert.deepEqual(made.map(m => m[1]), ['open', 'closed', 'closed', 'open', 'open', 'closed']);
+  assert.ok(made.every(m => m[2] === false));
+});
 
 for (const feed of [true, false]) {
   const data = feed ? 'feed + dataset' : 'dataset only';

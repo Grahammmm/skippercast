@@ -12,9 +12,13 @@ on:
       - "jurisdictions/california-northern.json"
       - "jurisdictions/california-mendocino.json"
       - "jurisdictions/california-san-francisco.json"
+      - "jurisdictions/california-central.json"
+      - "jurisdictions/california-southern.json"
       - "dist/data/regulations-northern.json"
       - "dist/data/regulations-mendocino.json"
       - "dist/data/regulations-san-francisco.json"
+      - "dist/data/regulations.json"
+      - "dist/regions/southern-california/regulations.json"
       - "src/skippercast/pipeline/regulation_review.py"
       - "src/skippercast/pipeline/regulations.py"
 
@@ -32,6 +36,8 @@ jobs:
           - california-northern
           - california-mendocino
           - california-san-francisco
+          - california-central
+          - california-southern
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0

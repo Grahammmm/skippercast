@@ -26,11 +26,12 @@ function point(feed, name, place, specs, now) {
       || !Number.isInteger(issue) || issue <= 0 || issue > now || stamp(model.meta.cycle_iso) !== issue
       || (data.utc_offset_seconds!==undefined && data.utc_offset_seconds!==0)
       || data.hourly_units?.time !== 'unixtime' || !Array.isArray(data.hourly?.time)) return;
-  const times = data.hourly.time;
+  const times = data.hourly.time, end = model.meta.data_end_time;
   const values = new Map();
   for (const [i, time] of times.entries()) {
     if (!Number.isInteger(time) || time % 3600 || (i && time <= times[i - 1])) return;
-    if (time < now - 86400 || time > now + 7 * 86400 || time < issue) continue;
+    if (time < now - 86400 || time > now + 7 * 86400 || time < issue
+        || (Number.isFinite(end) && time > end)) continue;
     values.set(time, specs.map(([field, unit, cap]) => {
       const vector = data.hourly[field];
       return data.hourly_units[field] === unit && Array.isArray(vector) && vector.length === times.length
@@ -46,12 +47,16 @@ const windFields=[['wind_speed_10m','kn',200], ['wind_gusts_10m','kn',250], ['wi
 const seaFields=[['wave_height','ft',125], ['wave_period','s',60], ['swell_wave_height','ft',125], ['swell_wave_period','s',60]];
 const limits=[...windFields.slice(0,3),...seaFields,windFields[3]].map(field=>field[2]);
 
+// NOAA runs four times a day. ECMWF runs twice and each run arrives about 9
+// hours later, so an 18-hour limit left no backup for part of every day.
+const primaryLimit=18*3600,backupLimit=24*3600;
+
 // Availability order only. A future measured policy can rank each candidate
 // for this region, variable and lead without changing readers or trip scores.
 export function selectSeries(region,variable,candidates,now,rank=option=>option.priority){
   const chosen=new Map();
-  for(const [priority,{name,run}] of candidates.entries()){
-    if(!run || now-run.issue>18*3600)continue;
+  for(const [priority,{name,run,limit=primaryLimit}] of candidates.entries()){
+    if(!run || now-run.issue>limit)continue;
     for(const [time,[value]] of run.values){
       if(value==null)continue;
       const order=rank({region,variable,model:name,leadHours:(time-run.issue)/3600,priority});
@@ -62,21 +67,34 @@ export function selectSeries(region,variable,candidates,now,rank=option=>option.
   return chosen;
 }
 
+// The port and place pages read the higher of the NOAA and ECMWF models
+// (server/advisor/answers/conditions.ts readHour, web/score.ts rateComfort).
+// Do the same here, once, for every reader of these rows. The second model
+// can only add height or wind: a missing NOAA value stays missing.
+const higher=(first,second)=>first===null?null:Math.max(first,second??0);
+// A gust below its own steady wind is not a usable reading.
+const gustOf=row=>row && row[0]!==null && row[1]!==null && row[1]>=row[0]?row[1]:null;
+
 // Wind speed and combined seas are useful when full hourly inputs fail.
 // Never put a borrowed value into the rows used for ratings or watches.
+// Where both models have the hour, the backup keeps the higher one too.
 function backup(feed,place,now,wind,sea){
   const fields=[
     ['wind',windFields[0],'NOAA GFS',wind,'ECMWF IFS','ecmwf_ifs025'],
     ['seas',seaFields[0],'NOAA GFS-Wave',sea,'ECMWF WAM','ecmwf_wam']
   ];
-  const series=new Map();
+  const series=new Map(),start=Math.floor(now/3600)*3600;
   let needed=false;
   for(const [key,spec,primary,run,alternate,id] of fields){
-    const other=point(feed,id,place,[spec],now);
-    const chosen=selectSeries(place.region,spec[0],[{name:primary,run},{name:alternate,run:other}],now);
-    for(const [t,{priority,issued,name,value}] of chosen){
-      if(priority)needed=true;
-      if(!series.has(name))series.set(name,{key,name,issued,alternate:!!priority,km:(priority?other:run).km,values:[]});
+    const other={name:alternate,run:point(feed,id,place,[spec],now),limit:backupLimit};
+    const chosen=selectSeries(place.region,spec[0],[{name:primary,run},other],now);
+    const second=selectSeries(place.region,spec[0],[other],now);
+    for(const [t,first] of chosen){
+      // An older ECMWF run also lists hours from before the NOAA run began.
+      // Those alone are no reason to send a second week.
+      if(first.priority && (t>=start || now-first.issued<=primaryLimit))needed=true;
+      const {priority,issued,name,value}=second.get(t)?.value>first.value?{...second.get(t),priority:1}:first;
+      if(!series.has(name))series.set(name,{key,name,issued,alternate:!!priority,km:(priority?other.run:run).km,values:[]});
       series.get(name).values.push([t,value]);
     }
   }
@@ -108,21 +126,33 @@ function nearestColor(src,place,area,now){
 function models(feed, place, now) {
   const wind = point(feed, 'gfs_global', place, [...windFields,['precipitation','mm',250]], now);
   const sea = point(feed, 'ncep_gfswave016', place, [...seaFields,['wave_direction','°',360]], now);
+  const otherWind = point(feed, 'ecmwf_ifs025', place, windFields.slice(0,2), now);
+  const otherSea = point(feed, 'ecmwf_wam', place, seaFields.slice(0,1), now);
   // Source direction only. Do not shift the columns older clients read.
   const waveFrom=sea && Array.from(sea.values).flatMap(([t,values])=>
     values[0]!==null && values[4]!==null?[[t,values[4]]]:[]);
   const times = new Set([...(wind?.values.keys() || []), ...(sea?.values.keys() || [])]);
+  const missing=[];
   const hours = Array.from(times).sort((a, b) => a - b).map(t => {
     const [speed,gust,direction,visibility]=wind?.values.get(t) || [null,null,null,null];
-    return [t,speed,gust,direction,...sea?.values.get(t)?.slice(0,4) || [null,null,null,null],visibility];
+    const [height,...swell]=sea?.values.get(t)?.slice(0,4) || [null,null,null,null];
+    const air=otherWind?.values.get(t),water=otherSea?.values.get(t)?.[0]??null;
+    // A usable gust also proves its wind. Each model needs one, as on the port pages.
+    if([gustOf([speed,gust]),gustOf(air),water].includes(null))missing.push(t);
+    return [t,higher(speed,air?.[0]),higher(gust,gustOf(air)),direction,higher(height,water),...swell,visibility];
   });
   // Precipitation and peak gust at the *end* cover the preceding hour.
   // https://open-meteo.com/en/docs (hourly variable definitions)
   const coast=wind && Array.from(wind.values).flatMap(([t,[speed]])=>{
     const end=wind.values.get(t+3600);
-    return end && speed!==null ? [[t,speed,end[1],end[4]]]:[];
+    return end && speed!==null ? [[t,higher(speed,otherWind?.values.get(t)?.[0]),higher(end[1],gustOf(otherWind?.values.get(t+3600))),end[4]]]:[];
   });
-  return {waveFrom:waveFrom?.length?waveFrom:undefined,coast:coast?.length?coast:undefined,windKm:wind?.km,seaKm:sea?.km,windAt: wind?.issue ?? null, seaAt: sea?.issue ?? null, hours, backup:backup(feed,place,now,wind,sea) };
+  // Which hours lack a usable wind, gust or sea height from either model, and how old the second runs are.
+  // A reader must not call an hour calm on one model alone.
+  const second={windAt:otherWind?.issue ?? null,seaAt:otherSea?.issue ?? null,missing,
+    coast:coast?.map(([t])=>t).filter(t=>[otherWind?.values.get(t)?.[0]??null,
+      ...[wind,otherWind].map(run=>gustOf(run?.values.get(t+3600))??null)].includes(null))};
+  return {waveFrom:waveFrom?.length?waveFrom:undefined,coast:coast?.length?coast:undefined,windKm:wind?.km,seaKm:sea?.km,windAt: wind?.issue ?? null, seaAt: sea?.issue ?? null, hours, second:hours.length?second:undefined, backup:backup(feed,place,now,wind,sea) };
 }
 
 export function advisories(source, zone, now) {
@@ -199,17 +229,20 @@ function previousHours(pack, id, now, retained=false) {
 
 // Only the typed, dated numeric series can survive a later outage. Local
 // exports may also supply a prior, so reconstruct the allowlisted fields.
-function previousBackup(pack,id,now,retained=false){
+// `young` keeps only the runs that were within 18 hours when saved.
+function previousBackup(pack,id,now,retained=false,young=false){
   const p=pack?.points?.[id];
   const old=!retained && p?.backup?{saved:pack.saved,backup:p.backup}:p?.lastBackup;
   if(!old || !Number.isInteger(old.saved) || old.saved>pack.saved ||
      !Number.isInteger(pack.saved) || pack.saved>now || now-old.saved>129600 ||
      !Array.isArray(old.backup) || !old.backup.length || old.backup.length>4)return;
-  const backup=[];
-  for(const entry of old.backup){
+  const backup=[],listed=young?old.backup.filter(run=>run?.issued>=old.saved-primaryLimit):old.backup;
+  if(!listed.length)return;
+  for(const entry of listed){
     const {name,key,issued,values}=entry??{};
+    const limit=String(name).startsWith('ECMWF')?backupLimit:primaryLimit;
     if(!(key==='wind'?['NOAA GFS','ECMWF IFS']:key==='seas'?['NOAA GFS-Wave','ECMWF WAM']:[]).includes(name) ||
-       !Number.isInteger(issued) || issued>old.saved || old.saved-issued>64800 || now-issued>129600 ||
+       !Number.isInteger(issued) || issued>old.saved || old.saved-issued>limit || now-issued>129600 ||
        !Array.isArray(values) || !values.length || values.length>193 ||
        !values.every((pair,i)=>Array.isArray(pair) && pair.length===2 && Number.isInteger(pair[0]) &&
          pair[0]%3600===0 && pair[0]>=issued && pair[0]<=old.saved+7*86400 &&
@@ -234,12 +267,17 @@ export function currentPairs(p,now){
   return pairs(p);
 }
 
+// Only an ECMWF run can be here past 18 hours. The new page alone reads it.
+const lateRun=(p,now)=>!!p.backup?.some(run=>run.issued<now-primaryLimit);
+
 // True when every point pairs wind with seas for every upcoming hour from
 // its first listed hour to its last. An hour both models omit is a hole too.
-// Overlapping writers may keep only such an edition aside.
+// Overlapping writers may keep only such an edition aside. An ECMWF run past
+// 18 hours does not count: a page from before edition 120 cannot read it, and
+// it must not replace the saved forecast that page still has.
 export function completeEdition(pack,now){
   const start=Math.floor(now/3600)*3600,points=Object.values(pack?.points||{});
-  return points.length>0 && points.every(p=>{
+  return points.length>0 && !points.some(p=>lateRun(p,now)) && points.every(p=>{
     const listed=[...p.hours.map(h=>h[0]),...(p.backup||[]).flatMap(r=>r.values.map(v=>v[0]))]
       .filter(t=>t>=start);
     const paired=[...currentPairs(p,now)].filter(t=>t>=start);
@@ -272,12 +310,22 @@ export function upcomingPairs(p,now){
 
 // More upcoming hours win, then more hours overall, then the edition that
 // reaches the nearer hour; a full tie keeps the recent one.
-function fillGaps(current,now,recent,held){
+function fillGaps(current,now,recent,held,read=pairs){
   const start=current.size?Math.floor(now/3600)*3600:0,hour=Math.floor(now/3600)*3600;
-  const missing=p=>p?[...pairs(p)].filter(t=>t>=start && !current.has(t)).sort((a,b)=>a-b):[];
+  const missing=p=>p?[...read(p)].filter(t=>t>=start && !current.has(t)).sort((a,b)=>a-b):[];
   const r=missing(recent),h=missing(held),ahead=x=>x.filter(t=>t>=hour);
   const rank=ahead(h).length-ahead(r).length || h.length-r.length || (h.length && r[0]-h[0]);
   return rank>0?held:r.length?recent:undefined;
+}
+
+// First hours of the three-hour trips a page from before edition 120 can
+// read. It skips every run past 18 hours, and reads a trip from the main rows
+// or from the backup, never from both. So an older ECMWF run, also one that
+// replaced a lower current value, does not count.
+const trips=has=>[...has].filter(t=>has.has(t+3600) && has.has(t+7200));
+export function olderTrips(p,now){
+  const recent=p.backup?.filter(run=>run.issued>=now-primaryLimit)??[];
+  return new Set([{...p,backup:undefined},{backup:recent}].flatMap(x=>trips(currentPairs(x,now))));
 }
 
 /** @param {import('../types/model.js').Pack} [prior] */
@@ -307,9 +355,21 @@ export function project(area, places, forecast, brief, now, prior=undefined) {
     for(const id of Object.keys(points)){
       const p=points[id];
       const current=currentPairs(p,now);
-      const previous=fillGaps(current,now,previousHours(prior,id,now),previousHours(prior,id,now,true));
+      // An ECMWF run past 18 hours fills a gap for the new page only. Choose
+      // the saved copies by what the earlier page can read, or it loses them.
+      const gap=lateRun(p,now)?[olderTrips(p,now),x=>trips(pairs(x))]:[current,pairs];
+      const fill=(newer,older)=>fillGaps(gap[0],now,newer,older,gap[1]);
+      const previous=fill(previousHours(prior,id,now),previousHours(prior,id,now,true));
       if(previous)points[id].previous=previous;
-      const lastBackup=fillGaps(current,now,previousBackup(prior,id,now),previousBackup(prior,id,now,true));
+      // The earlier page shows a saved backup before saved NOAA hours. Where it
+      // has those hours, offer only a backup it could have had without this run.
+      const recent=previousBackup(prior,id,now,false,!!previous),held=previousBackup(prior,id,now,true,!!previous);
+      // The same run read again past 18 hours is no newer, also when it reaches
+      // further. Keep the first copy, with its own values and date.
+      const repeat=recent && held && lateRun(recent,recent.saved) &&
+        held.backup.every(run=>recent.backup.some(r=>r.name===run.name && r.issued===run.issued));
+      const lastBackup=(repeat?fill(held):undefined)??fillGaps(current,now,recent,held)??
+        fill(previousBackup(prior,id,now,false,true),held);
       if(lastBackup)points[id].lastBackup=lastBackup;
     }
   }

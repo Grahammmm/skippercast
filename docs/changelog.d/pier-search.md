@@ -1,0 +1,1 @@
+- Place search now finds a pier when you add "fishing" to its name, and finds Santa Cruz Wharf as "Santa Cruz Municipal Wharf". "Santa Cruz pier" lists Santa Cruz Wharf before Capitola Wharf.

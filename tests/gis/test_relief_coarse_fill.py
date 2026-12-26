@@ -34,10 +34,10 @@ def measured():
     return -60 + RNG.normal(0, 0.05, (SIDE, SIDE))
 
 
-def resampled(spacing):
-    """A linear resample of points ``spacing`` metres apart, as the stripes are."""
-    coarse = RNG.uniform(-80, -40, (SIDE // spacing + 2,) * 2)
-    at = np.arange(SIDE) / spacing
+def resampled(spacing, side=SIDE):
+    """A linear resample of points ``spacing`` cells apart, as the stripes are."""
+    coarse = RNG.uniform(-80, -40, (side // spacing + 2,) * 2)
+    at = np.arange(side) / spacing
     rows, cols = np.meshgrid(at, at, indexing='ij')
     return ndimage.map_coordinates(coarse, [rows, cols], order=1)
 
@@ -51,7 +51,7 @@ def coned(tmp_path):
 
 def cover(tmp_path, width_m=SIDE, res=4):
     """A survey of ``res`` metres over the western ``width_m`` metres."""
-    values = np.full((SIDE // res, width_m // res), -55.0)
+    values = -55 + RNG.normal(0, 0.05, (SIDE // res, width_m // res))
     return (write(tmp_path / f'blue{res}.tif', values, res=res), float(res))
 
 
@@ -91,6 +91,51 @@ def test_only_a_coarser_resample_gives_way_and_only_to_a_finer_survey(tmp_path, 
     count = coarse_fill.drop_fill(source, [cover(tmp_path, res=survey_res)], tmp_path / 'out.tif')
 
     assert (count == SIDE * SIDE) if goes else (count == 0 and not (tmp_path / 'out.tif').exists())
+
+
+def test_a_cover_stands_in_only_where_it_is_not_itself_interpolated(tmp_path):
+    source = write(tmp_path / 'coned.tif', resampled(30))
+    # A 4 m survey, measured over its western 256 m and drawn from 40 m points east of that.
+    values = resampled(10, SIDE // 4)
+    values[:, :64] = -55 + RNG.normal(0, 0.05, (SIDE // 4, 64))
+    blue = (write(tmp_path / 'blue.tif', values, res=4), 4.0)
+
+    count = coarse_fill.drop_fill(source, [blue], tmp_path / 'out.tif')
+
+    gone = read(tmp_path / 'out.tif') == NODATA
+    assert count == SIDE * 256 and gone[:, :256].all() and not gone[:, 256:].any()
+
+
+def test_a_survey_wider_than_the_tile_lands_in_place(tmp_path):
+    source = write(tmp_path / 'coned.tif', resampled(30))
+    values = -55 + RNG.normal(0, 0.05, (400, 400))
+    values[:, 264:] = NODATA  # starts 800 m west and north of the tile; data ends 256 m into it
+    blue = (write(tmp_path / 'blue.tif', values, res=4, west=499200.0, north=3770800.0), 4.0)
+    away = (write(tmp_path / 'away.tif', values, res=4, west=600000.0), 4.0)
+
+    assert coarse_fill.drop_fill(source, [away], tmp_path / 'none.tif') == 0
+    count = coarse_fill.drop_fill(source, [away, blue], tmp_path / 'out.tif')
+
+    gone = read(tmp_path / 'out.tif') == NODATA
+    assert count == SIDE * 256 and gone[:, :256].all() and not gone[:, 256:].any()
+
+
+@pytest.mark.parametrize('end', [10, 1])
+def test_a_tile_that_ends_inside_a_survey_block_judges_the_whole_block(tmp_path, end):
+    """The tile's right and bottom edges fall ``end`` cells into a block of an interpolated survey."""
+    source = write(tmp_path / 'coned.tif', resampled(30))
+    west_north = (500000.0 - end * 4, 3770000.0 + end * 4)
+    blue = (write(tmp_path / 'blue.tif', resampled(10, 256), res=4, west=west_north[0], north=west_north[1]), 4.0)
+
+    assert coarse_fill.drop_fill(source, [blue], tmp_path / 'out.tif') == 0
+
+
+def test_a_survey_with_too_few_cells_to_judge_replaces_nothing(tmp_path):
+    values = -55 + RNG.normal(0, 0.05, (SIDE // 4, SIDE // 4))
+    values[1::2] = NODATA  # every other line: no cell has both neighbours
+    blue = (write(tmp_path / 'blue.tif', values, res=4), 4.0)
+
+    assert coarse_fill.drop_fill(coned(tmp_path), [blue], tmp_path / 'out.tif') == 0
 
 
 def row(path, source_id, resolution, support=None):

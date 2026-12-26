@@ -11,9 +11,12 @@
 // TA-S6: the inbox switches, and subscribeWebhooks (the "Subscribe webhooks" action).
 import {advisorSettings, betaScope} from '../settings.ts';
 import type {BetaScope} from '../settings.ts';
+import {deriveKeys} from '../contacts.ts';
 import {relayState} from '../relay.ts';
 import {downKey, lastOkKey} from '../vision/index.ts';
 import {hermesConfigured} from '../vision/hermes.ts';
+import {twilioConfig} from '../channels/twilio.ts';
+import {webInviteOn} from '../channels/web.ts';
 import {mediaJobPending} from '../media.ts';
 import {igPublishingLimit, igSubscribeApps, metaConfig, metaConfigured, MetaError, SUBSCRIBED_FIELDS} from '../social/meta.ts';
 import type {Fetcher} from '../social/meta.ts';
@@ -43,6 +46,9 @@ export interface AdminHealth {
   inbox: {enabled: boolean; public_replies: boolean; webhook_ready: boolean};
   // BF-advisor-beta: the pilot's scope as configured (null list = everyone), what was dropped, and a list that was set but all invalid (serving everyone).
   beta: BetaScope;
+  social_enabled: boolean;
+  // AGE-6621: what answering a text needs, as yes or no; never a value. phone_key: it works, by the function that stores a text. same_number: Twilio sends from the number people text.
+  texting: {phone_key: boolean; webhook_token: boolean; twilio: boolean; same_number: boolean; web_chat_private: boolean; public_base: string};
 }
 
 const count = async (db: D1Database, sql: string, ...args: unknown[]): Promise<number> => (await db.prepare(sql).bind(...args).first<{n: number}>())?.n ?? 0;
@@ -106,6 +112,9 @@ export async function adminHealth(env: Env, now: number = Date.now(), deps: {met
     meta: await metaHealth(env, now, deps.metaFetcher),   // TA-S0
     inbox: {enabled: settings.inboxEnabled, public_replies: settings.inboxPublicReplies, webhook_ready: Boolean(env.META_VERIFY_TOKEN && env.META_APP_SECRET)},
     beta: betaScope(env),
+    social_enabled: settings.socialEnabled,
+    texting: {phone_key: await deriveKeys(env.ADVISOR_PHONE_KEY ?? '').then(() => true, () => false), webhook_token: Boolean(env.ADVISOR_WEBHOOK_TOKEN?.trim()),
+      twilio: twilioConfig(env) !== null, same_number: settings.number !== null && env.TWILIO_FROM?.trim() === settings.number, web_chat_private: webInviteOn(env), public_base: settings.publicBase},
   };
 }
 

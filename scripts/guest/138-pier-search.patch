@@ -1,0 +1,45 @@
+--- a/coast-names.js
++++ b/coast-names.js
+@@ -1678,6 +1678,7 @@
+   g1703078:'Coralina Cove Montana de Oro',
+   g1703090:'Spooners Cove Montana de Oro',
+   'pismo-beach':'Pismo Beach Pismo State Beach',
++  p75:'Santa Cruz Municipal Wharf',
+   'santa-cruz-island':'Santa Cruz Island Channel Islands park'
+ };
+ // Two labels at the same stretch of beach should not fill two
+@@ -1694,17 +1695,28 @@
+     p.county,p.island==='catalina'?'Catalina Island':p.island?'Channel Islands':''].join(' '));
+   return {p,key,terms};
+ });
+-export function searchCoast(query){
+-  const q=clean(query.slice(0,90));
+-  if(q.length<2)return [];
+-  const words=q.split(' ');
++function matches(words){
++  const q=words.join(' ');
+   return keys.flatMap(({p,key,terms})=>{
+     if(!words.every(w=>terms.includes(w)))return [];
++    // For Santa Cruz pier, the pier with that name comes before others in the county.
+     const rank=key===q?0:q==='catalina' && ['avalon','two-harbors'].includes(p.id)?1:
+-      key.startsWith(q)?2:key.includes(q)?3:words.every(w=>key.includes(w))?4:5;
++      key.startsWith(q)?2:key.includes(q)?3:words.every(w=>key.includes(w))?4:
++      p.type==='Pier' && words.every(w=>(key+' pier').includes(w))?5:6;
+     return [{p,rank}];
+   }).sort((a,b)=>a.rank-b.rank || Number(!!b.p.region)-Number(!!a.p.region) ||
+-    a.p.name.length-b.p.name.length || a.p.name.localeCompare(b.p.name)).slice(0,12).map(r=>r.p);
++    a.p.name.length-b.p.name.length || a.p.name.localeCompare(b.p.name)).map(r=>r.p);
++}
++export function searchCoast(query){
++  const q=clean(query.slice(0,90));
++  if(q.length<2)return [];
++  const words=q.split(' '),found=matches(words);
++  // Few piers have "fishing" in their name. After those, list the piers found without the
++  // word, or without the start of it while it is typed. Other unknown words find nothing.
++  const rest=words.filter((w,i)=>w!=='fishing' && (found.length || i<words.length-1 || !'fishing'.startsWith(w)));
++  if(rest.length && rest.length<words.length)
++    found.push(...matches(rest).filter(p=>p.type==='Pier' && !found.includes(p)));
++  return found.slice(0,12);
+ }
+
+ // Edits to turn one name into the other. Two swapped letters count once.

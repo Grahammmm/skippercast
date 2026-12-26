@@ -1,0 +1,171 @@
+// AGE-5688: a guest who opens a score reads why this trip has it, comfort first, with the rules one closed disclosure below.
+// The built guest edition with an invented rough morning. The readings are made up.
+import type {Page} from '@playwright/test';
+import {test, expect} from './fixtures.ts';
+import {GUEST_START, serveGuest, sideScroll} from './guest-edition.ts';
+
+const TRIP = '?place=morro-bay&view=trip#seeDay:trip:Boat:2026-12-18:7:reef-fish';
+const COMFORT = 'At 8 am, NOAA forecasts waves from the northwest every 12 seconds. With seas of 6.6 ft and gusts of 18 kt, the ride should feel rough.';
+type Row = [wind: number, gust: number, seas: number];
+const ROUGH: Row[] = [[9, 14, 6.1], [10, 16, 6.6], [11, 18, 6.4]], QUIET: Row[] = [[4, 6, 2], [4, 6, 2], [4, 6, 2]];
+
+/** Serve the edition with these three hours, both zones checked, and `models` read. */
+async function serve(page: Page, rows: Row[], models: 'both' | 'NOAA' = 'both', warning: string | null = null): Promise<string> {
+  const scope = await serveGuest(page, {warning}), read = GUEST_START - 3600;
+  // The file dates the peak gust of an hour at its end. A last row holds the gust of the last hour, and nothing else.
+  const hours = [...rows, [null, null, null]].map(([wind, , seas], i) => [GUEST_START + i * 3600, wind, rows[i - 1]?.[1] ?? null, 310, seas, 12, 1, 9, 20000]), at = rows.map((_, i) => GUEST_START + i * 3600);
+  const point = {seaAt: read, windAt: read, hours, waveFrom: at.map(t => [t, 300]),
+    second: models === 'both' ? {seaAt: read, windAt: read, missing: [], coast: []} : {seaAt: null, windAt: null, missing: at, coast: at}};
+  const events = warning ? [{name: warning, from: read - 3600, until: GUEST_START + 43200, expires: GUEST_START + 43200}] : [];
+  await page.route('**/data/morro-bay.json', route => route.fulfill({json: {id: 'morro-bay', saved: read, points: {central: point, north: point, south: point}, buoys: [], tides: {},
+    zones: ['PZZ645', 'PZZ670'].map(zone => ({zone, checked: read, events})), shore: [{zone: 'CAZ340', checked: read, events: []}]}}));
+  return scope;
+}
+const sizes = {phone: {width: 390, height: 844}, laptop: {width: 1440, height: 900}} as const;
+test.beforeEach(async ({page}, info) => page.setViewportSize(sizes[info.project.name as keyof typeof sizes] ?? sizes.phone));
+
+test('each score opens on its own reason, and the keyboard opens the rules', async ({page, v2}) => {
+  const scope = await serve(page, ROUGH);
+  await page.goto(scope + TRIP);
+  await expect(page.locator('.decision .why')).toContainText('Seas peak at 6.6 ft and gusts at 18 kt. Expect it to feel rough.');
+  const dialog = page.getByRole('dialog'), reasons = dialog.locator('[data-why]'), rules = dialog.locator('details.spot-score');
+  for (const i of [0, 1]) {
+    await page.locator('.decision .score').nth(i).focus();
+    await page.keyboard.press('Enter');
+    await expect(reasons).toHaveText([COMFORT, /^For reef fish in December, the starting score is 3\.7, .*minus [\d.]+ for seas and wind\.$/]);
+    await expect(dialog.locator('h3').first()).toContainText('Comfort 2/10');
+    await expect(rules).not.toHaveAttribute('open');
+    await expect(dialog.getByText('our reference boat scores 10')).toBeHidden();
+    // Both reasons and the way to the rules fit without scrolling.
+    for (const part of [reasons.first(), reasons.last(), rules.locator('summary')]) await expect(part).toBeInViewport({ratio: 1});
+    expect(await sideScroll(page)).toBe(false);
+    await v2.a11y('guest score reasons', 'dialog');
+    // Tab reaches the disclosure from the top of the sheet.
+    for (let n = 0; n < 4 && !await rules.locator('summary').evaluate(e => e === document.activeElement); n++) await page.keyboard.press('Tab');
+    await expect(rules.locator('summary')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(dialog.getByText('our reference boat scores 10')).toBeVisible();
+    await expect(dialog.getByText('We average three hourly scores')).toBeVisible();
+    expect(await dialog.evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+  }
+});
+
+test('one model or an alert never reads as a calm trip', async ({page}) => {
+  let scope = await serve(page, QUIET, 'NOAA');
+  await page.goto(scope + TRIP);
+  const dialog = page.getByRole('dialog'), reasons = dialog.locator('[data-why]');
+  await page.locator('.decision .score').nth(1).click();
+  await expect(reasons.first()).toHaveText('Some hours or readings are missing. Even with seas of 2 ft and wind of 4 kt, the estimate stops at 5/10, so don’t count on calm.');
+  scope = await serve(page, QUIET, 'both', 'Gale Warning');
+  await page.reload();
+  await page.locator('.decision .score').nth(1).click();
+  await expect(reasons).toHaveText(['The Gale Warning makes this a poor time to head out by boat.', 'A marine alert (Gale Warning) limits fishing to 1/10.']);
+});
+
+test('a slow or lost reasons file leaves the rules open, and the reasons follow when it arrives', async ({page}) => {
+  const scope = await serve(page, ROUGH);
+  let lost = true, release = () => {};
+  const held = new Promise<void>(done => { release = done; });
+  await page.route('**/reasons.*.js', async route => { if (lost) return route.abort(); await held; return route.fallback(); });
+  await page.goto(scope + TRIP);
+  const dialog = page.getByRole('dialog'), rules = dialog.locator('details.spot-score');
+  await page.locator('.decision .score').nth(1).click();
+  await expect(rules).toHaveAttribute('open');
+  await expect(dialog.getByText('our reference boat scores 10')).toBeVisible();
+  await expect(dialog.locator('[data-why]')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  // A browser remembers a failed module for the life of the page, so a new visit asks again.
+  lost = false;
+  await page.reload();
+  await page.locator('.decision .score').nth(1).focus();
+  await page.keyboard.press('Enter');
+  await expect(rules).toHaveAttribute('open');
+  release();
+  await expect(dialog.locator('[data-why]').first()).toHaveText(COMFORT);
+  await expect(rules).not.toHaveAttribute('open');
+  expect(await dialog.evaluate(e => e.contains(document.activeElement)), 'the keyboard stays in the sheet').toBe(true);
+});
+
+const SHORE = '#coast:g1872399:Shore:2026-12-18:7:surfperch', BOAT = '#coast:g271081:Boat:2026-12-18:7:reef-fish';
+const FALLBACK = 'Without wave and rain readings, shore comfort is limited to 5/10.';
+/** Shore comfort reads the gust at the end of each hour, so three hours need a fourth row. */
+const CALM: Row[] = [...QUIET, [4, 6, 2]];
+/** Open the list of places, then a coast page in the same document, with the reasons file held or lost. */
+async function openCoast(page: Page, lost = false) {
+  const scope = await serve(page, CALM);
+  let file = '', free = () => {};
+  const held = new Promise<void>(done => { free = done; });
+  await page.route('**/reasons.*.js', async route => { file = route.request().url(); if (lost) return route.abort(); await held; return route.fallback(); });
+  await page.goto(scope + '?view=places');
+  await expect(page.locator('#search')).toBeVisible();
+  await page.evaluate(hash => { location.hash = hash; }, SHORE);
+  await expect(page.getByRole('heading', {level: 1, name: 'Quarry Cove'})).toBeVisible();
+  await expect(page.locator('.coast-score')).toContainText('Shore comfort 5/10');
+  await expect(page.getByText(FALLBACK)).toBeVisible();
+  await expect(page.locator('[data-why]')).toHaveCount(0);
+  await expect.poll(() => file).toContain('/reasons.');
+  /** Let the file through, and return once everything that waited for it has run. */
+  return async () => {
+    free();
+    await page.evaluate(async url => { await import(url); await new Promise(done => requestAnimationFrame(done)); }, file);
+  };
+}
+
+test('a coast page opens without the reasons file, and late reasons join it in place', async ({page}) => {
+  const release = await openCoast(page);
+  const scores = await page.locator('.coast-score').textContent(), services = page.getByRole('link', {name: 'See port services'});
+  // Someone reading below the scores keeps the line and the control they are on.
+  await services.focus();
+  await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+  await expect(page.locator('.coast-score')).not.toBeInViewport();
+  const place = () => page.evaluate(() => [location.href, history.length, Math.round(document.activeElement!.getBoundingClientRect().top)]);
+  const before = await place();
+  await release();
+  await expect(page.locator('[data-why]')).toHaveText([/hold this to 5\/10/, /^For surfperch in December/i]);
+  await expect(page.getByText(FALLBACK)).toHaveCount(0);
+  await expect(page.locator('.coast-score')).toHaveText(scores!);
+  await expect(services).toBeFocused();
+  expect(await place()).toEqual(before);
+  expect(await sideScroll(page)).toBe(false);
+  await page.locator('.days button').nth(2).click();
+  await expect(page).toHaveURL(/:Shore:2026-12-20:7:surfperch$/);
+});
+
+test('a coast page keeps its scores when the reasons file is lost', async ({page}) => {
+  await openCoast(page, true);
+  await page.evaluate(hash => { location.hash = hash; }, BOAT);
+  await expect(page.getByRole('heading', {level: 1, name: 'Estero Bay'})).toBeVisible();
+  await expect(page.locator('.coast-score')).toContainText('Boat comfort 10/10');
+  await expect(page.locator('[data-why]')).toHaveCount(0);
+});
+
+test('reasons that arrive after a visitor left a coast page never touch the newer screen', async ({page}) => {
+  const release = await openCoast(page);
+  await page.goBack();
+  const search = page.locator('#search');
+  await search.fill('mont');
+  const shown = await page.locator('main').evaluateHandle(e => ({main: e, was: e.innerHTML}));
+  await release();
+  expect(await shown.evaluate(({main, was}) => main.isConnected && main.innerHTML === was), 'the list of places is untouched').toBe(true);
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('mont');
+  await expect(page).toHaveURL(/\?view=places$/);
+});
+
+test('a second coast page gets only its own reasons, and the first has them on return', async ({page}) => {
+  const release = await openCoast(page), title = page.getByRole('heading', {level: 1}), why = page.locator('[data-why]');
+  await page.evaluate(hash => { location.hash = hash; }, BOAT);
+  await expect(title).toHaveText('Estero Bay');
+  await expect(page.locator('.coast-score')).toContainText('Boat comfort 10/10');
+  const main = await page.locator('main').elementHandle();
+  await release();
+  await expect(why).toHaveText([/^For reef fish in December/]);
+  await expect(title).toHaveText('Estero Bay');
+  await expect(page.locator('.coast-score')).toContainText('Boat comfort 10/10');
+  expect(await main!.evaluate(e => e.isConnected), 'the screen is not drawn again').toBe(true);
+  await page.goBack();
+  await expect(title).toHaveText('Quarry Cove');
+  await expect(why).toHaveCount(2);
+});

@@ -56,6 +56,9 @@ export interface AdvisorContactRow {
   ig_sid?: string | null;   // 0011 (TA-S0): Instagram-scoped user id of a DM contact (TA-S6)
   source_post_id?: string | null;   // 0012 (TA-S7): the post a per-post link's first message came from
   fishing_mode?: string | null;     // 0023 (spec 012): an audience-playbook.json mode id, saved once by update_profile
+  terms_agreed_at?: string | null;  // 0025 (AGE-6621): when they said they are 18 or older and agree to the terms
+  terms_message_id?: string | null; // 0025 (AGE-6621): the text that said it
+  terms_minor_at?: string | null;   // 0025 (AGE-6621): when a text said they are under 18 (inbound.ts)
 }
 
 /** The subkeys HKDF derives from ADVISOR_PHONE_KEY (02 § advisor_contacts). Non-extractable. */
@@ -97,17 +100,20 @@ export type ReviewKind = 'media' | 'report' | 'post' | 'skipper' | 'conversation
  * (report_draft, report_confirm, post_draft, ...) to this union, each with its
  * applier in the consumer.
  */
+/** AGE-6621: a text sent under its own name, not its place in the list: once per message, or with perContact once per person, ever. */
+export interface OwnKey {key?: 'welcome' | 'card' | 'danger' | `terms.${string}`; perContact?: boolean}   // danger: the 911 text, before any answer (consumer.ts sayDanger); terms.<hour>, terms.minor.<hour>: that hour's reminder
 export type Action =
-  | {type: 'send_text'; text: string; chunkIndex?: number}        // chunkIndex: position after splitForChannel (TA-C1)
+  | {type: 'send_text'; text: string; chunkIndex?: number} & OwnKey   // chunkIndex: position after splitForChannel (TA-C1)
   | {type: 'send_media'; r2Key: string; caption?: string}          // a derived public JPEG in ADVISOR_MEDIA
   | {type: 'contact_update'; fields: ContactFields}
   | {type: 'review_open'; kind: ReviewKind; refId: string; reason: string; acknowledge?: Language}
   | {type: 'log'; event: string; fields?: Record<string, unknown>}
   // TA-E1: the engine's commands and flows (04 § stage 1, 02 § retention and deletion, 03 § web linking, 08 § text admin).
   | {type: 'set_status'; status: 'stopped' | 'active'}               // STOP / START through contacts.ts applyStop / applyStart
+  | {type: 'agree'; language: Language; more: boolean}                // 18+ and the terms (AGE-6621): the record, then the texts that waited for it
   | {type: 'forget'; language: Language}                              // send the confirmation (not to a stopped contact), then forgetContact
   | {type: 'export'; language: Language}                              // exportContact -> R2 -> a signed 24 h link by text
-  | {type: 'send_file'; name: string; mime: string; r2Key?: string; inlineBytes?: string; caption?: string; fallbackUrl?: string}  // inlineBytes: base64
+  | {type: 'send_file'; name: string; mime: string; r2Key?: string; inlineBytes?: string; caption?: string; fallbackUrl?: string} & OwnKey  // inlineBytes: base64
   | {type: 'link_start'; phoneHash: string; phoneEnc: string; codeHash: string; expiresAt: number; codeText: string}
   | {type: 'link_merge'; phoneContactId: string}
   | {type: 'admin_review'; reviewId: string; decision: 'approved' | 'rejected'}
@@ -218,6 +224,7 @@ export interface OutboundChannel {name?: string; send(message: OutboundMessage, 
 
 /** Injectable dependencies of the consumer, so tests run offline and deterministic. */
 export interface ConsumerDeps {
+  greeted?: boolean;   // applyActions: this turn has the welcome, so its next texts come after it (AGE-6621)
   now?: () => number;               // epoch ms; default Date.now
   random?: () => number;            // default Math.random (for the engine)
   channel?: OutboundChannel;        // a fixed channel for every contact (tests); wins over channelFor
@@ -225,6 +232,7 @@ export interface ConsumerDeps {
   sleep?: (ms: number) => Promise<void>; // the gap between split chunks; default setTimeout
   handler?: Handler;                // default: warmUpHandler; server/index.ts, inbound.ts and the web route pass engineHandler (TA-E1)
   turnTimeoutMs?: number;           // hard stop per message; default 45 s (01 § request flow)
+  redelivers?: boolean;             // whether a queue tries a failed message again; default true, runInline false
   // TA-C4: media download before the handler (server/advisor/media.ts).
   fetchMediaByRef?: (ref: string, channel: string, env: Env) => Promise<Response>; // default: the receiving adapter's fetchMediaByRef
   mediaRetries?: number;            // extra queue attempts after a failed download; default 2, runInline 0

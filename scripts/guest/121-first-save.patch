@@ -1,0 +1,272 @@
+--- a/style.css
++++ b/style.css
+@@ -335,4 +335,12 @@
+ .snapshot[data-saved=true] .ready-note{display:block}
+ .snapshot.held{color:#7d4607}
++/* A stored copy is confirmed in a moment. Do not flash the longer line first. */
++.saving{display:block;font-size:13px;line-height:1.35}
++.saving i{font-style:normal}
++.snapshot:not([data-saved=true]) .saving{animation:late .5s}
++/* With a saved trip, only that departure is called saved. */
++.saving:empty,.snapshot .saving[data-pinned=true]~.ready-note{display:none}
++@keyframes late{from,to{visibility:hidden}}
++#status:has(.sr){clip-path:inset(100%);pointer-events:none}
+ .forecast-next:not(:empty){display:flex;align-items:center;gap:0 9px;flex-wrap:wrap;font-size:14px;color:#7d4607;padding-bottom:6px;scroll-margin-bottom:calc(var(--nav) + 8px)}
+ .forecast-next .external{display:inline-flex;align-items:center;gap:5px;min-height:44px}
+--- a/views.js
++++ b/views.js
+@@ -14,5 +14,5 @@
+ const stamp = sec => tr('{0} at {1} PT',shortDay(sec),clock(sec));
+
+-function sameTrip(ctx,t) {
++export function sameTrip(ctx,t) {
+   return t && t.place===ctx.place.id && t.mode===ctx.mode && t.day===ctx.day && t.slot===ctx.slot && t.target===ctx.target;
+ }
+@@ -90,9 +90,10 @@
+ const guideNote=ctx=>ctx.guide.missing && html`<div class="strip" data-no-guide>${icon('warning',18)} <span>${tr('Fish guide didn’t load. Rules, access and catch notes are missing.')}</span>
+     <button data-do="reload">${icon('refresh',16)} ${tr('Retry')}</button></div>`;
++const saving=ctx=>html`<b class="saving" data-pinned="${String(!!ctx.pin)}">${ctx.saving}</b>`;
+ function snapshot(ctx, inDecision=false) {
+   const {pack,r} = ctx;
+   const result=html`<div class="forecast-next" role="status"></div>`;
+   if (!pack) return html`<div class="strip">${icon('warning',18)} ${tr(navigator.onLine?'Forecast update failed.':'No saved forecast here.')}
+-    <button data-do="refresh">${icon('refresh',16)} ${tr('Retry')}</button></div>${result}`;
++    <button data-do="refresh">${icon('refresh',16)} ${tr('Retry')}</button></div>${saving(ctx)}${result}`;
+   const issue = forecastIssue(ctx), held = !!issue;
+   const oldest=oldestRun(r.point);
+@@ -104,5 +105,5 @@
+         ${tr(pack.recovery&&!ctx.offline?'Backup ·':r.forecastGap?'Checked':held?'Saved':'Forecast ·')} ${shortDay(pack.saved)} <time>${clock(pack.saved)} PT</time>
+         ${!r.backup && oldest>0 && oldest<=ctx.now && html`<br>NOAA GFS${r.point.second?.windAt && ' + ECMWF'} · ${tr('oldest run {0}',age(oldest,ctx.now))}`}
+-        <b class="ready-note">${tr('Trip & map saved offline')}</b></span></span>
++        ${saving(ctx)}<b class="ready-note">${tr('Trip & map saved offline')}</b></span></span>
+       ${icon('info',16)}
+     </button>
+@@ -479,5 +480,5 @@
+       ${ctx.offline && html`<p class="map-saved">${ctx.pack?tr('Saved forecast')+' · '+stamp(ctx.pack.saved):tr(navigator.onLine?'Forecast update failed':'No saved forecast')}</p>`}
+       ${guideNote(ctx)}
+-      <div id="map-detail" role="status"></div>
++      <div id="map-detail" role="status"></div>${!ctx.regionReady && saving(ctx)}
+       <div class="map-actions">
+         <button class="species-choice" id="legend" data-do="${guestOnly?'target':'layers'}" aria-haspopup="dialog">${guestOnly?(heat?fishName(r.card):tr('No species')):tr('Opening map…')}</button>
+--- a/app.js
++++ b/app.js
+@@ -131,7 +131,15 @@
+ });
+ let saveId=0,saveNotice=null;
+-function offlineSave(ready,attempt) {
+-  if(saveNotice && attempt===saveNotice.attempt){
+-    message(saveNotice.text+tr(ready?'Trip and map saved.':'Couldn’t finish the offline copy. Try again.'));
++// Only a guest with a saved trip needs this part of sharing.js.
++let kept,keeping;
++const keep=()=>keeping??=import('./sharing.js').then(mod=>kept=mod.keeper({c,sw,setup,readPin,message,save:offlineSave,latest:()=>saveId,ask:storeRegion}))
++  .catch(()=>{keeping=undefined;});
++function offlineSave(ready,attempt,looked) {
++  const told=!!saveNotice && attempt===saveNotice.attempt;
++  // The worker does not count the app's own files. Look before a saved trip gets its yes.
++  if(attempt && !looked && c.pin)
++    return void keep().then(()=>kept.opens(ready,told)).catch(()=>false).then(whole=>offlineSave(whole,attempt,true));
++  if(told){
++    c.saving && c.fix || message(saveNotice.text+tr(ready?'Trip and map saved.':'Couldn’t finish the offline copy. Try again.'),!saveNotice.text && c.saving);
+     saveNotice=null;
+   }
+@@ -139,4 +147,5 @@
+   c.regionReady=ready;
+   document.querySelectorAll('.snapshot').forEach(node=>node.setAttribute('data-saved',String(ready)));
++  kept?.show(told);
+   if (activePanel==='sources') show('sources');
+ }
+@@ -168,5 +177,7 @@
+   // The guest worker may take control later.
+   if(guestOnly)sw.addEventListener('controllerchange',()=>{
+-    if(c.pack)storeRegion(c.pack.id);
++    if(!c.pack)return;
++    offlineSave(null); // An answer from before does not count.
++    storeRegion(c.pack.id);
+   });
+   sw.addEventListener('message',({data,source})=>{
+@@ -188,6 +199,8 @@
+       // A cached warning cannot restore Comfort.
+       c.cached=c.cached || data.live!==true || !navigator.onLine;
++      const idle=c.regionReady!==null;
+       c.regionReady=null;
+       update(true);
++      if(idle && c.pin)storeRegion(c.pack.id); // No answer is on its way for this one.
+       return;
+     }
+@@ -196,5 +209,5 @@
+   // The first trip starts the worker. One started at the home address could
+   // take control before that trip arrives, and would never keep its forecast.
+-  if(!front)setup=new Promise(done=>window.addEventListener('load',()=>sw.register('/rebuild-a/9ba2424af790d98fda2a/sw.js').then(done,()=>{}), {once:true}));
++  if(!front)setup=new Promise(done=>window.addEventListener('load',()=>sw.register('/rebuild-a/9ba2424af790d98fda2a/sw.js').then(done,()=>done()), {once:true}));
+ }
+
+@@ -243,7 +256,8 @@
+   else render();
+ }});
+-function message(text) {
++function message(text,quiet) {
+   const el=element('status');
+-  el.textContent=tr(text);
++  if(quiet)el.innerHTML=String(kept.heard(text));
++  else el.textContent=tr(text);
+   clearTimeout(timer);
+   timer=setTimeout(()=>{el.textContent='';},3300);
+@@ -299,5 +313,6 @@
+       if(localStorage.getItem(pinKey)!==value)throw Error();
+       render();
+-      message(forget?'Removed from this device.':'Saved on this device. Reopens before departure.');
++      if(forget)message('Removed from this device.');
++      else void keep().then(()=>kept?.begin());
+     });
+   }catch{message('Storage unavailable. Couldn’t change the saved trip.');}
+@@ -568,4 +583,6 @@
+   if(styleView())loadStyle();
+   if(c.guide)c.pin=c.member?undefined:readPin();
++  if(kept)kept.show();
++  else if(c.pin)void keep().then(()=>kept?.show());
+   const tab=incoming?.tab;
+   document.title=c.view==='places'?'SkipperCast · Fishing forecasts, tides and maps':nice(c.place)+' · '+screens[c.view][1]+' | SkipperCast';
+@@ -1002,5 +1019,7 @@
+ function storeRegion(region) {
+   const data={region,saved:c.pack?.saved,zones:c.pack?.zones,shore:c.pack?.shore,attempt:++saveId};
+-  if (!sw || c.pack?.recovery) return;
++  if(saveNotice)saveNotice.attempt=saveId;
++  if (!sw) return;
++  if (c.pack?.recovery) return offlineSave(false); // A backup forecast is never stored.
+   // A new worker installs forty small files, a few at a time, and the line sits
+   // idle. Read the large survey here meanwhile. An open map asks by itself.
+@@ -1151,5 +1170,5 @@
+       return;
+     case 'retrySave':
+-      if(!navigator.onLine)message('Reconnect to finish saving your trip and map.');
++      if(!navigator.onLine)message('Reconnect to finish saving your trip and map.',c.saving);
+       else if(c.regionReady===false)void reconnect('save');
+       return;
+@@ -1380,5 +1399,5 @@
+   if(action)check[action]=true;
+   if(action && action!=='quiet'){
+-    message(check.save?'Checking the forecast and saving your map…':'Checking the forecast…');
++    message(check.save?'Checking the forecast and saving your map…':'Checking the forecast…',!check.refresh && c.saving);
+   }
+   if(pending)return;
+--- a/sharing.js
++++ b/sharing.js
+@@ -2,5 +2,5 @@
+ import {coastArt} from './places.js';
+ import {hourLabel,shortDay,nowSec,dateKey,shift,weekday,windowStart} from './day.js';
+-import {sheet,tripSummary,activePlan,expiredPlan,planPath,windowPhase} from './views.js';
++import {sameTrip,sheet,tripSummary,activePlan,expiredPlan,planPath,windowPhase} from './views.js';
+
+ // Only public chart data. A mark is matched against the newly loaded,
+@@ -161,4 +161,111 @@
+ }
+
++// A saved departure is on the device at once. It opens without a connection only
++// when the worker in control also holds the app, forecast and map. This keeps the
++// line under the forecast, and in the map key, true for the departure that is
++// saved now, in whichever tab.
++export function keeper({c,sw,setup,readPin,message,save,latest,ask}){
++  const worker='/rebuild-a/9ba2424af790d98fda2a/sw.js',app=worker.slice(0,-5);
++  const own=()=>sw && sw.controller?.scriptURL===new URL(worker,location.origin).href;
++  const fail=()=>{if(c.regionReady===null)save(false,latest());};
++  let announced,limit,later,needed=false,looking=false;
++  // These have no Spanish. Mark them, so a Spanish page reads them in English.
++  const wait='Trip saved, but not offline yet. Stay online.',online='Trip saved. It needs a connection to open.',
++    close='Trip saved, but not offline yet. Close all SkipperCast tabs, then reopen while online.',
++    none='Trip saved. It needs a connection to open. No app update yet, so try again later.';
++  const words=text=>spanish() && [wait,online,close,none].includes(text)?html`<i lang="en">${text}</i>`:tr(text);
++  const state=()=>c.view==='places' || !c.place || !sameTrip(c,readPin())?'':c.regionReady?'Trip & map saved offline':
++    !sw || !c.pack?online:
++    !navigator.onLine?'Reconnect to finish saving your trip and map.':
++    c.regionReady===false?c.fix || 'Couldn’t finish the offline copy. Try again.':wait;
++  function show(told){
++    const text=state(),waiting=text && sw && c.pack && c.regionReady===null;
++    c.saving=text && words(text);
++    document.querySelectorAll('.saving').forEach(node=>{
++      node.innerHTML=String(html`${c.saving}`);
++      node.setAttribute('data-pinned',String(!!readPin()));
++    });
++    clearTimeout(limit);clearTimeout(later);
++    // A phone can stop a worker before it answers.
++    if(waiting)limit=setTimeout(fail,130000);
++    if(waiting && !own())void need();
++    if(told===true)announced=c.fix?'':text;
++    if(!text)document.querySelector('#status .sr')?.remove();
++    // After a save here, announce each step once. It is heard, not shown: a notice
++    // would cover the chart. A stored copy is confirmed in a moment, so wait first.
++    else if(announced!==undefined && text!==announced)
++      later=setTimeout(()=>{if(state()===text)message(announced=text,true);},c.regionReady?0:500);
++  }
++  // The first worker can fail to arrive or install. Ask once more, then say so.
++  // controllerchange (app.js) goes on from one that works.
++  async function need(){
++    if(needed)return;
++    needed=true;
++    const coming=reg=>reg?.installing || reg?.waiting || reg?.active;
++    const next=coming(await setup) || coming(await sw.register(worker).catch(()=>undefined));
++    const look=()=>{
++      if(next && !['activated','redundant'].includes(next.state))return;
++      needed=false;
++      if(!own())fail();
++    };
++    next?.addEventListener('statechange',look);
++    look();
++  }
++  // Whether the worker in control holds the page a new tab would open, every
++  // file that page names, the fish guide and the map's code. Its store is the
++  // oldest: the next release fills its own while it waits.
++  async function holds(){
++    const name=(await caches.keys()).find(key=>key.startsWith('sc-rebuild-') && !key.includes('-regions-'));
++    if(!name)return false;
++    const cache=await caches.open(name),held=(await cache.keys()).map(r=>new URL(r.url).pathname);
++    const page=await (await cache.match(app))?.text();
++    return !!page && [...page.matchAll(/"(\/rebuild-a\/[^"?]+\.\w+)"/g)].every(([,file])=>held.includes(file)) &&
++      ['data/guide.','map.','spots.','depth.'].every(file=>held.some(path=>path.startsWith(app+file)));
++  }
++  // A worker from another release than the page can never finish this copy. The
++  // next one can, but it waits until every tab of the old one is closed. Only a
++  // retry asks the site for it. Returns what the visitor can do, if known.
++  async function newer(again,whole){
++    looking=true;
++    try {
++      const reg=await sw.getRegistration(app);
++      if(again)await reg.update();
++      const next=reg.installing;
++      if(next)await new Promise(done=>{
++        const look=()=>{if(next.state!=='installing')done();};
++        next.addEventListener('statechange',look);
++        look();
++      });
++      return reg.waiting?close:again && !whole && !next?none:'';
++    } catch {return '';}
++    finally {looking=false;}
++  }
++  addEventListener('online',show);
++  addEventListener('offline',show);
++  // Another tab saved or removed a trip.
++  addEventListener('storage',show);
++  return {show,
++    heard:text=>html`<span class="sr">${words(text)}</span>`,
++    begin(){
++      announced='';
++      // Ask even after an earlier answer. Files can have gone since.
++      if(c.regionReady===null || !c.pack)return show();
++      save(null);
++      ask(c.place.region);
++    },
++    // The worker's answer about the map, checked against the app's own files.
++    async opens(ready,again){
++      c.fix='';
++      const whole=await holds().catch(()=>false);
++      if(ready && whole)return true;
++      // A lost map file needs only a retry. A backup forecast is never stored.
++      // An install can outlast this save, and the next retry. Its end is told then.
++      if((again || !whole) && own() && !c.pack?.recovery && !looking){
++        c.fix=await newer(again,whole);
++        show();
++      }
++      return false;
++    }};
++}
+ export function menu(ctx,saved){
+   const {r,pin,now}=ctx;

@@ -133,8 +133,9 @@ if (watch && checkbox && result && status) {
       if (current) return;
       if (expired?.hidden) {
         if (expired.dataset.portExpired === 'replace') {
-          expired.closest('section')?.classList.add('adv-verdict-unknown');
-          expired.previousElementSibling?.setAttribute('hidden', '');
+          const today = expired.closest('section');
+          today?.classList.add('adv-verdict-unknown');
+          today?.querySelector('[data-port-outlook]')?.setAttribute('hidden', '');
         }
         expired.hidden = false;
       }

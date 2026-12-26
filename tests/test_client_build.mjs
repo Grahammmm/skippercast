@@ -6,12 +6,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {execFile} from 'node:child_process';
-import {mkdtemp, mkdir, readdir, readFile, rm, symlink, writeFile} from 'node:fs/promises';
+import {copyFile, mkdtemp, mkdir, readdir, readFile, rm, symlink, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {promisify} from 'node:util';
 import {buildClient, copyReliefPointers, copyStatic, glyphVersion, hashName, IMMUTABLE_ASSETS, IMMUTABLE_GLYPHS, REVALIDATE, SAFETY_FILES, STATIC_DATA, STATIC_MAX_AGE_S, STATIC_SWR_S, versionGlyphs} from '../scripts/client-build.mjs';
 import {BUILD_PLACEHOLDER, installAssets} from '../scripts/precache.mjs';
+import {addGuest, guestDigest, stagedGuestDigest} from '../scripts/guest-build-id.mjs';
+import {inputs, sha256} from '../release/rebuild-a/attach-guest.mjs';
+import {headersFile} from '../server/security-headers.ts';
 import {GLYPH_VERSION} from '../web/map/style.ts';
 import {dropMaplibreLogo, MAPLIBRE_CSS, STATIC_REF} from '../vite.config.mjs';
 
@@ -177,6 +180,90 @@ test('C3: the build preserves stable files, hashes scripts and pages, and writes
 test('the build id changes when any module changes', async t => {
   const a = await built(t), b = await built(t, {app: 'export const ready = false;'});
   assert.notEqual(a.buildId, b.buildId);
+});
+
+// AGE-5688: a deploy lets two versions share traffic when their build ids match. The guest app was not in the id, so a
+// page from one version asked the other for a script it did not have.
+const GUEST = '/rebuild-a/0123456789abcdef0123/';
+const guestEdition = {scope: GUEST, directory: {ports: []}, html: `<script src="${GUEST}app.1.js"></script>`, sw: 'shell', staticFiles: ['app.1.js', 'style.css', 'about']};
+const guestFiles = {'app.1.js': 'one', 'style.css': 'a{}', 'about.html': 'About'};
+async function putGuest(dist, {edition = {}, files = {}, extra = {}} = {}) {
+  await mkdir(join(dist, 'client', GUEST), {recursive: true});
+  await mkdir(join(dist, 'server'), {recursive: true});
+  await writeFile(join(dist, 'server/edition.mjs'), `export default ${JSON.stringify({...guestEdition, ...edition})};\n`);
+  for (const [name, text] of Object.entries({...guestFiles, ...files})) if (text !== null) await writeFile(join(dist, 'client', GUEST, name), text);
+  for (const [name, text] of Object.entries(extra)) await writeFile(join(dist, name), text);
+}
+
+test('the guest digest follows what a browser can get, and refuses an incomplete guest app', async t => {
+  const digest = async change => {
+    const dist = await mkdtemp(join(tmpdir(), 'guest-digest-'));
+    t.after(() => rm(dist, {recursive: true, force: true}));
+    await putGuest(dist, change);
+    return guestDigest(dist);
+  };
+  const base = await digest(), listed = name => ({staticFiles: [...guestEdition.staticFiles, name]});
+  assert.match(base, /^[0-9a-f]{64}$/);
+  for (const [label, change] of Object.entries({
+    'another folder': {}, 'another order': {edition: {staticFiles: guestEdition.staticFiles.toReversed()}},
+    'server code': {extra: {'server/bridge.mjs': '// other'}}, 'server directory': {edition: {directory: {ports: ['x']}}},
+    'link picture art': {files: {'card.png': 'art'}},
+  })) assert.equal(await digest(change), base, label);
+  const changed = await Promise.all([
+    {edition: listed('new.2.js'), files: {'new.2.js': 'two'}}, {files: {'app.1.js': 'two'}}, {files: {'style.css': 'b{}'}},
+    {files: {'about.html': 'More'}}, {edition: {html: guestEdition.html + ' '}}, {edition: {sw: 'other'}},
+  ].map(digest));
+  assert.equal(new Set([base, ...changed]).size, 7, 'each change gives its own digest');
+  await assert.rejects(digest({edition: listed('gone.js')}), {code: 'ENOENT'});
+  await assert.rejects(digest({files: {'about.html': null}}), {code: 'ENOENT'});
+  await assert.rejects(digest({edition: listed('app.1.js')}), /listed twice/);
+  await assert.rejects(digest({edition: {staticFiles: ['style.css']}}), /unlisted file app\.1\.js/);
+  for (const edition of [{staticFiles: []}, {html: ''}, {sw: undefined}, {scope: '/'}]) await assert.rejects(digest({edition}), /Incomplete guest edition/);
+});
+
+test('a changed guest app gives the site a new build id everywhere, and the same one keeps it', async t => {
+  const root = await site(t), out = join(root, 'client');
+  for (const name of ['data/home-ports.json', 'regions/index.json']) {
+    await mkdir(join(root, name, '..'), {recursive: true});
+    await writeFile(join(root, name), '{}');
+  }
+  const make = change => buildClient({root, out, headers: '/*\n', guestDigest: client => stagedGuestDigest(client, async (stage, made) => {
+    assert.equal(made['client/sw.js'], sha256(await readFile(join(stage, 'client/sw.js'))));
+    for (const name of inputs) assert.deepEqual(await readFile(join(stage, 'client', name)), await readFile(join(client, name)), name);
+    await putGuest(stage, change);
+  })});
+  const one = await make(), again = await make();
+  assert.deepEqual([again.buildId, again.guest], [one.buildId, one.guest]);
+  const two = await make({edition: {staticFiles: [...guestEdition.staticFiles, 'new.2.js']}, files: {'new.2.js': 'two'}});
+  assert.notEqual(two.buildId, one.buildId);
+  assert.equal(JSON.parse(await readFile(join(out, 'precache.json'), 'utf8')).build, two.buildId);
+  assert.ok((await readFile(join(out, 'sw.js'), 'utf8')).startsWith(`const BUILD = '${two.buildId}';`));
+  assert.equal(two.shells['/landing.html'], `/landing.${two.buildId}.html`);
+  assert.ok((await readFile(join(out, two.shells['/landing.html']), 'utf8')).includes(`content="${two.buildId}"`));
+  assert.ok(!(await readdir(out)).includes('rebuild-a'), 'the site itself gets the guest app later');
+  await run(process.execPath, [CHECK, out, root]);
+  await assert.rejects(buildClient({root, out, guestDigest: async () => undefined}), /No digest of the guest app/);
+  await assert.rejects(make({files: {'app.1.js': null}}), {code: 'ENOENT'});
+});
+
+test('the real guest kit gives one digest, staged or attached, and a site it was not made for gives none', async t => {
+  const dist = await mkdtemp(join(tmpdir(), 'guest-real-')), client = join(dist, 'client');
+  t.after(() => rm(dist, {recursive: true, force: true}));
+  for (const name of ['data', 'regions', 'server']) await mkdir(join(name === 'server' ? dist : client, name), {recursive: true});
+  for (const name of ['data/home-ports.json', 'regions/index.json', 'sw.js']) await copyFile(join(DIST, name), join(client, name));
+  await writeFile(join(client, '_headers'), headersFile() + IMMUTABLE_ASSETS + IMMUTABLE_GLYPHS + STATIC_DATA + SAFETY_FILES);
+  const staged = await stagedGuestDigest(client);
+  // The attached build has a stamped worker, a file list and a Worker. None of them is in the guest app.
+  const made = {};
+  for (const [name, text] of Object.entries({'client/sw.js': (await readFile(join(client, 'sw.js'), 'utf8')).replace(BUILD_PLACEHOLDER, "const BUILD = '0123456789';"),
+    'client/precache.json': '{"build":"0123456789"}', 'server/index.js': '// 0123456789'})) {
+    await writeFile(join(dist, name), text);
+    made[name] = sha256(text);
+  }
+  await addGuest(dist, made);
+  assert.equal(await guestDigest(dist), staged);
+  await writeFile(join(client, 'regions/index.json'), '{}');
+  await assert.rejects(stagedGuestDigest(client), /Build input changed/);
 });
 
 /** The joined _headers Cache-Control value, or null if no custom value remains. */
@@ -413,6 +500,21 @@ test('the real site builds and passes the client check (static data directories 
   assert.ok(published.ports.every(p => p.stations.every(s => saved.includes('buoy ' + s.id))));
   assert.doesNotMatch(saved, /SKILL_RECORD|Loading the published|role="status"/);
   if (!published.scores.some(s => s.enough)) assert.doesNotMatch(saved, /<strong>\d+%/);
+  // AGE-5688: outside the guest app, no built page or llms.txt names a boat or links its operator, trip or audit without the
+  // owner's written approval. The names come from the repository's own lists; a finding reports the file and list row only.
+  const boats = JSON.parse(await readFile(new URL('../scripts/guest-boats/list.json', import.meta.url), 'utf8'));
+  const audit = JSON.parse(await readFile(join(DIST, 'data/ais-evidence.json'), 'utf8')), leads = audit.other_name_leads_reviewed;
+  const title = name => name.toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase()).replace(/\bIi\b/, 'II');
+  const words = [...boats.map(b => b.name), ...leads.map(l => title(l.name))].map(name => new RegExp(`\\b${name.replace(/[.]/g, '\\.')}\\b`));
+  const pages = [...boats.map(b => b.boatSource), ...leads.map(l => l.source_url), ...audit.fleet_name_screen.reference_pages, 'data/ais-evidence.json', 'wonews.com'];
+  const found = text => [...words.flatMap((word, i) => word.test(text) ? [`name ${i}`] : []), ...pages.flatMap((page, i) => text.includes(page) ? [`link ${i}`] : [])];
+  assert.ok(boats.length === 33 && leads.length === 3);
+  const files = (await readdir(out)).filter(name => /\.(?:html|txt)$/.test(name)), named = [];
+  for (const page of ['sources', 'species-research', 'commercial-ais']) assert.ok(files.includes(`${page}.${buildId}.html`), page);
+  assert.ok(files.includes('llms.txt'));
+  for (const name of files) for (const hit of found(await readFile(join(out, name), 'utf8'))) named.push(`${name}: ${hit}`);
+  assert.deepEqual(named, []);
+  for (const [i, boat] of boats.entries()) assert.ok(found(`<p>The ${boat.name} went out.</p>`).includes(`name ${i}`), `the check sees list row ${i}`);
   // R4-SC-08: the real glyphs ship under GLYPH_VERSION (kept a year) and unversioned (unchanged); a pack stores the versioned ones.
   const glyphs = ['0-255', '8192-8447'].map(range => `/basemap/glyphs/v/${GLYPH_VERSION}/dm-sans-medium/${range}.pbf`);
   assert.deepEqual(precache.v2.static, glyphs);

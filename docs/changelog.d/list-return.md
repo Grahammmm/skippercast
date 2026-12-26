@@ -1,0 +1,1 @@
+- Going back from a trip to the port list at skippercast.com now shows your search, fishing style and results as you left them, in the same place on the page. The words you typed are not sent anywhere or put in the address.

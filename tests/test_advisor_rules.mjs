@@ -241,6 +241,7 @@ dbTest('lingcod, cabezon and greenlings read the boat season by their own key in
 
 // AGE-3341: rows came back by label and only the first six were read, so "Descending device requirement" reached the model and the
 // rockfish bag limit did not; a zero-limit yelloweye arrived with no limit at all, and nothing said how many rows were missing.
+const {silentOn} = await import('../server/advisor/score/legal.ts');
 dbTest('get_rules sends every rule that decides the trip day, for every fish and area in the real tables, and counts the rest', async t => {
   const now = Date.parse('2026-12-21T20:00:00Z');
   const {db, sql} = seeded(now);
@@ -254,7 +255,8 @@ dbTest('get_rules sends every rule that decides the trip day, for every fish and
   const within = (r, day) => { const d = r.season_open?.length === 10 ? day : day.slice(5); return Boolean(r.season_open && r.season_close) && d >= r.season_open && d <= r.season_close; };
   const name = r => [r.species_label ?? r.label, r.source_name, r.season_open ?? '', (r.area_notes ?? '').slice(0, 60)].join('|');
   for (const region of ['morro-bay', 'southern-california', 'crescent-city']) for (const key of keys) for (const day of ['2026-12-22', '2027-01-15', '2027-07-15']) {
-    const all = rulesForDay(await lookupGateRules(db, {region, speciesKey: key, now}), day).rules;
+    // A season that is not the one in force on the day (silentOn) is not a rule for that day.
+    const all = rulesForDay((await lookupGateRules(db, {region, speciesKey: key, now})).filter(r => !silentOn(r, day)), day).rules;
     const result = await ask(region, key, day), sent = new Set(result.rules.map(name));
     const decides = all.filter(r => !expired(r, day) && (r.bag_limit !== null || closedOn(r, day) || within(r, day)));
     assert.deepEqual(decides.filter(r => !sent.has(name(r))).map(name), [], `${key} ${region} ${day}`);
@@ -568,14 +570,15 @@ const SEASON = DATED_RULES.find(e => e.id === 'central-groundfish-season-2026');
 /** The dated rules a Morro Bay lingcod/rockfish question gets on a day: the shark rule, plus the season from its say_from. */
 const morroDated = (date, status) => date >= SEASON.say_from ? [[status, SHARK.rule], [status, SEASON.rule]] : [[status, SHARK.rule]];
 
-test('dated rules: the 2026 shore-gear rule is in force south of Pigeon Point through 2026-12-31, then "check CDFW", never allowed', () => {
+test('dated rules: the shore-gear rule is in force south of Pigeon Point through 2027-03-31, then "check CDFW", never allowed', () => {
   assert.ok(SHARK, 'the catalog carries the shore-gear rule');
-  assert.deepEqual([SHARK.valid_from, SHARK.valid_through, SHARK.status], ['2026-07-03', '2026-12-31', 'review']);
+  assert.deepEqual([SHARK.valid_from, SHARK.valid_through, SHARK.status], ['2026-07-03', '2027-03-31', 'review']);
   assert.match(SHARK.source_url, /^https:\/\/fgc\.ca\.gov\//);
   const on = d => datedRules('morro-bay', d).map(r => [r.id, r.applies, r.status, r.review_required]);
   assert.deepEqual(on('2026-11-28'), [['white-shark-shore-gear-2026', 'yes', 'in_force', true]]);
   assert.deepEqual(on('2026-12-31'), [['white-shark-shore-gear-2026', 'yes', 'in_force', true]], 'the last day is still in force');
-  assert.deepEqual(on('2027-01-01'), [['white-shark-shore-gear-2026', 'yes', 'check_cdfw', true]], 'after its date: may have ended or been extended');
+  assert.deepEqual(on('2027-03-31'), [['white-shark-shore-gear-2026', 'yes', 'in_force', true]], 'the extension holds');
+  assert.deepEqual(on('2027-04-01'), [['white-shark-shore-gear-2026', 'yes', 'check_cdfw', true]], 'after its date: may have ended or been extended');
   assert.deepEqual(on('2026-07-02'), [], 'not yet in force');
   assert.deepEqual(on('2026-07-03').map(r => r[2]), ['in_force']);
   assert.deepEqual(datedRules('southern-california', '2026-11-28').map(r => r.applies), ['yes']);
@@ -583,11 +586,10 @@ test('dated rules: the 2026 shore-gear rule is in force south of Pigeon Point th
   for (const bad of ['2026-11-31', 'Saturday', '', null]) assert.deepEqual(datedRules('morro-bay', bad), [], `${bad}: not a real day`);
   assert.deepEqual(datedRules('atlantis', '2026-11-28'), [], 'unknown region');
   const r = datedRules('morro-bay', '2026-11-28')[0];
-  assert.equal(r.valid_through, '2026-12-31');
+  assert.equal(r.valid_through, '2027-03-31');
   assert.equal(r.rule, SHARK.rule, 'the approved wording passes through unchanged');
-  // FGC lists the extension's end as April 1, 2026, before its start: no end date is stated as confirmed (AGE-915).
-  assert.match(r.extension, /end date is not confirmed.*check CDFW/);
-  assert.doesNotMatch(r.extension, /2027/);
+  // The Commission's rule page misprints the end as April 1, 2026; its December 4 timetable ends it on 3/31 (AGE-7408).
+  assert.match(r.extension, /through March 31, 2027.*second extension.*check CDFW/);
 });
 
 test('dated rules: the shore-gear rule keeps the approved wording of 14 CCR 28.65(c) (mean high tide line, man-made structures)', () => {
@@ -621,22 +623,28 @@ test('dated rules: scope by the line (wholly south yes, crossing may, wholly nor
   finally { globalThis.REGIONS['morro-bay'] = saved; }
 });
 
-test('dated rules: the Central groundfish season is dated (2026-12-31, then check CDFW), cites the booklet, and names 2027 as pending, never a limit', () => {
+test('dated rules: the Central boat closure holds through 2027-03-31, then check CDFW, and says what opens beyond 3 miles', () => {
   assert.ok(SEASON, 'the catalog carries the Central season');
-  assert.deepEqual([SEASON.valid_from, SEASON.say_from, SEASON.valid_through, SEASON.status], ['2026-07-17', '2026-12-01', '2026-12-31', 'review']);
+  assert.deepEqual([SEASON.valid_from, SEASON.say_from, SEASON.valid_through, SEASON.status], ['2026-07-17', '2026-12-01', '2027-03-31', 'review']);
   assert.equal(SEASON.source_url, 'https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985');
   assert.match(SEASON.rule_wording, /^Summary, not verbatim, of Title 14 CCR section 27\.40/);
   for (const words of ['closed Jan 1-Mar 31', 'open Apr 1-Dec 31, any depth']) assert.ok(SEASON.rule.includes(words), words);
   assert.match(SEASON.extension, /FR 2026-24262\) starts 2027-01-01/);
-  assert.match(SEASON.extension, /No 2027 season, depth or limit reviewed yet\.$/);
+  assert.match(SEASON.extension, /No state 2027 depth or limit reviewed yet: check CDFW before April 1\.$/);
+  assert.match(SEASON.rule, /federal rule also opens cabezon and kelp greenling beyond 3 nautical miles, but California's matching rule is not confirmed: check CDFW before keeping one\./);
+  // The state's combined limit stands until its rule changes: never a separate limit for each fish.
+  assert.match(SEASON.rule, /California now limits rockfish, cabezon and greenlings to 10 combined\./);
+  assert.doesNotMatch(SEASON.rule, /\beach\b/);
+  for (const sp of ['cabezon', 'kelp-greenling']) assert.equal(datedRules('morro-bay', '2027-01-02', undefined, sp)[1].rule, SEASON.rule);
   assert.doesNotMatch(SEASON.extension, /\d+ (fish|in\b|inches|fathoms|ft)/, 'no 2027 number');
   const on = (d, sp) => datedRules('morro-bay', d, undefined, sp).map(r => [r.id, r.applies, r.status]);
   const shark = ['white-shark-shore-gear-2026', 'yes', 'in_force'];
-  // B05: Dec 25 rockfish -> the season in force through 2026-12-31 with what comes next.
+  // B05: Dec 25 rockfish -> the season in force with what comes next.
   assert.deepEqual(on('2026-12-25', 'rockfish'), [shark, ['central-groundfish-season-2026', 'yes', 'in_force']]);
-  assert.match(datedRules('morro-bay', '2026-12-25', undefined, 'rockfish')[1].extension, /2027 not final/);
-  // L10: a 2027 day -> check CDFW, never "allowed now".
-  assert.deepEqual(on('2027-01-02', 'rockfish')[1], ['central-groundfish-season-2026', 'yes', 'check_cdfw']);
+  assert.match(datedRules('morro-bay', '2026-12-25', undefined, 'rockfish')[1].extension, /pending at OAL/);
+  // L10: the January boat closure is in force; past it, check CDFW, never "allowed now".
+  assert.deepEqual(on('2027-01-02', 'rockfish')[1], ['central-groundfish-season-2026', 'yes', 'in_force']);
+  assert.deepEqual(on('2027-04-01', 'rockfish')[1], ['central-groundfish-season-2026', 'yes', 'check_cdfw']);
   for (const sp of ['lingcod', 'cabezon', 'kelp-greenling', 'vermilion', 'yelloweye']) assert.equal(on('2026-12-25', sp).length, 2, `${sp}: a groundfish (sub-)species`);
   for (const sp of ['halibut', 'california-halibut', 'salmon', 'surfperch', '', null, undefined]) assert.deepEqual(on('2026-12-25', sp), [shark], `${sp}: not a groundfish or none asked`);
   assert.deepEqual(on('2026-11-30', 'rockfish'), [shark], 'before say_from the table rows carry the season');
@@ -703,8 +711,8 @@ dbTest('get_rules: dated rules for the trip day come before the table rows, with
   assert.ok(keys.indexOf('dated_rules') < keys.indexOf('rules'), 'a long result never cuts the dated rule off');
   assert.ok(today.result.note.includes(DATED_NOTE));
   assert.match(DATED_NOTE, /never say it is allowed now/);
-  const later = await tool.run({species_key: 'lingcod', date: '2027-01-09'}, ctx(db));
-  assert.deepEqual([later.result.day, later.result.dated_rules[0].status], ['2027-01-09', 'check_cdfw']);
+  const later = await tool.run({species_key: 'lingcod', date: '2027-04-09'}, ctx(db));
+  assert.deepEqual([later.result.day, later.result.dated_rules[0].status], ['2027-04-09', 'check_cdfw']);
   assert.equal((await tool.run({species_key: 'lingcod', date: 'next Saturday'}, ctx(db))).result.day, '2026-10-04', 'not a YYYY-MM-DD day: today');
   const north = await tool.run({species_key: 'lingcod', region: 'crescent-city'}, ctx(db));
   assert.equal(north.result.dated_rules, undefined);
@@ -715,16 +723,18 @@ dbTest('get_rules: dated rules for the trip day come before the table rows, with
   assert.equal(today.result.rules_not_shown, undefined, 'a short table is sent whole');
 });
 
-dbTest('get_rules B05/L10: a Dec 25 rockfish trip gets the season in force with the 2027 note; a 2027 day gets check CDFW; the table rows still fit', async () => {
+dbTest('get_rules B05/L10: a Dec 25 rockfish trip gets the season in force with the 2027 note; January stays in force, April gets check CDFW; the table rows still fit', async () => {
   const {db} = seeded();
   const tool = TOOL_BY_NAME.get('get_rules');
   const dec = (await tool.run({species_key: 'rockfish', date: '2026-12-25'}, ctx(db))).result;
   assert.deepEqual(dec.dated_rules.map(r => [r.id, r.status]), [['white-shark-shore-gear-2026', 'in_force'], ['central-groundfish-season-2026', 'in_force']]);
-  assert.match(dec.dated_rules[1].extension, /No 2027 season, depth or limit reviewed yet/);
+  assert.match(dec.dated_rules[1].extension, /No state 2027 depth or limit reviewed yet/);
   assert.ok(dec.rules.length > 0 && dec.rules_not_shown === undefined, 'the table rows are sent whole beside both dated rules');
   assert.ok(JSON.stringify(dec).length <= RULES_RESULT_MAX - 100);
   const jan = (await tool.run({species_key: 'vermilion', date: '2027-01-02'}, ctx(db))).result;
-  assert.deepEqual(jan.dated_rules.map(r => r.status), ['check_cdfw', 'check_cdfw']);
+  assert.deepEqual(jan.dated_rules.map(r => r.status), ['in_force', 'in_force']);
+  const april = (await tool.run({species_key: 'vermilion', date: '2027-04-02'}, ctx(db))).result;
+  assert.deepEqual(april.dated_rules.map(r => r.status), ['check_cdfw', 'check_cdfw']);
   assert.ok(jan.rules.some(r => r.species_key === 'vermilion'), 'the vermilion row still reaches the model');
   assert.ok(jan.note.endsWith(DATED_NOTE) && /never a newer limit/.test(DATED_NOTE));
   const halibut = (await tool.run({species_key: 'halibut', date: '2026-12-25'}, ctx(db))).result;
@@ -740,7 +750,7 @@ function longRows(sql, count) {
       .run(`long${i}`, `Lingcod area ${i}`, LONG, LONG, LONG, 'active');
   }
 }
-for (const [count, date, status] of [[1, '2027-01-01', 'check_cdfw'], [40, '2027-01-01', 'check_cdfw'], [40, '2026-11-28', 'in_force']]) {
+for (const [count, date, status] of [[1, '2027-04-01', 'check_cdfw'], [40, '2027-04-01', 'check_cdfw'], [40, '2027-01-01', 'in_force'], [40, '2026-11-28', 'in_force']]) {
   dbTest(`get_rules reaches the model whole with ${count} long local row(s) + the table row on ${date}: dated rule, its guidance and whole rows`, async () => {
     const {sql, db} = seeded();
     longRows(sql, count);
@@ -825,7 +835,7 @@ test('fitRules: never cuts the dated rules or the note; shorter row notes first,
 // #3889 RETURN 2: a long species description that matches no species is never echoed whole; the complete result,
 // the expiry guidance and the official link reach the model.
 const UNMATCHED = 'that weird spotted bottom fish my buddy caught off the jetty last week, kind of orange with long spines and big lips, '.repeat(40);
-for (const [label, input, status] of [['today', {species_key: UNMATCHED}, 'in_force'], ['after the end date', {species_key: UNMATCHED, date: '2027-01-01'}, 'check_cdfw']]) {
+for (const [label, input, status] of [['today', {species_key: UNMATCHED}, 'in_force'], ['after the end date', {species_key: UNMATCHED, date: '2027-04-01'}, 'check_cdfw']]) {
   dbTest(`get_rules reaches the model whole for an unmatched long species description (${label}): short echo, guidance and link`, async () => {
     const {sql, db} = seeded();
     longRows(sql, 5);   // rows for another species are in the table; none match the description
@@ -895,7 +905,7 @@ dbTest('get_rules: the notice is off by default and from every env; off, the mod
   assert.equal(result.actions.find(a => a.type === 'send_text').text, 'Lingcod: 22 in, 2 fish, double-check the rules: https://skippercast.com/species/lingcod?s=txt#rules');
 });
 
-for (const [count, date, status] of [[1, '2027-01-01', 'check_cdfw'], [40, '2026-11-28', 'in_force']]) {
+for (const [count, date, status] of [[1, '2027-04-01', 'check_cdfw'], [40, '2027-01-01', 'in_force'], [40, '2026-11-28', 'in_force']]) {
   dbTest(`get_rules with the notice on fits the engine limit with ${count} long row(s) + the table row on ${date}: notice, dated rule and guidance whole`, async () => {
     const {sql, db} = seeded();
     longRows(sql, count);
@@ -913,7 +923,7 @@ for (const [count, date, status] of [[1, '2027-01-01', 'check_cdfw'], [40, '2026
 dbTest('get_rules with the notice on: an unmatched long description still fits, with the notice, guidance and link', async () => {
   const {sql, db} = seeded();
   longRows(sql, 5);
-  const out = (await TOOL_BY_NAME.get('get_rules').run({species_key: UNMATCHED, date: '2027-01-01'}, withNotice(db))).result;
+  const out = (await TOOL_BY_NAME.get('get_rules').run({species_key: UNMATCHED, date: '2027-04-01'}, withNotice(db))).result;
   assert.ok(JSON.stringify(out).length <= RULES_RESULT_MAX - 100);
   assert.equal(out.species_key.length, 60);
   assert.deepEqual(out.mpa_notice, mpaNotice('morro-bay'));

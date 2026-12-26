@@ -5,6 +5,7 @@ import type {Context} from 'hono';
 import {cached, cacheKey, clientIP, overLimit} from '../edge-cache.ts';
 import {build} from '../config.ts';
 import {advisorPublicOn} from '../advisor/gate.ts';
+import {launchablePort} from '../advisor/pages/port.ts';
 import {publicPagesSettings} from '../pages-settings.ts';
 import type {PageDeps} from '../advisor/pages/data.ts';
 import {widgetCsp} from '../security-headers.ts';
@@ -33,7 +34,7 @@ widget.get('/widget/:port', async (c: Context<AppEnv>) => {
   c.set('embed', await (notice ??= stylePolicy(WIDGET_CSS)));
   const port = c.req.param('port') ?? '', url = new URL(c.req.url), look = widgetLook(url.searchParams);
   if (!widgetExists(port)) return answer(widgetNotice(look, 'Place not found', 'This widget names a place SkipperCast does not cover.'), 404, 0);
-  const publicPages = advisorPublicOn(c.env) || publicPagesSettings(c.env).enabled;
+  const publicPages = advisorPublicOn(c.env) || (publicPagesSettings(c.env).enabled && launchablePort(port));
   const clock = widgetDeps.clock ?? Date.now;
   const key = ({size, theme}: WidgetLook) => cacheKey(new URL(`/widget/${port}?size=${size}&theme=${theme}`, url), {build: `${build()}${publicPages ? ':pages' : ''}`});
   const seconds = (until: number) => Math.min(WIDGET_MAX_AGE, Math.floor((until - clock()) / 1000));

@@ -1,0 +1,166 @@
+--- a/picker.js
++++ b/picker.js
+@@ -76,7 +76,7 @@
+   // From a species guide, list only the coasts it covers. Each place opens with
+   // that fish and the chosen style, which the link can name only beside a date.
+   const offered=p=>!planTarget || places.areas.some(a=>a.region===p.region);
+-  const trip=planTarget?ctx.coastTrip?.(planTarget.id):'';
++  const trip=planTarget?ctx.coastTrip?.(planTarget.id):chosen(ctx);
+   const find=trip!==undefined && findCoast;
+   const waiting=guestOnly && !find && !unavailable && !!q && !group;
+   const partial=guestOnly && unavailable && !!q && !group;
+@@ -92,7 +92,7 @@
+       html`<button class="link" data-do="list:${ports?'areas':'ports'}">${ports?html`${tr('All {0} regions',places.areas.length)} ${icon('next',15)}`:html`${icon('back',15)} ${tr('Back to ports')}`}</button>`}
+     </div>
+     ${guestOnly && !planTarget && !q && ctx.coast==='South' && ports && html`<div class="islands">
+-      ${icon('port',17)} Catalina <a href="#coast:avalon">Avalon</a><a href="#coast:two-harbors">Two Harbors</a></div>`}
++      ${icon('port',17)} Catalina <a href="#coast:avalon${trip}">Avalon</a><a href="#coast:two-harbors${trip}">Two Harbors</a></div>`}
+     ${waiting && html`<small role="status">${tr('Looking along the coast…')}</small>`}
+     ${partial && items.length>0 && html`<small role="status">${tr('Reconnect and reload for beaches and islands.')}</small>`}
+     ${hits.length>0 && html`<div class="card port-stack coast-results">${first}${hits.map(p=>siteRow(p,trip))}</div>`}
+@@ -127,12 +127,40 @@
+     ctx.coast==='South'?'san-diego':ctx.coast==='North'?'crescent-city':'morro-bay';
+   return '#coast:map:'+region+(picked===ctx.mode?'::'+picked:'');
+ }
++// A place opens in the chosen style. From an open trip its address stays bare,
++// and the coastal page takes the day, hour, style and fish of that trip.
++const chosen=ctx=>!ctx.place && picked && picked===ctx.mode?':'+picked:'';
++function pointLinks(ctx,root){
++  root.querySelector('[data-pick-coast]')?.setAttribute('href',pinAddress(ctx));
++  root.querySelectorAll('.islands a').forEach(a=>
++    a.setAttribute('href',a.getAttribute('href').split(':',2).join(':')+chosen(ctx)));
++}
++// All places on a coastal page names the style there in the address of the list.
++// Kayak is not a style of the list, so it is left out, never sent as another one.
++export const placesLink=mode=>'/rebuild-a/9ba2424af790d98fda2a/?view=places'+(spanish()?'&lang=es':'')+
++  (modes.includes(mode)?'&style='+mode:'');
++// A choice in the list replaces it, so Back and a reload show the latest. The home
++// address and a species guide's list keep theirs in their own history entry.
++function nameStyle(ctx){
++  try{
++    const url=new URL(location.href);
++    if(ctx.planTarget || url.searchParams.get('view')!=='places')return;
++    url.searchParams.set('style',ctx.mode);
++    history.replaceState(history.state,'',url);
++  }catch{ /* The browser can refuse a change. */ }
++}
++function openStyle(ctx,setStyle){
++  const query=new URL(location.href).searchParams,[style,...more]=query.getAll('style');
++  if(ctx.planTarget || query.get('view')!=='places' || more.length || !modes.includes(style))return '';
++  // With a trip still open, its style is the later choice.
++  if(ctx.place)nameStyle(ctx);
++  else setStyle(style);
++  return ctx.mode;
++}
+ export function pickMode(ctx,root){
+-  const pin=root.querySelector('[data-pick-coast]');
+   picked=ctx.mode;
+-  if(pin){
+-    pin.setAttribute('href',pinAddress(ctx));
+-  }
++  pointLinks(ctx,root);
++  nameStyle(ctx);
+   const action='setMode:'+ctx.mode;
+   if(ctx.search.trim()){
+     searchDirectory(ctx,root.querySelector('#directory'));
+@@ -190,7 +218,7 @@
+   if(!left)return;
+   if(unsaved.has(left.id))put(left={...left,search:ctx.search,used:undefined},ctx.planTarget);
+   picked=left.mode;
+-  root.querySelector('[data-pick-coast]')?.setAttribute('href',pinAddress(ctx));
++  pointLinks(ctx,root);
+   const ready=()=>{
+     // The coastal names can arrive after the guest has scrolled or chosen something.
+     if(!box.isConnected || document.activeElement!==document.body || scrollY)return;
+@@ -200,8 +228,8 @@
+   if(ctx.search)searchDirectory(ctx,box,ready);
+   else ready();
+ }
+-export function welcome(ctx,reset=false) {
+-  if(reset)picked='';
++export function welcome(ctx,reset=false,setStyle=undefined) {
++  if(reset)picked=setStyle?openStyle(ctx,setStyle):'';
+   // Back at a list that was left with a letter waiting.
+   if(reset && unsaved.size)ctx.search=unsaved.get(history.state?.list?.id) ?? ctx.search;
+   const {place, search, planTarget} = ctx;
+--- a/coast-map.js
++++ b/coast-map.js
+@@ -2,6 +2,7 @@
+ // (about 60 metres). Keep it in the fragment, away from requests and storage.
+ import {html,icon,external,spanish,tr} from './ui.js';
+ import {languageSwitch} from './places.js';
++import {placesLink} from './picker.js';
+ import {coastSites,lookup,paddleCode,readSettings} from './coast-names.js';
+ import {shoreChart} from './depth.js';
+
+@@ -303,7 +304,7 @@
+   document.title=selected.name+' · '+tr('Pick on map')+' · SkipperCast';
+   document.body.className='picking';
+   root.innerHTML=String(html`<main class="pin-map coast-plan" id="main">
+-    <div class="section-line"><a href="/rebuild-a/9ba2424af790d98fda2a/?view=places${spanish()?'&lang=es':''}">${icon('back',16)} ${tr('All places')}</a>
++    <div class="section-line"><a href="${placesLink(tail.split(':')[1])}">${icon('back',16)} ${tr('All places')}</a>
+       ${languageSwitch()}</div>
+     <h1>${tr('Pick on the map')}</h1>
+     <select aria-label="${tr('Map region')}" id="pin-region">
+--- a/coast.js
++++ b/coast.js
+@@ -1,6 +1,6 @@
+ // Public reference locations. A forecast point, fishing destination, entry
+ // and service harbor can be four different places. No device location needed.
+-import {symbol} from './picker.js';
++import {symbol,placesLink} from './picker.js';
+ import {brand,icon,tr,hazard,spanish,html,external,decimal,inches,nice,fishName,reef} from './ui.js';
+ import {winterClosure} from './source-links.js';
+ import {dateKey,shift,shortDay,weekday,clock,slots,hourLabel,firstWindow,windowStart,windowLabel,nowSec,outlook,keepWarnings,ashore} from './day.js';
+@@ -290,7 +290,7 @@
+   const end=trip.setup?':'+trip.setup:'';
+   const today=dateKey(now);
+   return html`<div class="coast-picker">
+-    <div class="section-line"><a href="${link(spot,'choose:'+mode,day,slot,target)+end}">${symbol(mode)} ${tr(styles.find(a=>a[0]===mode)?.[1])} ${icon('down',16)}</a>
++    <div class="section-line"><a style="display:flex;align-items:center;gap:6px;min-height:44px;margin:-10px 0 -5px" href="${link(spot,'choose:'+mode,day,slot,target)+end}">${symbol(mode)} ${tr(styles.find(a=>a[0]===mode)?.[1])} ${icon('down',16)}</a>
+       <strong>${shortDay(windowStart(day,slot))} · PT</strong></div>
+     <div class="days" aria-label="${tr('Fishing date')}">${Array.from({length:7},(_,i)=>{
+       const date=shift(today,i),t=windowStart(date,slot);
+@@ -368,11 +368,13 @@
+   <p>${tr('Nearby places can include names without a known entrance. We omit listed closures and sites in or close to mapped protected water. A shore approach does not confirm a launch, dive entry or fishery. Access, boundaries and rules change. Recheck with')} ${external(mpa,'CDFW')}${tr('. Distances are straight lines, not for navigation.')}</p>
+   <p>${tr('NOAA marine forecast and reference tides. Conditions can differ at the beach. Scores estimate conditions and seasonal opportunity, never a catch.')}</p>
+ </details>`;
+-function elsewhere(places,spot){
++function elsewhere(places,{spot,mode='',day,slot}){
++  // A listed port has no kayak style. Its link stays as it was.
++  const trip=mode && mode!=='Kayak'?'#seeDay:trip:'+mode+':'+day+':'+slot:'';
+   return html`<p>${tr('This place is outside our coastal forecast area.')}</p>
+     <h2>${tr('Nearest places with a forecast')}</h2>
+     <div class="card port-stack">${nearestCovered(places,spot).map(({p,port,miles})=>html`<a class="row"
+-      href="${port?'/rebuild-a/9ba2424af790d98fda2a/?place='+p.id+(spanish()?'&lang=es':''):link(p)}">
++      href="${port?'/rebuild-a/9ba2424af790d98fda2a/?place='+p.id+(spanish()?'&lang=es':'')+trip:link(p,mode,mode && day,slot)}">
+       <span class="symbol">${icon(port?'port':p.type==='Pier'?'Pier':'pin')}</span>
+       <span><strong>${port?nice(p):p.name}</strong><small>${tr(port?'Port':p.type)} · ${distance(miles)} ${tr('in a straight line')}</small></span>
+       ${icon('next',17)}</a>`)}</div>`;
+@@ -430,13 +432,13 @@
+       <img class="coast" alt="" fetchpriority="high" width="648" height="288" src="/rebuild-a/9ba2424af790d98fda2a/art/coasts/${scene}.webp">
+     </section>
+     <section class="choose coast-plan">
+-      <div class="section-line"><a class="link" href="/rebuild-a/9ba2424af790d98fda2a/?view=places${spanish()?'&lang=es':''}">${icon('back',16)} ${tr('All places')}</a>
++      <div class="section-line"><a class="link" href="${placesLink(mode)}">${icon('back',16)} ${tr('All places')}</a>
+         ${area && html`<a class="link" data-edit-pin href="${pinLink(trip)}">${icon('map',16)} ${tr('Pick on map')}</a>`}</div>
+       <div class="eyebrow">${lead(spot)} · ${tr(spot.type)}</div>
+       <h1>${spot.name}</h1>
+       ${accessNotices(spot)}
+       ${pin && html`<p>${tr('Approximate destination.')}${spot.caution?tr(' Check access and private property.'):''}</p>`}
+-      <div id="water-plan">${!area?elsewhere(places,spot):
++      <div id="water-plan">${!area?elsewhere(places,trip):
+         !mode || trip.choosing?choose(places,trip):html`<p role="status">${tr('Checking {0}…',area.station)}</p>`}</div>
+       ${credits}
+     </section></main>`;
+--- a/app.js
++++ b/app.js
+@@ -634,7 +634,7 @@
+   if(!front)pageLanguage(c);
+   document.body.className=c.view==='places' ? 'picking':'';
+   const opening=c.view==='map' && root.querySelector('[data-plan-loading]');
+-  root.innerHTML=String(c.view==='places' ? picker.welcome(c,reset) : shell(c,localViews,!!tab));
++  root.innerHTML=String(c.view==='places' ? picker.welcome(c,reset,setStyle) : shell(c,localViews,!!tab));
+   hold?.();
+   const finish=opening?c.sharing?.chartOpening(opening,c):undefined;
+   if(c.view!=='places'){paintedForecast=forecastClock(c.r,c.now);paintedAt=c.now;}

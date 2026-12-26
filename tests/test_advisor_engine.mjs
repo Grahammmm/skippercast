@@ -122,12 +122,26 @@ dbTest('stage 0: the daily message cap answers once a day and keeps the counter 
   inbound(sql, 'yesterday', {ago: 60 * 20, status: 'done'});   // 2026-10-02 21:00 local: not today
   const first = await run(env, contactRow(sql), inbound(sql, 'one more'));
   assert.equal(first.intent, 'capped');
-  assert.deepEqual(texts(first), ["You've reached today's message limit. Ask again tomorrow, or see https://skippercast.com/ports/morro-bay?s=txt Reply STOP to end all texts."]);
+  assert.deepEqual(texts(first), ["You've reached today's message limit. In danger? Call 911. Otherwise, ask again tomorrow, or see https://skippercast.com/ports/morro-bay?s=txt Reply STOP to end all texts."]);
   assert.deepEqual([contactRow(sql).messages_today, contactRow(sql).messages_day], [4, '2026-10-03']);
   const second = await run(env, contactRow(sql), inbound(sql, 'and another'));
   assert.deepEqual(second, {actions: [], intent: 'capped'}, 'the capped reply goes out once a day');
   assert.equal((await run(env, contactRow(sql), inbound(sql, 'HELP'))).intent, 'help', 'HELP works past the cap');
   assert.equal((await run(env, contactRow(sql), inbound(sql, 'stop'))).intent, 'stop', 'STOP works past the cap');
+});
+
+// AGE-6621: several texts at once are stored before the first is handled, and the queue does not keep their order.
+dbTest('stage 0: in a burst across the daily cap, the messages under it are answered and the limit is said once, in any order', async () => {
+  for (const order of [[0, 1, 2, 3], [3, 2, 1, 0], [2, 0, 3, 1]]) {
+    const {sql, env} = setup({env: {ADVISOR_DAILY_MESSAGES_PER_CONTACT: '2'}}), burst = order.map(() => inbound(sql, 'any lingcod around the rock?')), said = [];
+    seen(sql);
+    for (const i of [...order, order[0]]) {   // the first comes back for a retry
+      const r = await run(env, contactRow(sql), burst[i]);
+      said[i] = [r.intent, texts(r).filter(text => text !== t('en', 'welcome')).length];
+      assert.equal(contactRow(sql).messages_today, 4, 'the admin count is all of today, whichever is handled last');
+    }
+    assert.deepEqual(said, [['unconfigured', 1], ['unconfigured', 1], ['capped', 1], ['capped', 0]], order.join());
+  }
 });
 
 dbTest('stage 3 caps: per-contact LLM cap answers once; the global cap answers "swamped"; neither calls the model', async () => {
@@ -142,8 +156,12 @@ dbTest('stage 3 caps: per-contact LLM cap answers once; the global cap answers "
   seen(all.sql);
   const swamped = (await quiet(() => run(all.env, contactRow(all.sql), inbound(all.sql, 'any lingcod around the rock?'), {fetcher: api.fetcher}))).value;
   assert.equal(swamped.intent, 'global_cap');
-  assert.deepEqual(texts(swamped), ["I'm swamped right now. Try again in a bit, or see https://skippercast.com/?s=txt Reply STOP to end all texts."]);
+  assert.deepEqual(texts(swamped), ["I'm swamped right now. In danger? Call 911. Otherwise, try again in a bit, or see https://skippercast.com/?s=txt Reply STOP to end all texts."]);
   assert.equal(api.requests.length, 0);
+  // AGE-6621: someone new hears who we are, the rates and how to stop even then.
+  const fresh = setup({contact: {channel: 'sms'}, env: {ADVISOR_CHANNEL: 'twilio', ANTHROPIC_API_KEY: 'k', ADVISOR_GLOBAL_DAILY_LLM: '0'}});
+  const first = texts((await quiet(() => run(fresh.env, contactRow(fresh.sql), inbound(fresh.sql, 'any lingcod around the rock?'), {fetcher: api.fetcher}))).value);
+  assert.deepEqual([first[0], first.at(-1)], [t('en', 'welcome'), "I'm swamped right now. In danger? Call 911. Otherwise, try again in a bit, or see https://skippercast.com/?s=txt Reply STOP to end all texts."]);
   const counter = all.sql.prepare("SELECT count FROM request_limits WHERE id LIKE 'global:advisor-llm:%'").get();
   assert.equal(counter.count, 1, 'the request_limits UPSERT counted the attempt');
 });
@@ -213,6 +231,34 @@ test('commands table: every 04 word in en and es, exact match after trim and low
   assert.ok(Object.keys(COMMANDS).length >= 25);
 });
 
+test('only a plain yes agrees to the terms; whatever else a text says or asks, the person is asked again', async () => {
+  const {agrees, nearlyAgrees} = await import('../server/advisor/terms.ts');
+  const yes = ['YES', 'Yes!', 'Y', 'yep', 'Yeah', 'YESSS', 'Yes please', 'yes thank you', 'Yes sir', 'ok yes', 'Yes, I agree', 'Yes I do', 'yes I am', 'Yes of course', "yes I'm over 18", "Yes, I'm at least 18", 'Yes I am 18 or older and agree to your terms', 'I agree', 'agreed', 'yes 45', 'yes 18+', '\u201cYES\u201d', 'yes \u{1F91D}', 'Yes to both', 'yes. Thanks',
+    "I'm 27. Yes to the terms.", "Yep I'm old enough & I accept", "I'm over 21 and I agree to the terms", 'SÍ', 'si, gracias', 'Sí, claro', 'Sí, estoy de acuerdo', 'soy mayor de edad y acepto los términos'];
+  const no = ['', 'ok', 'sure', '18', 'I am 18', 'yesterday', 'start', 'yes or no', 'yeah no', "yeah I'm good", "y'all got halibut?", 'y not', 'si hay pescado', 'si puedo', 'yes \u274C', 'yes \u672A\u6210\u5E74', 'Ya, gracias', 'ya por favor', 'ya',
+    // A question, whatever it is about: nobody can list the ones that hold a doubt.
+    'yes?', 'Yes. ?', '¿Sí?', 'yes\uFF1F', 'yes ok?', 'I agree?', 'do I agree', 'yes do i', 'yes is this ok', 'Yes. What is this?', 'yes how old do I have to be', 'Yes. Is 17 ok?', 'yes can i ask my dad', 'yes can i think about it', 'yes is there a way to read it first', 'Is it free? Yes then', 'YES. What time is low at Pillar Point on Sunday?', 'yes what is biting', 'Sí, ¿hay halibut en Avila?',
+    // A child, or somebody else's yes.
+    'yes I am 16', 'Yes. 16', 'yes, 17 here', "Yes. I'm fifteen", 'yes almost 18', 'yes in 2 months', 'yes in 20 years', 'yes for my son', 'my wife said yes', 'Yes, my mom said ok', 'yes my dad is 45',
+    // Half of it, a condition, a doubt, or taken back.
+    'yes to 18', 'Yes to over 18', 'yes to the policy', 'yes all 22 of them', 'yeah that 18 or this 20', 'Yes to 18, no to the terms', 'I agree to the privacy policy', 'yes to privacy', 'yes to the first part', 'yes if its free', 'yes once I read them', 'yes when I get home', 'yes i can wait', 'Yes. Just kidding', 'yes. no', 'yes\nactually wait', 'Yes. Not really', 'Yes of course not', 'I agree to nothing', 'I agree that the terms need work', 'yes wrong number', 'yes leave me alone',
+    // Clear to a person, but in more words than the rule reads: one more text asks them for the word.
+    'I am 68 years old and agree to the terms, thanks captain', 'Yes to the whole thing', "I'm 42 and fine with the terms", 'no problem, yes', 'Yes. Heading out of Morro Bay tomorrow'];
+  for (const text of yes) assert.equal(agrees(text), true, text);
+  for (const text of no) assert.equal(agrees(text), false, text);
+  for (const text of ['yes if its free', 'Yes to the whole thing', "I'm 42 and fine with the terms", 'yes what is biting', 'YES?', 'Sí?', 'Sí, claro?', 'ya']) assert.equal(nearlyAgrees(text), true, text);
+  for (const text of ['what is biting', 'yeah no', "I don't agree", 'si hay pescado', 'Ya, gracias', 'no thanks']) assert.equal(nearlyAgrees(text), false, text);
+});
+
+test('which texts say that the person is under 18', async () => {
+  const {saysUnder18} = await import('../server/advisor/terms.ts');
+  for (const text of ["I'm 15", 'im 16 years old', 'yes I am 16', 'Yes. I am only 17', "hi, i'm 14 and I want to fish", '15 yo here', 'I am under 18', "I'm not 18 yet", 'im a minor', 'Im fifteen', 'tengo 15 años', 'soy menor de edad',
+    '17', 'no, 15', '17 rn', "I'm 17 rn", "I'm 17 and a half", "I'm 16 going on 17", 'not 18 yet sorry', 'not quite 18', 'almost 18', "I'll be 18 in June", 'turning 18 next week', "I'm 18 in two weeks", "I'm in 8th grade", 'im a sixth grader', 'Yes. Is 17 ok?', "what if I'm 16?", 'Tengo 16', 'no, tengo dieciséis', 'no tengo 18', 'cumplo 18 en junio', 'im 17 til august', 'Almost 16 and yes to the terms!', "Where do I put that I'm thirteen?", "I'm only 14 is that ok", "i'm 12 can i still use it", 'im a freshman in high school', '17 but my dad fishes', 'Hi. 9 years old', "I'm 9 years old", "No, I'm 9"]) assert.equal(saysUnder18(text), true, text);
+  for (const text of ["I'm 18", 'im 27', "I'm 15 miles out", 'im 12 miles off avila', 'im 17 and a half miles out', '17 and a half miles', 'my son is 15', 'my 12 year old wants to come', "I'm under the bridge", '5', '15 and gusting', 'under 18 inches', 'not 18 feet', "I'll be 18 miles out", 'we have 12 people', 'tengo 15 pescados', "I'm not sure", 'my daughter is turning 18', '15 but windy', 'almost 15 feet', "where I'm 12 miles out", "I'm a first grade teacher", "I'm in high school", "I'm not 18, I'm 45", 'not 17', 'is 15 knots ok', 'no tengo carnada', 'YES', '',
+    "What's the rockfish limit, 10?", 'My son, 12, wants to go. Any halibut?', 'Halibut is 22 inches, not 18, right?', '10 years and still no halibut from this pier', "I'm 3 so far, what is the limit?", "I'm 4, limit is 10?", "I'm 12 and 3 to go", "I'm 12 so far",
+    'Tengo 12 y quiero saber si puedo sacar más', 'He is 9 years old, does he need a license?', 'Two rods. 9 years old, both of them']) assert.equal(saysUnder18(text), false, text);
+});
+
 test('an opt-out in other words is STOP; fishing talk, photo consent and questions with the same words are not', () => {
   const optOut = {
     en: ['Please stop', 'stop, thanks', 'Stop texting me!', 'stop texting me please', 'quit messaging us', 'Stop sending me these messages', 'stop all texts', 'Don’t text me again',
@@ -234,7 +280,7 @@ test('an opt-out in other words is STOP; fishing talk, photo consent and questio
     'no me mandes fotos', 'deja de publicar mis fotos', 'para mañana', 'alto oleaje', '¿Alto?', '']) assert.equal(parseCommand(text), null, text);
 });
 
-test('a clear opt-out inside a longer message is STOP; the same words refused, about someone else, or about part of the texts are not', () => {
+test('a clear opt-out inside a longer message is STOP; the same words refused, about someone else, or about part of the texts are not', async () => {
   const optOut = {
     en: ['My trip is over so please stop. Thanks!', 'I never signed up. Please stop', 'Too many texts, please stop', 'I want to stop getting these messages', 'I no longer wish to receive messages from you',
       'These texts have to stop!!', 'make the texts stop', 'I revoke my consent to be texted', 'We moved to Ohio, just leave me alone', 'you can stop texting me now, season is over', 'If you dont stop texting me im calling my lawyer',
@@ -282,7 +328,9 @@ test('a clear opt-out inside a longer message is STOP; the same words refused, a
   const asked = ['Checked my phone. No messages. Send it again', 'how do I stop texts?', 'what happens if I unsubscribe?', 'did my texts stop?', 'should I stop texting you counts?', 'no texts yesterday?', 'I got no more texts from you yesterday, what happened?', 'My phone died. No messages came through. What was the count?'];
   for (const text of [...refused, ...others, ...partly, ...fishing, ...help, ...asked]) assert.equal(parseCommand(text), null, text);
   // It runs on every stored text, before anything else: long and repetitive input must stay cheap.
+  const {agrees, saysUnder18} = await import('../server/advisor/terms.ts');
   const started = performance.now();
+  for (const part of ['yes ', 'im 18 ', 'im ', 'not ', 'only just ', 'the terms ', 'yes. ', 'what is ', 'no more ', 'dont want to ', 'my dad ', 'in a few ', '1 ', '..', ' - ']) for (const read of [agrees, saysUnder18]) read(part.repeat(Math.ceil(4000 / part.length)));
   for (const part of ['stop sending me any all more of these ', 'take me off of all the any every ', 'I dont want you to stop texting me ', 'please ', ', ', 'dont ', 'stop. ', 'never send me any more ', 'any more ', 'dont want to stop ', '\n', '\n-', '-', '\nAb Cd ', "Ab'"])
     for (const lead of ['', 'never send me ', 'I dont want ', 'take me off '])
       parseCommand(lead + part.repeat(Math.ceil(4000 / part.length)) + 'fish counts');
@@ -297,11 +345,16 @@ test('which messages may mean danger, and which are fishing talk in the same wor
     'engine died and we are drifting toward the rocks', 'motor quit 8 miles out', 'anchor wont hold and we are heading for the reef',
     'lost in fog cant see the harbor', 'im getting blown offshore', 'stuck on the sandbar with two kids', 'trapped by the tide', 'too tired to swim back',                                                  // adrift, cut off
     'man overbord orange jacket', 'my dad fell in and I dont see him', 'big wave knocked my wife in', 'he hasnt come back up', 'kid choking on the boat cant make a sound', 'my son is choking on my sandwich', 'man down man down', 'he isn\u2019t breathing',       // people
-    'my buddy grabbed his chest and passed out', 'dad has chest pains', 'she wont wake up', 'bleeding bad', 'hook in my eye', 'i want to die', 'hombre al agua'];
+    'my buddy grabbed his chest and passed out', 'dad has chest pains', 'she wont wake up', 'bleeding bad', 'hook in my eye', 'i want to die', 'hombre al agua',
+    // Plain words the check missed (duet-hermes #598). Do not count these when you measure it: write a fresh list.
+    'we cant find a pulse', 'theres no pulse', 'he is turning blue', 'were gonna sink', 'i took a bunch of pills', 'this is an emergancy', 'call coastgaurd', 'bilge pump cant keep up', 'the stern is really low', 'theres a hole in the hull',
+    'our boat\u2019s on fire', 'the engines on fire', "water's coming in", "my son's in the water", 'dropped the net man overboard', 'my phone went overboard and my son jumped in after it',
+    // Every "overboard" counts, also for a dropped phone: no list of the people who may have gone in with it is ever complete.
+    'my son and his rod went overboard', 'my phone fell overboard with me', 'my phone went overboard with us', 'Rod fell overboard', 'the cap went overboard', 'dropped my phone overboard lol, any bites'];
   const fishing = ['what sinking line for surfperch', 'fast sinking jig', 'the bite is on fire', 'fire up the engine at 5', 'is there an emergency rockfish closure', 'coast guard approved vests',
     'should I bleed lingcod before icing', 'do blood worms work', '4 stroke or 2 stroke kicker?', 'fishing the flood tide', 'lost my rig on the rocks', 'my phone fell in the water', 'my kid fell in love with fishing',
     'my engine died last week, any mechanics?', 'the boat is going down to avila tomorrow', 'reel broke down, help me pick a new one', 'help me rig for lingcod', 'help with a knot',
-    'drifting for rockfish', 'the lings are choking the jigs', 'they were choking on my swimbait', 'ask the old man down the dock', 'smoke a lingcod', 'this bite gave me a heart attack', 'swamped at work, is saturday good', 'what\u2019s biting in Morro Bay', 'thanks!', 'Stella Mar', ''];
+    'drifting for rockfish', 'the lings are choking the jigs', 'they were choking on my swimbait', 'ask the old man down the dock', 'smoke a lingcod', 'this bite gave me a heart attack', 'swamped at work, is saturday good', 'my rockfish turned gray in the cooler', 'took my seasick pills, now what', 'will this jig sink fast', 'coastguard station phone number', 'the water is turning blue', 'cant get a feel for the bite', 'what\u2019s biting in Morro Bay', 'thanks!', 'Stella Mar', ''];
   assert.deepEqual(danger.filter(m => !mayBeDanger(m)), []);
   assert.deepEqual(fishing.filter(mayBeDanger), []);
   // Words about the past or about staying safe never switch the check off: the danger may be in the other half.
@@ -463,11 +516,12 @@ dbTest('stage 2: the upload link, media-only messages, and the welcome for a new
   assert.equal(card.name, 'SkipperCast.vcf'); assert.equal(card.fallbackUrl, 'https://skippercast.com/contact.vcf');
   assert.match(Buffer.from(card.inlineBytes, 'base64').toString(), /^BEGIN:VCARD\r\n/);
   assert.match(link.text, /^Send full-size photos or videos here, good for 24 hours: https:\/\/skippercast\.com\/u#[\w-]+$/);
+  sql.prepare("UPDATE advisor_messages SET status='done',intent='upload_link'").run();   // the consumer, after sending it
   const media = await run(env, contactRow(sql), inbound(sql, null, {media: ['m1']}));
   assert.deepEqual(media, {actions: [{type: 'send_text', text: t('en', 'media_ack')}], intent: 'media'}, 'only the acknowledgement; the welcome went once');
   const sms = setup({contact: {channel: 'sms'}});
   const smsFirst = await run(sms.env, contactRow(sms.sql), inbound(sms.sql, null, {media: ['m1']}));
-  assert.deepEqual(smsFirst.actions[1], {type: 'send_text', text: 'Save my number: https://skippercast.com/contact.vcf'}, 'SMS gets the card link');
+  assert.deepEqual(smsFirst.actions[1], {type: 'send_text', text: 'Save my number: https://skippercast.com/contact.vcf', key: 'card', perContact: true}, 'SMS gets the card link');
 });
 
 dbTest('stage 2 extension point: a registered flow runs before the model', async t2 => {
@@ -665,7 +719,7 @@ dbTest('an answer the model could not finish is never sent: the person gets the 
   const {ESCALATION_REASONS} = await import('../server/advisor/tools/escalate.ts');
   const say = text => ({type: 'text', text}), rules = id => ({type: 'tool_use', id, name: 'get_rules', input: {species: 'lingcod'}});
   const reply = (stop_reason, ...content) => ({status: 200, body: {stop_reason, content, usage: {input_tokens: 10, output_tokens: 10}}});
-  const later = 'Let me check on that and get back to you. Reply STOP to end all texts.', help = {en: /^If you're in immediate danger, call 911 now/, es: /^Si estás en peligro inmediato, llama al 911 ahora/};
+  const later = 'Let me check on that and get back to you. In danger? Call 911. Reply STOP to end all texts.', help = {en: /^If you're in immediate danger, call 911 now/, es: /^Si hay peligro inmediato, llama al 911 ahora/};
   const escalate = reason => reply('tool_use', {type: 'tool_use', id: 'e1', name: 'escalate', input: {reason}});
   for (const [name, responses, want, review, language = 'en'] of [
     ['mid-sentence', [reply('max_tokens', say('The bar is rough today. Do not cross it unless you'))], later, 'cut_off'],
@@ -681,18 +735,73 @@ dbTest('an answer the model could not finish is never sent: the person gets the 
     // The model asked for a review first. Our lines for a finished turn (no receipt, a refusal, the end of abuse) do not replace the check-back line.
     ...ESCALATION_REASONS.map(reason => [`after a review for ${reason}`, [escalate(reason), reply('max_tokens', say('Thanks for telling me. I will'))], later, `cut_off,${reason}`]),
     ['911 after a review', [escalate('needs_human'), reply('max_tokens', say('Call 911 now. Start CPR'))], help.en, 'cut_off,needs_human'],
+    // The API stops for other reasons too, also ones it may add later.
+    ...['refusal', 'model_context_window_exceeded', 'something_new'].map(stop => [stop, [reply(stop, say('The bar is rough today. Do not cross it unless you'))], later, 'cut_off']),
+    ...['Get on VHF channel 16 and call the Coast Guard. Tell them your', 'Mayday first. Then', 'Radio the Coast Guard now and'].map(text => [text, [reply('max_tokens', say(text))], help.en, 'cut_off']),
+    ...['Pide ayuda por el canal 16 y', 'Llama a la Guardia Costera y'].map(text => [text, [reply('max_tokens', say(text))], help.es, 'cut_off', 'es']),
+    ...['Call the Coast Guard bar report line first. It', 'Wear a Coast Guard-approved life jacket and', 'Keep your radio on channel 16 while you'].map(text => [text, [reply('max_tokens', say(text))], later, 'cut_off']),
     ['control: finished', [reply('end_turn', say('The bar is rough today.'))], 'The bar is rough today.', null],
   ]) {
     const {sql, env} = setup({contact: {language}, env: {ANTHROPIC_API_KEY: 'k'}}), api = fakeApi(responses);
     seen(sql);
     const {value: result} = await quiet(() => run(env, contactRow(sql), inbound(sql, language === 'es' ? '¿es seguro salir con mi lancha hoy?' : 'is it safe to take my skiff out past the harbor mouth?'), {fetcher: api.fetcher}));
     assert.equal(api.remaining(), 0, name);
-    const sent = texts(result);
+    const sent = texts(result).filter(Boolean);   // an answer that only said 911 leaves its place empty
     assert.equal(sent.length, 1, name);
     if (typeof want === 'string') assert.equal(sent[0], want, name); else assert.match(sent[0], want, name);
     assert.equal(result.actions.filter(a => a.type === 'review_open').map(a => a.reason).join(), review ?? '', name);
     assert.ok(result.actions.every(a => !a.acknowledge), name);
   }
+});
+
+// AGE-6621: the reply is the last step's text. When a step before it, its first sentence or a part that the length limit takes off sends
+// the person to 911, the fixed 911 text goes out on its own, first (the consumer sends the action with key 'danger' before the rest).
+dbTest('what the model says about 911 is never lost, however the turn ends', async () => {
+  const {emergency} = await import('../server/advisor/safety.ts');
+  const say = text => ({type: 'text', text}), help = emergency.en, SEAS = 'Seas 4 ft at 9 seconds, wind 12 kt.', NO = 'Do not call 911. Wait for the swell to drop.';
+  const reply = (stop_reason, ...content) => ({status: 200, body: {stop_reason, content, usage: {input_tokens: 10, output_tokens: 10}}});
+  const use = (text, name = 'get_rules', input = {species: 'lingcod'}) => reply('tool_use', ...(text ? [say(text)] : []), {type: 'tool_use', id: 't1', name, input});
+  const told = use('Call 911 now. Put on your life jackets.'), down = {status: 500, body: {}}, seas = reply('end_turn', say(SEAS)), looking = use('Looking.');
+  const long = 'Put on your life jackets. '.repeat(40);
+  for (const [name, responses, want, reviews = '', language = 'en'] of [
+    ['a normal answer', [told, seas], [help, SEAS]],
+    ['an answer with 911 in it', [told, reply('end_turn', say('Stay on the line with 911.'))], [help, 'Stay on the line with 911.']],
+    ['the Coast Guard only', [use('Radio the Coast Guard on channel 16.'), seas], [help, SEAS]],
+    ['in Spanish', [use('Comunícate con la Guardia Costera de inmediato.'), reply('end_turn', say('Ponte el chaleco.'))], [emergency.es, 'Ponte el chaleco.'], '', 'es'],
+    ['a claim that help was called', [use("I've alerted the Coast Guard."), seas], [help, SEAS]],
+    ['two lookups later', [told, use('One more look.'), seas], [help, SEAS]],
+    ['an answer that takes it back', [told, reply('end_turn', say(NO))], [help, NO]],
+    ['a pause after it', [reply('pause_turn', say('Call 911 now. ')), seas], [help, `Call 911 now. ${SEAS}`]],
+    ['cut off', [told, reply('max_tokens', say('The wind is'))], [help], 'cut_off'],
+    ['refused', [told, reply('refusal')], [help], 'cut_off'],
+    ['the API fails', [told, down], [help], 'cut_off'],
+    ['too many lookups', [told, looking, looking, looking, use('Still looking.')], [help], 'tool_loop'],
+    ['first said beside the lookup too many', [looking, looking, looking, looking, use('Radio the Coast Guard now.')], [help], 'tool_loop'],
+    ['paused too often', Array(4).fill(reply('pause_turn', say('Call 911 now. '))), [help], 'cut_off'],
+    ['a review for a person', [use('Call 911 now.', 'escalate', {reason: 'needs_human'}), reply('end_turn', say('I passed this on.'))], [help], 'needs_human'],
+    ['its first sentence', [reply('end_turn', say(`Call 911 now. ${SEAS}`))], [help, `Call 911 now. ${SEAS}`]],
+    ['its last sentence, cut off by the length limit', [reply('end_turn', say(`${long}Call 911 now.`))], [help, long]],
+    ['control: paused too often', Array(4).fill(reply('pause_turn', say('One moment. '))), ['Let me check on that and get back to you. In danger? Call 911. Reply STOP to end all texts.'], 'cut_off'],
+    ['control: an ordinary lookup', [use('Checking the bar for you.'), seas], [SEAS]],
+    ['control: the lookup too many', [looking, looking, looking, looking, use('Still looking.')], ['Let me check on that and get back to you. In danger? Call 911. Reply STOP to end all texts.'], 'tool_loop'],
+  ]) {
+    const {sql, env} = setup({contact: {language}, env: {ANTHROPIC_API_KEY: 'k'}}), api = fakeApi(responses);
+    seen(sql);
+    const {value: result} = await quiet(() => run(env, contactRow(sql), inbound(sql, language === 'es' ? 'la bomba no da abasto y la popa va muy baja' : 'bilge pump cant keep up, stern is low'), {fetcher: api.fetcher}));
+    assert.equal(api.remaining(), 0, name);
+    const all = result.actions.filter(a => a.type === 'send_text'), first = all.filter(a => a.key === 'danger'), rest = all.filter(a => !a.key && a.text);
+    // The separate text stands last in the list, so a retry finds every other text at its place.
+    assert.deepEqual([first.length, result.actions.at(-1).key], want[0] === emergency[language] ? [1, 'danger'] : [0, undefined], name);
+    const got = [...first, ...rest].map(a => a.text);
+    if (want.at(-1) === long) { assert.equal(got.length, 2, name); assert.ok(got[1].length < long.length && !got[1].includes('911'), name); want[1] = got[1]; }
+    assert.deepEqual(got, want, name);
+    assert.equal(result.actions.filter(a => a.type === 'review_open').map(a => a.reason).join(), reviews, name);
+    assert.ok(result.actions.every(a => !a.acknowledge), name);
+  }
+  // Without that step the API failure still throws, so the queue tries the message again.
+  const {sql, env} = setup({env: {ANTHROPIC_API_KEY: 'k'}}), api = fakeApi([use('Checking.'), down]);
+  seen(sql);
+  await quiet(() => assert.rejects(run(env, contactRow(sql), inbound(sql, 'how is the bar?'), {fetcher: api.fetcher}), /HTTP 500/));
 });
 
 dbTest('private safety answers need no model or escalation; tackle stays on its own path', async () => {
@@ -703,7 +812,7 @@ dbTest('private safety answers need no model or escalation; tackle stays on its 
     ['Mayday! My boat is sinking in a thunderstorm, should I stay in the cabin?', /^If you're in immediate danger, call 911 now.*can't contact rescuers or send help\.$/],
     ['Our skiff is sinking in a storm.', /^If you're in immediate danger, call 911 now/],
     ['Lightning! The boat is slowly sinking. Stay in the cabin?', /^If you're in immediate danger, call 911 now/],
-    ['Nos hundimos, ¿me quedo en la cabina durante la tormenta?', /^(?:If you're in immediate danger, call 911|Si estás en peligro inmediato, llama al 911)/],
+    ['Nos hundimos, ¿me quedo en la cabina durante la tormenta?', /^Si hay peligro inmediato, llama al 911/],
     ['I got pulled out from shore, how do I swim back?', /float.*parallel.*wave and shout.*NWS/],
     ['Someone is drowning in a rip current. Should I swim out?', /If you're caught.*parallel.*From shore:.*lifeguard.*911.*don't go in.*throw.*float/i],
     ['Alguien se está ahogando en la corriente de resaca', /Desde la orilla:.*socorrista.*911.*No entres.*flote/],
@@ -732,6 +841,76 @@ dbTest('private safety answers need no model or escalation; tackle stays on its 
   assert.equal(urgent.actions[0].type, 'send_text');
   assert.deepEqual(urgent.actions.at(-1), {type: 'share_state', state: null});
   sql.close();
+});
+
+// AGE-6621: a texter in trouble gets the fixed advice too, and a fishing question or catch report never does.
+test('which safety advice a message gets: a call for help, the rip-current steps, or none', async () => {
+  const {protectiveAction, emergency} = await import('../server/advisor/safety.ts');
+  const kind = (text, l) => { const reply = protectiveAction(text, l); return reply === null ? 'none' : reply === emergency[l] ? 'help' : /relax and float|relájate y flota/.test(reply) ? 'rip' : 'other'; };
+  const cases = {
+    en: {
+      // The first eight, and the first four under none, are the in-app chat's cases (skippercast-next, AGE-6168): both products must agree.
+      help: ['My friend fell overboard', 'My friend is overboard, swept off the boat', 'He got swept off the deck', 'My kayak is caught in a rip current',
+        'Someone was swept off the jetty', 'He was swept off the rocks at the beach', 'He got swept away, we\'re in the ocean on the skiff', 'I was on my kayak and got swept offshore, the beach is far away',
+        'my son and his rod went overboard', 'my phone fell overboard with me', 'my phone went overboard with us', 'my phone fell overboard with me, how do I escape the rip current?', 'We capsized', 'our boat capsized off Point Buchon', 'he fell in the water and we cannot see him', 'My buddy fell off the boat', 'Someone is drowning', 'send help'],
+      rip: ['I got caught in a rip current, what do I do?', 'How do I escape a rip current?', 'My son was swept out at the beach', 'She got pulled out to sea by the surf', 'the riptide pulled me out', 'caught in a rip', 'my son is in a rip current', 'rip got me and im tired', "he's in a riptide", 'the riptide took my son', 'riptide took me out'],
+      none: ['I caught two halibut near the rip', 'I pulled out my kayak at the beach, now what?', 'Which jig works along a tide rip?', 'I ripped my waders',
+        'Rip Tide caught 40 rockfish and 6 lings with 18 anglers', 'Riptide: 12 anglers, 90 rockfish caught in 120 ft', 'my lure is stuck in the rip rap', 'which swimbait along the rip current?', 'the bait is in the rip', "we're in the rip and they're biting", 'the rip took my lure', 'Riptide took us out for rockfish', 'Riptide got us limits', 'the Rip Tide has us booked Friday',
+        'my phone fell in the water', 'how do I keep from capsizing?', 'any storms Saturday? I have a skiff', 'chance of lightning tomorrow for my skiff?'],
+      other: ['Lightning over the skiff. Is it better in the cabin?', 'caught in a thunderstorm on my skiff'],
+    },
+    es: {
+      help: ['¡Hombre al agua!', 'mi amigo se cayó al agua desde la lancha', '¡Socorro!', 'auxilio, nos hundimos', 'se está ahogando mi hijo'],
+      rip: ['Me atrapó una corriente de resaca', 'la corriente de resaca me arrastró', 'Alguien se está ahogando en la corriente de resaca'],
+      none: ['El Perpetuo Socorro', '¿Habrá tormenta el sábado? Voy en lancha', '¿Habrá tormenta? Voy en lancha', 'Ayer atrapamos 3 halibut cerca de la corriente de resaca', 'Tengo resaca, ¿vale la pena salir?', '¿qué está picando cerca del muelle?'],
+      other: ['Nos agarró una tormenta en la lancha'],
+    },
+  };
+  for (const [l, kinds] of Object.entries(cases)) for (const [want, messages] of Object.entries(kinds)) for (const m of messages) assert.equal(kind(m, l), want, m);
+  for (const m of ['hombre al agua', 'socorro', 'se esta ahogando']) assert.equal(protectiveAction(m, 'en'), emergency.es, `${m}: in Spanish whatever language is stored`);
+  // One SMS segment each: GSM-7 only, 160 characters. An accent such as á would cut the limit to 70.
+  for (const l of ['en', 'es']) assert.match(emergency[l], /^[A-Za-z0-9 .,']{1,160}$/, l);
+  for (const l of ['en', 'es']) assert.match(emergency[l], /911.*VHF/, l);
+});
+
+dbTest('a texter in trouble gets the advice first: with no model key, past the daily cap and mid-registration, then the welcome if new', async () => {
+  const {emergency} = await import('../server/advisor/safety.ts');
+  // A first message: the advice, then the welcome every new texter must get. The next message is no longer "new".
+  const fresh = setup({contact: {channel: 'sms'}});
+  const first = await run(fresh.env, contactRow(fresh.sql), inbound(fresh.sql, 'Our boat is sinking'));
+  assert.equal(first.intent, 'safety');
+  assert.deepEqual(texts(first).slice(0, 2), [emergency.en, t('en', 'welcome')]);
+  // Over the message cap it still answers, for ten messages.
+  const busy = setup({contact: {channel: 'sms'}, env: {ADVISOR_DAILY_MESSAGES_PER_CONTACT: '1'}});
+  inbound(busy.sql, 'earlier today', {ago: 5, status: 'done'});
+  const replies = [];
+  for (let i = 0; i < 12; i++) replies.push(...texts(await run(busy.env, contactRow(busy.sql), inbound(busy.sql, 'mayday'))));
+  assert.deepEqual(replies, Array(10).fill(emergency.en));
+  // Counted at the message itself: a call for help is answered although a dozen more were stored before it was handled.
+  const late = setup({contact: {channel: 'sms'}, env: {ADVISOR_DAILY_MESSAGES_PER_CONTACT: '1'}});
+  seen(late.sql);
+  const waiting = Array.from({length: 12}, () => inbound(late.sql, 'mayday'));
+  assert.deepEqual([(await run(late.env, contactRow(late.sql), waiting[0])).intent, (await run(late.env, contactRow(late.sql), waiting[11])).intent], ['safety', 'capped']);
+  // A registration waiting for a boat name does not take the message as the name, and still waits afterwards.
+  const {flowKey} = await import('../server/advisor/intake/skippers.ts');
+  const reg = setup({contact: {channel: 'sms'}});
+  seen(reg.sql);
+  const flow = JSON.stringify({flow: 'register', step: 'name', draft: {lang: 'en'}, asked_at: iso(T0 - 60000)});
+  reg.sql.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?)').run(flowKey('c1'), flow, iso(T0));
+  assert.deepEqual(texts(await run(reg.env, contactRow(reg.sql), inbound(reg.sql, 'man overboard'))), [emergency.en]);
+  assert.equal(reg.sql.prepare('SELECT value FROM job_state WHERE key=?').get(flowKey('c1')).value, flow);
+  // Someone who opted out still gets nothing, and a public comment never gets it.
+  const out = setup({contact: {channel: 'sms', status: 'stopped'}});
+  assert.deepEqual(await run(out.env, contactRow(out.sql), inbound(out.sql, 'mayday')), {actions: [], intent: 'stopped'});
+  const comment = setup({contact: {channel: 'instagram_dm'}, env: {ADVISOR_INBOX_PUBLIC_REPLIES: 'true'}});
+  const under = {env: comment.env, now: T0, contact: contactRow(comment.sql), message: inbound(comment.sql, 'mayday, is it that rough?', {channel: 'instagram_comment'})};
+  assert.deepEqual([(await runTurn(under)).intent, await engine.alarmFor(under)], ['unconfigured', null], 'with public replies on, it goes the ordinary way');
+  // Nor does someone outside the pilot, or blocked. In the pilot it follows the language of the message.
+  const who = async (body, contact, env) => { const s = setup({contact: {channel: 'sms', ...contact}, env}); return engine.alarmFor({env: s.env, now: T0, contact: contactRow(s.sql), message: inbound(s.sql, body)}); };
+  assert.equal(await who('boat is on fire', {}, {}), emergency.en);
+  assert.equal(await who('hombre al agua', {}, {}), emergency.es);
+  assert.equal(await who('boat is on fire', {home_port: 'morro-bay'}, {ADVISOR_BETA_REGIONS: 'nowhere'}), null);
+  assert.equal(await who('boat is on fire', {status: 'blocked'}, {}), null);
 });
 
 dbTest('only a persisted conversation review gets a receipt; even success cannot dispatch help', async tcase => {
@@ -936,6 +1115,104 @@ dbTest('consumer: STOP then START through the engine; nothing is sent while stop
   await go('START');
   assert.equal(contactRow(sql).status, 'active');
   assert.match(ch.sent.at(-1).text, /^SkipperCast here\./);
+});
+
+// AGE-6621: the Twilio campaign promises that our first reply says who we are, the rates, and how to stop. Texts are stored,
+// handled and retried in any order, so the welcome is one row per person: once, before the first answer, and no answer lost or doubled.
+dbTest('consumer: a new person gets the welcome once, before any answer, and every answer once, however their texts are handled', async () => {
+  const welcome = t('en', 'welcome'), help = t('en', 'help'), off = {ADVISOR_REPLIES_ENABLED: 'false'}, done = /^UPDATE advisor_messages SET status='done'/, answer = values => values.includes(help);
+  for (const [channel, provider] of [['sms', 'twilio'], ['imessage', 'bluebubbles']]) for (const [name, go, answers, order = 'the welcome is first', welcomes = 1] of [
+    ['one text', async f => { await f.run(f.text()); }, 1],
+    ['two at once', async f => { const a = f.text(), b = f.text(); await f.run(a); await f.run(b); }, 2],
+    ['two at once, the second handled first', async f => { const a = f.text(), b = f.text(); await f.run(b); await f.run(a); }, 2],
+    ['two handled at the same moment', async f => { const a = f.text(), b = f.text(); await Promise.all([f.run(a), f.run(b)]); }, 2],
+    ['two handled at the same moment, and the one without the welcome comes back for a retry', async f => { const a = f.text(), b = f.text(); assert.deepEqual(await Promise.all([f.run(a), f.run(b, {}, q => done.test(q))]), ['ack', 'retry']); assert.equal(await f.run(b), 'ack'); }, 2],
+    ['an earlier text stored after a later one was answered', async f => { const b = f.text(); await f.run(b); const a = f.text(); f.sql.prepare('UPDATE advisor_messages SET created_at=? WHERE id=?').run(iso(T0 - 5000), a); await f.run(a); }, 2],
+    ['the answer could not be saved, then the retry', async f => { const a = f.text(); assert.equal(await f.run(a, {}, (_q, v) => answer(v)), 'retry'); assert.equal(await f.run(a), 'ack'); }, 1],
+    ['the turn could not be closed, then the retry', async f => { const a = f.text(); assert.equal(await f.run(a, {}, q => done.test(q)), 'retry'); assert.equal(await f.run(a), 'ack'); }, 1],
+    ['a retry after the text before it was held', async f => { const a = f.text(), b = f.text(); assert.equal(await f.run(b, {}, q => done.test(q)), 'retry'); await f.run(a, off); assert.equal(await f.run(b), 'ack'); }, 1],
+    ['a first text while replies were off', async f => { await f.run(f.text(), off); await f.run(f.text()); }, 1],
+    ['a first text with nothing in it, which gets no reply', async f => { await f.run(f.text('')); await f.run(f.text()); }, 1],
+    ['a first text before the AI key was set', async f => { await f.run(f.text('any lingcod around the rock?')); await f.run(f.text()); }, 1, null],
+    ['a text over the daily limit handled before the first one', async f => { const a = f.text(), b = f.text('any lingcod around the rock?'); await f.run(b, {ADVISOR_DAILY_MESSAGES_PER_CONTACT: '1'}); await f.run(a); }, 1, null],
+    ['START handled before the text it followed', async f => { const a = f.text(), b = f.text('START'); await f.run(b); await f.run(a); }, 1],
+    ['a START that comes back for a retry', async f => { const a = f.text('START'); assert.equal(await f.run(a, {}, q => done.test(q)), 'retry'); await f.run(a); await f.run(f.text()); }, 1],
+    ['STOP, then a START that comes back for a retry', async f => { await f.run(f.text('STOP')); const a = f.text('START'); assert.equal(await f.run(a, {}, q => done.test(q)), 'retry'); await f.run(a); await f.run(f.text()); }, 1, null],
+    ['FORGET ME first, then a question', async f => { await f.run(f.text('forget me')); await f.run(f.text()); }, 1, null],
+    ['the provider refused the first welcome, and the next text sends it', async f => { f.refuse = 1; await f.run(f.text()); await f.run(f.text()); }, 2, null],
+    ['a skipper invited them: that text said who we are', async f => {
+      f.sql.prepare("INSERT INTO advisor_contacts(id,phone_hash,phone_enc,channel,last_seen_at,created_at,updated_at) SELECT 'skipper','other',phone_enc,channel,last_seen_at,created_at,updated_at FROM advisor_contacts").run();
+      f.sql.prepare("INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,created_at) VALUES('add','skipper','in','sms','add my deckhand','done',?)").run(iso(T0 - 60000));
+      f.sql.prepare("INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,in_reply_to,created_at) SELECT 'invite',id,'out','sms','Join the crew?','sent','add',? FROM advisor_contacts WHERE id<>'skipper'").run(iso(T0 - 60000));
+      await f.run(f.text());
+    }, 1, null, 0],
+  ]) {
+    const {sql, env} = setup({contact: {channel}, env: {ADVISOR_CHANNEL: provider, ADVISOR_NUMBER: '+18055550100'}}), sent = [];
+    const f = {sql, refuse: 0, text: (body = 'HELP') => inbound(sql, body, {status: 'queued'}).id, async run(id, vars = {}, fails = () => false) {
+      let failed = false;
+      const db = {...env.DB, prepare(query) {
+        const statement = env.DB.prepare(query), bind = statement.bind;
+        statement.bind = (...values) => { if (!failed && fails(query, values)) { failed = true; throw Error('D1 failed'); } return bind.apply(statement, values); };
+        return statement;
+      }}, batch = batchOf(id);
+      const phone = {name: provider, async send(m) { if (f.refuse-- > 0) return {providerId: null, status: 'failed', error: 'http-429'}; sent.push(m.files || m.text.includes('/contact.vcf') ? 'the card' : m.text); return {providerId: `p${sent.length}`, status: 'sent'}; }};
+      await consumeAdvisor(batch, {...env, ...vars, DB: db}, {channel: phone, handler: engineHandler, now: () => T0, sleep: () => new Promise(resolve => setImmediate(resolve))});
+      return batch.messages[0].outcome;
+    }};
+    await quiet(() => go(f));
+    assert.equal(sent.filter(text => text === welcome).length, welcomes, `${name}: one welcome`);
+    assert.equal(sent.filter(text => text === 'the card').length, name.includes('START') ? 0 : welcomes, `${name}: one contact card, none with START`);
+    assert.equal(sent.filter(text => text === help).length, answers, `${name}: every answer once`);
+    if (order) assert.equal(sent[0], welcome, `${name}: ${order}`);
+  }
+});
+
+dbTest('consumer: a text that changes the stored language is answered once, also when its turn comes back for a retry', async () => {
+  const {sql, env} = setup({contact: {channel: 'sms', language: 'es'}, env: {ADVISOR_CHANNEL: 'twilio', ANTHROPIC_API_KEY: 'k'}}), phone = recorder('twilio'), engine = {fetcher: fakeApi(Array.from({length: 6}, okTurn)).fetcher, feeds: fixtureFeeds(), clock: () => T0};
+  inbound(sql, 'and what are the best days for this week?', {ago: 60, status: 'done'});   // so the next one is the second in English
+  const id = inbound(sql, 'what is the wind like for the weekend?', {status: 'queued'}).id;
+  let failures = 1;
+  const db = {...env.DB, prepare(query) { if (/^UPDATE advisor_messages SET status='done'/.test(query) && contactRow(sql).language === 'en' && failures-- > 0) throw Error('D1 failed'); return env.DB.prepare(query); }};
+  for (const _try of [1, 2]) await quiet(() => consumeAdvisor(batchOf(id), {...env, DB: db}, {channel: phone, handler: engineHandler, now: () => T0, engine}));
+  assert.deepEqual([contactRow(sql).language, failures < 1, sql.prepare('SELECT status FROM advisor_messages WHERE id=?').get(id).status], ['en', true, 'done']);
+  assert.equal(phone.sent.length, 1);
+});
+
+// AGE-6621: the same for what else a turn saves before it fails, and for an AI that does better the second time.
+dbTest('consumer: a retry sends no second answer when the first try ended a photo offer or an old registration, or had been cut off', async () => {
+  const offer = {step: 'offered', media_id: 'm1', asked_at: iso(T0 - 60000), id_offered: true}, old = {flow: 'register', step: 'name', draft: {}, asked_at: iso(T0 - 30 * 24 * 3600000)};
+  const cut = {status: 200, body: {content: [{type: 'text', text: 'Do not cross it unless you'}], stop_reason: 'max_tokens', usage: {}}};
+  for (const [name, key, value, replies] of [['a photo offer', 'advisor.share.', offer, [okTurn(), okTurn()]], ['an old registration', 'advisor.flow.', old, [okTurn(), okTurn()]], ['a cut-off answer', null, null, [cut, okTurn()]]]) {
+    const {sql, env} = setup({contact: {channel: 'sms'}, env: {ADVISOR_CHANNEL: 'twilio', ANTHROPIC_API_KEY: 'k'}}), phone = recorder('twilio'), engine = {fetcher: fakeApi(replies).fetcher, feeds: fixtureFeeds(), clock: () => T0};
+    seen(sql);
+    const contact = contactRow(sql).id, saved = () => sql.prepare('SELECT COUNT(*) AS n FROM job_state WHERE key=?').get(key + contact).n;
+    if (key) { sql.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?)').run(key + contact, JSON.stringify(value), iso(T0)); assert.equal(saved(), 1); }
+    const id = inbound(sql, 'what is the wind like for the weekend?', {status: 'queued'}).id;
+    let failures = 1;
+    const db = {...env.DB, prepare(query) { if (/^UPDATE advisor_messages SET status='done'/.test(query) && failures-- > 0) throw Error('D1 failed'); return env.DB.prepare(query); }};
+    for (const _try of [1, 2]) await quiet(() => consumeAdvisor(batchOf(id), {...env, DB: db}, {channel: phone, handler: engineHandler, now: () => T0, engine}));
+    if (key) assert.equal(saved(), 0, `${name}: ended by the first try`);
+    assert.deepEqual([failures < 1, sql.prepare('SELECT status FROM advisor_messages WHERE id=?').get(id).status, phone.sent.length], [true, 'done', 1], name);
+  }
+  // A review's receipt is a text too: one after it must not take its number and be left out.
+  const {sql, env} = setup({contact: {channel: 'sms'}, env: {ADVISOR_CHANNEL: 'twilio'}}), phone = recorder('twilio'), id = inbound(sql, 'can a person look at this?', {status: 'queued'}).id;
+  const handler = async () => ({actions: [{type: 'review_open', kind: 'conversation', refId: id, reason: 'needs_human', acknowledge: 'en'}, {type: 'send_text', text: 'What is your boat called?'}], intent: 'chat'});
+  await quiet(() => consumeAdvisor(batchOf(id), env, {channel: phone, handler, now: () => T0}));
+  assert.deepEqual(phone.sent.map(m => m.text), [t('en', 'escalated'), 'What is your boat called?']);
+});
+
+dbTest('consumer: an answer waits for a welcome another turn is still sending, and START after that is answered with it again', async () => {
+  const {sql, env} = setup({contact: {channel: 'sms'}, env: {ADVISOR_CHANNEL: 'twilio'}}), sent = [], welcome = t('en', 'welcome'), help = t('en', 'help');
+  let release, polls = 0, second;
+  const held = new Promise(resolve => { release = resolve; });
+  const phone = {name: 'twilio', async send(m) { if (m.text === welcome && !sent.length && !release.used) { release.used = true; second = go(b, async () => { if (++polls === 2) release(); }); await held; } sent.push(m.text); return {providerId: `p${sent.length}`, status: 'sent'}; }};
+  const go = (id, wait = async () => {}) => consumeAdvisor(batchOf(id), env, {channel: phone, handler: engineHandler, now: () => T0, sleep: async () => { await wait(); await new Promise(resolve => setImmediate(resolve)); }});
+  const a = inbound(sql, 'HELP', {status: 'queued'}).id, b = inbound(sql, 'HELP', {status: 'queued'}).id;
+  await quiet(async () => { await go(a); await second; });
+  assert.ok(polls >= 2, 'the second turn waited');
+  assert.deepEqual([sent[0], sent.filter(text => text === welcome).length, sent.filter(text => text === help).length], [welcome, 1, 2]);
+  await quiet(() => go(inbound(sql, 'START', {status: 'queued'}).id));
+  assert.equal(sent.at(-1), welcome);
 });
 
 // AGE-6621: the queue does not keep order, and a turn that fails comes back 20 s later. YES also counts as START once stopped.
