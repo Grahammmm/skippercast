@@ -46,7 +46,7 @@ The data branch publishes `regions/<id>/latest.json` and `regions/<id>/regulatio
      --jurisdiction california-southern
    ```
 
-   If the local Mac cannot reach the official hosts, the existing `Regional legal review packets` Actions workflow retains a ZIP per Northern, Mendocino and San Francisco jurisdiction. Download that run's ZIP into ignored `var/rules/` and verify it before inspecting or extracting source documents:
+   If the local Mac cannot reach the official hosts, the existing `Regional legal review packets` Actions workflow retains a ZIP per Northern, Mendocino, San Francisco and Southern California jurisdiction. Central California is collected locally: its Vandenberg maritime page refuses the download, and the verifier requires every source. Download that run's ZIP into ignored `var/rules/` and verify it before inspecting or extracting source documents:
 
    ```bash
    PYTHONPATH=src python scripts/verify_legal_review_artifact.py \
