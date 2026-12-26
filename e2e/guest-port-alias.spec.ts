@@ -28,6 +28,39 @@ const order = (page: Page) => page.evaluate(() => [...document.querySelectorAll(
   .map(row => row.getAttribute('data-do') ?? row.getAttribute('href')!.replace(/:(Boat|Charter|Shore|Spearfishing)$/, '')));
 async function find(page: Page, words: string) { await search(page).fill(words); await settled(page); return order(page); }
 
+test('J430: extra spaces keep the same ports and coast order without changing the field or Back', async ({page, site}) => {
+  await page.goto('/');
+  for (const mode of ['Boat', 'Charter', 'Shore', 'Spearfishing']) {
+    await style(page, mode).click();
+    for (const [plain, typed, id] of [
+      ['Half Moon Bay', 'Half  Moon Bay', 'pillar-point'],
+      ['Morro Bay', 'Morro  Bay', 'morro-bay'],
+      ['San Pedro', 'San\u00a0Pedro', 'long-beach'],
+    ] as const) {
+      const expected = await find(page, plain);
+      expect(expected).toContain('choose:' + id);
+      expect(await find(page, typed), mode + ' ' + plain).toEqual(expected);
+      await expect(search(page)).toHaveValue(typed);
+    }
+  }
+  await style(page, 'Boat').click();
+  const typed = 'Half  Moon Bay', expected = await find(page, typed);
+  await port(page).click();
+  await expect(page).toHaveTitle(/^Pillar Point/);
+  await page.goBack();
+  await expect(search(page)).toHaveValue(typed);
+  await expect(port(page)).toBeFocused();
+  await settled(page);
+  expect(await order(page)).toEqual(expected);
+
+  // Keep the guide's region restriction even when its guest pastes a nonbreaking space.
+  await page.goto(site.scope + '?view=places#target=kelp-bass');
+  await style(page, 'Boat').click();
+  expect(await find(page, typed)).not.toContain('choose:pillar-point');
+  expect((await find(page, 'San\u00a0Pedro'))[0]).toBe('choose:long-beach');
+  expect(site.requests.map(path => decodeURIComponent(path.replaceAll('+', ' '))).join('\n')).not.toMatch(/half\s+moon|morro\s+bay|san\s+pedro/i);
+});
+
 /** Each port with two places in its own name, read from the port list. */
 async function pairs() {
   const {ports} = (await guestEdition()).directory as unknown as {ports: {id: string; name: string}[]};
