@@ -53,8 +53,9 @@ const over=(env:Env,first:string,why:Why,now:number,and='1=1',...values:(string|
 
 /** SQL: the module's rows are being read back after a restore. Until that is done nothing is decided about a renewal. */
 const RESTORING='EXISTS (SELECT 1 FROM billing_stop)';
-/** SQL: how many charges are under way, without the year `but`: asked for by our row, or open at the module. One that it calls unknown isn't sent any more, and costs its look nothing. Bound: now. */
-const UNDER_WAY=(but='NULL',now='?')=>`(SELECT COUNT(*) FROM (SELECT i.id FROM billing_item i WHERE i.kind='charge' AND i.state IN ('asking','pending') UNION SELECT w.id FROM plan_order w WHERE w.prior IS NOT NULL AND w.paid_at IS NULL AND w.ended_at IS NULL AND w.open_until>${now}
+/** SQL: how many charges are under way, without the year `but`: asked for by our row, or open at the module. One that it calls unknown isn't sent any more, and costs its look nothing.
+ * Nor is one that was called off, which the module only reads, as far as it has room: it keeps nobody else waiting. Bound: now. */
+const UNDER_WAY=(but='NULL',now='?')=>`(SELECT COUNT(*) FROM (SELECT i.id FROM billing_item i WHERE i.kind='charge' AND i.state IN ('asking','pending') AND NOT ${OFF('i.id')} UNION SELECT w.id FROM plan_order w WHERE w.prior IS NOT NULL AND w.paid_at IS NULL AND w.ended_at IS NULL AND w.open_until>${now} AND NOT ${OFF('w.id')}
   AND NOT EXISTS (SELECT 1 FROM billing_item i WHERE i.id=w.id AND i.state IN ('unknown','paid'))) x WHERE x.id IS NOT ${but})`;
 
 interface Next extends Order {state:string|null;attempt:number|null;tried_at:number|null;halted:number;/** callOffYears was here. */ off:number;old_until:number;/** STATE, of one that was declined. */ stands:string|null}

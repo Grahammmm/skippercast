@@ -131,6 +131,8 @@ export async function buy(env:Env,origin:string,account:string,plan:Plan,sale:Sa
     ...renews?{permission:renew!}:{}},now);
   let page=await open();
   if(page.state==='full'&&await hasPlace(env,sale,now))page=await open();
+  // Another tab with other words may have taken this order for one that never got a page (forget), just before it had one. Whoever paid there would have no plan. From here on nothing removes it.
+  if(page.state!=='full'&&!await d.prepare('SELECT 1 AS x FROM plan_order WHERE id=?').bind(order.id).first()){await expirePage(billing,order.id,now);return {state:'later'};}
   if(page.state==='open'&&page.url){
     const {hold_until}=(await d.prepare('SELECT hold_until FROM billing_item WHERE id=?').bind(page.row!).first<{hold_until:number}>())!;
     return {state:'open',url:page.url,until:hold_until};
