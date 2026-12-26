@@ -13,6 +13,7 @@ import {addChartNames} from '../scripts/guest-chart-names.mjs';
 import {addGuestEditions} from '../scripts/guest-editions.mjs';
 import original from '../release/rebuild-a/server/edition.mjs';
 import {printEntry} from './helpers/guest-entry.mjs';
+import {frontDoor} from '../release/rebuild-a/server/worker/front-door.mjs';
 
 const kit = new URL('../release/rebuild-a/', import.meta.url), {scope} = original, origin = 'https://sc.test';
 let dist, root, edition, entryText;
@@ -34,6 +35,40 @@ before(async () => {
   edition = (await import(pathToFileURL(join(dist, 'server/edition.mjs')))).default;
 });
 after(async () => { if (dist) await rm(dist, {recursive: true, force: true}); });
+
+test('a dated Trip can request the forecast before its scripts arrive, with only the fixed reader allowed', async () => {
+  const site = frontDoor({}, edition, 'candidate'), home = 'https://skippercast.com';
+  const base = edition.security['Content-Security-Policy'];
+  const reader = await readFile(join(root, file('reads')), 'utf8');
+  const code = '{' + reader + '}';
+  const digest = createHash('sha256').update(code).digest('base64');
+  const path = '?place=morro-bay&view=trip';
+  const card = path + '&card=Boat.2026-12-18.10.reef-fish';
+  for (const [query, early] of [[path, true], [path + '&lang=es', true], [card, true],
+    ['?place=san-diego&view=trip', true], ['?place=morro-bay', false],
+    ['?place=morro-bay&view=map', false], ['?place=morro-bay&view=port', false],
+    ['?place=unknown&view=trip', false], ['', false]]) {
+    const response = await site.fetch(new Request(home + scope + query, {headers: {Accept: 'text/html'}}), {});
+    const html = await response.text();
+    const blocks = [...html.matchAll(/<script data-reads="([^"]+)">([^<]*)<\/script>/g)];
+    assert.equal(blocks.length, early ? 1 : 0, query);
+    assert.equal(response.headers.get('content-security-policy'), early
+      ? base.replace("script-src 'self';", "script-src 'self' 'sha256-" + digest + "';") : base);
+    if (early) {
+      const region = query.includes('san-diego') ? 'san-diego' : 'morro-bay';
+      assert.equal(blocks[0][1], scope + 'data/' + region + '.json ' + scope + 'data/guide.json');
+      assert.equal(blocks[0][2], code);
+      assert.ok(blocks[0].index < html.indexOf(scope + file('app')));
+      assert.ok(!html.includes(scope + file('reads')), 'no second reader download');
+      if (query === card) {
+        const preview = html.match(/property="og:image" content="([^"]+)"/g);
+        assert.equal(preview?.length, 1);
+        assert.ok(preview[0].includes('share.png?'));
+        assert.ok(preview[0].includes('Boat.2026-12-18.10.reef-fish'));
+      }
+    }
+  }
+});
 
 /** The worker's answer to opening the app. `fetch` is the network; `advance` moves its clock. */
 function open(fetch, saved) {

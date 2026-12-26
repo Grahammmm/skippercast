@@ -345,6 +345,18 @@ test('the packaged Trip and chart still fit the guest JavaScript budgets',async 
   assert.ok(linked.entries.includes(file('reads')));
   t.diagnostic('Linked trip JS '+linked.bytes+' B');
   assert.ok(linked.bytes<=61000,'Linked trip JavaScript: '+linked.bytes);
+  // Explicit Trip links carry the reader in the page. Count its compressed
+  // bytes here too, even though there is no extra script request.
+  const explicit=new URL(port);
+  explicit.searchParams.set('view','trip');
+  const html=guestDocument(edition.html,explicit,edition.directory,undefined,edition.staticFiles,edition.tripReader);
+  const page=await size(scripts(html));
+  assert.ok(!page.entries.includes(file('reads')));
+  const inline=html.match(/<script data-reads="[^"]+">([^<]*)<\/script>/)?.[1];
+  assert.equal(inline,edition.tripReader.code);
+  const total=page.bytes+brotliCompressSync(inline,{params:{[constants.BROTLI_PARAM_QUALITY]:5}}).length;
+  t.diagnostic('Explicit Trip JS '+total+' B');
+  assert.ok(total<=61000,'Explicit Trip JavaScript: '+total);
   const chart=await size([file('map')]);
   for(const name of ['app','day','views','places','connect'])assert.ok(trip.entries.includes(file(name)),name);
   for(const name of ['spanish','picker','coast','coast-map','coast-dive','paddle','coast-names','sharing'])assert.ok(!trip.entries.includes(file(name)),name);
@@ -4011,7 +4023,10 @@ test('each page names only scripts of this release, and those its first screen n
     // The addresses the early script reads are the ones the app would read.
     const reads=html.match(/data-reads="([^"]+)"/)?.[1].split(' ');
     assert.deepEqual(reads,[scope+'data/'+place.region+'.json',scope+'data/guide.json'],place.id);
-    assert.equal(urls.filter(url=>url===scope+file('reads')).length,2);
+    const direct=view==='trip';
+    assert.equal(urls.filter(url=>url===scope+file('reads')).length,direct?0:2);
+    assert.equal(html.includes('<script data-reads="'),direct);
+    assert.equal(html.includes(edition.tripReader.code),direct);
     assert.ok(urls.includes(scope+file('day')),'a linked place shows the planner at once');
     const obstacles=urls.filter(url=>files(coasts).includes(url));
     if(view!=='map' || !place.center){assert.deepEqual(obstacles,[]);continue;}
