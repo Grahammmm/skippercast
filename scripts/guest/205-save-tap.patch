@@ -1,0 +1,24 @@
+--- a/app.js
++++ b/app.js
+@@ -274,1 +274,1 @@
+-window.addEventListener('popstate',()=>{if(c.places)route().catch(fail);});
++window.addEventListener('popstate',()=>{actionId++;if(c.places)route().catch(fail);});
+@@ -436,5 +436,9 @@
+-    const page=generation,request=actionId;
++    // A forecast or a lost signal can redraw this same trip meanwhile. The tap still counts, until another
++    // action, Back, a new departure or leaving the page. A redrawn map has closed the spot it would share.
++    const trip=()=>actionId+(c.view==='map'?generation:path());
++    let asked=trip();
++    window.addEventListener('pagehide',()=>{asked='';});
+     import('./sharing.js').then(mod=>{
+       c.sharing=mod;
+-      if(page===generation && request===actionId)show(key,keepDate);
+-    }).catch(()=>{if(page===generation && request===actionId)message('Reconnect to share this trip.');});
++      if(asked===trip())show(key,keepDate);
++    }).catch(()=>{if(asked===trip())message('Reconnect to share this trip.');});
+@@ -469,1 +473,1 @@
+-  if(key==='tripLink'||key==='savedLink')selectTripLink();
++  selectTripLink();
+@@ -490,1 +494,1 @@
+-  if(link instanceof HTMLTextAreaElement){link.focus();link.select();}
++  link?.focus();link?.select();
