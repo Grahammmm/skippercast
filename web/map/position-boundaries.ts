@@ -6,7 +6,18 @@ import {readLiveMpa, createLiveMpaReader} from '../../dist/live-mpa.js';
 import {FEDERAL_GROUNDFISH_ASSET, FEDERAL_GROUNDFISH_FEED} from '../../dist/offline-core.js';
 import {covers, mpaQuery, snapshotEnvelope, validMpas, type RegionMpaConfig} from './mpa.ts';
 import {sharedFetch} from '../shared-fetch.ts';
-import {boundaryClock, type BoundaryFeature, type HeldScreen} from '../position-check.ts';
+
+export type BoundaryFeature = {properties?: {NAME?: string; FULLNAME?: string}; geometry: unknown; conditional?: boolean};
+export type Clock = 'ok' | 'old' | 'future' | 'unknown';
+export type HeldScreen = {
+  heldBoundaries?(): {current: boolean; missing?: readonly string[]; clock?: Clock; checked_at: string | null; features: readonly BoundaryFeature[]; requireCurrentOutside?: boolean} | null;
+  coversGeometry?(geometry: unknown): boolean;
+};
+
+function boundaryClock(at: string | null, now: number): Clock {
+  const age = now - Date.parse(at ?? '');
+  return !Number.isFinite(age) ? 'unknown' : age < -300_000 ? 'future' : age > 36 * 3_600_000 ? 'old' : 'ok';
+}
 
 const STATE_ASSET = /^(?:data|regions\/[a-z0-9-]+)\/[a-z0-9.-]+\.geojson$/;
 const STATE = 'mpa-boundaries';

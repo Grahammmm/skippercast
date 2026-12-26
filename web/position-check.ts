@@ -4,6 +4,8 @@
 // The geometric verdict uses the planner's geo-screen helpers. Nothing is stored or sent.
 // Erasable syntax only: Node tests import this file by type stripping.
 import {PLANNING_MARGIN_M, distanceM, pointGeometry, screenPlace, withinMargin} from '../dist/geo-screen.js';
+import type {Clock, HeldScreen} from './map/position-boundaries.ts';
+export type {Clock, HeldScreen} from './map/position-boundaries.ts';
 
 /** A fix this page can use: a finite WGS84 position and the accuracy radius the device reported (null when it reported none). */
 export type Fix = {latitude: number; longitude: number; accuracyM: number | null};
@@ -25,18 +27,6 @@ export function readPosition(geolocation: Pick<Geolocation, 'getCurrentPosition'
       }, error => resolve({ok: false, reason: error?.code === 1 ? 'denied' : 'unavailable'}), POSITION_OPTIONS);
     } catch { resolve({ok: false, reason: 'unavailable'}); }
   });
-}
-
-export type BoundaryFeature = {properties?: {NAME?: string; FULLNAME?: string}; geometry: unknown; conditional?: boolean};
-export type HeldScreen = {
-  heldBoundaries?(): {current: boolean; missing?: readonly string[]; clock?: Clock; checked_at: string | null; features: readonly BoundaryFeature[]; requireCurrentOutside?: boolean} | null;
-  coversGeometry?(geometry: unknown): boolean;
-};
-/** How the held boundaries' check times read now: within the 36-hour window, past it, dated in the future, or no readable date. */
-export type Clock = 'ok' | 'old' | 'future' | 'unknown';
-export function boundaryClock(at: string | null, now: number): Clock {
-  const age = now - Date.parse(at ?? '');
-  return !Number.isFinite(age) ? 'unknown' : age < -300_000 ? 'future' : age > 36 * 3_600_000 ? 'old' : 'ok';
 }
 
 export type Reading =
