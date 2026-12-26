@@ -6,7 +6,8 @@ name: Live feed freshness
 # each once it recovers. A stale feed or a full outage of a critical source kind
 # fails the run; a partial outage stays advisory. A fishing-rules alarm delivery
 # failure also fails the run. Limits: catalog/feed-health.json. The site's cron
-# (server/watchdog.ts) dispatches this hourly; the schedule is the fallback.
+# (server/watchdog.ts) starts this hourly; the schedule is the fallback. It never starts a build of the live feeds:
+# our own computers build them, and the site moves the work to the other one when one stops (server/feed-lease.ts).
 on:
   schedule:
     - cron: "52 * * * *"
@@ -58,20 +59,6 @@ jobs:
             echo "degraded=$(flag degraded)"
             echo "partial=$(flag partial)"
           } >> "$GITHUB_OUTPUT"
-      # The live job chains itself every ~5.5 hours; if the chain broke, restart it
-      # long before the 3-hour issue threshold.
-      - name: Restart the live loop if the feed is over 75 minutes old
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if ! python scripts/check_feed_freshness.py --live-only --max-age-hours 1.25; then
-            running=$(gh run list --workflow live-conditions.yml --status in_progress --json databaseId --jq 'length')
-            queued=$(gh run list --workflow live-conditions.yml --status queued --json databaseId --jq 'length')
-            if [ "$running" = 0 ] && [ "$queued" = 0 ]; then
-              gh workflow run live-conditions.yml --ref main
-              echo "Restarted the live loop." >> "$GITHUB_STEP_SUMMARY"
-            fi
-          fi
       # GitHub starts the daily schedule 3 to 23 hours late (median 9). Dispatched runs start at once.
       - name: Ask for a daily refresh if the feed is over 4.5 hours old
         if: always()
@@ -79,6 +66,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python scripts/request_daily_refresh.py
+      # Same reason: the evening call has to be written near 6 pm. A second start finds nothing due.
+      - name: Ask for the public record in its hours
+        if: always() && vars.PUBLIC_RECORD_FROM != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$(TZ=America/Los_Angeles date +%H)" in
+            15|16|18|19|20) gh workflow run public-record.yml --ref main ;;
+          esac
       # The issue steps never fail the job themselves, so a stale feed cannot skip the
       # degraded-source refresh; the last step decides the job's result.
       # One open issue whose body tracks the current report, so a long source outage

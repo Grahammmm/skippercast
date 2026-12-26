@@ -10,7 +10,6 @@ import test from 'node:test';
 import {RAIL_IDS} from '../web/profile.ts';
 import {COASTLINE_SOURCE, ENC_SOURCE, LAYERS, NEARSHORE_DRAW_ORDER, attributionFor, reliefWanted, drapeStyle, drawsIn, layerEntry, layersIn, railLayers, setTerrainLayer, sourceLayer, terrainLayers} from '../web/map/layers.ts';
 import {COAST_OVERLAY_COLORS} from '../packages/coast/src/palette.ts';
-import {groundsOverlay} from '../web/map/charter-grounds.ts';
 import {markData, markScreen, markStyle} from '../web/map/marks.ts';
 import {assessScreen, CHECKING} from '../web/map/habitat.ts';
 import {beginWaypointPlacement, cancelWaypointPlacement, placementRefused, waypointPlacement} from '../web/waypoint-placement.ts';
@@ -41,7 +40,7 @@ const SENTINELS = new Set(Object.values(sentinel));
 
 // design.md § 9, "Draw order, bottom to top", as entry ids; the ENC chart base sits with the bases.
 const DESIGN_ORDER = ['basemap', 'aerial', 'chart', 'relief', 'water-temp', 'water-temp-contours', 'sst-contrast', 'sst-fronts', 'chlorophyll', 'swell', 'wind', 'depth-contours', 'mpas', 'habitat',
-  'shore-runs', 'seafloor', 'charter-grounds', 'commercial-ais', 'fleet-heat', 'fleet-tracks', 'fleet-events', 'currents',
+  'shore-runs', 'seafloor', 'fleet-heat', 'fleet-tracks', 'fleet-events', 'currents',
   'clouds', 'reach', 'planning-route', 'marks', 'selection', 'trip-ranked', 'saved-spots', 'stations', 'coastline'];
 
 test('the registry is in § 9 draw order and every entry declares its presentations, time and basis', () => {
@@ -1063,8 +1062,8 @@ test('SC1952-06: an armed Chart tap is screened by the current region\'s marks s
 // FE-82: registry layers on the terrain (packages/coast setOverlay, FE-81).
 const OVERLAY_PALETTE = readPalette(name => (name === 'mpa-fill-opacity' ? '0.18' : /^map-.*-(?:opacity|width)$/.test(name) ? '1' : `token(${name})`));
 
-test('FE-82: protected areas, reef marks and charter grounds drape on the terrain in their Chart style\'s token roles', () => {
-  assert.deepEqual(LAYERS.filter(e => e.terrain).map(e => e.id), ['mpas', 'charter-grounds', 'marks']);
+test('FE-82: protected areas and reef marks drape on the terrain in their Chart style\'s token roles', () => {
+  assert.deepEqual(LAYERS.filter(e => e.terrain).map(e => e.id), ['mpas', 'marks']);
   for (const e of LAYERS.filter(x => x.terrain)) {
     assert.ok(e.presentations.includes('chart') && e.presentations.includes('terrain'), `${e.id} draws in both`);
     for (const role of [e.terrain.color, e.terrain.outline].filter(Boolean)) assert.ok(COAST_OVERLAY_COLORS.includes(role), `${e.id}: ${role} is an overlay role`);
@@ -1080,12 +1079,6 @@ test('FE-82: protected areas, reef marks and charter grounds drape on the terrai
   const spotRadius = ring['circle-radius'].at(-1);
   assert.equal(typeof spotRadius, 'number', 'the non-cluster branch is a plain radius');
   assert.equal(marks.size, spotRadius * 2, 'the ring\'s diameter');
-  const grounds = groundsOverlay(sentinel, {outlines: {type: 'FeatureCollection', features: []}, hatch: {type: 'FeatureCollection', features: []}});
-  const charter = layerEntry('charter-grounds').terrain;
-  assert.deepEqual([sentinel[charter.color], sentinel[charter.outline]], [grounds.layers.find(l => l.id === 'charter-grounds-line').paint['line-color'], sentinel.amber]);
-  // "Chart only" leaves the entries the terrain now draws: the Charter fleet rail entry (its grounds).
-  assert.equal(drawsIn('fleet', '3d'), true);
-  assert.equal(drawsIn('fleet', '2d'), true);
   assert.deepEqual(drapeStyle(mpas, OVERLAY_PALETTE), {color: 'mpaFill', opacity: 0.18, outline: 'mpaLine'}, 'roles stay roles; the opacity token is a number');
   assert.deepEqual(drapeStyle(marks, OVERLAY_PALETTE), {color: 'bg', opacity: 0.75, outline: 'mint', size: 14});
 });
@@ -1093,7 +1086,7 @@ test('FE-82: protected areas, reef marks and charter grounds drape on the terrai
 test('FE-82: the stage drapes each feed in § 9 order, replaces what changed, removes what went and survives a refusal', t => {
   const warn = t.mock.method(console, 'warn', () => {});
   const calls = [];
-  const h = {setOverlay: (id, o) => { calls.push(['set', id, o.order, o.features.length]); if (id === 'charter-grounds' && o.features.length > 1) throw new Error('too big'); return {cell: 1, step: 1, coarsened: false}; },
+  const h = {setOverlay: (id, o) => { calls.push(['set', id, o.order, o.features.length]); if (id === 'mpas' && o.features.length > 1) throw new Error('too big'); return {cell: 1, step: 1, coarsened: false}; },
     removeOverlay: id => { calls.push(['remove', id]); return true; }};
   const point = id => ({id, geometry: {type: 'Point', coordinates: [-120.9, 35.4]}});
   const marks = {features: [point('a')], pick: () => null}, mpas = {features: [point(0)], pick: () => null};
@@ -1103,8 +1096,11 @@ test('FE-82: the stage drapes each feed in § 9 order, replaces what changed, re
   calls.length = 0;
   draped = drape(h, {marks, mpas}, OVERLAY_PALETTE, draped);
   assert.deepEqual(calls, [], 'an unchanged feed is not sent again');
-  draped = drape(h, {marks: {...marks}, mpas: {features: [], pick: () => null}, 'charter-grounds': {features: [point('x'), point('y')], pick: () => null}}, OVERLAY_PALETTE, draped);
-  assert.deepEqual(calls, [['remove', 'mpas'], ['set', 'charter-grounds', order('charter-grounds'), 2], ['set', 'marks', order('marks'), 1]]);
+  draped = drape(h, {marks, mpas: {features: [], pick: () => null}}, OVERLAY_PALETTE, draped);
+  assert.deepEqual(calls, [['remove', 'mpas']]);
+  calls.length = 0;
+  draped = drape(h, {marks: {...marks}, mpas: {features: [point('x'), point('y')], pick: () => null}}, OVERLAY_PALETTE, draped);
+  assert.deepEqual(calls, [['set', 'mpas', order('mpas'), 2], ['set', 'marks', order('marks'), 1]]);
   assert.equal(warn.mock.callCount(), 1, 'the refusal is logged');
   assert.deepEqual([...draped.keys()], ['marks'], 'the refused overlay is not counted as draped');
 });
@@ -1116,35 +1112,35 @@ const layerOf = (...ids) => ({features: ids.map(featureAt), pick: () => null});
 
 test('SC0452-04: drape keeps a coarsened flag while the same feed stays draped and clears it on removal, refusal, a null result and a finer replacement', t => {
   t.mock.method(console, 'warn', () => {});
-  const coarse = new Set(['mpas', 'charter-grounds', 'marks']), sets = [], refuse = new Set();
+  const coarse = new Set(['mpas', 'marks']), sets = [], refuse = new Set();
   let silent = false;
   const h = {setOverlay: (id, o) => { if (refuse.has(id)) throw new Error('refused'); sets.push(id); return silent ? null : CAP(coarse, id); }, removeOverlay: () => true};
   const flags = new Set();
   const mpas = layerOf(0), grounds = layerOf('g'), marks = layerOf('m');
-  let draped = drape(h, {mpas, 'charter-grounds': grounds}, OVERLAY_PALETTE, new Map(), flags);
-  assert.deepEqual([...flags].sort(), ['charter-grounds', 'mpas'], 'each capped fill is flagged on its own');
+  let draped = drape(h, {mpas, 'marks': grounds}, OVERLAY_PALETTE, new Map(), flags);
+  assert.deepEqual([...flags].sort(), ['marks', 'mpas'], 'each capped fill is flagged on its own');
   sets.length = 0;
-  draped = drape(h, {mpas, 'charter-grounds': grounds}, OVERLAY_PALETTE, draped, flags);
-  assert.deepEqual([[...flags].sort(), sets], [['charter-grounds', 'mpas'], []], 'an unchanged feed keeps its flag without another set');
+  draped = drape(h, {mpas, 'marks': grounds}, OVERLAY_PALETTE, draped, flags);
+  assert.deepEqual([[...flags].sort(), sets], [['marks', 'mpas'], []], 'an unchanged feed keeps its flag without another set');
   // A finer replacement clears only its own id.
   coarse.delete('mpas');
-  draped = drape(h, {mpas: layerOf(0), 'charter-grounds': grounds}, OVERLAY_PALETTE, draped, flags);
-  assert.deepEqual([...flags], ['charter-grounds']);
+  draped = drape(h, {mpas: layerOf(0), 'marks': grounds}, OVERLAY_PALETTE, draped, flags);
+  assert.deepEqual([...flags], ['marks']);
   // A coarse replacement under the same id flags it again; a refusal clears it and leaves the other fill draped.
   coarse.add('mpas');
-  draped = drape(h, {mpas: layerOf(0), 'charter-grounds': grounds}, OVERLAY_PALETTE, draped, flags);
-  assert.deepEqual([...flags].sort(), ['charter-grounds', 'mpas']);
+  draped = drape(h, {mpas: layerOf(0), 'marks': grounds}, OVERLAY_PALETTE, draped, flags);
+  assert.deepEqual([...flags].sort(), ['marks', 'mpas']);
   refuse.add('mpas');
-  draped = drape(h, {mpas: layerOf(0, 1), 'charter-grounds': grounds}, OVERLAY_PALETTE, draped, flags);
-  assert.deepEqual([[...flags], [...draped.keys()]], [['charter-grounds'], ['charter-grounds']]);
+  draped = drape(h, {mpas: layerOf(0, 1), 'marks': grounds}, OVERLAY_PALETTE, draped, flags);
+  assert.deepEqual([[...flags], [...draped.keys()]], [['marks'], ['marks']]);
   refuse.clear();
   // A null result (the renderer is gone) clears the flag and the feed is not counted as draped, so a later pass retries it.
   silent = true;
-  draped = drape(h, {mpas: layerOf(0, 1), 'charter-grounds': grounds}, OVERLAY_PALETTE, draped, flags);
-  assert.deepEqual([[...flags], [...draped.keys()]], [['charter-grounds'], ['charter-grounds']]);
+  draped = drape(h, {mpas: layerOf(0, 1), 'marks': grounds}, OVERLAY_PALETTE, draped, flags);
+  assert.deepEqual([[...flags], [...draped.keys()]], [['marks'], ['marks']]);
   silent = false; sets.length = 0;
-  draped = drape(h, {mpas: layerOf(0, 1), 'charter-grounds': grounds}, OVERLAY_PALETTE, draped, flags);
-  assert.deepEqual([sets, [...flags].sort()], [['mpas'], ['charter-grounds', 'mpas']], 'the retry sets only the feed that was not draped');
+  draped = drape(h, {mpas: layerOf(0, 1), 'marks': grounds}, OVERLAY_PALETTE, draped, flags);
+  assert.deepEqual([sets, [...flags].sort()], [['mpas'], ['marks', 'mpas']], 'the retry sets only the feed that was not draped');
   // Missing and empty feeds clear their flags.
   draped = drape(h, {mpas: {features: [], pick: () => null}}, OVERLAY_PALETTE, draped, flags);
   assert.deepEqual([...flags], [], 'an empty and a missing feed');
@@ -1161,25 +1157,25 @@ test('SC0452-04: the stage publishes the coarsened ids across 2D and 3D and clea
   browser(`${PAGE}?region=morro-bay&presentation=3d`);
   const {land, stage} = chartStage({overlayPalette: () => OVERLAY_PALETTE});
   let destroyed = false;
-  t.after(() => { if (!destroyed) stage.destroy(); setTerrainLayer('mpas', null); setTerrainLayer('charter-grounds', null); });
+  t.after(() => { if (!destroyed) stage.destroy(); setTerrainLayer('mpas', null); setTerrainLayer('marks', null); });
   land.coarse.add('mpas');
   for (let i = 0; i < 8; i++) await tick();
   assert.deepEqual(terrainCoarsened.value, ['mpas'], 'the capped checked areas');
-  setTerrainLayer('charter-grounds', layerOf('g1'));
+  setTerrainLayer('marks', layerOf('g1'));
   assert.deepEqual(terrainCoarsened.value, ['mpas'], 'nominal grounds are not flagged');
-  land.coarse.add('charter-grounds');
-  setTerrainLayer('charter-grounds', layerOf('g2'));
-  assert.deepEqual(terrainCoarsened.value, ['mpas', 'charter-grounds'], 'in registry order');
+  land.coarse.add('marks');
+  setTerrainLayer('marks', layerOf('g2'));
+  assert.deepEqual(terrainCoarsened.value, ['mpas', 'marks'], 'in registry order');
   // The same feeds stay draped across a presentation change: no resend, flags kept.
   const sets = land.sets;
   choosePresentation('2d'); await tick();
   choosePresentation('3d'); await tick();
   setParams({presentation: 'chart'}); await tick();
-  assert.deepEqual([land.sets, terrainCoarsened.value], [sets, ['mpas', 'charter-grounds']], 'Chart only hides the terrain; the flags wait');
+  assert.deepEqual([land.sets, terrainCoarsened.value], [sets, ['mpas', 'marks']], 'Chart only hides the terrain; the flags wait');
   setParams({presentation: '3d'}); await tick();
   // A finer replacement clears only its id; reef marks are never flagged.
-  land.coarse.delete('charter-grounds');
-  setTerrainLayer('charter-grounds', layerOf('g3'));
+  land.coarse.delete('marks');
+  setTerrainLayer('marks', layerOf('g3'));
   assert.deepEqual(terrainCoarsened.value, ['mpas']);
   // A refusal clears the flag and removes the old overlay; the other fill is untouched.
   land.refuse.add('mpas');

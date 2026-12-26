@@ -5,6 +5,8 @@
 import {Hono} from 'hono';
 import {json, body, db} from '../http.ts';
 import {ClientError} from '../errors.ts';
+import {accountGone, signedOut} from '../middleware/auth.ts';
+import {THERE} from '../records.ts';
 import {coordinates} from './catch-log.ts';
 import type {AppEnv} from '../env.ts';
 
@@ -34,7 +36,8 @@ spots.post('/api/spots', async c => {
   const owner = c.var.owner, d = db(c.env), s = validateSpot(await body(c.req.raw, 4096 + NOTE_CHARS * 4));
   const id = crypto.randomUUID(), created_at = new Date().toISOString();
   // Capacity check and insert are one statement, so two saves at 99 cannot both pass a stale count.
-  const added = await d.prepare('INSERT INTO saved_spots(id,owner,name,lat,lon,note,created_at) SELECT ?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM saved_spots WHERE owner=?) < ?').bind(id, owner, s.name, s.lat, s.lon, s.note, created_at, owner, MAX_SPOTS).run();
+  const added = await d.prepare(`INSERT INTO saved_spots(id,owner,name,lat,lon,note,created_at) SELECT ?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM saved_spots WHERE owner=?) < ? AND ${THERE}`).bind(id, owner, s.name, s.lat, s.lon, s.note, created_at, owner, MAX_SPOTS, owner).run();
+  if (!added.meta.changes && await accountGone(c)) return signedOut(c);
   if (!added.meta.changes) throw new ClientError(`you can keep at most ${MAX_SPOTS} saved spots; remove one first`);
   return json({id, owner, ...s, created_at}, 201);
 });

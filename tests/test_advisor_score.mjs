@@ -18,7 +18,7 @@ const {COORDINATE} = await import('../server/advisor/answers/advice.ts');
 
 const REGION = REGIONS['morro-bay'];
 const PUBLIC = read('../catalog/advisor/public-grounds.json').regions['morro-bay'];
-const CHARTER = read('../dist/data/charter-grounds.json').grounds;
+const CHARTER = read('../catalog/advisor/ground-areas.json').grounds;
 const TARGETS = read('../dist/data/atlas.json').targets;
 const GROUNDS = reefGrounds(REGION, PUBLIC, CHARTER);
 const DATE = '2026-09-28', NEXT = '2026-09-29';               // PDT: UTC-7

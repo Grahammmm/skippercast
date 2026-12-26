@@ -234,8 +234,8 @@ class MatchTest(unittest.TestCase):
         self.assertEqual(match.match(nowhere, REGISTRY, 55.0).reason, "not-at-home-port")
 
     def test_port_and_company_suffix_landing_bases(self):
-        registry = [vessel("v-b", "PATRIOT", "port-san-luis", "landing-b", "op-1", 40.0)]
-        found = match.match(row("Patriot (Avila Beach)", landing_slug="unknown", city="Avila Beach"), registry, 40.0,
+        registry = [vessel("v-b", "SEAEXAMPLE", "port-san-luis", "landing-b", "op-1", 40.0)]
+        found = match.match(row("Sea Example (Avila Beach)", landing_slug="unknown", city="Avila Beach"), registry, 40.0,
                             region_port={"Avila Beach": "port-san-luis"}.get)
         self.assertEqual((found.vessel_id, found.basis), ("v-b", "port"))
         self.assertEqual(match.port_id("Avila Beach"), "avila-beach")  # no region port: the city's slug

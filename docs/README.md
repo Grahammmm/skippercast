@@ -15,7 +15,7 @@ Dated audit, rollout, source-request and review records live in [archive/](archi
 | [roadmap.md](roadmap.md) | Shipped functionality versus future work |
 | [coastal-directory.md](coastal-directory.md) | The five CDFW coastal regions, the region selector and seasonal species |
 | [platform.md](platform.md) | How one shared app serves many reviewed regional packages |
-| [live-conditions.md](live-conditions.md) | Live observations: buoys, weather stations, water level; also published as the `conditions` branch README |
+| [live-conditions.md](live-conditions.md) | Live observations: buoys, weather stations, water level; also published as the README of the `conditions` feed |
 | [local-map-context.md](local-map-context.md) | How targets and rules follow the selected spot or map area |
 | [regulations.md](regulations.md) | The Rules card: season, limits and how rule updates are reviewed |
 | [regional-intelligence.md](regional-intelligence.md) | Regional forecast comparison, ensembles, currents and saved-trip alerts |
@@ -25,7 +25,6 @@ Dated audit, rollout, source-request and review records live in [archive/](archi
 | [forecast-workflow.md](forecast-workflow.md) | Operator or agent review from forecast evidence to an assessment |
 | [species-search-plans.md](species-search-plans.md) | Per-species map shortlists and how they are built |
 | [fishing-strategies.md](fishing-strategies.md) | Reviewed starter methods for each target species |
-| [charter-grounds.md](charter-grounds.md) | Charter-reported fishing grounds (purple labels) and their limits |
 | [seabed-views.md](seabed-views.md) | Measured bottom relief and depth views for reef targets |
 | [chartplotter-export.md](chartplotter-export.md) | Exporting a GPX day plan and offline notes |
 | [inavx.md](inavx.md) | Importing a day plan into iNavX |
@@ -40,6 +39,7 @@ Dated audit, rollout, source-request and review records live in [archive/](archi
 | [data-sources.md](data-sources.md) | Source register: providers, dates, licences and processing |
 | [forecast-data.md](forecast-data.md) | SkipperCast's own NOAA and ECMWF forecast tiles: models, grids, licences |
 | [forecast-verification-quality.md](forecast-verification-quality.md) | Prospective verification of collected forecasts against observations |
+| [public-record.md](public-record.md) | The public record of evening calls: the archive's fields, how a call is scored, and the job |
 | [bite-evidence.md](bite-evidence.md) | Dated catch reports, the daily data pipeline and why there is no bite probability |
 | [recent-intel.md](recent-intel.md) | Recent local fishing-discussion research pipeline and its review rules |
 | [dynamic-species-method.md](dynamic-species-method.md) | Dated water-mass layers (temperature, fronts, chlorophyll, currents) and their limits |
@@ -121,6 +121,7 @@ One page per guarded behaviour in the coast tools and the fleet and advisor code
 | --- | --- |
 | [production-operations.md](production-operations.md) | Processes, cadences, failure behaviour, deployment, private records and retention |
 | [cloudflare.md](cloudflare.md) | Running on SkipperCast's own Cloudflare account: Worker, D1, R2, watchdog, deploy, cost |
+| [staging.md](staging.md) | The separate test copy: how to deploy it, see its version, mix branches on it and delete it, and what it may never hold |
 | [data-feed-readme.md](data-feed-readme.md) | README published on the `data` feed branch |
 | [operations/release-process.md](operations/release-process.md) | Versions, tags, changelog and deploying a release |
 | [operations/incident-response.md](operations/incident-response.md) | Severity levels, who acts, and postmortems |

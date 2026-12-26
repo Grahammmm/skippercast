@@ -128,6 +128,19 @@ def model_source(model,region,now,previous):
     return source('model-'+model,model,'forecast',url,36,coherent,now,previous)
 
 
+def mark_saved_input(rows,previous,now):
+    """A forecast made of saved tiles keeps the time its provider last answered: `input_at` on its row.
+
+    Returns that time for the whole build when no usable model has newer input, else None. The trip checks read both
+    (server/alert-policy.ts): three hours after it they say "could not check", however often the build is repeated.
+    """
+    for model,row in rows.items():
+        kept=forecast_local.saved_since(model,now) if row['status']=='ok' else (previous.get(model) or {}).get('input_at')
+        if kept:row['input_at']=kept
+    used=[row.get('input_at') for row in rows.values() if row['status']=='ok']
+    return max(used,key=lambda at:datetime.fromisoformat(at.replace('Z','+00:00'))) if used and all(used) else None
+
+
 def model_verification_records(model, source_result, npoints, stations):
     """Keep expected provider settling separate from actual collection failures."""
     source_result.pop('verification_issue',None)
@@ -165,6 +178,7 @@ def run(region_id,output,previous_root=None,now=None,clock=None):
     previous=prior.get('sources',{});models=['gfs_global','ecmwf_ifs025','ncep_gfswave016','ecmwf_wam']
     def one(model):return 'model-'+model,model_source(model,region,now,previous.get('model-'+model))
     with ThreadPoolExecutor(max_workers=4) as pool:sources=dict(pool.map(one,models))
+    completed_at=mark_saved_input({m:sources['model-'+m] for m in models},{m:previous.get('model-'+m) for m in models},now)
     sources['ensemble']=source('ensemble','NOAA GEFS ensemble','forecast',forecast_ensemble.DOCUMENTATION,36,lambda c:ensemble(c,region),now,previous.get('ensemble'))
     # Expensive regional current reads are shared for an hour; their original times remain intact.
     if prior and (now.timestamp()-datetime.fromisoformat(prior['generated_at'].replace('Z','+00:00')).timestamp())<3600 and prior.get('ocean_collected_at') and (now.timestamp()-datetime.fromisoformat(prior['ocean_collected_at'].replace('Z','+00:00')).timestamp())<3600:
@@ -214,7 +228,7 @@ def run(region_id,output,previous_root=None,now=None,clock=None):
         health['issues'].append(f'forecast: {missing} point-days lack a full 7-hour wind and combined-sea window')
     elif coverage['summary']['two_model_point_days']<coverage['summary']['point_days']:
         health['coverage_gaps'].append('forecast: independent model comparison incomplete for some point-days')
-    data={'schema_version':1,'region_id':region_id,'generated_at':stamp(now),'completed_at':stamp(),'ocean_collected_at':ocean_at,
+    data={'schema_version':1,'region_id':region_id,'generated_at':stamp(now),'completed_at':completed_at or stamp(),'ocean_collected_at':ocean_at,
           'sources':sources,'verification':verification,'forecast':forecast,
           'health':health}
     validate.check('intelligence-feed',data)  # before any write, so a bad shape never publishes

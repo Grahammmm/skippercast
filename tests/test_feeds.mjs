@@ -69,31 +69,20 @@ test('feeds come from R2 only: an absent or unbound feed is never fetched from G
   } finally { globalThis.fetch = realFetch; }
 });
 
-test('watchdog dispatches only for a stale feed with no refresh running', async () => {
-  const now = Date.parse('2026-09-28T14:00:00Z');
+test('the watchdog measures the age of the feed and never starts anything', async () => {
+  const now = Date.parse('2026-09-28T14:00:00Z'), realFetch = globalThis.fetch, calls = [];
   assert.equal(Math.round(feedAgeMinutes({completed_at: '2026-09-28T13:00:00Z'}, now)), 60);
   assert.equal(feedAgeMinutes({}, now), Infinity);
-  const calls = [];
-  const realFetch = globalThis.fetch;
-  const run = async (completed, running) => {
-    calls.length = 0;
-    useBucket({FEEDS: fakeBucket({'conditions/latest.json': JSON.stringify({completed_at: completed})})});
-    globalThis.fetch = async (url, init = {}) => {
-      calls.push(`${init.method || 'GET'} ${url.replace('https://api.github.com/repos/Grahammmm/skippercast', '')}`);
-      if (url.includes('status=in_progress')) return new Response(JSON.stringify({total_count: running ? 1 : 0}));
-      if (url.includes('status=queued')) return new Response(JSON.stringify({total_count: 0}));
-      return new Response(null, {status: 204});
-    };
-    try { return await watchdog({GITHUB_TOKEN: 't'}, now); } finally { globalThis.fetch = realFetch; }
-  };
-  assert.equal((await run('2026-09-28T13:40:00Z', false)).action, 'none');
-  assert.equal(calls.length, 0);
-  assert.equal((await run('2026-09-28T12:30:00Z', true)).action, 'already-in_progress');
-  assert.equal((await run('2026-09-28T12:30:00Z', false)).action, 'dispatched');
-  assert.ok(calls.includes('POST /actions/workflows/live-conditions.yml/dispatches'));
-  useBucket({FEEDS: fakeBucket({'conditions/latest.json': JSON.stringify({completed_at: '2026-09-28T12:00:00Z'})})});
-  assert.equal((await watchdog({}, now)).action, 'no-token');
-  useBucket({});
+  globalThis.fetch = async url => { calls.push(String(url)); return new Response('{}'); };
+  try {
+    for (const [completed_at, age] of [['2026-09-28T13:40:00Z', 20], ['2026-09-28T04:00:00Z', 600]]) {
+      useBucket({FEEDS: fakeBucket({'conditions/latest.json': JSON.stringify({completed_at})})});
+      assert.equal((await watchdog(now)).age_minutes, age);
+    }
+    useBucket({});
+    assert.equal((await watchdog(now)).age_minutes, null, 'nothing in R2: unknown, and no branch is asked');
+    assert.deepEqual(calls, []);
+  } finally { globalThis.fetch = realFetch; useBucket({}); }
 });
 
 test('watchdog reports critical sources degraded past the shared limit, as the freshness check does', async () => {
@@ -125,13 +114,12 @@ test('watchdog reports critical sources degraded past the shared limit, as the f
   console.warn = (...args) => warned.push(args);
   try {
     useBucket({FEEDS: fakeBucket({'conditions/latest.json': JSON.stringify(feed)})});
-    const result = await watchdog({}, Date.parse('2026-09-28T14:00:00Z'));
-    assert.equal(result.action, 'none');
+    const result = await watchdog(Date.parse('2026-09-28T14:00:00Z'));
     assert.deepEqual(result.degraded, ['alerts', 'offshore']);
     assert.deepEqual(result.failing_kinds, ['advisory']);
     assert.match(warned[0][0], /critical kind out/);
     useBucket({FEEDS: fakeBucket({'conditions/latest.json': JSON.stringify(partial)})});
-    const quieter = await watchdog({}, Date.parse('2026-09-28T14:00:00Z'));
+    const quieter = await watchdog(Date.parse('2026-09-28T14:00:00Z'));
     assert.deepEqual([quieter.degraded, quieter.failing_kinds], [['offshore'], []]);
     assert.match(warned[1][0], /critical sources degraded \(partial\)/);
   } finally { console.warn = warn; useBucket({}); }
@@ -159,12 +147,12 @@ test('F04-12: a required source group absent from the feed is missing, not healt
   console.warn = (...args) => warned.push(args);
   try {
     useBucket({FEEDS: fakeBucket({'conditions/latest.json': JSON.stringify({...live, sources: {alerts: src('alerts', 'advisory')}})})});
-    const result = await watchdog({}, Date.parse('2026-09-28T14:00:00Z'));
-    assert.deepEqual([result.action, result.missing_kinds, result.failing_kinds], ['none', ['observation'], ['observation']]);
+    const result = await watchdog(Date.parse('2026-09-28T14:00:00Z'));
+    assert.deepEqual([result.missing_kinds, result.failing_kinds], [['observation'], ['observation']]);
     assert.match(warned[0][0], /required source group missing/);
     useBucket({FEEDS: fakeBucket({'conditions/latest.json': JSON.stringify(live)})});
     warned.length = 0;
-    assert.deepEqual((await watchdog({}, Date.parse('2026-09-28T14:00:00Z'))).missing_kinds, []);
+    assert.deepEqual((await watchdog(Date.parse('2026-09-28T14:00:00Z'))).missing_kinds, []);
     assert.equal(warned.length, 0);
   } finally { console.warn = warn; useBucket({}); }
 });

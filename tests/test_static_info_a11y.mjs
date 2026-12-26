@@ -41,10 +41,11 @@ test('the static tables each sit alone in a named, focusable scroller', () => {
 });
 
 test('research pages send guests to the coverage directory instead of a bare legacy map', () => {
-  for (const page of ['species-research.html', 'commercial-ais.html']) {
-    assert.match(read(page), /<a href="\/coverage">Choose a map region<\/a>/);
-    assert.doesNotMatch(read(page), /<a href="\/map">/);
-  }
+  const research = read('species-research.html');
+  assert.match(research, /<a href="\/coverage">Choose a map region<\/a>/);
+  assert.doesNotMatch(research, /<a href="\/map">/);
+  // K-17 withholds this article altogether, including its map link.
+  assert.throws(() => read('commercial-ais.html'), {code: 'ENOENT'});
 });
 
 test('credits are visible and the long reference sections keep their original link targets', () => {
@@ -55,7 +56,7 @@ test('credits are visible and the long reference sections keep their original li
   assert.match(intro, /Data used in this study were acquired, processed, archived, and distributed by the Seafloor Mapping Lab of California State University Monterey Bay\./);
   assert.match(intro, /OpenStreetMap contributors/);
   assert.match(intro, /ODbL/);
-  for (const id of ['grades', 'charter-reports', 'data-sources', 'depth-confidence', 'region-morro-bay'])
+  for (const id of ['grades', 'data-sources', 'depth-confidence', 'region-morro-bay'])
     assert.equal(sources.split('id="' + id + '"').length, 2, id);
   for (const id of ['software', 'server', 'fonts', 'data'])
     assert.equal(licenses.split('id="' + id + '"').length, 2, id);

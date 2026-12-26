@@ -24,12 +24,18 @@ _ecfr_index = {}
 _ecfr_last = 0.0
 
 
-def content_hash(registry):
+def legal_content(registry):
+    """What an approval covers: every rule, note, notice, area, period and page address."""
     keys = ('jurisdiction_id', 'valid_from', 'valid_through', 'timezone', 'scope',
             'common_notes', 'area_notices', 'species', 'authority_hosts', 'reviewed_regions')
     value = {key: registry.get(key) for key in keys}
     value['sources'] = {ident: {key: spec.get(key) for key in ('name', 'url', 'normalization')}
                         for ident, spec in registry['sources'].items()}
+    return value
+
+
+def content_hash(registry):
+    value = legal_content(registry)
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode()).hexdigest()
 
 

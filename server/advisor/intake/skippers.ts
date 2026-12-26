@@ -196,11 +196,11 @@ export const isVerified = (status: string | null | undefined): boolean => status
 
 /**
  * How a data tool shows a boat (05 § Verification, 06 § freshness): a
- * verified boat by name with its page link; an unverified one as "a boat",
+ * verified boat by name, with its page link while it has a page (K-26); an unverified one as "a boat",
  * no name, no link. Reports carry `verified` frozen at publish time.
  */
-export function publicBoat(boat: {name: string; slug: string; verified: boolean}): {boat: string; verified: boolean; boat_link?: string} {
-  return boat.verified ? {boat: boat.name, verified: true, boat_link: `{{link:boat:${boat.slug}}}`} : {boat: 'a boat', verified: false};
+export function publicBoat(boat: {name: string; slug: string; verified: boolean; page: boolean}): {boat: string; verified: boolean; boat_link?: string} {
+  return boat.verified ? {boat: boat.name, verified: true, ...(boat.page ? {boat_link: `{{link:boat:${boat.slug}}}`} : {})} : {boat: 'a boat', verified: false};
 }
 
 /** Photo consent is active: given, and not revoked since (05 § Consent). */
@@ -262,7 +262,7 @@ export async function completeRegistration(args: {db: D1Database; settings: Advi
     // A whole registration in the other language counts as the switch FC-6 waits two messages for.
     ...(args.contact.language !== language ? [{type: 'contact_update' as const, fields: {language}}] : []),
     {type: 'review_open', kind: 'skipper', refId: boat.id, reason: 'new_skipper'},
-    say(settings, language, 'register_done', {name, slug: boat.slug}),
+    say(settings, language, 'register_done', {name}),
     say(settings, language, 'consent_ask', {name}),
     {type: 'flow_set', state: {flow: 'consent', step: 'asked', draft: {boat_id: boat.id, lang: language}, asked_at: new Date(args.now).toISOString()}},
   ];

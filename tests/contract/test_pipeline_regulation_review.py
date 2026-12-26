@@ -18,6 +18,7 @@ class ReviewGate(TestCase):
         self.now = datetime(2026, 9, 22, 18, tzinfo=timezone.utc)
         self.j = json.loads((REPO/'jurisdictions/california-southern.json').read_text())
         self.r = json.loads((REPO/'dist'/self.j['regulations_asset']).read_text())
+        self.last = deepcopy(self.r)
         self.packet = {'jurisdiction_id': self.j['id'], 'sources': {}}
         self.decision = {'jurisdiction_id': self.j['id'], 'revision': 'fixture',
             'reviewed_at': self.now.isoformat(), 'reviewed_species': list(self.r['species']),
@@ -27,10 +28,11 @@ class ReviewGate(TestCase):
                 'checked_at': self.now.isoformat(), 'data_retrieved_at': (self.now-timedelta(minutes=1)).isoformat(),
                 'data': {'content_sha256': 'a'*64, 'normalization': spec['normalization']}}
             self.decision['sources'][ident] = {'decision': 'approve', 'content_sha256': 'a'*64,
-                'note': 'Fixture review: checked the specific source and its legal scope.'}
+                'note': 'Fixture review: checked the specific source and its legal scope.',
+                'read_by': 'Reader', 'checked_by': 'Checker', 'page_date': 'the page gives no date', 'meaning': 'same meaning'}
 
     def apply(self):
-        return approved_registry(self.r, self.j, self.packet, self.decision, self.now)
+        return approved_registry(self.r, self.j, self.packet, self.decision, self.now, before=self.last)
 
     def test_decision_is_bound_to_region_content_species_source_and_retrieval(self):
         for mutation in (

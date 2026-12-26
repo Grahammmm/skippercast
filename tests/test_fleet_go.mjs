@@ -12,6 +12,7 @@ globalThis.DEPLOYMENT = read('../deployments/production.json');
 globalThis.SHELLS = {'/': '/index.0123456789.html', '/admin.html': '/admin.0123456789.html'};
 globalThis.BUILD_ID = 'build-test';
 import {withSessions} from './fixtures/test-sessions.mjs';
+import {ownersSaidYes, WRITTEN_YES} from './_advisor_d1.mjs';
 const {default: deployed} = await import('../server/index.ts');
 const {withUtm, safeTarget} = await import('../server/fleet/go.ts');
 const worker = withSessions(deployed);
@@ -48,6 +49,7 @@ function seed(sql) {
     VALUES(?,?,?,?,?,'test','https://landing.example.com/','page',0.9,'facts-only',?,?,?)`);
   for (const [id, , website, booking] of VESSELS) for (const [field, value] of [['website', website], ['booking_url', booking]])
     if (value) fact.run(`f-${id}-${field}`, id, field, JSON.stringify(value), field, NOW, NOW, NOW);
+  ownersSaidYes(sql);
 }
 const clicks = sql => sql.prepare('SELECT * FROM fleet_link_clicks ORDER BY vessel_id, target, placement').all().map(r => ({...r}));
 const go = (path, env, init = {}) => worker.fetch(new Request(ORIGIN + path, init), {ASSETS, ...env});
@@ -147,6 +149,27 @@ test('acceptance 2: non-https stored URLs 404; so do unknown, hidden, inactive a
     assert.deepEqual(clicks(sql), [], 'a refused redirect counts nothing');
     assert.deepEqual(fleetPoints(points), []);
     assert.equal((await go('/go/sea-example?t=booking', ON)).status, 503, 'no storage');
+  } finally { sql.close(); }
+});
+
+test('K-17: without the owner\'s written yes a saved link answers as an unknown boat\'s does and counts nothing', async () => {
+  const {sql, adapter} = database(); seed(sql);
+  const {points, ANALYTICS} = sink(), env = {DB: adapter, ANALYTICS, ...ON}, path = '/go/sea-example?t=booking&p=profile';
+  const owner = (status, scope, revoked = null) => sql.prepare("UPDATE fleet_operators SET consent_status=?,consent_scope_json=?,consent_revoked_at=? WHERE id='owner-v-sea-example'").run(status, scope, revoked);
+  const phone = JSON.stringify({scope: ['profile'], note: 'Yes by phone (synthetic).'});
+  try {
+    const unknown = await go('/go/no-such-boat?t=booking&p=profile', env), text = async response => { const {request_id, ...rest} = await response.json(); return rest; }, body = await text(unknown);
+    const refused = async why => { for (const method of ['GET', 'HEAD']) {
+      const response = await go(path, env, {method});
+      assert.deepEqual([response.status, response.headers.get('Location'), response.headers.get('Cache-Control')], [404, null, unknown.headers.get('Cache-Control')], `${why} ${method}`);
+      if (method === 'GET') assert.deepEqual(await text(response), body, why);
+    } };
+    for (const [why, ...said] of [['nothing on record', 'unknown', null], ['asked only', 'outreach', null], ['by phone', 'content-sharing', phone], ['for photos only', 'content-sharing', JSON.stringify({scope: ['photos'], written_on: '2026-09-01'})],
+      ['taken back', 'content-sharing', WRITTEN_YES, NOW]]) { owner(...said); await refused(why); }
+    sql.prepare("UPDATE fleet_vessels SET operator_id=NULL WHERE id='v-sea-example'").run(); await refused('no operator');
+    assert.deepEqual(clicks(sql), []); assert.deepEqual(fleetPoints(points), []);
+    sql.prepare("UPDATE fleet_vessels SET operator_id='owner-v-sea-example' WHERE id='v-sea-example'").run(); owner('partner', WRITTEN_YES);
+    assert.equal((await go(path, env)).status, 302);
   } finally { sql.close(); }
 });
 

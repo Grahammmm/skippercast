@@ -33,6 +33,7 @@ from .adapters import RunContext
 from .adapters.file_import import FileImport, FileImportError
 from .adapters.google_places import GooglePlaces, places_purge_ops
 from .adapters.operator_site import OperatorSite
+from .do_not_collect import screen
 from .runs import _atomic_text, _write_jsonl
 
 ENRICHERS = {"operator-site": OperatorSite, "google-places": GooglePlaces}
@@ -87,6 +88,7 @@ def enrich_code(ctx: RunContext, sink, vessels: list[Mapping[str, Any]] | None =
         purged = result.get("changed", 0)
     report["purged_places_facts"] = purged
 
+    facts, imported = screen(ctx.region.id, facts), screen(ctx.region.id, imported)
     counts = {
         "vessels": len(vessels),
         "facts": _write_jsonl(ctx.run_dir / "facts.jsonl", facts),

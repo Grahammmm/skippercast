@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Publish a feed directory to its git branch as ONE parentless commit, so the
-# `conditions`, `data` and `forecasts` branches never accumulate history.
+# `data` branch never accumulates history.
 #
 #   scripts/publish_branch_snapshot.sh --load <branch> <dir>
 #       Make <dir> hold exactly what <branch> on origin holds now: a detached

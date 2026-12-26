@@ -7,13 +7,14 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from difflib import unified_diff
 import hashlib
 from itertools import islice
 import json
 import os
 import re
+import subprocess
 from pathlib import Path
 import sys
 from zoneinfo import ZoneInfo
@@ -21,7 +22,7 @@ from zoneinfo import ZoneInfo
 from ..platform.contracts import REPO, ID, atomic_json, read_json, within
 from .collect import Client, source, stamp
 from .parsers import watch_content_v4
-from .regulations import content_hash, regulatory_snapshot, validate_bindings, watch_jobs
+from .regulations import content_hash, legal_content, regulatory_snapshot, validate_bindings, watch_jobs
 
 
 def jurisdiction_files(ident, root=REPO):
@@ -172,8 +173,147 @@ def _check_shapes(packet, decision):
             raise ValueError(f'packet.sources.{ident}.data_retrieved_at must be an ISO time string')
 
 
-def approved_registry(registry, jurisdiction, packet, decision, now=None):
-    """Pure review gate: fail on stale, changed, cross-jurisdiction or incomplete evidence."""
+SAME_MEANING, MEANING_CHANGED = 'same meaning', 'meaning changed'
+NO_PAGE_DATE = 'the page gives no date'
+
+
+def _day(value):
+    """A real YYYY-MM-DD day, or None."""
+    if not isinstance(value, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', value):
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def _check_reading(ident, choice, review_day):
+    """Who read a page, who checked that, the page's date, and whether the rules on it still mean the same."""
+    reader, checker = (''.join(name.split()).casefold() if isinstance(name := choice.get(key), str) else ''
+                       for key in ('read_by', 'checked_by'))
+    if not reader:
+        raise ValueError(f'{ident}: say who read it (read_by)')
+    if not checker:
+        raise ValueError(f'{ident}: say who checked it (checked_by)')
+    if reader == checker:
+        raise ValueError(f'{ident}: read_by and checked_by are the same name, and it takes two people')
+    page_day = _day(choice.get('page_date'))
+    if not page_day and choice.get('page_date') != NO_PAGE_DATE:
+        raise ValueError(f'{ident}: give the page\'s own date (page_date) as YYYY-MM-DD, or "{NO_PAGE_DATE}"')
+    if page_day and page_day > review_day:
+        raise ValueError(f'{ident}: page_date is after the review')
+    if choice.get('meaning') not in (SAME_MEANING, MEANING_CHANGED):
+        raise ValueError(f'{ident}: say "{SAME_MEANING}" or "{MEANING_CHANGED}" (meaning)')
+    if choice['meaning'] == SAME_MEANING:
+        return
+    yes = choice.get('graham_yes')
+    if not isinstance(yes, dict):
+        raise ValueError(f"{ident}: its meaning changed, so it waits for Graham's yes (graham_yes: card and date)")
+    if not isinstance(yes.get('card'), str) or not yes['card'].strip():
+        raise ValueError(f"{ident}: give the number of Graham's card (graham_yes.card)")
+    yes_day = _day(yes.get('date'))
+    if not yes_day:
+        raise ValueError(f"{ident}: give the date of Graham's yes as YYYY-MM-DD (graham_yes.date)")
+    if yes_day > review_day:
+        raise ValueError(f"{ident}: the date of Graham's yes is after the review")
+    if page_day and yes_day < page_day:
+        raise ValueError(f"{ident}: Graham's yes is older than the page, so he has not seen this text")
+
+
+NUMBER_WORDS = {word: str(n) for n, word in enumerate(
+    'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split())}
+NUMBER_WORDS.update({word: str(n) for n, word in zip(range(30, 100, 10), 'thirty forty fifty sixty seventy eighty ninety'.split())}, hundred='100', half='1/2',
+                    dozen='12', score='20', couple='2', pair='2', single='1', double='2', thirtieth='30')
+ORDINALS = ('first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth thirteenth fourteenth fifteenth sixteenth '
+            'seventeenth eighteenth nineteenth twentieth').split()
+NUMBER_WORDS.update({prefix + word: str(n) for tens, prefix, last in ((0, '', 20), (20, 'twenty-', 9), (30, 'thirty-', 1))
+                     for n, word in enumerate(ORDINALS[:last], tens + 1)})
+MONTH = 'Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?'
+NUMBERS = re.compile(r'\d+(?:[.,/]\d+)*|[¼½¾]|\b(?:' + '|'.join([MONTH, *sorted(NUMBER_WORDS, key=len, reverse=True)]) + r')\b', re.I)
+PERIOD = ('valid_from', 'valid_through')  # how long the approval holds; the rules in it are compared one by one
+
+
+def _numbers(value, name=False):
+    """``value`` with each sentence and each name cut down to the numbers and months in it. The rest stays whole: dates, codes
+    and addresses (one word), lists of pages, yes or no. No list of words is complete: this only guards the readers' answer."""
+    if isinstance(value, dict):
+        return {key: part if key == 'windows' else _numbers(part, key == 'name') for key, part in value.items()}
+    if isinstance(value, list):
+        return [_numbers(part) for part in value]
+    if isinstance(value, str) and (name or ' ' in value.strip()):
+        return tuple(NUMBER_WORDS.get(found, found[:3] if found[0].isalpha() else found) for found in NUMBERS.findall(value.lower()))
+    return value
+
+
+def _rules_of(registry):
+    """All legal content (``legal_content``) as {key: (name, content, pages it cites)}. What names no page of its own,
+    such as the notes for every fish, rests on all of them."""
+    content, every = legal_content(registry), set(registry['sources'])
+    rules = {('species', ident): (rule['name'], rule, set(rule['source_ids'])) for ident, rule in content.pop('species').items()}
+    for notice in content.pop('area_notices') or []:
+        key = ('area', notice.get('id'))
+        while key in rules:  # a second notice with the same id hides nothing
+            key = (*key, 'again')
+        rules[key] = (notice.get('name') or notice.get('id'), notice, set(notice['source_ids']))
+    for ident, spec in content.pop('sources').items():
+        rules['source', ident] = (spec['name'] or ident, spec, {ident})
+    return rules | {('all', key): (key, {key: value}, every) for key, value in content.items() if key not in PERIOD}
+
+
+def _check_meaning(registry, before, choices, review_day):
+    """Two names on every page that changed since ``before`` was approved, and an answer for every rule that did.
+
+    A rule whose page changed, now or before, needs Graham's yes on one of those changed pages. When none of them did, a
+    page that the rule cites now answers: with "same meaning" by two people, or with his yes, which another number,
+    month, date, line or page always needs."""
+    approved = {ident: choice for ident, choice in choices.items() if choice['decision'] == 'approve'}
+    old = {ident: spec.get('approved_content_sha256') for ident, spec in before['sources'].items()}
+    # A changed page on hold counts too: until somebody has read it, no other page answers for it.
+    changed = {ident for ident, choice in choices.items() if choice['content_sha256'] != old.get(ident)}
+    read = {ident for ident, choice in approved.items() if choice.get('meaning') is not None}
+    for ident in sorted(approved.keys() & changed | read):
+        _check_reading(ident, approved[ident], review_day)
+    answered = {ident for ident in read if approved[ident]['meaning'] == MEANING_CHANGED}
+    was, now = _rules_of(before), _rules_of(registry)
+    for key in sorted(was.keys() | now.keys(), key=str):
+        (_, then, left), (_, rule, cited) = (rules.get(key, ('', {}, set())) for rules in (was, now))
+        written = lambda side, field: (field in side, json.dumps(side.get(field), sort_keys=True))  # as the fingerprint sees it: 1 is not yes
+        fields = [field for field in dict.fromkeys([*then, *rule]) if written(then, field) != written(rule, field)]
+        moved = (left | cited) & changed
+        # What was taken out cites nothing now: its last pages answer, or any page when those are gone as well.
+        last = moved or cited or left & choices.keys()
+        pages = last or set(choices)
+        wording = not moved and _numbers(then) == _numbers(rule)
+        if not fields or pages & (read if wording else answered):
+            continue
+        # Of any page, the best ones to name are those that the rules on a removed page cite now.
+        best = last or set().union(*(now[k][2] for k in was.keys() & now.keys() if k[0] != 'all' and left & was[k][2]))
+        where = ' or '.join(sorted(best or pages))
+        raise ValueError(f"{(now.get(key) or was[key])[0]}: {', '.join(fields)} changed in the rules, so say " + (
+            f'"{SAME_MEANING}" with two names (read_by, checked_by) or "{MEANING_CHANGED}" with Graham\'s yes for {where}' if wording else
+            f"\"{MEANING_CHANGED}\" for {where}, with Graham's yes: {MEANING_CHANGED} is not {SAME_MEANING}"))
+
+
+def approved_on_main(path):
+    """The registry at ``path`` as origin/main has it. What was last approved is read there and never handed in."""
+    try:
+        # The whole name of the ref, so that a local branch called origin/main is not taken for it.
+        shown = subprocess.run(['git', '-C', str(path.parent), 'show', f'refs/remotes/origin/main:./{path.name}'],
+                               capture_output=True, timeout=60, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        raise ValueError('Could not read the last approved rules from origin/main. Run "git fetch origin main" and try again.') from None
+    try:
+        return json.loads(shown)
+    except ValueError:
+        raise ValueError('The rules on origin/main are not readable, so there is nothing to compare with.') from None
+
+
+def approved_registry(registry, jurisdiction, packet, decision, now=None, *, before):
+    """Pure review gate: fail on stale, changed, cross-jurisdiction or incomplete evidence.
+
+    ``before`` is the registry as last approved. It says which pages and rules changed since, so there is no default:
+    ``approved_on_main`` reads it.
+    """
     now = now or datetime.now(timezone.utc)
     _check_shapes(packet, decision)
     validate_bindings(jurisdiction, registry)
@@ -214,6 +354,9 @@ def approved_registry(registry, jurisdiction, packet, decision, now=None):
         spec['review_note'] = choice['note']
         if choice['decision'] == 'approve' and spec['normalization'] != observed['normalization']:
             raise ValueError(f'Normalizer changed after source review: {ident}')
+    if before.get('jurisdiction_id') != jurisdiction['id'] or before.get('approved_rules_content_sha256') != content_hash(before):
+        raise ValueError('The rules to compare with are not an approved registry of this jurisdiction')
+    _check_meaning(registry, before, decision['sources'], reviewed.astimezone(ZoneInfo(registry['timezone'])).date())
     data['revision'] = decision['revision']
     data['reviewed_at'] = decision['reviewed_at']
     data['review_record'] = decision.get('record_path')
@@ -356,7 +499,8 @@ def _run(args):
         if args.command == 'fingerprint':
             print(content_hash(registry))
         else:
-            result = approved_registry(registry, jurisdiction, read_json(args.packet), read_json(args.decision))
+            result = approved_registry(registry, jurisdiction, read_json(args.packet), read_json(args.decision),
+                                       before=approved_on_main(path))
             atomic_json(path, result, indent=2)
             print(json.dumps({'revision': result['revision'], 'review_required': result['review_required']}))
 

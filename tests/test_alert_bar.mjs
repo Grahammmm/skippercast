@@ -110,7 +110,9 @@ test('bar_inputs_missing_are_notes_not_issues: missing tide inputs say the bar w
   for (const [name, daily] of Object.entries(cases)) {
     const a = assess(trip, f(), daily);
     assert.deepEqual(a.hazards, note, name);
-    const {hazards, ...rest} = a; assert.deepEqual(rest, base, name + ': status, issues, values, legal and runs are unchanged');
+    const {hazards, entrance, ...rest} = a, {entrance: calm, ...before} = base;
+    assert.deepEqual(rest, before, name + ': status, issues, values, legal and runs are unchanged');
+    assert.deepEqual(entrance, {...calm, estimate: {hazardous: null, judged: false}}, name);
     assert.equal(a.issues.some(i => /bar/i.test(i)), false, name);
   }
   // negative tide heights are valid predictions

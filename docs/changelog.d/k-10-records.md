@@ -1,0 +1,1 @@
+- What we told a skipper about a checked trip is kept for four years after the trip when it was saved after accepting the terms, and the app says what stays before a trip or an account is deleted. An admin can put an incident hold on a trip or an account.

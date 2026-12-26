@@ -97,6 +97,7 @@ from zoneinfo import ZoneInfo
 
 from ..config import WATCHED_MIN_CONFIDENCE
 from ..normalize import name_norm
+from ..do_not_collect import screen
 from ..ops import validate_ops
 from ...util import units
 from .events import iso_utc
@@ -799,7 +800,7 @@ def historical_targets(worker, region_id: str, vessels: Iterable[Mapping]) -> di
 
 def refresh_watch(ctx) -> dict:
     """Write ``watch.json`` from the Worker's watched rows (hook 1)."""
-    watched = sorted({int(r["mmsi"]) for r in read_watch_rows(ctx.worker, ctx.region.id, "watched")
+    watched = sorted({int(r["mmsi"]) for r in screen(ctx.region.id, read_watch_rows(ctx.worker, ctx.region.id, "watched"))
                       if str(r.get("mmsi") or "").isdigit()})
     write_watch(ctx.root / "watch.json", ctx.region.id, watched,
                 generated_at=datetime.fromtimestamp(ctx.now_ms / 1000, timezone.utc))

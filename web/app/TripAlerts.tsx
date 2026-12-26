@@ -1,64 +1,81 @@
 // Saved-trip alerts and private comfort feedback in the account menu's dialog
 // (US-R5, #602): a Preact component over web/alerts.ts, replacing v1's
-// dist/trip-alerts.js. Same /api/ calls, the same saved records, the same
-// limits from the saved boat and the same copy; the delete confirmation is in
+// dist/trip-alerts.js. Same /api/ calls and saved records; the form is
+// web/app/TripForm.tsx (K-07); the delete confirmation is in
 // the page, never window.confirm. Styles: web/app/account.css (.app-alerts).
 // SC0922-12: the sheet's own words come from the string catalogue and follow the page language when they are
 // drawn. What the server wrote (assessment messages, hazard notes, its error bodies) is shown as received, in
 // English; in Spanish the sheet says so once and marks those texts lang="en".
 import {useEffect, useId, useMemo, useRef, useState} from 'preact/hooks';
 import {signal} from '@preact/signals';
-import type {TargetedSubmitEvent} from 'preact';
+import type {ComponentChildren, TargetedSubmitEvent} from 'preact';
 import {Button} from '../ui/Button.tsx';
+import {savedBoat} from '../../dist/boat-handling.js';
 import {sharedFetch} from '../shared-fetch.ts';
-import {profile} from '../state.ts';
 import {DEFAULT_ZONE} from '../zone.ts';
 import {tripCalendar} from '../trip-calendar.ts';
 // Regenerate from the public region configs with node scripts/build_trip_calendar_regions.mjs.
 import calendarRegions from '../trip-calendar-regions.generated.json';
 import {readableDate} from '../dates.ts';
-import {hasOwnLimits, limitsFor} from '../limits.ts';
 import {weekendDigest, toText} from '../digest.ts';
 import {language, t, type Language, type StringId} from '../i18n.ts';
+import {EMAIL_COPY, type EmailCopy} from '../account-email-copy.ts';
+import {dropWatch, keptWatch, watchFields} from '../watch-draft.ts';
+import {carriedWords, COVER_COPY, toldOf, type NextTrip} from '../cover-copy.ts';
+import {TRIP_TERMS} from '../trip-page-terms.ts';
 import {loadRegs, regsData, type RulesRegion} from '../regs.ts';
-import {planRuleLine, ruleSpecies} from './PlanRules.tsx';
+import {planRuleLine, ruleSpecies, type PlanRuleLine} from './PlanRules.tsx';
 import {RuleReason} from './RuleReason.tsx';
+import {DELETED, DELETED_KEY, dropDeleted, kept} from '../account.ts';
 import type {BriefAlertSeed} from '../brief-alerts.ts';
-import {briefAlertPrefill} from './brief-alert-prefill.ts';
+import {briefAlertPrefill, plannedPrefill, withPlan} from './brief-alert-prefill.ts';
+import {TripForm, type FoundProblem} from './TripForm.tsx';
+import {sayWay} from '../visit.ts';
+import {draftProblem, editDraft, lastDay, LIMIT_KEYS, newDraft, numbersOnly, tripRequest, typedLimit, type DraftField, type TripDraft} from '../trip-form.ts';
 import {
-  alertDate, alertNames, alertSpecies, AlertCopyError, fillAlertForm, type FillableForm, reuseLimitsNote, reuseStatus, reuseTrip, reusedLimits, api, comfortBody, dateRange, enablePush, localSubscription, sendTestNotification, deviceStatus, latestCheck, deviceButtons, deviceLine, type DeviceStatus, eventLine, feedbackPhase, formProblemId, latestTripEvent, assessmentTimeOrNull, savedTripLimits, profileTripDefaults, readRecapCatchLog, stopNotificationsId, tripBody, tripBoat, tripDefaults, tripLine, tripPlanSummary, tripRecaps,
-  feedbackSummary, feedbackDate, type AlertEvent, type AlertForm, type AlertNames, type BoatFactors, type CatchLogEntry, type Feedback, type RecapCatchLog, type RegionAlerts, type ReuseOmission, type SavedTrip, type TripPlanSummary,
+  alertDate, alertNames, alertSpecies, AlertCopyError, reuseLimitsNote, reuseStatus, reuseTrip, api, comfortBody, dateRange, enablePush, localSubscription, sendTestNotification, deviceStatus, latestCheck, deviceButtons, deviceLine, type DeviceStatus, eventLine, feedbackPhase, latestTripEvent, assessmentTimeOrNull, savedTripLimits, readRecapCatchLog, stopNotificationsId, tripHours, tripLine, tripPlanSummary, tripRecaps,
+  feedbackSummary, feedbackDate, type AlertEvent, type AlertNames, type CatchLogEntry, type Feedback, type RecapCatchLog, type RegionAlerts, type ReuseOmission, type SavedTrip, type TripPlanSummary,
 } from '../alerts.ts';
 
-type SessionAnswer = {signedIn?: boolean; signIn?: unknown; publicKey?: string | null};
-type Boat = {factors: BoatFactors; saved: {boat?: {name?: unknown}} | null};
-type TripRegion = RegionAlerts & RulesRegion;
+type SessionAnswer = {signedIn?: boolean; user?: {id?: string} | null; signIn?: unknown; publicKey?: string | null};
+type TripRegion = RegionAlerts & RulesRegion & {status?: string};
 type TripRules = {region: RulesRegion; data: unknown} | 'failed' | null;
+type TermsLine = keyof EmailCopy['terms'];
 /** A status line kept as what it is, so a language change redraws it: a catalogue id of this sheet's own words, or text from outside (the server, the browser) shown as received. */
-type Say = {id: StringId} | {literal: string} | null;
+export type Say = {id: StringId; vars?: (lang: Language) => Record<string, string>} | {terms: TermsLine} | {cover: 'changed'} | {literal: string} | null;
 type Loaded =
   | {state: 'loading'} | {state: 'error'; say: Say} | {state: 'offline'} | {state: 'disabled'}
   | {state: 'signed-out'; href: string}
-  | {state: 'signed-in'; session: SessionAnswer; region: TripRegion; boat: Boat};
+  | {state: 'signed-in'; session: SessionAnswer; region: TripRegion};
 
 // Deletion outlives the sheet; keep its guard until failure or the successful reload.
 const deletingAccount = signal(false);
-const hours = (v: FormDataEntryValue | null) => Number(v);
-const WINDOW_ORDER: StringId = 'alerts.problem.window';
-/** Drops only the From/Until ordering message; any other status (a request outcome, another note) is kept. */
-const clearWindowOrder = (say: Say): Say => say && 'id' in say && say.id === WINDOW_ORDER ? null : say;
-const sayError = (error: unknown): Say => error instanceof AlertCopyError ? {id: error.id} : {literal: (error as Error).message};
+/** A Save or a trip's deletion is on its way. Of these and the account's deletion one runs at a time, so no answer takes another's place. */
+const sendingTrip = signal(false);
+let reloading: ReturnType<typeof setTimeout> | undefined;
+/** After the account's deletion. Leaves time to read the answer. */
+const reloadSoon = () => { clearTimeout(reloading); reloading = setTimeout(() => location.reload(), 1200); };
+/** This page goes, by that reload or before it: an answer nobody has read moves to the next page (web/account.ts). It is never in both, also when the browser keeps this one. */
+const tellNextPage = () => { if (kept.peek()?.say === DELETED) try { sessionStorage.setItem(DELETED_KEY, '1'); kept.value = null; } catch { /* storage blocked or full */ } };
+/** The length he typed for his boat, which is a fact. Any other is a guess, or of unknown origin, and stays out; so do his limits there (rule 5.3). */
+const ownLength = (): string => {
+  const saved = savedBoat() as {boat?: {loa_ft?: number | null}; length_from?: unknown} | null;
+  return saved?.boat?.loa_ft && saved.length_from === 'typed' ? String(saved.boat.loa_ft) : '';
+};
+const sayError = (error: unknown): Say => (error as {data?: {carries?: unknown}}).data?.carries ? {cover: 'changed'} : (error as {status?: number}).status === 428 ? {terms: 'first'} : error instanceof AlertCopyError ? {id: error.id} : {literal: (error as Error).message};
 /** What a server wrote stays English: in Spanish it is marked as such, and only there. */
 const englishOnly = (lang: Language) => lang === 'es' ? 'en' : undefined;
 
 /** A status line in the page language; outside text is marked lang="en" in Spanish. */
 function Said({say, lang}: {say: Say; lang: Language}) {
   if (!say) return <>{''}</>;
-  if ('id' in say) return <>{t(say.id, lang)}</>;
+  if ('id' in say) return <>{t(say.id, lang, say.vars?.(lang))}</>;
+  if ('cover' in say) return <>{COVER_COPY[lang][say.cover]}</>;
+  if ('terms' in say) return <>{EMAIL_COPY[lang].terms[say.terms]}</>;
   return lang === 'es' ? <span lang="en">{say.literal}</span> : <>{say.literal}</>;
 }
 
-/** The region's points and species, the session and the saved boat; each a fresh read when the dialog opens. */
+/** The region's points and species, and the session; each a fresh read when the dialog opens. */
 async function load(regionId: string): Promise<Loaded> {
   let session: SessionAnswer;
   try { session = await api<SessionAnswer>('session'); } catch { return {state: 'offline'}; }
@@ -67,14 +84,20 @@ async function load(regionId: string): Promise<Loaded> {
     const href = signInHref(session.signIn);
     return href ? {state: 'signed-out', href} : {state: 'disabled'};
   }
-  const [response, handling] = await Promise.all([sharedFetch(`regions/${encodeURIComponent(regionId)}/region.json`), import('../../dist/boat-handling.js')]);
+  dropDeleted();
+  const response = await sharedFetch(`regions/${encodeURIComponent(regionId)}/region.json`);
   if (!response.ok) return {state: 'error', say: {id: 'alerts.err.region'}};
-  return {state: 'signed-in', session, region: await response.json() as TripRegion,
-    boat: {factors: handling.activeBoatFactors() as BoatFactors, saved: handling.savedBoat() as Boat['saved']}};
+  return {state: 'signed-in', session, region: await response.json() as TripRegion};
 }
 
 function SignedOut({href}: {href: string}) {
-  const lang = language.value;
+  const lang = language.value, line = useRef<HTMLParagraphElement>(null), [deleted, setDeleted] = useState(false);
+  useEffect(() => {
+    if (kept.value?.say !== DELETED || !line.current?.closest('dialog[open]')) return;
+    kept.value = null;
+    setDeleted(true);
+    if (deletingAccount.peek()) reloadSoon();
+  }, [kept.value]);
   return (
     <>
       <details class="insight-card" open>
@@ -84,24 +107,67 @@ function SignedOut({href}: {href: string}) {
         <p class="small">{t('alerts.out.public', lang)}</p>
       </details>
       <p class="small"><a href={href}>{t('alerts.out.link', lang)}</a>{t('alerts.out.feedback', lang)}</p>
+      <p id="alert-status" role="status" ref={line}>{deleted ? t('alerts.status.deleted', lang) : ''}</p>
     </>
   );
 }
 
+/** K-09: the terms, asked once of every account before it saves a trip or sees a result (server/terms.ts). */
+export function TermsFirst({accepted}: {accepted: () => void}) {
+  const lang = language.value, copy = EMAIL_COPY[lang].terms, words = TRIP_TERMS[lang], id = useId();
+  const box = useRef<HTMLInputElement>(null), pending = useRef(false), [say, setSay] = useState<TermsLine | null>(null);
+  const accept = async (event: TargetedSubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (pending.current) return;
+    if (!box.current?.checked) { setSay('tick'); box.current?.focus(); return; }
+    pending.current = true;
+    try { await api('terms', {method: 'POST', body: JSON.stringify({version: TRIP_TERMS.version, lang})}); accepted(); }
+    catch (error) { setSay((error as {status?: number}).status === 409 ? 'changed' : 'failed'); }
+    finally { pending.current = false; }
+  };
+  return (
+    <section class="app-terms" aria-labelledby={id}>
+      <h3 id={id}>{copy.head}</h3>
+      <p>{copy.why}</p>
+      <form id="accept-terms" noValidate onSubmit={e => void accept(e)}>
+        <p class="small">{words.notice}</p>
+        <label class="app-terms-check"><input ref={box} type="checkbox" required aria-invalid={say === 'tick'} aria-describedby={`${id}-say`} /><span>{words.box}</span></label>
+        <p id={`${id}-say`} role="status">{say ? copy[say] : ''}</p>
+        <Button type="submit" variant="primary">{copy.button}</Button>
+      </form>
+    </section>
+  );
+}
+
+/** K-12: what ends with the account of somebody with a paid plan, and what money comes back, in the server's words. `yes` goes back with his yes. */
+type Closing = {en: string; es: string; yes: string};
 /** "Yes, delete everything" in the page under the button; Cancel or Escape keeps everything. */
-function ConfirmDelete({onConfirm, onCancel}: {onConfirm: () => void; onCancel: () => void}) {
-  const id = useId(), box = useRef<HTMLDivElement>(null), lang = language.value;
+interface Asked {onConfirm: () => void; onCancel: () => void; disabled?: boolean}
+function Confirm({id, yes, onConfirm, onCancel, disabled, children}: Asked & {id: string; yes: string; children: ComponentChildren}) {
+  const box = useRef<HTMLDivElement>(null), lang = language.value;
   useEffect(() => { box.current?.querySelector<HTMLButtonElement>('button')?.focus(); }, []);
   return (
     <div ref={box} class="account-confirm" role="alertdialog" aria-labelledby={id}
       onKeyDown={(e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onCancel(); } }}>
-      <p id={id}>{t('alerts.confirm', lang)}</p>
+      {children}
       <div class="home-port-actions">
         <Button size="sm" onClick={onCancel}>{t('alerts.cancel', lang)}</Button>
-        <Button size="sm" class="account-destructive" onClick={onConfirm}>{t('alerts.confirmYes', lang)}</Button>
+        <Button size="sm" class="account-destructive" disabled={disabled} onClick={onConfirm}>{yes}</Button>
       </div>
     </div>
   );
+}
+function ConfirmDelete({closing, ...asked}: Asked & {closing: Closing | null}) {
+  const id = useId(), lang = language.value;
+  return <Confirm {...asked} id={id} yes={t('alerts.confirmYes', lang)}>
+      <p id={id}>{closing ? <strong>{closing[lang]} </strong> : null}{t('alerts.confirm', lang)}</p>
+      <p class="small">{EMAIL_COPY[lang].panel.kept}</p>
+  </Confirm>;
+}
+/** Asked only where something stays: any other trip is deleted at once and leaves nothing. */
+function ConfirmTrip(asked: Asked) {
+  const id = useId(), lang = language.value, copy = EMAIL_COPY[lang].record;
+  return <Confirm {...asked} id={id} yes={t('alerts.delete', lang)}><p id={id}>{copy.ask}</p><p class="small">{copy.stays}</p></Confirm>;
 }
 
 /** What the person logged, in their own words: fish with the count, a blank, or not sure. */
@@ -139,9 +205,11 @@ function SavedTripRules({trip, rules, lang, now}: {trip: SavedTrip; rules: Exclu
   // GET /api/trips is account-wide. Never apply this sheet's registry to a trip in another region.
   const other = trip.region && trip.region !== rules.region.id ? {id: trip.region} : null;
   const region: RulesRegion = other ?? rules.region;
-  const date = readableDate(trip.date, lang, region.timezone ?? DEFAULT_ZONE);
+  // An overnight trip fishes on two days: the stricter one is shown, a closed day before one that is not confirmed.
+  const rank = (line: PlanRuleLine) => line.kind === 'closed' ? 0 : line.kind === 'check' ? 1 : line.status === 'open' ? 3 : 2;
   return <>{[...new Set(tripTargets(trip).flatMap(ruleSpecies))].map(id => {
-    const line = planRuleLine(other ? null : rules.data, id, trip.date, region, now, lang);
+    const [{day, line}] = [...new Set([trip.date, lastDay(trip)])].map(day => ({day, line: planRuleLine(other ? null : rules.data, id, day, region, now, lang)})).sort((a, b) => rank(a.line) - rank(b.line)) as [{day: string; line: PlanRuleLine}];
+    const date = readableDate(day, lang, region.timezone ?? DEFAULT_ZONE);
     const status = line.kind === 'check' ? 'unknown' : line.status;
     return <p key={id} class="small" data-status={status}>
       <strong>{line.name}</strong> · <span class="app-mark-regs-badge" data-status={status}>{line.label}</span>{' '}
@@ -154,16 +222,27 @@ function SavedTripRules({trip, rules, lang, now}: {trip: SavedTrip; rules: Exclu
   })}</>;
 }
 
-export function SavedTrips({recaps, names, remove, useAgain, read = {loading: false, complete: true}, events = [], timeZone = DEFAULT_ZONE, regionId, rules = null}: {recaps: ReturnType<typeof tripRecaps>; names: AlertNames; remove: (id: string) => () => void; useAgain: (trip: SavedTrip) => void; read?: CatchRead; events?: AlertEvent[]; timeZone?: string; regionId?: string; rules?: TripRules}) {
+export function SavedTrips({recaps, names, remove, useAgain, read = {loading: false, complete: true}, events = [], timeZone = DEFAULT_ZONE, regionId, rules = null, busy = false}: {recaps: ReturnType<typeof tripRecaps>; names: AlertNames; remove: (id: string, confirmed?: true, ask?: () => void) => () => void; useAgain: (trip: SavedTrip) => void; read?: CatchRead; events?: AlertEvent[]; timeZone?: string; regionId?: string; rules?: TripRules; busy?: boolean}) {
   const lang = language.value, only = englishOnly(lang);
   const now = Date.now();
   const [calendarFailed, setCalendarFailed] = useState(false);
+  const [asking, setAsking] = useState<string | null>(null);
+  const mark = (trip: SavedTrip) => { const text = trip.cover && COVER_COPY[lang].mark[trip.cover]; return text ? <><br /><span class="small" data-cover={trip.cover}>{text}</span></> : null; };
   const standing = (trip: SavedTrip) => {
     const e = latestTripEvent(events, trip.id), at = e ? assessmentTimeOrNull(e, timeZone, lang) : null;
     const when = e && (at === null ? t('alerts.timeUnavailable', lang) : <time dateTime={e.created_at}>{at}</time>);
     return <><br /><span class="small">{savedTripLimits(trip, lang)} · {e ? <>{eventLine(e, lang)} · {when}</> : t('alerts.noRecent', lang)}</span></>;
   };
-  const deletion = (trip: SavedTrip) => <Button size="sm" variant="quiet" onClick={remove(trip.id)} aria-label={t('alerts.deleteAria', lang, {date: readableDate(trip.date, lang, timeZone), point: names.point.get(trip.point) ?? trip.point})}>{t('alerts.delete', lang)}</Button>;
+  // A trip more than 72 hours ahead is not checked yet: it shows what the forecast says now.
+  const early = (trip: SavedTrip) => {
+    if (trip.forecast === undefined) return null;
+    const f = trip.forecast, n = (v: number | null) => v === null ? '–' : String(Math.round(v * 10) / 10);
+    return <><br /><span class="small">{f ? `${f.wind === null && f.gust === null && f.sea === null ? t('alerts.early.none', lang) : t('alerts.early.now', lang, {wind: n(f.wind), gust: n(f.gust), sea: n(f.sea)})} ` : null}{t('alerts.early.start', lang)}</span></>;
+  };
+  const deletion = (trip: SavedTrip) => <Button size="sm" variant="quiet" data-delete-trip={trip.id} disabled={asking === trip.id} onClick={trip.record_stays ? () => setAsking(trip.id) : remove(trip.id, undefined, () => setAsking(trip.id))} aria-label={t('alerts.deleteAria', lang, {date: readableDate(trip.date, lang, timeZone), point: names.point.get(trip.point) ?? trip.point})}>{t('alerts.delete', lang)}</Button>;
+  // Cancel returns focus to the button that asked.
+  const ask = (trip: SavedTrip) => asking === trip.id ? <ConfirmTrip onConfirm={() => { setAsking(null); remove(trip.id, true)(); }}
+    onCancel={() => { setAsking(null); requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-delete-trip="${CSS.escape(trip.id)}"]`)?.focus()); }} /> : null;
   const again = (trip: SavedTrip) => <Button type="button" size="sm" variant="quiet" onClick={() => useAgain(trip)} aria-label={t('alerts.againAria', lang, {date: readableDate(trip.date, lang, timeZone), point: names.point.get(trip.point) ?? trip.point})}>{t('alerts.again', lang)}</Button>;
   const planOf = (trip: SavedTrip) => { const s = tripPlanSummary(trip, names, lang); return s ? <SavedPlan plan={s} lang={lang} /> : null; };
   const calendar = (trip: SavedTrip) => {
@@ -191,10 +270,10 @@ export function SavedTrips({recaps, names, remove, useAgain, read = {loading: fa
       <h3>{t('alerts.upcoming', lang)}</h3>
       {rules === 'failed' ? <p class="small" role="status">{t('alerts.rules.failed', lang)}</p> : null}
       {recaps.upcoming.map(trip => {
-        const row = <p key={trip.id}><strong>{tripLine(trip, names, lang, timeZone)}</strong> {deletion(trip)} {again(trip)} <Button type="button" size="sm" variant="quiet" onClick={() => calendar(trip)}>{t('alerts.calendar.add', lang)}</Button>{standing(trip)}</p>;
-        const plan = planOf(trip);
+        const row = <p key={trip.id}><strong>{tripLine(trip, names, lang, timeZone)}</strong> {deletion(trip)} {again(trip)} <Button type="button" size="sm" variant="quiet" onClick={() => calendar(trip)}>{t('alerts.calendar.add', lang)}</Button>{mark(trip)}{standing(trip)}{early(trip)}</p>;
+        const plan = planOf(trip), question = ask(trip);
         const reading = rules && rules !== 'failed' ? <SavedTripRules trip={trip} rules={rules} lang={lang} now={now} /> : null;
-        return plan || reading ? <div key={trip.id}>{row}{reading}{plan}</div> : row;
+        return plan || reading || question ? <div key={trip.id}>{row}{question}{reading}{plan}</div> : row;
       })}
       {rules && rules !== 'failed' ? <p class="small">{t('planRules.notLegalAdvice', lang)}</p> : null}
     </> : null}
@@ -207,7 +286,7 @@ export function SavedTrips({recaps, names, remove, useAgain, read = {loading: fa
           {final ? <><strong>{eventLine(final, lang)}</strong><p lang={only} style={{whiteSpace: 'pre-line'}}>{final.message}</p></> : <p>{t('alerts.noFinal', lang)}</p>}
           {reports.length ? <><h4>{t('alerts.comfortReports', lang)}</h4>{reports.map((f, i) => <p key={i}>{f.rating}/10 · {feedbackPhase(f, lang)}</p>)}</> : null}
           {catches.length ? <><h4>{t('alerts.catchLog', lang)}</h4><ul>{catches.map(c => <li key={c.id}>{catchLine(c, lang)}</li>)}</ul></> : null}
-        </details>{deletion(trip)} {again(trip)}
+        </details>{deletion(trip)} {again(trip)}{ask(trip)}
       </article>)}
     </> : null}
   </div>;
@@ -230,24 +309,30 @@ function TestNotification({device, stopping, say, refresh}: {device: DeviceStatu
   return device === 'confirmed' ? <Button size="sm" disabled={busy || stopping} onClick={() => void send()}>{t('alerts.test.send', lang)}</Button> : null;
 }
 
-function SignedIn({session, region, boat, target, seed}: {session: SessionAnswer; region: TripRegion; boat: Boat; target: string | null; seed?: BriefAlertSeed}) {
+function SignedIn({session, region, target, seed}: {session: SessionAnswer; region: TripRegion; target: string | null; seed?: BriefAlertSeed}) {
   const lang = language.value, only = englishOnly(lang);
-  const [p] = useState(() => seed?.profile ?? profile.peek());
-  const saved = p === 'boat' ? tripBoat(boat.factors, boat.saved?.boat) : null;
-  // Own Boat limits are absolute, so they start the form as saved (clamped to the server's ranges) and are never scaled by the boat's factors.
-  // Decided once at mount: a later signal change must not replace typed thresholds or make the note describe another source.
-  const [{ownBoatLimits, limits}] = useState(() => {
-    const own = seed ? seed.ownLimits : hasOwnLimits(p) ? limitsFor(p) : null;
-    return {ownBoatLimits: p === 'boat' && !!own, limits: own || p !== 'boat' ? profileTripDefaults(own ?? limitsFor(p, {})) : tripDefaults(boat.factors)};
-  });
   const choice = alertSpecies(region, seed?.target ?? target, lang), names = useMemo(() => alertNames(region), [region]), range = dateRange(region.timezone);
-  const [species, setSpecies] = useState(choice.value);
+  // Every field as typed. Only the day, the usual hours, the species and his boat's length start filled in; a brief also carries how they go, its area and its window.
+  const [draft, setDraft] = useState<TripDraft>(() => ({...newDraft(alertDate(region.timezone), choice.value), boat_length_ft: ownLength()}));
+  const [problem, setProblem] = useState<FoundProblem | null>(null);
   const [status, setStatus] = useState<Say>(null);
   const [stopping, setStopping] = useState(false);
   const [device, setDevice] = useState<DeviceStatus | null>(null);
   const checkDevice = useMemo(() => latestCheck<DeviceStatus>(() => deviceStatus(), setDevice, () => 'unchecked'), []);
   useEffect(checkDevice, []);
   const [trips, setTrips] = useState<{trips: SavedTrip[]; events: AlertEvent[]} | null>(null);
+  // The account hasn't ticked the terms of today: no trip is saved, and the server holds results back.
+  const [termsNeeded, setTermsNeeded] = useState(false);
+  // Only where the free limits count: what the next trip carries, and the trip whose offer shows. The server decides both.
+  const [next, setNext] = useState<NextTrip | null>(null), [offer, setOffer] = useState<string | null>(null), savedOffer = useRef(''), typingIn = useRef(''), [Card, setCard] = useState<{c: typeof import('./OfferCard.tsx').OfferCard} | null>(null);
+  useEffect(() => { if (offer && !Card) void import('./OfferCard.tsx').then(m => setCard({c: m.OfferCard}), () => {}); }, [offer]);
+  // Where the region isn't active yet a trip keeps the free alerts, and there is nothing to say (server/cover.ts).
+  const judged = region.status === 'active' && draft.travel_mode === 'boat' && !numbersOnly({travel_mode: 'boat', wind_limit: typedLimit(draft, 'wind_limit'), gust_limit: typedLimit(draft, 'gust_limit'), sea_limit: typedLimit(draft, 'sea_limit')});
+  const cover = judged ? next : null, warned = cover?.cover === 'free', inTheWay = warned ? cover.in_the_way : [];
+  // An hour that is not typed yet makes no night of it.
+  const window = {date: draft.date, travel_mode: 'boat' as const, start_hour: Number(draft.start_hour || 0), end_hour: Number(draft.end_hour || 24)}, dayOf = (date: string) => readableDate(date, lang, region.timezone);
+  const carried = cover && carriedWords(cover, window, lang, dayOf), told = toldOf(cover, window);
+  const nameOf = (id: string) => { const trip = trips?.trips.find(one => one.id === id); return trip ? `${readableDate(trip.date, lang, region.timezone)}, ${tripHours(trip, lang)}` : ''; };
   const [rulesNeeded, setRulesNeeded] = useState(false), [rules, setRules] = useState<TripRules>(null);
   useEffect(() => {
     if (!rulesNeeded) return;
@@ -274,43 +359,70 @@ function SignedIn({session, region, boat, target, seed}: {session: SessionAnswer
     (next ?? historySummary.current)?.focus();
     focusAfterRemoval.current = null;
   }, [feedback, comfortBusy]);
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState(false), [closing, setClosing] = useState<Closing | null>(null);
   const privacy = useRef<HTMLDetailsElement>(null);
   const privacyWork = useRef<AbortController | 'deleting' | null>(null);
   const [privacyBusy, setPrivacyBusy] = useState<'exporting' | 'deleting' | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const [prefillNotes, setPrefillNotes] = useState<StringId[]>([]);
+  /** The planner's trip while the form holds it: until it is saved, or he starts from another one. */
+  const [planned, setPlanned] = useState(seed?.planned ?? null);
   // The lazy body is keyed by the opening request, not by language or a background read.
   useEffect(() => {
-    if (!seed || !formRef.current) return;
-    const prefill = briefAlertPrefill(seed, region);
-    fillAlertForm(formRef.current as unknown as FillableForm, prefill, prefill.date);
+    // K-11: the trip he began on the home page, until it is saved.
+    const begun = seed ? null : keptWatch();
+    if (begun?.region === region.id) { fill(watchFields(begun), {date: begun.date}); focusField('date'); }
+    if (!seed) return;
+    const prefill = seed.planned ? plannedPrefill(seed.planned, seed.profile, region) : briefAlertPrefill(seed, region);
+    fill(prefill.fields, {date: prefill.date});
     setPrefillNotes(prefill.notes);
+    focusField('date');
   }, []);
-  const saving = useRef(false), [saveBusy, setSaveBusy] = useState(false);
-  const [reuse, setReuse] = useState<{omitted: ReuseOmission[]; date: string; copied: 'all' | 'some' | 'none'} | null>(null);
+  const busy = sendingTrip.value || deletingAccount.value;
+  const [reuse, setReuse] = useState<{omitted: ReuseOmission[]; date: string; copied: boolean} | null>(null);
   // Also unavailable while a Save POST is pending, so the button cannot be pressed twice (existing test pins disabled={unavailable}).
-  const unavailable = !region.forecast_points.length || !region.species.length || saveBusy;
-  /** Use again: fills the form from a saved trip's still-available parts, clears the date and focuses it. Sends and saves nothing. */
+  const unavailable = !region.forecast_points.length || !region.species.length || busy;
+  /** After the next draw: the field, or the first answer while how they go is still open. It comes to the middle of the sheet with what stands under it. */
+  const focusField = (name: DraftField) => { requestAnimationFrame(() => {
+    const at = formRef.current?.querySelector<HTMLElement>(`[name="${name}"]`) ?? formRef.current?.querySelector<HTMLElement>('[name="travel_mode"]');
+    at?.focus({preventScroll: true}); at?.closest('div, fieldset')?.scrollIntoView({block: 'center'});
+  }); };
+  /** After Save's answer, which lies over the foot of the sheet: Save has the focus again if waiting took it, and what has the focus is not under the answer. */
+  const showFocus = () => { requestAnimationFrame(() => {
+    const now = document.activeElement, at = now && now !== document.body ? now : formRef.current?.querySelector<HTMLElement>('[type="submit"]');
+    if (at !== now) (at as HTMLElement | undefined)?.focus({preventScroll: true});
+    at?.scrollIntoView({block: 'nearest'});
+  }); };
+  const fill = (fields: Partial<Record<DraftField, string | number>>, more: Partial<TripDraft>) =>
+    setDraft({...newDraft('', draft.species), boat_length_ft: ownLength(), ...Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, String(value)])), ...more});
+  /** Use again: starts the form from a saved trip's still-available parts, clears the date and focuses it. Sends and saves nothing. */
   const useAgain = (trip: SavedTrip) => {
-    const form = formRef.current, r = reuseTrip(trip, region);
-    if (!form) return;
-    fillAlertForm(form as unknown as FillableForm, r);
-    if (r.species !== null) setSpecies(r.species);
-    setPrefillNotes([]);
-    setStatus(null);
-    setReuse({omitted: r.omitted, date: trip.date, copied: reusedLimits(r.fields)});
+    const r = reuseTrip(trip, region);
+    fill(r.fields, r.species === null ? {} : {species: r.species});
+    setPrefillNotes([]); setProblem(null); setStatus(null); setPlanned(null);
+    setReuse({omitted: r.omitted, date: trip.date, copied: LIMIT_KEYS.some(key => r.fields[key] !== undefined)});
+    focusField('date');
   };
   /** Cancel returns focus to the button that asked. */
-  const keep = () => { setConfirming(false); requestAnimationFrame(() => privacy.current?.querySelector<HTMLButtonElement>('[data-delete-account]')?.focus()); };
-  const fail = (error: unknown) => setStatus(sayError(error));
-  const refresh = () => api<{trips: SavedTrip[]; events: AlertEvent[]}>('trips').then(answer => {
-    if (!live.current) return;
+  const keep = () => { setConfirming(false); setClosing(null); requestAnimationFrame(() => privacy.current?.querySelector<HTMLButtonElement>('[data-delete-account]')?.focus()); };
+  /** What a request asked from this render says when it ends. Once a later Save has started, the line is that Save's and this says nothing. */
+  const saves = useRef(0), asked = saves.current;
+  const tell = (say: Say) => { if (asked === saves.current) setStatus(say); };
+  const fail = (error: unknown) => tell(sayError(error));
+  /** The answer of a Save or a deletion: what was asked before it came says nothing after it. Without a sheet to say it, it is kept. */
+  const settle = (say: Say) => { if (sheetOpen()) { ++saves.current; setStatus(say); } else kept.value = {user: session.user?.id, say}; };
+  const reads = useRef(0), shown = useRef(0);
+  const refresh = (failed: (error: unknown) => void = fail) => { const read = ++reads.current; return api<{trips: SavedTrip[]; events: AlertEvent[]; terms_needed?: string; next_trip?: NextTrip; offer?: string}>('trips' + (savedOffer.current ? '?saved=' + encodeURIComponent(savedOffer.current) : '')).then(answer => {
+    if (!live.current || read < shown.current) return; // an older list never replaces a newer one
+    shown.current = read;
     setTrips(answer);
+    setTermsNeeded(Boolean(answer.terms_needed));
+    setNext(answer.next_trip ?? null);
+    setOffer(answer.offer ?? null);
     // Latch on the first upcoming trip; refreshing or changing the list does not start a second rules read.
     const today = dateRange(region.timezone).min;
-    if (answer.trips.some(trip => trip.date >= today)) setRulesNeeded(true);
-  }, fail);
+    if (answer.trips.some(trip => lastDay(trip) >= today)) setRulesNeeded(true);
+  }, failed); };
   const refreshFeedback = async () => {
     const mine = ++feedbackRead.current;
     try {
@@ -335,33 +447,75 @@ function SignedIn({session, region, boat, target, seed}: {session: SessionAnswer
     return () => ctl.abort();
   }, []);
 
-  // The From/Until ordering problem, while it is the current status, is tied to both hour fields (WCAG 3.3.1); request failures stay in the general status only.
-  const windowOrderError = !!status && 'id' in status && status.id === WINDOW_ORDER;
-  const windowFieldProps = windowOrderError ? {'aria-invalid': 'true' as const, 'aria-describedby': 'alert-status'} : {};
-
+  const change = (field: DraftField, value: string) => {
+    const next = editDraft(draft, field, value, region);
+    setDraft(next);
+    // The message goes once its problem is gone, whichever field put it right; its room stays until the next Save. A request's outcome stays, but "Trip saved" is not of the trip he begins now.
+    // The box he was typing in when it came begins none: he may not have read it yet.
+    if (field !== typingIn.current && status && 'id' in status && status.id === 'alerts.status.saved') setStatus(null);
+    if (problem && !problem.fixed) { const left = draftProblem(next, region, range); if (left?.field !== problem.field || left.id !== problem.id) setProblem({...problem, fixed: true}); }
+    const note = field === 'date' ? 'alerts.problem.date' : field === 'point' ? 'alerts.prefill.area' : (field === 'start_hour' || field === 'end_hour') && next.start_hour && next.end_hour ? 'alerts.prefill.hours' : null;
+    if (value && note && prefillNotes.includes(note)) setPrefillNotes(prefillNotes.filter(id => id !== note));
+  };
   const save = async (event: TargetedSubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const f = new FormData(event.currentTarget);
-    const form: AlertForm = {date: String(f.get('date')), point: String(f.get('point')), start_hour: hours(f.get('start_hour')), end_hour: hours(f.get('end_hour')),
-      wind_limit: hours(f.get('wind_limit')), gust_limit: hours(f.get('gust_limit')), sea_limit: hours(f.get('sea_limit'))};
-    const problem = formProblemId(form, dateRange(region.timezone));
-    if (problem) { setStatus({id: problem}); return; }
-    setStatus(clearWindowOrder);
-    if (!region.forecast_points.some(point => point.id === form.point) || !region.species.includes(species)) { setStatus({id: 'alerts.status.choose'}); return; }
+    if (termsNeeded) { setStatus({terms: 'first'}); document.querySelector<HTMLInputElement>('#accept-terms input')?.focus(); return; }
+    const wrong = draftProblem(draft, region, dateRange(region.timezone));
+    setProblem(wrong);
+    if (wrong) { setStatus(null); focusField(wrong.field); return; }
     // Synchronous guard: a second submit before the first POST settles (a double tap) would create a second pending alert.
-    if (saving.current) return;
-    saving.current = true; setSaveBusy(true);
+    if (sendingTrip.peek() || deletingAccount.peek()) return;
+    sendingTrip.value = true; ++saves.current;
+    setStatus(null); // the same answer twice is said twice
+    const trip = withPlan(tripRequest(draft, region), planned) as SavedTrip;
     try {
-      await api('trips', {method: 'POST', body: JSON.stringify(tripBody(form, region.id, species, saved))});
-      setStatus({id: 'alerts.status.saved'});
-      void refresh();
-    } catch (error) { fail(error); } finally { saving.current = false; setSaveBusy(false); }
+      const saved: {offer?: string} = await api('trips', {method: 'POST', body: JSON.stringify({...trip, ...told, ...(inTheWay.length ? {replace: inTheWay} : {})})});
+      dropWatch(); setPlanned(null); sayWay(draft.travel_mode);
+      // The lists from here on name it: its card stays as long as the server still offers it.
+      savedOffer.current = saved.offer ?? '';
+      if (live.current) setOffer(saved.offer ?? null);
+      typingIn.current = (document.activeElement as HTMLInputElement | null)?.name || '';
+      settle({id: 'alerts.status.saved', vars: lang => ({trip: `${readableDate(trip.date, lang, region.timezone)}, ${tripHours(trip, lang)}`})});
+      void refresh(() => {}); // it is saved, whether or not the list can be read again
+    } catch (error) {
+      settle(sayError(error));
+      const {status, data} = error as {status?: number; data?: {last_day?: string}}, day = data?.last_day;
+      // The button stays shut until what has changed stands above it: the right day at once, the rest with the list.
+      if (live.current && day) setNext(old => old && {...old, last_day: day});
+      if (live.current && (status === 409 || status === 428)) await refresh(() => {});
+    } finally { sendingTrip.value = false; showFocus(); }
+  };
+  const termsAccepted = () => {
+    setStatus({terms: 'done'});
+    // The form that had focus leaves the page.
+    void refresh().then(() => requestAnimationFrame(() => formRef.current?.querySelector('input')?.focus()));
   };
   const act = (run: () => Promise<unknown>) => () => { run().catch(fail); };
-  const remove = (id: string) => act(async () => { await api('trips', {method: 'DELETE', body: JSON.stringify({id})}); void refresh(); });
-  const ack = (id: AlertEvent['id']) => act(async () => { await api('events/ack', {method: 'POST', body: JSON.stringify({id})}); void refresh(); });
+  const remove = (id: string, confirmed?: true, ask?: () => void) => async () => {
+    if (sendingTrip.peek() || deletingAccount.peek()) return;
+    const from = document.activeElement as HTMLElement | null;
+    sendingTrip.value = true;
+    try { await api('trips', {method: 'DELETE', body: JSON.stringify({id, confirmed})}); if (sheetOpen()) void refresh(); else settle(null); }
+    catch (error) {
+      const response = error as {status?: number; data?: {record_stays?: boolean}};
+      if (ask && sheetOpen() && response.status === 409 && response.data?.record_stays) ask();
+      else settle(sayError(error));
+    }
+    finally { sendingTrip.value = false; requestAnimationFrame(() => { if (document.activeElement === document.body) from?.focus({preventScroll: true}); }); }
+  };
+  const ack = ({id, created_at}: AlertEvent) => act(async () => { await api('events/ack', {method: 'POST', body: JSON.stringify({id, created_at})}); void refresh(); });
   // A native dialog closes before its queued close event unmounts the sheet.
   const sheetOpen = () => live.current && !!privacy.current?.closest('dialog[open]');
+  useEffect(() => {
+    if (!sheetOpen()) return;
+    const last = kept.value;
+    if (!last) return;
+    kept.value = null;
+    if (last.user !== session.user?.id) return;
+    if (last.say) settle(last.say);
+    if (last.say === DELETED) reloadSoon();
+    void refresh(last.say ? () => {} : fail); // the list may have been read before the trip was saved or deleted
+  }, [kept.value]);
   const exportRecords = async () => {
     if (!sheetOpen() || privacyWork.current || deletingAccount.peek()) return;
     const ctl = new AbortController();
@@ -387,21 +541,25 @@ function SignedIn({session, region, boat, target, seed}: {session: SessionAnswer
   };
   const deleteAll = async () => {
     const pending = privacyWork.current;
-    if (pending === 'deleting' || deletingAccount.peek()) return;
+    if (pending === 'deleting' || deletingAccount.peek() || sendingTrip.peek()) return;
     deletingAccount.value = true;
     privacyWork.current = 'deleting';
     pending?.abort();
     setPrivacyBusy('deleting');
-    setConfirming(false);
+    setConfirming(false); setClosing(null);
     try {
-      await api('privacy', {method: 'DELETE'});
-      setStatus({id: 'alerts.status.deleted'});
-      setTimeout(() => location.reload(), 1200);
+      await api('privacy', {method: 'DELETE', body: JSON.stringify({confirmed: true, closing: closing?.yes})});
+      settle(DELETED);
+      addEventListener('pagehide', tellNextPage, {once: true});
+      reloadSoon();
     } catch (error) {
       privacyWork.current = null;
       deletingAccount.value = false;
       setPrivacyBusy(null);
-      fail(error);
+      // He has a paid plan: nothing is deleted yet, and the question comes again with what that means.
+      const plan = (error as {data?: {closing?: Closing}}).data?.closing;
+      if (plan && sheetOpen()) { setClosing(plan); setConfirming(true); return; }
+      settle(sayError(error));
     }
   };
   const sendComfort = async (event: TargetedSubmitEvent<HTMLFormElement>) => {
@@ -446,49 +604,22 @@ function SignedIn({session, region, boat, target, seed}: {session: SessionAnswer
   return (
     <>
       {lang === 'es' ? <p class="small" id="alerts-english">{t('alerts.english', lang)}</p> : null}
-      <label>{t('alerts.species', lang)}
-        <select id="species-select" value={species} onChange={e => setSpecies(e.currentTarget.value)}>
-          {[...new Set(choice.options.map(o => o.group))].map(group => (
-            <optgroup key={group} label={group}>{choice.options.filter(o => o.group === group).map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</optgroup>
-          ))}
-        </select>
-      </label>
       <details class="insight-card" open>
         <summary>{t('alerts.myAlerts', lang)}</summary>
-        <form id="save-alert" ref={formRef} class="insight-form" onSubmit={e => void save(e)} onInput={e => {
-          const field = e.target as HTMLInputElement | HTMLSelectElement;
-          if (!field.value || !field.validity?.valid) return;
-          if (windowOrderError && (field.name === 'start_hour' || field.name === 'end_hour')) {
-            const [from, until] = (['start_hour', 'end_hour'] as const).map(name => e.currentTarget.elements.namedItem(name) as HTMLInputElement | null);
-            if (from?.value && until?.value && from.validity?.valid && until.validity?.valid && Number(until.value) > Number(from.value)) setStatus(clearWindowOrder);
-          }
-          const note = field.name === 'date' ? 'alerts.problem.date' : field.name === 'point' ? 'alerts.prefill.area'
-            : (field.name === 'start_hour' || field.name === 'end_hour') && new FormData(e.currentTarget).get(field.name === 'start_hour' ? 'end_hour' : 'start_hour') ? 'alerts.prefill.hours' : null;
-          if (note && prefillNotes.includes(note)) setPrefillNotes(prefillNotes.filter(id => id !== note));
-        }}>
-          <label>{t('alerts.date', lang)}<input name="date" type="date" defaultValue={alertDate(region.timezone)} min={range.min} max={range.max} required /></label>
-          <label>{t('alerts.area', lang)}<select name="point" required={!!seed}>{seed ? <option value="" disabled /> : null}{region.forecast_points.map(point => <option key={point.id} value={point.id}>{point.name}</option>)}</select></label>
-          <label>{t('alerts.from', lang)}<input name="start_hour" type="number" min="0" max="22" defaultValue="7" required {...windowFieldProps} /></label>
-          <label>{t('alerts.until', lang)}<input name="end_hour" type="number" min="1" max="23" defaultValue="13" required {...windowFieldProps} /></label>
-          <label>{t('alerts.wind', lang)}<input name="wind_limit" type="number" min="1" max="30" defaultValue={limits.wind} required /></label>
-          <label>{t('alerts.gust', lang)}<input name="gust_limit" type="number" min="1" max="40" defaultValue={limits.gust} required /></label>
-          <label>{t('alerts.sea', lang)}<input name="sea_limit" type="number" min="0.5" max="10" step="0.5" defaultValue={limits.sea} required /></label>
-          <Button type="submit" variant="primary" disabled={unavailable}>{t('alerts.save', lang)}</Button>
-        </form>
+        {termsNeeded ? <TermsFirst accepted={termsAccepted} /> : null}
+        <TripForm region={region} lang={lang} draft={draft} change={change} onSubmit={e => void save(e)} range={range} species={choice.options} problem={problem} disabled={unavailable} form={formRef}
+          before={carried ? <p id="trip-carries" class="trip-wide" role="status"><strong>{carried}</strong>{inTheWay.length ? ' ' + COVER_COPY[lang].way(inTheWay.map(nameOf).filter(Boolean), draft.date && dayOf(draft.date)) : ''}</p> : null}
+          saveLabel={inTheWay.length ? COVER_COPY[lang].replace : warned ? COVER_COPY[lang].save : undefined} />
+        {planned ? <p class="small" id="trip-planned">{COVER_COPY[lang].planned}</p> : null}
+        {offer && Card ? <Card.c trip={offer} /> : null}
         {seed ? <p class="small" role="status">{prefillNotes.map(id => t(id, lang)).join(' ')}</p> : null}
         <p id="reuse-status" role="status" class="small">{reuse ? reuseStatus(reuse.omitted, lang) : ''}</p>
-        <p class="small" id="trip-boat-note">{reuse && reuse.copied !== 'none' ? reuseLimitsNote(readableDate(reuse.date, lang, region.timezone), reuse.copied, p === 'boat', lang) : p !== 'boat'
-          ? t('alerts.noteNonBoat', lang, {profile: t(`where.profile.${p}` as StringId, lang)})
-          : ownBoatLimits
-          ? t(saved ? 'alerts.noteOwnSaved' : 'alerts.noteOwnNone', lang, {profile: t('where.profile.boat', lang)})
-          : saved
-          ? (saved.name ? t('alerts.noteSaved', lang, {name: saved.name}) : t('alerts.noteSavedUnnamed', lang))
-          : t('alerts.noteReference', lang)}</p>
-        <p class="small">{t('alerts.purpose', lang)}</p>
+        {reuse?.copied ? <p class="small" id="trip-limits-note">{reuseLimitsNote(readableDate(reuse.date, lang, region.timezone), lang)}</p> : null}
+        {warned ? null : <p class="small">{t('alerts.purpose', lang)}</p>}
         <div class="inavx-actions">
-          <TestNotification device={device} stopping={stopping} say={setStatus} refresh={() => { setDevice(null); checkDevice(); }} />
-          {deviceButtons(device).enable ? <Button size="sm" onClick={() => { enablePush(session.publicKey).then(() => setStatus({id: 'alerts.status.enabled'}), fail).finally(checkDevice); }}>{t('alerts.enable', lang)}</Button> : null}
-          {(['device', 'all'] as const).filter(scope => scope === 'all' || deviceButtons(device).stopDevice).map(scope => <Button key={scope} size="sm" disabled={stopping} onClick={() => { setStopping(true); stopNotificationsId(scope).then(id => setStatus({id}), fail).finally(() => { setStopping(false); checkDevice(); }); }}>{t(scope === 'device' ? 'alerts.stopDevice' : 'alerts.stopAll', lang)}</Button>)}
+          <TestNotification device={device} stopping={stopping} say={tell} refresh={() => { setDevice(null); checkDevice(); }} />
+          {deviceButtons(device).enable ? <Button size="sm" onClick={() => { enablePush(session.publicKey).then(() => tell({id: 'alerts.status.enabled'}), fail).finally(checkDevice); }}>{t('alerts.enable', lang)}</Button> : null}
+          {(['device', 'all'] as const).filter(scope => scope === 'all' || deviceButtons(device).stopDevice).map(scope => <Button key={scope} size="sm" disabled={stopping} onClick={() => { setStopping(true); stopNotificationsId(scope).then(id => tell({id}), fail).finally(() => { setStopping(false); checkDevice(); }); }}>{t(scope === 'device' ? 'alerts.stopDevice' : 'alerts.stopAll', lang)}</Button>)}
         </div>
         <p id="device-status" role="status" class="small">{device ? deviceLine(device, lang) : ''}</p>
         <p id="alert-status" role="status"><Said say={status} lang={lang} /></p>
@@ -497,7 +628,7 @@ function SignedIn({session, region, boat, target, seed}: {session: SessionAnswer
           <p style={{whiteSpace: 'pre-line'}}>{toText(digest, lang)}</p>
           <p class="small">{t('alerts.weekendNote', lang)}</p>
         </section> : null}
-        {trips ? <SavedTrips recaps={tripRecaps(trips.trips, trips.events, feedback ?? [], range.min, catchRead.entries, region.timezone)} names={names} remove={remove} useAgain={useAgain} read={catchRead} events={trips.events} timeZone={region.timezone} regionId={region.id} rules={rules} /> : <div id="saved-trips" />}
+        {trips ? <SavedTrips recaps={tripRecaps(trips.trips, trips.events, feedback ?? [], range.min, catchRead.entries, region.timezone)} names={names} remove={remove} useAgain={useAgain} read={catchRead} events={trips.events} timeZone={region.timezone} regionId={region.id} rules={rules} busy={busy} /> : <div id="saved-trips" />}
         {trips?.events.length ? (
           <details id="alert-history">
             <summary>{t('alerts.recent', lang, {n: trips.events.length})}</summary>
@@ -505,7 +636,7 @@ function SignedIn({session, region, boat, target, seed}: {session: SessionAnswer
               <article key={e.id}>
                 <strong>{eventLine(e, lang)}</strong>
                 <p lang={only} style={{whiteSpace: 'pre-line'}}>{e.message}</p>
-                {!['read', 'delivered'].includes(e.status) ? <Button size="sm" variant="quiet" onClick={ack(e.id)}>{t('alerts.markRead', lang)}</Button> : null}
+                {!['read', 'delivered'].includes(e.status) ? <Button size="sm" variant="quiet" onClick={ack(e)}>{t('alerts.markRead', lang)}</Button> : null}
               </article>
             ))}
           </details>
@@ -514,9 +645,9 @@ function SignedIn({session, region, boat, target, seed}: {session: SessionAnswer
           <summary>{t('alerts.privacy.summary', lang)}</summary>
           <p>{t('alerts.privacy.body', lang)}</p>
           <Button size="sm" disabled={privacyBusy !== null || deletingAccount.value} onClick={exportRecords}>{t('alerts.export', lang)}</Button>{' '}
-          <Button data-delete-account size="sm" disabled={confirming || deletingAccount.value} onClick={() => setConfirming(true)}>{t('alerts.deleteAccount', lang)}</Button>{' '}
+          <Button data-delete-account size="sm" disabled={confirming || busy} onClick={() => setConfirming(true)}>{t('alerts.deleteAccount', lang)}</Button>{' '}
           <a href="#account">{t('alerts.accountLink', lang)}</a>
-          {confirming ? <ConfirmDelete onConfirm={deleteAll} onCancel={keep} /> : null}
+          {confirming ? <ConfirmDelete closing={closing} onConfirm={deleteAll} onCancel={keep} disabled={busy} /> : null}
         </details>
       </details>
       <details id="comfort-feedback">
@@ -564,7 +695,7 @@ export function TripAlerts({regionId, target, seed}: {regionId: string; target: 
         : loaded.state === 'offline' ? <p>{t('alerts.offline', lang)}</p>
         : loaded.state === 'disabled' ? <p>{t('alerts.disabled', lang)}</p>
         : loaded.state === 'signed-out' ? <SignedOut href={loaded.href} />
-        : <SignedIn key={loaded.region.id} session={loaded.session} region={loaded.region} boat={loaded.boat} target={target} seed={seed?.region === loaded.region.id ? seed : undefined} />}
+        : <SignedIn key={loaded.region.id} session={loaded.session} region={loaded.region} target={target} seed={seed?.region === loaded.region.id ? seed : undefined} />}
     </div>
   );
 }

@@ -15,7 +15,7 @@ The repository holds a complete Text Advisor build. `docs/plans/text-advisor/REA
 
 1. An angler texts the SkipperCast number: "Morro tomorrow morning, 23 ft boat, rockfish?"
 2. The advisor replies within its caps. It covers the comfort word from the one conditions model (`web/score.ts` via `server/advisor/answers/comfort.ts`), the bar-crossing note, the rockfish season state from the rules table, and recent dated skipper reports with sources. It includes the standard not-a-safety-clearance wording.
-3. A skipper texts "Patriot 22 limits ling 6", and the report enters the review queue.
+3. A skipper texts "Sea Example 22 limits ling 6", and the report enters the review queue.
 4. The owner approves posts by hand (decision B6), and a daily "what's biting" post publishes when the social flag is on.
 
 ## Use cases

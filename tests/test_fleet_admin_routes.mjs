@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const {routeOf, navOf, visibleViews, shownRoute, VIEWS, FLEET_VIEWS} = await import('../web/admin/route.ts');
+const {routeOf, navOf, visibleViews, shownRoute, VIEWS, FLEET_VIEWS, SITE_VIEWS} = await import('../web/admin/route.ts');
 const ID = 'a'.repeat(32);
 
 test('routeOf: fleet views with a valid region, vessel details by 32-hex id, anything else the queue', () => {
@@ -21,12 +21,18 @@ test('navOf marks a contact as Skippers and a vessel as Vessels', () => {
 });
 
 test('visibleViews and shownRoute hide the fleet while its flag is off', () => {
-  assert.deepEqual(visibleViews({advisor: true, fleet: false}), VIEWS);
-  assert.deepEqual(visibleViews({advisor: false, fleet: true}), FLEET_VIEWS);
+  assert.deepEqual(visibleViews({advisor: true, fleet: false}), [...VIEWS, ...SITE_VIEWS]);
+  assert.deepEqual(visibleViews({advisor: false, fleet: true}), [...FLEET_VIEWS, ...SITE_VIEWS, 'holds']);
+  assert.deepEqual(visibleViews({advisor: false, fleet: false, feed: true}), ['feed-hosts']);
+  assert.deepEqual(visibleViews({advisor: false, fleet: false, feed: true, holds: true}), ['feed-hosts', 'holds']);
+  assert.deepEqual(shownRoute(routeOf('#sales'), {advisor: false, fleet: true}), {view: 'sales', arg: ''});
+  for (const flags of [{advisor: true, fleet: false}, {advisor: false, fleet: true}]) assert.deepEqual(shownRoute(routeOf('#safety'), flags), {view: 'safety', arg: ''});   // K-20
   assert.deepEqual(visibleViews({advisor: false, fleet: false}), []);
+  assert.deepEqual(visibleViews({advisor: false, fleet: false, holds: true}), ['holds']);
   assert.deepEqual(shownRoute(routeOf(`#fleet-vessel/${ID}`), {advisor: true, fleet: false}), {view: 'queue', arg: ''});
   assert.deepEqual(shownRoute(routeOf('#health'), {advisor: false, fleet: true}), {view: 'fleet-review', arg: ''});
   assert.equal(shownRoute(routeOf('#queue'), {advisor: false, fleet: false}), null);
+  assert.deepEqual(shownRoute(routeOf('#queue'), {advisor: false, fleet: false, holds: true}), {view: 'holds', arg: ''});
 });
 
 // SCA-017: the fleet job route/role matrix through the Worker, offline, with the

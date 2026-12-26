@@ -2,6 +2,7 @@
 import type {SavedTrip} from './alerts.ts';
 import {DEFAULT_ZONE} from './zone.ts';
 import {t, type Language} from './i18n.ts';
+import {isOvernight, lastDay} from './trip-form.ts';
 
 /** RFC 5545 TEXT, including all common newline encodings. */
 export const escapeText = (text: string): string => text.replace(/\\/g, '\\\\').replace(/\r\n|\r|\n/g, '\\n').replace(/;/g, '\\;').replace(/,/g, '\\,');
@@ -40,8 +41,8 @@ export type CalendarOptions = {areaName?: string; speciesNames: string[]; limits
 
 /** One event, built without storage, network or DOM access. */
 export function tripCalendar(trip: SavedTrip, {areaName, speciesNames, limits, appUrl, now, timeZone = DEFAULT_ZONE, lang = 'en'}: CalendarOptions): string {
-  if (!(trip.end_hour > trip.start_hour)) throw new RangeError('Invalid trip window');
-  const start = zonedInstant(trip.date, trip.start_hour, timeZone), end = zonedInstant(trip.date, trip.end_hour, timeZone);
+  if (!isOvernight(trip) && !(trip.end_hour > trip.start_hour)) throw new RangeError('Invalid trip window');
+  const start = zonedInstant(trip.date, trip.start_hour, timeZone), end = zonedInstant(lastDay(trip), trip.end_hour, timeZone);
   if (!(end > start)) throw new RangeError('Trip window has no elapsed time');
   const description = [t('alerts.plan.targets', lang, {names: speciesNames.join(' · ')}), limits, t('alerts.calendar.caveat', lang)].join('\n');
   return [

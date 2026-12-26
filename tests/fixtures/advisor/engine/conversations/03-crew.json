@@ -230,7 +230,7 @@
       "expect": {
         "intent": "report.confirm",
         "reply_contains": [
-          "Posted. https://skippercast.com/boats/sea-example?s=txt"
+          "Posted."
         ],
         "actions": [
           "report_publish",
