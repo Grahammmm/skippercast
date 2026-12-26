@@ -15,10 +15,18 @@ const seed = (date, start, end) => ({region: region.id, date, start: Date.parse(
 test('date range uses the region’s calendar, including both endpoints and no normalized invalid dates', () => {
   const now = Date.parse('2026-02-23T02:00:00Z'); // still Feb 22 at the port
   for (const [date, expected] of [['2026-02-21', ''], ['2026-02-22', '2026-02-22'],
-    ['2026-02-28', '2026-02-28'], ['2026-02-29', ''], ['2026-03-01', '2026-03-01'], ['2026-03-02', '']]) {
+    ['2026-02-28', '2026-02-28'], ['2026-02-29', ''], ['2026-05-23', '2026-05-23'], ['2026-05-24', '']]) {
     const draft = briefAlertPrefill(seed(date, `${date}T15:00Z`, `${date}T19:00Z`), region, now);
     assert.equal(draft.date, expected, date);
     assert.equal(draft.notes.includes('alerts.problem.date'), !expected, date);
+  }
+});
+
+test('a brief carries how they go, never a limit', () => {
+  const s = seed('2026-02-22', '2026-02-22T15:00Z', '2026-02-22T19:00Z'), own = {wind: 9, gust: 13, seas: 2.5};
+  for (const [profile, mode] of [['boat', 'boat'], ['kayak', 'kayak'], ['shore', 'shore'], ['spear', 'dive']]) {
+    const {fields} = briefAlertPrefill({...s, profile, ownLimits: own}, region, Date.parse('2026-02-22T12:00Z'));
+    assert.deepEqual(Object.keys(fields).sort(), ['end_hour', 'point', 'start_hour', 'travel_mode']); assert.equal(fields.travel_mode, mode);
   }
 });
 

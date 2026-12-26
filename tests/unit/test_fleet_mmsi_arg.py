@@ -47,6 +47,7 @@ class MmsiArgTests(unittest.TestCase):
                 unittest.mock.patch.object(module, entry, side_effect=target), \
                 unittest.mock.patch.object(module, "worker_base", return_value="https://example.invalid"), \
                 unittest.mock.patch.object(process, "Worker", side_effect=lambda base: object()), \
+                unittest.mock.patch("skippercast.fleet.erase.run", return_value={}), \
                 contextlib.redirect_stderr(err):
             try:
                 code = module.main(argv)

@@ -48,7 +48,7 @@
         "intent": "skipper.register.done",
         "review": "new_skipper",
         "reply_contains": [
-          "Listo. Example Two está registrado. Tus reportes saldrán en skippercast.com/boats/example-two",
+          "Listo. Example Two está registrado. El equipo confirma el barco",
           "Una cosa más: ¿podemos publicar tus fotos y videos en el Instagram y Facebook de SkipperCast, siempre con crédito y etiqueta a Example Two? Responde SÍ."
         ],
         "rows": [

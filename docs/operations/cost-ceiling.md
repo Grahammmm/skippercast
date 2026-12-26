@@ -25,6 +25,13 @@ page, and then update the page to match.
   reading R2; the export is still served (a person's own data). The admin
   media routes (Cloudflare Access) and the queue consumer's media reads are not
   counted.
+- **The list of erased boats, in the same bucket.** Every request that can show
+  a boat asks once whether the list has changed (`restoredGuard`,
+  `server/fleet/erase.ts`), because only a copy outside the database shows that
+  an old database was put back. Those reads count too. Past the ceiling the
+  public boat, port, species, media and `/go` pages and the site map are not
+  checked, so they answer the degraded 503. Admin, job and advisor requests are
+  checked all the same: counted, never withheld.
 - **Per UTC day.** The count resets when the UTC date changes
   (`server/cost-ceiling.ts:49`, `server/cost-ceiling.ts:60-63`), which is
   4 p.m. Pacific Standard Time, 5 p.m. during daylight saving time.

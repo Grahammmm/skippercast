@@ -14,6 +14,8 @@ import pytest
 
 sys.dont_write_bytecode = True
 os.environ.setdefault("PYTHONDONTWRITEBYTECODE", "1")
+# Every fleet collector refuses to run without the do-not-collect list (skippercast.fleet.do_not_collect).
+os.environ["SKIPPERCAST_DO_NOT_COLLECT"] = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tests/fixtures/fleet/do-not-collect/empty.json")
 
 
 def pytest_configure(config):

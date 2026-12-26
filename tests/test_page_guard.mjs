@@ -13,7 +13,7 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, s
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
+import {advisorDatabase, sqliteUnavailable, sayYes} from './_advisor_d1.mjs';
 import {advisorAssetPaths, hashPages} from '../scripts/client-build.mjs';
 import {PORT_ENTRY} from '../scripts/precache.mjs';
 import {PAGE_STYLESHEET} from '../vite.config.mjs';
@@ -111,13 +111,16 @@ const ASSETS = {async fetch(request) {
 }};
 
 // The switches that decide which pages exist. 'default' is a site with none of them set.
-const SETUPS = {default: {}, texting: {TEXT_ADVISOR_ENABLED: 'true'}, 'public pages': {PUBLIC_PAGES_ENABLED: 'true'}, 'public pages and texting': {PUBLIC_PAGES_ENABLED: 'true', TEXT_ADVISOR_ENABLED: 'true'}};
+const SETUPS = {default: {}, texting: {TEXT_ADVISOR_ENABLED: 'true'}, 'public pages': {PUBLIC_PAGES_ENABLED: 'true'},
+  'public pages and fleet': {PUBLIC_PAGES_ENABLED: 'true', FLEET_ENABLED: 'true'},
+  'public pages and texting': {PUBLIC_PAGES_ENABLED: 'true', TEXT_ADVISOR_ENABLED: 'true', FLEET_ENABLED: 'true'}};
 
 /** The site in one of SETUPS: get(path) follows redirects like a browser and remembers the answer. */
 function site(setup) {
   const {sql, db} = advisorDatabase(), seen = new Map(), at = '2026-09-01T00:00:00Z';
   for (const [id, status] of [['verified', 'verified'], ['pending', 'pending']])
     sql.prepare("INSERT INTO advisor_boats(id,slug,name,port,region,status,verified_at,created_at,updated_at) VALUES(?,?,?,'morro-bay','morro-bay',?,?,?,?)").run(id, `example-${id}`, `Example ${id}`, status, at, at, at);
+  for (const id of ['verified', 'pending']) sayYes(sql, id);
   const env = {ASSETS, DB: db, ADVISOR_NUMBER: '+15555550100', ...SETUPS[setup]};
   async function load(start) {
     let path = start;
@@ -242,7 +245,7 @@ const CHECKS = {
 const tally = (pages, pattern) => { const counts = new Map(); for (const {page} of pages) for (const value of all(headOf(page), pattern)) counts.set(value, (counts.get(value) ?? 0) + 1); return counts; };
 
 for (const setup of Object.keys(SETUPS)) test(`every public page holds together: ${setup}`, {skip: sqliteUnavailable || false}, async () => {
-  const web = site(setup), network = globalThis.fetch, {PUBLIC_PAGES_ENABLED: served, TEXT_ADVISOR_ENABLED: advisor} = SETUPS[setup];
+  const web = site(setup), network = globalThis.fetch, {PUBLIC_PAGES_ENABLED: served, TEXT_ADVISOR_ENABLED: advisor, FLEET_ENABLED: fleet} = SETUPS[setup];
   globalThis.fetch = async url => /coast|report/.test(String(url?.url ?? url)) ? Response.json(coastReport()) : network(url);
   try {
     const maps = all((await web.get('/robots.txt')).text, /^Sitemap: (.+)$/gm);
@@ -253,7 +256,8 @@ for (const setup of Object.keys(SETUPS)) test(`every public page holds together:
     const listed = [...new Set(lists.flat())];
     const paths = listed.map(url => url.slice(ORIGIN.length));
     assert.deepEqual(paths.filter(path => path.startsWith('/ports/')), served ? launch.map(id => `/ports/${id}`) : []);
-    assert.equal(paths.some(path => path.startsWith('/boats/')), Boolean(advisor), 'boat discovery follows the advisor');
+    const boats = !fleet ? [] : advisor ? ['/boats/example-verified', '/boats/yes-pending'] : ['/boats/yes-pending', '/boats/yes-verified'];
+    assert.deepEqual(paths.filter(path => path.startsWith('/boats/')), boats, 'only the fleet lists boats; a verified advisor address replaces its registry address');
     if (!advisor) assert.deepEqual(paths.filter(path => /^\/species(?:\/|$)/.test(path)).sort(), [...ANSWER_PATHS].sort(), 'only the eight answer pages, not the advisor guides');
 
     const pages = await Promise.all(paths.map(async path => ({path, page: await web.get(path)})));
@@ -274,7 +278,7 @@ for (const setup of Object.keys(SETUPS)) test(`every public page holds together:
       assert.equal(listed.includes(canonicalOf(page)[0]), !secret, `${name} ${secret ? 'is' : 'is not'} in the sitemap`);
     }
     const pending = await web.get('/boats/example-pending');
-    assert.ok(!paths.includes('/boats/example-pending') && (advisor ? hidden(pending) : pending.status === 404));
+    assert.ok(!paths.includes('/boats/example-pending') && pending.status === 404);
     // llms.txt sends answer engines to the same pages.
     assert.deepEqual(await faultsOf(web, '/', all((await web.get('/llms.txt')).text, /\]\(([^)\s]+)\)/g)), []);
   } finally { globalThis.fetch = network; web.sql.close(); }
@@ -386,7 +390,7 @@ test('the script check finds a page that would ship without its script', {skip: 
     assert.deepEqual(await check({text: `<script src="${missing}" type="module"></script>`}, '/about'), [`${missing} answers 404`], 'attributes in the other order');
     assert.deepEqual(await check({text: '<script type="module" src="/about"></script>'}, '/about'), ['/about is not a script']);
     // The Worker's pages, with each of their scripts taken out of the build in turn.
-    for (const [path, name] of [['/ports/morro-bay', 'advisor/port.js'], ['/ports/morro-bay', 'advisor/chat.js'], ['/species/lingcod', 'advisor/chat.js'], ['/boats/example-verified', 'advisor/chat.js']]) {
+    for (const [path, name] of [['/ports/morro-bay', 'advisor/port.js'], ['/ports/morro-bay', 'advisor/chat.js'], ['/species/lingcod', 'advisor/chat.js']]) {   // a boat's page has no script (K-26)
       assert.ok(assets[name], `${name} is in the build`);
       globalThis.ADVISOR_ASSETS = assets;
       assert.deepEqual(await check(await site('public pages and texting').get(path), path), [], path);

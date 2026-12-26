@@ -1,20 +1,37 @@
-import {sqliteTable, text, integer, real, index, uniqueIndex, primaryKey} from 'drizzle-orm/sqlite-core';
+import {sql} from 'drizzle-orm';
+import {customType, sqliteTable, text, integer, real, index, uniqueIndex, primaryKey, check} from 'drizzle-orm/sqlite-core';
 
 export const trips=sqliteTable('trips',{
   id:text('id').primaryKey(), owner:text('owner').notNull(), region:text('region').notNull(),
   point:text('point').notNull(), species:text('species').notNull(), date:text('date').notNull(),
   startHour:integer('start_hour').notNull(),endHour:integer('end_hour').notNull(),
-  windLimit:real('wind_limit').notNull(),gustLimit:real('gust_limit').notNull(),seaLimit:real('sea_limit').notNull(),
+  // The skipper's own limits, 0027: null = he set none, so it is never judged. No wind, gust or sea limit: numbers only. Chop is for trips with a travel_mode.
+  windLimit:real('wind_limit'),gustLimit:real('gust_limit'),seaLimit:real('sea_limit'),chopLimit:real('chop_limit'),
   enabled:integer('enabled').notNull().default(1), createdAt:text('created_at').notNull(),
   lastAssessment:text('last_assessment'),finalDeliveredAt:text('final_delivered_at'),
   // Saved boat when the trip was saved (dist/boat-handling.js factors); null = reference boat.
   boatName:text('boat_name'),boatSea:real('boat_sea'),boatWind:real('boat_wind'),boatChopPeriod:real('boat_chop_period'),
+  // Feet, for the length a Coast Guard restriction names (server/bar-report.ts); null = not given, so every length counts.
+  boatLengthFt:real('boat_length_ft'),
   // The planned trip (server/trips.ts validateTripPlan): where it launches, the
   // target species beyond the primary one, and the JSON plan of spots, legs, the
   // window and the exports taken. Null on trips saved before the planner.
   launchPoint:text('launch_point'),targets:text('targets'),plan:text('plan'),
   status:text('status').notNull().default('planned'),updatedAt:text('updated_at'),
-},t=>[index('trip_owner').on(t.owner),index('trip_due').on(t.enabled,t.date)]);
+  // 0026: how they go (web/trip-form.ts TRAVEL_MODES). Kayak, shore and dive trips read the beach zones too; null = not asked.
+  travelMode:text('travel_mode'),
+  // 0027: the local hour of the morning message, before launch; from 7 pm on it may be the evening before (web/trip-form.ts morningDay). Null = not asked.
+  morningHour:integer('morning_hour'),
+  // 0028: the random id of the trip's page, /t/<id> (server/trip-page.ts). Made when a link is first asked for.
+  pageId:text('page_id'),
+  // 0028: the forecast numbers and official warnings of the trip's hours, JSON, for the page once the trip is over (server/trip-kept.ts).
+  pageKept:text('page_kept'),
+  // 0029: when the date, hours, limits, launch or boat length last changed; null = never since created_at. A member's watch starts anew then (server/trip-members.ts).
+  savedAt:text('saved_at'),
+  // 0029 (K-10): the version of the terms its owner had ticked when he saved or last changed it; then its record stays four years (server/records.ts).
+  // Null: saved before, so 90 days, as its owner was told.
+  termsVersion:text('terms_version'),
+},t=>[index('trip_owner').on(t.owner),index('trip_due').on(t.enabled,t.date),uniqueIndex('trip_page').on(t.pageId)]);
 // BF-catch-log: the account's own private effort log (server/routes/catch-log.ts). A blank is a
 // first-class outcome. Coordinates are private and never leave the owner's own routes, export included.
 export const catchLog=sqliteTable('catch_log',{
@@ -29,6 +46,13 @@ export const savedSpots=sqliteTable('saved_spots',{
   id:text('id').primaryKey(),owner:text('owner').notNull(),name:text('name').notNull(),
   lat:real('lat').notNull(),lon:real('lon').notNull(),note:text('note'),createdAt:text('created_at').notNull(),
 },t=>[index('saved_spots_owner').on(t.owner,t.createdAt)]);
+// The Coast Guard's bar report, one row per bar (server/bar-report-read.ts): the newest report and the one whose
+// restriction is in force, both JSON, whether the last file lacked our entry, and when our entry was last read.
+export const barReports=sqliteTable('bar_reports',{
+  bar:text('bar').primaryKey(),report:text('report'),restriction:text('restriction'),
+  missing:integer('missing').notNull().default(0),readAt:text('read_at').notNull(),
+  restrictionSince:integer('restriction_since'),restrictionSeen:integer('restriction_seen'),restrictionPast:text('restriction_past'),
+});
 export const subscriptions=sqliteTable('subscriptions',{
   id:text('id').primaryKey(),owner:text('owner').notNull(),endpoint:text('endpoint').notNull(),
   p256dh:text('p256dh').notNull(),auth:text('auth').notNull(),createdAt:text('created_at').notNull(),
@@ -42,6 +66,47 @@ export const receipts=sqliteTable('delivery_receipts',{
   id:text('id').primaryKey(),eventId:text('event_id').notNull(),subscriptionId:text('subscription_id').notNull(),
   status:text('status').notNull(),attemptAt:text('attempt_at').notNull(),httpStatus:integer('http_status'),
 },t=>[index('receipt_event').on(t.eventId)]);
+// 0029: what members are told (server/trip-members.ts). A row is one try at one message, written before it is sent. push, email and text are
+// 'open' (handed over, no answer yet), 'accepted', 'failed', 'held' (a text that waits for 5 am) or null (not by this way; all three: the check decided not to send it). email_id and text_id are the
+// provider's own ids, for its receipts; no number and no address is kept here. sending: epoch ms, since when a check hands it over; null once the answers are
+// written, or if there is nothing to hand over. found: what the message was built from, JSON; with it the trip's saved_at then, and in eve its date when that was after 6 pm the evening before. See server/records.ts for retention.
+export const tripMessages=sqliteTable('trip_message',{
+  id:text('id').primaryKey(),owner:text('owner').notNull(),tripId:text('trip_id').notNull(),
+  key:text('key').notNull(),try:integer('try').notNull(),kind:text('kind').notNull(),at:integer('at').notNull(),
+  push:text('push'),email:text('email'),text:text('text'),emailId:text('email_id'),textId:text('text_id'),
+  segments:integer('segments').notNull(),found:text('found').notNull(),sending:integer('sending'),
+},t=>[index('trip_message_owner').on(t.owner,t.at),index('trip_message_trip').on(t.tripId),index('trip_message_text').on(t.textId),index('trip_message_email').on(t.emailId)]);
+// 0031 (K-11): the free first trip of an account (server/cover.ts). trip_id: the trip that holds it; the row stays when that trip goes. began_at: its first check; from then
+// on it is used up. given: it was given again after a missed message, once. Only the deletion of the account removes the row.
+export const freeTrips=sqliteTable('free_trip',{
+  owner:text('owner').primaryKey(),tripId:text('trip_id').notNull(),beganAt:text('began_at'),given:integer('given').notNull(),
+});
+// 0031: "Not now" on the offer, once for a trip: no second card for it. why: one of a few words, or null. Goes with the account.
+export const offerAnswers=sqliteTable('offer_answer',{
+  owner:text('owner').notNull(),tripId:text('trip_id').notNull(),why:text('why'),at:text('at').notNull(),
+},t=>[primaryKey({columns:[t.owner,t.tripId]})]);
+// 0029: what a missed evening or morning message brings, once for each apology and in the same transaction as its row. K-12 acts on it and fills done_at.
+export const tripRemedies=sqliteTable('trip_remedy',{
+  id:text('id').primaryKey(),owner:text('owner').notNull(),tripId:text('trip_id').notNull(),remedy:text('remedy').notNull(),
+  createdAt:text('created_at').notNull(),doneAt:text('done_at'),
+  orderId:text('order_id'),
+},t=>[index('trip_remedy_owner').on(t.owner),index('trip_remedy_open').on(t.owner).where(sql`done_at IS NULL`)]);
+// 0030: the safety stop (server/trip-safety.ts). One row is one stop, and `open` its kind while it stands, so there is never a second one of a kind. A row is
+// never deleted: a restart writes its cause and empties `open`. No table of the three holds an owner, only the trip's id.
+export const safetyStops=sqliteTable('safety_stop',{
+  id:text('id').primaryKey(),kind:text('kind').notNull(),open:text('open'),at:integer('at').notNull(),seen:text('seen').notNull(),tripId:text('trip_id'),setBy:text('set_by'),
+  toldAt:integer('told_at'),told:integer('told').notNull().default(0),
+  cause:text('cause'),restartedAt:integer('restarted_at'),restartedBy:text('restarted_by'),testId:text('test_id'),
+},t=>[uniqueIndex('safety_stop_open').on(t.open)]);
+// What a check found, once for each trip and thing: `fine`, `again` (too early to say), `cannot` (it could not be made) or `failed`.
+export const safetyChecks=sqliteTable('safety_check',{
+  id:text('id').primaryKey(),tripId:text('trip_id').notNull(),which:text('which').notNull(),state:text('state').notNull(),
+  firstAt:integer('first_at').notNull(),at:integer('at').notNull(),seen:text('seen').notNull(),issued:text('issued'),sourceLate:integer('source_late'),stopId:text('stop_id'),
+},t=>[index('safety_check_trip').on(t.tripId)]);
+// One run of the staged tests, with the time each message arrived.
+export const safetyTests=sqliteTable('safety_test',{
+  id:text('id').primaryKey(),at:integer('at').notNull(),setBy:text('set_by').notNull(),passed:integer('passed').notNull(),arrived:text('arrived').notNull(),
+});
 export const feedback=sqliteTable('comfort_feedback',{
   id:text('id').primaryKey(),owner:text('owner').notNull(),region:text('region').notNull(),
   observedAt:text('observed_at').notNull(),rating:integer('rating').notNull(),context:text('context').notNull(),
@@ -73,10 +138,197 @@ export const challenges=sqliteTable('auth_challenges',{
   userId:text('user_id'),expiresAt:integer('expires_at').notNull(),
 },t=>[uniqueIndex('challenge_value').on(t.challenge),index('challenge_expires').on(t.expiresAt)]);
 
+// 0030 (K-09): sign-in by email link (server/email-sign-in.ts). An address belongs to one account and is here only once its link was used.
+export const accountEmail=sqliteTable('account_email',{
+  userId:text('user_id').primaryKey(),email:text('email').notNull(),verifiedAt:text('verified_at').notNull(),
+},t=>[uniqueIndex('account_email_address').on(t.email)]);
+// id is the sha256 of the link's token. user_id: the account the address is to be added to; null: sign in. Gone when used, or after 15 minutes.
+export const emailLinks=sqliteTable('email_links',{
+  id:text('id').primaryKey(),email:text('email').notNull(),userId:text('user_id'),expiresAt:integer('expires_at').notNull(),
+},t=>[index('email_link_address').on(t.email),index('email_link_user').on(t.userId),index('email_link_expires').on(t.expiresAt)]);
+// 0028: who ticked which version of the terms, with the box's words as shown (server/terms.ts, server/records.ts). When the account closes, account becomes a
+// random id and closed_at is set, to the day and no finer; the row goes four years later.
+// 0032: who wants to hear when a port is covered (server/port-news.ts). id is the token of the link in every letter. Address, port and time only.
+export const portNews=sqliteTable('port_news',{
+  id:text('id').primaryKey(),email:text('email').notNull(),port:text('port').notNull(),askedAt:text('asked_at').notNull(),confirmedAt:text('confirmed_at'),
+},t=>[uniqueIndex('port_news_address').on(t.email,t.port)]);
+// 0033: every email that was handed to Postmark, and what came back (server/shared/email, whose own 0001_email.sql says what each column means;
+// server/email.ts joins it). No address and no word of an email: address_hash is a keyed hash. about: the trip_message row a trip's email belongs to.
+export const emails=sqliteTable('email',{
+  id:text('id').primaryKey(),kind:text('kind').notNull(),bulk:integer('bulk').notNull(),about:text('about'),addressHash:text('address_hash').notNull(),
+  state:text('state').notNull().default('waiting'),kept:integer('kept').notNull().default(0),removedAt:integer('removed_at'),
+  attempts:integer('attempts').notNull().default(0),triedAt:integer('tried_at'),dueAt:integer('due_at').notNull(),sentAt:integer('sent_at'),
+  messageId:text('message_id'),problem:text('problem'),reportedAt:integer('reported_at'),
+},t=>[uniqueIndex('email_message_id').on(t.messageId),index('email_by_state').on(t.state,t.dueAt),
+  index('email_to_report').on(t.id).where(sql`problem IS NOT NULL AND reported_at IS NULL`),index('email_to_forget').on(t.id).where(sql`kept = 1`)]);
+export const emailBounces=sqliteTable('email_bounce',{
+  id:integer('id').primaryKey(),emailId:text('email_id').notNull().references(()=>emails.id),type:text('type').notNull(),at:integer('at').notNull(),
+});
+export const emailSweeps=sqliteTable('email_sweep',{
+  stream:text('stream').primaryKey(),readTo:integer('read_to').notNull(),alertedAt:integer('alerted_at'),
+  turn:integer('turn').notNull().default(0),swept:integer('swept').notNull().default(0),
+});
+// Addresses nothing is sent to any more, by their hash. A new address of the same person isn't among them.
+export const emailStops=sqliteTable('email_stop',{
+  addressHash:text('address_hash').notNull(),scope:text('scope').notNull(),reason:text('reason').notNull(),at:integer('at').notNull(),news:integer('news').notNull().default(0),
+},t=>[primaryKey({columns:[t.addressHash,t.scope]}),check('email_stop_scope',sql`scope IN ('all', 'bulk')`)]);
+// 0034: which bounce or complaint has stopped which address (0002_lift.sql of the module), so that one read twice doesn't stop a lifted one again.
+export const emailStoppedBy=sqliteTable('email_stopped_by',{
+  bounce:integer('bounce').notNull(),addressHash:text('address_hash').notNull(),scope:text('scope').notNull(),
+},t=>[primaryKey({columns:[t.bounce,t.addressHash,t.scope]})]);
+export const emailRestores=sqliteTable('email_restore',{
+  onlyRow:integer('only_row').primaryKey(),number:integer('number').notNull(),beganAt:integer('began_at').notNull(),endedAt:integer('ended_at'),
+},()=>[check('email_restore_one',sql`only_row = 1`)]);
+// 0030: who ticked which version of the terms, with the box's words as shown (server/terms.ts). When the account closes, account becomes a
+// random id and closed_at is set; the row goes four years later.
+export const termsAcceptance=sqliteTable('terms_acceptance',{
+  id:text('id').primaryKey(),account:text('account').notNull(),version:text('version').notNull(),words:text('words').notNull(),
+  language:text('language').notNull(),acceptedAt:text('accepted_at').notNull(),closedAt:text('closed_at'),
+},t=>[uniqueIndex('terms_account_version').on(t.account,t.version),index('terms_closed').on(t.closedAt)]);
+// 0034: the Thursday weekend letter (server/weekend.ts). A row of weekend_email is one tick of the box, with its words as shown; ended_at: unticked, or taken
+// off by the link. No address: that is account_email's. When the account closes, account becomes a random id, and the row goes four years later.
+// unnoted: the removal log didn't take the untick yet, and whether Graham was told so.
+export const weekendEmails=sqliteTable('weekend_email',{
+  id:text('id').primaryKey(),account:text('account').notNull(),port:text('port').notNull(),language:text('language').notNull(),version:text('version').notNull(),
+  words:text('words').notNull(),agreedAt:text('agreed_at').notNull(),endedAt:text('ended_at'),closedAt:text('closed_at'),unnoted:text('unnoted'),
+},t=>[uniqueIndex('weekend_email_account').on(t.account).where(sql`ended_at IS NULL`),index('weekend_email_port').on(t.port,t.account).where(sql`ended_at IS NULL`),index('weekend_email_closed').on(t.closedAt)]);
+// What waits for Graham's yes, by number: the words of the letter (kind words), and each letter of a week with something posted (kind week). Nothing about people.
+// The words stand here once for each wording; of the letters the highest number counts, and server/weekend.ts writes one only after the number it has read.
+export const weekendTexts=sqliteTable('weekend_text',{
+  number:integer('number').primaryKey({autoIncrement:true}),kind:text('kind').notNull(),week:text('week').notNull(),port:text('port').notNull(),
+  posted:text('posted').notNull(),forecastAt:integer('forecast_at').notNull(),oldestRun:integer('oldest_run').notNull(),letters:text('letters').notNull(),
+  madeAt:integer('made_at').notNull(),toldAt:integer('told_at'),approvedAt:integer('approved_at'),
+},t=>[uniqueIndex('weekend_text_words').on(t.posted).where(sql`kind='words'`)]);
+// Who had the letter of which week (its Thursday): one each, whatever becomes of the port, the address or the tick. number: the text Graham released, if it waited.
+export const weekendSent=sqliteTable('weekend_sent',{
+  account:text('account').notNull(),week:text('week').notNull(),port:text('port').notNull(),number:integer('number'),at:integer('at').notNull(),
+},t=>[primaryKey({columns:[t.account,t.week]}),index('weekend_sent_at').on(t.at)]);
+
+// 0029 (K-10): what stays of a deleted trip or a closed account, and earlier attempts at a message that was tried again (server/records.ts). account: the owner while he has the account, then the closed
+// account's random id. source: the table the row was in; body: what is kept of it, JSON. Read only by the owner's export and by the admin's hold.
+export const keptRecords=sqliteTable('kept_records',{
+  id:text('id').primaryKey(),account:text('account').notNull(),tripId:text('trip_id').notNull(),source:text('source').notNull(),
+  body:text('body').notNull(),keepUntil:text('keep_until').notNull(),
+},t=>[index('kept_account').on(t.account),index('kept_trip').on(t.tripId),index('kept_until').on(t.keepUntil)]);
+// 0029: an admin's hold on a trip or an account (server/incident-holds.ts). While lifted_at is null no record of it is deleted.
+export const incidentHolds=sqliteTable('incident_holds',{
+  id:text('id').primaryKey(),tripId:text('trip_id'),account:text('account'),reason:text('reason').notNull(),
+  setBy:text('set_by').notNull(),setAt:text('set_at').notNull(),liftedBy:text('lifted_by'),liftedAt:text('lifted_at'),liftReason:text('lift_reason'),
+},t=>[index('hold_trip').on(t.tripId),index('hold_account').on(t.account)]);
+// 0033: payments through Stripe's hosted pages. The SQL is the billing module's own, unchanged (server/billing/COPY.md), and says what each column means.
+// Ids, amounts, times and results only. billing_news also dates a payment and a chargeback (server/coverage.ts), so it is never pruned.
+export const billingItem=sqliteTable('billing_item',{
+  id:text('id').primaryKey(),orderId:text('order_id').notNull(),kind:text('kind').notNull(),amount:integer('amount').notNull(),currency:text('currency').notNull(),
+  state:text('state').notNull(),attempt:integer('attempt').notNull().default(1),tries:integer('tries').notNull().default(1),triedAt:integer('tried_at').notNull(),
+  request:text('request'),closesAt:integer('closes_at'),holdUntil:integer('hold_until'),givenBack:integer('given_back').notNull().default(0),
+  sessionId:text('session_id').unique(),paymentId:text('payment_id').unique(),customerId:text('customer_id'),methodId:text('method_id'),url:text('url'),problem:text('problem'),
+},t=>[uniqueIndex('billing_one_page').on(t.orderId).where(sql`kind <> 'charge' AND (state IN ('asking', 'open', 'pending') OR (kind = 'pay' AND state = 'paid'))`),
+  index('billing_item_by_order').on(t.orderId),index('billing_item_by_state').on(t.state)]);
+export const billingRefund=sqliteTable('billing_refund',{
+  id:text('id').primaryKey(),itemId:text('item_id').notNull().references(()=>billingItem.id),amount:integer('amount').notNull(),state:text('state').notNull(),
+  triedAt:integer('tried_at').notNull().default(0),refundId:text('refund_id').unique(),problem:text('problem'),
+},t=>[index('billing_refund_by_item').on(t.itemId),index('billing_refund_by_state').on(t.state)]);
+export const billingDispute=sqliteTable('billing_dispute',{
+  id:text('id').primaryKey(),itemId:text('item_id').notNull().references(()=>billingItem.id),amount:integer('amount').notNull(),status:text('status').notNull(),
+});
+export const billingNews=sqliteTable('billing_news',{
+  key:text('key').primaryKey(),what:text('what').notNull(),orderId:text('order_id'),rowId:text('row_id'),refund:text('refund'),stripeId:text('stripe_id'),
+  amount:integer('amount'),currency:text('currency'),problem:text('problem'),time:integer('time'),at:integer('at').notNull(),tellingAt:integer('telling_at'),toldAt:integer('told_at'),
+},t=>[index('billing_news_to_tell').on(t.at).where(sql`told_at IS NULL`)]);
+export const billingStop=sqliteTable('billing_stop',{
+  id:integer('id').primaryKey(),restoredTo:integer('restored_to').notNull(),stoppedAt:integer('stopped_at').notNull(),run:integer('run').notNull().default(0),
+});
+// 0037 (0002_turn.sql of the module): where a run that had no more room stopped. `after` is a row's number or Stripe's id, so it has no type.
+const untyped=customType<{data:string|number}>({dataType:()=>''});
+export const billingTurns=sqliteTable('billing_turn',{name:text('name').primaryKey(),list:integer('list').notNull(),after:untyped('after').notNull()});
+// 0038 (0003_off.sql of the module): the charges that were called off, by the id of our row. Nothing more is sent for them.
+export const billingOff=sqliteTable('billing_off',{id:text('id').primaryKey(),at:integer('at').notNull()});
+
+// 0034 (K-12): one row for each paid plan somebody set out to buy. What was bought is written once: plan, price in cents, what it covers and until when a button
+// refunds it. `paid_at`, `covers_until` (epoch ms) and `refused` are written by the one statement that takes the payment; `ended_*` by the one that ends it before its
+// time, `refund_all_at` by the button. Nothing here says "has access": server/coverage.ts works that out. When the account closes, account becomes a random id.
+export const planOrders=sqliteTable('plan_order',{
+  id:text('id').primaryKey(),account:text('account').notNull(),plan:text('plan').notNull(),price:integer('price').notNull(),
+  coversDay:text('covers_day'),coversDays:integer('covers_days'),refundUntil:text('refund_until').notNull(),language:text('language').notNull(),createdAt:integer('created_at').notNull(),
+  paidAt:integer('paid_at'),coversUntil:integer('covers_until'),refused:text('refused'),
+  endedAt:integer('ended_at'),endedWhy:text('ended_why'),refundCents:integer('refund_cents'),refundAllAt:integer('refund_all_at'),
+  source:text('source'), // The first counted visit, null when counting is off.
+  // 0036: the annual plan. covers_months: its length. renews: he ticked the box; renew_ended_*: nothing is charged any more, and why. Both stand on the first year's row.
+  // Each later year is a row of its own, written before Stripe is asked: first_order (whose card and place it goes on with), prior (the year before it), starts_at (epoch ms,
+  // where that one ends) and open_until (so long the year before goes on covering while nobody can tell whether the card was charged).
+  coversMonths:integer('covers_months'),renews:integer('renews').notNull().default(0),renewEndedAt:integer('renew_ended_at'),renewEndedWhy:text('renew_ended_why'),
+  // renew_noted_at: when that was noted outside the database, where a restore can't undo it. Null: still to be noted.
+  renewNotedAt:integer('renew_noted_at'),
+  firstOrder:text('first_order'),prior:text('prior'),startsAt:integer('starts_at'),openUntil:integer('open_until'),
+  // looked_at: when the billing module was last asked about this later year.
+  lookedAt:integer('looked_at'),
+  // asked_at: when a run last went to have it charged. Until the module knows of that try, nobody says that nothing more is charged.
+  askedAt:integer('asked_at'),
+  // kept: the module had this later year as paid at the moment he cancelled, so his cancel doesn't send it back.
+  kept:integer('kept').notNull().default(0),
+},t=>[index('plan_order_account').on(t.account),index('plan_order_first').on(t.firstOrder),uniqueIndex('plan_order_prior').on(t.prior)]);
+// 0036: the links that cancel a renewal without signing in. id: sha256 of the token, which only the letter has. expires_at: epoch ms.
+export const planLinks=sqliteTable('plan_link',{
+  id:text('id').primaryKey(),orderId:text('order_id').notNull(),expiresAt:integer('expires_at').notNull(),
+},t=>[index('plan_link_order').on(t.orderId)]);
+
+// 0034: what he agreed to before he paid, with its version, words and time. Kept four years after the account closes.
+export const planConsents=sqliteTable('plan_consent',{
+  id:text('id').primaryKey(),orderId:text('order_id').notNull(),account:text('account').notNull(),version:text('version').notNull(),words:text('words').notNull(),
+  language:text('language').notNull(),agreedAt:text('agreed_at').notNull(),closedAt:text('closed_at'),
+},t=>[index('plan_consent_account').on(t.account),index('plan_consent_closed').on(t.closedAt)]);
+// 0034: we end the service: when it was said, when cover ends (both epoch ms), why, and which admin did it. The earliest end counts. Any row stops sales.
+export const planStops=sqliteTable('plan_stop',{
+  id:text('id').primaryKey(),at:integer('at').notNull(),endsAt:integer('ends_at').notNull(),reason:text('reason').notNull(),caseName:text('case_name'),by:text('by_admin').notNull(),
+  // 0036: when it was noted outside the database (server/renewal.ts). Null: still to be noted.
+  notedAt:integer('noted_at'),
+});
+// 0034: a trip that was ahead when its owner's cover ended. at: that end, epoch ms. seen: the last check that found it unwatched. No message that was due between the two was missed.
+export const planLapses=sqliteTable('plan_lapse',{
+  tripId:text('trip_id').primaryKey(),owner:text('owner').notNull(),at:integer('at').notNull(),seen:integer('seen').notNull(),
+},t=>[index('plan_lapse_owner').on(t.owner)]);
+// 0034: a message about a plan, to its owner (account set) or to Graham (account null). Written before it is sent, sent until somebody took it.
+export const planMessages=sqliteTable('plan_message',{
+  key:text('key').primaryKey(),account:text('account'),words:text('words').notNull(),at:integer('at').notNull(),tries:integer('tries').notNull().default(0),triedAt:integer('tried_at'),toldAt:integer('told_at'),
+  // 0036: its letter: null, not sent or refused; 'open', handed over and nobody knows, so it is never sent again; 'accepted'.
+  mail:text('mail'),
+},t=>[index('plan_message_account').on(t.account),index('plan_message_open').on(t.at).where(sql`told_at IS NULL`)]);
+
+// 0035: visitors, as totals of a day (Pacific) and nothing about a single visit (server/visits.ts). How they go is counted apart, so nothing ties the answer to an arrival.
+export const visitTotals=sqliteTable('visit_total',{
+  day:text('day').notNull(),code:text('code').notNull(),page:text('page').notNull(),phone:text('phone').notNull(),visits:integer('visits').notNull(),
+},t=>[primaryKey({columns:[t.day,t.code,t.page,t.phone]})]);
+export const visitWays=sqliteTable('visit_way',{
+  day:text('day').notNull(),code:text('code').notNull(),way:text('way').notNull(),visits:integer('visits').notNull(),
+},t=>[primaryKey({columns:[t.day,t.code,t.way]})]);
+// 0035: what an admin typed for a day of the scorecard (server/scorecard.ts): money spent and minutes worked. Null: not known.
+export const scoreDays=sqliteTable('score_day',{day:text('day').primaryKey(),spendCents:integer('spend_cents'),minutes:integer('minutes')});
+
 // Small key/value state for the Worker's own background jobs (P3-04): e.g. the
 // last live-conditions publication whose trip checks were queued. No user data.
 export const jobState=sqliteTable('job_state',{
   key:text('key').primaryKey(),value:text('value').notNull(),updatedAt:text('updated_at').notNull(),
+});
+
+// Which computer builds the forecast feeds (server/feed-lease.ts). feed_lease holds one row, id 1. Times are epoch ms.
+// number: rises with every handover. ready: the release pointers in R2 carry this number, so nothing of an earlier one can land.
+export const feedLease=sqliteTable('feed_lease',{
+  id:integer('id').primaryKey(),holder:text('holder').notNull(),number:integer('number').notNull(),since:integer('since').notNull(),
+  renewedAt:integer('renewed_at').notNull(),publishedAt:integer('published_at'),ready:integer('ready').notNull().default(0),
+});
+// The last report of each of them. told_at: when its silence was reported; null again with its next report.
+export const feedHosts=sqliteTable('feed_hosts',{
+  host:text('host').primaryKey(),reportedAt:integer('reported_at').notNull(),state:text('state').notNull(),toldAt:integer('told_at'),
+});
+// Signed calls already answered, so none counts twice. Kept for ten minutes.
+export const feedHostCalls=sqliteTable('feed_host_calls',{
+  id:text('id').primaryKey(),at:integer('at').notNull(),
+},t=>[index('feed_host_call_at').on(t.at)]);
+// The daily truth check (server/truth-check.ts), one row per Pacific day. No finished_at: 5:30 am passed without a result. Counts, the
+// unanswered test trips and the ages are of made-up trips and of our own jobs; no user data but opened_by, the admin whose tap started sales.
+export const truthChecks=sqliteTable('truth_checks',{
+  day:text('day').primaryKey(),finishedAt:text('finished_at'),answered:integer('answered'),total:integer('total'),green:integer('green'),
+  misses:text('misses'),ages:text('ages'),message:text('message'),openedAt:text('opened_at'),openedBy:text('opened_by'),
 });
 
 // Text Advisor core (docs/plans/text-advisor/02-data-model.md, migration 0006).
@@ -305,6 +557,8 @@ export const fleetVessels=sqliteTable('fleet_vessels',{
   pinnedJson:text('pinned_json').notNull().default('{}'),completeness:real('completeness').notNull().default(0),
   firstSeenAt:text('first_seen_at').notNull(),lastSeenAt:text('last_seen_at').notNull(),lastProfiledAt:text('last_profiled_at'),
   createdAt:text('created_at').notNull(),updatedAt:text('updated_at').notNull(),
+  // The operator whose written yes to a page names this boat (K-26). It counts only while that operator is the boat's own (server/fleet/display.ts hasPageSql).
+  pageYesOperatorId:text('page_yes_operator_id'),
 },t=>[uniqueIndex('fv_slug').on(t.slug),index('fv_region_port').on(t.region,t.portId),index('fv_mmsi').on(t.mmsi),
   index('fv_doc').on(t.uscgDoc),index('fv_state_reg').on(t.stateReg),index('fv_name').on(t.region,t.nameNorm),
   index('fv_operator').on(t.operatorId)]);
@@ -476,3 +730,47 @@ export const fleetTripReports=sqliteTable('fleet_trip_reports',{
   tripId:text('trip_id').notNull(),reportKind:text('report_kind').notNull(),reportRef:text('report_ref').notNull(),
   match:text('match').notNull(),confidence:real('confidence').notNull(),createdAt:text('created_at').notNull(),
 },t=>[primaryKey({columns:[t.tripId,t.reportKind,t.reportRef]})]);
+
+// ---- Erase a boat (docs/plans/charter-fleet/design.md § 5 Retention; server/fleet/erase.ts) ----
+
+// What recognises an erased boat, so no collector stores it again (server/fleet/do-not-collect.ts).
+// key is sha256('do-not-collect|<kind>|<value>'); kind vessel, doc, reg, hin, mmsi, cs, name or
+// operator, or 'shared' for a number that a boat not erased had too: that entry refuses nothing; subject is a random id that ties one boat's keys together and appears nowhere else.
+// confirmed: a person said that this number or name is only this boat's, so an erase may go by it when all of `others` say so too.
+// others: JSON {subject: 1 or 0}, the other erased boats that have it too, each with the answer of its own erase.
+// No plain name or number, no date and no link to fleet_erasures.
+export const fleetDoNotCollect=sqliteTable('fleet_do_not_collect',{
+  key:text('key').primaryKey(),kind:text('kind').notNull(),subject:text('subject').notNull(),
+  confirmed:integer('confirmed').notNull().default(0),others:text('others'),
+},t=>[index('dnc_subject').on(t.subject)]);
+
+// The audit line an erase leaves: when, by whom (users.id, or 'restore-check') and how many rows.
+// It never says which boat. finished_at is set when every store outside these tables is done too.
+export const fleetErasures=sqliteTable('fleet_erasures',{
+  id:text('id').primaryKey(),requestedAt:text('requested_at').notNull(),requestedBy:text('requested_by').notNull(),
+  rowsN:integer('rows_n').notNull().default(0),finishedAt:text('finished_at'),
+});
+
+// One row per store outside the fleet tables, with its deadline and its receipt (done_at, removed_n).
+// detail_json holds only what is still to do: storage keys, the regions whose collectors have not signed, or what finds the boat in a record
+// under a legal demand or by a number nobody has confirmed yet. It is cleared with the receipt.
+export const fleetErasureJobs=sqliteTable('fleet_erasure_jobs',{
+  erasureId:text('erasure_id').notNull(),store:text('store').notNull(),dueAt:text('due_at').notNull(),
+  doneAt:text('done_at'),removedN:integer('removed_n'),detailJson:text('detail_json'),
+},t=>[primaryKey({columns:[t.erasureId,t.store]}),index('erasure_job_open').on(t.doneAt,t.dueAt)]);
+
+// A boat under a legal demand: hidden, nothing erased, and the erase refuses it until an admin
+// releases the hold (released_at). before_json is what hiding changed, so nothing is lost.
+export const fleetLegalHolds=sqliteTable('fleet_legal_holds',{
+  vesselId:text('vessel_id').primaryKey(),reason:text('reason').notNull(),beforeJson:text('before_json').notNull(),
+  heldAt:text('held_at').notNull(),heldBy:text('held_by').notNull(),releasedAt:text('released_at'),releasedBy:text('released_by'),
+});
+
+// "Fix or remove" on a boat's page or its draft (server/fleet/page-requests.ts, K-26): a task due in 24 hours. what and reach are
+// the owner's own words, so a row goes with the boat's erase and 90 days after it is closed. place is the town and country the
+// request came from and sender_n which of that sender's requests of the day it was; no network address is stored.
+export const fleetPageRequests=sqliteTable('fleet_page_requests',{
+  id:text('id').primaryKey(),vesselId:text('vessel_id').notNull(),kind:text('kind').notNull(),what:text('what'),reach:text('reach'),
+  source:text('source').notNull(),place:text('place'),senderN:integer('sender_n'),
+  createdAt:text('created_at').notNull(),dueAt:text('due_at').notNull(),closedAt:text('closed_at'),closedBy:text('closed_by'),outcome:text('outcome'),
+},t=>[index('page_request_open').on(t.closedAt,t.dueAt),index('page_request_vessel').on(t.vesselId)]);

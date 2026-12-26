@@ -2,9 +2,10 @@
 
 The pipeline runs the shared JavaScript sampler (`scripts/model_api.mjs`) with
 Node, so pipeline samples and app responses can never disagree. Tiles come from
-a local directory (`SKIPPERCAST_FORECAST_ROOT`, set by the live job after it
-builds them) or, elsewhere, from the published `forecasts` branch.
+a local directory (`SKIPPERCAST_FORECAST_ROOT`, set by the live build after it
+builds them) or, elsewhere, from the site's own `/feeds/forecasts`.
 """
+from datetime import datetime
 import json
 import math
 import os
@@ -16,7 +17,7 @@ from urllib.parse import urlencode
 from ..paths import repo_root
 
 REPO = repo_root()
-FEED = 'https://raw.githubusercontent.com/Grahammmm/skippercast/forecasts'
+FEED = 'https://skippercast.com/feeds/forecasts'
 API = 'https://skippercast.com/api/om'
 MARINE = {'ncep_gfswave016', 'ecmwf_wam'}
 
@@ -37,6 +38,18 @@ def meta_url(model):
 def local_root():
     root = os.environ.get('SKIPPERCAST_FORECAST_ROOT')
     return Path(root) if root and Path(root, 'index.json').is_file() else None
+
+
+def saved_since(model, now):
+    """When the provider last answered (ISO time), for local tiles that the build could only keep. None for tiles that are
+    new or were confirmed in the last hour, and for tiles read from the site, whose index is not read."""
+    root = local_root()
+    row = json.loads((root / 'index.json').read_text()).get('models', {}).get(model) if root else None
+    asked = row.get('input_at') if isinstance(row, dict) else None
+    if not isinstance(asked, str):
+        return None
+    age = now.timestamp() - datetime.fromisoformat(asked.replace('Z', '+00:00')).timestamp()
+    return asked if row.get('status') != 'ok' or age > 3600 else None
 
 
 def _stage(client, models, points, root):

@@ -9,7 +9,7 @@ from tests._support import ROOT
 
 JOBS = (
     ('daily-data', 'refresh', 'sst', 'data-common.lock'),
-    ('forecast-tiles', 'build', 'ocean', 'forecast-tiles.lock'),
+    (None, None, 'ocean', 'forecast-tiles.lock'),  # the live feeds: deployments/feed-host/install.sh
 )
 
 
@@ -24,7 +24,7 @@ class DataWheelTests(unittest.TestCase):
                 directory = ROOT / 'requirements'
                 self.assertTrue((directory / lock).is_file())
                 entries = lines(directory / lock)
-                if workflow == 'forecast-tiles':
+                if workflow is None:
                     self.assertEqual(entries.pop(0), '-r data-common.lock')
                     entries += lines(directory / 'data-common.lock')
                 versions = {}
@@ -40,7 +40,9 @@ class DataWheelTests(unittest.TestCase):
                         self.assertEqual(versions.get(package.lower()), version, pin)
 
     def test_jobs_use_a_fresh_environment_before_running_the_pipeline(self):
-        for workflow, job, _, lock in JOBS:
+        install = (ROOT / 'deployments/feed-host/install.sh').read_text()
+        self.assertIn('pip install --require-hashes --only-binary=:all: -r "$checkout/requirements/forecast-tiles.lock"', install)
+        for workflow, job, _, lock in JOBS[:1]:
             with self.subTest(workflow=workflow):
                 path = ROOT / f'.github/workflows/{workflow}.yml'
                 config = yaml.safe_load(path.read_text())['jobs'][job]

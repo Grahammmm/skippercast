@@ -1,7 +1,6 @@
 // The Fleet view's data (FE-53, docs/plans/front-end/design.md § 6 and § 9):
 // the admin filter form's choices and values, ported from dist/fleet-activity.js
-// (`FILTERS`, `filterOptions`, `readFilters`) as data rather than HTML, and the
-// boat directory link.
+// (`FILTERS`, `filterOptions`, `readFilters`) as data rather than HTML.
 //
 // v1's module is not imported here: it reads v1's region and chart modules, and
 // the app entry must not carry them for a visitor. tests/test_fleet_view.mjs pins
@@ -11,13 +10,10 @@
 //
 // Privacy: the choices exist only once the server admitted the viewer (the map
 // API's filters probe is admin only and a 404 while either fleet flag is off), so
-// no boat name reaches a visitor's view. The directory link points at the public
-// port pages' "Boats out of …" list (charter-fleet design § 15, pick 1), shown
-// only while that page answers.
+// no boat name reaches a visitor's view. A visitor gets no link to a list of boats
+// either: no public page has one (K-17).
 //
 // Erasable syntax only: Node tests import this file by type stripping.
-import {loadPorts, type Port} from './ports.ts';
-
 /** v1's query names, in its form's order (dist/fleet-activity.js `FILTERS`). */
 export const FILTERS = ['vessel', 'port', 'class', 'trip_type', 'kind', 'from', 'to', 'season', 'season_part'] as const;
 export type FilterName = typeof FILTERS[number];
@@ -64,45 +60,6 @@ export function readFilters(values: Readonly<Record<string, unknown>>): Filters 
     if (value) out[name] = value;
   }
   return out;
-}
-
-/** The public port page's boat list for `port`. */
-export const directoryHref = (port: Pick<Port, 'id'>): string => `/ports/${encodeURIComponent(port.id)}#boats-title`;
-
-/** The region's active ports, the saved one first. */
-export function regionPorts(ports: readonly Port[], region: string | null, saved: string | null = null): Port[] {
-  const here = ports.filter(p => p.region === region && p.status === 'active');
-  return [...here.filter(p => p.id === saved), ...here.filter(p => p.id !== saved)];
-}
-
-// Share only a pending HEAD, keyed by fetcher and exact page. Never retain a
-// settled answer: a later visit must still observe the public page's off gate.
-const directoryProbes = new WeakMap<typeof fetch, Map<string, Promise<boolean>>>();
-function directoryAnswers(url: string, fetcher: typeof fetch): Promise<boolean> {
-  let probes = directoryProbes.get(fetcher);
-  if (!probes) { probes = new Map(); directoryProbes.set(fetcher, probes); }
-  const pending = probes.get(url);
-  if (pending) return pending;
-  const answer = Promise.resolve().then(() => fetcher(url, {method: 'HEAD', credentials: 'omit', cache: 'no-store'}))
-    .then(r => r.ok, () => false).finally(() => { probes.delete(url); });
-  probes.set(url, answer);
-  return answer;
-}
-
-/**
- * The ports whose public boat list answers, else none. One HEAD of the first port's
- * page: the page 404s while it is switched off, so only an ok answer shows the link.
- * Concurrent calls share that HEAD; no cookie is sent or settled answer stored.
- */
-export async function boatDirectory(region: string | null, saved: string | null = null, fetcher: typeof fetch = fetch,
-  ports: () => Promise<readonly Port[]> = () => loadPorts(fetcher)): Promise<Port[]> {
-  if (!region) return [];
-  try {
-    const here = regionPorts(await ports(), region, saved);
-    if (!here.length) return [];
-    const ok = await directoryAnswers(directoryHref(here[0]!).split('#')[0]!, fetcher);
-    return ok ? here : [];
-  } catch { return []; }
 }
 
 /** The ladder's rungs as people read them (server/fleet/evidence-ladder.ts `RUNGS`; tests/test_evidence_ladder.mjs pins the names). */

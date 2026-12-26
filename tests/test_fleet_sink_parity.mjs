@@ -127,7 +127,7 @@ print(json.dumps({"results": results, "dump": dump}))
 `;
 
 function throughSqliteSink(steps = STEPS) {
-  const result = spawnSync(python, ['-c', DRIVER], {cwd: ROOT, encoding: 'utf8', env: {...process.env, PYTHONPATH: ROOT + 'src'},
+  const result = spawnSync(python, ['-c', DRIVER], {cwd: ROOT, encoding: 'utf8', env: {...process.env, PYTHONPATH: ROOT + 'src', SKIPPERCAST_DO_NOT_COLLECT: ROOT + 'tests/fixtures/fleet/do-not-collect/empty.json'},
     input: JSON.stringify({region: REGION, run_id: RUN, steps, tables: TABLES})});
   assert.equal(result.status, 0, result.stderr);
   return JSON.parse(result.stdout);

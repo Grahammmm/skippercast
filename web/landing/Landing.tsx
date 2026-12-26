@@ -21,6 +21,8 @@ import {DEFAULT_REGION} from './place.ts';
 import type {Readout as Data} from './readings.ts';
 import {Readout} from './Readout.tsx';
 import type {LandingVerdict} from './live-verdict.ts';
+import type {WatchBy, WatchCard} from './WatchCard.tsx';
+import type {PortNews} from './PortNews.tsx';
 import {degraded} from '../degraded.ts';
 import {DegradedNotice} from '../degraded-notice.tsx';
 import {catalogueFailed, language, spanishHref, t} from './i18n.ts';
@@ -115,12 +117,21 @@ export function LandingApp({href, initialProfile = null, fleet = null, navigate 
       () => { if (attempt.current === mine) { setFailed(true); setPorts([]); } });
   };
   const [answer, setAnswer] = useState<LandingVerdict | null>(null);
+  // K-11: both only where the server says which way a trip's messages go out, so where the free limits count; they load with their words then.
+  const [news, setNews] = useState<{c: typeof PortNews} | null>(null);
+  const [watch, setWatch] = useState<{by: WatchBy; c: typeof WatchCard} | null>(null);
   useEffect(() => {
     if (!load) return;
     let alive = true;
     loadList();
     // The verdict's modules load only once the readout is in, and nothing is set after unmount.
-    void import('./readings.ts').then(({loadReadout}) => loadReadout(undefined, undefined, undefined, language.value)).then(r => { setReadout(r); return alive ? verdict() : null; }).then(v => { if (alive) setAnswer(v); }, () => {});
+    void import('./readings.ts').then(({loadReadout}) => loadReadout(undefined, undefined, undefined, language.value)).then(r => { setReadout(r); return alive ? verdict() : null; }).then(v => { if (alive) setAnswer(v); }, () => {}).then(async () => {
+      const {watch_by: by, email_link: mail} = await (await fetch('/api/session')).json() as {watch_by?: WatchBy; email_link?: boolean};
+      if (alive && mail && by) void import('./PortNews.tsx').then(({PortNews: c}) => { if (alive) setNews({c}); }, () => {});
+      if (!alive || !by || !['text', 'email', 'push'].includes(by)) return;
+      const {WatchCard: c} = await import('./WatchCard.tsx');
+      if (alive) setWatch({by, c});
+    }).catch(() => {});
     return () => { alive = false; leaveWarm(); };
   }, [load]);
   // Step 1 → 2: remember the choice and warm its region while they pick a profile; a later choice ignores an earlier warm-up's answer.
@@ -154,9 +165,11 @@ export function LandingApp({href, initialProfile = null, fleet = null, navigate 
       {choice
         ? <ProfileStep place={choice.place} warm={choice.port ? warmth : null} current={initialProfile} onChoose={finish} onBack={restart} />
         : <PortInput ports={ports} onChoose={choose} onExplore={explore} onRetry={failed ? loadList : undefined} autoFocus={back} />}
+      {news && choice?.port && choice.port.status !== 'active' ? <news.c key={choice.port.id} port={choice.port} lang={language.value === 'es' ? 'es' : 'en'} /> : null}
       {/* SC1322-06: /map's cost-ceiling notice, above the verdict, which then reads as saved copies; nothing while live. */}
       <DegradedNotice translate={t} />
       {answer ? <LiveVerdict v={answer} saved={degraded.value !== null} /> : null}
+      {watch && ports?.length ? <watch.c ports={ports} by={watch.by} lang={language.value === 'es' ? 'es' : 'en'} navigate={navigate} /> : null}
     </>
   );
 }

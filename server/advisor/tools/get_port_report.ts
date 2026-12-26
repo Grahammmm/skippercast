@@ -18,6 +18,8 @@ import type {LandingReport} from '../answers/confidence.ts';
 import {addDays, daysBetween, localDate, PACIFIC} from '../answers/time.ts';
 // TA-I1: the verified/unverified contract (05 § Verification) is shared with get_trips.
 import {publicBoat} from '../intake/skippers.ts';
+import {fleetSettings} from '../../fleet/settings.ts';
+import {closedBoats} from '../../fleet/closed.ts';
 // TA-A1: the day's answer.
 import {dailyAnswer, landingUnavailableText} from '../answers/reports.ts';
 import {t} from '../strings.ts';
@@ -55,7 +57,7 @@ export const getPortReport: AdvisorTool = {
     const rows = await publishedReports(ctx.db, {port, from: since, to: today, limit: MAX_SKIPPER_REPORTS, order: 'published'});
     const skipper = rows.map(r => ({
       date: r.report_date, day: weekday(r.report_date), age: ago(today, r.report_date),
-      ...publicBoat({name: r.boat_name, slug: r.boat_slug, verified: Boolean(r.verified)}),
+      ...publicBoat({name: r.boat_name, slug: r.boat_slug, verified: Boolean(r.verified), page: Boolean(r.has_page) && fleetSettings(ctx.env).enabled}),
       trip_type: r.trip_type, anglers: r.anglers, counts: counts(r.counts_json),
     }));
 
@@ -68,7 +70,8 @@ export const getPortReport: AdvisorTool = {
       const portFeed = {...feed, reports: (feed.reports as LandingReport[]).filter(r => names.has(String(r.port ?? '').toLowerCase()))};
       const targets = [...new Set(region.species.filter(t => t !== 'dungeness'))];
       const bySpecies = targets.map(t => ({target: t, ...reportEvidence(portFeed, t, ctx.now, null, tz)}));
-      const recent = bySpecies.flatMap(e => e.reports).filter((r, i, a) => a.findIndex(x => x.id === r.id) === i)
+      const closed = await closedBoats(ctx.db);   // K-26: what such a boat caught counts, its name is not told
+      const recent = bySpecies.flatMap(e => e.reports).filter((r, i, a) => a.findIndex(x => x.id === r.id) === i && !closed.is(String(r.boat ?? ''), port))
         .sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, MAX_LANDING_REPORTS);
       landing = {
         available: true, label: t(ctx.language, 'landing_label'), feed_generated_at: feed.generated_at,

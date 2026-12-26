@@ -1,0 +1,1 @@
+- After an email came back, the owner of the address can turn our emails to it on again in the account panel. The timer takes a few emails a run. Email is still off.

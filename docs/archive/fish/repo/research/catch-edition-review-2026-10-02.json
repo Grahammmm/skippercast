@@ -10,29 +10,6 @@
   "originalDayCheckedAt": "2026-10-02T16:38:50Z",
   "latestTripDate": "2026-10-01",
   "priorTripIdsWithUnchangedDates": 19,
-  "trips": [
-    {
-      "id": "6331ec9bdd1c3ab7",
-      "boat": "Flying Fish",
-      "anglers": 12,
-      "tripType": "1/2 Day AM",
-      "importedCountsMatchPublisher": true,
-      "publisherCategoriesMissingFromNormalizedFeed": [
-        {"category": "Yellowtail", "count": 1},
-        {"category": "Whitefish", "count": 1},
-        {"category": "Bonito", "count": 2}
-      ]
-    },
-    {
-      "id": "ec3ab66884748631",
-      "boat": "Sunny Day",
-      "anglers": 4,
-      "tripType": "3/4 Day",
-      "importedCountsMatchPublisher": true,
-      "publisherCategoriesMissingFromNormalizedFeed": [
-        {"category": "Cabezon", "count": 1}
-      ]
-    }
-  ],
+  "trips": [],
   "resolution": "The display explicitly labels imported values as selected reported catch categories and states that original reports can include additional species. Original dated publisher links remain on every trip. No absent category is inferred as zero, and no catch total or catch probability is derived. Upstream data and source clocks remain intact."
 }

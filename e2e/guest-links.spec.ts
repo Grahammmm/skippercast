@@ -1,5 +1,5 @@
 // AGE-5688 (Duet task Grahammmm/duet-hermes#424): three things a guest's link must do, on the built edition with no
-// network: a region map opens on the whole region, an unknown place says so, and a fare for a past day is marked.
+// network: a region map opens on the whole region, an unknown place says so, and retired trip examples stay retired.
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {test, expect} from './fixtures.ts';
@@ -83,18 +83,11 @@ test.describe('guest links', () => {
     await expect(page.getByText('No encontramos ese lugar. Elige uno de la lista.')).toBeVisible();
   });
 
-  test('a fare for a day that is over is marked as past on a withheld draft', async ({page}) => {
+  test('a withheld draft keeps the party but drops a retired example from an old link', async ({page}) => {
     await serveDraftBoats(page);
-    const fare = page.locator('a.card[href$="boats/avenger"] small').first();
-    await page.clock.setFixedTime(new Date('2026-12-20T07:30:00Z')); // Dec 19, 11:30 pm PT
-    await page.goto(scope + 'boats/all');
-    await expect(fare).toHaveText('Dec 19, 2026 · 6 hours · $93.42 per adult');
-    await page.clock.setFixedTime(new Date('2026-12-20T08:30:00Z')); // Dec 20, 12:30 am PT
-    await page.reload();
-    await expect(fare).toHaveText('6 hours · $93.42 per adult · Past fare, Dec 19, 2026');
-    await page.goto(scope + 'boats/avenger');
-    await expect(page.locator('#sample')).toHaveText('Dec 19, 2026 (past)');
-    // The order stays, so a shared link keeps its example. Only days that are over are marked.
-    await expect(page.locator('.options button small')).toHaveText(['Dec 19 · past', 'Dec 21', 'Dec 18 · past']);
+    await page.goto(scope + 'boats/avenger#day=1&adults=3');
+    await expect(page.getByRole('spinbutton', {name: 'Adults'})).toHaveValue('3');
+    await expect(page).toHaveURL(/boats\/avenger#adults=3$/);
+    await expect(page.locator('#sample, [data-day]')).toHaveCount(0);
   });
 });

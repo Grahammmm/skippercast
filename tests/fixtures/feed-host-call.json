@@ -1,0 +1,11 @@
+{
+  "about": "One signed call, checked by tests/test_feed_hosts.mjs and tests/unit/test_feed_host.py, so both sides sign the same text. The key is made up for this file.",
+  "host": "alpha",
+  "key": "made-up-for-tests-made-up-for-tests-0001",
+  "method": "POST",
+  "path": "/api/feed-hosts/report",
+  "body": "{\"state\":\"waiting\"}",
+  "time": "1798000000",
+  "number": "00112233445566778899aabbccddeeff",
+  "signature": "e2cfdb2e872ab3671dcd2f1ca3e4896b2241c61d7cd62fcac0f69cfac29a76af"
+}

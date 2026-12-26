@@ -74,13 +74,6 @@ test('comfort_dates_use_region_zone_not_host', () => {
   assert.equal(date('invalid', 'UTC', 'es'), 'Fecha no disponible');
 });
 
-test('a saved trip posts v1\'s body: the form, the region, the species and the boat only when one is saved', () => {
-  const form = {date: '2026-10-13', point: 'central', start_hour: 7, end_hour: 13, wind_limit: 8, gust_limit: 12, sea_limit: 3};
-  assert.deepEqual(alerts.tripBody(form, 'morro-bay', 'reef', null), {...form, region: 'morro-bay', species: 'reef'});
-  const boat = {name: 'Skiff', sea: 0.7, wind: 0.8, chop_period: 4.2};
-  assert.deepEqual(alerts.tripBody(form, 'morro-bay', 'reef', boat), {...form, region: 'morro-bay', species: 'reef', boat});
-});
-
 test('comfort feedback carries no forecast context (null, which the server stores as v1\'s omitted values were)', () => {
   assert.deepEqual(alerts.comfortBody('morro-bay', 7, 'fishing'), {region: 'morro-bay', rating: 7, phase: 'fishing', wind: null, sea: null, period: null, heading: null, point: null});
 });

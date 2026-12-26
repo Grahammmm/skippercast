@@ -73,7 +73,7 @@ test('a valid length on empty storage writes a schema 1 boat that changes the ra
     const saved = m.savedBoat();
     assert.equal(saved.schema_version, 1);
     assert.equal(saved.boat.loa_ft, 19);
-    assert.equal(saved.boat.name, '19 ft boat');
+    assert.equal(saved.boat.name, '19 ft boat'); assert.equal(saved.length_from, 'typed');
     assert.equal(saved.query, ''); assert.equal(saved.preset, null); assert.equal(saved.lookup, null);
     assert.equal(typeof saved.saved_at, 'string');
     const ref = m.boatFactors(null), mine = m.boatFactors(saved.boat);
@@ -102,7 +102,7 @@ test('a saved boat keeps its other fields; only an auto-named boat is renamed', 
   let {m, storage} = await fresh({'skippercast-boat-v1': JSON.stringify(full)});
   m.saveFirstUse({lengthFt: '25', profile: 'boat'}, storage);
   let saved = JSON.parse(storage.getItem(m.BOAT_KEY));
-  assert.ok(util.isDeepStrictEqual(saved, {...full, boat: {...full.boat, loa_ft: 25, name: '25 ft boat'}}), JSON.stringify(saved));
+  assert.ok(util.isDeepStrictEqual(saved, {...full, length_from: 'typed', boat: {...full.boat, loa_ft: 25, name: '25 ft boat'}}), JSON.stringify(saved));
   ({m, storage} = await fresh({'skippercast-boat-v1': JSON.stringify({...full, boat: {...full.boat, name: 'Ruby'}})}));
   m.saveFirstUse({lengthFt: '25', profile: 'boat'}, storage);
   saved = JSON.parse(storage.getItem(m.BOAT_KEY));
@@ -398,7 +398,7 @@ test('boat_read_failure_retry_keeps_profile', async () => {
   assert.equal(m.boatSaved.value, before + 1, 'signal once');
   const saved = JSON.parse(boatStore.map.get('skippercast-boat-v1'));
   // 'Ruby' is a custom name, so it stays; everything else but the length is untouched.
-  assert.ok(util.isDeepStrictEqual(saved, {...FULL, boat: {...FULL.boat, loa_ft: 25}}), JSON.stringify(saved));
+  assert.ok(util.isDeepStrictEqual(saved, {...FULL, length_from: 'typed', boat: {...FULL.boat, loa_ft: 25}}), JSON.stringify(saved));
 });
 
 test('boat_read_failure_does_not_skip_limits', async () => {
@@ -471,7 +471,7 @@ test('boat_unreadable_json_is_kept_and_only_an_empty_key_gets_defaults', async (
   // A valid envelope still changes only length and an auto name.
   const boatStore = flaky({'skippercast-boat-v1': JSON.stringify({...FULL, boat: {...FULL.boat, name: '23 ft boat'}})}, 'never');
   m.saveFirstUse({lengthFt: '25', profile: 'boat'}, boatStore);
-  assert.ok(util.isDeepStrictEqual(JSON.parse(boatStore.map.get('skippercast-boat-v1')), {...FULL, boat: {...FULL.boat, loa_ft: 25, name: '25 ft boat'}}));
+  assert.ok(util.isDeepStrictEqual(JSON.parse(boatStore.map.get('skippercast-boat-v1')), {...FULL, length_from: 'typed', boat: {...FULL.boat, loa_ft: 25, name: '25 ft boat'}}));
 });
 
 // SC0707-06: first run and the boat step in Spanish (catalogue ids firstRun.* and boatEntry.*).

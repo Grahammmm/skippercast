@@ -16,7 +16,9 @@ export function canonicalRedirect(url: URL): Response | null {
   if (host === url.hostname && !secure) return null;
   const target = new URL(url); target.hostname = host; target.hash = '';
   if (secure) target.protocol = 'https:';
-  return new Response(null, {status: 301, headers: {Location: target.href, 'Cache-Control': 'public, max-age=3600'}});
+  // The address of a sign-in page is the key to an account: no cache keeps it.
+  const secret = target.pathname.startsWith('/sign-in/');
+  return new Response(null, {status: 301, headers: {Location: target.href, 'Cache-Control': secret ? 'private, no-store' : 'public, max-age=3600'}});
 }
 
 export const canonical: MiddlewareHandler<AppEnv> = async (c, next) => {
