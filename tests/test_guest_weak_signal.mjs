@@ -44,7 +44,13 @@ test('a dated Trip can request the forecast before its scripts arrive, with only
   const digest = createHash('sha256').update(code).digest('base64');
   const path = '?place=morro-bay&view=trip';
   const card = path + '&card=Boat.2026-12-18.10.reef-fish';
+  const copied = '?place=morro-bay&lang=en&card=Boat.2026-12-18.10.reef-fish';
   for (const [query, early] of [[path, true], [path + '&lang=es', true], [card, true],
+    [copied, true], [copied.replace('lang=en', 'lang=es'), true],
+    [copied.replace('12-18', '02-30'), false], [copied.replace('reef-fish', 'unknown'), false],
+    [copied + '&card=Boat.2026-12-18.10.reef-fish', false], [copied + '&place=morro-bay', false],
+    [copied + '&lang=en', false], [copied + '&unexpected=1', false], [copied + '&view=', false],
+    [copied + '&view=map&layer=species', false], [copied + '&view=port', false],
     ['?place=san-diego&view=trip', true], ['?place=morro-bay', false],
     ['?place=morro-bay&view=map', false], ['?place=morro-bay&view=port', false],
     ['?place=unknown&view=trip', false], ['', false]]) {
@@ -52,6 +58,13 @@ test('a dated Trip can request the forecast before its scripts arrive, with only
     const html = await response.text();
     const blocks = [...html.matchAll(/<script data-reads="([^"]+)">([^<]*)<\/script>/g)];
     assert.equal(blocks.length, early ? 1 : 0, query);
+    const hints = [...html.matchAll(/<meta name="skippercast-trip" id="([^"]+)" content="([^"]+)">/g)];
+    const shared = early && query.includes('&card=');
+    assert.equal(hints.length, shared ? 1 : 0, query);
+    if (shared) {
+      assert.equal(hints[0][1], query.replaceAll('&', '&amp;'));
+      assert.equal(hints[0][2], '#seeDay:trip:Boat:2026-12-18:10:reef-fish');
+    }
     assert.equal(response.headers.get('content-security-policy'), early
       ? base.replace("script-src 'self';", "script-src 'self' 'sha256-" + digest + "';") : base);
     if (early) {
@@ -60,7 +73,7 @@ test('a dated Trip can request the forecast before its scripts arrive, with only
       assert.equal(blocks[0][2], code);
       assert.ok(blocks[0].index < html.indexOf(scope + file('app')));
       assert.ok(!html.includes(scope + file('reads')), 'no second reader download');
-      if (query === card) {
+      if (query.includes('&card=')) {
         const preview = html.match(/property="og:image" content="([^"]+)"/g);
         assert.equal(preview?.length, 1);
         assert.ok(preview[0].includes('share.png?'));

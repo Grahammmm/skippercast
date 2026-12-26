@@ -1,0 +1,25 @@
+--- a/app.js
++++ b/app.js
+@@ -997,11 +997,11 @@
+-  const card=guestOnly && url.searchParams.has('card');
+-  if(guestOnly && !card)readSailing(url);
+-  c.fromCard=guestOnly && !card && history.state?.fromCard===true;
+-  if(card){
+-    c.sharing??=await import('./sharing.js');
+-    if(url.href!==location.href)return;
+-    url.hash=c.sharing.restoreLink(url);
+-    url.searchParams.delete('card');
+-    // A reload while waiting for the forecast still belongs to this visit.
+-    history.replaceState(url.hash.startsWith('#seeDay:map:')?{fromCard:true}:null,'',url);
+-  }else if(c.fromCard && url.searchParams.get('view')==='map'){
++  const params=url.searchParams,card=guestOnly && params.has('card');
++  if(guestOnly && !card)readSailing(url);
++  c.fromCard=guestOnly && !card && history.state?.fromCard===true;
++  if(card){
++    const checked=document.getElementById(url.search)?.content;
++    if(!checked || url.hash && url.hash!==checked)c.sharing??=await import('./sharing.js');
++    if(url.href!==location.href)return;
++    url.hash=c.sharing?c.sharing.restoreLink(url):checked;
++    params.delete('card');
++    history.replaceState(url.hash.startsWith('#seeDay:map:')?{fromCard:true}:null,'',url); // Keep map context on reload.
++  }else if(c.fromCard && params.get('view')==='map'){

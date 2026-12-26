@@ -68,7 +68,11 @@ export function guestDocument(html,url,directory,base=site+url.pathname,files=[]
     }
   }
   let opening=named(page,url.pathname,files,first,list);
-  if(place && view!=='places')opening=reads(opening,url.pathname,files,place.region,view==='trip' && tripReader?.code);
+  if(place && view!=='places'){
+    // Copy link leaves out view. Only a card the preview accepts can imply Trip.
+    const trip=view==='trip' || view===null && p.has('card') && decodeCard(url,directory)?.view==='trip';
+    opening=reads(opening,url.pathname,files,place.region,trip && tripReader?.code);
+  }
   if(!es)return opening;
   return opening.replace('<html lang="en"','<html lang="es"')
     .replaceAll('SkipperCast · Fishing forecasts, tides and maps','SkipperCast · Pesca en California')
@@ -98,7 +102,13 @@ export function shareHTML(url,edition){
     'image:type':'image/png','image:width':'1200','image:height':'630'};
   const tags=(key,values)=>Object.entries(values).map(([name,value])=>
     '<meta '+(key==='og'?'property':'name')+'="'+key+':'+name+'" content="'+attr(value)+'">').join('\n');
-  const header='<title>'+attr(title)+'</title>\n<meta name="description" content="'+attr(description)+'">\n'+
+  // Only a checked Trip can skip the sharing module. Bind the jump to the exact
+  // query so another card in this tab must do its own checks. A fragment is
+  // never sent to the server. The guest checks it before using this jump.
+  const jump=trip.view==='trip' && /^[a-z-]{1,25}$/.test(trip.target) ?
+    '<meta name="skippercast-trip" id="'+attr(url.search)+'" content="#seeDay:trip:'+
+      attr(url.searchParams.get('card').replaceAll('.',':'))+'">\n':'';
+  const header=jump+'<title>'+attr(title)+'</title>\n<meta name="description" content="'+attr(description)+'">\n'+
     tags('og',og)+'\n'+tags('twitter',{card:'summary_large_image',...card});
   return html.replace(/<meta (?:property="og:|name="twitter:|name="description")[^>]*>\s*/g,'')
     .replace(/<title>[^<]*<\/title>/,()=>header);

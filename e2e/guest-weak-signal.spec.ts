@@ -3,7 +3,7 @@
 // policy are the real ones.
 import type {Page} from '@playwright/test';
 import {test, expect} from './fixtures.ts';
-import {guestEdition, serveBoatRouting, serveGuest} from './guest-edition.ts';
+import {guestEdition, serveBoatRouting, serveGuest, sharedGuestURL} from './guest-edition.ts';
 
 const active = async (id: string): Promise<string> => (await guestEdition()).staticFiles.findLast(f => new RegExp(`^${id}\\.[0-9a-f]{16}\\.js$`).test(f))!;
 async function serveOpening(page: Page, scope: string, render: (html: string) => string) {
@@ -130,6 +130,73 @@ test.describe('guest app on a weak signal', () => {
     for (const file of [forecast, guide]) expect(files.filter(name => name === file)).toHaveLength(1);
     expect(files).not.toContain(await active('reads'));
   });
+
+  test('Copy link starts the forecast without a second reader, even if the fragment is lost', async ({page, browser}) => {
+    const bulletin = {warning: 'Small Craft Advisory'};
+    await page.route('**/*', route => route.abort());
+    const scope = await serveGuest(page, bulletin);
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'share', {value: undefined});
+      Object.defineProperty(navigator, 'clipboard', {value: {writeText: async (text: string) => { document.body.dataset.copied = text; }}});
+    });
+    const day = '2026-12-18', fragment = '#seeDay:trip:Boat:' + day + ':10:reef-fish';
+    await page.goto(scope + '?place=morro-bay&view=trip&lang=en' + fragment);
+    await expect(page.locator('.decision .why')).toContainText(bulletin.warning);
+    const stamp = page.locator('.snapshot .stamp').first();
+    await expect(stamp).toContainText('Dec 18 6:00 am PT');
+    const saved = await stamp.innerText();
+    await page.getByRole('button', {name: 'Share or save trip'}).click();
+    await page.getByRole('dialog').getByRole('button', {name: 'Copy link'}).click();
+    const copied = await page.locator('body[data-copied]').getAttribute('data-copied');
+    const link = new URL(copied!.split(/\s+/).find(part => /^https?:\/\//.test(part))!);
+    expect(link.search).toBe('?place=morro-bay&lang=en&card=Boat.' + day + '.10.reef-fish');
+    expect(link.hash).toBe(fragment);
+    for (const hash of [fragment, '']) {
+      link.hash = hash;
+      const guest = await browser.newPage({serviceWorkers: 'block', viewport: page.viewportSize(), timezoneId: 'America/Los_Angeles'});
+      try {
+        await guest.route('**/*', route => route.abort());
+        await serveGuest(guest, bulletin);
+        await serveOpening(guest, scope, html => html);
+        const sharing = await active('sharing');
+        await guest.route('**/' + sharing, route => route.abort());
+        const files: string[] = [];
+        guest.on('request', r => files.push(new URL(r.url()).pathname.slice(scope.length)));
+        await guest.goto(await sharedGuestURL(link));
+        await expect(guest.locator('.decision .why')).toContainText(bulletin.warning);
+        await expect(guest.locator('.decision .when')).toContainText('10 am – 1 pm');
+        await expect(guest.locator('[data-do="day:' + day + '"]')).toHaveAttribute('aria-pressed', 'true');
+        await expect(guest.locator('.snapshot .stamp').first()).toHaveText(saved, {useInnerText: true});
+        for (const file of ['data/morro-bay.json', 'data/guide.json']) expect(files.filter(name => name === file)).toHaveLength(1);
+        expect(files).not.toContain(await active('reads'));
+        expect(files).not.toContain(sharing);
+      } finally { await guest.close(); }
+    }
+  });
+
+  for (const kind of ['conflict', 'older page', 'other trip']) {
+    test('the original reader checks a copied trip on ' + kind, async ({page}) => {
+      const scope = await serveGuest(page, {warning: 'Small Craft Advisory'});
+      const card = '?place=morro-bay&lang=en&card=Boat.2026-12-18.10.reef-fish';
+      const fragment = '#seeDay:trip:Boat:2026-12-18:7:reef-fish';
+      await serveOpening(page, scope, html => {
+        if (kind === 'older page') return html.replace(/<meta name="skippercast-trip"[^>]+>/, '');
+        if (kind === 'other trip') return html.replace(/<meta name="skippercast-trip"[^>]+>/, tag => tag.replace('.7.', '.10.').replace(':7:', ':10:'));
+        return html;
+      });
+      const sharing = await active('sharing'), files: string[] = [];
+      page.on('request', r => files.push(new URL(r.url()).pathname.slice(scope.length)));
+      await page.goto(scope + (kind === 'other trip' ? card.replace('.10.', '.7.') : card) + (kind === 'conflict' ? fragment : ''));
+      if (kind === 'conflict') {
+        await expect(page.getByRole('dialog')).toContainText('Check the trip link');
+        expect(new URL(page.url()).hash).toBe('#seeDay:invalid');
+      } else {
+        await expect(page.locator('.decision .when')).toContainText(kind === 'other trip' ? '7 am – 10 am' : '10 am – 1 pm');
+        await expect(page.locator('.decision .why')).toContainText('Small Craft Advisory');
+      }
+      expect(files.filter(name => name === sharing)).toHaveLength(1);
+    });
+  }
 
   test('the external reader on an old port link can be lost without blocking the trip', async ({page, pageErrors}) => {
     const seen = await weak(page, '?place=morro-bay', 'reads', () => true);
