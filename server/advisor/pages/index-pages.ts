@@ -37,6 +37,6 @@ export function portsIndexPage(language: PageLanguage, settings: SiteSettings, a
     html`Pick a port for its wind, swell, tides and nearby seasons. Ports run north to south.`,
     html`${coasts.regions.map(c => ({...c, ports: ports.filter(p => c.packages.includes(p.region))})).filter(c => c.ports.length).map(c => html`<section class="adv-card" aria-labelledby="${c.id}">
 <h2 id="${c.id}" lang="en">${c.name} coast</h2>
-<ul class="adv-inline">${c.ports.map(p => html`<li><a href="/ports/${p.id}${lang}">${p.name}</a></li>`)}</ul></section>`)}`,
+<ul class="adv-inline">${c.ports.map(p => html`<li><a href="/ports/${p.id}?lang=${language}">${p.name}</a></li>`)}</ul></section>`)}`,
     language, settings, advisor ? html`<li><a href="${SPECIES_INDEX}${lang}" lang="en">Fish guides</a></li>` : html``);
 }
