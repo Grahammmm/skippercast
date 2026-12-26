@@ -131,6 +131,21 @@ test('a missing or unusable ECMWF gust is a gap, never a calm hour', () => {
   assert.equal(visit(feed({...CALM, ecmwf_wam: {wave_height: 6.6}}, m => at(m, 'ecmwf_ifs025', 'wind_gusts_10m', 1, null))).r.comfortScore, 2);
 });
 
+test('Charter names an old or incomplete comparison as the regional reader sends it', () => {
+  const aged = (seconds, ids) => feed(CALM, m => { for (const id of ids) m[id].meta = {last_run_initialisation_time: now - seconds, cycle_iso: new Date((now - seconds) * 1000).toISOString()}; });
+  const said = forecast => { const ctx = visit(forecast, 'Charter'); return [ctx.r.comfortScore, why.comfortWhy(ctx.r, ctx).split('. ')[0]]; };
+  for (const ids of [['ecmwf_ifs025'], ['ecmwf_wam'], ['ecmwf_ifs025', 'ecmwf_wam']]) {
+    assert.equal(said(aged(18 * HOUR, ids))[0], 9, ids.join());
+    assert.deepEqual(said(aged(18 * HOUR + 1, ids)), [null, 'The second forecast is too old to compare'], ids.join());
+  }
+  // The list also holds an hour with a full ECMWF reading and an unusable NOAA gust. The words stay true there.
+  const part = [null, 'We don’t have full readings from both forecasts for this time'], hole = (model, field, value = null) => feed(CALM, m => at(m, model, field, 1, value));
+  for (const [name, forecast] of Object.entries({'no ECMWF': feed({}), 'no ECMWF seas': feed({ecmwf_ifs025: CALM.ecmwf_ifs025}), 'no ECMWF wind': feed({ecmwf_wam: CALM.ecmwf_wam}),
+    'one hour of seas': hole('ecmwf_wam', 'wave_height'), 'one ECMWF gust': hole('ecmwf_ifs025', 'wind_gusts_10m'), 'one NOAA gust': hole('gfs_global', 'wind_gusts_10m', 2)})) assert.deepEqual(said(forecast), part, name);
+  // A missing NOAA reading is a gap in the main forecast.
+  assert.deepEqual(said(hole('ncep_gfswave016', 'wave_height')), [null, 'No comfort score doesn’t mean calm water']);
+});
+
 const GUST = 'wind_gusts_10m';
 test('a NOAA gust below its own wind is a gap too, never a calm hour', () => {
   // NOAA has 4 kt of wind. The ECMWF hour is complete, so only the NOAA gust is in question.
