@@ -119,12 +119,18 @@ export function statusRows(feeds, now = Date.now(), lang = 'en') {
   if (!entries.length) rows.push(unreadable(t('group.live', lang), t('names.regional', lang), regional.max_age_hours, t('regionalMissing', lang)));
   for (const entry of entries) {
     const feed = feeds.regions?.[entry.id];
-    if (!feed) { rows.push(unreadable(t('group.live', lang), t('buoys', lang, {name: entry.name || entry.id}), regional.max_age_hours)); continue; }
-    const base = feedRow(t('group.live', lang), t('buoys', lang, {name: entry.name || entry.id}), feed, regional.max_age_hours, now, lang);
-    const bad = sourcesOf(feed).filter(notCurrent);
+    const group = t('group.live', lang), name = t('buoys', lang, {name: entry.name || entry.id});
+    const sources = isObject(feed?.sources) ? Object.values(feed.sources) : [];
+    // A fresh publication cannot vouch for a missing collection or just its readable subset.
+    if (!sources.length || !sources.every(s => isObject(s) && typeof s.status === 'string' && s.status.trim())) {
+      rows.push(unreadable(group, name, regional.max_age_hours));
+      continue;
+    }
+    const base = feedRow(group, name, feed, regional.max_age_hours, now, lang);
+    const bad = sources.filter(notCurrent);
     if (bad.length && base.state !== 'unavailable') {
       base.state = 'degraded';
-      base.note = t('buoyReadings', lang, {bad: bad.length, total: sourcesOf(feed).length, labels: [...new Set(bad.map(s => notCurrentLabel(s, lang)))].join(', ')});
+      base.note = t('buoyReadings', lang, {bad: bad.length, total: sources.length, labels: [...new Set(bad.map(s => notCurrentLabel(s, lang)))].join(', ')});
     }
     rows.push(base);
   }

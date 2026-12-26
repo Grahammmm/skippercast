@@ -6,7 +6,7 @@ import {main as showStatus} from '../dist/status-page.js';
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const stamp = '2026-12-12T19:45:00Z';
-const feed = {published_at: stamp, sources: {}};
+const feed = {published_at: stamp, sources: {buoy: {id: 'buoy', kind: 'observation', status: 'ok', max_age_hours: 2, last_success_at: stamp, checked_at: stamp}}};
 const index = {regions: [{id: 'morro-bay', name: 'Morro Bay'}, {id: 'south', name: 'South'}]};
 const json = body => ({ok: true, json: async () => body});
 

@@ -108,6 +108,26 @@ test('a degraded buoy inside a region feed marks the region, not just the feed a
   assert.match(row.note, /1 of 2/);
 });
 
+test('a recent regional publication cannot certify a missing or malformed buoy collection', () => {
+  const feeds = fresh();
+  feeds.index = {regions: [...index.regions, {id: 'monterey', name: 'Monterey'}]};
+  feeds.regions.monterey = regionFeed(0.3);
+  const good = src('a', 'observation');
+  for (const [label, payload] of Object.entries({
+    absent: {}, empty: {sources: {}}, null: {sources: null}, array: {sources: [good]},
+    'null member': {sources: {a: null}}, partial: {sources: {a: good, b: null}},
+    'array member': {sources: {a: good, b: []}}, 'missing status': {sources: {a: good, b: {}}},
+  })) {
+    feeds.regions['morro-bay'] = {published_at: hoursAgo(0.3), ...payload};
+    const rows = byName(statusRows(feeds, NOW));
+    assert.equal(rows['Buoys: Morro Bay'].state, 'unavailable', label);
+    assert.equal(rows['Buoys: Morro Bay'].lastSuccess, null, label);
+    assert.equal(rows['Buoys: Monterey'].state, 'ok', label);
+    assert.equal(rows['Live conditions feed'].state, 'ok', label);
+  }
+  assert.match(renderRows(statusRows(feeds, NOW)), /class="status-unavailable"><th scope="row">Buoys: Morro Bay<\/th>.*Cannot be read/);
+});
+
 test('the page never carries request URLs, error text, run ids or hosts from the feeds', () => {
   const feeds = fresh();
   feeds.data.sources.sst = src('sst', 'grid', {status: 'failed', issue: 'ValueError: internal detail at /' + 'srv/work'});
