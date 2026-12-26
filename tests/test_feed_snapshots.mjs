@@ -311,6 +311,26 @@ test('table loads past the byte bound are refused before the body is read; one l
   } finally { open(); await first?.catch(() => {}); useBucket(null); }
 });
 
+// A table whose size the store does not state is counted as the largest one that would be held, never as nothing.
+test('a table of unstated size still counts against the byte bound', async () => {
+  const f = fixture(), get = f.bucket.get, fit = Math.floor(RELEASE_LOAD_BYTES / RELEASE_CACHE_BYTES);
+  let open;
+  const gate = new Promise(resolve => { open = resolve; });
+  f.bucket.get = async key => {
+    const object = await get(key);
+    return key.includes('/.r2-releases/') ? {...object, size: undefined, arrayBuffer: async () => { await gate; return object.arrayBuffer(); }} : object;
+  };
+  useBucket({FEEDS: f.bucket});
+  const loads = [];
+  try {
+    for (let i = 0; i < fit; i++) { f.release('u' + i); loads.push(readBucketJSON(MANIFEST)); await turn(); }
+    f.release('one-more');
+    await assert.rejects(within(readBucketJSON(MANIFEST)), /loads busy/);
+    open();
+    await Promise.all(loads);
+  } finally { open(); await Promise.allSettled(loads); useBucket(null); }
+});
+
 test('slots of requests the runtime cancelled mid-read are taken back after the stale time', async t => {
   t.mock.timers.enable({apis: ['Date'], now: Date.now()});
   const f = fixture(); useBucket({FEEDS: f.bucket});
