@@ -263,9 +263,9 @@ jobs:
         env:
           E2E_WIDE: '1'
           E2E_OLD_APP: ${{ needs.changes.outputs.old_app }}
-          # Split each previously weighted share in two (25:24:19:32).
-          # Playwright still allocates every test to exactly one shard.
-          PWTEST_SHARD_WEIGHTS: '12:13:12:12:9:10:16:16'
+          # Balance the eight shards by archived browser test time, not by test count.
+          # Playwright still allocates each selected test to exactly one shard.
+          PWTEST_SHARD_WEIGHTS: '84:38:25:60:58:33:34:68'
         run: pnpm e2e --shard="$SHARD/8"
       - name: Keep per-test JSON even when the shard fails
         if: always()
