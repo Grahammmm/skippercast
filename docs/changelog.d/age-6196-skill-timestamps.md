@@ -1,0 +1,1 @@
+- Display Forecast Skill window bounds to whole seconds in English while preserving the exact published timestamp.

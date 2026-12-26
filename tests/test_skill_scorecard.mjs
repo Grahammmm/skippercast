@@ -32,6 +32,18 @@ test('stale windows disclose their actual UTC bounds and are not described as cu
   assert.match(renderScorecard(readScorecard(file({generated_at: '2026-10-18T11:59:59Z'}), index, NOW)), /out of date/i);
 });
 
+test('English window captions omit fractional seconds without changing the published timestamp', () => {
+  const generated_at = '2026-11-01T11:00:57.893Z';
+  const card = readScorecard(file({generated_at}), index, NOW);
+  for (const snapshot of [false, true]) {
+    const html = renderScorecard(card, 'en', {snapshot});
+    assert.ok(html.includes(`datetime="${generated_at}"`));
+    for (const start of ['2026-10-25', '2026-10-02']) {
+      assert.ok(html.includes(`${start} 11:00:57 UTC through 2026-11-01 11:00:57 UTC`));
+    }
+  }
+});
+
 test('a port row shows the hit rate with its tolerance, sample size and window', () => {
   const html = page(file());
   assert.match(html, /Wind speed/);
