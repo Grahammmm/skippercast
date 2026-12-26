@@ -149,6 +149,13 @@ test('height_tile_metres: stale, missing and negative readings; print retains fe
       assert.equal(`${p.reading} ${p.unit}`, '1.2 m'); assert.equal(p.stale, true);
     }
     assert.equal(m.tileProps(heightTile('tide', -0.5), false, false, 'es').reading, '-0,2');
+    for (const lang of ['en', 'es']) {
+      const tide = m.tileProps(heightTile('tide', -0.5), false, false, lang);
+      assert.equal(tide.unit, 'm');
+      const basis = m.render(tide.basis);
+      assert.match(basis, /15 (minutes|minutos)/);
+      assert.doesNotMatch(basis, /\b(feet|ft|pies)\b/);
+    }
     assert.equal(m.tileProps(heightTile('tide', null, 'unavailable')).reading, '—');
     assert.equal(m.emptyTiles(false)[3].unit, 'm');
     assert.match(m.render(m.h(m.Tiles, {tiles: [swell]})), /app-print-height[^>]*>[^]*?ui-reading">4<[^]*?ui-tile-unit">ft</);

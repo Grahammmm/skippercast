@@ -6,18 +6,23 @@
 import {useEffect, useRef} from 'preact/hooks';
 import {activeBoatFactors} from '../../../dist/boat-handling.js';
 import type {Series} from '../../../packages/coast/src/charts/series.ts';
-import type {ConditionsForecast} from '../../conditions.ts';
+import {FAMILIES, type ConditionsForecast} from '../../conditions.ts';
 import {hourlyCells, hourlyTable, limitText, NO_FORECAST, overLimits} from '../../hourly-table.ts';
 import {language, localeOf, t, type Language, type StringId} from '../../i18n.ts';
 import {hasOwnLimits, limitsFor} from '../../limits.ts';
 import {profile} from '../../state.ts';
 import type {BoatFactors} from '../../score.ts';
 import {units} from '../../unit-choice.ts';
+import {WIND_SPEED} from '../../units.ts';
 import {hourText, localParts, selectHour, zoneName} from '../TimeDock.tsx';
 import '../../brief/brief-print.css';
 import './hourly-table.css';
 
 const HEADERS: readonly StringId[] = ['hourly.h.wind', 'hourly.h.gust', 'hourly.h.seas', 'hourly.h.swell', 'hourly.h.second', 'hourly.h.chop', 'hourly.h.tide', 'hourly.h.vis', 'hourly.h.score'];
+// Heading and cell switch together for the feet-only print layout.
+const screenAndPrint = (screen: string, print?: string) => print && print !== screen
+  ? <><span class="app-screen-height">{screen}</span><span class="app-print-height">{print}</span></>
+  : screen;
 /** Direction words come from hourlyCells; Spanish writes the decimal comma, the digits unchanged. */
 const cellText = (cell: string, lang: Language): string => lang === 'en' ? cell : cell.replace(/(\d)\.(\d)/g, '$1,$2');
 
@@ -41,10 +46,14 @@ export function HourlyTable({forecast, tide, at, tz, now}: {forecast: Conditions
   if (!rows.length) return <div class="app-hourly"><table>{caption}</table><p class="app-empty">{note === NO_FORECAST ? t('hourly.none', lang) : note}</p></div>;
   return (
     <div class="app-hourly">
-      <div class="app-hourly-box" ref={box} role="region" aria-label={t('hourly.aria', lang)} tabIndex={0}>
+      <p id="app-hourly-source" class="app-hourly-note">{t('hourly.source', lang, {model: FAMILIES.gfs.label})}</p>
+      <div class="app-hourly-box" ref={box} role="region" aria-label={t('hourly.aria', lang)} aria-describedby="app-hourly-source" tabIndex={0}>
         <table>
           {caption}
-          <thead><tr><th scope="col">{t('hourly.time', lang)}</th>{HEADERS.map(h => <th key={h} scope="col">{t(h, lang)}</th>)}</tr></thead>
+          <thead><tr><th scope="col">{t('hourly.time', lang)}</th>{HEADERS.map(h => {
+            const label = (unit: string) => t(h, lang, {wind: WIND_SPEED[wind].label, height: unit});
+            return <th key={h} scope="col">{screenAndPrint(label(height), height === 'm' ? label('ft') : undefined)}</th>;
+          })}</tr></thead>
           <tbody>
             {rows.map((r, ri) => {
               const feet = height === 'm' ? hourlyCells(r, lang, wind) : null;
@@ -54,7 +63,7 @@ export function HourlyTable({forecast, tide, at, tz, now}: {forecast: Conditions
                   {hourlyCells(r, lang, wind, height).map((c, i) => {
                     const f = (['wind', 'gust', 'seas'] as const)[i];
                     const print = feet?.[i];
-                    const reading = print && print !== c ? <><span class="app-screen-height">{cellText(c, lang)}</span><span class="app-print-height">{cellText(print, lang)}</span></> : cellText(c, lang);
+                    const reading = screenAndPrint(cellText(c, lang), print && cellText(print, lang));
                     return <td key={i} class="ui-mono">{reading}{f && limits && marked[ri]![f] ? <span class="app-hourly-over" role="img" aria-label={t(`hourly.over.${f}`, lang, {limit: limitText(f, limits[f], lang, wind, height)})}> ▲</span> : null}</td>;
                   })}
                 </tr>
