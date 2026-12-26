@@ -194,7 +194,22 @@ test.describe('guest app on a weak signal', () => {
     await expect(page).toHaveURL(/plan=v1-/);
     const saved = page.url(), chart = page.locator('#chart[data-tiles]'), legend = page.locator('#legend');
     const retry = page.getByRole('button', {name: again, exact: true}), stops = page.getByRole('button', {name: new RegExp(`^${edit} [ABC]( → [ABC])*$`)});
-    const lose = () => chart.evaluate((canvas: HTMLCanvasElement) => { canvas.width = canvas.width; canvas.dataset.tiles = 'lost'; });
+    const lose = async (check: () => Promise<void>) => {
+      // Keep this canvas blank even if a late tile or resize paints it again.
+      const loss = await chart.evaluateHandle((canvas: HTMLCanvasElement) => {
+        const clear = () => { canvas.width = canvas.width; };
+        const paint = new MutationObserver(clear);
+        paint.observe(canvas, {attributeFilter: ['data-tiles']});
+        clear();
+        canvas.dataset.tiles = 'lost';
+        return paint;
+      });
+      try { await check(); }
+      finally {
+        await loss.evaluate(paint => paint.disconnect());
+        await loss.dispose();
+      }
+    };
     const note = page.locator('#ocean .nav-warning'), launch = page.locator('[data-do="pin:R"]');
 
     // Open the address again, as a saved link does.
@@ -209,8 +224,7 @@ test.describe('guest app on a weak signal', () => {
     });
     await expect(launch).toBeVisible();
 
-    await lose();
-    await expect(legend).toHaveText(lost);
+    await lose(() => expect(legend).toHaveText(lost));
     await expect(launch).toHaveCount(0);
     await expect(page.locator('#spots .spot-pin')).toHaveCount(0);
     await expect(note, 'the caution stays').toBeVisible();
@@ -237,13 +251,7 @@ test.describe('guest app on a weak signal', () => {
     };
     await retry.click();
     await reopened();
-    // Closing the planner can queue a resize and a chart paint. Finish that paint
-    // before simulating the next loss so the chart stays blank for this check.
-    await page.evaluate(() => new Promise<void>(done => {
-      requestAnimationFrame(() => requestAnimationFrame(() => done()));
-    }));
-    await lose();
-    await expect(retry).toBeVisible();
+    await lose(() => expect(retry).toBeVisible());
     await expect(launch).toHaveCount(0);
     await page.locator('.tabs [data-do="view:trip"]:visible').first().click();
     await page.locator('.tabs [data-do="view:map"]:visible').first().click();

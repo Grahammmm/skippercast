@@ -8,7 +8,7 @@ const HOUR = 3600, READ = GUEST_START - HOUR, RUN = READ - 13 * HOUR; // Read at
 const MAIN = 'NOAA GFS + ECMWF · oldest run 13h old', ROUGHER = 'Backup wind or seas exceed the reference boat limits. Check marine bulletins.';
 const dated = (word: string, line = 'NOAA GFS \\+ ECMWF · oldest run 13h old') => new RegExp(`^\\s*${word} Dec 18 6:00 am PT\\s+${line}`);
 const STANDS_IN = 'NOAA GFS · 13h old\\s*ECMWF WAM · 13h old';
-interface Feed {list: boolean; gap?: boolean; old?: boolean; single?: boolean; seas?: number; unread?: boolean; warning?: string; down?: boolean; recovery?: boolean; asked: number}
+interface Feed {list: boolean; gap?: boolean; old?: boolean; noSeaTime?: boolean; single?: boolean; seas?: number; unread?: boolean; warning?: string; down?: boolean; recovery?: boolean; asked: number}
 
 /** Serve San Diego from `feed`, which a test changes between answers. Any address outside the edition is refused. */
 async function serve(page: Page, feed: Feed): Promise<string> {
@@ -18,7 +18,7 @@ async function serve(page: Page, feed: Feed): Promise<string> {
     const {list, gap, old, single, seas = 2, unread, warning} = feed, times = Array.from({length: 12}, (_, i) => GUEST_START + i * HOUR), main = old ? READ - 19 * HOUR : RUN;
     const run = (key: string, name: string, value: number, alternate = false) => ({key, name, issued: RUN, alternate, values: times.map(t => [t, value])});
     // The gap is 11 am, inside the 10 am trip.
-    const point = {seaAt: main, windAt: main, second: single ? {seaAt: null, windAt: null, missing: []} : {seaAt: RUN, windAt: RUN, missing: []},
+    const point = {seaAt: feed.noSeaTime ? null : main, windAt: main, second: single ? {seaAt: null, windAt: null, missing: []} : {seaAt: RUN, windAt: RUN, missing: []},
       hours: times.map(t => [t, 4, 6, 90, gap && t === GUEST_START + 4 * HOUR ? null : 2, 10, 2, 9, 9000]), ...list ? {backup: [run('wind', 'NOAA GFS', 4), run('seas', 'ECMWF WAM', seas, true)]} : {}};
     const events = warning ? [{name: warning, from: READ, until: GUEST_START + 12 * HOUR, expires: GUEST_START + 12 * HOUR}] : [];
     return {id: 'san-diego', saved: READ, buoys: [], tides: {}, shore: [], zones: area.zones.map(zone => ({zone, checked: unread || recovery ? null : READ, events})), ...recovery ? {recovery} : {},
@@ -103,6 +103,72 @@ for (const [mode, score] of [['Boat', '10/10'], ['Charter', '9/10']] as const) {
     await current(page);
   });
 }
+
+for (const mode of ['Shore', 'Spearfishing']) {
+  test(`J418: ${mode} keeps the saved trip time and model age in Hours after a signal loss`, async ({page, context}, info) => {
+    const scope = await serve(page, {list: true, asked: 0});
+    await page.goto(scope + trip(mode));
+    const hours = page.locator('.readings [data-do=hours]');
+    const panel = page.getByRole('dialog');
+    await expect(stamp(page)).toContainText(MAIN);
+    // One visitor is reading the table as service drops. The other opens it later.
+    if (mode === 'Shore') {
+      await hours.click();
+      await expect(panel).toContainText('Hourly coast forecast');
+    }
+    await context.setOffline(true);
+    await expect(stamp(page)).toContainText('Saved Dec 18 6:00 am PT');
+    if (mode !== 'Shore') await hours.click();
+    await expect(panel).toContainText('Hourly coast forecast');
+    const source = panel.locator('.snapshot .stamp');
+    await expect(source).toContainText('Saved Dec 18 6:00 am PT');
+    await expect(source).toContainText(MAIN);
+    await expect(panel.getByRole('row')).toHaveCount(25);
+    await expect(comfort(page)).toContainText('Unavailable');
+    await expect(panel.getByRole('heading', {name: 'Trip', exact: true})).toBeVisible();
+    await panel.locator('.snapshot').scrollIntoViewIfNeeded();
+    await expect(source).toBeInViewport();
+    expect(await sideScroll(page)).toBe(false);
+    await shot(page, info, mode + '-hours');
+    await context.setOffline(false);
+    await expect(stamp(page)).toContainText('Forecast ·');
+    await expect(panel).toContainText('Hourly coast forecast');
+    await expect(panel).not.toContainText('Saved Dec');
+  });
+}
+
+test('J418: the offline hourly view names the trip source only when it can date it', async ({page, context}) => {
+  const feed: Feed = {list: true, gap: true, asked: 0};
+  const scope = await serve(page, feed);
+  const source = page.getByRole('dialog').locator('.snapshot .stamp');
+  const open = async (lang = 'en') => {
+    await page.goto(scope + trip('Shore', lang));
+    const hours = page.locator('.readings [data-do=hours]');
+    await expect(hours).toBeVisible();
+    await context.setOffline(true);
+    await expect(comfort(page)).toContainText(lang === 'es' ? 'Sin datos' : 'Unavailable');
+    await hours.click();
+    await expect(source).toBeVisible();
+  };
+  await open();
+  await expect(source).toContainText(new RegExp(STANDS_IN));
+  await expect(source).not.toContainText('oldest run');
+  await page.keyboard.press('Escape');
+  await context.setOffline(false);
+  Object.assign(feed, {list: false, gap: false, noSeaTime: true});
+  await page.goto('about:blank');
+  await open();
+  await expect(source).toContainText('Dec 18 6:00 am PT');
+  await expect(source).not.toContainText(/oldest run|h old/);
+  await page.keyboard.press('Escape');
+  await context.setOffline(false);
+  Object.assign(feed, {noSeaTime: false, single: true});
+  await page.goto('about:blank');
+  await open('es');
+  await expect(source).toContainText('Guardado');
+  await expect(source).toContainText('NOAA GFS · el modelo más antiguo es de hace 13 h');
+  await expect(source).not.toContainText('ECMWF');
+});
 
 test('a missing bulletin check still says so and stays one tap away', async ({page}, info) => {
   const feed: Feed = {list: true, unread: true, warning: 'Small Craft Advisory', asked: 0}, scope = await serve(page, feed);
