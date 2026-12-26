@@ -1059,6 +1059,25 @@ test('the Shore card keeps access limits beside the forecast after the heading s
   assert.match(card('p62'),/open sections.*Addie Street.*data-shore-target/s);
 });
 
+test('Trip, Port and the map give the notice on the Ventura Pier page, and no other port has it',async()=>{
+  const fixture=join(root,'pier-notice.mjs');
+  await writeFile(fixture,await read(join(root,file('coast')))+'\nexport {warning};\n');
+  const {warning}=await import(pathToFileURL(fixture)),{lookup}=await load('coast-names');
+  const {parkingNote}=await load('highlights'),{useSpanish}=await load('ui');
+  const {ports}=edition.directory,note=id=>String(parkingNote(ports.find(p=>p.id===id)));
+  try{
+    for(const [words,closed] of [[undefined,/closed beyond Beach House Fish\. Check .*page_id=600.*for reopening\./],
+      [await load('spanish'),/cerrado más allá de Beach House Fish\. Consulta a .*page_id=600.*para confirmar la reapertura\./]]){
+      useSpanish(words);
+      assert.match(note('ventura'),closed);
+      assert.equal(note('ventura').replace('caption','adverse'),String(warning(lookup('p86'))));
+      assert.match(note('oceanside'),/Tamarack.*17.*2026.*page_id=653/s);
+      assert.deepEqual(ports.filter(p=>/Ventura|Beach House Fish/.test(note(p.id))).map(p=>p.id),['ventura']);
+      assert.deepEqual(ports.filter(p=>parkingNote(p)).map(p=>p.id).sort(),['oceanside','ventura']);
+    }
+  }finally{useSpanish(undefined);}
+});
+
 test('the picker and language install with Trip and visited coastal search and estimates work offline',async()=>{
   const origin='https://sc.test',events={},store=new Map(),added=[],calls=[];
   const self={location:{origin},registration:{scope:origin+scope},addEventListener:(k,f)=>{events[k]=f;}};
