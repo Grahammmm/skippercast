@@ -137,7 +137,18 @@ export function statusRows(feeds, now = Date.now(), lang = 'en') {
   for (const [kind, list] of byKind) {
     if (kind === 'page-watch' || kind === 'charter-reports') { rows.push(rollup(t('group.daily', lang), t('kind.' + kind, lang), list, now, daily.max_age_hours, lang)); continue; }
     // These names (the feed's own, or the English forecast labels above) stay English as published.
-    for (const source of list) rows.push({...rollup(t('group.daily', lang), kind === 'forecast' ? FORECAST_NAMES[source.id] || 'Forecast model tiles' : String(source.name || source.id), [source], now, daily.max_age_hours, lang), englishName: true});
+    for (const source of list) {
+      const reading = rollup(t('group.daily', lang), kind === 'forecast' ? FORECAST_NAMES[source.id] || 'Forecast model tiles' : String(source.name || source.id), [source], now, daily.max_age_hours, lang);
+      // Keep the last-success clock for freshness; a retained observation has its own sample clock.
+      const sample = clock(source.data?.sample_at);
+      if (source.status === 'retained' && Number.isFinite(sample) && sample <= now) {
+        const age = t('ago', lang, {hours: hours((now - sample) / HOUR)});
+        reading.note += ' · ' + t('retainedReading', lang, {age});
+      } else if (reading.state === 'ok' && noGliderHere(source)) {
+        reading.note = t('noGliderReading', lang);
+      }
+      rows.push({...reading, englishName: true});
+    }
   }
   if (!sources.length && feeds.data) rows.push(unreadable(t('group.daily', lang), t('names.empty', lang), daily.max_age_hours));
   if (feeds.coast) rows.push(...coastRows(feeds.coast, now, lang));
