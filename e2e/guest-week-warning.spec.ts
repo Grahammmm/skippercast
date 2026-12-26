@@ -5,7 +5,7 @@ import {test, expect} from './fixtures.ts';
 import {GUEST_START, serveGuest, sideScroll} from './guest-edition.ts';
 
 const HOUR = 3600, SAT = GUEST_START + 27 * HOUR, DAY = 24 * HOUR, now = GUEST_START - HOUR;   // Saturday, Dec 19, 10 am
-interface Feed {events: [from: number, until: number][]; hours?: number; checked?: number | null}
+interface Feed {events: [from: number, until: number][]; coast?: [from: number, until: number][]; hours?: number; checked?: number | null}
 
 async function serve(page: Page, feed: Feed): Promise<string> {
   await page.route('**/*', route => route.abort('blockedbyclient'));
@@ -13,7 +13,7 @@ async function serve(page: Page, feed: Feed): Promise<string> {
   await page.route('**' + scope + 'data/morro-bay.json', route => {
     const {events, hours = 200, checked = now} = feed;
     const point = {seaAt: now, windAt: now, second: {seaAt: now, windAt: now, missing: []}, hours: Array.from({length: hours}, (_, i) => [GUEST_START + i * HOUR, 10, 15, 90, 4, 10, 2, 9, 9000])};
-    return route.fulfill({json: {id: 'morro-bay', saved: now, points: {central: point, north: point, south: point}, buoys: [], tides: {}, shore: [], zones: ['PZZ645', 'PZZ670'].map((zone, i) =>
+    return route.fulfill({json: {id: 'morro-bay', saved: now, points: {central: point, north: point, south: point}, buoys: [], tides: {}, shore: feed.coast ? [{zone: 'CAZ340', checked, events: feed.coast.map(([from, until]) => ({name: 'Coastal Flood Advisory', from, until, expires: until}))}] : [], zones: ['PZZ645', 'PZZ670'].map((zone, i) =>
       ({zone, checked, events: i ? [] : events.map(([from, until]) => ({name: 'Small Craft Advisory', from, until, expires: until}))}))}});
   });
   return scope;
@@ -187,4 +187,51 @@ test('single-digit dates, a missed check and a saved copy keep the mark without 
   await expect(sat).toHaveCount(0);
   await fits(page);
   await page.screenshot({path: info.outputPath('single-digits.png'), animations: 'disabled'});
+});
+
+// The visitor can compare a beach or dive before opening the date, even while a marine notice is listed first.
+for (const mode of ['Shore','Spearfishing']) test('coastal warnings follow the chosen hours for '+mode,async({page},info)=>{
+  const feed:Feed={events:[[SAT,SAT+3*HOUR]]},scope=await serve(page,feed),sat=week(page).nth(1);
+  const open=async()=>{
+    await page.goto('about:blank');
+    await page.goto(scope+trip(mode));
+    await expect(sat).toBeVisible();
+    await expect(page.locator('.decision')).toBeVisible();
+    await page.evaluate(async()=>{await document.fonts.ready;});
+  };
+  const shot=(name:string)=>page.screenshot({path:info.outputPath(mode+'-'+name+'.png'),animations:'disabled'});
+  await open();
+  await expect(sat).not.toHaveAccessibleDescription(/Small Craft/);
+  expect(await marked(page)).toBe('');
+  const score=await sat.locator('strong').textContent();
+  await shot('marine-only');
+  feed.coast=[[SAT,SAT+3*HOUR]];
+  await open();
+  await expect(sat).toHaveAttribute('aria-pressed','false');
+  await expect(sat).toHaveAccessibleDescription(/10 am – 1 pm PT .*Coastal Flood Advisory/);
+  await expect(sat).toHaveAccessibleDescription(/Small Craft/);
+  expect([await marked(page),await sat.locator('strong').textContent()]).toEqual(['19',score]);
+  await fits(page);
+  await shot('coast');
+  await sat.focus();
+  await page.keyboard.press('Enter');
+  await expect(sat).toHaveAttribute('aria-pressed','true');
+  await expect(sat).toBeFocused();
+  expect(await marked(page)).toBe('19');
+  await shot('saturday');
+  await page.locator('.chips [data-do=window]').click();
+  const sheet=page.getByRole('dialog');
+  await expect(sheet.locator('.days button:has(svg)')).toHaveAccessibleDescription(/Coastal Flood Advisory/);
+  await shot('hours');
+  await sheet.locator('[data-do$=":13"]').click();
+  await expect(page.locator('.trip-head .week-label')).toContainText('1 pm – 4 pm');
+  expect(await marked(page)).toBe('');
+  await expect(sat).not.toHaveAccessibleDescription(/Coastal Flood Advisory/);
+  await shot('afternoon');
+  feed.events=[];
+  await open();
+  await expect(sat).toHaveAccessibleDescription(/Coastal Flood Advisory/);
+  await expect(sat).not.toHaveAccessibleDescription(/Small Craft/);
+  await fits(page);
+  await shot('coast-alone');
 });

@@ -2791,7 +2791,7 @@ test('both date strips compare the chosen hours and mark a missing day before a 
 });
 
 // Bug caught: a Friday guest saw the same Saturday button with and without a Small Craft Advisory at the chosen hours.
-test('the week marks each Boat or Charter day whose own hours have a marine notice', async () => {
+test('the week marks notices for each style at that day’s chosen hours', async () => {
   const [{trip,panel},{outlook,windowStart},styleGuide,ui,words] = await Promise.all(['views','day','conditions','ui','spanish'].map(id=>load(id)));
   const [places,guide] = await Promise.all(['places','guide'].map(data));
   const place = places.ports.find(p=>p.id==='morro-bay'), area = places.areas.find(a=>a.region===place.region);
@@ -2799,8 +2799,8 @@ test('the week marks each Boat or Charter day whose own hours have a marine noti
   const hours = Array.from({length:200},(_,i)=>[now+i*hour,4,6,90,2,10,2,9,9000]), point = {windAt:now,seaAt:now,second:{windAt:now,seaAt:now,missing:[]},hours};
   const event = (from,until,more) => ({name:'Small Craft Advisory',from,until,expires:until,...more});
   /** The week for one visit: the date and spoken text of every marked day, and each button as text. */
-  const week = (events,{mode='Charter',checked=now,open=trip,...more}={}) => {
-    const pack = {id:place.region,saved:now,points:{[place.point]:point},zones:area.zones.map((zone,i)=>({zone,checked,events:i?[]:events})),shore:[],buoys:[]};
+  const week = (events,{mode='Charter',checked=now,coast,open=trip,...more}={}) => {
+    const pack = {id:place.region,saved:now,points:{[place.point]:point},zones:area.zones.map((zone,i)=>({zone,checked,events:i?[]:events})),shore:coast?[{zone:'CAZ340',checked,events:coast}]:[],buoys:[]};
     const ctx = {place,places,area,guide,styleGuide,pack,view:'trip',mode,target:'reef-fish',day:today,slot:10,now,...more};
     const buttons = [...String(open({...ctx,r:outlook(ctx)})).matchAll(/<button data-do="day:(.*?)".*?<\/button>/gs)];
     assert.equal(buttons.length,7);
@@ -2836,6 +2836,39 @@ test('the week marks each Boat or Charter day whose own hours have a marine noti
   const first = windowStart(today,10), all = [event(first,first+9*hour)];
   assert.match(week(all,{now:first+hour,checked:first}).marked[0][1],/ PT · Window started · .*Small Craft Advisory/);
   assert.equal(week(all,{now:first+3*hour,checked:first}).days,'');
+  // A marine-only notice leaves the shore dates alone. A land notice must be visible before selecting that day,
+  // even if the speaker's dive summary only mentions the marine notice first.
+  const coastal = (from=sat,until=sat+3*hour,expires=until) => event(from,until,{name:'Coastal Flood Advisory',expires});
+  for (const mode of ['Shore','Spearfishing']) {
+    const along = (coast, options={},water=[]) => week(water,{mode,coast,...options});
+    const warning=[coastal()];
+    for (const open of [trip,ctx=>panel('window',ctx)]) for (const day of [today,'2026-12-19','2026-12-20']) {
+      const same = {open,day};
+      const date = along(warning,same);
+      assert.equal(date.days,'19');
+      assert.match(date.marked[0][1],/10 am – 1 pm PT .*Coastal Flood Advisory$/);
+      assert.deepEqual(date.plain,along([],same).plain);
+      const both = along([...warning,...warning],same,during);
+      assert.equal(both.days,'19');
+      assert.equal(both.marked[0][1].split('Coastal Flood Advisory').length,2);
+      assert.match(both.marked[0][1],/Small Craft Advisory/);
+      assert.equal(along([],same,during).days,'');
+    }
+    for (const [from,until,slot,days] of [[3*hour-1,9*hour,10,'19'],[3*hour,9*hour,10,''],[-9*hour,0,10,''],[-9*hour,1,10,'19'],[3*hour,6*hour,13,'19'],[3*hour,6*hour,7,'']])
+      assert.equal(along([coastal(sat+from,sat+until)],{slot}).days,days,[mode,from,until,slot].join());
+    assert.equal(along([coastal(now,now+9*24*hour)]).days,'18 19 20 21 22 23 24');
+    assert.equal(along(warning,{slot:13}).days,'');
+    assert.match(along(warning,{offline:true}).marked[0][1],/Offline .*Coastal Flood Advisory$/);
+    assert.match(along(warning,{checked:now-7*hour}).marked[0][1],/Check alerts .*Coastal Flood Advisory$/);
+    assert.match(along([coastal(sat,sat+hour,now)]).marked[0][1],/Check alerts .*Coastal Flood Advisory$/);
+    assert.equal(along([],{checked:null}).days,'');
+    assert.equal(along(warning,{pack:null}).days,'');
+    assert.equal(along(warning,{pack:{id:'monterey',saved:now,points:{},zones:[],shore:[{zone:'CAZ340',checked:now,events:warning}]}}).days,'');
+    const active=[coastal(first,first+9*hour)];
+    assert.match(along(active,{now:first+hour,checked:first}).marked[0][1],/Window started .*Coastal Flood Advisory$/);
+    assert.equal(along(active,{now:first+3*hour,checked:first}).days,'');
+  }
+  for (const mode of ['Boat','Charter']) assert.equal(week([],{mode,coast:[coastal()]}).days,'');
   ui.useSpanish(words);
   try { assert.match(week(during).marked[0][1],/^19 de diciembre de 2026 · .* PT · Antes de viajar, consulta con el capitán sobre la alerta \(Advertencia para embarcaciones pequeñas\)\.$/); }
   finally { ui.useSpanish(undefined); }
