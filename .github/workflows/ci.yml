@@ -69,7 +69,7 @@ jobs:
         run: python3 scripts/ci_select.py
   # Required check (branch protection requires the `survey-science` context).
   # Unless the run is cancelled, it reports and requires the selector, both
-  # `check` legs and `survey-tests` to pass.
+  # `check` legs, `survey-tests` and every selected browser shard to pass.
   # Missing/failed/cancelled prerequisites remain non-success in an active run.
   survey-science:
     # A skipped draft must not publish the required context. GitHub may leave a
@@ -77,7 +77,7 @@ jobs:
     name: >-
       ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true
           && 'survey-science (draft: not run)' || 'survey-science' }}
-    needs: [changes, survey-tests, check]
+    needs: [changes, survey-tests, check, e2e, e2e-2, e2e-3, e2e-4, e2e-5, e2e-6, e2e-7, e2e-8]
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -119,6 +119,14 @@ jobs:
           SURVEY: ${{ needs.changes.outputs.survey }}
           TESTS: ${{ needs.survey-tests.result }}
           CHECK: ${{ needs.check.result }}
+          BROWSER_1: ${{ needs.e2e.result }}
+          BROWSER_2: ${{ needs.e2e-2.result }}
+          BROWSER_3: ${{ needs.e2e-3.result }}
+          BROWSER_4: ${{ needs.e2e-4.result }}
+          BROWSER_5: ${{ needs.e2e-5.result }}
+          BROWSER_6: ${{ needs.e2e-6.result }}
+          BROWSER_7: ${{ needs.e2e-7.result }}
+          BROWSER_8: ${{ needs.e2e-8.result }}
         run: |
           # A valid no-survey PR selection still requires the full survey run.
           # Leave malformed or empty selections for the existing gate to reject.
@@ -196,6 +204,7 @@ jobs:
     # `wrangler dev` (e2e/serve.mjs), at 390x844 and 1280x800 plus the five wide sizes (E2E_WIDE).
     # Job-level skips consume no runner. Explicit names preserve all four required
     # contexts even on a skip (GitHub evaluates job if before expanding a matrix).
+    # survey-science also requires all eight shard results when web is selected.
     # A missing/failed selector does not authorize omission; changes and the roll-up
     # still gate the merge. Non-PR runs always retain the full browser suite.
     needs: changes
@@ -254,13 +263,10 @@ jobs:
         env:
           E2E_WIDE: '1'
           E2E_OLD_APP: ${{ needs.changes.outputs.old_app }}
-          # The share of the test list each shard takes, in shard order. Without it every shard takes a
-          # quarter by count, and the quarters are uneven in time: the third (the laptop v2-* specs) ran
-          # 812 s at the median and the fourth (the five wide sizes) 424 s. Every test still runs in
-          # exactly one shard. Playwright stops with an error unless there is one number per shard;
-          # tests/test_ci_e2e_parity.mjs fails if the installed Playwright stops reading the variable.
-          PWTEST_SHARD_WEIGHTS: '25:24:19:32'
-        run: pnpm e2e --shard="$SHARD/4"
+          # Split each previously weighted share in two (25:24:19:32).
+          # Playwright still allocates every test to exactly one shard.
+          PWTEST_SHARD_WEIGHTS: '12:13:12:12:9:10:16:16'
+        run: pnpm e2e --shard="$SHARD/8"
       - name: Keep per-test JSON even when the shard fails
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -304,10 +310,46 @@ jobs:
     env:
       SHARD: '4'
     steps: *browser-steps
+  e2e-5:
+    name: e2e (5)
+    needs: changes
+    if: *run-e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      SHARD: '5'
+    steps: *browser-steps
+  e2e-6:
+    name: e2e (6)
+    needs: changes
+    if: *run-e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      SHARD: '6'
+    steps: *browser-steps
+  e2e-7:
+    name: e2e (7)
+    needs: changes
+    if: *run-e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      SHARD: '7'
+    steps: *browser-steps
+  e2e-8:
+    name: e2e (8)
+    needs: changes
+    if: *run-e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      SHARD: '8'
+    steps: *browser-steps
   e2e-flake-rates:
     # Accounting only, in the existing nightly schedule. No tests are duplicated,
     # no write token/PR/publication, and a missing/failed shard earns no green day.
-    needs: [e2e, e2e-2, e2e-3, e2e-4]
+    needs: [e2e, e2e-2, e2e-3, e2e-4, e2e-5, e2e-6, e2e-7, e2e-8]
     if: ${{ !cancelled() && github.event_name == 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
