@@ -305,6 +305,18 @@ test('planned stops keep regional warnings, skip forecast gaps and link the name
   assert.doesNotMatch(sand,/Groundfish-Summary|Health-Advisories|species\/dungeness/);
 });
 
+test('Trip and chart share the same score without downloading the old explanation too', async () => {
+  const name = 'catalog/fishing-score', current = await load(name), old = await load(name, previous);
+  // Open tabs can still ask the older file for its explanation. Current guests get reasons on demand.
+  const at = Date.parse('2026-12-12T15:00Z') / 1000;
+  const input = {mode:'Boat', target:'halibut', now:at, base:5, sun:[at,at+36000], turns:[[at-3600,'L',-1],[at+18000,'H',5]]};
+  const state = {recent:true, checked:true, rows:[[at,3,4,220,1,9,0.9,10,8000]], warnings:[]};
+  const result = old.fishingHour(input, state, at);
+  assert.match(old.explainFishing(result), /Fishing 7\.5\/10/);
+  assert.deepEqual(current.fishingHour(input, state, at), result);
+  assert.equal(current.explainFishing, undefined);
+});
+
 test('the packaged Trip and chart still fit the guest JavaScript budgets',async t=>{
   // Include the chart fallback, scoped imports and the actual preloads.
   // Measure original responses, using esbuild only to follow static imports.
@@ -318,15 +330,24 @@ test('the packaged Trip and chart still fit the guest JavaScript budgets',async 
     const bytes=files.reduce((n,f)=>n+brotliCompressSync(f,{params:{[constants.BROTLI_PARAM_QUALITY]:5}}).length,0);
     return {entries,bytes};
   }
-  const scripts=[...edition.html.matchAll(/<(?:script|link)\b[^>]*?(?:href|src)="([^"]+\.js)"/g)]
+  const scripts=html=>[...html.matchAll(/<(?:script|link)\b[^>]*?(?:href|src)="([^"]+\.js)"/g)]
     .map(([,url])=>url.slice(scope.length));
-  const trip=await size(scripts);
+  const trip=await size(scripts(edition.html));
+  // A linked port also starts the forecast early. Count its reader once,
+  // including when both script tags refer to the same file.
+  const {guestDocument}=await import('../release/rebuild-a/server/worker/share-card.mjs');
+  const port=new URL('https://skippercast.com'+scope+'?place=morro-bay');
+  const linked=await size(scripts(guestDocument(edition.html,port,edition.directory,undefined,edition.staticFiles)));
+  assert.ok(linked.entries.includes(file('reads')));
+  t.diagnostic('Linked trip JS '+linked.bytes+' B');
+  assert.ok(linked.bytes<=61000,'Linked trip JavaScript: '+linked.bytes);
   const chart=await size([file('map')]);
   for(const name of ['app','day','views','places','connect'])assert.ok(trip.entries.includes(file(name)),name);
   for(const name of ['spanish','picker','coast','coast-map','coast-dive','paddle','coast-names','sharing'])assert.ok(!trip.entries.includes(file(name)),name);
   for(const name of ['map','spots','depth']){
     assert.ok(chart.entries.includes(file(name)),name);
     assert.ok(!trip.entries.includes(file(name)),name);
+    assert.ok(!linked.entries.includes(file(name)),name);
   }
   t.diagnostic('Trip JS '+trip.bytes+' B, chart JS '+chart.bytes+' B');
   assert.ok(trip.bytes<=61000,'Trip JavaScript: '+trip.bytes);

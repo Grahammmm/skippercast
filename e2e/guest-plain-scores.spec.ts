@@ -146,6 +146,8 @@ test('reasons that arrive after a visitor left a coast page never touch the newe
   await page.goBack();
   const search = page.locator('#search');
   await search.fill('mont');
+  // The first search also fetches beach names. Compare the complete list before letting the score reasons through.
+  await expect(page.getByRole('link', {name: /^Montara Town/})).toBeVisible();
   const shown = await page.locator('main').evaluateHandle(e => ({main: e, was: e.innerHTML}));
   await release();
   expect(await shown.evaluate(({main, was}) => main.isConnected && main.innerHTML === was), 'the list of places is untouched').toBe(true);
