@@ -1,1 +1,1 @@
-- The weekly legal review packets now cover all five California rule areas, adding Central and Southern California.
+- The weekly legal review packets now also cover Southern California.
