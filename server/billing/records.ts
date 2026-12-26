@@ -39,6 +39,9 @@ export interface Refund {
 export const FREE_AFTER = SAME_KEY_FOR + 120 * MINUTE;
 const DAY = 24 * 60 * MINUTE;
 
+/** SQL: this charge hasn't been called off. */
+export const notOff = (row: string) => `NOT EXISTS (SELECT 1 FROM billing_off WHERE id = ${row})`;
+
 /** How long an unpaid page keeps its place. */
 export const HOLD = 30 * MINUTE;
 /** Stripe's clock and ours may differ, and a run may take a while from one line to the next. */
@@ -301,10 +304,11 @@ export async function settle(billing: Billing, item: Item, now: number): Promise
 
 /**
  * Stores a row's request and sends it. If one is stored already, that one is sent, so a key never carries two different requests.
- * One that names another customer than the row, or none where the row has one, is neither stored nor sent.
+ * One that names another customer than the row, or none where the row has one, is neither stored nor sent, nor is a charge that was
+ * called off. So a called-off row without a request was never sent.
  */
 export async function ask(billing: Billing, item: Item, params: Params, now: number): Promise<void> {
-  const stored = await billing.db.prepare(`UPDATE billing_item SET request = COALESCE(request, ?) WHERE id = ? AND state = 'asking' AND tries = ? AND customer_id IS ? AND ${mayWrite(billing)} RETURNING *`)
+  const stored = await billing.db.prepare(`UPDATE billing_item SET request = COALESCE(request, ?) WHERE id = ? AND state = 'asking' AND tries = ? AND customer_id IS ? AND ${notOff("billing_item.id")} AND ${mayWrite(billing)} RETURNING *`)
     .bind(encode(params), item.id, item.tries, params.customer ?? null).first<Item>();
   if (stored) await send(billing, stored, now);
 }
@@ -321,7 +325,7 @@ async function send(billing: Billing, item: Item, now: number): Promise<void> {
   if (!charge && now >= item.closes_at! + SLACK) return move(billing, item, "expired", { problem: "no_answer" }, now);
 
   const answer = await callStripe(billing, charge ? "/v1/payment_intents" : "/v1/checkout/sessions", item.request,
-    { key: charge ? `charge:${item.id}:${item.tries}` : `page:${item.id}`, firstUse: item.tried_at });
+    { key: charge ? `charge:${item.id}:${item.tries}` : `page:${item.id}`, firstUse: item.tried_at, ...(charge && { row: item.id }) });
   if (!answer) return;
   // A decline is a 402 that carries the payment.
   const made = answer.status === 200 ? answer.body : answer.body.error?.payment_intent;

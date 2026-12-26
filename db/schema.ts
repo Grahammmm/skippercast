@@ -164,6 +164,8 @@ export const billingStop=sqliteTable('billing_stop',{
 // 0037 (0002_turn.sql of the module): where a run that had no more room stopped. `after` is a row's number or Stripe's id, so it has no type.
 const untyped=customType<{data:string|number}>({dataType:()=>''});
 export const billingTurns=sqliteTable('billing_turn',{name:text('name').primaryKey(),list:integer('list').notNull(),after:untyped('after').notNull()});
+// 0038 (0003_off.sql of the module): the charges that were called off, by the id of our row. Nothing more is sent for them.
+export const billingOff=sqliteTable('billing_off',{id:text('id').primaryKey(),at:integer('at').notNull()});
 
 // 0034 (K-12): one row for each paid plan somebody set out to buy. What was bought is written once: plan, price in cents, what it covers and until when a button
 // refunds it. `paid_at`, `covers_until` (epoch ms) and `refused` are written by the one statement that takes the payment; `ended_*` by the one that ends it before its

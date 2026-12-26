@@ -2,15 +2,16 @@
 //
 // A page:   savePage stores a card or bank account and charges nothing. payPage takes one payment and holds a place, and can store what paid.
 // A charge: charge takes one payment from the saved method. refund gives a payment back, whole or in part.
+//           callOff ends a charge for good, even one that hasn't been made yet.
 // Later:    look, for one order or row; receiptPage, for one payment's page at Stripe; takeEvent, for Stripe's calls; everyMinute and everyHour, for a timer.
 // Rarely:   notInStripe, once a person has looked; afterRestore, before anything runs on a restored database.
 // Every result also reaches Billing.happened, so a product can act there and nowhere else.
 //
 // "asking" from any of them means nobody can tell yet, or nothing may be sent just now. Call again later with the same ids.
 import {
-  ask, endRefund, find, findItem, findRefund, findStuck, finish, FREE_AFTER, givenBack, HOLD, isKind, move, settle, settleRefund, take, UNSETTLED, type Item, type Refund, type State,
+  ask, endRefund, find, findItem, findRefund, findStuck, finish, FREE_AFTER, givenBack, HOLD, isKind, move, notOff, settle, settleRefund, take, UNSETTLED, type Item, type Refund, type State,
 } from "./records.ts";
-import { callStripe, clock, isFromStripe, isStopped, mayWrite, MINUTE, SAME_KEY_FOR, type Billing, type Params, type StripeObject } from "./stripe.ts";
+import { callStripe, clock, isCalledOff, isFromStripe, isStopped, mayWrite, MINUTE, SAME_KEY_FOR, type Billing, type Params, type StripeObject } from "./stripe.ts";
 import { hasRoom, inOrder, inTurn, type List } from "./turns.ts";
 
 export { afterRestore } from "./restore.ts";
@@ -196,6 +197,7 @@ export async function giveBackPlace(billing: Billing, row: string): Promise<bool
 }
 
 const RESTORING = { state: "asking", problem: "restoring" } as const;
+const CALLED_OFF = { state: "unsent", problem: "called_off" } as const;
 
 export interface Charge {
   /** The product's own row. It is paid once, and keeps its amount: a changed charge is a new row. */
@@ -212,7 +214,7 @@ export interface Charge {
 
 /**
  * Charges the order's newest saved method for one row, with nobody present. "unknown": see News. Null: the order has no
- * saved method.
+ * saved method. "unsent" with "called_off": see callOff.
  * https://docs.stripe.com/payments/save-and-reuse
  */
 export async function charge(billing: Billing, { row, order, attempt, amount, currency, description }: Charge, now: number): Promise<{ state: State; problem: string | null } | null> {
@@ -223,18 +225,18 @@ export async function charge(billing: Billing, { row, order, attempt, amount, cu
   const newest = "SELECT customer_id, method_id FROM billing_item WHERE order_id = ?2 AND method_id IS NOT NULL AND ((kind = 'save' AND state = 'saved') OR (kind = 'pay' AND state = 'paid')) ORDER BY rowid DESC LIMIT 1";
   let mine = await db.prepare(
     `INSERT INTO billing_item (id, order_id, kind, amount, currency, state, attempt, tried_at, customer_id, method_id)
-     SELECT ?1, ?2, 'charge', ?5, ?6, 'asking', ?3, ?4, customer_id, method_id FROM (${newest}) WHERE ${mayWrite(billing)} ON CONFLICT DO NOTHING RETURNING *`,
+     SELECT ?1, ?2, 'charge', ?5, ?6, 'asking', ?3, ?4, customer_id, method_id FROM (${newest}) WHERE ${notOff("?1")} AND ${mayWrite(billing)} ON CONFLICT DO NOTHING RETURNING *`,
   ).bind(row, order, attempt, now, amount, currency).first<Item & { method_id: string }>();
   if (!mine) {
     const before = await findItem(billing, row);
-    if (!before) return (await isStopped(billing)) ? RESTORING : null;
+    if (!before) return (await isStopped(billing)) ? RESTORING : (await isCalledOff(billing, row)) ? CALLED_OFF : null;
     if (before.kind !== "charge" || before.order_id !== order || before.amount !== amount || before.currency !== currency) throw new Error("this row was a different charge");
     // Only a row whose last try is known to have taken nothing gets a new try, and with it a new key.
     if (before.state === "asking" || before.state === "unknown") await settle(billing, before, now);
     mine = await db.prepare(
       `UPDATE billing_item SET state = 'asking', attempt = ?3, tries = tries + 1, tried_at = ?4, request = NULL, payment_id = NULL, problem = NULL,
          (customer_id, method_id) = (${newest})
-       WHERE id = ?1 AND ((state = 'unsent' AND attempt <= ?3) OR (state = 'failed' AND attempt < ?3)) AND ${mayWrite(billing)} RETURNING *`,
+       WHERE id = ?1 AND ((state = 'unsent' AND attempt <= ?3) OR (state = 'failed' AND attempt < ?3)) AND ${notOff("?1")} AND ${mayWrite(billing)} RETURNING *`,
     ).bind(row, order, attempt, now).first<Item & { method_id: string }>();
     // How the last try ended must not pass for how this one did.
     if (!mine && (await isStopped(billing))) return RESTORING;
@@ -247,7 +249,24 @@ export async function charge(billing: Billing, { row, order, attempt, amount, cu
   }, now);
   await finish(billing, now);
   const { state, problem } = (await findItem(billing, row))!;
+  if (!mine && (state === "unsent" || state === "failed") && (await isCalledOff(billing, row))) return CALLED_OFF;
   return { state, problem };
+}
+
+/**
+ * Ends a charge for good: from now on nothing more is sent for this row, whatever attempt it is. It may be called before the row
+ * exists, again, and during a restore's stop; a restore that goes back further than the call loses it, so call it again then.
+ * Returns what is known of the row. Null: nothing was ever sent, and nothing will be. "failed", "unsent": nothing was taken, and nothing
+ * will be. "asking", "unknown", "pending": an earlier call may have reached Stripe, or one that is on its way just now, for up to 70
+ * seconds. The row stays unsettled and is only read, so "paid" can still follow, and then it is the product's to refund. During a stop it
+ * is always "asking", because the row may be lost or behind: ask again once the restore has ended.
+ */
+export async function callOff(billing: Billing, row: string, now: number): Promise<State | null> {
+  checkIds(row);
+  await billing.db.prepare("INSERT INTO billing_off (id, at) VALUES (?, ?) ON CONFLICT DO NOTHING").bind(row, now).run();
+  // One statement, so the row can't be from before a restore's end and the stop from after it.
+  const known = await billing.db.prepare("SELECT (SELECT state FROM billing_item WHERE id = ?) AS state, EXISTS (SELECT 1 FROM billing_stop) AS stopped").bind(row).first<{ state: State | null; stopped: number }>();
+  return known!.stopped ? "asking" : known!.state;
 }
 
 /**
