@@ -23,6 +23,7 @@
 // Erasable syntax only: tests/test_conditions_rows.mjs imports it by type stripping.
 import type {Point, Series} from '../packages/coast/src/charts/series.ts';
 import type {ForecastHour, Report} from '../packages/coast/src/types.ts';
+import type {RegionInfo} from './app/region-info.ts';
 import type {RegionalForecast} from './brief/types.ts';
 import {sample} from './map/forecast-grid.ts';
 import {responseProvenance} from './offline-response.ts';
@@ -115,7 +116,7 @@ export async function loadConditionsForecast(region: string, near: readonly [num
  * retrieval or run clock counts as missing: the other run's clock is never
  * borrowed in its place.
  */
-export function briefForecast(f: ConditionsForecast | null, family: Family = 'gfs'): RegionalForecast | null {
+export function briefForecast(f: ConditionsForecast | null, family: Family = 'gfs', info?: Pick<RegionInfo, 'id' | 'forecastPointNames'>): RegionalForecast | null {
   const {label, wind: windId, wave: waveId} = FAMILIES[family];
   const wind = f?.models[windId], wave = f?.models[waveId];
   const issued = [wind?.issued, wave?.issued].filter((s): s is number => finite(s) && dateOk(s * 1000));
@@ -136,8 +137,9 @@ export function briefForecast(f: ConditionsForecast | null, family: Family = 'gf
       airTempF: at(wind, 'temperature_2m', '°F', epoch), cloudCoverPct: at(wind, 'cloud_cover', '%', epoch),
     };
   });
+  const pointName = info?.id === f.region ? info.forecastPointNames?.get(f.point.id) : undefined;
   return {
-    label: `${label} ${family === 'gfs' ? 'GFS ' : ''}model · ${f.point.id}`, url: '/sources',
+    label: `${label} ${family === 'gfs' ? 'GFS ' : ''}model · ${pointName ?? f.point.id}`, url: '/sources',
     issuedAt: new Date(Math.min(...issued) * 1000).toISOString(), fetchedAt: new Date(f.retrieved).toISOString(), hours,
   };
 }
