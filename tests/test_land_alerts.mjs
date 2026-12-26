@@ -9,7 +9,7 @@ import {landAlerts, zonesFor} from '../server/land-alerts.ts';
 import {airAlert} from '../packages/coast/src/alert-order.ts';
 import {buildDaily} from '../packages/coast/src/daily.ts';
 import {slo} from '../packages/coast/src/counties.ts';
-import {buildCoastBrief, buildRegionalBrief, regionalReport} from '../web/brief/model.ts';
+import {buildCoastBrief, buildRegionalBrief, regionalReport, withLandAlerts} from '../web/brief/model.ts';
 import {boatVerdict, noticesUntil, profileVerdict as graded} from '../web/brief/verdict.ts';
 import {verdictCopy} from '../web/brief/verdict-copy.ts';
 import {landAlerts as shown, landReading, loadLandAlerts, readLandIfDue, LAND_READ_MS, LAND_RETRY_MS} from '../web/land-alerts.ts';
@@ -398,6 +398,54 @@ test('the page keeps known notices through a failed read, marks it, and never sh
   assert.deepEqual([landReading('morro-bay').zones[0].checked, state()], [null, [false, [CFA, HSA]]]);
   await loadLandAlerts('morro-bay', body(clear.zones));
   assert.deepEqual(state(), [false, []]);
+});
+
+test('the page treats omitted known zones as unchecked while reading returned zones', async t => {
+  const id = place.id, other = 'morro-bay', start = NOW.getTime();
+  const before = [shown.peek(), regionSignal.peek(), profileSignal.peek()];
+  t.after(() => { [shown.value, regionSignal.value, profileSignal.value] = before; });
+  shown.value = null; regionSignal.value = id; profileSignal.value = 'shore';
+  const row = (zone, at, name) => ({zone, checked: at / 1000, events: name ? [{name, from: start / 1000 - 60, until: start / 1000 + 7200}] : []});
+  const answer = (region_id, zones) => async () => Response.json({schema_version: 1, region_id, zones});
+  const report = {...regionalReport(feed(id), forecast, place).report, alerts: []};
+  const read = (region = id) => {
+    const result = withLandAlerts(report, landReading(region), 'shore');
+    return [result.sources.at(-1).outcome, result.alerts.map(a => a.event).sort()];
+  };
+
+  const full = [row('CAZ509', start), row('CAZ529', start, CFA), row('CAZ530', start)];
+  await readLandIfDue(start, answer(id, full));
+  assert.deepEqual(read(), ['ok', [CFA]]);
+  const reorderedAt = start + LAND_READ_MS;
+  await readLandIfDue(reorderedAt, answer(id, full.toReversed()));
+  assert.deepEqual(read(), ['ok', [CFA]]);
+  assert.equal(readLandIfDue(reorderedAt + LAND_RETRY_MS, answer(id, full)), null);
+
+  const partialAt = reorderedAt + LAND_READ_MS;
+  const west = row('CAZ509', partialAt, HSA), south = row('CAZ530', partialAt);
+  await readLandIfDue(partialAt, answer(id, [south, west]));
+  assert.deepEqual(read(), ['error', [CFA, HSA]]);
+  assert.equal(landReading(id).zones.find(z => z.zone === 'CAZ529').checked, null);
+  assert.equal(readLandIfDue(partialAt + LAND_RETRY_MS - 1, answer(id, full)), null);
+
+  const retryAt = partialAt + LAND_RETRY_MS;
+  const duplicate = readLandIfDue(retryAt, answer(id, [west, south, {...south}]));
+  assert.ok(duplicate, 'an omitted zone is retried in one minute');
+  await duplicate;
+  assert.deepEqual(read(), ['error', [CFA, HSA]]);
+
+  const explicitAt = retryAt + LAND_RETRY_MS;
+  await readLandIfDue(explicitAt, answer(id, [west, {...row('CAZ529', explicitAt), checked: null}, south]));
+  assert.deepEqual(read(), ['error', [CFA, HSA]]);
+  const recoveredAt = explicitAt + LAND_RETRY_MS;
+  await readLandIfDue(recoveredAt, answer(id, full.map(({zone}) => row(zone, recoveredAt))));
+  assert.deepEqual(read(), ['ok', []]);
+
+  await loadLandAlerts(id, answer(id, full), recoveredAt + LAND_READ_MS);
+  regionSignal.value = other;
+  await readLandIfDue(recoveredAt + LAND_READ_MS, answer(other, [row('CAZ340', recoveredAt + LAND_READ_MS)]));
+  assert.deepEqual(read(other), ['ok', []]);
+  assert.equal(landReading(id), null);
 });
 
 test('the zones are read again within 15 minutes, sooner after a failure, and never for Boat', async () => {
