@@ -8,7 +8,7 @@ Research review: **September 21, 2026**. Scope: recreational boat fishing off th
 
 ## What “good conditions” can mean
 
-Three questions need separate answers: does the bottom or water mass fit the species, can the angler present the gear effectively, and will the boat have a comfortable trip? A rocky reef's A/B/C grade answers only the first question for a subset of bottom fish. The web comfort screen addresses an hour of modeled wind and waves. Neither answers whether fish are feeding or whether a complete trip qualifies for the personal monitor's 9/10 recommendation.
+Three questions need separate answers: does the bottom or water mass fit the species, can the angler present the gear effectively, and will the boat have a comfortable trip? A rocky reef's A/B/C grade answers only the first question for a subset of bottom fish. The web comfort screen addresses an hour of modeled wind and waves. Neither tells you whether fish are feeding or whether the full trip meets the 9/10 recommendation from a separate, private trip check.
 
 No reviewed primary source establishes one transferable combination of temperature, tide, wind, and swell that maximizes recreational catches across these species off Morro Bay. The implementation therefore avoids invented temperature optima, bite percentages, bottom-current speeds, and solunar scores. Its operational suggestions are explicitly field-search guidance, not findings of a local catch-rate experiment.
 
@@ -36,7 +36,7 @@ Primary ecology sources: [CDFW fish life histories](https://wildlife.ca.gov/Cons
 
 ## New soft-bottom geometry
 
-`research/scripts/build_habitat_regions.py` replaces the earlier isolated search circles with contiguous surveyed sediment outlines. It uses the same public USGS Point Buchon, Morro Bay and Point Estero releases in [the source register](data-sources.md), excluding Cambria. The published layer contains five halibut regions and seven Dungeness regions; these are habitat candidates, not catch locations.
+To map possible habitat, we replaced the earlier isolated search circles with outlines of connected areas of soft seafloor identified in surveys. We use the same public USGS Point Buchon, Morro Bay and Point Estero releases in [the source register](data-sources.md), excluding Cambria. The published layer contains five halibut regions and seven Dungeness regions; these are habitat candidates, not catch locations.
 
 Each 10-m output cell must have full native bathymetry and classification coverage. Native minimum and maximum elevations enforce depths of 25–100 ft MLLW for halibut and 25–195 ft for crab; native minimum and maximum substrate class must both equal 1 (fine-grained soft flat sediment). The September 16 closure screen receives a 505-m buffer. The mask is eroded by 20 m, then outlined, buffered inward another 12 m and simplified by 8 m. Connected pieces smaller than 0.2 km² are removed. Holes and gaps remain; no convex hulls bridge rock, deeper water, missing coverage or closures. Coordinates are rounded to six decimals, finer than source resolution.
 
@@ -50,7 +50,7 @@ The app shows combined significant seas and separate available swell/chop compon
 
 The [provider's GFS adapter](https://github.com/open-meteo/open-meteo/blob/main/Sources/App/Gfs/GfsWaveVariable.swift) maps the headline period/direction to primary-wave fields, while the [ECMWF adapter](https://github.com/open-meteo/open-meteo/blob/main/Sources/App/Ecmwf/EcmwfVariable.swift) uses mean wave period/direction. The UI labels this difference rather than treating the periods as interchangeable. The ECMWF WAM 9 km feed does not provide the same component detail as GFS; unavailable components stay blank. Model grids also differ.
 
-The disclosed comfort thresholds are preferences, not biological optima or a validated small-craft safety model: wind ≤8 kt, gusts ≤12 kt, combined seas ≤3 ft, and chop ≤1 ft. Missing critical values, inconsistent gusts/components, material model disagreement, unavailable run metadata, and stale data lower confidence. Alerts and a fog/thunderstorm signal override calm numbers. A “calmer signal” still requires whole-trip and entrance review. The screen does not produce the monitor's 9/10 score.
+The disclosed comfort thresholds are preferences, not biological optima or a validated small-craft safety model: wind ≤8 kt, gusts ≤12 kt, combined seas ≤3 ft, and chop ≤1 ft. Missing critical values, inconsistent gusts/components, material model disagreement, unavailable run metadata, and stale data lower confidence. Alerts and a fog/thunderstorm signal override calm numbers. A “calmer signal” still requires whole-trip and entrance review. The screen does not produce that separate 9/10 trip score.
 
 NOAA [Port San Luis tide predictions](https://tidesandcurrents.noaa.gov/noaatidepredictions.html?id=9412110) are displayed in feet MLLW and Pacific time. A recent measured water level remains timestamped as an observation when the forecast slider moves into the future. High/low water is not equated with slack current. The [NOAA API](https://api.tidesandcurrents.noaa.gov/api/dev) supplies predictions and observations separately.
 
@@ -66,7 +66,7 @@ NWS [PZZ645](https://forecast.weather.gov/MapClick.php?TextType=2&zoneid=PZZ645)
 
 ## Morning ratings
 
-The top bar highlights the best rated available day at the selected regional forecast sample across the displayed Pacific dates. The normal morning window samples every hour from 7 a.m. through 1 p.m.; an incomplete window is labeled partial and receives Low confidence. This is an environmental window, not a charted route or proof that transit leaves four hours of fishing. The personal monitor remains separate.
+The top bar highlights the best rated available day at the selected regional forecast sample across the displayed Pacific dates. The normal morning window samples every hour from 7 a.m. through 1 p.m.; an incomplete window is labeled partial and receives Low confidence. This is an environmental window, not a charted route or proof that transit leaves four hours of fishing. The private trip check is separate from these morning ratings.
 
 Scores are disclosed author-selected planning heuristics, not catch-trained models. Let W be the higher of the two models' sustained winds (kt), G their higher gust (kt), H their higher combined significant sea (ft), and C GFS wind-wave height (ft). The comfort wind burden is 0.22×max(W−4,0) + 0.10×max(G−7,0). Its wave burden is the larger of 0.70×max(H−1.5,0) and 0.90×max(C−0.4,0). Gear-control wind burden is 0.32×max(W−4,0) for bottom species (0.22 for pelagics), plus 0.08×max(G−8,0). Its wave burden is the larger of 0.45×max(H−2,0) and 1.10×max(C−0.4,0) for bottom species (0.80 for pelagics). For each component, subtract the larger burden plus 45% of the smaller from 10. This avoids charging the full wind-wave height twice inside combined seas while retaining the added effect of wind and waves together. Both subtract 0.7 for a secondary swell ≥1 ft crossing the primary by ≥60°, and 0.8 for chop ≥0.5 ft with period ≤6 s. Clamp 0–10 and round to a tenth.
 
