@@ -1,0 +1,1 @@
+- Keep the map place, fishing style, time and zoom controls readable on a small sideways phone with enlarged text.
