@@ -12,6 +12,7 @@ import {marineForecastURL} from './advisor/pages/port-plan.ts';
 import {alertOrder, combinedSeas, portWeather} from './advisor/pages/port-weather.ts';
 import {html, raw} from './advisor/pages/render.ts';
 import type {Html} from './advisor/pages/render.ts';
+import {tideHole} from './advisor/pages/tide-gap.ts';
 
 export const WIDGET_SIZES = ['compact', 'wide'] as const;
 export const WIDGET_THEMES = ['auto', 'light', 'dark'] as const;
@@ -87,9 +88,8 @@ export async function widgetData(port: string, deps: PageDeps = {}): Promise<Wid
 
   const turn = (type: 'H' | 'L') => weather.turns.find(([s, kind, height]) => kind === type && s * 1000 > now && s * 1000 < now + 26 * HOUR && Number.isFinite(height));
   const pair = [turn('H'), turn('L')].filter(t => t !== undefined).sort((a, b) => a[0] - b[0]);
-  // High and low always take turns, and NOAA never lists them more than 18 hours apart here. Otherwise a turn is missing and "next" would name the wrong one.
-  const upTo = weather.turns.filter(([s]) => s <= (pair.at(-1)?.[0] ?? -Infinity)), first = Math.max(0, upTo.findLastIndex(([s]) => s * 1000 <= now));
-  const next = upTo.slice(first).every((t, i, all) => !i || (t[1] !== all[i - 1]![1] && t[0] - all[i - 1]![0] <= 18 * 3600)) ? pair : [];
+  // The port's next-low check can end before the high. Check through both turns, allowing listed station fades only.
+  const next = pair.length === 2 && !tideHole(weather.turns, now / 1000, pair[1]![0], weather.stations?.tide) ? pair : [];
   const tide = next.length === 2 ? next.map(([s, kind, height]) => `${kind === 'H' ? 'High' : 'Low'} ${day(s * 1000, clock)} (${height.toFixed(1)}\u00a0ft)`).join(', ') : null;
   const {water, stations} = weather;
 

@@ -55,6 +55,35 @@ test('a fresh widget shows each value with its time and source, the disclaimer a
   assert.doesNotMatch(page, /\bfree\b|\bbite\b|\bcatch\b|safe to/i);
 });
 
+test('next tides show both turns only when the station predictions are continuous through the pair', async t => {
+  const second = 1000, hour = HOUR / second, week = 7 * 24 * hour;
+  const {turns} = read('./fixtures/noaa-tide-gaps.json').weeks.find(w =>
+    w.station === '9412110' && w.turns.some(([s], i, list) => i > 0 && s - list[i - 1][0] > 12 * hour));
+  const i = turns.findIndex(([s], i) => i > 0 && s - turns[i - 1][0] > 12 * hour);
+  const fade = turns.slice(i - 1, i + 1), beforeFade = fade[0][0] - hour;
+  const at = now / second, high = h => [at + h * hour, 'H', 4.3], low = h => [at + h * hour, 'L', 0.7];
+  for (const [name, clock, predictions, expected] of [
+    ['listed fade at Port San Luis', beforeFade, fade, /^Low .*High .*NOAA prediction, Port San Luis/],
+    ['the same gap one week later is unlisted', beforeFade + week, fade.map(([s, kind, feet]) => [s + week, kind, feet])],
+    ['unlisted gap before the low', at, [low(-5), high(1), low(18)]],
+    ['unlisted gap after the first low but before the high', at, [high(-5), low(1), high(18)]],
+    ['15-hour wait before the first turn', at, [high(15), low(21)]],
+    ['unlisted gap after the pair', at, [high(1), low(7), high(24)], /^High .*Low .*NOAA prediction, Port San Luis/],
+    ['intact pair', at, [high(1), low(7)], /^High .*Low .*NOAA prediction, Port San Luis/],
+    ['repeated high before the low', at, [high(1), high(7), low(13)]],
+  ]) await t.test(name, async () => {
+    const {sources, deps} = planningWeather(clock * second);
+    assert.equal(sources.tides.data.station, '9412110');
+    sources.tides.data.predictions = predictions.map(([s, type, height_ft]) => ({time: new Date(s * second).toISOString(), type, height_ft}));
+    Object.assign(widgetDeps, deps);
+    const response = await get('/widget/morro-bay');
+    assert.equal(response.status, 200);
+    const tide = row(await response.text(), 'Next tides');
+    if (expected) assert.match(tide, expected);
+    else assert.equal(tide, '<span class="gap">No current prediction</span>');
+  });
+});
+
 test('stale data is labelled or withheld, never shown as current', async () => {
   const run = (w, hours) => { for (const m of Object.values(w.intel.forecast.models)) if (m?.meta) m.meta.last_run_initialisation_time = (now - hours * HOUR) / 1000; };
   const {FORECAST_AGE} = await import('../web/score.ts');
