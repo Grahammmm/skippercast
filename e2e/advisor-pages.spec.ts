@@ -26,8 +26,11 @@ test('the port page shows aggregate species and seasons without trip details, wi
   await expect(page.getByRole('link', {name: 'Ask Fishing Friend'})).toHaveAttribute('href', '/chat.html');
   const ratings = page.locator('.adv-port-ratings div:visible');
   await expect(ratings).toHaveCount(2);
-  await expect(ratings.first()).toHaveText(/Fishing\d+\/10/);
-  await expect(ratings.last()).toHaveText(/Comfort–\/10/);
+  await expect(ratings.first()).toHaveText(/Comfort–\/10/);
+  await expect(ratings.last()).toHaveText(/Fishing\d+\/10/);
+  const reasons = page.locator('[data-score-reason]:visible');
+  await expect(reasons).toHaveText([/^Comfort: No comfort score/, /^Fishing: .+missing (?:or older )?readings/]);
+  await expect(page.locator('#score-basis')).toBeHidden();
   await expect(page.locator('[data-chart] [data-points]:visible')).toHaveCount(1);
   const hour = page.getByRole('slider', {name: 'Check an hour'});
   await hour.press('Home');
@@ -36,7 +39,7 @@ test('the port page shows aggregate species and seasons without trip details, wi
   await expect(hour).toHaveAttribute('aria-valuetext', /7 AM,/);
   await hour.press('End');
   await expect(hour).toHaveAttribute('aria-valuetext', /5 PM,/);
-  await page.getByRole('link', {name: 'What went into the fishing outlook?'}).click();
+  await page.getByRole('link', {name: 'How scores work'}).press('Enter');
   await expect(page.locator('#score-basis')).toBeVisible();
   await expect(page.locator('#score-basis')).toContainText('RecFIN CTE001');
   await expect(page.getByRole('link', {name: 'NWS marine forecast and alerts'})).toBeVisible();
@@ -54,7 +57,8 @@ test('the port page shows aggregate species and seasons without trip details, wi
   await page.evaluate(() => localStorage.setItem('skippercast-next-how-v1', 'pier'));
   await page.reload();
   await expect(ratings).toHaveCount(2);
-  await expect(ratings.first()).toHaveAttribute('data-trip-for', 'pier');
+  await expect(ratings.last()).toHaveAttribute('data-trip-for', 'pier');
+  await expect(reasons.last()).toHaveAttribute('data-trip-for', 'pier');
   await expect(page.locator('.adv-spot-score:visible')).toContainText('Area estimate');
   await expect(seasons.locator('li > [data-trip-for]:visible')).toHaveCount(7);
   await expect(seasons.locator('li > [data-trip-for]:visible').first()).toHaveAttribute('data-trip-for', /pier/);

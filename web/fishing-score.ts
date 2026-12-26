@@ -72,22 +72,26 @@ function conditionCost(input: FishingInput, state: Conditions, t: number) {
     missingSurf || (!mode.surf && (!valid(sea) || !valid(swell) || !valid(row?.[5]) ||
       !valid(row?.[7]) || !row[5] || !row[7]));
   const peak = Math.max(valid(wind) ? wind : 0, valid(gust) ? gust * w.gustFactor : 0);
-  let cost = ramp(peak, mode.wind) * w.windPoints;
-  if (valid(height)) cost += ramp(height, mode.height) * w.seaPoints;
-  if (!mode.surf && row && [4, 6].some(i => (row[i] ?? 0) >= w.longSwell[0]! &&
-    (row[i + 1] ?? 0) >= w.longSwell[1]!)) cost += w.longSwellPoints;
+  const windCost = ramp(peak, mode.wind) * w.windPoints;
+  const seaCost = valid(height) ? ramp(height, mode.height) * w.seaPoints : 0;
+  const longSwell = !mode.surf && row && [4, 6].some(i => (row[i] ?? 0) >= w.longSwell[0]! &&
+    (row[i + 1] ?? 0) >= w.longSwell[1]!);
+  let cost = windCost + seaCost;
+  if (longSwell) cost += w.longSwellPoints;
   const fog = valid(visibility) ? w.visibilityM.findIndex(limit => visibility < limit) : -1;
   if (fog >= 0) cost += w.visibilityPoints[fog]!;
   if (partial) cost += w.missingPoints;
   const checked = state.checked === true && !input.offline && Array.isArray(state.warnings);
   let cap = partial || !checked ? w.unknownCap : 10;
   const alert = Array.isArray(state.warnings) && state.warnings.length > 0;
+  const severe = alert && state.warnings.some(e => /warning|emergency/i.test(e?.name));
   if (alert) {
-    const severe = state.warnings.some(e => /warning|emergency/i.test(e?.name));
     cap = Math.min(cap, severe ? w.warningCap : w.advisoryCap);
     if (severe) cost = w.penaltyMax;
   }
-  return {cost: bound(cost, w.penaltyMax), cap, partial, missingSurf, checked, alert,
+  const drivers = {wind: !severe && windCost > 0, waves: !severe && (seaCost > 0 || !!longSwell),
+    visibility: !severe && fog >= 0, readings: !severe && partial, warning: severe};
+  return {cost: bound(cost, w.penaltyMax), cap, partial, missingSurf, checked, alert, drivers,
     fog: fog >= 0, visibility: valid(visibility)};
 }
 
