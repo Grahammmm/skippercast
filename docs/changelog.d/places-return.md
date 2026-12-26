@@ -1,0 +1,1 @@
+- In All places, Back from a port now returns to your search, its results and the place you opened, in the fishing style you last chose.

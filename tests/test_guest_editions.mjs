@@ -708,19 +708,26 @@ test('a place opens in the chosen style, and only one known style in the address
   const back=open(list+'&style=Shore',{place:edition.directory.ports[0],mode:'Charter'});
   assert.deepEqual([back.set,back.avalon,back.pressed],[[],'#coast:avalon',['Charter']]);
   assert.equal(page.location.href,list+'&style=Charter');
+  // J326: it has the words and coast of its own entry, and that trip's style. A list with none starts empty.
+  page.history.state={list:{id:1,search:'Dana Point',coast:'North',list:'ports',mode:'Shore'}};
+  const again=open(list+'&style=Shore',{place:edition.directory.ports[0],mode:'Charter'});
+  assert.deepEqual([again.ctx.search,again.ctx.coast,again.ctx.mode,again.set],['Dana Point','North','Charter',[]]);
+  page.history.state=null;
+  assert.equal(open(list,{search:'Dana Point'}).ctx.search,'');
 });
 
 // J240: Back loads the home address again. Safari refuses more than 100 changes to an entry in a short time.
 test('the home entry keeps the last words typed in few writes, and a tap keeps its own place at once',async()=>{
   const {outputFiles}=await build({absWorkingDir:root,entryPoints:[file('picker')],write:false,bundle:true,format:'cjs'});
   let now=1e12,timer,writes=0,refuse=false;
+  const times=[];
   const history={state:{initialPlace:''},replaceState(state,title,address){
     if(refuse)throw Error('Too many');
     assert.equal(address,undefined,'the words never reach the address');
-    writes++;this.state=JSON.parse(JSON.stringify(state));
+    writes++;times.push(now);this.state=JSON.parse(JSON.stringify(state));
   }};
-  const module={exports:{}},on=new Map();
-  runInNewContext(outputFiles[0].text,{module,history,scrollY:54,Date:{now:()=>now},
+  const module={exports:{}},on=new Map(),location=new URL('https://sc.test/');
+  runInNewContext(outputFiles[0].text,{module,history,URL,location,scrollY:54,Date:{now:()=>now},
     addEventListener:(name,run)=>on.set(name,run),removeEventListener:(name,run)=>{if(on.get(name)===run)on.delete(name);},
     setTimeout:(run,wait)=>{timer={run,at:now+wait};return 1;},clearTimeout:()=>{timer=undefined;},
     document:{documentElement:{hasAttribute:k=>k==='data-guest-only'}}});
@@ -743,11 +750,18 @@ test('the home entry keeps the last words typed in few writes, and a tap keeps i
   assert.equal(history.state.list.used,'#coast:p75');
   // A page that goes away writes the letter still waiting, and listens for that only while one waits.
   assert.equal(on.size,0);
+  // J326: the first letters and a cleared field are kept at once, so nothing waits yet.
+  const type=(text,wait)=>{for(let n=1;n<=text.length;n++){ctx.search=text.slice(0,n);keepWords(ctx);pass(wait);}};
+  pass(60000);
   ctx.search='Avila';keepWords(ctx);
   ctx.search='';keepWords(ctx);
+  assert.equal(history.state.list.search,'');
+  assert.equal(on.size,0);
+  type('Santa Cruz fishing pier',15);
+  assert.notEqual(history.state.list.search,ctx.search);
   assert.deepEqual([...on.keys()],['beforeunload','pagehide']);
   for(const leave of on.values())leave();
-  assert.equal(history.state.list.search,'');
+  assert.equal(history.state.list.search,'Santa Cruz fishing pier');
   // It may stay after all, for a download. The next letter is kept as before.
   ctx.search='Avila Pier';
   pass(500);
@@ -777,6 +791,61 @@ test('the home entry keeps the last words typed in few writes, and a tap keeps i
     pass(500);
     assert.equal(JSON.stringify(history.state),before);
     assert.equal(on.size,0);
+  }
+  // A guide list keeps to one letter each half second, however fast the typing.
+  history.state=first;pass(60000);
+  const steady=writes;
+  type('Avila '.repeat(23),15);
+  assert.ok(writes-steady<10,writes-steady+' writes in a guide list');
+  pass(500);
+  assert.equal(history.state.list.search,ctx.search);
+  assert.equal(history.state.list.id,first.list.id);
+  ctx.planTarget=undefined;
+  // J326: All places keeps its words too. A trip, a coastal page and another list never get them.
+  const list=scope+'?view=places&style=Shore',write=address=>{
+    location.href='https://sc.test'+address;history.state=null;
+    ctx.search='Dana Point';keepWords(ctx);keepList(ctx,{closest:()=>row});pass(500);
+    return history.state?.list.search;
+  };
+  assert.equal(write(list),'Dana Point');
+  for(const address of [scope+'?place=dana-point#seeDay:trip:Boat:2026-12-23:10:reef-fish',scope+'?place=dana-point&view=map',scope+'#coast:p75',list+'#coast:p75',scope+'ports/dana-point'])
+    assert.equal(write(address),undefined,address);
+  write(list);
+  ctx.search='Dana Point Harbor';keepWords(ctx);
+  history.state={list:{id:2,search:'Capitola'}};
+  pass(500);
+  assert.equal(history.state.list.search,'Capitola');
+  // Safari drops a change made while the page leaves. Each letter of a name, a deletion and the next name is kept at once.
+  pass(60000);write(list);
+  for(const text of ['Pillar Point Harbor Fishing Pier','Santa Cruz']){
+    for(let n=1;n<=text.length;n++){ctx.search=text.slice(0,n);keepWords(ctx);assert.equal(history.state.list.search,ctx.search);pass(15);}
+    ctx.search='';keepWords(ctx);
+    assert.equal(history.state.list.search,'');
+  }
+  // The longest name fits in All places. Longer typing, and more than 17 letters at the home address, waits for a pause
+  // or for the page to leave, and goes to no other list.
+  const {names}=await load('coast-names'),longest=Math.max(...names.map(([,name])=>name.length)),busy='Dana Point Harbor Pier '.repeat(3)+'Pier';
+  assert.ok(longest>32 && longest<=44,longest+' letters');
+  for(const [address,most] of [[list,44],['/',17]])for(const leave of [()=>pass(500),()=>{for(const run of on.values())run();}]){
+    pass(60000);write(address);type(busy,15);
+    assert.equal(history.state.list.search,busy.slice(0,most));
+    assert.deepEqual([...on.keys()],['beforeunload','pagehide']);
+    const own=history.state;
+    history.state={list:{id:3,search:'Capitola'}};leave();
+    assert.equal(history.state.list.search,'Capitola');
+    history.state=own;ctx.search+='s';keepWords(ctx);leave();
+    assert.equal(history.state.list.search,busy+'s');
+    assert.equal(history.state.list.id,own.list.id,'the entry keeps its number');
+    // On leaving, the timer may write the same words once more. Then nothing is left that writes or listens.
+    pass(500);
+    const before=writes;pass(5000);assert.equal(writes,before);
+    assert.equal(on.size,0);
+  }
+  // At any pace, also with many short searches or pauses, it stays well under Safari's limit.
+  for(const address of [list,'/'])for(const wait of [15,50,85,150,300,501,700])for(const text of ['ab','abcd','Santa Cruz','s'.repeat(80)])for(const pause of [0,501]){
+    write(address);pass(60000);times.length=0;
+    for(const start=now;now-start<60000;pass(pause))type(text,wait);
+    assert.ok(times.every((t,i)=>!(times[i+82]-t<30000)),[address,text,wait,pause].join());
   }
   refuse=true;
   assert.doesNotThrow(()=>keepList(ctx,{closest:()=>null}));
