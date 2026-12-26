@@ -16,7 +16,7 @@ import pytest
 from scripts.relief import morro_stage_preview as PREVIEW, rebuild_plan as report_cli, run_region as RR
 from skippercast.relief import receipts
 from tests._stage_policy import declare_stage_region
-from tests._support import ROOT
+from tests._support import ROOT, fake_shots_browser
 
 
 STAGE_ORDER = ['select', 'mosaic', 'tiles', 'zone', 'digests', 'inventory', 'contours', 'nearshore_vectors', 'package',
@@ -103,13 +103,15 @@ class Box:
         for name in RR.SHOTS_PACKAGES:
             (self.node_modules / name).mkdir(parents=True)
             (self.node_modules / name / 'package.json').write_text('{}')
+        browsers = fake_shots_browser(self.node_modules, root / 'browsers')
         self.cfg = RR.Config(region_py=self.stub_dir / 'region.py', stop_files=(self.local_stop, self.unitfeed_stop),
                              r8_packet_py=self.stub_dir / 'r8_packet.py',
                              proc_root=str(self.proc), prefix=(), pid=424242, slot_dir=self.slots,
                              basemap_roots=(self.root,), host_policy=root / 'policy.yaml',
                              free_bytes=lambda path: self.free[path],
                              get_open_files=lambda: self.nofile, set_open_files=self.set_nofile,
-                             is_mount=lambda path: True, node_modules=self.node_modules, sleep=self.sleep)
+                             is_mount=lambda path: True, node_modules=self.node_modules, sleep=self.sleep,
+                             browsers_path=browsers)
 
     def sleep(self, seconds):
         self.sleeps.append(seconds)

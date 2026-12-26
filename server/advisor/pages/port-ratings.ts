@@ -1,5 +1,7 @@
 import {FISHING_COPY} from '../../../web/advisor/fishing-copy.ts';
 import {PORT_PLAN_COPY} from '../../../web/advisor/port-plan-copy.ts';
+import {PORT_SCORE_COPY} from '../../../web/advisor/port-score-copy.ts';
+import {chargedCosts, THRESHOLDS} from '../../../web/score.ts';
 import {copyFor, html} from './render.ts';
 import {fishingSeason, MONTH_REVIEWED, MONTH_SOURCE} from './fishing-season.ts';
 import {FISHING_MODES, fishingOutlook} from './fishing-score.ts';
@@ -10,14 +12,63 @@ type Context = Parameters<typeof fishingOutlook>[0];
 type Target = {key: string; name: string; age?: number};
 const color = (n: number | null) => n === null ? 'no-rating' : n < 4 ? 'low-rating' : n < 7 ? 'mid-rating' : 'high-rating';
 
+type Weather = Context['weather'];
+type Reasons = typeof PORT_SCORE_COPY[PageLanguage];
+const alertName = (weather: Weather, language: PageLanguage) => {
+  const event = weather.warnings[0]?.event.toLowerCase().trim();
+  const name = (event && copyFor(language).portAdvisory.events[event]) || PORT_SCORE_COPY[language].alert;
+  return name[0]!.toLocaleUpperCase(language) + name.slice(1);
+};
+
+function comfortReason(weather: Weather, language: PageLanguage, hour: Intl.DateTimeFormat, fmt: Intl.NumberFormat, list: Intl.ListFormat) {
+  const t = PORT_SCORE_COPY[language], {comfort, comfortBasis: basis} = weather;
+  if (!weather.next) return t.last;
+  if (!weather.checked) return t.unchecked;
+  if (!basis || comfort === null) return t.unavailable;
+  const {rating: r, h, wet, temp, hold} = basis;
+  if (hold === 'alert') return t.comfortAlert(alertName(weather, language));
+  const n = fmt.format;
+  const period = (v: number | null) => v === null ? '' : t.period(n(v));
+  const direction = (v: number | null) => v === null ? '' : t.from(t.directions[Math.round(v / 45) % 8]!);
+  // NOAA alone supplies the period. Don't attach it to a higher ECMWF height.
+  const seas = t.seas(n(r.sea)) + (r.sea === h.sea ? period(h.sea_period) : '');
+  const wind = t.wind(n(r.wind), r.gust === null ? null : n(r.gust)) +
+    (r.wind === h.wind && (r.gust === null || r.gust === h.gust) ? direction(h.wind_from) : '');
+  const costs = chargedCosts(r.costs);
+  const factors: [number, string][] = [[costs.seas, seas], [costs.wind, wind],
+    [costs.chop + costs.short, r.chop === null ? '' : t.chop(n(r.chop)) + period(h.chop_period)],
+    [costs.crossing, t.crossing], [Number(wet), t.rain], [Number(temp !== null), temp === null ? '' : t.temp(n(temp))]];
+  const main = factors.sort((a, b) => b[0] - a[0]).filter(([cost, text]) => cost > 0 && text).slice(0, 2).map(([, text]) => text);
+  if (hold === 'longSwell' && h.swell !== null) {
+    main.unshift(t.swell(n(h.swell)) + direction(h.swell_from) + period(h.swell_period));
+  }
+  const at = hour.format(basis.at);
+  if (!hold && main.length && Object.values(costs).every(cost => cost === 0)) return t.weather(at, list.format(main));
+  const feel = comfort < THRESHOLDS.noGo ? 'rough' : comfort < THRESHOLDS.go ? 'choppy' : comfort < 9 ? 'bumpy' : 'calm';
+  const note = hold === 'bumpyWindow' && weather.next.barAt !== undefined ? t.comfortHold.entrance :
+    hold && hold !== 'longSwell' ? t.comfortHold[hold] : '';
+  return [note, t.feel(at, list.format(main.length ? main.slice(0, 2) : [seas, wind]), t.ride[feel])].filter(Boolean).join(' ');
+}
+
+function fishingReason(result: ReturnType<typeof fishingOutlook>, fish: string, alert: string, t: Reasons, fmt: Intl.NumberFormat, list: Intl.ListFormat) {
+  const {season, used} = result;
+  if (used.limit === 'alert') return t.alertCap(alert, used.cap);
+  if (used.limit) return t.cap(t.fishLimits[used.limit], used.cap);
+  const helps = [used.water > 0 && t.tide, used.light > 0 && t.light, used.recent > 0 && t.reports].filter(x => x !== false);
+  const costs = (Object.keys(used.drivers) as (keyof typeof used.drivers)[]).filter(k => used.drivers[k]).map(k => t.fishCosts[k]);
+  return t.season(fmt.format(season.points), fish.toLocaleLowerCase(fmt.resolvedOptions().locale)) +
+    (helps.length ? t.helps(list.format(helps)) : '') + (costs.length ? t.hurts(list.format(costs)) : '') + '.';
+}
+
 /** The cache sees a single page. The existing mode picker on this device
  * switches Fishing. Comfort always describes the reference boat. */
 export function portRatings(ctx: Context, language: PageLanguage, hour: Intl.DateTimeFormat, target?: Target) {
   const {weather} = ctx, {comfort} = weather;
-  const copy = copyFor(language), t = FISHING_COPY[language], labels = PORT_PLAN_COPY[language];
+  const copy = copyFor(language), t = FISHING_COPY[language], labels = PORT_PLAN_COPY[language], why = PORT_SCORE_COPY[language];
   const block = weather.next ?? weather.blocks.at(-1)!;
   const window = `${hour.format(block.from)}–${hour.format(block.to + 1)}`;
-  const fmt = new Intl.NumberFormat(language, {maximumFractionDigits: 1});
+  const fmt = new Intl.NumberFormat(language, {maximumFractionDigits: 1}), list = new Intl.ListFormat(language);
+  const alert = alertName(weather, language);
   const marks = FISHING_MODES.map(mode => {
     const shore = mode === 'shore' || mode === 'pier';
     const result = fishingOutlook(ctx, mode, shore ? undefined : target);
@@ -32,6 +83,7 @@ export function portRatings(ctx: Context, language: PageLanguage, hour: Intl.Dat
     return {result, match, hide,
       rating: html`<div class="${color(value)}" data-trip-for="${match}"${hide}><dt>${copy.ratings[0]}</dt><dd>${value}<small>/10</small></dd></div>`,
       label: html`<span data-trip-for="${match}"${hide}>${labels[mode]} · ${weather.next ? window : t.finished}</span>`,
+      reason: html`<p class="adv-note" data-score-reason="fishing" data-trip-for="${match}"${hide}><strong>${copy.ratings[0]}:</strong> ${fishingReason(result, fish, alert, why, fmt, list)}</p>`,
       basis: html`<p data-trip-for="${match}"${hide}><strong>${labels[mode]} · ${fish} · ${zone}</strong><br>
 ${season.district ? '' : t.regional} ${shore ? t.shore : t.boats}
 ${recent ? t.evidence : t.noEvidence} ${measured.comfort === null || used.partial ? t.weatherGap : ''} ${used.tide ? '' : t.noTide}<br>
@@ -46,9 +98,12 @@ ${hour.format(used.at)} · ${explanation}</p>`};
       ? used.cap : 10;
     return html`<span data-trip-for="${match}"${hide}>${copy.ratings[0]} · ${Math.round(Math.min(points, ceiling))}/10 · ${t.monthOnly} · ${ctx.date.slice(0, 7)}</span>`;
   });
-  const ratings = html`<dl class="adv-port-ratings">${marks.map(m => m.rating)}
-<div class="${color(comfort)}"><dt>${copy.ratings[1]}</dt><dd>${comfort ?? '–'}<small>/10</small></dd></div></dl>
-<p class="adv-note adv-outlook">${t.monthly} · ${marks.map(m => m.label)} <a href="#score-basis" aria-label="${t.info}"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="10" cy="10" r="8"/><path d="M10 9.5v4M10 6.5v.1"/></svg></a></p>`;
+  const ratings = html`<dl class="adv-port-ratings">
+<div class="${color(comfort)}"><dt>${copy.ratings[1]}</dt><dd>${comfort ?? '–'}<small>/10</small></dd></div>${marks.map(m => m.rating)}</dl>
+<p class="adv-note">${t.monthly} · ${marks.map(m => m.label)}</p>
+<p class="adv-note" data-score-reason="comfort"><strong>${copy.ratings[1]}:</strong> ${comfortReason(weather, language, hour, fmt, list)}</p>
+${marks.map(m => m.reason)}
+<p class="adv-note"><a href="#score-basis">${why.how}</a></p>`;
   const basis = html`<section id="score-basis" data-port-forecast tabindex="-1" aria-labelledby="score-title">
 <h3 id="score-title">${t.monthly}</h3>
 <p>${copy.fishingNote}</p>

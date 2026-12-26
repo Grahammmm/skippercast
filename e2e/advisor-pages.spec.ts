@@ -16,6 +16,7 @@ test('the port page shows aggregate species and seasons without trip details, wi
   await expect(page.getByRole('heading', {name: 'Should I go?'})).toBeVisible();
   // This run has no Worker-side forecast. Avoid repeating ten empty labels.
   await expect(page.locator('.adv-port-hours, .adv-port-days')).toHaveCount(0);
+  await expect(page.locator('[data-port-day-map]')).toHaveCount(0);
   await expect(page.locator('.adv-port-lines')).toContainText('Too little information to rate the ride by hour');
   await expect(page.getByRole('region', {name: 'Next few days'})).toContainText('reliable outlook');
   const reports = page.locator('.adv-port-catches');
@@ -26,8 +27,11 @@ test('the port page shows aggregate species and seasons without trip details, wi
   await expect(page.getByRole('link', {name: 'Ask Fishing Friend'})).toHaveAttribute('href', '/chat.html');
   const ratings = page.locator('.adv-port-ratings div:visible');
   await expect(ratings).toHaveCount(2);
-  await expect(ratings.first()).toHaveText(/Fishing\d+\/10/);
-  await expect(ratings.last()).toHaveText(/Comfort–\/10/);
+  await expect(ratings.first()).toHaveText(/Comfort–\/10/);
+  await expect(ratings.last()).toHaveText(/Fishing\d+\/10/);
+  const reasons = page.locator('[data-score-reason]:visible');
+  await expect(reasons).toHaveText([/^Comfort: No comfort score/, /^Fishing: .+missing (?:or older )?readings/]);
+  await expect(page.locator('#score-basis')).toBeHidden();
   await expect(page.locator('[data-chart] [data-points]:visible')).toHaveCount(1);
   const hour = page.getByRole('slider', {name: 'Check an hour'});
   await hour.press('Home');
@@ -36,7 +40,7 @@ test('the port page shows aggregate species and seasons without trip details, wi
   await expect(hour).toHaveAttribute('aria-valuetext', /7 AM,/);
   await hour.press('End');
   await expect(hour).toHaveAttribute('aria-valuetext', /5 PM,/);
-  await page.getByRole('link', {name: 'What went into the fishing outlook?'}).click();
+  await page.getByRole('link', {name: 'How scores work'}).press('Enter');
   await expect(page.locator('#score-basis')).toBeVisible();
   await expect(page.locator('#score-basis')).toContainText('RecFIN CTE001');
   await expect(page.getByRole('link', {name: 'NWS marine forecast and alerts'})).toBeVisible();
@@ -54,7 +58,8 @@ test('the port page shows aggregate species and seasons without trip details, wi
   await page.evaluate(() => localStorage.setItem('skippercast-next-how-v1', 'pier'));
   await page.reload();
   await expect(ratings).toHaveCount(2);
-  await expect(ratings.first()).toHaveAttribute('data-trip-for', 'pier');
+  await expect(ratings.last()).toHaveAttribute('data-trip-for', 'pier');
+  await expect(reasons.last()).toHaveAttribute('data-trip-for', 'pier');
   await expect(page.locator('.adv-spot-score:visible')).toContainText('Area estimate');
   await expect(seasons.locator('li > [data-trip-for]:visible')).toHaveCount(7);
   await expect(seasons.locator('li > [data-trip-for]:visible').first()).toHaveAttribute('data-trip-for', /pier/);
@@ -183,6 +188,9 @@ test('an open or restored tab retires all favorable weather even without a saved
   // At five knots, reaching the far end and returning can use both hours.
   await page.addInitScript(() => localStorage.setItem('skippercast-cruise-v1', '{"knots":5}'));
   await page.goto('/ports/morro-bay');
+  const next = page.locator('.adv-today + [aria-labelledby="next-days-title"]');
+  await expect(next).toBeInViewport();
+  await expect(next.locator('[data-port-day-map]').first()).toHaveAttribute('href', morroMap + '&day=2026-09-29');
   await expect(page.locator('[data-port-watch] input')).not.toBeChecked();
   await expect(page.locator('.adv-port-verdict:visible')).toHaveText('Go');
   await expect(page.locator('.adv-port-lines')).toContainText('Wind and waves look manageable');
@@ -193,6 +201,8 @@ test('an open or restored tab retires all favorable weather even without a saved
   await expect(page.locator('[data-run-slow]')).toBeVisible();
   const forecast = page.locator('.adv-port-ratings, .adv-port-facts, .adv-trip, [aria-labelledby="water-title"], .adv-mini, [aria-labelledby="next-days-title"]').filter({visible: true});
   await expect(forecast).toHaveCount(6);
+  await page.locator('[data-trip-choice] select').selectOption('kayak');
+  await expect(next.locator('[data-port-day-map]').first()).toHaveAttribute('href', new URL(morroMap + '&day=2026-09-29&profile=kayak', page.url()).href);
   const end = Number(await page.locator('[data-watch-result]').getAttribute('data-until'));
   await page.clock.fastForward(end - now + 1);
   for (const restored of [false, true]) {

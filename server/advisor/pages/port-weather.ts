@@ -251,33 +251,43 @@ export async function portWeather(region: Region, port: string, date: string, no
   const turns = [...extrema.values()].sort((a, b) => a[0] - b[0]);
   // The next low tide is only the next one if no turn before it is lost.
   const holed = tideHole(turns, now / 1000, (observations.low?.at ?? now + 24 * HOUR) / 1000, area?.stations?.tide);
-  const hourly = blocks.flatMap(block => [0, 1].map(i => {
+  const ratedHours = blocks.flatMap(block => [0, 1].map(i => {
     const at = block.from + i * HOUR;
     const row = block.hours[i], h = row?.h;
     const rating = h && rateComfort(h);
     const long = !!h && (h.swell ?? 0) >= LONG_PERIOD_SWELL.height && (h.swell_period ?? 0) >= LONG_PERIOD_SWELL.period;
     const limited = !!rating?.limited || clock.stale.length > 0;
-    const cap = warnings.length || thunder || row?.thunder ? THRESHOLDS.capHazard :
-      long || clock.stale.length || block.ride === 'bumpy' ? THRESHOLDS.capLimited : 10;
+    const hold: 'alert' | 'thunder' | 'longSwell' | 'oldForecast' | 'bumpyWindow' | null =
+      warnings.length ? 'alert' : thunder || row?.thunder ? 'thunder' : long ? 'longSwell' :
+      clock.stale.length ? 'oldForecast' : block.ride === 'bumpy' ? 'bumpyWindow' : null;
+    const cap = hold === 'alert' || hold === 'thunder' ? THRESHOLDS.capHazard : hold ? THRESHOLDS.capLimited : 10;
+    const wet = row?.rain != null && row.rain > 0;
+    const temp = row?.temp != null && (row.temp < 50 || row.temp > 80) ? row.temp : null;
+    const beforeCap = rating ? rating.score - Number(wet) - Number(temp !== null) : null;
     const value = checked && row?.complete && block.day && block.ride !== 'unknown' &&
-      rating && row.temp !== null && row.rain !== null ? Math.floor(Math.max(0, Math.min(cap,
-        rating.score - Number(row.rain > 0) - Number(row.temp < 50 || row.temp > 80)))) : null;
+      beforeCap !== null && row.temp !== null && row.rain !== null ? Math.floor(Math.max(0, Math.min(cap, beforeCap))) : null;
+    const basis = value !== null && rating && h && beforeCap !== null ? {at, h, rating, wet, temp,
+      hold: beforeCap > cap ? hold : rating.score < rating.uncapped ? 'missingReadings' as const : null} : null;
     // With no seas, or no wind, there is no ride rating. The higher of the two models still counts for the other one.
     const most = (...values: (number | null | undefined)[]) => values.reduce<number | null>((a, v) => typeof v === 'number' && (a === null || v > a) ? v : a, null);
     const sample = [at / 1000, rating?.wind ?? most(h?.wind, h?.other_wind), rating?.gust ?? most(h?.gust, h?.other_gust),
       h?.wind_from ?? null, rating?.sea ?? most(h?.sea, h?.other_sea), h?.sea_period ?? null,
       h?.swell ?? null, h?.swell_period ?? null, row?.visibility ?? null] as const;
-    return {at, comfort: value, limited, sample, unread: row?.unread ?? {wind: true, height: true, period: true, sky: true}, fog: row?.fog ?? false,
-      rough: block.ride === 'rough', thunder: row?.thunder ?? false};
+    return {basis, hour: {at, comfort: value, limited, sample,
+      unread: row?.unread ?? {wind: true, height: true, period: true, sky: true}, fog: row?.fog ?? false,
+      rough: block.ride === 'rough', thunder: row?.thunder ?? false}};
   }));
+  const hourly = ratedHours.map(r => r.hour);
   const scores = next ? hourly.filter(h => h.at >= next.from && h.at <= next.to) : [];
   const comfort = scores.length === 2 && scores.every(h => h.comfort !== null) ? Math.min(...scores.map(h => h.comfort!)) : null;
+  const comfortBasis = !next || comfort === null ? null : ratedHours.find(({hour}) =>
+    hour.at >= next.from && hour.at <= next.to && hour.comfort === comfort)?.basis ?? null;
   // The edge and the on-device reminder must both stop using a verdict
   // when its evidence expires, even between two forecast hours.
   const validUntil = Math.min(observations.validUntil, forecastDeadline(intel, now), alerts.validUntil);
   // A page that says "no alert" must also know of one that starts after the last block, such as tonight.
   const later = alerts.after(through).sort((a, b) => a.start - b.start);
-  return {forecastZone, now, checked, turns, tideHole: holed, blocks, hourly, remaining, warnings, later, thunder, regulated, barAt, feels, coming, next, comfort, limited: comfort !== null && scores.some(s => s.limited),
+  return {forecastZone, now, checked, turns, tideHole: holed, blocks, hourly, remaining, warnings, later, thunder, regulated, barAt, feels, coming, next, comfort, comfortBasis, limited: comfort !== null && scores.some(s => s.limited),
     waters, visibilityAt, expiredAt,
     airAt, airF: air === null ? null : Math.round(air),
     modelAge: clock.ageHours, modelState: clock.state, pointName: location?.name, zones, checkedAt,

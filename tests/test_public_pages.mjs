@@ -438,6 +438,7 @@ test('a held forecast and its local reminder expire when the oldest primary run 
         assert.equal(held.headers.get('cache-control'), 'no-store');
         const before = await held.text();
         assert.match(before, lang === 'en' ? /forecast is getting old/ : /pronóstico ya tiene tiempo/);
+        assert.doesNotMatch(before, /data-port-day-map|<\/section>\s*<section [^>]*aria-labelledby="next-days-title"/);
         assert.match(before, /data-port-expired="replace"/);
         assert.ok(before.includes(`data-until="${drop}"`), primary + ' ' + lang);
         for (const delta of [0, 1]) {
@@ -527,7 +528,11 @@ test('a calm winter ride can still be too late for a daylight trip', async () =>
     const late = await (await get('/ports/morro-bay', env)).text();
     assert.ok(late.includes(`data-until="${last + 300000}"`));
     assert.match(late, /adv-port-verdict">Skip<\/strong> [^<]*two-hour/);
-    assert.match(late, /adv-port-days"><li [^>]+><time [^>]+>Fri<\/time><strong>Skip</);
+    assert.match(late, /adv-port-days"><li [^>]+><time datetime="2026-12-11">Fri, Dec 11<\/time><strong>Skip</);
+    const week = late.split('data-port-answer-source')[1]?.split('</section>')[1];
+    assert.match(week ?? '', /^\s*<section [^>]*aria-labelledby="next-days-title">/);
+    assert.match(week ?? '', /port=morro-bay&amp;view=35.3667%2C-120.868%2C12&amp;day=2026-12-12/);
+    assert.match(week ?? '', /<time datetime="2026-12-12">Sat, Dec 12<\/time>/);
     assert.match(late, /Next Go day for a midsize boat · Sat · 2026-12-12/);
     assert.match(late, /Not today. Take another look on Saturday/);
     assert.equal((late.match(/data-trip-choice/g) ?? []).length, 1);

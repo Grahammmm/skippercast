@@ -1,0 +1,1 @@
+- Open the Coverage directory from the species and commercial AIS research pages so guests can choose a map region directly.

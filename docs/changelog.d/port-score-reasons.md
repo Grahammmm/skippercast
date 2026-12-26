@@ -1,0 +1,1 @@
+- Port pages now explain the existing comfort and fishing scores from the forecast and fishing factors behind the numbers. Open “How scores work” for the details.

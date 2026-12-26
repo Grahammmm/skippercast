@@ -156,9 +156,11 @@ dbTest('one rule read per port preserves group, own, expired and missing season 
 
 dbTest('Fishing counts a missing reading against the day while Comfort requires local, current inputs', async () => {
   const {db, sql} = seed();
-  const {sources, air, wave, deps} = planningWeather(NOW);
+  const {sources, air, wave, intel, deps} = planningWeather(NOW);
   const page = async () => (await portPage({DB: db, PUBLIC_PAGES_ENABLED: 'true'}, 'morro-bay', 'en', {publicBase: ORIGIN, number: null, enabled: true}, deps)).body;
-  const scores = async () => [...(await page()).split('class="adv-port-ratings">')[1].split('</dl>')[0].replaceAll(/<div [^>]* hidden>.*?<\/div>/g, '').matchAll(/<dd>(\d+|–)<small>\/10<\/small>/g)].map(m => m[1]);
+  const scores = async () => [...(await page()).split('class="adv-port-ratings">')[1].split('</dl>')[0].replaceAll(/<div [^>]* hidden>.*?<\/div>/g, '').matchAll(/<dd>(\d+|–)<small>\/10<\/small>/g)].map(m => m[1]).reverse();
+  const reasons = async () => [...(await page()).matchAll(/<p [^>]*data-score-reason="[^>]*>[^]*?<\/p>/g)]
+    .filter(m => !m[0].split('>')[0].includes(' hidden')).map(m => visible(m[0]).trim());
   const facts = async () => visible((await page()).split('class="adv-port-facts">')[1].split('</dl>')[0]);
   const watch = async () => (await page()).match(/<p [^>]*hidden data-watch-result[^>]*>([^<]*)<\/p>/)?.[1];
   assert.match(await watch(), /Mon · 2026-09-28/);
@@ -178,6 +180,10 @@ dbTest('Fishing counts a missing reading against the day while Comfort requires 
   assert.match(visible(await page()), /No combined seas reading/);
   Object.assign(wave.hourly, calm);
   assert.deepEqual(await scores(), ['6', '10']);
+  assert.match((await reasons())[0], /^Comfort: At 12 PM, with 1 ft seas every 10 seconds and 4 kt winds gusting to 6 kt[^,]*, the ride should feel calm\.$/);
+  assert.match((await reasons())[1], /^Fishing: The seasonal starting score for lingcod is .*recent verified reports\.$/);
+  assert.match(await page(), /href="#score-basis">How scores work<\/a>/);
+  assert.match(await page(), /<details class="adv-card adv-evidence">/);
   const fishBadge = async key => (await page()).split('href="/species/' + key + '#rules">')[1].split('</li>')[0];
   assert.match(await fishBadge('lingcod'), /data-trip-for="all boat[^"]*">6\/10/);
   assert.match(await fishBadge('salmon'), /\/10 · Mixed fish/);
@@ -202,6 +208,8 @@ dbTest('Fishing counts a missing reading against the day while Comfort requires 
   assert.equal(await slots('days'), 4);
   air.hourly.weather_code[1] = 97;
   assert.deepEqual(await scores(), ['1', '1']);
+  assert.match((await reasons())[0], /Thunderstorms limit comfort/);
+  assert.match((await reasons())[1], /limited to 1\/10 because of thunderstorms/);
   assert.doesNotMatch((await page()).split('class="adv-seasons">')[1].split('</ul>')[0], /(?:[2-9]|10)\/10/);
   assert.match(visible(await page()), /Skip Thunderstorms.*Take another look on Tuesday/);
   assert.match(await watch(), /Tue · 2026-09-29/);
@@ -209,6 +217,7 @@ dbTest('Fishing counts a missing reading against the day while Comfort requires 
   air.hourly.precipitation[1] = 2;
   air.hourly.temperature_2m[1] = 45;
   assert.deepEqual(await scores(), ['6', '8'], 'the rougher of the two hours is wet and cold');
+  assert.match((await reasons())[0], /1 PM, rain and 45 °F air will make the ride less comfortable/);
   sql.prepare("UPDATE advisor_rules SET bag_limit=0 WHERE species_key='lingcod'").run();
   assert.deepEqual(await scores(), ['6', '8'], 'a closed season uses the mixed calendar instead of the reported fish');
   assert.match(await fishBadge('lingcod'), /Closed.*<span data-port-forecast>0\/10</);
@@ -221,10 +230,12 @@ dbTest('Fishing counts a missing reading against the day while Comfort requires 
   assert.doesNotMatch(await page(), /Skippers reported Rockfish/);
   air.hourly_units.temperature_2m = '°C';
   assert.deepEqual(await scores(), ['4', '–']);
+  assert.match((await reasons())[0], /No comfort score without a usable forecast for both hours/);
   assert.match(await facts(), /Air – Buoy water 59 °F/, 'a mismatched air unit cannot relabel the forecast');
   air.hourly_units.temperature_2m = '°F';
   wave.hourly.swell_wave_period[1] = null;
   assert.deepEqual(await scores(), ['2', '–'], 'a missing swell period counts as a long swell');
+  assert.match((await reasons())[1], /missing readings/);
   assert.equal((await series())[4][7], '', 'a gap in comfort stays empty');
   assert.equal(await slots('hours'), 6, 'keep a partial timeline with the missing slot marked');
   assert.match(await facts(), /Wind 4 kt Swell –/, 'the two-hour summary requires the second sample');
@@ -240,8 +251,24 @@ dbTest('Fishing counts a missing reading against the day while Comfort requires 
   wave.hourly.wind_wave_height[1] = 0.3;
   sources['alerts-PZZ670'].checked_at = iso(NOW - 48 * 3600000);
   assert.deepEqual(await scores(), ['4', '–']);
+  assert.match((await reasons())[0], /No comfort score until marine alerts can be checked/);
   assert.match(visible(await page()), /Should I go\? Can’t tell yet/);
   assert.match(await watch(), /No clear Go day/);
+  // Never combine the higher ECMWF height with NOAA's period or swell bearing.
+  sources['alerts-PZZ670'].checked_at = iso(NOW);
+  air.hourly.precipitation[1] = 0;
+  air.hourly.temperature_2m[1] = 66;
+  const point = intel.forecast.requested_points.findIndex(([id]) => id === 'central');
+  const wam = intel.forecast.models.ecmwf_wam.data[point].hourly;
+  wam.wave_height[1] = 11;
+  assert.match((await reasons())[0], /^Comfort: At 1 PM, with 11 ft seas, the ride should feel rough\.$/);
+  wam.wave_height[1] = 1;
+  wave.hourly.wave_height[1] = 11;
+  assert.match((await reasons())[0], /11 ft seas every 10 seconds, the ride should feel rough/);
+  wave.hourly.wave_height[1] = 1;
+  wave.hourly.swell_wave_height[0] = wave.hourly.swell_wave_height[1] = 3;
+  wave.hourly.swell_wave_period[0] = wave.hourly.swell_wave_period[1] = 17;
+  assert.match((await reasons())[0], /3 ft swell from the west every 17 seconds, the ride should feel choppy/);
   sql.close();
 });
 
@@ -288,6 +315,7 @@ dbTest('a flagged bar hour withholds the boat idea without claiming an official 
   sources['alerts-PZZ645'].data.alerts = [{event: 'Gale Warning'}];
   const warned = await page();
   assert.match(warned, /adv-port-verdict">Skip<\/strong> Today’s forecast includes a gale warning along the coast/);
+  assert.match(warned, /data-score-reason="comfort"><strong>Comfort:<\/strong> A gale warning limits comfort/);
   assert.match(warned, /entrance could be dangerous around 3 PM/);
 });
 
