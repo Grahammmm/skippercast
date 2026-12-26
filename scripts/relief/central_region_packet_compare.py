@@ -44,6 +44,23 @@ def _read_stage(root, stage, scope=None):
     return doc
 
 
+def _verify_generation(doc):
+    inputs, upstream, code, params = (doc.get(key) for key in ('inputs', 'upstream', 'code', 'params'))
+    name = doc['stage']
+    if (not isinstance(inputs, list) or not all(
+            isinstance(row, dict) and isinstance(row.get('role'), str) and package.is_sha256(row.get('sha256'))
+            for row in inputs
+    ) or not isinstance(upstream, list) or not all(
+            isinstance(row, dict) and isinstance(row.get('stage'), str)
+            and isinstance(row.get('scope'), (str, type(None))) and package.is_sha256(row.get('generation'))
+            for row in upstream
+    ) or not isinstance(code, dict) or not package.is_sha256(code.get('stage_digest'))
+            or not isinstance(params, dict)):
+        raise ValueError(f'{name}: malformed receipt generation payload')
+    if receipts.generation(inputs, upstream, code['stage_digest'], params) != doc['generation']:
+        raise ValueError(f'{name}: receipt generation does not verify')
+
+
 def _link(child, parent):
     ref = {'stage': parent['stage'], 'generation': parent['generation']}
     if parent.get('scope'):
@@ -101,6 +118,8 @@ def _packet(root, rights_digest):
     mosaic_stage = _read_stage(root, 'mosaic', 'public')
     selected = _read_stage(root, 'select')
     contours = _read_stage(root, 'contours')  # package and QA pin it; a rebuild after QA makes both stale
+    for stage in (qa_stage, review):
+        _verify_generation(stage)
     for child, parent in ((review, packed), (review, qa_stage), (qa_stage, packed),
                           (qa_stage, mosaic_stage), (qa_stage, contours), (packed, contours),
                           (mosaic_stage, selected)):
