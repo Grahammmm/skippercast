@@ -1,0 +1,59 @@
+--- a/day.js
++++ b/day.js
+@@ -1,3 +1,3 @@
+ import {alone, fishingHour, fishingWindow, prepareFishing} from './outlook.js';
+-import {reef,guestOnly,spanish,tr,hazard} from './ui.js';
++import {reef,guestOnly,spanish,tr,hazard,decimal} from './ui.js';
+ import {weights} from './catalog/fishing-v1.js';
+@@ -199,5 +199,13 @@
+ }
+
++const lowReading=r=>valid(r[8]) && r[8]<weights.visibilityM[1];
++// Trip and Comfort share the lowest valid reading. Keep a second decimal
++// from 1.85 mi, where rounding would show the 1.9 mi limit as the forecast.
++export function lowMiles(rows){
++  const miles=Math.min(...rows.filter(lowReading).map(r=>r[8]))/1609.344;
++  if(valid(miles))return miles>0 && miles<.1?'<0.1':
++    miles>=1.85?miles.toFixed(2):decimal(miles);
++}
+ export function boatLimits(rows){
+-  const lowVisibility=rows.some(r=>valid(r[8]) && r[8]<weights.visibilityM[1]);
++  const lowVisibility=rows.some(lowReading);
+   const rough=rows.some(r=>[1,2,4,6].some((i,n)=>valid(r[i]) && r[i]>[10,15,4,4][n]));
+@@ -253,5 +261,5 @@
+   } else if (lowVisibility) {
+     title = 'Low visibility';
+-    reason = 'Model visibility falls below 1.9 mi. Check local conditions.';
++    reason = tr('Model visibility falls below 1.9 mi (low of {0} mi). Check local conditions.',lowMiles(rows));
+   } else if (over) {
+     title = 'Above comfort limits';
+--- a/reasons.js
++++ b/reasons.js
+@@ -3,4 +3,4 @@
+ // a trip safe or promise fish. The app loads them after the first screen.
+-import {html,icon,external,spanish,tr,hazard,decimal,mi,inches,mapName} from './ui.js';
+-import {format,fresh,hour,hourLabel,inSentence,ashoreNotice} from './day.js';
++import {html,icon,external,spanish,tr,hazard,decimal,inches,mapName} from './ui.js';
++import {format,fresh,hour,hourLabel,inSentence,ashoreNotice,lowMiles} from './day.js';
+ import {weights} from './catalog/fishing-v1.js';
+@@ -32,3 +32,3 @@
+   const [h,i]=[[over(4,sea,e?.sea),4],[over(6,swell),6],[long(6),6],[long(4),4]].find(([h])=>h)||[];
+-  const [g,w]=[over(2,gust),over(1,wind,e?.wind)],low=boat?Math.min(...rows.map(r=>r[8]).filter(valid)):Infinity;
++  const [g,w]=[over(2,gust),over(1,wind,e?.wind)];
+   let note='';
+@@ -47,5 +47,5 @@
+   }
+-  const fog=low<weights.visibilityM[1];
+-  if(fog)parts.push(tr('visibility down to {0} mi',mi(low/1000)));
+-  return {parts,note,fog:fog && parts.length===1,long:!!h && parts.length===1 && !(h[i]>(i===4?sea:swell))};
++  const fog=boat && lowMiles(rows);
++  if(fog)parts.push(tr('visibility down to {0} mi',fog));
++  return {parts,note,fog:!!fog && parts.length===1,long:!!h && parts.length===1 && !(h[i]>(i===4?sea:swell))};
+ }
+--- a/spanish.js
++++ b/spanish.js
+@@ -174,3 +174,3 @@
+   "Low visibility": "Poca visibilidad",
+-  "Model visibility falls below 1.9 mi. Check local conditions.": "El modelo indica una visibilidad inferior a 1.9 mi. Revisa las condiciones locales.",
++  "Model visibility falls below 1.9 mi (low of {0} mi). Check local conditions.": "El modelo indica una visibilidad inferior a 1.9 mi (mínima de {0} mi). Revisa las condiciones locales.",
+   "Above comfort limits": "Se superan los límites de comodidad",
