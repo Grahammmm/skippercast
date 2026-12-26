@@ -1,0 +1,1 @@
+- Check when the trip was saved and how old its forecast is in the offline hourly view for Shore and Spearfishing.
