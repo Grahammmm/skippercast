@@ -565,6 +565,14 @@ test('Pismo separates the overnight parking pass from pier access', () => {
   assert.match(words, /November 25 and 26, 2026.*do not establish current access/);
 });
 
+test('North T-Pier scopes the finfish exception and leaves neighboring locations to the map', () => {
+  const words = text(show('morro-bay-north-t-pier').content);
+  assert.match(words, /recreational finfish take only north of 35° 19\.700′ N/);
+  assert.match(words, /The public-pier license exception does not change what you may take/);
+  assert.match(words, /Do not take crab or clams from this pier/);
+  assert.doesNotMatch(words, /look rougher|Both stand in the same protected area/);
+});
+
 test('Stearns Wharf separates parking hours from fishing access', () => {
   const words = text(show('stearns-wharf').content);
   assert.match(words, /CDFW lists Stearns Wharf as a public fishing pier/);
