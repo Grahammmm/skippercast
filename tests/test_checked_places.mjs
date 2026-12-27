@@ -315,3 +315,17 @@ test('Shelter Island shows verified ramp logistics without fuel or navigation ad
   assert.doesNotMatch(page.description + words + page.data,
     /closest port ramp|about 3 miles|bait barges|fuel docks|fuel hours|kelp beds|stay well offshore/i);
 });
+
+test('San Diego Bay ramp group uses verified landmarks and keeps the speed limit scoped', () => {
+  const page = show('san-diego-bay-boat-ramps');
+  const words = text(page.content);
+  assert.match(words, /J Street Marina Park off the J Street exit from I-5/);
+  assert.match(words, /National City Beside Pepper Park/);
+  assert.match(words, /1845 Strand Way, Coronado/);
+  assert.match(words, /Launch fee No charge at any of the three/);
+  assert.match(words, /shoals next to the Chula Vista ramp and shallow areas just outside Glorietta Bay/);
+  assert.match(words, /on open water/);
+  assert.match(page.data, /5 mph limit from the ramp to the main channel/);
+  assert.doesNotMatch(page.description + words + page.data,
+    /3299 Tidelands|Foot of Marina Way|stay well offshore|kelp between Point Loma|open at 7 a\.m\./i);
+});
