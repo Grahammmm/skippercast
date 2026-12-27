@@ -251,7 +251,7 @@ async function reopen(env:Env,trip:TripRow,event:AlertEventRow,message:string,no
   return opened?opened.meta.changes?{...event,status:'pending',message,created_at:at}:event:asStored(env,event);
 }
 /**
- * A day-before message, or the report that it was missed, that is still to be pushed and says "within" when that is no longer so, or any alert that is about the trip as it was before he changed it: it gets the words of this
+ * A day-before message, or the report that it was missed, that is still to be pushed and no longer says how it is, or any alert that is about the trip as it was before he changed it: it gets the words of this
  * check, and its tries anew. One whose push had no answer may be on the phone, and the new one takes its place there. `also`: what goes with it.
  */
 async function reword(env:Env,trip:TripRow,event:AlertEventRow,message:string,at:string,also:D1PreparedStatement[]):Promise<AlertEventRow>{
@@ -394,8 +394,7 @@ export function hadFinalSlot(trip:SlotTrip,zone:string):boolean{const saved=Date
 /**
  * Missed day-before assessment: the slot existed and its final event does not exist (null) or push failed ('held').
  * This is the first look; checkTrip decides again from what is stored when it writes the report.
- * `retryFailed` is true only when the caller re-sent a 'pending' final on or after the trip date and it was not
- * accepted; then 'pending' counts as missed too. Without it a 'pending' final is never missed.
+ * `retryFailed`: the evening is over and it never got out; then 'pending' counts as missed too. Without it a 'pending' final is never missed.
  */
 export function missedFinal(trip:SlotTrip,today:string,zone:string,finalStatus:string|null,retryFailed=false):boolean{
   return trip.date<=today&&!trip.final_delivered_at&&hadFinalSlot(trip,zone)&&(finalStatus===null||finalStatus==='held'||finalStatus==='pending'&&retryFailed);
@@ -533,13 +532,9 @@ async function checkNow(env:Env,trip:TripRow,now:number,feeds:FeedCache,covered:
   let missed=false;
   if(trip.date<=today&&!trip.final_delivered_at){
     const prior=await db(env).prepare('SELECT * FROM alert_events WHERE id=?').bind(finalId).first<AlertEventRow>();
-    // A final still 'pending' (push retrying, or no VAPID pair) gets one more send within its 3 tries;
-    // accepted ends the trip's alerts, anything else is reported as a missed day-before assessment.
-    // One about the trip as it was before he changed it does not go out, nor one that says "within": that was so the evening before.
+    // A final still 'pending' (push retrying, or no VAPID pair) does not go out any more: its words are of the evening before.
     // It was missed, and the report has the trip and the forecast as they are.
-    const pending=prior?.status==='pending';
-    const sent=pending&&!outdated(trip,prior)&&!promising(prior.message)?await deliver(env,trip,prior,now):'none';
-    if(prior&&(sent==='delivered'||await reached(env,prior.id))){
+    if(prior&&await reached(env,prior.id)){
       // It says what was known the evening before. What is new since goes out now: the trip may be over before the next check.
       const close=(event:AlertEventRow)=>db(env).prepare(CLOSE_FINAL+' RETURNING *').bind(new Date(now).toISOString(),trip.id,event.id,event.created_at).first<TripRow>();
       let told=await close(prior);
@@ -553,11 +548,9 @@ async function checkNow(env:Env,trip:TripRow,now:number,feeds:FeedCache,covered:
       if(told)return since&&since.outcome!=='unchanged'?since:{outcome:'delivered',created:false};
       missed=report?.status==='pending';
     }
-    // Another caller is sending it now: not missed. The next check reads the result.
-    if(sent==='in-flight')return {outcome:'skipped',created:false};
     // Due from 6 pm the evening before until midnight. While his cover had ended and the trip had not its turn, nothing was owed.
     const gap=covered?.gap,due=gap&&windowInstants(plusDays(trip.date,-1),region.timezone,18,18)[0]!*1000;
-    missed||=!(gap&&gap.to>due!&&gap.from<due!+6*3600000)&&missedFinal(trip,today,region.timezone,prior?.status??null,pending);
+    missed||=!(gap&&gap.to>due!&&gap.from<due!+6*3600000)&&missedFinal(trip,today,region.timezone,prior?.status??null,true);
   }
   // The day-before assessment, or the report that it was missed, is out; the trip is still checked until it ends.
   const said=Boolean(trip.final_delivered_at)||Boolean(await db(env).prepare("SELECT 1 AS x FROM alert_events WHERE id IN (?,?) AND (status IN ('in-app','delivered','read') OR kind='missed-final' AND status='held') AND (id=? OR NOT EXISTS (SELECT 1 FROM alert_events WHERE id=?))").bind(finalId,reportId,reportId,reportId).first());
@@ -618,8 +611,8 @@ async function checkNow(env:Env,trip:TripRow,now:number,feeds:FeedCache,covered:
   }
   // One about the trip as it was before he changed it doesn't wait for that: this one is news.
   if(event?.status==='held'&&!final&&!missed&&(now-Date.parse(event.created_at)>=REOPEN_MS||outdated(trip,event)))event=await reopen(env,trip,event,message,now);
-  // Its words are from before he changed the trip, or an all-clear from before what this check found.
-  const past=(event:AlertEventRow)=>event.message!==message&&((final||missed)&&promising(event.message)&&!promising(message)||outdated(trip,event));
+  // Its words are from before he changed the trip, or a day-before message that no longer says how it is. One that was given up is opened again only for an all-clear that is over.
+  const past=(event:AlertEventRow)=>event.message!==message&&((final||missed)&&(event.status==='pending'?!saysSame(event.message,message):promising(event.message)&&!promising(message))||outdated(trip,event));
   if(event&&!joined&&['pending','held'].includes(event.status)&&past(event))event=await reword(env,trip,event,message,values[5]!,final||missed?[wording()]:[]);
   if(!event){
     // Not missed after all: another caller delivered the final, or is sending it now and the next check reads the result.

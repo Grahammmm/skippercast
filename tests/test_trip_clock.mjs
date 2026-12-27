@@ -245,7 +245,7 @@ test('words that reached nobody are not "what was last sent": once push works ag
   assert.equal('unsent' in s.stored('alice'), false);
 });
 
-test('a day-before message that goes out late, on the trip\'s own day, is followed at once by what is new since', async t => {
+test('a day-before message that did not get out by midnight is reported as missed, with the words of now', async t => {
   for (const gale of [true, false]) await t.test(gale ? 'a new warning' : 'nothing new', async t => {
     const s = clock(t, at('2027-02-11T23:45:00-08:00')); s.trip('alice', '2027-02-12', 7, 13, {created_at: '2027-02-09T18:00:00.000Z'});
     s.pushStatus = 503; await s.tick(); assert.deepEqual(s.said('alice').map(e => [e.kind, e.status]), [['final', 'pending']]);
@@ -253,10 +253,10 @@ test('a day-before message that goes out late, on the trip\'s own day, is follow
     if (gale) s.alerts[MARINE] = [notice('Gale Warning', MARINE, at('2027-02-12T05:00:00-08:00'), at('2027-02-12T20:00:00-08:00'))];
     await s.tick(at('2027-02-12T00:00:00-08:00'));
     const said = s.said('alice');
-    assert.deepEqual(said.map(e => [e.kind, e.status]), [['final', 'delivered'], ...gale ? [['retraction', 'delivered']] : []]);
-    if (gale) assert.match(said[1].message, /\nNWS: Gale Warning\.\n/);
-    assert.equal(s.pushes.length, gale ? 2 : 1); assert.equal('unsent' in s.stored('alice'), false);
-    await s.run(at('2027-02-12T02:00:00-08:00')); assert.equal(s.pushes.length, gale ? 2 : 1, 'and not again');
+    assert.deepEqual(said.map(e => [e.kind, e.status]), [['final', 'held'], ['missed-final', 'delivered']]);
+    assert.equal(/\nNWS: Gale Warning\.\n/.test(said[1].message), gale);
+    assert.equal(s.pushes.length, 1); assert.equal('unsent' in s.stored('alice'), false);
+    await s.run(at('2027-02-12T02:00:00-08:00')); assert.equal(s.pushes.length, 1, 'and not again');
   });
 });
 
