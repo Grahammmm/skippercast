@@ -222,8 +222,14 @@ test('Central and northern pages use the marine zone they sit in, their own coas
   }
 });
 
-test('a closure on a page says when it was read', () => {
-  assert.match(placePage('seacliff-state-beach').answer, /when checked December 22, 2026/i);
+test('Seacliff separates pier removal, temporary day-use restrictions and campground closure', () => {
+  const {content} = placeContent(placePage('seacliff-state-beach'), weather, origin);
+  const words = text(content);
+  assert.match(words, /pier was removed in May 2023/);
+  assert.match(words, /When checked December 26, 2026.*platform parking area and lower day-use area as temporarily closed/);
+  assert.match(words, /closed because of 2023 storm damage/);
+  assert.match(words, /SS Palo Alto as unsafe and closed to the public/);
+  assert.match(content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=543"/);
 });
 
 test('Morro Strand separates dated lot closures from day use and year-round habitat rules', () => {
