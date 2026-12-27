@@ -488,6 +488,16 @@ test('San Francisco coast beaches identify fishing boundaries', () => {
   assert.match(placePage('salt-point-state-park').answer, /^You can fish only part of the shore/);
 });
 
+test('Ocean Beach separates fishing guidance from the seasonal plover leash rule', () => {
+  const {content} = placeContent(placePage('ocean-beach-san-francisco'), weather, origin);
+  const words = text(content);
+  assert.match(words, /does not list Ocean Beach among its fishing closures/);
+  assert.match(words, /cold water and hazardous currents/);
+  assert.match(words, /Snowy Plover Protection Area.*Stairwell 21 to Sloat Boulevard.*six feet.*July 1 through May 15/);
+  assert.doesNotMatch(words, /no fee listed|restricts surfing only there/);
+  assert.match(content, /href="https:\/\/www\.nps\.gov\/goga\/planyourvisit\/oceanbeach\.htm"/);
+});
+
 test('Muir Beach distinguishes the fishing closure from the lagoon access closure', () => {
   const {content} = placeContent(placePage('muir-beach'), weather, origin);
   const words = text(content);
