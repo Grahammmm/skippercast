@@ -39,6 +39,11 @@ export async function loadLandAlerts(id: string, fetchFn: typeof fetch = fetch, 
   } catch { /* said on the brief: not checked */ }
   if (mine !== sequence) return;
   const before = landAlerts.peek()?.region === id ? landAlerts.peek()!.zones : [];
+  if (zones) {
+    // An omitted zone wasn't checked. Carry it forward without discarding the returned zones.
+    const returned = new Set(zones.map(z => z.zone));
+    zones = [...zones, ...before.filter(z => !returned.has(z.zone)).map(z => ({...z, checked: null}))];
+  }
   const known = (z: Zone): Zone => {
     if (z.checked !== null) return z;
     const lost = before.find(b => b.zone === z.zone)?.events.filter(b => !z.events.some(e => e.name === b.name && e.from === b.from && e.until === b.until)) ?? [];

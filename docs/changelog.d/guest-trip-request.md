@@ -1,0 +1,1 @@
+- A shared Trip link starts loading the forecast and fishing guide as soon as the page arrives, saving a wait on a slow connection.

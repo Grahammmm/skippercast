@@ -20,6 +20,8 @@ export interface RegionInfo {
   readonly id: string; readonly name: string; readonly center: readonly [number, number]; readonly timezone: string;
   /** The reviewed local areas a coast report binds to (packages/coast resolveReportBinding). */
   readonly localAreas?: readonly ReportLocalArea[];
+  /** Published display names indexed by forecast point ID; not used for point selection. */
+  readonly forecastPointNames?: ReadonlyMap<string, string>;
   /** The aerial base the region's package offers (region.json `basemap.aerial`, FE-23); absent where none is. */
   readonly aerial?: AerialBase;
   /** The region's published charter grounds (region.json `assets.charters`), read by the Reports view; absent where none are
@@ -41,6 +43,15 @@ export interface RegionInfo {
 export type RegionStatus = 'active' | 'preview';
 const regionStatus = (s: unknown): RegionStatus | null => s === 'active' || s === 'preview' ? s : null;
 const zoneIds = (zones: unknown): string[] => zones && typeof zones === 'object' ? [...new Set(Object.values(zones).filter((z): z is string => typeof z === 'string' && /^[A-Z]{3}\d{3}$/.test(z)))] : [];
+function forecastPointNamesOf(points: unknown): Map<string, string> {
+  const names = new Map<string, string>();
+  if (Array.isArray(points)) for (const point of points) {
+    if (typeof point?.id === 'string' && point.id.trim() && typeof point.name === 'string' && point.name.trim()) {
+      names.set(point.id, point.name.trim());
+    }
+  }
+  return names;
+}
 export const regionInfo = signal<RegionInfo | null>(null);
 export {DEFAULT_ZONE};
 export const currentRegionInfo = (): RegionInfo | null => {
@@ -66,7 +77,7 @@ export function createRegionReader(fetchFn: typeof fetch, {limit = 4, timeoutMs 
   return (id: string, retry = false): Promise<RegionInfo | typeof REGION_MISSING | null> => admission.read(`${retry ? 'retry' : 'cached'}:${id}`, async signal => {
     const response = await fetchFn(`regions/${encodeURIComponent(id)}/region.json`, {signal, ...(retry ? {cache: 'reload' as const} : {})});
     if (!response.ok) { void response.body?.cancel().catch(() => {}); return response.status === 404 ? REGION_MISSING : null; }
-    const json = await response.json() as {id?: unknown; name?: string; map?: {center?: [number, number]; local_areas?: unknown}; timezone?: string; assets?: {charters?: unknown}; chart_files?: unknown; contour_reference?: unknown; status?: unknown; marine_zones?: unknown}
+    const json = await response.json() as {id?: unknown; name?: string; map?: {center?: [number, number]; local_areas?: unknown}; timezone?: string; assets?: {charters?: unknown}; chart_files?: unknown; contour_reference?: unknown; status?: unknown; marine_zones?: unknown; forecast_points?: unknown}
       & Omit<RulesRegion, 'id' | 'assets'>;
     if (!json || typeof json !== 'object' || Array.isArray(json) || json.id !== id) return null;
     const center = json.map?.center;
@@ -78,10 +89,11 @@ export function createRegionReader(fetchFn: typeof fetch, {limit = 4, timeoutMs 
     const aerial = aerialBase(json), tide = tideRegion(id, json), unavailable = unavailableTargets(json), chartFiles = chartFilesOf(json.chart_files);
     const reference = contourReferenceOf(json.contour_reference, chartFiles);
     const charters = publicCharters(json.assets?.charters), marineZones = zoneIds(json.marine_zones);
+    const forecastPointNames = forecastPointNamesOf(json.forecast_points);
     return {id, name: json.name, center: [center[0], center[1]], timezone,
       ...status ? {status} : {}, ...tide ? {tide} : {}, ...chartFiles ? {chartFiles} : {}, ...reference ? {reference} : {},
       localAreas: areas.filter(a => typeof a?.id === 'string' && Array.isArray(a.bounds)), ...aerial ? {aerial} : {},
-      ...charters ? {charters} : {}, marineZones,
+      ...charters ? {charters} : {}, marineZones, ...forecastPointNames.size ? {forecastPointNames} : {},
       ...Object.keys(unavailable).length ? {unavailableTargets: unavailable} : {},
       ...typeof json.jurisdiction_id === 'string' ? {rules: {id, timezone: json.timezone, species: json.species, jurisdiction_id: json.jurisdiction_id,
         regulatory_authority_hosts: json.regulatory_authority_hosts, assets: json.assets as RulesRegion['assets']}} : {}};

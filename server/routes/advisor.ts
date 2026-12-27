@@ -5,7 +5,7 @@
 // path such as /ports/x never falls through to the static site while dark.
 import {Hono} from 'hono';
 import type {Context} from 'hono';
-import {gate, boatsGate, pagesGate, advisorPublicOn, advisorTextingOn} from '../advisor/gate.ts'; import {publicPagesSettings} from '../pages-settings.ts';
+import {gate, boatsGate, pagesGate, speciesPagesGate, advisorPublicOn, advisorTextingOn} from '../advisor/gate.ts'; import {publicPagesSettings} from '../pages-settings.ts';
 import {fleetSettings} from '../fleet/settings.ts';
 import {advisorSettings} from '../advisor/settings.ts';
 import {relayState} from '../advisor/relay.ts';
@@ -65,7 +65,7 @@ import {cacheKey, cached, edgeCache, store, tagged} from '../edge-cache.ts';
 import {nextPageHour, pageLanguage, pageResponse} from '../advisor/pages/render.ts';
 import {pagesVersion, notFoundPage} from '../advisor/pages/data.ts';
 import type {PageDeps} from '../advisor/pages/data.ts';
-import {portPage, portPageKey, PORT_MAX_AGE} from '../advisor/pages/port.ts';
+import {launchablePort, indexablePortIds, portPage, portPageKey, PORT_MAX_AGE} from '../advisor/pages/port.ts';
 import {speciesPage, speciesPageKey, SPECIES_MAX_AGE} from '../advisor/pages/species.ts';
 import {speciesIndexPage, portsIndexPage} from '../advisor/pages/index-pages.ts';
 import {IN_SEASON, inSeasonPage} from '../advisor/pages/season-status.ts';
@@ -81,7 +81,7 @@ export const advisorPublic = new Hono<AppEnv>();
 // Hardening: '/u' and '/my-data' are the upload and export pages (the token in the fragment).
 // CF-33: '/boats/*' passes when either the advisor or the charter fleet is on (boatsGate).
 export const ADVISOR_PATHS = ['/api/advisor/*', '/ports/*', '/species/*', '/media/*', '/u', '/u/*', '/my-data', '/contact.vcf', '/text', '/qr/*', '/chat.html'] as const;
-for (const path of ADVISOR_PATHS) advisorPublic.use(path, path === '/ports/*' || path === '/species/*' ? pagesGate : gate);
+for (const path of ADVISOR_PATHS) advisorPublic.use(path, path === '/ports/*' ? pagesGate : path === '/species/*' ? speciesPagesGate : gate);
 advisorPublic.use('/boats/*', boatsGate);
 
 // Liveness and configuration shape only: never a secret, the number or the relay URL.
@@ -787,16 +787,17 @@ async function servePage(c: Context<AppEnv>, maxAge: number, render: Render): Pr
 }
 
 const portRoute = (c: Context<AppEnv>): Promise<Response> => {
-  const segment = c.req.param('id') ?? '', key = portPageKey(segment);
+  const segment = c.req.param('id') ?? '', found = portPageKey(segment);
+  if (found && !advisorPublicOn(c.env) && !launchablePort(found)) return Promise.resolve(json({error: 'Not found'}, 404));
+  const key = found;
   if (key && (key !== segment || new URL(c.req.url).pathname.endsWith('/'))) return Promise.resolve(new Response(null, {status: 301, headers: {Location: `/ports/${key}${new URL(c.req.url).search}`, 'Cache-Control': 'public, max-age=86400'}}));
   return servePage(c, PORT_MAX_AGE, (env, language, settings) => key ? portPage(env, key, language, settings, pagesDeps) : Promise.resolve(null));
 };
 advisorPublic.get('/ports/:id', portRoute); advisorPublic.get('/ports/:id/', portRoute); advisorPublic.get('/ports/', c => servePage(c, PORT_MAX_AGE, () => Promise.resolve(null)));
 
 // The two lists the page trails lead to.
-const indexOptions = (env: Env) => ({places: publicPagesSettings(env).enabled});
-advisorPublic.get('/ports', c => servePage(c, SPECIES_MAX_AGE, (env, language, settings) => Promise.resolve(portsIndexPage(language, settings, indexOptions(env)))));
-advisorPublic.get('/species', c => servePage(c, SPECIES_MAX_AGE, (env, language, settings) => Promise.resolve(speciesIndexPage(language, settings, indexOptions(env)))));
+advisorPublic.get('/ports', c => servePage(c, SPECIES_MAX_AGE, (env, language, settings) => Promise.resolve(portsIndexPage(language, settings, advisorPublicOn(env), publicPagesSettings(env).enabled))));
+advisorPublic.get('/species', c => servePage(c, SPECIES_MAX_AGE, (_env, language, settings) => Promise.resolve(speciesIndexPage(language, settings))));
 advisorPublic.get('/species/:key', async c => {
   const segment = c.req.param('key'), key = speciesPageKey(segment);
   if (segment === IN_SEASON) return servePage(c, SPECIES_MAX_AGE, async (env, language, settings) => inSeasonPage(language, settings, pagesDeps.clock, await watchedChanges(env.DB!)));
@@ -810,9 +811,26 @@ advisorPublic.get('/boats/:slug', c => servePage(c, BOAT_MAX_AGE, (env, language
 advisorPublic.get(SITEMAP_PATH, async c => {
   const env = c.env;
   if (!env.DB) return json({error: 'This service is temporarily unavailable.'}, 503);
+  const switchedOn = publicPagesSettings(env).enabled;
+  const render = async () => new Response(await sitemapXml(env.DB!, advisorSettings(env).publicBase, {
+    fleet: fleetSettings(env).enabled, advisor: advisorTextingOn(env), species: advisorPublicOn(env),
+    portIds: switchedOn ? await indexablePortIds(pagesDeps) : [],
+  }), {headers: {'Content-Type': 'application/xml; charset=utf-8', 'X-Content-Type-Options': 'nosniff',
+    // A sitemap cached for an hour could list a port after its forecast stops being fresh.
+    'Cache-Control': switchedOn ? 'no-store' : `public, max-age=${SITEMAP_MAX_AGE}`}});
+  if (switchedOn) return render();
   const key = cacheKey(new URL(SITEMAP_PATH, c.req.url), {params: [], build: `${build()}:${flagsVersion(env, await pagesVersion(env.DB))}`});
-  return cached(key, waitUntil(c), async () => ({response: new Response(await sitemapXml(env.DB!, advisorSettings(env).publicBase, {fleet: fleetSettings(env).enabled, advisor: advisorTextingOn(env), places: publicPagesSettings(env).enabled, weekly: publicPagesSettings(env).enabled}), {status: 200, headers: {
-    'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': `public, max-age=${SITEMAP_MAX_AGE}`, 'X-Content-Type-Options': 'nosniff'}})}));
+  return cached(key, waitUntil(c), async () => ({response: await render()}));
+});
+
+advisorPublic.get('/llms.txt', async (c, next) => {
+  await next();
+  if (!publicPagesSettings(c.env).enabled || c.res.status !== 200 || c.req.method !== 'GET') return;
+  const marker = '- [Methodology](', response = c.res, body = await response.clone().text();
+  if (!body.includes(marker)) return;
+  const headers = new Headers(response.headers);
+  for (const name of ['Content-Length', 'ETag', 'Last-Modified']) headers.delete(name);
+  c.res = new Response(body.replace(marker, `- [Fishing ports](${advisorSettings(c.env).publicBase}/ports): wind, swell, tides and seasons by port\n${marker}`), {headers});
 });
 
 // While the advisor and the public pages are both dark the request falls through to the

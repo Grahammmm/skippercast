@@ -167,10 +167,11 @@ test('Accept 2: the basis sentences are v1\'s, verbatim, and the historical evid
     'Local sportfishing-charter identity remains unverified.']) {
     assert.ok(`${card.reading} ${card.basis}`.includes(s));
   }
-  // Keep both original hashes. Account for the /map back link and the exact new answer after the heading.
+  // Keep both original hashes. Account for the map directory link and the exact new answer after the heading.
   // Any change to the historical evidence, attribution or caveats must still break the pin.
-  assert.equal((html.match(/href="\/map"/g) || []).length, 1);
   const main = html.match(/<main id="content">([\s\S]*)<\/main>/)?.[1] ?? '';
+  const mapLink = '<a href="/coverage">Choose a map region</a>';
+  assert.equal(main.split(mapLink).length, 2, 'one map directory link in the article');
   const heading = '<h1>Historical commercial AIS</h1>\n';
   const introduction = heading + '<h2>Does this layer show where fish are biting?</h2>\n'
     + '<p>No. It shows historical patterns in vessel signals. A signal cannot confirm a catch or tell you where to fish today.</p>\n';
@@ -184,7 +185,7 @@ test('Accept 2: the basis sentences are v1\'s, verbatim, and the historical evid
     assert.equal(main.includes(removed.trim()), false, 'withheld from the page');
   }
   const linked = removals.reduce((text, [before, removed]) => text.replace(before, before + removed), main)
-    .replace(introduction, heading).replace('<a href="/map">', '<a href="index.html#map">');
+    .replace(introduction, heading).replace(mapLink, '<a href="index.html#map">← Back to the map</a>');
   assert.deepEqual({main: createHash('sha256').update(linked).digest('hex')}, PINNED);
   // SC0452-11 reworded one caveat sentence ("AIS does not cover every boat" -> "AIS coverage omits some boats"), nothing else:
   // with that sentence put back, the <main> content is the pre-FE-21 content again.

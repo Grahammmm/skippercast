@@ -29,7 +29,7 @@ function table(t) {
   t.after(() => sql.close());
   sql.exec(importer.rulesSql(importer.importRows(NOW)));
   sql.exec(importer.rulesSql(importer.datasetRows(NOW), {origin: importer.DATASET_ORIGIN}));
-  sql.prepare("UPDATE advisor_rules SET status='active', review_due='2099-01-01'").run();
+  sql.prepare("UPDATE advisor_rules SET status='active', review_due='2099-01-01', reviewed_at='2026-12-22T00:00:00.000Z'").run();  // not the day of the last source review
   return {
     rows: async (species_key, region, date) => (await getRules.run({species_key, region, date}, {db, now: NOW, contact: {}, settings: {}})).result.rules,
     gate: async (species, region, date, mode = 'boat') => { const l = everyRowLegal(await lookupGateRules(db, {region, speciesKey: species, now: NOW}), species, [date], mode); return l.closed ? 'closed' : l.double_check ? 'double_check' : 'open'; },

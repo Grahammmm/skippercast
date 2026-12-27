@@ -250,17 +250,21 @@ test('an answer for a plan that was left does not reach the next one, and each r
 });
 
 test('the plan read again is the plan a visitor who opens it then would see, with its day, hour and style', async t => {
-  for (const mode of styles) for (const later of [pack(10, {wind: 12}), ...notices.map(([, posted]) => pack(10, {...posted, wind: 12}))]) {
-    let again, opened;
-    await tab(t, 'latest', async own => {
-      const first = await own.open(mode, 0, pack(0)); again = await own.tick(10, later);
-      assert.notEqual(again, first); assert.equal(own.page.location.hash, `#coast:g236700:${mode}:2026-12-25:13`);
-      assert.equal(await own.tick(20, pack(5)), again, 'an older answer brings no old numbers');
-    });
-    await tab(t, 'before', async own => { opened = await own.open(mode, 10, later); });
-    // The reasons for a score come from a late file, which a page just opened does not have yet.
-    const plain = html => html.replace(/<p data-why>.*?<\/p>/gs, '').replace(/Without [a-z ]+ readings, shore comfort is limited to 5\/10\./, '').replace(/\s+/g, ' ');
-    assert.equal(plain(again), plain(opened), mode);
+  // Keep the original notice comparison. For today's layout (including the larger
+  // style button), compare two fresh tabs on the same edition.
+  for (const [refresh, fresh] of [['first', 'before'], ['latest', 'latest']]) {
+    for (const mode of styles) for (const later of [pack(10, {wind: 12}), ...notices.map(([, posted]) => pack(10, {...posted, wind: 12}))]) {
+      let again, opened;
+      await tab(t, refresh, async own => {
+        const first = await own.open(mode, 0, pack(0)); again = await own.tick(10, later);
+        assert.notEqual(again, first); assert.equal(own.page.location.hash, `#coast:g236700:${mode}:2026-12-25:13`);
+        assert.equal(await own.tick(20, pack(5)), again, 'an older answer brings no old numbers');
+      });
+      await tab(t, fresh, async own => { opened = await own.open(mode, 10, later); });
+      // The reasons for a score come from a late file, which a page just opened does not have yet.
+      const plain = html => html.replace(/<p data-why>.*?<\/p>/gs, '').replace(/Without [a-z ]+ readings, shore comfort is limited to 5\/10\./, '').replace(/\s+/g, ' ');
+      assert.equal(plain(again), plain(opened), refresh + ' ' + mode);
+    }
   }
 });
 

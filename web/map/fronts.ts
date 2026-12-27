@@ -51,6 +51,12 @@ export interface FrontsStatus {readonly drawn: DrawnFronts | null; readonly note
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const text = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
 const record = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
+/** Date.parse can roll impossible dates forward. Check the written day before applying the zone offset. */
+function observationMs(iso: string): number {
+  if (!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)$/.test(iso)) return NaN;
+  const day = iso.slice(0, 10), midnight = new Date(`${day}T00:00:00Z`);
+  return Number.isFinite(midnight.getTime()) && midnight.toISOString().slice(0, 10) === day ? Date.parse(iso) : NaN;
+}
 const line = (v: unknown): [number, number][] | null => {
   if (!Array.isArray(v) || v.length < 2) return null;
   const out: [number, number][] = [];
@@ -97,7 +103,7 @@ export function ageWords(ms: number): string {
   const minutes = Math.floor(Math.max(0, ms) / 60_000), hours = Math.floor(minutes / 60);
   return minutes < 1 ? 'less than a minute ago' : minutes < 60 ? `${plural(minutes, 'minute')} ago` : hours < 48 ? `${plural(hours, 'hour')} ago` : `${plural(Math.floor(hours / 24), 'day')} ago`;
 }
-const ageOf = (iso: string, now: Date): number => now.getTime() - Date.parse(iso);
+const ageOf = (iso: string, now: Date): number => now.getTime() - observationMs(iso);
 /** SC1352-07: `ageWords` as a catalogue part, from the same minute, hour and day buckets (less than a minute, then 48 hours before days). */
 function ageVar(ms: number): {id: StringId; vars: {n: number}} {
   const minutes = Math.floor(Math.max(0, ms) / 60_000), hours = Math.floor(minutes / 60);
@@ -127,7 +133,8 @@ export function frontsStatus(on: boolean, feed: FrontsFeed | null, now: Date): F
   if (feed.state === 'error') return say('No current front data: the region\'s fronts file could not be read or failed its checks.', 'status.error');
   const {doc} = feed, limit = ageLimit(doc.maxAgeMs), current = doc.fronts;
   const limitText = `${Math.round(limit / HOUR)}-hour`;
-  if (current.some(f => !fresh(f.observedAt, now, limit)) || (!current.length && (!doc.observedAt || !fresh(doc.observedAt, now, limit))))
+  if ((current.length > 0 && doc.observedAt !== null && !Number.isFinite(observationMs(doc.observedAt)))
+    || current.some(f => !fresh(f.observedAt, now, limit)) || (!current.length && (!doc.observedAt || !fresh(doc.observedAt, now, limit))))
     return none(`No current front data: the latest fronts are past their ${limitText} age limit or carry no usable observation time.`, NONE,
       {note: [sp(fid('status.noneNote'))], reason: [sp(fid('status.stale'), {hours: Math.round(limit / HOUR)})]});
   if (!current.length) {
@@ -135,7 +142,11 @@ export function frontsStatus(on: boolean, feed: FrontsFeed | null, now: Date): F
     return none(`No front found in the analysis observed ${ageWords(ageOf(doc.observedAt ?? '', now))}.`, `no front · observed ${ageWords(ageOf(doc.observedAt ?? '', now))}`,
       {note: [sp(fid('status.noFrontNote'), {age})], reason: [sp(fid('status.noFront'), {age})]});
   }
-  const observedAt = current.map(f => f.observedAt).sort().at(-1) ?? '';
+  let observedAt = current[0]!.observedAt, newestMs = Date.parse(observedAt);
+  for (const f of current.slice(1)) {
+    const ms = Date.parse(f.observedAt);
+    if (ms > newestMs) { observedAt = f.observedAt; newestMs = ms; }
+  }
   const drawn: DrawnFronts = {key: `${doc.product}|${observedAt}|${current.map(f => f.id).join(',')}`, product: doc.product, credit: doc.credit, observedAt, limitMs: limit, fronts: current};
   const noteCopy = sp(fid(current.length === 1 ? 'status.drawn.one' : 'status.drawn.many'), {n: current.length, age: ageVar(ageOf(observedAt, now))});
   return {drawn, note: `${plural(current.length, 'front')} · observed ${ageWords(ageOf(observedAt, now))}`, reason: '', basis: frontsBasis(drawn, now),

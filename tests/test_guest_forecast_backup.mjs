@@ -50,7 +50,7 @@ const text = html => String(html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 /** One region with made-up sources. `age` is each run's age in seconds, `edit` changes the forecast file.
  *  The function it returns opens Trip with the named sources down: a model, 'forecast' (the whole file), 'nws' or 'alerts'.
  *  With `edge` (a test context) each read is a new Worker request over one shared cache, as on the site. */
-function region(id = home.region, {age = {}, edit = () => {}, events = [], days = 2, edge} = {}) {
+function region(id = home.region, {age = {}, edit = () => {}, events = [], days = 2, edge, prepare} = {}) {
   const area = directory.areas.find(a => a.region === id), spots = [...directory.ports.filter(p => p.region === id), area];
   const requested_points = [...new Map(spots.map(p => [p.point, [p.point, p.xy[1], p.xy[0]]])).values()];
   const first = now - 30 * HOUR, time = Array.from({length: 30 + days * 24}, (_, i) => first + i * HOUR);
@@ -85,6 +85,7 @@ function region(id = home.region, {age = {}, edit = () => {}, events = [], days 
       // Another coast was just read, so the alerts are at the edge. Only then can this request also save its edition.
       const visit = name => regionPack(name, original, answer, {open: async () => cache}, () => state.at);
       await visit(directory.areas.find(a => a.region !== id).region);
+      prepare?.(rows, state.at);
       return visit(id);
     };
   }
@@ -331,7 +332,8 @@ test('without NOAA or coastal text, an earlier page keeps the NOAA hours saved b
     await read(DARK, {later: 61});
     for (const place of spots) {
       const seen = await read(DARK, {place}), was = before120.outlook(seen.ctx), {previous} = seen.ctx.pack.points[place.point];
-      assert.deepEqual(previous, {saved: now, windAt: now - 2 * HOUR, seaAt: now - 2 * HOUR, hours: first.points[place.point].hours}, place.id);
+      assert.deepEqual(previous, {saved: now, windAt: now - 2 * HOUR, seaAt: now - 2 * HOUR, hours: first.points[place.point].hours,
+        models: {windAt: now - age[IFS], seaAt: now - age[WAM]}}, place.id);
       assert.deepEqual([was.title, was.previous?.saved, was.recent, was.comfort, was.comfortScore, was.estimate], ['Saved forecast only', now, false, null, null, null], place.id);
       // The new page reads the backup, not the saved hours.
       assert.deepEqual([seen.r.title, seen.r.previous, seen.r.backup.seas], ['Backup forecast', null, 2.4], place.id);
@@ -658,9 +660,252 @@ test('a rougher backup still warns beside a complete main forecast, in every sty
     assert.match((await screens(ctx, {mode: 'Charter', ...change})).hero, /^ ?Should I go\?/);
 });
 
+test('a boat plan keeps the backup warning of its departure, as a comparison without a schedule or a link', async t => {
+  const [{restoreCourse, routeCode, launches}, {shortlist, project}, sharing, ui, spanish] = await Promise.all(['itinerary', 'spots', 'sharing', 'ui', 'spanish'].map(load));
+  const {ctx} = await region(undefined, {edit: LATER})(), slot = 10, leave = day.windowStart(date, slot), spare = listed(ctx).backup;
+  t.mock.timers.enable({apis: ['Date'], now: now * 1000});
+  const frame = [87600, 207800, 900, 900], launch = launches(home.id)[0];
+  const cells = [[-119.70, 34.37], [-119.66, 34.36]].map(xy => { const [x, y] = project(xy, frame); return {x: Math.round(x), y: Math.round(y), distance: 5200}; });
+  const code = routeCode(launch, 15, 12, 'AB', shortlist(cells, frame[1]), frame);
+  const backup = (wind, seas, change = {}, first = 0) => spare.map(run => ({...run, ...change, values: run.values.map(([at, v]) => [at, at < leave + first * HOUR ? v : run.key === 'wind' ? wind : seas])}));
+  const trip = (change, over = {}) => { const c = {...ctx, ...withPoint(ctx, change), slot, view: 'map', heat: true, ...over}; return {...c, r: day.outlook(c)}; };
+  const SAID = 'Comparison only. No schedule or sharing.', status = {isConnected: true};
+  /** What the map, its Share menu and a tapped link say about `held`, a plan already open, or the plan as the link opens it. */
+  const open = async (c, held = restoreCourse(c, code, cells, frame, now)) => {
+    const seen = {...c, itinerary: held}, {draft, reason} = held.notice(seen), menu = text(sharing.menu(seen)), link = sharing.address(seen);
+    if (draft) { status.textContent = ''; await sharing.offer('copyPlan', seen, status, assert.fail); assert.equal(status.textContent, ui.tr(SAID)); }
+    assert.deepEqual([/Copy link|Share an image|Copiar enlace/.test(menu), link.includes('plan='), !!held.visit(seen, held.route.stops[0], false, now)], [!draft, !draft, !draft && !held.route.comparison]);
+    return {held, draft, reason, menu, title: c.r.title, stops: held.route.stops.map(s => s.letter).join('')};
+  };
+  const good = await open(trip({backup: undefined})), plain = ({comparison, ...route}) => route;
+  assert.deepEqual([good.draft, good.held.route.comparison, good.reason], ['', false, 'Includes your return.']);
+
+  // At the limits, only after the departure window, with an old run or with no backup, the plan is as before.
+  for (const [name, list] of Object.entries({'at the limits': backup(10, 4), 'rough after the window': backup(14, 6.6, {}, 3), 'an old run': backup(14, 6.6, {issued: now - 18 * HOUR - 1})}))
+    assert.deepEqual(await open(trip({backup: list})).then(p => [p.draft, p.reason, p.held.route]), ['', good.reason, good.held.route], name);
+
+  for (const [name, list] of Object.entries({seas: backup(4, 4.1), wind: backup(10.1, 2), 'the last hour': backup(4, 4.1, {}, 2)})) {
+    const c = trip({backup: list}), got = await open(c), kept = await open(c, good.held);
+    // The link still opens its stops. Trip, the plan it opens and one that was open before say the same.
+    assert.deepEqual([got.title, got.stops, got.held.route.comparison], ['Above comfort limits', 'AB', true], name);
+    for (const seen of [got, kept]) assert.deepEqual([seen.draft, seen.reason, seen.menu.includes(SAID + ' ' + ROUGHER)], ['Recheck', ROUGHER, true], name);
+    // No leg, time or rating reads the backup.
+    assert.deepEqual(plain(got.held.route), plain(good.held.route), name);
+    assert.deepEqual([c.r.comfort, c.r.fishing.score], [trip({backup: undefined}).r.comfort, trip({backup: undefined}).r.fishing.score], name);
+  }
+
+  // A stricter reason stays, and stays first.
+  const rough = {backup: backup(4, 4.1)}, gale = {name: 'Gale Warning', from: leave, until: leave + 9 * HOUR, expires: leave + 9 * HOUR};
+  const zones = change => ({...withPoint(ctx, rough).pack, zones: ctx.pack.zones.map(z => ({...z, ...change}))});
+  for (const [name, c, draft, first] of [
+    ['an alert', trip(rough, {pack: zones({events: [gale]})}), 'Marine alert', 'Gale Warning'],
+    ['no bulletin check', trip(rough, {pack: zones({checked: null})}), 'Recheck', 'Some checks are missing. Refresh the plan.'],
+    ['a rough main forecast', trip({...rough, hours: listed(ctx).hours.map(h => h[0] === leave + 4 * HOUR ? h.with(4, 6.6) : h)}), 'Rough ride', 'Conditions exceed the reference boat’s limits.']]) {
+    const got = await open(c);
+    assert.deepEqual([got.draft, got.reason], [draft, first + ' · ' + ROUGHER], name);
+  }
+
+  // The regional reader puts the higher model in a complete main hour, so the plan has already named that reading.
+  // Where NOAA lacks the hour, only the backup can. Both stay a comparison.
+  const OVER = 'Conditions exceed the reference boat’s limits.', GAP = 'Some checks are missing. Refresh the plan.';
+  const read = async (model, field, value, gap) => {
+    const put = (m, id, name, v) => { for (const {hourly} of m[id].data) hourly[name][hourly.time.indexOf(leave + HOUR)] = v; };
+    const {ctx: seen} = await region(undefined, {edit: m => { LATER(m); put(m, model, field, value); if (model === IFS) put(m, model, 'wind_gusts_10m', value); /* A gust below this wind would be a gap of its own. */ if (gap) put(m, model === WAM ? WAVE : GFS, field, null); }})();
+    return trip({}, {pack: seen.pack});
+  };
+  for (const [key, model, field, value] of [['seas', WAM, 'wave_height', 4.2], ['wind', IFS, 'wind_speed_10m', 10.1]]) {
+    const whole = await read(model, field, value), gap = await read(model, field, value, true);
+    assert.deepEqual([whole.r.backup[key], whole.r.metrics[key === 'seas' ? 'wave' : 'wind'], gap.r.backup[key], gap.r.metrics], [value, value, value, null], key);
+    const [once, named] = [await open(whole), await open(gap)];
+    assert.deepEqual([once.draft, once.reason, once.held.route.comparison], ['Rough ride', OVER, true], key);
+    assert.deepEqual([named.draft, named.reason, named.held.route.comparison], ['Recheck', GAP + ' · ' + ROUGHER, true], key);
+  }
+
+  // The backup is still named when it says more than the main forecast, or when that forecast or its check is not current.
+  const heavy = (changes = [[4, 4.2]]) => listed(ctx).hours.map(h => h[0] === leave + HOUR ? changes.reduce((row, [n, v]) => row.with(n, v), h) : h);
+  const same = {hours: heavy(), backup: backup(4, 4.2)}, known = await open(trip(same)), late = now - 18 * HOUR - 1;
+  assert.equal(known.reason, OVER);
+  for (const [name, c, held] of [
+    ['higher backup seas', trip({...same, backup: backup(4, 4.3)})], ['backup wind too', trip({...same, backup: backup(10.1, 4.2)})],
+    ['low visibility', trip({...same, hours: heavy([[8, 2000]])})], ['an old main run', trip({...same, windAt: late, seaAt: late})],
+    ['an alert', trip(same, {pack: {...withPoint(ctx, same).pack, zones: zones({events: [gale]}).zones}})],
+    ['no bulletin check', trip(same, {pack: {...withPoint(ctx, same).pack, zones: zones({checked: null}).zones}})],
+    ['a saved page', trip(same, {cached: true}), known.held], ['an offline page', trip(same, {offline: true}), known.held]]) {
+    const got = await open(c, held);
+    assert.ok(got.draft && got.reason.endsWith(ROUGHER), name + ': ' + got.reason);
+  }
+
+  // The open plan now rates the new main hours too. At the same height it already
+  // names the limit. If the backup climbs higher, both warnings must appear.
+  const held = (await open(trip({backup: undefined}))).held;
+  for (const [change, reason] of [[same, OVER], [{...same, backup: backup(4, 4.3)}, OVER + ' · ' + ROUGHER]]) {
+    const c = trip(change), refreshed = await open(c, held), reopened = await open(c);
+    assert.deepEqual([refreshed.stops, refreshed.draft, refreshed.reason, held.route.comparison], ['AB', 'Rough ride', reason, true]);
+    assert.deepEqual(held.route, reopened.held.route);
+    assert.equal(refreshed.menu, reopened.menu);
+  }
+
+  ui.useSpanish(spanish);
+  t.after(() => ui.useSpanish(undefined));
+  assert.equal((await open(trip(rough))).reason, spanish.copy[ROUGHER]);
+});
+
+test('an open boat plan follows newer readings through the return, and only those', async t => {
+  const [{restoreCourse, routeCode, launches, itineraryKey}, {shortlist, project}, sharing, ui] = await Promise.all(['itinerary', 'spots', 'sharing', 'ui'].map(load));
+  const {ctx} = await region(undefined, {age: {[GFS]: 5 * HOUR}})(), slot = 10, back = 15, leave = day.windowStart(date, slot);
+  t.mock.timers.enable({apis: ['Date'], now: now * 1000});
+  const frame = [87600, 207800, 900, 900], launch = launches(home.id)[0];
+  const trip = (pack, over = {}) => { const c = {...ctx, slot, view: 'trip', heat: true, pack, ...over}; return {...c, r: day.outlook(c)}; };
+  const first = trip(ctx.pack), other = directory.ports.find(p => p.region === home.region && p.point !== home.point);
+  // As on the chart, each stop keeps the forecast it was listed with. The second one belongs to another point.
+  const cells = [[[-119.70, 34.37], home], [[-119.66, 34.36], other]].map(([xy, place]) => { const [x, y] = project(xy, frame);
+    return {x: Math.round(x), y: Math.round(y), distance: 5200, rating: {context: {...first, place: {...home, point: place.point}}}}; });
+  const code = routeCode(launch, back, 12, 'AB', shortlist(cells, frame[1]), frame);
+  const plan = () => restoreCourse({...first, view: 'map'}, code, cells, frame, now);
+  /** The next answer for this coast. `edit` changes the hours of the named points. */
+  const answer = (edit = h => h, {points = Object.keys(ctx.pack.points), at = now + 61, read = {}} = {}) => ({...structuredClone(ctx.pack), saved: at, zones: ctx.pack.zones.map(z => ({...z, checked: at})),
+    points: Object.fromEntries(Object.entries(ctx.pack.points).map(([id, p]) => [id, {...structuredClone(p), ...read, hours: points.includes(id) ? p.hours.map(edit).filter(Boolean) : p.hours}]))});
+  const only = (hour, change) => h => h[0] === leave + hour * HOUR ? change(h) : h;
+  /** What Trip, its Share menu and a tapped link say about `held` once `pack` is there. */
+  const open = async (held, pack, over = {}) => {
+    const c = {...trip(pack, {now: now + 61, ...over}), itinerary: held}, page = text(views.trip(c)), shared = {...c, view: 'map'};
+    const {draft, reason} = held.notice(c), menu = text(sharing.menu(shared)), status = {isConnected: true, textContent: ''};
+    if (draft) { await sharing.offer('copyPlan', shared, status, assert.fail); assert.equal(status.textContent, 'Comparison only. No schedule or sharing.'); }
+    assert.deepEqual([page.includes('Draft only.'), page.includes('Includes your return.'), /Copy link|Share an image/.test(menu), sharing.address(shared).includes('plan=')], [!!draft, !draft, !draft, !draft]);
+    return {draft, reason, route: held.route, message: picture.copy(shared, held).message};
+  };
+  const good = await open(plan(), ctx.pack);
+  assert.deepEqual([good.draft, good.route.worst, good.route.order], ['', 10, 'AB']);
+
+  // The same readings again, or a rough hour before the departure or after the return, leave every leg, time and word as it was.
+  for (const [name, edit] of Object.entries({'read again': undefined, 'an hour before': only(-1, h => h.with(4, 6.6)), 'an hour after': only(6, h => h.with(4, 6.6))}))
+    assert.deepEqual(await open(plan(), answer(edit)), good, name);
+  // Within the limits the plan stays, with the new rating.
+  const bumpy = await open(plan(), answer(h => h.with(4, 3)));
+  assert.deepEqual([bumpy.draft, bumpy.route.worst, bumpy.route.arrive], ['', 5, good.route.arrive]);
+  assert.match(bumpy.message, /^Lowest hourly comfort is 5 out of 10\./);
+
+  const LIMITS = 'Conditions exceed the reference boat’s limits.', MISSING = 'Some checks are missing. Refresh the plan.';
+  for (const [name, edit, draft, reason, options] of [
+    ['seas', h => h.with(4, 4.1), 'Rough ride', LIMITS], ['gusts', h => h.with(2, 16), 'Rough ride', LIMITS], ['visibility', h => h.with(8, 2000), 'Rough ride', LIMITS],
+    ['only the return', only(5, h => h.with(4, 4.1)), 'Rough ride', LIMITS], ['only the second stop', h => h.with(4, 4.1), 'Rough ride', LIMITS, {points: [other.point]}],
+    ['a missing hour', only(4, () => null), 'Recheck', MISSING], ['a missing reading', only(4, h => h.with(1, null)), 'Recheck', MISSING]]) {
+    const held = plan(), rough = answer(edit, options), got = await open(held, rough);
+    assert.deepEqual([got.draft, got.reason, got.route.order, got.route.stops.length], [draft, reason, 'AB', 2], name);
+    assert.doesNotMatch(got.message, /Lowest hourly comfort is (10|5)/, name);
+    // A copy of the earlier forecast, such as an open picture has, cannot bring the old rating back. A newer answer can.
+    assert.equal((await open(held, ctx.pack)).draft, draft, name);
+    assert.deepEqual(await open(held, answer(undefined, {at: now + 122}), {now: now + 122}), good, name);
+  }
+
+  // The same file, once its run is 18 hours old.
+  const aged = plan();
+  assert.deepEqual([13 * HOUR, 13 * HOUR + 1].map(s => { aged.notice({...trip(ctx.pack, {now: now + s}), itinerary: aged}); return aged.route.complete; }), [true, false]);
+  // Another day does not touch the plan.
+  const kept = plan(), before = kept.route, next = trip(answer(h => h.with(4, 6.6)), {day: day.shift(date, 1)});
+  assert.notEqual(itineraryKey(next), kept.key);
+  kept.notice({...next, itinerary: kept});
+  assert.equal(kept.route, before);
+
+  // On the water the hours already begun keep their rating. The hours ahead still count.
+  const late = leave + HOUR + 60, read = {windAt: late, seaAt: late, second: {windAt: late, seaAt: late, missing: []}};
+  for (const [edit, draft] of [[undefined, ''], [only(0, () => null), ''], [only(4, h => h.with(4, 4.1)), 'Rough ride'], [only(4, () => null), 'Recheck']]) {
+    const held = plan(), c = trip(answer(edit, {at: late, read}), {now: late});
+    assert.equal(held.notice({...c, itinerary: held}).draft, draft);
+  }
+
+  const spanish = await load('spanish');
+  ui.useSpanish(spanish);
+  t.after(() => ui.useSpanish(undefined));
+  const held = plan(), c = {...trip(answer(h => h.with(4, 4.1)), {now: now + 61}), itinerary: held};
+  assert.equal(held.notice(c).reason, spanish.copy[LIMITS]);
+});
+
 test('an open page is drawn again when the age it shows changes', async () => {
   const {ctx} = await region(undefined, {age: {[GFS]: 3 * HOUR - 60}, edit: LATER})(), {r} = await screens(ctx);
   assert.ok(r.backup);
   const clock = t => views.forecastClock({...r, backup: {...r.backup, runs: []}}, t);
   assert.notEqual(clock(now), clock(now + 60));
+});
+
+// A failed update must not make yesterday's blend look like a younger NOAA-only forecast.
+// Use the same regional feed and edge history that supply the card and its Hourly sheet.
+for (const edge of [false, true]) test('the saved run names and age follow the retained hours through ' + (edge ? 'edge history' : 'the feed'), async t => {
+  const age = {[GFS]: 3 * HOUR, [WAVE]: 4 * HOUR, [IFS]: 8 * HOUR, [WAM]: 9 * HOUR};
+  for (const absent of [[], [IFS], [WAM], EUROPE]) {
+    const read = region('san-diego', {age, edge: edge ? t : null}), baseline = await read(absent);
+    const expected = absent.length === 2 ? 'NOAA GFS and GFS-Wave · oldest run 5h old' :
+      'NOAA GFS + ECMWF · oldest run ' + (absent.includes(WAM) ? 9 : 10) + 'h old';
+    for (const later of [HOUR, 61]) {
+      const {ctx, r, page} = await read(['forecast', 'nws'], {later});
+      assert.ok(r.previous, 'still have a reference');
+      const card = text(views.forecastReference(ctx)), panel = text(views.panel('hours', ctx));
+      for (const visible of [page, card, panel]) {
+        assert.ok(visible.includes(expected), card);
+        assert.match(visible, /Saved forecast · reference only/);
+      }
+      assert.match(panel, /These readings don’t count toward either score/);
+      const source = baseline.ctx.pack.points[ctx.place.point];
+      assert.deepEqual(r.previous.hours, source.hours);
+      assert.equal(r.previous.saved, now);
+      assert.deepEqual(r.previous.models, {windAt: source.second.windAt, seaAt: source.second.seaAt});
+      assert.match(views.forecastClock(r, ctx.now), new RegExp(expected.match(/\d+h old/)[0]));
+      assert.equal(r.backup, null);
+      assert.deepEqual([r.comfort, r.comfortScore, r.estimate], [null, null, null]);
+      assert.match(card, new RegExp('Peak wind ' + (absent.includes(IFS) ? 4 : 6) + ' kt · Seas up to ' + (absent.includes(WAM) ? '2\\.3' : '2\\.4') + ' ft'));
+    }
+  }
+});
+
+test('old or malformed model dates leave the values visible with unknown provenance', async () => {
+  const {project} = await import('../release/rebuild-a/server/tools/feeds.mjs');
+  const {ctx} = await region(undefined, {age: old(8)})();
+  const {pack, area, place} = ctx, at = now + HOUR;
+  const keep = prior => project(area, [place, area], null, null, at, prior);
+  const check = previous => {
+    assert.equal(previous.saved, now);
+    assert.deepEqual(previous.hours, pack.points[place.point].hours);
+    const copy = text(views.forecastReference({r: {...ctx.r, previous, coastal: null}, now: at}));
+    assert.match(copy, /Source and run time unknown/);
+    assert.doesNotMatch(copy, /NOAA|ECMWF|oldest run/);
+    assert.match(copy, /Peak wind 6 kt · Seas up to 2\.4 ft/);
+  };
+  const recent = keep(pack);
+  for (const models of [undefined, null, {}, {seaAt: null}, {windAt: now + 1, seaAt: null},
+    {windAt: now - 36 * HOUR - 1, seaAt: now}, {windAt: now, seaAt: now - 36 * HOUR - 1},
+    {windAt: String(now), seaAt: now}, {windAt: 0, seaAt: now}, {windAt: now, seaAt: now - 0.5}]) {
+    const first = structuredClone(pack);
+    first.points[place.point].second = models;
+    const old = structuredClone(recent);
+    old.points[place.point].previous.models = models;
+    check(old.points[place.point].previous);
+    for (const prior of [old, first]) {
+      const previous = keep(prior).points[place.point].previous;
+      assert.equal(previous.models, undefined);
+      check(previous);
+    }
+  }
+});
+
+// Exercise both ways a retained full edition can win. The ordinary regional copy
+// would otherwise hide an omitted date in the edge history.
+for (const discard of [true, false]) test('a blended full edition wins beside ' + (discard ? 'no entry' : 'a later empty entry'), async t => {
+  const id = 'san-diego', age = {[GFS]: 3 * HOUR, [WAVE]: 4 * HOUR, [IFS]: 8 * HOUR, [WAM]: 9 * HOUR};
+  const read = region(id, {age, edge: t, prepare: (rows, at) => {
+    if (at === now) return;
+    const key = 'https://skippercast.com' + scope + 'data/' + id + '.json';
+    assert.ok([...rows.keys()].some(k => k.startsWith(key + '/weather/full/')), 'full edition stored');
+    rows.delete(key + '/weather');
+    if (discard) rows.delete(key);
+    else {
+      const points = Object.fromEntries(directory.ports.filter(p => p.region === id).map(p => [p.point, {hours: []}]));
+      rows.set(key, Response.json({id, saved: now + 120, points, zones: []}));
+    }
+  }});
+  const first = await read();
+  const {ctx, r} = await read(['forecast', 'nws'], {later: HOUR});
+  assert.equal(r.previous?.saved, now);
+  assert.deepEqual(r.previous.hours, first.ctx.pack.points[ctx.place.point].hours);
+  assert.deepEqual(r.previous.models, {windAt: now - 8 * HOUR, seaAt: now - 9 * HOUR});
+  assert.match(text(views.panel('hours', ctx)), /NOAA GFS \+ ECMWF · oldest run 10h old/);
 });

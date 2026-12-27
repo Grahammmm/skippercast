@@ -55,6 +55,75 @@ test.describe('guest app with one file slow or lost', () => {
     await expect(note).toBeHidden();
   });
 
+  const dated = TRIP + '#seeDay:trip:Boat:2026-12-18:10:reef-fish';
+  test('a dated trip shows its marine warning before the fish guide and keeps the bulletin open', async ({page}) => {
+    const scope = await serveGuest(page, {warning: 'Small Craft Advisory'});
+    let release = () => {};
+    const held = new Promise<void>(done => { release = done; });
+    await page.route(GUIDE, async route => { await held; await route.fallback(); });
+    const guide = page.waitForResponse(GUIDE).then(response => response.finished());
+    const warning = page.locator('.decision [data-do="warnings"]'), note = page.locator('[data-no-guide]');
+    const panel = page.locator('dialog[open]');
+    try {
+      await page.goto(scope + dated, {waitUntil: 'domcontentloaded'});
+      await expect(warning).toContainText('Small Craft Advisory');
+      await expect(page.locator('.days [aria-pressed="true"]')).toHaveAttribute('data-do', 'day:2026-12-18');
+      await expect(page.locator('.chips')).toContainText(/Reef fish\s*10 am/);
+      await expect(note).toContainText('Loading rules, access and catch notes');
+      await expect(note.getByRole('button')).toHaveCount(0);
+      await expect(page.locator('#catch, #access, .access-row, [data-do="access"]')).toHaveCount(0);
+      await expect(page.locator('main')).not.toContainText('No verified');
+      await warning.click();
+      await expect(panel).toContainText('Small Craft Advisory');
+    } finally {
+      release();
+      expect(await guide).toBeNull();
+    }
+    await expect(panel).toContainText('Small Craft Advisory');
+    await panel.locator('[data-do="dismiss"]').click();
+    await expect(page.locator('#catch')).toBeVisible();
+    await expect(note).toHaveCount(0);
+    await expect(warning).toContainText('Small Craft Advisory');
+    expect(await sideScroll(page)).toBe(false);
+  });
+
+  test('a dated trip distinguishes a slow guide from a failed one, then retries', async ({page}) => {
+    const scope = await serveGuest(page, {warning: 'Gale Warning'});
+    await page.route(GUIDE, lost);
+    await page.goto(scope + dated);
+    const note = page.locator('[data-no-guide]');
+    await expect(note).toContainText('Fish guide didn’t load.', {timeout: 20_000});
+    await expect(page.locator('.decision')).toContainText('Gale Warning');
+    await expect(page.locator('#catch')).toHaveCount(0);
+    await page.unroute(GUIDE);
+    await note.getByRole('button', {name: 'Retry'}).click();
+    await expect(page.locator('#catch')).toBeVisible();
+    await expect(note).toHaveCount(0);
+    await expect(page.locator('.decision')).toContainText('Gale Warning');
+  });
+
+  test('a species search waits for guide coverage before choosing or saving the port', async ({page}) => {
+    const scope = await serveGuest(page);
+    let release = () => {};
+    const held = new Promise<void>(done => { release = done; });
+    await page.route(GUIDE, async route => { await held; await route.fallback(); });
+    await page.goto(scope + '?view=places#target=lingcod');
+    const button = page.locator('[data-do="choose:morro-bay"]:visible').first();
+    const weather = page.waitForResponse('**/data/morro-bay.json');
+    try {
+      await page.locator('#search').fill('Morro Bay');
+      await button.click();
+      expect(await (await weather).finished()).toBeNull();
+      await expect(button).toHaveAttribute('aria-busy', 'true');
+      await expect(page.locator('.decision')).toHaveCount(0);
+      expect(await page.evaluate(() => localStorage.getItem('rebuild-a-preferences-v1'))).toBeNull();
+    } finally {
+      release();
+    }
+    await expect(page.locator('.chips')).toContainText('Lingcod');
+    await expect(page.locator('#catch')).toBeVisible();
+  });
+
   for (const [name, view] of [['trip', TRIP], ['port', PORT]] as const)
     test(`a lost fish guide leaves the forecast and the alert on the ${name} page, and says what is missing`, async ({page}) => {
       const scope = await serveGuest(page, {warning: 'Gale Warning'});

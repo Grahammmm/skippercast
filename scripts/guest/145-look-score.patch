@@ -1,0 +1,13 @@
+--- a/connect.js
++++ b/connect.js
+@@ -15,7 +15,9 @@
+     Number.isFinite(s.score) && s.score>=0 && s.score<=10 && Number.isInteger(s.score*10);
+ }
+ export async function lastLook(ctx,node){
+-  if(!node || !ctx.pack || ctx.member || hint() || document.hidden)return;
++  if(!node || !ctx.pack || ctx.member || hint() || document.hidden ||
++    // Trip draws before the rating of this style or its nearshore waves arrive.
++    guestOnly && ctx.mode!=='Boat' && (!ctx.r.style || ctx.styleGuide.checking(ctx.place)))return;
+   const {r,now}=ctx;
+   const check={at:now,file:ctx.pack.saved,wind:r.point?.windAt??null,sea:r.point?.seaAt??null,
+     checked:r.checked,recent:r.recent,offline:ctx.offline,gap:r.forecastGap,score:r.fishing.score};

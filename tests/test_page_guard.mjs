@@ -4,6 +4,7 @@
 // wording and URL list of the static pages; this file finds what breaks between pages. Offline: the network is refused.
 // Known limit: links that a page's own script adds later are not seen, nor is a fragment on the map (its script reads it).
 // PAGE_GUARD_CSV=<file> also writes the result of every check for every page.
+import {ANSWER_PATHS} from '../server/species-answers.ts';
 import {PLACE_PATHS} from '../server/places.ts';
 import {REPORTS, WEEKLY_FEED, WEEKLY_PATHS} from '../server/weekly-report.ts';
 import test from 'node:test';
@@ -63,7 +64,8 @@ assert.ok(portSheets.length, 'the port planner imports its stylesheet');
 // The Worker's own pages link the chat page's built sheet and the port planner's.
 globalThis.ADVISOR_ASSETS = advisorAssetPaths({'chat.html': {isEntry: true, file: 'assets/chat.0123456789.js', css: ['assets/chat.0123456789.css']},
   [PORT_ENTRY]: {isEntry: true, file: buildScript('port', portScript), css: [buildSheet('port', portSheets)]}});
-const {buildId, shells} = await hashPages(built, PAGES, DIST);
+writeFileSync(join(built, 'sitemap.xml'), readFileSync(join(DIST, 'sitemap.xml')));
+const {buildId, shells} = await hashPages(built, [...PAGES, 'sitemap.xml'], DIST);
 globalThis.BUILD_ID = buildId; globalThis.SHELLS = shells;
 globalThis.DEPLOYMENT = json('deployments/production.json');
 globalThis.REGIONS = Object.fromEntries(readdirSync(join(ROOT, 'regions')).filter(id => existsSync(join(ROOT, 'regions', id, 'region.json')))
@@ -81,7 +83,18 @@ for (const model of Object.values(intel.forecast.models)) {
   model.data = model.data.map(point => ({...point, hourly: {...full.hourly, time: full.hourly.time.map((_, i) => NOW / 1000 + (i - 5) * HOUR)}}));
 }
 pagesDeps.clock = () => NOW;
-pagesDeps.feeds = async url => /intelligence\.json$/.test(url) ? intel : daily;
+const forecastFeeds = new Map(Object.values(globalThis.REGIONS).filter(r => r.forecast_points?.length).map(r => {
+  const fixture = structuredClone(intel);
+  fixture.region_id = r.id;
+  fixture.forecast.requested_points = r.forecast_points.map(p => [p.id, p.latitude, p.longitude]);
+  for (const model of Object.values(fixture.forecast.models)) if (model?.data && !model.error) {
+    model.data = r.forecast_points.map(() => model.data[0]);
+  }
+  return [r.intelligence_feed, fixture];
+}));
+const readFeed = async url => forecastFeeds.get(url) ?? daily;
+pagesDeps.feeds = readFeed;
+const launch = ['bodega-bay', 'pillar-point', 'santa-cruz', 'monterey', 'morro-bay', 'port-san-luis'];
 /** The county report /report reads; it follows the real clock, because its route has no other. */
 function coastReport() {
   const at = new Date(Math.ceil(Date.now() / 3600000) * 3600000).toISOString(), made = new Date().toISOString();
@@ -157,6 +170,24 @@ const faultsOf = async (web, from, hrefs) => (await Promise.all([...new Set(href
 /** Each check returns its faults for one page: an empty list passes. */
 const CHECKS = {
   answers: ({page}) => page.status === 200 && !page.moved ? [] : [`${page.status}${page.moved ? `, moved to ${page.path}` : ''}`],
+  'launch anatomy': ({page, path}) => {
+    if (!launch.some(id => path === `/ports/${id}`)) return [];
+    const answer = page.text.match(/<section[^>]*aria-labelledby="today-title"[\s\S]*?<p>([\s\S]*?)<\/p>/)?.[1];
+    const links = new Set(all(page.text, /href="(\/[^"#?]+)[^"]*"/g));
+    const body = page.text.split('</head>')[1].replace(/<script\b[\s\S]*?<\/script>|<[^>]*>/g, ' ');
+    const region = globalThis.REGIONS[page.text.match(/data-region="([^"]+)"/)?.[1]];
+    const source = page.text.match(/<p[^>]*data-port-answer-source[^>]*>[\s\S]*?<\/p>/)?.[0] ?? '';
+    return [
+      ...(all(headOf(page), /<title>([^<]*)<\/title>/g)[0]?.length <= 60 ? [] : ['title over 60 characters']),
+      ...(all(headOf(page), /<meta name="description" content="([^"]*)"/g)[0]?.length <= 155 ? [] : ['description over 155 characters']),
+      ...(all(page.text, /<h1[^>]*>([^<]+)<\/h1>/g).length === 1 ? [] : ['needs one H1']),
+      ...(answer && answer.replace(/<[^>]*>/g, '').trim().split(/\s+/).length <= 60 ? [] : ['needs a short answer']),
+      ...(/href="https:\/\/[^"]+/.test(source) && /\d{4}-\d{2}-\d{2}/.test(source) ? [] : ['no dated source by the answer']),
+      ...(region?.status !== 'preview' || /Preview region: the map and local coverage are preliminary/.test(body) ? [] : ['preview coverage is not qualified']),
+      ...(links.size >= 4 ? [] : ['fewer than four internal links']),
+      ...(/\b(?:free|safe to cross|guaranteed)\b/i.test(body) ? ['forbidden claim'] : []),
+    ];
+  },
   title: ({page, titles}) => { const found = all(headOf(page), /<title>([^<]*)<\/title>/g); return found.length === 1 && found[0].trim() && titles.get(found[0]) === 1 ? [] : [`title ${JSON.stringify(found)}`]; },
   description: ({page, descriptions}) => { const found = all(headOf(page), /<meta name="description" content="([^"]*)"/g); return found.length === 1 && found[0].trim() && descriptions.get(found[0]) === 1 ? [] : [`description ${JSON.stringify(found)}`]; },
   canonical: ({page, path}) => { const found = canonicalOf(page); return found.length === 1 && found[0] === ORIGIN + path ? [] : [`canonical ${JSON.stringify(found)}`]; },
@@ -210,18 +241,20 @@ const CHECKS = {
 };
 const tally = (pages, pattern) => { const counts = new Map(); for (const {page} of pages) for (const value of all(headOf(page), pattern)) counts.set(value, (counts.get(value) ?? 0) + 1); return counts; };
 
-for (const setup of Object.keys(SETUPS).filter(name => name !== 'texting')) test(`every public page holds together: ${setup}`, {skip: sqliteUnavailable || false}, async () => {
+for (const setup of Object.keys(SETUPS)) test(`every public page holds together: ${setup}`, {skip: sqliteUnavailable || false}, async () => {
   const web = site(setup), network = globalThis.fetch, {PUBLIC_PAGES_ENABLED: served, TEXT_ADVISOR_ENABLED: advisor} = SETUPS[setup];
   globalThis.fetch = async url => /coast|report/.test(String(url?.url ?? url)) ? Response.json(coastReport()) : network(url);
   try {
     const maps = all((await web.get('/robots.txt')).text, /^Sitemap: (.+)$/gm);
-    assert.deepEqual(maps, [`${ORIGIN}/sitemap.xml`, ...served ? [`${ORIGIN}/sitemap-advisor.xml`] : []]);
+    assert.deepEqual(maps, [`${ORIGIN}/sitemap.xml`, ...served || advisor ? [`${ORIGIN}/sitemap-advisor.xml`] : []]);
     const lists = await Promise.all(maps.map(url => list(web, url.slice(ORIGIN.length))));
     for (const urls of lists) assert.ok(urls.every(url => url.startsWith(`${ORIGIN}/`)) && new Set(urls).size === urls.length, 'on this site, each listed once in its sitemap');
+    for (const path of ANSWER_PATHS) assert.equal(lists[0].includes(ORIGIN + path), !advisor, `${setup}: ${path} in the main sitemap`);
     const listed = [...new Set(lists.flat())];
     const paths = listed.map(url => url.slice(ORIGIN.length));
-    for (const [family, least] of [['/ports/', served ? 2 : 0], ['/species/', served ? 10 : 0], ['/boats/', advisor ? 1 : 0]])
-      assert.ok(paths.filter(path => path.startsWith(family)).length >= least, `${family} pages are listed`);
+    assert.deepEqual(paths.filter(path => path.startsWith('/ports/')), served ? launch.map(id => `/ports/${id}`) : []);
+    assert.equal(paths.some(path => path.startsWith('/boats/')), Boolean(advisor), 'boat discovery follows the advisor');
+    if (!advisor) assert.deepEqual(paths.filter(path => /^\/species(?:\/|$)/.test(path)).sort(), [...ANSWER_PATHS].sort(), 'only the eight answer pages, not the advisor guides');
 
     const pages = await Promise.all(paths.map(async path => ({path, page: await web.get(path)})));
     const titles = tally(pages, /<title>([^<]*)<\/title>/g), descriptions = tally(pages, /<meta name="description" content="([^"]*)"/g), rows = [], faults = [];
@@ -230,7 +263,7 @@ for (const setup of Object.keys(SETUPS).filter(name => name !== 'texting')) test
       rows.push([path, setup, name, found.length ? 'FAIL' : name === 'conditions notes' && !CHART_NOTE(path) ? 'n/a' : 'ok', found.join('; ')]);
       if (found.length) faults.push(`${path} · ${name}: ${found.join('; ')}`);
     }
-    if (process.env.PAGE_GUARD_CSV) writeFileSync(process.env.PAGE_GUARD_CSV, (served ? '' : 'route,setup,check,result,detail\n') + rows.map(row => row.map(cell => /[",\n]/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell).join(',') + '\n').join(''), {flag: served ? 'a' : 'w'});
+    if (process.env.PAGE_GUARD_CSV) writeFileSync(process.env.PAGE_GUARD_CSV, (setup === 'default' ? 'route,setup,check,result,detail\n' : '') + rows.map(row => row.map(cell => /[",\n]/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell).join(',') + '\n').join(''), {flag: setup === 'default' ? 'w' : 'a'});
     assert.deepEqual(faults, []);
 
     // The other way round: a page file is either private or listed under its canonical, and an unverified boat is neither.
@@ -247,45 +280,77 @@ for (const setup of Object.keys(SETUPS).filter(name => name !== 'texting')) test
   } finally { globalThis.fetch = network; web.sql.close(); }
 });
 
-// AGE-3645: a deploy alone must not publish a place page. Only PUBLIC_PAGES_ENABLED does; the texting switch does not.
-test('place pages answer 404 and are listed nowhere until the public pages are on', {skip: sqliteUnavailable || false}, async () => {
-  const entries = ['/', '/llms.txt', '/sitemap.xml', '/sitemap-advisor.xml', '/robots.txt', '/species/lingcod', '/ports/morro-bay'];
-  for (const [setup, on] of [['default', false], ['texting', false], ['public pages', true]]) {
-    const web = site(setup);
-    try {
-      for (const path of PLACE_PATHS) assert.equal((await web.get(path)).status, on ? 200 : 404, `${setup}: ${path}`);
-      assert.equal((await web.get('/places/nowhere')).status, 404);
-      for (const path of entries) if (!on) assert.doesNotMatch((await web.get(path)).text, /\/places\b/, `${setup}: ${path}`);
-      if (!on) continue;
-      const listed = (await list(web, '/sitemap-advisor.xml')).filter(url => url.includes('/places'));
-      assert.deepEqual(listed, PLACE_PATHS.map(path => ORIGIN + path));
-      assert.doesNotMatch((await web.get('/sitemap-advisor.xml')).text, /\/places[^"<]*\?lang=es/, 'English only');
-      assert.match((await web.get('/')).text, /<a href="\/places"/); assert.match((await web.get('/llms.txt')).text, /\/places\)/);
-    } finally { web.sql.close(); }
-  }
-});
-
-// AGE-3645: a deploy alone must not publish the weekly report. Only PUBLIC_PAGES_ENABLED does; the texting switch does not.
-test('the weekly report, its archive and feed answer 404 and are listed nowhere until the public pages are on', {skip: sqliteUnavailable || false}, async () => {
-  const entries = ['/', '/report', '/llms.txt', '/sitemap.xml', '/sitemap-advisor.xml', '/robots.txt', '/feed.xml', '/coverage', '/about', '/methodology', '/species/lingcod', '/ports/morro-bay'];
+test('the port switch cannot serve or advertise places, weekly reports or advisor species', {skip: sqliteUnavailable || false}, async () => {
   const network = globalThis.fetch;
   globalThis.fetch = async url => /coast|report/.test(String(url?.url ?? url)) ? Response.json(coastReport()) : network(url);
   try {
-    for (const [setup, on] of [['default', false], ['texting', false], ['public pages', true]]) {
+    for (const setup of Object.keys(SETUPS)) {
       const web = site(setup);
       try {
-        const files = REPORTS.flatMap(r => ['waves', 'water'].map(kind => `/report/weekly/${r.week}/${kind}.svg`));
-        for (const path of [...WEEKLY_PATHS, WEEKLY_FEED, ...files]) assert.equal((await web.get(path)).status, on ? 200 : 404, `${setup}: ${path}`);
-        assert.equal((await web.get('/report/weekly/2020-01')).status, 404);
-        for (const path of entries) if (!on) assert.doesNotMatch((await web.get(path)).text, /report\/weekly/, `${setup}: ${path}`);
+        const charts = REPORTS.flatMap(r => ['waves', 'water'].map(kind => `/report/weekly/${r.week}/${kind}.svg`));
+        for (const path of [...PLACE_PATHS, ...WEEKLY_PATHS, WEEKLY_FEED, ...charts])
+          assert.equal((await web.get(path)).status, 404, `${setup}: ${path}`);
+        for (const path of ['/', '/report', '/llms.txt', '/sitemap.xml', '/sitemap-advisor.xml', '/robots.txt', '/ports', '/ports/morro-bay', '/species/lingcod']) {
+          const text = (await web.get(path)).text;
+          assert.doesNotMatch(text, /\/places(?:["/)<]|$)|\/report\/weekly/, `${setup}: ${path}`);
+          if (!SETUPS[setup].TEXT_ADVISOR_ENABLED) for (const link of text.match(/\/species(?![a-z-])(?:\/[a-z-]+)?/g) ?? []) assert.ok(ANSWER_PATHS.includes(link), `${setup}: ${path} names ${link}`);
+        }
         assert.equal((await web.get('/report')).status, 200);
-        if (!on) continue;
-        assert.deepEqual((await list(web, '/sitemap-advisor.xml')).filter(url => url.includes('/report/weekly')), WEEKLY_PATHS.map(path => ORIGIN + path));
-        assert.doesNotMatch((await web.get('/sitemap-advisor.xml')).text, /\/report\/weekly[^"<]*\?lang=es/, 'English only');
-        assert.match((await web.get('/report')).text, /<a href="\/report\/weekly">/); assert.match((await web.get('/llms.txt')).text, /\/report\/weekly\)/);
+        assert.equal((await web.get('/species/lingcod')).status, 200, 'the answer page, or the guide of the public advisor');
+        assert.equal((await web.get('/species/vermilion')).status, SETUPS[setup].TEXT_ADVISOR_ENABLED ? 200 : 404);
       } finally { web.sql.close(); }
     }
   } finally { globalThis.fetch = network; }
+});
+
+test('unlisted preview ports stay noindex and a forecast outage removes the same port from the sitemap', {skip: sqliteUnavailable || false}, async () => {
+  const both = site('public pages and texting'), pub = site('public pages'), off = site('texting');
+  try {
+    const port = '/ports/noyo-harbor';
+    assert.equal((await pub.get(port)).status, 404);
+    assert.doesNotMatch((await pub.get('/ports')).text, /\/ports\/noyo-harbor/);
+    assert.equal((await both.get(port)).status, 200, 'legacy advisor access still works');
+    assert.ok(hidden(await both.get(port)), 'fresh forecast cannot promote an unlisted preview port');
+    assert.ok(!(await list(both, '/sitemap-advisor.xml')).includes(ORIGIN + port));
+    assert.ok(hidden(await off.get('/ports/morro-bay')), 'the advisor does not override the indexing switch');
+
+    const withoutForecast = site('public pages');
+    pagesDeps.feeds = async url => url === globalThis.REGIONS['monterey-point-sur'].intelligence_feed ? null : readFeed(url);
+    try {
+      assert.equal((await withoutForecast.get('/ports/monterey')).status, 200);
+      assert.ok(hidden(await withoutForecast.get('/ports/monterey')));
+      const urls = await list(withoutForecast, '/sitemap-advisor.xml');
+      assert.ok(!urls.includes(ORIGIN + '/ports/monterey') && urls.includes(ORIGIN + '/ports/santa-cruz'));
+    } finally { withoutForecast.sql.close(); }
+  } finally { pagesDeps.feeds = readFeed; both.sql.close(); pub.sql.close(); off.sql.close(); }
+});
+
+test('the Santa Cruz page names its forecast point as outer coast, which it is, in both languages', {skip: sqliteUnavailable || false}, async () => {
+  const web = site('public pages');
+  try {
+    for (const language of ['en', 'es']) {
+      const {status, text} = await web.get(`/ports/santa-cruz?lang=${language}`);
+      assert.equal(status, 200);
+      assert.match(text, / · Santa Cruz outer coast\./, language);
+      assert.doesNotMatch(text, /outer bay/, language);
+    }
+  } finally { web.sql.close(); }
+});
+
+// A map-region release makes the region active. Its ports have not passed the page and fact checks, so nothing here may open them.
+test('a map region that turns active does not publish a port that is not on the launch list', {skip: sqliteUnavailable || false}, async () => {
+  const region = globalThis.REGIONS['fort-bragg-point-arena'], before = region.status, port = '/ports/noyo-harbor';
+  assert.equal(before, 'preview');
+  region.status = 'active';
+  const pub = site('public pages'), both = site('public pages and texting');
+  try {
+    assert.equal((await pub.get(port)).status, 404);
+    for (const path of ['/ports', '/ports/bodega-bay', '/widget/noyo-harbor']) assert.doesNotMatch((await pub.get(path)).text, /\/ports\/noyo-harbor/, path);
+    for (const web of [pub, both]) assert.deepEqual((await list(web, '/sitemap-advisor.xml')).filter(url => url.includes('/ports/')), launch.map(id => `${ORIGIN}/ports/${id}`));
+    assert.equal((await pub.get('/widget/noyo-harbor')).status, 200, 'the widget still answers, without the link');
+    assert.match((await pub.get('/widget/monterey')).text, /\/ports\/monterey/, 'control: a launch port is linked');
+    assert.ok(hidden(await both.get(port)), 'the advisor still serves it, but not to search engines');
+  } finally { region.status = before; pub.sql.close(); both.sql.close(); }
 });
 
 test('the stylesheet check finds a page that would ship unstyled', {skip: sqliteUnavailable || false}, async () => {
@@ -329,4 +394,57 @@ test('the script check finds a page that would ship without its script', {skip: 
       assert.deepEqual(await check(await site('public pages and texting').get(path), path), [`${missing} answers 404`], `${path} ${name}`);
     }
   } finally { globalThis.ADVISOR_ASSETS = assets; web.sql.close(); }
+});
+
+// Opt-in release check: run after `pnpm build` with Chromium installed.
+if (process.env.PAGE_GUARD_MOBILE === '1') test('launch ports meet the mobile LCP budget', async () => {
+  const {chromium} = await import('@playwright/test'), {createServer} = await import('node:http');
+  const client = join(DIST, 'client'), assets = globalThis.ADVISOR_ASSETS;
+  globalThis.ADVISOR_ASSETS = advisorAssetPaths(json('dist/client/.vite/manifest.json'));
+  const web = site('public pages');
+  const server = createServer(async (req, res) => {
+    try {
+      const path = new URL(req.url, ORIGIN).pathname;
+      if (path.startsWith('/ports/')) {
+        const page = await web.get(path);
+        res.writeHead(page.status, {'Content-Type': page.type});
+        res.end(page.text);
+      } else if (/^\/(?:assets\/[\w.-]+|app-icon\.svg)$/.test(path)) {
+        const mime = path.endsWith('.css') ? 'text/css' : path.endsWith('.js') ? 'text/javascript' : 'image/svg+xml';
+        res.writeHead(200, {'Content-Type': mime});
+        res.end(readFileSync(join(client, path.slice(1))));
+      } else { res.writeHead(404); res.end(); }
+    } catch (error) { res.destroy(error); }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  let browser;
+  try {
+    browser = await chromium.launch();
+    const base = `http://127.0.0.1:${server.address().port}`;
+    for (const id of launch) {
+      const context = await browser.newContext({viewport: {width: 390, height: 844}, isMobile: true, deviceScaleFactor: 2, serviceWorkers: 'block'});
+      try {
+        await context.route('**/*', route => route.request().url().startsWith(base + '/') ? route.continue() : route.abort());
+        const page = await context.newPage(), cdp = await context.newCDPSession(page);
+        await cdp.send('Network.enable');
+        await cdp.send('Network.emulateNetworkConditions', {offline: false, latency: 150, downloadThroughput: 200000, uploadThroughput: 93750});
+        await cdp.send('Emulation.setCPUThrottlingRate', {rate: 4});
+        await page.addInitScript(() => {
+          window.pageLcp = 0;
+          new PerformanceObserver(list => { window.pageLcp = list.getEntries().at(-1).startTime; })
+            .observe({type: 'largest-contentful-paint', buffered: true});
+        });
+        const response = await page.goto(`${base}/ports/${id}`);
+        assert.equal(response.status(), 200, id);
+        await page.waitForFunction(() => window.pageLcp > 0);
+        await page.waitForTimeout(2000); // let the last candidate settle
+        const lcp = await page.evaluate(() => Math.round(window.pageLcp));
+        console.log(`PAGE-SPEC ${id}: ${lcp} ms mobile LCP`);
+        assert.ok(lcp < 2500, `${id}: LCP ${lcp} ms`);
+      } finally { await context.close(); }
+    }
+  } finally {
+    await browser?.close();
+    server.close(); web.sql.close(); globalThis.ADVISOR_ASSETS = assets;
+  }
 });

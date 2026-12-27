@@ -81,8 +81,9 @@ export const feedPath = (url: string | undefined, region = DEFAULT_REGION): stri
 
 /** The least and most each reading can be, in the feed's units. Past these the feed is broken, and the reading is missing: the limits
  *  the app's own brief and guest pages use (200 kt wind, 250 kt gusts, 125 ft seas, 60 s; water of -3 °C to below 45 °C, tides below 30 ft). */
-const RANGE: Readonly<Record<string, readonly [number, number]>> = {WSPD: [0, 200 / KT_PER_MS], GST: [0, 250 / KT_PER_MS], SwH: [0, 125 / FT_PER_M], SwP: [1, 60], WTMP: [-3, 45]};
+const RANGE: Readonly<Record<string, readonly [number, number]>> = {WSPD: [0, 200 / KT_PER_MS], GST: [0, 250 / KT_PER_MS], WDIR: [0, 360], SwH: [0, 125 / FT_PER_M], SwP: [1, 60], WTMP: [-3, 45]};
 const possible = (key: string, n: unknown): n is number => finite(n) && n >= (RANGE[key]?.[0] ?? -Infinity) && n <= (RANGE[key]?.[1] ?? Infinity) && !(key === 'WTMP' && n === 45);
+const SWELL_POINTS = new Set(['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW']);
 const TIDE_BELOW_FT = 30;
 
 /** The newest observation row with a possible `key` in `unit`, and its time. */
@@ -130,9 +131,11 @@ export function buoyReadings(feed: unknown, region: RegionStations = {}, now = D
   const speed = WIND_SPEED[u.wind], roundWind = (ms: number) => Math.round(ms * KT_PER_MS * speed.factor);
   // A gust below its own wind is not a reading.
   const gust = wind && possible('GST', wind.row.GST) && wind.row.GST >= (wind.row.WSPD as number) ? roundWind(wind.row.GST) : null;
-  const windFrom = wind && finite(wind.row.WDIR) ? compass(wind.row.WDIR as number) : null;
+  // Validate bearing details on the same row as the speed or height; don't wrap invalid feed degrees.
+  const windFrom = wind && possible('WDIR', wind.row.WDIR) ? compass(wind.row.WDIR) : null;
   const swell = newest(src('diablo-spectrum'), 'SwH', 'm');
   const period = swell && possible('SwP', swell.row.SwP) ? `${Math.round(swell.row.SwP as number)} s` : null;
+  const swellFrom = swell && typeof swell.row.SwD === 'string' && SWELL_POINTS.has(swell.row.SwD) ? swell.row.SwD : null;
   const none = t('landing.reading.none', lang);
   const water = newest(src('diablo'), 'WTMP', 'degC');
   const waterReading = (c: number) => {
@@ -148,7 +151,7 @@ export function buoyReadings(feed: unknown, region: RegionStations = {}, now = D
       ...judged(station('offshore', stations.offshore_buoy), wind?.at ?? null, ok('offshore'), limit('offshore'), now, lang),
       basis: t('landing.basis.wind', lang, {station: name('offshore', 'offshore', stations.offshore_buoy), rule: rule('offshore'), same: same('offshore', 'diablo', 'water', stations.offshore_buoy, stations.nearshore_buoy)})},
     {id: 'swell', label: t('tile.swell', lang), ...(swell ? {reading: oneDecimal((swell.row.SwH as number) * (u.height === 'm' ? 1 : FT_PER_M), lang), unit: u.height} : {reading: none}),
-      detail: [period, swell && typeof swell.row.SwD === 'string' && /^[NSEW]{1,3}$/.test(swell.row.SwD) ? swell.row.SwD : null].filter(Boolean).join(' · ') || undefined,
+      detail: [period, swellFrom].filter(Boolean).join(' · ') || undefined,
       ...judged(station('diablo-spectrum', stations.nearshore_buoy), swell?.at ?? null, ok('diablo-spectrum'), limit('diablo-spectrum'), now, lang),
       basis: t('landing.basis.swell', lang, {station: name('diablo-spectrum', 'nearshore', stations.nearshore_buoy, 'diablo'), rule: rule('diablo-spectrum'), same: same('diablo-spectrum', 'offshore', 'wind', stations.nearshore_buoy, stations.offshore_buoy)})},
     {id: 'water', label: t('tile.water', lang), ...(water ? waterReading(water.row.WTMP as number) : {reading: none}),

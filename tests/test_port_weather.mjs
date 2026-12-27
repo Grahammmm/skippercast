@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
 import {planningWeather} from './_port_weather.mjs';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
@@ -99,6 +100,44 @@ test('each fact keeps its own station and clock, with no fallback to another loc
   const area = await portWeather(REGIONS['southern-california'], 'dana-point', '2026-09-28', NOW, deps);
   assert.deepEqual(area.zones, ['PZZ655', 'PZZ745']);
   assert.equal(area.low, null);
+});
+
+test('the next low is withheld only when a high shares its instant', async () => {
+  const hour = 3600000, first = NOW + 2 * hour;
+  const low = {time: iso(first), type: 'L', height_ft: 0.5};
+  const high = {...low, type: 'H', height_ft: 4.1};
+  const between = {...high, time: iso(NOW + 8 * hour)};
+  const later = {...low, time: iso(NOW + 14 * hour)};
+  const {sources, deps} = planningWeather(NOW);
+  for (const [name, rows, expected] of [
+    ['high first', [high, low], null],
+    ['low first', [low, high], null],
+    ['same instant with a different offset', [low, {...high, time: '2026-09-28T14:00:00-07:00'}], null],
+    ['do not promote a later low', [high, low, between, later], null],
+    ['time-only high still contradicts the low', [low, {time: low.time, type: 'H'}], null],
+    ['identical lows', [low, {...low}, between, later], first],
+    ['time-only low', [{time: low.time, type: 'L'}], first],
+    ['unordered turns', [later, between, low], first],
+    ['later clash does not hide a valid first low', [low, between, later, {...high, time: later.time}], first],
+  ]) {
+    sources.tides.data.predictions = rows;
+    const result = await current(deps);
+    assert.equal(result.low?.at ?? null, expected, name);
+    assert.equal(result.tideHole, false, `${name}: keep the existing gap horizon`);
+  }
+});
+
+test('the port fact and its station source both withhold a clashing next low', {skip: sqliteUnavailable || false}, async t => {
+  const {sql, db} = advisorDatabase();
+  t.after(() => sql.close());
+  const {sources, deps} = planningWeather(NOW);
+  const {portPage} = await import('../server/advisor/pages/port.ts');
+  const page = async () => String((await portPage({DB: db}, 'morro-bay', 'en', {publicBase: 'https://skippercast.com', number: null}, deps)).body);
+  assert.match(await page(), /<dt>Next low tide<\/dt><dd>2:00 PM<\/dd>/i);
+  sources.tides.data.predictions.push({time: iso(NOW + 7200000), type: 'H'});
+  const body = await page();
+  assert.match(body, /<dt>Next low tide<\/dt><dd>–<\/dd>/);
+  assert.match(body, /Next low tide · <a href="[^"]*id=9412110">[^<]*<\/a>\s*· No current reading here\. Check the station\./);
 });
 
 test('a new port outlook outlives the exact station or model deadline without borrowing stale values', async () => {

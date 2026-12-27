@@ -1,0 +1,1 @@
+- The boat brief no longer estimates harbor entrance tide timing across a gap longer than 18 hours. Hazardous swell still shows when tide timing is unknown.

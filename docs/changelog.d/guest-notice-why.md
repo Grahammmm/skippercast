@@ -1,0 +1,1 @@
+- When a marine alert limits the fishing score, the explanation and "How scores work" now name the same alert. If only an old bulletin sets the limit, they say when it expired, or that alerts need a fresh check. Dive comfort names the current alerts, and says so when its only alert has expired. The scores and their limits stay the same.

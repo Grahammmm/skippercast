@@ -1,0 +1,1 @@
+- A fishing style chosen on the home page now stays with you at a beach, pier or town, and All places keeps the style you last used there. The port you pick next opens in that style instead of My boat.

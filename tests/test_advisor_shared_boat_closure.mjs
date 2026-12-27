@@ -43,7 +43,7 @@ dbTest('the feed alone: the gap between two reviewed seasons reads double-check 
   const {sql, db} = advisorDatabase();
   t.after(() => sql.close());
   sql.exec(importer.rulesSql(importer.importRows(NOW)));
-  sql.prepare("UPDATE advisor_rules SET status='active', review_due='2099-01-01'").run();
+  sql.prepare("UPDATE advisor_rules SET status='active', review_due='2099-01-01', reviewed_at='2026-12-22T00:00:00.000Z'").run();  // not the day of the last source review
   const ask = day => seasonFor(db, 'san-diego', 'sheephead', 'sheephead', [day], Date.parse(`${day}T20:00:00Z`), 'en');
   for (const day of ['2027-01-15', '2027-02-28']) {
     const gap = await ask(day);

@@ -226,6 +226,9 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
     bbox = (min(lons) - dlon, min(lats) - dlat, max(lons) + dlon, max(lats) + dlat)
     features, layer = zones.fetch_blocks(get, layer_url or _catalog_access_url(args.crfs_source), bbox)
     blocks, block_skips = zones.parse_blocks(features)
+    water = zones.parse_water(json.loads(Path(args.water_distances).read_text(encoding="utf-8")), {t.port: ports[t.port] for t in trips},
+                              source=args.crfs_source, layer_edit=layer.get("data_last_edit"),
+                              reach_nm=max(t.reach_nm for t in trips))
     area_features, area_layer = zones.fetch_areas(get, areas_url or _catalog_access_url(args.protected_source), bbox)
     areas = zones.parse_areas(area_features)
     blocks, wholly_protected = zones.screen_blocks(blocks, areas)
@@ -241,7 +244,7 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
         bands, lost = zones.fleet_bands(season_trips, args.min_boats, args.min_owners)
         dropped[season] = sum(len(b.trips) for b in lost)
         found, c = zones.build_zones(blocks, bands, ports, season=season, group=args.group,
-                                     min_boats=args.min_boats, min_owners=args.min_owners, decay_nm=args.decay_nm)
+                                     min_boats=args.min_boats, min_owners=args.min_owners, decay_nm=args.decay_nm, water=water)
         shown += found
         counts.update({f"{season}:{k}": v for k, v in c.items()})
     for z in shown:
@@ -267,6 +270,7 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
               "trip_range_source": "private table" if args.reach_table else "assumed", "track_data": "none",
               "order": "survey_rank only: survey samples x catch per angler, tested at ports with tracked boats",
               "boat_identity": match.CONFIDENCE, "crfs_source": args.crfs_source, "crfs_layer": layer.get("name"),
+              "distance": "over water: the straight line plus the detour around land",
               "protected_source": args.protected_source, "protected_rule": "every mapped area counts as closed",
               "depth_rule": {"source": rules.source, "fathoms": rules.fathoms, "south_of": rules.south_of,
                              "reviewed": [str(rules.first), str(rules.last)],
@@ -307,6 +311,7 @@ def main(argv: list[str] | None = None) -> int:
     z.add_argument("--crfs-source", required=True, help="catalog source id of the CRFS catch-per-angler grid")
     z.add_argument("--protected-source", required=True, help="catalog source id of the marine protected area layer")
     z.add_argument("--depth-rules", required=True, help="reviewed depth limits by date (regions/<id>/grounds-depth.json)")
+    z.add_argument("--water-distances", required=True, help="private JSON of the distances over water (scripts/build_grounds_water.py)")
     z.add_argument("--registry", required=True, help="registry ingest snapshot JSON (private); every row is matched to it")
     z.add_argument("--counts", nargs="*", help="counts JSONL files (default <out>/counts/counts-*.jsonl)")
     z.add_argument("--out", help="private grounds directory (default <FLEET_VAR>/<region>/grounds)")

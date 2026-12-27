@@ -427,7 +427,7 @@ def build(output, previous=None, force=False, now=None, regions=None, http=None,
         # Never replace a newer published run, forced or not: the newest run can be missing or partial upstream for a while.
         newer = bool(prior) and found < prior['cycle'] <= clock and _usable(prior_dir, prior)
         if newer or (prior and not force and prior['cycle'] == found and sorted(prior['regions']) == sorted(by_region)
-                     and _same_points(prior_dir, by_region)):
+                     and _same_points(prior_dir, by_region) and _usable(prior_dir, prior)):
             if target.resolve() != prior_dir.resolve():
                 shutil.rmtree(target, ignore_errors=True)
                 shutil.copytree(prior_dir, target)

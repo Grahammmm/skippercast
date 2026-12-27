@@ -91,6 +91,8 @@
 .adv-port-hours, .adv-port-days { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); padding: 0; margin: 0; list-style: none; }
 .adv-port-days { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); margin-bottom: var(--space-3); }
 .adv-port-hours li, .adv-port-days li { display: grid; text-align: center; gap: var(--space-1); font-size: var(--text-13); }
+.adv-port-days:has([data-port-day-map]) :is(a, li > time) { display: grid; place-items: center; min-height: var(--touch-min); overflow-wrap: anywhere; }
+.adv-port-days [data-port-day-map] { text-decoration: underline; }
 .adv-port-hours strong, .adv-port-days strong { padding-block: var(--space-2); color: var(--bg); overflow-wrap: anywhere; }
 .adv-port-hours strong { grid-row: 1; }
 .adv-port-hours li:first-child strong { border-radius: var(--radius-md) 0 0 var(--radius-md); }

@@ -1,4 +1,4 @@
-"""GEFS same-cycle reuse is gated on the saved ordered forecast-point coordinates (offline, synthetic)."""
+"""GEFS cache reuse requires matching points for the same cycle and readable data (offline, synthetic)."""
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
@@ -124,6 +124,44 @@ class ReuseTests(unittest.TestCase):
                 self.assertEqual(self.saved('out'), [(35.5, -121.0)])
                 self.collector.calls.clear()
 
+    def test_unreadable_same_cycle_rebuilds_with_matching_points(self):
+        points = {'a': [(35.5, -121.0)]}
+        cases = {
+            'initialization': lambda data: data.update(cycle=int(OLDER.timestamp())),
+            'units': lambda data: data.update(units={'wind_speed_10m': 'kn'}),
+            'empty time axis': lambda data: data.update(times=[]),
+            'missing member': lambda data: data['points'][0]['wind_speed_10m'].pop(),
+        }
+        for name, damage in cases.items():
+            with self.subTest(name):
+                self.first(points)
+                file = self.region_file('published')
+                good = file.read_bytes()
+                data = json.loads(good)
+                damage(data)
+                file.write_text(json.dumps(data))
+                status = self.build(points)
+                self.assertEqual((status.get('state'), status.get('cycle')), ('built', ensemble.stamp(CYCLE)))
+                self.assertEqual(self.collector.calls, [points['a']])
+                self.assertEqual(self.region_file('out').read_bytes(), good)
+
+    def test_failed_same_cycle_repair_preserves_prior_in_place(self):
+        points = {'a': [(35.5, -121.0)]}
+        self.first(points)
+        file = self.region_file('published')
+        data = json.loads(file.read_text())
+        data['times'] = []
+        file.write_text(json.dumps(data))
+        manifest = self.published / ensemble.MODEL_ID / 'manifest.json'
+        before = file.read_bytes(), manifest.read_bytes()
+        self.collector.fail = 'boom'
+        status = self.build(points, out='published')
+        self.assertEqual((status['status'], status['kept_previous']), ('failed', True))
+        self.assertIn('boom', status['issue'])
+        self.assertNotIn('state', status)
+        self.assertEqual(self.collector.calls, [points['a']])
+        self.assertEqual((file.read_bytes(), manifest.read_bytes()), before)
+
     def test_changed_points_failed_collection_is_failed_with_previous(self):
         self.first({'a': [(35.5, -121.0)]})
         before = self.region_file('published').read_bytes()
@@ -160,7 +198,7 @@ class ReuseTests(unittest.TestCase):
                     self.assertEqual(self.collector.calls, [])
                     self.assertEqual(self.region_file('out').read_bytes(), before)
 
-    def test_gaps_that_the_app_can_show_do_not_bring_back_an_older_run(self):
+    def test_gaps_that_the_app_can_show_allow_same_and_newer_cycle_reuse(self):
         # A point on land has no grid cell and no values. One missing member or gust leaves the rest usable.
         points = {'a': [(35.5, -121.0), (35.6, -120.0)]}
         with patch.object(ensemble, 'MEMBERS', 2):
@@ -170,9 +208,11 @@ class ReuseTests(unittest.TestCase):
             saved['points'][0].update(wind_speed_10m=[[None], [4.0]], wind_gusts_10m=[[None], [None]])
             saved['points'][1].update(grid=None, distance_km=None, wind_speed_10m=[[None]] * 2, wind_gusts_10m=[[None]] * 2)
             file.write_text(json.dumps(saved))
-            with patch.object(ensemble, 'latest_cycle', lambda now, **_: OLDER):
-                status = self.build(points)
-        self.assertEqual((status['state'], status['cycle']), ('current', ensemble.stamp(CYCLE)))
+            for cycle in (CYCLE, OLDER):
+                with self.subTest(cycle=cycle), patch.object(ensemble, 'latest_cycle', return_value=cycle):
+                    status = self.build(points)
+                    self.assertEqual((status['state'], status['cycle']), ('current', ensemble.stamp(CYCLE)))
+                    self.assertEqual(self.collector.calls, [])
 
     def test_a_partly_published_newest_run_does_not_bring_back_an_older_one(self):
         # The control member of the newest run is up and the last one is not, so the search falls back six hours.

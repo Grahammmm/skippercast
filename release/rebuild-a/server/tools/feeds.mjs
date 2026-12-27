@@ -207,6 +207,15 @@ function buoys(sources, now) {
   });
 }
 
+// Retain only the two model dates. Two explicit nulls mean NOAA alone.
+// Check the same 36-hour span as the saved rows at the time of saving.
+// This never changes the selection or expiry of the hours themselves.
+export function savedModels(second,saved) {
+  const {windAt,seaAt}=second??{};
+  if([windAt,seaAt].every(t=>t===null || (Number.isSafeInteger(t) && t>0 && t<=saved && saved-t<=36*3600)))
+    return {windAt,seaAt};
+}
+
 // A transport failure may leave a useful hourly reference. Keep it out of
 // current model rows, including for readers that predate this field.
 function previousHours(pack, id, now, retained=false) {
@@ -224,7 +233,9 @@ function previousHours(pack, id, now, retained=false) {
         Number.isInteger(row[0]) && row[0]%3600===0 && (!i || row[0]>hours[i-1][0]) &&
         row[0]>=Math.max(saved-86400,Math.min(windAt,seaAt)) && row[0]<=saved+7*86400 &&
         row.slice(1).every((x,j)=>positive(x,limits[j])===x)))return;
-  return {saved,windAt,seaAt,hours};
+  // Keep the source note separate from "second", which participates in scoring.
+  const models=savedModels(measured?old.second:old.models,saved);
+  return {saved,windAt,seaAt,hours,models};
 }
 
 // Only the typed, dated numeric series can survive a later outage. Local

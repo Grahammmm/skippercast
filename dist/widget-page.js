@@ -33,7 +33,10 @@ export function main(doc = document) {
   const choice = () => ({place: place.value, name: place.selectedOptions[0].textContent.trim(), size: size.value, theme: theme.value});
   const show = link => { code.value = embedCode({...choice(), link}); };
   const mapLink = () => `${ORIGIN}/map?region=${place.selectedOptions[0].dataset.region}&port=${place.value}`;
+  // Changing the picker (even back to the same values) or copying again supersedes a pending copy.
+  let copyGeneration = 0;
   const preview = () => {
+    copyGeneration++;
     const {place: id, name, size: box, theme: look} = choice();
     copy.disabled = true; status.textContent = '';
     show(mapLink());
@@ -45,8 +48,15 @@ export function main(doc = document) {
   form.addEventListener('submit', event => event.preventDefault());
   form.addEventListener('change', preview);
   copy.addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(code.value); status.textContent = 'Copied. Paste it into your page’s HTML.'; }
-    catch { code.focus(); code.select(); status.textContent = 'Copy the selected code.'; }
+    const generation = ++copyGeneration;
+    try {
+      await navigator.clipboard.writeText(code.value);
+    } catch {
+      if (generation !== copyGeneration) return;
+      code.focus(); code.select(); status.textContent = 'Copy the selected code.';
+      return;
+    }
+    if (generation === copyGeneration) status.textContent = 'Copied. Paste it into your page’s HTML.';
   });
   form.hidden = false; copy.hidden = false; frame.hidden = false;
   preview();

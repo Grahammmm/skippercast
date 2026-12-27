@@ -242,7 +242,9 @@ test('F29 a throttled phone shows the app shell from the first frame, at 100 ms 
 
 // Negative controls for F29: the real guest page, broken in one way each, judged by the same check.
 const SPLASH = /<main class="splash">[\s\S]*?<\/main>/;
-const late: Variant = {css: THROTTLED_MOBILE.latency + 900};
+// Put the full sheet back in the render path for the two slow-stylesheet controls.
+const blocking = (html: string) => html.replace(/<link rel="preload" href="([^"]+)" as="style">/, '<link rel="stylesheet" href="$1">');
+const late: Variant = {change: blocking, css: THROTTLED_MOBILE.latency + 900};
 const blankFirst: Variant = {change: html => html.replace(SPLASH, main => `<script>new PerformanceObserver(() => setTimeout(() => { document.getElementById('root').innerHTML = ${
   JSON.stringify(main).replaceAll('</', '<\\/')}; }, 50)).observe({type: 'paint', buffered: true})</script>`)};
 // The clock may agree. On an overloaded runner it can forgive part of a wait, and then the page's own time still tells.
@@ -252,7 +254,7 @@ const BROKEN: [string, Variant[], RegExp][] = [
   ['waits 900 ms for its document', [{html: 900}], LATE],
   // The deadline is a real one: nothing has to know about a wait for the clock to see it.
   ['waits 1,500 ms where only the clock can tell, then opens on time', [{html: 1500, unseen: true}, {}, KEPT], /^opening 1, 500 ms: nothing drawn, the clock reads [^;]*$/],
-  ['needs one more round trip before it can draw', [{change: html => html.replace(/(<link rel="stylesheet" href="[^"]*\/)(style[^"]*)"/, '$1chain.css?$2"')}], /^opening 1, 100 ms: [^;]*$/],
+  ['needs one more round trip before it can draw', [{change: html => blocking(html).replace(/(<link rel="stylesheet" href="[^"]*\/)(style[^"]*)"/, '$1chain.css?$2"')}], /^opening 1, 100 ms: [^;]*$/],
   ['opens on its background, then draws a complete shell', [blankFirst], /^opening 1, first frame: no name, loading line, trip outline/],
   ['never draws its shell', [{change: html => html.replace(SPLASH, '')}], /^opening 1, first frame: no loading shell/],
   ['has no trip outline', [{change: html => html.replace('</head>', '<style>.splash::after{background:none!important;box-shadow:none!important}</style></head>')}], /^opening 1, first frame: no trip outline;/],
@@ -275,8 +277,53 @@ function splashMotion(page: Page) {
 }
 const still = {skeleton: 'none', skeletonAnimation: 'none', bar: 'none', barAnimation: 'none'};
 
+test('F29 the loading screen paints even if the full stylesheet is still in flight', async ({page}, info) => {
+  test.skip(info.project.name !== 'phone', 'Phone profile only');
+  const scope = await guest(page);
+  let release = () => {}, requested = false;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route(/\/style\.[0-9a-f]{16}\.css$/, async route => {
+    requested = true;
+    await held;
+    await route.fallback();
+  });
+  await page.addInitScript(() => {
+    new PerformanceObserver(() => document.documentElement.setAttribute('data-painted', ''))
+      .observe({type:'paint', buffered:true});
+  });
+  try {
+    await page.goto(scope + '?view=places', {waitUntil:'commit'});
+    await expect.poll(() => requested).toBe(true);
+    await expect(page.locator('html')).toHaveAttribute('data-painted', '');
+    await expect(page.locator('main.splash h1')).toHaveText('SkipperCast');
+    await expect(page.locator('main.splash p')).toBeVisible();
+    expect((await splashMotion(page)).skeleton).toBe('""');
+    await page.emulateMedia({reducedMotion:'reduce'});
+    expect(await splashMotion(page)).toMatchObject({skeletonAnimation:'none', barAnimation:'none'});
+    // A fast module must not replace the shell with an unstyled search form.
+    await expect(page.locator('html')).toHaveAttribute('data-started', '');
+    await expect(page.locator('#search')).toHaveCount(0);
+  } finally { release(); }
+  await expect(page.locator('#search')).toBeVisible();
+});
+
 // The loading skeleton and progress bar belong to loading only. A failure screen asks the guest
 // to act, so it must not suggest that recovery is under way.
+test('F29 a missing stylesheet offers retry and never shows an unstyled list', async ({page}, info) => {
+  test.skip(info.project.name !== 'phone', 'Phone profile only');
+  const scope = await guest(page);
+  let missing = true;
+  await page.route(/\/style\.[0-9a-f]{16}\.css$/, route => missing ? route.abort() : route.fallback());
+  await page.goto(scope + '?view=places');
+  const again = page.getByRole('button', {name:'Try again'});
+  await expect(again).toBeVisible();
+  await expect(page.locator('#search')).toHaveCount(0);
+  expect(await splashMotion(page)).toEqual(still);
+  missing = false;
+  await again.click();
+  await expect(page.locator('#search')).toBeVisible();
+});
+
 test('F29 the Coast unavailable screen shows no loading skeleton or progress bar', async ({page}, info) => {
   test.skip(info.project.name !== 'phone', 'Phone profile only');
   const scope = await guest(page);

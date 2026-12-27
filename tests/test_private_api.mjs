@@ -25,6 +25,82 @@ function request(path,{owner,method='GET',body,requestOrigin=origin}={}){
   const headers={'Content-Type':'application/json'};if(owner)headers['x-test-owner']=owner;if(method!=='GET')headers.Origin=requestOrigin;
   return new Request(origin+'/api/'+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body)});
 }
+// Run the second request just before SQLite executes the first request's write.
+// A separate SELECT or a check during sign-in is already too early.
+function beforeWrite(adapter, prefix, action) {
+  let ran = false;
+  const DB = {...adapter, prepare(query) {
+    const stmt = adapter.prepare(query);
+    if (query.startsWith(prefix)) {
+      for (const method of ['run', 'first']) {
+        const execute = stmt[method];
+        stmt[method] = async () => {
+          if (!ran) {
+            ran = true;
+            const deleted = await action();
+            assert.equal(deleted.status, 200);
+          }
+          return execute.call(stmt);
+        };
+      }
+    }
+    return stmt;
+  }};
+  return {DB, verify: () => assert.ok(ran, 'missing interleaving at ' + prefix)};
+}
+
+const tripToSave = {region: 'morro-bay', point: 'north', species: 'reef', date: '2027-01-11',
+  start_hour: 7, end_hour: 13, wind_limit: 8, gust_limit: 12, sea_limit: 3};
+const blankOuting = {outcome: 'blank', started_at: '2027-01-10T12:00:00Z'};
+const childWrites = [
+  ['trips', 'trips', tripToSave],
+  ['subscriptions', 'subscription', {endpoint: 'https://web.push.apple.com/fixture',
+    keys: {p256dh: 'a'.repeat(87), auth: 'b'.repeat(22)}}],
+  ['comfort_feedback', 'comfort', {region: 'morro-bay', point: 'north', rating: 8, phase: 'fishing'}],
+  ['saved_spots', 'spots', {name: 'Fixture', lat: 1, lon: 1}],
+  ['catch_log', 'catch-log', blankOuting],
+];
+
+for (const [table, path, body] of childWrites) {
+  test('account deletion before a save leaves no ' + table, async t => {
+    t.mock.timers.enable({apis: ['Date'], now: Date.parse('2027-01-10T12:00:00Z')});
+    const {sql, adapter} = database(), owner = 'alice';
+    t.after(() => sql.close());
+    const race = beforeWrite(adapter, 'INSERT INTO ' + table + '(', () =>
+      worker.fetch(request('privacy', {owner, method: 'DELETE', body: {}}), {DB: adapter}));
+    const result = await worker.fetch(request(path, {owner, method: 'POST', body}), {DB: race.DB});
+    race.verify();
+    assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM users').get().n, 0);
+    assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM ' + table).get().n, 0);
+    assert.equal(result.status, 401);
+    assert.equal((await result.json()).signIn, '/#account');
+  });
+}
+
+for (const method of ['POST', 'PATCH']) {
+  test('trip removed before ' + method + ' cannot acquire a new outing link', async t => {
+    t.mock.timers.enable({apis: ['Date'], now: Date.parse('2027-01-10T12:00:00Z')});
+    const {sql, adapter} = database(), owner = 'alice';
+    t.after(() => sql.close());
+    const create = async (path, body) => {
+      const r = await worker.fetch(request(path, {owner, method: 'POST', body}), {DB: adapter});
+      assert.equal(r.status, 201);
+      return (await r.json()).id;
+    };
+    const trip_id = await create('trips', tripToSave);
+    const edit = method === 'PATCH', path = edit ? 'catch-log/' + await create('catch-log', blankOuting) : 'catch-log';
+    const race = beforeWrite(adapter, edit ? 'UPDATE catch_log SET' : 'INSERT INTO catch_log(', () =>
+      worker.fetch(request('trips', {owner, method: 'DELETE', body: {id: trip_id}}), {DB: adapter}));
+    const body = edit ? {trip_id, note: 'edit'} : {...blankOuting, trip_id};
+    const result = await worker.fetch(request(path, {owner, method, body}), {DB: race.DB});
+    race.verify();
+    assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM trips').get().n, 0);
+    assert.deepEqual(sql.prepare('SELECT trip_id, note FROM catch_log').all().map(r => ({...r})),
+      edit ? [{trip_id: null, note: null}] : []);
+    assert.equal(result.status, 404);
+  });
+}
+
 test('private API denies anonymous access, enforces owner isolation and supports complete deletion',async()=>{
   const {sql,adapter}=database(),env={DB:adapter};
   assert.equal((await worker.fetch(request('trips'),env)).status,401);

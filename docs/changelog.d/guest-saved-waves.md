@@ -1,0 +1,1 @@
+- When a Shore or Spearfishing trip near Morro Bay is reopened without a signal, it keeps the nearshore wave height it last downloaded, for as long as that forecast is still valid. The fishing outlook no longer drops just because the page was closed. Comfort still needs a connection, and the waves are checked again as soon as there is one.

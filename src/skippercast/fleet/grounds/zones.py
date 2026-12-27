@@ -14,7 +14,7 @@ Method, per area (the region config's port ``region``) and season:
    Boat identity is only ``likely`` (``match``), so it is used to count different boats and owners and
    for nothing else, and every zone says so (``boat_identity``).
 2. **Fleet groups.** Trips are grouped by departure port and reach band, and a band reaches only the blocks
-   within its reach of its own port. A band with fewer than ``min_boats`` boats or ``min_owners`` owners is
+   within its reach of its own port, over water: the straight line plus the detour around land (``parse_water``). A band with fewer than ``min_boats`` boats or ``min_owners`` owners is
    merged into its shorter neighbour at the same port (the merged band keeps the shorter reach) until every
    band passes; a port whose trips fail together is left out, never lent to another port. Each zone's fleet evidence is the union of
    whole bands that reach it, so two zones can only differ by whole passing bands. Bands can still share
@@ -71,7 +71,7 @@ if TYPE_CHECKING:
 
 __all__ = ["Area", "Band", "Block", "GROUPS", "TRIP_RANGE_NM", "Trip", "build_zones", "differencing_violations",
            "distance_nm", "fetch_areas", "fetch_blocks", "fleet_bands", "group_fish", "load_trips", "parse_areas",
-           "parse_blocks", "parse_ranges", "protected_share", "screen_blocks", "trip_range"]
+           "parse_blocks", "parse_ranges", "parse_water", "protected_share", "screen_blocks", "trip_range"]
 
 # Species groups by the publisher's labels. "rcgl" follows CDFW's grid: rockfish (incl. "rockcod",
 # bocaccio, bolina), cabezon, greenling and lingcod.
@@ -172,6 +172,31 @@ def parse_ranges(doc: Any) -> tuple[tuple[str, float], ...]:
     if not ranges or not all(pattern and 0 < nm <= MAX_REACH_NM for pattern, nm in ranges):
         raise ValueError(f"a reach table needs patterns with a reach over 0 and up to {MAX_REACH_NM:g} nm")
     return ranges
+
+
+def parse_water(doc: Any, ports: Mapping[str, tuple[float, float]], *, source: str, layer_edit: Any,
+                reach_nm: float) -> dict[str, dict[str, float]]:
+    """Per port, the water distance of each block that a straight line gets wrong (``scripts/build_grounds_water.py``).
+
+    A block that is not listed is as far as the straight line says. That holds only for the blocks the file was made
+    from, inside its radius and for a port it could measure, at the place it measured from, so anything else raises."""
+    try:
+        if doc["source"] != source or doc["layer_last_edit"] != layer_edit or layer_edit is None:
+            raise ValueError("made for another version of the survey layer: run scripts/build_grounds_water.py again")
+        if not reach_nm <= doc["radius_nm"]:
+            raise ValueError(f"measured to {doc['radius_nm']} nm, but trips reach {reach_nm} nm")
+        found = {}
+        for port, point in ports.items():
+            if doc["ports"].get(port) is None:
+                raise ValueError(f"no water distances for port {port!r}")
+            if tuple(doc["points"][port]) != tuple(point):
+                raise ValueError(f"port {port!r} has moved since: run scripts/build_grounds_water.py again")
+            found[port] = {str(block): math.inf if nm is None else float(nm) for block, nm in doc["ports"][port].items()}
+            if not all(nm > 0 for nm in found[port].values()):
+                raise ValueError(f"a distance of port {port!r} is not above zero")
+    except (AttributeError, KeyError, TypeError) as error:
+        raise ValueError(f"unreadable water distances: {error!r}") from error
+    return found
 
 
 def group_fish(catches: Iterable[Mapping[str, Any]], group: re.Pattern) -> int:
@@ -467,10 +492,14 @@ def _strength(trips: int, samples: int) -> str:
 
 def build_zones(blocks: Sequence[Block], bands: Sequence[Band], ports: Mapping[str, tuple[float, float]], *,
                 season: str, group: str, min_boats: int = 3, min_owners: int = 3,
-                decay_nm: float = 10.0) -> tuple[list[dict], Counter]:
-    """Zone rows for one season: shown blocks with fleet, survey and score evidence; counts of the rest."""
+                decay_nm: float = 10.0,
+                water: Mapping[str, Mapping[str, float]] | None = None) -> tuple[list[dict], Counter]:
+    """Zone rows for one season: shown blocks with fleet, survey and score evidence; counts of the rest.
+
+    ``water`` (``parse_water``) gives the distance of the blocks that lie behind land; without it lines are straight."""
     counts: Counter = Counter()
-    away = {(b.block, port): distance_nm(b.center, ports[port]) for b in blocks for port in {x.port for x in bands}}
+    line = {(b.block, port): distance_nm(b.center, ports[port]) for b in blocks for port in {x.port for x in bands}}
+    away = {(block, port): water[port].get(block, nm) if water else nm for (block, port), nm in line.items()}
     near = {b.block: [band for band in bands if away[b.block, band.port] <= band.reach_nm] for b in blocks}
     reach = {b.block: [band for band in near[b.block] if b.open_share(band.side) > 0] for b in blocks}
 
@@ -484,7 +513,8 @@ def build_zones(blocks: Sequence[Block], bands: Sequence[Band], ports: Mapping[s
     for b in blocks:
         reaching = reach[b.block]
         if not reaching:
-            counts["closed-by-depth-limit" if near[b.block] else "out-of-fleet-reach"] += 1
+            counts["closed-by-depth-limit" if near[b.block] else "too-far-over-water"
+                   if any(line[b.block, band.port] <= band.reach_nm for band in bands) else "out-of-fleet-reach"] += 1
             continue
         trips = {t.key: t for band in reaching for t in band.trips}
         boats, owners = len({t.vessel for t in trips.values()}), len({t.owner for t in trips.values()})

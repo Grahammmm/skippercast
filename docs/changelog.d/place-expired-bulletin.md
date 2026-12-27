@@ -1,0 +1,1 @@
+- Place pages say when a marine alert comes from a bulletin that has expired, as port pages and widgets do. They name the zone of each alert and say when not every zone could be checked.

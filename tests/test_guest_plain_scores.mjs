@@ -43,7 +43,9 @@ const row = (v = {}) => { const {wind = 4, gust = 6, from = 45, seas = 2, period
 function trip(hours = [{}, {}, {}], {models = 'both', waves = 300, alerts = [], mode = 'Boat', target = 'reef-fish', checked, change = () => {}, ...extra} = {}) {
   const place = places.ports.find(p => p.id === 'morro-bay'), area = places.areas.find(a => a.region === place.region);
   const start = day.windowStart(DATE, 7), now = extra.now ?? start - 14 * HOUR, rows = hours.map((v, i) => v && [start + i * HOUR, ...row(v)]).filter(Boolean);
-  const point = {windAt: now - HOUR, seaAt: now - HOUR, hours: rows, waveFrom: waves === null ? undefined : rows.map(r => [r[0], waves]), coast: rows.map(r => [r[0], r[1], r[2], 0]),
+  // The file dates the peak gust of an hour at its end. One more row ends the last hour, and holds nothing else.
+  const saved = [...rows, [start + hours.length * HOUR, ...Array(8).fill(null)]].map(r => r.with(2, rows.find(h => h[0] === r[0] - HOUR)?.[2] ?? null));
+  const point = {windAt: now - HOUR, seaAt: now - HOUR, hours: saved, waveFrom: waves === null ? undefined : rows.map(r => [r[0], waves]), coast: rows.map(r => [r[0], r[1], r[2], 0]),
     second: models === 'both' ? {windAt: now - HOUR, seaAt: now - HOUR, missing: [], coast: []} : {windAt: null, seaAt: null, missing: rows.map(r => r[0]), coast: rows.map(r => r[0])}};
   const events = alerts.map(name => ({name, from: start - HOUR, until: start + 9 * HOUR, expires: start + 9 * HOUR})), at = checked === undefined ? now - 60 : checked;
   const pack = {id: place.region, saved: now, points: {[place.point]: point}, buoys: [], tides: {}, zones: area.zones.map((zone, i) => ({zone, checked: at, events: i ? [] : events})), shore: [{zone: 'CAZ340', name: 'Coast', checked: at, events: []}]};
@@ -285,7 +287,9 @@ test('a Charter trip that lacks only its marine bulletin check says so, and no o
     assert.doesNotMatch(top(ctx), /data-do="refresh"/, name);
     assert.match(sheet(ctx), /Ride comfort Unavailable /, name);
     assert.doesNotMatch(sheet(ctx), /Check again/, name);
-    assert.match(said(ctx), /^No comfort score doesn’t mean calm water\. /, name);
+    // The one case with every bulletin checked names the comparison first (edition 147, below).
+    const lead = name === 'one model, all checked' ? 'We don’t have full readings from both forecasts for this time. ' : '';
+    assert.ok(said(ctx).startsWith(lead + 'No comfort score doesn’t mean calm water. '), name);
   }
   for (const hours of [[{}, null, {}], all({seas: null, period: null})]) assert.equal(said(charter(hours, {checked: null})), landing, 'a missing reading');
   assert.match(said(charter(all({}), other['an expired bulletin'])), /Check for updates on the Small Craft Advisory before leaving\.$/);
@@ -298,6 +302,62 @@ test('a Charter trip that lacks only its marine bulletin check says so, and no o
   const texts = await Promise.all(files('reasons').map(f => readFile(join(root, f), 'utf8')));
   const was = await open(files('reasons')[texts.findIndex(code => code.includes(missing)) - 1]), earlier = charter(all({}), {checked: null});
   assert.equal(String(was.comfortWhy(earlier.r, earlier)), landing);
+});
+
+test('a Charter trip kept from a score only by the second forecast says so, with no button, and nothing else is blamed on it', async () => {
+  const start = day.windowStart(DATE, 7), now = start - 14 * HOUR, SCA = 'Small Craft Advisory';
+  const OLD = 'The second forecast is too old to compare.', PART = 'We don’t have full readings from both forecasts for this time.';
+  const landing = 'No comfort score doesn’t mean calm water. Confirm the sailing and latest conditions with the landing.';
+  const second = change => (_, point) => change(point.second), charter = (change, options, hours = all({})) => trip(hours, {mode: 'Charter', change: second(change), ...options});
+  const top = ctx => String(views.panel('comfort', ctx)).split('<details')[0], run = (key, seconds) => s => { s[key] = now - seconds; };
+  // 18 hours still compares. One second more does not, for the wind or the seas.
+  for (const key of ['windAt', 'seaAt']) {
+    const limit = charter(run(key, 18 * HOUR)), older = charter(run(key, 18 * HOUR + 1));
+    assert.deepEqual([limit.r.comfortScore, older.r.comfortScore], [9, null], key);
+    assert.doesNotMatch(comfort(limit), /second forecast|both forecasts/, key);
+    assert.equal(comfort(older), `${OLD} ${landing}`, key);
+  }
+  const both = s => { s.windAt = s.seaAt = now - 18 * HOUR - 1; }, hole = s => { s.missing = [start + HOUR]; };
+  const named = {
+    'both runs old': [both, OLD], 'under way': [both, OLD, {now: start + HOUR}], 'no second forecast': [s => { s.windAt = s.seaAt = null; s.missing = [0, 1, 2].map(i => start + i * HOUR); }, PART],
+    'no second seas': [s => { s.seaAt = null; }, PART], 'one hour of three': [hole, PART], 'an old run with a gap': [s => { both(s); hole(s); }, PART],
+  };
+  for (const [name, [change, said, options]] of Object.entries(named)) {
+    const ctx = charter(change, options), shown = top(ctx);
+    assert.equal(ctx.r.comfortScore, null, name);
+    assert.equal(comfort(ctx), `${said} ${landing}`, name);
+    assert.ok(text(shown).includes(`Ride comfort Unavailable Dec 23 · 7 am – 10 am PT ${said} ${landing}`), name);
+    assert.doesNotMatch(shown, /data-do="refresh"|Check again/, name);
+  }
+  // Another cause, or more than one, keeps the words it had. The bulletin check has its button only where it alone would bring the score back.
+  const zones = change => (pack, point) => { both(point.second); change(pack.zones); }, main = (_, point) => { both(point.second); point.windAt = now - 19 * HOUR; };
+  const other = {
+    'no bulletin times either': {checked: null}, 'one zone unread': {change: zones(z => { z[1].checked = null; })}, 'an old bulletin check': {checked: now - 7 * HOUR},
+    'no signal': {offline: true}, 'a completed trip': {now: start + 3 * HOUR}, 'no forecast': {pack: null}, 'an old main run': {change: main},
+    'a run time still to come': {change: second(s => { s.windAt = now + 60; })}, 'an unreadable list': {change: second(s => { s.missing = null; })},
+    'an advisory without its check': {alerts: [SCA], checked: null}, 'an expired advisory': {alerts: [SCA], change: zones(z => { z[0].events[0].expires = now - HOUR; })},
+  };
+  const texts = await Promise.all(files('reasons').map(f => readFile(join(root, f), 'utf8'))), was = await open(files('reasons')[texts.findIndex(code => code.includes(OLD)) - 1]);
+  const same = (ctx, name) => { assert.equal(String(comfort(ctx)), String(was.comfortWhy(ctx.r, ctx)), name); assert.doesNotMatch(text(comfort(ctx)), /second forecast|both forecasts/, name); };
+  for (const [name, options] of Object.entries(other)) { const ctx = charter(both, options); assert.equal(ctx.r.comfortScore, null, name); same(ctx, name); }
+  for (const [name, hours] of [['a missing main hour', [{}, null, {}]], ['no main seas', all({seas: null, period: null})]]) same(charter(both, {}, hours), name);
+  assert.doesNotMatch(top(charter(both, {checked: null})), /data-do="refresh"/, 'a bulletin check would not bring this score back');
+  // One model can still show rough water or some roll, and a checked advisory still decides.
+  for (const [score, hours, options] of [[3, all({seas: 6})], [6, all({seas: 4})], [1, all({}), {alerts: [SCA]}]]) {
+    const ctx = charter(both, options, hours);
+    assert.equal(ctx.r.comfortScore, score);
+    same(ctx, 'score ' + score);
+  }
+  for (const [mode, target] of [['Boat', 'reef-fish'], ['Shore', 'surfperch'], ['Spearfishing', 'halibut']]) same(charter(both, {mode, target}), mode);
+  // Before, the same trip had only the advice. Spanish keeps that, with no English among it.
+  const ctx = charter(both);
+  assert.equal(was.comfortWhy(ctx.r, ctx), landing);
+  try {
+    ui.useSpanish(spanish);
+    const es = {...ctx, r: day.outlook(ctx)};
+    assert.equal(comfort(es), was.comfortWhy(es.r, es));
+    assert.doesNotMatch(comfort(es), /forecast/);
+  } finally { ui.useSpanish(undefined); }
 });
 
 test('the same reasons explain a spot, a port highlight and a boat plan over the limits', async () => {

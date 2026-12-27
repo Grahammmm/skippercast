@@ -36,11 +36,12 @@ const PLACES = {
   'web/app/SeasonStrip.tsx': own('seasonYear(', 'Prints web/season.ts.'),
   // The text advisor, the port pages and the species pages: the rules table.
   'server/advisor/answers/season-day.ts': uses('table', 'closedOn('),
-  'server/advisor/answers/rules.ts': uses('table', 'everyRowLegal('),
+  'server/advisor/answers/rules.ts': uses('table', 'reefSpeciesLegal('),
   'server/advisor/answers/fishid.ts': uses('table', 'inSeason('),
   'server/advisor/answers/planning.ts': uses('table', 'seasonDay('),
   'server/advisor/answers/reports.ts': uses('table', 'seasonDay('),
   'server/advisor/score/legal.ts': uses('table', '!row.stale'),
+  'server/advisor/score/closed-window.ts': uses('table', 'export function noteOnlyWindow('),
   'server/advisor/tools/get_rules.ts': uses('table', 'rulesForDay('),
   'server/advisor/tools/get_best_bets.ts': uses('table', 'reefLegal'),
   'server/advisor/answers/dated-rules.ts': own('valid_through', 'Rules that end on a day of their own, reviewed by hand in catalog/advisor/dated-rules.json. After that day it says to check CDFW; it does not look at the daily check.'),

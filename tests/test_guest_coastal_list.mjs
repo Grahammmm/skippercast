@@ -18,7 +18,7 @@ const kit = new URL('../release/rebuild-a/', import.meta.url), {scope, directory
 const now = Date.parse('2026-12-23T07:00:00-08:00') / 1000, date = '2026-12-23', slot = 10, start = now + 3 * 3600;
 const coastal = ['Shore', 'Spearfishing'], spots = [...directory.areas, ...directory.ports];
 const flood = {name: 'Coastal Flood Warning', from: now, until: now + 86400, expires: now + 43200};
-let dist, root, files, guide, sw;
+let dist, root, files, guide, sw, unlisted; // `unlisted` is the last day module without the land list. Later editions add more after it.
 const file = (id, nth = -1) => files.filter(f => f.startsWith(id + '.') && f.endsWith('.js')).at(nth);
 const load = (id, nth) => import(pathToFileURL(join(root, file(id, nth))));
 
@@ -32,6 +32,9 @@ before(async () => {
   await addChartNames(dist);
   await addGuestEditions(dist);
   ({staticFiles: files, sw} = (await import(pathToFileURL(entry))).default);
+  const days = await Promise.all(files.filter(f => /^day\.[0-9a-f]+\.js$/.test(f)).map(f => readFile(join(root, f), 'utf8')));
+  unlisted = days.findIndex(text => text.includes('"CAZ"+')) - 1;
+  assert.ok(unlisted >= 0);
   guide = JSON.parse(await readFile(new URL('client' + scope + 'data/guide.json', kit)));
 });
 after(async () => { if (dist) await rm(dist, {recursive: true, force: true}); });
@@ -81,7 +84,7 @@ test('every destination of all 21 regions needs exactly its own land zones, in a
 });
 
 test('the page before this one took a missing or a replaced zone for a full check', async () => {
-  const day = await Promise.all([-2, -1].map(async nth => (await load('day', nth)).checkZones)), wrong = {missing: [0, 0], replaced: [0, 0]};
+  const day = await Promise.all([unlisted, -1].map(async nth => (await load('day', nth)).checkZones)), wrong = {missing: [0, 0], replaced: [0, 0]};
   for (const place of spots) for (const mode of coastal) {
     const codes = landZones.get(place.region);
     for (const [why, list] of short(codes, listOf(codes))) for (const kind of Object.keys(wrong)) if (why.endsWith(' ' + kind))
@@ -91,7 +94,7 @@ test('the page before this one took a missing or a replaced zone for a full chec
 });
 
 test('Boat, Charter and the marine check do not read the land list', async () => {
-  const [old, day] = await Promise.all([load('day', -2), load('day')]), gale = {...flood, name: 'Gale Warning'};
+  const [old, day] = await Promise.all([load('day', unlisted), load('day')]), gale = {...flood, name: 'Gale Warning'};
   for (const place of spots) {
     const area = areaOf(place), codes = landZones.get(place.region), full = listOf(codes)(), seas = [area.zones.map(zone => row(zone)), area.zones.map(zone => row(zone, [gale])),
       area.zones.slice(1).map(zone => row(zone)), area.zones.map((zone, i) => row(zone, [], i ? now : null)), area.zones.map(zone => row(zone, [{...gale, expires: now - 60}])), [...area.zones, area.zones[0]].map(zone => row(zone)), []];
@@ -169,7 +172,7 @@ const tabOf = keepWarnings => { let held = null; return async (answer, at) => he
 const other = codes => [...landZones.values()].flat().find(code => !codes.includes(code));
 
 test('in all 21 regions the page and the saved copy recover with the next full answer, with the same weather', async () => {
-  const [old, day] = await Promise.all([load('day', -2), load('day')]), last = now + 40, stuck = {}, kinds = {
+  const [old, day] = await Promise.all([load('day', unlisted), load('day')]), last = now + 40, stuck = {}, kinds = {
     'a zone of another region': (list, codes) => [...list, row(other(codes))], 'one zone swapped': (list, codes) => [row(other(codes)), ...list.slice(1)],
     'a check an hour ahead': ([one, ...rest]) => [{...one, checked: now + 3600}, ...rest], 'a check in words': ([one, ...rest]) => [{...one, checked: 'today'}, ...rest],
   };
@@ -246,8 +249,90 @@ test('a false or damaged row clears nothing, and a notice in a wrong or nameless
   }
 });
 
+/** Spearfishing at one port with the page's own parts. `rate` is the module that rates it. */
+async function diver(id, rate) {
+  const [{outlook, keepWarnings, timeline}, {trip, panel}, why, {copy}, {tripCatalog}] = await Promise.all(['day', 'views', 'reasons', 'share-image', 'places'].map(name => load(name)));
+  const place = directory.ports.find(p => p.id === id), species = tripCatalog(guide.species, true);
+  return (answer, {held = null, at = now, mode = 'Spearfishing', ...more} = {}) => {
+    const pack = keepWarnings(answer, held, at), ctx = {places: directory, place, area: areaOf(place), guide: {...guide, species}, day: date, slot, now: at, pack, styleGuide: rate, why, target: mode === 'Shore' ? 'surfperch' : 'reef-fish', mode, view: 'trip', heat: true, ...more};
+    ctx.r = outlook(ctx);
+    const sheet = key => String(panel(key, ctx));
+    return {pack, r: ctx.r, page: String(trip(ctx)), scores: sheet('scores'), alerts: sheet('warnings'), windows: sheet('window'), picture: copy(ctx), hours: timeline(ctx).filter(h => h.t >= start && h.t < start + 3 * 3600).map(h => h.comfort)};
+  };
+}
+const advisory = {name: 'Coastal Flood Advisory', from: now - 3600, until: now + 3 * 86400, expires: now + 43200};
+
+test('Dive comfort does not rise when only the check of a named notice lapses', async () => {
+  // The module before this rule comes from the same build. It gave 3/10 for every lapse below.
+  const rates = files.filter(f => /^conditions\.[0-9a-f]+\.js$/.test(f)), texts = await Promise.all(rates.map(f => readFile(join(root, f), 'utf8')));
+  const since = texts.findIndex(text => text.includes('bulletin?1:check?3:7')), open = at => import(pathToFileURL(join(root, rates.at(at))));
+  for (const id of ['morro-bay', 'santa-cruz']) {
+    const place = directory.ports.find(p => p.id === id), codes = landZones.get(place.region), seas = areaOf(place).zones;
+    const answer = (events, land = now - 600, sea = land, first = land) => packOf(place, codes.map((code, i) => row(code, i ? [] : events, i ? land : first)), seas.map(zone => row(zone, [], sea)));
+    const [show, was] = await Promise.all([open(-1), open(since - 1)].map(async rate => diver(id, await rate)));
+    const fresh = show(answer([advisory]));
+    assert.deepEqual([fresh.r.comfortScore, fresh.r.checked, fresh.r.warnings[0].stale], [1, true, false]);
+    const old = now - 7 * 3600, lapses = {
+      'the check seven hours old': [answer([advisory], old)], 'only the notice’s own zone seven hours old': [answer([advisory], now - 600, now - 600, old)],
+      'every zone not checked': [answer([advisory], null)], 'an answer without the notice': [answer([], null), {held: fresh.pack}], 'an answer without the land list': [packOf(place, undefined), {held: fresh.pack}],
+      'the bulletin past its own time': [answer([{...advisory, expires: now - 60}])],
+    };
+    for (const [why, [pack, more]] of Object.entries(lapses)) {
+      const label = `${id}, ${why}`, lapsed = show(pack, more), before = was(pack, more);
+      assert.deepEqual([lapsed.r.checked, lapsed.r.warnings.map(w => [w.name, w.from, w.until, w.stale])], [false, [[advisory.name, advisory.from, advisory.until, true]]], label);
+      assert.deepEqual([lapsed.r.comfortScore, lapsed.picture.comfort, lapsed.hours], [1, 1, [1, 1, 1]], label);
+      assert.equal(before.r.comfortScore, 3, label);
+      assert.ok(lapsed.r.fishing.score <= fresh.r.fishing.score, label); assert.deepEqual(lapsed.r.fishing, before.r.fishing, label);
+      // The notice, its own dates and the need for a check stay as they were. The score and its reason agree.
+      assert.equal(lapsed.alerts, before.alerts, label); assert.match(lapsed.alerts, /need a fresh check.*Coastal Flood Advisory/s, label);
+      assert.deepEqual({...lapsed.picture, comfort: 3}, before.picture, label); assert.match(lapsed.picture.message, /Check for updates on the Coastal Flood Advisory before leaving/, label);
+      assert.match(lapsed.page, /Recheck the entry.*Dive comfort.*>1<em>\/10.*Recheck marine bulletins/s, label);
+      assert.match(lapsed.windows, /Comfort 1\/10/, label);
+      // An expired bulletin also says when it ended, between the notice and the check it needs.
+      const ended = why.startsWith('the bulletin') ? 'Bulletin expired [^.]+ PT\\. ' : '';
+      assert.match(lapsed.scores, new RegExp(`A marine alert \\(Coastal Flood Advisory\\) sets this to 1/10\\. ${ended}Marine alerts need a fresh check\\. Check the Coastal Flood Advisory and watch the entry with your buddy\\.`), label);
+      assert.match(lapsed.scores, new RegExp(`Coastal Flood Advisory sets dive comfort to 1/10\\.</b><br>${ended}Marine alerts need a fresh check\\.`), label);
+      assert.doesNotMatch(lapsed.scores, /Recheck marine alerts\. Limit 3|holds? this to|No weather deductions/, label);
+    }
+    // A current notice beside a zone that was not checked scored 1 already, but its reason named missing readings and a limit of 3.
+    const beside = [answer([advisory], now - 600, null)], [partly, earlier] = [show(...beside), was(...beside)];
+    assert.deepEqual([partly.r.comfortScore, earlier.r.comfortScore], [1, 1]);
+    assert.match(earlier.scores, /readings hold this to 1\/10.*Limit 3\/10/s); assert.match(partly.scores, /sets this to 1\/10\. Marine alerts need a fresh check\./); assert.doesNotMatch(partly.scores, /Recheck marine alerts\. Limit 3|readings hold/);
+    // A later full check without the notice lifts it, with the usual score.
+    const lifted = show(answer([], now + 200), {held: show(...lapses['every zone not checked']).pack, at: now + 300});
+    assert.deepEqual([lifted.r.checked, lifted.r.warnings.length, lifted.r.comfortScore], [true, 0, 5]);
+    // Everything else reads as before, with every word: a missing wind reading still gives no score.
+    const windless = pack => { pack.points[place.point].coast = []; pack.points[place.point].hours = []; return pack; }, later = {...advisory, from: start + 86400}, over = {...advisory, until: now, expires: now};
+    const same = {
+      'all checked': [answer([])], 'the notice checked': [answer([advisory])], 'no notice, an old check': [answer([], old)], 'no notice, not checked': [answer([], null)], 'the notice on another day': [answer([later], null)], 'the notice over before the trip': [answer([over], null)],
+      'offline': [answer([advisory], null), {offline: true}], 'offline, no notice': [answer([]), {offline: true}], 'the trip and the notice over': [answer([{...advisory, until: start + 3 * 3600}], null), {at: start + 3 * 3600}], 'no wind': [windless(answer([advisory], null))], 'an old forecast': [{...answer([advisory], null), saved: now - 19 * 3600}],
+    };
+    for (const [why, [pack, more]] of Object.entries(same)) {
+      const expected = plain(was(pack, more));
+      if (more?.offline || why === 'an old forecast') {
+        // A saved dive keeps the three hours of rain in this fixture. An old forecast must not supply them.
+        const rain = more?.offline ? 'Port rain model · 0 in across 3 of 72 hours before departure. Check for recent runoff.'
+          : 'No pre-trip rain history here. Check for recent runoff.';
+        const date = more?.offline ? 'Saved forecast · model run Dec 23 · 6:00 am PT. ' : '';
+        const note = '<p class="caption">' + date + rain + '</p>';
+        const beforeExit = '\n      <p class="caption">Check surge and the exit in person.';
+        assert.ok(expected.page.includes(beforeExit));
+        expected.page = expected.page.replace(beforeExit, note + '\n    ' + beforeExit);
+        expected.picture.notes.push({text: rain});
+      }
+      assert.deepEqual(plain(show(pack, more)), expected, `${id}, ${why}`);
+    }
+    assert.deepEqual([same['no notice, an old check'], same['no notice, not checked'], same['no wind'], same.offline, [answer([advisory], null), {at: start + 3 * 3600}]].map(args => show(...args).r.comfortScore), [3, 3, null, null, null]);
+    // A trip that has begun is still that trip.
+    assert.equal(show(answer([advisory], null), {at: start + 3600}).r.comfortScore, 1);
+    for (const mode of ['Shore', 'Boat', 'Charter']) for (const [why, [pack, more]] of Object.entries({...lapses, ...same, beside})) assert.deepEqual(plain(show(pack, {...more, mode})), plain(was(pack, {...more, mode})), `${id}, ${mode}, ${why}`);
+  }
+});
+/** What a visitor can read. */
+const plain = ({r, pack, ...seen}) => ({...seen, score: r.comfortScore, title: r.title, reason: r.reason, fishing: r.fishing});
+
 test('well-formed answers pass the merge as they did', async () => {
-  const [old, day] = await Promise.all([load('day', -2), load('day')]), place = directory.ports.find(p => p.id === 'santa-cruz'), rows = listOf(landZones.get(place.region));
+  const [old, day] = await Promise.all([load('day', unlisted), load('day')]), place = directory.ports.find(p => p.id === 'santa-cruz'), rows = listOf(landZones.get(place.region));
   const answers = [packOf(place, rows()), packOf(place, rows(1)), packOf(place, rows().slice(1)), packOf(place, []), packOf(place, undefined), packOf(place, rows().map(z => ({...z, checked: null}))), packOf(place, rows().map(z => ({...z, events: [], checked: now})))];
   for (const next of answers) for (const held of [null, ...answers]) assert.deepEqual(day.keepWarnings(next, held, now), old.keepWarnings(next, held, now));
 });

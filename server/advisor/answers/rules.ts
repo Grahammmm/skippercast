@@ -9,8 +9,10 @@ import {jurisdictionFor, regionConfig} from '../data/regions.ts';
 import {markRulesForReview, rulesFor, type RuleRow} from '../data/records.ts';
 import {localDate} from './time.ts';
 import {speciesExtra as extra, targets} from '../data/catalog.ts';
-import {bindsSpecies, everyRowLegal, isDate, isLaterSeason, NAMED_IN_LABEL, REEF_SPECIES, shutDays, silentOn, type SpeciesLegal} from '../score/legal.ts';
+import {appliesTo, bindsSpecies, isDate, isLaterSeason, NAMED_IN_LABEL, REEF_SPECIES, reefSpeciesLegal, shutDays, silentOn, type SpeciesLegal} from '../score/legal.ts';
+import {closedOn, closedWindow, noteOnlyWindow} from '../score/closed-window.ts';
 
+export {closedOn, closedWindow};
 export type {RuleRow};
 /** A rule as the advisor may quote it. `applies_as: 'group'` marks the parent group's rule (rockfish for a vermilion). */
 export interface Rule extends Omit<RuleRow, 'updated_by' | 'updated_at' | 'id'> {stale: boolean; applies_as: 'species' | 'group'}
@@ -39,24 +41,6 @@ type Dated = Pick<RuleRow, 'season_open' | 'season_close' | 'bag_limit' | 'area_
  */
 export const isStale = (row: Pick<RuleRow, 'status' | 'review_due'> & Dated, today: string): boolean =>
   row.status !== 'active' || !(row.review_due >= today) || yearEnded(row, today);
-
-/**
- * The closed window a row names only in words (area_notes "Closed window: MM-DD to MM-DD." or with full dates, written by
- * scripts/advisor/ca-rules-catalog.mjs), and whether the row is boat-only ("Mode: boat."). Null when it names none.
- */
-export function closedWindow(row: Pick<RuleRow, 'area_notes'>): {from: string; to: string; boat: boolean} | null {
-  const notes = row.area_notes ?? '';
-  const m = /Closed window: (\d{2}-\d{2}|\d{4}-\d{2}-\d{2}) to (\d{2}-\d{2}|\d{4}-\d{2}-\d{2})\./.exec(notes);
-  return m && m[1]!.length === m[2]!.length ? {from: m[1]!, to: m[2]!, boat: /\bMode: boat\./.test(notes)} : null;
-}
-
-/** True when `date` (YYYY-MM-DD) falls in the row's named closed window; a recurring window may wrap the year end. */
-export function closedOn(row: Pick<RuleRow, 'area_notes'>, date: string): boolean {
-  const w = closedWindow(row);
-  if (!w) return false;
-  const d = w.from.length === 10 ? date : date.slice(5);
-  return w.from <= w.to ? d >= w.from && d <= w.to : d >= w.from || d <= w.to;
-}
 
 /**
  * Whether a row's dated bounds (YYYY-MM-DD) ended before this day: the published feed's white seabass row is dated
@@ -230,14 +214,16 @@ export type ReefLegal = {legal: SpeciesLegal[]; shut: Set<string>};
 export type ReefRules = (db: D1Database | null | undefined, region: string, dates: readonly string[], now: number) => Promise<ReefLegal | null>;
 /**
  * Each reef fish's rule status per trip day and the days its seasons leave out every reef fish, or null when the table
- * cannot be read (get_best_bets). Every one of the fish's own rows counts (everyRowLegal), not the first by label: the
+ * cannot be read (get_best_bets). Every one of the fish's own rows counts, not the first by label: the
  * first central rockfish row is a gear rule with no season, which read open through the Jan-Mar boat closure.
  */
 export const reefLegal: ReefRules = async (db, region, dates, now) => {
   if (!db) return null;
   try {
     const rules = await Promise.all(REEF_SPECIES.map(speciesKey => lookupGateRules(db, {region, speciesKey, now})));
-    return {legal: REEF_SPECIES.map((species, i) => everyRowLegal(rules[i]!, species, dates)), shut: shutDays(rules, REEF_SPECIES, dates)};
+    // Only the best-bet exclusion is for boat grounds. The accompanying legal summary has no mode argument.
+    const boat = rules.map(rows => rows.filter(row => !noteOnlyWindow(row) || appliesTo(row, 'boat')));
+    return {legal: REEF_SPECIES.map((species, i) => reefSpeciesLegal(rules[i]!, species, dates)), shut: shutDays(boat, REEF_SPECIES, dates)};
   } catch { return null; }
 };
 

@@ -72,6 +72,8 @@ test('timing: no bracketing events, a conflicting pair and an offset-less time a
   assert.deepEqual([entranceTiming(at(3), []).state, entranceTiming(at(3), []).reason], ['unknown', 'no-tide']);
   assert.equal(entranceTiming(at(3), [EVENTS[0]]).state, 'unknown');
   assert.equal(entranceTiming(at(3), [EVENTS[0], {...EVENTS[1], type: 'L'}]).state, 'unknown');
+  const conflict = [EVENTS[0], EVENTS[1], {...EVENTS[1], type: 'L'}, EVENTS[3]];
+  assert.equal(entranceTiming(at(3), conflict).reason, 'no-tide', 'do not skip a conflicting timestamp to use the outer pair');
   assert.equal(entranceTiming(at(3), [{...EVENTS[0], at: '2026-10-12T12:00:00'}, EVENTS[1]]).state, 'unknown');
   assert.equal(entranceTiming(NaN, EVENTS).state, 'unknown');
 });
@@ -147,6 +149,38 @@ function forecast({issuedAgeH = 10, retrievedAgeH = 0.3, toward = 255, kn = 1.2,
   return {region, retrieved: NOW - retrievedAgeH * HOUR, point: {id: 'central', lat: 35.36, lon: -120.94}, models: {}, feed: {region_id: region, retrieved: NOW - retrievedAgeH * HOUR, currents}};
 }
 const view = (b, f = forecast(), o = {}) => entranceCurrentView({brief: b, forecast: f, region: 'morro-bay', tz: TZ, now: new Date(NOW), lang: 'en', ...o});
+
+test('Crescent City: a lost tide pair leaves timing unknown but keeps a hazardous swell', () => {
+  // NOAA 9419750 predictions, Dec 26 PST. Drop the two middle turns to simulate source loss.
+  const events = [['H', '01:35', 6.5], ['L', '06:38', 3.1], ['H', '12:30', 8.3], ['L', '19:36', -1.5]]
+    .map(([type, time, heightFt]) => ({at: `2026-12-26T${time}:00-08:00`, type, heightFt}));
+  const now = new Date('2026-12-26T09:30:00-08:00');
+  const region = 'crescent-city', entrance = entranceFor(region, region);
+  const read = tideEvents => {
+    const hours = barHours({entrance, tideEvents, hours: [{at: '2026-12-26T09:00:00-08:00', waveFt: 10, wavePeriodS: 10}]});
+    const b = {...brief(), bar: {entrance, hours}, tideEvents, entranceTide: {events: tideEvents, fresh: true, source: 'NOAA 9419750'}};
+    return {hour: hours[0], current: view(b, null, {now, region})};
+  };
+  for (const full of [events, events.toReversed()]) {
+    const {hour, current} = read(full);
+    assert.equal(hour.tide.stage, 'flood');
+    assert.equal(current.reading.timing.phase, 'flood');
+  }
+  const gap = [events[0], events[3]]; // 18 h 01 min apart, not a supported turn interval.
+  for (const interrupted of [gap, gap.toReversed()]) {
+    const {hour, current} = read(interrupted);
+    assert.deepEqual(hour.tide, {stage: null, midEbb: false, fraction: null});
+    assert.equal(hour.band, 'Hazardous');
+    assert.ok(hour.reasons.includes('tide phase unknown'));
+    assert.deepEqual(current.reading.timing, {state: 'unknown', at: now.getTime(), reason: 'no-tide'});
+    assert.match(current.timing, /^Flood or ebb not judged:/);
+    assert.equal(current.band, 'Hazardous');
+    assert.match(current.caution, /bar hazardous \(estimate\)/);
+    for (const ms of [Date.parse(events[0].at), Date.parse(events[3].at) - 1]) {
+      assert.deepEqual(entranceTiming(ms, interrupted), {state: 'unknown', at: ms, reason: 'no-tide'}, 'do not infer slack at either side of the gap');
+    }
+  }
+});
 
 test('WCOFS read: a sample inside the forecast gate; old runs, an old feed, a bad status and a missing region are gaps, never filled', () => {
   const ok = offshoreRead(forecast(), 'morro-bay', NOW, NOW);

@@ -351,6 +351,7 @@
     }
   },
   "assets": {
+    "federal_groundfish": "data/noaa-federal-areas.json",
     "atlas": "regions/santa-monica-palos-verdes/atlas.json",
     "habitats": "regions/santa-monica-palos-verdes/habitats.json",
     "protected_areas": "regions/santa-monica-palos-verdes/protected-areas.geojson",

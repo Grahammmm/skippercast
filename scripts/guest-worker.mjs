@@ -41,12 +41,12 @@ export function quickWorker(sw, replace) {
   before('    event.source?.postMessage({region:id,saved:displayed,ready', '    clearTimeout(limit);clearTimeout(timer);\n');
   before('function expectedType(path,response) {', `// Read a download to its end and report each piece as it arrives.
 async function whole(response,heard){
-  const reader=response.body?.getReader(),parts=[];
+  const reader=response.body?.getReader(),parts=[],at=seconds();
   for(let piece;reader && !(piece=await reader.read()).done;){
     heard();
     parts.push(piece.value);
   }
-  return new Response(new Blob(parts),response);
+  return Object.assign(new Response(new Blob(parts),response),{at});
 }
 `);
 
@@ -109,7 +109,8 @@ async function openRegions(){
   };
 }
 function lacksWarning(old,next){
-  const names=pack=>[pack.zones,pack.shore].flatMap(list=>(list||[]).flatMap(z=>(z.events||[]).map(e=>z.zone+JSON.stringify(e))));
+  // A copy saved before edition 206 can hold a blank marine row.
+  const names=pack=>[pack.zones,pack.shore].flatMap(list=>(list||[]).flatMap(z=>(z?.events||[]).map(e=>z.zone+JSON.stringify(e))));
   const known=names(old);
   return names(next).some(name=>!known.includes(name));
 }
@@ -154,6 +155,88 @@ async function tell(last,answer){
 
   // The page itself has three seconds before the saved copy opens (guest-editions.mjs).
   before("    event.respondWith((async()=>{\n      const live=fetch(req,{cache:'no-store'}).then(", '    event.waitUntil(early(url.searchParams));\n');
+
+  // The species list and guides carry closure notices. Opening one asks the site first. A copy answers without a signal,
+  // when the site fails or after three seconds, and says so at the top. With no copy the page has nine seconds. The
+  // request is never cut off: a late page is kept for the next visit, unless a later visit already settled what to keep.
+  before('  if (!shell.includes(path) && !regional.test(path)', `  if (req.mode==='navigate' && (path==='/species' || speciesPage.test(path))) {
+    const turn=++guideTurn,live=liveGuide(req,path);
+    event.waitUntil(live.then(({copy,gone})=>(copy || gone) && keepGuide(path,turn,copy)).catch(()=>{}));
+    event.respondWith((async()=>{
+      const wait=await savedGuide(path)?3000:9000;
+      let timer;
+      const late=new Promise(resolve=>{timer=setTimeout(resolve,wait);});
+      const answer=await Promise.race([live,late]).catch(()=>undefined);
+      clearTimeout(timer);
+      // Look again: another visit may have replaced or removed the copy meanwhile.
+      return answer?.response || await savedGuide(path) || noGuide(path);
+    })());
+    return;
+  }
+`);
+  before('function expectedType(path,response) {', `let guideTurn=0;
+const guideTurns=new Map();
+const ended=text=>/<\\/html>\\s*$/.test(text);
+// The guide this address names, not an error page or another guide. Each one shows its own large picture.
+function isGuide(path,response,text){
+  return response.ok && !response.redirected && /^text\\/html\\b/.test(response.headers.get('Content-Type')) &&
+    ended(text) && text.includes('<main class="reader">') &&
+    text.includes(path==='/species'?'<h1>California species</h1>':scoped('/art/fish/studio/'+path.slice(9)+'.webp"'));
+}
+async function liveGuide(req,path){
+  const response=await fetch(req,{cache:'no-store'});
+  if(response.status>=500 || response.status===408 || response.status===429)throw Error('Site unavailable');
+  // A redirect goes to the browser. Only a real "not found" removes the copy.
+  if(!response.ok)return {response,gone:response.status===404 || response.status===410};
+  const copy=response.clone(),text=await response.clone().text();
+  if(!ended(text))throw Error('Incomplete guide');
+  return {response,copy:!new URL(req.url).search && isGuide(path,response,text) && copy};
+}
+function keepGuide(path,turn,copy){
+  return queued('guide:'+path,async()=>{
+    if(turn<guideTurns.get(path))return;
+    guideTurns.set(path,turn);
+    const cache=await caches.open(name);
+    await (copy?cache.put(scoped(path),copy):cache.delete(scoped(path)));
+  });
+}
+// Any other read of a guide may only fill an empty place, and only while no visit has settled what to keep. Read the
+// page to its end first, so that a stalled one cannot hold up a visit.
+async function fillGuide(path,response){
+  const copy=response.clone();
+  await response.clone().arrayBuffer();
+  return queued('guide:'+path,async()=>{
+    const cache=await caches.open(name);
+    if(!guideTurns.has(path) && !await cache.match(scoped(path)))await cache.put(scoped(path),copy);
+  });
+}
+async function savedGuide(path){
+  try {
+    const saved=await (await caches.open(name)).match(scoped(path)),text=await saved.text();
+    if(!isGuide(path,saved,text))return;
+    // The site's own clock when it sent the page. That is not when anyone checked the rules.
+    const sent=Date.parse(saved.headers.get('Date'));
+    const when=sent?' The site sent it on '+new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',dateStyle:'medium'}).format(sent)+' (Pacific time).':'';
+    const headers=new Headers(saved.headers);
+    for(const key of ['Content-Length','Content-Encoding','ETag'])headers.delete(key);
+    headers.set('X-SC-Saved','1');
+    return new Response(text.replace('<main class="reader">',main=>main+'<div class="guide-notice" role="note"><p><strong>Saved copy.</strong>'+when+
+      ' Rules may have changed since. Reconnect, then open this page again.</p></div>'),{headers});
+  } catch { /* No copy, or none that can be read. */ }
+}
+`);
+  before('      try { await cache.put(scoped(path),response.clone()); } catch { /* The response is usable', `      if(path==='/species' || speciesPage.test(path)){
+        await fillGuide(path,response).catch(()=>{});
+        return response;
+      }
+`);
+  // The recovery page for a guide with no copy now serves the list too, where a second link to the list says nothing.
+  const recovery=sw.match(/      \/\/ Only a document navigation gets a recovery page\.[^\n]*\n[^\n]*\n      if \(req\.mode==='navigate' && speciesPage\.test\(path\)\) \{\n([\s\S]*?\}\}\);\n)      \}\n/);
+  if(!recovery)throw Error('Recheck the guide recovery page');
+  at(recovery[0],'');
+  before('async function savedGuide(path){', 'function noGuide(path){\n' + recovery[1] + '}\n');
+  const toList=`'<a class="row" href="'+scoped('/species')+'">Browse species</a>'+`;
+  at(toList, `(path==='/species'?'':${toList.slice(0,-1)})+`);
 
   // Trip saves the small coast picture. Reuse it for a shared picture that
   // wants the full one, without storing it under that address.

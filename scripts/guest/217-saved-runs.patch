@@ -1,0 +1,24 @@
+--- a/spanish.js
++++ b/spanish.js
+@@ -204,1 +204,2 @@
+   "oldest run {0}": "el modelo más antiguo es de {0}",
++  "Source and run time unknown": "Se desconocen la fuente y la hora del modelo",
+--- a/views.js
++++ b/views.js
+@@ -307,1 +307,10 @@
++// A retained blend is not necessarily as recent as its NOAA components.
++function savedSource(old,now){
++  const {models,saved}=old;
++  const valid=t=>Number.isInteger(t) && fresh(t,saved,36);
++  if(!models || ![models.windAt,models.seaAt].every(t=>t===null || valid(t)))
++    return tr('Source and run time unknown');
++  const name=models.windAt || models.seaAt?'NOAA GFS + ECMWF':'NOAA GFS '+tr('and')+' GFS-Wave';
++  return name+' · '+tr('oldest run {0}',mainAge({...old,second:models},now));
++}
+ export function forecastClock(r,now){
+@@ -311,1 +320,1 @@
+-  if(r?.previous)return main+'saved'+age(Math.min(r.previous.windAt,r.previous.seaAt),now);
++  if(r?.previous)return main+'saved'+savedSource(r.previous,now);
+@@ -339,1 +348,1 @@
+-      <p>NOAA GFS ${tr('and')} GFS-Wave · ${tr('oldest run {0}',age(Math.min(old.windAt,old.seaAt),now))}.
++      <p>${savedSource(old,now)}.

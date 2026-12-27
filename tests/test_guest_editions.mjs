@@ -281,7 +281,8 @@ test('planned stops keep regional warnings, skip forecast gaps and link the name
   assert.equal(driftWindow(missing.stop),undefined);
   assert.doesNotMatch(missing.html,/Planned stop/);
   const full=render(hours),partial=render(hours.filter((_,i)=>i!==1));
-  const valid=full.stop.readings.filter(r=>r.at!==start+3600);
+  // The lost row also held the gust of the hour before it.
+  const valid=full.stop.readings.filter(r=>r.at>start+3600);
   assert.ok(valid.length>0 && valid.every(r=>r.checked && Number.isFinite(r.score)));
   assert.deepEqual(partial.stop.readings.filter(r=>r.checked),valid);
   assert.equal(partial.visit,undefined);
@@ -304,6 +305,22 @@ test('planned stops keep regional warnings, skip forecast gaps and link the name
   assert.doesNotMatch(sand,/Groundfish-Summary|Health-Advisories|species\/dungeness/);
 });
 
+test('Trip and chart share the same score without downloading the old explanation too', async () => {
+  const name = 'catalog/fishing-score', current = await load(name), old = await load(name, previous);
+  // Open tabs can still ask the older file for its explanation. Current guests get reasons on demand.
+  const at = Date.parse('2026-12-12T15:00Z') / 1000;
+  const input = {mode:'Boat', target:'halibut', now:at, base:5, sun:[at,at+36000], turns:[[at-3600,'L',-1],[at+18000,'H',5]]};
+  const state = {recent:true, checked:true, rows:[[at,3,4,220,1,9,0.9,10,8000]], warnings:[]};
+  const result = old.fishingHour(input, state, at);
+  assert.match(old.explainFishing(result), /Fishing 7\.5\/10/);
+  assert.deepEqual(current.fishingHour(input, state, at), result);
+  assert.equal(current.explainFishing, undefined);
+  // Leave the unused developer notes in the source. Keep the links and every input.
+  const {notes, ...weights} = old.weights;
+  assert.ok(notes.basis);
+  assert.deepEqual(current.weights, weights);
+});
+
 test('the packaged Trip and chart still fit the guest JavaScript budgets',async t=>{
   // Include the chart fallback, scoped imports and the actual preloads.
   // Measure original responses, using esbuild only to follow static imports.
@@ -317,19 +334,67 @@ test('the packaged Trip and chart still fit the guest JavaScript budgets',async 
     const bytes=files.reduce((n,f)=>n+brotliCompressSync(f,{params:{[constants.BROTLI_PARAM_QUALITY]:5}}).length,0);
     return {entries,bytes};
   }
-  const scripts=[...edition.html.matchAll(/<(?:script|link)\b[^>]*?(?:href|src)="([^"]+\.js)"/g)]
+  const scripts=html=>[...html.matchAll(/<(?:script|link)\b[^>]*?(?:href|src)="([^"]+\.js)"/g)]
     .map(([,url])=>url.slice(scope.length));
-  const trip=await size(scripts);
+  const trip=await size(scripts(edition.html));
+  // A linked port also starts the forecast early. Count its reader once,
+  // including when both script tags refer to the same file.
+  const {guestDocument}=await import('../release/rebuild-a/server/worker/share-card.mjs');
+  const port=new URL('https://skippercast.com'+scope+'?place=morro-bay');
+  const linked=await size(scripts(guestDocument(edition.html,port,edition.directory,undefined,edition.staticFiles)));
+  assert.ok(linked.entries.includes(file('reads')));
+  t.diagnostic('Linked trip JS '+linked.bytes+' B');
+  assert.ok(linked.bytes<=61000,'Linked trip JavaScript: '+linked.bytes);
+  // Explicit Trip links carry the reader in the page. Count its compressed
+  // bytes here too, even though there is no extra script request.
+  const explicit=new URL(port);
+  explicit.searchParams.set('view','trip');
+  const html=guestDocument(edition.html,explicit,edition.directory,undefined,edition.staticFiles,edition.tripReader);
+  const page=await size(scripts(html));
+  assert.ok(!page.entries.includes(file('reads')));
+  const inline=html.match(/<script data-reads="[^"]+">([^<]*)<\/script>/)?.[1];
+  assert.equal(inline,edition.tripReader.code);
+  const total=page.bytes+brotliCompressSync(inline,{params:{[constants.BROTLI_PARAM_QUALITY]:5}}).length;
+  t.diagnostic('Explicit Trip JS '+total+' B');
+  assert.ok(total<=61000,'Explicit Trip JavaScript: '+total);
   const chart=await size([file('map')]);
   for(const name of ['app','day','views','places','connect'])assert.ok(trip.entries.includes(file(name)),name);
   for(const name of ['spanish','picker','coast','coast-map','coast-dive','paddle','coast-names','sharing'])assert.ok(!trip.entries.includes(file(name)),name);
   for(const name of ['map','spots','depth']){
     assert.ok(chart.entries.includes(file(name)),name);
     assert.ok(!trip.entries.includes(file(name)),name);
+    assert.ok(!linked.entries.includes(file(name)),name);
   }
   t.diagnostic('Trip JS '+trip.bytes+' B, chart JS '+chart.bytes+' B');
   assert.ok(trip.bytes<=61000,'Trip JavaScript: '+trip.bytes);
   assert.ok(chart.bytes<=38250,'Chart JavaScript: '+chart.bytes);
+
+  // Opening the planner after the chart downloads only the additional modules.
+  // Match the preview's Brotli level for static scripts and count each URL once.
+  const packed=async name=>brotliCompressSync(await readFile(join(root,name)),
+    {params:{[constants.BROTLI_PARAM_QUALITY]:10}}).length;
+  const boat=await size([file('itinerary')]);
+  const extra=boat.entries.filter(name=>!chart.entries.includes(name));
+  for(const id of ['itinerary','plotter','transit','planned-stops'])assert.ok(extra.includes(file(id)),id);
+  for(const id of ['chart-frame','chart-frame-north','chart-frame-central']){
+    const coast=file(id);
+    assert.ok(!extra.includes(coast),'Only load the requested coast');
+    assert.ok(await packed(coast)<=49500,'Coast JavaScript: '+coast);
+  }
+  const planner=(await Promise.all(extra.map(packed))).reduce((a,b)=>a+b,0);
+  t.diagnostic('Additional boat planner JS '+planner+' B');
+  assert.ok(planner<=30500,'Additional boat planner JavaScript: '+planner);
+});
+
+// A cut to save bytes can take a helper that only the entry uses. The entry takes its helpers when it runs,
+// so the bundler above finds nothing missing, and the page fails only when a guest sets an alert.
+test('the planner modules still have every helper that the entry takes from them', async () => {
+  const taken=(await printed()).match(/const \[([^\]]+)\] = await planner;/)[1].match(/\{[^}]+\}/g);
+  for(const [i,id] of ['connect','views','day'].entries()){
+    const names=taken[i].match(/\w+/g), module=await load(id);
+    assert.ok(names.length>3,id);
+    assert.deepEqual(names.filter(name=>module[name]===undefined),[],id);
+  }
 });
 
 test('without the guest mark, Save trip and the trip link keep their own sheets and need no share menu', async t => {
@@ -633,6 +698,191 @@ test('the first action opens the pin map and only a chosen style skips the quest
   assert.match(String(welcome(ctx,true)),/data-pick-coast href="#coast:map:morro-bay"/);
 });
 
+// J323: a style chosen at the home address was lost at a town, and All places then planned a boat trip.
+test('a place opens in the chosen style, and only one known style in the address of the list counts',async()=>{
+  const {outputFiles}=await build({absWorkingDir:root,entryPoints:[file('picker')],write:false,bundle:true,format:'cjs'});
+  const page={module:{exports:{}},URL,location:{href:''},history:{state:null,replaceState(state,title,url){page.location.href=String(url);}},
+    document:{documentElement:{hasAttribute:k=>k==='data-guest-only'}}};
+  runInNewContext(outputFiles[0].text,page);
+  const {welcome,pickMode,placesLink}=page.module.exports,base='https://sc.test'+scope,list=base+'?view=places';
+  const picker={querySelector:()=>null,querySelectorAll:()=>[]};
+  const open=(address,more)=>{
+    page.location.href=address;
+    const ctx={places:edition.directory,search:'',list:'ports',coast:'South',mode:'Boat',...more},set=[];
+    const text=String(welcome(ctx,true,mode=>{set.push(mode);ctx.mode=mode;}));
+    return {ctx,set,avalon:text.match(/href="(#coast:avalon[^"]*)"/)?.[1],pressed:[...text.matchAll(/data-do="setMode:(\w+)" aria-pressed="true"/g)].map(m=>m[1])};
+  };
+  for(const mode of ['Shore','Spearfishing','Boat','Charter']){
+    assert.equal(placesLink(mode),scope+'?view=places&style='+mode);
+    const {ctx,...shown}=open('https://sc.test'+placesLink(mode));
+    assert.deepEqual(shown,{set:[mode],avalon:'#coast:avalon:'+mode,pressed:[mode]});
+    // The next choice replaces it. No other part of the address changes.
+    pickMode(Object.assign(ctx,{mode:'Charter'}),picker);
+    assert.equal(page.location.href,list+'&style=Charter');
+  }
+  // Kayak has no place in the list. It is left out, not sent as another style.
+  for(const mode of ['Kayak','Pier','constructor','',undefined])assert.equal(placesLink(mode),scope+'?view=places');
+  const plain={set:[],avalon:'#coast:avalon',pressed:['Boat']};
+  for(const query of ['','&style=','&style=Kayak','&style=Pier','&style=shore','&style=constructor','&style=Shore%0A','&style=Shore&style=Shore','&mode=Shore']){
+    const {ctx,...shown}=open(list+query);
+    assert.deepEqual(shown,plain,query);
+  }
+  // The home address, an address without the list and a species guide keep their own ways.
+  for(const address of ['https://sc.test/',base,base+'?style=Shore']){
+    const {ctx,...shown}=open(address);
+    assert.deepEqual(shown,plain,address);
+    pickMode(Object.assign(ctx,{mode:'Shore'}),picker);
+    assert.equal(page.location.href,address);
+  }
+  const planTarget={id:'halibut',name:'California halibut',region_groups:['South']};
+  assert.deepEqual(open(list+'&style=Shore#target=halibut',{planTarget}).set,[]);
+  // Back from a port: its trip has the later style, and hands over its own departure.
+  const back=open(list+'&style=Shore',{place:edition.directory.ports[0],mode:'Charter'});
+  assert.deepEqual([back.set,back.avalon,back.pressed],[[],'#coast:avalon',['Charter']]);
+  assert.equal(page.location.href,list+'&style=Charter');
+  // J326: it has the words and coast of its own entry, and that trip's style. A list with none starts empty.
+  page.history.state={list:{id:1,search:'Dana Point',coast:'North',list:'ports',mode:'Shore'}};
+  const again=open(list+'&style=Shore',{place:edition.directory.ports[0],mode:'Charter'});
+  assert.deepEqual([again.ctx.search,again.ctx.coast,again.ctx.mode,again.set],['Dana Point','North','Charter',[]]);
+  page.history.state=null;
+  assert.equal(open(list,{search:'Dana Point'}).ctx.search,'');
+});
+
+// J240: Back loads the home address again. Safari refuses more than 100 changes to an entry in a short time.
+test('the home entry keeps the last words typed in few writes, and a tap keeps its own place at once',async()=>{
+  const {outputFiles}=await build({absWorkingDir:root,entryPoints:[file('picker')],write:false,bundle:true,format:'cjs'});
+  let now=1e12,timer,writes=0,refuse=false;
+  const times=[];
+  const history={state:{initialPlace:''},replaceState(state,title,address){
+    if(refuse)throw Error('Too many');
+    assert.equal(address,undefined,'the words never reach the address');
+    writes++;times.push(now);this.state=JSON.parse(JSON.stringify(state));
+  }};
+  const module={exports:{}},on=new Map(),location=new URL('https://sc.test/');
+  runInNewContext(outputFiles[0].text,{module,history,URL,location,scrollY:54,Date:{now:()=>now},
+    addEventListener:(name,run)=>on.set(name,run),removeEventListener:(name,run)=>{if(on.get(name)===run)on.delete(name);},
+    setTimeout:(run,wait)=>{timer={run,at:now+wait};return 1;},clearTimeout:()=>{timer=undefined;},
+    document:{documentElement:{hasAttribute:k=>k==='data-guest-only'}}});
+  const {keepWords,keepList}=module.exports;
+  const ctx={search:'',coast:'South',list:'ports',mode:'Boat'};
+  const pass=ms=>{now+=ms;if(timer && now>=timer.at){const {run}=timer;timer=undefined;run();}};
+  for(let n=1;n<=200;n++){ctx.search='s'.repeat(n);keepWords(ctx);pass(50);}
+  assert.ok(writes<=21,writes+' writes in ten seconds');
+  pass(500);
+  const {id}=history.state.list;
+  assert.equal(typeof id,'number');
+  assert.deepEqual(history.state,{initialPlace:'',list:{id,search:'s'.repeat(200),coast:'South',list:'ports',mode:'',down:54}});
+  // A letter still waiting cannot replace the row that opened the trip.
+  const row={getAttribute:name=>name==='href'?'#coast:p75':null,matches:()=>false};
+  ctx.search='Santa Cruz pie';keepWords(ctx);
+  ctx.search='Santa Cruz pier';keepWords(ctx);
+  keepList(ctx,{closest:()=>row});
+  pass(500);
+  assert.equal(history.state.list.search,'Santa Cruz pier');
+  assert.equal(history.state.list.used,'#coast:p75');
+  // A page that goes away writes the letter still waiting, and listens for that only while one waits.
+  assert.equal(on.size,0);
+  // J326: the first letters and a cleared field are kept at once, so nothing waits yet.
+  const type=(text,wait)=>{for(let n=1;n<=text.length;n++){ctx.search=text.slice(0,n);keepWords(ctx);pass(wait);}};
+  pass(60000);
+  ctx.search='Avila';keepWords(ctx);
+  ctx.search='';keepWords(ctx);
+  assert.equal(history.state.list.search,'');
+  assert.equal(on.size,0);
+  type('Santa Cruz fishing pier',15);
+  assert.notEqual(history.state.list.search,ctx.search);
+  assert.deepEqual([...on.keys()],['beforeunload','pagehide']);
+  for(const leave of on.values())leave();
+  assert.equal(history.state.list.search,'Santa Cruz fishing pier');
+  // It may stay after all, for a download. The next letter is kept as before.
+  ctx.search='Avila Pier';
+  pass(500);
+  assert.equal(history.state.list.search,'Avila Pier');
+  assert.equal(on.size,0);
+  // A species guide opens a trip in the same page. A letter still waiting then belongs to the list that was left.
+  ctx.planTarget={id:'lingcod'};
+  ctx.search='Capitol';keepWords(ctx);pass(100);
+  ctx.search='Capitola';keepWords(ctx);
+  ctx.planTarget=undefined;
+  history.state=null;
+  pass(500);
+  assert.equal(history.state,null);
+  ctx.search='Avila';keepWords(ctx);pass(100);
+  ctx.search='Avila Pier';keepWords(ctx);pass(500);
+  assert.equal(history.state.list.search,'Avila Pier');
+  // A trip, a plain entry or another list gets no waiting letter, from the timer or on leaving. Back is in guest-pier-search.spec.ts.
+  ctx.planTarget={id:'lingcod'};
+  const first=history.state;
+  for(const other of [null,{initialPlace:''},{fromCard:true},{list:{id:2,search:'Monterey'}}]){
+    history.state=first;
+    ctx.search='Capitol';keepWords(ctx);
+    ctx.search='Capitola';keepWords(ctx);
+    history.state=other;
+    const before=JSON.stringify(other);
+    for(const leave of on.values())leave();
+    pass(500);
+    assert.equal(JSON.stringify(history.state),before);
+    assert.equal(on.size,0);
+  }
+  // A guide list keeps to one letter each half second, however fast the typing.
+  history.state=first;pass(60000);
+  const steady=writes;
+  type('Avila '.repeat(23),15);
+  assert.ok(writes-steady<10,writes-steady+' writes in a guide list');
+  pass(500);
+  assert.equal(history.state.list.search,ctx.search);
+  assert.equal(history.state.list.id,first.list.id);
+  ctx.planTarget=undefined;
+  // J326: All places keeps its words too. A trip, a coastal page and another list never get them.
+  const list=scope+'?view=places&style=Shore',write=address=>{
+    location.href='https://sc.test'+address;history.state=null;
+    ctx.search='Dana Point';keepWords(ctx);keepList(ctx,{closest:()=>row});pass(500);
+    return history.state?.list.search;
+  };
+  assert.equal(write(list),'Dana Point');
+  for(const address of [scope+'?place=dana-point#seeDay:trip:Boat:2026-12-23:10:reef-fish',scope+'?place=dana-point&view=map',scope+'#coast:p75',list+'#coast:p75',scope+'ports/dana-point'])
+    assert.equal(write(address),undefined,address);
+  write(list);
+  ctx.search='Dana Point Harbor';keepWords(ctx);
+  history.state={list:{id:2,search:'Capitola'}};
+  pass(500);
+  assert.equal(history.state.list.search,'Capitola');
+  // Safari drops a change made while the page leaves. Each letter of a name, a deletion and the next name is kept at once.
+  pass(60000);write(list);
+  for(const text of ['Pillar Point Harbor Fishing Pier','Santa Cruz']){
+    for(let n=1;n<=text.length;n++){ctx.search=text.slice(0,n);keepWords(ctx);assert.equal(history.state.list.search,ctx.search);pass(15);}
+    ctx.search='';keepWords(ctx);
+    assert.equal(history.state.list.search,'');
+  }
+  // The longest name fits in All places. Longer typing, and more than 17 letters at the home address, waits for a pause
+  // or for the page to leave, and goes to no other list.
+  const {names}=await load('coast-names'),longest=Math.max(...names.map(([,name])=>name.length)),busy='Dana Point Harbor Pier '.repeat(3)+'Pier';
+  assert.ok(longest>32 && longest<=44,longest+' letters');
+  for(const [address,most] of [[list,44],['/',17]])for(const leave of [()=>pass(500),()=>{for(const run of on.values())run();}]){
+    pass(60000);write(address);type(busy,15);
+    assert.equal(history.state.list.search,busy.slice(0,most));
+    assert.deepEqual([...on.keys()],['beforeunload','pagehide']);
+    const own=history.state;
+    history.state={list:{id:3,search:'Capitola'}};leave();
+    assert.equal(history.state.list.search,'Capitola');
+    history.state=own;ctx.search+='s';keepWords(ctx);leave();
+    assert.equal(history.state.list.search,busy+'s');
+    assert.equal(history.state.list.id,own.list.id,'the entry keeps its number');
+    // On leaving, the timer may write the same words once more. Then nothing is left that writes or listens.
+    pass(500);
+    const before=writes;pass(5000);assert.equal(writes,before);
+    assert.equal(on.size,0);
+  }
+  // At any pace, also with many short searches or pauses, it stays well under Safari's limit.
+  for(const address of [list,'/'])for(const wait of [15,50,85,150,300,501,700])for(const text of ['ab','abcd','Santa Cruz','s'.repeat(80)])for(const pause of [0,501]){
+    write(address);pass(60000);times.length=0;
+    for(const start=now;now-start<60000;pass(pause))type(text,wait);
+    assert.ok(times.every((t,i)=>!(times[i+82]-t<30000)),[address,text,wait,pause].join());
+  }
+  refuse=true;
+  assert.doesNotThrow(()=>keepList(ctx,{closest:()=>null}));
+});
+
 test('move a kayak pin without coastal observations or a silent change of launch',async()=>{
   const {pinLink,readTrip,readPinMap}=await load('coast');
   const {resolvePin}=await load('coast-map');
@@ -747,12 +997,113 @@ test('a typo finds the nearest names and an uncovered town leads to covered plac
     assert.equal(names(typo)[0],name);
   }
   for(const query of ['','sf','xyzzyqq','constructor'])assert.deepEqual(names(query),[],query);
-  assert.ok(closeNames('montery',all,false).every(o=>o.place),'a species plan offers ports and regions only');
+  assert.ok(closeNames('montery',all,()=>false).every(o=>o.place),'a species plan offers no coastal name that its fish does not reach');
   for(const spot of coastSites.filter(p=>!p.region)){
     const near=nearestCovered(places,spot);
     assert.equal(near.length,3,spot.name);
     assert.ok(near.every(({p,port})=>port?places.ports.includes(p):p.region && p.access && !p.caution),spot.name);
   }
+});
+
+test('a pier is found by the words people add to its name, and no other word is ignored',async()=>{
+  const {searchCoast}=await load('coast-names');
+  const ids=query=>searchCoast(query).map(p=>p.id);
+  // J233: two of these found nothing, and Santa Cruz pier put Capitola Wharf (p14) first.
+  for(const query of ['Santa Cruz pier','Santa Cruz fishing pier','fishing pier santa cruz','Sánta Crúz Fishing','Santa Cruz fi','Santa Cruz fishin'])
+    assert.deepEqual(ids(query),['p75','p14'],query);
+  assert.deepEqual(ids('Santa Cruz Municipal Wharf'),['p75']);
+  assert.equal(ids('Santa Cruz Wharf')[0],'p75');
+  assert.deepEqual(ids('Capitola fishing pier'),['p14']);
+  // Names that have the word stay first, in their earlier order.
+  assert.equal(ids('San Diego fishing pier')[0],'p91');
+  assert.ok(ids('San Diego fishing pier').includes('p78'));
+  assert.deepEqual(ids('Los Angeles fishing pier').slice(0,3),['p88','p59','p90']);
+  assert.deepEqual(ids('Fish Rock'),['g1658539','g223539','g223537']);
+  for(const query of ['Santa Cruz fishing license','Santa Cruz big pier','Capitola Municipal Wharf','Davenport fishing pier',
+    'Santa Cruz Island fishing pier','Fish Rock pier','xyzzyqq fishing pier'])assert.deepEqual(ids(query),[],query);
+});
+
+// J243: from a species guide the search had no piers or beaches, and a coastal page exchanged the fish for another one.
+test('a species guide finds places on its own coasts and hands over the fish and style',async()=>{
+  const {searchCoast,lookup}=await load('coast-names');
+  const {readTrip,forecast,methodChoices,serviceTrip,nearby}=await load('coast');
+  const {tripCatalog}=await load('places');
+  const {windowStart}=await load('day');
+  const places=await data('places'),day='2026-12-24',now=windowStart(day,7);
+  places.targets=tripCatalog(places.targets,true);
+  const offered=id=>{
+    const groups=places.targets.find(s=>s.id===id).region_groups;
+    return p=>places.areas.some(a=>a.region===p.region && groups.includes(a.group));
+  };
+  assert.deepEqual(searchCoast('Santa Cruz Municipal Wharf',offered('lingcod')).map(p=>p.id),['p75']);
+  assert.deepEqual(searchCoast('Santa Cruz fishing pier',offered('kelp-bass')),[]);
+  // Twelve results are shown. A common word must not spend them on other coasts and then seem to find nothing.
+  for(const word of ['cove','beach','pier']){
+    const south=searchCoast(word,offered('kelp-bass'));
+    assert.equal(south.length,12,word);
+    assert.ok(south.every(offered('kelp-bass')),word);
+  }
+  const open=(place,mode,fish)=>readTrip(['#coast',place,mode,day,10,fish].join(':'),now);
+  const fish=trip=>{const {target,state}=forecast(places,trip,null,now,false);return [target,state.card?.id];};
+  for(const id of ['lingcod','rockfish','cabezon','kelp-greenling','dungeness','white-seabass'])for(const mode of ['Shore','Spearfishing','Boat','Charter']){
+    const trip=open('p75',mode,id);
+    if(!offered(id)(trip.spot))continue;
+    assert.deepEqual(fish(trip),[id,id],mode+' '+id);
+    assert.equal(methodChoices(places,trip).find(c=>c.key===mode).href,'#coast:p75:'+mode+':'+day+':10:'+id);
+    assert.ok(serviceTrip(trip,forecast(places,trip,null,now,false)).endsWith(':'+mode+':'+day+':10:'+id));
+  }
+  // A fish that is not found on this coast, and one that is usual for the style, keep their earlier rules.
+  assert.deepEqual(fish(open('p75','Shore','lobster')),['surfperch','surfperch']);
+  assert.deepEqual(fish(open('p75','Shore','constructor')),['surfperch','surfperch']);
+  assert.equal(methodChoices(places,open('avalon','Boat','yellowtail')).find(c=>c.key==='Shore').card.id,'surfperch');
+  // My boat is highlighted at first. Correcting it on the coastal page must not cost the fish.
+  for(const id of ['lingcod','rockfish'])for(const c of methodChoices(places,open('p75','Boat',id)))assert.equal(c.card.id,id,c.key);
+  assert.deepEqual(nearby(lookup('p75'),'Shore','lingcod'),nearby(lookup('p75'),'Shore','reef-fish'));
+});
+
+// J251: Change place, then a pier, started again at the next departure with another fish and did not say so.
+test('a place opened from a trip takes its departure, and names a fish it cannot take',async()=>{
+  const {carryTrip,readTrip,methodChoices,forecast}=await load('coast');
+  const {tripCatalog}=await load('places');
+  const {windowStart}=await load('day');
+  const places=await data('places'),guide=await data('guide'),day='2026-12-26',now=windowStart('2026-12-23',10);
+  places.targets=tripCatalog(places.targets,true);
+  const from=(mode,target,more)=>({place:places.ports[0],mode,day,slot:7,target,...more});
+  const carry=(id,mode,fish)=>{
+    const {hash,replaced}=carryTrip(places,from(mode,fish),'#coast:'+id),trip=readTrip(hash,now);
+    assert.deepEqual([trip.spot.id,trip.choosing,trip.mode,trip.day,trip.slot,trip.changed],[id,true,mode,day,7,false]);
+    // The style it names opens for the fish it names.
+    assert.equal(methodChoices(places,trip).find(c=>c.key===mode).href,['#coast',id,mode,day,7,trip.target].join(':'));
+    return [trip.target,replaced?.id];
+  };
+  assert.deepEqual(carry('p86','Shore','surfperch'),['surfperch',undefined]);
+  // The usual fish of a style are suggestions. Another one stays on the coasts its guide covers.
+  assert.deepEqual(carry('p1','Shore','dungeness'),['dungeness',undefined]);
+  assert.deepEqual(carry('p1','Boat','dungeness'),['dungeness',undefined]);
+  assert.deepEqual(carry('olde-port-beach','Shore','white-seabass'),['white-seabass',undefined]);
+  assert.deepEqual(carry('p86','Shore','dungeness'),['halibut','dungeness']);
+  assert.deepEqual(carry('p86','Boat','dungeness'),['reef-fish','dungeness']);
+  assert.deepEqual(carry('p1','Boat','yellowtail'),['reef-fish','yellowtail']);
+  // The same answer as the guide's own link, for every fish, style and coast.
+  for(const id of ['p1','p75','p86'])for(const mode of ['Shore','Boat','Charter','Spearfishing'])for(const {id:fish} of places.targets){
+    const guided=forecast(places,readTrip(['#coast',id,mode,day,7,fish].join(':'),now),null,now,false).target;
+    assert.deepEqual(carry(id,mode,fish),guided===fish?[fish,undefined]:[carry(id,mode,'')[0],fish],[id,mode,fish].join(' '));
+  }
+  // Shore lists striped bass, but not in the South.
+  assert.deepEqual(carry('p75','Shore','striped-bass'),['striped-bass',undefined]);
+  assert.deepEqual(carry('p86','Shore','striped-bass'),['halibut','striped-bass']);
+  // Reef fish is listed for every style and includes these.
+  for(const mode of ['Shore','Boat','Charter','Spearfishing'])assert.deepEqual(carry('p86',mode,'lingcod'),['lingcod',undefined],mode);
+  // Every fish a port trip can have has a name here, so none is replaced in silence.
+  for(const {id} of tripCatalog(guide.species,true))assert.ok(places.targets.some(s=>s.id===id),id);
+  // No open trip, a place outside the forecast area, an unknown place or an address with its own trip: nothing to add.
+  for(const trip of [undefined,from('Shore','surfperch',{place:null}),from('Shore','surfperch',{day:''})])
+    assert.equal(carryTrip(places,trip,'#coast:p86'),undefined);
+  const {searchCoast}=await load('coast-names');
+  const outside=['bay','creek','point','marina','beach','pier','cove'].flatMap(word=>searchCoast(word,p=>!p.region))[0];
+  assert.ok(outside);
+  for(const hash of ['#coast:'+outside.id,'#coast:constructor','#coast:p86:Shore','#coast:p86:Shore:2026-12-24:10:halibut','#coast:map:san-diego'])
+    assert.equal(carryTrip(places,from('Shore','surfperch'),hash),undefined,hash);
 });
 
 test('coastal place names preserve islands, distinguish piers and keep closed places out of suggestions',async()=>{
@@ -830,6 +1181,25 @@ test('the Shore card keeps access limits beside the forecast after the heading s
   assert.match(card('p62'),/open sections.*Addie Street.*data-shore-target/s);
 });
 
+test('Trip, Port and the map give the notice on the Ventura Pier page, and no other port has it',async()=>{
+  const fixture=join(root,'pier-notice.mjs');
+  await writeFile(fixture,await read(join(root,file('coast')))+'\nexport {warning};\n');
+  const {warning}=await import(pathToFileURL(fixture)),{lookup}=await load('coast-names');
+  const {parkingNote}=await load('highlights'),{useSpanish}=await load('ui');
+  const {ports}=edition.directory,note=id=>String(parkingNote(ports.find(p=>p.id===id)));
+  try{
+    for(const [words,closed] of [[undefined,/closed beyond Beach House Fish\. Check .*page_id=600.*for reopening\./],
+      [await load('spanish'),/cerrado más allá de Beach House Fish\. Consulta a .*page_id=600.*para confirmar la reapertura\./]]){
+      useSpanish(words);
+      assert.match(note('ventura'),closed);
+      assert.equal(note('ventura').replace('caption','adverse'),String(warning(lookup('p86'))));
+      assert.match(note('oceanside'),/Tamarack.*17.*2026.*page_id=653/s);
+      assert.deepEqual(ports.filter(p=>/Ventura|Beach House Fish/.test(note(p.id))).map(p=>p.id),['ventura']);
+      assert.deepEqual(ports.filter(p=>parkingNote(p)).map(p=>p.id).sort(),['oceanside','ventura']);
+    }
+  }finally{useSpanish(undefined);}
+});
+
 test('the picker and language install with Trip and visited coastal search and estimates work offline',async()=>{
   const origin='https://sc.test',events={},store=new Map(),added=[],calls=[];
   const self={location:{origin},registration:{scope:origin+scope},addEventListener:(k,f)=>{events[k]=f;}};
@@ -898,11 +1268,12 @@ test('a pending map retry survives an older controlling worker without taking cr
   const app=await printed();
   const receiver=app.match(/let saveId = [\s\S]*?if \(sw\) \{[\s\S]*?\n\}/)[0];
   const send=app.match(/function storeRegion\(region\) \{[\s\S]*?\n\}/)[0];
-  for(const tagged of [false,true])for(const olderFirst of [false,true])for(const ready of [false,true]){
+  // The keeper names the saved departure (edition 128). Without one, a retry brought files and saved no trip.
+  for(const stored of ['Trip and map saved.',undefined])for(const tagged of [false,true])for(const olderFirst of [false,true])for(const ready of [false,true]){
     const events={},sent=[],messages=[],origin='https://sc.test',region='morro-bay',saved=222;
     const worker={scriptURL:origin+scope+'sw.js',postMessage:q=>sent.push(q)};
     const sw={controller:worker,addEventListener:(k,f)=>{events[k]=f;}};
-    const c={pack:{id:region,saved},regionReady:null};
+    const c={pack:{id:region,saved},regionReady:null,stored};
     const attempt=runInNewContext(receiver+'\n'+send+`
       manual=>{storeRegion(c.pack.id);if(manual)saveNotice={attempt:saveId,text:''};}`,{
       c,navigator:{serviceWorker:sw},guestOnly:true,front:false,location:{origin},URL,activePanel:null,
@@ -916,7 +1287,7 @@ test('a pending map retry survives an older controlling worker without taking cr
     assert.equal(messages.length,0);
     reply(1,ready);
     assert.equal(c.regionReady,ready);
-    const expected=ready?'Trip and map saved.':'Couldn’t finish the offline copy. Try again.';
+    const expected=ready?stored || 'Forecast checked.':'Couldn’t finish the offline copy. Try again.';
     assert.deepEqual(messages,[expected]);
     c.regionReady=null;
     attempt(false);attempt(true);
@@ -1270,6 +1641,48 @@ test('the guest uses browser order only when the link and device give no languag
     assert.equal(documentElement.lang,expected);
     assert.equal(writes,0);
     if(!query)assert.equal(location.search,expected==='es'?'?lang=es':'');
+  }
+});
+
+test('a look kept by an earlier release still compares, and the signed-in app needs no style rating for one',async()=>{
+  // Outside a guest page nothing waits for the style module, which only a guest page loads.
+  const {lastLook,tripFor}=await load('connect'),{comparison}=await load('views');
+  const key='rebuild-a-look-v1',now=1798048800,saved=new Map(),node={isConnected:true};
+  const globals=['document','localStorage','navigator'].map(name=>[name,Object.getOwnPropertyDescriptor(globalThis,name)]);
+  const stub=(name,value)=>Object.defineProperty(globalThis,name,{value,writable:true,configurable:true});
+  const ctx={place:{id:'ventura'},mode:'Shore',target:'surfperch',day:'2026-12-27',slot:10,now,offline:false,pack:{saved:now-60},
+    r:{point:{windAt:now-900,seaAt:now-900},checked:true,recent:true,forecastGap:false,fishing:{score:2.2}}};
+  const digest=createHash('sha256').update(JSON.stringify(tripFor(ctx))).digest(),match=Array.from(digest).join('.');
+  const prior={match,at:now-3600,file:now-3700,wind:now-7200,sea:now-7200,checked:true,recent:true,offline:false,gap:false,score:4};
+  try{
+    stub('document',{hidden:false});
+    stub('localStorage',{getItem:name=>saved.get(name)??null,setItem:(name,value)=>saved.set(name,value)});
+    stub('navigator',{locks:{request:async(_name,run)=>run()}});
+    saved.set(key,JSON.stringify(prior));
+    const change=await lastLook(ctx,node);
+    assert.deepEqual(change.before,prior);
+    assert.match(String(comparison(change)),/Fishing outlook changed from 4 to 2\.2\/10\./);
+    assert.deepEqual(JSON.parse(saved.get(key)),{match,...change.check});
+    // A look from more than seven days ago is not compared.
+    saved.set(key,JSON.stringify({...prior,at:now-8*86400,file:now-8*86400-60}));
+    assert.equal(await lastLook({...ctx,day:'2026-12-28'},node),undefined);
+    assert.equal(JSON.parse(saved.get(key)).score,2.2);
+    // A denied read says nothing about the kept look. It writes nothing and starts no visit.
+    const kept=JSON.stringify(prior),{getItem}=localStorage;
+    saved.set(key,kept);
+    localStorage.getItem=()=>{throw new Error('denied');};
+    assert.equal(await lastLook(ctx,node),undefined);
+    assert.equal(saved.get(key),kept);
+    localStorage.getItem=getItem;
+    assert.deepEqual((await lastLook(ctx,node)).before,prior);
+    // Malformed text and no text are both replaced by this look.
+    for(const [day,text] of [['2026-12-29','{not json'],['2026-12-30',null]]){
+      if(text)saved.set(key,text);else saved.delete(key);
+      assert.equal(await lastLook({...ctx,day},node),undefined);
+      assert.equal(JSON.parse(saved.get(key)).score,2.2);
+    }
+  }finally{
+    for(const [name,value] of globals)if(value)Object.defineProperty(globalThis,name,value);else delete globalThis[name];
   }
 });
 
@@ -1842,6 +2255,57 @@ test('a dive spot names every notice for its hours once, with the zones it cover
   assert.deepEqual([missing.lines, missing.caps], [[], ['Recheck marine bulletins before comparing.']]);
 });
 
+// J311: the picture of a shared beach named a flood advisory that the card its link opened left out.
+test('a beach or pier card names every notice for its hours, or the missing check, and keeps its own limit and access', async () => {
+  const {shoreline} = await load('shore'), {project} = await load('map'), {outlook, windowStart} = await load('day');
+  const [places, guide] = await Promise.all(['places', 'guide'].map(data)), region = 'santa-barbara-channel', area = places.areas.find(a => a.region === region);
+  const {frame} = JSON.parse(await read(new URL('client' + scope + 'maps/' + region + '.json', kit)));
+  const day = '2026-12-26', slot = 7, start = windowStart(day, slot), now = Math.floor(Date.now() / 1000), COAST = 'Santa Barbara Coast', noop = () => {};
+  const event = (name, times = {}) => ({name, from: start - 3600, until: start + 36000, expires: Math.max(now, start) + 36000, ...times}), flood = 'Coastal Flood Advisory';
+  /** Open a card as the map does. It reads the clock itself, so the checks are as old as `age` seconds now. */
+  const open = async (land, {sea = [], age = 60, landAge = age, absent = '', key = 'S', limited = false, ...over} = {}) => {
+    // Every land zone the server reads for this region, less the one that is `absent`.
+    const shore = [['CAZ349', COAST], ['CAZ350', COAST], ['CAZ354', 'Ventura County Beaches']]
+      .map(([zone, name], i) => ({zone, name, checked: landAge === null ? null : now - landAge, events: land[i] ?? []})).filter(z => z.zone !== absent);
+    const ctx = {places, place: places.ports.find(p => p.id === 'santa-barbara'), area, guide, day, slot, now: now - 60, offline: false, mode: 'Shore', target: 'surfperch', view: 'map', heat: true,
+      pack: {id: region, saved: now - 60, buoys: [], points: {}, zones: area.zones.map((zone, i) => ({zone, checked: now - age, events: i ? [] : sea})), shore}, ...over};
+    const pen = {save: noop, resetTransform: noop, restore: noop, isPointInPath: () => limited};
+    const {title, content} = await shoreline({...ctx, r: outlook(ctx)}, 'surf', frame, project, pen, []).card(key), text = String(content);
+    const row = text.match(/<details data-notices><summary class="notice">([\s\S]*?)<\/summary>/)?.[1] ?? '';
+    return {title, text, lines: [...row.matchAll(/<(strong|small)>([\s\S]*?)<\/\1>/g)].map(m => m[2].replace(/<[^>]+>/g, ''))};
+  };
+  const {navigator: device, Path2D: path} = globalThis, noFetch = globalThis.fetch, set = (name, value) => Object.defineProperty(globalThis, name, {value, configurable: true, writable: true});
+  set('navigator', {onLine: true}); set('Path2D', class { rect() {} addPath() {} moveTo() {} lineTo() {} }); set('fetch', async () => { throw Error('No network'); });
+  try {
+    // One name in two zones that share a name, with other hours in the second, beside a marine notice.
+    const both = [[event(flood), event('High Surf Warning', {until: start + 3600})], [event(flood, {from: start + 7200}), event('Wind Advisory', {from: start + 10800})]];
+    for (const [key, name, access] of [['S', 'East Beach', 'Cabrillo Pavilion'], ['P', 'Stearns Wharf', 'wharf parking signs']]) {
+      const spot = await open(both, {key, sea: [event('Small Craft Advisory')]});
+      assert.deepEqual(spot.lines, ['High Surf Warning', COAST + ' until 8:00 am', 'Small Craft Advisory', 'Marine waters', flood, COAST + ' · ' + COAST + ' from 9:00 am']);
+      assert.equal(spot.title, key + ' · ' + name);
+      for (const part of ['Dec 26 · 7 am – 10 am PT', access, 'data-do="mapTrip"', 'Marker is approximate.', 'Other times &amp; regional notices (1)']) assert.ok(spot.text.includes(part), part);
+      assert.doesNotMatch(spot.text, /no dive recommendation/);
+    }
+    // The same notice in both zones for the same hours is one line. A restriction stays under it.
+    const closed = await open([[event(flood)], [event(flood)]], {limited: true});
+    assert.deepEqual(closed.lines, [flood, COAST]);
+    assert.ok(closed.text.indexOf('data-notices') < closed.text.indexOf('Access only · mapped restriction'));
+    // Other hours, another day, or no notice at all: the card is as it was.
+    for (const quiet of [await open([[event(flood, {until: start})]]), await open([[event(flood)]], {day: '2026-12-28'}), await open([])]) assert.ok(!quiet.lines.length && !quiet.text.includes('data-notices'));
+    // Without a check a known notice stays and says so, and an unread zone is not quiet.
+    assert.deepEqual((await open([[event(flood, {from: start + 3600})]], {landAge: null})).lines, [flood, COAST + ' (Recheck)', 'Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.']);
+    assert.deepEqual((await open([], {landAge: null})).lines, ['Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.']);
+    assert.deepEqual((await open([], {age: 7 * 3600, landAge: 60})).lines, ['Recheck marine bulletins']);
+    // A list that lacks one zone keeps the checked notice of another and says the coast was not all read, for the beach and the pier.
+    for (const key of ['S', 'P']) for (const [land, absent] of [[[[event(flood)]], 'CAZ350'], [[[event(flood)]], 'CAZ354'], [[[], [event(flood)]], 'CAZ349']])
+      assert.deepEqual((await open(land, {key, absent})).lines, [flood, COAST, 'Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.'], key + absent);
+    // The map opened with fresh checks and a signal. The card reads the clock and the signal again.
+    assert.deepEqual((await open([[event(flood)]], {age: 6 * 3600 + 30, now: now - 60})).lines, [flood, COAST + ' (Recheck)', 'Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.']);
+    set('navigator', {onLine: false});
+    assert.deepEqual((await open([[event(flood)]])).lines, [flood, COAST, 'Recheck marine bulletins']);
+  } finally { set('navigator', device); set('Path2D', path); set('fetch', noFetch); }
+});
+
 // The card of a restricted dive spot says so. The picture of that spot used to leave it out.
 test('the picture of a dive spot repeats that spot\'s own restriction, and no other picture has it', async t => {
   const {shoreline} = await load('dive'), {project} = await load('map'), {copy} = await load('share-image'), {outlook, windowStart} = await load('day'), {useSpanish, tr, hazard} = await load('ui'), styleGuide = await load('conditions');
@@ -1886,6 +2350,103 @@ test('the picture of a dive spot repeats that spot\'s own restriction, and no ot
   assert.deepEqual([crab.restricted, crab.unfit, /health closure/.test(crab.guide)], [['Mapped restriction · check limits'], 'Choose another target for spearfishing.', true]);
 });
 
+// A notice replaces the weather in the message of a dive picture, and "no rain forecast" is only about the hours of the trip.
+test('a dive picture gives its own wind, gusts and seas, and keeps the rain before the trip apart', async t => {
+  const {copy} = await load('share-image'), {outlook, windowStart} = await load('day'), {useSpanish, tr, hazard} = await load('ui'), styleGuide = await load('conditions');
+  const [places, guide] = await Promise.all(['places', 'guide'].map(data)), place = places.ports.find(p => p.id === 'bodega-bay'), area = places.areas.find(a => a.region === place.region);
+  const day = '2026-12-27', slot = 10, start = windowStart(day, slot), soon = start - 90 * 3600;
+  t.after(() => useSpanish(undefined));
+  /** The notes of the picture. `before` and `during` are mm of rain an hour. */
+  const read = ({wind = 25.7, gust = 37.5, seas = 13.4, before, during = 0, alert = true, zone = 'CAZ505', mode = 'Spearfishing', now = soon, ...over} = {}) => {
+    const times = Array.from({length: 120}, (_, i) => now + i * 3600), events = alert ? [{name: 'Coastal Flood Advisory', from: start, until: start + 36000, expires: start + 36000}] : [];
+    const point = {windAt: now, seaAt: now, hours: times.map(t => [t, wind, gust, 90, seas, 10, 2, 9, 9000]), ...before !== undefined && {coast: times.map(t => [t, wind, gust, t < start ? before : during])}};
+    const ctx = {places, place, area, guide, day, slot, now, styleGuide: mode === 'Boat' ? undefined : styleGuide, mode, target: 'reef-fish', view: 'trip', heat: true,
+      pack: {id: place.region, saved: now, buoys: [], points: {[place.point]: point}, zones: area.zones.map(zone => ({zone, checked: now, events: []})), shore: [{zone, checked: now, events}]}, ...over};
+    return copy({...ctx, r: outlook(ctx)});
+  };
+  const texts = options => read(options).notes.map(n => n.text);
+  for (const words of [undefined, await load('spanish')]) {
+    useSpanish(words);
+    const stop = tr('{0} · no dive recommendation.', hazard('Coastal Flood Advisory')), watch = tr('Check the {0} and watch the entry with your buddy.', hazard('Coastal Flood Advisory'));
+    const wind = tr('Wind up to {0} kt', '25.7'), gust = tr('gusts of {0} kt', '37.5'), seas = tr('Offshore seas') + tr(' up to {0} ft', '13.4');
+    const rain = tr('Port rain model · {0} in across {1} of 72 hours before departure.', '3.4', 72), runoff = tr('Rain runoff can cloud shallow water.');
+    assert.deepEqual(texts({before: 0}), [stop, wind + ' · ' + gust, seas, watch]);
+    // Bodega Bay needs CAZ505. A different zone keeps its notice but calls for a fresh check.
+    assert.deepEqual(texts({before: 0, zone: 'CAZ529'}), [stop, wind + ' · ' + gust, seas, tr('Check for updates on the {0} before leaving.', hazard('Coastal Flood Advisory'))]);
+    assert.deepEqual(texts({before: 86.36 / 72}), [stop, wind + ' · ' + gust, seas, watch, rain + ' ' + runoff]);
+    // Rain in the hours of the trip stands with the wind of those hours.
+    assert.deepEqual(texts({before: 0, during: 2}), [stop, wind + ' · ' + gust + ' · ' + tr('Rain') + ' 0.24 in', seas, watch, runoff]);
+    // A missing reading is named, or left out where the card has a dash. It is never a zero.
+    const none = tr('No pre-trip rain history here.') + ' ' + tr('Check for recent runoff.');
+    assert.deepEqual(texts(), [stop, wind + ' · ' + gust, seas, watch, none]);
+    assert.deepEqual(texts({wind: null, seas: null, before: 0}).slice(1, 3), [tr('Check the wind'), tr('Offshore seas') + tr(' unavailable')]);
+    assert.deepEqual(texts({gust: 9, before: 0}).slice(1, 3), [wind, seas]);
+    // Without a notice the message has the wind already.
+    const calm = texts({alert: false, wind: 4, gust: 6, seas: 2, before: 86.36 / 72}), dry = tr('Wind up to {0} kt', '4') + tr(' and no rain forecast');
+    assert.equal(calm.length, 2);
+    assert.ok(calm[0].startsWith(dry) && calm[0].split(tr('Wind up to {0} kt', '4')).length === 2 && calm[0].split(tr('Offshore seas')).length === 2, calm[0]);
+    assert.match(calm[0], words ? /Ráfagas de 6 kt\.$/ : /Gusts of 6 kt\.$/);
+    assert.equal(calm[1], rain + ' ' + runoff);
+  }
+  useSpanish(undefined);
+  // Only part of the 72 hours is known, so a dry part does not clear the rest.
+  assert.match(texts({alert: false, before: 0, now: start - 20 * 3600}).at(-1), /^Port rain model · 0 in across 20 of 72 hours before departure\. Check for recent runoff\.$/);
+  // An offline copy keeps its warning and the rain before the trip. The picture says that its forecast is saved.
+  const saved = {alert: true, offline: true}, held = ['Coastal Flood Advisory · no dive recommendation.', 'Wind up to 25.7 kt · gusts of 37.5 kt', 'Offshore seas up to 13.4 ft', 'Offline snapshot. Recheck the forecast and all marine alerts.'];
+  assert.deepEqual(texts({...saved, before: 1}), [...held, 'Port rain model · 2.83 in across 72 of 72 hours before departure. Rain runoff can cloud shallow water.']);
+  assert.match(read({...saved, before: 1}).flags, /^Saved forecast/);
+  assert.deepEqual(texts({...saved, before: 0}), held);
+  assert.deepEqual(texts(saved), [...held, 'No pre-trip rain history here. Check for recent runoff.']);
+  for (const mode of ['Shore', 'Charter', 'Boat']) assert.ok(!read({mode, before: 1}).notes, mode);
+});
+
+// J306: the card of a saved dive trip left out the rain before it, so a wet week looked like a dry one.
+test('a saved dive trip keeps the rain before it, with its date, and calls missing or old rain unknown', async t => {
+  const {card, rate} = await load('conditions'), {assess, windowStart} = await load('day'), {useSpanish} = await load('ui');
+  const [places, guide] = await Promise.all(['places', 'guide'].map(data)), place = places.ports.find(p => p.id === 'morro-bay'), area = places.areas.find(a => a.region === place.region);
+  const start = windowStart('2026-12-27', 10), saved = windowStart('2026-12-23', 5), NONE = 'No pre-trip rain history here. Check for recent runoff.';
+  t.after(() => useSpanish(undefined));
+  const read = ({mm = 13.462 / 72, hours = 72, windAt = saved, seaAt = saved, now = saved + 600, offline = true, mode = 'Spearfishing', pack: change = {}, coast} = {}) => {
+    const times = Array.from({length: 120}, (_, i) => saved + i * 3600), rows = times.filter(t => t >= start - hours * 3600).map(t => [t, 12, 14, t < start ? mm : 0]);
+    const point = {windAt, seaAt, second: {windAt: saved, seaAt: saved, missing: [], coast: []}, hours: times.map(t => [t, 12, 14, 90, 2, 10, 2, 9, 9000]), coast: coast === undefined ? rows : coast};
+    const pack = change && {id: place.region, saved, buoys: [], points: {[place.point]: point}, zones: area.zones.map(zone => ({zone, checked: saved, events: []})), shore: [], ...change};
+    const ctx = {places, place, area, guide, pack, mode, now, offline}, state = assess(ctx, start, 3), style = rate(ctx, state, 3);
+    return {style, text: String(card({...ctx, r: {...state, style}})).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')};
+  };
+  const online = read({offline: false}), offline = read();
+  assert.match(online.text, /Rain runoff can cloud shallow water\. Unknown/);
+  assert.match(online.text, / Port rain model · 0\.53 in across 72 of 72 hours before departure\. /);
+  assert.doesNotMatch(online.text, /Saved forecast/);
+  assert.match(offline.text, /Rain runoff can cloud shallow water\. Unknown/);
+  // The primary rain model, the wave model and the save can have three different times.
+  const earlier = read({windAt: saved - 5 * 3600, seaAt: saved - 2 * 3600});
+  assert.match(earlier.text, /Dec 23 · 12:00 am PT\. Port rain model · 0\.53 in across 72 of 72 hours before departure\./);
+  assert.doesNotMatch(earlier.text, /(?:3|5):00 am PT\. Port rain model/);
+  assert.equal(earlier.style.comfortScore, null);
+  assert.match(offline.text, /Saved forecast · model run Dec 23 · 5:00 am PT\. Port rain model · 0\.53 in across 72 of 72 hours before departure\./);
+  assert.doesNotMatch(offline.text, /Wind may disturb/);
+  // Nothing is scored from it, and a saved copy still has no comfort number.
+  assert.equal(offline.style.comfortScore, null);
+  for (const key of ['cost', 'gap', 'rainCost', 'rain']) assert.equal(offline.style[key], read({mm: 0}).style[key], key);
+  // Known dry hours, some hours, and none are three different answers.
+  assert.match(read({mm: 0}).text, /Saved forecast · .* PT\. Port rain model · 0 in across 72 of 72 hours before departure\. (?!Check for recent runoff)/);
+  assert.match(read({mm: 0, hours: 20}).text, /Port rain model · 0 in across 20 of 72 hours before departure\. Check for recent runoff\./);
+  const unknown = {'no rain rows': {coast: null}, 'bad rain': {mm: NaN}, 'a run after the save': {windAt: saved + 300}, 'a run in the future': {windAt: saved + 7200}, 'an old run': {windAt: saved - 19 * 3600},
+    'an old save': {now: saved + 19 * 3600}, 'another region': {pack: {id: 'elsewhere'}}, 'no pack': {pack: null}};
+  for (const [name, options] of Object.entries(unknown)) for (const offline of [true, false]) {
+    const {text} = read({...options, offline});
+    assert.ok(text.includes(NONE), name);
+    assert.doesNotMatch(text, /Port rain model|Rain runoff|Saved forecast · model run/, name);
+  }
+  // 18 hours is the limit of the saved copy, as before.
+  assert.match(read({now: saved + 18 * 3600}).text, /Port rain model · 0\.53/);
+  // A departure that has passed has no earlier rain to give, and other styles never had any.
+  assert.equal(read({now: start + 60}).style.lead, undefined);
+  for (const mode of ['Shore', 'Charter']) for (const pack of [{}, {id: 'elsewhere'}]) assert.equal(read({mode, pack}).style.lead, undefined, mode);
+  useSpanish(await load('spanish'));
+  assert.match(read().text, /Pronóstico guardado · .* PT\. Modelo de lluvia del puerto · 0\.53 in en 72 de las 72 horas/);
+});
+
 test('the score, its explanation and the map picker use the same forecast',async()=>{
   const {panel}=await load('views');
   const styleGuide=await load('conditions');
@@ -1894,7 +2455,7 @@ test('the score, its explanation and the map picker use the same forecast',async
   const place=places.ports.find(p=>p.id==='oceanside');
   const area=places.areas.find(a=>a.region===place.region);
   const day='2026-12-21',slot=10,at=windowStart(day,slot),now=at-3600;
-  const hours=[0,1,2].map(h=>[at+3600*h,7,12,220,3,10,2,11,9000]);
+  const hours=[0,1,2,3].map(h=>[at+3600*h,7,12,220,3,10,2,11,9000]); // The fourth ends the last hour with its gust.
   const point={windAt:now,seaAt:now,second:{windAt:now,seaAt:now,missing:[]},hours};
   const event={from:at,until:at+10800,expires:at+3600,name:'Gale Watch'};
   const pack={id:place.region,saved:now,points:{[place.point]:point},
@@ -1905,7 +2466,9 @@ test('the score, its explanation and the map picker use the same forecast',async
   assert.match(String(panel('comfort',ctx)),/Comfort <b>1\/10<\/b>/);
   const picker=String(panel('window',ctx));
   assert.match(picker,/data-do="warnings".*Gale Watch/s);
-  assert.equal((picker.match(/Gale Watch/g)||[]).length,1);
+  // One visible row names the notice. Its day says it too, to a screen reader.
+  assert.equal((picker.replace(/ aria-description="[^"]*"/g,'').match(/Gale Watch/g)||[]).length,1);
+  assert.deepEqual([...picker.matchAll(/data-do="day:(\S+)"[^>]* aria-description="[^"]*Gale Watch/g)].map(m=>m[1]),[day]);
   for(const z of pack.zones)z.events=[];
   ctx.r=outlook(ctx);
   assert.doesNotMatch(String(panel('window',ctx)),/data-do="warnings"/);
@@ -2144,6 +2707,16 @@ test('the new app loads its own stylesheet online and offline while guides keep 
   const style = edition.staticFiles.findLast(name=>/^style\.[a-f0-9]{16}\.css$/.test(name));
   assert.ok(style);
   assert.ok(edition.html.includes('href="' + scope + style + '"'));
+  // Only the frozen loading sheet may be inlined. Keep script restrictions and every other directive unchanged.
+  const parts = [...edition.html.matchAll(/<style>([\s\S]*?)<\/style>/g)];
+  assert.equal(parts.length,1);
+  const loading = parts[0][1], digest = createHash('sha256').update(loading).digest('base64');
+  assert.match(loading,/\.splash:not\(:has\(button,noscript a\)\)::after/);
+  const policy = 'Content-Security-Policy';
+  assert.deepEqual(edition.security,{...original.security,
+    [policy]:original.security[policy].replace("style-src-elem 'self';","style-src-elem 'self' 'sha256-"+digest+"';")});
+  assert.ok(edition.html.includes('<link rel="preload" href="' + scope + style + '" as="style">'));
+  assert.doesNotMatch(edition.html,/<link rel="stylesheet"/);
   assert.ok(edition.sw.includes("'/" + style + "'"));
   assert.ok(edition.sw.includes("'/style.css'"));
   const css = await read(join(root,style));
@@ -2171,8 +2744,9 @@ test('both date strips compare the chosen hours and mark a missing day before a 
   const area = places.areas.find(a=>a.region===place.region);
   const day = '2026-12-17', slot = 10, now = windowStart(day,7);
   const days = Array.from({length:7},(_,i)=>shift(day,i));
-  const hours = days.flatMap((date,i)=>i===2?[]:[0,1,2].map(h=>
-    [windowStart(date,slot)+h*3600,5,9,220,2,10,2,11,9000]));
+  // The fourth row holds only the gust of the third hour, so the later hours still have no wind or seas.
+  const hours = days.flatMap((date,i)=>i===2?[]:[0,1,2,3].map(h=>
+    [windowStart(date,slot)+h*3600,...h<3?[5,9,220,2,10,2,11,9000]:[null,9,null,null,null,null,null,null]]));
   const pack = {id:place.region,saved:now,points:{[place.point]:{windAt:now,seaAt:now,second:{windAt:now,seaAt:now,missing:[]},hours}},
     zones:area.zones.map(zone=>({zone,checked:now,events:[]})),buoys:[]};
   const selection = {place,places,area,guide,pack,day,slot,mode:'Boat',target:'lingcod',now};
@@ -2214,6 +2788,90 @@ test('both date strips compare the chosen hours and mark a missing day before a 
       assert.equal(attrs.includes('Limited data'),i===2);
     }
   }
+});
+
+// Bug caught: a Friday guest saw the same Saturday button with and without a Small Craft Advisory at the chosen hours.
+test('the week marks notices for each style at that day’s chosen hours', async () => {
+  const [{trip,panel},{outlook,windowStart},styleGuide,ui,words] = await Promise.all(['views','day','conditions','ui','spanish'].map(id=>load(id)));
+  const [places,guide] = await Promise.all(['places','guide'].map(data));
+  const place = places.ports.find(p=>p.id==='morro-bay'), area = places.areas.find(a=>a.region===place.region);
+  const today = '2026-12-18', now = windowStart(today,6), hour = 3600, sat = windowStart('2026-12-19',10);
+  const hours = Array.from({length:200},(_,i)=>[now+i*hour,4,6,90,2,10,2,9,9000]), point = {windAt:now,seaAt:now,second:{windAt:now,seaAt:now,missing:[]},hours};
+  const event = (from,until,more) => ({name:'Small Craft Advisory',from,until,expires:until,...more});
+  /** The week for one visit: the date and spoken text of every marked day, and each button as text. */
+  const week = (events,{mode='Charter',checked=now,coast,open=trip,...more}={}) => {
+    const pack = {id:place.region,saved:now,points:{[place.point]:point},zones:area.zones.map((zone,i)=>({zone,checked,events:i?[]:events})),shore:coast?[{zone:'CAZ340',checked,events:coast}]:[],buoys:[]};
+    const ctx = {place,places,area,guide,styleGuide,pack,view:'trip',mode,target:'reef-fish',day:today,slot:10,now,...more};
+    const buttons = [...String(open({...ctx,r:outlook(ctx)})).matchAll(/<button data-do="day:(.*?)".*?<\/button>/gs)];
+    assert.equal(buttons.length,7);
+    const marked = buttons.filter(([b])=>b.includes('<svg')).map(([b,day])=>[day,b.match(/aria-description="([^"]+)"/)[1]]);
+    for (const [b] of buttons) if (!b.includes('<svg')) assert.doesNotMatch(b,/Small Craft|captain|Check for updates/);
+    return {marked,days:marked.map(([day])=>day.slice(-2)).join(' '),plain:buttons.map(([b])=>b.replace(/<svg.*?<\/svg>/s,'').replace(/ aria-description="[^"]+"/,''))};
+  };
+  const during = [event(sat,sat+3*hour)], when = 'December 19, 2026 · 10 am – 1 pm PT · ';
+  const said = {Charter:'Ask your captain about the Small Craft Advisory before traveling.',Boat:'The Small Craft Advisory makes this a poor time to head out by boat.'};
+  for (const mode of ['Charter','Boat']) for (const open of [trip,ctx=>panel('window',ctx)]) {
+    assert.deepEqual(week(during,{mode,open}).marked,[['2026-12-19',when+said[mode]]]);
+    // Opening the day, or another one, keeps the mark where it was.
+    for (const day of ['2026-12-19','2026-12-20']) assert.equal(week(during,{mode,open,day}).days,'19');
+    assert.equal(week([],{mode,open}).days,'');
+  }
+  // Without the mark the button is as it was: its name, date and number.
+  assert.match(week(during).plain[1],/<span>Sat<\/span> <b>19<\/b>\s*<strong aria-hidden="true">[\d.]+<\/strong><\/button>$/);
+  // The hours decide, to the second. Each departure has its own answer.
+  for (const [from,until,slot,days] of [[3*hour-1,9*hour,10,'19'],[3*hour,9*hour,10,''],[-9*hour,0,10,''],[-9*hour,1,10,'19'],[3*hour,6*hour,13,'19'],[3*hour,6*hour,7,'']])
+    assert.equal(week([event(sat+from,sat+until)],{slot}).days,days,[from,until,slot].join());
+  assert.equal(week([event(now,now+9*24*hour)]).days,'18 19 20 21 22 23 24');
+  // Marine notices do not rate a beach or a dive here, and another region's bulletins are not this trip's.
+  for (const mode of ['Shore','Spearfishing']) assert.equal(week(during,{mode}).days,'');
+  assert.equal(week(during,{pack:null}).days,'');
+  assert.equal(week(during,{pack:{id:'monterey',saved:now,points:{},zones:[{zone:area.zones[0],checked:now,events:during}]}}).days,'');
+  // A saved or unchecked notice keeps its mark, with that said first. An expired one asks for updates. No check alone gives no mark.
+  assert.equal(week(during,{offline:true}).marked[0][1],when+'Offline · '+said.Charter);
+  assert.equal(week(during,{checked:now-7*hour}).marked[0][1],when+'Check alerts · '+said.Charter);
+  assert.equal(week(during,{mode:'Boat',offline:true}).marked[0][1],when+'Offline · Small Craft Advisory on file — treat this as a poor time to head out until you check for updates.');
+  assert.equal(week([event(sat,sat+hour,{expires:now})]).marked[0][1],when+'Check alerts · Check for updates on the Small Craft Advisory before leaving.');
+  assert.equal(week([],{checked:null}).days,'');
+  // A departure that began keeps its mark. One that ended loses it.
+  const first = windowStart(today,10), all = [event(first,first+9*hour)];
+  assert.match(week(all,{now:first+hour,checked:first}).marked[0][1],/ PT · Window started · .*Small Craft Advisory/);
+  assert.equal(week(all,{now:first+3*hour,checked:first}).days,'');
+  // A marine-only notice leaves the shore dates alone. A land notice must be visible before selecting that day,
+  // even if the speaker's dive summary only mentions the marine notice first.
+  const coastal = (from=sat,until=sat+3*hour,expires=until) => event(from,until,{name:'Coastal Flood Advisory',expires});
+  for (const mode of ['Shore','Spearfishing']) {
+    const along = (coast, options={},water=[]) => week(water,{mode,coast,...options});
+    const warning=[coastal()];
+    for (const open of [trip,ctx=>panel('window',ctx)]) for (const day of [today,'2026-12-19','2026-12-20']) {
+      const same = {open,day};
+      const date = along(warning,same);
+      assert.equal(date.days,'19');
+      assert.match(date.marked[0][1],/10 am – 1 pm PT .*Coastal Flood Advisory$/);
+      assert.deepEqual(date.plain,along([],same).plain);
+      const both = along([...warning,...warning],same,during);
+      assert.equal(both.days,'19');
+      assert.equal(both.marked[0][1].split('Coastal Flood Advisory').length,2);
+      assert.match(both.marked[0][1],/Small Craft Advisory/);
+      assert.equal(along([],same,during).days,'');
+    }
+    for (const [from,until,slot,days] of [[3*hour-1,9*hour,10,'19'],[3*hour,9*hour,10,''],[-9*hour,0,10,''],[-9*hour,1,10,'19'],[3*hour,6*hour,13,'19'],[3*hour,6*hour,7,'']])
+      assert.equal(along([coastal(sat+from,sat+until)],{slot}).days,days,[mode,from,until,slot].join());
+    assert.equal(along([coastal(now,now+9*24*hour)]).days,'18 19 20 21 22 23 24');
+    assert.equal(along(warning,{slot:13}).days,'');
+    assert.match(along(warning,{offline:true}).marked[0][1],/Offline .*Coastal Flood Advisory$/);
+    assert.match(along(warning,{checked:now-7*hour}).marked[0][1],/Check alerts .*Coastal Flood Advisory$/);
+    assert.match(along([coastal(sat,sat+hour,now)]).marked[0][1],/Check alerts .*Coastal Flood Advisory$/);
+    assert.equal(along([],{checked:null}).days,'');
+    assert.equal(along(warning,{pack:null}).days,'');
+    assert.equal(along(warning,{pack:{id:'monterey',saved:now,points:{},zones:[],shore:[{zone:'CAZ340',checked:now,events:warning}]}}).days,'');
+    const active=[coastal(first,first+9*hour)];
+    assert.match(along(active,{now:first+hour,checked:first}).marked[0][1],/Window started .*Coastal Flood Advisory$/);
+    assert.equal(along(active,{now:first+3*hour,checked:first}).days,'');
+  }
+  for (const mode of ['Boat','Charter']) assert.equal(week([],{mode,coast:[coastal()]}).days,'');
+  ui.useSpanish(words);
+  try { assert.match(week(during).marked[0][1],/^19 de diciembre de 2026 · .* PT · Antes de viajar, consulta con el capitán sobre la alerta \(Advertencia para embarcaciones pequeñas\)\.$/); }
+  finally { ui.useSpanish(undefined); }
 });
 
 test('a returned plan uses the chosen port, species, day, hour, view and layer only', async () => {
@@ -3440,7 +4098,10 @@ test('each page names only scripts of this release, and those its first screen n
     // The addresses the early script reads are the ones the app would read.
     const reads=html.match(/data-reads="([^"]+)"/)?.[1].split(' ');
     assert.deepEqual(reads,[scope+'data/'+place.region+'.json',scope+'data/guide.json'],place.id);
-    assert.equal(urls.filter(url=>url===scope+file('reads')).length,2);
+    const direct=view==='trip';
+    assert.equal(urls.filter(url=>url===scope+file('reads')).length,direct?0:2);
+    assert.equal(html.includes('<script data-reads="'),direct);
+    assert.equal(html.includes(edition.tripReader.code),direct);
     assert.ok(urls.includes(scope+file('day')),'a linked place shows the planner at once');
     const obstacles=urls.filter(url=>files(coasts).includes(url));
     if(view!=='map' || !place.center){assert.deepEqual(obstacles,[]);continue;}

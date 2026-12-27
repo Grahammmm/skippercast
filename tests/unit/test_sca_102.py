@@ -28,9 +28,9 @@ def _block(text, key, indent):
     return "\n".join(children)
 
 
-# The four browser shards are separate jobs (not a matrix) so a job-level `if` can skip them
-# while each still reports its own `e2e (N)` context.
-SHARD_JOB_IDS = ("e2e", "e2e-2", "e2e-3", "e2e-4")
+# Separate jobs preserve the four required contexts; survey-science gates the extra shards.
+SHARD_JOB_IDS = ("e2e", *(f"e2e-{n}" for n in range(2, 9)))
+REQUIRED_SHARDS = (1, 2, 3, 4)
 
 
 class RequiredChecksTests(unittest.TestCase):
@@ -51,7 +51,7 @@ class RequiredChecksTests(unittest.TestCase):
         # Every shard shares one step list, whose divisor must equal the shard count.
         self.assertIn(f'pnpm e2e --shard="$SHARD/{len(SHARD_JOB_IDS)}"', _block(jobs, "e2e", 2))
 
-        names = [*NON_BROWSER_CHECKS, *(f"e2e ({n})" for n in shard_numbers)]
+        names = [*NON_BROWSER_CHECKS, *(f"e2e ({n})" for n in REQUIRED_SHARDS)]
         expected = [{"context": name, "app_id": ACTIONS_APP_ID} for name in names]
         manifest = json.loads((ROOT / ".github/required-checks.json").read_text(encoding="utf-8"))
         checks = manifest["required_checks"]

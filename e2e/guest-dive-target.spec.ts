@@ -17,15 +17,19 @@ const GUIDE = 'The dated guide lists a health closure. Check CDFW notices.';
 const GUIDE_LINK = 'Health closure in the dated guide';
 const GALE = {name: 'Gale Warning', from: START - 3600, until: START + 6 * 3600, expires: START + 6 * 3600};
 
+/** Knots, feet, and inches of rain in the 72 hours before START and in the three hours from it. Without `before` the forecast has no rain. */
+interface Weather {wind?: number | null; gust?: number; seas?: number | null; before?: number; during?: number}
 /** The marine zones have `events`, the first land zone `land`. Chart files named in `lost` answer 404. */
-async function serveWeek(page: Page, events: object[] = [], land: object[] = [], lost?: RegExp): Promise<string> {
+async function serveWeek(page: Page, events: object[] = [], land: object[] = [], lost?: RegExp, {wind = 4, gust = 6, seas = 2, before, during = 0}: Weather = {}): Promise<string> {
   const scope = await serveGuest(page), {directory} = await guestEdition();
   await page.clock.setFixedTime(new Date(NOW * 1000));
   await page.route('**/feeds/**', route => route.fulfill({status: 404}));
   await page.route('**' + scope + 'data/*.json', route => {
     const region = new URL(route.request().url()).pathname.match(/([a-z-]+)\.json$/)![1]!, area = directory.areas.find(a => a.region === region);
     if (!area) return route.fallback();
-    const point = {windAt: NOW, seaAt: NOW, hours: Array.from({length: 180}, (_, i) => [NOW + i * 3600, 4, 6, 90, 2, 10, 2, 9, 15000])};
+    const times = Array.from({length: 180}, (_, i) => NOW + i * 3600);
+    const point = {windAt: NOW, seaAt: NOW, hours: times.map(t => [t, wind, gust, 90, seas, 10, 2, 9, 15000]),
+      ...before !== undefined && {coast: times.map(t => [t, wind, gust, 25.4 * (t < START ? before / 72 : during / 3)])}};
     return route.fulfill({json: {id: region, saved: NOW, buoys: [], tides: {}, points: Object.fromEntries([area, ...directory.ports.filter(p => p.region === region)].map(p => [p.point, point])),
       zones: area.zones.map(zone => ({zone, checked: NOW, events})), shore: landZones.get(region)!.map((zone,i) => ({zone, checked: NOW, events: i ? [] : land}))}});
   });
@@ -270,6 +274,50 @@ test.describe('guest dive target', () => {
       expect(first).toContain(lang === 'es' ? 'no se da ninguna' : STOP);
       await act(page, 'shareSpot');
       await pictures(page, [first, ...says], target === 'kelp-bass' ? [TARGET, GUIDE] : []);
+      await act(page, 'dismiss');
+    }
+  });
+
+  // J293 and J294: a notice took the place of the wind and the seas on a dive picture, and a dry window hid the rain before it.
+  const ROUGH = {wind: 25.7, gust: 37.5, seas: 13.4}, WEATHER = ['Wind up to 25.7 kt · gusts of 37.5 kt', 'Offshore seas up to 13.4 ft'];
+  const RAIN = 'Port rain model · 3.43 in across 72 of 72 hours before departure.', RUNOFF = 'Rain runoff can cloud shallow water.', DRY = 'no rain forecast';
+  const FOUR = ['Coastal Flood Warning', 'High Surf Warning', 'Coastal Flood Advisory', 'Beach Hazards Statement'];
+
+  test('a dive picture gives the wind, gusts and seas beside a notice, for the day and for a spot', async ({page}) => {
+    const scope = await serveWeek(page, [], [land('Coastal Flood Advisory')], undefined, {...ROUGH, before: 0});
+    const says = ['Coastal Flood Advisory' + STOP, ...WEATHER, 'Check the Coastal Flood Advisory and watch the entry with your buddy.', 'Recheck the entry'];
+    await page.goto(scope + '?place=bodega-bay' + trip('reef-fish'));
+    await share(page);
+    await pictures(page, [...says, 'Check local conditions and current rules.'], [DRY, 'Port rain model', RUNOFF]);
+    await page.goto(scope + '?place=bodega-bay&view=map&layer=species' + trip('reef-fish', 'Spearfishing', 'map'));
+    await open(page, '1');
+    await act(page, 'shareSpot');
+    // WebKit sets the footer, which is as before, 2 px wider than its box. Look for a part of it, so that its width is not checked.
+    await pictures(page, [...says, '1 · ', 'Check conditions and current rules.'], [DRY, 'Port rain model', RUNOFF, LIMIT]);
+    // The same day from shore keeps its own words.
+    await page.goto(scope + '?place=bodega-bay' + trip('surfperch', 'Shore'));
+    await share(page);
+    await pictures(page, ['Check the Coastal Flood Advisory before going to the shore.'], [STOP, ...WEATHER]);
+  });
+
+  for (const [title, before, says, never] of [['rain before a dry dive window has its own sentence', 3.43, [RAIN, RUNOFF], []],
+    ['a dry dive window after dry days says nothing about runoff', 0, [], ['Port rain model', RUNOFF]]] as const)
+    test(title, async ({page}) => {
+      const scope = await serveWeek(page, [], [], undefined, {before});
+      await page.goto(scope + '?place=bodega-bay&view=map&layer=species' + trip('reef-fish', 'Spearfishing', 'map'));
+      await open(page, '1');
+      await act(page, 'shareSpot');
+      await pictures(page, ['Wind up to 4 kt and ' + DRY, 'Offshore seas up to 2 ft. Gusts of 6 kt.', ...says], [STOP, ...never]);
+    });
+
+  test('a restricted spot with four notices, rough water, rain and a target check still has every word', async ({page}) => {
+    const scope = await serveWeek(page, [], FOUR.map(land), undefined, {...ROUGH, before: 3.43, during: .24});
+    for (const [target, lang, says] of [['lobster', 'en', [LIMIT, LOBSTER, WEATHER[0] + ' · Rain 0.24 in', WEATHER[1]!, RAIN, RUNOFF, ...FOUR, 'Coastal Flood Warning' + STOP]],
+      ['lobster', 'es', [LIMIT_ES, 'Viento de hasta 25.7 kt · ráfagas de 37.5 kt', 'Oleaje mar adentro de hasta 13.4 ft', '3.43 in en 72 de las 72 horas previas a la salida.', 'puede enturbiar las zonas poco profundas.']]] as const) {
+      await page.goto(scope + `?place=newport-beach&view=map&layer=species&lang=${lang}` + trip(target, 'Spearfishing', 'map'));
+      await open(page, '1');
+      await act(page, 'shareSpot');
+      await pictures(page, [...says]);
       await act(page, 'dismiss');
     }
   });

@@ -289,3 +289,21 @@ for (const [width, height] of [[360, 740], [390, 844], [780, 437], [844, 390]] a
     });
   }
 }
+
+// The four profile choices are on screen at 320 px, at the default and at larger text. Believable bug: a row that
+// cannot wrap is wider than the phone, so the last choice is cut and reaching it slides the whole page sideways,
+// the "not for navigation" note with it.
+test('profile_row_narrow: at 320 px every profile choice is whole and the page does not slide sideways', async ({page, pageErrors, v2, isMobile}) => {
+  void pageErrors;
+  test.skip(!isMobile, 'the profile row under the top strip is the phone layout');
+  await page.setViewportSize({width: 320, height: 640});
+  await v2.open('app', AREA);
+  const chips = page.locator('.app-profile .ui-chip');
+  await expect(chips).toHaveCount(4);
+  for (const size of [16, 20]) {
+    await page.evaluate(px => { document.documentElement.style.fontSize = `${px}px`; }, size);
+    const right = () => chips.evaluateAll(all => Math.max(...all.map(chip => chip.getBoundingClientRect().right)));
+    await expect.poll(right, `every choice ends inside the screen at ${size}px text`).toBeLessThanOrEqual(320);
+    expect(await page.locator('.app-mobile').evaluate(el => el.scrollWidth - el.clientWidth), `no sideways slide at ${size}px text`).toBeLessThanOrEqual(0);
+  }
+});

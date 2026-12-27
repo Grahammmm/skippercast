@@ -6,6 +6,7 @@
 // never "open" and never "closed" (06-angler-answers.md: stale -> "double-check"). Which days get no best bet is a separate,
 // conservative answer (seasonShut): a day outside the table's season gets no best bet even when the row is stale.
 import type {Rule} from '../answers/rules.ts';
+import {noteOnlyWindow} from './closed-window.ts';
 
 /** The reef fish best bets are made for, in the order the friend answers them. */
 export const REEF_SPECIES = ['rockfish', 'lingcod'] as const;
@@ -104,6 +105,8 @@ export function dayStatus(row: Rule | null, date: string): DayStatus {
  */
 export function seasonShut(row: Rule | null, date: string): boolean {
   if (!row || !isDate(date) || silentOn(row, date)) return false;
+  const window = noteOnlyWindow(row);
+  if (window) return inEvidenceYear(row, date) && !isSubRule(row) && inSeason(window.from, window.to, date) === true;
   return closedAllYear(row) || inSeason(row.season_open, row.season_close, date) === false;
 }
 
@@ -188,10 +191,24 @@ export const isSubRule = (row: Pick<Rule, 'area_notes'>): boolean => /\bsub-rule
  */
 export function everyRowLegal(rules: readonly Rule[], species: string, dates: readonly string[], mode?: TableWay): SpeciesLegal {
   const rows = rules.filter(r => bindsSpecies(r, species) && (!mode || appliesTo(r, mode)));
+  return rowsLegal(rows, species, dates, dayStatus);
+}
+
+/** The legal summary has no angler mode: never turn a mode-specific note into an unqualified closure or open season. */
+export function reefSpeciesLegal(rules: readonly Rule[], species: string, dates: readonly string[]): SpeciesLegal {
+  return rowsLegal(rules.filter(r => bindsSpecies(r, species)), species, dates, (row, date) => {
+    const window = noteOnlyWindow(row);
+    if (!window) return dayStatus(row, date);
+    return !isSubRule(row) && TABLE_WAYS.every(mode => appliesTo(row, mode)) && current(row, date) &&
+      inSeason(window.from, window.to, date) === true ? 'closed' : 'double_check';
+  });
+}
+
+function rowsLegal(rows: readonly Rule[], species: string, dates: readonly string[], statusFor: (row: Rule, date: string) => DayStatus): SpeciesLegal {
   const closed: string[] = [], double_check: string[] = [];
   for (const date of dates) {
     const live = rows.filter(row => !silentOn(row, date) && (!isSubRule(row) || inSeason(row.season_open, row.season_close, date) !== false));
-    const seen = new Set(live.map(row => dayStatus(row, date)));
+    const seen = new Set(live.map(row => statusFor(row, date)));
     const status: DayStatus = seen.size === 1 && live.some(row => !isSubRule(row)) ? [...seen][0]! : 'double_check';
     if (status !== 'open') (status === 'closed' ? closed : double_check).push(date);
   }

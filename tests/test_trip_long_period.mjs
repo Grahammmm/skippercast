@@ -63,7 +63,7 @@ async function scenario(run,{owners=['alice']}={}){
     const u=String(url);state.fetched.push(u);
     if(u===region.intelligence_feed)return Response.json(intelligence(state.now,state.swell,state.blind,state.chopless));
     if(u===region.daily_feed)return Response.json({regulations:rules,sources:{tides:{status:'ok',data:{predictions:TIDES}}}});
-    if(u.startsWith('https://api.weather.gov/alerts/active?zone='))return Response.json({features:[]});
+    if(u.startsWith('https://api.weather.gov/alerts/active?zone='))return Response.json({type:'FeatureCollection',features:[]},{headers:{'Content-Type':'application/geo+json',Date:new Date().toUTCString()}});
     if(u.startsWith(PUSH)){state.pushes++;return new Response(null,{status:state.push});}
     throw Error('unexpected network request '+u);
   };

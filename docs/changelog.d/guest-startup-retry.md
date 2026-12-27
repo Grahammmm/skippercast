@@ -1,0 +1,1 @@
+- Offer Try again when a startup file drops, without leaving the opening screen until the requested planner can reopen.
