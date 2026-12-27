@@ -565,6 +565,16 @@ test('Pismo separates the overnight parking pass from pier access', () => {
   assert.match(words, /November 25 and 26, 2026.*do not establish current access/);
 });
 
+test('Santa Monica distinguishes pier access from bridge and parking access', () => {
+  const page = show('santa-monica-pier'), words = text(page.content);
+  assert.match(words, /CDFW-listed public pier/);
+  assert.match(words, /6 a\.m\. to 10 p\.m\. daily/);
+  assert.match(words, /July 20, 2026.*remained open.*Check the city’s bridge updates/);
+  assert.match(words, /Lot 1 North at 1550 Appian Way/);
+  assert.match(page.content, /https:\/\/www\.santamonica\.gov\/programs\/pier-bridge-improvements/);
+  assert.doesNotMatch(words, /stays open while its bridge is being replaced/);
+});
+
 test('Santa Barbara separates overnight parking from ramp access and itemizes fees', () => {
   const words = text(show('santa-barbara-harbor-ramp').content);
   assert.match(words, /parking exception does not establish ramp hours/);
