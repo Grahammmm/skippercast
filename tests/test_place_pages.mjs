@@ -158,7 +158,10 @@ test('a beach page needs a license, names its county and never reads as a launch
   // The pier page states no age: an answer that gives it cites the license page.
   for (const {id, qa} of data.pages) for (const [, answer, key] of qa) if (/license[^.]*\b16\b|\b16\b[^.]*license/.test(answer)) assert.ok(['cdfw-license', 'cdfw-grunion'].includes(key), `${id}: ${answer}`);
   // The protected area at Crystal Cove allows some take: say what, and that its tidepools are closed to it.
-  assert.match(text(placeContent(placePage('crystal-cove-state-park'), weather, origin).content), /Nothing may be taken from the tidepools\./);
+  const crystal = text(placeContent(placePage('crystal-cove-state-park'), weather, origin).content);
+  assert.match(crystal, /Nothing may be taken from the tidepools\./);
+  assert.match(crystal, /October 15, 2026.*parts of the Historic District beach.*Pelican Point \(P2\).*Moro Cove south of Lifeguard Headquarters/);
+  assert.match(crystal, /Check current State Parks notices and posted signs/);
 });
 
 test('a closed pier leads with the closure and its report date, and claims no reopening', () => {
