@@ -111,6 +111,15 @@ test('the day turns at midnight Pacific time', () => {
   assert.equal(boats(at('2027-01-01T08:00:00Z')), 'Closed');
 });
 
+test('AGE-9362: the rockfish answer keeps its geographic row labels across the January rollover', () => {
+  const expected = SEASONS.rows.filter(r => r.fish === 'rockfish').map(r => r.where);
+  for (const lang of ['en', 'es']) for (const date of ['2026-12-31', '2027-01-01']) {
+    const {top} = seasonStatus('rockfish', date, lang);
+    const labels = [...String(top).matchAll(/<li><strong lang="[^"]+">([^<]+)<\/strong>/g)].map(([, label]) => text(label));
+    assert.deepEqual(labels, expected, `${lang} ${date}: each answer row keeps its area`);
+  }
+});
+
 test('AGE-9362: January advisor calendar does not attribute the winter boat closure to cabezon and kelp greenling', () => {
   const at = iso => () => Date.parse(iso);
   for (const [lang, label, reason] of [['en', 'Check rules', /cabezon and kelp greenling/], ['es', 'Revisa las reglas', /cabezón y la linga de algas/]]) {

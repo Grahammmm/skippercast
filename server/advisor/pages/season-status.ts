@@ -81,7 +81,7 @@ export function seasonStatus(key: string, today: string, language: PageLanguage,
   if (!Object.hasOwn(SEASONS.answers, key)) return null;
   const copy = copyFor(language), rows = SEASONS.rows.filter(r => r.fish === key), lang = language === 'es' ? '?lang=es' : '';
   return {
-    top: answered(SEASONS.answers[key]!, 'season-title', today, copy, language, changed, html`<ul class="adv-list">${rows.map(r => rowItem(r, r.where!, today, copy, language, changed, r.areas.some(area => winterReviews(area, today).length > 0)))}</ul>
+    top: answered(SEASONS.answers[key]!, 'season-title', today, copy, language, changed, html`<ul class="adv-list">${rows.map(r => rowItem(r, r.where!, today, copy, language, changed))}</ul>
 <p><a class="adv-button" href="/?view=places${language === 'es' ? '&lang=es' : ''}">${copy.planTrip}</a></p>
 <p class="adv-note"><a href="${IN_SEASON_PATH}${lang}" lang="en">See everything in season by area</a></p>`),
     questions: html`${SEASONS.questions[key]!.map((q, i) => answered(q, `season-q${i + 1}`, today, copy, language, changed))}`,
