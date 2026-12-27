@@ -95,6 +95,42 @@ test('AGE-9362: the December SF boat reef answer does not repeat the state-only 
   assert.equal(regulationState(data(at), 'reef', MORRO, at, '2026-12-26', null, 'boat').status, 'open');
 });
 
+test('AGE-9362: Southern California spear plans do not borrow boat rod-and-reel rules', async () => {
+  await prepareCatalogue('es');
+  const now = Date.parse('2026-12-26T20:00:00Z');
+  const date = '2026-12-26';
+  for (const id of ['channel-islands-north', 'outer-islands-borderland', 'san-diego', 'san-pedro-orange-county', 'santa-barbara-channel', 'santa-monica-palos-verdes', 'southern-california']) {
+    const region = JSON.parse(readFileSync(`${ROOT}regions/${id}/region.json`));
+    const d = JSON.parse(readFileSync(`${ROOT}dist/regions/${id}/regulations-startup.json`));
+    d.reviewed_at = new Date(now).toISOString();
+    d.rules_review_status = 'reviewed';
+    for (const [key, src] of Object.entries(d.sources)) {
+      src.approved_content_sha256 = 'a'.repeat(64);
+      d.checks[key] = {url: src.url, normalization: src.normalization, status: 'unchanged', source_status: 'ok', content_sha256: src.approved_content_sha256, data_retrieved_at: d.reviewed_at};
+    }
+    const boat = regulationState(d, 'reef', region, now, date, null, 'boat');
+    assert.equal(boat.status, 'restricted', id);
+    assert.equal(ruleSummary(d, 'reef', boat, region).depth, 'Outside 50-fm line', id);
+    assert.deepEqual(regulationState(d, 'reef', region, now, date, null, 'kayak'), boat);
+    for (const target of ['reef', 'lingcod', 'rockfish']) {
+      const state = regulationState(d, target, region, now, date, null, 'spear');
+      for (const [lang, label, reason] of [['en', 'Check rules', /not spearfishing/], ['es', 'Revisa las reglas', /no a la pesca submarina/]]) {
+        const row = ruleSummary(d, target, state, region, lang);
+        assert.equal(row.label, label, `${id}/${target}/${lang}`);
+        assert.match(ruleReason(state, lang).text, reason);
+        assert.equal(row.depth, null);
+        assert.equal(row.verified, null);
+        assert.deepEqual([row.bag, row.size], [[], []]);
+        assert.equal(row.link, 'https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern');
+      }
+    }
+    assert.equal(regulationState(d, 'halibut', region, now, date, null, 'spear').publicReview, undefined);
+    d.species.lingcod.methods.dive = {note: 'Synthetic registry with a dive method.'};
+    assert.equal(regulationState(d, 'lingcod', region, now, date, null, 'spear').publicReview, undefined);
+    assert.equal(regulationState(null, 'reef', region, now, date, null, 'spear').reasonId, 'rules.reason.unavailable');
+  }
+});
+
 test('public rule review slice matches its catalog projection', () => {
   assert.deepEqual(JSON.parse(readFileSync(`${ROOT}web/rule-reviews.generated.json`)), ruleReviews());
 });
