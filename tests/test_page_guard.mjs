@@ -6,6 +6,7 @@
 // PAGE_GUARD_CSV=<file> also writes the result of every check for every page.
 import {ANSWER_PATHS} from '../server/species-answers.ts';
 import {PLACE_PATHS} from '../server/places.ts';
+import placeCatalog from '../server/place-data.ts';
 import {REPORTS, WEEKLY_FEED, WEEKLY_PATHS} from '../server/weekly-report.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -119,17 +120,17 @@ function site(setup) {
   for (const [id, status] of [['verified', 'verified'], ['pending', 'pending']])
     sql.prepare("INSERT INTO advisor_boats(id,slug,name,port,region,status,verified_at,created_at,updated_at) VALUES(?,?,?,'morro-bay','morro-bay',?,?,?,?)").run(id, `example-${id}`, `Example ${id}`, status, at, at, at);
   const env = {ASSETS, DB: db, ADVISOR_NUMBER: '+15555550100', ...SETUPS[setup]};
-  async function load(start) {
+  async function load(start, method = 'GET') {
     let path = start;
     for (let hops = 0; hops < 5; hops++) {
-      const response = await worker.fetch(new Request(ORIGIN + path, {headers: {Accept: 'text/html'}}), env), location = response.headers.get('location');
+      const response = await worker.fetch(new Request(ORIGIN + path, {method, headers: {Accept: 'text/html'}}), env), location = response.headers.get('location');
       if (!location) return {status: response.status, moved: hops > 0, path, type: response.headers.get('content-type') ?? '', robots: response.headers.get('x-robots-tag') ?? '', text: await response.text()};
       const next = new URL(location, ORIGIN + path);
       path = next.pathname + next.search;
     }
     return {status: 508, moved: true, path, type: '', robots: '', text: ''};
   }
-  return {sql, get(path) { if (!seen.has(path)) seen.set(path, load(path)); return seen.get(path); }};
+  return {sql, head: path => load(path, 'HEAD'), get(path) { if (!seen.has(path)) seen.set(path, load(path)); return seen.get(path); }};
 }
 
 const decode = text => text.replaceAll('&#39;', "'").replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
@@ -253,6 +254,15 @@ for (const setup of Object.keys(SETUPS)) test(`every public page holds together:
     const listed = [...new Set(lists.flat())];
     const paths = listed.map(url => url.slice(ORIGIN.length));
     assert.deepEqual(paths.filter(path => path.startsWith('/ports/')), served ? launch.map(id => `/ports/${id}`) : []);
+    assert.deepEqual(paths.filter(path => /^\/places(?:\/|$)/.test(path)), served ? PLACE_PATHS : []);
+    if (served) {
+      const xml = (await web.get('/sitemap-advisor.xml')).text;
+      const placeEntries = [...xml.matchAll(/<url>\s*<loc>[^<]+\/places(?:\/[^<]+)?<\/loc>[\s\S]*?<\/url>/g)];
+      assert.equal(placeEntries.length, PLACE_PATHS.length);
+      assert.ok(placeEntries.every(([entry]) => !entry.includes('hreflang')));
+      assert.match((await web.get('/')).text, /href="\/places"/);
+      assert.match((await web.get('/llms.txt')).text, /\]\(https:\/\/skippercast\.com\/places\)/);
+    }
     assert.equal(paths.some(path => path.startsWith('/boats/')), Boolean(advisor), 'boat discovery follows the advisor');
     if (!advisor) assert.deepEqual(paths.filter(path => /^\/species(?:\/|$)/.test(path)).sort(), [...ANSWER_PATHS].sort(), 'only the eight answer pages, not the advisor guides');
 
@@ -280,7 +290,12 @@ for (const setup of Object.keys(SETUPS)) test(`every public page holds together:
   } finally { globalThis.fetch = network; web.sql.close(); }
 });
 
-test('the port switch cannot serve or advertise places, weekly reports or advisor species', {skip: sqliteUnavailable || false}, async () => {
+test('unconfirmed places, weekly reports and unlaunched advisor species stay out', {skip: sqliteUnavailable || false}, async () => {
+  const guides = ['channel-islands-harbor-ramp', 'doran-regional-park', 'goleta-pier', 'hearts-desire-beach', 'morro-bay-north-t-pier', 'oceanside-pier',
+    'oyster-point-ramp', 'pillar-point-launch-ramp', 'russian-gulch-state-park', 'samoa-boat-ramp', 'san-simeon-pier', 'ventura-harbor-ramp', 'westside-regional-park'];
+  const published = new Set(guides.map(id => `/places/${id}`));
+  const excluded = placeCatalog.pages.map(({id}) => `/places/${id}`).filter(path => !published.has(path));
+  assert.deepEqual([...PLACE_PATHS].sort(), ['/places', ...published].sort());
   const network = globalThis.fetch;
   globalThis.fetch = async url => /coast|report/.test(String(url?.url ?? url)) ? Response.json(coastReport()) : network(url);
   try {
@@ -288,11 +303,26 @@ test('the port switch cannot serve or advertise places, weekly reports or adviso
       const web = site(setup);
       try {
         const charts = REPORTS.flatMap(r => ['waves', 'water'].map(kind => `/report/weekly/${r.week}/${kind}.svg`));
-        for (const path of [...PLACE_PATHS, ...WEEKLY_PATHS, WEEKLY_FEED, ...charts])
+        const served = SETUPS[setup].PUBLIC_PAGES_ENABLED;
+        for (const path of [...excluded, ...served ? [] : PLACE_PATHS, ...WEEKLY_PATHS, WEEKLY_FEED, ...charts])
           assert.equal((await web.get(path)).status, 404, `${setup}: ${path}`);
+        for (const path of excluded) assert.equal((await web.head(path)).status, 404, `${setup}: HEAD ${path}`);
+        if (served) {
+          const index = await web.get('/places');
+          assert.equal(index.status, 200);
+          assert.deepEqual(all(index.text, /href="(\/places\/[^"?#]+)"/g).sort(), [...published].sort());
+          assert.doesNotMatch(index.text, /Ventura Pier ·|Beach House Fish|CDFW lists it as closed/);
+          for (const path of published) {
+            const page = await web.get(path);
+            assert.equal(page.status, 200, path);
+            for (const target of all(page.text, /href="(\/places\/[^"?#]+)"/g)) assert.ok(published.has(target), `${path} links to ${target}`);
+          }
+        }
         for (const path of ['/', '/report', '/llms.txt', '/sitemap.xml', '/sitemap-advisor.xml', '/robots.txt', '/ports', '/ports/morro-bay', '/species/lingcod']) {
           const text = (await web.get(path)).text;
-          assert.doesNotMatch(text, /\/places(?:["/)<]|$)|\/report\/weekly/, `${setup}: ${path}`);
+          assert.doesNotMatch(text, /\/report\/weekly/, `${setup}: ${path}`);
+          if (!served) assert.doesNotMatch(text, /\/places(?:["/)<]|$)/, `${setup}: ${path}`);
+          for (const excludedPath of excluded) assert.ok(!text.includes(excludedPath), `${setup}: ${path} lists ${excludedPath}`);
           if (!SETUPS[setup].TEXT_ADVISOR_ENABLED) for (const link of text.match(/\/species(?![a-z-])(?:\/[a-z-]+)?/g) ?? []) assert.ok(ANSWER_PATHS.includes(link), `${setup}: ${path} names ${link}`);
         }
         assert.equal((await web.get('/report')).status, 200);
@@ -397,7 +427,9 @@ test('the script check finds a page that would ship without its script', {skip: 
 });
 
 // Opt-in release check: run after `pnpm build` with Chromium installed.
-if (process.env.PAGE_GUARD_MOBILE === '1') test('launch ports meet the mobile LCP budget', async () => {
+const mobilePaths = process.env.PAGE_GUARD_MOBILE === 'places' ? PLACE_PATHS
+  : process.env.PAGE_GUARD_MOBILE === '1' ? launch.map(id => `/ports/${id}`) : [];
+if (mobilePaths.length) test('launch pages meet the mobile LCP budget', async () => {
   const {chromium} = await import('@playwright/test'), {createServer} = await import('node:http');
   const client = join(DIST, 'client'), assets = globalThis.ADVISOR_ASSETS;
   globalThis.ADVISOR_ASSETS = advisorAssetPaths(json('dist/client/.vite/manifest.json'));
@@ -405,7 +437,7 @@ if (process.env.PAGE_GUARD_MOBILE === '1') test('launch ports meet the mobile LC
   const server = createServer(async (req, res) => {
     try {
       const path = new URL(req.url, ORIGIN).pathname;
-      if (path.startsWith('/ports/')) {
+      if (mobilePaths.includes(path)) {
         const page = await web.get(path);
         res.writeHead(page.status, {'Content-Type': page.type});
         res.end(page.text);
@@ -421,7 +453,7 @@ if (process.env.PAGE_GUARD_MOBILE === '1') test('launch ports meet the mobile LC
   try {
     browser = await chromium.launch();
     const base = `http://127.0.0.1:${server.address().port}`;
-    for (const id of launch) {
+    for (const path of mobilePaths) {
       const context = await browser.newContext({viewport: {width: 390, height: 844}, isMobile: true, deviceScaleFactor: 2, serviceWorkers: 'block'});
       try {
         await context.route('**/*', route => route.request().url().startsWith(base + '/') ? route.continue() : route.abort());
@@ -434,13 +466,13 @@ if (process.env.PAGE_GUARD_MOBILE === '1') test('launch ports meet the mobile LC
           new PerformanceObserver(list => { window.pageLcp = list.getEntries().at(-1).startTime; })
             .observe({type: 'largest-contentful-paint', buffered: true});
         });
-        const response = await page.goto(`${base}/ports/${id}`);
-        assert.equal(response.status(), 200, id);
+        const response = await page.goto(`${base}${path}`);
+        assert.equal(response.status(), 200, path);
         await page.waitForFunction(() => window.pageLcp > 0);
         await page.waitForTimeout(2000); // let the last candidate settle
         const lcp = await page.evaluate(() => Math.round(window.pageLcp));
-        console.log(`PAGE-SPEC ${id}: ${lcp} ms mobile LCP`);
-        assert.ok(lcp < 2500, `${id}: LCP ${lcp} ms`);
+        console.log(`PAGE-SPEC ${path}: ${lcp} ms mobile LCP`);
+        assert.ok(lcp < 2500, `${path}: LCP ${lcp} ms`);
       } finally { await context.close(); }
     }
   } finally {

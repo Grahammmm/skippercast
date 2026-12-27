@@ -7,6 +7,7 @@ import {SPECIES_PAGE_KEYS} from './species.ts';
 import {IN_SEASON_PATH, SEASONS} from './season-status.ts';
 import {escapeHtml} from './render.ts';
 import {publicVesselSql} from '../../fleet/display.ts';
+import {PLACE_PATHS, PLACES_UPDATED} from '../../places.ts';
 
 /** The newest day a season status was read: when those pages last changed. */
 const READ = SEASONS.rows.flatMap(r => r.spans.map(s => s.read)).sort().at(-1)!;
@@ -26,8 +27,8 @@ const VERIFIED_LINK_EXCLUSION = "AND NOT EXISTS (SELECT 1 FROM advisor_boats b W
  * answers 404 and the registry page is indexable, so the linked vessel is listed.
  * Port IDs are supplied by the route after checking forecast availability. Species guides follow the public advisor.
  */
-interface SitemapOptions {fleet?: boolean; advisor?: boolean; species?: boolean; portIds?: string[]}
-export async function sitemapEntries(db: D1Database, {fleet = false, advisor = true, species = true, portIds = []}: SitemapOptions = {}): Promise<{path: string; lastmod: string | null}[]> {
+interface SitemapOptions {fleet?: boolean; advisor?: boolean; species?: boolean; places?: boolean; portIds?: string[]}
+export async function sitemapEntries(db: D1Database, {fleet = false, advisor = true, species = true, places = false, portIds = []}: SitemapOptions = {}): Promise<{path: string; lastmod: string | null}[]> {
   const boats = !advisor ? [] : (await db.prepare(`SELECT b.slug, (SELECT MAX(r.report_date) FROM advisor_reports r WHERE r.boat_id=b.id AND r.status='published') AS lastmod
       FROM advisor_boats b WHERE b.status='verified' ORDER BY b.slug LIMIT 5000`).all<{slug: string; lastmod: string | null}>()).results;
   const vessels = fleet ? (await db.prepare(`SELECT v.slug, substr(v.updated_at,1,10) AS lastmod FROM fleet_vessels v JOIN fleet_operators o ON o.id=v.operator_id
@@ -37,6 +38,7 @@ export async function sitemapEntries(db: D1Database, {fleet = false, advisor = t
   return [
     {path: '/ports', lastmod: null},
     ...portIds.map(id => ({path: `/ports/${id}`, lastmod: null})),
+    ...places ? PLACE_PATHS.map(path => ({path, lastmod: PLACES_UPDATED})) : [],
     ...species ? [{path: '/species', lastmod: null},
     {path: IN_SEASON_PATH, lastmod: READ},
     ...SPECIES_PAGE_KEYS.map(key => ({path: `/species/${key}`, lastmod: Object.hasOwn(SEASONS.answers, key) ? READ : null}))] : [],
@@ -50,7 +52,7 @@ export async function sitemapXml(db: D1Database, base: string, options: SitemapO
   const entries = await sitemapEntries(db, options);
   const url = (path: string, es = false) => escapeHtml(`${base}${path}${es ? '?lang=es' : ''}`);
   const items = entries.map(e => `  <url>\n    <loc>${url(e.path)}</loc>\n${e.lastmod && /^\d{4}-\d{2}-\d{2}$/.test(e.lastmod) ? `    <lastmod>${e.lastmod}</lastmod>\n` : ''}`
-    + `    <xhtml:link rel="alternate" hreflang="en" href="${url(e.path)}"/>\n    <xhtml:link rel="alternate" hreflang="es" href="${url(e.path, true)}"/>\n`
+    + (!/^\/places(?:\/|$)/.test(e.path) ? `    <xhtml:link rel="alternate" hreflang="en" href="${url(e.path)}"/>\n    <xhtml:link rel="alternate" hreflang="es" href="${url(e.path, true)}"/>\n` : '')
     // Port and species pages answer the bare address in the visitor's language (their head says the same).
     + `${/^\/(?:ports|species)(?:\/|$)/.test(e.path) ? `    <xhtml:link rel="alternate" hreflang="x-default" href="${url(e.path)}"/>\n` : ''}  </url>\n`).join('');
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${items}</urlset>\n`;
