@@ -511,8 +511,10 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // #4581: Rebind the dependency refresh and regenerated pnpm lock; catch markup source, styles and contrast assertions are untouched.
   // AGE-5035 (#4584 lost the override): package.json only drops its "pnpm" overrides block, moved verbatim to
   // pnpm-workspace.yaml; no dependency pin changes and pnpm-lock.yaml is untouched. Rebind package.json only.
-  "package.json": "42a7b68a37f339a65a754584d28eddd160d36fa511f91125cf45c252f7350f5e",
-  "pnpm-lock.yaml": "fc64f8af24d6c0d93406a01171e748815216ad84b1de5bcef0ce355a265169b1",
+  // AGE-9387 (#4809): update the build, type and browser tools only. The catch markup, reviewed
+  // CSS, thresholds and negative controls are unchanged; apply the same check to the rebuilt output.
+  "package.json": "b3e7c66bac40820d318d10b92246fe30d32bdc38c79a94ff78ed9fc70f87aa56",
+  "pnpm-lock.yaml": "cf4d35c10f5691f584fb474dce99ddd6871be747ef48cb84abba7c33314fb7e1",
   "e2e/coast-report-fixture.ts": "2746e2ac1ff9fbce2a96925a7088180e682060e79dfb1330efea4ac0e2ca65c1"
 };
 function qualifiedInputs() {
