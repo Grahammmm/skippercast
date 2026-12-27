@@ -557,6 +557,14 @@ test('wharf guides distinguish license rules from current access', () => {
   assert.doesNotMatch(santaCruz.content + santaCruz.data, /5 a\.m\. to 2 a\.m\.|winter rate|831-420-5725|200 feet/i);
 });
 
+test('Pismo separates the overnight parking pass from pier access', () => {
+  const words = text(show('pismo-beach-pier').content);
+  assert.match(words, /No fishing license is needed when fishing is allowed from this CDFW-listed public pier/);
+  assert.match(words, /11 p\.m\. to 4 a\.m\..*1000 Bello Street/);
+  assert.match(words, /The parking pass does not establish pier hours/);
+  assert.match(words, /November 25 and 26, 2026.*do not establish current access/);
+});
+
 test('Pepper Park distinguishes pier lighting from park hours and the license exception', () => {
   const words = text(show('pepper-park-pier').content);
   assert.match(words, /CDFW lists Pepper Park Pier as a public fishing pier/);
