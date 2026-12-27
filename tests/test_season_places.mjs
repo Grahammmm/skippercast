@@ -62,6 +62,7 @@ const PLACES = {
   'server/advisor/pages/index-pages.ts': own('IN_SEASON_PATH', 'Only links to the season page.'),
   'server/advisor/pages/sitemap.ts': own('SEASONS', 'Only takes the day of the last reading.'),
   'server/routes/advisor.ts': uses('pages', 'watchedChanges('),
+  'server/advisor/answers/public-piers.ts': own('listed does not mean open today', 'About piers, not seasons: it says a listed pier may be closed. Rules come only from get_rules.'),
   // The guest edition.
   'guest kit: 119-stale-rules.patch': uses('watch', 'rules_watch'),
   'guest kit: 111-winter-line.patch': own('Check CDFW', 'Names a closure and sends people to CDFW; it says of no season that it is open.'),

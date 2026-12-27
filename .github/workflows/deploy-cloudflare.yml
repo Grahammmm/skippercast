@@ -327,6 +327,18 @@ jobs:
           PRODUCTION_SHA: ${{ steps.production.outputs.sha }}
           PRODUCTION_REASON: ${{ steps.production.outputs.reason }}
         run: python3 "$CONTROLLER/scripts/check_deploy_source.py" --production
+      - name: Release Chat's storage Worker
+        if: steps.recheck.outputs.hold == 'false'
+        # While Chat is off, a failure or a hang here must not stop the site's own release.
+        timeout-minutes: 3
+        continue-on-error: ${{ vars.CHAT_ENABLED != '1' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          # A checked ancestor may predate Chat's storage.
+          if [ -f scripts/chat_store_deploy.mjs ]; then node scripts/chat_store_deploy.mjs; fi
       - name: Back up D1, migrate and deploy
         id: deploy
         if: steps.recheck.outputs.hold == 'false'
@@ -412,6 +424,14 @@ jobs:
           FLEET_ENABLED: ${{ vars.FLEET_ENABLED }}
           FLEET_MAP_ENABLED: ${{ vars.FLEET_MAP_ENABLED }}
           PUBLIC_PAGES_ENABLED: ${{ vars.PUBLIC_PAGES_ENABLED }}
+          # SkipperCast Chat (docs/cloudflare.md). Unset means off.
+          CHAT_ENABLED: ${{ vars.CHAT_ENABLED }}
+          CHAT_DEVICE_TOOLS: ${{ vars.CHAT_DEVICE_TOOLS }}
+          CHAT_TURNSTILE_SITE: ${{ vars.CHAT_TURNSTILE_SITE }}
+          CHAT_AI_ENABLED: ${{ vars.CHAT_AI_ENABLED }}
+          CHAT_PRIVACY_APPROVED: ${{ vars.CHAT_PRIVACY_APPROVED }}
+          CHAT_AI_FUNDING: ${{ vars.CHAT_AI_FUNDING }}
+          CHAT_FEATURE_CATCH: ${{ vars.CHAT_FEATURE_CATCH }}
           # FE-84: coast snapshot sources served from SkipperCast's feeds (nearshore, water-quality, ocean, history),
           # copied whenever set; unset keeps all of them on the Fish Worker bridge. docs/coastal-service.md.
           COAST_FEEDS: ${{ vars.COAST_FEEDS }}

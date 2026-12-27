@@ -1,0 +1,1 @@
+- Internal: the deploy can release a small storage Worker for SkipperCast Chat. It has no public address, nothing uses it yet, and Chat stays off.

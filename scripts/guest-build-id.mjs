@@ -10,6 +10,7 @@ import {addChartNames} from './guest-chart-names.mjs';
 import {addGuestEditions} from './guest-editions.mjs';
 import {addGuestBrand} from './guest-brand.mjs';
 import {addGuestBoats} from './guest-boats.mjs';
+import {addGuestChat} from './guest-chat.mjs';
 import {packLaunch} from './guest-worker.mjs';
 import {listGuestFiles} from './guest-files.mjs';
 
@@ -20,6 +21,7 @@ export async function addGuest(dist, made) {
   await addGuestEditions(dist);
   await addGuestBrand(dist);
   await addGuestBoats(dist);
+  await addGuestChat(dist);
   await packLaunch(dist);
   await listGuestFiles(dist);
 }

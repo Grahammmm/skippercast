@@ -9,6 +9,7 @@ import {build} from 'esbuild';
 import {rendererPlugins} from './helpers/esbuild-url.mjs';
 import {seasonYear} from '../web/season.ts';
 import {speciesPage} from '../web/regs.ts';
+import {prepareCatalogue} from '../web/i18n-catalogue.ts';
 const root = new URL('..', import.meta.url).pathname;
 const region = JSON.parse(readFileSync(new URL('./fixtures/regulations/fe61-v1.json', import.meta.url))).region;
 const committed = JSON.parse(readFileSync(new URL('../dist/data/regulations.json', import.meta.url)));
@@ -20,6 +21,28 @@ function data(year = 2026) {
   return d;
 }
 const month = (d, m, species = 'lingcod', year = 2026) => seasonYear(d, species, region, year).months[m - 1];
+test('AGE-9362: January boat calendar flags cabezon and kelp greenling separately from the reef closure', async () => {
+  const d = sfData();
+  await prepareCatalogue('es');
+  for (const [lang, label, reason] of [['en', 'Check rules', /cabezon and kelp greenling/], ['es', 'Revisa las reglas', /cabezón y la linga de algas/]]) {
+    const {months} = seasonYear(d, 'reef', sf, 2027, lang, 'boat'), [jan] = months;
+    assert.equal(jan.state, seasonYear(d, 'reef', sf, 2027, lang).months[0].state, 'rockfish and lingcod keep their existing state');
+    assert.deepEqual(jan.relatedReview?.species, ['cabezon', 'kelp-greenling']);
+    assert.equal(jan.relatedReview.label, label);
+    assert.match(jan.relatedReview.reason, reason);
+    assert.match(jan.relatedReview.link, /2027-New-and-Proposed/);
+    for (const id of jan.relatedReview.species) {
+      assert.equal(d.species[id], undefined, 'the notice works without a registry profile for the fish');
+      const fish = seasonYear(d, id, sf, 2027, lang, 'boat').months[0];
+      assert.equal(fish.state, 'check');
+      assert.equal(fish.label, label);
+    }
+  }
+  assert.equal(seasonYear(d, 'reef', sf, 2027, 'en', 'boat').months[3].relatedReview, undefined);
+  assert.equal(seasonYear(null, 'reef', sf, 2027, 'en', 'kayak').months[0].relatedReview.label, 'Check rules');
+  assert.equal(seasonYear(d, 'reef', sf, 2027, 'en', 'shore').months[0].relatedReview, undefined);
+  assert.equal(seasonYear(d, 'reef', sf, 2026, 'en', 'boat').months[11].state, 'check', 'December does not repeat the old opening');
+});
 test('committed dates never extrapolate earlier months or next year; December 31 is included', () => {
   const s = seasonYear(committed, 'lingcod', region, 2026);
   assert.equal(s.months.length, 12);
