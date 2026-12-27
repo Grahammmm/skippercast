@@ -678,6 +678,16 @@ test('Harford Pier separates the public-pier license exception from district cas
   assert.doesNotMatch(words, /south and southeast|king tides|heavy swells/);
 });
 
+test('Huntington Beach Pier distinguishes the pier curfew, beach curfew and parking rates', () => {
+  const {content} = placeContent(placePage('huntington-beach-pier'), weather, origin);
+  const words = text(content);
+  assert.match(words, /CDFW lists Huntington Beach Pier as a public fishing pier/);
+  assert.match(words, /midnight for the pier and 10 p\.m\. for the beach/);
+  assert.match(words, /\$3 an hour off-peak and \$4 an hour in peak season/);
+  assert.match(words, /Special events can add \$2 an hour/);
+  assert.match(words, /On the beach, anglers 16 or older need a fishing license/);
+});
+
 test('the shell works one level down', () => {
   const html = placeHtml(placeContent(placePage('harford-pier'), null, origin), read('dist/coast-readable.html').replace('../web/tokens.css', './assets/tokens.css'), origin);
   assert.match(html, /<link rel="canonical" href="https:\/\/skippercast\.com\/places\/harford-pier">/);
