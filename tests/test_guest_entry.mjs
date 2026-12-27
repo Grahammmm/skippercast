@@ -226,6 +226,36 @@ test('a browser keeps only a file named by its hash and checks any other for a n
   }
 });
 
+test('an open guest tab sees changed unversioned bytes after release and undo', async () => {
+  const key = 'data/places.json';
+  const versions = ['first', 'second', 'first'];
+  const entries = ['bridge', 'candidate', 'bridge'];
+  let cached;
+  const bodies = [], statuses = [];
+  for (const [i, version] of versions.entries()) {
+    const etag = `"${version}"`;
+    const worker = frontDoor({}, {...edition, staticFiles: [key]}, entries[i]);
+    const env = {ASSETS: {async fetch(req) {
+      const unchanged = req.headers.get('If-None-Match') === etag;
+      return new Response(unchanged ? null : version, {status: unchanged ? 304 : 200, headers: {ETag: etag}});
+    }}};
+    // The same tab keeps its cached bytes across cutovers. Model a fresh
+    // immutable response as a cache hit and revalidate mutable responses.
+    const read = async () => {
+      if (cached?.immutable) return 'cache';
+      const headers = cached?.tag ? {'If-None-Match': cached.tag} : {};
+      const response = await worker.fetch(new Request(origin + scope + key, {headers}), env, {});
+      if (response.status === 200) cached = {body: await response.text(), tag: response.headers.get('ETag'),
+        immutable: response.headers.get('Cache-Control')?.includes('immutable')};
+      return response.status;
+    };
+    statuses.push(await read(), await read());
+    bodies.push(cached?.body);
+  }
+  assert.deepEqual(bodies, versions);
+  assert.deepEqual(statuses, [200, 304, 200, 304, 200, 304]);
+});
+
 test('the guest client withholds the three-hour rating on an overlap, outage, gap or stale copy', async () => {
   const {assess} = await import(new URL('../release/rebuild-a/client' + scope + 'day.js', import.meta.url));
   const now = Date.UTC(2026, 11, 16, 14) / 1000;
