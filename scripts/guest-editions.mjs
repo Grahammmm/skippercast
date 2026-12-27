@@ -33,6 +33,7 @@ const livePosition = Object.freeze({
   js:'35caed7805a608f1ae8487e49494eb99f0f4e4a49aab25440aa052cfccf3ab8a'
 });
 editions.push(livePosition.file);
+editions.push('239-slow-forecast.patch');
 export const guestEditionOrder = Object.freeze(editions);
 // These were published before 124-lovers-point took its place ahead of them. Tabs opened
 // then ask for modules without its text, so these editions are also built without it.
