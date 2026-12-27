@@ -311,15 +311,15 @@ export async function checkTrip(env:Env,trip:TripRow,now:number,feeds:FeedCache)
   // angler never gets both, whichever caller comes first.
   const insert=missed?(await db(env).batch([
     db(env).prepare("UPDATE alert_events SET status='held' WHERE id=? AND status='pending' AND "+[NO_OPEN_ATTEMPT,NOT_ACCEPTED,FINAL_OPEN].join(' AND ')).bind(finalId,finalId,openSince(),finalId,...version(trip)),
-    db(env).prepare("INSERT OR IGNORE INTO alert_events(id,trip_id,owner,kind,message,created_at) SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM alert_events WHERE id=? AND status<>'held') AND "+[NO_OPEN_ATTEMPT,NOT_ACCEPTED,FINAL_OPEN].join(' AND ')).bind(...values,finalId,finalId,openSince(),finalId,...version(trip))]))[1]!
+    db(env).prepare("INSERT OR IGNORE INTO alert_events(id,trip_id,owner,kind,message,created_at) SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM alert_events WHERE id=? AND status<>'held') AND "+[NO_OPEN_ATTEMPT,NOT_ACCEPTED,FINAL_OPEN].join(' AND ')).bind(...values,finalId,finalId,openSince(),finalId,...version(trip))]))?.[1]
     :await db(env).prepare('INSERT OR IGNORE INTO alert_events(id,trip_id,owner,kind,message,created_at) SELECT ?,?,?,?,?,? WHERE '+FINAL_OPEN).bind(...values,...version(trip)).run();
-  const created=Boolean(insert.meta.changes);
   const event=await db(env).prepare('SELECT * FROM alert_events WHERE id=? AND trip_id=? AND owner=?').bind(id,trip.id,trip.owner).first<AlertEventRow>();
   if(!event){
     // Not missed after all: another caller delivered the final, or is sending it now and the next check reads the result.
     const closed=await closeFinal(env,trip.id,trip.owner,finalId,now).run();
     return {outcome:closed.meta.changes?'delivered':'skipped',created:false};
   }
+  const created=insert?Boolean(insert.meta.changes):event.created_at===assessment.checked_at;
   return finishAlert(env,trip,event,assessment,now,created);
 }
 
@@ -350,7 +350,7 @@ async function ordinaryAlert(env:Env,trip:TripRow,region:Region,assessment:Asses
 
     // Equivalent checks join the existing attempt (including recovery after a
     // crash). Distinct news gets its own identity, even during that attempt.
-    let candidate=pending,created=false;
+    let candidate=pending,created:boolean|undefined=false;
     const fallback=kind?row.last_assessment:visible?JSON.stringify(visible):null;
     if(kind){
       const id=await hash(trip.id+':'+kind+':'+(previous?.checked_at||'first')+':'+JSON.stringify(material));
@@ -363,15 +363,22 @@ async function ordinaryAlert(env:Env,trip:TripRow,region:Region,assessment:Asses
           .bind(id,kind,alertMessage(trip,region,assessment,kind),assessment.checked_at,...args),
         d.prepare(`UPDATE trips SET last_assessment=? WHERE ${CURRENT}`).bind(reserved,...args),
       ]);
-      if(!result?.[1]?.meta.changes)continue;
-      created=Boolean(result[0]!.meta.changes);
+      // A batch can commit without returning statement counts. Confirm the
+      // exact reservation instead of retrying it as someone else's event.
+      if(result?.[1]){
+        if(!result[1].meta.changes)continue;
+        created=Boolean(result[0]!.meta.changes);
+      }else{
+        if(!await d.prepare(`SELECT 1 FROM trips WHERE ${CURRENT}`).bind(trip.id,trip.owner,trip.updated_at,reserved).first())continue;
+        created=undefined;
+      }
       row.last_assessment=reserved;
     }
     if(!candidate)return {outcome:'unchanged',created:false};
     const event=await d.prepare('SELECT * FROM alert_events WHERE id=? AND owner=? AND trip_id=?')
       .bind(candidate.id,trip.owner,trip.id).first<AlertEventRow>();
     if(!event)break;
-    return finishAlert(env,{...trip,...row},event,candidate.assessment,now,created,fallback);
+    return finishAlert(env,{...trip,...row},event,candidate.assessment,now,created??event.created_at===assessment.checked_at,fallback);
   }
   return {outcome:'skipped',created:false};
 }
