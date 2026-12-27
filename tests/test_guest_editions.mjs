@@ -92,12 +92,19 @@ test('the pinned #260 release adds only a lazy public log, with both files avail
     assert.ok(!edition.html.includes(name),name);
   }
   assert.ok(body.includes(`new URL('./${css[0]}',import.meta.url)`));
-  for(const name of ['map','sharing']) {
-    const active=file(name), text=await read(join(root,active));
-    assert.match(text,new RegExp(`import\\(["']\\./${log.replaceAll('.','\\.')}["']\\)`));
-    assert.doesNotMatch(text,/['"]\.\/(?:position|member|dock)\.js/);
-    for(const previous of edition.staticFiles.filter(f=>f.startsWith(name+'.') && f.endsWith('.js') && f!==active))
-      assert.doesNotMatch(await read(join(root,previous)),/import\(["']\.\/trip-log\./,previous);
+  const firstReaders={map:'map.56d8b2bbcf3115b5.js',sharing:'sharing.77739cbdda45c7d3.js'};
+  for(const [name,first] of Object.entries(firstReaders)) {
+    const readers=edition.staticFiles.filter(f=>f.startsWith(name+'.') && f.endsWith('.js'));
+    const start=readers.indexOf(first), importLog=new RegExp(`import\\(["']\\./${log.replaceAll('.','\\.')}["']\\)`);
+    assert.ok(start>0,first);
+    for(const [index,reader] of readers.entries()) {
+      const text=await read(join(root,reader));
+      if(index<start) assert.doesNotMatch(text,/import\(["']\.\/trip-log\./,reader);
+      else {
+        assert.match(text,importLog,reader);
+        assert.doesNotMatch(text,/['"]\.\/(?:position|member|dock)\.js/,reader);
+      }
+    }
   }
   assert.doesNotMatch(body,/\b(?:fetch|sendBeacon|XMLHttpRequest|WebSocket)\s*\(|['"]\.\/(?:position|member|dock)\.js/);
   assert.match(body,/const MOST=500;/);
@@ -1888,7 +1895,7 @@ test('a backup puts the unexpired warning first in both languages and retains bo
 });
 
 test('changing language keeps the hours, zone and official name of a marine warning and a copied trip',async()=>{
-  const {hazard,useSpanish}=await load('ui');
+  const {hazard,tr,useSpanish}=await load('ui');
   const {warnings,planPath}=await load('views');
   const {address}=await load('sharing');
   const {assess,windowStart}=await load('day');
@@ -1903,6 +1910,18 @@ test('changing language keeps the hours, zone and official name of a marine warn
   const en=link();
   assert.equal(en.searchParams.get('lang'),'en');
   assert.match(render(),/PZZ645.*Gale Warning.*10:00 am PT.*2:00 pm PT.*expires.*1:00 pm PT/s);
+  const surf={
+    'High Surf Advisory':'Advertencia de fuerte oleaje',
+    'High Surf Warning':'Aviso de fuerte oleaje',
+    'High Surf Watch':'Vigilancia de fuerte oleaje',
+  };
+  const closures={
+    'High-surf closure at San Simeon Pier and the lower parking lot at Hearst Beach.':'El muelle de San Simeon y el estacionamiento inferior de Hearst Beach están cerrados por fuerte oleaje.',
+    'State Parks posted a high-surf closure at Spooners Cove on Dec 18, 2026. Corallina Cove access is closed for erosion. Skip both until':'Parques Estatales anunció el cierre de Spooners Cove por fuerte oleaje el 18 de diciembre de 2026. El acceso a Corallina Cove está cerrado por erosión. Evita ambos hasta que',
+    'confirms reopening. High-surf notice on Dec 18, 2026 at Spooners.':'confirme la reapertura. Aviso por fuerte oleaje el 18 de diciembre de 2026 en Spooners.',
+  };
+  for(const name of Object.keys(surf)) assert.equal(hazard(name),name);
+  for(const name of Object.keys(closures)) assert.equal(tr(name),name);
   try{
     useSpanish(await load('spanish'));
     const es=link();
@@ -1911,7 +1930,8 @@ test('changing language keeps the hours, zone and official name of a marine warn
     es.searchParams.set('lang','en');
     assert.equal(es.href,en.href);
     assert.equal(hazard('Gale Watch'),'Vigilancia de galerna');
-    assert.equal(hazard('High Surf Advisory'),'Advertencia de oleaje alto');
+    for(const [name,text] of Object.entries(surf)) assert.equal(hazard(name),text);
+    for(const [name,text] of Object.entries(closures)) assert.equal(tr(name),text);
     assert.equal(hazard('Other advisory'),'Other advisory');
     assert.match(render(),/PZZ645.*Aviso de galerna.*\(Gale Warning\).*10:00 PT.*14:00 PT.*vence.*13:00 PT/s);
     assert.match(render(),/no autorizan la salida/);
