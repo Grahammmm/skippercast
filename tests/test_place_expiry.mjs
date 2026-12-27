@@ -88,6 +88,11 @@ test('no label, price or repeated value on the served page keeps the old claim a
   assert.doesNotMatch(hearts[1].text + hearts[1].description, /Parking closed|has closed its parking|December parking closure/);
   const pillar = [await at('pillar-point-launch-ramp', '2027-06-30T23:59:59-07:00'), await at('pillar-point-launch-ramp', '2027-07-01T00:00:00-07:00')];
   assert.equal(fact(pillar[0], 'Launch fee'), '$21 per launch, in and out; $275 for a year');
+  for (const p of pillar) {
+    assert.match(fact(p, 'Normal access'), /Coastal Commission lists 24-hour access; confirm current ramp access/);
+    assert.match(p.text, /District lists a replacement project.*confirm access before towing/);
+    assert.doesNotMatch(p.text + p.data, /mid-2026|We found no closure notice|only public boat ramp/);
+  }
   for (const words of [pillar[1].text, pillar[1].data]) {
     const sentences = words.split(/(?<=[.?!])\s|<|","/).filter(s => /\$(21|275)\b/.test(s));
     assert.ok(sentences.length >= 1); for (const s of sentences) assert.match(s, /through June 2027/, s);
