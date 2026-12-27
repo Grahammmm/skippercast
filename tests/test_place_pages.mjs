@@ -232,6 +232,16 @@ test('Seacliff separates pier removal, temporary day-use restrictions and campgr
   assert.match(content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=543"/);
 });
 
+test('Pismo separates the walk-in, gate status and posted vehicle restrictions', () => {
+  const {content} = placeContent(placePage('pismo-state-beach'), weather, origin);
+  const words = text(content);
+  assert.match(words, /walk-in access, use the boardwalk/);
+  assert.match(words, /7 a\.m\. to 10 p\.m\.; check gate status separately/);
+  assert.match(words, /only street-legal vehicles from that closure south to marker 2/);
+  assert.match(content, /href="https:\/\/www\.parks\.ca\.gov\/pages\/30184\/files\/2025_ODD_Posted_Orders\.pdf"/);
+  assert.doesNotMatch(words, /KSBY|November 25 and 26|December 23 to 25/);
+});
+
 test('New Brighton distinguishes park hours, shore licensing and campsite types', () => {
   const {content} = placeContent(placePage('new-brighton-state-beach'), weather, origin);
   const words = text(content);
