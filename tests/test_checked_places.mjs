@@ -19,6 +19,17 @@ const weather = {now: NOW, checked: true, modelState: 'fresh', modelAge: 4, poin
 const show = id => placeContent(placePage(id), weather, origin);
 
 test('fact-checked access, parking and directory copy do not overstate the source', () => {
+  const ventura = show('ventura-pier');
+  assert.doesNotMatch(ventura.content + ventura.data, /Restrooms and disabled access at the pier/);
+  const jStreet = show('j-street-pier-chula-vista');
+  assert.doesNotMatch(jStreet.content + jStreet.data, /queenfish/);
+  assert.match(jStreet.content, /Harbor Park/);
+  const simeon = show('san-simeon-pier');
+  assert.match(simeon.content, /no separate pier schedule/);
+  assert.doesNotMatch(simeon.content + simeon.data, /including the pier, operating hours/);
+  const avila = show('avila-pier');
+  assert.match(avila.content, /did not confirm which sections/);
+  assert.doesNotMatch(avila.content + avila.data, /harbor district pages we read on December 22/);
   const arena = placeContent(placePage('point-arena-pier'), null, origin, Date.parse('2026-12-26T19:00:00Z'));
   assert.match(arena.content, /were closed from the evening of December 23 through the weekend/);
   assert.doesNotMatch(arena.content + arena.data, /describes the pier as open|no fee posted/);
