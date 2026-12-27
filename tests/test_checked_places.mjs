@@ -29,6 +29,15 @@ test('Avalon pier licensing does not override either marine conservation area ru
   assert.doesNotMatch(words, /short walk away|None listed/);
 });
 
+test('Cabrillo Mole separates fishing rules from construction access', () => {
+  const page = show('cabrillo-mole');
+  const words = text(page.content);
+  assert.match(words, /Within Lover's Cove, recreational fishing is allowed only by hook and line from Cabrillo Mole/);
+  assert.match(words, /CDFW lists Cabrillo Mole as a public pier/);
+  assert.match(words, /ferry terminal replacement.*check the city.s construction notices before going/i);
+  assert.doesNotMatch(words + page.data, /mole stays open|Restrooms and a deli/i);
+});
+
 test('unverified queenfish FAQ and citation are absent across the audited piers', () => {
   for (const id of ['cabrillo-beach-pier', 'coronado-ferry-landing-pier', 'dana-point-harbor-pier',
     'j-street-pier-chula-vista', 'long-beach-shoreline-piers', 'redondo-beach-pier', 'seal-beach-pier', 'venice-pier']) {
