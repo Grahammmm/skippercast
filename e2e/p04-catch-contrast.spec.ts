@@ -362,7 +362,9 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // UXFIX-11: app.css adds only the phone sheet day-chip row pin (.app-sheet-hour); the Reports catch sheet mounts no hour sheet, so no catch paint or backing changes. Rebound from the final bytes.
   // SC-E2E-GREEN: the production style imports Reports now bundles (see HEAD_STYLES/URL_STYLES), pinned as found on main.
   "web/app/plan.css": "ba9af1737062b2a60607521f1a66fa4ea141f8ef09f58d06e357ce8d2bb5f492",
-  "web/app/season.css": "f444d78cb23a423409e1b954d7068484367a8106c11fbc6ea5d5cf74d00bda9f",
+  // AGE-9362: the new rules target only reviewed months and notices in Conditions' SeasonStrip.
+  // Reports/CatchCards does not mount that strip; catch markup, paint and contrast assertions are unchanged.
+  "web/app/season.css": "e41b9eba5488370376df00a7fbf980f6269c7eaad6c7e88f83092c961aaf094e",
   // SC2037-02: hourly-table.css appends only a scoped .app-hourly-over rule (amber token colour, semibold) for own-limit cell marks; Reports never mounts the hourly table, so no counted paint changes. Rebound from the final bytes.
   "web/app/views/hourly-table.css": "14d186090a621aac5e9b031b0e302b6b4bd61df3a858651dd40dd6316903cde0",
   "web/ui/guard.css": "8e53f065f8f7af23121f7eb346ebeefe571baa21eebf1b6179e27a8b86b74d11",
