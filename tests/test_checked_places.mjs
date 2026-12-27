@@ -188,7 +188,7 @@ test('one page per pier: no second page for a pier on main, and the index links 
     const name = listed.get(ref)[1].replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
     assert.ok(content.includes(`href="/places/${p.id}">${name}</a>`), `${p.id}: ${name}`);
   }
-  assert.match(text(content), /Ventura Pier · Ventura County · Far end closed/, 'the list says what the page says');
+  assert.match(text(content), /Ventura Pier · Ventura County · State Parks reports a closure from just beyond Beach House Fish to the pier end/);
 });
 
 test('the pages held back by the fact check are not here', () => {
@@ -272,6 +272,12 @@ test('a page for several piers or ramps is measured from the closest one, on its
 test('a group missing member coordinates does not show distances based on its first member', () => {
   const page = {...placePage('alameda-county-piers'), member_points: undefined};
   assert.doesNotMatch(placeContent(page, weather, origin).content, /Other places nearby|measured from the closest one/);
+});
+
+test('Point Arena retains the dated closure without presenting regional surfperch timing as local', () => {
+  const page = show('point-arena-pier');
+  assert.match(text(page.content), /On December 26, 2026, the city’s notice/);
+  assert.doesNotMatch(page.content + page.data, /When are surfperch around Point Arena|October to June/);
 });
 
 test('Point Arena Pier uses the water and marine zone it stands on', async () => {

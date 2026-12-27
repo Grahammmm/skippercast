@@ -705,6 +705,11 @@ test('the index lists every pier and port once, with its closure', () => {
   assert.doesNotMatch(words, /\bfree\b/i);
 });
 
+test('the Ventura notice does not imply the whole pier is closed or the remainder is open', () => {
+  const notice = text(placesIndex().content).match(/Ventura Pier · Ventura County · ([^.]+\.)/)?.[1];
+  assert.equal(notice, 'State Parks reports a closure from just beyond Beach House Fish to the pier end; check current access.');
+});
+
 test('Harford Pier separates the public-pier license exception from district casting rules', () => {
   const {content} = placeContent(placePage('harford-pier'), weather, origin);
   const words = text(content);
