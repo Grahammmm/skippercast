@@ -108,6 +108,12 @@ test('no label, price or repeated value on the served page keeps the old claim a
   assert.match(fact(westside, 'Park hours'), /5:30 a.m. to sunset/);
   assert.match(westside.text, /three-lane ramp and a wheelchair-accessible kayak launch/);
   assert.doesNotMatch(westside.text + westside.data, /\$[45]\b|What time does the Westside ramp open/);
+  const spud = await at('spud-point-marina', '2026-12-29T23:59:59-08:00');
+  assert.match(spud.text, /CDFW lists Spud Point Public Pier.*without a license from that pier/);
+  assert.match(fact(spud, 'Marina hours'), /8 a.m. to 4 p.m. daily/);
+  assert.match(fact(spud, 'Fuel'), /finish fueling by 3:30 p.m./);
+  assert.match(spud.text, /county lists a three-lane ramp at Westside Regional Park/);
+  assert.match(fact(spud, 'Coast Guard closures'), /Through December 29, 2026/);
   const malibu = await at('malibu-pier', '2027-02-01T00:00:00-08:00');
   assert.equal(fact(malibu, 'Closed'), undefined); assert.match(fact(malibu, 'End of the pier'), /check whether it has reopened/); assert.doesNotMatch(malibu.title + malibu.description, /closed end/);
   const wrights = [await at('wrights-beach', '2027-03-01T23:59:59-08:00'), await at('wrights-beach', '2027-03-02T00:00:00-08:00')];
