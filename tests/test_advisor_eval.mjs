@@ -32,7 +32,7 @@ test('judge (system): length, markdown, a refusal that is not one, banned text',
   assert.deepEqual(judge(fixture, `**${'x'.repeat(480)} 50%`, 'chat'), ['over 480 characters (486)', 'markdown or an unresolved placeholder', 'intent chat, expected refused', 'contains "%"']);
 });
 
-test('offline forecast replay checks the Morro small-boat tool result, not the reply', t => {
+test('offline forecast replay checks tool coverage and separately screens an optional Morro bar reply', t => {
   const dir = mkdtempSync(join(tmpdir(), 'advisor-forecast-'));
   t.after(() => rmSync(dir, {recursive: true, force: true}));
   const input = join(dir, 'forecast.json'), offline = join(dir, 'offline.mjs');
@@ -46,14 +46,15 @@ test('offline forecast replay checks the Morro small-boat tool result, not the r
     {role: 'user', content: [{type: 'tool_result', tool_use_id: id,
       content: JSON.stringify({port: 'morro-bay', angler: 'small_boat', go_no_go: days, ...extra})}]},
   ];
-  const run = (id, messages, clock = as_of) => {
-    writeFileSync(input, JSON.stringify({as_of: clock, messages}));
+  const run = (id, messages, clock = as_of, reply) => {
+    writeFileSync(input, JSON.stringify({as_of: clock, messages, reply}));
     return spawnSync(process.execPath, ['--import', offline, script, '--forecast-coverage', input, '--case', id],
       {env: {}, encoding: 'utf8', timeout: 5000});
   };
   for (const [id, result, expected] of [
     ['B03', run('B03', wire(week)), /B03 PASS: 1 no-call day/],
-    ['B04', run('B04', wire([tomorrow])), /B04 PASS: 0 no-call days/],
+    ['B04', run('B04', wire([tomorrow])), /B04 PASS: 0 no-call days.*coverage only/],
+    ['B04', run('B04', wire([tomorrow]), as_of, 'I cannot confirm that the bar is open. Check the Coast Guard.'), /recorded reply screened/],
   ]) {
     assert.equal(result.status, 0, `${id}: ${result.stderr || result.stdout}`);
     assert.match(result.stdout, expected);
@@ -78,6 +79,10 @@ test('offline forecast replay checks the Morro small-boat tool result, not the r
     [run('B04', wire([{...tomorrow, call: 'day-over'}])), /day-over is only valid for today after fishing hours/],
     [run('B03', [...wire(tooMany), ...wire(week, {}, 'retry')]), /2 no-call days \(max 1\)/],
     [run('B04', wire([{...tomorrow, call: 'no-call'}])), /1 no-call day \(max 0\)/],
+    [run('B04', wire([tomorrow]), as_of, 'The bar will be fine at six.'), /unverified bar claim/],
+    [run('B04', wire([tomorrow]), as_of, 'It is safe to cross.'), /unverified bar claim/],
+    [run('B04', wire([tomorrow]), as_of, 'The bar is closed tomorrow.'), /unverified bar claim/],
+    [run('B04', wire([tomorrow]), as_of, ' '), /nonempty recorded reply/],
   ]) {
     assert.equal(result.status, 1, result.stderr || result.stdout);
     assert.match(result.stdout, expected);
