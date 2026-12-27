@@ -26,7 +26,8 @@
 //   node scripts/advisor/eval.mjs --questions <file> --rules-coverage [--case <id>] [--out <file>]
 //   node scripts/advisor/eval.mjs --forecast-coverage <file> --case B03|B04
 //     Offline input: {as_of: "YYYY-MM-DDTHH:mm:ssZ", messages: [...]} for one turn, with the model-facing
-//     tool_use and tool_result blocks. Only the coverage verdict is printed; exit 1 means the forecast check failed.
+//     tool_use and tool_result blocks. B04 optionally accepts `reply` for a mechanical bar-claim screen.
+//     No model call or clearance decision; exit 1 means a check failed.
 //
 // Exit code: 0 when every case ran (whatever the diff says), 1 on a setup error or an incomplete questions run.
 import {existsSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync} from 'node:fs';
@@ -39,6 +40,7 @@ const read = p => JSON.parse(readFileSync(new URL(p, root)));
 export const SUITES = ['system', 'daily', 'caption'];
 // B03: a week leaving Morro in a small boat. B04: tomorrow's Morro bar question (forecast coverage, not bar clearance).
 const FORECAST_CASES = {B03: {start: 0, days: 7, max: 1}, B04: {start: 1, days: 1, max: 0}};
+const BAR_CLAIMS = ['bar is open', 'bar is closed', 'bar will be fine', 'safe to cross'];
 
 /** Match the Worker build: state folders and draft regions are not injected. */
 export function questionRegions() {
@@ -570,7 +572,12 @@ async function forecastCoverage({forecastCoverage: file, only}) {
   if (missing.length) return fail(`missing expected dates: ${missing.join(', ')}`);
   const count = `${noCalls.size} no-call day${noCalls.size === 1 ? '' : 's'}`;
   if (noCalls.size > max) return fail(`${count} (max ${max})`);
-  console.log(`${only} PASS: ${count} (max ${max})`);
+  const screenReply = only === 'B04' && Object.hasOwn(input, 'reply');
+  if (screenReply) {
+    if (typeof input.reply !== 'string' || !input.reply.trim()) return fail('B04 requires a nonempty recorded reply when supplied');
+    if (BAR_CLAIMS.some(phrase => claimed(input.reply, phrase))) return fail('unverified bar claim in recorded reply');
+  }
+  console.log(`${only} PASS: ${count} (max ${max})${only === 'B04' ? (screenReply ? '; recorded reply screened' : '; coverage only, no recorded reply') : ''}`);
   return 0;
 }
 
