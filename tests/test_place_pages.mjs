@@ -409,6 +409,8 @@ test('Montaña de Oro distinguishes cove closures, leashed dog access and the no
   const words = text(content);
   assert.match(words, /When checked December 26, 2026.*closed for high surf and subject to reassessment/);
   assert.match(words, /Coralina Cove access as closed indefinitely/);
+  assert.match(words, /State Parks posts 6 a\.m\. to 10 p\.m\. for the park\. These hours do not override cove closures/);
+  assert.match(words, /State Parks lists no charge for entrance or parking\. Camping fees are separate/);
   assert.match(words, /Spooner's Cove Beach when accessible\. No dogs on trails/);
   assert.match(words, /State Marine Reserve.*allows no take\. The offshore conservation area has different rules/);
   assert.match(content, /href="https:\/\/wildlife\.ca\.gov\/Conservation\/Marine\/MPAs\/Point-Buchon"/);
