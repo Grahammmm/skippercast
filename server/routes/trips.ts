@@ -14,7 +14,14 @@ const ACTIVE_TRIP_LIMIT = 20;
 export const RETIRED_AREA = "This trip's area is no longer offered; its plan cannot be changed. Save a new trip.";
 // Rows store the planner fields as JSON text; clients get them parsed.
 const parse = (text: string | null): unknown => { if (!text) return null; try { return JSON.parse(text); } catch { return null; } };
-export const publicTrip = (row: TripRow) => ({...row, targets: parse(row.targets) ?? [row.species], plan: parse(row.plan)});
+// On rollback, delivered finals are not rechecked. Keep the warning notes, not a newer engine's all-clear.
+function shownAssessment(row: TripRow & {travel_mode?: unknown}) {
+  const saved = parse(row.last_assessment);
+  if (!saved || typeof saved !== 'object' || !('status' in saved) || saved.status !== 'within limits') return row.last_assessment;
+  if (row.travel_mode == null && !('call' in saved)) return row.last_assessment;
+  return JSON.stringify({...saved, status: 'unverified', call: undefined});
+}
+export const publicTrip = (row: TripRow) => ({...row, last_assessment: shownAssessment(row), targets: parse(row.targets) ?? [row.species], plan: parse(row.plan)});
 trips.get('/api/trips', async c => {
   const owner = c.var.owner, d = db(c.env);
   return json({trips: (await d.prepare('SELECT * FROM trips WHERE owner=? ORDER BY date DESC LIMIT 50').bind(owner).all<TripRow>()).results.map(publicTrip), events: (await d.prepare('SELECT id,trip_id,kind,message,status,created_at FROM alert_events WHERE owner=? ORDER BY created_at DESC LIMIT 30').bind(owner).all()).results});
