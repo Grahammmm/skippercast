@@ -1,0 +1,1 @@
+- A saved trip no longer reads "within limits" when the newest forecast run for its wind, gusts or seas is over 18 hours old. It says so instead. "Above limits" still shows.
