@@ -386,3 +386,13 @@ test('Sunset Aquatic shows verified parking and facility details without route a
   assert.match(words, /recommends visiting the facility first/);
   assert.doesNotMatch(page.description + words + page.data, /2901|592-2833|Anaheim Bay|way to the ocean|call first/i);
 });
+
+test('Alameda County keeps verified pier details and cites the Bay-specific fishing rules', () => {
+  const page = show('alameda-county-piers'), words = text(page.content);
+  assert.match(words, /foot of Powell Street in Emeryville Marina/);
+  assert.match(words, /park is wheelchair accessible/);
+  assert.match(words, /prohibits taking or keeping Dungeness crab from San Francisco Bay or San Pablo Bay year-round/);
+  assert.match(page.data, /current surfperch season dates and the separate shiner perch limit/);
+  assert.match(page.content, /href="https:\/\/wildlife\.ca\.gov\/Fishing\/Ocean\/Regulations\/Fishing-Map\/SF-Bay"/);
+  assert.doesNotMatch(page.description + words + page.data, /five public piers|close at night|\$40 a vehicle|portable restrooms|fish cleaning station|Oak Street side|report card to fish/i);
+});
