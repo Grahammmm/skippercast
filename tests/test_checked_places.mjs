@@ -10,6 +10,7 @@ const first = json('catalog/public-places.json'), data = json('catalog/public-pl
 const piers = data.pages.filter(p => p.kind === 'pier'), ramps = data.pages.filter(p => p.kind === 'ramp');
 const sources = {...first.sources, ...data.sources}, all = [...first.pages, ...data.pages];
 const checkedNearby = json('catalog/public-places-checked-nearby.json');
+const checkedGeography = json('catalog/public-places-checked-geography.json');
 const excluded = new Set(['cayucos-pier', 'crystal-pier', 'hermosa-beach-pier', 'manhattan-beach-pier']);
 const text = html => html.replace(/<script[\s\S]*?<\/script>/g, ' ').replace(/<[^>]*>/g, ' ').replaceAll('&#39;', "'").replaceAll('&quot;', '"').replaceAll('&amp;', '&').replace(/\s+/g, ' ');
 const NOW = Date.parse('2026-12-22T19:00:00Z');
@@ -104,13 +105,36 @@ test('nothing here ends on a known date: no king tide closure, bar rule or crab 
 test('a page for several piers shows no single position, and the bay pages show no ocean forecast or marine zone', () => {
   for (const p of data.pages) {
     const {content, data: schema} = show(p.id), words = text(content), group = Boolean(p.members || p.several);
-    const located = !group && p.id !== 'channel-islands-harbor-ramp';
+    const located = checkedGeography[p.id]?.position === true;
     assert.equal(/Approximate position/.test(words), located, p.id); assert.equal(/"@type":"Place"/.test(schema), located, p.id);
-    assert.equal(/from the closest of these (piers|ramps)/.exec(words)?.[1], group ? `${p.kind}s` : undefined, p.id);
+    assert.equal(/from the closest of these (piers|ramps)/.exec(words)?.[1], group && checkedGeography[p.id]?.areas ? `${p.kind}s` : undefined, p.id);
     assert.equal(/5–8 kt/.test(words), !p.bay, p.id); assert.equal(/Gale Warning/.test(words), !p.bay, p.id);
     if (p.bay) { assert.match(words, /Not on this page\. Our forecasts are for the open ocean/, p.id); assert.match(content, /href="\/\?view=places"/); assert.doesNotMatch(content, /place=pillar-point|\/ports\/pillar-point/, p.id); }
   }
   for (const id of ['coronado-ferry-landing-pier', 'j-street-pier-chula-vista']) assert.match(text(show(id).content), /forecast on this page is for the open ocean, not the bay/, id);
+});
+
+test('rendered positions and protected-area labels require exact geography evidence', () => {
+  let positions = 0, labels = 0;
+  for (const path of PLACE_PATHS.slice(1)) {
+    const id = path.split('/').at(-1), {content, data: schema} = show(id), review = checkedGeography[id];
+    const position = content.includes('<dt>Approximate position</dt>');
+    assert.equal(position, review?.position === true, id);
+    assert.equal(schema.includes('GeoCoordinates'), position, id);
+    if (position) positions++;
+    const list = /<h2>Which protected areas[^<]*<\/h2>\s*<ul>(.*?)<\/ul>/.exec(content)[1];
+    const items = [...list.matchAll(/<li>(.*?)<\/li>/g)];
+    assert.equal(items.length, 3, id);
+    const withLabel = items.filter(([, item]) => /: (?:about [\d.]+ mi away|the place is inside it|at its edge)$/.test(item));
+    assert.equal(withLabel.length, Object.keys(review?.areas ?? {}).length, id);
+    labels += withLabel.length;
+  }
+  assert.equal(positions, 51);
+  assert.equal(labels, 153);
+  const pier = placePage('goleta-pier');
+  const changed = placeContent({...pier, point: [pier.point[0] + 0.001, pier.point[1]]}, null, origin);
+  assert.doesNotMatch(changed.content + changed.data, /Approximate position|GeoCoordinates|to the mapped boundary/);
+  assert.match(changed.content, /Goleta Slough State Marine Conservation Area<\/li>/);
 });
 
 test('a page for several piers or ramps is measured from the closest one, on its own list and on other pages', () => {

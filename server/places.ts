@@ -4,6 +4,7 @@
 // the readable shell, like /report and /about. English only. No catch, safety or price claim.
 import places from './place-data.ts';
 import checkedNearby from '../catalog/public-places-checked-nearby.json' with {type: 'json'};
+import checkedGeography from '../catalog/public-places-checked-geography.json' with {type: 'json'};
 import launchData from '../catalog/launch-points.json' with {type: 'json'};
 import portData from '../catalog/home-ports.json' with {type: 'json'};
 import accessData from '../catalog/advisor/port-access.json' with {type: 'json'};
@@ -108,13 +109,16 @@ const miles = (a: [number, number], b: [number, number]) =>
 const pointsOf = (p: Page) => grouped(p) ? p.member_points ?? [] : [placePoint(p)];
 const apart = (a: Page, b: Page) => Math.min(...pointsOf(a).flatMap(x => pointsOf(b).map(y => miles(x, y))));
 const far = (n: number) => n < 0.1 ? 'next to it' : `${n < 10 ? n.toFixed(1) : Math.round(n)} mi`;
-// The ramp's address is sourced, but the exact launch point is not.
-const UNVERIFIED_POSITION = new Set(['channel-islands-harbor-ramp']);
 // AGE-3645: labels independently checked against the December 26 candidate.
 // Keep related links, but omit any label not checked on this page or changed by new coordinates.
 const reviewLabels: Record<string, Record<string, string>> = checkedNearby;
-const showDistance = (a: Page, b: Page, d: number) => !UNVERIFIED_POSITION.has(a.id) && !UNVERIFIED_POSITION.has(b.id)
-  && reviewLabels[a.id]?.[b.id] === far(d);
+const showDistance = (a: Page, b: Page, d: number) => reviewLabels[a.id]?.[b.id] === far(d);
+const reviewGeography: Record<string, {points: number[][]; position?: boolean; areas?: Record<string, number>}> = checkedGeography;
+const geographyOf = (p: Page) => {
+  const reviewed = reviewGeography[p.id], points = pointsOf(p);
+  return reviewed && reviewed.points.length === points.length && points.every(([lat, lon], i) =>
+    lat === reviewed.points[i]?.[0] && lon === reviewed.points[i]?.[1]) ? reviewed : undefined;
+};
 
 export type Weather = Awaited<ReturnType<typeof portWeather>>;
 const span = (range: readonly number[] | null | undefined, unit: string) => range ? `${[...new Set(range)].join('–')} ${unit}` : 'not available';
@@ -154,7 +158,7 @@ export function placeContent(page: Page, weather: Weather | null, origin: string
   const p = placeAt(page, now);
   const here = placePoint(p), launch = launchOf(p), path = `/places/${p.id}`, county = countyOf(p);
   const coast = coasts.regions.find(c => c.packages.includes(portData.ports.find(o => o.id === p.port)?.region ?? ''))?.id;
-  const located = !UNVERIFIED_POSITION.has(p.id);
+  const geography = geographyOf(p), located = geography?.position === true;
   const near = PAGES.filter(o => o.id !== p.id).map(o => ({o, d: apart(p, o)})).filter(({d}) => Number.isFinite(d)).sort((a, b) => a.d - b.d).slice(0, 5)
     .map(({o, d}) => ({o, d, show: showDistance(p, o, d)}));
   const warnings = WARNINGS.filter(n => n.counties.includes(county) && now < Date.parse(n.until));
@@ -165,7 +169,8 @@ export function placeContent(page: Page, weather: Weather | null, origin: string
       ...launch.services.length ? [['Services', launch.services.map(s => s.replaceAll('-', ' ')).join(', ')]] : [], ...launch.phone ? [['Phone', launch.phone]] : []] as [string, string][] : [['County', county] as [string, string]],
     ['License', pier ? 'Not required on public pier sections open for fishing; limits, sizes and seasons still apply' : 'Required from age 16'],
     ...grouped(p) || !located ? [] : [['Approximate position', here.map(n => n.toFixed(3)).join(', ')]] as [string, string][]];
-  const mpas = (places.protected_areas as unknown as Record<string, [string, number][]>)[p.id]!;
+  const mpas = (places.protected_areas as unknown as Record<string, [string, number][]>)[p.id]!.map(([name, d]) =>
+    ({name, label: geography?.areas?.[name] === d ? d === 0 ? 'the place is inside it' : d < 0.1 ? 'at its edge' : `about ${far(d)} away` : ''}));
   const fishLinks = fishGuides(p).flatMap(({key, name}) => {
     const slug = advisor ? key : ANSWER_SPECIES.find(species => species.keys.includes(key))?.slug;
     return slug ? [`<li>${row(`/species/${slug}`, name)}</li>`] : [];
@@ -180,8 +185,8 @@ ${forecast(p, weather)}
 <h2>Key facts</h2><dl>${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
 <h2>${esc(a![0])}</h2><p>${esc(a![1])}</p>
 <h2>Which protected areas are near ${esc(p.name)}?</h2>
-<ul>${mpas.map(([name, d]) => `<li>${esc(name)}${located ? `: ${d === 0 ? 'the place is inside it' : d < 0.1 ? 'at its edge' : `about ${far(d)} away`}` : ''}</li>`).join('')}</ul>
-<p>${located ? `Distances are straight lines ${grouped(p) ? `from the closest of these ${pier ? 'piers' : 'ramps'} ` : ''}to the mapped boundary. ` : ''}Each area has its own rules: check the ${link('https://wildlife.ca.gov/Conservation/Marine/MPAs', 'CDFW protected area pages')} and ${link('https://wildlife.ca.gov/OceanSportfishMap', 'current ocean seasons and limits')} before you fish.</p>
+<ul>${mpas.map(({name, label}) => `<li>${esc(name)}${label ? `: ${label}` : ''}</li>`).join('')}</ul>
+<p>${mpas.some(({label}) => label) ? `Distances are straight lines ${grouped(p) ? `from the closest of these ${pier ? 'piers' : 'ramps'} ` : ''}to the mapped boundary. ` : ''}Each area has its own rules: check the ${link('https://wildlife.ca.gov/Conservation/Marine/MPAs', 'CDFW protected area pages')} and ${link('https://wildlife.ca.gov/OceanSportfishMap', 'current ocean seasons and limits')} before you fish.</p>
 <h2>Common questions</h2>${faq.map(([q, words]) => `<h3>${esc(q)}</h3><p>${esc(words)}</p>`).join('')}
 ${near.length ? `<h2>Other places nearby</h2><ul>${near.map(({o, d, show}) => `<li>${row(`/places/${o.id}`, o.name)}${show ? `: ${far(d)}` : ''}</li>`).join('')}</ul>\n` : ''}${near.some(({o, show}) => show && (grouped(p) || grouped(o))) ? '<p class="small">A page that covers several places is measured from the closest one.</p>\n' : ''}<p>${portless(p) || !port(p.port) ? link('/ports', 'Forecasts for California ports') : link(`/ports/${p.port}`, `${portName(p.port)}: wind, tides and seasons`)}</p>
 ${fishLinks.length || advisor ? `<h2>Which fish guides should you read next?</h2>
