@@ -28,6 +28,13 @@ test('unverified queenfish FAQ and citation are absent across the audited piers'
 });
 
 test('fact-checked access, parking and directory copy do not overstate the source', () => {
+  for (const id of ['redondo-beach-pier', 'cabrillo-beach-pier']) {
+    const pier = show(id);
+    assert.match(pier.content, /No fishing license is needed on parts of the pier open for fishing/, id);
+    assert.match(pier.data, /GeoCoordinates/, id);
+    assert.doesNotMatch(pier.description + pier.content + pier.data,
+      /breakwater|Parking is paid|open 24 hours|overhead casting|parking structure|Dogs are not allowed/i, id);
+  }
   const dana = show('dana-point-harbor-pier');
   assert.doesNotMatch(dana.description + dana.content + dana.data, /Baby Beach|Where do you park|disabled access|quarter mile|harbor says so too/);
   assert.match(dana.content, /when it is open for fishing/);
