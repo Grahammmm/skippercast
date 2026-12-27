@@ -387,6 +387,18 @@ test('Mendocino pages lead with a fishing limit where one applies', () => {
   assert.match(placePage('trinidad-harbor').answer, /^Call Trinidad Rancheria.*before towing or bringing a kayak/);
 });
 
+test('Sonoma Coast separates Goat Rock road access from fishing and dog restrictions', () => {
+  const {content} = placeContent(placePage('sonoma-coast-state-park'), weather, origin);
+  const words = text(content);
+  assert.match(words, /no-fishing stretch from the north side of the south parking lot to Muniz Ranch/);
+  assert.match(words, /closes the gate to vehicles.*walk-in access is still allowed during those gate closures/);
+  assert.match(words, /Walk-in access does not mean fishing is allowed/);
+  assert.match(words, /No dogs at Goat Rock.*Leashed dogs are allowed at Blind Beach/);
+  assert.match(words, /No fishing or take of living marine resources.*neighboring conservation area has different rules/);
+  assert.doesNotMatch(words, /8 a\.m\. to sunset|campground parking areas only/);
+  assert.match(content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=27698"/);
+});
+
 test('Trinidad State Beach scopes the erosion closure to the named trail segments', () => {
   const {content} = placeContent(placePage('trinidad-state-beach'), weather, origin);
   const words = text(content);
