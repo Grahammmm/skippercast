@@ -9,7 +9,7 @@ import {runInNewContext} from 'node:vm';
 import {extname, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {addChartNames} from '../scripts/guest-chart-names.mjs';
-import {addGuestEditions, applyGuestDiff, applySeafloorDetail, compactEntry} from '../scripts/guest-editions.mjs';
+import {addGuestEditions, applyGuestDiff, applySeafloorDetail, applyTripLog, compactEntry} from '../scripts/guest-editions.mjs';
 import {packLaunch} from '../scripts/guest-worker.mjs';
 import original from '../release/rebuild-a/server/edition.mjs';
 import {printEntry} from './helpers/guest-entry.mjs';
@@ -61,9 +61,51 @@ test('only the pinned seafloor-detail patch can emit relief, and earlier charts 
   assert.ok(!edition.sw.match(/const shell\s*=\s*\[[^\]]*\]/)?.[0]?.includes(relief));
   assert.ok(edition.sw.match(/const overlays\s*=\s*new Set\(\[[^\]]*\]/)?.[0]?.includes(relief));
   const older = edition.staticFiles.filter(name => name.startsWith('map.') && name !== map);
-  for (const name of older) assert.doesNotMatch(await read(join(root,name)), /import\(["']\.\/relief\./,name);
+  const firstRelief = older.indexOf('map.018df74c4b1029fa.js');
+  assert.ok(firstRelief>0);
+  for (const [index,name] of older.entries()) {
+    const text=await read(join(root,name));
+    if (index<firstRelief) assert.doesNotMatch(text, /import\(["']\.\/relief\./,name);
+    else assert.ok(text.includes(`import("./${relief}")`),name);
+  }
   const {released} = await load('relief');
   assert.equal(released('morro-bay',{private:true}),null);
+});
+
+test('the pinned #260 release adds only a lazy public log, with both files available offline', async () => {
+  const patch=await read(new URL('../scripts/guest/236-trip-log.patch',import.meta.url));
+  const merge='2544f5736bae59d70a618bcbed1eba0bd543a012';
+  const sources={'map.js':'wrong','sharing.js':'wrong'};
+  assert.throws(()=>applyTripLog(sources,patch,'0'.repeat(40)),/Unexpected #260 guest patch/);
+  assert.throws(()=>applyTripLog(sources,patch+'\n',merge),/Unexpected #260 guest patch/);
+  assert.throws(()=>applyTripLog({...sources,'trip-log.css':'\n'},patch,merge),/Unexpected #260 guest patch/);
+  assert.throws(()=>applyTripLog(sources,patch,merge),/Guest source does not match/);
+  assert.deepEqual(sources,{'map.js':'wrong','sharing.js':'wrong'});
+  const log=file('trip-log'), css=edition.staticFiles.filter(name=>/^trip-log\.[a-f0-9]{16}\.css$/.test(name));
+  assert.equal(edition.staticFiles.filter(name=>/^trip-log\.[a-f0-9]{16}\.js$/.test(name)).length,1);
+  assert.equal(css.length,1);
+  const shell=edition.sw.match(/^const shell = \[[^\]]*\];/m)[0];
+  const body=await read(join(root,log));
+  assert.equal(css[0],`trip-log.${createHash('sha256').update(await read(join(root,css[0]))).digest('hex').slice(0,16)}.css`);
+  for(const name of [log,css[0]]) {
+    assert.ok(shell.includes(`'/${name}'`),name);
+    assert.ok(!edition.html.includes(name),name);
+  }
+  assert.ok(body.includes(`new URL('./${css[0]}',import.meta.url)`));
+  for(const name of ['map','sharing']) {
+    const active=file(name), text=await read(join(root,active));
+    assert.match(text,new RegExp(`import\\(["']\\./${log.replaceAll('.','\\.')}["']\\)`));
+    assert.doesNotMatch(text,/['"]\.\/(?:position|member|dock)\.js/);
+    for(const previous of edition.staticFiles.filter(f=>f.startsWith(name+'.') && f.endsWith('.js') && f!==active))
+      assert.doesNotMatch(await read(join(root,previous)),/import\(["']\.\/trip-log\./,previous);
+  }
+  assert.doesNotMatch(body,/\b(?:fetch|sendBeacon|XMLHttpRequest|WebSocket)\s*\(|['"]\.\/(?:position|member|dock)\.js/);
+  assert.match(body,/const MOST=500;/);
+  const {where}=await load('trip-log');
+  assert.match(where({pos:{lat:0,lon:0,from:'device',accuracy:3}}),/± 10 ft$/);
+  assert.match(where({pos:{lat:0,lon:0,from:'device',accuracy:1609.344}}),/± 1 mi$/);
+  const privacy=await read(new URL('../dist/privacy.html',import.meta.url));
+  assert.match(privacy,/private map log \(up to 500 entries, including positions you pick on the\s+map\) and saved offline map data are kept in your browser’s storage and\s+never sent to us\./);
 });
 
 test('entry compression leaves credits, strings and statement boundaries alone', () => {
@@ -2718,8 +2760,8 @@ test('old modules survive and every active import is in the same offline shell',
       assert.ok(edition.staticFiles.includes(dep), dep);
       assert.ok(edition.sw.includes("'/" + dep + "'"), dep);
     }
-    if (['chart-frame','chart-frame-north','chart-frame-central','plotter','transit','planned-stops'].includes(id)) {
-      assert.ok(!edition.html.includes(scope + entry), 'Keep boat routing out of the first Trip download');
+    if (['chart-frame','chart-frame-north','chart-frame-central','plotter','transit','planned-stops','trip-log'].includes(id)) {
+      assert.ok(!edition.html.includes(scope + entry), 'Keep optional chart tools out of the first Trip download');
       continue;
     }
     if (id === 'trip-pack') {
