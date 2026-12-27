@@ -41,7 +41,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: deploy-cloudflare
+  # A CI completion rejected by jobs.source cannot deploy. Do not let it
+  # replace a pending eligible run. Keep every manual dispatch serialized.
+  group: >-
+    ${{ (github.event_name != 'workflow_run' ||
+         (github.event.workflow_run.conclusion == 'success' &&
+          github.event.workflow_run.event == 'push' &&
+          github.event.workflow_run.head_branch == 'main'))
+        && 'deploy-cloudflare' || format('deploy-skipped-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:
