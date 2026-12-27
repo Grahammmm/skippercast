@@ -381,10 +381,20 @@ test('Montaña de Oro distinguishes cove closures, leashed dog access and the no
 
 test('Mendocino pages lead with a fishing limit where one applies', () => {
   assert.match(placePage('big-river-beach').answer, /^In the Big River Estuary conservation area, the recreational fishing exceptions are surfperch by hook and line from shore only/);
-  assert.match(placePage('mackerricher-state-park').answer, /^Shore fishing is limited at the park's north end/);
+  assert.match(placePage('mackerricher-state-park').answer, /^Fishing rules change at the mapped marine protected area boundaries, not at the state park boundary/);
   assert.match(placePage('navarro-beach').answer, /listed Navarro Beach closed.*when checked December 22, 2026.*limited to salmonids/);
   assert.match(placePage('russian-gulch-state-park').answer, /fishing in the creek is not/);
   assert.match(placePage('trinidad-harbor').answer, /closed for the season when checked December 22, 2026/);
+});
+
+test('MacKerricher distinguishes park closures from the three Ten Mile protected areas', () => {
+  const {content} = placeContent(placePage('mackerricher-state-park'), weather, origin);
+  const words = text(content);
+  assert.match(words, /Ten Mile Beach conservation area allows recreational take of Dungeness crab only.*Ten Mile Estuary conservation area does not allow recreational fishing/);
+  assert.match(words, /Ten Mile State Marine Reserve prohibits take of marine resources/);
+  assert.match(words, /On December 26, 2026.*Mill Creek Road closed.*Laguna Point tide pool stairs closed/);
+  assert.match(content, /href="https:\/\/wildlife\.ca\.gov\/Conservation\/Marine\/MPAs\/Ten-Mile"/);
+  assert.match(content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=436"/);
 });
 
 test('a pier or launch with limited or doubtful access says so first', () => {
