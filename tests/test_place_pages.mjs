@@ -485,9 +485,18 @@ test('a pier or launch with limited or doubtful access says so first', () => {
 });
 
 test('San Francisco coast beaches identify fishing boundaries', () => {
-  assert.match(placePage('montara-state-beach').answer, /but not south of latitude 37° 32\.700′ N/);
   assert.match(placePage('salt-point-state-park').answer, /^You can fish only part of the shore/);
   assert.match(placePage('muir-beach').answer, /not in Redwood Creek, the lagoon or its tidewaters/);
+});
+
+test('Montara separates park access from the mapped no-take reserve', () => {
+  const {content} = placeContent(placePage('montara-state-beach'), weather, origin);
+  const words = text(content);
+  assert.match(words, /north boundary is at 37° 32\.700′ N.*no take is allowed inside the reserve/);
+  assert.match(words, /Check park notices for current access/);
+  assert.doesNotMatch(words, /32\.776|and fish north/);
+  assert.match(content, /href="https:\/\/wildlife\.ca\.gov\/Conservation\/Marine\/MPAs\/Montara-Pillar-Point"/);
+  assert.match(content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=532"/);
 });
 
 test('Linda Mar renders verified day use and both county water-contact postings', () => {
