@@ -223,8 +223,18 @@ test('Central and northern pages use the marine zone they sit in, their own coas
 });
 
 test('a closure on a page says when it was read', () => {
-  for (const id of ['limekiln-state-park', 'montana-de-oro-state-park', 'morro-strand-state-beach', 'seacliff-state-beach'])
+  for (const id of ['montana-de-oro-state-park', 'morro-strand-state-beach', 'seacliff-state-beach'])
     assert.match(placePage(id).answer, /when checked December 22, 2026/i, id);
+});
+
+test('Limekiln separates dated beach and trail restrictions from live highway guidance', () => {
+  const {content, data} = placeContent(placePage('limekiln-state-park'), weather, origin);
+  const words = text(content);
+  assert.match(words, /When checked December 26, 2026.*morning beach closures.*afternoon reopening subject to a safety assessment/);
+  assert.match(words, /Hare Creek and Limekiln Falls trails were also listed as closed/);
+  assert.match(words, /Pitkins Curve Trail and the ocean overlook as open/);
+  assert.match(content, /href="https:\/\/roads\.dot\.ca\.gov\/\?roadnumber=1"/);
+  assert.doesNotMatch(content + data, /full closure at Point Sur Lighthouse/);
 });
 
 test('Mendocino pages lead with a fishing limit where one applies', () => {
