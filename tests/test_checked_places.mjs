@@ -422,3 +422,11 @@ test('Newport and Balboa distinguish posted fishing restrictions from fixed pier
     assert.doesNotMatch(page.description + words + page.data, /paid parking|pay station|listed by the state|ten p\.m\.|six a\.m\.|You can fish from .* without a license/i, id);
   }
 });
+
+test('Port San Luis shows audited launch guidance, not the planner facility inventory', () => {
+  const page = show('port-san-luis-launch'), words = text(page.content);
+  assert.match(words, /launching ramp and a mobile hoist/);
+  assert.match(words, /heavy swell to the anchorages/);
+  assert.match(words, /ramp at Olde Port Beach/);
+  assert.doesNotMatch(page.description + words + page.data, /3950 Avila|trailer spaces|boarding floats|valet launch|diesel fuel|regulated bar/i);
+});
