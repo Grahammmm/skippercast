@@ -205,8 +205,12 @@ test('Catalina uses its own forecast point, not the mainland port, and its butto
 });
 
 test('Crown Cove links the beach status and says its forecast is for the ocean', () => {
-  const words = text(placeContent(placePage('crown-cove'), weather, origin).content);
+  const {content} = placeContent(placePage('crown-cove'), weather, origin), words = text(content);
   assert.match(words, /Check today’s beach status/); assert.match(words, /forecast on this page is for the open ocean, not the bay/);
+  assert.match(content, /href="https:\/\/www\.sdbeachinfo\.com\/"/);
+  assert.match(words, /Three pedestrian tunnels.*No vehicles/);
+  assert.match(words, /open at 7 a\.m\. year-round and lock at 7 p\.m\. in winter, 8 p\.m\. in spring and fall, and 9 p\.m\. in summer/);
+  assert.match(words, /\$12 to \$20 per vehicle, depending on demand/);
 });
 
 test('the San Francisco coast pages name their own coast, weather office and marine zone', async () => {
