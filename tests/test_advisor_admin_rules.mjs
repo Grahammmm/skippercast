@@ -25,7 +25,7 @@ const {context} = await import('../server/middleware/context.ts');
 const {requireUser} = await import('../server/middleware/auth.ts');
 const {onError} = await import('../server/middleware/error.ts');
 const {adminRoutes} = await import('../server/routes/admin.ts');
-const {reviewDue, validSeason, ruleId, ruleFields, watchRuleSources, changedSources, changeRef, CHANGE_PREFIX, LAST_WATCH_KEY, JURISDICTIONS} = await import('../server/advisor/admin/rules.ts');
+const {reviewDue, validSeason, ruleId, ruleFields, watchRuleSources, changedSources, changeRef, CHANGE_PREFIX, LAST_WATCH_KEY, JURISDICTIONS, watchedChanges} = await import('../server/advisor/admin/rules.ts');
 const {lookupRules} = await import('../server/advisor/answers/rules.ts');
 const {reviewId} = await import('../server/advisor/contacts.ts');
 const {PAGES_VERSION_KEY} = await import('../server/advisor/intake/reports.ts');
@@ -293,6 +293,31 @@ dbTest('rules-watch: a changed CDFW page puts the jurisdiction’s active rows i
   assert.deepEqual([finding.jurisdiction, finding.regions, finding.sources[0].url, finding.sources[0].content_sha256, finding.rows_marked], ['california-central', ['morro-bay'], CDFW, 'a'.repeat(64), central]);
   assert.match(finding.sources[0].approved_sha256, /^[0-9a-f]{64}$/);
   assert.equal(JSON.parse(sql.prepare('SELECT value FROM job_state WHERE key=?').get(LAST_WATCH_KEY).value).changed, 1);
+  assert.deepEqual(await watchedChanges(env.DB), [CDFW], 'the season pages read the changed page here');
+  await quiet(() => watchRuleSources(env, T0, {feeds: async () => { throw Error('down'); }}));
+  assert.deepEqual(await watchedChanges(env.DB), [CDFW], 'an unread feed clears nothing');
+  // Readable feeds that cannot say (#4969 RETURN) keep the finding: every indeterminate status, an old reading, no section.
+  const read1 = async (edit) => {
+    const feeds = feedWith(), feed = await feeds('latest.json');
+    feed.regulations.checks['rules-central'] = {...feed.regulations.checks['rules-central'], status: 'unchanged', source_status: 'ok',
+      content_sha256: feed.regulations.sources['rules-central'].approved_content_sha256, data_retrieved_at: iso(T0)};
+    edit(feed);
+    await quiet(() => watchRuleSources(env, T0, {feeds: async () => feed}));
+    return watchedChanges(env.DB);
+  };
+  const check = change => feed => Object.assign(feed.regulations.checks['rules-central'], change);
+  for (const [why, edit] of [
+    ['unavailable', check({status: 'unavailable', source_status: 'error', url: null, content_sha256: null})],
+    ['identity-mismatch', check({status: 'identity-mismatch', url: 'https://wildlife.ca.gov/elsewhere'})],
+    ['unreviewed', check({status: 'unreviewed'})],
+    ['normalization-mismatch', check({status: 'normalization-mismatch'})],
+    ['not the approved copy', check({content_sha256: 'f'.repeat(64)})],
+    ['an old reading', check({data_retrieved_at: iso(T0 - 2 * DAY)})],
+    ['no checks', feed => { delete feed.regulations.checks; }],
+    ['no section', feed => { feed.regulations = null; }],
+    ['the page is not listed', feed => { delete feed.regulations.checks['rules-central']; }],
+  ]) assert.deepEqual(await read1(edit), [CDFW], why);
+  assert.deepEqual(await read1(() => {}), [], 'a fresh read of the approved copy clears it');
 
   // The admin re-confirms a row; the same finding the next day neither re-marks it nor opens a second review.
   const lingcod = lingcodId();
@@ -311,6 +336,53 @@ dbTest('rules-watch: a changed CDFW page puts the jurisdiction’s active rows i
   assert.equal(r.changed, 0);
   r = (await quiet(() => watchRuleSources(env, T0, {feeds: async () => { throw Error('down'); }}))).value;
   assert.deepEqual([r.unread, r.changed], [1, 0]);
+});
+
+// #4969 RETURN: the season pages cover areas no active region does, and a page two regions cite is dropped only when
+// neither leaves it unproven.
+dbTest('rules-watch: a preview region counts for the season pages, and one unproven region keeps a finding', async t => {
+  const {env, sql} = setup(), preview = 'big-sur-coast';
+  REGIONS[preview] = read(`../regions/${preview}/region.json`);
+  t.after(() => { delete REGIONS[preview]; sql.close(); });
+  assert.equal(REGIONS[preview].status, 'preview');
+  const good = () => {
+    const feed = structuredClone(read('./fixtures/feeds/daily-latest.json')), regs = feed.regulations;
+    regs.checks['rules-central'] = {...regs.checks['rules-central'], status: 'unchanged', source_status: 'ok',
+      content_sha256: regs.sources['rules-central'].approved_content_sha256, data_retrieved_at: iso(T0)};
+    return feed;
+  };
+  const run = async (mine, theirs) => {
+    await quiet(() => watchRuleSources(env, T0, {feeds: async url => {
+      const feed = url === REGIONS[preview].daily_feed ? theirs : mine;
+      if (!feed) throw Error('down');
+      return url === REGIONS[preview].daily_feed ? {...feed, region_id: preview} : feed;
+    }}));
+    return watchedChanges(env.DB);
+  };
+  const edited = edit => { const feed = good(); edit(feed); return feed; };
+  const changed = edited(f => Object.assign(f.regulations.checks['rules-central'], {status: 'changed', content_sha256: 'a'.repeat(64)}));
+  const r = await quiet(() => watchRuleSources(env, T0, {feeds: async url => url === REGIONS[preview].daily_feed ? {...changed, region_id: preview} : good()}));
+  assert.deepEqual(await watchedChanges(env.DB), [CDFW], 'seen only by the preview region');
+  assert.deepEqual([r.value.regions, r.value.changed, r.value.rows_marked], [1, 0, 0], 'rule rows still follow active regions only');
+  for (const [why, theirs] of [
+    ['unreadable feed', null],
+    ['no section', edited(f => { delete f.regulations; })],
+    ['section is not an object', edited(f => { f.regulations = 'x'; })],
+    ['no checks', edited(f => { delete f.regulations.checks; })],
+    ['malformed checks', edited(f => { f.regulations.checks = []; })],
+    ['no sources', edited(f => { delete f.regulations.sources; })],
+    ['another jurisdiction', edited(f => { f.regulations.jurisdiction_id = 'california-southern'; })],
+    ['the page has no check', edited(f => { delete f.regulations.checks['rules-central']; })],
+    ['an empty check', edited(f => { f.regulations.checks['rules-central'] = null; })],
+    ['unavailable', edited(f => { f.regulations.checks['rules-central'].status = 'unavailable'; })],
+    ['the page is gone from checks and sources', edited(f => { delete f.regulations.checks['rules-central']; delete f.regulations.sources['rules-central']; })],
+    ['an unusable source address', edited(f => { delete f.regulations.checks['rules-central']; f.regulations.sources['rules-central'].url = 'not a url'; })],
+    ['another page was read', edited(f => { f.regulations.checks['rules-central'].url = 'https://wildlife.ca.gov/elsewhere'; })],
+  ]) {
+    assert.deepEqual(await run(good(), theirs), [CDFW], why);
+    assert.deepEqual(await run(theirs, good()), [CDFW], `${why}, the other way round`);
+  }
+  assert.deepEqual(await run(good(), good()), [], 'both read the approved copy');
 });
 
 dbTest('the queue shows a rule-change item with the changed page, its fingerprints and the rows in review; Done closes it', async () => {

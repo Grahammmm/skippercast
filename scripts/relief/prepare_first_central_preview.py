@@ -18,14 +18,13 @@ from scripts import build_sources_register as sources  # noqa: E402
 from scripts.relief import morro_stage_controller as controller  # noqa: E402
 from skippercast.relief import previous_chart  # noqa: E402
 from skippercast.platform import contour_reference as reference  # noqa: E402
-from scripts.relief.central_region_packet_compare import _link, _read_stage  # noqa: E402
+from scripts.relief.central_region_packet_compare import _link, _read_stage, _verify_generation  # noqa: E402
 from skippercast.platform import build as platform  # noqa: E402
 from skippercast.relief import envelope, package, qa as relief_qa, receipts, stage_regions, survey_delivery  # noqa: E402
 
 ORIGIN = 'https://github.com/Grahammmm/skippercast.git'
 DETAIL = 'layers/contours/contours.geojson'
 OVERVIEW = 'layers/contours/contours-overview.geojson'
-FISH_BRAIN_BUILD = 'scripts/advisor/build-fish-brain-regions.mjs'
 
 
 def git(tree, *args):
@@ -74,6 +73,10 @@ def verified_inputs(review, region, pin, served=None, replace=False):
     if (v.envelope_sha256, v.release['region']) != (pin, region):
         raise ValueError('envelope pin or region differs')
     packed, qa, env, contour = (_read_stage(root, name) for name in ('package', 'qa', 'envelope', 'contours'))
+    # Joining generation labels is not enough: the current QA and envelope must
+    # still describe the records those labels were derived from.
+    for stage in (qa, env):
+        _verify_generation(stage)
     for child, parent in ((env, packed), (env, qa), (qa, packed), (qa, contour), (packed, contour)):
         _link(child, parent)
     for stage, path, digest in ((env, f'review/{v.generation}/envelope.json', pin),
@@ -121,14 +124,6 @@ def no_survey_left(root, pins):
     if any((feature.get('properties') or {}).get('tier') == 'none' for feature in json.loads(raw)['features']):
         raise ValueError('the served pointer has survey_gap and the candidate detail still has no-survey areas; '
                          'rebuild with --survey detail-and-gap')
-
-
-def rebuild_fish_brain(tree):
-    """Rebuild the Fish Brain door list, which records each region's relief pointer (tests/test_fish_brain_door.mjs
-    fails on drift); return its path when the new pointer changed it. Stage scope admits only that field."""
-    subprocess.run(['node', str(tree / FISH_BRAIN_BUILD)], cwd=tree, check=True, timeout=120,
-                   stdout=subprocess.DEVNULL)
-    return {controller.FISH_BRAIN} if git(tree, 'diff', '--name-only', '--', controller.FISH_BRAIN) else set()
 
 
 def candidate_paths_ok(changed, paths, ptr, replace):
@@ -198,7 +193,6 @@ def assemble(root, base, region, review, pin, out, replace=False, *, retain_prev
                     raise ValueError(f'previous chart differs from protected base: {leaf}')
         if sources.main(['--root', str(tree)]) or sources.main(['--root', str(tree), '--check']):
             raise ValueError('Sources rebuild failed')
-        paths |= rebuild_fish_brain(tree)
         for path, raw in zip(chart, pair, strict=True):
             # Repository publishing may change review metadata, not the QA'd geometry or attributes.
             generated = package.decode_document((tree / path).read_bytes())

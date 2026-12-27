@@ -1,0 +1,1 @@
+- The Kayak plan for a beach or launch now names posted surf, beach and coastal flood notices before anything else, and says so when those alerts could not be checked.

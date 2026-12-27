@@ -1,0 +1,39 @@
+--- a/highlights.js
++++ b/highlights.js
+@@ -13,27 +13,21 @@
+ const labels={ramp:'ramp',pier:'pier',launch:'kayak launch',jetty:'jetty',tractor:'tractor launch',hoist:'hoist'};
+
+ export function parkingNote(place){
+-  if(place.id==='ventura')return html`<p class="caption">${tr('Ventura Pier closed as of Dec 17, 2026.')}
+-    ${external('https://www.parks.ca.gov/?page_id=600','Check State Parks')}</p>`;
++  if(place.id==='ventura')return html`<p class="caption">${tr('Ventura Pier is closed beyond Beach House Fish. Check')} ${external('https://www.parks.ca.gov/?page_id=600','State Parks')} ${tr('for reopening.')}</p>`;
+   return place.id==='oceanside' && html`<p class="caption">${tr('Carlsbad · Tamarack lot closed to vehicles as of Dec 17, 2026.')}
+     ${external('https://www.parks.ca.gov/?page_id=653','Check State Parks')}</p>`;
+ }
+
+-export function listedAccess(refs) {
+-  const types=new Map();
+-  for (const entry of [refs?.launch,refs?.shore,refs?.kayak]) {
+-    if (!entry?.name || !labels[entry.kind]) continue;
+-    const list=types.get(entry.kind) || new Set();
+-    list.add(entry.name);
+-    types.set(entry.kind,list);
+-  }
+-  return [...types].map(([kind,set])=>set.size+' '+tr(labels[kind])).join(' · ');
++function listedAccess(refs) {
++  const types={};
++  for (const entry of [refs?.launch,refs?.shore,refs?.kayak])
++    if (entry?.name && labels[entry.kind]) (types[entry.kind]??=new Set()).add(entry.name);
++  return Object.entries(types).map(([kind,set])=>set.size+' '+tr(labels[kind])).join(' · ');
+ }
+
+-export function runExample(ground,knots=12) {
+-  if (!ground || !(knots>0) || !Number.isFinite(knots)) return '';
+-  const minutes=ground.nauticalMiles.map(m=>Math.round(m/knots*60));
+-  return ground.name+' · '+tr('{0} min at {1} kt',minutes.join('–'),knots);
++function runExample(ground) {
++  const minutes=ground.nauticalMiles.map(m=>Math.round(m/12*60));
++  return ground.name+' · '+tr('{0} min at {1} kt',minutes.join('–'),12);
+ }
+
+ export function leaders({place,guide}) {

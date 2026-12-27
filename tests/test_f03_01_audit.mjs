@@ -36,7 +36,7 @@ function fixture(t) {
   const {db, sql} = advisorDatabase();
   t.after(() => sql.close());
   t.mock.method(globalThis, 'fetch', () => assert.fail('unexpected network request'));
-  const env = {DB: db, TEXT_ADVISOR_ENABLED: 'true'};
+  const env = {DB: db, TEXT_ADVISOR_ENABLED: 'true', ADVISOR_SOCIAL_ENABLED: 'true'};
   sql.prepare("INSERT INTO advisor_contacts(id,channel,last_seen_at,created_at,updated_at) VALUES(?,'web',?,?,?)").run(contactId, at, at, at);
   const add = sql.prepare(`INSERT INTO advisor_media(id,contact_id,kind,mime,bytes,r2_key,sha256,publish_state,created_at)
     VALUES(?,?,'image','image/png',0,'synthetic-only','unused',?,?)`);

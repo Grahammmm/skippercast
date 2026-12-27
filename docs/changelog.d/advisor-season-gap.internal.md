@@ -1,0 +1,1 @@
+- Text Advisor (preview): sheephead no longer reads as open through its January and February boat closure when the published rules feed is loaded, and Humboldt crab says to double-check while the health closure stands.

@@ -44,6 +44,7 @@ def check_page_references(path):
         "/status": "status.html",
         "/coverage": "coverage.html",
         "/skill": "skill.html",
+        "/widget": "widget.html",
     }
     for tag, attrs in parser.tags:
         for attribute in ("src", "href"):

@@ -221,6 +221,7 @@ test('the headless protected-area screen is v1\'s: the same checks, and the same
 // and a mocked clock (nothing here reads the real time or the network). The SST layer is left out of these manifests; its clocks are
 // tests/test_ocean_pack.mjs's.
 const {isOceanKey, PACK_META} = await import('../dist/offline-core.js');
+const {WITHHELD_BOAT_ASSETS} = await import('../server/catch-boundary.ts');
 const {wcofsFeed} = await import('./helpers/wcofs-feed.mjs');
 const SAVE_AT = Date.parse('2026-10-16T08:00:00Z'), FEEDS = 'https://s.test/feeds/conditions/regions/', PRIOR_KEY = 'https://s.test/prior.json';
 const WCOFS = 'wcofs-surface-forecast', STORAGE_MESSAGE = 'storage on this device is full or unavailable. Saved regions are unchanged.';
@@ -344,6 +345,11 @@ test('Morro Bay and Cambria pack as coastal-report: no ocean fetch, no ocean key
     assert.ok(!run.asked.some(u => isOceanKey(u, 'https://s.test')), `${id}: nothing ocean was requested`);
     assert.ok(![...run.caches.map.keys()].some(n => n.startsWith('sc-coastal')), `${id}: no coastal cache created`);
     assert.deepEqual(Object.keys(run.meta.v2).sort(), ['basemap', 'build', 'missing', 'shell']);
+    // AGE-5688: Morro's config still names the audit that names boats. The site no longer ships it, so a save neither asks for it nor reports it missing.
+    const audit = `https://s.test/${WITHHELD_BOAT_ASSETS[0]}`;
+    if (id === 'morro-bay') assert.equal(new URL(configOf(id).assets.ais_evidence, 'https://s.test/').href, audit);
+    assert.ok(!run.asked.includes(audit) && !run.meta.missing.includes(audit), `${id}: the withheld audit is left out`);
+    assert.ok(run.asked.includes('https://s.test/data/regulations.json'), `${id}: the other files are still asked for`);
   }
 });
 

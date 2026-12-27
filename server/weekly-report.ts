@@ -24,7 +24,8 @@ const short = (iso: string) => date(iso, {month: 'short', day: 'numeric'});
 const weekday = (iso: string) => date(iso, {weekday: 'long', month: 'short', day: 'numeric'});
 const when = (iso: string) => new Intl.DateTimeFormat('en-US', {timeZone: PT, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric'}).format(new Date(iso));
 const clock = (h: number) => `${h % 12 || 12} ${h < 12 || h === 24 ? 'a.m.' : 'p.m.'}`;
-const span = (r: Week) => `${short(r.from)} to ${short(r.to)}, ${r.to.slice(0, 4)}`;
+/** "Dec 14 to Dec 20, 2026"; a week across New Year names both years. */
+export const span = (r: Pick<Week, 'from' | 'to'>) => `${short(r.from)}${r.from.slice(0, 4) === r.to.slice(0, 4) ? '' : `, ${r.from.slice(0, 4)}`} to ${short(r.to)}, ${r.to.slice(0, 4)}`;
 const list = (names: string[]) => new Intl.ListFormat('en-US').format(names);
 const buoy = (id: string, name: string) => `<a href="${esc(ndbcStationURL(id)!)}" rel="noopener">${esc(name)} ${id}</a>`;
 /** "157 of 168 hours" when a buoy missed some, else nothing. */

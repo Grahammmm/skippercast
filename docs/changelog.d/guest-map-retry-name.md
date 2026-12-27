@@ -1,0 +1,1 @@
+- If the boat chart disappears, the launch marker clears with it. The retry button now says “Try again” on screen and to screen readers.

@@ -108,6 +108,7 @@ function seed() {
   state('advisor.link.web-new', old); state('advisor.share.angler', old); state('advisor.share.skipper', recent);
   // Hardening: crew invitations (72 h) and declines (30 days of silence) age out with the rest.
   state('advisor.crewinvite.angler', old); state('advisor.crewdecline.boat-1.angler', old); state('advisor.crewdecline.boat-1.skipper', recent);
+  state('advisor.stopwait.angler.SM1', old);   // AGE-6621: an opt-out whose webhook died while it waited
   state('advisor.once.noconsent.boat-1', old);
   state('advisor.once.instagram.boat-1', old); state('advisor.once.autopub.boat-gone', old);
   state('advisor.once.homeport.angler', old); state('advisor.once.homeport.contact-gone', old);
@@ -223,6 +224,22 @@ dbTest('each rule is bounded per run and the rest waits for the next run', async
   assert.equal(second.bodies, 2); assert.equal(second.media, 1); assert.deepEqual(second.more, []);
   assert.equal(count(sql, 'SELECT COUNT(*) FROM advisor_messages WHERE body IS NOT NULL'), 0);
   assert.equal(r2.objects.size, 0);
+});
+
+dbTest('what somebody under 18 sent, and no later turn erased, goes with the next run (AGE-6621)', async () => {
+  const {sql, db} = advisorDatabase({agreed: false});
+  for (const [id, minor] of [['minor', ago(3)], ['adult', null]]) {
+    sql.prepare("INSERT INTO advisor_contacts(id,phone_hash,phone_enc,channel,terms_minor_at,last_seen_at,created_at,updated_at) VALUES(?,?,'e','sms',?,?,?,?)").run(id, `h-${id}`, minor, ago(1), ago(5), ago(1));
+    for (const [n, at] of [[1, ago(3)], [2, ago(0, MIN)]]) {
+      sql.prepare("INSERT INTO advisor_messages(id,contact_id,direction,channel,body,media_json,status,created_at) VALUES(?,?,'in','sms','im 15',?,'failed',?)").run(`${id}-${n}`, id, `["p-${id}-${n}"]`, at);
+      sql.prepare("INSERT INTO advisor_media(id,contact_id,message_id,kind,mime,bytes,r2_key,sha256,publish_state,provider_ref,created_at) VALUES(?,?,?,'image','image/jpeg',0,'','','private','ref',?)").run(`p-${id}-${n}`, id, `${id}-${n}`, at);
+    }
+  }
+  const {value} = await quiet(() => runRetention({DB: db}, NOW));
+  assert.equal(value.bodies, 1);
+  // One of the last day may still wait for its turn.
+  assert.deepEqual(sql.prepare('SELECT id FROM advisor_messages WHERE body IS NOT NULL AND media_json IS NOT NULL ORDER BY id').all().map(r => r.id), ['adult-1', 'adult-2', 'minor-2']);
+  assert.deepEqual(sql.prepare('SELECT id FROM advisor_media ORDER BY id').all().map(r => r.id), ['p-adult-1', 'p-adult-2', 'p-minor-2']);
 });
 
 dbTest('the log line is counts only: no ids, keys, bodies or numbers from the rows', async () => {

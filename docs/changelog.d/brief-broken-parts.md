@@ -1,0 +1,1 @@
+- The map app's daily brief keeps its readings and marine alerts when one feed part cannot be read, and treats impossible wind, wave, water and tide numbers as missing.

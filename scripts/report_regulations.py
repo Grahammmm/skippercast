@@ -8,6 +8,17 @@ import re
 REGION_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}')
 
 
+def _status_line(ident, watch):
+    """The region's one status line, from the clocks the daily run carries (pipeline/rules_watch.py)."""
+    state = watch['state']
+    if state not in ('unchanged', 'changed-needs-review', 'unreachable', 'stale'):
+        raise ValueError('unknown rules_watch state')
+    detail = [f"{s['id']} {s['problem']} {s['hours']} h" for s in watch['sources']]
+    if watch['expired']:
+        detail.insert(0, 'reviewed period ended')
+    return f"- {ident}: {state}" + (f" ({'; '.join(detail)})" if detail else '')
+
+
 def _region_lines(ident, data):
     if not isinstance(data['valid_for_current_date'], bool):
         raise ValueError('valid_for_current_date must be a boolean')
@@ -19,10 +30,17 @@ def _region_lines(ident, data):
              'Species requiring review or a fresh check: ' + (', '.join(affected) or 'none'),
              'Area notices requiring a fresh rule check: ' + (', '.join(areas) or 'none'),
              'Source review is not live military, harbor or entrance clearance.', '']
+    tables = data.get('groundfish_tables')
+    if tables:
+        lines.insert(-1, {'matches': 'CDFW groundfish tables: lingcod and rockfish season dates, bag totals and lingcod '
+                                     'size match (sub-limits and other rules not compared).',
+                          'differs': 'CDFW groundfish tables DIFFER from the reviewed rules: ' + '; '.join(
+                              f"{d['species']} {d['field']}" for d in tables.get('differences', [])),
+                          'not-mapped': f"CDFW groundfish tables: not compared ({tables.get('reason')})."}[tables['state']])
     for source_id in data['review_required']:
         s = data['checks'][source_id]
         lines.append(f"- {source_id}: {s['status']} · {s['source_status']} · checked {s.get('checked_at')}")
-    return lines, bool(affected or areas or data['review_required'])
+    return lines, bool(affected or areas or data['review_required'] or (tables and tables['state'] != 'matches'))
 
 
 def report(root):
@@ -36,6 +54,7 @@ def report(root):
     needs_attention = False
     unreadable = []
     seen = set()
+    statuses = []
     for position, region in enumerate(regions):
         ident = region.get('region_id') if isinstance(region, dict) else None
         if not isinstance(ident, str) or not REGION_ID.fullmatch(ident):
@@ -55,6 +74,7 @@ def report(root):
             if not isinstance(data, dict) or data.get('region_id') != ident:
                 raise ValueError('receipt region_id does not match the index')
             section, attention = _region_lines(ident, data)
+            status = _status_line(ident, data['rules_watch']) if 'rules_watch' in data else None
         except FileNotFoundError:
             problem = 'missing'
         except (OSError, UnicodeDecodeError, ValueError, RecursionError, KeyError, TypeError, AttributeError) as exc:
@@ -62,9 +82,13 @@ def report(root):
         else:
             lines.extend(section)
             needs_attention |= attention
+            if status:
+                statuses.append(status)
             continue
         lines.extend([f'### {ident}', f"regulations-health.json {problem}; this region's rules were not checked.", ''])
         unreadable.append(ident)
+    if statuses:
+        lines[2:2] = [*statuses, '']
     return '\n'.join(lines) + '\n', needs_attention or bool(unreadable), unreadable
 
 
@@ -77,6 +101,9 @@ if __name__ == '__main__':
     if os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as stream:
             stream.write(markdown)
+    stale = re.findall(r'^- ([A-Za-z0-9_-]+): stale', markdown, re.M)
+    if stale:
+        print(f"::warning title=Fishing rules stale::{', '.join(stale)}")
     if attention:
         print('::warning::Regulatory sources or content need review. Affected species withhold season-open status; consult the regional report.')
     if unreadable:

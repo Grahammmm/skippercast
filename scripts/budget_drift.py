@@ -154,7 +154,9 @@ def apply_startup(props: list[dict]) -> None:
 def body_markdown(props: list[dict], cause: str, root: Path) -> str:
     rows = "\n".join(f"| {p['label']} | `{p['key']}` | {p['measured']:,} | {p['old']:,} | {p['measured'] / p['old'] * 100:.1f}% "
                      f"| {p['new']:,} |" for p in props)
-    return (f"Automatic budget drift from main ({cause}).\n\n"
+    return ("WORK: AGE-7547\n"
+            "Spec: specs/work-flow/work/SKIPPERCAST/budget-drift-review-1222.md\n\n"
+            f"Automatic budget drift from main ({cause}).\n\n"
             f"Each row below was at or above {WARN_RATIO:.0%} of its budget on the built main. The new number is the measured size "
             f"x {HEADROOM} rounded up to {STEP:,} bytes, and every move carries its reason in `scripts/perf-budget.json` "
             f"(`history`) or `scripts/startup-budget.json` (`drift_history`). Nothing here changes product behaviour.\n\n"

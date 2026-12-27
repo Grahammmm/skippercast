@@ -78,13 +78,14 @@ load() {
     [ -n "$remote" ] || { echo "::error title=Feed branch::$branch vanished from origin; $dir still holds ${current:0:12}" >&2; return 1; }
     made_here "$branch" "$dir"
     echo "::warning title=Feed branch::$branch moved on origin (${current:0:12} -> ${remote:0:12}); reloading $dir"
-    git -C "$dir" fetch -q --depth=1 origin "refs/heads/$branch"
+    git -C "$dir" fetch -q --no-auto-maintenance --depth=1 origin "refs/heads/$branch"
     git -C "$dir" checkout -q -f --detach FETCH_HEAD
     git -C "$dir" clean -q -fdx
     return 0
   fi
   if [ -n "$remote" ]; then
-    git fetch -q --depth=1 origin "refs/heads/$branch"
+    # No background maintenance: recent git prunes worktrees in it, also the one the next command is just making.
+    git fetch -q --no-auto-maintenance --depth=1 origin "refs/heads/$branch"
     # Runner cleanup may remove the directory but leave its Git registration.
     # One --force reclaims only this missing path; locked worktrees still fail.
     # Do not prune unrelated worktrees used by other jobs or agent chats.

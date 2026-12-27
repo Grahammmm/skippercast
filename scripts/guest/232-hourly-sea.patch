@@ -1,0 +1,11 @@
+--- a/spanish.js
++++ b/spanish.js
+@@ -213,7 +213,7 @@
+   "Gust": "Ráfaga",
+   "Gusts": "Ráfagas",
+   "Seas": "Oleaje",
+-  "Sea": "Mar",
++  "Sea": "Oleaje",
+   "Period": "Periodo",
+   "Swell": "Mar de fondo",
+   "Rain": "Lluvia",

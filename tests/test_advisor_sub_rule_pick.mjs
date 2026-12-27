@@ -17,11 +17,11 @@ globalThis.DEPLOYMENT = read('../deployments/production.json');
 globalThis.SHELLS = {'/': '/index.0123456789.html'};
 globalThis.BUILD_ID = 'build-test';
 const importer = await import('../scripts/advisor/import-rules.mjs');
-const {isSubRule} = await import('../server/advisor/score/legal.ts');
+const {everyRowLegal, isSubRule} = await import('../server/advisor/score/legal.ts');
 const {answerFor, pickRule, limitRow} = await import('../server/advisor/answers/fishid.ts');
 const {seasonFor, planningBrief} = await import('../server/advisor/answers/planning.ts');
 const {dailyInputs} = await import('../server/advisor/answers/reports.ts');
-const {lookupRules} = await import('../server/advisor/answers/rules.ts');
+const {lookupGateRules, lookupRules} = await import('../server/advisor/answers/rules.ts');
 
 const dbTest = (name, fn) => test(name, {skip: sqliteUnavailable || false}, fn);
 const REGION = 'southern-california';
@@ -86,6 +86,9 @@ for (const order of ['committed', 'before', 'after']) {
       assert.equal(await season([day]), 'open', day);
       assert.deepEqual(await daily(day), {species_key: 'white-seabass', open: true, stale: false}, day);
     }
+    // The every-row read: outside its window the sub-rule does not decide the day, so every day here is open.
+    const {closed, double_check} = everyRowLegal(await lookupGateRules(db, {region: REGION, speciesKey: 'white-seabass', now}), 'white-seabass', [...OUTSIDE, ...INSIDE]);
+    assert.deepEqual([closed, double_check], [undefined, undefined]);
     // #4544 RETURN: a trip across either edge of the window quotes the sub-rule (pickRule) but is still open: each day is
     // read against its own row, so the days outside the window are not closed by the sub-rule's dates.
     for (const dates of CROSSING) assert.equal(await season(dates), 'open', dates.join(' '));
@@ -121,7 +124,7 @@ for (const order of ['committed', 'before', 'after']) {
 }
 
 // #4544 second RETURN: the published rules feed seeded beside the dataset (as both are in production) holds a dated
-// 2026 row (white seabass 2026-01-01 to 2026-12-31, bag 3) that lookupRules lists first. On a 2027 day outside the spring
+// row (white seabass 2026-01-01 to 2027-03-31, bag 3) that lookupRules lists first. On a later day outside the spring
 // window that row was quoted and read the season as closed (stale false) though the fish is open all year. A dated row
 // whose dates ended before the day (expired) does not speak for it: the recurring statewide row is read instead.
 const feedSeeded = (order, {feed = true, dataset = true} = {}) => {
@@ -137,7 +140,7 @@ for (const order of ['committed', 'before', 'after']) {
     const {sql, db} = feedSeeded(order);
     t.after(() => sql.close());
     const ws = await lookupRules(db, {region: REGION, speciesKey: 'white-seabass', now: noon('2027-03-14')});
-    assert.ok(ws.some(r => r.season_open === '2026-01-01' && r.season_close === '2026-12-31'), 'the feed\'s dated 2026 row is in the table');
+    assert.ok(ws.some(r => r.season_open === '2026-01-01' && r.season_close === '2027-03-31'), 'the feed\'s dated row is in the table');
     const reply = async day => (await answerFor(fishId('white-seabass'), {db, region: REGION, now: noon(day), language: 'en'})).text;
     const season = async dates => await seasonFor(db, REGION, 'white-seabass', 'white seabass', dates, noon(dates[0]), 'en');
     const daily = async day => (await dailyInputs({DB: db}, PORT, day, {feeds: async () => null}, noon(day))).rules.find(r => r.species_key === 'white-seabass');
@@ -178,20 +181,20 @@ dbTest('the feed alone: its dated row is read inside its dates; once it has expi
   const season = async dates => await seasonFor(db, REGION, 'white-seabass', 'white seabass', dates, noon(dates[0]), 'en');
   const daily = async day => (await dailyInputs({DB: db}, PORT, day, {feeds: async () => null}, noon(day))).rules.find(r => r.species_key === 'white-seabass');
   const reply = async day => (await answerFor(fishId('white-seabass'), {db, region: REGION, now: noon(day), language: 'en'})).text;
-  // Inside its dates (2026-01-01 to 2026-12-31) the row holds as before.
+  // Inside its dates (2026-01-01 to 2027-03-31) the row holds as before.
   let s = await season(['2026-12-20']);
   assert.deepEqual([s.status, s.stale], ['open', false], s.line);
   assert.deepEqual(await daily('2026-12-20'), {species_key: 'white-seabass', open: true, stale: false});
   assert.match(await reply('2026-12-20'), /bag 3/);
-  // After it (2027): no row states that day's season, so closed is shown only with a double-check (stale), never plainly.
-  for (const dates of [['2027-03-14'], ['2027-06-16'], ['2026-12-31', '2027-01-01'], ['2027-01-01', '2026-12-31']]) {
+  // After it (from April 2027): no row states that day's season, so closed is shown only with a double-check (stale), never plainly.
+  for (const dates of [['2027-04-14'], ['2027-06-16'], ['2027-03-31', '2027-04-01'], ['2027-04-01', '2027-03-31']]) {
     s = await season(dates);
     assert.deepEqual([s.status, s.stale], ['closed', true], `${dates.join(' ')}: ${s.line}`);
     assert.match(s.line, /double-check/, dates.join(' '));
   }
-  assert.deepEqual(await daily('2027-03-14'), {species_key: 'white-seabass', open: false, stale: true});
+  assert.deepEqual(await daily('2027-04-14'), {species_key: 'white-seabass', open: false, stale: true});
   // The photo ID quotes the expired row only as due for a double-check, never with its numbers.
-  const later = await reply('2027-03-14');
+  const later = await reply('2027-04-14');
   assert.doesNotMatch(later, /bag 3|Jan 1/, later);
   // The same within its own year: a dated row that ended on Dec 15 is expired on Dec 20 (double-check, not closed).
   sql.prepare("UPDATE advisor_rules SET season_close='2026-12-15' WHERE species_key='white-seabass'").run();

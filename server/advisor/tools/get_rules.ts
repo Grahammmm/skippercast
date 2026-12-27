@@ -13,7 +13,7 @@ import {datedRules} from '../answers/dated-rules.ts';
 import {MPA_NOTE, mpaNotice} from '../answers/mpa-notice.ts';
 import {areaAnswer} from '../answers/protected-areas.ts';
 import {localDate} from '../answers/time.ts';
-import {isDate} from '../score/legal.ts';
+import {isDate, silentOn} from '../score/legal.ts';
 
 const NOTE = 280, SHORT_NOTE = 100;
 /** Larger than TOOL_RESULT_MAX (AGE-3341): a rockfish question has up to 18 rows, and a limit or a boundary cut out is a wrong
@@ -140,7 +140,7 @@ export const getRules: AdvisorTool = {
       return {result: {...(asked.trim() ? named : {}), protected_area: area.block, note: area.note, rules: []}};
     }
     const table = await lookupGateRules(ctx.db, {region: wanted, speciesKey: species, now: ctx.now});
-    const found = rulesForDay(table.map(r => seasonOnly(r, species)), day);
+    const found = rulesForDay(table.filter(r => !silentOn(r, day)).map(r => seasonOnly(r, species)), day);
     const rules = rowsByNeed(found.rules, day);
     const years = [...new Set(found.lapsed.map(r => evidenceYear(r)!))].sort().join(' and ');
     const yearNotes = [found.lapsed.length ? lapsedNote(found.lapsed.length, years, day) : '',

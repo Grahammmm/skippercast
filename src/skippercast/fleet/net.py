@@ -259,6 +259,8 @@ class FleetSession:
             host, _port = self.session.check_url(url, http.Allowlist(self.hosts))
         except OffLimits as error:
             raise self._skip(url, "off-limits", str(error)) from None
+        except http.PausedHost as error:
+            raise self._skip(url, "paused", str(error)) from None
         except http.DisallowedHost as error:
             raise self._skip(url, "not-allowlisted", str(error)) from None
         if self.used.get(host, 0) >= self.budget:

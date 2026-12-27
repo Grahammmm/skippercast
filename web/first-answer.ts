@@ -59,6 +59,6 @@ export function firstAnswer(s: FirstAnswerState): FirstAnswer {
   return {
     fishable, legalityNote: law.note, rulesHref: law.href, asOf: s.now.toISOString(),
     line: `${t(LINE[fishable], lang, {day: s.day})}${assumed}`,
-    reason: v ? `${v.limit}${v.held ? ` ${v.held}` : ''}` : t('common.waiting', lang),
+    reason: v ? `${v.notices ? `${v.notices} ` : ''}${v.limit}${v.held ? ` ${v.held}` : ''}` : t('common.waiting', lang),
   };
 }

@@ -1,0 +1,1 @@
+- The front page's maps draw the northern Channel Islands, Palos Verdes and San Pedro as land. Search zones for bluefin start about five miles from land, not from the port.

@@ -1,0 +1,1 @@
+- After you save a trip and its offline copy is complete, Trip now says "Bookmark this page to reopen offline." About adds that the bookmark must be in the same browser, and that the home page and shared links need a connection. A trip that is only downloaded, or whose copy is not finished, gets no such advice.

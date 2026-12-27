@@ -1,0 +1,1 @@
+- Find the same ports when you paste a place name with extra spaces. The search box keeps the text you entered.

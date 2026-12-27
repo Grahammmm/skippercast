@@ -1,0 +1,1 @@
+- On a 320 px phone, or with larger text, all four fishing profiles (Boat, Shore, Spear, Kayak) now fit on the map; the row wraps instead of running off the screen and sliding the page sideways.

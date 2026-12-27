@@ -307,7 +307,7 @@ test('the deploy script creates the advisor bucket and queues only with ENABLE_A
   const workflow = readFileSync(new URL('../.github/workflows/deploy-cloudflare.yml', import.meta.url), 'utf8');
   for (const name of ['ENABLE_ADVISOR', 'TEXT_ADVISOR_ENABLED', 'ADVISOR_CHANNEL', 'ADVISOR_REPLIES_ENABLED', 'ADVISOR_SOCIAL_ENABLED', 'ADVISOR_INBOX_ENABLED',
     'ADVISOR_NUMBER', 'ADVISOR_PUBLIC_BASE', 'ADVISOR_REGION_DEFAULT', 'ADVISOR_BETA_REGIONS', 'ADVISOR_BETA_LANGS', 'ADVISOR_MODEL', 'ADVISOR_VISION_MODEL', 'ADVISOR_VISION_PROVIDERS',
-    'ADVISOR_DAILY_MESSAGES_PER_CONTACT', 'ADVISOR_DAILY_LLM_PER_CONTACT', 'ADVISOR_GLOBAL_DAILY_LLM', 'ADVISOR_GLOBAL_DAILY_VISION', 'ADVISOR_DAILY_LLM_PER_IP', 'ADVISOR_GLOBAL_DAILY_LLM_WEB', 'ADVISOR_GLOBAL_DAILY_COLD',
+    'ADVISOR_DAILY_MESSAGES_PER_CONTACT', 'ADVISOR_DAILY_LLM_PER_CONTACT', 'ADVISOR_GLOBAL_DAILY_LLM', 'ADVISOR_GLOBAL_DAILY_VISION', 'ADVISOR_DAILY_LLM_PER_IP', 'ADVISOR_GLOBAL_DAILY_LLM_WEB', 'ADVISOR_GLOBAL_DAILY_COLD', 'ADVISOR_COLD_INVITES', 'ADVISOR_TEXTING_OPEN',
     'ADVISOR_AUTO_PUBLISH_AFTER', 'ADVISOR_ADMIN_CONTACT_ID', 'ADVISOR_INBOX_PUBLIC_REPLIES', 'BLUEBUBBLES_PRIVATE_API',
     'ADVISOR_BEST_BETS', 'ADVISOR_HOWD_IT_GO'])
     assert.match(workflow, new RegExp(`^ {10}${name}: \\$\\{\\{ vars\\.${name} \\}\\}$`, 'm'), name);
@@ -333,6 +333,27 @@ test('fleet vars: FLEET_ENABLED, FLEET_MAP_ENABLED and FLEET_PUBLIC_HEAT_ENABLED
   for (const name of FLEET_VARS) assert.match(env, new RegExp(`^\\s+${name}\\?:`, 'm'), `server/env.ts declares ${name}`);
   const workflow = readFileSync(new URL('../.github/workflows/deploy-cloudflare.yml', import.meta.url), 'utf8');
   for (const name of ['FLEET_ENABLED', 'FLEET_MAP_ENABLED']) assert.match(workflow, new RegExp(`^ {10}${name}: \\$\\{\\{ vars\\.${name} \\}\\}$`, 'm'), name);
+});
+
+test('public pages: the deploy passes only the exact switch when non-empty, independently of ENABLE_ADVISOR', () => {
+  for (const ENABLE_ADVISOR of ['', 'true']) {
+    const build = vars => {
+      const environ = {ENABLE_ADVISOR, ...vars};
+      return deployConfig(committed(), ID, 'skippercast-feeds', '', {...features(environ), environ});
+    };
+    const base = build({});
+    const unrelated = {PUBLIC_PAGES_ENABLED_EXTRA: 'true', PUBLIC_PAGES_OTHER: 'true'};
+    assert.equal(Object.hasOwn(base.vars ?? {}, 'PUBLIC_PAGES_ENABLED'), false);
+    for (const value of ['', '  ']) assert.deepEqual(build({...unrelated, PUBLIC_PAGES_ENABLED: value}), base);
+    for (const value of ['true', 'false']) {
+      assert.deepEqual(build({...unrelated, PUBLIC_PAGES_ENABLED: value}), {
+        ...base, vars: {...base.vars, PUBLIC_PAGES_ENABLED: value},
+      });
+    }
+  }
+  const workflow = readFileSync(new URL('../.github/workflows/deploy-cloudflare.yml', import.meta.url), 'utf8');
+  const deployEnv = workflow.split('        id: deploy\n')[1]?.split('        run:')[0] ?? '';
+  assert.match(deployEnv, /^ {10}PUBLIC_PAGES_ENABLED: \$\{\{ vars\.PUBLIC_PAGES_ENABLED \}\}$/m);
 });
 
 // FE-61 removed the v1 shell and its UI_V2 switch: the Worker reads nothing, so the deploy config must not carry it.

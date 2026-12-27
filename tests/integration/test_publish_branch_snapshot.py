@@ -145,6 +145,24 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(self.git('rev-parse', 'HEAD', cwd=neighbor), neighbor_head)
         self.assertEqual((neighbor / 'local-note.txt').read_text(), 'preserve this work')
 
+    def test_a_load_starts_no_git_maintenance(self):
+        # Recent git prunes worktrees in the background after a fetch. The one --load was just making had no gitdir file
+        # yet and was deleted: "could not open '.git/worktrees/pub/locked' for writing" (CI, git 2.56.1).
+        self.seed_history('forecasts', 1)
+        self.env['GIT_TRACE'] = '1'
+        plain = subprocess.run(['git', 'fetch', '-q', 'origin', 'refs/heads/forecasts'], cwd=self.checkout, env=self.env,
+                               check=True, capture_output=True, text=True)
+        self.assertIn('maintenance run', plain.stderr)  # an ordinary fetch starts it, and the trace shows it
+        first = self.run_script('--load', 'forecasts', 'var/forecasts')
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.publish_from_elsewhere('other', '{}')
+        reload = self.run_script('--load', 'forecasts', 'var/forecasts')
+        self.assertEqual(reload.returncode, 0, reload.stderr)
+        self.assertIn('reloading', reload.stdout)
+        for out in (first, reload):
+            self.assertRegex(out.stderr, r'built-in: git fetch ')
+            self.assertNotIn('maintenance run', out.stderr)
+
     def test_missing_locked_snapshot_is_not_reclaimed(self):
         self.seed_history('data', 1)
         pub = self.load('data', 'var/published')

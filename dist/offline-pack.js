@@ -6,6 +6,7 @@
 import {getRegion, getRegionDirectory, localContext} from './region.js';
 import {chartLayers} from './chart-map.js';
 import {track} from '../web/telemetry.ts';
+import {WITHHELD_BOAT_ASSETS} from '../server/catch-boundary.ts';
 import {PACK_PREFIX, PACK_META, SHARED_FILES, planTiles, tileURL, tileKey, packRequests, stampedHeaders, isOceanKey} from './offline-core.js';
 
 const CONCURRENCY = 4;
@@ -131,7 +132,9 @@ export async function savePack({signal, progress = () => {}, sessionStart = 0, m
     const config = await regionConfig(region.id).catch(() => null) || `regions/${region.id}/region.json`;
     const configURL = new URL(config, origin + '/').href;
     // Only the ocean phase writes ocean keys (a region's habitat manifest, routed to /feeds/ by withFeeds, is one), so the files phase skips them.
-    const urls = packRequests({origin, region, config, shared: SHARED_FILES, extra: await conditionsRequests(region)}).filter(url => !isOceanKey(url, origin));
+    // The site no longer ships files that name boats, so asking for one would only report a missing item.
+    const withheld = WITHHELD_BOAT_ASSETS.map(path => new URL(path, origin + '/').href);
+    const urls = packRequests({origin, region, config, shared: SHARED_FILES, extra: await conditionsRequests(region)}).filter(url => !isOceanKey(url, origin) && !withheld.includes(url));
     let done = 0;
     progress({phase: 'files', done, total: urls.length, bytes});
     await pool(urls, async url => {

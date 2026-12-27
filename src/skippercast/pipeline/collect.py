@@ -575,7 +575,17 @@ def model_loader(model, points=None):
         data = data if isinstance(data, list) else [data]
         if len(data) != len(points):
             raise ValueError("Forecast point count changed")
-        for p in data:
+        # Match the guest feed's 0.35° per-axis bound: the sea sampler may report a
+        # nearby grid cell, and two requests can legitimately resolve to the same cell.
+        for index, (p, (_, lat, lon)) in enumerate(zip(data, points), start=1):
+            if not isinstance(p, dict):
+                raise ValueError(f"Forecast point {index} is not an object")
+            for axis, requested, limit in (("latitude", lat, 90), ("longitude", lon, 180)):
+                actual = p.get(axis)
+                if not isinstance(actual, (int, float)) or isinstance(actual, bool) or not -limit <= actual <= limit:
+                    raise ValueError(f"Forecast point {index} {axis} missing or invalid")
+                if not requested - 0.35 <= actual <= requested + 0.35:
+                    raise ValueError(f"Forecast point {index} {axis} too far from request")
             units, hourly = p.get("hourly_units", {}), p.get("hourly", {})
             times = hourly.get("time", [])
             if units.get("time") != "unixtime" or p.get("utc_offset_seconds") != 0 or not times or len(set(times)) != len(times):

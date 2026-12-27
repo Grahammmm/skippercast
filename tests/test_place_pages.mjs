@@ -2,7 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {PLACE_PATHS, placeContent, placeHtml, placePage, placePoint, placesIndex} from '../server/places.ts';
+import {PLACE_PATHS, fishGuides, placeContent, placeHtml, placePage, placePoint, placesIndex} from '../server/places.ts';
+import {portWeather} from '../server/advisor/pages/port-weather.ts';
+import {planningWeather} from './_port_weather.mjs';
 
 const json = path => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'));
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -10,7 +12,7 @@ const data = json('catalog/public-places.json'), origin = 'https://skippercast.c
 const text = html => html.replace(/<[^>]*>/g, ' ').replaceAll('&amp;', '&').replaceAll('&#39;', "'").replaceAll('&quot;', '"').replace(/\s+/g, ' ');
 const NOW = Date.parse('2026-12-22T19:00:00Z');
 const weather = {now: NOW, checked: true, modelState: 'fresh', modelAge: 4, pointName: 'Point Estero', zones: ['PZZ645', 'PZZ670'], warnings: [],
-  remaining: [{from: NOW, to: NOW + 7199999, day: {wind_kt: [5, 8], swell_ft: [4, 4], swell_period_s: 12}}]};
+  remaining: [{from: NOW, to: NOW + 7199999, day: {wind_kt: [5, 8], swell_ft: [4, 4], swell_period_s: 12, seas_ft: [5, 6]}}]};
 
 test('every place page meets the page standard', () => {
   const titles = new Set();
@@ -37,6 +39,16 @@ test('every place page meets the page standard', () => {
   }
 });
 
+test('combined seas stand beside the swell, and a missing height says so', () => {
+  const page = placePage('montara-state-beach'), row = day => text(placeContent(page, {...weather, remaining: [{...weather.remaining[0], day}]}, origin).content);
+  const rough = {wind_kt: [15, 18], swell_ft: [0, 0], swell_period_s: 13, seas_ft: [10, 11]};
+  assert.match(row(rough), /Combined seas Main swell .*15–18 kt 10–11 ft 0 ft at 13 s/);
+  assert.match(row({...rough, seas_ft: null}), /15–18 kt not available 0 ft at 13 s/);
+  assert.match(row({...rough, wind_kt: null, swell_ft: null, swell_period_s: null}), /not available 10–11 ft not available/);
+  const stale = text(placeContent(page, {...weather, modelState: 'held', remaining: [{...weather.remaining[0], day: rough}]}, origin).content);
+  assert.match(stale, /No current forecast could be read/); assert.doesNotMatch(stale, /10–11 ft/);
+});
+
 test('no forecast or alert check never reads as calm water', () => {
   const page = placePage('cayucos-pier');
   for (const w of [null, {...weather, checked: false, modelState: 'held'}]) {
@@ -46,16 +58,76 @@ test('no forecast or alert check never reads as calm water', () => {
     assert.doesNotMatch(words, /No alert was listed| kt /);
   }
   const words = text(placeContent(page, {...weather, warnings: [{event: 'Gale Warning', zone: 'PZZ645'}]}, origin).content);
-  assert.match(words, /Alerts in effect or due: Gale Warning\./);
+  assert.match(words, /Alerts in effect or due: Gale Warning \(PZZ645\)\./);
   assert.doesNotMatch(words, /No alert was listed/);
   assert.match(words, /Beach and coastal flood alerts are issued separately/);
+});
+
+test('a dated coast warning shows in its counties through its last Pacific day, then goes', () => {
+  const lines = (id, now) => text(placeContent(placePage(id), null, origin, now).content);
+  const last = Date.parse('2026-12-27T07:59:00Z'), after = Date.parse('2026-12-27T08:00:00Z'); // 11:59 pm and midnight Pacific
+  for (const id of ['montara-state-beach', 'pomponio-state-beach', 'muir-beach', 'ocean-beach-san-francisco']) {
+    assert.match(lines(id, last), /Weather Service warned of sneaker waves.*out of the water\. Read the current alerts before you go/, id);
+    assert.match(lines(id, last), /NWS San Francisco Bay Area: beach hazards statement/, id);
+    assert.doesNotMatch(lines(id, after), /sneaker waves, strong rip currents and very high tides|beach hazards statement/, id);
+  }
+  assert.doesNotMatch(lines('malibu-pier', last), /very high tides on this coast/);
 });
 
 test('an alert that starts tonight is named, never read as no alert', () => {
   const page = placePage('morro-bay-launch-ramp'), tonight = Date.parse('2026-12-23T04:00:00Z'); // 8 pm Pacific
   const words = text(placeContent(page, {...weather, later: [{event: 'Gale Warning', zone: 'PZZ645', start: tonight}, {event: 'Gale Warning', zone: 'PZZ670', start: tonight}]}, origin).content);
-  assert.match(words, /Starting later: Gale Warning, from Tue, Dec 22, 8:00 PM\./);
+  assert.match(words, /Starting later: Gale Warning \(PZZ645\), from Tue, Dec 22, 8:00 PM; Gale Warning \(PZZ670\), from Tue, Dec 22, 8:00 PM\./);
   assert.doesNotMatch(words, /No alert was listed|in effect or due/);
+});
+
+const iso = h => new Date(NOW + h * 3600_000).toISOString();
+const alert = (event, over = {}) => ({event, onset: iso(-6), effective: iso(-6), ends: iso(12), expires: iso(6), ...over});
+const current = alert('Gale Warning'), expired = alert('Gale Warning', {expires: iso(-1)});
+/** The words of a place page through the real port reader. `edit` changes the two zones' feed rows. */
+const wordsFor = async edit => {
+  const {deps, sources} = planningWeather(NOW), page = placePage('cayucos-pier');
+  edit(sources);
+  return text(placeContent(page, await portWeather(json('regions/morro-bay/region.json'), page.port, '2026-12-22', NOW, {feeds: deps.feeds}), origin).content);
+};
+
+test('an alert whose bulletin has expired is named as expired, never as in effect, and never as no alert', async () => {
+  const say = (near, offshore = []) => wordsFor(sources => {
+    sources['alerts-PZZ645'].data.alerts = near;
+    sources['alerts-PZZ670'].data.alerts = offshore;
+  });
+  assert.match(await say([current]), /Alerts in effect or due: Gale Warning \(PZZ645\)\./);
+  const old = await say([expired]);
+  assert.match(old, /In the last bulletin, now expired: Gale Warning \(PZZ645\)\. Check for an update\./);
+  assert.doesNotMatch(old, /in effect or due|No alert was listed/);
+  const both = await say([current], [expired]);
+  assert.match(both, /Alerts in effect or due: Gale Warning \(PZZ645\)\. In the last bulletin, now expired: Gale Warning \(PZZ670\)\. Check for an update\./);
+  assert.doesNotMatch(both, /No alert was listed/);
+  const renewed = await say([expired, current]);
+  assert.match(renewed, /in effect or due: Gale Warning \(PZZ645\)\./); assert.doesNotMatch(renewed, /now expired/);
+  const later = await say([{...expired, onset: iso(10)}]);
+  assert.match(later, /Starting later: Gale Warning \(PZZ645\), from Tue, Dec 22, 9:00 PM \(bulletin now expired; check for an update\)\./);
+  assert.doesNotMatch(later, /Alerts in effect or due|No alert was listed/);
+});
+
+test('no alert is listed only after every zone has a current quiet check', async () => {
+  const quiet = await wordsFor(() => {});
+  assert.match(quiet, /No alert was listed for marine zones PZZ645 and PZZ670/);
+  assert.doesNotMatch(quiet, /could not be checked|check is incomplete/);
+  const lost = {
+    'left out': (sources, key) => { delete sources[key]; },
+    'failed': (sources, key) => { sources[key] = {status: 'error', checked_at: iso(0)}; },
+    'checked two days ago': (sources, key) => { sources[key].checked_at = iso(-48); },
+  };
+  for (const [zone, other] of [['PZZ645', 'PZZ670'], ['PZZ670', 'PZZ645']]) for (const [how, lose] of Object.entries(lost)) {
+    const words = await wordsFor(sources => lose(sources, `alerts-${zone}`));
+    assert.match(words, /Marine alerts could not be checked just now/, `${zone} ${how}`);
+    assert.doesNotMatch(words, /No alert was listed/, `${zone} ${how}`);
+    // A warning in the zone that was read must not pass for the whole check.
+    const partly = await wordsFor(sources => { sources[`alerts-${other}`].data.alerts = [current]; lose(sources, `alerts-${zone}`); });
+    assert.match(partly, new RegExp(`in effect or due: Gale Warning \\(${other}\\)\\. The alert check is incomplete, so there may be others`), `${zone} ${how}`);
+  }
+  assert.doesNotMatch(await wordsFor(sources => { sources['alerts-PZZ645'].data.alerts = [current]; }), /check is incomplete/);
 });
 
 test('Imperial Beach warns of sewage closures and links the live status; Santa Monica limits its elevator', () => {
@@ -69,7 +141,7 @@ test('Imperial Beach warns of sewage closures and links the live status; Santa M
 });
 
 test('a partly closed pier says so in its answer, and Monterey names its own coast and weather office', () => {
-  for (const [id, words] of [['malibu-pier', /end of the pier is closed for repairs/], ['oceanside-pier', /far end has been closed since a fire in 2024/], ['goleta-pier', /limits access mainly to people on foot/]]) assert.match(placePage(id).answer, words, id);
+  for (const [id, words] of [['malibu-pier', /end of the pier is closed for repairs/], ['oceanside-pier', /far west end has been closed since a fire in April 2024/], ['goleta-pier', /limits access mainly to people on foot/]]) assert.match(placePage(id).answer, words, id);
   const monterey = placeContent(placePage('monterey-wharf-2'), weather, origin).content;
   assert.match(text(monterey), /Central California/); assert.match(monterey, /weather\.gov\/mtr\//);
   assert.match(placeContent(placePage('malibu-pier'), weather, origin).content, /weather\.gov\/lox\//);
@@ -94,7 +166,7 @@ test('a closed pier leads with the closure and its report date, and claims no re
     assert.match(placePage(id).answer, /closed.*latest report we found, dated December 1, 2026.*no reopening notice as of December 22/, id);
     assert.match(text(placesIndex().content), /Hermosa Beach Pier · Los Angeles County · Closed in the latest report found/);
   }
-  assert.match(placePage('crystal-pier').answer, /high surf closed it again in November 2026.*check before you go/);
+  assert.match(placePage('crystal-pier').answer, /high surf closed it again in November 2026.*check before you go/i);
 });
 
 test('Catalina uses its own forecast point, not the mainland port, and its button names no other port', async () => {
@@ -216,4 +288,27 @@ test('the shell works one level down', () => {
   assert.match(html, /href="\/assets\/tokens\.css"/); assert.match(html, /href="\/app-icon\.svg"/);
   assert.doesNotMatch(html, /(?:href|src)="(?:\.|[a-z][^:"]*\.(?:css|svg|js)")|noindex/);
   assert.equal(placePage('nowhere'), null);
+});
+
+test('every place page leads to its port page, two or three fish guides and the fish index', () => {
+  const ports = new Set(json('catalog/home-ports.json').ports.map(p => p.id));
+  const fish = {...json('catalog/advisor/species-pages.json').species, ...json('catalog/advisor/species-guides.json').species};
+  for (const {id} of data.pages) {
+    const page = placePage(id), {content} = placeContent(page, weather, origin), guides = fishGuides(page);
+    const port = content.match(/href="\/ports\/([a-z-]+)"/)?.[1];
+    if (page.point_id) assert.match(content, /href="\/ports"/, id); else assert.ok(port === page.port && ports.has(port), id);
+    assert.ok(guides.length >= 2 && guides.length <= 3 && guides.every(g => fish[g.key]), id);
+    for (const g of guides) assert.ok(content.includes(`href="/species/${g.key}"`), `${id} ${g.key}`);
+    assert.match(content, /href="\/species"/);
+  }
+  const keys = id => fishGuides(placePage(id)).map(g => g.key);
+  assert.deepEqual(keys('carlsbad-state-beach'), ['california-corbina', 'barred-surfperch', 'halibut']);
+  assert.ok(!keys('gold-bluffs-beach').some(k => /surfperch|corbina|striped/.test(k)), 'no guide outside its published range');
+});
+
+test('/places links each port page and both indexes', () => {
+  const {content} = placesIndex();
+  for (const {id} of json('catalog/home-ports.json').ports) assert.ok(content.includes(`href="/ports/${id}"`), id);
+  assert.match(content, /href="\/ports"/); assert.match(content, /href="\/species"/);
+  for (const [, item] of content.matchAll(/<li>(.*?)<\/li>/g)) for (const [tag] of item.matchAll(/<a [^>]*>/g)) assert.match(tag, /display:inline-block;line-height:24px/, 'list links keep a 24 px target');
 });

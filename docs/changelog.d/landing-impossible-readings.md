@@ -1,0 +1,1 @@
+- The home page no longer shows impossible buoy or tide gauge readings, such as 1,942 knots of wind. It says "No reading" for them.

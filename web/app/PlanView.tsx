@@ -24,7 +24,7 @@ export function targetRules(now: Date) {
   const loaded = regsData.value, data = loaded?.region === rules.id ? loaded.data : null;
   const target = species.value ?? PROFILE_TABLE[profile.value].defaultTarget, at = dockState(now, zone()).at;
   const date = dateTimeFormat('en-CA', zone(), {year: 'numeric', month: '2-digit', day: '2-digit'}).format(new Date(at));
-  const lang = language.value, state = regulationState(data, target, rules, now.getTime(), date, at);
+  const lang = language.value, state = regulationState(data, target, rules, now.getTime(), date, at, profile.value);
   return {state, summary: ruleSummary(data, target, state, rules, lang), freshness: freshnessLabel(data, target, state, rules, now.getTime(), lang), available: !!data};
 }
 export function TargetRules({now = new Date()}: {now?: Date}) {
@@ -35,8 +35,8 @@ export function TargetRules({now = new Date()}: {now?: Date}) {
   return <div class="app-plan-rules" data-status={s.status}>
     <p><span class="app-mark-regs-badge" data-status={s.status}>{s.label}</span> {name}. <RuleReason reason={ruleReason(state, lang)} lang={lang} marked={false} /></p>
     {[...s.bag, ...s.size, ...(s.depth ? [s.depth] : [])].map((line, i) => <p key={i}>{line}</p>)}
-    <p>{verifiedText(s, lang)}</p>
-    <p class="app-plan-rules-fresh" data-state={freshness.state}>{freshness.text}</p>
+    {state.publicReview ? null : <><p>{verifiedText(s, lang)}</p>
+      <p class="app-plan-rules-fresh" data-state={freshness.state}>{freshness.text}</p></>}
     <a href={s.link} target="_blank" rel="noopener" aria-label={t('plan.rulesNewTab', lang, {link: s.linkLabel, name})}>{s.linkLabel}</a>
   </div>;
 }

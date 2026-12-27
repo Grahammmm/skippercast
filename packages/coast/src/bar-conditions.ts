@@ -28,6 +28,9 @@ import {nearshoreAt} from './nearshore.ts';
 import {periodSecondsText} from './period-display.ts';
 
 const HOUR = 3_600_000;
+// Genuine NOAA tide fades can leave roughly 17 hours between turns. A longer
+// span than this limit is not supported for estimating the phase.
+const MAX_TIDE_BRACKET = 18 * HOUR;
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 /** A usable wave/swell period: finite and above 0 s; anything else is missing. */
 const period = (value: unknown): value is number => finite(value) && value > 0;
@@ -144,6 +147,7 @@ export function tideBracket(at: number, events: readonly TideEvent[]): TideBrack
   const sorted = [...groups].sort(([a], [b]) => a - b);
   const previous = [...sorted].reverse().find(([time]) => time <= at), next = sorted.find(([time]) => time > at);
   if (!previous || !next || previous[1] === null || next[1] === null || previous[1] === next[1]) return null;
+  if (next[0] - previous[0] > MAX_TIDE_BRACKET) return null;
   return {previous: {at: previous[0], type: previous[1]}, next: {at: next[0], type: next[1]}};
 }
 

@@ -14,7 +14,7 @@ import unittest
 from unittest import mock
 from zoneinfo import ZoneInfo
 
-from skippercast.fleet.ais import match, process
+from skippercast.fleet.ais import label, match, process
 from skippercast.fleet.ais.listener import Listener, Settings
 from skippercast.fleet.ais.sources.base import AisPosition, AisStatic
 from skippercast.fleet.ais.sources.open_waters import OpenWatersPosition, OpenWatersSource
@@ -376,11 +376,94 @@ class ProcessorTests(unittest.TestCase):
             self.earlier(state, [])
             self.assertEqual(self.scan('open-waters', state=state).seen('2026-01-01')[MMSI].positions_30d, 1)
 
+    def test_label_export_follows_the_regions_primary_source(self):
+        self.fill('station:example')
+        for primary, vessels in (('open-waters', 1), ('aisstream', 0), ('local-nmea', 0)):
+            region = replace(REGION, ais=replace(REGION.ais, source=primary, sources=(primary,)))
+            out = self.root / primary
+            with self.subTest(primary=primary), mock.patch.object(label, '_out_dir', return_value=out):
+                counts = label.export(region, 'out', root=self.root, now_ms=self.now)
+                self.assertEqual((counts['vessels'], bool(counts['written'])), (vessels, bool(vessels)))
+
     def test_open_waters_ranks_after_aisstream_and_before_the_backfill(self):
         order = process.SOURCE_PRECEDENCE
         self.assertLess(order.index('aisstream'), order.index('open-waters'))
         self.assertLess(order.index('open-waters'), order.index('marinecadastre'))
         self.assertEqual(set(process.STORES) - set(order), set(), 'every source the processor reads has a rank')
+
+    LIVE, DEAD = '2026-10-05T11:59:00Z', '2026-10-05T06:00:00Z'
+
+    def region(self, primary):
+        return replace(REGION, ais=replace(REGION.ais, source=primary, sources=(primary,)))
+
+    def beat(self, source='aisstream', **changes):
+        """The listener's file: its own clock is live, whatever its feeds say."""
+        self.root.mkdir(parents=True, exist_ok=True)
+        (self.root / 'heartbeat.json').write_text(json.dumps({'source': source, 'written_at': self.LIVE, 'started_at': self.DEAD,
+            'connected': True, 'paused': False, 'last_message_at': self.LIVE, 'messages_per_min': 40.0, **changes}))
+
+    def health(self, primary, **options):
+        """What one run for a region with this trip feed tells the health check: (last message, connected, paused)."""
+        worker = FakeWorker()
+        process.run(self.region(primary), worker, root=self.root, now_ms=self.now, hook_table={}, **options)
+        sent = worker.posts('heartbeat')[0]['heartbeat']
+        return sent.get('last_message_at'), sent['connected'], sent['paused']
+
+    def test_the_health_clock_is_the_trip_feeds_own_and_never_another_feeds(self):
+        live, dead, unknown = (self.LIVE, True, False), (self.DEAD, False, False), (None, False, False)
+        a = {'connected': False, 'messages': 5, 'reconnects': 0, 'last_message_at': self.DEAD}
+        w = {'connected': True, 'messages': 9, 'reconnects': 0, 'last_message_at': self.LIVE}
+        both = {'aisstream': a, 'open-waters': w}
+        for name, primary, changes, expected in (
+                ('one feed, the trip feed', 'aisstream', {}, live),
+                ('one feed, the trip feed is Open Waters', 'open-waters', {'source': 'open-waters'}, live),
+                ('one feed, not the trip feed', 'open-waters', {}, unknown),
+                ('one feed after a roll back', 'aisstream', {'source': 'open-waters'}, unknown),
+                ('one paused feed, not the trip feed', 'open-waters', {'paused': True}, unknown),
+                ('one feed without a name', 'aisstream', {'source': None}, unknown),
+                ('two feeds', 'aisstream', {'sources': both}, dead),
+                ('two feeds, the live one', 'open-waters', {'sources': both}, live),
+                ('two feeds without the trip feed', 'open-waters', {'sources': {'aisstream': w, 'datalastic': w}}, unknown),
+                ('no feeds', 'aisstream', {'sources': {}}, unknown),
+                ('broken feeds', 'aisstream', {'sources': 'broken'}, unknown),
+                ('null feeds', 'aisstream', {'sources': None}, unknown),
+                ('a broken trip feed', 'aisstream', {'sources': {**both, 'aisstream': 'broken'}}, unknown),
+                ('a trip feed that never spoke', 'open-waters', {'sources': {**both, 'open-waters': {'connected': True, 'last_message_at': None}}}, (None, True, False))):
+            with self.subTest(name):
+                self.beat(**changes)
+                self.assertEqual(self.health(primary), expected)
+
+    def test_a_feeds_own_pause_still_counts(self):
+        self.beat(paused=True, connected=False)
+        self.assertEqual(self.health('aisstream'), (self.LIVE, False, True))
+
+    def test_a_manual_run_of_another_feed_never_changes_the_shared_health_record(self):
+        self.fill('aishub')     # Open Waters has rows; aisstream, the trip feed, is silent
+        self.beat(sources={'aisstream': {'connected': False, 'last_message_at': self.DEAD}, 'open-waters': {'connected': True, 'last_message_at': self.LIVE}})
+        region = self.region('aisstream')
+        for order in ((None, 'open-waters'), ('open-waters', None), ('marinecadastre', None, 'open-waters')):
+            worker = FakeWorker()
+            for source in order:
+                process.run(region, worker, root=self.root, now_ms=self.now, hook_table={}, source=source)
+            with self.subTest(order=order):
+                posts = worker.posts('heartbeat')
+                self.assertEqual(len(posts), len(order))
+                for post in posts:
+                    self.assertEqual((post['heartbeat']['last_message_at'], post['heartbeat']['connected']), (self.DEAD, False))
+                    self.assertEqual((post['messages_24h'], sum(h['messages'] for h in post['hours'])), (0, 0), 'the counts are the trip feed\'s too')
+                self.assertEqual(len(worker.posts('activity', 'processed')), 1, 'only the scheduled run says trips were processed')
+
+    def test_a_file_from_before_a_restart_with_another_feed_is_unknown_until_the_new_listener_writes(self):
+        self.beat(reconnects=7)
+        self.assertEqual(self.health('aisstream'), (self.LIVE, True, False))
+        self.assertEqual(self.health('open-waters'), (None, False, False), 'the config has switched, the file has not')
+        self.beat('open-waters', started_at=self.LIVE, last_message_at=None, connected=False)
+        self.assertEqual(self.health('open-waters'), (None, False, False), 'restarted, nothing heard yet')
+        self.beat('open-waters', started_at=self.LIVE)
+        self.assertEqual(self.health('open-waters'), (self.LIVE, True, False))
+        # The same feed restarted: an old file keeps its old times, so the check goes stale by age.
+        self.beat('open-waters', written_at=self.DEAD, last_message_at=self.DEAD)
+        self.assertEqual(self.health('open-waters')[0], self.DEAD)
 
     def test_the_scheduled_run_follows_the_regions_primary_source(self):
         self.fill('aishub')

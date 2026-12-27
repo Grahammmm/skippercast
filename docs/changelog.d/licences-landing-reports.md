@@ -1,0 +1,1 @@
+- The licences page says that landing trip reports have not been shown since November 28, 2026, and that we stopped reading SoCalFishReports on December 22, 2026.

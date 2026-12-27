@@ -4,9 +4,34 @@ import {drawCard} from './card-layout.mjs';
 const site='https://skippercast.com';
 const attr=s=>s.replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 
+// Name a script that only this screen needs first, ahead of the planner's own
+// files. The port list opens without the planner, and on a slow line those files
+// hold it back, so its page leaves them to app.js. A release renames changed files
+// and appends each new name to its list. Take the last one, and the full path: the
+// saved page also answers at /ports/.
+function named(html,root,files,ids,list){
+  const links=ids.map(id=>files.findLast(f=>f.startsWith(id+'.') && f.endsWith('.js'))).filter(Boolean)
+    .map(f=>'<link rel="modulepreload" href="'+root+f+'" fetchpriority="low">\n').join('');
+  return html.replace(/(?:<link rel="modulepreload" [^>]*fetchpriority="low">\s*)+/,planner=>list?links:links+planner);
+}
+
+// Start the forecast and guide together. A dated trip can show its forecast
+// while the guide is still arriving. Other views keep both module tags for
+// Safari and Chrome, which wait on different files before running a module.
+function reads(html,root,files,region,code){
+  const [script,guide]=[/^reads\.([a-f0-9]+\.)?js$/,/^data\/guide\.([a-f0-9]+\.)?json$/].map(r=>files.findLast(f=>r.test(f)));
+  if(!script || !guide)return html;
+  const data=' data-reads="'+root+'data/'+region+'.json '+root+guide+'"';
+  // Only the two public paths vary. The text of the script is fixed at build time.
+  if(code)return html.replace('<script type="module"',app=>'<script'+data+'>'+code+'</script>\n'+app);
+  const src=' src="'+root+script+'"';
+  return html.replace('<script type="module"',app=>'<script type="module" async fetchpriority="high"'+src+
+    data+'></script>\n<script type="module"'+src+'></script>\n'+app);
+}
+
 // Initial HTML, including visits without JavaScript. Only known public
 // places and views participate in the language links. Leave robots alone.
-export function guestDocument(html,url,directory,base=site+url.pathname){
+export function guestDocument(html,url,directory,base=site+url.pathname,files=[],tripReader){
   const p=url.searchParams,es=p.getAll('lang').length===1 && p.get('lang')==='es';
   const clean=new URLSearchParams(),view=p.get('view');
   const place=[...directory.areas,...directory.ports||[]].find(a=>a.id===p.get('place'));
@@ -26,8 +51,30 @@ export function guestDocument(html,url,directory,base=site+url.pathname){
     '<link rel="alternate" hreflang="en" href="'+english+'">\n'+
     '<link rel="alternate" hreflang="es" href="'+esURL+'">\n';
   const page=html.replace('</head>',()=>links+'</head>');
-  if(!es)return page;
-  return page.replace('<html lang="en"','<html lang="es"')
+  // app.js finds the port list only after it has loaded and run. In Spanish it
+  // asks early by itself, once it has checked the saved port.
+  const list=!place || view==='places';
+  const first=view==='places' || !place && !es ? ['picker'] : [];
+  if(place && view==='map'){
+    first.push('map','spots','depth');
+    // A guest's boat chart also waits for the planner, five scripts deep. The
+    // plain chart, a pier link and a coast without a harbor never open it.
+    if(place.center && p.get('layer')!=='base' && !/^pier$/i.test(p.get('mode')) && html.includes('data-guest-only')){
+      // Then the mapped obstacles of its own coast. The map picks that file by the
+      // top of the chart, limitsFor() in public/map.js. No harbor is near a border.
+      const lat=place.center[1];
+      first.push('itinerary','course','planned-stops','transit','plotter','current',
+        'chart-frame'+(lat>38.6?'-north':lat>34.65?'-central':''));
+    }
+  }
+  let opening=named(page,url.pathname,files,first,list);
+  if(place && view!=='places'){
+    // Copy link leaves out view. Only a card the preview accepts can imply Trip.
+    const trip=view==='trip' || view===null && p.has('card') && decodeCard(url,directory)?.view==='trip';
+    opening=reads(opening,url.pathname,files,place.region,trip && tripReader?.code);
+  }
+  if(!es)return opening;
+  return opening.replace('<html lang="en"','<html lang="es"')
     .replaceAll('SkipperCast · Fishing forecasts, tides and maps','SkipperCast · Pesca en California')
     .replaceAll('Compare fishing days, check wind, waves and tides, and explore seafloor maps before you go.',
       'Compara horarios de pesca en California, consulta el pronóstico marino y explora el fondo del mar.')
@@ -55,7 +102,13 @@ export function shareHTML(url,edition){
     'image:type':'image/png','image:width':'1200','image:height':'630'};
   const tags=(key,values)=>Object.entries(values).map(([name,value])=>
     '<meta '+(key==='og'?'property':'name')+'="'+key+':'+name+'" content="'+attr(value)+'">').join('\n');
-  const header='<title>'+attr(title)+'</title>\n<meta name="description" content="'+attr(description)+'">\n'+
+  // Only a checked Trip can skip the sharing module. Bind the jump to the exact
+  // query so another card in this tab must do its own checks. A fragment is
+  // never sent to the server. The guest checks it before using this jump.
+  const jump=trip.view==='trip' && /^[a-z-]{1,25}$/.test(trip.target) ?
+    '<meta name="skippercast-trip" id="'+attr(url.search)+'" content="#seeDay:trip:'+
+      attr(url.searchParams.get('card').replaceAll('.',':'))+'">\n':'';
+  const header=jump+'<title>'+attr(title)+'</title>\n<meta name="description" content="'+attr(description)+'">\n'+
     tags('og',og)+'\n'+tags('twitter',{card:'summary_large_image',...card});
   return html.replace(/<meta (?:property="og:|name="twitter:|name="description")[^>]*>\s*/g,'')
     .replace(/<title>[^<]*<\/title>/,()=>header);

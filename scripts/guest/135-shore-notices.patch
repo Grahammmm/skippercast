@@ -1,0 +1,129 @@
+--- a/shore.js
++++ b/shore.js
+@@ -1,10 +1,10 @@
+ // Loaded only for a Shore map with a selected fish. The pins refer to
+ // public access, never to a visitor, a parking vacancy or a fishing report.
+-import {html,external,row,decimal,icon,fishName,tr} from './ui.js';
++import {html,external,row,decimal,icon,fishName,tr,hazard} from './ui.js';
+ import {load,rate} from './conditions.js';
+ import {parkingNote} from './highlights.js';
+-import {crabGuide} from './views.js';
+-import {shortDay,windowLabel,nowSec} from './day.js';
++import {crabGuide,warnings} from './views.js';
++import {shortDay,windowLabel,nowSec,outlook,clock} from './day.js';
+ import {routePins} from './course.js';
+ import {sand,rocks,piers} from './shore-lines.js';
+
+@@ -72,6 +72,27 @@
+   if(!p.beach)return 'Pier access · check fishing rules';
+   return rough(ctx.r.style)?'Large or long waves nearby · check from shore':'Beach access · habitat unconfirmed';
+ }
++// Every known notice for these hours, once by name, each with the zones it
++// covers: a region has several, and the pin cannot tell which one it is in.
++// `lead` is the first line of a card that adds advice to the worst one.
++// It opens in place, so the spot, its limits and the focus stay as they are.
++export function notices(ctx,lead){
++  const {r,pack}=ctx,named=new Map();
++  for(const e of r.warnings){
++    const zone=e.land && (pack?.shore?.find(z=>z.zone===e.zone)?.name || e.zone);
++    // An old bulletin sets no hours to go by.
++    const hours=e.stale?' ('+tr('Recheck')+')':
++      (e.from>r.start?tr(' from {0}',clock(e.from)):'')+(e.until<r.start+10800?tr(' until {0}',clock(e.until)):'');
++    if(!named.has(e.name))named.set(e.name,new Map());
++    named.get(e.name).set(zone+hours,html`${zone?html`<span lang="en">${zone}</span>`:tr('Marine waters')}${hours}`);
++  }
++  const list=[...named].map(([name,zones],i)=>({title:!i && lead || hazard(name),key:[...zones.keys()].join(),zones:[...zones.values()]}));
++  // Notices in a row for the same zones and hours share one line for them.
++  return html`<details data-notices><summary class="notice">${icon('warning')}<span>${list.map(({title,key,zones},i)=>html`<strong>${title}</strong>${
++    list[i+1]?.key!==key && html`<small>${zones.map((zone,j)=>html`${j>0 && ' · '}${zone}`)}</small>`}`)}${
++    !r.checked && html`<small>${tr(r.landChecked?'Recheck marine bulletins':
++      'Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.')}</small>`}</span>${icon('down',15)}</summary>${warnings(ctx)}</details>`;
++}
+ export function shoreView(ctx,points,key){
+   const {place,r,guide}=ctx,d=r.style,refs=guide.access[place.id],morro=place.id==='morro-bay';
+   const period=shortDay(r.start)+' · '+windowLabel(ctx.slot)+' PT';
+@@ -89,6 +110,7 @@
+   const check=p.beach?(refs?.beach?.name?.includes(p.name) && refs.beach.url):'https://wildlife.ca.gov/Fishing/Ocean/Beach-Fishing#freefishing';
+   const near=p.beach && !ctx.offline && r.start+10800>ctx.now && d?.grid && Number.isFinite(d.feet);
+   return {title:cardLabel(p),content:html`<p>${title}</p>
++    ${(r.warnings.length>0 || !r.checked) && notices(ctx)}
+     <div class="card inset"><div class="section-line"><h3>${tr(purpose(ctx,p))}</h3>${icon(p.beach?'Shore':'Pier')}</div>
+       ${p.limited && html`<p>${tr('Check')} ${external(morro?mpa+'Morro-Bay':mpa,'protected areas and exceptions')} ${tr('for your target. No fishing recommendation here.')}</p>`}
+       <p>${tr(p.beach?(near?tr('{0} ft waves near {1}. Check breakers at the beach.',decimal(d.feet),d.grid.name):'Local breakers unknown. Check surf before approaching the water.'):
+@@ -132,8 +154,9 @@
+       await request();
+       selection.now=nowSec();
+       selection.offline=selection.offline || !navigator.onLine;
+-      const style=selection.offline?null:rate(selection,selection.r,3);
+-      selection.r={...selection.r,style};
++      // The bulletins too can be older, or newer, than when the map opened.
++      const r=outlook(selection);
++      selection.r={...r,style:selection.offline?null:rate(selection,r,3)};
+       return shoreView(selection,access(selection,key,frame,project,blocked),letter);
+     },
+     paint(ctx,scale){
+--- a/dive.js
++++ b/dive.js
+@@ -1,12 +1,12 @@
+ // Planning references only. The chart cannot certify an entry, a swim,
+ // visibility or the depth someone will encounter after tide and swell.
+-import {html,decimal,mi,external,row,fishName,tr,hazard,icon} from './ui.js';
+-import {shortDay,nowSec,windowLabel,outlook,clock} from './day.js';
++import {html,decimal,mi,external,row,fishName,tr,hazard} from './ui.js';
++import {shortDay,nowSec,windowLabel,outlook} from './day.js';
+ import * as styleGuide from './conditions.js';
+-import {segments} from './shore.js';
++import {segments,notices} from './shore.js';
+ import {parkingNote} from './highlights.js';
+ import {diveTarget} from './source-links.js';
+-import {crabGuide,warnings} from './views.js';
++import {crabGuide} from './views.js';
+ import {rocks,sand,piers} from './shore-lines.js';
+ import {beaches} from './beaches.js';
+ import {holdReef,latitude} from './spots.js';
+@@ -142,26 +142,6 @@
+
+ export const clarity=styleGuide.clarity;
+ const advise=r=>tr('{0} · no dive recommendation.',hazard(r.warnings[0].name));
+-// Every known notice for these hours, once by name, each with the zones it
+-// covers: a region has several, and the pin cannot tell which one it is in.
+-// It opens in place, so the spot, its limits and the focus stay as they are.
+-function notices(ctx){
+-  const {r,pack}=ctx,named=new Map();
+-  for(const e of r.warnings){
+-    const zone=e.land && (pack?.shore?.find(z=>z.zone===e.zone)?.name || e.zone);
+-    // An old bulletin sets no hours to go by.
+-    const hours=e.stale?' ('+tr('Recheck')+')':
+-      (e.from>r.start?tr(' from {0}',clock(e.from)):'')+(e.until<r.start+10800?tr(' until {0}',clock(e.until)):'');
+-    if(!named.has(e.name))named.set(e.name,new Map());
+-    named.get(e.name).set(zone+hours,html`${zone?html`<span lang="en">${zone}</span>`:tr('Marine waters')}${hours}`);
+-  }
+-  const list=[...named].map(([name,zones],i)=>({title:i?hazard(name):advise(r),key:[...zones.keys()].join(),zones:[...zones.values()]}));
+-  // Notices in a row for the same zones and hours share one line for them.
+-  return html`<details data-notices><summary class="notice">${icon('warning')}<span>${list.map(({title,key,zones},i)=>html`<strong>${title}</strong>${
+-    list[i+1]?.key!==key && html`<small>${zones.map((zone,j)=>html`${j>0 && ' · '}${zone}`)}</small>`}`)}${
+-    !r.checked && html`<small>${tr(r.landChecked?'Recheck marine bulletins':
+-      'Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.')}</small>`}</span>${icon('down',15)}</summary>${warnings(ctx)}</details>`;
+-}
+ // What the bulletins, the hour and the water say, whatever the target.
+ function diveConditions(ctx,d,askDepth=true){
+   const {r,now}=ctx;
+@@ -203,7 +183,7 @@
+   const title=fishName(r.card)+' · '+shortDay(r.start)+' · '+windowLabel(ctx.slot)+' PT';
+   // Known notices lead, then the limit of the spot, then the rest.
+   const known=r.warnings.length>0,limit=active && html`<h3>${details(active)}</h3>`;
+-  const top=html`<p>${title}</p>${known && html`${notices(ctx)}${limit}`}${[headline,caution].map(line=>line && !(known && line===advise(r)) &&
++  const top=html`<p>${title}</p>${known && html`${notices(ctx,advise(r))}${limit}`}${[headline,caution].map(line=>line && !(known && line===advise(r)) &&
+     html`<p class="score-cap">${tr(line)}</p>`)}${crabGuide(ctx.target,true)}${!known && limit}`;
+   if(key==='list'){
+     const choices=items.slice().sort((a,b)=>b.order-a.order);
+--- a/style.css
++++ b/style.css
+@@ -440,6 +440,7 @@
+ [data-notices][open]>.notice .icon:last-child{transform:rotate(180deg)}
+ [data-notices]>.notice strong{display:block}
+ [data-notices]>.notice small+strong{margin-top:5px}
++[data-notices]+.card{margin-top:10px}
+ .summary .caption{margin-top:9px;text-align:center}
+ .access-row{display:grid;grid-template-columns:29% 1fr;align-items:center;gap:12px;border-top:1px solid var(--edge);min-height:62px;padding-block:10px;font-size:14px}
+ .access-row b{font-size:13px;font-weight:630;color:var(--muted)}

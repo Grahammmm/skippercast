@@ -23,10 +23,12 @@
 // Erasable syntax only: tests/test_conditions_rows.mjs imports it by type stripping.
 import type {Point, Series} from '../packages/coast/src/charts/series.ts';
 import type {ForecastHour, Report} from '../packages/coast/src/types.ts';
+import type {RegionInfo} from './app/region-info.ts';
 import type {RegionalForecast} from './brief/types.ts';
 import {sample} from './map/forecast-grid.ts';
 import {responseProvenance} from './offline-response.ts';
 import {freshNearshore} from './map/nearshore-model.js';
+import {FORECAST_AGE} from './score.ts';
 
 const HOUR_MS = 3_600_000;
 /** The time dock's horizon: 168 hours after the current whole hour. */
@@ -57,6 +59,13 @@ export interface ConditionsForecast {
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 /** A finite clock a Date can hold: `ms` is epoch milliseconds (convert seconds first, `s * 1000`). Zero, negatives and the exact Date endpoints pass; no freshness policy. */
 const dateOk = (ms: unknown): ms is number => finite(ms) && Number.isFinite(new Date(ms).getTime());
+
+/** Admission for regional Conditions and verdict values; a source clock can still be shown when its values are withdrawn. */
+export function forecastRunUsable(run: ModelRun | undefined, now: Date): run is ModelRun {
+  if (!run || !finite(run.issued)) return false;
+  const age = now.getTime() - run.issued * 1000;
+  return age >= -HOUR_MS && age <= FORECAST_AGE.dropHours * HOUR_MS;
+}
 
 /** The feed for `region` at the inshore point nearest `near` (offshore lattice points only when no other answers); null when it is not that region's feed. */
 export function parseConditionsForecast(json: unknown, region: string, near: readonly [number, number] | null): ConditionsForecast | null {
@@ -106,6 +115,12 @@ export async function loadConditionsForecast(region: string, near: readonly [num
   } catch (error) { return {state: 'failed', reason: failureOf(error)}; }
 }
 
+type PointNames = Pick<RegionInfo, 'id' | 'forecastPointNames'>;
+/** The name `info` publishes for forecast point `pointId` of `region`; the id with no file, another region's or no name. Display only. */
+export function forecastPointName(info: PointNames | null | undefined, region: string, pointId: string): string {
+  return (info?.id === region ? info.forecastPointNames?.get(pointId) : undefined) ?? pointId;
+}
+
 /**
  * The brief's forecast from the feed at its chosen point: `family`'s wind and
  * wave models sampled at every hour the wind model lists (v1's rules: gusts
@@ -115,7 +130,7 @@ export async function loadConditionsForecast(region: string, near: readonly [num
  * retrieval or run clock counts as missing: the other run's clock is never
  * borrowed in its place.
  */
-export function briefForecast(f: ConditionsForecast | null, family: Family = 'gfs'): RegionalForecast | null {
+export function briefForecast(f: ConditionsForecast | null, family: Family = 'gfs', info?: PointNames | null): RegionalForecast | null {
   const {label, wind: windId, wave: waveId} = FAMILIES[family];
   const wind = f?.models[windId], wave = f?.models[waveId];
   const issued = [wind?.issued, wave?.issued].filter((s): s is number => finite(s) && dateOk(s * 1000));
@@ -137,7 +152,7 @@ export function briefForecast(f: ConditionsForecast | null, family: Family = 'gf
     };
   });
   return {
-    label: `${label} ${family === 'gfs' ? 'GFS ' : ''}model · ${f.point.id}`, url: '/sources',
+    label: `${label} ${family === 'gfs' ? 'GFS ' : ''}model · ${forecastPointName(info, f.region, f.point.id)}`, url: '/sources',
     issuedAt: new Date(Math.min(...issued) * 1000).toISOString(), fetchedAt: new Date(f.retrieved).toISOString(), hours,
   };
 }
@@ -158,9 +173,14 @@ function modelRow(label: string, unit: string, color: string, hours: readonly nu
   return {label, unit, color, points, ...range};
 }
 
-/** Wind, Gusts, Offshore, Air and Cloud for `family` (v1's rules: gusts below the sustained wind and seas with no positive period are left out). */
-export function forecastRows(f: ConditionsForecast | null, family: Family, start: string): Series[] {
-  const hours = spanHours(start), wind = f?.models[FAMILIES[family].wind], wave = f?.models[FAMILIES[family].wave];
+/** Wind, Gusts, Offshore, Air and Cloud for `family`. Reject unavailable runs independently; keep the forecast horizon and gaps. */
+export function forecastRows(f: ConditionsForecast | null, family: Family, start: string, now: Date): Series[] {
+  const hours = spanHours(start), ids = FAMILIES[family];
+  const run = (id: string) => {
+    const model = f?.models[id];
+    return forecastRunUsable(model, now) ? model : undefined;
+  };
+  const wind = run(ids.wind), wave = run(ids.wave);
   return [
     modelRow('Wind', 'kt', 'var(--coast-mint)', hours, wind, at => at('wind_speed_10m', 'kn')),
     modelRow('Gusts', 'kt', 'var(--coast-amber)', hours, wind, at => { const g = at('wind_gusts_10m', 'kn'), w = at('wind_speed_10m', 'kn'); return g !== null && w !== null && g >= w ? g : null; }),

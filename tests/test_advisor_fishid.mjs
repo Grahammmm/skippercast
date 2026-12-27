@@ -51,7 +51,7 @@ function addRule(sql, key, over = {}) {
     VALUES(?,'*','california-central',?,?,?,?,?,?,?,?,'CDFW Central Region rules','https://wildlife.ca.gov/Fishing/Ocean',?,?,?,'test',?)`)
     .run(`r-${key}`, key, key, r.size_min_in, r.size_max_in, r.bag_limit, r.season_open, r.season_close, r.depth_limit_ft, r.reviewed_at, r.review_due, r.status, iso(T0));
 }
-function setup({contact = {}, rules = ['vermilion', 'canary', 'yelloweye', 'lingcod', 'copper'], boat = null} = {}) {
+function setup({contact = {}, rules = ['vermilion', 'canary', 'yelloweye', 'lingcod', 'copper'], boat = null, social = 'true'} = {}) {
   const {sql, db} = advisorDatabase();
   const c = {id: 'c1', role: 'angler', language: 'en', boat_id: null, home_port: 'morro-bay', ...contact};
   sql.prepare(`INSERT INTO advisor_contacts(id,phone_hash,phone_enc,channel,role,language,boat_id,home_port,status,last_seen_at,created_at,updated_at) VALUES(?,'h1','ENC','imessage',?,?,?,?,'active',?,?,?)`)
@@ -61,7 +61,7 @@ function setup({contact = {}, rules = ['vermilion', 'canary', 'yelloweye', 'ling
     .run(boat.consent ?? null, iso(T0 - 30 * 24 * HOUR), iso(T0 - 30 * 24 * HOUR));
   for (const k of rules) addRule(sql, k);
   const bucket = memoryBucket();
-  return {sql, db, bucket, env: {TEXT_ADVISOR_ENABLED: 'true', DB: db, ADVISOR_NUMBER: '+15555550199', ADVISOR_PHONE_KEY: KEY, ADVISOR_MEDIA: bucket, ANTHROPIC_API_KEY: 'k', ADVISOR_VISION_PROVIDERS: 'claude'}};
+  return {sql, db, bucket, env: {TEXT_ADVISOR_ENABLED: 'true', DB: db, ADVISOR_NUMBER: '+15555550199', ADVISOR_PHONE_KEY: KEY, ADVISOR_MEDIA: bucket, ANTHROPIC_API_KEY: 'k', ADVISOR_VISION_PROVIDERS: 'claude', ADVISOR_SOCIAL_ENABLED: social}};
 }
 function addMedia(sql, bucket, id, {boat = null, kind = 'image', state = 'private'} = {}) {
   const key = `advisor/media/c1/${id}.png`;
@@ -101,6 +101,9 @@ async function say(env, sql, body, {media = null, at = T0, vision = {}, chat = n
 const FISH = name => ({record_classification: vfixture('classify-fish.json'), record_fish_id: vfixture(name)});
 const share = sql => { const r = sql.prepare("SELECT value FROM job_state WHERE key='advisor.share.c1'").get(); return r ? JSON.parse(r.value) : null; };
 const media = (sql, id) => ({...sql.prepare('SELECT publish_state,credit FROM advisor_media WHERE id=?').get(id)});
+/** What sharing would change: the photo's state and credit, and the reviews opened. */
+const untouched = (sql, id) => ({...media(sql, id), reviews: sql.prepare('SELECT COUNT(*) n FROM advisor_reviews').get().n});
+const UNTOUCHED = {publish_state: 'private', credit: null, reviews: 0};
 
 // ---- the reply shapes (06 § fish ID step 2) ----------------------------------------------
 
@@ -265,6 +268,84 @@ dbTest('credit: asked once; a name or "anonymous" is stored; the next shared pho
   const q = await say({...n.env, ANTHROPIC_API_KEY: undefined}, n.sql, 'how deep were they biting today?');
   assert.equal(q.intent, 'unconfigured');
   assert.deepEqual([media(n.sql, 'm1'), share(n.sql)], [{publish_state: 'queued', credit: null}, null]);
+});
+
+// AGE-6621: with social posting off, a photo cannot be posted, so nobody is asked for one.
+dbTest('posting off: a fish photo gets the ID alone, and a later yes shares nothing', async () => {
+  for (const [language, body] of [['en', 'yes'], ['es', 'sí'], ['en', 'share it']]) {
+    const {sql, env, bucket} = setup({contact: {language}, social: ''});
+    addMedia(sql, bucket, 'm1');
+    const r = await say(env, sql, null, {media: ['m1'], vision: FISH('fish-id-vermilion-high.json')});
+    assert.deepEqual([r.intent, r.texts.length, share(sql)], ['fishid.high', 1, null], language);
+    await say({...env, ANTHROPIC_API_KEY: undefined}, sql, body, {at: T0 + HOUR});
+    assert.deepEqual(untouched(sql, 'm1'), UNTOUCHED, body);
+  }
+});
+
+dbTest('posting off: "Nice shot" offers only an ID; yes means the ID and "share" shares nothing', async () => {
+  for (const [language, yes] of [['en', 'yes'], ['es', 'sí'], ['en', 'id']]) {
+    const {sql, env, bucket} = setup({contact: {language}, social: 'false'});
+    addMedia(sql, bucket, 'm1');
+    const shot = await say(env, sql, null, {media: ['m1'], vision: {record_classification: vfixture('classify-deck-person.json')}});
+    assert.deepEqual(shot.texts, [t(language, 'fishid_nice_shot_id')]);
+    assert.doesNotMatch(shot.texts[0], /share|credit|compart|crédito/i);
+    assert.match(shot.texts[0], /(?:Reply|Responde) ID\.$/, 'not YES, which would answer an open crew invitation');
+    const id = await say(env, sql, yes, {at: T0 + 60000, vision: {record_fish_id: vfixture('fish-id-vermilion-high.json')}});
+    assert.deepEqual([id.intent, id.texts.length], ['fishid.high', 1], yes);
+    assert.deepEqual(untouched(sql, 'm1'), UNTOUCHED);
+    assert.equal(share(sql), null, 'answered: a later yes to another question must not ID the photo again');
+  }
+  const {sql, env, bucket} = setup({social: 'false'});
+  addMedia(sql, bucket, 'm1');
+  await say(env, sql, null, {media: ['m1'], vision: {record_classification: vfixture('classify-deck-person.json')}});
+  assert.notEqual((await say({...env, ANTHROPIC_API_KEY: undefined}, sql, 'share', {at: T0 + 60000})).intent, 'photo.share');
+  assert.deepEqual(untouched(sql, 'm1'), UNTOUCHED);
+});
+
+dbTest('posting off: a video is acknowledged with no offer', async () => {
+  const {sql, env, bucket} = setup({social: ''});
+  addMedia(sql, bucket, 'v1', {kind: 'video'});
+  assert.deepEqual((await say(env, sql, null, {media: ['v1']})).texts, [t('en', 'media_received')]);
+  assert.deepEqual([share(sql), untouched(sql, 'v1')], [null, UNTOUCHED]);
+});
+
+dbTest('an offer made while posting was on: a yes while it is off shares nothing and ends it; unanswered, it keeps its 24 hours', async () => {
+  const off = {ADVISOR_SOCIAL_ENABLED: 'false', ANTHROPIC_API_KEY: undefined};
+  // A fish (share only), a deck (an ID or a share) and a video (share only).
+  for (const [kind, vision, yes] of [['image', FISH('fish-id-vermilion-high.json'), 'yes'], ['image', {record_classification: vfixture('classify-deck-person.json')}, 'share'], ['video', {}, 'yes']]) {
+    const offered = async () => {
+      const s = setup();
+      addMedia(s.sql, s.bucket, 'm1', {kind});
+      await say(s.env, s.sql, null, {media: ['m1'], vision});
+      assert.equal(share(s.sql).step, 'offered');
+      return s;
+    };
+    const {sql, env} = await offered();
+    await say({...env, ...off}, sql, yes, {at: T0 + HOUR});
+    assert.deepEqual([share(sql), untouched(sql, 'm1')], [null, UNTOUCHED], kind);
+    await say({...env, ANTHROPIC_API_KEY: undefined}, sql, yes, {at: T0 + 2 * HOUR});
+    assert.deepEqual(untouched(sql, 'm1'), UNTOUCHED, `${kind}: posting back on, the offer is gone`);
+    // Off and on again with no message in between.
+    for (const [hours, state] of [[23, 'queued'], [25, 'private']]) {
+      const quietly = await offered();
+      await say({...quietly.env, ANTHROPIC_API_KEY: undefined}, quietly.sql, yes, {at: T0 + hours * HOUR});
+      assert.equal(media(quietly.sql, 'm1').publish_state, state, `${kind}: ${hours} h`);
+    }
+  }
+});
+
+dbTest('posting off: the model gets no share offer, and "Share this photo" records nothing', async () => {
+  const {sql, env, bucket, db} = setup({social: ''});
+  addMedia(sql, bucket, 'm1');
+  const ctx = {env, db, contact: sql.prepare("SELECT * FROM advisor_contacts WHERE id='c1'").get(), language: 'en', settings: advisorSettings(env), now: T0,
+    message: {id: 'x', direction: 'in', contact_id: 'c1', body: 'Share this photo', media_json: '["m1"]'}, deps: {fetcher: api(FISH('fish-id-vermilion-high.json')).fetcher, clock: () => T0}};
+  const id = (await quiet(() => TOOL_BY_NAME.get('identify_fish').run({media_id: 'm1'}, ctx))).value.result;
+  assert.deepEqual([id.band, id.share_offer], ['high', null]);
+  const asked = await TOOL_BY_NAME.get('share_angler_photo').run({media_id: 'm1', consent: true}, ctx);
+  assert.deepEqual([asked.result.shared, asked.actions], [false, undefined]);
+  assert.match(asked.result.note, /not open yet/);
+  const two = await TOOL_BY_NAME.get('share_angler_photo').run({media_id: 'm1', consent: true}, {...ctx, photoActionTaken: false, message: {...ctx.message, media_json: '["m1","m2"]'}});
+  assert.match(two.result.note, /not open yet/, 'the model must not ask them to send it again');
 });
 
 test('parseCredit: names, "anonymous" in both languages, and replies that are not a name', () => {

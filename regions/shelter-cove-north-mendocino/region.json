@@ -316,6 +316,7 @@
     }
   },
   "assets": {
+    "federal_groundfish": "data/noaa-federal-areas.json",
     "atlas": "regions/shelter-cove-north-mendocino/atlas.json",
     "habitats": "regions/shelter-cove-north-mendocino/habitats.json",
     "protected_areas": "regions/shelter-cove-north-mendocino/protected-areas.geojson",

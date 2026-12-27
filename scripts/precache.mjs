@@ -125,7 +125,8 @@ export async function precacheManifest(dir, buildId) {
   };
 }
 
-export async function writePrecache(dir, buildId) {
+/** `made` gets the texts of both files, so the caller knows them without reading back what lies in the folder by then. */
+export async function writePrecache(dir, buildId, made = {}) {
   // Check the worker before writing anything, so a refusal leaves the folder as it was.
   const sw = await readFile(join(dir, 'sw.js'), 'utf8');
   if (!sw.includes(BUILD_PLACEHOLDER)) {
@@ -134,7 +135,8 @@ export async function writePrecache(dir, buildId) {
     throw new Error(`sw.js must declare ${BUILD_PLACEHOLDER}`);
   }
   const manifest = await precacheManifest(dir, buildId);
-  await writeFile(join(dir, 'precache.json'), JSON.stringify(manifest) + '\n');
-  await writeFile(join(dir, 'sw.js'), sw.replace(BUILD_PLACEHOLDER, `const BUILD = '${buildId}';`));
+  made['precache.json'] = JSON.stringify(manifest) + '\n';
+  made['sw.js'] = sw.replace(BUILD_PLACEHOLDER, `const BUILD = '${buildId}';`);
+  for (const name of ['precache.json', 'sw.js']) await writeFile(join(dir, name), made[name]);
   return manifest;
 }

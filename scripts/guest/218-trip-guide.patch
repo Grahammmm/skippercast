@@ -1,0 +1,87 @@
+--- a/app.js
++++ b/app.js
+@@ -594,8 +594,11 @@
+-function loadStyle(){
+-  const {place,mode,styleGuide}=c;
+-  if(!guestOnly || !place || mode==='Boat' || stylePending)return;
+-  const ready=()=>{
+-    if(c.mode==='Boat' || !styleView())return;
+-    if(dialog.open)dialog.addEventListener('close',()=>{if(!dialog.open && styleView())render();},{once:true});
+-    else render();
+-  };
++// Late conditions or guide details must not interrupt an open sheet.
++function moreDetails(guide=false){
++  const active=()=>styleView() || (guide && !placing && c.view==='map');
++  if(!active())return;
++  if(dialog.open)dialog.addEventListener('close',()=>{if(!dialog.open && active())render();},{once:true});
++  else render();
++}
++function loadStyle(){
++  const {place,mode,styleGuide}=c;
++  if(!guestOnly || !place || mode==='Boat' || stylePending)return;
++  const ready=()=>{if(c.mode!=='Boat')moreDetails();};
+@@ -774,3 +777,3 @@
+-function endChoice() {
+-  if (!placing) return;
+-  placing.abort();
++function endChoice(done) {
++  if (!placing) return;
++  if(placing!==done)placing.abort();
+@@ -842,2 +845,3 @@
++  c.guide?.loading?.abort();
+   endChoice();
+   const choice=placing=new AbortController();
+@@ -871,2 +875,5 @@
++  // A dated trip has a target list of its own. A guide search must
++  // still confirm local coverage before saving or opening a port.
++  const early=guestOnly && !forSpecies && view==='trip' && c.places.targets && location.hash.startsWith('#seeDay:trip:');
+   let lost;
+   const guideRead=(c.guide?.missing?null:c.guide) || patient(guideURL,choice.signal).catch(error=>{
+@@ -879,1 +886,1 @@
+-  const data=await Promise.all([guideRead,forecast,planner])
++  const data=await Promise.all([early?null:guideRead,forecast,planner])
+@@ -882,4 +889,6 @@
+   const {pack,late}=await settle(place.region,data?.[1]);
+-  if (choice.signal.aborted) return;
+-  endChoice();
++  // Use a guide already here. Without weather, wait for the guide as before.
++  if(early && data)data[0]=await (pack?Promise.race([guideRead,null]):guideRead);
++  if (choice.signal.aborted) return;
++  endChoice(data && !data[0] && serial===generation?choice:null);
+   if (!data || serial!==generation) return;
+@@ -893,1 +902,10 @@
+     guide={missing:true,species:c.places.targets,rules:[],access:{},history:{}};
++    if(early && !lost){
++      guide.loading=choice;
++      guideRead.then(full=>{
++        if(c.guide!==guide)return;
++        guide.loading=null;
++        if(!choice.signal.aborted && full && supportsTarget(full,place,c.target))c.guide=full;
++        moreDetails(true);
++      });
++    }
+--- a/views.js
++++ b/views.js
+@@ -101,2 +101,2 @@
+-const guideNote=ctx=>ctx.guide.missing && html`<div class="strip" data-no-guide>${icon('warning',18)} <span>${tr('Fish guide didn’t load. Rules, access and catch notes are missing.')}</span>
+-    <button data-do="reload">${icon('refresh',16)} ${tr('Retry')}</button></div>`;
++const guideNote=ctx=>ctx.guide.missing && html`<div class="strip" data-no-guide>${icon('warning',18)} <span>${tr(ctx.guide.loading?'Loading rules, access and catch notes…':'Fish guide didn’t load. Rules, access and catch notes are missing.')}</span>
++    ${!ctx.guide.loading && html`<button data-do="reload">${icon('refresh',16)} ${tr('Retry')}</button>`}</div>`;
+--- a/spanish.js
++++ b/spanish.js
+@@ -974,1 +974,3 @@
+   "Map still loading.": "El mapa se sigue cargando.",
++  "Loading rules, access and catch notes…": "Cargando reglas, acceso y notas de capturas…",
++  "Fish guide didn’t load. Rules, access and catch notes are missing.": "No se pudo cargar la guía de peces. Faltan reglas, acceso y notas de capturas.",
+--- a/catalog/fishing-score.js
++++ b/catalog/fishing-score.js
+@@ -3,9 +3,2 @@
+   version: 1,
+-  notes: {
+-    basis: "Starting angler preferences for planning. No measured improvement in catch prediction is assumed. Never use these limits to clear a trip.",
+-    season: "Use the selected port, then its district or region, then the midpoint. RecFIN monthly catch is affected by effort and closures. See fishing-months.json.",
+-    timing: "Multipliers for rising height, falling height and early or late daylight. Tide heights do not measure current or predict slack.",
+-    reports: "One approved qualitative aggregate for this port, species and mode. No inference from silence.",
+-    modes: "Start and full deduction in knots and feet. Boat defaults to drift. Shore and pier need local breaking surf. All caps are planning choices, not official alert criteria."
+-  },
+   sources: {

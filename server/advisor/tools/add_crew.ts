@@ -15,7 +15,7 @@ import {isVerified, ownedBoat} from '../intake/skippers.ts';
 
 export const MAX_CREW = 20;
 /** What the model hears for an invitation, whether it goes out or is quietly dropped. */
-export const INVITED = Object.freeze({invited: true, note: 'An invitation is texted to that number if it can receive one. They join the crew only after they reply YES within 72 hours.'});
+export const INVITED = Object.freeze({invited: true, note: 'An invitation is texted to that number if it can receive one. They join the crew only after they reply YES within 72 hours. If nothing arrives, they can text SkipperCast first; then add them again.'});
 
 export const addCrew: AdvisorTool = {
   name: 'add_crew',

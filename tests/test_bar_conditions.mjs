@@ -63,6 +63,22 @@ test('tide: ebb from high to low, mid-ebb in the middle half, flood, and unknown
   assert.deepEqual([BAR.midEbb.from, BAR.midEbb.to], [0.25, 0.75]);
 });
 
+test('tide: the 18-hour limit is inclusive and still allows a real NOAA tide fade', () => {
+  const high = at('01:00'), low = high + 18 * HOUR;
+  const pair = [{at: iso(high), type: 'H', heightFt: 6}, {at: iso(low), type: 'L', heightFt: 1}];
+  assert.deepEqual(barTide(high, pair), {stage: 'ebb', midEbb: false, fraction: 0});
+  assert.deepEqual(barTide(high + 9 * HOUR, pair), {stage: 'ebb', midEbb: true, fraction: 0.5});
+  assert.equal(barTide(low - 1, pair).stage, 'ebb');
+  assert.equal(barTide(low, [...pair, {at: iso(low + 6 * HOUR), type: 'H', heightFt: 6}]).stage, 'flood');
+  const over = [pair[0], {...pair[1], at: iso(low + 1)}];
+  for (const ms of [high, high + 9 * HOUR, low]) {
+    assert.deepEqual(barTide(ms, over), {stage: null, midEbb: false, fraction: null});
+  }
+  // NOAA 9410170, from fixtures/noaa-tide-gaps.json: a genuine 16 h 44 min low-to-high interval.
+  const fade = [{at: '2026-02-09T18:32:00Z', type: 'L', heightFt: 1.31}, {at: '2026-02-10T11:16:00Z', type: 'H', heightFt: 4.48}];
+  assert.deepEqual(barTide(Date.parse('2026-02-10T02:54:00Z'), fade), {stage: 'flood', midEbb: false, fraction: 0.5});
+});
+
 test('swell: nearshore wins, offshore seas are an estimate, long period from any component with enough height', () => {
   const hour = {at: iso(at('19:00')), windKnots: 5, gustKnots: 8, waveFt: 5, wavePeriodS: 9, swellFt: 3, swellPeriodS: 15};
   const near = barSwell(hour, {at: hour.at, waveFt: 3, periodS: 11});
