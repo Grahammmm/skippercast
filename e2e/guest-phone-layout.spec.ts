@@ -91,3 +91,43 @@ for (const [width, height] of [[480, 320], [568, 320], [640, 360], [667, 375], [
       expect(tight, `${id} ${lang}`).toEqual([]);
     }
   });
+
+// At double text size the port was cut off after a turn. Giving it a fixed
+// extra width alone squeezed Lancha and Spearfishing out of their buttons.
+for (const width of [480, 568]) test(`turning a large-text map keeps the place, time and zoom controls at ${width} px`, async ({page}) => {
+  const scope = await serveGuest(page);
+  for (const [lang, mode] of [['en', 'Boat'], ['es', 'Boat'], ['en', 'Spearfishing'], ['es', 'Shore'], ['en', 'Charter']] as const) {
+    await page.setViewportSize({width: 320, height: width});
+    const fish = mode === 'Shore' ? 'surfperch' : 'reef-fish';
+    await page.goto(`${scope}?place=morro-bay&view=map&lang=${lang}#seeDay:map:${mode}:2026-12-18:10:${fish}`);
+    await expect(page.locator('#chart')).toBeVisible();
+    await page.setViewportSize({width, height: 320});
+    const place = page.locator('.top .place span');
+    await expect(place).toHaveText('Morro Bay');
+    await expect(page.locator('#legend')).toBeVisible();
+    // Desktop WebKit can ignore text-size-adjust. Read all sizes first so a
+    // child's inherited font is doubled exactly once. Leave layout units alone.
+    const size = await place.evaluate(async name => {
+      await document.fonts.ready;
+      const nodes = document.querySelectorAll<HTMLElement>('.top *, .map-page *, .tabs *');
+      const sizes = Array.from(nodes, el => [el, parseFloat(getComputedStyle(el).fontSize)] as const);
+      const before = parseFloat(getComputedStyle(name).fontSize);
+      for (const [el, px] of sizes) el.style.setProperty('font-size', px * 2 + 'px', 'important');
+      return before;
+    });
+    await expect(place).toHaveCSS('font-size', `${2 * size}px`);
+    const cut = await page.locator('.top .place span, .map-tools button, .tabs button').evaluateAll(nodes =>
+      nodes.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.textContent!.trim()));
+    expect(cut, `${lang} ${mode}`).toEqual([]);
+    const missed = await page.locator('.top button, .map-tools button, .map-buttons button, .tabs button').evaluateAll(buttons =>
+      buttons.filter(el => {
+        const {left, top, width: w, height: h} = el.getBoundingClientRect();
+        return w < 44 || h < 44 || !el.contains(document.elementFromPoint(left + w / 2, top + h / 2));
+      }).map(el => el.getAttribute('data-do')));
+    expect(missed, `${lang} ${mode}`).toEqual([]);
+    const north = await page.locator('.north').boundingBox(), scale = await page.locator('.scale').boundingBox();
+    expect(north!.y + north!.height).toBeLessThanOrEqual(scale!.y);
+    const zoom = await page.locator('.map-buttons').boundingBox(), key = await page.locator('#key-panel').boundingBox();
+    expect(zoom!.y + zoom!.height).toBeLessThanOrEqual(key!.y);
+  }
+});

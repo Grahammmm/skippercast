@@ -262,6 +262,12 @@ test('the real guest kit gives one digest, staged or attached, and a site it was
   }
   await addGuest(dist, made);
   assert.equal(await guestDigest(dist), staged);
+  const {scope,staticFiles}=JSON.parse((await readFile(join(dist,'server/edition.mjs'),'utf8')).slice('export default '.length,-2));
+  const files=JSON.parse(await readFile(join(client,scope,'files.json'),'utf8'));
+  assert.deepEqual(Object.keys(files),staticFiles.filter(name=>name!=='files.json'));
+  assert.equal(staticFiles.at(-1),'files.json');
+  const app=staticFiles.findLast(name=>/^app\.[a-f0-9]{16}\.js$/.test(name));
+  assert.equal(files[app].sha256,sha256(await readFile(join(client,scope,app))));
   await writeFile(join(client, 'regions/index.json'), '{}');
   await assert.rejects(stagedGuestDigest(client), /Build input changed/);
 });

@@ -10,6 +10,8 @@ const namespace='/rebuild-a/';
 // document identical to the offline fill. Leave compression available for data,
 // scripts, charts and other assets. The script policy remains in force.
 const documentPolicy='no-store, no-transform';
+// Old highlights keep their addresses but are rewritten to withhold unapproved boats.
+const renamed=/^(?!highlights\.).*[.-][0-9a-f]{16}\.(?:js|css)$/;
 
 function navigation(request){
   const mode=request.headers.get('Sec-Fetch-Mode');
@@ -201,10 +203,15 @@ export function frontDoor(legacy,edition,entry='bridge'){
     if(!allowed.has(key))return missing();
     const guide=!key.includes('.');
     if(!primary && guide && navigation(request))return redirect('/');
-    const asset=await env.ASSETS.fetch(new Request(origin+path));
-    if(asset.status!==200)return send(null,404);
-    return send(asset.body,200,{'Content-Type':asset.headers.get('Content-Type'),
-      'Cache-Control':guide?documentPolicy:'public, max-age=31536000, immutable'});
+    // Any file without its hash in its name can change under that name. Send
+    // its tag, so the browser can ask each time and download only a new copy.
+    const tag=request.headers.get('If-None-Match');
+    const asset=await env.ASSETS.fetch(new Request(origin+path,tag?{headers:{'If-None-Match':tag}}:undefined));
+    if(asset.status!==200 && asset.status!==304)return send(null,404);
+    // files.json lists these files for the next deploy, so it is never stored.
+    const headers={'Cache-Control':guide||key==='files.json'?documentPolicy:renamed.test(key)?'public, max-age=31536000, immutable':'no-cache'};
+    for(const name of ['Content-Type','ETag'])if(asset.headers.has(name))headers[name]=asset.headers.get(name);
+    return send(asset.body,asset.status,headers);
   }};
 }
 

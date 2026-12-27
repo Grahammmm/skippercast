@@ -188,6 +188,10 @@ export function assessTrip(trip:AlertTrip,region:Region,intelligence:ExternalJSO
     if(!named)open.period=true;
   }
   if(!times.length)issues.push('The saved window has no hours');
+  // Today every trip has all three. The next version lets them blank, and its trips are still here if we go back to this one: nothing is within a limit that isn't there.
+  if(![limits.wind,limits.gust,limits.sea].every(finite))issues.push('A limit of this trip is missing');
+  // The next version also keeps how he goes, with a chop limit and overnight hours that this one doesn't read. If we go back to this one, it can't answer for such a trip.
+  if((trip as {travel_mode?:unknown}).travel_mode!=null)issues.push('This trip was saved in a newer version and can only be checked in part');
   if(fresh&&missing.size)issues.push(`No ${[...missing].join(', ')} forecast from either model for part of the trip`);
   if(!Array.isArray(advisories))issues.push('Marine advisories unavailable');
   else if(advisories.some((a:unknown)=>advisoryApplies(a,times.length?times[0]!*1000:null,times.length?times.at(-1)!*1000:null)))issues.push('Applicable marine advisory');

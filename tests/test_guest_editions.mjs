@@ -1201,10 +1201,10 @@ test('Trip, Port and the map give the notice on the Ventura Pier page, and no ot
 });
 
 test('the picker and language install with Trip and visited coastal search and estimates work offline',async()=>{
-  const origin='https://sc.test',events={},store=new Map(),added=[],calls=[];
+  const origin='https://sc.test',events={},store=new Map(),added=new Map(),calls=[];
   const self={location:{origin},registration:{scope:origin+scope},addEventListener:(k,f)=>{events[k]=f;}};
   const caches={open:async()=>({
-    addAll:items=>added.push(...items),
+    addAll:items=>{for(const item of items)added.set(new URL(item.url).pathname,item.cache);},
     match:key=>store.get(key)?.clone(),put:(key,response)=>store.set(key,response.clone())
   })};
   let online=false,bad=false;
@@ -1216,21 +1216,19 @@ test('the picker and language install with Trip and visited coastal search and e
     if(bad)return new Response('<html>',{headers:{'Content-Type':'text/html'}});
     return new Response(await read(join(root,url.slice(scope.length))),{headers:{'Content-Type':'text/javascript'}});
   };
-  runInNewContext(edition.sw,{self,caches,URL,Headers,Response,AbortSignal,AbortController,Blob,setTimeout,clearTimeout,fetch});
+  runInNewContext(edition.sw,{self,caches,URL,Request,Headers,Response,AbortSignal,AbortController,Blob,setTimeout,clearTimeout,fetch});
   let task;
   store.set(scope+'how-we-score',new Response('Guide'));
   events.install({waitUntil:p=>{task=p;}});await task;
   assert.ok(store.delete(scope) && store.delete(scope+'how-we-score'));
-  assert.ok(added.includes(scope+file('app')));
-  assert.ok(added.includes(scope+file('picker')));
-  assert.ok(added.includes(scope+file('spanish')));
-  assert.ok(added.includes(scope+file('source-links')));
-  assert.ok(added.includes(scope+'source-links.js'));
+  // Only a name with the hash of its bytes may come from the browser's own cache.
+  for(const id of ['app','picker','spanish','source-links'])assert.equal(added.get(scope+file(id)),'default',id);
+  for(const path of ['data/places.json','data/guide.json','source-links.js',file('highlights')])assert.equal(added.get(scope+path),'no-cache',path);
   assert.ok(!edition.html.includes(file('spanish')));
   assert.ok(!edition.html.includes(scope+'friend.js'));
   assert.deepEqual(calls,[]);
-  for(const id of ['coast','coast-names','coast-map','coast-dive','paddle'])assert.ok(!added.includes(scope+file(id)));
-  assert.deepEqual(added.filter(path=>/\/(seabed|estimated-)/.test(path)),[]);
+  for(const id of ['coast','coast-names','coast-map','coast-dive','paddle'])assert.ok(!added.has(scope+file(id)));
+  assert.deepEqual([...added.keys()].filter(path=>/\/(seabed|estimated-)/.test(path)),[]);
   const get=async id=>{
     let response;
     events.fetch({request:new Request(origin+scope+file(id)),respondWith:p=>{response=p;}});
@@ -1262,6 +1260,46 @@ test('the picker and language install with Trip and visited coastal search and e
     waitUntil:p=>{task=p;}});
   await task;
   assert.deepEqual({...reply[0]},{region:'morro-bay',saved:222,ready:false,attempt:3});
+});
+
+test('while an old release is open, the page of a newer one finds its scripts in any installed cache',async()=>{
+  const origin='https://sc.test',events={},asked=[];
+  const self={location:{origin},registration:{scope:origin+scope},addEventListener:(k,f)=>{events[k]=f;}};
+  const renamed='map.0123456789abcdef.js',sheet='style.fedcba9876543210.css';
+  // The newer worker has installed its files and waits. This one is still in charge.
+  const waiting=new Map([renamed,sheet,'unknown.js'].map(name=>[scope+name,name+' of the next release']));
+  let online=false,broken=false;
+  const caches={open:async()=>({match:async()=>undefined,put:async()=>assert.fail('Keep the caches apart')}),
+    async match(path){
+      if(broken)throw Error('Storage unavailable');
+      return waiting.has(path)?new Response(waiting.get(path)):undefined;
+    }};
+  const fetch=async request=>{
+    asked.push(request);
+    if(!online)throw new TypeError('Offline');
+    return new Response('from the site');
+  };
+  runInNewContext(edition.sw,{self,caches,URL,Headers,Response,AbortSignal,fetch});
+  const read=path=>{
+    let answer;
+    const request=new Request(origin+scope+path);
+    events.fetch({request,respondWith:p=>{answer=p;}});
+    return {request,answer};
+  };
+  for(const name of [renamed,sheet])
+    assert.equal(await (await read(name).answer).text(),name+' of the next release');
+  assert.deepEqual(asked,[]);
+  await assert.rejects(read('app.0123456789abcdef.js').answer,/Offline/);
+  // A release that is no longer on this device comes from the site, as the page asked for it.
+  online=true;asked.length=0;
+  const miss=read('app.0123456789abcdef.js');
+  assert.equal(await (await miss.answer).text(),'from the site');
+  assert.equal(asked[0],miss.request);
+  broken=true;
+  assert.equal(await (await read(renamed).answer).text(),'from the site');
+  // Without the hash a name does not say which release it belongs to.
+  for(const path of ['unknown.js','map.0123456789abcde.js','map.0123456789abcdef.js.map','map.0123456789abcdef.json'])
+    assert.equal(read(path).answer,undefined,path);
 });
 
 test('a pending map retry survives an older controlling worker without taking credit for its earlier save',async()=>{
@@ -3943,7 +3981,8 @@ test('a worker keeps the launch page of its own release, and stores it only besi
     const events={},asked=[];
     const cache={match:async key=>store.get(key)?.clone(),put:async(key,response)=>{store.set(key,response.clone());},
       // All or nothing, as in a browser. The next release already answers for the launch page.
-      addAll:async paths=>{
+      addAll:async requests=>{
+        const paths=requests.map(req=>new URL(req.url).pathname);
         asked.push(...paths);
         const got=await Promise.all(paths.map(async path=>{
           if(path===lost)throw TypeError('Failed to fetch');
@@ -3952,7 +3991,7 @@ test('a worker keeps the launch page of its own release, and stores it only besi
         for(const [path,response] of got)store.set(path,response);
       }};
     const self={location:{origin},registration:{scope:origin+scope},addEventListener:(k,f)=>{events[k]=f;}};
-    runInNewContext(edition.sw,{self,caches:{open:async()=>cache},URL,Headers,Response,AbortSignal,fetch:async()=>new Response('The next release')});
+    runInNewContext(edition.sw,{self,caches:{open:async()=>cache},URL,Request,Headers,Response,AbortSignal,fetch:async()=>new Response('The next release')});
     return {events,asked};
   };
   const install=async(store,lost)=>{
