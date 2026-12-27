@@ -112,8 +112,7 @@ export function ruleReason(s: Pick<RuleState, 'reason' | 'reasonId' | 'reasonVar
 export const ruleLabel = (s: Pick<RuleState, 'label' | 'labelId'>, lang: Language = 'en'): string => s.labelId ? t(s.labelId, lang) : s.label;
 
 /**
- * dist/regulations.js `regulationState` with no method and no location, for the trip day
- * `tripDate` (the dock's) and its hour `tripInstant`.
+ * The rule state for the chosen profile, trip day and hour, with no fishing location.
  */
 export function regulationState(data: Data, species: string, region: RulesRegion, now: number = Date.now(), tripDate: string | null = null, tripInstant: number | null = null, profile?: Profile): RuleState {
   const tz = zoneOf(region);
@@ -130,6 +129,15 @@ export function regulationState(data: Data, species: string, region: RulesRegion
     labelId: 'rules.label.unknown', reasonId: review.reason, publicReview: review};
   const p = validRegulations(data, region) ? ruleProfile(data, species, region) : null;
   if (!p) return {status: 'unknown', label: 'Check rules', today, reason: 'Regulations unavailable. Open the official CDFW rules before fishing.', issues: [], labelId: 'rules.label.unknown', reasonId: 'rules.reason.unavailable'};
+  // The Southern groundfish records in this slice are explicitly for rod fishing.
+  // A record for the wrong method is not evidence that the dive is open or closed.
+  if (profile === 'spear' && region.jurisdiction_id === 'california-southern' && (species === 'lingcod' || species === 'rockfish')
+    && own(p.methods, 'rod') && Object.keys(p.methods).length === 1) {
+    const reasonId = 'rules.reason.spearMethod';
+    const source = p.source_ids.includes('rules-southern') ? own(data.sources, 'rules-southern')?.url : CDFW_OCEAN;
+    return {status: 'unknown', label: 'Check rules', today, reason: t(reasonId, 'en'), issues: [],
+      labelId: 'rules.label.unknown', reasonId, publicReview: {source: officialURL(source, region), linkLabel: 'rules.link.cdfw'}};
+  }
   const issues = sourceIssues(data, p.source_ids, now);
   const reviewed = today >= data.valid_from && today <= data.valid_through && age(data.reviewed_at, now) >= -1;
   const window = p.windows.find((w: Data) => today >= w.start && today <= w.end);
@@ -229,7 +237,8 @@ export function ruleSummary(data: Data, species: string, state: RuleState, regio
   const status = SUMMARY_STATUS[state.status] ? state.status : 'unknown';
   const summary: RuleSummary = {status, label: t(SUMMARY_STATUS[status]!, lang), bag: [], size: [], depth: null, verified: null, checked: null, link: CDFW_OCEAN, linkLabel: t('rules.link.cdfw', lang)};
   if (state.publicReview) {
-    const link = officialURL(state.publicReview.source, {...region, regulatory_authority_hosts: RULE_REVIEW_HOSTS});
+    const sourceRegion = state.reasonId === 'rules.reason.spearMethod' ? region : {...region, regulatory_authority_hosts: RULE_REVIEW_HOSTS};
+    const link = officialURL(state.publicReview.source, sourceRegion);
     return {...summary, link, linkLabel: link === CDFW_OCEAN ? summary.linkLabel : t(state.publicReview.linkLabel, lang)};
   }
   if (profiles.length !== ids.length) return summary;

@@ -1,0 +1,1 @@
+- Southern California lingcod and rockfish plans for spearfishing flag boat-only rule records instead of showing a boat season or depth restriction.
