@@ -268,6 +268,38 @@ test('trip race: a check that keeps losing against others compares again twice, 
   await f.check(23, 30); assert.equal(f.offers.length, 2, 'the next check sends it');
 });
 
+// A check that read the trip before he changed it writes nothing about it any more, also when its clock is ahead of the change.
+const moved = (f, step) => f.sql.prepare("UPDATE trips SET point='south',updated_at=?").run(f.at(step));
+const last = f => f.sql.prepare('SELECT kind,status,message FROM alert_events ORDER BY rowid DESC LIMIT 1').get();
+test('trip race: a safety stop does not put the words for the old trip into the report of a missed evening message', async t => {
+  const f = await race(t), gate = pause(), day = f.evening + 360;
+  f.replies.push({status: 503}); await f.check(6, day); const before = last(f); assert.deepEqual([before.kind, before.status], ['missed-final', 'pending']);
+  f.sql.prepare("INSERT INTO safety_stop(id,kind,open,at,seen) VALUES('s','by hand','open',?,'{}')").run(Date.parse(f.at(day + 10)));
+  await gate.during(f.check(6, day + 15, {make: gate}), () => { moved(f, day + 14); });
+  assert.equal(last(f).message, before.message, 'not touched by the old check'); assert.equal(f.offers.length, 1);
+  f.sql.prepare('UPDATE trips SET updated_at=?').run(f.at(day + 16)); await f.check(6, day + 30);
+  assert.equal(f.offers.length, 2); assert.equal(last(f).status, 'delivered'); assert.ok(last(f).message.includes(f.name('south')), last(f).message);
+});
+test('trip race: an alert that could not be sent goes out with the words for the trip as he changed it', async t => {
+  for (const [status, later] of [[503, 15], [400, 15], [400, 45]]) await t.test(`refused with ${status}, ${later} minutes later`, async t => {
+    const f = await race(t); f.replies.push({status}); await f.check(6); assert.equal(last(f).status, status === 503 ? 'pending' : 'held');
+    moved(f, 5); await f.check(6, later);
+    assert.equal(f.offers.length, 2); assert.equal(last(f).status, 'delivered'); assert.ok(last(f).message.includes(f.name('south')), last(f).message);
+    await f.check(6, later + 15); assert.equal(f.offers.length, 2, 'once');
+  });
+});
+test('trip race: a held alert is not opened again by a check of the old trip', async t => {
+  const f = await race(t), gate = pause(); f.replies.push({status: 400}); await f.check(6); const before = last(f);
+  await gate.during(f.check(6, 45, {make: gate}), () => { moved(f, 44); });
+  assert.deepEqual([last(f), f.offers.length], [before, 1]);
+});
+test('trip race: without a phone, the app does not get the words for the old trip as the last word', async t => {
+  const f = await race(t), gate = pause(); await f.stop();
+  await gate.during(f.check(6, 0, {make: gate}), () => { moved(f, 1); });
+  assert.equal(last(f).status, 'pending'); await f.check(6, 15);
+  assert.equal(last(f).status, 'in-app'); assert.ok(last(f).message.includes(f.name('south')), last(f).message);
+});
+
 test('trip race: an evening message in a batch that is stored without an answer for each statement still goes out, once', async t => {
   const f = await race(t), silent = {silent: true};
   await f.check(6, f.evening, silent); await f.check(6, f.evening + 15, silent);

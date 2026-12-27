@@ -133,7 +133,7 @@ function keepTrips(d:D1Database,owner:string,account:string,trip:string|null,unt
     d.prepare(`UPDATE kept_records AS x SET keep_until=${kept('x.trip_id')} WHERE x.account=?${one('x.trip_id')} AND EXISTS (SELECT 1 FROM trips t WHERE t.id=x.trip_id)`).bind(owner,...ids)];
 }
 /** A failed message is about to be tried again with new words and a new time (server/trips.ts reopen): the message as it was and its receipts, of any trip: it may become a record yet. In the same batch, before. `when`: SQL, that will happen. */
-export const keepAttempt=(d:D1Database,event:string,when:string,...bound:string[]):Statement[]=>([['alert_events','x.id'],['delivery_receipts','x.event_id']] as const).map(([table,id])=>{
+export const keepAttempt=(d:D1Database,event:string,when:string,...bound:(string|null)[]):Statement[]=>([['alert_events','x.id'],['delivery_receipts','x.event_id']] as const).map(([table,id])=>{
   const r=TRIP_RECORDS.find(record=>record.table===table)!;
   return d.prepare(`INSERT INTO kept_records(id,account,trip_id,source,body,keep_until) SELECT ${NEW_ID},t.owner,t.id,'${table}',${object(r.keep)},${KEEP_UNTIL('t')} FROM ${r.from} JOIN trips t ON t.id=${r.trip} AND t.owner=${r.owner} WHERE ${id}=? AND ${when}`).bind(event,...bound);
 });
