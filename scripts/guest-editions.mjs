@@ -27,6 +27,12 @@ const tripLog260 = Object.freeze({
 });
 editions.push(tripLog260.file);
 editions.push('237-surf-names.patch');
+const livePosition = Object.freeze({
+  file:'238-live-position.patch', merge:'7087b390e4c07b2d43e611c9d6e4cf77eb16912e',
+  patch:'95aa1ed5bf164a9f99b36a00d074ab53b8dbe3d8cf52281116c9f1d9eeb71437',
+  js:'35caed7805a608f1ae8487e49494eb99f0f4e4a49aab25440aa052cfccf3ab8a'
+});
+editions.push(livePosition.file);
 export const guestEditionOrder = Object.freeze(editions);
 // These were published before 124-lovers-point took its place ahead of them. Tabs opened
 // then ask for modules without its text, so these editions are also built without it.
@@ -37,6 +43,10 @@ const additions = new Set(['reads', 'reasons', 'picker', 'spanish', 'coast-names
 // Emit the reviewed reader before resolving the dynamic import in sharing.
 modules.splice(modules.indexOf('sharing'), 0, 'trip-pack');
 additions.add('trip-pack');
+// Only the approved edition can supply this reader. After its dependencies,
+// before the chart that imports it on a tap. Keep earlier builds untouched.
+const withPosition = [...modules];
+withPosition.splice(withPosition.indexOf('map'),0,'position');
 const optional = ['coast-names','coast-map','paddle','coast-dive','coast','seabed','estimated-north','estimated-central','estimated-south','trip-pack'];
 const guide = 'how-we-score.html';
 const sheet = 'style.css';
@@ -122,6 +132,18 @@ export function applyTripLog(source, diff, merge) {
   source['map.js'] = updated['map.js'];
   source['sharing.js'] = updated['sharing.js'];
   return {js,css};
+}
+
+export function applyLivePosition(source, diff, merge) {
+  if (merge !== livePosition.merge || sha256(diff) !== livePosition.patch || Object.hasOwn(source,'position.js'))
+    throw Error('Unexpected #288 guest patch');
+  const names = ['app.js','map.js','plotter.js','share-image.js','spot-info.js','style.css','views.js'];
+  const updated = Object.fromEntries(names.map(name=>[name,source[name]]));
+  updated['position.js'] = '\n';
+  applyGuestDiff(updated,diff);
+  if (sha256(updated['position.js']) !== livePosition.js) throw Error('Unexpected #288 position source');
+  for (const name of names) source[name] = updated[name];
+  return updated['position.js'];
 }
 
 async function originals(root, edition) {
@@ -408,9 +430,11 @@ export async function addGuestEditions(dist) {
       await save(line.relief, body);
     } else if (delta === tripLog260.file) {
       line.tripLog = applyTripLog(source, patch, tripLog260.merge);
+    } else if (delta === livePosition.file) {
+      line.position = applyLivePosition(source,patch,livePosition.merge);
     } else applyGuestDiff(source, patch);
     const names = {}, app = chartLoader(source['app.js'], edition, delta >= '051-' ? templates : null, isPacked(delta));
-    for (const id of modules) {
+    for (const id of line.position ? withPosition : modules) {
       if (id === 'sharing' && line.tripLog) {
         const {js} = line.tripLog;
         // Public link buttons set display explicitly, overriding the default [hidden] style.
@@ -433,7 +457,7 @@ export async function addGuestEditions(dist) {
       if (['catalog/fishing-score','catalog/fishing-v1'].includes(id) && !isPacked(delta)) continue;
       if (id === 'catalog/seasons' && source['catalog/seasons.js'] === oldSeasons) continue;
       const previous = active(edition,id);
-      let body = id === 'app' ? app : source[id + '.js'];
+      let body = id === 'app' ? app : id === 'position' ? line.position : source[id + '.js'];
       if (id === 'map' && line.relief) body = body.replaceAll("'./relief.js'", "'./" + line.relief + "'");
       if (!previous && additions.has(id) && body === '\n') continue;
       if (delta >= '051-' && id === 'app') body = saveReplies(body);
@@ -470,7 +494,7 @@ export async function addGuestEditions(dist) {
       if (name === previous) continue;
       await save(name, id === 'highlights' ? withholdBoats(body) : body);
       if (optional.includes(id)) continue;
-      if ((!previous && additions.has(id)) || (id === 'source-links' && previous === 'source-links.js')) {
+      if ((!previous && (additions.has(id) || id === 'position')) || (id === 'source-links' && previous === 'source-links.js')) {
         // Preserve the placeholder's original dependency in the offline shell too.
         if (id === 'source-links') edition.html = replace(edition.html, edition.scope + previous + '"', edition.scope + name + '"');
         const pin = "'/how-we-score', '/style.css',";

@@ -9,7 +9,7 @@ import {runInNewContext} from 'node:vm';
 import {extname, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {addChartNames} from '../scripts/guest-chart-names.mjs';
-import {addGuestEditions, applyGuestDiff, applySeafloorDetail, applyTripLog, compactEntry} from '../scripts/guest-editions.mjs';
+import {addGuestEditions, applyGuestDiff, applyLivePosition, applySeafloorDetail, applyTripLog, compactEntry} from '../scripts/guest-editions.mjs';
 import {packLaunch} from '../scripts/guest-worker.mjs';
 import original from '../release/rebuild-a/server/edition.mjs';
 import {printEntry} from './helpers/guest-entry.mjs';
@@ -56,20 +56,70 @@ test('only the pinned seafloor-detail patch can emit relief, and earlier charts 
     'c8a59b1f4857454908f05e5b771ed3ac5345475ce1dbcea75374482ab72dab7c');
   const body = await read(join(root,map));
   assert.ok(body.includes(`import("./${relief}")`));
-  assert.doesNotMatch(body + await read(join(root,relief)), /\b(?:position\.js|positionModule|privateView|trip-pack\.js)\b/);
+  const separate=/\b(?:position\.js|positionModule|privateView|trip-pack\.js)\b/;
+  assert.doesNotMatch(await read(join(root,relief)),separate);
+  assert.doesNotMatch(body,/\b(?:position\.js|trip-pack\.js)\b/);
   assert.ok(!edition.html.includes(relief));
   assert.ok(!edition.sw.match(/const shell\s*=\s*\[[^\]]*\]/)?.[0]?.includes(relief));
   assert.ok(edition.sw.match(/const overlays\s*=\s*new Set\(\[[^\]]*\]/)?.[0]?.includes(relief));
   const older = edition.staticFiles.filter(name => name.startsWith('map.') && name !== map);
   const firstRelief = older.indexOf('map.018df74c4b1029fa.js');
   assert.ok(firstRelief>0);
+  // Through the last trip-log chart no release could request position.
+  const previousChart=older.indexOf('map.56d8b2bbcf3115b5.js');
+  assert.ok(previousChart>firstRelief);
   for (const [index,name] of older.entries()) {
     const text=await read(join(root,name));
+    if(index<=previousChart){
+      assert.doesNotMatch(text,separate,name);
+      assert.doesNotMatch(text,/\/position\.[a-f0-9]{16}\.js/,name);
+    }
     if (index<firstRelief) assert.doesNotMatch(text, /import\(["']\.\/relief\./,name);
     else assert.ok(text.includes(`import("./${relief}")`),name);
   }
   const {released} = await load('relief');
   assert.equal(released('morro-bay',{private:true}),null);
+});
+
+test('only the reviewed location patch can supply a position reader',async()=>{
+  const merge='7087b390e4c07b2d43e611c9d6e4cf77eb16912e';
+  const patch=await read(new URL('../scripts/guest/238-live-position.patch',import.meta.url));
+  const source={'app.js':'old'};
+  assert.throws(()=>applyLivePosition(source,patch,'0'.repeat(40)),/Unexpected #288 guest patch/);
+  assert.throws(()=>applyLivePosition(source,patch+'\n',merge),/Unexpected #288 guest patch/);
+  assert.throws(()=>applyLivePosition({...source,'position.js':'\n'},patch,merge),/Unexpected #288 guest patch/);
+  assert.throws(()=>applyLivePosition(source,patch,merge),/Guest source does not match/);
+  assert.deepEqual(source,{'app.js':'old'});
+  assert.throws(()=>applyGuestDiff(source,patch.slice(patch.indexOf('--- a/position.js'))),/Guest source does not match/);
+});
+
+test('a live position opens on demand from the new chart and is available offline',async()=>{
+  const position=file('position');
+  assert.match(position??'',/^position\.[a-f0-9]{16}\.js$/);
+  const js=await read(join(root,position));
+  assert.equal(position,'position.'+createHash('sha256').update(js).digest('hex').slice(0,16)+'.js');
+  const shell=edition.sw.match(/^const shell = \[[^\]]*\];/m)[0];
+  assert.ok(shell.includes("'/" + position + "'"));
+  assert.ok(!edition.html.includes(position));
+  for(const id of ['ui','spots','plotter'])assert.ok(js.includes("'./"+file(id)+"'"),id);
+  assert.doesNotMatch(js,/\b(?:fetch|postMessage|sendBeacon|XMLHttpRequest|WebSocket|localStorage|sessionStorage|indexedDB)\b/);
+  assert.match(js,/navigator\.geolocation\.watchPosition\(/);
+  assert.match(js,/navigator\.geolocation\.clearWatch\(/);
+  for(const module of ['app','sharing','trip-log','share-image']){
+    assert.doesNotMatch(await read(join(root,file(module))),/\/position\.[a-f0-9]{16}\.js/,module);
+  }
+  const map=await read(join(root,file('map')));
+  assert.ok(map.includes('import("./'+position+'")'));
+  const {reading,describe,limit}=await load('position');
+  const now=Date.parse('2026-12-26T22:00Z');
+  const here={latitude:0,longitude:0,accuracy:4,time:now};
+  const held={frame:[262044,262044,200,200],rings:[[90,90,110,90,110,110,90,110,90,90]],compared:'2026-12-01'};
+  assert.equal(reading(here,held,now).kind,'inside');
+  assert.equal(reading({...here,accuracy:400},held,now).kind,'near');
+  assert.equal(reading(here,{...held,rings:[]},now).kind,'none');
+  assert.equal(reading(here,{...held,rings:[],compared:''},now).kind,'undated');
+  assert.equal(describe({fix:here,held},now+(limit+1)*1000).kind,'stale');
+  assert.equal(describe({problem:'denied'},now).kind,'denied');
 });
 
 test('the pinned #260 release adds only a lazy public log, with both files available offline', async () => {
@@ -2780,7 +2830,7 @@ test('old modules survive and every active import is in the same offline shell',
       assert.ok(edition.staticFiles.includes(dep), dep);
       assert.ok(edition.sw.includes("'/" + dep + "'"), dep);
     }
-    if (['chart-frame','chart-frame-north','chart-frame-central','plotter','transit','planned-stops','trip-log'].includes(id)) {
+    if (['chart-frame','chart-frame-north','chart-frame-central','plotter','transit','planned-stops','trip-log','position'].includes(id)) {
       assert.ok(!edition.html.includes(scope + entry), 'Keep optional chart tools out of the first Trip download');
       continue;
     }
