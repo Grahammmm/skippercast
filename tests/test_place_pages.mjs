@@ -164,8 +164,9 @@ test('a beach page needs a license, names its county and never reads as a launch
 test('a closed pier leads with the closure and its report date, and claims no reopening', () => {
   for (const id of ['hermosa-beach-pier', 'manhattan-beach-pier']) {
     assert.match(placePage(id).answer, /closed.*latest report we found, dated December 1, 2026.*no reopening notice as of December 22/, id);
-    assert.match(text(placesIndex().content), /Hermosa Beach Pier · Los Angeles County · Closed in the latest report found/);
   }
+  assert.match(text(placesIndex().content), /Hermosa Beach Pier · Los Angeles County/);
+  assert.doesNotMatch(text(placesIndex().content), /Hermosa Beach Pier · Los Angeles County · Closed/);
   assert.match(placePage('crystal-pier').answer, /high surf closed it again in November 2026.*check before you go/i);
 });
 

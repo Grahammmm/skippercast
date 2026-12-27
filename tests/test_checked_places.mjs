@@ -16,6 +16,27 @@ const weather = {now: NOW, checked: true, modelState: 'fresh', modelAge: 4, poin
   remaining: [{from: NOW, to: NOW + 7199999, day: {wind_kt: [5, 8], swell_ft: [4, 4], swell_period_s: 12, seas_ft: [5, 6]}}]};
 const show = id => placeContent(placePage(id), weather, origin);
 
+test('fact-checked access, parking and directory copy do not overstate the source', () => {
+  const arena = placeContent(placePage('point-arena-pier'), null, origin, Date.parse('2026-12-26T19:00:00Z'));
+  assert.match(arena.content, /were closed from the evening of December 23 through the weekend/);
+  assert.doesNotMatch(arena.content + arena.data, /describes the pier as open|no fee posted/);
+  const ramp = show('channel-islands-harbor-ramp');
+  assert.match(ramp.content, /\$17 for day use or \$24 overnight for unoccupied vehicles only/);
+  assert.doesNotMatch(ramp.content + ramp.data, /Launch fee|can shoal fast/);
+  const index = placesIndex();
+  assert.match(index.content, /This directory lists 101 selected/);
+  assert.doesNotMatch(index.content, /California has 101|Closed in November|Closed in the latest report found|Closed until further notice|Areas follow the CDFW/);
+  for (const name of ['Avalon Pier', 'Cabrillo Mole']) assert.match(index.content, new RegExp(`${name}[^\\n]*Los Angeles County \\(Catalina Island\\)`));
+});
+
+test('unverified nearby distances are omitted without dropping confirmed links or distances', () => {
+  const nearby = id => /<h2>Other places nearby<\/h2><ul>(.*?)<\/ul>/.exec(show(id).content)[1];
+  assert.match(nearby('goleta-pier'), /href="\/places\/el-capitan-state-beach">[^<]+<\/a><\/li>/);
+  assert.match(nearby('goleta-pier'), /<\/a>: [\d.]+ mi<\/li>/);
+  assert.match(nearby('samoa-boat-ramp'), /href="\/places\/trinidad-harbor">[^<]+<\/a><\/li>/);
+  assert.doesNotMatch(nearby('samoa-boat-ramp'), /<\/a>:/);
+});
+
 test('every checked page meets the page standard, and no title or address repeats across all place pages', () => {
   const pages = all.map(p => show(p.id));
   assert.equal(new Set(pages.map(p => p.title)).size, all.length);
@@ -69,7 +90,8 @@ test('nothing here ends on a known date: no king tide closure, bar rule or crab 
   assert.doesNotMatch(JSON.stringify(data.pages), /king tide|december 29|january 2\b|crab trap|domoic|until (?:january|early|spring|summer)|(?:through|until) [a-z]+ \d{1,2}, 202[67]/i);
   // A closure or a status without an end date says when it was read, or that its source has no date.
   assert.match(placePage('ventura-pier').answer, /when checked December 22, 2026/);
-  for (const id of ['venice-pier', 'point-arena-pier']) assert.match(placePage(id).answer, /no date/, id);
+  assert.match(placePage('venice-pier').answer, /no date/);
+  assert.match(placePage('point-arena-pier').answer, /^On December 26, 2026,/);
 });
 
 test('a page for several piers shows no single position, and the bay pages show no ocean forecast or marine zone', () => {
@@ -94,11 +116,15 @@ test('a page for several piers or ramps is measured from the closest one, on its
   assert.ok(spread > 20, `${spread}`);
   let group = 0, single = 0;
   for (const p of all) {
-    const {content} = show(p.id), list = /<h2>Other places nearby<\/h2><ul>(.*?)<\/ul>/s.exec(content)[1], rows = [...list.matchAll(/href="\/places\/([a-z0-9-]+)">.*?<\/a>[^:]*: (next to it|[\d.]+ mi)/g)];
+    const {content} = show(p.id), list = /<h2>Other places nearby<\/h2><ul>(.*?)<\/ul>/s.exec(content)[1], rows = [...list.matchAll(/href="\/places\/([a-z0-9-]+)">[^<]*<\/a>(?:: (next to it|[\d.]+ mi))?<\/li>/g)];
     const wanted = all.filter(o => o.id !== p.id && !excluded.has(o.id)).map(o => closest(p, o)).sort((a, b) => a - b);
     assert.equal(rows.length, 5, p.id);
     rows.forEach(([, id, said], i) => {
       const d = closest(p, pages.get(id)); assert.ok(Math.abs(d - wanted[i]) < 1e-6, `${p.id}: ${id} is not number ${i + 1}`);
+      if (said === undefined) {
+        assert.ok([p.id, id].some(id => id === 'goleta-pier' || id === 'samoa-boat-ramp'), `${p.id}: ${id} lost its distance`);
+        return;
+      }
       assert.equal(said, d < 0.1 ? 'next to it' : `${d < 10 ? d.toFixed(1) : Math.round(d)} mi`, `${p.id}: ${id}`);
       if (grouped(p)) group++; else if (grouped(pages.get(id))) single++;
     });

@@ -107,6 +107,11 @@ const miles = (a: [number, number], b: [number, number]) =>
 const pointsOf = (p: Page) => grouped(p) ? p.member_points ?? [] : [placePoint(p)];
 const apart = (a: Page, b: Page) => Math.min(...pointsOf(a).flatMap(x => pointsOf(b).map(y => miles(x, y))));
 const far = (n: number) => n < 0.1 ? 'next to it' : `${n < 10 ? n.toFixed(1) : Math.round(n)} mi`;
+// The release fact-check did not confirm both endpoints of these links.
+const UNVERIFIED_NEARBY = new Map<string, Set<string>>([
+  ['goleta-pier', new Set(['el-capitan-state-beach', 'refugio-state-beach', 'santa-barbara-harbor-ramp'])],
+  ['samoa-boat-ramp', new Set(['black-sands-beach-shelter-cove', 'gold-bluffs-beach', 'sue-meg-state-park', 'trinidad-harbor', 'trinidad-state-beach'])],
+]);
 
 export type Weather = Awaited<ReturnType<typeof portWeather>>;
 const span = (range: readonly number[] | null | undefined, unit: string) => range ? `${[...new Set(range)].join('–')} ${unit}` : 'not available';
@@ -173,7 +178,7 @@ ${forecast(p, weather)}
 <ul>${mpas.map(([name, d]) => `<li>${esc(name)}: ${d === 0 ? 'the place is inside it' : d < 0.1 ? 'at its edge' : `about ${far(d)} away`}</li>`).join('')}</ul>
 <p>Distances are straight lines ${grouped(p) ? `from the closest of these ${pier ? 'piers' : 'ramps'} ` : ''}to the mapped boundary. Each area has its own rules: check the ${link('https://wildlife.ca.gov/Conservation/Marine/MPAs', 'CDFW protected area pages')} and ${link('https://wildlife.ca.gov/OceanSportfishMap', 'current ocean seasons and limits')} before you fish.</p>
 <h2>Common questions</h2>${faq.map(([q, words]) => `<h3>${esc(q)}</h3><p>${esc(words)}</p>`).join('')}
-${near.length ? `<h2>Other places nearby</h2><ul>${near.map(({o, d}) => `<li>${row(`/places/${o.id}`, o.name)}: ${far(d)}</li>`).join('')}</ul>\n` : ''}${near.length && (grouped(p) || near.some(({o}) => grouped(o))) ? '<p class="small">A page that covers several places is measured from the closest one.</p>\n' : ''}<p>${portless(p) || !port(p.port) ? link('/ports', 'Forecasts for California ports') : link(`/ports/${p.port}`, `${portName(p.port)}: wind, tides and seasons`)}</p>
+${near.length ? `<h2>Other places nearby</h2><ul>${near.map(({o, d}) => `<li>${row(`/places/${o.id}`, o.name)}${UNVERIFIED_NEARBY.get(p.id)?.has(o.id) || UNVERIFIED_NEARBY.get(o.id)?.has(p.id) ? '' : `: ${far(d)}`}</li>`).join('')}</ul>\n` : ''}${near.length && (grouped(p) || near.some(({o}) => grouped(o))) ? '<p class="small">A page that covers several places is measured from the closest one.</p>\n' : ''}<p>${portless(p) || !port(p.port) ? link('/ports', 'Forecasts for California ports') : link(`/ports/${p.port}`, `${portName(p.port)}: wind, tides and seasons`)}</p>
 ${fishLinks.length || advisor ? `<h2>Which fish guides should you read next?</h2>
 <p>These cover identification and rules. They are not a report of what is biting here.</p>
 <ul>${fishLinks.join('')}${advisor ? `<li>${row('/species', 'All fish guides')}</li>` : ''}</ul>` : ''}
@@ -189,7 +194,8 @@ export function placesIndex(now = Date.now(), {advisor = true, port = () => true
   const pierRow = ([ref, name, county, region, closed]: typeof PIERS[number]) => {
     const page = PAGE_BY_PIER.get(ref), notice = NOTICES.get(ref);
     const note = notice ? ` · ${row(notice.url, notice.at && Date.parse(notice.at) <= now ? notice.later! : notice.words)}` : closed ? ' · CDFW lists it as closed' : '';
-    return `<li>${page ? row(`/places/${page.id}`, name) : esc(name)} · ${esc(county)} County${note}${region ? '' : ' · outside our forecast area'}</li>`;
+    const location = ref === 6 || ref === 13 ? `${county} County (Catalina Island)` : `${county} County`;
+    return `<li>${page ? row(`/places/${page.id}`, name) : esc(name)} · ${esc(location)}${note}${region ? '' : ' · outside our forecast area'}</li>`;
   };
   const sections = coasts.regions.map(c => {
     const ports = portData.ports.filter(p => area(p.region, '') === c.id), piers = PIERS.filter(p => area(p[3], p[2]) === c.id);
@@ -204,15 +210,15 @@ ${piers.length ? `<h3>Public piers</h3><ul>${piers.map(pierRow).join('')}</ul>` 
   });
   const heading = 'Places to fish on the California coast';
   return {title: 'California fishing piers, ports and ramps · SkipperCast', heading, path: '/places', data: '',
-    description: `${PIERS.length} public piers and ${portData.ports.length} ports on the California coast, by region, with launch ramps, beaches, closure notices and a link to each port’s forecast.`,
+    description: 'A regional directory of selected California fishing piers, launch ramps, beaches and ports, with closure notices and links to port forecasts.',
     content: `<h1>${heading}</h1>
-<p><strong>California has ${PIERS.length} public piers on the state’s list. You can fish from a public pier without a license, but limits and seasons still apply. Pick a port below to see this week’s wind, swell and tides.</strong></p>
+<p><strong>This directory lists ${PIERS.length} selected pier, jetty and breakwater locations. California’s public pier license exception applies at qualifying locations when accessible. Fishing limits and seasons still apply.</strong></p>
 <p class="small">Sources: ${source('cdfw-piers')}; ${source('cdfw-pier-rule')}. Updated <time datetime="${places.updated}">${day(places.updated)}</time>.</p>
 <p><a class="button" href="/?view=places">Choose a place in the planner</a></p>
 <p>Also here: ${link('/ports', 'port pages')}${advisor ? ` · ${link('/species', 'fish guides')}` : ''}</p>
 <h2>Where can you fish in California without a license?</h2>
 <p>On a public pier, in ocean or bay waters. California does not require a license there. Some publicly owned jetties and breakwaters count too, but only the outermost one protecting an ocean harbor. Beaches, other jetties and boats need a license from age 16. Everywhere, size limits, bag limits and seasons still apply.</p>
-<p>Jump to: ${coasts.regions.map(c => link(`#${c.id}`, c.name).replace(' rel="noopener"', '')).join(' · ')}. Areas follow the CDFW groundfish management areas.</p>
+<p>Jump to: ${coasts.regions.map(c => link(`#${c.id}`, c.name).replace(' rel="noopener"', '')).join(' · ')}.</p>
 ${sections.join('\n')}
 <h2 id="notes">About this list</h2><p>Piers come from CDFW’s public pier records. Closure notes were read ${day(places.notices_checked)} to ${day(places.updated)}. An owner can close a pier or launch at any time, so check its page before you travel. ${link('/coverage', 'See which areas have forecasts and maps')}, or read ${link('/methodology', 'how the forecasts work')}.</p>`};
 }
