@@ -491,6 +491,16 @@ test('San Francisco coast beaches name their no-take line and dated water postin
   for (const id of ['linda-mar-beach', 'pomponio-state-beach', 'san-gregorio-state-beach']) assert.match(placePage(id).answer, /December 16, 2026 list posts .* for high bacteria/, id);
 });
 
+test('Schoolhouse Beach links park access guidance without promising a paved route', () => {
+  const {content} = placeContent(placePage('schoolhouse-beach-sonoma'), weather, origin);
+  const words = text(content);
+  assert.match(words, /State Parks lists rock and surf fishing at Schoolhouse Beach/);
+  assert.match(words, /dogs at Schoolhouse Beach.*leash no longer than six feet/);
+  assert.match(words, /Check park notices or call \(707\) 875-3483/);
+  assert.doesNotMatch(words, /paved ramp|parking and restrooms|opposite Carmet/i);
+  assert.match(content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=451"/);
+});
+
 test('Salt Point separates access closures from the mapped fishing restrictions', () => {
   const {content} = placeContent(placePage('salt-point-state-park'), weather, origin);
   const words = text(content);
