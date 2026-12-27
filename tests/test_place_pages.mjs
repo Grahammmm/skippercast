@@ -387,6 +387,16 @@ test('Mendocino pages lead with a fishing limit where one applies', () => {
   assert.match(placePage('trinidad-harbor').answer, /closed for the season when checked December 22, 2026/);
 });
 
+test('Mendocino Headlands distinguishes the stair closure from park and estuary rules', () => {
+  const {content} = placeContent(placePage('mendocino-headlands-state-park'), weather, origin);
+  const words = text(content);
+  assert.match(words, /On December 26, 2026.*open for day use with restrictions, but the Portuguese Beach stairs were closed/);
+  assert.match(words, /conservation area runs about a mile east of Highway 1.*exact boundaries/);
+  assert.match(words, /surfperch by hook and line from shore only and Dungeness crab by hoop net or hand/);
+  assert.match(content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=442"/);
+  assert.match(content, /href="https:\/\/wildlife\.ca\.gov\/Fishing\/Ocean\/Regulations\/Inseason"/);
+});
+
 test('MacKerricher distinguishes park closures from the three Ten Mile protected areas', () => {
   const {content} = placeContent(placePage('mackerricher-state-park'), weather, origin);
   const words = text(content);
