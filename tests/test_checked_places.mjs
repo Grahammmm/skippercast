@@ -480,3 +480,16 @@ test('Manchester and Gualala guides scope freshwater rules to the right reaches'
     assert.doesNotMatch(page.content + page.data, /through March 31|barbless hooks may be used from November 1/i, id);
   }
 });
+
+test('wharf guides distinguish license rules from current access', () => {
+  const capitola = show('capitola-wharf');
+  const santaCruz = show('santa-cruz-wharf');
+  for (const page of [capitola, santaCruz]) {
+    assert.match(text(page.content), /Not needed when fishing is allowed from this CDFW-listed public pier/);
+  }
+  assert.match(text(capitola.content), /No overhead casting from the wharf/);
+  assert.match(text(capitola.content), /That update does not confirm current access/);
+  assert.match(text(santaCruz.content), /does not confirm that every part of the wharf is open/);
+  assert.doesNotMatch(capitola.content + capitola.data, /intermittently through December 25/);
+  assert.doesNotMatch(santaCruz.content + santaCruz.data, /5 a\.m\. to 2 a\.m\.|winter rate|831-420-5725|200 feet/i);
+});
