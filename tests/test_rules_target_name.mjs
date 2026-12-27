@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {build} from 'esbuild';
 import {preparedRendererPlugins} from './helpers/esbuild-url.mjs';
@@ -78,6 +79,60 @@ const render = (lang, mode, target, profiles = {}) => {
 };
 const aria = html => [...html.matchAll(/aria-label="([^"]*)"/g)].map(m => m[1]);
 const hrefs = html => [...html.matchAll(/href="([^"]*)"/g)].map(m => m[1]);
+const surveyDate = '2026-12-26';
+const surveyNow = Date.parse(`${surveyDate}T20:00:00Z`);
+function ruleCards(lang, mode, id, date = surveyDate) {
+  const read = path => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.url)));
+  const region = read(`regions/${id}/region.json`), data = read(`dist/regions/${id}/regulations-startup.json`);
+  data.reviewed_at = new Date(surveyNow).toISOString();
+  data.rules_review_status = 'reviewed';
+  for (const [key, source] of Object.entries(data.sources)) {
+    source.approved_content_sha256 = 'a'.repeat(64);
+    data.checks[key] = {url: source.url, normalization: source.normalization, status: 'unchanged', source_status: 'ok',
+      content_sha256: source.approved_content_sha256, data_retrieved_at: data.reviewed_at};
+  }
+  m.language.value = lang;
+  m.region.value = id;
+  m.profile.value = mode;
+  m.species.value = 'reef';
+  m.regionInfo.value = {...region, rules: region};
+  m.markData.value = {region};
+  m.regsData.value = {region: id, data};
+  return [m.render(m.h(m.PlanRules, {date, now: surveyNow, species: 'reef', region})),
+    m.render(m.h(m.RulesLine, {mark: {id: 'spot:fixture'}}))];
+}
+
+for (const [lang, badge, conflict, method, allDepths, outside, limited] of [
+  ['en', 'Check rules', /California and federal guidance differ/, /not spearfishing/, 'All depths', 'Outside 50-fm line', 'Open · limits'],
+  ['es', 'Revisa las reglas', /Las indicaciones de California y las federales difieren/, /no a la pesca submarina/, 'Todas las profundidades', 'Fuera de la línea de 50 brazas', 'Abierto · con límites'],
+]) {
+  const federal = 'https://www.govinfo.gov/content/pkg/FR-2026-06-23/pdf/2026-12566.pdf';
+  const southern = 'https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern';
+  function check(html, reason, source, mode) {
+    assert.match(html, new RegExp(`data-status="unknown">${badge}<`), mode);
+    assert.match(html, reason, mode);
+    assert.ok(hrefs(html).includes(source), mode);
+    assert.doesNotMatch(html, /data-status="(?:open|closed|restricted)"|Verified|Verificado/, mode);
+    assert.ok(!html.includes(allDepths) && !html.includes(outside), mode);
+  }
+  test(`AGE-9362 ${lang}: planner and selected mark apply the SF boat conflict`, t => {
+    t.mock.timers.enable({apis: ['Date'], now: surveyNow});
+    for (const mode of ['boat', 'kayak']) for (const html of ruleCards(lang, mode, 'bodega-point-reyes')) check(html, conflict, federal, mode);
+    for (const html of ruleCards(lang, 'shore', 'bodega-point-reyes')) {
+      assert.match(html, /data-status="open"/);
+      assert.ok(html.includes(allDepths));
+    }
+    assert.ok(!hrefs(ruleCards(lang, 'boat', 'bodega-point-reyes', '2027-01-01')[0]).includes(federal), 'planner uses the trip date');
+  });
+  test(`AGE-9362 ${lang}: planner and selected mark do not borrow Southern rod rules for spear`, t => {
+    t.mock.timers.enable({apis: ['Date'], now: surveyNow});
+    for (const html of ruleCards(lang, 'spear', 'san-diego')) check(html, method, southern, 'spear');
+    for (const mode of ['boat', 'kayak']) for (const html of ruleCards(lang, mode, 'san-diego')) {
+      assert.ok(html.includes(limited) && html.includes(outside), mode);
+      assert.doesNotMatch(html, method);
+    }
+  });
+}
 const headings = html => [...html.matchAll(/<strong>([^<]*)<\/strong>/g)].map(m => m[1]);
 const leadText = html => /<span [^>]*>([^<]*)<\/span> ([^<]*?\.) /.exec(html)?.slice(1).join(' ');
 // Spoken copy = text nodes + aria-label values (other attributes are selectors/links). The display name is
