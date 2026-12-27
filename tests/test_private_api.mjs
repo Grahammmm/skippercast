@@ -14,6 +14,16 @@ const {readFeed}=await import('../server/feeds.ts');
 // deployed.fetch is the Worker exactly as deployed.
 const worker=withSessions(deployed);
 
+test('rollback: a stored newer final never supplies an all-clear to the old digest', async () => {
+  const {publicTrip} = await import('../server/routes/trips.ts');
+  const saved = {status:'within limits', hazards:['Long swell']};
+  const read = (travel_mode, a) => JSON.parse(publicTrip({travel_mode, final_delivered_at:'2027-01-15T22:00:00Z', last_assessment:JSON.stringify(a)}).last_assessment);
+  for (const mode of ['boat', null]) assert.deepEqual(read(mode, {...saved, call:{result:'within'}}), {...saved, status:'unverified'});
+  assert.deepEqual(read('boat', saved), {...saved, status:'unverified'});
+  assert.deepEqual(read(null, saved), saved);
+  assert.equal(read('boat', {...saved, status:'above limits'}).status, 'above limits');
+});
+
 function database(){
   // Apply every migration in journal order, as `wrangler d1 migrations apply` does.
   const sql=new DatabaseSync(':memory:'),journal=read('../drizzle/meta/_journal.json');
