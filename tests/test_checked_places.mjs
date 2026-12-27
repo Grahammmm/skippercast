@@ -493,3 +493,15 @@ test('wharf guides distinguish license rules from current access', () => {
   assert.doesNotMatch(capitola.content + capitola.data, /intermittently through December 25/);
   assert.doesNotMatch(santaCruz.content + santaCruz.data, /5 a\.m\. to 2 a\.m\.|winter rate|831-420-5725|200 feet/i);
 });
+
+test('Monterey County ramps distinguish launch listings from fishing permissions', () => {
+  const monterey = show('monterey-breakwater-ramp');
+  const moss = show('moss-landing-north-harbor-ramp');
+  assert.match(text(monterey.content), /32 Cannery Row/);
+  assert.match(text(monterey.content), /40 spaces for vehicles with trailers/);
+  assert.match(text(monterey.content), /does not apply to fishing from a boat/);
+  assert.doesNotMatch(monterey.content + monterey.data, /Parking is metered|373-7857|pier is gated/i);
+  assert.match(text(moss.content), /\$25 for daily parking and launching and \$250 for an annual permit/);
+  assert.match(text(moss.content), /marine reserve allows no take/);
+  assert.match(text(moss.content), /license is required on the adjacent rock walls/);
+});
