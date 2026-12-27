@@ -35,6 +35,16 @@ test('fact-checked access, parking and directory copy do not overstate the sourc
     assert.doesNotMatch(pier.description + pier.content + pier.data,
       /breakwater|Parking is paid|open 24 hours|overhead casting|parking structure|Dogs are not allowed/i, id);
   }
+  const venice = show('venice-pier');
+  const seal = show('seal-beach-pier');
+  for (const pier of [venice, seal]) {
+    assert.match(pier.content, /No fishing license is needed on parts of the pier open for fishing/);
+    assert.match(pier.data, /GeoCoordinates/);
+    assert.doesNotMatch(pier.content + pier.data, /Restrooms and disabled access/);
+  }
+  assert.doesNotMatch(venice.description + venice.content + venice.data, /pier is open|repair work|parking|lot is paid/i);
+  assert.match(seal.content, /Lifeguards may limit or stop fishing/);
+  assert.match(seal.content, /Beach lots at 1st, 8th and 10th streets/);
   const dana = show('dana-point-harbor-pier');
   assert.doesNotMatch(dana.description + dana.content + dana.data, /Baby Beach|Where do you park|disabled access|quarter mile|harbor says so too/);
   assert.match(dana.content, /when it is open for fishing/);
@@ -141,7 +151,7 @@ test('nothing here ends on a known date: no king tide closure, bar rule or crab 
   assert.doesNotMatch(JSON.stringify(data.pages), /king tide|december 29|january 2\b|crab trap|domoic|until (?:january|early|spring|summer)|(?:through|until) [a-z]+ \d{1,2}, 202[67]/i);
   // A closure or a status without an end date says when it was read, or that its source has no date.
   assert.match(placePage('ventura-pier').answer, /when checked December 22, 2026/);
-  assert.match(placePage('venice-pier').answer, /no date/);
+  assert.match(placePage('venice-pier').answer, /Check city notices and posted signs before visiting/);
   assert.match(placePage('point-arena-pier').answer, /^On December 26, 2026,/);
 });
 
