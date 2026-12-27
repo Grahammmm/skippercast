@@ -491,6 +491,18 @@ test('San Francisco coast beaches name their no-take line and dated water postin
   for (const id of ['linda-mar-beach', 'pomponio-state-beach', 'san-gregorio-state-beach']) assert.match(placePage(id).answer, /December 16, 2026 list posts .* for high bacteria/, id);
 });
 
+test('Salt Point separates access closures from the mapped fishing restrictions', () => {
+  const {content} = placeContent(placePage('salt-point-state-park'), weather, origin);
+  const words = text(content);
+  assert.match(words, /limited to finfish while the abalone fishery is closed/);
+  assert.match(words, /Gerstle Cove and Stewarts Point state marine reserves are no-take/);
+  assert.match(words, /Fisk Mill day use.*closed.*no parking or restrooms/);
+  assert.match(words, /Gerstle Cove boat launch.*listed the launch closed/);
+  assert.match(words, /park open with restrictions/);
+  assert.match(content, /href="https:\/\/wildlife\.ca\.gov\/Conservation\/Marine\/MPAs\/Stewarts-Point"/);
+  assert.match(content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=31805"/);
+});
+
 test('each page lists its nearest protected areas, at the published distances', () => {
   const areas = new Map(['dist/data', 'dist/regions/southern-california', 'dist/regions/monterey-point-sur', 'dist/regions/big-sur-coast', 'dist/regions/santa-cruz-monterey-bay', 'dist/regions/point-arena-bodega', 'dist/regions/point-reyes-pigeon'].flatMap(dir => json(`${dir}/protected-areas.geojson`).features.map(f => [f.properties.FULLNAME, f.geometry])));
   // The Bodega and Point Reyes package and the coast north of Point Arena have none, so those areas come from CDFW's own layer (tests/fixtures).
