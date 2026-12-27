@@ -17,7 +17,7 @@ globalThis.DEPLOYMENT = {allowed_origins: []};
 const {checkTrip} = await import('../server/trips.ts');
 const {storedZones, tripZones} = await import('../server/trip-zones.ts');
 const trip = {id: 'trip', owner: 'owner', region: region.id, point: 'p', date: '2026-12-27', species: 'rockfish',
-  start_hour: 7, end_hour: 11, wind_limit: 15, gust_limit: 20, sea_limit: 6, created_at: iso(NOW - HOUR)};
+  start_hour: 7, end_hour: 11, wind_limit: 15, gust_limit: 20, sea_limit: 6, created_at: iso(NOW - HOUR), updated_at: null};
 const time = windowInstants(trip.date, region.timezone, trip.start_hour, trip.end_hour);
 const hourly_units = {time: 'unixtime', wind_speed_10m: 'kn', wind_gusts_10m: 'kn', visibility: 'm',
   weather_code: 'wmo code', wave_height: 'ft', wave_period: 's', wind_wave_height: 'ft'};

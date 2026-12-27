@@ -27,7 +27,8 @@ globalThis.DEPLOYMENT ??= read('../deployments/production.json');
 import {withSessions} from './fixtures/test-sessions.mjs';
 import {feedBucket} from './fixtures/feed-bucket.mjs';
 const {default: deployed} = await import('../server/index.ts');
-const {windowInstants} = await import('../server/alert-policy.ts');
+const {windowInstants, alertDecision, assessTrip} = await import('../server/alert-policy.ts');
+const {checkOwnerTrips} = await import('../server/trips.ts');
 const {resetJwksCacheForTests} = await import('../server/job-auth.ts');
 const worker = withSessions(deployed);
 
@@ -57,6 +58,178 @@ function intelligence(date, wind, now) {
   }
   return {region_id: REGION.id, completed_at: new Date(now).toISOString(),
     forecast: {requested_points: REGION.forecast_points.map(p => [p.id, p.latitude, p.longitude]), models}, sources};
+}
+
+// Suspend a feed read, receipt claim or fake response. Never suspend inside a D1 transaction.
+function pause() {
+  const entered = Promise.withResolvers(), resume = Promise.withResolvers();
+  return {async stop() { entered.resolve(); await resume.promise; }, async during(check, change) {
+    try {
+      await Promise.race([entered.promise, check.then(() => assert.fail('check missed the pause'))]);
+      await change();
+    } finally { resume.resolve(); await check; }
+  }};
+}
+
+async function race(t) {
+  const {sql, adapter} = database();
+  t.after(() => sql.close());
+  const now = Date.now(), date = new Intl.DateTimeFormat('en-CA', {timeZone: REGION.timezone}).format(now + 2 * 86400000);
+  const vapid = await crypto.subtle.generateKey({name: 'ECDSA', namedCurve: 'P-256'}, true, ['sign', 'verify']);
+  const env = {DB: adapter, VAPID_PUBLIC_KEY: b64(await crypto.subtle.exportKey('raw', vapid.publicKey)),
+    VAPID_PRIVATE_KEY: (await crypto.subtle.exportKey('jwk', vapid.privateKey)).d};
+  const owner = 'fixture', offers = [], replies = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    offers.push(String(url));
+    const {reply, status = 201} = replies.shift() ?? {};
+    if (reply) await reply.stop();
+    return new Response(null, {status});
+  });
+  const call = async (method, path, body) => {
+    const response = await worker.fetch(new Request(`${ORIGIN}/api/${path}`, {method, body: JSON.stringify(body),
+      headers: {Origin: ORIGIN, 'Content-Type': 'application/json', 'x-test-owner': owner}}), env);
+    assert.ok(response.ok, `${path}: ${response.status}`);
+    return response.json();
+  };
+  const register = async () => {
+    const device = await crypto.subtle.generateKey({name: 'ECDH', namedCurve: 'P-256'}, true, ['deriveBits']);
+    return call('POST', 'subscription', {endpoint: ENDPOINT, keys: {
+      p256dh: b64(await crypto.subtle.exportKey('raw', device.publicKey)), auth: b64(crypto.getRandomValues(new Uint8Array(16)))}});
+  };
+  await register();
+  // From Port San Luis: no bar report is asked for.
+  const trip = {region: REGION.id, point: 'north', species: 'reef', date, start_hour: 7, end_hour: 13,
+    wind_limit: 15, gust_limit: 30, sea_limit: 5, launch_point: 'port-san-luis-launch'};
+  const {id} = await call('POST', 'trips', trip);
+  const check = (wind, step = 0, {feed, claim, write} = {}) => {
+    const at = now + step * 60000;
+    // What a check run has read, by its address. The forecast can be held up; the bar report and the safety stop come from the database.
+    const feeds = new Map([[REGION.daily_feed, Promise.resolve({})], ...Object.values(REGION.marine_zones).map(zone => ['marine:' + zone, Promise.resolve({alerts: [], unread: false, now: true})]),
+      [REGION.intelligence_feed, (async () => { if (feed) await feed.stop(); return intelligence(date, wind, at); })()]]);
+    const DB = {async batch(statements) {
+      if (write) await write.stop();
+      return adapter.batch(statements);
+    }, prepare(query) {
+      const statement = adapter.prepare(query);
+      if (claim && query.startsWith('INSERT OR IGNORE INTO delivery_receipts')) {
+        const run = statement.run;
+        statement.run = async () => { await claim.stop(); return run(); };
+      }
+      return statement;
+    }};
+    return checkOwnerTrips({...env, DB}, owner, at, feeds);
+  };
+  return {sql, offers, replies, check, register, stop: () => call('DELETE', 'subscription', {endpoint: ENDPOINT}),
+    remove: () => call('DELETE', 'trips', {id, confirmed: true}), ack: event => call('POST', 'events/ack', {id: event}),
+    assessment: wind => assessTrip(trip, REGION, intelligence(date, wind, now), undefined, [], now, {}),
+    saved: () => JSON.parse(sql.prepare('SELECT last_assessment FROM trips').get().last_assessment),
+    // `stopped` is the record that a deletion leaves (server/trip-page.ts), no alert.
+    kinds: () => sql.prepare("SELECT kind FROM alert_events WHERE kind<>'stopped' ORDER BY rowid").all().map(e => e.kind),
+    receipts: () => sql.prepare('SELECT status FROM delivery_receipts ORDER BY rowid').all().map(r => r.status)};
+}
+
+for (const action of ['stop', 'register', 'remove']) {
+  test(`trip race: ${action} immediately before the receipt write prevents an obsolete send`, async t => {
+    const f = await race(t), claim = pause();
+    await claim.during(f.check(6, 0, {claim}), f[action]);
+    assert.deepEqual(f.receipts(), []);
+    assert.deepEqual(f.offers, []);
+    if (action === 'remove') assert.deepEqual(f.kinds(), []);
+    if (action === 'register') {
+      await f.check(6, 1);
+      assert.deepEqual(f.receipts(), ['accepted'], 'the next check can use the refreshed device');
+    }
+  });
+}
+
+for (const at of ['feed', 'write']) {
+  test(`trip race: deletion at ${at} leaves no event or attempt`, async t => {
+    const f = await race(t), gate = pause();
+    await gate.during(f.check(6, 0, {[at]: gate}), f.remove);
+    assert.deepEqual([f.kinds(), f.receipts(), f.offers], [[], [], []]);
+  });
+}
+
+test('trip race: losing the assessment write re-evaluates newer news against the winner', async t => {
+  const f = await race(t), write = pause();
+  await f.check(6);
+  await write.during(f.check(23, 2, {write}), () => f.check(18, 1));
+  assert.deepEqual(f.kinds(), ['initial', 'retraction', 'update']);
+  assert.equal(f.saved().values.wind, 23);
+});
+
+test('trip race: acknowledging a pending event before claim stops the first push and preserves read state', async t => {
+  const f = await race(t), claim = pause();
+  await claim.during(f.check(6, 0, {claim}), () => f.ack(f.sql.prepare('SELECT id FROM alert_events').get().id));
+  assert.deepEqual(f.receipts(), []);
+  assert.deepEqual(f.offers, []);
+  assert.equal(f.sql.prepare('SELECT status FROM alert_events').get().status, 'read');
+});
+
+test('trip race: a failed update does not lose an overlapping accepted warning or split its retry', async t => {
+  const f = await race(t), reply = pause();
+  await f.check(6);
+  f.replies.push({reply}, {status: 503});
+  await reply.during(f.check(18, 1), () => f.check(23, 2));
+  assert.equal(f.saved().values.wind, 18);
+  // Within two minutes a check waits for a push that may still be open, so the 23 is first tried by the next check, 15 minutes later. That one fails, and the one after it delivers.
+  await f.check(23, 17); assert.deepEqual(f.receipts(), ['accepted', 'accepted', 'failed']); assert.equal(f.saved().values.wind, 18);
+  await f.check(23, 32); assert.deepEqual(f.kinds(), ['initial', 'retraction', 'update']);
+  assert.deepEqual(f.receipts(), ['accepted', 'accepted', 'failed', 'accepted']);
+  assert.equal(f.saved().values.wind, 23);
+  await f.check(23, 47); assert.equal(f.offers.length, 4, 'and not again');
+});
+
+test('trip race: a trip that he edits before the claim gets no push for the old state, and the next check sends', async t => {
+  const f = await race(t), claim = pause();
+  await claim.during(f.check(6, 0, {claim}), () => { f.sql.exec("UPDATE trips SET updated_at='2099-01-01T00:00:00.000Z'"); });
+  assert.deepEqual([f.receipts(), f.offers], [[], []]);
+  await f.check(6, 15); assert.deepEqual(f.receipts(), ['accepted']);
+});
+
+for (const refresh of [true, false]) {
+  test(`trip race: late 410 prunes only the original registration (refresh: ${refresh})`, async t => {
+    const f = await race(t), reply = pause();
+    f.replies.push({reply, status: 410});
+    await reply.during(f.check(6), refresh ? f.register : () => {});
+    assert.deepEqual(f.receipts(), ['expired']);
+    assert.equal(f.sql.prepare('SELECT COUNT(*) AS n FROM subscriptions').get().n, Number(refresh));
+  });
+}
+
+for (const [old, current] of [[12, 18], [18, 18.2], [18, 18]]) {
+  test(`trip race: late wind ${old} cannot undo ${current} or repeat its retraction`, async t => {
+    const f = await race(t), feed = pause();
+    await f.check(6);
+    assert.equal(alertDecision(f.saved(), f.assessment(current)), 'retraction');
+    if (old === 18) assert.equal(alertDecision(f.assessment(old), f.assessment(current)), null);
+    let newest;
+    await feed.during(f.check(old, 1, {feed}), async () => { await f.check(current, 2); newest = f.saved(); });
+    assert.equal(newest.values.wind, current);
+    assert.deepEqual(f.saved(), newest);
+    await f.check(current, 3);
+    assert.deepEqual(f.kinds(), ['initial', 'retraction']);
+    assert.deepEqual(f.offers, [ENDPOINT, ENDPOINT]);
+  });
+}
+
+for (const [old, current, kinds] of [[12, 18, ['initial', 'update', 'retraction']], [18, 18.2, ['initial', 'retraction']],
+  [18, 23, ['initial', 'retraction', 'update']]]) {
+  test(`trip race: open response for ${old} does not block or duplicate necessary news at ${current}`, async t => {
+    const f = await race(t), reply = pause();
+    await f.check(6);
+    f.replies.push({reply});
+    await reply.during(f.check(old, 1), async () => {
+      const event = f.sql.prepare('SELECT id FROM alert_events ORDER BY rowid DESC LIMIT 1').get();
+      await f.check(current, 2);
+      await f.ack(event.id);
+    });
+    await f.check(current, 3);
+    assert.equal(f.sql.prepare("SELECT COUNT(*) AS n FROM alert_events WHERE status='read'").get().n, 1);
+    assert.deepEqual(f.kinds(), kinds);
+    assert.equal(f.offers.length, kinds.length);
+    assert.equal(alertDecision(f.saved(), f.assessment(current)), null);
+  });
 }
 
 /** RFC 8291 (aes128gcm) decryption of one Web Push body with the subscription's private key and auth secret. */

@@ -6,6 +6,8 @@ coarser source, so the survey that does resolve the bottom there never showed. `
 later stages a copy of such a tile without those cells. A cell no finer source covers stays,
 as does one whose only cover is itself a straight-line stretch there.
 """
+from contextlib import ExitStack
+
 import numpy as np
 import rasterio
 from rasterio.enums import MaskFlags, Resampling
@@ -24,9 +26,11 @@ BLOCK = 32                 # cells; a block is judged as a whole
 CHUNK = 64 * BLOCK
 LINEAR_M = 1e-4            # |second difference| of a linear resample: float32 rounding only
 # (a cover source this fine or finer, replaces blocks at least this linear). Measured bottom and
-# land score under 0.05. A resample from s metres scores about (1 - 1/s) squared: 5 m 0.64,
-# 10 m 0.81, 30 m 0.93. On the southern tiles almost no block lies between 0.7 and 0.8.
+# land score under 0.05. A resample from s metres scores about (1 - 1/s) squared: 4 m 0.56,
+# 5 m 0.64, 10 m 0.81, 30 m 0.93. A threshold above the cover's own spacing leaves patchwork
+# where similarly resolved fill blocks fall on opposite sides of the threshold.
 TIERS = ((8, 0.75), (16, 0.87))
+FINE = (4, 0.55)
 
 
 def linearity(z, enough=(BLOCK - 2) ** 2 // 2, unjudged=0.0):
@@ -101,31 +105,36 @@ def drop_fill(path, covers, target):
         nodata = grid.nodata
         if nodata is None:
             return 0
-        handles, tiers = [], [[] for _ in TIERS]
+        limits = (FINE, *TIERS)
+        tiers = [[] for _ in limits]
         dropped, total = {}, 0
-        try:
+        with ExitStack() as handles:
             for cover, resolution in covers:
-                rank = next((i for i, (finest, _) in enumerate(TIERS) if resolution <= finest), None)
+                rank = next((i for i, (finest, _) in enumerate(TIERS, 1) if resolution <= finest), None)
                 if rank is None:
                     continue
                 with rasterio.open(cover) as source:
                     if MaskFlags.per_dataset in source.mask_flag_enums[0]:
                         continue  # not used as a cover (#4790)
                     area = transform_bounds(grid.crs, source.crs, *grid.bounds)
-                    memory = _resolved(source, area, TIERS[rank][1])
-                if memory is None:
-                    continue
-                proxy = memory.open()
-                view = WarpedVRT(proxy, crs=grid.crs, transform=grid.transform, width=grid.width,
-                                 height=grid.height, resampling=Resampling.nearest)
-                handles += [view, proxy, memory]
-                tiers[rank].append((transform_bounds(proxy.crs, grid.crs, *proxy.bounds), view))
-            for row in range(0, grid.height, CHUNK) if handles else ():
+                    # Keep the coarser mask too: a block can resolve a coarse fill
+                    # even where it cannot resolve a 4 m fill.
+                    for i in ((0, rank) if resolution <= FINE[0] else (rank,)):
+                        memory = _resolved(source, area, limits[i][1])
+                        if memory is None:
+                            continue
+                        handles.callback(memory.close)
+                        proxy = handles.enter_context(memory.open())
+                        view = handles.enter_context(WarpedVRT(
+                            proxy, crs=grid.crs, transform=grid.transform, width=grid.width,
+                            height=grid.height, resampling=Resampling.nearest))
+                        tiers[i].append((transform_bounds(proxy.crs, grid.crs, *proxy.bounds), view))
+            for row in range(0, grid.height, CHUNK) if any(tiers) else ():
                 for col in range(0, grid.width, CHUNK):
                     window = Window(col, row, min(CHUNK, grid.width - col), min(CHUNK, grid.height - row))
                     z = grid.read(1, window=window, masked=True).astype('float64').filled(np.nan)
                     cells = np.zeros(z.shape, dtype=bool)
-                    for (_, least), views in zip(TIERS, tiers):
+                    for (_, least), views in zip(limits, tiers):
                         if views:
                             flagged = _straight(z, least)
                             if flagged.any():
@@ -134,9 +143,6 @@ def drop_fill(path, covers, target):
                     if cells.any():
                         dropped[window] = np.packbits(cells)
                         total += int(cells.sum())
-        finally:
-            for handle in handles:
-                handle.close()
         if not total:
             return 0
         profile = dict(driver='GTiff', width=grid.width, height=grid.height, count=1, dtype=grid.dtypes[0],

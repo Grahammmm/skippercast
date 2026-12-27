@@ -107,9 +107,17 @@ test('a dismissed share sheet does nothing; a refused one falls through to the c
   await expect(status(page)).toHaveText('');
   await expect(page.getByLabel('Link to copy')).toHaveCount(0);
   await page.evaluate(() => Object.defineProperty(navigator, 'share', {value: async () => { throw new DOMException('x', 'NotAllowedError'); }}));
+  // Pause before the fallback so a slow runner cannot miss the three-second confirmation.
+  const now = Date.now();
+  await page.clock.install({time: now - 60_000});
+  await page.clock.pauseAt(now);
   await press(page);
   await expect(status(page)).toHaveText('Link copied');
   expect((await copies(page)).length).toBe(1);
+  await page.clock.runFor(2999);
+  await expect(status(page)).toHaveText('Link copied');
+  await page.clock.runFor(1);
+  await expect(status(page)).toBeEmpty();
 });
 
 test('without a clipboard the link opens selected in a field; Escape closes it and returns to Share; no prompt', async ({page, context, pageErrors}) => {

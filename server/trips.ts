@@ -154,7 +154,7 @@ export async function sendPush(env:Env,s:SubscriptionRow,data:{title:string;body
   }catch{return {status:'uncertain',httpStatus:null};}
 }
 /** The push service said that this phone is gone. One that was switched on again since then has other keys, and stays. */
-export const dropPhone=(env:Env,s:SubscriptionRow)=>db(env).prepare('DELETE FROM subscriptions WHERE id=? AND owner=? AND p256dh=? AND auth=?').bind(s.id,s.owner,s.p256dh,s.auth).run();
+export const dropPhone=(env:Env,s:SubscriptionRow)=>db(env).prepare('DELETE FROM subscriptions WHERE '+SAME_PHONE).bind(...phoneOf(s)).run();
 /** A receipt is sent again only when push failed with 429 or 5xx and fewer than 3 attempts were used. */
 export function retryable(status:string,httpStatus:number|null,attempt:number):boolean{
   return status==='failed'&&(httpStatus===429||httpStatus!==null&&httpStatus>=500&&httpStatus<=599)&&attempt<3;
@@ -175,6 +175,7 @@ const openSince=()=>new Date(Date.now()-IN_FLIGHT_MS).toISOString();
  *   create the final   needs no report on the trip                       FINAL_OPEN
  *   claim a push of it needs the same, and an event that is not held     CLAIMABLE
  *   claim a push of any event also needs that no newer one is out        LATEST
+ *   and that the phone, the trip and his reading are as they were read   SAME_PHONE, STILL_NEWS
  *   accepted           writes receipt, 'delivered' and the trip together recordDelivered
  *   held or in-app     needs 'pending', and no push open or accepted     NO_OPEN_ATTEMPT, NOT_ACCEPTED
  *   report it missed   needs the same, and the trip's final still open   FINAL_OPEN (also ends the final, as held)
@@ -191,6 +192,10 @@ const FINAL_OPEN="EXISTS (SELECT 1 FROM trips t WHERE t.id=? AND t.enabled=1 AND
 /** Two checks can overlap while one of them still goes from phone to phone. The newer event goes to every phone, so an older one must not follow it there. */
 const LATEST="NOT EXISTS (SELECT 1 FROM alert_events o JOIN alert_events n ON n.trip_id=o.trip_id AND n.id<>o.id AND (n.created_at>o.created_at OR (n.created_at=o.created_at AND n.rowid>o.rowid)) AND n.status<>'held' WHERE o.id=?)";
 const CLAIMABLE="EXISTS (SELECT 1 FROM alert_events e WHERE e.id=? AND e.created_at=? AND e.status<>'held' AND (e.kind='stopped' OR EXISTS (SELECT 1 FROM trips t WHERE t.id=e.trip_id AND t.enabled=1)) AND NOT (e.kind='final' AND EXISTS (SELECT 1 FROM alert_events m WHERE m.trip_id=e.trip_id AND m.kind='missed-final')))";
+/** SQL: the phone is still registered, with the keys that were read. Bound: phoneOf. */
+const SAME_PHONE='id=? AND owner=? AND p256dh=? AND auth=?',phoneOf=(s:SubscriptionRow)=>[s.id,s.owner,s.p256dh,s.auth];
+/** SQL, for the first push to a phone: he has not read the event (bound first), and its trip is as this check read it (its updated_at bound second). A later try has words of its own. */
+const STILL_NEWS="EXISTS (SELECT 1 FROM alert_events e JOIN trips t ON t.id=e.trip_id WHERE e.id=? AND e.status<>'read' AND t.updated_at IS ?)";
 /** SQL: no push of the event whose id is bound was accepted, whatever its row says yet. */
 const NOT_ACCEPTED="NOT EXISTS (SELECT 1 FROM delivery_receipts WHERE event_id=? AND status='accepted')";
 // A late success never turns a held day-before message back: its trip has been reported as missed. Any other that was given up did arrive (as in lateEvent).
@@ -252,14 +257,16 @@ const promising=(message:string):boolean=>saidResult(message)?.within===true;
 /** `stopped`: it says "within", the safety stop stands, and nobody was sent it. */
 type Delivery='delivered'|'in-flight'|'none'|'stopped';
 /** 'in-flight': another caller holds an open attempt. Its result decides the event, so nothing is written here. */
-async function deliver(env:Env,event:AlertEventRow,now:number,retryOnly=false,said:Said|null=null):Promise<Delivery>{
+async function deliver(env:Env,trip:TripRow,event:AlertEventRow,now:number,retryOnly=false,said:Said|null=null):Promise<Delivery>{
   const subscriptions=(await db(env).prepare(`SELECT *,${TICKED('subscriptions.owner')} AS ticked FROM subscriptions WHERE owner=?`).bind(TRIP_TERMS.version,event.owner).all<SubscriptionRow&{ticked:number}>()).results;
   if(subscriptions.length&&!pushConfigured(env)){
     // No VAPID pair: claim no receipts and leave event visibility unchanged.
     console.error(JSON.stringify({event:'push_unconfigured',alert:event.id}));
     return 'none';
   }
-  let delivered=false,recorded=false,retry=false,inFlight=false,refused=false;
+  // `gone`: a phone was switched off or registered anew since it was read. `edited`: the trip was changed since.
+  let delivered=false,recorded=false,retry=false,inFlight=false,refused=false,gone=false,edited=false,phones=subscriptions.length;
+  const version=trip.updated_at??null;
   // A push of a visible event has words of its own (below), so only the first one can hold a promise. If it can't be read whether a stop stands, one does.
   const promise=!retryOnly&&promising(event.message),free=promise?' AND '+NO_STOP:'';
   /** The day-before message waits for its new words. Any other is given up: what is true now is an alert of its own. */
@@ -279,12 +286,17 @@ async function deliver(env:Env,event:AlertEventRow,now:number,retryOnly=false,sa
     if(prior?!retryable(prior.status,prior.http_status,last):retryOnly)continue;
     const id=ids[last]!,attemptAt=new Date().toISOString();
     // Never for a held event: a final another caller has just reported as missed must not go out after that report. Nor for one opened again: these are its old words.
-    const claim=await claiming(()=>db(env).prepare("INSERT OR IGNORE INTO delivery_receipts(id,event_id,subscription_id,status,attempt_at) SELECT ?,?,?,?,? WHERE "+CLAIMABLE+(retryOnly?'':' AND '+LATEST)+free).bind(id,event.id,s.id,'sending',attemptAt,event.id,event.created_at,...retryOnly?[]:[event.id]).run());
+    const claim=await claiming(()=>db(env).prepare("INSERT OR IGNORE INTO delivery_receipts(id,event_id,subscription_id,status,attempt_at) SELECT ?,?,?,?,? WHERE "+CLAIMABLE+' AND EXISTS (SELECT 1 FROM subscriptions WHERE '+SAME_PHONE+')'+(retryOnly?'':' AND '+LATEST+' AND '+STILL_NEWS)+free)
+      .bind(id,event.id,s.id,'sending',attemptAt,event.id,event.created_at,...phoneOf(s),...retryOnly?[]:[event.id,event.id,version]).run());
     if(!claim)continue;
     if(!claim.meta.changes){
       // Another caller claimed it since the read above, unless there is no claim: then the event was held, or a newer one is out.
       if(await db(env).prepare('SELECT 1 AS x FROM delivery_receipts WHERE id=?').bind(id).first())inFlight=true;
       else if(promise&&await safetyStop(env))refused=true;
+      else{
+        const as=await db(env).prepare(`SELECT EXISTS (SELECT 1 FROM subscriptions WHERE ${SAME_PHONE}) AS phone,EXISTS (SELECT 1 FROM trips WHERE id=? AND updated_at IS NOT ?) AS trip`).bind(...phoneOf(s),event.trip_id,version).first<{phone:number;trip:number}>();
+        gone||=!as?.phone;edited||=Boolean(as?.trip);
+      }
       continue;
     }
     // A visible event keeps its original assessment. A delayed push points to
@@ -305,11 +317,13 @@ async function deliver(env:Env,event:AlertEventRow,now:number,retryOnly=false,sa
   if(delivered){if(!recorded)await db(env).batch(recordDelivered(env,event,now,said));}
   else if(refused)return giveUp();
   // Another caller (the manual job and the queue can overlap) may have delivered this event since it was read here.
-  else if(!retry&&!inFlight){
-    const settled=db(env).prepare("UPDATE alert_events SET status=? WHERE id=? AND created_at=? AND status='pending' AND "+NO_OPEN_ATTEMPT+' AND '+NOT_ACCEPTED+(subscriptions.length?'':free)).bind(subscriptions.length?'held':'in-app',event.id,event.created_at,event.id,openSince(),event.id);
+  // A trip that he changed meanwhile, or a phone that he registered anew: nothing failed. The message waits for the next check, which reads both again.
+  else if(!retry&&!inFlight&&!edited){
+    if(gone&&(phones=(await db(env).prepare('SELECT COUNT(*) AS n FROM subscriptions WHERE owner=?').bind(event.owner).first<{n:number}>())!.n))return result;
+    const settled=db(env).prepare("UPDATE alert_events SET status=? WHERE id=? AND created_at=? AND status='pending' AND "+NO_OPEN_ATTEMPT+' AND '+NOT_ACCEPTED+(phones?'':free)).bind(phones?'held':'in-app',event.id,event.created_at,event.id,openSince(),event.id);
     // Without a phone the message is in the app, and that is where it was told.
     const shown=" WHERE id=? AND EXISTS (SELECT 1 FROM alert_events WHERE id=? AND created_at=? AND status='in-app')";
-    if(subscriptions.length)await settled.run();
+    if(phones)await settled.run();
     else{
       const put=await claiming(()=>db(env).batch([settled,said?db(env).prepare('UPDATE trips SET last_assessment=?'+shown).bind(said.words,event.trip_id,event.id,event.created_at):db(env).prepare('UPDATE trips SET '+TOLD+shown).bind(event.trip_id,event.id,event.created_at)]));
       if(promise&&!put?.[0]!.meta.changes&&(!put||await safetyStop(env)))return giveUp();
@@ -488,7 +502,7 @@ export async function checkTrip(env:Env,trip:TripRow,now:number,feeds:FeedCache,
   if(covered?.cover==='unwatched')return {outcome:'skipped',created:false};
   // Read before the check, so a phone that fails in it waits for the next one. Sent after it, while the run has room: the news of now comes first.
   const region=regions[trip.region],retries=region?await visibleRetries(env,trip,now,await keeping(env,trip,region,now,feeds)):[],result=await checkNow(env,trip,now,feeds,covered);
-  for(const event of retries){if(!spare())break;await deliver(env,event,now,true);}
+  for(const event of retries){if(!spare())break;await deliver(env,trip,event,now,true);}
   return result;
 }
 async function checkNow(env:Env,trip:TripRow,now:number,feeds:FeedCache,covered:Covered|null):Promise<{outcome:TripOutcome;created:boolean}>{
@@ -505,7 +519,7 @@ async function checkNow(env:Env,trip:TripRow,now:number,feeds:FeedCache,covered:
     // A final still 'pending' (push retrying, or no VAPID pair) gets one more send within its 3 tries;
     // accepted ends the trip's alerts, anything else is reported as a missed day-before assessment.
     const pending=prior?.status==='pending';
-    const sent=pending?await deliver(env,prior,now):'none';
+    const sent=pending?await deliver(env,trip,prior,now):'none';
     // Its "within" does not go out any more: it was missed, and the report says what is true now.
     if(sent==='stopped')feeds.set('stop',safetyStop(env));
     if(prior&&(sent==='delivered'||await reached(env,prior.id))){
@@ -569,13 +583,19 @@ async function checkNow(env:Env,trip:TripRow,now:number,feeds:FeedCache,covered:
   if(stop&&(final||missed)&&event&&['pending','held'].includes(event.status)&&promising(event.message))event=await reword(env,event,message,values[5]!,wording());
   if(!event){
     // Not missed after all: another caller delivered the final, or is sending it now and the next check reads the result.
-    if(!final&&!missed||!await reached(env,finalId))return {outcome:'skipped',created:false};
+    if(!final&&!missed){
+      // Another check of this trip was faster. If it saw an older state than this one, what this one knows is compared again with what the trip says now.
+      const newer=await db(env).prepare('SELECT * FROM trips WHERE id=? AND enabled=1 AND last_assessment IS NOT ? AND updated_at IS ?').bind(trip.id,trip.last_assessment,trip.updated_at??null).first<TripRow>();
+      let at=NaN;try{at=Date.parse(JSON.parse(newer!.last_assessment!).checked_at);}catch{}
+      return newer&&at<now?checkNow(env,newer,now,feeds,covered):{outcome:'skipped',created:false};
+    }
+    if(!await reached(env,finalId))return {outcome:'skipped',created:false};
     await db(env).prepare('UPDATE trips SET final_delivered_at=COALESCE(final_delivered_at,?) WHERE id=?').bind(new Date(now).toISOString(),trip.id).run();
     return {outcome:'delivered',created:false};
   }
   // An older message about the same gap may be the one that goes out: then the trip keeps the chop number that message says, or the last one said before it, not the one of this check.
   const words=JSON.stringify(told||event.message===message?assessment:{...assessment,values:{...assessment.values,chop:saidChop(event.message)??was??null},notes:[...new Set([...assessment.notes??[],CHOP_GAPS])]});
-  const sent=event.status==='pending'?await deliver(env,event,now,false,final||missed?null:{words,sent:assessment.checked_at,was:trip.last_assessment}):'none';
+  const sent=event.status==='pending'?await deliver(env,trip,event,now,false,final||missed?null:{words,sent:assessment.checked_at,was:trip.last_assessment}):'none';
   if(sent==='delivered')return {outcome:'delivered',created};
   if(sent==='stopped'){
     // This check had read that none stands: the trip is checked again right away. Did it know, then another one is at this message.

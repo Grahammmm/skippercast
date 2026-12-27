@@ -129,6 +129,21 @@ test('the consumer checks every trip of each owner in a batch and acknowledges e
   sql.close();
 });
 
+test('a committed batch without per-statement results counts one new alert, not zero or a second one on replay', async t => {
+  const {sql, adapter} = database();
+  t.after(() => sql.close());
+  addTrips(sql, 1);
+  const DB = {...adapter, async batch(list) { await adapter.batch(list); }};
+  const check = () => consumeTripChecks(batchOf(TRIP_QUEUE, [{owner: 'owner-00000', publication: 'p1'}]), {DB});
+  await withFeedsDown(async () => {
+    const {value: first} = await quietly(check);
+    assert.deepEqual([first.changes, first.in_app], [1, 1]);
+    const {value: replay} = await quietly(check);
+    assert.deepEqual([replay.changes, replay.in_app], [0, 0]);
+    assert.equal(count(sql, 'alert_events'), 1);
+  });
+});
+
 test('re-delivering the same messages creates no second event and changes nothing', async () => {
   const {sql, adapter} = database(), env = {DB: adapter};
   addTrips(sql, 4, 2);
