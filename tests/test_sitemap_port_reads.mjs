@@ -121,7 +121,7 @@ for (const mode of ['normal', 'missing-buoy', 'no-daily', 'unavailable', 'errore
     assert.equal(sitemap.status, 200);
     assert.equal(sitemap.headers.get('cache-control'), 'no-store');
     assert.equal(sitemap.headers.get('content-type'), 'application/xml; charset=utf-8');
-    assert.equal(await sitemap.text(), await sitemapXml(DB, ORIGIN, {advisor: false, species: false, portIds: expected}));
+    assert.equal(await sitemap.text(), await sitemapXml(DB, ORIGIN, {advisor: false, species: false, places: true, portIds: expected}));
     assert.equal(clocks, 1);
     assert.deepEqual(hits.filter(url => stationOnly.has(url)), [], 'omit only station observations');
     assert.deepEqual([...hits].sort(), [...required].sort(), 'one read per required URL, including the alias');

@@ -1,0 +1,1 @@
+- Places: a directory linking to 13 guides for selected California piers, beaches and boat launches. Check the linked sources for current access before visiting.
