@@ -387,6 +387,16 @@ test('Mendocino pages lead with a fishing limit where one applies', () => {
   assert.match(placePage('trinidad-harbor').answer, /^Call Trinidad Rancheria.*before towing or bringing a kayak/);
 });
 
+test('Crescent City Harbor does not present conflicting launch rates as current', () => {
+  const {content} = placeContent(placePage('crescent-city-harbor'), weather, origin);
+  const words = text(content);
+  assert.match(words, /two-lane launch ramp on Anchor Way/);
+  assert.match(words, /\(707\) 464-6174 before towing to confirm ramp access and the current fee/);
+  assert.match(words, /different daily, monthly and annual launch rates/);
+  assert.doesNotMatch(words, /\$(?:6|7|35|60|90|180)\b/);
+  assert.match(content, /href="https:\/\/www\.ccharbor\.com\/vessel-and-marina-service-fees"/);
+});
+
 test('Trinidad Harbor distinguishes the posted launch schedule from confirmed access', () => {
   const {content} = placeContent(placePage('trinidad-harbor'), weather, origin);
   const words = text(content);
