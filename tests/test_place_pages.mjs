@@ -232,6 +232,16 @@ test('Seacliff separates pier removal, temporary day-use restrictions and campgr
   assert.match(content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=543"/);
 });
 
+test('Sunset separates the dated Palm Beach parking closure from the campground and take rules', () => {
+  const {content} = placeContent(placePage('sunset-state-beach'), weather, origin);
+  const words = text(content);
+  assert.match(words, /December 26, 2026.*closed the Palm Beach day-use parking lot, while the campground remained open/);
+  assert.match(words, /Check current CDFW ocean sport fishing rules for seasons, limits and closures/);
+  assert.match(content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=544"/);
+  assert.match(content, /href="https:\/\/wildlife\.ca\.gov\/Fishing\/Ocean\/Regulations\/Sport-Fishing"/);
+  assert.doesNotMatch(words, /may be caught|2012/);
+});
+
 test('Pismo separates the walk-in, gate status and posted vehicle restrictions', () => {
   const {content} = placeContent(placePage('pismo-state-beach'), weather, origin);
   const words = text(content);
