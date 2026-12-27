@@ -501,6 +501,16 @@ test('Schoolhouse Beach links park access guidance without promising a paved rou
   assert.match(content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=451"/);
 });
 
+test('Pescadero distinguishes the north lot closure from creek fishing restrictions', () => {
+  const {content} = placeContent(placePage('pescadero-state-beach'), weather, origin);
+  const words = text(content);
+  assert.match(words, /north day-use parking lot temporarily closed.*park was open with restrictions/);
+  assert.match(words, /mouth to the Stage Road bridge.*barbless hooks only.*above the bridge are closed to fishing year-round/);
+  assert.doesNotMatch(words, /For sand, use the north lot/);
+  assert.match(content, /href="https:\/\/www\.wildlife\.ca\.gov\/Fishing\/Inland\/Low-Flow"/);
+  assert.match(content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=522"/);
+});
+
 test('Shell Beach uses Sonoma Coast guidance without promising site facilities', () => {
   const {content} = placeContent(placePage('shell-beach-sonoma'), weather, origin);
   const words = text(content);
