@@ -125,3 +125,9 @@ test('a partial bulletin retracts one saved all-clear; a complete gale is heard 
   assert.equal(calls.length, 7, 'only the request for the zone of this trip, once per check');
   assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM delivery_receipts').get().n, 0);
 });
+test('halves before any full reading, with an entry that is no notice: it applies, and nothing is lost', async t => {
+  const {env} = database(t); let features = [null]; t.mock.method(console, 'error', () => {});
+  t.mock.method(globalThis, 'fetch', async () => Response.json({...firstPage, features}, {headers: {'Content-Type': 'application/geo+json', Date: new Date().toUTCString()}}));
+  const look = () => tripZones(env, region, region.forecast_points[0], 'boat', Date.now(), new Map()); assert.deepEqual([(await look()).unread, (await look()).alerts], [true, [null]]);
+  features = [expired]; const both = await look(); assert.equal(both.unread, true); assert.deepEqual(both.alerts.map(a => a?.event ?? null).sort(), ['Gale Warning', null]);
+});

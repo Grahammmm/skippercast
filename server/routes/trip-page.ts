@@ -82,7 +82,9 @@ tripPages.get('/t/:id',guarded(async c=>{
   const {trip,region}=found,v=await view(c),data=await pageData(c.env,trip,region,now),who=await c.var.identify();
   const offer=who?.id===trip.owner&&await offerCard(c.env,await personShown(c.env,trip.owner,now),[trip],now)?offerCardOnPage(trip,v.language):null;
   return answer(tripPage(data,v,{now,offer,closes:lastOpenDay(trip),viewer:!who?'signed-out':who.id===trip.owner?'owner':'signed-in',signIn:signInPath(c.var.identityProvider),
-    gate:{ticked:who?await termsAccepted(c.env,who.id):ticked(c.req.raw),asked:new URL(c.req.url).searchParams.has('tick'),blank:{wind:!finite(trip.wind_limit),gust:!finite(trip.gust_limit),sea:!finite(trip.sea_limit)}}}),200,v.language);
+    gate:{ticked:who?await termsAccepted(c.env,who.id):ticked(c.req.raw),asked:new URL(c.req.url).searchParams.has('tick'),blank:{wind:!finite(trip.wind_limit),gust:!finite(trip.gust_limit),sea:!finite(trip.sea_limit),
+      // A trip from before the form has its boat's own chop limit (alert-policy.ts), and was never asked for one.
+      chop:!!trip.travel_mode&&!finite(trip.chop_limit)}}}),200,v.language);
 }));
 
 tripPages.post('/t/:id/terms',guarded(async c=>{

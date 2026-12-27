@@ -38,7 +38,7 @@ async function scheduled(controller: ScheduledController, env: Env, ctx: Executi
   const run = Promise.all([
     watchdog(env, started, feed).catch(failed('watchdog')),
     scheduledPrune(env),
-    checks.then(result => plans.then(() => result)),
+    checks,
     erase || !env.ADVISOR_MEDIA ? advisorCron(env, started).catch(() => 'error' as const) : 'unchecked' as const,
     startHourlyCheck(env, controller?.scheduledTime).catch(failed('hourly feed check')),
     resumeUnchecked(env, {channelFor, handler: engineHandler}, !!erase, started).catch(failed('waiting texts')),
@@ -55,7 +55,7 @@ async function scheduled(controller: ScheduledController, env: Env, ctx: Executi
   });
   // After the others: the bar report is fresh then, and a run that is cut off has cost nobody's trip its check.
   const truth = run.catch(() => {}).then(() => truthCheck(env)).catch(error => { failed('truth check')(error); throw error; });
-  const parts = Promise.allSettled([run, truth]);
+  const parts = Promise.allSettled([run, truth, plans]);
   ctx.waitUntil(parts);
   for (const part of await parts) if (part.status === 'rejected') throw part.reason;   // a failed part fails the invocation, so Cloudflare's cron-failure alerts see it
 }

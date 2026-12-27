@@ -93,8 +93,8 @@ function conditions(data:TripPageData,copy:TripCopy,say:ReturnType<typeof words>
 }
 
 /** The limits left blank, named with a result: "within" speaks only for the ones that are set. */
-export interface Blank {wind:boolean;gust:boolean;sea:boolean}
-const blankNote=(blank:Blank,copy:TripCopy):Html|string=>{const missing=(['wind','gust','sea'] as const).filter(key=>blank[key]).map(key=>copy.blankNames[key]);return missing.length?html`<p>${copy.blank(missing.join(', '))}</p>`:'';};
+export interface Blank {wind:boolean;gust:boolean;sea:boolean;chop:boolean}
+const blankNote=(blank:Blank,copy:TripCopy):Html|string=>{const missing=(['wind','gust','sea','chop'] as const).filter(key=>blank[key]).map(key=>copy.blankNames[key]);return missing.length?html`<p>${copy.blank(missing.join(', '))}</p>`:'';};
 function resultWords(call:TripCall,copy:TripCopy,say:ReturnType<typeof words>,blank:Blank):Html{
   const lines=callWords(call,say.names,copy.phrases);
   // "Above" beside a warning or a restriction: both are said.

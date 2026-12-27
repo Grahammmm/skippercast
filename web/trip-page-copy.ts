@@ -78,7 +78,7 @@ const en = {
   tickFirst: 'Tick the box first.',
   planningAid: 'Planning aid. Check before you go:',
   blank: (list: string) => `Not judged, no limit set: ${list}.`,
-  blankNames: {wind: 'wind', gust: 'gusts', sea: 'seas'},
+  blankNames: {wind: 'wind', gust: 'gusts', sea: 'seas', chop: 'chop'},
 
   notOwnBoat: "We aren't checking your limits.",
   warningsOnly: 'This saved trip carries official warnings, entrance restrictions and "could not check" only. We aren\'t checking your limits.',
@@ -227,7 +227,7 @@ const es: TripCopy = {
   tickFirst: 'Primero marca la casilla.',
   planningAid: 'Ayuda de planificación. Revisa antes de salir:',
   blank: list => `Sin evaluar, no hay límite: ${list}.`,
-  blankNames: {wind: 'viento', gust: 'ráfagas', sea: 'oleaje'},
+  blankNames: {wind: 'viento', gust: 'ráfagas', sea: 'oleaje', chop: 'olas cortas'},
 
   notOwnBoat: 'No estamos revisando tus límites.',
   warningsOnly: 'Para este viaje solo verás avisos oficiales, restricciones de la entrada y cuándo no pudimos comprobar algo. No estamos revisando tus límites.',

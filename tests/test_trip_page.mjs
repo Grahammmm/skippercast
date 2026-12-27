@@ -332,6 +332,9 @@ test('every kind of block is said to everyone, and no result says "within" or "c
     s.sql.exec("UPDATE trips SET gust_limit=''");
     assert.doesNotMatch((await s.get()).body, /no limit set/);
     assert.match(text((await s.get(s.path, {Cookie: TICK})).body), /Not judged, no limit set: gusts\./);
+    s.sql.exec("UPDATE trips SET travel_mode='boat',boat_length_ft=18,chop_limit=NULL");
+    assert.match(text((await s.get(s.path, {Cookie: TICK})).body), /Not judged, no limit set: gusts, chop\./);
+    s.sql.exec('UPDATE trips SET chop_limit=2'); assert.match(text((await s.get(s.path, {Cookie: TICK})).body), /Not judged, no limit set: gusts\./);
   });
 });
 
