@@ -1,0 +1,180 @@
+--- a/map.js
++++ b/map.js
+@@ -25,11 +25,4 @@
+
+-// A missing cell in this survey stays empty. Keep network and decoding
+-// failures retryable instead of treating them as part of the coverage.
+-async function readTile(url,signal) {
+-  if(typeof createImageBitmap!=='function')return picture(url);
+-  const response=await fetch(url,{credentials:'omit',redirect:'error',priority:'low',signal});
+-  if(response.status===204)return null;
+-  if(!response.ok || response.headers.get('Content-Type')?.split(';')[0]!=='image/png')throw Error('Unavailable tile');
+-  return createImageBitmap(await response.blob());
+-}
++// Each region's close-up tiles, once opened. Null has none to show.
++const releases=new Map();
+
+@@ -347,3 +340,6 @@
+   if(ready)useDepth(ready.value);
+-  const activeTiles=visibleTiles(tiles,readTile,()=>{landed=1;render();});
++  // Undefined until asked. It brings its own zoom limit and credits.
++  let relief=releases.get(id);
++  Object.assign(manifest,relief);
++  const activeTiles=visibleTiles(tiles,(key,signal)=>relief.tile(key,signal),()=>{landed=1;render();});
+   // Given the tiles a slid chart shows, draw none; null if another is ready.
+@@ -352,3 +348,12 @@
+     // missing survey (null) must let optional shading start on the next draw.
+-    if (!manifest.detail || manifest.depth===undefined || scale <= 1.1 || !navigator.onLine){
++    const close=manifest.depth!==undefined && scale>1.1 && navigator.onLine;
++    if(close && relief===undefined){
++      relief=null;
++      import('./relief.js').then(m=>m.openRelief(id,chart.survey)).then(found=>{
++        releases.set(id,relief=found);
++        Object.assign(manifest,found);
++        if(isCurrent())render();
++      }).catch(()=>{});
++    }
++    if (!close || !relief){
+       activeTiles.keep(new Set());
+@@ -356,3 +361,3 @@
+     }
+-    const z=clamp(11+Math.round(Math.log2(scale*Math.min(2,devicePixelRatio))),12,manifest.max);
++    const z=clamp(11+Math.round(Math.log2(scale)),12,relief.max);
+     const unit=256/2**(z-11);
+@@ -363,13 +368,9 @@
+     for (let a=startX;a<=endX;a++) for(let b=startY;b<=endY;b++) {
+-      const url='/rebuild-a/9ba2424af790d98fda2a/tiles/'+id+'/'+z+'/'+a+'/'+b+'.png';
+-      visible.add(url);
+-      const tile=activeTiles.at(url);
+-      if (tile&&drawn)drawn.has(url)?loaded++:ready=1;
++      const key=z+'/'+a+'/'+b;
++      visible.add(key);
++      const tile=activeTiles.at(key);
++      if (tile&&drawn)drawn.has(key)?loaded++:ready=1;
+       else if (tile) {
+-        const x=a*unit-ox,y=b*unit-oy;
+-        g.clearRect(x,y,unit,unit);
+-        g.fillStyle=gap;
+-        g.fillRect(x,y,unit,unit);
+-        g.drawImage(tile,x,y,unit,unit);
+-        painted.add(url);
++        relief.paint(g,tile,gap,a*unit-ox,b*unit-oy,unit);
++        painted.add(key);
+         loaded++;
+--- a/relief.js
++++ b/relief.js
+@@ -1 +1,114 @@
++// Close-up seafloor tiles of one region, read in small parts from the released
++// map file (PMTiles v3, gzip directories, PNG tiles). Its pointer must be public
++// and reviewed. Any other answer keeps the overview.
++const hash=/^[a-f0-9]{64}$/;
++// Channel Islands North, 12-14: false stripes along the edge of the survey look like
++// bottom features. A corrected file has another hash and shows by itself.
++const striped='ef5e7d59921711623846aff7bdc087c815b69c29c9998c97bab3f1dc73e66276';
++// The site allows each address 300 requests a minute for map files and sea conditions
++// together. After a refusal ask for no tiles for a minute, so the conditions get through.
++let rest=0;
+
++/** @param {string} id @param {any} p */
++export function released(id,p) {
++  if(p?.region!==id || p.private!==false || p.status!=='reviewed' || !hash.test(p.sha256) || p.sha256===striped || !(p.maxzoom>=12 && p.maxzoom<=17) ||
++    !Array.isArray(p.sources) || !p.sources.length || !p.sources.every(s=>s?.rights_class==='public' && s.private!==true))return null;
++  return {url:'/feeds/tiles/relief/'+id+'/'+p.sha256+'.pmtiles',max:p.maxzoom,
++    survey:p.sources.map(s=>({id:s.id,credit:s.attribution,dates:s.survey_dates,datum:s.vertical_datum,
++      terms:s.rights?.terms_url,license:s.rights?.license}))};
++}
++
++// Tiles are numbered zoom after zoom, each zoom along a Hilbert curve.
++export function tileNumber(z,x,y) {
++  let id=(4**z-1)/3;
++  for(let s=2**(z-1);s>=1;s/=2) {
++    const a=x&s?1:0,b=y&s?1:0;
++    id+=s*s*(3*a^b);
++    if(!b)[x,y]=a?[s-1-y,s-1-x]:[y,x];
++  }
++  return id;
++}
++
++// Columns of variable-length numbers: tile number, run, length, position.
++// A row without a run points to a smaller directory.
++async function directory(packed) {
++  const stream=new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'));
++  const bytes=new Uint8Array(await new Response(stream).arrayBuffer());
++  let at=0,id=0,end=0;
++  const next=()=>{
++    let value=0,step=1,byte;
++    do{byte=bytes[at++];value+=(byte&127)*step;step*=128;}while(byte>127);
++    return value;
++  };
++  const rows=Array.from({length:next()},()=>({id:0,run:0,length:0,offset:0}));
++  for(const row of rows)row.id=id+=next();
++  for(const row of rows)row.run=next();
++  for(const row of rows)row.length=next();
++  for(const row of rows){row.offset=(next()||end+1)-1;end=row.offset+row.length;}
++  return rows;
++}
++
++/** Null when this region has nothing to show. A failed read throws.
++ * @param {string} id @param {{id:string}[]} own surveys the app credits already */
++export async function openRelief(id,own=[]) {
++  const options=/** @type {const} */ ({credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'});
++  const pointer=await fetch('/catalog/relief/'+id+'.json',options);
++  if(pointer.status===404)return null;
++  if(!pointer.ok)throw Error('Unavailable release');
++  const release=released(id,await pointer.json());
++  if(!release)return null;
++  const read=async(offset,length,signal)=>{
++    if(Date.now()<rest)throw Error('Unavailable map file');
++    const range=offset+'-'+(offset+length-1);
++    const part=await fetch(release.url,{...options,priority:'low',signal,headers:{Range:'bytes='+range}});
++    if(part.status===429)rest=Date.now()+60000;
++    // Only the exact part: another one can be a good picture of another place, and
++    // a 200 is the whole file, about 100 MB.
++    if(part.status!==206 || !part.headers.get('Content-Range')?.startsWith('bytes '+range+'/')){part.body?.cancel();throw Error('Unavailable map file');}
++    const bytes=new Uint8Array(await part.arrayBuffer());
++    if(bytes.length!==length)throw Error('Unavailable map file');
++    return bytes;
++  };
++  // The first 16 KB hold the header and the main directory.
++  const head=await read(0,16384),view=new DataView(head.buffer),at=k=>Number(view.getBigUint64(k,true));
++  if(String.fromCharCode(...head.subarray(0,8))!=='PMTiles\x03' || head[97]!==2 || head[99]!==2)throw Error('Unknown map file');
++  const main=await directory(head.subarray(at(8),at(8)+at(16))),smaller=new Map();
++  async function find(tile) {
++    for(let rows=main,level=0;level<4;level++) {
++      const row=rows.findLast(r=>r.id<=tile);
++      if(row?.run)return tile<row.id+row.run?row:null;
++      if(!row)break;
++      if(!smaller.has(row.offset)){
++        const job=read(at(40)+row.offset,row.length).then(directory);
++        smaller.set(row.offset,job);
++        job.catch(()=>smaller.delete(row.offset));
++      }
++      rows=await smaller.get(row.offset);
++    }
++    return null;
++  }
++  // The app's own credits stay as they are. The release adds its other surveys.
++  return {max:release.max,survey:[...own,...release.survey.filter(s=>!own.some(o=>o.id===s.id))],
++    // Tile edges go on whole screen pixels, or faint lines show between them.
++    paint(g,image,gap,x,y,side) {
++      const {a,e,f}=g.getTransform(),snap=(v,from)=>(Math.round(v*a+from)-from)/a;
++      const left=snap(x,e),top=snap(y,f),across=snap(x+side,e)-left,down=snap(y+side,f)-top;
++      g.fillStyle=gap;
++      g.fillRect(left,top,across,down);
++      g.drawImage(image,left,top,across,down);
++    },
++    // A missing tile shows its part of the next lower zoom, down to 12. Without one
++    // the cell stays empty (null). A failed read throws, so the map can ask again.
++    async tile(key,signal) {
++      const [z,x,y]=key.split('/').map(Number);
++      for(let up=0;z-up>=12;up++) {
++        const row=await find(tileNumber(z-up,x>>up,y>>up));
++        if(!row)continue;
++        const png=new Blob([await read(at(56)+row.offset,row.length,signal)],{type:'image/png'});
++        const parts=2**up,size=256/parts;
++        return createImageBitmap(png,x%parts*size,y%parts*size,size,size);
++      }
++      return null;
++    }
++  };
++}

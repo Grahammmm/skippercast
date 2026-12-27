@@ -9,7 +9,7 @@ import {runInNewContext} from 'node:vm';
 import {extname, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {addChartNames} from '../scripts/guest-chart-names.mjs';
-import {addGuestEditions, applyGuestDiff, compactEntry} from '../scripts/guest-editions.mjs';
+import {addGuestEditions, applyGuestDiff, applySeafloorDetail, compactEntry} from '../scripts/guest-editions.mjs';
 import {packLaunch} from '../scripts/guest-worker.mjs';
 import original from '../release/rebuild-a/server/edition.mjs';
 import {printEntry} from './helpers/guest-entry.mjs';
@@ -40,6 +40,30 @@ before(async () => {
   edition = (await import(pathToFileURL(entry))).default;
 });
 after(async () => { if (dist) await rm(dist, {recursive: true, force: true}); });
+
+test('only the pinned seafloor-detail patch can emit relief, and earlier charts do not import it', async () => {
+  const patch = await read(new URL('../scripts/guest/234-seafloor-detail.patch',import.meta.url));
+  const head = '8050e8faf8095368a2d1907be3cf57e543b878c4';
+  const plain = {'map.js':await read(join(root,'map.js'))};
+  assert.throws(() => applySeafloorDetail(plain,patch,'0'.repeat(40)), /Unexpected #272 guest patch/);
+  assert.throws(() => applySeafloorDetail(plain,patch+'\n',head), /Unexpected #272 guest patch/);
+  assert.throws(() => applySeafloorDetail({...plain,'relief.js':'\n'},patch,head), /Unexpected #272 guest patch/);
+  assert.throws(() => applyGuestDiff({},patch.slice(patch.indexOf('--- a/relief.js'))), /Guest source does not match/);
+  const relief = file('relief'), map = file('map');
+  assert.equal(relief,'relief.c8a59b1f48574549.js');
+  assert.equal(createHash('sha256').update(await read(join(root,relief))).digest('hex'),
+    'c8a59b1f4857454908f05e5b771ed3ac5345475ce1dbcea75374482ab72dab7c');
+  const body = await read(join(root,map));
+  assert.ok(body.includes(`import("./${relief}")`));
+  assert.doesNotMatch(body + await read(join(root,relief)), /\b(?:position\.js|positionModule|privateView|trip-pack\.js)\b/);
+  assert.ok(!edition.html.includes(relief));
+  assert.ok(!edition.sw.match(/const shell\s*=\s*\[[^\]]*\]/)?.[0]?.includes(relief));
+  assert.ok(edition.sw.match(/const overlays\s*=\s*new Set\(\[[^\]]*\]/)?.[0]?.includes(relief));
+  const older = edition.staticFiles.filter(name => name.startsWith('map.') && name !== map);
+  for (const name of older) assert.doesNotMatch(await read(join(root,name)), /import\(["']\.\/relief\./,name);
+  const {released} = await load('relief');
+  assert.equal(released('morro-bay',{private:true}),null);
+});
 
 test('entry compression leaves credits, strings and statement boundaries alone', () => {
   const input = [
@@ -2691,7 +2715,7 @@ test('old modules survive and every active import is in the same offline shell',
       assert.ok(!edition.html.includes(scope + entry), 'Keep boat routing out of the first Trip download');
       continue;
     }
-    if (!['reads','reasons','spanish','picker','coast-names','coast','coast-map','coast-dive','paddle','map','spots','share-image','sharing','about','offshore','ocean-data','shelf','seabed','estimated-south','estimated-central','estimated-north','dive','beaches','shore','shore-lines','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
+    if (!['reads','reasons','spanish','picker','coast-names','coast','coast-map','coast-dive','paddle','map','spots','share-image','sharing','about','offshore','ocean-data','shelf','seabed','relief','estimated-south','estimated-central','estimated-north','dive','beaches','shore','shore-lines','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
   }
   assert.equal(withheld, 25);
   assert.equal(edition.staticFiles.includes('member.js'), false);
