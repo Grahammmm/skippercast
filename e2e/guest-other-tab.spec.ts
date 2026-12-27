@@ -127,7 +127,9 @@ test.describe('a departure saved in another tab', () => {
     await line(other, SAVED);
     await compare(page);
     await line(page, SAVED);
-    // Checked once. Later redraws ask the worker for nothing.
+    // Checked once. Later redraws never ask the worker to save or recheck the
+    // trip. The offline-rules badge may ask what protected areas are cached.
+    const requests = site.requests.length;
     await page.evaluate(() => {
       const post = ServiceWorker.prototype.postMessage, asked: unknown[] = [];
       Object.assign(window, {asked});
@@ -135,7 +137,12 @@ test.describe('a departure saved in another tab', () => {
     });
     await compare(page);
     await line(page, SAVED);
-    expect(await page.evaluate(() => (window as unknown as {asked: unknown[]}).asked)).toEqual([]);
+    const asked = await page.evaluate(() => (window as unknown as {asked: unknown[]}).asked);
+    for (const message of asked) expect(message).toEqual({
+      offlineTrip: 'san-diego', areasOnly: true, keepRules: false,
+      entry: expect.stringMatching(/^\/app\.[a-f0-9]{16}\.js$/), reader: expect.stringMatching(/^\/trip-pack\.[a-f0-9]{16}\.js$/),
+    });
+    expect(site.requests.slice(requests).filter(path => path.startsWith('/api/daily?') || path.includes('/maps/protected-'))).toEqual([]);
     await about(page, KEPT);
     await change(other, 'forgetPin');
     await line(other, GOT);
