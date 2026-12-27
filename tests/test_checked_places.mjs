@@ -467,3 +467,16 @@ test('Navarro Beach separates the estuary rule from current season and low-flow 
   assert.match(page.content, /href="https:\/\/wildlife\.ca\.gov\/Fishing\/Inland\/Regulations"/);
   assert.doesNotMatch(page.content + page.data, /through March 31|salmon fishing is closed|wild steelhead must be released/i);
 });
+
+test('Manchester and Gualala guides scope freshwater rules to the right reaches', () => {
+  for (const [id, reach] of [
+    ['manchester-state-park', /Brush Creek below Lawson Bridge and Alder Creek below Tramway Gulch/],
+    ['gualala-point-regional-park', /Gualala River main stem below the confluence of Wheatfield Fork and South Fork/],
+  ]) {
+    const page = show(id);
+    assert.match(text(page.content), reach, id);
+    assert.match(page.content, /href="https:\/\/wildlife\.ca\.gov\/Fishing\/Inland\/Regulations"/, id);
+    assert.match(page.content, /href="https:\/\/www\.wildlife\.ca\.gov\/Fishing\/Inland\/Low-Flow"/, id);
+    assert.doesNotMatch(page.content + page.data, /through March 31|barbless hooks may be used from November 1/i, id);
+  }
+});
