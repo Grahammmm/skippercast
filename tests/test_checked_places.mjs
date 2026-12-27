@@ -341,3 +341,14 @@ test('Marina del Rey distinguishes ramp parking and pump-out from off-site fuel 
   assert.match(page.data, /Keep the trailer attached to the tow vehicle/);
   assert.doesNotMatch(page.description + words + page.data, /Light 4|shoal in the (entrance )?channel|1\.5 blocks/i);
 });
+
+test('Ventura Harbor distinguishes normal hours, a past closure and the calendar-day parking rate', () => {
+  const page = show('ventura-harbor-ramp');
+  const words = text(page.content);
+  assert.match(words, /Normal ramp hours 24 hours/);
+  assert.match(words, /Trailer parking day pass \$10 per calendar day/);
+  assert.match(words, /restricted access to emergency vessel retrieval from November 24 to 27, 2026/);
+  assert.match(page.data, /Register your license plate at the payment machine/);
+  assert.doesNotMatch(page.description + words + page.data,
+    /no launch fee|launch fee none|up to \$10 a day|growing shoals|private danger buoys|dbw-ventura-fuel/i);
+});
