@@ -232,6 +232,15 @@ test('Seacliff separates pier removal, temporary day-use restrictions and campgr
   assert.match(content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=543"/);
 });
 
+test('Shelter Cove distinguishes self-launch from tractor service without promising a cutoff or fee', () => {
+  const {content} = placeContent(placePage('shelter-cove-boat-launch'), weather, origin);
+  const words = text(content);
+  assert.match(words, /Call \(707\) 986-1400 before towing/);
+  assert.match(words, /closes that service in hazardous weather.*public ramp allows self-launch/);
+  assert.match(words, /operator and Harbor District list different cutoff times/);
+  assert.doesNotMatch(words, /\$40|after noon|after 1 p\.m\./i);
+});
+
 test('Albion separates the motorized launch fee, high-tide passage and seasonal ramp access', () => {
   const {content} = placeContent(placePage('albion-river-campground-marina'), weather, origin);
   const words = text(content);
