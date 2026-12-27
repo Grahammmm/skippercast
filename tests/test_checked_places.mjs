@@ -116,6 +116,9 @@ test('fact-checked access, parking and directory copy do not overstate the sourc
   assert.match(jStreet.content, /Harbor Park/);
   const simeon = show('san-simeon-pier');
   assert.match(simeon.content, /no separate pier schedule/);
+  assert.match(text(simeon.content), /December 26, 2026.*pier and the lower parking lot.*high surf/);
+  assert.doesNotMatch(simeon.content + simeon.data, /1:36 a\.m\.|Plan on daylight only/);
+  assert.match(text(placesIndex().content), /High-surf closure reported Dec 26, 2026; check access/);
   assert.doesNotMatch(simeon.content + simeon.data, /including the pier, operating hours/);
   const avila = show('avila-pier');
   assert.match(avila.content, /did not confirm which sections/);
