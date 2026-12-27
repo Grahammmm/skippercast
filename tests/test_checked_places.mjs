@@ -565,6 +565,15 @@ test('Pismo separates the overnight parking pass from pier access', () => {
   assert.match(words, /November 25 and 26, 2026.*do not establish current access/);
 });
 
+test('San Clemente distinguishes posted access hours from the fishing license exception', () => {
+  const words = text(show('san-clemente-pier').content);
+  assert.match(words, /No fishing license is needed when fishing is allowed from this CDFW-listed public pier/);
+  assert.match(words, /pier hours of 4 a\.m\. to midnight and beach hours of 4 a\.m\. to 10 p\.m\./);
+  assert.match(words, /No overhead casting/);
+  assert.match(words, /\$1\.50 an hour at city meters from 9 a\.m\. to 10 p\.m\./);
+  assert.doesNotMatch(words, /You can fish San Clemente Pier from/);
+});
+
 test('Port Hueneme flags conflicting pier hours without treating the park hours as pier hours', () => {
   const page = show('port-hueneme-pier'), words = text(page.content);
   assert.match(words, /Check rules: the city lists conflicting pier hours/);
