@@ -174,6 +174,11 @@ test('a beach page needs a license, names its county and never reads as a launch
   assert.match(text(bolsa), /entry gates close at 9 p\.m\./);
   assert.match(text(bolsa), /CDFW closes grunion take in April, May and June/);
   assert.match(bolsa, /https:\/\/wildlife\.ca\.gov\/Fishing\/Ocean\/Grunion/);
+  const carpinteria = placeContent(placePage('carpinteria-state-beach'), weather, origin).content;
+  assert.match(text(carpinteria), /State Parks lists day use from sunrise to sunset/);
+  assert.match(text(carpinteria), /\$10 per vehicle; special rates may apply/);
+  assert.match(text(carpinteria), /rookery beach near Casitas Pier from December 1 through May 31 each year/);
+  assert.match(carpinteria, /href="https:\/\/carpinteriaca\.gov\/parks-and-recreation\/carpinteria-harbor-seal-rookery\//);
 });
 
 test('a closed pier leads with the closure and its report date, and claims no reopening', () => {
