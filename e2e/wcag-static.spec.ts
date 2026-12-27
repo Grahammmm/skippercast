@@ -160,7 +160,7 @@ test.describe('at 360 px', () => {
     ['/status', '/feeds/conditions/latest.json', '#status-content a[href="/skill"]', '#status-rows tbody tr'],
     ['/coverage', '/regions/index.json', '#coverage-list', '#coverage-map svg'],
   ]) {
-    test(`${path} does not push existing content down when its data arrives`, async ({page}) => {
+    test(`${path} keeps existing content in place when its data arrives`, async ({page}) => {
       const requested = Promise.withResolvers<void>();
       const release = Promise.withResolvers<void>();
       await page.route(url => url.pathname === delayed, async route => {
@@ -184,9 +184,14 @@ test.describe('at 360 px', () => {
       const after = await fixed.evaluate(el => el.getBoundingClientRect().top);
       // Allow a list margin to change when the labelled saved copy is replaced,
       // but not the height of the map or of the newly revealed status lead.
-      expect(after - before).toBeLessThan(24);
+      const movement = after - before;
+      expect(Math.abs(movement), `vertical movement: ${movement}px`).toBeLessThan(24);
       if (path === '/status') {
         const notes = page.getByText('What this page does not show', {exact: true});
+        const caveat = page.locator('[data-i18n="status.notShownIntro"]');
+        await expect(caveat).toBeVisible();
+        await expect(caveat).toContainText('These sources have no freshness row.');
+        await expect(page.locator('#status-coverage')).toBeHidden();
         await notes.focus();
         await notes.press('Enter');
         await expect(page.locator('#status-coverage')).toBeVisible();
@@ -244,6 +249,9 @@ test.describe('at 360 px', () => {
 
   test('the Spanish status page marks the English-as-published names lang="en" and nothing translated', async ({page}) => {
     await open(page, 'status', '/status?lang=es');
+    const caveat = page.locator('[data-i18n="status.notShownIntro"]');
+    await expect(caveat).toBeVisible();
+    await expect(caveat).toContainText('Estas fuentes no tienen una fila de antigüedad.');
     await expect(page.locator('#status-rows th[scope="row"][lang="en"]', {hasText: 'GOES East and West longwave infrared imagery'})).toHaveCount(1);
     await expect(page.locator('#status-coverage li[lang="en"]', {hasText: 'NOAA ENC display service'})).toHaveCount(1);
     await expect(page.locator('#status-rows th[scope="row"]', {hasText: 'Condiciones en vivo'})).not.toHaveAttribute('lang', /./);
