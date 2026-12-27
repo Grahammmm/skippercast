@@ -16,7 +16,7 @@ export const ACTIVITY_OFF = 'Fleet activity is off. Turn on a layer to load it.'
 
 const checked = (event: Event): boolean => (event.currentTarget as HTMLInputElement).checked;
 /** Turn the Charter fleet entry on or off (the rail's own toggle). */
-export const showGrounds = (on: boolean): void => { setParams({layers: layersParam(toggled(layers.value, 'fleet', on))}); };
+const showActivity = (): void => { setParams({layers: layersParam(toggled(layers.value, 'fleet', true))}); };
 
 /** A 24 px target (WCAG 2.5.8; app.css draws rail inputs at 16 px). Preact 11 sets style values verbatim, so lengths carry their unit. */
 export function Check({label, on, onChange}: {label: string; on: boolean; onChange: (on: boolean) => void}) {
@@ -65,7 +65,7 @@ export function Admin({onShowMap}: {onShowMap?: () => void}) {
           <Button type="submit">Apply filters</Button>
           <Button variant="primary" onClick={() => {
             apply();
-            if (!layers.value.includes('fleet')) showGrounds(true);
+            if (!layers.value.includes('fleet')) showActivity();
             if (!activityOn.value.length) toggleActivity('events', true);
             onShowMap?.();
           }}>Show on map</Button>

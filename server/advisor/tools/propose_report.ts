@@ -27,7 +27,7 @@ export const proposeReport: AdvisorTool = {
       notes: typeof input.notes === 'string' ? input.notes : null});
     const fields: ReportFields = {report_date: date, trip_type: clean.trip_type ?? null, anglers: clean.anglers ?? null, counts: clean.counts ?? [], notes: clean.notes ?? null};
     if (!fields.counts.length && fields.anglers === null) return {result: {proposed: false, reason: 'no counts'}};
-    const draft = await draftActions({db: ctx.db, settings: ctx.settings, contact: ctx.contact, boat, messageId: ctx.message.id, language: ctx.language, now: ctx.now, fields, source: 'text', mediaId: null});
+    const draft = await draftActions({env: ctx.env, db: ctx.db, settings: ctx.settings, contact: ctx.contact, boat, messageId: ctx.message.id, language: ctx.language, now: ctx.now, fields, source: 'text', mediaId: null});
     return {result: {proposed: true, report_id: draft.reportId, updated_existing: draft.edited, note: 'The system has texted the draft and the confirmation question. Add one short line at most.'}, actions: draft.actions};
   },
 };

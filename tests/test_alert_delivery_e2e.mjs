@@ -40,7 +40,7 @@ const unb64 = text => new Uint8Array(Buffer.from(text, 'base64url'));
 function database() {
   const sql = new DatabaseSync(':memory:'), journal = read('../drizzle/meta/_journal.json');
   for (const {tag} of [...journal.entries].sort((a, b) => a.idx - b.idx)) sql.exec(readFileSync(new URL(`../drizzle/${tag}.sql`, import.meta.url), 'utf8'));
-  const adapter = {prepare(query) { let args = []; const statement = sql.prepare(query); return {bind(...a) { args = a; return this; }, async first() { return statement.get(...args) || null; }, async all() { return {results: statement.all(...args)}; }, async run() { const info = statement.run(...args); return {meta: {changes: Number(info.changes)}}; }}; },
+  const adapter = {prepare(query) { let args = []; const statement = sql.prepare(query); return {bind(...a) { args = a; return this; }, async first() { return statement.get(...args) || null; }, async all() { return {results: statement.all(...args)}; }, async run() { if (/^SELECT/.test(query)) return {results: statement.all(...args), meta: {changes: 0}}; const info = statement.run(...args); return {meta: {changes: Number(info.changes)}}; }}; },
     async batch(queries) { sql.exec('BEGIN'); try { const out = []; for (const q of queries) out.push(await q.run()); sql.exec('COMMIT'); return out; } catch (e) { sql.exec('ROLLBACK'); throw e; } }};
   return {sql, adapter};
 }
@@ -132,8 +132,11 @@ test('a saved-trip alert is produced, pushed, shown and listed in the app, end t
     if (u === OIDC + '/.well-known/jwks') return Response.json({keys: [jwk]});
     if (u === REGION.intelligence_feed) return Response.json(intelligence(date, wind, Date.now()));
     if (u === REGION.daily_feed) return Response.json({});
+    // The small files a check looks for first (server/trip-feed.ts): not published here.
+    if ([REGION.intelligence_feed, REGION.daily_feed].some(whole => u === whole.replace('.json', '-trips.json'))) return new Response(null, {status: 404});
     if (u.startsWith('https://api.weather.gov/alerts/active?zone=')) return Response.json({features: []});
     if (u === ENDPOINT) { pushes.push({headers: new Headers(init.headers), body: new Uint8Array(await new Response(init.body).arrayBuffer())}); return new Response(null, {status: 201}); }
+    if (u === 'https://www.weather.gov/source/pqr/barcams/AllBars.xml') return new Response('no', {status: 503}); // the Coast Guard's file is not there: the trip is checked all the same
     unexpected.push(u);
     return new Response('{}', {status: 404});
   };
@@ -206,7 +209,7 @@ test('a saved-trip alert is produced, pushed, shown and listed in the app, end t
     assert.match(event2.message, /Wind 20\.0 kt; gust 22\.0 kt/, event2.message);
     assert.doesNotMatch(event2.message, /within limits/i, 'a change over the limit never reads as within limits');
 
-    // The same run's token pages through again (scripts/check_saved_trips.py reuses one token for up to 100 pages):
+    // The same run's token pages through again (scripts/check_saved_trips.py reuses one token for 25 pages or five minutes):
     // the event ids are stable, so nothing is produced or sent twice.
     const again = await check('e2e-run-3');
     assert.equal(again.changes, 0);

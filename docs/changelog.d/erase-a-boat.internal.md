@@ -1,0 +1,1 @@
+- An owner who asks can have a charter boat erased: every database row, photo and box file about it, with a receipt per store. Collectors check a do-not-collect list first, a restored backup is erased again before anyone sees it, and a boat under a legal demand is hidden but kept.

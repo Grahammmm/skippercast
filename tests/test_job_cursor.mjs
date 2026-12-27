@@ -28,14 +28,15 @@ async function token(jti = 'cursor-test-run') {
   return head + '.' + Buffer.from(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', pair.privateKey, new TextEncoder().encode(head))).toString('base64url');
 }
 
-// A fixed local key set; any other outbound fetch fails the test.
+// A fixed local key set, and the Coast Guard's bar report, which the first page reads; any other outbound fetch fails the test.
 const realFetch = globalThis.fetch, realError = console.error, realWarn = console.warn;
-let jwksFetches, stray;
+let jwksFetches, stray, barReads;
 beforeEach(() => {
-  resetJwksCacheForTests(); jwksFetches = 0; stray = [];
+  resetJwksCacheForTests(); jwksFetches = barReads = 0; stray = [];
   console.error = () => {}; console.warn = () => {};
   globalThis.fetch = async url => {
     if (String(url) === 'https://token.actions.githubusercontent.com/.well-known/jwks') { jwksFetches++; return Response.json({keys: [jwk]}); }
+    if (String(url) === 'https://www.weather.gov/source/pqr/barcams/AllBars.xml') { barReads++; return new Response('no', {status: 503}); }
     stray.push(String(url)); throw Error('unexpected fetch');
   };
 });
@@ -79,6 +80,7 @@ test('job_cursor_missing_and_empty_start_first_page', async () => {
     assert.equal(seen.trips, 1, 'one first-page lookup for ' + text);
     assert.deepEqual(seen.cursors, [''], 'first page starts after the empty cursor');
   }
+  assert.equal(barReads, 3, 'one bar report read for each first page');
 });
 
 test('job_cursor_preserves_valid_string_and_length_boundary', async () => {
@@ -87,7 +89,7 @@ test('job_cursor_preserves_valid_string_and_length_boundary', async () => {
     const {status} = await post(env, JSON.stringify({cursor}));
     assert.equal(status, 200, JSON.stringify(cursor));
     assert.deepEqual(seen.cursors, [cursor], 'the string is passed on unchanged');
-    assert.equal(seen.budget, 1);
+    assert.equal(seen.budget, 1); assert.equal(barReads, 0, 'a later page does not read the bar report again');
   }
   for (const cursor of ['a'.repeat(51), '😀'.repeat(26), '😀'.repeat(25) + 'a']) { // UTF-16 length counts: a surrogate pair is 2
     const {env, seen} = harness();

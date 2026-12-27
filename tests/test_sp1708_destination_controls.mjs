@@ -1,4 +1,5 @@
 // SP-17 frozen synthetic contract: malformed stored targets must never become navigable.
+import {ownersSaidYes} from './_advisor_d1.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -31,6 +32,7 @@ function seed(sql, bookingUrl) {
     VALUES(?,?,?,?,?,'test','https://landing.example.com/','page',0.9,'facts-only',?,?,?)`);
   fact.run('f-sp1708-site', cases.vessel.id, 'website', JSON.stringify('https://site.example.com/'), 'site', NOW, NOW, NOW);
   if (bookingUrl) fact.run('f-sp1708-book', cases.vessel.id, 'booking_url', JSON.stringify(bookingUrl), 'book', NOW, NOW, NOW);
+  ownersSaidYes(sql);
 }
 const clicks = sql => sql.prepare('SELECT * FROM fleet_link_clicks').all();
 const go = (path, env, init={}) => deployed.fetch(new Request(ORIGIN+path,init),{ASSETS,...env});

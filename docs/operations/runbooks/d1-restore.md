@@ -18,19 +18,62 @@ Retention here is what the code does today, not a promise. "No automatic age-bas
 <!-- d1-restore:inventory:start -->
 | Table | Contents / sensitivity | Retention / deletion in current code | Source |
 | --- | --- | --- | --- |
-| `trips` | Saved trip plans: owner id, point, limits, boat, plan JSON. Private. | Deleted 90 days after the trip date by `prune`; the owner deletes one trip; account deletion removes all of the owner's. | `server/trips.ts` `prune`; `server/routes/trips.ts` `DELETE /api/trips`; `server/routes/account.ts` `DELETE /api/privacy` |
+| `trips` | Saved trip plans: owner id, point, limits, boat, plan JSON, and the forecast and warnings kept for the trip's page. Private. | Deleted 90 days after the trip date by `prune`; four calendar years after it if the trip was checked and `terms_version` is set (then the boat's name, private spots and notes go after the 90 days). The owner deletes one trip; account deletion removes all of the owner's. What is a record moves to `kept_records` first. Nothing under an open incident hold is deleted. | `server/records.ts` `pruneRecords`, `deleteTrip`, `deleteAccount` |
 | `catch_log` | The account's private effort log, with coordinates. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement: the owner deletes one entry, or account deletion removes all. | `server/routes/catch-log.ts` `DELETE /api/catch-log/:id`; `server/routes/account.ts` `DELETE /api/privacy` |
 | `saved_spots` | The account's private saved places, with coordinates. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement: the owner deletes one spot, or account deletion removes all. | `server/routes/spots.ts` `DELETE /api/spots/:id`; `server/routes/account.ts` `DELETE /api/privacy` |
+| `bar_reports` | The Coast Guard's public bar report: the newest one read, the restriction in force, those that ended in the last two days and when the file was last read. One row per bar. No user data. | Not an age limit: the row is overwritten on each read. After a restore the next read fills it; until then trips from Morro Bay are held. | `server/bar-report-read.ts` `refreshBarReport` |
+| `truth_checks` | The daily truth check, one row per Pacific day: how many made-up test trips were answered, which were not, and the admin who started sales. No user data. | No age limit. | `server/truth-check.ts`. After a restore the days since the export are missing, so sales stay stopped until a green morning and a new tap. |
 | `subscriptions` | Web push endpoints and keys. Private. | No age limit. Deleted when the owner turns alerts off, when a push endpoint answers 404 or 410 (expired), and by account deletion. | `server/routes/subscriptions.ts` `DELETE /api/subscription`; `server/trips.ts` `deliver`; `server/routes/account.ts` |
 | `alert_events` | Trip alert messages. Private. | Deleted 90 days after `created_at` by `prune`; deleted with their trip or the account. | `server/trips.ts` `prune`; `server/routes/trips.ts`; `server/routes/account.ts` |
 | `delivery_receipts` | Push delivery attempts per event and subscription. | Deleted with their events: `prune` selects receipts through events older than 90 days and has no age test of its own; also deleted with a trip or the account. | `server/trips.ts` `prune`; `server/routes/trips.ts`; `server/routes/account.ts` |
+| `trip_message` | What members were told of a trip: one row for each try at one message, its state by push, email and text, the provider's ids and what it was built from. No phone number or address. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement: account deletion. It outlives its trip. | `server/trip-members.ts`; `server/routes/account.ts` |
+| `trip_remedy` | What a missed evening or morning message brings a member, once for each apology, and the payment whose end moved for it. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement: account deletion. | `server/trip-members.ts`; `server/plans.ts` `giveDays`; `server/routes/account.ts` |
+| `free_trip` | The free first trip of an account: which trip holds it and since when it is used up. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement: account deletion. It outlives its trip. **After a restore, a free trip used since the backup is free again.** | `server/cover.ts`; `server/routes/account.ts` |
+| `offer_answer` | "Not now" on the offer, once for a trip, and why in one word. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement: account deletion. | `server/offer.ts`; `server/routes/account.ts` |
+| `safety_stop` | The safety stop: when nobody is told "within" or "close" and nothing is sold, what was seen, the trip's id, and the cause an admin wrote at the restart. No owner. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. After a restore check in the admin, under Safety, that a stop that stood still stands. | `server/trip-safety.ts` |
+| `safety_check` | What the two safety checks found of a member's trip, and since when they could not be made, by the trip's id. No owner. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. | `server/trip-safety.ts` |
+| `safety_test` | Runs of the staged tests, with the time each message arrived. No user data beyond the admin's id. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. | `server/trip-safety.ts` |
 | `comfort_feedback` | Comfort ratings with owner and region. Private. | Deleted 365 days after `observed_at` by `prune`; account deletion removes the owner's. | `server/trips.ts` `prune`; `server/routes/account.ts` |
 | `request_limits` | Rate-limit counters. No user data. | Deleted once `expires_at` has passed, by `prune`. | `server/trips.ts` `prune` |
-| `users` | Accounts: id, display name, admin role. No password or email. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement: account deletion. | `server/auth.ts` `deleteAccountStatements`; `server/routes/account.ts` `DELETE /api/privacy` |
-| `passkeys` | Passkey public keys per user. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement: the owner removes one passkey while another remains, or account deletion removes all. | `server/auth.ts` passkey removal and `deleteAccountStatements` |
+| `users` | Accounts: id, display name, admin role. No password or email. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement: account deletion. | `server/records.ts` `deleteAccount`; `server/routes/account.ts` `DELETE /api/privacy` |
+| `passkeys` | Passkey public keys per user. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement: the owner removes one passkey while another remains, or account deletion removes all. | `server/auth.ts` passkey removal; `server/records.ts` `deleteAccount` |
 | `sessions` | Sign-in sessions (sha256 of the cookie token, user agent). | Deleted once `expires_at` has passed, by `prune` and when read; deleted at sign-out or sign-in; account deletion removes the user's. | `server/trips.ts` `prune`; `server/auth.ts` `sessionUser`, `authRoute` |
 | `auth_challenges` | Single-use sign-in challenges. | Deleted when used and once `expires_at` has passed, by `prune`; account deletion removes the user's. | `server/auth.ts` `consumeChallenge`; `server/trips.ts` `prune` |
-| `job_state` | Shared key/value state for background jobs: advisor flow, link, share and once-markers, caption and graphic keys, fleet heartbeat and processed markers. | No whole-table age limit. Only the advisor keys named in `AGED_KEY_PREFIXES` (and the listed once-marker and graphic cases) are deleted 30 days after `updated_at`; `forgetContact` deletes a contact's keys; every other key stays until its job deletes or overwrites it. | `server/advisor/retention.ts` `pruneJobState`; `server/advisor/contacts.ts` `forgetContact` |
+| `account_email` | The email address of an account, stored once its link was used. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement: the owner adds another address, or account deletion removes it. | `server/email-sign-in.ts` `addByLink`, `forgetEmail`; `server/routes/account.ts` `DELETE /api/privacy` |
+| `email_links` | Open sign-in links: sha256 of the token and the address. Private. | Deleted when used and once `expires_at` (15 minutes) has passed, by `prune`; account deletion removes the account's. | `server/email-sign-in.ts` `takeLink`, `forgetEmail`; `server/trips.ts` `prune` |
+| `terms_acceptance` | Who ticked which version of the terms, with the box's words and the time. Private. | Kept while the account is open. Account deletion replaces the account with a random id; the row is deleted four years after that, by `prune`, or later while an incident hold stands on the account or one of its trips. **After a restore, an account deleted since the backup is back with its address: delete it again.** | `server/records.ts` `deleteAccount`, `pruneRecords`; `server/routes/account.ts` `DELETE /api/privacy` |
+| `kept_records` | What stays of deleted trips and closed accounts: a trip's facts and assessment, its messages and receipts; also the earlier attempts at a message that was tried again; under the owner's id or, once the account is closed, its random id. No name, address, boat name, note or push address. Private; read only by the owner's export and by an admin's hold. | Deleted by `prune` after `keep_until`: four calendar years after the trip's date (90 days for a trip that only a hold kept), or later while an incident hold stands; an earlier attempt goes with its trip while that is in the list. **After a restore, a trip or account deleted since the backup is back in the owner's tables: delete it again, and compare this table with the saved copy, so no record is lost.** | `server/records.ts` |
+| `incident_holds` | Holds an admin set on a trip or an account, with reason, who and when. Private. | No age limit while open. A lifted hold is deleted by `prune` once nothing it was about is left. **After a restore, set every hold again that is newer than the backup, before `prune` runs.** | `server/incident-holds.ts`; `server/records.ts` `pruneRecords` |
+| `billing_refund` | Refunds of paid plans: ids, cents, state. No name or card. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. **After a restore run `afterRestore` (`server/billing/restore.ts`) before anything else: it stops every charge and refund, and reads back what Stripe holds.** | `server/billing/` |
+| `billing_dispute` | Chargebacks: ids, cents, the bank's word. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. | `server/billing/` |
+| `billing_item` | Each page of Stripe's that we opened and what came of it: ids, cents, state. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. | `server/billing/` |
+| `billing_news` | What Stripe confirmed and when. It dates payments and chargebacks for the cover of a plan. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. Never prune it: `server/coverage.ts` reads it. | `server/billing/`; `server/coverage.ts` |
+| `billing_stop` | One row while a restore is being read back from Stripe. No user data. | Removed by `afterRestore` when it is done. | `server/billing/restore.ts` |
+| `billing_turn` | Where a run that had no more room stopped in its round. No user data. | Not an age limit: the row is overwritten, and removed when a run gets all the way round. | `server/billing/turns.ts` |
+| `billing_off` | Yearly charges that were called off, by the id of our own order. No user data. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. | `server/billing/billing.ts` |
+| `plan_order` | Each paid plan somebody set out to buy: account, plan, price, days, when it was paid, ended or refunded. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. Account deletion puts a random id in place of the account. **After a restore, an order from after the backup is missing: its payment comes back from Stripe, and Graham is told that it fits no order.** A year that was paid since the backup is made again from its payment, with the same id, also when its reminder is gone; it covers, or goes back whole if the renewal was over by then. **A cancel since the backup is made again from the log outside the database: see [paid plans after any restore](#paid-plans-after-any-restore).** | `server/plans.ts` `closePlans`; `server/renewal.ts` |
+| `plan_link` | The links that cancel a renewal without signing in: a hash, the order, its end. Private. | Removed within the hour after it has run out: a day for one that was asked for, the end of the plan's year for the one in a reminder. Account deletion removes them. | `server/plans.ts` `planTimer`; `server/renewal.ts` |
+| `plan_consent` | What a buyer agreed to: its words, version, language and time. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. Account deletion puts a random id in place of the account and sets `closed_at`; to be kept four years from then. | `server/plans.ts` `closePlans` |
+| `plan_stop` | That we end the service: when, why and which admin said so. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. **After a restore, an end that was announced since the backup is made again from the log outside the database, before anything runs: see [paid plans after any restore](#paid-plans-after-any-restore).** | `server/plans.ts` `stopService` |
+| `plan_lapse` | Which trips were ahead when their owner's cover ended, and until when they were not watched. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement: account deletion. | `server/cover-end.ts`; `server/plans.ts` `closePlans` |
+| `plan_message` | Messages about a plan, to its owner or to Graham, and whether they went out. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement: account deletion removes the owner's. | `server/plans.ts` |
+| `visit_total` | Visitors, as a number for each day, link code, page family and kind of phone. Names nobody. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. **After a restore, the visits since the backup are gone: the scorecard shows too few for those days.** | `server/visits.ts` |
+| `visit_way` | How visitors go, as a number for each day, link code and way. Names nobody. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. **After a restore, as `visit_total`.** | `server/visits.ts` |
+| `score_day` | Money spent and hours worked on a day, as an admin typed them. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. **After a restore, type the days since the backup again.** | `server/scorecard.ts` |
+| `port_news` | Who wants to hear when a port is covered: address, port, time and the token of his link. Private. | Unconfirmed rows are deleted after 7 days, by `prune`; the link in every letter removes the row; account deletion removes the rows of the account's address. **After a restore, an address removed since the backup is back: remove it again.** | `server/port-news.ts` `pruneNews`, `removeNews`, `forgetNews` |
+| `email` | One row for each email handed to Postmark: its kind, the `trip_message` row it belongs to, a keyed hash of the address, its state and Postmark's id. No address, no words. Empty while email is off. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement; account deletion does not reach it yet. **After a restore nothing may be sent before `catchUp`: an email sent since the backup is missing here.** | `server/shared/email/send.ts`; `server/email.ts` |
+| `email_bounce` | Each bounce or complaint Postmark reported, by its number, with the `email` row it is about. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. Its rows go before the `email` rows they name. | `server/shared/email/status.ts` |
+| `email_sweep` | How far Postmark's list of bounces has been read. One row per stream. No user data. | Not an age limit: the row is overwritten on each read. | `server/shared/email/status.ts` `sweepBounces` |
+| `email_stop` | Addresses nothing is sent to any more, by keyed hash, and why. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. **After a restore, a bounce or complaint since the backup is missing until `catchUp` has read it again.** | `server/shared/email/status.ts` |
+| `email_stopped_by` | Which bounce or complaint, by Postmark's number, stopped which address, by keyed hash. Private. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. | `server/shared/email/status.ts` |
+| `email_restore` | The newest restore of this database. While its `ended_at` is empty no email goes. One row. No user data. | Not an age limit: the row is overwritten by the next restore. | `server/shared/email/restore.ts` `catchUp` |
+| `weekend_email` | Who asked for the Thursday weekend letter: account, port, language, the box's words and the times. No address. Private. | Kept while the account is open, also after the box was unticked. Account deletion replaces the account with a random id; the row goes four years later, by `prune`. **After a restore, an untick or unsubscribe since the backup is missing until `weekendAgain` has made it again from the removal log.** | `server/weekend.ts` `forgetWeekend`, `pruneWeekend`, `weekendAgain` |
+| `weekend_text` | The words of the weekend letter and each letter of a week with something posted, with Graham's yes. No user data. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. | `server/weekend.ts` |
+| `weekend_sent` | Which account had the letter of which week. Private. | Deleted after 90 days by `prune`; account deletion removes the account's. | `server/weekend.ts` `forgetWeekend`, `pruneWeekend` |
+| `job_state` | Shared key/value state for background jobs: advisor flow, link, share and once-markers, caption and graphic keys, fleet heartbeat and processed markers, and what was last read of each NWS alert zone (`nws_alerts.`) with its log of two days (`nws_log.`). | No whole-table age limit. Only the advisor keys named in `AGED_KEY_PREFIXES` (and the listed once-marker and graphic cases) are deleted 30 days after `updated_at`; `forgetContact` deletes a contact's keys; every other key stays until its job deletes or overwrites it. | `server/advisor/retention.ts` `pruneJobState`; `server/advisor/contacts.ts` `forgetContact` |
+| `feed_lease` | One row: which computer builds the live feeds, the lease number, since when. No user data. After a restore the lease may name the other computer; the timer or the admin page puts that right. | No age limit; one row, updated in place. | `server/feed-lease.ts` |
+| `feed_hosts` | The last report of each computer that builds the live feeds. No user data. | No age limit; one row per computer, updated in place. | `server/feed-lease.ts` `report` |
+| `feed_host_calls` | Numbers of the signed calls already answered. No user data. | Deleted ten minutes after `at`, with the next call. | `server/feed-host-auth.ts` `signedHost` |
 | `advisor_contacts` | Text Advisor people: phone hash, encrypted phone, web session, Instagram id. Private. | Web-only contacts inactive 90 days are erased weekly through `forgetContact` (bounded per run); contacts reached by phone or Instagram have no age rule; "forget me" erases on request. | `server/advisor/retention.ts` `pruneContacts`; `server/advisor/contacts.ts` `forgetContact` |
 | `advisor_boats` | Skipper boats and consent records. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. Erasing the owner keeps the boat and clears `owner_contact_id`. | `server/advisor/contacts.ts` `forgetContact` |
 | `advisor_crew` | Crew who may post for a boat; removal sets `removed_at`. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement: `forgetContact` deletes a contact's crew rows. | `server/advisor/contacts.ts` `forgetContact` |
@@ -55,6 +98,7 @@ Retention here is what the code does today, not a promise. "No automatic age-bas
 | `fleet_changes` | Detected changes to vessels. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. | `db/schema.ts` `fleet_changes` (no `DELETE` under `server/`) |
 | `fleet_outreach` | Private outreach notes and drafts. Never sent by code. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. A vessel removal request (`editVessel` with `removal_requested`) deletes every row of that vessel's operator in the same D1 batch as the removal date, including consent-change and status audit notes; the current consent stays on `fleet_operators`, and the deletion is operator-wide even when the operator has other listed vessels. | `db/schema.ts` `fleet_outreach`; `server/fleet/admin/vessels.ts` `editVessel`; `server/fleet/admin/operators.ts` |
 | `fleet_link_clicks` | Outbound link click counts per vessel, target, placement and day. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. | `db/schema.ts` `fleet_link_clicks` (no `DELETE` under `server/`) |
+| `fleet_page_requests` | What an owner asked to fix or remove on his boat's page, how to reach him, and what was done. | 90 days after it is closed, but not while a legal demand is on the boat; with the boat's erase. | `server/fleet/page-requests.ts` `clearClosed`, `server/fleet/erase.ts` |
 | `fleet_runs` | One row per pipeline step run or job call. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. | `db/schema.ts` `fleet_runs` (no `DELETE` under `server/`) |
 | `fleet_ais_watch` | MMSIs the listener watches and candidates. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement. | `db/schema.ts` `fleet_ais_watch` (no `DELETE` under `server/`) |
 | `fleet_trips` | Derived port-to-port trips of watched vessels. | Not an age limit: replaced per MMSI, source and departure window each time the activity push reprocesses it. | `server/fleet/activity.ts` `activity` |
@@ -64,6 +108,10 @@ Retention here is what the code does today, not a promise. "No automatic age-bas
 | `fleet_segment_labels` | Validation labels on a trip's time range; they survive reprocessing. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement: an admin deletes one label, or an agent import replaces that labeller's labels on a trip. | `server/fleet/admin/labels.ts` `deleteLabel`, `importAgentLabels` |
 | `fleet_ais_hours` | Listener counters per region and UTC hour. | No automatic age-based deletion found in current code; retained until an explicit supported deletion/replacement; rows are upserted per region and hour. | `server/fleet/activity.ts` `heartbeat` |
 | `fleet_trip_reports` | Catch-log pairing of trips with reports. | Not an age limit: removed when a pairing no longer holds, or when its trip is replaced. | `server/fleet/pairing.ts` `advisorPrune`, `landingPrune`; `server/fleet/activity.ts` `activity` |
+| `fleet_do_not_collect` | Hashes that recognise a boat its owner had erased, each confirmed by a person or not, and hashes of numbers another boat had too, which only keep the open answer. Private: a short number can be guessed from its hash. | Never deleted: it is what keeps the boat from being collected again. | `server/fleet/do-not-collect.ts` |
+| `fleet_erasures` | One line per erased boat: when, by whom, how many rows, never which boat. | No automatic age-based deletion found in current code; kept as the record of the erase. | `server/fleet/erase.ts` |
+| `fleet_erasure_jobs` | Deadline and receipt of each store outside D1; storage keys, post ids and regions until the receipt, and the boat's names while a record under a legal demand, or a text somebody edited during the erase, still holds them, or while one of its numbers or names is not confirmed; which posts, texts and rows wait for a person, with radio numbers and ids of other boats. | The detail is cleared with the receipt; the row stays. | `server/fleet/erase.ts` `settle` |
+| `fleet_legal_holds` | Boats under a legal demand, with the reason. Private. | A released hold goes with its boat; a current one blocks the erase. | `server/fleet/erase.ts` `legalDemand` |
 | `d1_migrations` | Wrangler's migration history. | Not an application retention job: kept until a whole-database restore or a migration-history change. | Wrangler (`$W d1 migrations`) |
 <!-- d1-restore:inventory:end -->
 
@@ -183,16 +231,59 @@ The counts query is the one complete count check. Run it for Diagnose, for the s
 SELECT 'trips' AS table_name, COUNT(*) AS row_count FROM trips
 UNION ALL SELECT 'catch_log' AS table_name, COUNT(*) AS row_count FROM catch_log
 UNION ALL SELECT 'saved_spots' AS table_name, COUNT(*) AS row_count FROM saved_spots
+UNION ALL SELECT 'bar_reports' AS table_name, COUNT(*) AS row_count FROM bar_reports
+UNION ALL SELECT 'truth_checks' AS table_name, COUNT(*) AS row_count FROM truth_checks
 UNION ALL SELECT 'subscriptions' AS table_name, COUNT(*) AS row_count FROM subscriptions
 UNION ALL SELECT 'alert_events' AS table_name, COUNT(*) AS row_count FROM alert_events
 UNION ALL SELECT 'delivery_receipts' AS table_name, COUNT(*) AS row_count FROM delivery_receipts
+UNION ALL SELECT 'trip_message' AS table_name, COUNT(*) AS row_count FROM trip_message
+UNION ALL SELECT 'trip_remedy' AS table_name, COUNT(*) AS row_count FROM trip_remedy
+UNION ALL SELECT 'free_trip' AS table_name, COUNT(*) AS row_count FROM free_trip
+UNION ALL SELECT 'offer_answer' AS table_name, COUNT(*) AS row_count FROM offer_answer
+UNION ALL SELECT 'safety_stop' AS table_name, COUNT(*) AS row_count FROM safety_stop
+UNION ALL SELECT 'safety_check' AS table_name, COUNT(*) AS row_count FROM safety_check
+UNION ALL SELECT 'safety_test' AS table_name, COUNT(*) AS row_count FROM safety_test
 UNION ALL SELECT 'comfort_feedback' AS table_name, COUNT(*) AS row_count FROM comfort_feedback
 UNION ALL SELECT 'request_limits' AS table_name, COUNT(*) AS row_count FROM request_limits
 UNION ALL SELECT 'users' AS table_name, COUNT(*) AS row_count FROM users
 UNION ALL SELECT 'passkeys' AS table_name, COUNT(*) AS row_count FROM passkeys
 UNION ALL SELECT 'sessions' AS table_name, COUNT(*) AS row_count FROM sessions
 UNION ALL SELECT 'auth_challenges' AS table_name, COUNT(*) AS row_count FROM auth_challenges
+UNION ALL SELECT 'account_email' AS table_name, COUNT(*) AS row_count FROM account_email
+UNION ALL SELECT 'port_news' AS table_name, COUNT(*) AS row_count FROM port_news
+UNION ALL SELECT 'email' AS table_name, COUNT(*) AS row_count FROM email
+UNION ALL SELECT 'email_bounce' AS table_name, COUNT(*) AS row_count FROM email_bounce
+UNION ALL SELECT 'email_sweep' AS table_name, COUNT(*) AS row_count FROM email_sweep
+UNION ALL SELECT 'email_stop' AS table_name, COUNT(*) AS row_count FROM email_stop
+UNION ALL SELECT 'email_stopped_by' AS table_name, COUNT(*) AS row_count FROM email_stopped_by
+UNION ALL SELECT 'email_restore' AS table_name, COUNT(*) AS row_count FROM email_restore
+UNION ALL SELECT 'billing_refund' AS table_name, COUNT(*) AS row_count FROM billing_refund
+UNION ALL SELECT 'billing_dispute' AS table_name, COUNT(*) AS row_count FROM billing_dispute
+UNION ALL SELECT 'billing_item' AS table_name, COUNT(*) AS row_count FROM billing_item
+UNION ALL SELECT 'billing_news' AS table_name, COUNT(*) AS row_count FROM billing_news
+UNION ALL SELECT 'billing_stop' AS table_name, COUNT(*) AS row_count FROM billing_stop
+UNION ALL SELECT 'billing_turn' AS table_name, COUNT(*) AS row_count FROM billing_turn
+UNION ALL SELECT 'billing_off' AS table_name, COUNT(*) AS row_count FROM billing_off
+UNION ALL SELECT 'plan_order' AS table_name, COUNT(*) AS row_count FROM plan_order
+UNION ALL SELECT 'plan_consent' AS table_name, COUNT(*) AS row_count FROM plan_consent
+UNION ALL SELECT 'plan_stop' AS table_name, COUNT(*) AS row_count FROM plan_stop
+UNION ALL SELECT 'plan_lapse' AS table_name, COUNT(*) AS row_count FROM plan_lapse
+UNION ALL SELECT 'plan_link' AS table_name, COUNT(*) AS row_count FROM plan_link
+UNION ALL SELECT 'plan_message' AS table_name, COUNT(*) AS row_count FROM plan_message
+UNION ALL SELECT 'visit_total' AS table_name, COUNT(*) AS row_count FROM visit_total
+UNION ALL SELECT 'visit_way' AS table_name, COUNT(*) AS row_count FROM visit_way
+UNION ALL SELECT 'score_day' AS table_name, COUNT(*) AS row_count FROM score_day
+UNION ALL SELECT 'email_links' AS table_name, COUNT(*) AS row_count FROM email_links
+UNION ALL SELECT 'weekend_email' AS table_name, COUNT(*) AS row_count FROM weekend_email
+UNION ALL SELECT 'weekend_text' AS table_name, COUNT(*) AS row_count FROM weekend_text
+UNION ALL SELECT 'weekend_sent' AS table_name, COUNT(*) AS row_count FROM weekend_sent
+UNION ALL SELECT 'terms_acceptance' AS table_name, COUNT(*) AS row_count FROM terms_acceptance
+UNION ALL SELECT 'kept_records' AS table_name, COUNT(*) AS row_count FROM kept_records
+UNION ALL SELECT 'incident_holds' AS table_name, COUNT(*) AS row_count FROM incident_holds
 UNION ALL SELECT 'job_state' AS table_name, COUNT(*) AS row_count FROM job_state
+UNION ALL SELECT 'feed_lease' AS table_name, COUNT(*) AS row_count FROM feed_lease
+UNION ALL SELECT 'feed_hosts' AS table_name, COUNT(*) AS row_count FROM feed_hosts
+UNION ALL SELECT 'feed_host_calls' AS table_name, COUNT(*) AS row_count FROM feed_host_calls
 UNION ALL SELECT 'advisor_contacts' AS table_name, COUNT(*) AS row_count FROM advisor_contacts
 UNION ALL SELECT 'advisor_boats' AS table_name, COUNT(*) AS row_count FROM advisor_boats
 UNION ALL SELECT 'advisor_crew' AS table_name, COUNT(*) AS row_count FROM advisor_crew
@@ -217,6 +308,7 @@ UNION ALL SELECT 'fleet_reviews' AS table_name, COUNT(*) AS row_count FROM fleet
 UNION ALL SELECT 'fleet_changes' AS table_name, COUNT(*) AS row_count FROM fleet_changes
 UNION ALL SELECT 'fleet_outreach' AS table_name, COUNT(*) AS row_count FROM fleet_outreach
 UNION ALL SELECT 'fleet_link_clicks' AS table_name, COUNT(*) AS row_count FROM fleet_link_clicks
+UNION ALL SELECT 'fleet_page_requests' AS table_name, COUNT(*) AS row_count FROM fleet_page_requests
 UNION ALL SELECT 'fleet_runs' AS table_name, COUNT(*) AS row_count FROM fleet_runs
 UNION ALL SELECT 'fleet_ais_watch' AS table_name, COUNT(*) AS row_count FROM fleet_ais_watch
 UNION ALL SELECT 'fleet_trips' AS table_name, COUNT(*) AS row_count FROM fleet_trips
@@ -226,6 +318,10 @@ UNION ALL SELECT 'fleet_aggregates' AS table_name, COUNT(*) AS row_count FROM fl
 UNION ALL SELECT 'fleet_segment_labels' AS table_name, COUNT(*) AS row_count FROM fleet_segment_labels
 UNION ALL SELECT 'fleet_ais_hours' AS table_name, COUNT(*) AS row_count FROM fleet_ais_hours
 UNION ALL SELECT 'fleet_trip_reports' AS table_name, COUNT(*) AS row_count FROM fleet_trip_reports
+UNION ALL SELECT 'fleet_do_not_collect' AS table_name, COUNT(*) AS row_count FROM fleet_do_not_collect
+UNION ALL SELECT 'fleet_erasures' AS table_name, COUNT(*) AS row_count FROM fleet_erasures
+UNION ALL SELECT 'fleet_erasure_jobs' AS table_name, COUNT(*) AS row_count FROM fleet_erasure_jobs
+UNION ALL SELECT 'fleet_legal_holds' AS table_name, COUNT(*) AS row_count FROM fleet_legal_holds
 UNION ALL SELECT 'd1_migrations' AS table_name, COUNT(*) AS row_count FROM d1_migrations;
 ```
 <!-- d1-restore:counts:end -->
@@ -283,6 +379,7 @@ DROP TABLE IF EXISTS fleet_vessel_facts;
 DROP TABLE IF EXISTS fleet_aliases;
 DROP TABLE IF EXISTS fleet_ais_watch;
 DROP TABLE IF EXISTS fleet_link_clicks;
+DROP TABLE IF EXISTS fleet_page_requests;
 DROP TABLE IF EXISTS fleet_changes;
 DROP TABLE IF EXISTS fleet_vessels;
 DROP TABLE IF EXISTS fleet_outreach;
@@ -291,19 +388,66 @@ DROP TABLE IF EXISTS fleet_aggregates;
 DROP TABLE IF EXISTS fleet_ais_hours;
 DROP TABLE IF EXISTS fleet_runs;
 DROP TABLE IF EXISTS fleet_reviews;
+DROP TABLE IF EXISTS fleet_do_not_collect;
+DROP TABLE IF EXISTS fleet_erasures;
+DROP TABLE IF EXISTS fleet_erasure_jobs;
+DROP TABLE IF EXISTS fleet_legal_holds;
 DROP TABLE IF EXISTS delivery_receipts;
+DROP TABLE IF EXISTS trip_message;
+DROP TABLE IF EXISTS trip_remedy;
+DROP TABLE IF EXISTS free_trip;
+DROP TABLE IF EXISTS offer_answer;
+DROP TABLE IF EXISTS safety_stop;
+DROP TABLE IF EXISTS safety_check;
+DROP TABLE IF EXISTS safety_test;
 DROP TABLE IF EXISTS alert_events;
 DROP TABLE IF EXISTS subscriptions;
 DROP TABLE IF EXISTS trips;
 DROP TABLE IF EXISTS catch_log;
 DROP TABLE IF EXISTS saved_spots;
+DROP TABLE IF EXISTS bar_reports;
+DROP TABLE IF EXISTS truth_checks;
 DROP TABLE IF EXISTS passkeys;
 DROP TABLE IF EXISTS sessions;
 DROP TABLE IF EXISTS auth_challenges;
+DROP TABLE IF EXISTS account_email;
+DROP TABLE IF EXISTS email_links;
+DROP TABLE IF EXISTS port_news;
+DROP TABLE IF EXISTS email_bounce;
+DROP TABLE IF EXISTS email;
+DROP TABLE IF EXISTS email_sweep;
+DROP TABLE IF EXISTS email_stop;
+DROP TABLE IF EXISTS email_stopped_by;
+DROP TABLE IF EXISTS email_restore;
+DROP TABLE IF EXISTS billing_refund;
+DROP TABLE IF EXISTS billing_dispute;
+DROP TABLE IF EXISTS billing_item;
+DROP TABLE IF EXISTS billing_news;
+DROP TABLE IF EXISTS billing_stop;
+DROP TABLE IF EXISTS billing_turn;
+DROP TABLE IF EXISTS billing_off;
+DROP TABLE IF EXISTS plan_order;
+DROP TABLE IF EXISTS plan_consent;
+DROP TABLE IF EXISTS plan_stop;
+DROP TABLE IF EXISTS plan_lapse;
+DROP TABLE IF EXISTS plan_link;
+DROP TABLE IF EXISTS plan_message;
+DROP TABLE IF EXISTS visit_total;
+DROP TABLE IF EXISTS visit_way;
+DROP TABLE IF EXISTS score_day;
+DROP TABLE IF EXISTS weekend_email;
+DROP TABLE IF EXISTS weekend_text;
+DROP TABLE IF EXISTS weekend_sent;
+DROP TABLE IF EXISTS terms_acceptance;
+DROP TABLE IF EXISTS kept_records;
+DROP TABLE IF EXISTS incident_holds;
 DROP TABLE IF EXISTS users;
 DROP TABLE IF EXISTS comfort_feedback;
 DROP TABLE IF EXISTS request_limits;
 DROP TABLE IF EXISTS job_state;
+DROP TABLE IF EXISTS feed_lease;
+DROP TABLE IF EXISTS feed_hosts;
+DROP TABLE IF EXISTS feed_host_calls;
 DROP TABLE IF EXISTS d1_migrations;
 ```
 <!-- d1-restore:clear:end -->
@@ -353,10 +497,22 @@ Never attach an export to an issue, a PR or a workflow artifact, and delete loca
 Complete these steps under isolation, including after Time Travel or undo. Use only approved owner procedures against the isolated target. Never connect a rehearsal to live media or delivery services.
 
 1. Start from the recovered table counts before applying privacy changes. For Time Travel, verify the chosen point and migration history and record the isolated counts. If the old schema cannot support the current removal procedures, stop and obtain a reviewed way to apply them before continuing. Compare each restored table against trustworthy current state by owner, stable record identity, relationships and field values. An absent row, revoked permission, removed link, cleared field or change of owner needs a decision even if counts match. Reconcile later changes and requests up to the cutover. Reject ambiguous matches. Preserve later redactions and withdrawals.
-2. Reapply every confirmed removal in scope. For accounts use the full batch in `server/routes/account.ts` for `DELETE /api/privacy`, including dependent rows and the authentication statements. For individual removals follow the matching owner-scoped operations for trips and dependent alerts and receipts (`DELETE /api/trips`), private logs (`DELETE /api/catch-log/:id`), spots (`DELETE /api/spots/:id`), subscriptions (`DELETE /api/subscription`) and passkeys. Check for broken links against the independent record. For example, a delivery receipt whose alert is missing can survive the standard account batch. Resolve these exceptions individually. Revoke restored sessions and challenges. Do not reactivate old delivery permissions.
+2. Reapply every confirmed removal in scope. For accounts use the full batch of `DELETE /api/privacy` (`server/records.ts` `deleteAccount`), including dependent rows and the authentication statements. For individual removals follow the matching owner-scoped operations for trips and dependent alerts and receipts (`DELETE /api/trips`), private logs (`DELETE /api/catch-log/:id`), spots (`DELETE /api/spots/:id`), subscriptions (`DELETE /api/subscription`) and passkeys. Check for broken links against the independent record. For example, a delivery receipt whose alert is missing can survive the standard account batch. Resolve these exceptions individually. Revoke restored sessions and challenges. Do not reactivate old delivery permissions.
 3. Reapply chat, photo and [former texting removals](#former-texting-test-inventory), including [notices about minors](#a-notice-about-someone-under-18). Check message content, attached files, links, report text, captions, moderation copies, caches, exports and pending jobs. `forgetContact` can leave detached reports and posts. Verify other stores and recipients separately. D1 does not restore media objects or retract messages. Do not reconnect deleted media or retry past sends.
+   **Erased charter boats** come back with an old copy, and the list that recognises them does not. `fleet/do-not-collect.json` in the `ADVISOR_MEDIA` bucket and `<FLEET_VAR>/<REGION>/do-not-collect.json` on the box hold the list. Never restore or delete either together with D1. When the restored database is connected, the Worker compares the two before the first page, API answer, queue message or scheduled job that can show or send anything about a boat: it erases those boats again, opens new jobs for the other stores and then puts the missing entries back. A boat whose operator has another boat under a legal demand is hidden instead, and its line waits for the lawyer. While it is hidden no post that names it is published, also not one of the boat under the demand: that post stays as it is, and the line says which. Texts of others are searched as in an erase, also when the old copy has no row of the boat itself; what cannot be settled (a record under a demand, a text somebody goes on changing, words that can be something else) keeps a line open. If it cannot read the copy or a step fails, those pages answer 503 and the next request or cron run tries again; the row `fleet.erase.sweep` in `job_state` says that this is still under way, so never delete it by hand. Afterwards check in the admin's *Erased boats* list that each one is there again and finishes. If the box itself is restored from a backup, first let one `fleet-ais` job fetch the list, then run `python -m skippercast.fleet erase --region CA --all` there. Start the listener and the other timers after that.
 4. Apply the current retention rules in `server/trips.ts` and `server/advisor/retention.ts` under isolation. Do not start delivery jobs to trigger cleanup. Repeat bounded passes until there is no eligible backlog. Verify expired data and every affected record, relation and copy are absent or correctly redacted. Check for new requests again before opening.
 5. Reconcile the original counts with the reviewed changes by table. Save the resulting expected counts privately for Verify. Record only the window, aggregate actions and verification result in the incident. If any action or interval remains unverified, keep the target offline and escalate to the owner.
+
+### Paid plans after any restore
+
+A restore undoes every cancel and our own end of the service, and Stripe undoes nothing. Work under the same isolation, in this order. The cancels come first: only after them may the billing module's stop be lifted.
+
+The steps are calls to `POST /api/plans/restored`, made by a signed-in admin from the site's own origin while access is still isolated, as with the probe in [Verify](#verify). `restored_to` is the restore point in UTC, the same in every call. If it turns out to be too late, first stop every call that sends `"read": true`, also another admin's: it would go on reading, and could lift the stop before the cancels of the added time are entered. Then begin again at step 1 with the earlier one, and send the notes from there on. Everything goes on standing still. Without Stripe's secrets there is nothing to do here: the answer is 409. A 404 means that you aren't signed in as an admin, or that both `FLEET_ENABLED` and `TEXT_ADVISOR_ENABLED` are off.
+
+1. Before anything else runs, send `{"restored_to": "<restore point>", "notes": []}`. It sets the billing module's stop: nothing is charged or refunded, and `server/renewal.ts` decides nothing about a renewal while it stands.
+2. Read the log outside the database (`plugs.noteStop` in `server/trip-plugs.ts`) from the restore point on, and send each note in the same call as in step 1, up to 20 at a time: `"notes": [{"who": "plan:<order>", "at": <milliseconds>}]`. It is safe to send one twice. If one is refused, the answer names it and nothing of that call was done: mend it and send them all again. Add by hand every stop that the owner was told "could not be noted outside the database". If the log can't be read to its end, stop here: the next step would let a cancelled renewal be charged.
+3. Two minutes after step 1 or later, send `{"restored_to": "<restore point>", "read": true}` again and again until it answers `"done": true`. Each call reads as much of Stripe as one run may, and the next goes on there. The stop is lifted at that moment, so nothing can be added between the two. Look up each id under `unmatched` in Stripe. A call after the last one answers 409 and changes nothing. If `done` stays false for long, look whether Stripe answers. Once the timer runs, the owner is told of a stop that is older than an hour. Refunds and chargebacks since the copy come back from Stripe here, and stop their renewals too.
+4. Let the timer run. A year that was paid since the copy is made again from the payment. It covers, or all of it goes back if the renewal was over before it was paid. Nobody is charged twice.
 
 ## Verify
 

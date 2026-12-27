@@ -10,6 +10,7 @@ import {withSessions} from './fixtures/test-sessions.mjs';
 
 const healthPath = '/api/admin/health';
 const capability = '/api/admin/fleet/capability';
+const feedHosts = '/api/admin/feed-hosts';
 const queuePath = '/api/admin/reviews?status=open';
 const fleetList = '/api/admin/fleet/reviews?status=open';
 const checked_at = '2026-01-01T00:00:00.000Z';
@@ -123,12 +124,36 @@ for (const statuses of [[401, 401], [404, 404], [403, 204], [500, 404], [200, 40
     const ui = await mount(t, '#queue');
     await ui.respond(healthPath, statuses[0], {}); // a generic success body is not a Health result either
     await ui.respond(capability, statuses[1]);
+    await ui.respond(feedHosts, statuses[0] === 200 ? 404 : statuses[0]);
+    // With both features off the incident holds say whether this is an admin (K-10).
+    if (statuses[0] !== 401 && statuses[0] !== 403) { assert.ok(ui.body().includes(copy.loading)); await ui.respond('/api/admin/holds', 404); }
     assert.ok(ui.body().includes(copy.signedOut));
     assert.deepEqual(ui.links(), ['/']);
     assert.ok(!ui.requests.some(r => r.path === queuePath));
     assert.deepEqual(requestedFleetData(ui), []);
   });
 }
+
+for (const hash of ['#queue', '#holds']) test(`with both features off an admin gets the incident holds and nothing else (${hash})`, async t => {
+  const ui = await mount(t, hash);
+  await ui.respond(healthPath, 404, {}); assert.ok(ui.body().includes(copy.loading)); await ui.respond(capability, 404);
+  await ui.respond('/api/admin/holds', 200, {holds: []}); await ui.respond('/api/admin/holds', 200, {holds: []});
+  assert.ok(ui.body().includes(copy.holds.none)); assert.deepEqual(ui.links(), ['/', '#holds']);
+  assert.ok(!ui.requests.some(r => r.path === queuePath)); assert.deepEqual(requestedFleetData(ui), []);
+});
+
+test('an admin with only the forecast computers sees both, the lease and the age, and moves the lease', async t => {
+  const now = Date.parse('2027-01-12T10:00:00Z'), ui = await mount(t, '#feed-hosts');
+  const page = (holder, number) => ({now, feed_age_minutes: 12, lease: {number, holder, since: now - 3600000, ready: true},
+    hosts: [{host: 'alpha', reported_at: now - 60000, building: true}, {host: 'bravo', reported_at: now - 120000, building: false}]});
+  await ui.respond(healthPath, 404);
+  await ui.respond(capability, 404);
+  await ui.respond(feedHosts, 200, page('alpha', 4));
+  assert.deepEqual(ui.links().filter(href => href.startsWith('#')), ['#feed-hosts']);
+  await ui.respond(feedHosts, 200, page('alpha', 4));
+  for (const words of ['12 minutes old', 'alpha, since', 'Building a forecast', 'Waiting', 'Let bravo build']) assert.ok(ui.body().includes(words), words);
+  assert.ok(!ui.body().includes('Let alpha build'));
+});
 
 test('a confirmed fleet deep link does not wait for advisor health', async t => {
   const ui = await mount(t, '#fleet-review');

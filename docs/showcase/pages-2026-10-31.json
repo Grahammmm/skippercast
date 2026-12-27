@@ -55,14 +55,8 @@
   {"id": "spear-phone", "ready": ".app-chart canvas.maplibregl-canvas", "route": "/map?region=morro-bay&profile=spear", "path": "/map?region=morro-bay&profile=spear", "viewport": "phone", "viewport_label": "Phone",
    "note": "The Spear profile, which measures distance from shore.",
    "paths": ["web/planner.ts", "web/shore-distance.ts", "web/app/Planner.tsx", "web/brief/shore.ts", "web/map/chart.ts", "web/map/engine.ts", "web/map/open-band.ts", "web/chart-files.ts"]},
-  {"id": "port-page", "ready": "h1", "route": "/ports/morro-bay", "path": "/ports/morro-bay", "viewport": "phone", "viewport_label": "Phone, whole page", "full_page": true,
-   "note": "The Morro Bay port report page the Worker renders.",
-   "paths": ["server/advisor/pages/*", "server/advisor/answers/*", "server/advisor/tools/get_port_report.ts", "server/coast-pages.ts"]},
   {"id": "species-page", "ready": "h1", "route": "/species/lingcod", "path": "/species/lingcod", "viewport": "phone", "viewport_label": "Phone, whole page", "full_page": true,
    "note": "A species page the Worker renders.",
-   "paths": ["server/advisor/pages/*"]},
-  {"id": "boat-page", "ready": "h1", "route": "/boats/e2e-rita-g", "path": "/boats/e2e-rita-g", "viewport": "phone", "viewport_label": "Phone, whole page", "full_page": true,
-   "note": "A charter boat page the Worker renders (the boat is a browser-test fixture, not a real listing).",
    "paths": ["server/advisor/pages/*"]}
  ]
 }

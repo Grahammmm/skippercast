@@ -131,7 +131,7 @@ class EnrichIsolationTests(_Base):
         binding = self.binding(CDFW)
         site = SimpleNamespace(id="operator-site", adapter="operator-site", enabled=True)
         sources = (site, binding)
-        region = SimpleNamespace(sources=sources, enabled_sources=lambda: sources,
+        region = SimpleNamespace(id="CA", sources=sources, enabled_sources=lambda: sources,
                                  binding=lambda ident: next(b for b in sources if b.id == ident))
         ctx = RunContext(region=region, net=None, run_dir=self.fleet_run.dir, clock=lambda: NOW)
         counts = enrich.enrich_code(ctx, None, vessels=[{"vessel_id": "v-1", "name": "Sea Example"}],

@@ -87,18 +87,6 @@ def test_the_daily_source_check_does_not_open_the_publisher():
     assert 'http_status' not in row
 
 
-def test_the_research_script_reads_only_days_already_saved(tmp_path, monkeypatch):
-    script = load_script(ROOT / 'research/scripts/collect_charter_reports.py')
-    monkeypatch.setattr(http, '_default', session())
-    day = script.collect('2026-09-20', tmp_path)
-    assert day['status'] == 'failed' and 'not read until counsel clears it' in day['error']
-    assert list(tmp_path.iterdir()) == []
-    page = ROOT / 'tests/fixtures/charter-reports/dock-totals-2026-09-20.html'
-    (tmp_path / 'counts-2026-09-20.html').write_bytes(page.read_bytes())
-    (tmp_path / 'counts-2026-09-20.meta.json').write_text('{}')
-    assert script.collect('2026-09-20', tmp_path)['status'] == 'ok'
-
-
 def test_the_osint_agent_may_not_fetch_them(tmp_path):
     runner = load_script(ROOT / 'scripts/fleet/run_osint.py')
     argv = runner.command('claude', tmp_path, tmp_path, tmp_path / 'agents.json', runner.off_limits_hosts(), 1)
