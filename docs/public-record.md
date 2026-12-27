@@ -125,7 +125,7 @@ The counts cover every morning since the first, not only the 30 shown. A percent
 - If a run dies in the seconds between its push and the look back, and someone then sets `public-record` back before the next run, that call is gone without a word from us. GitHub's own [list of pushes](https://github.com/Grahammmm/skippercast/activity?ref=public-record) and the log of that run still show it.
 - Someone who deletes `public-record-seen` makes a call read `late` if its copy had failed and no run has made it good since. Every other call keeps its score.
 
-It does nothing until the repository variable `PUBLIC_RECORD_FROM` holds the first morning, as `2027-01-22`. That call is written on the evening of January 21. The page answers 404 until then. To stop the job, empty the variable: the archive and the page stay.
+`FROM` in the job is the first morning of the record. Its call is written the evening before, and the page answers 404 until then. `FROM` stays as it is once a call is saved, because every count starts there. To stop the job, take out its schedules and the step in [`feed-freshness.yml`](../.github/workflows/feed-freshness.yml) that starts it: the archive and the page stay.
 
 To try it without publishing, give it a folder of your own:
 

@@ -599,15 +599,16 @@ test('/record answers 404 until the first call is published, then the page', asy
   assert.equal(await (await ask(record(12), 'HEAD')).text(), '');
 });
 
-test('the job is off without its variable and keeps Pacific time', () => {
+test('the job has its first morning and keeps Pacific time', () => {
   const job = read('../.github/workflows/public-record.yml'), hourly = read('../.github/workflows/feed-freshness.yml');
-  assert.match(job, /if: github\.ref == 'refs\/heads\/main' && vars\.PUBLIC_RECORD_FROM != ''/);
+  assert.match(job, /if: github\.ref == 'refs\/heads\/main'\n/); assert.doesNotMatch(job + hourly, /vars\.PUBLIC_RECORD/);
+  assert.match(job, /\n          FROM: "2026-12-28"\n        run: /);
   assert.equal(job.match(/- cron:/g).length, job.match(/timezone: America\/Los_Angeles/g).length);
   assert.match(job, /publish_public_record\.mjs save --from "\$FROM"/);
   // The copy runs on every run that has a call, not only after a change, and only it holds the R2 key.
   assert.match(job, /Copy it to the data branch and R2\n\s+if: steps\.save\.outputs\.calls != '0'\n[\s\S]*publish_public_record\.mjs copy/); assert.doesNotMatch(job, /outputs\.changed/);
   assert.equal(job.slice(0, job.indexOf('Copy it to')).includes('secrets.'), false);
-  assert.match(hourly, /if: always\(\) && vars\.PUBLIC_RECORD_FROM != ''[\s\S]{0,300}gh workflow run public-record\.yml --ref main/);
+  assert.match(hourly, /Ask for the public record in its hours\n\s+if: always\(\)\n[\s\S]{0,300}gh workflow run public-record\.yml --ref main/);
   assert.deepEqual([MODELS.length, BOATS.map(b => Object.values(b).join('/'))], [4, ['10/15/5', '12/18/6', '15/20/8', '18/25/8']]);
   assert.equal(scoreBoat({...BOATS[0], said: 'could not check', near: null, passing: null}, []).outcome, 'not scored');
 });
