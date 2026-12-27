@@ -498,6 +498,8 @@ test('Mendocino Headlands distinguishes the stair closure from park and estuary 
   const {content} = placeContent(placePage('mendocino-headlands-state-park'), weather, origin);
   const words = text(content);
   assert.match(words, /On December 26, 2026.*open for day use with restrictions, but the Portuguese Beach stairs were closed/);
+  assert.match(words, /State Parks lists parking, restrooms and drinking water for the park/);
+  assert.match(words, /The Headlands is a day-use park with no camping facilities/);
   assert.match(words, /conservation area runs about a mile east of Highway 1.*exact boundaries/);
   assert.match(words, /surfperch by hook and line from shore only and Dungeness crab by hoop net or hand/);
   assert.match(content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=442"/);
