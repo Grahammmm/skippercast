@@ -328,7 +328,8 @@ export async function serveFeed(request: Request, path: string, assets: Fetcher 
   // INC-300: outside /api/ an escaped exception is a bare 500 (middleware/error.ts), so a failed storage read or a
   // busy isolate answers a 503 the reader can retry.
   const unreadable = (error: unknown) => {
-    console.error('Feed storage unavailable', {key: logicalKey, reason: String((error as Error).message).slice(0, 200)});
+    const reason = error instanceof Error && typeof error.message === 'string' ? error.message.slice(0, 200) : 'unknown storage error';
+    console.error('Feed storage unavailable', {key: logicalKey, reason});
     return new Response(JSON.stringify({error: 'Feed unavailable'}), {status: 503, headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Retry-After': '1'}});
   };
   let target: Awaited<ReturnType<ReturnType<typeof resolver>>>;

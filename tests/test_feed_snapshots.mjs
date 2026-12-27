@@ -347,11 +347,15 @@ test('slots of requests the runtime cancelled mid-read are taken back after the 
 });
 
 // middleware/error.ts rethrows outside /api/, so an exception escaping serveFeed is a bare HTTP 500.
-for (const [name, part] of [['release pointer', '/.r2-current.json'], ['release table', '/.r2-releases/'], ['file', '/.r2-objects/']]) {
+for (const [name, part, rejection] of [
+  ['release pointer', '/.r2-current.json', null],
+  ['release table', '/.r2-releases/', undefined],
+  ['file', '/.r2-objects/', Error('internal error (10001)')],
+]) {
   test(`a failed ${name} read is a retryable 503, and the failure is not remembered`, async () => {
     const f = fixture(), get = f.bucket.get; f.release('flaky-' + name);
     let fail = true;
-    f.bucket.get = async key => { if (fail && key.includes(part)) { fail = false; throw Error('internal error (10001)'); } return get(key); };
+    f.bucket.get = async key => { if (fail && key.includes(part)) { fail = false; throw rejection; } return get(key); };
     useBucket({FEEDS: f.bucket});
     try {
       await retryable(await serveManifest(), name);
@@ -364,7 +368,7 @@ test('a failed re-read after a stale If-Range is a retryable 503', async () => {
   const f = fixture(), get = f.bucket.get; f.release('if-range');
   f.bucket.get = async (key, options) => {
     if (!key.includes('/.r2-objects/')) return get(key);
-    if (options?.onlyIf?.get('If-Match')) throw Error('internal error (10001)');
+    if (options?.onlyIf?.get('If-Match')) throw null;
     return {...await get(key), range: {offset: 0, length: 1}};
   };
   useBucket({FEEDS: f.bucket});
