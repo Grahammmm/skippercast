@@ -232,6 +232,17 @@ test('Seacliff separates pier removal, temporary day-use restrictions and campgr
   assert.match(content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=543"/);
 });
 
+test('Big River separates allowed estuary take from paddling and river restrictions', () => {
+  const {content} = placeContent(placePage('big-river-beach'), weather, origin);
+  const words = text(content);
+  assert.match(words, /surfperch by hook and line from shore only and Dungeness crab by hoop net or hand/);
+  assert.match(words, /No\. CDFW limits recreational surfperch take there to hook and line from shore/);
+  assert.match(words, /main stem below Two Log Creek/);
+  assert.match(content, /href="https:\/\/wildlife\.ca\.gov\/Conservation\/Marine\/MPAs\/Big-River-Estuary"/);
+  assert.match(content, /href="https:\/\/www\.wildlife\.ca\.gov\/Fishing\/Inland\/Low-Flow"/);
+  assert.doesNotMatch(words, /other fishing must be west|close Big River to all angling/);
+});
+
 test('Twin Lakes gives park access and dog rules separately from harbor operations', () => {
   const {content} = placeContent(placePage('twin-lakes-state-beach'), weather, origin);
   const words = text(content);
@@ -314,7 +325,7 @@ test('Montaña de Oro distinguishes cove closures, leashed dog access and the no
 });
 
 test('Mendocino pages lead with a fishing limit where one applies', () => {
-  assert.match(placePage('big-river-beach').answer, /^Fishing is limited here\./);
+  assert.match(placePage('big-river-beach').answer, /^In the Big River Estuary conservation area, the recreational fishing exceptions are surfperch by hook and line from shore only/);
   assert.match(placePage('mackerricher-state-park').answer, /^Shore fishing is limited at the park's north end/);
   assert.match(placePage('navarro-beach').answer, /listed Navarro Beach closed.*when checked December 22, 2026.*limited to salmonids/);
   assert.match(placePage('russian-gulch-state-park').answer, /fishing in the creek is not/);
