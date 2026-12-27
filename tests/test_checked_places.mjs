@@ -18,6 +18,17 @@ const weather = {now: NOW, checked: true, modelState: 'fresh', modelAge: 4, poin
   remaining: [{from: NOW, to: NOW + 7199999, day: {wind_kt: [5, 8], swell_ft: [4, 4], swell_period_s: 12, seas_ft: [5, 6]}}]};
 const show = id => placeContent(placePage(id), weather, origin);
 
+test('Avalon pier licensing does not override either marine conservation area rule', () => {
+  const page = show('avalon-pier');
+  const words = text(page.content);
+  assert.match(words, /Green Pleasure Pier without a fishing license/);
+  assert.match(words, /Casino Point.*No recreational take/);
+  assert.match(words, /Lover's Cove.*Hook-and-line fishing from Cabrillo Mole only/);
+  assert.match(page.content, /href="https:\/\/wildlife.ca.gov\/Conservation\/Marine\/MPAs\/Lovers-Cove"/);
+  assert.match(page.content, /href="https:\/\/wildlife.ca.gov\/Conservation\/Marine\/MPAs\/Casino-Point"/);
+  assert.doesNotMatch(words, /short walk away|None listed/);
+});
+
 test('unverified queenfish FAQ and citation are absent across the audited piers', () => {
   for (const id of ['cabrillo-beach-pier', 'coronado-ferry-landing-pier', 'dana-point-harbor-pier',
     'j-street-pier-chula-vista', 'long-beach-shoreline-piers', 'redondo-beach-pier', 'seal-beach-pier', 'venice-pier']) {
