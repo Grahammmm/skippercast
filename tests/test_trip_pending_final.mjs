@@ -1,5 +1,6 @@
 // A day-before final still 'pending' when the trip date arrives (server/trips.ts checkTrip, missedFinal):
-// its words are of the evening before, so it is not sent any more and one missed-final says how it is now. A trip saved on its own date is still skipped after that date.
+// it is sent once more within its 3 tries; accepted marks the trip delivered, anything else raises
+// one missed-final. A trip saved on its own date is still skipped after that date.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -69,30 +70,30 @@ test('missedFinal: pending counts as missed only when the caller says its retry 
   for(const status of ['in-app','read','delivered'])assert.equal(missedFinal(trip,DAY,'America/Los_Angeles',status,true),false,status);
 });
 
-test('pending final on the trip date: not sent, one missed-final is delivered and sets final_delivered_at',()=>scenario(async({check,kinds,pushes,receipt,finalStatus,finalAt})=>{
+test('pending final, retry accepted on the trip date: one delivery, final_delivered_at set, no missed-final',()=>scenario(async({check,kinds,pushes,receipt,finalStatus,finalAt})=>{
   const day=await check(MORNING);
-  assert.equal(day.delivered,1);assert.equal(day.changes,1);assert.equal(pushes(),1,'exactly one push');
-  assert.equal(await receipt(2),null,'no second attempt of the original final');
-  assert.equal(finalStatus(),'held');assert.equal(finalAt(),new Date(MORNING).toISOString());
-  assert.deepEqual(kinds(),['final','missed-final']);
+  assert.equal(day.delivered,1);assert.equal(day.changes,0,'no new event');assert.equal(pushes(),1,'exactly one push');
+  assert.deepEqual(await receipt(2),{status:'accepted',http_status:201},'second attempt of the original final');
+  assert.equal(finalStatus(),'delivered');assert.equal(finalAt(),new Date(MORNING).toISOString());
+  assert.deepEqual(kinds(),['final']);
   const again=await check(NOON);
-  assert.equal(again.changes,0,'still checked, nothing new to say');assert.equal(pushes(),1,'never sent twice');assert.deepEqual(kinds(),['final','missed-final']);
+  assert.equal(again.changes,0,'still checked, nothing new to say');assert.equal(pushes(),1,'never sent twice');assert.deepEqual(kinds(),['final']);
 },{replies:[201]}));
 
-test('pending final, 429 for its missed-final too: raised once; a second check the same day raises nothing new',()=>scenario(async({check,kinds,pushes,receipt,finalStatus,finalAt})=>{
+test('pending final, retry 429 again: missed-final raised once; a second check the same day raises nothing new',()=>scenario(async({check,kinds,pushes,receipt,finalStatus,finalAt})=>{
   const day=await check(MORNING);
   assert.equal(day.changes,1);assert.deepEqual(kinds(),['final','missed-final']);
-  assert.equal(await receipt(2),null);assert.equal(finalAt(),null);
+  assert.deepEqual(await receipt(2),{status:'failed',http_status:429});assert.equal(finalAt(),null);
   // Reported as missed, so the final is held: sending it after that report would give the angler both.
   assert.equal(finalStatus(),'held');
-  // Second check: only the missed-final's retry; no new event and no try of the final.
+  // Second check: only the missed-final's retry; no new event and no third try of the final.
   const again=await check(NOON);
   assert.equal(again.changes,0,'missed-final not duplicated');assert.deepEqual(kinds(),['final','missed-final']);
-  assert.equal(await receipt(2),null);assert.equal(finalStatus(),'held');
-  assert.equal(pushes(),2);
+  assert.equal(await receipt(3),null);assert.equal(finalStatus(),'held');
+  assert.equal(pushes(),3);
   const third=await check(NEXT_DAY);
-  assert.equal(third.changes,0);assert.deepEqual(kinds(),['final','missed-final']);assert.equal(await receipt(2),null,'never sent after the report');assert.equal(pushes(),2,'the trip is over: nothing more is sent');
-},{replies:[429,429]}));
+  assert.equal(third.changes,0);assert.deepEqual(kinds(),['final','missed-final']);assert.equal(await receipt(3),null,'never sent after the report');assert.equal(pushes(),3,'the trip is over: nothing more is sent');
+},{replies:[429,429,429,429,429]}));
 
 test('pending final with all 3 attempts used: no new push for the final, missed-final raised',()=>scenario(async({check,kinds,finalReceipts,finalStatus,pushes})=>{
   const day=await check(MORNING);

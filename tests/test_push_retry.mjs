@@ -113,11 +113,12 @@ test('a timeout on the retry ends the retries: 503 then timeout, then nothing', 
   assert.equal((await receipt('sub-1', 2)).status, 'uncertain');assert.equal(await receipt('sub-1', 3), null);
 }));
 
-test('a receipt left sending by a crash is never resent', () => scenario({'sub-1': [201]}, async ({sql, eventId, pushes, check, event}) => {
-  sql.prepare('INSERT INTO alert_events(id,trip_id,owner,kind,message,created_at) VALUES(?,?,?,?,?,?)').run(eventId, 'trip-1', 'alice', 'final', 'x', SAVED);
-  sql.prepare('INSERT INTO delivery_receipts(id,event_id,subscription_id,status,attempt_at) VALUES(?,?,?,?,?)').run(await hash(eventId + ':sub-1'), eventId, 'sub-1', 'sending', SAVED);
+test('a receipt left sending by a crash is never resent', () => scenario({'sub-1': [503, 201]}, async ({sql, pushes, check, event}) => {
+  // The message has the words of a real check, and its first push never got an answer.
+  await check();assert.equal(pushes.length, 1);
+  sql.prepare("UPDATE delivery_receipts SET status='sending',http_status=NULL,attempt_at=?").run(SAVED);
   await check();await check();
-  assert.equal(pushes.length, 0);assert.equal(event(), 'held');
+  assert.equal(pushes.length, 1);assert.equal(event(), 'held');
 }));
 
 test('a retry left sending by a crash (attempt 2) is never resent', () => scenario({'sub-1': [503, 201]}, async ({sql, eventId, pushes, check, event}) => {

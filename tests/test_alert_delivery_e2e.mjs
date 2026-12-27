@@ -256,7 +256,7 @@ for (const [answer, edited] of [['a late delivery', true], ['a late delivery', f
     const reported = async () => {
       f.sql.exec("UPDATE delivery_receipts SET attempt_at='2020-01-01T00:00:00.000Z'");
       if (edited) f.sql.prepare('UPDATE trips SET updated_at=?').run(f.at(f.evening + 5));
-      // The evening message is not tried again after midnight.
+      // The evening message said "within", so it is not tried again after midnight.
       f.replies.push({status: 503}); await f.check(6, day);
       assert.equal(f.replies.length, 0);
       assert.deepEqual([event('final').status, event('missed-final')?.status, told()], ['held', 'pending', null]);
