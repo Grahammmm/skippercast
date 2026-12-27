@@ -814,6 +814,7 @@ advisorPublic.get(SITEMAP_PATH, async c => {
   const switchedOn = publicPagesSettings(env).enabled;
   const render = async () => new Response(await sitemapXml(env.DB!, advisorSettings(env).publicBase, {
     fleet: fleetSettings(env).enabled, advisor: advisorTextingOn(env), species: advisorPublicOn(env),
+    places: switchedOn,
     portIds: switchedOn ? await indexablePortIds(pagesDeps) : [],
   }), {headers: {'Content-Type': 'application/xml; charset=utf-8', 'X-Content-Type-Options': 'nosniff',
     // A sitemap cached for an hour could list a port after its forecast stops being fresh.

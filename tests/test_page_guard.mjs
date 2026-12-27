@@ -253,6 +253,15 @@ for (const setup of Object.keys(SETUPS)) test(`every public page holds together:
     const listed = [...new Set(lists.flat())];
     const paths = listed.map(url => url.slice(ORIGIN.length));
     assert.deepEqual(paths.filter(path => path.startsWith('/ports/')), served ? launch.map(id => `/ports/${id}`) : []);
+    assert.deepEqual(paths.filter(path => /^\/places(?:\/|$)/.test(path)), served ? PLACE_PATHS : []);
+    if (served) {
+      const xml = (await web.get('/sitemap-advisor.xml')).text;
+      const placeEntries = [...xml.matchAll(/<url>\s*<loc>[^<]+\/places(?:\/[^<]+)?<\/loc>[\s\S]*?<\/url>/g)];
+      assert.equal(placeEntries.length, PLACE_PATHS.length);
+      assert.ok(placeEntries.every(([entry]) => !entry.includes('hreflang')));
+      assert.match((await web.get('/')).text, /href="\/places"/);
+      assert.match((await web.get('/llms.txt')).text, /\]\(https:\/\/skippercast\.com\/places\)/);
+    }
     assert.equal(paths.some(path => path.startsWith('/boats/')), Boolean(advisor), 'boat discovery follows the advisor');
     if (!advisor) assert.deepEqual(paths.filter(path => /^\/species(?:\/|$)/.test(path)).sort(), [...ANSWER_PATHS].sort(), 'only the eight answer pages, not the advisor guides');
 
@@ -280,7 +289,7 @@ for (const setup of Object.keys(SETUPS)) test(`every public page holds together:
   } finally { globalThis.fetch = network; web.sql.close(); }
 });
 
-test('the port switch cannot serve or advertise places, weekly reports or advisor species', {skip: sqliteUnavailable || false}, async () => {
+test('unconfirmed places, weekly reports and unlaunched advisor species stay out', {skip: sqliteUnavailable || false}, async () => {
   const network = globalThis.fetch;
   globalThis.fetch = async url => /coast|report/.test(String(url?.url ?? url)) ? Response.json(coastReport()) : network(url);
   try {
@@ -288,11 +297,15 @@ test('the port switch cannot serve or advertise places, weekly reports or adviso
       const web = site(setup);
       try {
         const charts = REPORTS.flatMap(r => ['waves', 'water'].map(kind => `/report/weekly/${r.week}/${kind}.svg`));
-        for (const path of [...PLACE_PATHS, ...WEEKLY_PATHS, WEEKLY_FEED, ...charts])
+        const served = SETUPS[setup].PUBLIC_PAGES_ENABLED;
+        const excluded = ['/places/cayucos-pier', '/places/crystal-pier', '/places/hermosa-beach-pier', '/places/manhattan-beach-pier'];
+        for (const path of [...excluded, ...served ? [] : PLACE_PATHS, ...WEEKLY_PATHS, WEEKLY_FEED, ...charts])
           assert.equal((await web.get(path)).status, 404, `${setup}: ${path}`);
         for (const path of ['/', '/report', '/llms.txt', '/sitemap.xml', '/sitemap-advisor.xml', '/robots.txt', '/ports', '/ports/morro-bay', '/species/lingcod']) {
           const text = (await web.get(path)).text;
-          assert.doesNotMatch(text, /\/places(?:["/)<]|$)|\/report\/weekly/, `${setup}: ${path}`);
+          assert.doesNotMatch(text, /\/report\/weekly/, `${setup}: ${path}`);
+          if (!served) assert.doesNotMatch(text, /\/places(?:["/)<]|$)/, `${setup}: ${path}`);
+          for (const excludedPath of excluded) assert.ok(!text.includes(excludedPath), `${setup}: ${path} lists ${excludedPath}`);
           if (!SETUPS[setup].TEXT_ADVISOR_ENABLED) for (const link of text.match(/\/species(?![a-z-])(?:\/[a-z-]+)?/g) ?? []) assert.ok(ANSWER_PATHS.includes(link), `${setup}: ${path} names ${link}`);
         }
         assert.equal((await web.get('/report')).status, 200);

@@ -11,7 +11,7 @@ globalThis.DEPLOYMENT = json('deployments/production.json'); globalThis.BUILD_ID
 // The unmounted place renderer still has to obey its expiry contract.
 const {placePages: worker} = await import('../server/routes/places.ts');
 const {pagesDeps} = await import('../server/routes/advisor.ts');
-const {placeAt, placePage, nextPlaceChange, nextIndexChange} = await import('../server/places.ts');
+const {placeAt, placePage, publicPlacePage, nextPlaceChange, nextIndexChange} = await import('../server/places.ts');
 const env = {PUBLIC_PAGES_ENABLED: 'true', ASSETS: {fetch: async request => new URL(request.url).pathname.startsWith('/coast-readable') ? new Response(file('dist/coast-readable.html')) : new Response('', {status: 404})}};
 test.after(() => { delete pagesDeps.clock; delete pagesDeps.feeds; });
 
@@ -52,7 +52,7 @@ test('the time the feeds take comes off the limit, and a page finished after the
 
 test('a forecast table is not reused after its hour', async () => {
   const now = Date.parse('2026-12-28T17:58:00Z'), {deps} = planningWeather(Date.parse('2026-12-28T17:00:00Z'));
-  assert.equal((await page('cayucos-pier', now, {feeds: deps.feeds})).seconds, 120);
+  assert.equal((await page('morro-bay-north-t-pier', now, {feeds: deps.feeds})).seconds, 120);
 });
 
 const decode = text => text.replace(/<[^>]*>/g, '').replaceAll('&#39;', "'").replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
@@ -69,6 +69,7 @@ test('every dated line and label reads right up to its moment and changes then, 
     assert.ok(Number.isFinite(moment), at); assert.ok(has(before, old), `${id}: ${old}`);
     assert.ok(!has(after, old) && has(after, next), `${id}: ${next}`);
     assert.equal(nextPlaceChange(placePage(id), moment - 1), moment, id);
+    if (!publicPlacePage(id)) continue; // The catalog timing is tested even for guides kept out of the public router.
     assert.ok((await page(id, moment - 60_000)).seconds <= 60, id);
     const {title, description, facts, text, data: structured} = shown((await page(id, moment)).html);
     if (whole) assert.ok(!facts.some(f => f[0] === old) && facts.some(f => f[0] === next), `${id}: label ${old}`);

@@ -9,6 +9,7 @@ const file = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'
 const first = json('catalog/public-places.json'), data = json('catalog/public-places-checked.json'), origin = 'https://skippercast.com';
 const piers = data.pages.filter(p => p.kind === 'pier'), ramps = data.pages.filter(p => p.kind === 'ramp');
 const sources = {...first.sources, ...data.sources}, all = [...first.pages, ...data.pages];
+const excluded = new Set(['cayucos-pier', 'crystal-pier', 'hermosa-beach-pier', 'manhattan-beach-pier']);
 const text = html => html.replace(/<script[\s\S]*?<\/script>/g, ' ').replace(/<[^>]*>/g, ' ').replaceAll('&#39;', "'").replaceAll('&quot;', '"').replaceAll('&amp;', '&').replace(/\s+/g, ' ');
 const NOW = Date.parse('2026-12-22T19:00:00Z');
 const weather = {now: NOW, checked: true, modelState: 'fresh', modelAge: 4, pointName: 'Outer water', zones: ['PZZ645'], warnings: [{event: 'Gale Warning', zone: 'PZZ645'}],
@@ -17,7 +18,9 @@ const show = id => placeContent(placePage(id), weather, origin);
 
 test('every checked page meets the page standard, and no title or address repeats across all place pages', () => {
   const pages = all.map(p => show(p.id));
-  assert.equal(new Set(pages.map(p => p.title)).size, all.length); assert.equal(new Set(PLACE_PATHS).size, all.length + 1);
+  assert.equal(new Set(pages.map(p => p.title)).size, all.length);
+  assert.equal(new Set(pages.map(p => p.path)).size, all.length);
+  assert.deepEqual(PLACE_PATHS, ['/places', ...pages.filter(p => !excluded.has(p.path.slice('/places/'.length))).map(p => p.path)]);
   for (const {id} of data.pages) {
     const page = placePage(id), {title, description, content, data: schema, path} = show(id), words = text(content);
     assert.equal(path, `/places/${id}`);
@@ -92,7 +95,7 @@ test('a page for several piers or ramps is measured from the closest one, on its
   let group = 0, single = 0;
   for (const p of all) {
     const {content} = show(p.id), list = /<h2>Other places nearby<\/h2><ul>(.*?)<\/ul>/s.exec(content)[1], rows = [...list.matchAll(/href="\/places\/([a-z0-9-]+)">.*?<\/a>[^:]*: (next to it|[\d.]+ mi)/g)];
-    const wanted = all.filter(o => o.id !== p.id).map(o => closest(p, o)).sort((a, b) => a - b);
+    const wanted = all.filter(o => o.id !== p.id && !excluded.has(o.id)).map(o => closest(p, o)).sort((a, b) => a - b);
     assert.equal(rows.length, 5, p.id);
     rows.forEach(([, id, said], i) => {
       const d = closest(p, pages.get(id)); assert.ok(Math.abs(d - wanted[i]) < 1e-6, `${p.id}: ${id} is not number ${i + 1}`);

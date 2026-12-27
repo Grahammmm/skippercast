@@ -277,7 +277,8 @@ test('the index lists every pier and port once, with its closure', () => {
   const {content} = placesIndex(), words = text(content);
   for (const [ref, name] of data.piers) assert.equal(words.split(` ${name} · `).length, 2, `${ref} ${name}`);
   for (const port of json('catalog/home-ports.json').ports) assert.ok(content.includes(`href="/?place=${port.id}&amp;view=port"`), port.id);
-  for (const page of data.pages) assert.ok(content.includes(`href="/places/${page.id}"`), page.id);
+  const listed = new Set(PLACE_PATHS);
+  for (const page of data.pages) assert.equal(content.includes(`href="/places/${page.id}"`), listed.has(`/places/${page.id}`), page.id);
   assert.match(words, /Avila Pier · San Luis Obispo County · CDFW lists it as closed/);
   assert.doesNotMatch(words, /\bfree\b/i);
 });
