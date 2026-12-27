@@ -148,7 +148,11 @@ test('a partly closed pier says so in its answer, and Monterey names its own coa
   for (const [id, words] of [['malibu-pier', /end of the pier is closed for repairs/], ['oceanside-pier', /far west end has been closed since a fire in April 2024/], ['goleta-pier', /limits access mainly to people on foot/]]) assert.match(placePage(id).answer, words, id);
   const monterey = placeContent(placePage('monterey-wharf-2'), weather, origin).content;
   assert.match(text(monterey), /Central California/); assert.match(monterey, /weather\.gov\/mtr\//);
-  assert.match(placeContent(placePage('malibu-pier'), weather, origin).content, /weather\.gov\/lox\//);
+  const malibu = placeContent(placePage('malibu-pier'), weather, origin).content;
+  assert.match(malibu, /weather\.gov\/lox\//);
+  assert.match(text(malibu), /State Parks permits fishing only in designated areas that remain open/);
+  assert.match(text(malibu), /estimated that repairs would finish by the end of January 2027.*did not give a reopening date/);
+  assert.match(text(malibu), /Sunrise to sunset in open, designated areas/);
   assert.match(placeContent(placePage('oceanside-pier'), weather, origin).content, /weather\.gov\/sgx\//);
 });
 
