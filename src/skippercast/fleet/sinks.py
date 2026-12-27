@@ -30,6 +30,7 @@ from urllib.request import Request, urlopen
 
 from .. import __version__
 from ..paths import repo_root
+from .do_not_collect import screen
 from .ops import MAX_ERRORS, MAX_OPS, OP_KINDS, PURGE_KEY, REGION, RUN_ID, Row, iso_ms, validate_ops, wire
 
 MAX_BYTES = 1024 * 1024
@@ -256,8 +257,10 @@ class SqliteSink:
         return self.db.total_changes - before
 
     def apply(self, operations: Iterable[Mapping[str, Any]]) -> dict:
-        """Validate every operation (fields, then references), then write them all in one transaction."""
-        ops = [dict(op) for op in operations]
+        """Validate every operation (fields, then references), then write them all in one transaction.
+
+        Operations about a boat on the do-not-collect list are dropped first, as the Worker does."""
+        ops = [dict(op) for op in screen(self.region, operations, ops=True)]
         rows, errors = validate_ops(ops, self.region)
         rows, more = self._references(rows)  # the Worker checks references on the valid rows either way
         errors = sorted((errors + more)[:MAX_ERRORS], key=lambda e: e["index"])
@@ -383,7 +386,7 @@ class WorkerSink:
         raise AssertionError("unreachable")  # pragma: no cover
 
     def apply(self, operations: Iterable[Mapping[str, Any]]) -> dict:
-        ops = [dict(op) for op in operations]
+        ops = [dict(op) for op in screen(self.region, operations, ops=True)]
         _checked(ops, self.region)  # the Worker's field checks first: nothing is sent if any op is invalid
         ops = [wire(op) for op in ops]
         result = {"ops": len(ops), "changed": 0, "counts": {}}

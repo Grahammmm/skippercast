@@ -1,4 +1,4 @@
-// An editable alert draft passed to the active account menu, never persisted.
+// An editable alert draft passed to the active account menu, never persisted. The brief starts one, and the planner where the form has to say something before the save (K-11).
 import {effect, signal} from '@preact/signals';
 import type {ComfortLimits} from './limits.ts';
 import type {Profile} from './profile.ts';
@@ -13,6 +13,8 @@ export type BriefAlertSeed = {
   port: {lat: number; lon: number} | null;
   target: string;
   ownLimits: Pick<ComfortLimits, 'wind' | 'gust' | 'seas'> | null;
+  /** The planner's own request (web/planner-alerts.ts): the form starts from it, and saves its stops and legs with the trip. */
+  planned?: Record<string, unknown>;
 };
 type Request = BriefAlertSeed & {id: number; opener: HTMLButtonElement};
 let sequence = 0;

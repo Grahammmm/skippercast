@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
+import {readdirSync, readFileSync} from 'node:fs';
 import {useBucket} from '../server/feeds.ts';
 import {windowInstants} from '../server/alert-policy.ts';
 
@@ -37,16 +38,18 @@ const firstPage = {...clear, features: [expired], pagination: {next: 'https://ap
 function database(t) {
   const sql = new DatabaseSync(':memory:');
   t.after(() => sql.close());
-  sql.exec(`CREATE TABLE trips(id TEXT PRIMARY KEY,owner TEXT,last_assessment TEXT,final_delivered_at TEXT);
-    INSERT INTO trips VALUES('trip','owner',NULL,NULL);
-    CREATE TABLE subscriptions(id,owner);
-    CREATE TABLE delivery_receipts(id,event_id,subscription_id,status,http_status,attempt_at);
-    CREATE TABLE alert_events(id TEXT PRIMARY KEY,trip_id,owner,kind,message,created_at,status TEXT DEFAULT 'pending',delivered_at);`);
+  const dir = new URL('../drizzle/', import.meta.url);
+  for (const f of readdirSync(dir).filter(f => f.endsWith('.sql')).sort()) sql.exec(readFileSync(new URL(f, dir), 'utf8'));
+  sql.exec("INSERT INTO users(id,created_at) VALUES('owner','x')");
+  const row = {...trip, enabled: 1};
+  sql.prepare(`INSERT INTO trips(${Object.keys(row)}) VALUES(${Object.keys(row).map(() => '?')})`).run(...Object.values(row));
   const DB = {prepare(query) {
     const stmt = sql.prepare(query); let args = [];
     return {bind(...a) { args = a; return this; }, async first() { return stmt.get(...args) ?? null; },
-      async all() { return {results: stmt.all(...args)}; }, async run() { return {meta: {changes: stmt.run(...args).changes}}; }};
+      async all() { return {results: stmt.all(...args)}; }, async run() { return {meta: {changes: stmt.run(...args).changes}}; },
+      async any() { return /^\s*SELECT/i.test(query) ? this.all() : this.run(); }};
   }};
+  DB.batch = async list => { const out = []; for(const s of list) out.push(await s.any()); return out; };
   return {sql, env: {DB}};
 }
 
@@ -107,6 +110,6 @@ test('a partial bulletin retracts one saved all-clear; a complete gale is heard 
   assert.match(events[1].message, /^Can no longer be confirmed/);
   assert.match(events[2].message, /Applicable marine advisory/);
   assert.ok(!calls.includes(firstPage.pagination.next));
-  assert.equal(calls.length, 14, 'only the two original zone requests per check');
+  assert.equal(calls.length, 7, 'only the request for the zone of this trip, once per check');
   assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM delivery_receipts').get().n, 0);
 });

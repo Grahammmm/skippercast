@@ -12,14 +12,20 @@ export const db = (env: Env): D1Database => { if (!env.DB) throw Error('storage 
 export type Body = Record<string, ExternalJSON>;
 // Fatal: invalid UTF-8 is refused as 'invalid JSON body' instead of becoming U+FFFD; a leading BOM is still stripped.
 const strictUtf8 = new TextDecoder('utf-8', {fatal: true, ignoreBOM: false});
-export async function body(request: Request, max = 8192): Promise<Body> {
+async function bytesOf(request: Request, max: number): Promise<Uint8Array> {
   if (Number(request.headers.get('content-length')) > max) throw new ClientError('body too large');
   const reader = request.body?.getReader(); if (!reader) throw new ClientError('invalid empty body');
   const chunks: Uint8Array[] = []; let size = 0;
   for (;;) { const {done, value} = await reader.read(); if (done) break; size += value.length; if (size > max) { try { await reader.cancel(); } catch { /* best-effort: the refusal below stands */ } throw new ClientError('body too large'); } chunks.push(value); }
   const bytes = new Uint8Array(size); let offset = 0; for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+  return bytes;
+}
+export async function body(request: Request, max = 8192): Promise<Body> {
+  const bytes = await bytesOf(request, max);
   try { const value = JSON.parse(strictUtf8.decode(bytes)); if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error(); return value; } catch { throw new ClientError('invalid JSON body'); }
 }
+/** The fields of a plain HTML form, read as a stream and capped like body(). */
+export const formBody = async (request: Request, max = 8192): Promise<URLSearchParams> => new URLSearchParams(new TextDecoder().decode(await bytesOf(request, max)));
 
 export function requireOrigin(request: Request, extraOrigins: Set<string>): void {
   const origin = request.headers.get('Origin');

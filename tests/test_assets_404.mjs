@@ -1,5 +1,5 @@
 // SC1722-05: a mistyped or old page link gets web/404.html (still HTTP 404, no-store), while API, data,
-// script and tile misses, HEAD probes (web/fleet.ts boatDirectory) and every known page stay as they were.
+// script and tile misses, HEAD probes and every known page stay as they were.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {existsSync, readFileSync} from 'node:fs';
@@ -15,7 +15,6 @@ globalThis.BUILD_ID = 'build-test';
 globalThis.NOT_FOUND_HTML = PAGE; // what scripts/build-worker.mjs compiles in; the built bundle is checked below
 const {default: deployed} = await import('../server/index.ts');
 const {acceptsHtml, isPagePath} = await import('../server/routes/assets.ts');
-const {boatDirectory} = await import('../web/fleet.ts');
 const worker = withSessions(deployed);
 
 const ORIGIN = 'https://skippercast.com', HTML = {Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8'};
@@ -148,16 +147,11 @@ test('license and spot notes remain downloadable at their original paths', async
   }
 });
 
-test('public_off_gate_still_hides_directory', async () => {
-  const PORTS = [{id: 'morro-bay', name: 'Morro Bay', region: 'morro-bay', status: 'active'}];
+test('public_off_gate_still_hides_port_pages', async () => {
   for (const env of [{}, {PUBLIC_PAGES_ENABLED: 'false'}, {PUBLIC_PAGES_ENABLED: 'tru'}]) {
     calls.length = 0;
     const head = await call('/ports/morro-bay', {method: 'HEAD', headers: HTML, env});
     assert.equal(head.ok, false); assert.equal(head.status, 404); assert.equal(calls.length, 0, 'the gate answers before the assets');
-    const seen = [];
-    const fetcher = async (url, init) => { seen.push([url, init]); return call(url, {method: init.method, headers: HTML, env}); };
-    assert.ok((await boatDirectory('morro-bay', null, fetcher, async () => PORTS)).length === 0, 'no boat-list link while the pages are off');
-    assert.equal(seen.length, 1); assert.equal(seen[0][0], '/ports/morro-bay'); assert.equal(seen[0][1].method, 'HEAD'); assert.equal(seen[0][1].credentials, 'omit'); assert.equal(seen[0][1].cache, 'no-store');
     const get = await call('/ports/morro-bay', {headers: HTML, env});
     assert.equal(get.status, 404); assert.match(get.headers.get('Content-Type'), /json/, 'the existing JSON 404'); assert.equal((await get.json()).error, 'Not found');
   }

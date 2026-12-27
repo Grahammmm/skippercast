@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
+import {advisorDatabase, sqliteUnavailable, sayYes, WRITTEN_YES} from './_advisor_d1.mjs';
 import ports from '../catalog/home-ports.json' with {type: 'json'};
 import speciesPages from '../catalog/advisor/species-pages.json' with {type: 'json'};
 
@@ -52,11 +52,12 @@ function seed() {
   const {sql, db} = advisorDatabase();
   const boat = (id, slug, status) => sql.prepare(`INSERT INTO advisor_boats(id,slug,name,port,region,status,verified_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)`).run(id, slug, slug, 'morro-bay', 'morro-bay', status, status === 'verified' ? T0 : null, T0, T0);
   boat('b1', 'sea-example', 'verified'); boat('b2', 'gray-example', 'pending');
+  for (const id of ['b1', 'b2']) sayYes(sql, id);
   sql.prepare(`INSERT INTO advisor_reports(id,boat_id,region,port,report_date,trip_type,anglers,counts_json,source,status,verified,version,published_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .run('r1', 'b1', 'morro-bay', 'morro-bay', '2026-09-27', 'full-day', 5, '[]', 'count-text', 'published', 1, 1, T0, T0, T0);
-  const operator = (id, consent) => sql.prepare(`INSERT INTO fleet_operators(id,region,slug,name,consent_status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)`).run(id, 'morro-bay', id, id, consent, T0, T0);
+  const operator = (id, consent) => sql.prepare(`INSERT INTO fleet_operators(id,region,slug,name,consent_status,consent_scope_json,consent_recorded_by,consent_recorded_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)`).run(id, 'morro-bay', id, id, consent, WRITTEN_YES, 'admin-example', T0, T0, T0);
   operator('op-yes', 'content-sharing'); operator('op-no', 'unknown');
-  const vessel = (id, op) => sql.prepare(`INSERT INTO fleet_vessels(id,region,slug,name,name_norm,operator_id,port_id,status,profile_status,first_seen_at,last_seen_at,created_at,updated_at) VALUES(?,?,?,?,?,?,'morro-bay','active','listed',?,?,?,?)`).run(id, 'morro-bay', id, id, id.toUpperCase(), op, T0, T0, T0, T0);
+  const vessel = (id, op) => sql.prepare(`INSERT INTO fleet_vessels(id,region,slug,name,name_norm,operator_id,page_yes_operator_id,port_id,status,profile_status,first_seen_at,last_seen_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'morro-bay','active','listed',?,?,?,?)`).run(id, 'morro-bay', id, id, id.toUpperCase(), op, op, T0, T0, T0, T0);
   vessel('fleet-yes', 'op-yes'); vessel('fleet-no', 'op-no');
   return {sql, db};
 }
@@ -79,7 +80,7 @@ dbTest('flag matrix: sitemap and robots.txt answer under advisor or public pages
   assert.equal((await get('/sitemap-advisor.xml', {FLEET_ENABLED: 'true', DB: db})).status, 404, 'the fleet alone does not open the sitemap');
 }));
 
-dbTest('entries: only ports with fresh forecasts; species only while the advisor is public; boats only while the advisor is on; fleet vessels only while the fleet is on; a lastmod only on boats and the pages with a dated season status', withDb(async db => {
+dbTest('entries: only ports with fresh forecasts; species only while the advisor is public; boats only with the fleet, advisor addresses only with both; a lastmod only on boats and the pages with a dated season status', withDb(async db => {
   const text = async env => await (await get('/sitemap-advisor.xml', {...env, DB: db})).text();
   const pagesOnly = await text(PUB), list = locs(pagesOnly).map(l => l.replace(ORIGIN, ''));
   assert.ok(activePorts.length >= 2 && activePorts.length < ports.ports.length, 'a draft-region port is excluded');
@@ -89,13 +90,14 @@ dbTest('entries: only ports with fresh forecasts; species only while the advisor
   assert.equal(list.filter(l => l.startsWith('/boats/')).length, 0, 'advisor off: no advisor boats (they would 404)');
   const withAdvisor = await text({...PUB, ...ADV}), adv = locs(withAdvisor).map(l => l.replace(ORIGIN, ''));
   assert.equal(adv.filter(l => l.startsWith('/species/')).length, SPECIES_PAGE_KEYS.length + 1);
-  assert.deepEqual(adv.filter(l => l.startsWith('/boats/')), ['/boats/sea-example'], 'verified boats only');
-  assert.match(withAdvisor, /boats\/sea-example<\/loc>\n    <lastmod>2026-09-27<\/lastmod>/);
-  assert.deepEqual((await text({...PUB, FLEET_ENABLED: 'true'})).match(/boats\/[a-z-]+<\/loc>/g), ['boats/fleet-yes</loc>'], 'consenting vessel only, and no advisor boat');
+  assert.deepEqual(adv.filter(l => l.startsWith('/boats/')), [], 'the advisor alone has no boat pages');
+  assert.deepEqual((await text({...PUB, FLEET_ENABLED: 'true'})).match(/boats\/[a-z0-9-]+<\/loc>/g), ['boats/fleet-yes</loc>', 'boats/yes-b1</loc>', 'boats/yes-b2</loc>'], 'vessels with a yes only, and no advisor boat');
   const everything = await text({...PUB, ...ADV, FLEET_ENABLED: 'true'}), all = locs(everything);
+  assert.deepEqual(all.filter(l => l.startsWith(ORIGIN + '/boats/')).map(l => l.slice(ORIGIN.length)), ['/boats/fleet-yes', '/boats/sea-example', '/boats/yes-b2'], 'only verified links replace registry addresses');
+  assert.match(everything, /boats\/sea-example<\/loc>\n    <lastmod>2026-09-01<\/lastmod>/, 'registry update, not the date of a trip');
   assert.equal(new Set(all).size, all.length, 'every loc is unique');
   assert.ok(all.every(l => l.startsWith('https://')) && all.length < 50000);
-  assert.equal(all.length, freshPorts.length + SPECIES_PAGE_KEYS.length + 5);
+  assert.equal(all.length, freshPorts.length + SPECIES_PAGE_KEYS.length + 6);
   const both = all.length;
   assert.equal((everything.match(/hreflang="en"/g) || []).length, both); assert.equal((everything.match(/hreflang="es" href="[^"]+\?lang=es"/g) || []).length, both);
   for (const block of everything.split('<url>').slice(1)) if (/\/(?:ports|species)\//.test(block))
@@ -104,10 +106,10 @@ dbTest('entries: only ports with fresh forecasts; species only while the advisor
 
 test('xml safety: a name or slug with & < " is escaped in loc and href', async () => {
   const slug = 'a&b<c"d', fake = {prepare: () => ({all: async () => ({results: [{slug, lastmod: '2026-01-01'}]})})};
-  const xml = await sitemapXml(fake, ORIGIN, {advisor: true});
+  const xml = await sitemapXml(fake, ORIGIN, {fleet: true, advisor: true});
   assert.ok(xml.includes('/boats/a&amp;b&lt;c&quot;d</loc>') && xml.includes('href="https://skippercast.com/boats/a&amp;b&lt;c&quot;d?lang=es"'));
   assert.ok(!xml.includes('a&b') && !xml.includes('<c"d'));
-  assert.ok(!(await sitemapXml(fake, ORIGIN, {advisor: false})).includes('/boats/'), 'advisor false never queries boats');
+  assert.ok(!(await sitemapXml(fake, ORIGIN, {fleet: false})).includes('/boats/'), 'fleet false never queries boats');
 });
 
 dbTest('cache: the public-pages flag changes the key, existing flag states keep theirs, a cached 200 is not served after the flag goes off', withDb(async db => {
@@ -190,7 +192,8 @@ dbTest('noindex pages carry no WebPage node: a port with no conditions, an unver
   assert.match(boat, /name="robots" content="noindex"/); assert.ok(!types(boat).includes('WebPage'));
   const missing = await get('/ports/atlantis', {...PUB, DB: db});
   assert.equal(missing.status, 404); assert.ok(!types(await missing.text()).includes('WebPage'));
-  const sea = await (await get('/boats/sea-example', {...ADV, DB: db})).text();
+  const sea = await (await get('/boats/sea-example', {...ADV, FLEET_ENABLED: 'true', DB: db})).text();
+  assert.match(sea, /<h1>Example b1</);
   assert.deepEqual(types(sea).sort(), ['BreadcrumbList', 'ListItem', 'Organization'], 'a verified boat page is unchanged: no WebPage');
 }));
 
@@ -213,7 +216,7 @@ dbTest('hreflang: port and species pages name the bare address as x-default in b
     assert.deepEqual(Object.fromEntries(alternates(page)), {en: ORIGIN + path, es: `${ORIGIN}${path}?lang=es`, 'x-default': ORIGIN + path}, path + q);
     assert.equal(alternates(page).length, 3, path + q);
   }
-  const boat = await (await get('/boats/sea-example', {...ADV, DB: db})).text();
+  const boat = await (await get('/boats/sea-example', {...ADV, FLEET_ENABLED: 'true', DB: db})).text();
   assert.deepEqual(alternates(boat).map(a => a[0]).sort(), ['en', 'es'], 'the live boat page keeps its two alternates');
   assert.ok(!boat.includes('x-default'));
   const fleet = await (await get('/boats/fleet-yes', {FLEET_ENABLED: 'true', DB: db})).text();

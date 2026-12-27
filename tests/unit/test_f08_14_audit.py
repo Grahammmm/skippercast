@@ -58,7 +58,7 @@ def test_enrich_code_counts_a_refused_import_and_clears_it_on_retry(tmp_path):
     binding = Binding("synthetic-import", "file-import", True,
                       {"path": "inputs/fleet.csv", "columns": "cdfw-cpfv-v1",
                        "source_url": "https://fleet.example/records"}, "public-record")
-    region = SimpleNamespace(sources=(binding,), enabled_sources=lambda: (binding,), binding=lambda _: binding)
+    region = SimpleNamespace(id="CA", sources=(binding,), enabled_sources=lambda: (binding,), binding=lambda _: binding)
     ctx = RunContext(region=region, net=None, run_dir=run.dir, clock=cli.now)
     sink = SimpleNamespace(name="staging", apply=Mock())
     path = var / "CA" / "inputs" / "fleet.csv"

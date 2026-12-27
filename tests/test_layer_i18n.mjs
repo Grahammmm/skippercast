@@ -31,8 +31,6 @@ async function load() {
       export {language} from './web/i18n.ts';
       export {mpaState, TRANSIENT_DETAILS} from './web/map/mpa.ts';
       export {waterTempState} from './web/map/sst.ts';
-      export {groundsState} from './web/map/charter-grounds.ts';
-      export {aisOn, aisState, AIS_CREDIT} from './web/map/commercial-ais.ts';
       export {terrainCoarsened} from './web/map/stage.ts';
       export * as state from './web/state.ts';
       export {render} from 'preact-render-to-string';
@@ -62,8 +60,6 @@ const CAVEATS = {
   mpas: [/no como delimitación legal/, /ds582/],
   'shore-runs': [/El orden no establece permiso legal/, /contexto histórico/, /se ocultan cuando vence/],
   seafloor: [/35 días/, /comprobación legal/],
-  'charter-grounds': [/no posiciones de pesca confirmadas por AIS/, /lingcod y rockfish/, /no límites chárter publicados/],
-  'commercial-ais': [/muestra fechada/, /ni una fuente en vivo/, /0\.01°/, /0\.9 × 1\.1 km/, /no es prueba de pesca ni de capturas/],
   'fleet-heat': [/Inferido del movimiento/],
   currents: [/ilustrativo/, /6 horas/],
   clouds: [/nunca un pronóstico/, /90 minutos/],
@@ -94,7 +90,7 @@ test('layer_copy_all_ids_and_english_metadata', async () => {
   assert.deepEqual(m.railEntries('es').map(e => e.label), ['Fondo marino', 'Corrientes', 'Temperatura del agua', 'Contraste de temperatura', 'Frentes de temperatura', 'Clorofila', 'Oleaje y viento', 'Estaciones', 'Flota chárter', 'Nubes']);
   const swell = m.railEntries('es').find(e => e.id === 'swell').basis;
   assert.equal(swell, `${m.layerCopy('swell', 'es').basis} ${m.layerCopy('wind', 'es').basis}`);
-  assert.equal(m.railEntries('es').find(e => e.id === 'fleet').basis, 'Zonas chárter y esfuerzo AIS comercial de 2024; la actividad se infiere del movimiento.');
+  assert.equal(m.railEntries('es').find(e => e.id === 'fleet').basis, m.layerCopy('marks', 'es').basis, 'the row is the spots, so it says what they are');
   assert.equal(m.railEntries('es').find(e => e.id === 'clouds').basis, m.layerCopy('clouds', 'es').basis);
 });
 
@@ -103,8 +99,6 @@ test('every caveat a basis sentence carries is kept in the Spanish', async () =>
   for (const [id, patterns] of Object.entries(CAVEATS)) for (const re of patterns) assert.match(m.layerCopy(id, 'es').basis, re, `${id}: ${re}`);
   // Published names and credits are not translated.
   assert.match(m.layerCopy('mpas', 'es').basis, /CDFW/);
-  assert.equal(m.layerEntry('commercial-ais').attribution, 'Global Fishing Watch · CC BY-NC 4.0');
-  assert.equal(m.layerCopy('commercial-ais', 'es').label, 'AIS comercial 2024');
 });
 
 test('the new catalogue ids have en and es values with equal placeholders', () => {
@@ -124,7 +118,7 @@ test('rail_es_chart_terrain_and_language_switch', async t => {
   const enRail = rail(m, 'en'), enLegend = legend(m, 'en');
   const esRail = rail(m, 'es'), esLegend = legend(m, 'es');
   assert.match(esRail, /aria-label="Capas"/);
-  for (const label of ['Tipo de fondo marino', 'Corrientes', 'Temperatura del agua', 'Puntos y actividad chárter', 'Nubes']) assert.match(esRail, new RegExp(`ui-rail-label">${label}<`), label);
+  for (const label of ['Tipo de fondo marino', 'Corrientes', 'Temperatura del agua', 'Puntos', 'Nubes']) assert.match(esRail, new RegExp(`ui-rail-label">${label}<`), label);
   assert.match(esRail, /Tipo de fondo marino: fundamento/);
   assert.match(esRail, /Capas del mapa/);
   assert.match(esRail, /Fuente/);
@@ -171,8 +165,8 @@ test('rail_es_chart_terrain_and_language_switch', async t => {
 
 test('mpa_fleet_es_caveats_and_drape', async t => {
   const m = await load(), s = m.state;
-  const before = {mpa: m.mpaState.value, grounds: m.groundsState.value, ais: m.aisState.value, on: m.aisOn.value};
-  t.after(() => { m.language.value = 'en'; m.mpaState.value = before.mpa; m.groundsState.value = before.grounds; m.aisState.value = before.ais; m.aisOn.value = before.on; m.terrainCoarsened.value = []; });
+  const before = {mpa: m.mpaState.value};
+  t.after(() => { m.language.value = 'en'; m.mpaState.value = before.mpa; m.terrainCoarsened.value = []; });
   s.configureStore({v2: true, storage: null});
   s.syncFromURL(`${ORIGIN}?region=morro-bay&presentation=chart&layers=fleet`);
   const retryDetail = m.TRANSIENT_DETAILS.region;
@@ -198,45 +192,15 @@ test('mpa_fleet_es_caveats_and_drape', async t => {
     assert.match(es, /Synthetic &lt;b>detail&lt;\/b> with &quot;quotes&quot;\./, 'runtime detail is escaped, whole and labelled English');
     assert.doesNotMatch(es, /<b>detail/);
   }
-  // Fleet: counts, the dated research line and the commercial AIS caveat.
-  m.groundsState.value = {drawn: 1, note: '', audit: '2026-09-21'};
-  m.aisOn.value = true;
-  m.aisState.value = {...m.aisState.value, offered: true, drawn: 0, note: 'Synthetic AIS status · Jul & Sep 2024 · depth unknown'};
-  let es = legend(m, 'es'), en = legend(m, 'en');
-  assert.match(es, /1 zona con nombre · sin AIS chárter verificado/);
-  assert.match(es, /Investigación revisada 21 sept 2026\./);
-  assert.match(en, /1 named vicinity · no verified charter AIS/);
-  assert.match(en, /Research checked Sep 21, 2026\./);
-  assert.match(es, /AIS comercial 2024/);
-  assert.match(es, /muestra fechada, no una temporada continua ni una fuente en vivo de la flota/);
-  assert.match(es, /No es prueba|no es prueba de pesca ni de capturas/);
-  assert.doesNotMatch(es, /Global Fishing Watch/, 'MAP-SOURCES-PAGE-1: the legend carries no AIS source credit; the Sources page does');
-  assert.match(es, /Jul &amp; Sep 2024 · depth unknown/, 'the producer note keeps its dates');
-  m.groundsState.value = {drawn: 2, note: '', audit: '2026-09-21'};
-  assert.match(legend(m, 'es'), /2 zonas con nombre · sin AIS chárter verificado/);
-  assert.match(legend(m, 'en'), /2 named vicinities · no verified charter AIS/);
-  // Dates: missing, invalid, rolled over and the UTC new year never invent a research line.
-  for (const audit of [null, '', 'invalid', '2026-02-30', '2026-09-21T00:00:00Z']) {
-    m.groundsState.value = {drawn: 1, note: '', audit};
-    assert.doesNotMatch(legend(m, 'es'), /Investigación revisada/, String(audit));
-  }
-  assert.equal(m.researchDate('2027-01-01'), 'Jan 1, 2027');
-  assert.equal(m.researchDate('2027-01-01', 'es'), '1 ene 2027');
-  assert.equal(m.researchDate('2024-02-29', 'es'), '29 feb 2024');
-  assert.equal(m.researchDate('2026-02-30', 'es'), null);
-  assert.equal(m.researchDate(null, 'es'), null);
-  // Commercial AIS draws on the Chart only and says so in the terrain, in Spanish.
-  m.groundsState.value = {drawn: 1, note: '', audit: null};
   s.syncFromURL(`${ORIGIN}?region=morro-bay&presentation=2d&layers=fleet`);
-  assert.match(legend(m, 'es'), /data-reason="commercial-ais">Solo en la Carta</);
   // Coarse-drape notes: gated per layer, only on the terrain, translated whole.
   const DRAPE = 'Este relleno se adaptó al terreno con menos muestras. En un relieve pronunciado puede quedar por encima o por debajo de la superficie. Las posiciones de su contorno no cambian.';
   const notes = html => [...html.matchAll(/data-drape="([a-z-]+)">([^<]*)</g)].map(x => [x[1], x[2]]);
-  m.terrainCoarsened.value = ['mpas', 'charter-grounds'];
-  assert.deepEqual(notes(legend(m, 'es')), [['charter-grounds', DRAPE], ['mpas', DRAPE]]);
+  m.terrainCoarsened.value = ['mpas'];
+  assert.deepEqual(notes(legend(m, 'es')), [['mpas', DRAPE]]);
   m.terrainCoarsened.value = ['marks'];
   assert.deepEqual(notes(legend(m, 'es')), []);
-  m.terrainCoarsened.value = ['mpas', 'charter-grounds'];
+  m.terrainCoarsened.value = ['mpas'];
   s.syncFromURL(`${ORIGIN}?region=morro-bay&presentation=chart&layers=fleet`);
   assert.deepEqual(notes(legend(m, 'es')), [], 'no note on the Chart');
 });

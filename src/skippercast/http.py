@@ -388,6 +388,7 @@ class HTTPCache:
     def __init__(self, directory: Path | str):
         self.directory = Path(directory)
         self._lock = threading.Lock()
+        self.refuse: Callable[[bytes], bool] | None = None  # a body it refuses is never kept (fleet/do_not_collect.py)
 
     def _paths(self, url: str) -> tuple[Path, Path]:
         key = hashlib.sha256(url.encode()).hexdigest()
@@ -437,7 +438,7 @@ class HTTPCache:
         return body if hashlib.sha256(body).hexdigest() == meta.get("sha256") else None
 
     def store(self, url: str, body: bytes, headers: Headers) -> None:
-        if no_store(headers):  # response forbids storage: drop any older entry too
+        if no_store(headers) or (self.refuse and self.refuse(body)):  # must not be stored: drop any older entry too
             with self._lock:
                 self.forget(url)
             return

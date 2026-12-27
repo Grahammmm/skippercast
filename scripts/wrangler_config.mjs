@@ -51,13 +51,15 @@ export function customDomains(list = '') {
   return [...new Set(hosts)];
 }
 
-// Cloudflare Queues for trip checks (docs/cloudflare.md). The consumer takes up
-// to 25 owners a batch, at most 5 batches at once; a message that fails 3 retries
-// goes to the dead-letter queue, whose consumer logs and drops it.
+// Cloudflare Queues for trip checks (docs/cloudflare.md). A message holds a few
+// owners (OWNERS_PER_MESSAGE in server/trip-queue.ts) and a consumer run takes one
+// message, so it stays within the free plan's 50 D1 queries; at most 5 runs at
+// once. A message that fails 3 retries goes to the dead-letter queue, whose
+// consumer logs and drops it.
 export const TRIP_QUEUES = {
   producers: [{queue: 'skippercast-trip-checks', binding: 'TRIP_QUEUE'}],
   consumers: [
-    {queue: 'skippercast-trip-checks', max_batch_size: 25, max_batch_timeout: 5, max_retries: 3, max_concurrency: 5,
+    {queue: 'skippercast-trip-checks', max_batch_size: 1, max_batch_timeout: 5, max_retries: 3, max_concurrency: 5,
       retry_delay: 30, dead_letter_queue: 'skippercast-trip-checks-dlq'},
     {queue: 'skippercast-trip-checks-dlq', max_batch_size: 25, max_batch_timeout: 30, max_retries: 0, max_concurrency: 1},
   ],
@@ -131,6 +133,26 @@ export const COAST_VARS = ['COAST_FEEDS'];
 /** The coast snapshots' plain vars from an environment: COAST_VARS only, non-empty only. */
 export function coastVars(environ = {}) { return pickVars(COAST_VARS, environ); }
 
+// K-11: the moment the free limits of saved trips count from (server/cover.ts). Unset means none. The terms of the offer, TRIP_OFFER, are a secret
+// of the Worker and no variable here: a variable's value can stand in this public repository's deploy log, and they hold prices and dates.
+export const TRIP_VARS = ['TRIP_LIMITS_FROM'];
+
+/** The setting of the paid trip watch from an environment: TRIP_VARS only, non-empty only. */
+export function tripVars(environ = {}, terms = readFileSync(new URL('../web/trip-page-terms.ts', import.meta.url), 'utf8')) {
+  if (environ.TERMS_STAND_IN) throw Error('TERMS_STAND_IN is for tests and a test copy: nobody accepts words that no lawyer has cleared');
+  const vars = pickVars(TRIP_VARS, environ);
+  // The messages of a watched trip link to its page, and a watch asks for the terms first (server/terms.ts).
+  if (vars.TRIP_LIMITS_FROM && STAND_IN.test(terms)) throw Error('TRIP_LIMITS_FROM waits for the final terms (web/trip-page-terms.ts)');
+  return vars;
+}
+const STAND_IN = /^\s*standIn: true,$/m;
+
+// K-18: the visitor count (server/visits.ts). Unset means that nobody is counted. Set it only once the privacy notice that names the count is live.
+export const VISIT_VARS = ['VISIT_COUNT'];
+
+/** The visitor count's plain var from an environment: VISIT_VARS only, non-empty only. */
+export function visitVars(environ = {}) { return pickVars(VISIT_VARS, environ); }
+
 // Public deploy receipt: enumerate names, never prefixes. Advisor phone/contact
 // settings and future *_ENABLED names are deliberately not public by default.
 export const DEPLOY_PUBLIC_VARS = Object.freeze([
@@ -194,7 +216,7 @@ export function deployConfig(text, databaseId, bucket, domains = '', {queues = f
     config.r2_buckets.push({...ADVISOR_BUCKET});
     config.vars = {...config.vars, ...advisorVars(environ)};
   }
-  const switches = {...fleetVars(environ), ...coastVars(environ), ...pickVars(['PUBLIC_PAGES_ENABLED'], environ)};
+  const switches = {...fleetVars(environ), ...coastVars(environ), ...tripVars(environ), ...visitVars(environ), ...pickVars(['PUBLIC_PAGES_ENABLED'], environ)};
   if (Object.keys(switches).length) config.vars = {...config.vars, ...switches};
   return config;
 }

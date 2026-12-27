@@ -1,0 +1,1 @@
+- The timer of the paid plans keeps to the 50 database calls of a Worker run however much there is to do: the hourly look at Stripe goes on in the next run, many ended plans no longer hold up the messages, and no letter is begun that the run can't end. The billing module takes a live key only where `STRIPE_LIVE` says so. Nothing is on sale.

@@ -49,20 +49,15 @@ export function withoutCatch(feed: ExternalJSON): ExternalJSON {
   return out;
 }
 
-/** Static files built from the same reports (grounds with trip rows, Morro's daily evidence): not shipped to the public site
- *  (scripts/client-build.mjs) and never read by the map or Reports while catch rows are withheld. They stay in the repository. */
+/** Static files built from the same reports: never shipped to the public site (scripts/client-build.mjs). The grounds file has left
+ *  the repository and Morro's daily evidence has lost its trip rows (K-17); the names stay here so neither is published again. */
 export const WITHHELD_CATCH_ASSETS: readonly string[] = HIDE_RESTRICTED_CATCH ? ['data/charter-grounds.json', 'data/daily-evidence.json'] : [];
 
-/** Static files that name boats (the AIS audit): not shipped until each owner approves in writing (AGE-5688). Apart from the flag
- *  above on purpose: serving catch rows again must not publish these. They stay in the repository. */
-export const WITHHELD_BOAT_ASSETS: readonly string[] = ['data/ais-evidence.json'];
-
-/** A region's `assets.charters` as the public site may read it: undefined when absent, empty or withheld. */
-export const publicCharters = (path: unknown): string | undefined =>
-  typeof path === 'string' && path !== '' && !WITHHELD_CATCH_ASSETS.includes(path) ? path : undefined;
-
-/** True when a region names a charter-grounds file that is withheld (the map says so rather than 'none verified'). */
-export const chartersWithheld = (path: unknown): boolean => typeof path === 'string' && WITHHELD_CATCH_ASSETS.includes(path);
+/** Static files made from vessel tracking: the audit that named boats (AGE-5688), and the commercial vessel layer with its page (K-17).
+ *  Apart from the flag above on purpose: serving catch rows again must not publish these. They have left the repository. The last name
+ *  is the page's address without its ending, which the host also answers. */
+export const WITHHELD_BOAT_ASSETS: readonly string[] = ['data/ais-evidence.json', 'data/commercial-ais-effort.geojson', 'data/commercial-ais-metadata.json',
+  'commercial-ais.html', 'commercial-ais'];
 
 /** A coast report (forecasts, tides, alerts, catches) without its trip rows, their context or the landing-reports source row;
  *  every other part is kept, and a report that holds none of them is returned as it is. Throws for anything but a JSON object. */

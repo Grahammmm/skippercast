@@ -26,13 +26,10 @@
 // key only while its layer draws, so an inactive ramp never shows; otherwise it
 // says why (Clouds in its rail note). In Terrain 2D and 3D an entry that draws only on the Chart reads
 // "Chart only", and Currents gives the renderer's status (it keys its own).
-// Charter fleet (FE-21) keys the charter grounds and, with its option on, the
-// commercial AIS cells, with v1's basis sentences and status lines; for an
-// admin (FE-24) each activity layer that is on, with v1's status line, which
-// says the activity is inferred from movement.
-// FE-82: protected areas, reef marks and charter grounds also drape on the
-// terrain, so the protected areas' row and the Charter fleet row show there too;
-// commercial AIS still draws on the Chart only and says so.
+// Charter fleet has a row only for an admin (FE-24): each activity layer that is
+// on, with v1's status line, which says the activity is inferred from movement.
+// FE-82: protected areas and reef marks also drape on the terrain, so the
+// protected areas' row shows there too.
 // Ranked trip spots (FE-51, #495): while the Chart draws a ranked trip plan's
 // pins, a row keys them with the registry's label and basis (#422).
 // FE-80: in 2D and 3D the Seafloor row is the terrain's: its depth ramp, the
@@ -48,10 +45,8 @@ import {EnglishDetail} from './EnglishDetail.tsx';
 import {targetLabel} from '../species.ts';
 import {PlanLink} from './PlanView.tsx';
 import {chartFailed, chartMark, retryMpas, unavailable} from '../map/chart.ts';
-import {NOTES, NOTE_COPY, groundsState} from '../map/charter-grounds.ts';
 import {cloudHeld, cloudStamp} from '../map/clouds.ts';
 import {statusText, type StatusPart} from '../map/status-copy.ts';
-import {aisOn, aisState} from '../map/commercial-ais.ts';
 import {ACTIVITY, ACTIVITY_ENTRY, activityAccess, activityOn, activityStatus} from '../map/fleet.ts';
 import {currentsState} from '../map/currents.ts';
 import {contourState} from '../map/depth-contours.ts';
@@ -294,37 +289,17 @@ function CloudsLegendRow({label}: {label: string}) {
   );
 }
 
-// Match the charter card's date-only UTC display; omit malformed or rolled-over dates.
-export function researchDate(value: string | null, lang: Language = 'en'): string | null {
-  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
-  const date = new Date(`${value}T12:00:00Z`);
-  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) return null;
-  return date.toLocaleDateString(localeOf(lang), {month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC'});
-}
-
-/**
- * The Charter fleet row (FE-21): the charter grounds' hatched key while they draw, else why not, and the
- * commercial AIS option's heat key and v1's status line while it is on; each with v1's basis sentences.
- */
+/** The Charter fleet row, for an admin with an activity layer on (FE-24): each layer's key and v1's status line. */
 function FleetRow() {
-  const g = groundsState.value, lang = language.value, audit = researchDate(g.audit, lang), a = aisState.value, ais = aisOn.value && a.offered, chart = shownPresentation.value === 'chart';
+  const lang = language.value;
   return (
     <li class="app-legend-fleet">
-      {g.drawn ? <span class="app-swatch" data-layer="charter-grounds" aria-hidden="true"></span> : null}{layerCopy('charter-grounds', lang).label}
-      <Popover iconOnly summary={t('legend.bs.charter', lang)}>{layerCopy('charter-grounds', lang).basis}{audit ? ` ${t('legend.fleet.checked', lang, {date: audit})}` : ''}</Popover>
-      {g.drawn ? <p class="app-legend-note ui-mono" data-stamp="charter-grounds">{t(g.drawn === 1 ? 'legend.fleet.one' : 'legend.fleet.many', lang, {n: g.drawn})}</p> : null}
-      {g.note || !g.drawn ? <p class="app-legend-note" data-reason="charter-grounds"><Status lang={lang} raw={g.note || NOTES.loading} parts={g.note ? g.copy?.note : NOTE_COPY.loading} /></p> : null}
-      {coarseNote('charter-grounds', lang)}
-      {ais ? <>
-        <p class="app-legend-note app-legend-sub">{a.drawn && chart ? <span class="app-swatch" data-layer="commercial-ais" aria-hidden="true"></span> : null}{layerCopy('commercial-ais', lang).label}
-          <Popover iconOnly summary={t('legend.bs.ais', lang)}>{layerCopy('commercial-ais', lang).basis}</Popover></p>
-        {!chart ? <p class="app-legend-note" data-reason="commercial-ais">{chartOnly(lang)}</p> : a.note ? <p class="app-legend-note" data-reason="commercial-ais"><Status lang={lang} raw={a.note} parts={a.copy?.note} /></p> : null}
-      </> : null}
-      {activityAccess.value ? ACTIVITY.filter(name => activityOn.value.includes(name)).map(name => {
+      {t('rail.fleet.label', lang)}
+      {ACTIVITY.filter(name => activityOn.value.includes(name)).map(name => {
         const entry = layerCopy(ACTIVITY_ENTRY[name], lang);
         return <p key={name} class="app-legend-note app-legend-sub"><span class="app-swatch" data-layer={ACTIVITY_ENTRY[name]} aria-hidden="true"></span>{entry.legend[0]?.label ?? entry.label}</p>;
-      }) : null}
-      {activityAccess.value && activityStatus.value ? <p class="app-legend-note" data-reason="fleet-activity"><EnglishDetail lang={lang}>{activityStatus.value}</EnglishDetail></p> : null}
+      })}
+      {activityStatus.value ? <p class="app-legend-note" data-reason="fleet-activity"><EnglishDetail lang={lang}>{activityStatus.value}</EnglishDetail></p> : null}
     </li>
   );
 }
@@ -484,7 +459,7 @@ export function unavailableLabel(id: string, lang: Language): string {
 
 export function Legend() {
   const shown = shownPresentation.value, lang = language.value;
-  const on = railEntries(lang).filter(e => railOn(e.id, layers.value, current.value));
+  const on = railEntries(lang).filter(e => railOn(e.id, layers.value, current.value) && (e.id !== 'fleet' || (activityAccess.value && activityOn.value.length > 0)));
   return (
     <section class="app-legend" aria-label={t('legend.title', lang)}>
       <span class="ui-eyebrow">{t('legend.title', lang)}</span>

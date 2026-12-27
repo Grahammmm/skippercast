@@ -46,6 +46,7 @@ def test_activity_response_at_process_cli(status, monkeypatch, capsys):
     monkeypatch.setattr(process, "worker_base", lambda: BASE)
     monkeypatch.setattr(process, "Worker", lambda _: worker)
     monkeypatch.setattr(process, "run", push_activity)
+    monkeypatch.setattr("skippercast.fleet.erase.run", lambda region, client: {})   # its own request comes first
 
     code = main(["process", "--region", "XX"])
     output = capsys.readouterr()

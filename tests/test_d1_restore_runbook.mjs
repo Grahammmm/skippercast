@@ -84,7 +84,8 @@ test('runbook_covers_every_schema_table', () => {
     assert.ok(rule(name).includes(none), `${name} has no age rule`);
     assert.doesNotMatch(rule(name), /\b(90|365|180|30|730) days/, `${name} does not inherit another table's limit`);
   }
-  for (const name of tables.filter(t => t.startsWith('fleet_'))) assert.doesNotMatch(rule(name), /\b(90|365|180|30|730) days/, `${name} has no invented TTL`);
+  assert.match(rule('fleet_page_requests'), /90 days after it is closed/, 'the one fleet table with an age rule (K-26)');
+  for (const name of tables.filter(t => t.startsWith('fleet_') && t !== 'fleet_page_requests')) assert.doesNotMatch(rule(name), /\b(90|365|180|30|730) days/, `${name} has no invented TTL`);
 
   // Clear order: dependents before parents, d1_migrations last, families in the documented sequence.
   const drops = [...sqlOf(RUNBOOK, 'clear').matchAll(/EXISTS ([a-z_0-9]+);/g)].map(m => m[1]);
@@ -201,6 +202,10 @@ test('wrong_duplicate_or_prose_only_name_fails', () => {
 // ---- real local SQLite clear / import / count rehearsal -------------------------------------
 const quote = v => v === null ? 'NULL' : typeof v === 'number' ? String(v) : `'${String(v).replaceAll("'", "''")}'`;
 const ZERO = new Set(['request_limits', 'fleet_ais_hours']);
+/** Tables that refer to another one, after it. */
+const CHILDREN = ['advisor_review_events', 'billing_refund', 'billing_dispute'];
+/** What the billing tables' own checks let in (drizzle/0040_billing.sql). */
+const FITS = {billing_item: {kind: 'pay', state: 'paid'}, billing_refund: {state: 'done', item_id: 'billing_item.id.1'}, billing_dispute: {item_id: 'billing_item.id.1'}}, ONE_ROW = new Set(['billing_stop', 'email_restore']);
 
 /** Seed every committed-migration table with synthetic rows, then clear, re-import and count with the runbook's own SQL. */
 function rehearse(runbook) {
@@ -213,13 +218,15 @@ function rehearse(runbook) {
   const names = tables();
   assert.ok(util_equal(names, [...schemaTables(), 'd1_migrations'].sort()), 'committed migrations create exactly the schema tables plus bookkeeping');
   // Seed and import the child after the parent; leave FK enforcement on.
-  const seedOrder = names.filter(n => n !== 'advisor_review_events').concat('advisor_review_events');
+  const seedOrder = names.filter(n => !CHILDREN.includes(n)).concat(CHILDREN);
   seedOrder.filter(n => n !== 'd1_migrations').forEach((table, i) => {
     const columns = sql.prepare(`PRAGMA table_info(${table})`).all();
-    const rows = ZERO.has(table) ? 0 : (i % 2) + 1;
+    const rows = ZERO.has(table) ? 0 : ONE_ROW.has(table) ? 1 : (i % 2) + 1;
     for (let n = 1; n <= rows; n++) {
-      const values = columns.map(c => /int/i.test(c.type) ? n : /real/i.test(c.type) ? n + 0.5 : `${table}.${c.name}.${n}`);
+      const values = columns.map(c => FITS[table]?.[c.name] ?? (/int/i.test(c.type) ? n : /real/i.test(c.type) ? n + 0.5 : `${table}.${c.name}.${n}`));
       if (table === 'advisor_review_events') values[columns.findIndex(c => c.name === 'review_id')] = sql.prepare('SELECT id FROM advisor_reviews ORDER BY id LIMIT 1').get().id;
+      if (table === 'email_bounce') values[columns.findIndex(c => c.name === 'email_id')] = sql.prepare('SELECT id FROM email ORDER BY id LIMIT 1').get().id;
+      if (table === 'email_stop') values[columns.findIndex(c => c.name === 'scope')] = 'all';
       sql.prepare(`INSERT INTO ${table}(${columns.map(c => c.name).join(',')}) VALUES (${columns.map(() => '?').join(',')})`).run(...values);
     }
   });

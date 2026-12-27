@@ -60,7 +60,9 @@ const server = spawn(launch, [...args, resolve(root, 'e2e/worker.mjs'), config, 
   // TA-C3: the Text Advisor is on for the browser tests only (e2e/advisor-chat.spec.ts); deployed it stays off until the owner enables it.
   'TEXT_ADVISOR_ENABLED:true',
   // CF-31: the charter fleet's admin is on for the browser tests only (e2e/fleet-admin.spec.ts); deployed it stays off until the owner enables it.
-  'FLEET_ENABLED:true'],
+  'FLEET_ENABLED:true',
+  // K-09: the stand-in terms are asked here as the final ones will be; deployed nobody is asked before those are in (server/terms.ts).
+  'TERMS_STAND_IN:true'],
 {cwd: root, stdio: 'inherit', env});
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => server.kill(signal));
 server.on('exit', code => process.exit(code ?? 0));
