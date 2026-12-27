@@ -18,7 +18,7 @@ const kit = new URL('../release/rebuild-a/', import.meta.url);
 const {scope} = original;
 const read = file => readFile(file, 'utf8');
 const data = async id => JSON.parse(await read(new URL('client' + scope + 'data/' + id + '.json', kit)));
-let dist, root, previous, edition, entryText;
+let dist, root, previous, unpacked, edition, entryText;
 const file = (id, release = edition) => release.staticFiles.findLast(f => f.startsWith(id + '.') && f.endsWith('.js'));
 const load = (id, release) => import(pathToFileURL(join(root, file(id, release))));
 const printed = async () => printEntry(entryText,await read(join(root,file('app'))));
@@ -36,6 +36,7 @@ before(async () => {
   await addChartNames(dist);
   previous = (await import(pathToFileURL(entry) + '?previous')).default;
   ({entryText} = await addGuestEditions(dist));
+  unpacked = (await import(pathToFileURL(entry) + '?unpacked')).default;
   await packLaunch(dist);
   edition = (await import(pathToFileURL(entry))).default;
 });
@@ -210,12 +211,18 @@ test('a shared course uses the original public patches after a ranking change', 
   const writes=[],pasted=[];
   let grant;
   const wait=new Promise(resolve=>{grant=resolve;});
-  const c={sharing:{async send(key,selection){
+  const sharingSource=await readFile(join(root,file('sharing')),'utf8');
+  const queue=sharingSource.match(/let sending,shareId;[\s\S]+?(?=export function send\()/)?.[0];
+  assert.ok(queue,'Read the clipboard queue from the published sharing module');
+  const send=async (key,selection)=>{
     const url=address(selection);
     writes.push(url);
     if(writes.length===1)await wait;
     pasted.push(url);
-  }}};
+  };
+  const sendLink=runInNewContext(queue.replace('export async function','async function')+'\nsendLink',
+    {send,navigator:{},tr:text=>text});
+  const c={sharing:{sendLink}};
   const copyFrom=runInNewContext(menu+`
     (next,request)=>{
       if(dialog.status)dialog.status.isConnected=false;
@@ -2715,6 +2722,14 @@ test('old modules survive and every active import is in the same offline shell',
       assert.ok(!edition.html.includes(scope + entry), 'Keep boat routing out of the first Trip download');
       continue;
     }
+    if (id === 'trip-pack') {
+      assert.ok(!edition.html.includes(scope + entry), 'Keep the reader out of the first Trip download');
+      const shell=edition.sw.match(/^const shell = \[[^\]]*\];/m)[0];
+      const overlays=edition.sw.match(/^const overlays=new Set\(\[[^\]]*\]\);/m)[0];
+      assert.ok(!shell.includes(entry) && overlays.includes("'/" + entry + "'"));
+      assert.ok((await read(join(root,file('sharing')))).includes(`import('./${entry}')`), entry);
+      continue;
+    }
     if (!['reads','reasons','spanish','picker','coast-names','coast','coast-map','coast-dive','paddle','map','spots','share-image','sharing','about','offshore','ocean-data','shelf','seabed','relief','estimated-south','estimated-central','estimated-north','dive','beaches','shore','shore-lines','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
   }
   assert.equal(withheld, 25);
@@ -3940,7 +3955,8 @@ test('the offline copy waits for a slow line, and stops for a silent or endless 
   const settle=async()=>{for(let i=0;i<40;i++)await new Promise(resolve=>setImmediate(resolve));};
   // The small files arrive at once. The survey arrives in <pieces>, one every <gap> ms.
   // <page> is what an open page sends over its port, as [ms, message] pairs.
-  async function save({gap,pieces=5,damage=false,page,full=false}){
+  const arrived=new Date('2026-12-27T09:00:00Z');
+  async function save({gap,pieces=5,damage=false,page,full=false,showDate=false}){
     let clocks=[],now=0,reads=0;
     const later=(run,ms)=>{const clock={at:now+ms,run};clocks.push(clock);return clock;};
     const drop=clock=>{clocks=clocks.filter(c=>c!==clock);};
@@ -3963,6 +3979,7 @@ test('the offline copy waits for a slow line, and stops for a silent or endless 
     const signals={timeout:ms=>{const c=new AbortController();later(()=>c.abort(),ms);return c.signal;}};
     const subtle={digest:async(_,data)=>new Uint8Array(digest(new Uint8Array(data))).buffer};
     runInNewContext(script,{Response,Headers,URL,Blob,AbortController,AbortSignal:signals,crypto:{subtle},btoa,fetch,
+      Date:class extends Date {constructor(...args){super(...(args.length?args:[arrived.getTime()]));}},
       setTimeout:later,clearTimeout:drop,caches:{open:async()=>cache},
       self:{addEventListener(type,run){on[type]=run;},navigator:{},location:{origin:'https://sc.test'}}});
     const port={addEventListener(type,run){if(type==='close')port.closed=run;}};
@@ -3975,7 +3992,8 @@ test('the offline copy waits for a slow line, and stops for a silent or endless 
       await settle();
     }
     const kept=stored.get(survey);
-    return {ready:sent[0]?.ready,at:now,survey:kept && await kept.text(),files:stored.size,reads};
+    return {ready:sent[0]?.ready,at:now,survey:kept && await kept.text(),files:stored.size,reads,
+      ...showDate && {date:kept?.headers.get('Date')}};
   }
   const whole={ready:true,survey:files[survey],files:5};
   // 45 seconds for one survey, never silent for ten.
@@ -3988,7 +4006,8 @@ test('the offline copy waits for a slow line, and stops for a silent or endless 
   assert.deepEqual(await save({gap:10,full:true}),{...whole,ready:false,files:4,at:50,reads:1},'a forecast only in memory is not saved');
   // A first visit's page may already be reading the survey. Take its bytes without a second read.
   const bytes=text=>new TextEncoder().encode(text).buffer;
-  assert.deepEqual(await save({gap:10,page:[[9000,true],[18000,true],[18001,bytes(files[survey])]]}),{...whole,at:18001,reads:0});
+  assert.deepEqual(await save({gap:10,page:[[9000,true],[18000,true],[18001,bytes(files[survey])]],showDate:true}),
+    {...whole,at:18001,reads:0,date:arrived.toUTCString()});
   // Never trust the page. Another file, a failed read or a closed page means one ordinary read.
   for(const last of [bytes('y'.repeat(30)),null,'gone'])
     assert.deepEqual(await save({gap:10,page:[[5000,true],[6000,last]]}),{...whole,at:6050,reads:1});
@@ -4054,6 +4073,56 @@ test('a worker keeps the launch page of its own release, and stores it only besi
   await assert.rejects(pack(edition),/Recheck the guest install/);
   for(const name of ['app.0123456789abcdef.js',file('seabed')])
     await assert.rejects(pack({...edition,html:edition.html.replaceAll(file('app'),name)}),{message:'The launch page needs a file that is not saved: '+name});
+});
+
+test('an offline rules reader is optional during install but must be the current overlay', async t=>{
+  const trial=await mkdtemp(join(tmpdir(),'guest-rules-'));
+  t.after(()=>rm(trial,{recursive:true,force:true}));
+  const entry=join(trial,'server/edition.mjs');
+  await mkdir(join(trial,'server'));
+  const pack=async release=>{
+    await writeFile(entry,'export default '+JSON.stringify(release)+';\n');
+    await packLaunch(trial);
+    return JSON.parse((await read(entry)).match(/^export default (.*);$/m)[1]);
+  };
+  const reader=file('trip-pack'), next='trip-pack.0123456789abcdef.js';
+  const absent=unpacked.sw.replace(",'/"+reader+"'",'');
+  assert.notEqual(absent,unpacked.sw);
+  for (const release of [
+    {...unpacked,sw:absent},
+    {...unpacked,sw:absent+"\n// '/"+reader+"'\n"},
+    {...unpacked,staticFiles:unpacked.staticFiles.filter(f=>f!==reader)},
+    {...unpacked,staticFiles:[...unpacked.staticFiles,next]},
+  ]) await assert.rejects(pack(release),{message:'Recheck the offline rules reader'});
+
+  const update=await pack({...unpacked,staticFiles:[...unpacked.staticFiles,next],
+    sw:unpacked.sw.replace('const overlays=new Set([',()=>"const overlays=new Set(['/"+next+"',")});
+  const origin='https://sc.test', held=['sc-trip-rules-v1:morro-bay:1'];
+  async function install(sw, names, reply) {
+    let start, pending;
+    const store=new Map(), requested=[];
+    const self={location:{origin},registration:{scope:origin+scope},navigator:{},
+      addEventListener:(event,fn)=>{if(event==='install') start=fn;}};
+    const cache={match:async key=>store.get(key)?.clone(),put:async(key,response)=>{store.set(key,response.clone());},
+      addAll:async requests=>{for(const req of requests)store.set(new URL(req.url).pathname,new Response('page'));}};
+    const caches={open:async()=>cache,keys:async()=>{if(names===null)throw Error('No storage');return names;}};
+    runInNewContext(sw,{self,caches,Request,Response,Headers,URL,AbortSignal,
+      fetch:async key=>{requested.push(key);return reply();}});
+    start({waitUntil:job=>{pending=job;}});
+    await pending;
+    assert.ok(store.has(scope),'Optional reader failure must not block the launch page');
+    return {store,requested};
+  }
+  const script=()=>new Response('export {};',{headers:{'Content-Type':'text/javascript'}});
+  const {store,requested}=await install(update.sw,held,script);
+  assert.deepEqual(requested,[scope+next]);
+  assert.ok(store.has(scope+next) && !store.has(scope+reader));
+  for (const names of [[],null]) assert.deepEqual((await install(edition.sw,names,script)).requested,[]);
+  for (const reply of [()=>{throw TypeError('Offline');},()=>new Response('busy',{status:503}),()=>new Response('<html>')]) {
+    const result=await install(edition.sw,held,reply);
+    assert.deepEqual(result.requested,[scope+reader]);
+    assert.ok(!result.store.has(scope+reader));
+  }
 });
 
 test('a returning launch reads its own forecast once, and a later warning still survives it',async()=>{
