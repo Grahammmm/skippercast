@@ -232,6 +232,18 @@ test('Seacliff separates pier removal, temporary day-use restrictions and campgr
   assert.match(content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=543"/);
 });
 
+test('Greenwood gives verified beach access and keeps creek rules separate', () => {
+  const page = placePage('greenwood-state-beach');
+  const {content} = placeContent(page, weather, origin);
+  const words = text(content);
+  assert.equal(page.kind, 'beach');
+  assert.match(words, /Posted park hours are 6 a\.m\. to one hour after sunset/);
+  assert.match(words, /different hours in different sections/);
+  assert.match(words, /main stem below the log bridge/);
+  assert.match(content, /href="https:\/\/www\.wildlife\.ca\.gov\/Fishing\/Inland\/Low-Flow"/);
+  assert.doesNotMatch(words, /kayak launch|boat ramp|steep paved path/);
+});
+
 test('Big River separates allowed estuary take from paddling and river restrictions', () => {
   const {content} = placeContent(placePage('big-river-beach'), weather, origin);
   const words = text(content);
