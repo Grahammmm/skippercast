@@ -1,0 +1,1 @@
+- When the forecast hangs, a trip or the map now opens after about six seconds and says the forecast is missing, instead of staying on “Opening” for up to 21 seconds. The forecast and any warning still appear as soon as they arrive.

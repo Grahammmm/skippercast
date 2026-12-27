@@ -3944,7 +3944,7 @@ test('a later warning survives the backup forecast, and an older clear after it'
   const body=(await printed()).match(/async function recovery\(place[\s\S]*?\n\}\n/)[0];
   const {keepWarnings}=await load('day'),place={region:'morro-bay',point:'central'};
   const c={places:{areas:[{region:place.region,zones:['PZZ645']}]},pack:answer(T0-60,true)};
-  const recovery=Function('c','load','nowSec','guestOnly','navigator',body+'return recovery;')(c,async()=>({...answer(null,false,T0-60),recovery:true}),()=>T0,true,{onLine:true});
+  const recovery=Function('c','load','nowSec','guestOnly','navigator','within',body+'return recovery;')(c,async()=>({...answer(null,false,T0-60),recovery:true}),()=>T0,true,{onLine:true},()=>{});
   const back=keepWarnings(await recovery(place,new AbortController().signal),c.pack,T0);
   assert.deepEqual([back.recovery,back.zones[0].checked,names(back)],[true,null,['Gale Warning']]);
   assert.deepEqual(names(keepWarnings(answer(T0-90,false,T0),back,T0)),['Gale Warning']);
@@ -4036,7 +4036,7 @@ test('the backup forecast adds to the land notices in the tab and never clears o
     const back={recovery:true,id:place.region,saved:now,points:{p:{}},zones:[list('PZZ565',[])],shore};
     const c={places:{areas:[{region:place.region,zones:['PZZ565']}]},
       pack:prior && {id:place.region,zones:[list('PZZ565',[event('Gale Warning')],now)],...prior}};
-    const recovery=Function('c','load','nowSec','guestOnly','navigator',body+'return recovery;')(c,async()=>back,()=>now,true,{onLine:true});
+    const recovery=Function('c','load','nowSec','guestOnly','navigator','within',body+'return recovery;')(c,async()=>back,()=>now,true,{onLine:true},()=>{});
     const pack=await recovery(place,new AbortController().signal);
     assert.ok([...pack.zones,...pack.shore].every(z=>z.checked===null));
     return pack.shore.map(z=>[z.zone,z.events.map(e=>e.name)]);
