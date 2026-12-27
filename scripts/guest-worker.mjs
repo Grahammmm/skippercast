@@ -271,7 +271,9 @@ export async function packLaunch(dist) {
   at('  event.waitUntil(caches.open(name).then(cache=>cache.addAll(shell.map(scoped))));\n', `  event.waitUntil(caches.open(name).then(async cache=>{
     // Another release may be out by now. Its launch page would name files that are not here.
     const launch=${JSON.stringify(page)};
-    await cache.addAll(shell.filter(path=>path!=='/').map(scoped));
+    // An earlier front door promised every file for a year. Ask again for those without a hash.
+    await cache.addAll(shell.filter(path=>path!=='/').map(path=>
+      new Request(new URL(scoped(path),self.location.origin),{cache:hashed.test(path)?'default':'no-cache'})));
     // A guide has the site's headers for a page. Store the launch page last, when all it needs is here.
     const headers=new Headers((await cache.match(scoped('/how-we-score'))).headers);
     headers.delete('Content-Length');headers.delete('Content-Encoding');

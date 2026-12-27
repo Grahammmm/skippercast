@@ -281,4 +281,17 @@ test('the guest edition publishes local charter help and no named boat until its
       assert.ok(!keys.includes('boats/day-'+id+'.js'),id);
     }
   });
+  await t.test('a browser keeps a published file for a year only if its name holds its hash',async()=>{
+    const worker=frontDoor({},edition,'candidate');
+    let kept=0;
+    for(const key of edition.staticFiles.filter(k=>k.includes('.'))){
+      const file=await worker.fetch(new Request(origin+scope+key),{ASSETS:{fetch:()=>new Response()}},{});
+      if(key.startsWith('highlights.'))assert.equal(file.headers.get('Cache-Control'),'no-cache',key);
+      if(file.headers.get('Cache-Control')==='no-cache')continue;
+      kept++;
+      const digest=createHash('sha256').update(await readFile(join(root,key))).digest('hex').slice(0,16);
+      assert.ok(key.endsWith(digest+(key.endsWith('.js')?'.js':'.css')),key);
+    }
+    assert.equal(kept,edition.staticFiles.filter(k=>!k.startsWith('highlights.') && /[.-][a-f0-9]{16}\.(?:js|css)$/.test(k)).length);
+  });
 });

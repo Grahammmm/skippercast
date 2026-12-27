@@ -551,9 +551,19 @@ export async function addGuestEditions(dist) {
     return "'/" + name + "'";
   });
   const lists = "shell.push('/species',";
-  edition.sw = replace(edition.sw, lists, 'const overlays=new Set(['+paths.join(',')+']);\n'+lists);
+  edition.sw = replace(edition.sw, lists, 'const overlays=new Set(['+paths.join(',')+']);\n'
+    + 'const hashed = /^\\/(?!highlights\\.).*[.-][0-9a-f]{16}\\.(js|css)$/;\n'+lists);
   edition.sw = replace(edition.sw, 'if (!shell.includes(path) && !regional.test(path)',
     'if (!shell.includes(path) && !overlays.has(path) && !regional.test(path)');
+
+  // Until the next worker takes over, this one also serves the page of a newer
+  // release. The same text as the app source, public/sw.js.
+  edition.sw = replace(edition.sw, '!speciesPage.test(path)) return;', `!speciesPage.test(path)) {
+    // A page from another release asks for that release's scripts.
+    if (hashed.test(path))
+      event.respondWith(caches.match(scoped(path)).catch(()=>undefined).then(hit=>hit || fetch(req)));
+    return;
+  }`);
   const svg = "if(path.endsWith('.svg'))";
   edition.sw = replace(edition.sw, svg,
     "if(overlays.has(path))return type==='application/javascript' || type==='text/javascript';\n  "+svg);

@@ -1,0 +1,498 @@
+{
+ "before": {
+  "schema_version": 1,
+  "jurisdiction_id": "test-coast",
+  "authority_hosts": [
+   "wildlife.ca.gov"
+  ],
+  "valid_from": "2027-01-01",
+  "valid_through": "2027-12-31",
+  "timezone": "America/Los_Angeles",
+  "reviewed_regions": [
+   {
+    "id": "north-bay"
+   },
+   {
+    "id": "south-bay"
+   }
+  ],
+  "species": {
+   "lingcod": {
+    "name": "Lingcod",
+    "season": "Opens 2027-01-01",
+    "windows": [
+     {
+      "start": "2027-01-01",
+      "end": "2027-12-31"
+     }
+    ],
+    "bag": "2 a day",
+    "size": "22 in",
+    "methods": {
+     "rod": {
+      "note": "Two hooks."
+     }
+    },
+    "details": [
+     "Carry a descending device."
+    ],
+    "source_ids": [
+     "rules-book",
+     "rules-lingcod"
+    ]
+   },
+   "halibut": {
+    "name": "Halibut",
+    "season": "Opens 2027-01-01",
+    "windows": [
+     {
+      "start": "2027-01-01",
+      "end": "2027-12-31"
+     }
+    ],
+    "bag": "2 a day",
+    "size": "22 in",
+    "methods": {
+     "rod": {
+      "note": "Two hooks."
+     }
+    },
+    "details": [
+     "Carry a descending device."
+    ],
+    "source_ids": [
+     "rules-book",
+     "rules-halibut"
+    ]
+   }
+  },
+  "sources": {
+   "rules-lingcod": {
+    "name": "Lingcod page",
+    "url": "https://wildlife.ca.gov/rules-lingcod",
+    "normalization": "text-and-links-v4",
+    "approved_content_sha256": "02df5083b8b8fdbc822b6bc77b6e2e67ee26809ec093e40ed256aab1310a8ae2"
+   },
+   "rules-halibut": {
+    "name": "Halibut page",
+    "url": "https://wildlife.ca.gov/rules-halibut",
+    "normalization": "text-and-links-v4",
+    "approved_content_sha256": "f92ffd06e0d2d81eb997ee455eb7a3d38d84279b3a06a41314de52da1f218553"
+   },
+   "rules-book": {
+    "name": "Booklet",
+    "url": "https://wildlife.ca.gov/rules-book",
+    "normalization": "text-and-links-v4",
+    "approved_content_sha256": "bb1b7b329f639f3e77f75a6c4a7f15fa21ecf8794f6bd5120f3e0eb95fec911e"
+   }
+  },
+  "approved_rules_content_sha256": "ce7722f40bcb724fd4aa92699372fbfeaf8955211bb180c9da9eba5c4218368e",
+  "checks": {
+   "rules-lingcod": {
+    "status": "unchanged",
+    "checked_at": "2027-03-20T18:00:00+00:00",
+    "data_retrieved_at": "2027-03-20T17:55:00+00:00",
+    "content_sha256": "02df5083b8b8fdbc822b6bc77b6e2e67ee26809ec093e40ed256aab1310a8ae2",
+    "url": "https://wildlife.ca.gov/rules-lingcod",
+    "normalization": "text-and-links-v4",
+    "source_status": "ok"
+   },
+   "rules-halibut": {
+    "status": "unchanged",
+    "checked_at": "2027-03-20T18:00:00+00:00",
+    "data_retrieved_at": "2027-03-20T17:55:00+00:00",
+    "content_sha256": "f92ffd06e0d2d81eb997ee455eb7a3d38d84279b3a06a41314de52da1f218553",
+    "url": "https://wildlife.ca.gov/rules-halibut",
+    "normalization": "text-and-links-v4",
+    "source_status": "ok"
+   },
+   "rules-book": {
+    "status": "unchanged",
+    "checked_at": "2027-03-20T18:00:00+00:00",
+    "data_retrieved_at": "2027-03-20T17:55:00+00:00",
+    "content_sha256": "bb1b7b329f639f3e77f75a6c4a7f15fa21ecf8794f6bd5120f3e0eb95fec911e",
+    "url": "https://wildlife.ca.gov/rules-book",
+    "normalization": "text-and-links-v4",
+    "source_status": "ok"
+   }
+  },
+  "rules_review_status": "reviewed",
+  "checked_at": "2027-03-20T18:00:00Z",
+  "review_required": []
+ },
+ "changed": {
+  "schema_version": 1,
+  "jurisdiction_id": "test-coast",
+  "authority_hosts": [
+   "wildlife.ca.gov"
+  ],
+  "valid_from": "2027-01-01",
+  "valid_through": "2027-12-31",
+  "timezone": "America/Los_Angeles",
+  "reviewed_regions": [
+   {
+    "id": "north-bay"
+   },
+   {
+    "id": "south-bay"
+   }
+  ],
+  "species": {
+   "lingcod": {
+    "name": "Lingcod",
+    "season": "Opens 2027-01-01",
+    "windows": [
+     {
+      "start": "2027-01-01",
+      "end": "2027-12-31"
+     }
+    ],
+    "bag": "2 a day",
+    "size": "22 in",
+    "methods": {
+     "rod": {
+      "note": "Two hooks."
+     }
+    },
+    "details": [
+     "Carry a descending device."
+    ],
+    "source_ids": [
+     "rules-book",
+     "rules-lingcod"
+    ]
+   },
+   "halibut": {
+    "name": "Halibut",
+    "season": "Opens 2027-01-01",
+    "windows": [
+     {
+      "start": "2027-01-01",
+      "end": "2027-12-31"
+     }
+    ],
+    "bag": "2 a day",
+    "size": "22 in",
+    "methods": {
+     "rod": {
+      "note": "Two hooks."
+     }
+    },
+    "details": [
+     "Carry a descending device."
+    ],
+    "source_ids": [
+     "rules-book",
+     "rules-halibut"
+    ]
+   }
+  },
+  "sources": {
+   "rules-lingcod": {
+    "name": "Lingcod page",
+    "url": "https://wildlife.ca.gov/rules-lingcod",
+    "normalization": "text-and-links-v4",
+    "approved_content_sha256": "02df5083b8b8fdbc822b6bc77b6e2e67ee26809ec093e40ed256aab1310a8ae2"
+   },
+   "rules-halibut": {
+    "name": "Halibut page",
+    "url": "https://wildlife.ca.gov/rules-halibut",
+    "normalization": "text-and-links-v4",
+    "approved_content_sha256": "f92ffd06e0d2d81eb997ee455eb7a3d38d84279b3a06a41314de52da1f218553"
+   },
+   "rules-book": {
+    "name": "Booklet",
+    "url": "https://wildlife.ca.gov/rules-book",
+    "normalization": "text-and-links-v4",
+    "approved_content_sha256": "bb1b7b329f639f3e77f75a6c4a7f15fa21ecf8794f6bd5120f3e0eb95fec911e"
+   }
+  },
+  "approved_rules_content_sha256": "ce7722f40bcb724fd4aa92699372fbfeaf8955211bb180c9da9eba5c4218368e",
+  "checks": {
+   "rules-lingcod": {
+    "status": "changed",
+    "checked_at": "2027-03-20T18:00:00+00:00",
+    "data_retrieved_at": "2027-03-20T17:55:00+00:00",
+    "content_sha256": "a1d47be5e4d5c50446136616fcecbe25d151edb786e651580f3ab0160a727f23",
+    "url": "https://wildlife.ca.gov/rules-lingcod",
+    "normalization": "text-and-links-v4",
+    "source_status": "ok"
+   },
+   "rules-halibut": {
+    "status": "unchanged",
+    "checked_at": "2027-03-20T18:00:00+00:00",
+    "data_retrieved_at": "2027-03-20T17:55:00+00:00",
+    "content_sha256": "f92ffd06e0d2d81eb997ee455eb7a3d38d84279b3a06a41314de52da1f218553",
+    "url": "https://wildlife.ca.gov/rules-halibut",
+    "normalization": "text-and-links-v4",
+    "source_status": "ok"
+   },
+   "rules-book": {
+    "status": "unchanged",
+    "checked_at": "2027-03-20T18:00:00+00:00",
+    "data_retrieved_at": "2027-03-20T17:55:00+00:00",
+    "content_sha256": "bb1b7b329f639f3e77f75a6c4a7f15fa21ecf8794f6bd5120f3e0eb95fec911e",
+    "url": "https://wildlife.ca.gov/rules-book",
+    "normalization": "text-and-links-v4",
+    "source_status": "ok"
+   }
+  },
+  "rules_review_status": "reviewed",
+  "checked_at": "2027-03-20T18:00:00Z",
+  "review_required": [
+   "rules-lingcod"
+  ]
+ },
+ "footer_only": {
+  "schema_version": 1,
+  "jurisdiction_id": "test-coast",
+  "authority_hosts": [
+   "wildlife.ca.gov"
+  ],
+  "valid_from": "2027-01-01",
+  "valid_through": "2027-12-31",
+  "timezone": "America/Los_Angeles",
+  "reviewed_regions": [
+   {
+    "id": "north-bay"
+   },
+   {
+    "id": "south-bay"
+   }
+  ],
+  "species": {
+   "lingcod": {
+    "name": "Lingcod",
+    "season": "Opens 2027-01-01",
+    "windows": [
+     {
+      "start": "2027-01-01",
+      "end": "2027-12-31"
+     }
+    ],
+    "bag": "2 a day",
+    "size": "22 in",
+    "methods": {
+     "rod": {
+      "note": "Two hooks."
+     }
+    },
+    "details": [
+     "Carry a descending device."
+    ],
+    "source_ids": [
+     "rules-book",
+     "rules-lingcod"
+    ]
+   },
+   "halibut": {
+    "name": "Halibut",
+    "season": "Opens 2027-01-01",
+    "windows": [
+     {
+      "start": "2027-01-01",
+      "end": "2027-12-31"
+     }
+    ],
+    "bag": "2 a day",
+    "size": "22 in",
+    "methods": {
+     "rod": {
+      "note": "Two hooks."
+     }
+    },
+    "details": [
+     "Carry a descending device."
+    ],
+    "source_ids": [
+     "rules-book",
+     "rules-halibut"
+    ]
+   }
+  },
+  "sources": {
+   "rules-lingcod": {
+    "name": "Lingcod page",
+    "url": "https://wildlife.ca.gov/rules-lingcod",
+    "normalization": "text-and-links-v4",
+    "approved_content_sha256": "02df5083b8b8fdbc822b6bc77b6e2e67ee26809ec093e40ed256aab1310a8ae2"
+   },
+   "rules-halibut": {
+    "name": "Halibut page",
+    "url": "https://wildlife.ca.gov/rules-halibut",
+    "normalization": "text-and-links-v4",
+    "approved_content_sha256": "f92ffd06e0d2d81eb997ee455eb7a3d38d84279b3a06a41314de52da1f218553"
+   },
+   "rules-book": {
+    "name": "Booklet",
+    "url": "https://wildlife.ca.gov/rules-book",
+    "normalization": "text-and-links-v4",
+    "approved_content_sha256": "bb1b7b329f639f3e77f75a6c4a7f15fa21ecf8794f6bd5120f3e0eb95fec911e"
+   }
+  },
+  "approved_rules_content_sha256": "ce7722f40bcb724fd4aa92699372fbfeaf8955211bb180c9da9eba5c4218368e",
+  "checks": {
+   "rules-lingcod": {
+    "status": "unchanged",
+    "checked_at": "2027-03-20T18:00:00+00:00",
+    "data_retrieved_at": "2027-03-20T17:55:00+00:00",
+    "content_sha256": "02df5083b8b8fdbc822b6bc77b6e2e67ee26809ec093e40ed256aab1310a8ae2",
+    "url": "https://wildlife.ca.gov/rules-lingcod",
+    "normalization": "text-and-links-v4",
+    "source_status": "ok"
+   },
+   "rules-halibut": {
+    "status": "unchanged",
+    "checked_at": "2027-03-20T18:00:00+00:00",
+    "data_retrieved_at": "2027-03-20T17:55:00+00:00",
+    "content_sha256": "f92ffd06e0d2d81eb997ee455eb7a3d38d84279b3a06a41314de52da1f218553",
+    "url": "https://wildlife.ca.gov/rules-halibut",
+    "normalization": "text-and-links-v4",
+    "source_status": "ok"
+   },
+   "rules-book": {
+    "status": "unchanged",
+    "checked_at": "2027-03-20T18:00:00+00:00",
+    "data_retrieved_at": "2027-03-20T17:55:00+00:00",
+    "content_sha256": "bb1b7b329f639f3e77f75a6c4a7f15fa21ecf8794f6bd5120f3e0eb95fec911e",
+    "url": "https://wildlife.ca.gov/rules-book",
+    "normalization": "text-and-links-v4",
+    "source_status": "ok"
+   }
+  },
+  "rules_review_status": "reviewed",
+  "checked_at": "2027-03-20T18:00:00Z",
+  "review_required": []
+ },
+ "approved": {
+  "schema_version": 1,
+  "jurisdiction_id": "test-coast",
+  "authority_hosts": [
+   "wildlife.ca.gov"
+  ],
+  "valid_from": "2027-01-01",
+  "valid_through": "2027-12-31",
+  "timezone": "America/Los_Angeles",
+  "reviewed_regions": [
+   {
+    "id": "north-bay"
+   },
+   {
+    "id": "south-bay"
+   }
+  ],
+  "species": {
+   "lingcod": {
+    "name": "Lingcod",
+    "season": "Opens 2027-01-01",
+    "windows": [
+     {
+      "start": "2027-01-01",
+      "end": "2027-12-31"
+     }
+    ],
+    "bag": "2 a day",
+    "size": "22 in",
+    "methods": {
+     "rod": {
+      "note": "Two hooks."
+     }
+    },
+    "details": [
+     "Carry a descending device."
+    ],
+    "source_ids": [
+     "rules-book",
+     "rules-lingcod"
+    ]
+   },
+   "halibut": {
+    "name": "Halibut",
+    "season": "Opens 2027-01-01",
+    "windows": [
+     {
+      "start": "2027-01-01",
+      "end": "2027-12-31"
+     }
+    ],
+    "bag": "2 a day",
+    "size": "22 in",
+    "methods": {
+     "rod": {
+      "note": "Two hooks."
+     }
+    },
+    "details": [
+     "Carry a descending device."
+    ],
+    "source_ids": [
+     "rules-book",
+     "rules-halibut"
+    ]
+   }
+  },
+  "sources": {
+   "rules-lingcod": {
+    "name": "Lingcod page",
+    "url": "https://wildlife.ca.gov/rules-lingcod",
+    "normalization": "text-and-links-v4",
+    "approved_content_sha256": "a1d47be5e4d5c50446136616fcecbe25d151edb786e651580f3ab0160a727f23",
+    "reviewed_at": "2027-03-20T18:00:00+00:00",
+    "review_note": "Read in a test, nothing real."
+   },
+   "rules-halibut": {
+    "name": "Halibut page",
+    "url": "https://wildlife.ca.gov/rules-halibut",
+    "normalization": "text-and-links-v4",
+    "approved_content_sha256": "f92ffd06e0d2d81eb997ee455eb7a3d38d84279b3a06a41314de52da1f218553",
+    "reviewed_at": "2027-03-20T18:00:00+00:00",
+    "review_note": "Read in a test, nothing real."
+   },
+   "rules-book": {
+    "name": "Booklet",
+    "url": "https://wildlife.ca.gov/rules-book",
+    "normalization": "text-and-links-v4",
+    "approved_content_sha256": "bb1b7b329f639f3e77f75a6c4a7f15fa21ecf8794f6bd5120f3e0eb95fec911e",
+    "reviewed_at": "2027-03-20T18:00:00+00:00",
+    "review_note": "Read in a test, nothing real."
+   }
+  },
+  "approved_rules_content_sha256": "ce7722f40bcb724fd4aa92699372fbfeaf8955211bb180c9da9eba5c4218368e",
+  "revision": "test",
+  "reviewed_at": "2027-03-20T18:00:00+00:00",
+  "review_record": null,
+  "checks": {
+   "rules-lingcod": {
+    "status": "unchanged",
+    "checked_at": "2027-03-20T18:00:00+00:00",
+    "data_retrieved_at": "2027-03-20T17:55:00+00:00",
+    "content_sha256": "a1d47be5e4d5c50446136616fcecbe25d151edb786e651580f3ab0160a727f23",
+    "url": "https://wildlife.ca.gov/rules-lingcod",
+    "normalization": "text-and-links-v4",
+    "source_status": "ok"
+   },
+   "rules-halibut": {
+    "status": "unchanged",
+    "checked_at": "2027-03-20T18:00:00+00:00",
+    "data_retrieved_at": "2027-03-20T17:55:00+00:00",
+    "content_sha256": "f92ffd06e0d2d81eb997ee455eb7a3d38d84279b3a06a41314de52da1f218553",
+    "url": "https://wildlife.ca.gov/rules-halibut",
+    "normalization": "text-and-links-v4",
+    "source_status": "ok"
+   },
+   "rules-book": {
+    "status": "unchanged",
+    "checked_at": "2027-03-20T18:00:00+00:00",
+    "data_retrieved_at": "2027-03-20T17:55:00+00:00",
+    "content_sha256": "bb1b7b329f639f3e77f75a6c4a7f15fa21ecf8794f6bd5120f3e0eb95fec911e",
+    "url": "https://wildlife.ca.gov/rules-book",
+    "normalization": "text-and-links-v4",
+    "source_status": "ok"
+   }
+  },
+  "rules_review_status": "reviewed",
+  "checked_at": "2027-03-20T18:00:00Z",
+  "review_required": []
+ },
+ "message": "Season NOT CONFIRMED: Rules changed or need a fresh source check."
+}
