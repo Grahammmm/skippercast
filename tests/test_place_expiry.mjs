@@ -82,7 +82,9 @@ test('no label, price or repeated value on the served page keeps the old claim a
   const at = async (id, when) => shown((await page(id, Date.parse(when))).html), fact = (p, label) => p.facts.find(f => f[0] === label)?.[1];
   const hearts = [await at('hearts-desire-beach', '2026-12-27T23:59:59-08:00'), await at('hearts-desire-beach', '2026-12-28T00:00:00-08:00')];
   assert.match(fact(hearts[0], 'Parking closed'), /December 21 to 27/);
-  assert.equal(fact(hearts[1], 'Parking closed'), undefined); assert.match(fact(hearts[1], 'Parking'), /check that the lot has reopened/);
+  assert.match(hearts[0].text, /Tomales Bay State Park remains open with restrictions/);
+  assert.equal(fact(hearts[1], 'Parking closed'), undefined); assert.match(fact(hearts[1], 'Parking'), /check whether the lot has reopened/);
+  for (const p of hearts) assert.match(p.text, /about 110 yards across sand.*confirm access before bringing a kayak/);
   assert.doesNotMatch(hearts[1].text + hearts[1].description, /Parking closed|has closed its parking|December parking closure/);
   const pillar = [await at('pillar-point-launch-ramp', '2027-06-30T23:59:59-07:00'), await at('pillar-point-launch-ramp', '2027-07-01T00:00:00-07:00')];
   assert.equal(fact(pillar[0], 'Launch fee'), '$21 per launch, in and out; $275 for a year');
