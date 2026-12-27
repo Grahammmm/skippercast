@@ -533,3 +533,16 @@ test('Cambria and Morro Bay guides separate launch access from protected-area fi
     assert.match(text(page.content), /does not apply to shore or kayak fishing here/);
   }
 });
+
+test('Refugio distinguishes beach access from camping and links official visitor guidance', () => {
+  const page = show('refugio-state-beach');
+  const words = text(page.content);
+  assert.match(words, /8 a\.m\. to sunset/);
+  assert.match(words, /\$10 per vehicle/);
+  assert.match(words, /Dogs are allowed in the campground and day-use area, but not on the beach/);
+  assert.match(words, /outdoor showers, drinking water, picnic areas and a camp store/);
+  assert.match(words, /Check ReserveCalifornia for current availability/);
+  assert.match(words, /does not apply to shore or kayak fishing here/);
+  assert.match(page.content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=603"/);
+  assert.doesNotMatch(page.content + page.data, /no upcoming camping reservations/i);
+});
