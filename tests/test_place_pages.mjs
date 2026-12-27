@@ -571,6 +571,9 @@ test('Montara separates park access from the mapped no-take reserve', () => {
   const {content} = placeContent(placePage('montara-state-beach'), weather, origin);
   const words = text(content);
   assert.match(words, /north boundary is at 37° 32\.700′ N.*no take is allowed inside the reserve/);
+  assert.match(words, /State Parks posts 8 a\.m\. to sunset and says camping is not available/);
+  assert.match(words, /State Parks lists parking and restrooms/);
+  assert.doesNotMatch(words, /Drinking water/);
   assert.match(words, /Check park notices for current access/);
   assert.doesNotMatch(words, /32\.776|and fish north/);
   assert.match(content, /href="https:\/\/wildlife\.ca\.gov\/Conservation\/Marine\/MPAs\/Montara-Pillar-Point"/);
