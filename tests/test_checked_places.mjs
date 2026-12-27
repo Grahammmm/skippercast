@@ -440,3 +440,12 @@ test('Olde Port Beach renders verified launch rules without inferring hours or a
   assert.doesNotMatch(page.description + words + page.data, /6520 Avila|posted hours|less than a mile|open to weather from the south/i);
   assert.match(text(show('morro-bay-launch-ramp').content), /Trailer spaces/);
 });
+
+test('crab guidance links to current rules rather than promising a trap reopening date', () => {
+  for (const id of ['mackerricher-state-park', 'sonoma-coast-state-park']) {
+    const page = show(id);
+    assert.match(text(page.content), /Check rules:/, id);
+    assert.match(page.content, /href="https:\/\/wildlife\.ca\.gov\/Fishing\/Ocean\/Regulations\/Inseason"/, id);
+    assert.doesNotMatch(page.content + page.data, /January 2, 2027|8:01 a\.m\.|banned statewide/i, id);
+  }
+});
