@@ -91,6 +91,8 @@ test('no label, price or repeated value on the served page keeps the old claim a
   for (const p of pillar) {
     assert.match(fact(p, 'Normal access'), /Coastal Commission lists 24-hour access; confirm current ramp access/);
     assert.match(p.text, /District lists a replacement project.*confirm access before towing/);
+    assert.match(p.text, /The November 2025 Coastal Commission report describes six lanes/);
+    assert.match(p.text, /The project notice does not confirm whether the ramp is open today/);
     assert.doesNotMatch(p.text + p.data, /mid-2026|We found no closure notice|only public boat ramp/);
   }
   for (const words of [pillar[1].text, pillar[1].data]) {
