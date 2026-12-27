@@ -234,6 +234,15 @@ test('the San Francisco coast pages name their own coast, weather office and mar
   assert.match(text(placesIndex().content), /Pacifica Pier · San Mateo County · Closed after a partial collapse/);
 });
 
+test('Pacifica Pier distinguishes the indefinite pier closure from dated beach warnings', () => {
+  const {content} = placeContent(placePage('pacifica-pier'), weather, origin);
+  const words = text(content);
+  assert.match(words, /Visit Pacifica lists the pier as closed indefinitely/);
+  assert.match(words, /Part of the pier collapsed on November 25, 2026/);
+  assert.match(words, /The storm warning did not establish today’s beach access/);
+  assert.doesNotMatch(words, /The next day, streets and parking lots/);
+});
+
 test('Central and northern pages use the marine zone they sit in, their own coast name and weather office', async () => {
   const {portWeather} = await import('../server/advisor/pages/port-weather.ts'), {portRegion} = await import('../server/advisor/links.ts');
   const ZONES = {
