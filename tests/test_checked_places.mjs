@@ -329,3 +329,15 @@ test('San Diego Bay ramp group uses verified landmarks and keeps the speed limit
   assert.doesNotMatch(page.description + words + page.data,
     /3299 Tidelands|Foot of Marina Way|stay well offshore|kelp between Point Loma|open at 7 a\.m\./i);
 });
+
+test('Marina del Rey distinguishes ramp parking and pump-out from off-site fuel and bait', () => {
+  const page = show('marina-del-rey-ramp');
+  const words = text(page.content);
+  assert.match(words, /13477 Fiji Way, Marina del Rey, at Basin H/);
+  assert.match(words, /\$15 for 24 hours, launch and parking/);
+  assert.match(words, /use the entrance pay station/);
+  assert.match(words, /Ramp pump-out The county lists it as closed through the end of the dock project/);
+  assert.match(words, /fuel and live bait at Del Rey Landing, 13800 Bora Bora Way/);
+  assert.match(page.data, /Keep the trailer attached to the tow vehicle/);
+  assert.doesNotMatch(page.description + words + page.data, /Light 4|shoal in the (entrance )?channel|1\.5 blocks/i);
+});
