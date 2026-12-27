@@ -162,6 +162,10 @@ test('a beach page needs a license, names its county and never reads as a launch
   assert.match(crystal, /Nothing may be taken from the tidepools\./);
   assert.match(crystal, /October 15, 2026.*parts of the Historic District beach.*Pelican Point \(P2\).*Moro Cove south of Lifeguard Headquarters/);
   assert.match(crystal, /Check current State Parks notices and posted signs/);
+  const corona = text(placeContent(placePage('corona-del-mar-state-beach'), weather, origin).content);
+  assert.match(corona, /Iris Street and Ocean Boulevard/);
+  assert.match(corona, /\$4 per hour off-peak and \$10 per hour at peak times/);
+  assert.match(corona, /Check CDFW.s map before fishing to see whether your spot is inside the conservation area/);
 });
 
 test('a closed pier leads with the closure and its report date, and claims no reopening', () => {
