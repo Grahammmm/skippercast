@@ -445,8 +445,10 @@ test('Gold Bluffs distinguishes the confirmed road closure from normal access ru
   const {content} = placeContent(placePage('gold-bluffs-beach'), weather, origin);
   const words = text(content);
   assert.match(words, /both listed the road closed after storms.*campground and Fern Canyon closed, with no reopening date/);
-  assert.match(words, /Vehicle limits when open.*no trailers/);
+  assert.match(words, /Vehicle limits when open.*at most 8 feet wide and 24 feet long.*Trailers are not allowed/);
   assert.match(words, /Day-use permits when open.*May 15 to September 15/);
+  assert.match(words, /The weather forecast is not a reopening notice/);
+  assert.match(words, /The public-pier license exception does not apply to surf fishing here/);
   assert.doesNotMatch(words, /showed the road open|two agencies disagree/);
   assert.match(content, /href="https:\/\/www\.nps\.gov\/redw\/planyourvisit\/conditions\.htm"/);
 });
