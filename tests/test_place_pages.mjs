@@ -132,8 +132,12 @@ test('no alert is listed only after every zone has a current quiet check', async
 
 test('Imperial Beach warns of sewage closures and links the live status; Santa Monica limits its elevator', () => {
   const beach = placeContent(placePage('imperial-beach-pier'), weather, origin).content, words = text(beach);
-  assert.match(words, /Sewage often closes the water along this beach\./);
-  assert.match(words, /Sewage also often closes the water here, so check the county’s beach status first\./);
+  assert.match(words, /Sewage contamination can close the water at Imperial Beach/);
+  assert.match(words, /CDFW lists Imperial Beach Pier as a public fishing pier/);
+  assert.match(words, /A drop line counts toward the two-pole limit/);
+  assert.match(words, /Keep hooks, lures and weights outside the railing when casting/);
+  assert.match(words, /Check rules: the city lists Pier Plaza hours of 5:30 a\.m\. to 10 p\.m\., while the Port lists 6 a\.m\. to 10:30 p\.m\./);
+  assert.doesNotMatch(words, /tests it every day|Plan to leave by|300 feet from either side/);
   assert.ok(beach.indexOf('href="https://www.sdbeachinfo.com/"') < beach.indexOf('<h2>Key facts'), 'the status link comes first');
   assert.match(words, /San Diego County: Beach and Bay Program , read Dec 22, 2026/);
   assert.doesNotMatch(words, /(?:is|are) (?:now |currently )?(?:open|closed) today/, 'never today’s status');
