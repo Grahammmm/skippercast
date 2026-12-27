@@ -557,6 +557,16 @@ test('wharf guides distinguish license rules from current access', () => {
   assert.doesNotMatch(santaCruz.content + santaCruz.data, /5 a\.m\. to 2 a\.m\.|winter rate|831-420-5725|200 feet/i);
 });
 
+test('Oceanside distinguishes mapped launch access from dated trailer parking rates', () => {
+  const page = show('oceanside-harbor-ramp'), words = text(page.content);
+  assert.match(words, /The Port and State Parks list different street addresses/);
+  assert.match(words, /Lot 11A at 1304 North Pacific Street for vehicles with boat trailers/);
+  assert.match(words, /Lot 11B allows trailers in marked center spaces/);
+  assert.match(words, /April 2025 city guide lists \$10 from 4 a\.m\. to 8 p\.m\., or \$15 during May 15 through September 15/);
+  assert.match(words, /Check posted signs before leaving a trailer overnight/);
+  assert.doesNotMatch(words, /1380 North Pacific|1540 Harbor Drive|four lanes/i);
+});
+
 test('Monterey County ramps distinguish launch listings from fishing permissions', () => {
   const monterey = show('monterey-breakwater-ramp');
   const moss = show('moss-landing-north-harbor-ramp');
