@@ -95,6 +95,9 @@ test.describe('the planner at the home address', () => {
     await page.goto('/');
     await port(page, 'Santa Cruz').click();
     await expect(page).toHaveURL(/place=santa-cruz/);
+    // The address changes before the port and its offline chart finish loading.
+    await expect(page.getByRole('main')).toContainText('Santa Cruz');
+    await kept(page, scope, 'santa-cruz-monterey-bay');
     // Someone's link does not replace the usual port. The guest then saves that trip.
     await page.goto('/?place=morro-bay');
     await expect(page.getByRole('main')).toContainText('Morro Bay');
@@ -176,6 +179,7 @@ test.describe('the planner at the home address', () => {
       await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', 'https://skippercast.com/');
       await page.locator('[data-pick-coast]').click();
       await expect(page).toHaveURL(url => url.pathname === scope && url.hash.startsWith('#coast:map:'));
+      await expect(page.locator('#drop-pin')).toBeVisible();
       await page.goBack();
       await expect(list).toBeVisible();
       expect(page.url()).toBe(home);

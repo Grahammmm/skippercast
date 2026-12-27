@@ -307,6 +307,7 @@
     }
   },
   "assets": {
+    "federal_groundfish": "data/noaa-federal-areas.json",
     "atlas": "regions/monterey-point-sur/atlas.json",
     "habitats": "regions/monterey-point-sur/habitats.json",
     "protected_areas": "regions/monterey-point-sur/protected-areas.geojson",

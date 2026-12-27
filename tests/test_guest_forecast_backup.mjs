@@ -50,7 +50,7 @@ const text = html => String(html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 /** One region with made-up sources. `age` is each run's age in seconds, `edit` changes the forecast file.
  *  The function it returns opens Trip with the named sources down: a model, 'forecast' (the whole file), 'nws' or 'alerts'.
  *  With `edge` (a test context) each read is a new Worker request over one shared cache, as on the site. */
-function region(id = home.region, {age = {}, edit = () => {}, events = [], days = 2, edge} = {}) {
+function region(id = home.region, {age = {}, edit = () => {}, events = [], days = 2, edge, prepare} = {}) {
   const area = directory.areas.find(a => a.region === id), spots = [...directory.ports.filter(p => p.region === id), area];
   const requested_points = [...new Map(spots.map(p => [p.point, [p.point, p.xy[1], p.xy[0]]])).values()];
   const first = now - 30 * HOUR, time = Array.from({length: 30 + days * 24}, (_, i) => first + i * HOUR);
@@ -85,6 +85,7 @@ function region(id = home.region, {age = {}, edit = () => {}, events = [], days 
       // Another coast was just read, so the alerts are at the edge. Only then can this request also save its edition.
       const visit = name => regionPack(name, original, answer, {open: async () => cache}, () => state.at);
       await visit(directory.areas.find(a => a.region !== id).region);
+      prepare?.(rows, state.at);
       return visit(id);
     };
   }
@@ -331,7 +332,8 @@ test('without NOAA or coastal text, an earlier page keeps the NOAA hours saved b
     await read(DARK, {later: 61});
     for (const place of spots) {
       const seen = await read(DARK, {place}), was = before120.outlook(seen.ctx), {previous} = seen.ctx.pack.points[place.point];
-      assert.deepEqual(previous, {saved: now, windAt: now - 2 * HOUR, seaAt: now - 2 * HOUR, hours: first.points[place.point].hours}, place.id);
+      assert.deepEqual(previous, {saved: now, windAt: now - 2 * HOUR, seaAt: now - 2 * HOUR, hours: first.points[place.point].hours,
+        models: {windAt: now - age[IFS], seaAt: now - age[WAM]}}, place.id);
       assert.deepEqual([was.title, was.previous?.saved, was.recent, was.comfort, was.comfortScore, was.estimate], ['Saved forecast only', now, false, null, null, null], place.id);
       // The new page reads the backup, not the saved hours.
       assert.deepEqual([seen.r.title, seen.r.previous, seen.r.backup.seas], ['Backup forecast', null, 2.4], place.id);
@@ -824,4 +826,86 @@ test('an open page is drawn again when the age it shows changes', async () => {
   assert.ok(r.backup);
   const clock = t => views.forecastClock({...r, backup: {...r.backup, runs: []}}, t);
   assert.notEqual(clock(now), clock(now + 60));
+});
+
+// A failed update must not make yesterday's blend look like a younger NOAA-only forecast.
+// Use the same regional feed and edge history that supply the card and its Hourly sheet.
+for (const edge of [false, true]) test('the saved run names and age follow the retained hours through ' + (edge ? 'edge history' : 'the feed'), async t => {
+  const age = {[GFS]: 3 * HOUR, [WAVE]: 4 * HOUR, [IFS]: 8 * HOUR, [WAM]: 9 * HOUR};
+  for (const absent of [[], [IFS], [WAM], EUROPE]) {
+    const read = region('san-diego', {age, edge: edge ? t : null}), baseline = await read(absent);
+    const expected = absent.length === 2 ? 'NOAA GFS and GFS-Wave · oldest run 5h old' :
+      'NOAA GFS + ECMWF · oldest run ' + (absent.includes(WAM) ? 9 : 10) + 'h old';
+    for (const later of [HOUR, 61]) {
+      const {ctx, r, page} = await read(['forecast', 'nws'], {later});
+      assert.ok(r.previous, 'still have a reference');
+      const card = text(views.forecastReference(ctx)), panel = text(views.panel('hours', ctx));
+      for (const visible of [page, card, panel]) {
+        assert.ok(visible.includes(expected), card);
+        assert.match(visible, /Saved forecast · reference only/);
+      }
+      assert.match(panel, /These readings don’t count toward either score/);
+      const source = baseline.ctx.pack.points[ctx.place.point];
+      assert.deepEqual(r.previous.hours, source.hours);
+      assert.equal(r.previous.saved, now);
+      assert.deepEqual(r.previous.models, {windAt: source.second.windAt, seaAt: source.second.seaAt});
+      assert.match(views.forecastClock(r, ctx.now), new RegExp(expected.match(/\d+h old/)[0]));
+      assert.equal(r.backup, null);
+      assert.deepEqual([r.comfort, r.comfortScore, r.estimate], [null, null, null]);
+      assert.match(card, new RegExp('Peak wind ' + (absent.includes(IFS) ? 4 : 6) + ' kt · Seas up to ' + (absent.includes(WAM) ? '2\\.3' : '2\\.4') + ' ft'));
+    }
+  }
+});
+
+test('old or malformed model dates leave the values visible with unknown provenance', async () => {
+  const {project} = await import('../release/rebuild-a/server/tools/feeds.mjs');
+  const {ctx} = await region(undefined, {age: old(8)})();
+  const {pack, area, place} = ctx, at = now + HOUR;
+  const keep = prior => project(area, [place, area], null, null, at, prior);
+  const check = previous => {
+    assert.equal(previous.saved, now);
+    assert.deepEqual(previous.hours, pack.points[place.point].hours);
+    const copy = text(views.forecastReference({r: {...ctx.r, previous, coastal: null}, now: at}));
+    assert.match(copy, /Source and run time unknown/);
+    assert.doesNotMatch(copy, /NOAA|ECMWF|oldest run/);
+    assert.match(copy, /Peak wind 6 kt · Seas up to 2\.4 ft/);
+  };
+  const recent = keep(pack);
+  for (const models of [undefined, null, {}, {seaAt: null}, {windAt: now + 1, seaAt: null},
+    {windAt: now - 36 * HOUR - 1, seaAt: now}, {windAt: now, seaAt: now - 36 * HOUR - 1},
+    {windAt: String(now), seaAt: now}, {windAt: 0, seaAt: now}, {windAt: now, seaAt: now - 0.5}]) {
+    const first = structuredClone(pack);
+    first.points[place.point].second = models;
+    const old = structuredClone(recent);
+    old.points[place.point].previous.models = models;
+    check(old.points[place.point].previous);
+    for (const prior of [old, first]) {
+      const previous = keep(prior).points[place.point].previous;
+      assert.equal(previous.models, undefined);
+      check(previous);
+    }
+  }
+});
+
+// Exercise both ways a retained full edition can win. The ordinary regional copy
+// would otherwise hide an omitted date in the edge history.
+for (const discard of [true, false]) test('a blended full edition wins beside ' + (discard ? 'no entry' : 'a later empty entry'), async t => {
+  const id = 'san-diego', age = {[GFS]: 3 * HOUR, [WAVE]: 4 * HOUR, [IFS]: 8 * HOUR, [WAM]: 9 * HOUR};
+  const read = region(id, {age, edge: t, prepare: (rows, at) => {
+    if (at === now) return;
+    const key = 'https://skippercast.com' + scope + 'data/' + id + '.json';
+    assert.ok([...rows.keys()].some(k => k.startsWith(key + '/weather/full/')), 'full edition stored');
+    rows.delete(key + '/weather');
+    if (discard) rows.delete(key);
+    else {
+      const points = Object.fromEntries(directory.ports.filter(p => p.region === id).map(p => [p.point, {hours: []}]));
+      rows.set(key, Response.json({id, saved: now + 120, points, zones: []}));
+    }
+  }});
+  const first = await read();
+  const {ctx, r} = await read(['forecast', 'nws'], {later: HOUR});
+  assert.equal(r.previous?.saved, now);
+  assert.deepEqual(r.previous.hours, first.ctx.pack.points[ctx.place.point].hours);
+  assert.deepEqual(r.previous.models, {windAt: now - 8 * HOUR, seaAt: now - 9 * HOUR});
+  assert.match(text(views.panel('hours', ctx)), /NOAA GFS \+ ECMWF · oldest run 10h old/);
 });

@@ -1,0 +1,1 @@
+- The port sitemap skips station-water lookups that cannot affect which ports are listed. Forecast eligibility and water readings on full port pages are unchanged.

@@ -15,7 +15,7 @@
   - a key absent from the bound bucket: `404` on `/feeds/` (map tiles under `tiles/` may still come from the shipped assets), and an error answer on the `/api/` route;
   - no bucket bound: `503` with `Cache-Control: no-store`;
   - past the R2 cost ceiling ([cost ceiling](../cost-ceiling.md)): the last-known copy if one is held, otherwise `503` with `{degraded: true}`;
-  - R2 itself erroring: the request fails (5xx).
+  - R2 itself erroring, or too many release tables being read at once in one isolate (`RELEASE_LOADS`, `RELEASE_LOAD_BYTES`): `/feeds/` answers `503` with `Cache-Control: no-store` and `Retry-After: 1` and logs `Feed storage unavailable`; `/api/` routes answer their error.
   Seafloor archives fail closed with 503/404 by design. The cron watchdog alone still compares the GitHub branch copy of `conditions/latest.json` when R2 has none (`server/watchdog.ts` `liveFeed`); it serves nothing to users.
 - On `main`, an R2 upload failure is a warning and the job stays green. After PR #30 ([P0-04]) merges, it fails the job, every `latest.json` carries `published_at` and `run_id`, and `scripts/verify_published_feed.py` checks the public route after each publish.
 
@@ -31,7 +31,7 @@ for p in conditions/latest.json data/latest.json forecasts/gfs_global/manifest.j
 done
 ```
 
-Healthy: `200` and `x-feed-source: r2` for each. `404` means R2 has no copy of that key (there is no GitHub fallback); `503` with no `x-sc-degraded` header means the Worker has no bucket bound; `503` with `x-sc-degraded: cost-ceiling` means the R2 cost ceiling tripped ([cost ceiling](../cost-ceiling.md)); another 5xx means R2 errored.
+Healthy: `200` and `x-feed-source: r2` for each. `404` means R2 has no copy of that key (there is no GitHub fallback); `503` with no `x-sc-degraded` header means the Worker has no bucket bound; `503` with `x-sc-degraded: cost-ceiling` means the R2 cost ceiling tripped ([cost ceiling](../cost-ceiling.md)); a `503` with `retry-after: 1` or another 5xx means R2 errored.
 
 ## Diagnose (in order)
 

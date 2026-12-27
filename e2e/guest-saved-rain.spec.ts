@@ -17,8 +17,8 @@ const NONE = 'No pre-trip rain history here.', LABEL = /Saved forecast · .+ PT\
 const rain = (inches: string, hours = 72) => `Port rain model · ${inches} in across ${hours} of 72 hours before departure.`;
 
 /** Rain in inches over the 72 hours before `start`, none during the trip, and wind that can disturb the surface. */
-interface Rain {inches?: number; hours?: number; windAt?: number; saved?: number}
-function forecast(start: number, {inches, hours = 72, windAt, saved}: Rain) {
+interface Rain {inches?: number; hours?: number; windAt?: number; seaAt?: number; saved?: number}
+function forecast(start: number, {inches, hours = 72, windAt, seaAt, saved}: Rain) {
   return (pack: any) => {
     for (const point of Object.values<any>(pack.points)) {
       const first = point.hours[0][0];
@@ -26,6 +26,7 @@ function forecast(start: number, {inches, hours = 72, windAt, saved}: Rain) {
       if (inches !== undefined) point.coast = Array.from({length: 192}, (_, i) => first + i * HOUR)
         .filter(t => t >= start || t >= start - hours * HOUR).map(t => [t, 12, 14, t < start ? inches * 25.4 / 72 : 0]);
       if (windAt) point.windAt = windAt;
+      if (seaAt) point.seaAt = seaAt;
     }
     return {...pack, saved: saved ?? pack.saved};
   };
@@ -69,7 +70,16 @@ test.describe('rain before a saved dive', () => {
   test('stays with the trip when the signal goes, says it is saved, and gives way to a new forecast', async ({page, context, site}) => {
     await page.goto('/llms.txt');
     const {day, start} = await departure(page);
-    site.forecast = forecast(start, {inches: .53});
+    // J415: the original rain run, wave run and save must be distinguishable.
+    const saved = now() - 60, windAt = saved - 5 * HOUR, seaAt = saved - 2 * HOUR;
+    const stamp = (at: number, join: string) => {
+      const date = new Date(at * 1000), timeZone = 'America/Los_Angeles';
+      const day = date.toLocaleDateString('en-US', {timeZone, month: 'short', day: 'numeric'});
+      const time = date.toLocaleTimeString('en-US', {timeZone, hour: 'numeric', minute: '2-digit'}).toLowerCase();
+      return day + join + time.replace(/\s/g, ' ') + ' PT';
+    };
+    const caption = 'Saved forecast · model run ' + stamp(windAt, ' · ') + '. ' + rain('0.53');
+    site.forecast = forecast(start, {inches: .53, windAt, seaAt, saved});
     const address = await save(page, site, day), card = entry(page);
     const online = async (p: Page) => {
       await expect(entry(p)).toContainText(rain('0.53'));
@@ -85,7 +95,8 @@ test.describe('rain before a saved dive', () => {
       const tab = link ? await context.newPage() : page;
       if (link) expect((await tab.goto(link))?.fromServiceWorker()).toBe(true);
       await reopened(tab, day);
-      await expect(entry(tab)).toContainText(LABEL);
+      await expect(entry(tab)).toContainText(caption);
+      await expect(tab.locator('.trip-head .snapshot')).toContainText('Saved ' + stamp(saved, ' '));
       await expect(entry(tab)).toContainText(rain('0.53'));
       await expect(entry(tab)).toContainText(RUNOFF);
       await expect(entry(tab)).toContainText(/Underwater visibility.*Unknown/s);
@@ -102,7 +113,7 @@ test.describe('rain before a saved dive', () => {
         await act(tab, 'view:map').click();
         await act(tab, 'pin:list').click();
         await expect(tab.getByRole('dialog')).toContainText('Offline. Recheck conditions before comparing.');
-        await expect(tab.getByRole('dialog')).toContainText(LABEL);
+        await expect(tab.getByRole('dialog')).toContainText(caption);
         await expect(tab.getByRole('dialog')).toContainText(RUNOFF);
       }
       if (link) await tab.close();

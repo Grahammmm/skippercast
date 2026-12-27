@@ -9,6 +9,7 @@ import type {Clock, PackState, PositionResult} from '../position-check.ts';
 
 /** The page that holds CDFW's MPA rules and maps (the same place the planner's boundary popups link to). */
 export const OFFICIAL_RULES_URL = 'https://wildlife.ca.gov/Conservation/Marine/MPAs';
+const NOAA_GEA_PAGE = 'https://www.fisheries.noaa.gov/west-coast/sustainable-fisheries/west-coast-groundfish-closed-areas';
 /** What the angler is looking at: not asked yet, waiting for the fix, or a result. */
 export type PositionState = {phase: 'idle'} | {phase: 'reading'} | {phase: 'done'; result: PositionResult};
 
@@ -33,7 +34,9 @@ function day(iso: string | null, lang: Language): string {
 
 /** The datasets a boundary screen can be missing, named for the angler (a literal key each, so the string checks see them). */
 function layerNames(ids: readonly string[], lang: Language): string {
-  return ids.map(id => id === 'closures' ? t('trip.pos.layerClosures', lang) : id).join(', ');
+  return ids.map(id => id === 'closures' ? t('trip.pos.layerClosures', lang)
+    : id === 'federal-groundfish' ? t('trip.pos.layerFederalGroundfish', lang)
+    : id === 'mpa-boundaries' ? t('trip.pos.layerStateBoundaries', lang) : id).join(', ');
 }
 
 /** How current the held boundaries are, said honestly: fresh, past the 36-hour window, dated in the future, or no readable date. */
@@ -44,6 +47,9 @@ function clockNote(clock: Clock, checkedAt: string | null, lang: Language) {
     : clock === 'unknown' ? <p class="pos-warn">{t('trip.pos.dateUnknown', lang)}</p>
     : <p class="pos-line pos-small">{t('trip.pos.checkedOn', lang, {date})}</p>;
 }
+
+const mappedText = ({inside, name}: {inside: boolean; name: string}, lang: Language) =>
+  t(inside ? 'trip.pos.mappedInside' : 'trip.pos.mappedNear', lang, {name});
 
 export function PositionView({state, pack, onCheck, lang}: {state: PositionState; pack: PackState; onCheck: () => void; lang: Language}) {
   const busy = state.phase === 'reading', done = state.phase === 'done' ? state.result : null;
@@ -69,6 +75,16 @@ export function PositionView({state, pack, onCheck, lang}: {state: PositionState
           <p class="pos-warn">{t('trip.pos.incomplete', lang, {layers: layerNames(reading.missing, lang)})}</p>
           {clockNote(reading.clock, reading.checkedAt, lang)}
         </> : null}
+        {reading?.kind === 'unverified' ? <>
+          <p class="pos-verdict" data-where="unknown">{t('trip.pos.incompleteHeadline', lang)}</p>
+          <p class="pos-warn">{t('trip.pos.unverified', lang)}</p>
+          {reading.clock !== 'ok' && clockNote(reading.clock, reading.checkedAt, lang)}
+        </> : null}
+        {reading?.kind === 'conditional' ? <>
+          <p class="pos-verdict" data-where="unknown">{mappedText(reading, lang)}</p>
+          <p class="pos-warn">{t('trip.pos.applicabilityUnknown', lang)}</p>
+          {reading.stale && reading.clock === 'ok' ? <p class="pos-warn">{t('trip.pos.unverified', lang)}</p> : clockNote(reading.clock, reading.checkedAt, lang)}
+        </> : null}
         {checked && headline ? <>
           <p class="pos-verdict" data-where={checked.where}>{headline}</p>
           {checked.where === 'inside' ? <p class="pos-line">{t('trip.pos.onBoundary', lang)}</p>
@@ -77,12 +93,16 @@ export function PositionView({state, pack, onCheck, lang}: {state: PositionState
           <p class="pos-line">{checked.fix.accuracyM === null ? t('trip.pos.accuracyUnknown', lang) : t('trip.pos.accuracy', lang, {distance: distanceText(checked.fix.accuracyM, lang)})}</p>
           {checked.lowAccuracy ? <p class="pos-warn">{t('trip.pos.lowAccuracy', lang)}</p> : null}
           {checked.missing.length ? <p class="pos-warn">{t('trip.pos.incompleteNear', lang, {layers: layerNames(checked.missing, lang)})}</p> : null}
-          {clockNote(checked.clock, checked.checkedAt, lang)}
+          {checked.conditional ? <>
+            <p class="pos-line">{mappedText(checked.conditional, lang)}</p>
+            <p class="pos-warn">{t('trip.pos.applicabilityUnknown', lang)}</p>
+          </> : null}
+          {checked.stale && checked.clock === 'ok' && !checked.missing.length ? <p class="pos-warn">{t('trip.pos.unverified', lang)}</p> : clockNote(checked.clock, checked.checkedAt, lang)}
           <p class="pos-small">{t('trip.pos.margin', lang, {distance: distanceText(PLANNING_MARGIN_M, lang)})}</p>
         </> : null}
         {fix && !checked ? <p class="pos-line">{fix.accuracyM === null ? t('trip.pos.accuracyUnknown', lang) : t('trip.pos.accuracy', lang, {distance: distanceText(fix.accuracyM, lang)})}</p> : null}
       </div>
-      <p class="pos-official">{t('trip.pos.official', lang)} <a href={OFFICIAL_RULES_URL} target="_blank" rel="noopener noreferrer">{t('trip.pos.officialLink', lang)}</a></p>
+      <p class="pos-official">{t('trip.pos.official', lang)} <a href={OFFICIAL_RULES_URL} target="_blank" rel="noopener noreferrer">{t('trip.pos.officialLink', lang)}</a>{' · '}<a href={NOAA_GEA_PAGE} target="_blank" rel="noopener noreferrer">{t('trip.pos.noaaLink', lang)}</a></p>
     </section>
   );
 }

@@ -15,22 +15,23 @@ function named(html,root,files,ids,list){
   return html.replace(/(?:<link rel="modulepreload" [^>]*fetchpriority="low">\s*)+/,planner=>list?links:links+planner);
 }
 
-// A linked place cannot answer before its forecast and the guide arrive, and
-// app.js asks for them only after the directory. Start both ahead of it.
-// Two tags, one download and one run: Safari holds an async module until the
-// ordinary ones have run, and Chrome holds an ordinary one for the stylesheet.
-// app.js waits for this file when it is late, and goes on when it is lost.
-function reads(html,root,files,region){
+// Start the forecast and guide together. A dated trip can show its forecast
+// while the guide is still arriving. Other views keep both module tags for
+// Safari and Chrome, which wait on different files before running a module.
+function reads(html,root,files,region,code){
   const [script,guide]=[/^reads\.([a-f0-9]+\.)?js$/,/^data\/guide\.([a-f0-9]+\.)?json$/].map(r=>files.findLast(f=>r.test(f)));
   if(!script || !guide)return html;
+  const data=' data-reads="'+root+'data/'+region+'.json '+root+guide+'"';
+  // Only the two public paths vary. The text of the script is fixed at build time.
+  if(code)return html.replace('<script type="module"',app=>'<script'+data+'>'+code+'</script>\n'+app);
   const src=' src="'+root+script+'"';
   return html.replace('<script type="module"',app=>'<script type="module" async fetchpriority="high"'+src+
-    ' data-reads="'+root+'data/'+region+'.json '+root+guide+'"></script>\n<script type="module"'+src+'></script>\n'+app);
+    data+'></script>\n<script type="module"'+src+'></script>\n'+app);
 }
 
 // Initial HTML, including visits without JavaScript. Only known public
 // places and views participate in the language links. Leave robots alone.
-export function guestDocument(html,url,directory,base=site+url.pathname,files=[]){
+export function guestDocument(html,url,directory,base=site+url.pathname,files=[],tripReader){
   const p=url.searchParams,es=p.getAll('lang').length===1 && p.get('lang')==='es';
   const clean=new URLSearchParams(),view=p.get('view');
   const place=[...directory.areas,...directory.ports||[]].find(a=>a.id===p.get('place'));
@@ -67,7 +68,11 @@ export function guestDocument(html,url,directory,base=site+url.pathname,files=[]
     }
   }
   let opening=named(page,url.pathname,files,first,list);
-  if(place && view!=='places')opening=reads(opening,url.pathname,files,place.region);
+  if(place && view!=='places'){
+    // Copy link leaves out view. Only a card the preview accepts can imply Trip.
+    const trip=view==='trip' || view===null && p.has('card') && decodeCard(url,directory)?.view==='trip';
+    opening=reads(opening,url.pathname,files,place.region,trip && tripReader?.code);
+  }
   if(!es)return opening;
   return opening.replace('<html lang="en"','<html lang="es"')
     .replaceAll('SkipperCast · Fishing forecasts, tides and maps','SkipperCast · Pesca en California')
@@ -97,7 +102,13 @@ export function shareHTML(url,edition){
     'image:type':'image/png','image:width':'1200','image:height':'630'};
   const tags=(key,values)=>Object.entries(values).map(([name,value])=>
     '<meta '+(key==='og'?'property':'name')+'="'+key+':'+name+'" content="'+attr(value)+'">').join('\n');
-  const header='<title>'+attr(title)+'</title>\n<meta name="description" content="'+attr(description)+'">\n'+
+  // Only a checked Trip can skip the sharing module. Bind the jump to the exact
+  // query so another card in this tab must do its own checks. A fragment is
+  // never sent to the server. The guest checks it before using this jump.
+  const jump=trip.view==='trip' && /^[a-z-]{1,25}$/.test(trip.target) ?
+    '<meta name="skippercast-trip" id="'+attr(url.search)+'" content="#seeDay:trip:'+
+      attr(url.searchParams.get('card').replaceAll('.',':'))+'">\n':'';
+  const header=jump+'<title>'+attr(title)+'</title>\n<meta name="description" content="'+attr(description)+'">\n'+
     tags('og',og)+'\n'+tags('twitter',{card:'summary_large_image',...card});
   return html.replace(/<meta (?:property="og:|name="twitter:|name="description")[^>]*>\s*/g,'')
     .replace(/<title>[^<]*<\/title>/,()=>header);

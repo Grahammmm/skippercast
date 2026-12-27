@@ -830,6 +830,7 @@
     }
   },
   "assets": {
+    "federal_groundfish": "data/noaa-federal-areas.json",
     "atlas": "regions/southern-california/atlas.json",
     "habitats": "regions/southern-california/habitats.json",
     "protected_areas": "regions/southern-california/protected-areas.geojson",

@@ -61,7 +61,8 @@ class WorkflowPinTests(unittest.TestCase):
                     self.assertNotEqual(draft_name, 'survey-science')
                 else:
                     self.assertEqual(active_name, 'survey-science')
-        self.assertEqual(gate['needs'], ['changes', 'survey-tests', 'check'])
+        # Browser dependency wiring is checked separately in test_ci_select_gate.py.
+        self.assertTrue({'changes', 'survey-tests', 'check'} <= set(gate['needs']))
         self.assertEqual(gate['if'], "${{ !cancelled() && (github.event_name != 'pull_request' "
                          "|| github.event.pull_request.draft == false) }}")
 

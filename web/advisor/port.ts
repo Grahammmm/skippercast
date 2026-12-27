@@ -5,8 +5,8 @@ import {HOW_KEY, isHow, profileFor} from '../app/fishing-mode.ts';
 import {storedCruise} from '../cruise.ts';
 import {CRUISE_KEY, areaRun} from './port-run.ts';
 
-const map = document.querySelector<HTMLAnchorElement>('[data-port-map]');
-const href = map?.getAttribute('href');
+const mapLinks = [...document.querySelectorAll<HTMLAnchorElement>('[data-port-map], [data-port-day-map]')]
+  .map(link => ({link, href: link.getAttribute('href')!}));
 const choice = document.querySelector<HTMLLabelElement>('[data-trip-choice]');
 const select = choice?.querySelector('select');
 const PROFILE_KEY = 'skippercast-profile-v1';
@@ -74,14 +74,16 @@ function planFor(value: string | null, useMapPreference: boolean) {
   }
   showHour();
   showRun();
-  if (!map || !href) return;
   // Explicit profiles also update the preference when the map opens.
   // Only supply one for an explicit choice or a first map visit.
-  map.setAttribute('href', href);
-  if (useMapPreference || mode === 'all') return;
-  const url = new URL(map.href);
-  url.searchParams.set('profile', profileFor(mode));
-  map.href = url.href;
+  for (const {link, href} of mapLinks) {
+    if (useMapPreference || mode === 'all') link.setAttribute('href', href);
+    else {
+      const url = new URL(href, location.href);
+      url.searchParams.set('profile', profileFor(mode));
+      link.href = url.href;
+    }
+  }
 }
 
 function restorePlan() {

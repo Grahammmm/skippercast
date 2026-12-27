@@ -1,0 +1,145 @@
+--- a/sharing.js
++++ b/sharing.js
+@@ -330,2 +330,8 @@
+     <p class="score-cap"><strong>${tr('Comparison only. No schedule or sharing.')}</strong> ${notice.reason}</p>
++    ${notice.hazard && !ctx.closeUp && now<r.start && html`<details class="picture" data-warning-picture>
++      <summary>${tr('Save a picture of the warning')}</summary>
++      <button data-download disabled>${tr('Download PNG')}</button>
++      <div data-art></div>
++      <p role="status" class="caption">${tr('Preparing image…')}</p>
++    </details>`}
+     <div class="plan-actions">${row('window','clock','Choose a new departure')}</div>`);
+@@ -369,2 +375,17 @@
+ export function mount(dialog,ctx){
++  // A draft with a marine alert has a local picture, never a share or route.
++  const warning=dialog.querySelector('[data-warning-picture]');
++  if(warning){
++    warning.ontoggle=()=>{
++      if(!warning.open || warning.dataset.loaded)return;
++      warning.dataset.loaded='yes';
++      import('./share-image.js').then(image=>{
++        if(dialog.open && warning.isConnected)return image.prepareWarning(warning,ctx,activePlan(ctx));
++      }).catch(()=>{
++        warning.querySelector('[role=status]').textContent=tr('Picture unavailable. Check the trip again.');
++        delete warning.dataset.loaded;
++      });
++    };
++    return;
++  }
+   const box=dialog.querySelector('[data-picture]');
+--- a/share-image.js
++++ b/share-image.js
+@@ -453,2 +453,105 @@
+
++// Only the public port, whole window and the same warning as the menu.
++// No map, private marks, stops, schedule, score, pin or share link.
++export async function prepareWarning(box,ctx,plan){
++  const live=()=>box.isConnected && box.closest('dialog[open]');
++  const status=box.querySelector('[role=status]'),button=box.querySelector('[data-download]');
++  const read=()=>{
++    const now=nowSec(),note=plan.notice({...ctx,now});
++    if(!note.draft || !note.hazard || now>=note.start)return;
++    return [note.tripHours,note.reason,note.checked,note.hazard];
++  };
++  const note=read();
++  if(!note)throw Error('No current comparison');
++  const [hours,reason,checked,hazardName]=note;
++  const port=ctx.places.ports.find(p=>p.id===ctx.place.id) || ctx.places.areas.find(p=>p.id===ctx.place.id);
++  if(!port)throw Error('Unknown place');
++  const date=format(ctx.r.start,{weekday:'short',month:'short',day:'numeric',year:'numeric'});
++  const saved=ctx.pack?.saved;
++  const stamp=saved?tr('Forecast saved {0} at {1} PT',format(saved,{month:'short',day:'numeric'}),clock(saved)):'';
++  const caution=tr('Not for navigation. Check conditions and current rules.');
++  const advice=tr('Check the {0} for this plan, including the return.',hazardName);
++  const title=tr(checked?'Marine alert':'Recheck the warning');
++  const draft=tr('Comparison only. No schedule or sharing.');
++  await document.fonts.ready;
++  if(!live())return;
++  const canvas=document.createElement('canvas');
++  canvas.width=width;
++  const g=canvas.getContext('2d');
++  if(!g)throw Error('Canvas unavailable');
++  // Wrap every line, including a second or expired notice. Grow the image
++  // before drawing. If it is too large, withhold it instead of cutting text.
++  const rows=[];
++  let y=0;
++  const put=(text,size,weight,color,x=76)=>{
++    const font=weight+' '+size+'px DM, sans-serif',limit=width-2*x;
++    g.font=font;
++    const line=t=>{
++      if(g.measureText(t).width>limit)throw Error('Text too wide');
++      rows.push({t,x,y,font,color});
++      y+=Math.ceil(size*1.25);
++    };
++    let part='';
++    for(const word of text.split(/\s+/)){
++      const joined=part?part+' '+word:word;
++      if(g.measureText(joined).width<=limit)part=joined;
++      else{line(part);part=word;}
++    }
++    if(part)line(part);
++  };
++  y=60;
++  put('SkipperCast   /   '+tr('Boat day'),39,750,mint);
++  y+=45;
++  put(nice(port),76,800,paper);
++  y+=10;
++  put(date,40,600,paper);
++  const header=y+65;
++  y=header+66;
++  put(tr('Comparison window'),38,700,teal);
++  y+=10;
++  put(hours+' PT',74,800,ink);
++  const top=y+50;
++  y=top+48;
++  put(title,40,750,'#81410a',112);
++  y+=20;
++  put(reason,51,770,ink,112);
++  y+=28;
++  put(advice,37,550,ink,112);
++  const bottom=y+46;
++  y=bottom+52;
++  put(draft,42,760,ink);
++  y+=35;
++  if(stamp)put(stamp,33,550,teal);
++  y+=10;
++  put(caution,33,600,ink);
++  if(y>3910)throw Error('Too many notices');
++  canvas.height=Math.max(1350,y+72);
++  g.fillStyle=paper;g.fillRect(0,0,width,canvas.height);
++  g.fillStyle=ink;g.fillRect(0,0,width,header);
++  g.fillStyle=gold;g.fillRect(76,header-8,125,8);
++  g.fillStyle='#ffedce';g.beginPath();g.roundRect(62,top,width-124,bottom-top,28);g.fill();
++  g.textBaseline='top';
++  for(const {t,x,y,font,color} of rows){
++    g.font=font;g.fillStyle=color;g.fillText(t,x,y);
++  }
++  canvas.setAttribute('role','img');
++  canvas.setAttribute('aria-label',rows.map(r=>r.t).join(' '));
++  const valid=()=>live() && JSON.stringify(note)===JSON.stringify(read());
++  const png=await encode(canvas,valid);
++  if(!valid())throw Error('Changed comparison');
++  box.querySelector('[data-art]').replaceChildren(canvas);
++  status.textContent=width+' × '+canvas.height+' · PNG';
++  button.disabled=false;
++  button.onclick=()=>{
++    if(!valid()){
++      button.disabled=true;
++      box.querySelector('[data-art]').replaceChildren();
++      status.textContent=tr('Picture unavailable. Check the trip again.');
++      return;
++    }
++    const a=document.createElement('a'),url=URL.createObjectURL(png);
++    a.href=url;a.download='skippercast-comparison-'+dateKey(ctx.r.start)+'.png';
++    a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
++  };
++}
+ export function prepare(box,ctx,plan,link){
+--- a/spanish.js
++++ b/spanish.js
+@@ -504,2 +504,5 @@
+   "Share image": "Compartir imagen",
++  "Save a picture of the warning": "Guardar una imagen de la alerta",
++  "Picture unavailable. Check the trip again.": "Imagen no disponible. Vuelve a revisar la salida.",
++  "Comparison window": "Horas de comparación",
+   "Download PNG": "Descargar PNG",

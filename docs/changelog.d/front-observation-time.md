@@ -1,0 +1,1 @@
+- Temperature fronts no longer look current when their observation dates are impossible or missing a time zone. When several fronts are shown, their age reflects the newest observation across time zones.

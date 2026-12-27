@@ -8,7 +8,7 @@ const HOUR = 3600, READ = GUEST_START - HOUR, RUN = READ - 13 * HOUR; // Read at
 const MAIN = 'NOAA GFS + ECMWF · oldest run 13h old', ROUGHER = 'Backup wind or seas exceed the reference boat limits. Check marine bulletins.';
 const dated = (word: string, line = 'NOAA GFS \\+ ECMWF · oldest run 13h old') => new RegExp(`^\\s*${word} Dec 18 6:00 am PT\\s+${line}`);
 const STANDS_IN = 'NOAA GFS · 13h old\\s*ECMWF WAM · 13h old';
-interface Feed {list: boolean; gap?: boolean; old?: boolean; single?: boolean; seas?: number; unread?: boolean; warning?: string; down?: boolean; recovery?: boolean; asked: number}
+interface Feed {list: boolean; gap?: boolean; readings?: number[]; visibility?: (number | null)[]; rain?: number; old?: boolean; noSeaTime?: boolean; single?: boolean; seas?: number; unread?: boolean; warning?: string; down?: boolean; recovery?: boolean; asked: number}
 
 /** Serve San Diego from `feed`, which a test changes between answers. Any address outside the edition is refused. */
 async function serve(page: Page, feed: Feed): Promise<string> {
@@ -18,10 +18,14 @@ async function serve(page: Page, feed: Feed): Promise<string> {
     const {list, gap, old, single, seas = 2, unread, warning} = feed, times = Array.from({length: 12}, (_, i) => GUEST_START + i * HOUR), main = old ? READ - 19 * HOUR : RUN;
     const run = (key: string, name: string, value: number, alternate = false) => ({key, name, issued: RUN, alternate, values: times.map(t => [t, value])});
     // The gap is 11 am, inside the 10 am trip.
-    const point = {seaAt: main, windAt: main, second: single ? {seaAt: null, windAt: null, missing: []} : {seaAt: RUN, windAt: RUN, missing: []},
-      hours: times.map(t => [t, 4, 6, 90, gap && t === GUEST_START + 4 * HOUR ? null : 2, 10, 2, 9, 9000]), ...list ? {backup: [run('wind', 'NOAA GFS', 4), run('seas', 'ECMWF WAM', seas, true)]} : {}};
+    const point = {seaAt: feed.noSeaTime ? null : main, windAt: main, second: single ? {seaAt: null, windAt: null, missing: []} : {seaAt: RUN, windAt: RUN, missing: []},
+      ...feed.rain != null ? {coast: times.map(t => [t, 4, 6, feed.rain])} : {},
+      hours: times.map((t, i) => feed.readings ? [t, ...feed.readings] :
+        [t, 4, 6, 90, gap && t === GUEST_START + 4 * HOUR ? null : 2, 10, 2, 9, feed.visibility && i < feed.visibility.length ? feed.visibility[i] : 9000]),
+      ...list ? {backup: [run('wind', 'NOAA GFS', 4), run('seas', 'ECMWF WAM', seas, true)]} : {}};
     const events = warning ? [{name: warning, from: READ, until: GUEST_START + 12 * HOUR, expires: GUEST_START + 12 * HOUR}] : [];
-    return {id: 'san-diego', saved: READ, buoys: [], tides: {}, shore: [], zones: area.zones.map(zone => ({zone, checked: unread || recovery ? null : READ, events})), ...recovery ? {recovery} : {},
+    return {id: 'san-diego', saved: READ, buoys: [], tides: {}, shore: feed.rain != null ? [{zone: 'CAZ043', checked: READ, events: []}] : [],
+      zones: area.zones.map(zone => ({zone, checked: unread || recovery ? null : READ, events})), ...recovery ? {recovery} : {},
       points: Object.fromEntries([area, ...directory.ports.filter(p => p.region === 'san-diego')].map(p => [p.point, point]))};
   };
   await page.route('**' + scope + 'data/san-diego.json', route => {
@@ -104,6 +108,72 @@ for (const [mode, score] of [['Boat', '10/10'], ['Charter', '9/10']] as const) {
   });
 }
 
+for (const mode of ['Shore', 'Spearfishing']) {
+  test(`J418: ${mode} keeps the saved trip time and model age in Hours after a signal loss`, async ({page, context}, info) => {
+    const scope = await serve(page, {list: true, asked: 0});
+    await page.goto(scope + trip(mode));
+    const hours = page.locator('.readings [data-do=hours]');
+    const panel = page.getByRole('dialog');
+    await expect(stamp(page)).toContainText(MAIN);
+    // One visitor is reading the table as service drops. The other opens it later.
+    if (mode === 'Shore') {
+      await hours.click();
+      await expect(panel).toContainText('Hourly coast forecast');
+    }
+    await context.setOffline(true);
+    await expect(stamp(page)).toContainText('Saved Dec 18 6:00 am PT');
+    if (mode !== 'Shore') await hours.click();
+    await expect(panel).toContainText('Hourly coast forecast');
+    const source = panel.locator('.snapshot .stamp');
+    await expect(source).toContainText('Saved Dec 18 6:00 am PT');
+    await expect(source).toContainText(MAIN);
+    await expect(panel.getByRole('row')).toHaveCount(25);
+    await expect(comfort(page)).toContainText('Unavailable');
+    await expect(panel.getByRole('heading', {name: 'Trip', exact: true})).toBeVisible();
+    await panel.locator('.snapshot').scrollIntoViewIfNeeded();
+    await expect(source).toBeInViewport();
+    expect(await sideScroll(page)).toBe(false);
+    await shot(page, info, mode + '-hours');
+    await context.setOffline(false);
+    await expect(stamp(page)).toContainText('Forecast ·');
+    await expect(panel).toContainText('Hourly coast forecast');
+    await expect(panel).not.toContainText('Saved Dec');
+  });
+}
+
+test('J418: the offline hourly view names the trip source only when it can date it', async ({page, context}) => {
+  const feed: Feed = {list: true, gap: true, asked: 0};
+  const scope = await serve(page, feed);
+  const source = page.getByRole('dialog').locator('.snapshot .stamp');
+  const open = async (lang = 'en') => {
+    await page.goto(scope + trip('Shore', lang));
+    const hours = page.locator('.readings [data-do=hours]');
+    await expect(hours).toBeVisible();
+    await context.setOffline(true);
+    await expect(comfort(page)).toContainText(lang === 'es' ? 'Sin datos' : 'Unavailable');
+    await hours.click();
+    await expect(source).toBeVisible();
+  };
+  await open();
+  await expect(source).toContainText(new RegExp(STANDS_IN));
+  await expect(source).not.toContainText('oldest run');
+  await page.keyboard.press('Escape');
+  await context.setOffline(false);
+  Object.assign(feed, {list: false, gap: false, noSeaTime: true});
+  await page.goto('about:blank');
+  await open();
+  await expect(source).toContainText('Dec 18 6:00 am PT');
+  await expect(source).not.toContainText(/oldest run|h old/);
+  await page.keyboard.press('Escape');
+  await context.setOffline(false);
+  Object.assign(feed, {noSeaTime: false, single: true});
+  await page.goto('about:blank');
+  await open('es');
+  await expect(source).toContainText('Guardado');
+  await expect(source).toContainText('NOAA GFS · el modelo más antiguo es de hace 13 h');
+  await expect(source).not.toContainText('ECMWF');
+});
+
 test('a missing bulletin check still says so and stays one tap away', async ({page}, info) => {
   const feed: Feed = {list: true, unread: true, warning: 'Small Craft Advisory', asked: 0}, scope = await serve(page, feed);
   await page.goto(scope + trip('Charter'));
@@ -176,4 +246,79 @@ test('the Spanish page names the forecast and its age', async ({page}) => {
   await expect(stamp(page)).toHaveText(/^\s*Pronóstico · .* PT\s+NOAA GFS \+ ECMWF · .*13/);
   await expect(heading(page)).not.toContainText('alternativo');
   await expect(stamp(page)).not.toContainText('Guardado');
+});
+
+test('the Spanish hourly heading for seas matches the summary and stays distinct from swell', async ({page}) => {
+  const scope = await serve(page, {list: false, asked: 0, readings: [9.4, 12.6, 310, 3.7, 12, 2.3, 9, 20000]});
+  for (const lang of ['en', 'es']) {
+    await page.goto(scope + trip('Boat', lang));
+    const summary = page.locator('.readings');
+    await expect(summary.locator('.measures small').nth(2)).toHaveText(lang === 'es' ? 'Oleaje' : 'Seas');
+    await expect(summary.locator('.measures strong')).toHaveText(['9.4 kt', '12.6 kt', '3.7 ft', '12 s']);
+    await summary.locator('[data-do=hours]').click();
+    const table = page.getByRole('dialog').getByRole('table');
+    await expect(table).toBeVisible();
+    const compact = (s: string) => s.replace(/\s+/g, ' ').trim();
+    const labels = (await table.locator('thead th').allInnerTexts()).map(compact);
+    expect(labels.slice(2, 4)).toEqual(lang === 'es' ? ['Oleaje ft / s', 'Mar de fondo ft / s'] : ['Sea ft / s', 'Swell ft / s']);
+    const cells = table.locator('tr.chosen').first().locator('td');
+    expect((await cells.allInnerTexts()).slice(0, 3).map(compact)).toEqual(['9.4 12.6', '3.7 12', '2.3 9']);
+    expect(await sideScroll(page)).toBe(false);
+  }
+});
+
+test('the Boat visibility minimum agrees with Comfort and keeps the threshold and advice', async ({page}) => {
+  // The zeroes are at 9 am and 1 pm, just outside this three-hour window.
+  const feed: Feed = {list: false, asked: 0, visibility: [7000, 7000, 0, 5000, 1931, 4000, 0]};
+  const scope = await serve(page, feed);
+  for (const lang of ['en', 'es']) {
+    const es = lang === 'es';
+    await page.goto(scope + trip('Boat', lang));
+    await expect(page.locator('.decision .why')).toHaveText(es ?
+      'El modelo indica una visibilidad inferior a 1.9 mi (mínima de 1.2 mi). Revisa las condiciones locales.' :
+      'Model visibility falls below 1.9 mi (low of 1.2 mi). Check local conditions.');
+    await expect(comfort(page)).toContainText('2/10');
+    expect(await sideScroll(page)).toBe(false);
+    await comfort(page).click();
+    await expect(page.getByRole('dialog').locator('[data-why]').first()).toContainText(es ? 'visibilidad mínima de 1.2 mi' : 'visibility down to 1.2 mi');
+  }
+});
+
+test('the Boat limit uses metres before rounding, skips gaps and gives alerts priority', async ({page}) => {
+  const feed: Feed = {list: false, asked: 0};
+  const scope = await serve(page, feed), why = page.locator('.decision .why');
+  for (const [values, miles] of [
+    [[2990, 3016, 3200], '1.86'], [[null, -1, 1931], '1.2'], [[5000, 0, null], '0'], [[5000, 4000, 1], '<0.1']
+  ] as const) {
+    feed.visibility = [7000, 7000, 0, ...values, 0];
+    await page.goto('about:blank');
+    await page.goto(scope + trip('Boat'));
+    await expect(why).toContainText('below 1.9 mi (low of ' + miles + ' mi)');
+    await comfort(page).click();
+    await expect(page.getByRole('dialog').locator('[data-why]').first()).toContainText('visibility down to ' + miles + ' mi');
+  }
+  for (const value of [3000, null]) {
+    feed.visibility = [7000, 7000, 0, value, value, value, 0];
+    await page.goto('about:blank');
+    await page.goto(scope + trip('Boat'));
+    await expect(why).toBeVisible();
+    await expect(why).not.toContainText('visibility');
+  }
+  feed.visibility = Array(12).fill(1931);
+  feed.warning = 'Small Craft Advisory';
+  await page.goto(scope + trip('Boat'));
+  await expect(why).toContainText('Small Craft Advisory');
+  await expect(comfort(page)).toContainText('1/10');
+});
+
+test('Shore still shows inches for three hours of rain and for each hour', async ({page}) => {
+  const scope = await serve(page, {list: false, asked: 0, rain: 2.54});
+  for (const lang of ['en', 'es']) {
+    await page.goto(scope + trip('Shore', lang).replace('reef-fish', 'surfperch'));
+    await expect(page.locator('.decision .why')).toContainText(lang === 'es' ? '0.3 in de lluvia' : '0.3 in of rain');
+    await page.locator('.readings [data-do=hours]').click();
+    const sheet = page.getByRole('dialog');
+    await expect(sheet).toContainText(lang === 'es' ? 'Lluvia en pulgadas' : 'Rain in inches');
+    await expect(sheet.locator('tr.chosen td:nth-child(3)')).toHaveText(['0.1', '0.1', '0.1']);
+  }
 });

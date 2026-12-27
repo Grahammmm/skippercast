@@ -1,0 +1,1 @@
+- Opening a port from the directory keeps the displayed language, even when your browser prefers the other one.

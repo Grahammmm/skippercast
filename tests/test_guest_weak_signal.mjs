@@ -13,6 +13,7 @@ import {addChartNames} from '../scripts/guest-chart-names.mjs';
 import {addGuestEditions} from '../scripts/guest-editions.mjs';
 import original from '../release/rebuild-a/server/edition.mjs';
 import {printEntry} from './helpers/guest-entry.mjs';
+import {frontDoor} from '../release/rebuild-a/server/worker/front-door.mjs';
 
 const kit = new URL('../release/rebuild-a/', import.meta.url), {scope} = original, origin = 'https://sc.test';
 let dist, root, edition, entryText;
@@ -34,6 +35,53 @@ before(async () => {
   edition = (await import(pathToFileURL(join(dist, 'server/edition.mjs')))).default;
 });
 after(async () => { if (dist) await rm(dist, {recursive: true, force: true}); });
+
+test('a dated Trip can request the forecast before its scripts arrive, with only the fixed reader allowed', async () => {
+  const site = frontDoor({}, edition, 'candidate'), home = 'https://skippercast.com';
+  const base = edition.security['Content-Security-Policy'];
+  const reader = await readFile(join(root, file('reads')), 'utf8');
+  const code = '{' + reader + '}';
+  const digest = createHash('sha256').update(code).digest('base64');
+  const path = '?place=morro-bay&view=trip';
+  const card = path + '&card=Boat.2026-12-18.10.reef-fish';
+  const copied = '?place=morro-bay&lang=en&card=Boat.2026-12-18.10.reef-fish';
+  for (const [query, early] of [[path, true], [path + '&lang=es', true], [card, true],
+    [copied, true], [copied.replace('lang=en', 'lang=es'), true],
+    [copied.replace('12-18', '02-30'), false], [copied.replace('reef-fish', 'unknown'), false],
+    [copied + '&card=Boat.2026-12-18.10.reef-fish', false], [copied + '&place=morro-bay', false],
+    [copied + '&lang=en', false], [copied + '&unexpected=1', false], [copied + '&view=', false],
+    [copied + '&view=map&layer=species', false], [copied + '&view=port', false],
+    ['?place=san-diego&view=trip', true], ['?place=morro-bay', false],
+    ['?place=morro-bay&view=map', false], ['?place=morro-bay&view=port', false],
+    ['?place=unknown&view=trip', false], ['', false]]) {
+    const response = await site.fetch(new Request(home + scope + query, {headers: {Accept: 'text/html'}}), {});
+    const html = await response.text();
+    const blocks = [...html.matchAll(/<script data-reads="([^"]+)">([^<]*)<\/script>/g)];
+    assert.equal(blocks.length, early ? 1 : 0, query);
+    const hints = [...html.matchAll(/<meta name="skippercast-trip" id="([^"]+)" content="([^"]+)">/g)];
+    const shared = early && query.includes('&card=');
+    assert.equal(hints.length, shared ? 1 : 0, query);
+    if (shared) {
+      assert.equal(hints[0][1], query.replaceAll('&', '&amp;'));
+      assert.equal(hints[0][2], '#seeDay:trip:Boat:2026-12-18:10:reef-fish');
+    }
+    assert.equal(response.headers.get('content-security-policy'), early
+      ? base.replace("script-src 'self';", "script-src 'self' 'sha256-" + digest + "';") : base);
+    if (early) {
+      const region = query.includes('san-diego') ? 'san-diego' : 'morro-bay';
+      assert.equal(blocks[0][1], scope + 'data/' + region + '.json ' + scope + 'data/guide.json');
+      assert.equal(blocks[0][2], code);
+      assert.ok(blocks[0].index < html.indexOf(scope + file('app')));
+      assert.ok(!html.includes(scope + file('reads')), 'no second reader download');
+      if (query.includes('&card=')) {
+        const preview = html.match(/property="og:image" content="([^"]+)"/g);
+        assert.equal(preview?.length, 1);
+        assert.ok(preview[0].includes('share.png?'));
+        assert.ok(preview[0].includes('Boat.2026-12-18.10.reef-fish'));
+      }
+    }
+  }
+});
 
 /** The worker's answer to opening the app. `fetch` is the network; `advance` moves its clock. */
 function open(fetch, saved) {
@@ -87,7 +135,7 @@ test('a dead request opens the saved copy after three seconds, and a live one al
 /** Run the starter with a fake page that names `files`. `reply(url, n)` answers the nth request for a file. `stores` maps
  * the name of each cache to the addresses in it; the page in it is `html`, its app file `code`. The worker at `worker` is in
  * control and answers from the store `own` alone. `signal` goes offline or online. */
-async function starter({started = false, failed = false, online = true, tries = 0, files = ['a.js', 'b.js', 'a.js'], worker = origin + scope + 'sw.js', own, stores = {}, html = '', code = '', reply}) {
+async function starter({started = false, failed = false, online = true, tries = 0, files = ['a.js', 'b.js', 'a.js'], worker = origin + scope + 'sw.js', own, stores = {}, html = '', code = '', waitForTap = false, reply}) {
   const buttons = [], line = {textContent: 'Opening your coast…', after: node => { if (node) buttons.push(node); }}, calls = [], listeners = {}, store = new Map([['rebuild-a-slow-start', String(tries)]]);
   const navigator = {onLine: online, serviceWorker: {controller: worker ? {scriptURL: worker} : null}};
   const body = url => ({status: 200, text: async () => url === scope ? html : url.includes('/app.') ? code : ''});
@@ -98,7 +146,8 @@ async function starter({started = false, failed = false, online = true, tries = 
   let reloads = 0, paused, resume;
   const window = {addEventListener: (k, f) => { listeners[k] = f; }}, pageUrl = origin + scope;
   runInNewContext(await readFile(join(root, file('slow-start')), 'utf8'), {window, URL, AbortSignal: {timeout: () => undefined}, navigator, caches,
-    setTimeout: (run, ms) => { if (ms < 10000) setImmediate(run); else timers.push(run); },
+    setTimeout: (run, ms) => { if (ms < 10000) return waitForTap ? undefined : setImmediate(run); timers.push(run); },
+    clearTimeout: id => { if (id) clearImmediate(id); },
     sessionStorage: {getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v))},
     location: {href: pageUrl, origin, pathname: scope, reload: () => { reloads++; }},
     fetch: async url => {
@@ -108,7 +157,7 @@ async function starter({started = false, failed = false, online = true, tries = 
       if (!worker) throw Error('offline');
       return stores[own]?.includes(path) ? body(path) : {status: 503, text: async () => 'No saved copy'};
     },
-    document: {readyState: 'complete',
+    document: {readyState: 'complete', documentElement: {lang: 'en'},
       createElement: () => ({remove() { const i = buttons.indexOf(this); if (i >= 0) buttons.splice(i, 1); }}),
       querySelector: s => s === '[data-started]' ? started || null : s === '[data-reopen]' ? failed || null : s === '[type=module]' ? {src: pageUrl + 'app.2.js'} : s.endsWith(' p') ? line : buttons[0] ?? null, querySelectorAll: () => files.map((file, i) => i === files.length - 1 ? {src: file} : {href: file})}});
   await settle(); await settle();
@@ -126,7 +175,7 @@ test('a dropping link fetches the app one file at a time, says it is slow and re
   assert.ok(edition.sw.includes(`'/${file('slow-start')}'`), 'saved with the app');
   // A page that arrived just before a release still asks for the starter it names, byte for byte.
   const starters = edition.staticFiles.filter(f => f.startsWith('slow-start.'));
-  assert.deepEqual(starters, ['slow-start.7fee980d46b0b7e7.js', 'slow-start.8738f4bd9e84a486.js', file('slow-start')]);
+  assert.deepEqual(starters, ['slow-start.7fee980d46b0b7e7.js', 'slow-start.8738f4bd9e84a486.js', 'slow-start.1b35aaf10e3abd80.js', file('slow-start')]);
   for (const f of starters) assert.equal(createHash('sha256').update(await readFile(join(root, f))).digest('hex').slice(0, 16), f.split('.')[1]);
   const ok = {ok: true, status: 200, text: async () => ''};
   const page = origin + scope;
@@ -141,6 +190,22 @@ test('a dropping link fetches the app one file at a time, says it is slow and re
   assert.match(spent.line, /too slow or keeps dropping/);
   const offline = await starter({online: false, reply: async () => ok});
   assert.deepEqual([offline.calls, offline.line], [[], 'Reconnect to open your coast.']);
+});
+
+test('the startup retry skips the backoff but only reopens after the missing file and the page arrive', async () => {
+  let gone = true;
+  const page = await starter({files: ['app.js'], waitForTap: true, reply: async url => {
+    if (gone && url === 'app.js') throw Error('dropped');
+    return {status: 200, text: async () => ''};
+  }});
+  assert.deepEqual(page.screen(), ['Slow connection. Still trying…', ['Try again'], 0]);
+  await page.press();
+  assert.deepEqual(page.calls, ['app.js', 'app.js']);
+  assert.equal(page.screen()[2], 0, 'tapping does not reload while the file is still lost');
+  gone = false;
+  await page.press();
+  assert.deepEqual(page.calls, ['app.js', 'app.js', 'app.js', origin + scope]);
+  assert.equal(page.screen()[2], 1);
 });
 
 // AGE-5688 (J298): a visitor with a saved trip lost the signal behind "Still trying…", and only a reload opened the trip.

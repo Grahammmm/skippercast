@@ -322,6 +322,7 @@
     }
   },
   "assets": {
+    "federal_groundfish": "data/noaa-federal-areas.json",
     "atlas": "regions/point-arena-bodega/atlas.json",
     "habitats": "regions/point-arena-bodega/habitats.json",
     "protected_areas": "regions/point-arena-bodega/protected-areas.geojson",

@@ -3,7 +3,7 @@
 import {regionalReads,preserveWarnings} from './regions.mjs';
 import {guestDocument,shareHTML,renderPicture} from './share-card.mjs';
 import {decodeCard} from './card-info.mjs';
-import {completeEdition,upcomingPairs} from '../tools/feeds.mjs';
+import {completeEdition,upcomingPairs,savedModels} from '../tools/feeds.mjs';
 const origin='https://skippercast.com';
 const namespace='/rebuild-a/';
 // A proxy can insert an analytics script on HTML navigations. Keep the served
@@ -157,9 +157,16 @@ export function frontDoor(legacy,edition,entry='bridge'){
       // A connected launch of an installed guest client must honor an undo.
       // The service worker's own cache fill is not a navigation.
       if(!primary && navigation(request))return redirect('/');
-      const html=primary?guestDocument(edition.html,url,directory,undefined,staticFiles):edition.html;
+      const html=primary?guestDocument(edition.html,url,directory,undefined,staticFiles,edition.tripReader):edition.html;
       const page=primary && url.searchParams.has('card')?shareHTML(url,{...edition,html}):html;
-      return send(page,200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':documentPolicy});
+      const headers={'Content-Type':'text/html; charset=utf-8','Cache-Control':documentPolicy};
+      // Permit exactly the reviewed bytes, and only on the page that uses them.
+      if(primary && edition.tripReader && html.includes('<script data-reads="')){
+        const policy='Content-Security-Policy';
+        headers[policy]=edition.security[policy].replace("script-src 'self';",
+          "script-src 'self' 'sha256-"+edition.tripReader.digest+"';");
+      }
+      return send(page,200,headers);
     }
     if(primary && key==='share.png'){
       try{
@@ -504,7 +511,8 @@ function saveEdition(state,pack){
     const current=Object.entries(pack.points).map(([name,point])=>{
       const pairs=upcomingPairs(point,pack.saved);
       const {windAt,seaAt,hours,backup}=point;
-      return {name,saved:pack.saved,point:{windAt,seaAt,hours,backup},first:pairs[0],count:pairs.length};
+      const second=savedModels(point.second,pack.saved);
+      return {name,saved:pack.saved,point:{windAt,seaAt,hours,backup,second},first:pairs[0],count:pairs.length};
     });
     for(const e of [...editions,...current]){
       if(newest-e.saved>=3600)continue;
@@ -546,7 +554,7 @@ function keepEdition(base,{at,...full}){
     if(!f)return [n,p];
     const q={...p};
     if(f.hours?.length && saved>(p.previous?.saved??0))
-      q.previous={saved,windAt:f.windAt,seaAt:f.seaAt,hours:f.hours};
+      q.previous={saved,windAt:f.windAt,seaAt:f.seaAt,hours:f.hours,models:savedModels(f.second,saved)};
     if(f.backup && saved>(p.lastBackup?.saved??0))q.lastBackup={saved,backup:f.backup};
     return [n,q];
   }));

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {explainFishing, fishingHour, profileFor, reportBonus, tideCue, weights}
   from '../web/fishing-score.ts';
+import {bindingFishingLimit} from '../server/advisor/pages/fishing-score.ts';
 
 const t = Date.parse('2026-12-12T15:00Z') / 1000;
 const hour = 3600, day = 24 * hour;
@@ -11,6 +12,16 @@ const row = [t, 3, 4, 220, 1, 9, 0.9, 10, 8000];
 const state = {recent: true, checked: true, rows: [row], warnings: []};
 const score = (patch = {}, changes = {}) => fishingHour({...input, ...patch}, {...state, ...changes}, t);
 const report = {mode: 'Boat', approved: true, aggregate: true, signal: 'strong', observed: t, posted: t};
+
+test('the ordinary 10/10 ceiling is not a forecast limit even with maximum bonuses', () => {
+  const h = score({base: 7, report});
+  const total = h.base + h.tide + h.light + h.reports - h.cost;
+  assert.ok(total > 10 && h.checked && !h.partial);
+  assert.equal(h.score, 10);
+  assert.equal(bindingFishingLimit(total, h.cap, 'readings'), null, 'no port cap sentence');
+  assert.equal(bindingFishingLimit(total, weights.advisoryCap, 'alert'), 'alert');
+  assert.equal(bindingFishingLimit(weights.advisoryCap, weights.advisoryCap, 'alert'), null);
+});
 
 test('every mode and target gets a finite guide, including true zero and missing regional history', () => {
   for (const mode of Object.keys(weights.modes)) for (const target of Object.keys(weights.groups)) {

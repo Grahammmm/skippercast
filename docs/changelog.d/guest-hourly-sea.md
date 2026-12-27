@@ -1,0 +1,1 @@
+- The Spanish hourly forecast now calls combined seas “Oleaje”, just like the trip summary. Swell keeps its own “Mar de fondo” column. Both show feet and seconds.

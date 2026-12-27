@@ -7,17 +7,17 @@ import {GUEST_START, serveGuest, sideScroll} from './guest-edition.ts';
 const TRIP = '?place=morro-bay&view=trip&lang=en#seeDay:trip:Charter:2026-12-18:';
 const MISSING = 'Marine bulletins need a fresh check.', CAUTION = 'No comfort score doesn’t mean calm water.';
 const LANDING = 'Confirm the sailing and latest conditions with the landing.', SCA = 'Small Craft Advisory';
-interface Feed {checked: boolean; warning?: string; hours?: number; down?: boolean; hold?: Promise<void>; asked: number}
+interface Feed {checked: boolean; warning?: string; hours?: number; second?: {age?: number; missing?: number[]}; down?: boolean; hold?: Promise<void>; asked: number}
 
 /** Serve Morro Bay from `feed`, which a test changes between answers. */
 async function serve(page: Page, feed: Feed): Promise<string> {
   const scope = await serveGuest(page), read = GUEST_START - 3600;
   await page.route('**' + scope + 'data/morro-bay.json', async route => {
     feed.asked++;
-    const {checked, warning, hours = 12, down} = feed;
+    const {checked, warning, hours = 12, second: {age = 0, missing = []} = {}, down} = feed, run = read - age;
     await feed.hold;
     if (down) return route.fulfill({status: 503});
-    const point = {seaAt: read, windAt: read, second: {seaAt: read, windAt: read, missing: []}, hours: Array.from({length: hours}, (_, i) => [GUEST_START + i * 3600, 4, 6, 90, 2, 10, 2, 9, 9000])};
+    const point = {seaAt: read, windAt: read, second: {seaAt: run, windAt: run, missing}, hours: Array.from({length: hours}, (_, i) => [GUEST_START + i * 3600, 4, 6, 90, 2, 10, 2, 9, 9000])};
     const events = warning ? [{name: warning, from: read, until: GUEST_START + 43200, expires: GUEST_START + 43200}] : [];
     return route.fulfill({json: {id: 'morro-bay', saved: read, points: {central: point, north: point, south: point}, buoys: [], tides: {}, shore: [],
       zones: ['PZZ645', 'PZZ670'].map(zone => ({zone, checked: checked ? read : null, events}))}});
@@ -117,6 +117,35 @@ test('missing weather, a lost signal and a completed trip are not blamed on the 
   await page.goto('about:blank');
   await page.goto(scope + TRIP + '7:reef-fish');
   await unblamed('Choose a future departure to compare conditions.');
+});
+
+test('an old or incomplete second forecast is named, without a check that cannot help', async ({page, context, v2}, info) => {
+  const feed: Feed = {checked: true, second: {age: 18 * 3600}, asked: 0}, scope = await serve(page, feed);
+  await page.goto(scope + TRIP + '10:reef-fish');
+  await expect(ride(page)).toContainText('9/10');
+  for (const [name, second, words] of [['old', {age: 18 * 3600 + 1}, 'The second forecast is too old to compare.'],
+    ['gap', {missing: [GUEST_START + 4 * 3600]}, 'We don’t have full readings from both forecasts for this time.']] as const) {
+    Object.assign(feed, {checked: true, second});
+    await page.reload();
+    await expect(ride(page)).toContainText('Unavailable');
+    const {dialog, reason} = await explain(page);
+    await expect(reason).toHaveText(`${words} ${CAUTION} ${LANDING}`);
+    await expect(reason).toBeInViewport({ratio: 1});
+    await unrated(page, 0);
+    expect(await dialog.evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
+    await v2.a11y('guest ride check ' + name, 'dialog');
+    await shot(page, info, name);
+    // Offline, the open sheet goes back to the advice alone.
+    await context.setOffline(true);
+    await expect(reason).toHaveText(`${CAUTION} ${LANDING}`);
+    await context.setOffline(false);
+    // Without the bulletin check too, neither is given as the one reason.
+    feed.checked = false;
+    await page.reload();
+    await explain(page);
+    await expect(reason).toHaveText(`${CAUTION} ${LANDING}`);
+    await unrated(page, 0);
+  }
 });
 
 test('a recheck that fails keeps the score away and says the copy is saved', async ({page}, info) => {

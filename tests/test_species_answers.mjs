@@ -6,6 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
+import {advisorDatabase} from './_advisor_d1.mjs';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
 globalThis.REGIONS = Object.fromEntries(readdirSync(new URL('../regions/', import.meta.url), {withFileTypes: true})
@@ -16,6 +17,7 @@ globalThis.SHELLS = {'/': '/index.0123456789.html', '/coast-readable.html': '/co
 globalThis.BUILD_ID = 'build-test';
 const {default: worker} = await import('../server/index.ts');
 const {ANSWER_SPECIES, ANSWER_PATHS, answerPage, seasonWords} = await import('../server/species-answers.ts');
+const {pagesDeps} = await import('../server/routes/advisor.ts');
 
 const shell = readFileSync(new URL('../dist/coast-readable.html', import.meta.url), 'utf8');
 const ASSETS = {fetch: async request => new URL(request.url).pathname === '/coast-readable.0123456789'
@@ -45,10 +47,23 @@ test('each of the eight answer pages is a crawlable page with its own canonical,
     assert.equal(schema.url, `https://skippercast.com${path}`);
     const box = html.match(/<section class="species-answer"[^>]*>(.*?)<\/section>/s)[1];
     assert.ok(box.replace(/<[^>]+>/g, ' ').trim().split(/\s+/).length <= 60, `${path}: answer box word count`);
-    assert.match(box, /<time datetime="\d{4}-\d{2}-\d{2}">.*<a href="https:\/\//s);
+    const newest = box.match(/Last updated <time datetime="(\d{4}-\d{2}-\d{2})">([^<]+)<\/time> \(newest rules check: <a href="(https:\/\/[^"]+)"/);
+    assert.ok(newest, `${path}: dated answer with a source link`);
+    const [, date, label, url] = newest;
+    const citations = [...html.matchAll(/<a href="(https:\/\/[^"]+)"[^>]*>[^<]+<\/a> \((\d{4}-\d{2}-\d{2})\)/g)];
+    assert.equal(date, citations.map(m => m[2]).sort().at(-1), `${path}: newest displayed citation date`);
+    assert.ok(citations.some(m => m[1] === url && m[2] === date), `${path}: answer links to a citation checked on that date`);
+    assert.equal(label, new Intl.DateTimeFormat('en-US', {dateStyle: 'medium', timeZone: 'UTC'}).format(new Date(date)), path);
+    const slug = path.slice('/species/'.length);
+    assert.equal(answerPage(slug, globalThis.REGIONS).updated, date, `${path}: update metadata agrees`);
+    if (slug === 'chinook-salmon') {
+      const tiedRow = rules.find(r => r.species_key === 'salmon' && r.checked === date);
+      assert.ok(tiedRow, `${path}: table row ties the newest note`);
+      assert.equal(url, new URL(tiedRow.source_url).href.replaceAll('&', '&amp;'), `${path}: keep the table source on a tie`);
+    }
     assert.equal([...box.matchAll(/class="button"/g)].length, 1, path);
     assert.ok(new Set([...html.matchAll(/href="(\/(?!\/)[^"]*)"/g)].map(m => m[1])).size >= 4, path);
-    assert.match(html, /Last updated <time datetime="\d{4}-\d{2}-\d{2}">/);
+
     assert.match(html, /<strong>Check current CDFW regulations before you fish\.<\/strong>/);
     assert.match(html, /href="https:\/\/wildlife\.ca\.gov\/Fishing\/Ocean\/Regulations\/Inseason"/);
     assert.match(html, /<header><a class="brand" href="\/">SkipperCast<\/a>/, 'the site shell');
@@ -63,7 +78,6 @@ test('the rules shown are the rules-table rows for the fish, each with its offic
     const page = answerPage(fish.slug, globalThis.REGIONS), rows = rules.filter(r => fish.keys.includes(r.species_key)
       || (fish.slug === 'lingcod' && r.species_key === 'rockfish' && /\blingcod\b/i.test(r.species_label)));
     assert.ok(rows.length, fish.slug);
-    assert.equal(page.updated, rows.map(r => r.checked).sort().at(-1));
     assert.equal((page.content.match(/<tr><td>/g) ?? []).length, rows.length, `${fish.slug}: one table row per rules row`);
     for (const r of rows) assert.ok(page.content.includes(`(${r.checked})`) && page.content.includes(new URL(r.source_url).href.replaceAll('&', '&amp;')), r.id);
   }
@@ -133,7 +147,7 @@ test('the rendered salmon rows keep the full winter closures under their salmon 
   for (const row of renderedRows(html).filter(row => row.includes('Closed window:'))) assert.match(row, /<td>Closed [^<]+<\/td>/);
 });
 
-test('the planner button opens the map with the fish; regions are the ones whose targets include it', () => {
+test('the planner button opens the map with a fish and region only when both are mapped', () => {
   const halibut = answerPage('california-halibut', globalThis.REGIONS);
   assert.match(halibut.content, /<a class="button" href="\/\?region=morro-bay&amp;target=halibut">/);
   const calico = answerPage('calico-bass', globalThis.REGIONS);
@@ -145,7 +159,8 @@ test('the planner button opens the map with the fish; regions are the ones whose
   const striped = answerPage('striped-bass', globalThis.REGIONS);
   assert.match(striped.content, /no map target for striped bass yet/);
   assert.match(striped.content, /<td>All year<\/td>/);
-  assert.match(striped.content, /<a class="button" href="\/">Open the map planner<\/a>/);
+  assert.match(striped.content, /<a class="button" href="\/map">Open the map planner<\/a>/);
+  assert.match(answerPage('california-halibut', {}).content, /<a class="button" href="\/map">/);
 });
 
 test('other slugs keep the 404, and with the advisor species pages on /species/* is theirs', async () => {
@@ -158,6 +173,41 @@ test('other slugs keep the 404, and with the advisor species pages on /species/*
   assert.equal((await get('/species/vermilion', {PUBLIC_PAGES_ENABLED: 'true'})).status, 404);
   const on = await get('/species/california-halibut', {TEXT_ADVISOR_ENABLED: 'true'});
   assert.doesNotMatch(await on.text(), /When and where to fish/, `the advisor's page answers (${on.status})`);
+});
+
+test('served launch guides link to named public port pages only while those pages are enabled', async () => {
+  const {db, sql} = advisorDatabase();
+  const env = {DB: db, PUBLIC_PAGES_ENABLED: 'true'};
+  const {clock, feeds} = pagesDeps;
+  pagesDeps.clock = () => Date.parse('2026-09-28T19:00:00Z');
+  pagesDeps.feeds = async () => null;
+  const allowed = new Set(['morro-bay', 'port-san-luis', 'monterey', 'santa-cruz', 'pillar-point', 'bodega-bay']);
+  const visited = new Set();
+  try {
+    for (const path of ANSWER_PATHS) {
+      const off = await get(path, {...env, PUBLIC_PAGES_ENABLED: 'false'});
+      assert.equal(off.status, 200, path);
+      assert.doesNotMatch(await off.text(), /href="\/(?:ports|places)\//, path);
+      const on = await get(path, env);
+      assert.equal(on.status, 200, path);
+      const body = await on.text();
+      const links = [...body.matchAll(/<a href="\/ports\/([a-z-]+)">([^<]+)<\/a>/g)];
+      assert.ok(links.length, `${path}: at least one server-rendered port link`);
+      assert.doesNotMatch(body, /href="\/places\//, path);
+      for (const [, id, name] of links) {
+        assert.ok(allowed.has(id), `${path}: ${id} must be a launch port`);
+        if (visited.has(id)) continue;
+        visited.add(id);
+        const port = await get(`/ports/${id}`, env);
+        assert.equal(port.status, 200, id);
+        assert.ok((await port.text()).match(/<h1[^>]*>([^<]+)<\/h1>/)?.[1].startsWith(`${name} `), id);
+      }
+    }
+    assert.deepEqual(visited, allowed);
+  } finally {
+    Object.assign(pagesDeps, {clock, feeds});
+    sql.close();
+  }
 });
 
 test('the static sitemap lists the eight answer pages', () => {
