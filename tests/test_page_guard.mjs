@@ -410,7 +410,9 @@ test('the script check finds a page that would ship without its script', {skip: 
 });
 
 // Opt-in release check: run after `pnpm build` with Chromium installed.
-if (process.env.PAGE_GUARD_MOBILE === '1') test('launch ports meet the mobile LCP budget', async () => {
+const mobilePaths = process.env.PAGE_GUARD_MOBILE === 'places' ? PLACE_PATHS
+  : process.env.PAGE_GUARD_MOBILE === '1' ? launch.map(id => `/ports/${id}`) : [];
+if (mobilePaths.length) test('launch pages meet the mobile LCP budget', async () => {
   const {chromium} = await import('@playwright/test'), {createServer} = await import('node:http');
   const client = join(DIST, 'client'), assets = globalThis.ADVISOR_ASSETS;
   globalThis.ADVISOR_ASSETS = advisorAssetPaths(json('dist/client/.vite/manifest.json'));
@@ -418,7 +420,7 @@ if (process.env.PAGE_GUARD_MOBILE === '1') test('launch ports meet the mobile LC
   const server = createServer(async (req, res) => {
     try {
       const path = new URL(req.url, ORIGIN).pathname;
-      if (path.startsWith('/ports/')) {
+      if (mobilePaths.includes(path)) {
         const page = await web.get(path);
         res.writeHead(page.status, {'Content-Type': page.type});
         res.end(page.text);
@@ -434,7 +436,7 @@ if (process.env.PAGE_GUARD_MOBILE === '1') test('launch ports meet the mobile LC
   try {
     browser = await chromium.launch();
     const base = `http://127.0.0.1:${server.address().port}`;
-    for (const id of launch) {
+    for (const path of mobilePaths) {
       const context = await browser.newContext({viewport: {width: 390, height: 844}, isMobile: true, deviceScaleFactor: 2, serviceWorkers: 'block'});
       try {
         await context.route('**/*', route => route.request().url().startsWith(base + '/') ? route.continue() : route.abort());
@@ -447,13 +449,13 @@ if (process.env.PAGE_GUARD_MOBILE === '1') test('launch ports meet the mobile LC
           new PerformanceObserver(list => { window.pageLcp = list.getEntries().at(-1).startTime; })
             .observe({type: 'largest-contentful-paint', buffered: true});
         });
-        const response = await page.goto(`${base}/ports/${id}`);
-        assert.equal(response.status(), 200, id);
+        const response = await page.goto(`${base}${path}`);
+        assert.equal(response.status(), 200, path);
         await page.waitForFunction(() => window.pageLcp > 0);
         await page.waitForTimeout(2000); // let the last candidate settle
         const lcp = await page.evaluate(() => Math.round(window.pageLcp));
-        console.log(`PAGE-SPEC ${id}: ${lcp} ms mobile LCP`);
-        assert.ok(lcp < 2500, `${id}: LCP ${lcp} ms`);
+        console.log(`PAGE-SPEC ${path}: ${lcp} ms mobile LCP`);
+        assert.ok(lcp < 2500, `${path}: LCP ${lcp} ms`);
       } finally { await context.close(); }
     }
   } finally {
