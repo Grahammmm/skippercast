@@ -50,7 +50,7 @@ function database(t) {
       async all() { return {results: stmt.all(...args)}; }, async run() { return {meta: {changes: stmt.run(...args).changes}}; },
       async any() { return /^\s*SELECT/i.test(query) ? this.all() : this.run(); }};
   }};
-  DB.batch = async list => { const out = []; for(const s of list) out.push(await s.any()); return out; };
+  DB.batch = async list => { sql.exec('BEGIN'); try { const out = []; for (const s of list) out.push(await s.any()); sql.exec('COMMIT'); return out; } catch (e) { sql.exec('ROLLBACK'); throw e; } };
   return {sql, env: {DB}};
 }
 

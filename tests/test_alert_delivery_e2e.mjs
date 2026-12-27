@@ -85,9 +85,9 @@ async function race(t) {
     if (reply) await reply.stop();
     return new Response(null, {status});
   });
-  const call = async (method, path, body) => {
+  const call = async (method, path, body, on = env) => {
     const response = await worker.fetch(new Request(`${ORIGIN}/api/${path}`, {method, body: JSON.stringify(body),
-      headers: {Origin: ORIGIN, 'Content-Type': 'application/json', 'x-test-owner': owner}}), env);
+      headers: {Origin: ORIGIN, 'Content-Type': 'application/json', 'x-test-owner': owner}}), on);
     assert.ok(response.ok, `${path}: ${response.status}`);
     return response.json();
   };
@@ -101,16 +101,20 @@ async function race(t) {
   const trip = {region: REGION.id, point: 'north', species: 'reef', date, start_hour: 7, end_hour: 13,
     wind_limit: 15, gust_limit: 30, sea_limit: 5, launch_point: 'port-san-luis-launch'};
   const {id} = await call('POST', 'trips', trip);
-  const check = (wind, step = 0, {feed, claim, write} = {}) => {
+  const check = (wind, step = 0, {feed, claim, write, make, silent} = {}) => {
+    let making = false;
     const at = now + step * 60000;
     // What a check run has read, by its address. The forecast can be held up; the bar report and the safety stop come from the database.
     const feeds = new Map([[REGION.daily_feed, Promise.resolve({})], ...Object.values(REGION.marine_zones).map(zone => ['marine:' + zone, Promise.resolve({alerts: [], unread: false, now: true})]),
       [REGION.intelligence_feed, (async () => { if (feed) await feed.stop(); return intelligence(date, wind, at); })()]]);
     const DB = {async batch(statements) {
       if (write) await write.stop();
-      return adapter.batch(statements);
+      if (make && making) await make.stop();
+      const out = await adapter.batch(statements);
+      return silent ? undefined : out;
     }, prepare(query) {
       const statement = adapter.prepare(query);
+      making ||= query.startsWith('INSERT OR IGNORE INTO alert_events');
       if (claim && query.startsWith('INSERT OR IGNORE INTO delivery_receipts')) {
         const run = statement.run;
         statement.run = async () => { await claim.stop(); return run(); };
@@ -119,8 +123,10 @@ async function race(t) {
     }};
     return checkOwnerTrips({...env, DB}, owner, at, feeds);
   };
-  return {sql, offers, replies, check, register, stop: () => call('DELETE', 'subscription', {endpoint: ENDPOINT}),
-    remove: () => call('DELETE', 'trips', {id, confirmed: true}), ack: event => call('POST', 'events/ack', {id: event}),
+  // Minutes from now to 7 pm on the evening before the trip.
+  const evening = Math.round((windowInstants(new Date(Date.parse(date) - 86400000).toISOString().slice(0, 10), REGION.timezone, 19, 19)[0] * 1000 - now) / 60000);
+  return {sql, offers, replies, check, register, evening, at: step => new Date(now + step * 60000).toISOString(), name: point => REGION.forecast_points.find(p => p.id === point).name, stop: () => call('DELETE', 'subscription', {endpoint: ENDPOINT}),
+    remove: () => call('DELETE', 'trips', {id, confirmed: true}), ack: (event, gate) => call('POST', 'events/ack', {id: event}, gate ? {...env, DB: {...adapter, async batch(list) { await gate.stop(); return adapter.batch(list); }}} : env),
     assessment: wind => assessTrip(trip, REGION, intelligence(date, wind, now), undefined, [], now, {}),
     saved: () => JSON.parse(sql.prepare('SELECT last_assessment FROM trips').get().last_assessment),
     // `stopped` is the record that a deletion leaves (server/trip-page.ts), no alert.
@@ -172,12 +178,10 @@ test('trip race: a failed update does not lose an overlapping accepted warning o
   f.replies.push({reply}, {status: 503});
   await reply.during(f.check(18, 1), () => f.check(23, 2));
   assert.equal(f.saved().values.wind, 18);
-  // Within two minutes a check waits for a push that may still be open, so the 23 is first tried by the next check, 15 minutes later. That one fails, and the one after it delivers.
-  await f.check(23, 17); assert.deepEqual(f.receipts(), ['accepted', 'accepted', 'failed']); assert.equal(f.saved().values.wind, 18);
-  await f.check(23, 32); assert.deepEqual(f.kinds(), ['initial', 'retraction', 'update']);
+  await f.check(23, 3);
+  assert.deepEqual(f.kinds(), ['initial', 'retraction', 'update']);
   assert.deepEqual(f.receipts(), ['accepted', 'accepted', 'failed', 'accepted']);
   assert.equal(f.saved().values.wind, 23);
-  await f.check(23, 47); assert.equal(f.offers.length, 4, 'and not again');
 });
 
 test('trip race: a trip that he edits before the claim gets no push for the old state, and the next check sends', async t => {
@@ -185,6 +189,51 @@ test('trip race: a trip that he edits before the claim gets no push for the old 
   await claim.during(f.check(6, 0, {claim}), () => { f.sql.exec("UPDATE trips SET updated_at='2099-01-01T00:00:00.000Z'"); });
   assert.deepEqual([f.receipts(), f.offers], [[], []]);
   await f.check(6, 15); assert.deepEqual(f.receipts(), ['accepted']);
+});
+
+// The evening message has one id, so what was made for the trip before he changed it is still there afterwards.
+for (const [at, where] of [['make', 'writing'], ['claim', 'sending']]) {
+  test(`trip race: he changes the trip right before the ${where} of its evening message: it goes out with the words for the trip as it is`, async t => {
+    const f = await race(t), gate = pause(), evening = (wind, step = 0, how) => f.check(wind, f.evening + step, how);
+    await gate.during(evening(6, 0, {[at]: gate}), () => { f.sql.exec("UPDATE trips SET point='south',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','+3 days')"); });
+    assert.deepEqual(f.offers, []);
+    // His change was made between the two checks.
+    f.sql.prepare('UPDATE trips SET updated_at=?').run(f.at(f.evening + 5)); await evening(6, 15);
+    const {message, status, kind} = f.sql.prepare("SELECT message,status,kind FROM alert_events WHERE kind='final'").get();
+    assert.deepEqual([kind, status, f.offers.length], ['final', 'delivered', 1]); assert.ok(message.includes(f.name('south')), message); assert.ok(!message.includes(f.name('north')), message);
+  });
+}
+
+// The day-before message and its missed report keep their id when they get new words. An answer to the old words must not pass for one to the new.
+for (const [kind, later] of [['final', 0], ['missed-final', 360]]) for (const answer of ['his reading', 'a late delivery']) {
+  test(`trip race: ${answer} of the old words of a ${kind} leaves its new words to be sent`, async t => {
+    const f = await race(t), gate = pause(), start = f.evening + later;
+    const row = () => f.sql.prepare("SELECT e.id,e.kind,e.status,e.message,t.final_delivered_at AS told,json_extract(t.last_assessment,'$.unsent') AS unsent FROM alert_events e JOIN trips t ON t.id=e.trip_id").get();
+    const reworded = async () => {
+      // Two minutes pass without an answer, he changes the trip, and the next check cannot reach the phone.
+      f.sql.exec("UPDATE delivery_receipts SET attempt_at='2020-01-01T00:00:00.000Z'");
+      f.sql.prepare("UPDATE trips SET point='south',updated_at=?").run(f.at(start + 5));
+      f.replies.push({status: 503}); await f.check(6, start + 15);
+      assert.ok(row().message.includes(f.name('south')), row().message);
+    };
+    if (answer === 'his reading') {
+      f.replies.push({status: 503}); await f.check(6, start);
+      await gate.during(f.ack(row().id, gate), reworded);
+    } else {
+      f.replies.push({reply: gate}); await gate.during(f.check(6, start), reworded);
+    }
+    assert.deepEqual([row().kind, row().status, row().told, row().unsent], [kind, 'pending', null, 1]);
+    const before = f.offers.length;
+    await f.check(6, start + 30); assert.equal(f.offers.length, before + 1, 'the new words go out');
+    assert.deepEqual([row().status, Boolean(row().told), row().unsent], ['delivered', true, null]);
+    await f.check(6, start + 45); assert.equal(f.offers.length, before + 1, 'once');
+  });
+}
+
+test('trip race: an evening message in a batch that is stored without an answer for each statement still goes out, once', async t => {
+  const f = await race(t), silent = {silent: true};
+  await f.check(6, f.evening, silent); await f.check(6, f.evening + 15, silent);
+  assert.deepEqual([f.kinds(), f.receipts(), f.offers.length], [['final'], ['accepted'], 1]);
 });
 
 for (const refresh of [true, false]) {

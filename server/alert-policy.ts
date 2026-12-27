@@ -320,6 +320,22 @@ function holdWords({warnings,entrance}:Assessment,zone:string):string{
     ...hit===null?[]:[`ENTRANCE: our estimate reads hazardous at Morro Bay at ${hourWords(localHour(hit,zone))}. Ask Harbor Patrol or VHF 16.`]].map(line=>line+'\n').join('');
 }
 /** The chop an alert named, read from the numbers line below. Null: it named none. */
+/** The wind, gusts and seas that an alert says (alertMessage), or null: it says none. */
+export function saidNumbers(message:string):{wind:number|null;gust:number|null;sea:number|null}|null{
+  const said=/^Wind (\d+\.\d kt|unavailable); gust (\d+\.\d kt|unavailable); seas (\d+\.\d ft|unavailable)/m.exec(message);
+  if(!said)return null;
+  const [wind,gust,sea]=said.slice(1).map(v=>v==='unavailable'?null:Number.parseFloat(v)) as [number|null,number|null,number|null];
+  return {wind,gust,sea};
+}
+/**
+ * Two alerts say the same: the same words, and no number that differs by as much as alertDecision calls news. The heading, the chop (it comes and goes) and the time of the check don't count.
+ * For a message that is still on its way: what is no news beside it needs no message of its own.
+ */
+export function saysSame(a:string,b:string):boolean{
+  const words=(message:string)=>message.split('\n').slice(1).filter(line=>!/^(Wind|Checked) /.test(line)).join('\n');
+  const x=saidNumbers(a),y=saidNumbers(b);if(!x||!y||words(a)!==words(b))return false;
+  return ([['wind',2],['gust',3],['sea',.5]] as const).every(([key,step])=>x[key]===y[key]||x[key]!==null&&y[key]!==null&&Math.abs(x[key]-y[key])<step);
+}
 export const saidChop=(message:string):number|null=>{const said=/; chop (\d+\.\d) ft\.$/m.exec(message);return said?Number(said[1]):null;};
 /** What an alert said of the trip's limits, in its own words, read from the line below that ends in the window. Null: it has no such line. The trip page quotes it; when the messages change, change it here. */
 export const saidResult=(message:string):{words:string;within:boolean}|null=>{const words=/^(.+)\. Window \d+:00–\d+:00 /m.exec(message)?.[1];return words?{words,within:/^within/i.test(words)}:null;};

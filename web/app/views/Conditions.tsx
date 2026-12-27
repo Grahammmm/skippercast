@@ -132,7 +132,7 @@ export function Conditions({now = new Date()}: {now?: Date} = {}) {
   const report = coastReport.value?.data ?? null, binding = coastBinding.value;
   const span = conditionsSpan(now);
   const local = report && binding ? coastRows(report, binding.areaId, now) : {rows: [], site: null};
-  const rows = displayRows(copy.rows(conditionsRows(forecastRows(forecast, family, span.start), local.rows)), choice);
+  const rows = displayRows(copy.rows(conditionsRows(forecastRows(forecast, family, span.start, now), local.rows)), choice);
   const brief = currentBrief(now), failure = forecastFailure();
   const clocks = sourceClocks(forecast, family, report && binding ? report : null, local.site);
   const notes = PROFILE_TABLE[profile.value], disagree = forecast ? disagreements(forecast, now, tz) : [];
