@@ -1,0 +1,1 @@
+- The first answer, fishing brief and boat run now show the same “Check rules” warning and official source as the rules card when guidance conflicts for the selected fishing method.

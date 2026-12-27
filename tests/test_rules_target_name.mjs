@@ -7,6 +7,9 @@ import {preparedRendererPlugins} from './helpers/esbuild-url.mjs';
 const {outputFiles: [bundle]} = await build({
   stdin: {resolveDir: new URL('..', import.meta.url).pathname, loader: 'ts', contents: `
     export {LeadRules} from './web/brief/Brief.tsx';
+    export {RunLine} from './web/brief/Run.tsx';
+    export {firstAnswer} from './web/first-answer.ts';
+    export {cruiseSpeed, wantedHours} from './web/limits.ts';
     export {RulesLine} from './web/app/RulesCard.tsx';
     export {PlanRules} from './web/app/PlanRules.tsx';
     export {regionInfo} from './web/app/region-info.ts';
@@ -130,6 +133,34 @@ for (const [lang, badge, conflict, method, allDepths, outside, limited] of [
     for (const mode of ['boat', 'kayak']) for (const html of ruleCards(lang, mode, 'san-diego')) {
       assert.ok(html.includes(limited) && html.includes(outside), mode);
       assert.doesNotMatch(html, method);
+    }
+  });
+  test(`AGE-9362 ${lang}: first answer, brief lead and boat run show the SF conflict`, () => {
+    const date = '2026-12-27', now = new Date(`${date}T22:00:00Z`);
+    ruleCards(lang, 'boat', 'bodega-point-reyes', date);
+    const rules = m.regionInfo.value.rules, regs = m.regsData.value.data;
+    const lead = m.render(m.h(m.LeadRules, {date, now}));
+    check(lead, conflict, federal, 'brief lead');
+    const answer = m.firstAnswer({verdict: null, rules, regs, target: 'reef', date, day: date, now, profile: 'boat', chosen: true, lang});
+    assert.ok(answer.legalityNote.includes(badge));
+    assert.match(answer.legalityNote, conflict);
+    assert.equal(answer.rulesHref, federal);
+    const shownRun = () => m.render(m.h(m.RunLine, {now, brief: {profile: 'boat', tiles: [], alerts: [], missing: [],
+      windows: [{start: `${date}T22:00:00Z`, end: '2026-12-28T01:00:00Z', reasons: []}]},
+    ranking: {picks: [{id: 'fixture', name: 'Test reef', nm: 3, basis: 'straight', kind: 'spot'}]}}));
+    m.cruiseSpeed.value = 20;
+    try {
+      for (const hours of [2, null]) {
+        m.wantedHours.value = hours;
+        const run = shownRun();
+        assert.match(run, /data-state="ok"/);
+        assert.ok(run.includes(badge));
+        assert.match(run, conflict);
+        assert.ok(hrefs(run).includes(federal));
+        assert.doesNotMatch(run, /data-kind="enough"|Up to .* fishing|Hasta .* de pesca/);
+      }
+    } finally {
+      m.cruiseSpeed.value = m.wantedHours.value = null;
     }
   });
 }
