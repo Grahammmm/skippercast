@@ -501,6 +501,16 @@ test('Schoolhouse Beach links park access guidance without promising a paved rou
   assert.match(content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=451"/);
 });
 
+test('Shell Beach uses Sonoma Coast guidance without promising site facilities', () => {
+  const {content} = placeContent(placePage('shell-beach-sonoma'), weather, origin);
+  const words = text(content);
+  assert.match(words, /Shell Beach in Sonoma Coast State Park.*fishing and tide pooling/);
+  assert.match(words, /allows dogs at this Shell Beach.*leash no longer than six feet/);
+  assert.match(words, /Call the park at \(707\) 875-3483 for current access and hours/);
+  assert.doesNotMatch(words, /parking lot above|restrooms|Kortum Trail|prime fishing spot/i);
+  assert.match(content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=451"/);
+});
+
 test('Salt Point separates access closures from the mapped fishing restrictions', () => {
   const {content} = placeContent(placePage('salt-point-state-park'), weather, origin);
   const words = text(content);
