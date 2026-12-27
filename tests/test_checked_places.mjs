@@ -18,6 +18,15 @@ const weather = {now: NOW, checked: true, modelState: 'fresh', modelAge: 4, poin
   remaining: [{from: NOW, to: NOW + 7199999, day: {wind_kt: [5, 8], swell_ft: [4, 4], swell_period_s: 12, seas_ft: [5, 6]}}]};
 const show = id => placeContent(placePage(id), weather, origin);
 
+test('unverified queenfish FAQ and citation are absent across the audited piers', () => {
+  for (const id of ['cabrillo-beach-pier', 'coronado-ferry-landing-pier', 'dana-point-harbor-pier',
+    'j-street-pier-chula-vista', 'long-beach-shoreline-piers', 'redondo-beach-pier', 'seal-beach-pier', 'venice-pier']) {
+    const page = show(id);
+    assert.doesNotMatch(page.content + page.data, /What else lives around Southern California pilings|queenfish are common|CDFW: Queenfish/i, id);
+    assert.match(page.content, /not a report from this pier/, id);
+  }
+});
+
 test('fact-checked access, parking and directory copy do not overstate the source', () => {
   const oceanside = show('oceanside-pier');
   assert.doesNotMatch(oceanside.content + oceanside.data, /On the street and in lots nearby/);
