@@ -134,6 +134,16 @@ const SC1407_04 = [
 ];
 test('verdict source outside agreement additions is unchanged', async () => {
   let source = await readFile(new URL('../web/brief/verdict.ts', import.meta.url), 'utf8');
+  // AGE-9073: Restore only the exact old run-admission plumbing before hashing. The Conditions test checks the shared predicate at both boundaries.
+  for (const [now, before] of [
+    ["import {forecastRunUsable, type ConditionsForecast, type ModelRun} from '../conditions.ts';", "import type {ConditionsForecast, ModelRun} from '../conditions.ts';"],
+    ['forecastRunUsable(run as ModelRun | undefined, now)', 'usable(run as ModelRun | undefined, now)'],
+    ['export const RUN_STALE_MS = FORECAST_AGE.holdHours * HOUR;\n', 'export const RUN_STALE_MS = FORECAST_AGE.holdHours * HOUR;\n/** A model run older than this is not used at all (v1\'s usable rule, dist/morning-outlook.js). */\nexport const RUN_MAX_MS = FORECAST_AGE.dropHours * HOUR;\n'],
+    ['/**\n * The hours these timestamps span', 'const usable = (run: ModelRun | undefined, now: Date): run is ModelRun => !!run && finite(run.issued) && now.getTime() - run.issued * 1000 <= RUN_MAX_MS && run.issued * 1000 - now.getTime() <= HOUR;\n\n/**\n * The hours these timestamps span'],
+  ]) {
+    assert.equal(source.split(now).length, 2, `exactly one ${JSON.stringify(now)}`);
+    source = source.replace(now, () => before);
+  }
   for (const [now, before] of SC1407_04) {
     assert.equal(source.split(now).length, 2, `exactly one ${JSON.stringify(now.slice(0, 40))}`);
     source = source.replace(now, () => before);
