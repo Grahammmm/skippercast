@@ -21,7 +21,8 @@ export class ChatConsent {
     // The wording version denotes every confirmation on that form.
     this.sql('CREATE TABLE IF NOT EXISTS records (id TEXT PRIMARY KEY, created INTEGER NOT NULL, version TEXT NOT NULL, credit TEXT NOT NULL)');
     this.sql('CREATE TABLE IF NOT EXISTS events (id TEXT NOT NULL, kind TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (id,kind,at))');
-    this.sql('CREATE TABLE IF NOT EXISTS agreements (id TEXT PRIMARY KEY, at INTEGER NOT NULL, version TEXT NOT NULL, terms TEXT NOT NULL, optout TEXT)');
+    // Counts saves of the opt-out day, so a form can prove it shows the latest.
+    this.sql('CREATE TABLE IF NOT EXISTS agreements (id TEXT PRIMARY KEY, at INTEGER NOT NULL, version TEXT NOT NULL, terms TEXT NOT NULL, optout TEXT, edits INTEGER NOT NULL DEFAULT 0)');
   }
   // Four years after the last post, or after the submission if never posted.
   // Agreements stay. How long to keep them is the owner's decision.
@@ -47,20 +48,23 @@ export class ChatConsent {
     await this.schedule();
     return Response.json(result,{headers:{'Cache-Control':'no-store'}});
   }
-  dispatch({op,id,at,version,terms,sent,events,ids},now){
+  dispatch({op,id,at,version,terms,sent,edits,events,ids},now){
     if(op==='agree'){
-      this.sql('INSERT INTO agreements VALUES (?,?,?,?,NULL)',id,at,version,terms);
+      this.sql('INSERT INTO agreements (id,at,version,terms) VALUES (?,?,?,?)',id,at,version,terms);
       return {status:201};
     }
     // The Terms count from the day the guest sent it, not the day we read
     // it. A second entry corrects the first. A guest's calendar can be a
     // day behind UTC.
     if(op==='optout'){
-      const [agreement]=this.sql('SELECT at FROM agreements WHERE id=?',id);
+      const [agreement]=this.sql('SELECT at,optout,edits FROM agreements WHERE id=?',id);
       if(!agreement)return {status:404};
       if(!Number.isFinite(Date.parse(sent)) || dayOf(Date.parse(sent))!==sent || sent<dayOf(agreement.at-86400000) || sent>dayOf(now))
         return {status:400};
-      this.sql('UPDATE agreements SET optout=? WHERE id=?',sent,id);
+      // A late retry, or a form opened before the last save, changes nothing.
+      // The day alone can't show that: it may have been changed and changed back.
+      if(edits!==agreement.edits)return {status:sent===agreement.optout?204:409};
+      this.sql('UPDATE agreements SET optout=?,edits=edits+1 WHERE id=?',sent,id);
       return {status:204};
     }
     if(op==='view'){
