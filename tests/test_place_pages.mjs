@@ -223,7 +223,7 @@ test('Central and northern pages use the marine zone they sit in, their own coas
 });
 
 test('a closure on a page says when it was read', () => {
-  for (const id of ['montana-de-oro-state-park', 'morro-strand-state-beach', 'seacliff-state-beach'])
+  for (const id of ['morro-strand-state-beach', 'seacliff-state-beach'])
     assert.match(placePage(id).answer, /when checked December 22, 2026/i, id);
 });
 
@@ -245,6 +245,16 @@ test('Manresa separates State Parks catch examples from current take rules', () 
   assert.match(words, /posted western snowy plover nesting areas/);
   assert.match(words, /barred surf perch.*does not establish what you may keep/);
   assert.match(content, /href="https:\/\/wildlife\.ca\.gov\/Fishing\/Ocean\/Regulations\/Sport-Fishing"/);
+});
+
+test('Montaña de Oro distinguishes cove closures, leashed dog access and the no-take reserve', () => {
+  const {content} = placeContent(placePage('montana-de-oro-state-park'), weather, origin);
+  const words = text(content);
+  assert.match(words, /When checked December 26, 2026.*closed for high surf and subject to reassessment/);
+  assert.match(words, /Coralina Cove access as closed indefinitely/);
+  assert.match(words, /Spooner's Cove Beach when accessible\. No dogs on trails/);
+  assert.match(words, /State Marine Reserve.*allows no take\. The offshore conservation area has different rules/);
+  assert.match(content, /href="https:\/\/wildlife\.ca\.gov\/Conservation\/Marine\/MPAs\/Point-Buchon"/);
 });
 
 test('Mendocino pages lead with a fishing limit where one applies', () => {
