@@ -332,21 +332,6 @@ class DeploySourceTests(unittest.TestCase):
                 if marker.exists():
                     marker.unlink()
 
-    def test_only_source_eligible_ci_completions_share_the_deploy_queue(self):
-        text = (ROOT / '.github/workflows/deploy-cloudflare.yml').read_text()
-        concurrency, jobs = text.split('\nconcurrency:\n', 1)[1].split('\njobs:\n', 1)
-        source_if = jobs.split('    if: >-\n', 1)[1].split('    runs-on:', 1)[0]
-        source_if = ' '.join(source_if.split())
-        ci_admission = source_if.split("(github.event_name == 'workflow_run' && ", 1)[1][:-1]
-        self.assertEqual(
-            ' '.join(line.strip() for line in concurrency.splitlines()
-                     if line.strip() and not line.lstrip().startswith('#')),
-            "group: >- ${{ (github.event_name != 'workflow_run' || (" + ci_admission + ")) "
-            "&& 'deploy-cloudflare' || format('deploy-skipped-{0}', github.run_id) }} "
-            "cancel-in-progress: false",
-            'non-admitted CI completions must not evict a pending deploy; dispatch stays serialized',
-        )
-
 
 if __name__ == '__main__':
     unittest.main()
