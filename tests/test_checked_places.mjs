@@ -104,6 +104,11 @@ test('fact-checked access, parking and directory copy do not overstate the sourc
   const coyote = show('coyote-point-ramp');
   assert.match(text(coyote.content), /\$6 to launch, plus its standard \$6 park vehicle entry fee/);
   assert.doesNotMatch(text(coyote.content), /Boarding floats\s*16/);
+  const encinal = text(show('encinal-boat-ramp').content);
+  assert.match(encinal, /parking at no charge from two hours before sunrise to two hours after sunset/);
+  assert.match(encinal, /Overnight parking is not allowed/);
+  assert.match(encinal, /Parking hours are not ramp hours/);
+  assert.match(encinal, /Check with the City of Alameda for current ramp hours and any launch fee/);
   const ventura = show('ventura-pier');
   assert.doesNotMatch(ventura.content + ventura.data, /Restrooms and disabled access at the pier/);
   const jStreet = show('j-street-pier-chula-vista');
