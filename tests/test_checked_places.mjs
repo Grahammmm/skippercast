@@ -359,3 +359,13 @@ test('Ventura Harbor distinguishes normal hours, a past closure and the calendar
   assert.doesNotMatch(page.description + words + page.data,
     /no launch fee|launch fee none|up to \$10 a day|growing shoals|private danger buoys|dbw-ventura-fuel/i);
 });
+
+test('Newport Dunes separates seasonal launch fees from the estimate to the breakwater', () => {
+  const page = show('newport-dunes-ramp'), words = text(page.content);
+  assert.match(words, /1131 Back Bay Drive, Newport Beach/);
+  assert.match(words, /October to April \$10 Monday to Thursday, \$15 Friday to Sunday/);
+  assert.match(words, /May to September \$15 Monday to Thursday, \$20 Friday to Sunday/);
+  assert.match(words, /estimates about 40 minutes to the breakwater/);
+  assert.match(page.data, /5 mph no-wake limit through Newport Harbor to the breakwater/);
+  assert.doesNotMatch(page.description + words + page.data, /run to the ocean|extremely shallow|729-3863|fuel docks/i);
+});
