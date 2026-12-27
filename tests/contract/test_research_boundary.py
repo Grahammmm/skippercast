@@ -70,8 +70,9 @@ class ResearchBoundaryTest(unittest.TestCase):
         shipped = [*sorted((ROOT / 'dist').glob('*.js')), *sorted((ROOT / 'dist').glob('*.html')),
                    *sorted((ROOT / 'server').rglob('*.[jt]s'))]
         text = {p.relative_to(ROOT).as_posix(): p.read_text(encoding='utf-8') for p in shipped}
+        # A boundary match needs the literal name first. Avoid regex scans of files without it.
         loaded = sorted(f'{path}: {name}' for name in manifest for path, body in text.items()
-                        if re.search(r'(?<![\w.-])' + re.escape(name) + r'(?![\w-])', body))
+                        if name in body and re.search(r'(?<![\w.-])' + re.escape(name) + r'(?![\w-])', body))
         self.assertEqual(loaded, [])
         self.assertEqual(sorted(set(manifest) & {p.name for p in (ROOT / 'dist/data').iterdir()}), [],
                          'a receipt is back in dist/data/; research receipts belong in research/receipts/')
