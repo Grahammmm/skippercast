@@ -568,3 +568,15 @@ test('Carlsbad park hours do not imply Tamarack vehicle access', () => {
   assert.match(page.content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=653"/);
   assert.doesNotMatch(page.content + page.data, /7 a\.m\. to 10 p\.m\.|best time to surf fish/i);
 });
+
+test('South Carlsbad lists its own hours, rates and campground-only dog access', () => {
+  const page = show('south-carlsbad-state-beach');
+  const words = text(page.content);
+  assert.match(words, /hours of dawn to sunset and asks visitors to call to confirm/);
+  assert.match(words, /stairs from the blufftop campground to the beach/);
+  assert.match(words, /\$10 regular rate; \$20 when the special holiday, seasonal or weekend rate applies/);
+  assert.match(words, /only in the campground, not on the beach/);
+  assert.match(words, /on-site parking is limited/);
+  assert.match(page.content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=660"/);
+  assert.doesNotMatch(page.content + page.data, /Tamarack day-use lot/);
+});
