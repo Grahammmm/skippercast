@@ -28,6 +28,12 @@ test('unverified queenfish FAQ and citation are absent across the audited piers'
 });
 
 test('fact-checked access, parking and directory copy do not overstate the source', () => {
+  const coronado = show('coronado-ferry-landing-pier');
+  assert.equal(placePage('coronado-ferry-landing-pier').answerSource, 'cdfw-piers');
+  assert.match(coronado.content, /No fishing license is needed on parts of the pier open for fishing/);
+  assert.match(coronado.content, /does not list separate pier hours/);
+  assert.match(coronado.content, /paid and no-charge parking, plus restrooms nearby/);
+  assert.doesNotMatch(coronado.description + coronado.content + coronado.data, /disabled access/);
   const shoreline = show('long-beach-shoreline-piers');
   assert.match(shoreline.content, /CDFW lists seven public fishing piers/);
   assert.match(shoreline.content, /on parts of those piers open for fishing/);
