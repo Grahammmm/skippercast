@@ -1,6 +1,6 @@
 // Saved trips and their alert events (owner-scoped).
 import {Hono} from 'hono';
-import {earlyForecasts, warningsIn, validateTrip, validateTripPlan, watchChanged, PLAN_LIMITS, THIS_ATTEMPT, TOLD} from '../trips.ts';
+import {earlyForecasts, warningsIn, validateTrip, validateTripPlan, watchChanged, PLAN_LIMITS, CLOSE_FINAL} from '../trips.ts';
 import {stoppedRecord, tripEnd, type Condition} from '../trip-page.ts';
 import {claimFirst, coverOf, coverOfNew, endsBefore, lastCovered, mayBeSaved, mayComeAhead, personShown, scheduled, warningsAtMost, type Cover} from '../cover.ts';
 import {offerCard} from '../offer.ts';
@@ -206,8 +206,7 @@ trips.post('/api/events/ack', async c => {
   const at = new Date().toISOString(), read = d.prepare('UPDATE alert_events SET status=?,delivered_at=COALESCE(delivered_at,?) WHERE id=? AND owner=? AND created_at=?').bind('read', at, id, owner, event.created_at);
   const late = lateEvent(d, event, 'read', at);
   if (!['final', 'missed-final'].includes(event.kind)) await d.batch([read, late]);
-  // Read is told, unless the message got new words since it was read above (THIS_ATTEMPT): the next check compares with these words. A day-before message that was later reported as missed no longer has them; the report does.
-  else await d.batch([read, late, d.prepare('UPDATE trips SET final_delivered_at=COALESCE(final_delivered_at,?) WHERE id=? AND owner=? AND ' + THIS_ATTEMPT).bind(at, event.trip_id, owner, id, event.created_at),
-    d.prepare('UPDATE trips SET ' + TOLD + " WHERE id=? AND owner=? AND (?='missed-final' OR NOT EXISTS (SELECT 1 FROM alert_events WHERE trip_id=trips.id AND kind='missed-final')) AND " + THIS_ATTEMPT).bind(event.trip_id, owner, event.kind, id, event.created_at)]);
+  // Read is told: the next check compares with these words. Not if the message got new ones since it was read above, or was reported as missed.
+  else await d.batch([read, late, d.prepare(CLOSE_FINAL + ' AND owner=?').bind(at, event.trip_id, id, event.created_at, owner)]);
   return json({read: true});
 });

@@ -101,13 +101,14 @@ async function race(t) {
   const trip = {region: REGION.id, point: 'north', species: 'reef', date, start_hour: 7, end_hour: 13,
     wind_limit: 15, gust_limit: 30, sea_limit: 5, launch_point: 'port-san-luis-launch'};
   const {id} = await call('POST', 'trips', trip);
-  const check = (wind, step = 0, {feed, claim, write, make, silent} = {}) => {
+  const check = (wind, step = 0, {feed, claim, write, make, silent, lose, calls} = {}) => {
     let making = false;
     const at = now + step * 60000;
     // What a check run has read, by its address. The forecast can be held up; the bar report and the safety stop come from the database.
     const feeds = new Map([[REGION.daily_feed, Promise.resolve({})], ...Object.values(REGION.marine_zones).map(zone => ['marine:' + zone, Promise.resolve({alerts: [], unread: false, now: true})]),
       [REGION.intelligence_feed, (async () => { if (feed) await feed.stop(); return intelligence(date, wind, at); })()]]);
     const DB = {async batch(statements) {
+      if (calls) calls.n++;
       if (write) await write.stop();
       if (make && making) await make.stop();
       const out = await adapter.batch(statements);
@@ -115,6 +116,8 @@ async function race(t) {
     }, prepare(query) {
       const statement = adapter.prepare(query);
       making ||= query.startsWith('INSERT OR IGNORE INTO alert_events');
+      // Only for one check by itself: this database takes one transaction at a time, and the wrapper lets overlapping ones meet.
+      if (calls) for (const way of ['first', 'all', 'run']) { const go = statement[way]; statement[way] = async (...a) => { calls.n++; if (way === 'run' && lose && query.startsWith('INSERT OR IGNORE INTO alert_events')) lose(); return go(...a); }; }
       if (claim && query.startsWith('INSERT OR IGNORE INTO delivery_receipts')) {
         const run = statement.run;
         statement.run = async () => { await claim.stop(); return run(); };
@@ -229,6 +232,41 @@ for (const [kind, later] of [['final', 0], ['missed-final', 360]]) for (const an
     await f.check(6, start + 45); assert.equal(f.offers.length, before + 1, 'once');
   });
 }
+
+// Once the evening message was reported as missed, only the report closes it.
+for (const [answer, edited] of [['a late delivery', true], ['a late delivery', false], ['his reading', true], ['his reading', false]]) {
+  test(`trip race: ${answer} of an evening message that was reported as missed${edited ? ', of a trip he changed,' : ''} does not replace the report`, async t => {
+    const f = await race(t), gate = pause(), day = f.evening + 360;
+    const told = () => f.sql.prepare('SELECT final_delivered_at AS at FROM trips').get().at, event = kind => f.sql.prepare('SELECT id,status FROM alert_events WHERE kind=?').get(kind);
+    const reported = async () => {
+      f.sql.exec("UPDATE delivery_receipts SET attempt_at='2020-01-01T00:00:00.000Z'");
+      if (edited) f.sql.prepare('UPDATE trips SET updated_at=?').run(f.at(f.evening + 5));
+      // An evening message that was refused gets one more try first, if he left the trip alone. One without an answer gets none.
+      f.replies.push({status: 503}, ...edited || answer === 'a late delivery' ? [] : [{status: 503}]); await f.check(6, day);
+      assert.equal(f.replies.length, 0);
+      assert.deepEqual([event('final').status, event('missed-final')?.status, told()], ['held', 'pending', null]);
+    };
+    if (answer === 'his reading') {
+      f.replies.push({status: 503}); await f.check(6, f.evening); await reported(); await f.ack(event('final').id);
+    } else {
+      f.replies.push({reply: gate}); await gate.during(f.check(6, f.evening), reported);
+    }
+    assert.deepEqual([event('missed-final').status, told()], ['pending', null]);
+    const before = f.offers.length;
+    await f.check(6, day + 15); assert.deepEqual([f.offers.length, event('missed-final').status, Boolean(told())], [before + 1, 'delivered', true]);
+    await f.check(6, day + 30); assert.equal(f.offers.length, before + 1, 'once');
+  });
+}
+
+test('trip race: a check that keeps losing against others compares again twice, then leaves it to the next, within the database budget', async t => {
+  const f = await race(t); await f.check(6);
+  // Another check always stores something else right before this one writes its warning.
+  let lost = 0; const calls = {n: 0}, state = wind => JSON.stringify({...f.assessment(wind), checked_at: f.at(1 + lost / 60)});
+  const lose = () => { lost++; f.sql.prepare('UPDATE trips SET last_assessment=?').run(state(6 + lost / 10)); };
+  await f.check(23, 15, {lose, calls});
+  assert.deepEqual([lost, f.offers.length], [3, 1]); assert.ok(calls.n <= 40, `${calls.n} database calls`);
+  await f.check(23, 30); assert.equal(f.offers.length, 2, 'the next check sends it');
+});
 
 test('trip race: an evening message in a batch that is stored without an answer for each statement still goes out, once', async t => {
   const f = await race(t), silent = {silent: true};
