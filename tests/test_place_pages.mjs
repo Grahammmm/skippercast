@@ -232,6 +232,17 @@ test('Seacliff separates pier removal, temporary day-use restrictions and campgr
   assert.match(content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=543"/);
 });
 
+test('Black Sands Beach separates day-use access from Lost Coast Trail conditions', () => {
+  const {content} = placeContent(placePage('black-sands-beach-shelter-cove'), weather, origin);
+  const words = text(content);
+  assert.match(words, /day-use site at the end of Beach Road/);
+  assert.match(words, /No day-use fee/);
+  assert.match(words, /accessible spaces and a loading zone in the lower lot/);
+  assert.match(words, /impassable even at low tide.*\(707\) 986-5400 for current trail conditions/);
+  assert.match(content, /href="https:\/\/www\.blm\.gov\/visit\/king-range-national-conservation-area"/);
+  assert.doesNotMatch(content, /blm-advises-caution-near-slide-areas|slide across the entire beach/);
+});
+
 test('Shelter Cove distinguishes self-launch from tractor service without promising a cutoff or fee', () => {
   const {content} = placeContent(placePage('shelter-cove-boat-launch'), weather, origin);
   const words = text(content);
