@@ -401,6 +401,16 @@ test('Newport Dunes separates seasonal launch fees from the estimate to the brea
   assert.doesNotMatch(page.description + words + page.data, /run to the ocean|extremely shallow|729-3863|fuel docks/i);
 });
 
+test('Embarcadero distinguishes park hours and holiday parking from pier access', () => {
+  const page = show('embarcadero-pier-san-diego'), words = text(page.content);
+  assert.match(words, /200 Marina Park Way/);
+  assert.match(words, /Park hours 6 a\.m\. to 10:30 p\.m\./);
+  assert.match(words, /10 a\.m\. to 8 p\.m\. daily, except holidays/);
+  assert.match(words, /Check posted signs for pier access/);
+  assert.match(words, /California does not require a license on parts of a qualifying public pier that are open for fishing/);
+  assert.doesNotMatch(words + page.data, /Until 10:30 p\.m\./);
+});
+
 test('Dana Point Harbor shows verified access and scopes the no-wake limit to protected waters', () => {
   const page = show('dana-point-harbor-ramp'), words = text(page.content);
   assert.match(words, /State Parks lists the ramp on Embarcadero Place in Dana Point/);
