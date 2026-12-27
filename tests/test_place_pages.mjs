@@ -488,6 +488,15 @@ test('San Francisco coast beaches identify fishing boundaries', () => {
   assert.match(placePage('salt-point-state-park').answer, /^You can fish only part of the shore/);
 });
 
+test('Gray Whale Cove separates hazardous beach access from fishing rules', () => {
+  const {content} = placeContent(placePage('gray-whale-cove'), weather, origin);
+  const words = text(content);
+  assert.match(words, /parking is east of Highway 1.*crossing can be difficult and dangerous.*long, steep staircase/i);
+  assert.match(words, /Check CDFW’s protected-area map and current ocean fishing rules before casting/);
+  assert.doesNotMatch(words, /You can fish from Gray Whale Cove State Beach.*from 8 a\.m\. to sunset/);
+  assert.match(content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=528"/);
+});
+
 test('Ocean Beach separates fishing guidance from the seasonal plover leash rule', () => {
   const {content} = placeContent(placePage('ocean-beach-san-francisco'), weather, origin);
   const words = text(content);
