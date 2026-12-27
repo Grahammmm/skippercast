@@ -1,0 +1,1 @@
+- The finished coast campaign is no longer on `main`: the `skippercast.coastal` package, its skills, scripts, tests and documents are removed. Commit `c95eada7b2b` still has them all. `survey-tests` is one CI job.

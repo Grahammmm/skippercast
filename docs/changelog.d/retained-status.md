@@ -1,0 +1,1 @@
+- Data status shows how old a retained reading is and says when the last regional check found no glider readings.

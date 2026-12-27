@@ -130,13 +130,12 @@ export function depthLimitFt(profile: Profile): number | null {
   return profile === 'spear' ? ownSpearDepthFt.value ?? PROFILE_TABLE.spear.maxDepthFt : PROFILE_TABLE[profile].maxDepthFt;
 }
 
-/** The terrain renderer's deepest limit, which packages/coast `experience.ts` applies where a profile sets none. */
+/** The terrain renderer's deepest limit, used where a profile sets none. */
 export const TERRAIN_DEPTH_CEILING_FT = 300;
 
 /**
  * The depth limit the terrain renderer takes for `profile` (`setDepthLimit`):
- * the profile's own limit, else the ceiling. tests/test_profile.mjs pins it to
- * `experience.ts` `maxDepth`, so the two tables cannot drift.
+ * the profile's own limit, else the ceiling. tests/test_profile.mjs pins it.
  */
 export function terrainDepthLimitFt(profile: Profile): number {
   return depthLimitFt(profile) ?? TERRAIN_DEPTH_CEILING_FT;

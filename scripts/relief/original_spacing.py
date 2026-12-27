@@ -14,8 +14,7 @@ a projected CRS with square pixels (and the sidecar's ``source_transform`` when 
 pins that pixel spacing into the source's map in ``catalog/sources.json`` (keys sorted, file
 formatting kept). The spacing is the original product's grid spacing, not a survey-resolution or
 navigation claim. Then rebuild ``dist/data/source-catalog.json``
-(``PYTHONPATH=src python -m skippercast.platform.build``), refresh the catalog hash pins in
-``tests/unit/test_coast_recipe.py`` and ``tests/unit/test_sc_recipe_delta.py``, and open a data PR.
+(``PYTHONPATH=src python -m skippercast.platform.build``) and open a data PR.
 Sources with no per-original map (a scalar or no review) are listed as notes, never pinned here.
 """
 
@@ -78,7 +77,7 @@ def withheld(out, region, catalog_path, *, metre=False):
         if source is None or row.get('rights_class') != 'public':
             continue  # contours refuse these rows for their own reasons
         sidecar = None
-        original = row['sha256']
+        original = row.get('original_sha256') or row['sha256']
         if row.get('support_path') is not None:
             sidecar = _local(table, row['path']).with_name('sidecar.json')
             original = json.loads(sidecar.read_text(encoding='utf-8'))['original_sha256']
@@ -133,7 +132,9 @@ def audit(out, region, missing):
     rows = []
     for item in missing:
         sidecar = json.loads(Path(item['sidecar']).read_text(encoding='utf-8')) if item['sidecar'] else None
-        path = Path(originals.get(item['selection_id']) or item['grid']) if sidecar else Path(item['grid'])
+        # A row without a support raster points at the original, or at select's copy of it (coarse fill
+        # dropped); the original the selection names is what gets measured and pinned either way.
+        path = Path(originals.get(item['selection_id']) or item['grid'])
         digest = _sha256(path)
         if digest != item['original_sha256']:
             raise ValueError(f"{item['selection_id']}: original {path} hashes to {digest}, "
@@ -221,8 +222,7 @@ def main(argv=None):
         return 1
     spacings = sorted({row['spacing_m'] for row in rows})
     print(f'{args.region}: pinned {added} originals ({len(rows)} measured; spacings m: {spacings}) in {args.catalog}')
-    print('next: PYTHONPATH=src python -m skippercast.platform.build; refresh the catalog hash in '
-          'tests/unit/test_coast_recipe.py and tests/unit/test_sc_recipe_delta.py; open the data PR')
+    print('next: PYTHONPATH=src python -m skippercast.platform.build; open the data PR')
     return 0
 
 

@@ -53,16 +53,13 @@ validator.
 ## Sources you may fetch
 
 1. The landing or marina website and the operator's own website.
-2. Fish-count and report sites: SoCalFishReports, San Diego Fish Reports,
-   NorCalFishReports, SportfishingReport; 976-TUNA only while its TLS
-   certificate is valid (never bypass TLS).
-3. Directories: Sportfishing Association of California, Golden Gate
+2. Directories: Sportfishing Association of California, Golden Gate
    Fishermen's Association, harbor and tourism directories.
-4. Public YouTube pages, news and forums.
-5. Vessel registries: USCG NVDC and PSIX, FCC ULS, state registration, ITU
+3. Public YouTube pages, news and forums.
+4. Vessel registries: USCG NVDC and PSIX, FCC ULS, state registration, ITU
    MARS.
-6. AIS and vessel-tracking pages: BoatNerd.
-7. Photo pages on the sites above, as links with attribution.
+5. AIS and vessel-tracking pages: BoatNerd.
+6. Photo pages on the sites above, as links with attribution.
 
 ## Not yet cleared
 
@@ -74,6 +71,16 @@ to them):
 
 - `marinetraffic.com` (MarineTraffic)
 - `vesselfinder.com` (VesselFinder)
+
+Fishing-report sites: their terms ask for written permission before
+automated reading. Until counsel clears them
+(`docs/legal/data-rights-register.md`, Blocker B7), never fetch these hosts
+or their subdomains, and never use a search result's text from them or cite
+them as `source_url` (headless runs deny WebFetch to them):
+
+- `socalfishreports.com`, `sandiegofishreports.com`, `norcalfishreports.com`,
+  `oregonfishreports.com`, `sportfishingreport.com` (TECK.net)
+- `976-tuna.com` (976-TUNA)
 
 Booking widgets (Peek, Rezdy, fishingreservations.net) seen on an
 operator's page are a platform signal only: record the platform, never

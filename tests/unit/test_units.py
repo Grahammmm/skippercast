@@ -7,7 +7,7 @@ from skippercast.util import units
 from tests._support import ROOT
 
 SRC = ROOT / "src" / "skippercast"
-BAG = [SRC / "coastal/authenticated_v1/adapter_bag.py", SRC / "seafloor/adapters/regular_bag_window.py"]
+BAG = [SRC / "seafloor/adapters/regular_bag_window.py"]
 LENGTHS = [float(n) for n in range(1, 1024)] + [n / 10 for n in range(10, 1201)]
 
 def verdict(length_m, ratio, ft_per_m):  # registry length_ft set exactly (ratio - 1) off the AIS length

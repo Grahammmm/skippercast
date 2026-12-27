@@ -1,0 +1,1 @@
+- A trip plan for Dungeness crab at Humboldt Bay now says closed while the Reading Rock to Cape Mendocino health closure holds, and Trinidad-Klamath says part of it is closed.\n

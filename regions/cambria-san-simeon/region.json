@@ -387,6 +387,7 @@
     }
   },
   "assets": {
+    "federal_groundfish": "data/noaa-federal-areas.json",
     "atlas": "regions/cambria-san-simeon/atlas.json",
     "habitats": "regions/cambria-san-simeon/habitats.json",
     "protected_areas": "data/protected-areas.geojson",

@@ -40,6 +40,13 @@ test('the static tables each sit alone in a named, focusable scroller', () => {
   assert.ok(heading && research.includes('<h2 id="' + heading[1] + '">'), 'a keyboard user can reach the named research scroller');
 });
 
+test('research pages send guests to the coverage directory instead of a bare legacy map', () => {
+  for (const page of ['species-research.html', 'commercial-ais.html']) {
+    assert.match(read(page), /<a href="\/coverage">Choose a map region<\/a>/);
+    assert.doesNotMatch(read(page), /<a href="\/map">/);
+  }
+});
+
 test('credits are visible and the long reference sections keep their original link targets', () => {
   const sources = read('sources.html'), licenses = read('licenses.html');
   assert.match(sources, /<details class="credit-group">\s*<summary>Regional data credits<\/summary>\s*<!-- BEGIN GENERATED data-sources:/);

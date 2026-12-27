@@ -11,6 +11,7 @@ import {localeOf, num, t, type Language, type StringId} from '../i18n.ts';
 import type {ComfortRating, FeedHour} from '../score.ts';
 import {M_PER_FT, WIND_SPEED} from '../units.ts';
 import {units, type Units} from '../unit-choice.ts';
+import {zonedHour} from '../../packages/coast/src/date-format.ts';
 
 export const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 export const r0 = (n: number) => String(Math.round(n));
@@ -22,10 +23,7 @@ const COMPASS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', '
 export const compass = (deg: number | null) => finite(deg) ? COMPASS[Math.round((((deg % 360) + 360) % 360) / 22.5) % 16]! : null;
 
 /** The local hour (0-23) of `ms` in `tz`. */
-function hourOf(ms: number, tz: string): number {
-  const part = new Intl.DateTimeFormat('en-CA', {timeZone: tz, hour: '2-digit', hourCycle: 'h23'}).formatToParts(new Date(ms)).find(p => p.type === 'hour');
-  return Number(part?.value);
-}
+const hourOf = (ms: number, tz: string): number => zonedHour(ms, tz).hour;
 
 /** "7 am", "noon", "1 pm" in the region's zone. */
 export function englishClock(ms: number, tz: string): string {
@@ -69,6 +67,7 @@ export function verdictCopy(lang: Language = 'en', u: Units = units.value) {
   // Numbers arrive already rounded as strings (r0, r1, up1); Spanish only swaps the decimal mark.
   const n = (value: string | number): string => lang === 'es' ? num(Number(value), lang, 3) : String(value);
   const clock = (ms: number, tz: string): string => lang === 'es' ? localClock(ms, tz, lang) : englishClock(ms, tz);
+  const dayClock = (ms: number, tz: string): string => `${new Intl.DateTimeFormat(localeOf(lang), {weekday: 'short', timeZone: tz}).format(ms)} ${clock(ms, tz)}`;
   const wind = (kt: number): string => n(r0(kt * wu.factor));
   const ft1 = (ft: number): string => n(r1(metres ? ft * M_PER_FT : ft));
   /** A seas maximum: rounded UP in the shown unit, so a converted maximum is never below the value the window rule used. */
@@ -143,7 +142,17 @@ export function verdictCopy(lang: Language = 'en', u: Units = units.value) {
     limit: (first: string, at: string, second: string | null): string => say('charged', {first: cap(first), at, second: second === null ? '' : say('with', {phrase: second})}),
     /** The event name is the alert's own words, shown verbatim. */
     alert: (event: string, limit: string): string => say('alert', {event, limit}),
+    /** An alert that has not started: "Gale Warning from 8 pm." */
+    alertFrom: (event: string, start: string): string => `${event} ${t('conditions.alert.from', lang, {start})}.`,
+    /** A notice in force now, with the day and hour it ends: "High Surf Advisory in effect now, until Wed 3 am." */
+    alertNow: (event: string, end: number, tz: string): string => say('alertNow', {event, end: dayClock(end, tz)}),
+    /** One that is still to come and ends before the hour asked about: "High Surf Advisory from Wed 5 am until Wed 9 am." */
+    alertSpan: (event: string, start: number, end: number, tz: string): string => say('alertUntil', {event, start: dayClock(start, tz), end: dayClock(end, tz)}),
+    /** A clock with its weekday, for an hour on another day than the brief's: "Tue 9 pm". */
+    dayClock,
     noAlertCheck: (): string => say('noAlertCheck'),
+    noLandCheck: (): string => say('noLandCheck'),
+    landMissing: (): string => say('landMissing'),
     held: (reasons: readonly string[]): string | null => reasons.length ? say('held', {reasons: reasons.join('; ')}) : null,
     partial: (): string => say('partial'),
     missing: (missing: number, total: number, profile = false): string => say(profile ? 'missingProfile' : 'missingForecast', {missing, total}),

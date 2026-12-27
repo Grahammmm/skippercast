@@ -1,0 +1,1 @@
+- The reviewed rules table names four things CDFW publishes: the southern copper rockfish boat closure from October 1, California halibut open all year, the December 31 end for Pacific halibut south of Point Arena, and surfperch limits in the San Francisco area.

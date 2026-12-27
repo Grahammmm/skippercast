@@ -1,0 +1,1 @@
+- In the trip planner, "Check my position" now compares with the right protected areas when you have no signal in five northern areas: Bodega to Point Reyes, Fort Bragg to Point Arena, Humboldt Bay to Cape Mendocino, Trinidad to Klamath River, and Crescent City. Before, it compared with Morro Bay's areas there and could say you were outside a closed area when you were in one.

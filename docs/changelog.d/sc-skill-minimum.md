@@ -1,0 +1,1 @@
+- The forecast skill scorecard withholds percentages when reported sample counts fail the published minimum. It still shows how many forecasts were checked in each window.

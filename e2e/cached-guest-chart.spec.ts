@@ -14,10 +14,10 @@ test('the cached chart opens the selected numbered spot after the new chart fail
   expect(current).not.toBe(prior);
   const start = Date.parse('2026-12-18T15:00:00Z') / 1000;
   await page.clock.setFixedTime(new Date((start - 3600) * 1000));
-  await page.addInitScript(() => {
+  await page.addInitScript(path => {
     // Playwright routes requests, so the browser does not install a worker.
-    Object.defineProperty(navigator.serviceWorker, 'controller', {value: {}});
-  });
+    Object.defineProperty(navigator.serviceWorker, 'controller', {value: {scriptURL: location.origin + path}});
+  }, scope + 'sw.js');
   const seen: string[] = [];
   await page.route('**' + scope + '**', async route => {
     const key = new URL(route.request().url()).pathname.slice(scope.length);
@@ -28,7 +28,7 @@ test('the cached chart opens the selected numbered spot after the new chart fail
     }
     if (key === prior) seen.push('cached');
     if (key === 'data/morro-bay.json') {
-      const point = {seaAt:start-3600,windAt:start-3600,hours:[0,1,2].map(i=>[start+i*3600,4,6,90,2,10,2,9,9000])};
+      const point = {seaAt:start-3600,windAt:start-3600,second: {seaAt: start-3600, windAt: start-3600, missing: []}, hours:[0,1,2].map(i=>[start+i*3600,4,6,90,2,10,2,9,9000])};
       return route.fulfill({json:{id:'morro-bay',saved:start-3600,points:{central:point},buoys:[],zones:[],tides:{}}});
     }
     if (!staticFiles.includes(key)) return route.fulfill({status:404});
@@ -37,10 +37,10 @@ test('the cached chart opens the selected numbered spot after the new chart fail
   await page.goto(scope + '?place=morro-bay#seeDay:trip:Boat:2026-12-18:7:lingcod');
   const chart = page.locator('[data-do="view:map"]:visible').first();
   await expect(chart).toBeVisible();
-  await page.evaluate(async name => {
-    const cache = await caches.open('guest-numbered-chart');
-    await cache.add(new URL(name, location.href));
-  }, prior);
+  await page.evaluate(async ([store, name]) => {
+    const cache = await caches.open(store!);
+    await cache.add(new URL(name!, location.href));
+  }, ['sc-rebuild-' + scope + '-0123456789abcdef', prior]);
   seen.length = 0;
   await chart.click();
   const sheet = page.locator('#sheet');

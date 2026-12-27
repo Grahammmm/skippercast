@@ -326,6 +326,12 @@ dbTest('status callback: signed, by provider_id; delivered -> sent, undelivered 
   assert.equal(sql.prepare("SELECT status FROM advisor_contacts WHERE id='c1'").get().status, 'stopped');
   // An unknown sid is acknowledged and changes nothing.
   assert.equal((await post({...fixture('status-delivered.json').params, MessageSid: 'SM' + 'e'.repeat(32), SmsSid: 'SM' + 'e'.repeat(32)})).value.status, 204);
+  // AGE-6621: except an opt-out. The report can beat Twilio's answer to our own send, so no row has its sid yet: the number decides.
+  const {To} = fixture('status-undelivered.json').params;
+  sql.prepare(`INSERT INTO advisor_contacts(id,phone_hash,channel,last_seen_at,created_at,updated_at) VALUES('c2',?,'sms',?,?,?)`).run(await phoneHash(await deriveKeys(ON.ADVISOR_PHONE_KEY), To), at, at, at);
+  const early = ErrorCode => post({...fixture('status-undelivered.json').params, MessageSid: 'SM' + 'd'.repeat(32), SmsSid: 'SM' + 'd'.repeat(32), ErrorCode}), c2 = () => sql.prepare("SELECT status FROM advisor_contacts WHERE id='c2'").get().status;
+  assert.equal((await early('30003')).value.status, 204); assert.equal(c2(), 'active', 'an unreachable phone is not an opt-out');
+  assert.equal((await early('21610')).value.status, 204); assert.equal(c2(), 'stopped');
 });
 
 // ---- media, health, capabilities --------------------------------------------------

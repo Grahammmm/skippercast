@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from tests._support import ROOT
@@ -144,6 +145,24 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(self.git('rev-parse', 'HEAD', cwd=neighbor), neighbor_head)
         self.assertEqual((neighbor / 'local-note.txt').read_text(), 'preserve this work')
 
+    def test_a_load_starts_no_git_maintenance(self):
+        # Recent git prunes worktrees in the background after a fetch. The one --load was just making had no gitdir file
+        # yet and was deleted: "could not open '.git/worktrees/pub/locked' for writing" (CI, git 2.56.1).
+        self.seed_history('forecasts', 1)
+        self.env['GIT_TRACE'] = '1'
+        plain = subprocess.run(['git', 'fetch', '-q', 'origin', 'refs/heads/forecasts'], cwd=self.checkout, env=self.env,
+                               check=True, capture_output=True, text=True)
+        self.assertIn('maintenance run', plain.stderr)  # an ordinary fetch starts it, and the trace shows it
+        first = self.run_script('--load', 'forecasts', 'var/forecasts')
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.publish_from_elsewhere('other', '{}')
+        reload = self.run_script('--load', 'forecasts', 'var/forecasts')
+        self.assertEqual(reload.returncode, 0, reload.stderr)
+        self.assertIn('reloading', reload.stdout)
+        for out in (first, reload):
+            self.assertRegex(out.stderr, r'built-in: git fetch ')
+            self.assertNotIn('maintenance run', out.stderr)
+
     def test_missing_locked_snapshot_is_not_reclaimed(self):
         self.seed_history('data', 1)
         pub = self.load('data', 'var/published')
@@ -208,6 +227,183 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(self.git('status', '--porcelain', '--untracked-files=no', cwd=self.checkout), '')
         self.assertEqual(self.git('ls-remote', 'origin', cwd=self.checkout), '')
         self.assertEqual(self.run_script('--load', 'data', 'var/published').returncode, 1)
+
+    def forecast_cycle(self, run, now):
+        """The real publish_forecasts.sh, as one cycle of the live job runs it. Only the two model builders are fakes:
+        like the real ones they write a new index.json every time, and new tiles only for a new model run."""
+        python = self.base / 'bin' / 'python'
+        if not python.exists():
+            python.parent.mkdir()
+            python.write_text(f'''#!/bin/sh
+case "$2" in
+  skippercast.forecast.build)
+    mkdir -p var/forecasts/gfs_global
+    printf '%s' "$RUN" > var/forecasts/gfs_global/manifest.json
+    printf '{{"generated_at": "%s", "models": {{}}}}' "$NOW" | tee var/forecasts/index.json
+    touch -d "$NOW" var/forecasts/index.json var/forecasts/gfs_global/manifest.json ;;
+  skippercast.forecast.ensemble) echo '{{}}' ;;
+  *) exec '{sys.executable}' "$@" ;;
+esac
+''')
+            python.chmod(0o755)
+            for name in ('scripts/publish_forecasts.sh', 'scripts/publish_branch_snapshot.sh', 'scripts/publish_branch_r2.sh',
+                         'docs/forecast-data.md'):
+                (self.checkout / name).parent.mkdir(exist_ok=True)
+                shutil.copy(ROOT / name, self.checkout / name)
+        env = {key: value for key, value in self.env.items() if not key.startswith('CLOUDFLARE_') and key != 'FORCE'}
+        return subprocess.run(['bash', 'scripts/publish_forecasts.sh'], cwd=self.checkout, capture_output=True, text=True, timeout=60,
+                              env={**env, 'RUN': run, 'NOW': now, 'PATH': f'{python.parent}{os.pathsep}{env["PATH"]}'})
+
+    def test_every_cycle_of_a_live_job_can_publish_a_new_forecast_run(self):
+        # 2026-12-21: once a cycle had found nothing new, every later cycle of the job was refused as "dirty", so a new
+        # run waited for the next job, up to six hours.
+        for now, run, new in (('22:37', '12Z', True), ('23:07', '12Z', False), ('23:37', '12Z', False),
+                              ('00:07', '18Z', True), ('00:37', '18Z', False)):
+            with self.subTest(now=now):
+                out = self.forecast_cycle(run, now)
+                self.assertEqual(out.returncode, 0, out.stderr)
+                self.assertIn('Published new forecast tiles' if new else 'Forecast tiles unchanged', out.stdout)
+                self.assertEqual(self.remote_files('forecasts')['gfs_global/manifest.json'], run)
+                self.assertEqual(self.remote_commits('forecasts'), 1)
+        self.assertIn('00:07', self.remote_files('forecasts')['index.json'])  # a cycle with nothing new pushes nothing
+
+    def test_a_forecast_push_that_fails_is_made_good_by_the_next_cycle(self):
+        hook = self.origin / 'hooks' / 'pre-receive'
+        hook.parent.mkdir(exist_ok=True)
+        for now, retry, run in (('22:37', '23:07', '12Z'), ('00:07', '00:37', '18Z')):  # the first ever publish, and a later one
+            hook.write_text('#!/bin/sh\nexit 1\n')
+            hook.chmod(0o755)
+            self.assertNotEqual(self.forecast_cycle(run, now).returncode, 0)
+            hook.unlink()
+            out = self.forecast_cycle(run, retry)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertEqual(self.remote_files('forecasts')['gfs_global/manifest.json'], run)
+
+    def test_a_copy_that_stops_halfway_is_made_good_by_the_next_cycle(self):
+        self.assertEqual(self.forecast_cycle('12Z', '22:37').returncode, 0)
+        (self.checkout / 'var' / 'forecasts' / 'new.json').write_text('{}')
+        readme = self.checkout / 'docs' / 'forecast-data.md'
+        readme.rename(readme.with_suffix('.away'))  # the step after the copy fails, before anything is staged
+        self.assertNotEqual(self.forecast_cycle('18Z', '23:07').returncode, 0)
+        readme.with_suffix('.away').rename(readme)
+        out = self.forecast_cycle('18Z', '23:37')
+        self.assertEqual(out.returncode, 0, out.stderr)
+        files = self.remote_files('forecasts')
+        self.assertEqual((files['gfs_global/manifest.json'], files['new.json']), ('18Z', '{}'))
+
+    def test_a_cycle_never_drops_work_it_did_not_write(self):
+        # A folder with unpushed work that this checkout did not make, at the place where it keeps its own: the staging
+        # folder of another checkout, moved or linked here, and a link to an ordinary clone. A plain staging repository
+        # comes from a time when the branch was not on origin yet, a worktree from after that.
+        pub = self.checkout / 'var' / 'forecasts-published'
+        pub.parent.mkdir()
+        work = {'latest.json': 'work in progress', 'tiles.bin': 'not pushed yet', 'local.cache': 'ignored by git'}
+        for form in ('moved repository', 'moved worktree', 'linked worktree', 'linked clone'):
+            for origin_moved in (False, True):
+                with self.subTest(form, origin_moved=origin_moved):
+                    name = f'{form} {origin_moved}'.replace(' ', '-')
+                    self.git('--git-dir', str(self.origin), 'update-ref', '-d', 'refs/heads/forecasts')
+                    if form != 'moved repository':
+                        self.publish_from_elsewhere(f'first-{name}', 'published')
+                    other = self.clone(f'other-{name}')
+                    if form == 'linked clone':
+                        staging = other
+                        self.git('fetch', '-q', 'origin', 'forecasts', cwd=other)
+                        self.git('checkout', '-q', '-b', 'mine', 'FETCH_HEAD', cwd=other)
+                    else:
+                        staging = self.load('forecasts', 'var/forecasts-published', cwd=other)
+                    (staging / self.git('rev-parse', '--git-path', 'info/exclude', cwd=staging)).write_text('local.cache\n')
+                    for file, content in work.items():
+                        (staging / file).write_text(content)
+                    self.assertNotIn('local.cache', self.git('status', '--porcelain', '-uall', cwd=staging))
+                    if form == 'moved repository':
+                        staging.rename(pub)
+                    elif form == 'moved worktree':
+                        self.git('worktree', 'move', str(staging), str(pub), cwd=other)
+                    else:
+                        pub.symlink_to(staging)
+                    if origin_moved:
+                        self.publish_from_elsewhere(f'second-{name}', 'newer')
+                    before = self.git('ls-remote', 'origin', cwd=self.checkout)
+
+                    out = self.forecast_cycle('12Z', '22:37')
+                    left = {file: (pub / file).read_text() for file in work if (pub / file).exists()}
+                    pub.rename(self.base / f'kept-{name}')  # out of the way of the next case, also when this one fails
+                    self.assertEqual(left, work)
+                    self.assertEqual(out.returncode, 1)
+                    self.assertIn('was not made by this checkout' if origin_moved else 'is dirty', out.stderr)
+                    self.assertEqual(self.git('ls-remote', 'origin', cwd=self.checkout), before)
+        # The control: with nothing in the way the same cycle publishes.
+        self.assertEqual(self.forecast_cycle('12Z', '22:37').returncode, 0)
+        self.assertEqual(self.remote_files('forecasts')['gfs_global/manifest.json'], '12Z')
+
+    def publish_from_elsewhere(self, name, content):
+        """Another checkout publishes the forecasts branch."""
+        writer = self.clone(name)
+        (self.load('forecasts', 'var/pub', cwd=writer) / 'latest.json').write_text(content)
+        out = self.publish('forecasts', 'var/pub', cwd=writer)
+        self.assertEqual(out.returncode, 0, out.stderr)
+
+    def test_a_reload_needs_the_folder_this_checkout_made_here_for_this_branch(self):
+        var = self.checkout / 'var'
+
+        def refused(case, folder):
+            (folder / 'note.txt').write_text('mine')
+            self.publish_from_elsewhere(f'writer of {case}', f'newer: {case}')
+            with self.subTest(case):
+                out = self.run_script('--load', 'forecasts', str(folder.relative_to(self.checkout)))
+                self.assertTrue((folder / 'note.txt').exists(), 'the work in it is gone')
+                self.assertEqual(out.returncode, 1)
+                self.assertIn('was not made by this checkout for forecasts', out.stderr)
+
+        # An older checkout stood at this very path, so its folder names the same place.
+        self.load('forecasts', 'var/old')  # branch absent: a plain repository, which can be moved with mv
+        self.checkout.rename(self.base / 'older')
+        self.clone('checkout')
+        var.mkdir()
+        (self.base / 'older' / 'var' / 'old').rename(var / 'old')
+        refused('older checkout', var / 'old')
+
+        self.git('worktree', 'move', str(self.load('forecasts', 'var/made')), str(var / 'moved'), cwd=self.checkout)
+        refused('another place', var / 'moved')
+
+        (var / 'link').symlink_to(self.load('forecasts', 'var/linked'))
+        refused('a link', var / 'link')
+
+        self.seed_history('data', 1)
+        refused('another branch', self.load('data', 'var/data'))
+
+    def test_ignored_files_are_kept_in_a_folder_from_elsewhere_and_do_not_stop_our_own(self):
+        self.publish_from_elsewhere('first', 'published')
+        other = self.clone('other')
+        pub = self.checkout / 'var' / 'forecasts-published'
+        pub.parent.mkdir()
+        for name, owner in (('elsewhere', other), ('ours', self.checkout)):
+            with self.subTest(name):
+                staging = self.load('forecasts', 'var/forecasts-published', cwd=owner)
+                (staging / self.git('rev-parse', '--git-path', 'info/exclude', cwd=staging)).write_text('local.cache\n')
+                (staging / 'local.cache').write_text('mine')
+                if owner is other:
+                    self.git('worktree', 'move', str(staging), str(pub), cwd=other)
+                out = self.forecast_cycle('12Z', '22:37')
+                if owner is other:
+                    self.assertEqual((pub / 'local.cache').read_text(), 'mine')
+                    self.assertIn('is dirty', out.stderr)
+                    pub.rename(self.base / 'kept')
+                else:
+                    self.assertEqual(out.returncode, 0, out.stderr)
+                    self.assertEqual(self.remote_files('forecasts')['gfs_global/manifest.json'], '12Z')
+
+    def test_a_folder_made_before_the_branch_existed_still_reloads(self):
+        ours = self.load('forecasts', 'var/forecasts-published')  # branch absent: a plain repository
+        self.publish_from_elsewhere('other', 'theirs')
+        (ours / 'latest.json').write_text('ours')
+        self.assertEqual(self.publish('forecasts', 'var/forecasts-published').returncode, 1)  # refused by the lease
+        self.load('forecasts', 'var/forecasts-published')
+        self.assertEqual((ours / 'latest.json').read_text(), 'theirs')
+        (ours / 'latest.json').write_text('ours')
+        self.assertEqual(self.publish('forecasts', 'var/forecasts-published').returncode, 0)
+        self.assertEqual(self.remote_files('forecasts'), {'latest.json': 'ours'})
 
 
 class WiringTests(unittest.TestCase):

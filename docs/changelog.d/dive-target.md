@@ -1,0 +1,1 @@
+- With Spearfishing chosen, crab, salmon and lobster now carry the map's own note about the target in the species list, on Trip, in saved trips, on shared pictures and on shared spots. Those spots also keep the dated crab guide notice and any weather warning.

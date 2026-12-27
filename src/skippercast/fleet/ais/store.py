@@ -50,7 +50,7 @@ from typing import Callable, Iterable, Iterator, Mapping
 
 from ...paths import repo_root
 from .sources.base import AisPosition, AisStatic, valid_mmsi
-from .sources.open_waters import OpenWatersPosition
+from .sources.open_waters import OpenWatersPosition, OpenWatersSource
 
 __all__ = ["SCHEMA_VERSION", "POSITION_TABLES", "TABLES", "AisStore", "RetentionLimits", "RetentionResult",
            "WriteCounts", "fleet_var", "ais_root", "day_of", "retention_limits"]
@@ -334,6 +334,24 @@ class OpenWatersStore(AisStore):
 
     def __init__(self, incumbent: AisStore):
         super().__init__(incumbent.root / "open-waters")
+
+
+class OpenWatersFeed(OpenWatersStore):
+    """The Open Waters store as the processor reads it: one source, ``open-waters``, whichever receivers heard a report.
+
+    The rows keep their native source; two feeds that heard the same moment count once, by native source name.
+    """
+
+    def __init__(self, root: Path):
+        super().__init__(AisStore(root))
+
+    def read_positions(self, start_ms, end_ms, mmsis=None, table="positions"):
+        last = None
+        for p in super().read_positions(start_ms, end_ms, mmsis, table):
+            if (p.mmsi, p.ts) != last:
+                last = p.mmsi, p.ts
+                yield AisPosition(p.mmsi, p.ts, p.lat, p.lon, p.sog, p.cog, p.heading, p.nav_status, p.msg_type,
+                                  OpenWatersSource.id, p.received_at)
 
 
 def _parse_day(name: str) -> date | None:

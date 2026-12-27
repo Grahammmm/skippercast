@@ -351,7 +351,7 @@ body { background: var(--bg); color: var(--text); font: var(--weight-regular) va
 .app-top-card .app-location { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .app-top-card .app-location-coords { display: none; }
 .app-top .ui-icon-button { flex: none; box-shadow: var(--elev-2); }
-.app-profile { display: flex; box-shadow: var(--elev-2); }
+.app-profile { display: flex; flex-wrap: wrap; box-shadow: var(--elev-2); }  /* 320 px or large text: wrap, never wider than the phone */
 .app-profile .ui-chip { flex: 1 1 auto; min-width: min-content; padding: var(--space-1) var(--space-2); line-height: var(--leading-heading); }
 .app-profile .ui-chip svg { flex: none; }
 
@@ -623,7 +623,7 @@ p.app-forecast-failed-head { font-size: var(--text-15); }
   .app-mobile .app-top .app-top-card { flex-direction: row; align-items: center; gap: var(--space-3); padding-top: 0; padding-bottom: 0; }
   .app-mobile .app-top .app-top-card .app-brand { flex: none; }
   .app-mobile .app-top .app-top-card .app-location { flex: 1; min-width: 0; }
-  .app-mobile .app-top .app-profile { flex: 0 0 240px; min-width: min-content; }
+  .app-mobile .app-top .app-profile { flex: 0 0 240px; flex-wrap: nowrap; min-width: min-content; }
 }
 /* end RF2135-5 */
 /* MAIN-RED-7: on a landscape phone the three footer links (Terms, Sources, Reports) must share one row, or Sign in drops a 44 px row below the tab bar. Each link keeps a 44 px target; its margin goes and its side padding narrows. */
@@ -648,3 +648,6 @@ p.app-forecast-failed-head { font-size: var(--text-15); }
 .map-entry nav { display: grid; margin-top: var(--space-5); }
 .map-entry a { display: flex; align-items: center; min-height: var(--touch-min); padding-block: var(--space-1); border-top: 1px solid var(--line); color: var(--blue); }
 .map-entry a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* K-23: a posted surf or beach notice, or a check that failed, is read before the verdict; the phone sheet opens tall enough for both. */
+.app-beach-notice { margin: 0; color: var(--coral); font-size: var(--text-13); font-weight: var(--weight-semibold); line-height: var(--leading-body); }
+.app-sheet:has(.app-beach-notice) { --sheet-peek: 220px; }

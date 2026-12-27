@@ -1,0 +1,1 @@
+- Text Advisor: the launch check works for a Twilio number, and fails by name on a missing key, a pilot limit, an open web chat or pages without the texting terms. A new runbook covers the setup.

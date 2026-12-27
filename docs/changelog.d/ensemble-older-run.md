@@ -1,0 +1,1 @@
+- The wind forecast range no longer goes back to an older NOAA run when the newest one is late or partly published.

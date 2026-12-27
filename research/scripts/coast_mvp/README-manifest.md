@@ -3,7 +3,7 @@
 `coast_manifest.py` is an offline export adapter, not a terrain engine, source
 acquirer, viewer integration or publication gate. It writes **only** a new
 `viewer-manifest.json` beside existing C2 assets. Existing output is refused.
-W11B wires this manifest into the opt-in local viewer; see `README-viewer.md`.
+The viewer contract is in `README-viewer.md`.
 
 From the repository root with the test/survey dependencies installed:
 
@@ -11,7 +11,6 @@ From the repository root with the test/survey dependencies installed:
 python -m research.scripts.coast_mvp.coast_manifest \
   --c2-dir LOCAL_C2_DIRECTORY --c1-manifest LOCAL_NATIVE_C1.json \
   --rights-manifest LOCAL_C5.json --region 'Local research preview' --synthetic
-node research/scripts/coast_mvp/check_manifest.mjs LOCAL_C2_DIRECTORY/viewer-manifest.json
 python -m pytest research/tests/test_coast_mvp_manifest.py research/tests/gis/test_coast_manifest_adapter.py research/tests/test_coast_mvp_contours.py research/tests/test_coast_mvp_rights.py tests/contract/test_test_layout.py -q
 ```
 
@@ -49,7 +48,5 @@ bowl/contributor-boundary outputs, alongside the existing topology tests.
 the **supplied** declarations and assets, not proof of source acquisition,
 correct contributor counts or a cryptographic C1→C2 production chain. The C2
 producer does not currently record that chain. Original source bytes are not
-reread. Fixture hashes/counts are synthetic and are not receipts. The node
-checker calls the existing viewer validator and relative-path guard; it does
-not run a map or attest visual, semantic, scientific or publication acceptance.
-No network request or live-site change is performed by this adapter/checker.
+reread. Fixture hashes/counts are synthetic and are not receipts.
+No network request or live-site change is performed by this adapter.

@@ -322,9 +322,10 @@
     }
   },
   "assets": {
+    "federal_groundfish": "data/noaa-federal-areas.json",
     "atlas": "regions/crescent-city/atlas.json",
     "habitats": "regions/crescent-city/habitats.json",
-    "protected_areas": "data/protected-areas.geojson",
+    "protected_areas": "regions/crescent-city/protected-areas.geojson",
     "regulations": "data/regulations-northern.json",
     "charters": null,
     "ais_evidence": null,

@@ -1,0 +1,1 @@
+- The feed monitor now reports an unreadable observation time as unknown instead of treating a recent issue time as a fresh sample.

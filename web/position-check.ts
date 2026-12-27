@@ -1,9 +1,11 @@
 // SC-GPSOFFLINE-1: "where am I against the protected areas", from one position read the angler asks for.
 // No DOM and no network here: the browser's Geolocation API is read once per tap (never watched, so there is no track), the answer is
-// worked out on this device from the boundary data the planner's own screen already holds (dist/protected-areas.js, the same data the
-// offline legal pack saves), and every verdict comes from geo-screen.js `screenPlace`, the screen the planner uses. Nothing is stored or sent.
+// worked out on this device from the region's state boundaries and NOAA groundfish maps (including saved files).
+// The geometric verdict uses the planner's geo-screen helpers. Nothing is stored or sent.
 // Erasable syntax only: Node tests import this file by type stripping.
-import {PLANNING_MARGIN_M, distanceM, pointGeometry, screenPlace} from '../dist/geo-screen.js';
+import {PLANNING_MARGIN_M, distanceM, pointGeometry, screenPlace, withinMargin} from '../dist/geo-screen.js';
+import type {Clock, HeldScreen} from './map/position-boundaries.ts';
+export type {Clock, HeldScreen} from './map/position-boundaries.ts';
 
 /** A fix this page can use: a finite WGS84 position and the accuracy radius the device reported (null when it reported none). */
 export type Fix = {latitude: number; longitude: number; accuracyM: number | null};
@@ -27,13 +29,7 @@ export function readPosition(geolocation: Pick<Geolocation, 'getCurrentPosition'
   });
 }
 
-/** What the planner's protected-area screen (dist/protected-areas.js) exposes to this check. */
-export type HeldScreen = {
-  heldBoundaries?(): {current: boolean; missing?: readonly string[]; clock?: Clock; checked_at: string | null; features: readonly {properties?: {NAME?: string; FULLNAME?: string}; geometry: unknown}[]} | null;
-  coversGeometry?(geometry: unknown): boolean;
-};
-/** How the held boundaries' check times read now: within the 36-hour window, past it, dated in the future, or no readable date. */
-export type Clock = 'ok' | 'old' | 'future' | 'unknown';
+type ConditionalHit = {name: string; inside: boolean};
 
 export type Reading =
   /** No boundary data on this device (nothing saved and no connection, or the screen could not load). Never "clear". */
@@ -42,10 +38,13 @@ export type Reading =
   | {kind: 'not-covered'; fix: Fix}
   /** Some configured boundary layer is not on this device, and nothing held puts the position inside or near a closure: "outside" and "nearest closure" would be claims about data we lack. */
   | {kind: 'incomplete'; fix: Fix; missing: readonly string[]; clock: Clock; checkedAt: string | null}
+  /** A named NOAA boundary is mapped, but the check does not decide if its restrictions apply. */
+  | ({kind: 'conditional'; fix: Fix; clock: Clock; checkedAt: string | null; stale: boolean} & ConditionalHit)
+  | {kind: 'unverified'; fix: Fix; clock: Clock; checkedAt: string | null}
   | {kind: 'checked'; fix: Fix; where: 'inside' | 'near' | 'outside'; name: string | null; distanceM: number | null;
     lowAccuracy: boolean; /** Not current: a layer is missing, or the check times are old, in the future or unreadable. */ stale: boolean;
     /** Configured layers not on this device (so a closer or further closure may exist); empty when the data is whole. */ missing: readonly string[];
-    clock: Clock; checkedAt: string | null};
+    clock: Clock; checkedAt: string | null; conditional?: ConditionalHit};
 
 /** geo-screen's search bound (its FAR_M, not exported): a closure whose box is further than this from the place is not measured there. */
 const SEARCH_BOUND_M = 20000;
@@ -86,30 +85,41 @@ function coversAccuracy(screen: HeldScreen, {latitude, longitude, accuracyM}: Fi
 export function readingFor(fix: Fix, screen: HeldScreen | null | undefined): Reading {
   const held = screen?.heldBoundaries?.();
   if (!screen || !held || !held.features.length) return {kind: 'no-boundaries'};
+  const areas = held.features.filter(f => !f.conditional);
   const verdict = screenPlace({
     status: 'ready',
-    boundaries: held.features.map(f => ({name: f.properties?.FULLNAME || f.properties?.NAME || null, geometry: f.geometry})),
+    boundaries: areas.map(f => ({name: f.properties?.FULLNAME || f.properties?.NAME || null, geometry: f.geometry})),
     coversGeometry: (g: unknown) => screen.coversGeometry?.(g) === true,
   }, {latitude: fix.latitude, longitude: fix.longitude});
   if (!verdict.screened) return {kind: 'not-covered', fix};
   const reach = PLANNING_MARGIN_M + (fix.accuracyM ?? 0);
   // A reach that touches geo-screen's 20 km search bound would be cut short by it (a closer closure can sit past the bound, or beside a farther
   // one it did measure), so the nearest closure is measured again over every held feature, with the same helper, rounding and name fallback.
-  const near = reach >= SEARCH_BOUND_M ? nearestHeld(fix, held.features) : null;
+  const near = reach >= SEARCH_BOUND_M ? nearestHeld(fix, areas) : null;
   const inside = verdict.inside || near?.touching === true, name = near ? near.name : verdict.name, metres = near ? near.distanceM : verdict.distanceM;
   const where = inside ? 'inside' : metres !== null && metres <= reach ? 'near' : 'outside';
   const missing = held.missing ?? [], clock = held.clock ?? (held.current ? 'ok' : 'old');
   if (missing.length && where === 'outside') return {kind: 'incomplete', fix, missing, clock, checkedAt: held.checked_at};
   if (where === 'outside' && !coversAccuracy(screen, fix)) return {kind: 'not-covered', fix};
+  let conditional: ConditionalHit | undefined;
+  if (where !== 'inside') {
+    const point = pointGeometry(fix.longitude, fix.latitude);
+    const hit = nearestHeld(fix, held.features.filter(f => f.conditional && withinMargin(point, f.geometry, reach)));
+    if (hit?.name) {
+      conditional = {name: hit.name, inside: hit.touching};
+      if (where === 'outside') return {kind: 'conditional', fix, ...conditional, clock, checkedAt: held.checked_at, stale: !held.current};
+    }
+  }
+  if (where === 'outside' && held.requireCurrentOutside && !held.current) return {kind: 'unverified', fix, clock, checkedAt: held.checked_at};
   return {kind: 'checked', fix, where, name, distanceM: metres, lowAccuracy: fix.accuracyM === null || fix.accuracyM > LOW_ACCURACY_M,
-    stale: !held.current, missing, clock, checkedAt: held.checked_at};
+    stale: !held.current, missing, clock, checkedAt: held.checked_at, ...(conditional && {conditional})};
 }
 
 export type PositionResult = {located: {ok: false; reason: 'unsupported' | 'denied' | 'unavailable'}} | {located: {ok: true; fix: Fix}; reading: Reading};
 
 /**
  * The whole opt-in check: ask for one position and start the boundary screen at the same time (a slow connection must not delay the fix),
- * then screen the position. `loadScreen` is the planner's own (web/trip.ts `loadProtectedScreen`); it may fail, which is `no-boundaries`.
+ * then screen the position. A failed loader is `no-boundaries`.
  * The fix lives only in the returned value; nothing here writes it anywhere or sends it.
  */
 export async function checkPosition(loadScreen: () => Promise<HeldScreen | null>, geolocation?: Pick<Geolocation, 'getCurrentPosition'> | null): Promise<PositionResult> {

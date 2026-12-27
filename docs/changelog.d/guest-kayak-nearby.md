@@ -1,0 +1,1 @@
+- Keep Kayak selected when you open a nearby forecast from a place outside our coverage.

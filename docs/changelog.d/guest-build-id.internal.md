@@ -1,0 +1,1 @@
+- A release that changes a script, style or page of the guest app now gets a new client build ID. Before, the old and new version could share public traffic during a deploy, and a phone could ask one for a script only the other had.

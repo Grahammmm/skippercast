@@ -205,7 +205,8 @@ export function resolveHome(ports: readonly Port[], storage: HomeStorage | null 
 }
 /** Where a home opens: the port's app, the /coast place's app (the address's own profile wins), or the landing. */
 export function homeURL(href: string, home: Home | null): string {
-  if (!home) return landingURL(href);
+  // The front page knows nothing of the alerts. The open coast does, so a tap on an alert stays in the map.
+  if (!home) return new URL(href).hash === '#alerts' ? exploreURL(href) : landingURL(href);
   if ('port' in home) return portURL(href, home.port);
   return appURL(href, {place: home.native.place, profile: new URL(href).searchParams.has('profile') ? undefined : home.native.mode});
 }

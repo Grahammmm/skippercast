@@ -1,0 +1,1 @@
+- When the main NOAA forecast is down, the guest app now shows the European (ECMWF) backup forecast until its run is 24 hours old, with its name and age. Past 18 hours the backup gets no comfort estimate.

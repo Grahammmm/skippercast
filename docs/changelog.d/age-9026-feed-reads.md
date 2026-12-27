@@ -1,0 +1,1 @@
+- A feed request no longer waits on another request's storage read, which could end in a bare server error. When storage fails or too many feed indexes are being read at once, the feed answers "try again" (503) at once.

@@ -11,13 +11,19 @@ import random
 import re
 
 from ..http import ContractError, HTTPStatusError, default_session
-from .models import ECMWF_AWS, ECMWF_PORTAL, GFS_AWS
+from ..log import get_logger
+from .models import ECMWF_GOOGLE, ECMWF_PORTAL, GFS_AWS, GFS_GOOGLE
 
 RETRIES = 7
 # Any error status except "not there" (403/404 from S3 and ECMWF) is retried.
 RETRY_STATUSES = frozenset(range(400, 600)) - {403, 404}
 MAX_BYTES = 512 * 1024 * 1024  # one GRIB message or index; far above any real field
 INVALID_RANGE = 'Invalid forecast byte-range response'
+# Both hosts of a family carry the provider's own files, byte for byte, so an index read from one gives the byte
+# ranges of the other. NOAA's second copy is Google's, not NOMADS: a build makes about 2,500 small requests.
+# ECMWF's AWS copy is left out: at times it answers even single requests with 503, and builds from it took up to 22 minutes.
+HOSTS = {'gfs': (GFS_AWS, GFS_GOOGLE), 'ecmwf': (ECMWF_GOOGLE, ECMWF_PORTAL)}
+_FAILED = set()  # hosts that failed in this process; asked last from then on, so a hang is paid for once
 
 
 def backoff(retry):
@@ -79,7 +85,7 @@ def _check_range(response, byte_range):
 
 
 def exists(url):
-    return http(url, method='HEAD', timeout=30) is not None
+    return http(url, method='HEAD', timeout=30, retries=3) is not None
 
 
 # ---- index parsing -------------------------------------------------------------
@@ -151,33 +157,49 @@ def parse_ecmwf_index(text):
 
 # ---- file locations ------------------------------------------------------------
 
-def gfs_url(model, cycle, step, source='path'):
+def gfs_url(model, cycle, step, source='path', base=GFS_AWS):
     path = model.extra[source].format(date=cycle.strftime('%Y%m%d'), hh=cycle.strftime('%H'), step=step)
-    return f'{GFS_AWS}/{path}'
+    return f'{base}/{path}'
 
 
-def ecmwf_url(model, cycle, step, base=ECMWF_AWS):
+def ecmwf_url(model, cycle, step, base=ECMWF_GOOGLE):
     stream = model.extra['stream']
     stamp = cycle.strftime('%Y%m%d%H0000')
     return f"{base}/{cycle:%Y%m%d}/{cycle:%H}z/ifs/0p25/{stream}/{stamp}-{step}h-{stream}-fc.grib2"
 
 
-def index_url(model, cycle, step, base=ECMWF_AWS):
+def index_url(model, cycle, step, base=None, source='path'):
+    base = base or HOSTS[model.family][0]
     if model.family == 'gfs':
-        return gfs_url(model, cycle, step) + '.idx'
+        return gfs_url(model, cycle, step, source, base) + '.idx'
     return ecmwf_url(model, cycle, step, base)[:-len('.grib2')] + '.index'
 
 
+def hosts(family):
+    """The family's hosts in order, any that failed in this process last."""
+    return sorted(HOSTS[family], key=_FAILED.__contains__)
+
+
+def _failed(host, error):
+    if host not in _FAILED:
+        _FAILED.add(host)
+        get_logger('forecast.fetch').warning(f'{host} failed ({error}); asking the other host first from now on')
+
+
 def _published(model, cycle):
-    """Whether the final-step index exists; ECMWF tries the AWS mirror, then the portal, if AWS errors."""
-    if model.family == 'gfs':
-        return exists(index_url(model, cycle, model.steps[-1]))
-    for base in (ECMWF_AWS, ECMWF_PORTAL):
+    """Whether any host has the final-step index. If none could answer, the last error is raised: an unreachable
+    provider says nothing about the cycle, and must not send the build back to an older one."""
+    answered, failure = False, None
+    for host in hosts(model.family):
         try:
-            if exists(index_url(model, cycle, model.steps[-1], base)):
+            if exists(index_url(model, cycle, model.steps[-1], host)):
                 return True
-        except Exception:
-            continue
+            answered = True
+        except Exception as error:
+            _failed(host, error)
+            failure = error
+    if not answered:
+        raise failure
     return False
 
 
@@ -198,24 +220,19 @@ def latest_cycle(model, now=None, lookback_hours=48):
 
 # ---- downloads -----------------------------------------------------------------
 
-_ECMWF_BASE = {}
-
-
-def ecmwf_base(model, cycle):
-    """First ECMWF host that actually serves this cycle (the AWS mirror can refuse
-    GETs from some networks while answering HEAD); cached per model and cycle."""
-    key = (model.id, cycle)
-    if key not in _ECMWF_BASE:
-        for base in (ECMWF_AWS, ECMWF_PORTAL):
-            try:
-                if http(index_url(model, cycle, model.steps[-1], base), retries=2) is not None:
-                    _ECMWF_BASE[key] = base
-                    break
-            except Exception:
-                continue
-        else:
-            raise FileNotFoundError(f'{model.id} {cycle:%Y%m%d%H} unavailable from every ECMWF host')
-    return _ECMWF_BASE[key]
+def read_index(model, cycle, step, source='path'):
+    """(host, index text) of one step, from the first host that has it."""
+    failure = None
+    for host in hosts(model.family):
+        try:
+            text = http(index_url(model, cycle, step, host, source), retries=4)
+        except Exception as error:
+            _failed(host, error)
+            failure = error
+            continue
+        if text is not None:
+            return host, text.decode()
+    raise FileNotFoundError(f'{model.id} {cycle:%Y%m%d%H} f{step:03d} {source} index missing') from failure
 
 
 def plan_step(model, cycle, step, want):
@@ -223,11 +240,9 @@ def plan_step(model, cycle, step, want):
     if model.family == 'gfs':
         plan = []
         for source in sorted({'native' if len(sel) > 2 and sel[2] == 'native' else 'path' for _, sel in want}):
-            url = gfs_url(model, cycle, step, source)
-            text = http(url + '.idx')
-            if text is None:
-                raise FileNotFoundError(f'{model.id} {cycle:%Y%m%d%H} f{step:03d} {source} index missing')
-            rows = parse_gfs_idx(text.decode())
+            host, text = read_index(model, cycle, step, source)
+            url = gfs_url(model, cycle, step, source, host)
+            rows = parse_gfs_idx(text)
             for name, selector in want:
                 if ('native' if len(selector) > 2 and selector[2] == 'native' else 'path') != source:
                     continue
@@ -235,20 +250,9 @@ def plan_step(model, cycle, step, want):
                 if found:
                     plan.append((name, url, found))
         return plan
-    base = ecmwf_base(model, cycle)
-    text = None
-    for host in (base, ECMWF_PORTAL if base == ECMWF_AWS else ECMWF_AWS):
-        try:
-            text = http(index_url(model, cycle, step, host), retries=4)
-        except Exception:
-            text = None
-        if text is not None:
-            base = host
-            break
-    if text is None:
-        raise FileNotFoundError(f'{model.id} {cycle:%Y%m%d%H} {step}h index missing')
-    index = parse_ecmwf_index(text.decode())
-    url = ecmwf_url(model, cycle, step, base)
+    host, text = read_index(model, cycle, step)
+    index = parse_ecmwf_index(text)
+    url = ecmwf_url(model, cycle, step, host)
     plan = []
     for name, selector in want:  # ECMWF selectors list alternative parameter names
         found = next((index[param] for param in selector if param in index), None)
@@ -257,12 +261,16 @@ def plan_step(model, cycle, step, want):
     return plan
 
 
+def host_of(url):
+    return next((host for pair in HOSTS.values() for host in pair if url.startswith(host + '/')), None)
+
+
 def mirror(url):
-    """The same ECMWF file on the other host, or None for non-ECMWF URLs."""
-    if url.startswith(ECMWF_AWS + '/'):
-        return ECMWF_PORTAL + url[len(ECMWF_AWS):]
-    if url.startswith(ECMWF_PORTAL + '/'):
-        return ECMWF_AWS + url[len(ECMWF_PORTAL):]
+    """The same file on the provider's other host, or None for any other URL."""
+    here = host_of(url)
+    for pair in HOSTS.values():
+        if here in pair:
+            return pair[1 - pair.index(here)] + url[len(here):]
     return None
 
 
@@ -270,15 +278,14 @@ def download_all(jobs, workers=16):
     """Fetch [(key, url, range)] in parallel -> {key: bytes}."""
     def one(job):
         key, url, byte_range = job
+        first, second = sorted((url, mirror(url)), key=lambda copy: host_of(copy) in _FAILED)
         try:
-            data = http(url, byte_range, retries=4)
-        except Exception:
+            data = http(first, byte_range, retries=4)
+        except Exception as error:
+            _failed(host_of(first), error)
             data = None
-        if data is None:  # the other ECMWF host carries identical files
-            alternate = mirror(url)
-            if alternate is None:
-                raise FileNotFoundError(url)
-            data = http(alternate, byte_range)
+        if data is None:
+            data = http(second, byte_range)
             if data is None:
                 raise FileNotFoundError(url)
         return key, data

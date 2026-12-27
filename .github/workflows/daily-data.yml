@@ -177,8 +177,8 @@ jobs:
           else
             cp -R var/daily/. var/published/
           fi
-          # Research inventories now run in research-daily.yml (artifacts only); drop the
-          # copies earlier runs published so the feed holds product outputs only.
+          # Drop the research inventories that earlier runs published, so the feed holds
+          # product outputs only.
           rm -rf var/published/enc-hazards
           rm -f var/published/bag-head-inventory.json var/published/usgs-map-blocks.json \
             var/published/usgs-map-metadata.json var/published/usgs-csmp-map-blocks.json \

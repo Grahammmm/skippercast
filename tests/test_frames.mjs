@@ -199,7 +199,7 @@ test('horizon_turnover_zone_and_backwards_clock_invalidate', () => {
   const a = horizonDays(new Date('2027-01-04T18:59:59.999Z'), TZ);
   const [b, built] = formatCalls(() => horizonDays(new Date('2027-01-04T19:00:00.000Z'), TZ));
   assert.notEqual(b, a, 'the hour turned');
-  assert.equal(built, HORIZON_HOURS);
+  assert.equal(built, 1, 'rebuilt, but only the hour not read before is formatted (date-format.ts zonedHour)');
   assert.deepEqual([b[0].hours[0], b.at(-1).hours.at(-1)], [Date.parse('2027-01-04T19:00:00Z'), Date.parse('2027-01-04T19:00:00Z') + 168 * H]);
   const utc = horizonDays(new Date('2027-01-04T19:00:00Z'), 'UTC');
   assert.notEqual(utc, b, 'another zone never hits');

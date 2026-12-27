@@ -41,7 +41,7 @@ function setup({contact = {}, env = {}} = {}) {
   const c = {id: 'c1', phone_hash: 'h1', phone_enc: 'ENC', channel: 'imessage', role: 'angler', language: 'en', boat_id: null, display_name: null, home_port: null, ...contact};
   addContact(sql, c);
   sql.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,created_at) VALUES('seen','c1','in','imessage','earlier','done',?)`).run(iso(T0 - 30 * DAY));
-  return {sql, db, env: {TEXT_ADVISOR_ENABLED: 'true', DB: db, ADVISOR_NUMBER: '+15555550199', ADVISOR_PHONE_KEY: KEY, ...env}};
+  return {sql, db, env: {TEXT_ADVISOR_ENABLED: 'true', DB: db, ADVISOR_NUMBER: '+15555550199', ADVISOR_PHONE_KEY: KEY, ADVISOR_COLD_INVITES: 'true', ...env}};
 }
 function addContact(sql, c) {
   sql.prepare(`INSERT INTO advisor_contacts(id,phone_hash,phone_enc,channel,role,language,boat_id,display_name,home_port,status,last_seen_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,'active',?,?,?)`)
@@ -306,7 +306,7 @@ dbTest('crew: the owner of a verified boat invites by number (hashed, never echo
   const {sql, db, env} = setup({contact: {role: 'skipper', boat_id: 'b1', display_name: 'Captain Dave'}});
   addBoat(sql, {id: 'b1', slug: 'sea-example', name: 'Sea Example', owner: 'c1', status: 'verified'});
   const out = await TOOL_BY_NAME.get('add_crew').run({phone: '805.555.0142'}, toolCtx(env, db, contactRow(sql)));
-  assert.deepEqual(out.result, {invited: true, note: 'An invitation is texted to that number if it can receive one. They join the crew only after they reply YES within 72 hours.'});
+  assert.deepEqual(out.result, {invited: true, note: 'An invitation is texted to that number if it can receive one. They join the crew only after they reply YES within 72 hours. If nothing arrives, they can text SkipperCast first; then add them again.'});
   assert.ok(!JSON.stringify(out.result).includes('555'), 'the number is never echoed');
   const keys = await deriveKeys(KEY), hash = await phoneHash(keys, '+18055550142');
   assert.deepEqual([out.actions[0].type, out.actions[0].boatId, out.actions[0].phoneHash], ['crew_add', 'b1', hash]);

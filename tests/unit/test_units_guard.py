@@ -13,8 +13,6 @@ ALLOW = {  # path under src/skippercast -> why its literal stays; delete the ent
     "platform/bottom_targets.py": "seafloor cache-key file pinned by tests/contract/test_seafloor_key_files.py",
     **{f"{name}.py": "seafloor/** push starts the seafloor publication workflow" for name in (
         "seafloor/habitat", "seafloor/search_areas")},
-    **{f"{name}.py": "bytes are part of the terrain-only preview binding" for name in (
-        "coastal/render/terrain_only", "coastal/vertical")},
 }
 
 

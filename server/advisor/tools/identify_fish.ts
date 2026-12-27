@@ -25,7 +25,7 @@ export const identifyFish: AdvisorTool = {
     const out = await identify(ctx.env, row, ctx.contact, {vision: chainFor(ctx.env, ctx.deps), language: ctx.language, now: ctx.now, settings: ctx.settings});
     if (!out.ok) return {result: {unavailable: true, reason: out.error === 'too_large' ? 'photo too large: offer the upload link (send_upload_link)' : 'photo reading is unavailable right now'}};
     const a = out.answer;
-    const offer = offerShare(a, ctx.contact.role);
+    const offer = ctx.settings.socialEnabled && offerShare(a, ctx.contact.role);   // nothing to share to while posting is off
     return {
       result: {
         media_id: row.id, band: a.band, confidence_words: {high: "That's a ...", medium: 'Looks like a ..., could be ...', ask: 'Not sure; ask for a side-on shot with the fins spread'},

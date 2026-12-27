@@ -61,7 +61,8 @@ class WorkflowPinTests(unittest.TestCase):
                     self.assertNotEqual(draft_name, 'survey-science')
                 else:
                     self.assertEqual(active_name, 'survey-science')
-        self.assertEqual(gate['needs'], ['changes', 'survey-tests', 'check'])
+        # Browser dependency wiring is checked separately in test_ci_select_gate.py.
+        self.assertTrue({'changes', 'survey-tests', 'check'} <= set(gate['needs']))
         self.assertEqual(gate['if'], "${{ !cancelled() && (github.event_name != 'pull_request' "
                          "|| github.event.pull_request.draft == false) }}")
 
@@ -110,23 +111,14 @@ class RunnerSwitchTests(unittest.TestCase):
     """Public workflows never target the private runner fleet."""
 
     def test_workflow_runner_assignments(self):
-        # Match the exact job, not the whole file: only this audit needs macOS.
-        macos_job = ('research-substrate.yml', 'audit')
-        macos_jobs = []
         for path in sorted((ROOT / '.github/workflows').iterdir()):
             if path.suffix not in ('.yml', '.yaml'):
                 continue
             for job_id, job in yaml.safe_load(path.read_text())['jobs'].items():
                 if 'runs-on' not in job and 'uses' in job:
                     continue  # Reusable workflow calls have no runner of their own.
-                identity = (path.name, job_id)
-                runner = job.get('runs-on')
-                if runner == 'macos-latest':
-                    macos_jobs.append(identity)
-                expected = 'macos-latest' if identity == macos_job else 'ubuntu-latest'
                 with self.subTest(workflow=path.name, job=job_id):
-                    self.assertEqual(runner, expected, f'expected literal {expected}')
-        self.assertEqual(macos_jobs, [macos_job])
+                    self.assertEqual(job.get('runs-on'), 'ubuntu-latest')
 
     def test_no_private_runner_references_in_github(self):
         # Catch runner selectors copied into composite actions or workflow env,

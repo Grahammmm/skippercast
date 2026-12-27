@@ -1,6 +1,9 @@
 {
   "_source": "Golden conversation (docs/plans/text-advisor/11-testing-rollout.md § Engine golden conversations). Model responses are hand-written to the Messages API shape; numbers are fictional (555 series).",
   "description": "Golden 3 (TA-I1 part): the owner of a verified boat invites a deckhand by number; the tool result never echoes the number; the invitation (YES/NO and the STOP line) goes to the deckhand's number through the channel and links nothing yet; a question before answering is a normal turn whose brief says an invitation is pending; the deckhand's YES makes them crew; their next reply is a normal turn whose brief shows them as crew on the boat; the owner removes them and they are an angler again. TA-I2: before the removal, the deckhand texts a count-board photo; it becomes the boat's report (contact_id the deckhand, boat b-sea), the board stays private (no photo consent), and the deckhand's Y publishes it with verified 1 (the boat is verified).",
+  "env": {
+    "ADVISOR_COLD_INVITES": "true"
+  },
   "contact": {
     "role": "skipper",
     "boat_id": "b-sea",

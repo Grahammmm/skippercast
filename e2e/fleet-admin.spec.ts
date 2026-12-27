@@ -150,5 +150,11 @@ test('the fleet tabs and routes are hidden while the fleet is off', async ({page
   await expect(nav.getByRole('link', {name: 'Vessels', exact: true})).toHaveCount(0);
   await page.goto(`/admin.html#fleet-vessel/${hex('e2e-fleet-off')}`);
   await expect(page.getByRole('heading', {level: 1, name: 'Review queue'})).toBeVisible();
+  // The owner's private pages have a link only when they answer; nothing stands behind their address here.
+  await expect(nav.getByRole('link', {name: 'Private pages'})).toHaveCount(0);
+  // Only a GET counts: the site refuses a browser's HEAD, which has no Origin header.
+  await page.route('**/api/admin/private/', route => route.request().method() === 'GET' ? route.fulfill({status: 200}) : route.continue());
+  await page.reload();
+  await expect(nav.getByRole('link', {name: 'Private pages'})).toBeVisible();
   expect(pageErrors).toEqual([]);
 });

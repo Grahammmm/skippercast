@@ -1,6 +1,9 @@
 {
   "_source": "Golden conversation 4 (docs/plans/text-advisor/11-testing-rollout.md § Engine golden conversations). Vision answers are the hand-written fixtures in tests/fixtures/advisor/vision/; the rules rows are made up in the shape scripts/advisor/import-rules.mjs writes. No chat model call is made: every turn is a Stage 2 path.",
   "description": "Golden 4 (TA-I3): an angler sends fish photos with no text. A clear vermilion is identified at high confidence with its rule and the AC-1 offer; YES queues it with an angler_photo review and asks for the credit once; a first name is stored. A canary that could be a vermilion gets the medium shape with the look-alike cues; a blurry photo gets the ask shape and no offer; a photo where a yelloweye is a 0.35 candidate adds the release warning even though the ID itself is too unsure; a lingcod whose rule is in review is quoted only as 'double-check'. A second YES reuses the stored credit without asking again.",
+  "env": {
+    "ADVISOR_SOCIAL_ENABLED": "true"
+  },
   "contact": {
     "home_port": "morro-bay"
   },

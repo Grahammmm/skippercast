@@ -1,0 +1,76 @@
+--- a/dive.js
++++ b/dive.js
+@@ -1,11 +1,11 @@
+ // Planning references only. The chart cannot certify an entry, a swim,
+ // visibility or the depth someone will encounter after tide and swell.
+-import {html,decimal,mi,external,row,fishName,tr,hazard} from './ui.js';
+-import {shortDay,nowSec,windowLabel,outlook} from './day.js';
++import {html,decimal,mi,external,row,fishName,tr,hazard,icon} from './ui.js';
++import {shortDay,nowSec,windowLabel,outlook,clock} from './day.js';
+ import * as styleGuide from './conditions.js';
+ import {segments} from './shore.js';
+ import {parkingNote} from './highlights.js';
+ import {diveTarget} from './source-links.js';
+-import {crabGuide} from './views.js';
++import {crabGuide,warnings} from './views.js';
+ import {rocks,sand,piers} from './shore-lines.js';
+ import {beaches} from './beaches.js';
+@@ -142,9 +142,30 @@
+
+ export const clarity=styleGuide.clarity;
++const advise=r=>tr('{0} · no dive recommendation.',hazard(r.warnings[0].name));
++// Every known notice for these hours, once by name, each with the zones it
++// covers: a region has several, and the pin cannot tell which one it is in.
++// It opens in place, so the spot, its limits and the focus stay as they are.
++function notices(ctx){
++  const {r,pack}=ctx,named=new Map();
++  for(const e of r.warnings){
++    const zone=e.land && (pack?.shore?.find(z=>z.zone===e.zone)?.name || e.zone);
++    // An old bulletin sets no hours to go by.
++    const hours=e.stale?' ('+tr('Recheck')+')':
++      (e.from>r.start?tr(' from {0}',clock(e.from)):'')+(e.until<r.start+10800?tr(' until {0}',clock(e.until)):'');
++    if(!named.has(e.name))named.set(e.name,new Map());
++    named.get(e.name).set(zone+hours,html`${zone?html`<span lang="en">${zone}</span>`:tr('Marine waters')}${hours}`);
++  }
++  const list=[...named].map(([name,zones],i)=>({title:i?hazard(name):advise(r),key:[...zones.keys()].join(),zones:[...zones.values()]}));
++  // Notices in a row for the same zones and hours share one line for them.
++  return html`<details data-notices><summary class="notice">${icon('warning')}<span>${list.map(({title,key,zones},i)=>html`<strong>${title}</strong>${
++    list[i+1]?.key!==key && html`<small>${zones.map((zone,j)=>html`${j>0 && ' · '}${zone}`)}</small>`}`)}${
++    !r.checked && html`<small>${tr(r.landChecked?'Recheck marine bulletins':
++      'Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.')}</small>`}</span>${icon('down',15)}</summary>${warnings(ctx)}</details>`;
++}
+ // What the bulletins, the hour and the water say, whatever the target.
+ function diveConditions(ctx,d,askDepth=true){
+   const {r,now}=ctx;
+   if(ctx.offline)return 'Offline. Recheck conditions before comparing.';
+-  if(r.warnings.length)return tr('{0} · no dive recommendation.',hazard(r.warnings[0].name));
++  if(r.warnings.length)return advise(r);
+   if(!r.checked)return 'Recheck marine bulletins before comparing.';
+   if(now>=r.start)return 'Window started. Choose a future departure.';
+@@ -181,5 +202,8 @@
+   const active=items.find(p=>p.letter===key);
+   const title=fishName(r.card)+' · '+shortDay(r.start)+' · '+windowLabel(ctx.slot)+' PT';
+-  const top=html`<p>${title}</p>${[headline,caution].map(line=>line && html`<p class="score-cap">${tr(line)}</p>`)}${crabGuide(ctx.target,true)}`;
++  // Known notices lead, then the limit of the spot, then the rest.
++  const known=r.warnings.length>0,limit=active && html`<h3>${details(active)}</h3>`;
++  const top=html`<p>${title}</p>${known && html`${notices(ctx)}${limit}`}${[headline,caution].map(line=>line && !(known && line===advise(r)) &&
++    html`<p class="score-cap">${tr(line)}</p>`)}${crabGuide(ctx.target,true)}${!known && limit}`;
+   if(key==='list'){
+     const choices=items.slice().sort((a,b)=>b.order-a.order);
+@@ -198,5 +222,4 @@
+   const p=active,s=p.sample;
+   return {title:p.letter+' · '+p.name,content:html`${top}
+-    <h3>${details(p)}</h3>
+     ${s && html`<p>${tr(s.match?'A survey shows matching bottom at this contour point.':ctx.habitat?.missing?'Bottom survey didn’t load.':'No verified bottom match at this depth point.')} ${tr(p.reading?'The pin marks the chart reading, measured from a historical shoreline. This coast may be inaccessible. Keep clear of channels, piers and boats.':'The pin marks the beach reference.')}</p>
+       <p>${s.exposure && s.source} ${tr('Land in the wave direction is only a clue. Waves can bend around it.')}</p>`}
+--- a/style.css
++++ b/style.css
+@@ -437,4 +437,8 @@
+ .notice{gap:6px;text-align:left;font-size:14px;background:#fff1d6;color:#7b470d;width:100%;border-radius:12px;padding:8px 11px}
+ .notice .icon:last-child{margin-left:auto}
++[data-notices]>.notice{cursor:pointer}
++[data-notices][open]>.notice .icon:last-child{transform:rotate(180deg)}
++[data-notices]>.notice strong{display:block}
++[data-notices]>.notice small+strong{margin-top:5px}
+ .summary .caption{margin-top:9px;text-align:center}
+ .access-row{display:grid;grid-template-columns:29% 1fr;align-items:center;gap:12px;border-top:1px solid var(--edge);min-height:62px;padding-block:10px;font-size:14px}

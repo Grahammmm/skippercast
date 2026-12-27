@@ -1,0 +1,1 @@
+- Species and port pages now give the day the old barracuda, bass, white seabass and bonito measurements end (December 31, 2026) and the time the crab trap ban lifts (8:01 a.m. on January 2, 2027). Text answers say the white shark shore gear rule was extended with no confirmed end date, and give the 2027 federal limit of 2 vermilion beyond 3 miles in the Northern area.

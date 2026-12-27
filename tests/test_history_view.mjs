@@ -24,7 +24,6 @@ await build({
     export {coastMarkup, isRenderableHistory} from './web/app/CoastMarkup.tsx';
     export {configureStore, readURL, syncFromURL, withParams, historyStation, historyMetric, historyRange} from './web/state.ts';
     export {coastData} from './web/coast-data.ts';
-    export {overviewReportContext} from './web/overview-context.ts';
     export {t} from './web/i18n.ts';
     export {render} from 'preact-render-to-string';
     export {h} from 'preact';`},
@@ -123,7 +122,7 @@ test('SC1722-04: a failed read shows Try again; a successful retry draws the cha
   let ok = false, calls = 0;
   globalThis.fetch = () => { calls++; return Promise.resolve(ok ? new Response(JSON.stringify(fixture), {headers: {'Content-Type': 'application/json'}}) : new Response('no', {status: 503})); };
   t.after(() => { globalThis.fetch = original; mock.timers.reset(); v.coastData.destroy(); });
-  assert.ok(v.coastData.setPlace(v.overviewReportContext(point, {...point, id: 'synthetic-selection', region: 'morro-bay'}, [region], 'boat', 'lingcod', new Date(GEN))));
+  assert.ok(v.coastData.setPlace({regionId: 'morro-bay', point, localAreas: region.map.local_areas, profile: 'boat', target: 'lingcod', at: new Date(GEN)}));
   await v.coastData.load('history');
   const failed = v.render(v.h(v.History, {now: new Date(GEN)}));
   assert.match(failed, /Recorded history is unavailable right now/);

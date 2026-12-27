@@ -6,6 +6,7 @@ import {CATCH_CACHE_NAMESPACE} from '../catch-boundary.ts';
 import {cached, cacheKey, clientIP, overLimit, tooManyRequests} from '../edge-cache.ts';
 import {regionById, build, PUBLIC_TTL} from '../config.ts';
 import {json} from '../http.ts';
+import {heldLand, readLand} from '../land-alerts.ts';
 import {waitUntil} from './util.ts';
 import type {AppEnv} from '../env.ts';
 import type {ExternalJSON} from '../types.ts';
@@ -97,6 +98,27 @@ async function dailyPart(c: Context<AppEnv>): Promise<Response> {
     return {response: respond(part), extra: DAILY_PARTS.filter(p => p !== part).map(p => [key(p), respond(p)] as [Request, Response])};
   }, async () => (await overLimit(c.env?.PUBLIC_LIMITER, 'daily:' + clientIP(c.req.raw)) ? tooManyRequests() : null));
 }
+
+// The beach and coastal land-zone notices for one region (K-23), read from NWS at most once a minute per Worker instance.
+// A check that failed is a 503, so the page can say it was not checked. No copy is stored at the edge or in the browser.
+publicApi.get('/api/land-alerts', async c => {
+  const region = regionById(new URL(c.req.url).searchParams.get('region'));
+  if (!region) return json({error: 'Unknown region'}, 404);
+  let held = await heldLand(region.id);
+  if (!held) {
+    if (await overLimit(c.env?.PUBLIC_LIMITER, 'land-alerts:' + clientIP(c.req.raw))) return tooManyRequests();
+    // Goes on when this visitor leaves: others may be waiting for it.
+    const read = readLand(region.id);
+    c.executionCtx.waitUntil(read);
+    held = {zones: await read};
+  }
+  const {zones} = held;
+  if (!zones) return json({error: 'Land alert check unavailable'}, 503);
+  const response = json({schema_version: 1, region_id: region.id, zones});
+  response.headers.set('Cache-Control', 'no-store');
+  return response;
+});
+
 publicApi.get('/api/forecast', c => regionalFeed(c));
 
 async function regionalFeed(c: Context<AppEnv>): Promise<Response> {

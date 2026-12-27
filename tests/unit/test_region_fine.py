@@ -9,6 +9,7 @@ import pytest
 
 from scripts.relief import prepare_first_central_preview as first_preview, region_fine as fine
 from skippercast.relief import survey_delivery
+from tests._support import fake_shots_browser
 
 
 def pin(path, data):
@@ -26,7 +27,9 @@ def prepared(tmp_path, monkeypatch):
     for name in fine.rr.SHOTS_PACKAGES:
         (node_modules / name).mkdir(parents=True)
         (node_modules / name / 'package.json').write_text('{}')
-    monkeypatch.setattr(fine, 'Config', lambda: config(basemap_roots=(tmp_path,), node_modules=node_modules))
+    browsers = fake_shots_browser(node_modules, tmp_path / 'browsers')
+    monkeypatch.setattr(fine, 'Config', lambda: config(basemap_roots=(tmp_path,), node_modules=node_modules,
+                                                       browsers_path=browsers))
     monkeypatch.setattr(fine, 'SERVED_OUT', tmp_path / 'served')
     monkeypatch.setattr(fine, 'POINTERS', tmp_path / 'pointers')
     out = tmp_path / 'out'

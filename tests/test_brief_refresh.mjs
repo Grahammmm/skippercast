@@ -33,7 +33,6 @@ async function load() {
         export {language} from './web/i18n.ts';
         export {region} from './web/state.ts';
         export {prepareCatalogue} from './web/i18n-catalogue.ts';
-        export {overviewReportContext} from './web/overview-context.ts';
         export {render} from 'preact-render-to-string';
         export {h, options} from 'preact';`},
       bundle: true, format: 'esm', platform: 'node', outfile: out, write: true, logLevel: 'silent', jsx: 'automatic', jsxImportSource: 'preact', plugins: rendererPlugins,
@@ -82,7 +81,7 @@ async function startUp(t, m, net) {
   m.region.value = ID; // the region selected, as the app has it before its reads begin
   m.regionInfo.value = INFO;
   const region = {...MORRO_REGION};
-  const context = m.overviewReportContext({latitude: 35.36, longitude: -120.94}, {latitude: 35.36, longitude: -120.94, id: 'sel', region: 'morro-bay'}, [region], 'boat', 'lingcod', new Date(GENERATED + 3_600_000));
+  const context = {regionId: ID, point: {latitude: 35.36, longitude: -120.94}, localAreas: region.map.local_areas, profile: 'boat', target: 'lingcod', at: new Date(GENERATED + 3_600_000)};
   const unbind = m.bindBriefReport(() => context); // the app's own binding: it records the region the coast place belongs to
   t.after(() => { unbind(); m.coastData.destroy(); globalThis.fetch = original; mock.timers.reset(); });
   assert.ok(m.coastData.coastBinding.value, 'Morro Bay binds the coast report');

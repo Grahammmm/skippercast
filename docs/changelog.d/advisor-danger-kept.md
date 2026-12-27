@@ -1,0 +1,1 @@
+- Text Advisor (preview): advice to call 911 is no longer lost when the AI looks something up afterwards or stops halfway. When the AI is down, a text says so at once and names 911.

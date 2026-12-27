@@ -1,0 +1,1 @@
+- Share on a charter page now says it sends only the guide, never a trip or date. If you have a departure open for that port, the page also shows where to share the trip itself with a friend.

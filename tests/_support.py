@@ -8,22 +8,11 @@ See docs/engineering/testing.md.
 from datetime import datetime, timedelta, timezone
 import importlib.util
 import os
-import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / 'tests' / 'fixtures'
 
-
-def four128_tempdir():
-    """Make an isolated physical directory for a guarded synthetic receipt."""
-    key = 'SKIPPERCAST_TEST_RECEIPT_ROOT'
-    raw = Path(os.environ[key] if key in os.environ else tempfile.gettempdir())
-    root = raw.resolve()
-    if (not raw.is_absolute() or not root.is_dir() or root.is_relative_to(ROOT)
-            or any(part == 'scratch' or part.startswith('mission') for part in root.parts)):
-        raise ValueError(f'Set {key} to a permitted writable directory outside the checkout: {root}')
-    return tempfile.TemporaryDirectory(prefix='four128-', dir=root)
 
 # A fixed, timezone-aware instant for tests. Never use the real clock in a test: a
 # date or cycle boundary crossed mid-run makes the result depend on when CI ran.
@@ -65,6 +54,17 @@ SHARED_SURVEY_PACKAGES = ('jsonschema',)
 REQUIRE_GIS = 'SKIPPERCAST_REQUIRE_GIS'
 # Opt in to tests marked `network`; every other run is offline.
 ALLOW_NETWORK = 'SKIPPERCAST_NETWORK'
+
+
+def fake_shots_browser(node_modules, browsers, revision='1259'):
+    """What run_region's shots preflight reads: playwright-core's pinned revision and that revision installed."""
+    (node_modules / 'playwright-core').mkdir(parents=True)
+    rows = f'{{"browsers": [{{"name": "chromium-headless-shell", "revision": "{revision}"}}]}}'
+    (node_modules / 'playwright-core' / 'browsers.json').write_text(rows)
+    installed = browsers / f'chromium_headless_shell-{revision}'
+    installed.mkdir(parents=True)
+    (installed / 'INSTALLATION_COMPLETE').touch()
+    return str(browsers)
 
 
 def missing_gis_packages():

@@ -7,7 +7,8 @@ from skippercast.pipeline.regulation_review import approved_registry, jurisdicti
 from skippercast.pipeline.regulations import content_hash, validate_bindings, regional_source_ids
 from tests._support import ROOT
 
-PENDING = ROOT / 'jurisdictions/reviews/PENDING-2026-11-13-california-central.json'
+IDS = ('california-central', 'california-southern', 'california-san-francisco', 'california-mendocino', 'california-northern')
+PENDING = {ident: ROOT / f'jurisdictions/reviews/PENDING-2026-12-22-{ident}.json' for ident in IDS}
 
 
 @pytest.fixture
@@ -59,19 +60,21 @@ def test_inseason_cannot_be_demoted_to_a_link(central):
         validate_bindings(jurisdiction, registry)
 
 
-def test_pending_decision_is_unapproved_and_apply_refuses_it(central):
-    jurisdiction, registry = central
-    decision = json.loads(PENDING.read_text())
-    assert decision['jurisdiction_id'] == 'california-central'
+@pytest.mark.parametrize('ident', IDS)
+def test_pending_decision_is_unapproved_and_apply_refuses_it(ident):
+    jurisdiction, registry, _ = jurisdiction_files(ident, ROOT)
+    pending = PENDING[ident]
+    decision = json.loads(pending.read_text())
+    assert decision['jurisdiction_id'] == ident
     assert decision['rules_content_sha256'] == content_hash(registry)
     assert set(decision['sources']) == set(registry['sources'])
     assert decision['reviewed_at'] is None and decision['revision'] is None
-    for ident, choice in decision['sources'].items():
-        assert choice['decision'] is None and choice['content_sha256'] is None and choice['note'] == '', ident
-    assert 'approve"' not in PENDING.read_text().replace('approve or hold', '')
-    packet = {'jurisdiction_id': 'california-central', 'sources': {}}
+    for source_id, choice in decision['sources'].items():
+        assert choice['decision'] is None and choice['content_sha256'] is None and choice['note'] == '', source_id
+    assert 'approve"' not in pending.read_text().replace('approve or hold', '')
+    packet = {'jurisdiction_id': ident, 'sources': {}}
     with pytest.raises(ValueError):
-        approved_registry(registry, jurisdiction, packet, decision)
+        approved_registry(registry, jurisdiction, packet, decision, before=registry)
 
 
 def test_one_unset_source_alone_still_refuses(central):
@@ -87,7 +90,7 @@ def test_one_unset_source_alone_still_refuses(central):
                 'rules_content_sha256': content_hash(registry), 'reviewed_species': list(registry['species']),
                 'sources': {ident: {'decision': 'hold', 'content_sha256': 'a' * 64, 'note': 'held in a test, nothing approved'}
                             for ident in registry['sources']}}
-    approved_registry(registry, jurisdiction, packet, decision, now)  # all explicit (hold) is accepted
+    approved_registry(registry, jurisdiction, packet, decision, now, before=registry)  # all explicit (hold) is accepted
     decision['sources']['rules-salmon']['decision'] = None
     with pytest.raises(ValueError, match='Choose approve or hold for rules-salmon'):
-        approved_registry(registry, jurisdiction, packet, decision, now)
+        approved_registry(registry, jurisdiction, packet, decision, now, before=registry)

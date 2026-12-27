@@ -1,0 +1,1 @@
+- In the southern California map build, measured surveys at 4 m or finer take precedence over coarser offshore fill where they cover it, without removing finer or uncovered data.

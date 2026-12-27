@@ -32,7 +32,7 @@ def provision(root, donor):
     """Link donor/node_modules into root/node_modules; return the message to print. Raises ValueError."""
     root, donor = Path(root).resolve(), Path(donor).resolve()
     target = root / 'node_modules'
-    if rr.shots_runtime_problem(rr.Config(node_modules=target)) is None:
+    if rr.shots_runtime_problem(rr.Config(node_modules=target), browser=False) is None:
         return f'already provisioned: {target}'
     if target.exists() or target.is_symlink():
         raise ValueError(f'{target} exists but lacks the shots packages; it is not replaced, move it aside first')
@@ -43,7 +43,7 @@ def provision(root, donor):
         if not theirs.is_file() or mine.read_bytes() != theirs.read_bytes():
             raise ValueError(f'donor {name} differs from this checkout\'s (or is missing): its packages would not match')
     source = donor / 'node_modules'
-    if problem := rr.shots_runtime_problem(rr.Config(node_modules=source)):
+    if problem := rr.shots_runtime_problem(rr.Config(node_modules=source), browser=False):
         raise ValueError(f'donor cannot serve: {problem}')
     staging = root / f'.node_modules.provision-{os.getpid()}'
     try:
@@ -57,7 +57,7 @@ def provision(root, donor):
             raise ValueError(f'{len(failed)} file(s) could not be hard-linked{first}; the donor must be on the '
                              'same filesystem; nothing was written') from exc
         raise
-    if problem := rr.shots_runtime_problem(rr.Config(node_modules=target)):
+    if problem := rr.shots_runtime_problem(rr.Config(node_modules=target), browser=False):
         raise ValueError(problem)
     return f'provisioned {target} from {source} (hard links; undo: move {target} aside)'
 

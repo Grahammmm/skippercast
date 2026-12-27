@@ -63,7 +63,10 @@ function feedRow(group, name, feed, expectedHours, now, lang = 'en') {
 
 /** Not current service, as degraded_sources() in scripts/check_feed_freshness.py: any status but ok, or a backup
  * station standing in for its primary (fallback_for), which the checker reports as degraded service. */
-const notCurrent = s => s.status !== 'ok' || Boolean(s.fallback_for);
+const notCurrent = s => (s.status !== 'ok' && !noGliderHere(s)) || Boolean(s.fallback_for);
+/** Every glider was read and none is in the region: not an outage. Any other reason is a read that failed. */
+const noGliderHere = s => s.kind === 'glider' && s.status === 'missing' && Array.isArray(s.data?.skipped)
+  && s.data.skipped.every(g => g?.reason === 'no profile with readings inside the region');
 const notCurrentLabel = (s, lang) => providerLabel(s.status !== 'ok' ? s.status || 'unknown' : 'backup station', lang);
 
 const sourcesOf = feed => Object.values(feed?.sources && typeof feed.sources === 'object' ? feed.sources : {}).filter(s => s && typeof s === 'object');
@@ -116,12 +119,18 @@ export function statusRows(feeds, now = Date.now(), lang = 'en') {
   if (!entries.length) rows.push(unreadable(t('group.live', lang), t('names.regional', lang), regional.max_age_hours, t('regionalMissing', lang)));
   for (const entry of entries) {
     const feed = feeds.regions?.[entry.id];
-    if (!feed) { rows.push(unreadable(t('group.live', lang), t('buoys', lang, {name: entry.name || entry.id}), regional.max_age_hours)); continue; }
-    const base = feedRow(t('group.live', lang), t('buoys', lang, {name: entry.name || entry.id}), feed, regional.max_age_hours, now, lang);
-    const bad = sourcesOf(feed).filter(notCurrent);
+    const group = t('group.live', lang), name = t('buoys', lang, {name: entry.name || entry.id});
+    const sources = isObject(feed?.sources) ? Object.values(feed.sources) : [];
+    // A fresh publication cannot vouch for a missing collection or just its readable subset.
+    if (!sources.length || !sources.every(s => isObject(s) && typeof s.status === 'string' && s.status.trim())) {
+      rows.push(unreadable(group, name, regional.max_age_hours));
+      continue;
+    }
+    const base = feedRow(group, name, feed, regional.max_age_hours, now, lang);
+    const bad = sources.filter(notCurrent);
     if (bad.length && base.state !== 'unavailable') {
       base.state = 'degraded';
-      base.note = t('buoyReadings', lang, {bad: bad.length, total: sourcesOf(feed).length, labels: [...new Set(bad.map(s => notCurrentLabel(s, lang)))].join(', ')});
+      base.note = t('buoyReadings', lang, {bad: bad.length, total: sources.length, labels: [...new Set(bad.map(s => notCurrentLabel(s, lang)))].join(', ')});
     }
     rows.push(base);
   }
@@ -134,7 +143,18 @@ export function statusRows(feeds, now = Date.now(), lang = 'en') {
   for (const [kind, list] of byKind) {
     if (kind === 'page-watch' || kind === 'charter-reports') { rows.push(rollup(t('group.daily', lang), t('kind.' + kind, lang), list, now, daily.max_age_hours, lang)); continue; }
     // These names (the feed's own, or the English forecast labels above) stay English as published.
-    for (const source of list) rows.push({...rollup(t('group.daily', lang), kind === 'forecast' ? FORECAST_NAMES[source.id] || 'Forecast model tiles' : String(source.name || source.id), [source], now, daily.max_age_hours, lang), englishName: true});
+    for (const source of list) {
+      const reading = rollup(t('group.daily', lang), kind === 'forecast' ? FORECAST_NAMES[source.id] || 'Forecast model tiles' : String(source.name || source.id), [source], now, daily.max_age_hours, lang);
+      // Keep the last-success clock for freshness; a retained observation has its own sample clock.
+      const sample = clock(source.data?.sample_at);
+      if (source.status === 'retained' && Number.isFinite(sample) && sample <= now) {
+        const age = t('ago', lang, {hours: hours((now - sample) / HOUR)});
+        reading.note += ' · ' + t('retainedReading', lang, {age});
+      } else if (reading.state === 'ok' && noGliderHere(source)) {
+        reading.note = t('noGliderReading', lang);
+      }
+      rows.push({...reading, englishName: true});
+    }
   }
   if (!sources.length && feeds.data) rows.push(unreadable(t('group.daily', lang), t('names.empty', lang), daily.max_age_hours));
   if (feeds.coast) rows.push(...coastRows(feeds.coast, now, lang));

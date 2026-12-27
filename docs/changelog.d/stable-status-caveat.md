@@ -1,0 +1,1 @@
+- Data status explains which sources lack a freshness row without making readers open the source list first.

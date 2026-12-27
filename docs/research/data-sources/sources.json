@@ -768,7 +768,7 @@
       "apps": "Go or No, Fish or Pass, Fishare, Windy, PredictWind, SeaLegs, Orca, SkeeterCast"
     },
     {
-      "repo_ids": "ECMWF open data + GFS direct from AWS (src/skippercast/forecast/fetch.py ECMWF_AWS/ECMWF_PORTAL/GFS_AWS)",
+      "repo_ids": "ECMWF open data + GFS direct from public cloud copies (src/skippercast/forecast/models.py ECMWF_GOOGLE/ECMWF_PORTAL/GFS_AWS/GFS_GOOGLE)",
       "layer": "Wind, weather",
       "apps": "Windy, PredictWind, SeaLegs, Orca"
     },

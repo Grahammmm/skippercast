@@ -1,0 +1,1 @@
+- The Dungeness, Shelter Cove and Humboldt Bay guides now show the health closure CDFW shortened on December 14, 2026: it ends at Cape Mendocino, so Shelter Cove is in the reopened stretch.

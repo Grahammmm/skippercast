@@ -1,0 +1,1 @@
+- Nine more Central California beaches have a page under `/places`, from New Brighton to El Capitán. They stay hidden until the public pages are switched on.

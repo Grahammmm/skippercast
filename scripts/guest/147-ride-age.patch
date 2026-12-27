@@ -1,0 +1,36 @@
+--- a/reasons.js
++++ b/reasons.js
+@@ -2,6 +2,6 @@
+ // finished rating and name only what set it. They never change a number, call
+ // a trip safe or promise fish. The app loads them after the first screen.
+-import {html,icon,external,tr,hazard,decimal,mi,inches,mapName} from './ui.js';
+-import {format,hour,hourLabel,inSentence,ashoreNotice} from './day.js';
++import {html,icon,external,spanish,tr,hazard,decimal,mi,inches,mapName} from './ui.js';
++import {format,fresh,hour,hourLabel,inSentence,ashoreNotice} from './day.js';
+ import {weights} from './catalog/fishing-v1.js';
+
+@@ -51,4 +51,14 @@
+ }
+
++// Why the two models were not compared, by the rule in assess(). `missing` also
++// lists an hour whose NOAA gust is unusable, so do not blame one model for it.
++// A run time still to come, or an unreadable list, gets no reason here.
++function uncompared({point,start},now) {
++  const {windAt,seaAt,missing}=point?.second||{},runs=[windAt,seaAt],list=Array.isArray(missing);
++  if(runs.some(t=>t>now))return '';
++  if(!runs.every(t=>t>0) || list && missing.some(t=>t>=start && t<start+10800))return 'We don’t have full readings from both forecasts for this time.';
++  return list && runs.some(t=>!fresh(t,now,18))?'The second forecast is too old to compare.':'';
++}
++
+ function rideWhy(r,{mode,offline,now},brief) {
+   const {rough,bumpy}=ride[mode],{warnings,metrics:m,estimate:e}=r,boat=mode==='Boat';
+@@ -65,4 +75,9 @@
+     (warnings.length || r.compared || past(r,bumpy).parts.length))return html`<strong>${tr('Marine bulletins need a fresh check.')}</strong> ${warnings.length || !some?unrated(r.reason):poor(false)}
+     <br><button class="link" data-do="refresh">${icon('refresh',16)} ${tr('Check again')}</button>`;
++  // With the bulletins checked, no notice and every main reading in, only the
++  // comparison is left. Name it, with no button: a bulletin check cannot help.
++  // Spanish keeps its words, so that no English sentence appears among them.
++  const gap=!boat && score==null && r.checked && !warnings.length && !offline && r.start+10800>now && r.style.m && !spanish() && uncompared(r,now);
++  if(gap)return gap+' '+unrated(r.reason);
+   // Without a score, a rough reading still counts. A quiet one proves nothing.
+   if(score==null)return r.start+10800<=now?unrated('Choose a future departure to compare conditions.'):warnings.length || !some?unrated(r.reason):

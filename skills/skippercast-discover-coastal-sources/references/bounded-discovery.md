@@ -202,12 +202,7 @@ window requires actual host inspection before attesting stopped. Then finalize.
 Offline verification:
 
 ```bash
-python -m pytest -q research/tests/test_coastal_snapshot_inventory.py   # the only test at 2fb56f06 that references discover.py; the rest of the discovery CLI has no test (say so, do not claim verification)
+python -m pytest -q tests/unit/test_bounded_discovery.py   # one run from plan to manifest, an access stop and an oversize stop; the rest of the CLI has no test (say so, do not claim verification)
 ```
 
-Fixtures cover an empty-cache external candidate, CRS/nonoverlap, missing fields,
-404/429/access stops, malformed/duplicate records, oversize/unknown-length streams,
-partial failed transfers, actual subprocess timeout, budget expiry/resume,
-manifest invalidation/reuse, HTML annotation, finite returned links, and the
-separate v2 mapping acceptance contract. No real source availability or model
-calibration is implied by synthetic fixtures.
+No real source availability or model calibration is implied by synthetic fixtures.

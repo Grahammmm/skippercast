@@ -1,0 +1,1 @@
+- Port pages no longer give a higher fishing score when the forecast is missing. A missing reading counts as the worst it could be, as in the guest app.

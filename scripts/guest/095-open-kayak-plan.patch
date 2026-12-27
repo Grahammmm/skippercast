@@ -1,0 +1,77 @@
+--- a/coast.js
++++ b/coast.js
+@@ -355,17 +355,21 @@
+       ${icon('next',17)}</a>`)}</div>`;
+ }
+ let last,known,again,back=0;
+-// The notices last known on land, by the rule of the other plans: only a newer,
+-// complete check of its zone lifts one. A failed read or a copy saved on the
+-// phone is no check: it can add a notice and lifts none. Nor is an answer from
+-// before it, or a second one of the same time that says more.
+-function keepLand(region,shore,missed){
+-  const old=known?.id===region?known.shore:[],pack=list=>({id:region,zones:[],shore:list});
++// The reading last known, by the rule of the other plans: an older answer brings
++// no old numbers, and only a newer, complete check of its zone lifts a notice.
++// A failed read or a copy saved on the phone is no check: it can add a notice
++// and lifts none. Nor is an answer from before it, or a second one of the same
++// time that says more.
++function keepPack(region,pack,missed){
++  // A row without a zone counts against its own answer only. No later one can check it.
++  const held=known?.id===region?known:{id:region,zones:[],shore:[]},named=list=>list.filter(z=>z.zone);
++  const old={...held,zones:named(held.zones),shore:named(held.shore)};
+   const mark=(list,when)=>list.map(z=>when(z)?{...z,checked:null,seen:z.checked||z.seen}:z);
+-  const zones=(Array.isArray(shore)?shore:[]).map(z=>z?.zone && Array.isArray(z.events)?z:{...z,zone:z?.zone||'',checked:null,events:[]});
++  const rows=list=>(Array.isArray(list)?list:[]).map(z=>z?.zone && Array.isArray(z.events)?z:{...z,zone:z?.zone||'',checked:null,events:[]});
+   const key=e=>[e.name,e.from,e.until,e.expires].join(),more=(z,o)=>z.events.some(e=>!o.events.some(n=>key(n)===key(e)));
+-  const next=mark(zones,z=>missed || old.some(o=>o.zone===z.zone && (o.checked?z.checked===o.checked && more(z,o):z.checked<=o.seen)));
+-  known=pack(mark(keepWarnings(pack(next),pack(old),nowSec()).shore,()=>missed));
++  const next=(list,before)=>mark(rows(list),z=>missed || before.some(o=>o.zone===z.zone && (o.checked?z.checked===o.checked && more(z,o):z.checked<=o.seen)));
++  known=keepWarnings({...pack||held,id:region,zones:next(pack?.zones,old.zones),shore:next(pack?.shore,old.shore)},old,nowSec());
++  if(missed)known={...known,zones:mark(known.zones,()=>true),shore:mark(known.shore,()=>true)};
+ }
+ // Returning to a tab or regaining Wi-Fi is not a fresh marine check.
+ // Invalidate even an in-flight request and retry on the next selection.
+@@ -435,10 +439,9 @@
+   // Every kayak plan starts from the notices last known for its region.
+   const hold=answer=>{
+     if(mode!=='Kayak')return answer;
+-    learn(answer);
+-    return answer && {...answer,pack:{...answer.pack,shore:known.shore}};
++    keepPack(spot.region,answer?.pack,!answer || answer.cached);
++    return answer && {...answer,pack:known};
+   };
+-  const learn=answer=>keepLand(spot.region,answer?.pack.shore,!answer || answer.cached);
+   const unread=()=>!known?.shore.length || known.shore.some(z=>!z.checked);
+   response=hold(response);
+   let lastView='',facilities,scored;
+@@ -448,13 +451,15 @@
+     if(!active() || !plan.isConnected)return;
+     const now=nowSec(),offline=!navigator.onLine || !!response && reading!==last;
+     if(windowStart(trip.day,trip.slot)<now)Object.assign(trip,firstWindow(now),{changed:true});
+-    const result=forecast(places,trip,response?.pack,now,offline);
++    // Without a forecast a kayak plan still names the notices last known.
++    const pack=response?.pack || (mode==='Kayak'?{id:known.id,zones:known.zones,shore:known.shore}:undefined);
++    const result=forecast(places,trip,pack,now,offline);
+     const booking=mode==='Charter';
+     const limited='unconfirmed' in spot && spot.unconfirmed;
+     const services=limited?'':access(trip,result);
+     const entry=approach(spot);
+     if(mode==='Shore' && !offline)styleGuide.load(result.place,mode,now,paint);
+-    const planned=planner?.render(result,now,offline,response?.pack,response?.pack || known);
++    const planned=planner?.render(result,now,offline,pack);
+     const read=()=>readings(trip,result,offline,!response,entry),cards=read();
+     scored={read,text:String(cards)};
+     const view=String(html`${selector(trip,now,result)}
+@@ -527,7 +532,11 @@
+     if(!active() || !plan.isConnected)return;
+     const failed=!answer || answer.cached;
+     if(!failed){last=reading=next;response=hold(answer);}
+-    else{learn(answer);if(response)response={...response,pack:{...response.pack,shore:known.shore}};}
++    else{
++      // The numbers stay those of the last reading.
++      keepPack(spot.region,{...known,zones:answer?.pack.zones,shore:answer?.pack.shore},true);
++      if(response)response={...response,pack:known};
++    }
+     due=next.back!==back?0:nowSec()+(unread()?60:600);
+     paint();
+     if(!due)void renew();

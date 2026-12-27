@@ -1,0 +1,1 @@
+- The card of a Spearfishing spot on the map now names every alert for those hours, with the coast each one covers and any start or end time during the trip. Tap them to read the full times on the same card. Before, a friend who opened a shared spot saw only the first.

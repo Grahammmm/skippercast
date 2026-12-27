@@ -15,7 +15,7 @@ from research.scripts.coast_mvp.coast_mosaic import load_sources
 from scripts.build_bathy_tiles import load_native_manifest
 from scripts.relief.region import main as region_main
 from skippercast.relief import normalize as norm, receipts
-from tests.gis.test_coastal_vr_refinements import make_vr_bag
+from tests.gis._vr_bag import make_vr_bag
 
 
 pytestmark = pytest.mark.gis

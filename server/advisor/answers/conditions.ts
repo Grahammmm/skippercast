@@ -7,6 +7,7 @@
 // word for the reference boat (answers/comfort.ts), and the NWS small craft /
 // gale / hazardous seas alerts the daily feed recorded for the region's zones.
 // Never a catch number, never a clearance.
+import {bySeriousness} from '../../../packages/coast/src/alert-order.ts';
 import {addDays, daysBetween, localParts, PACIFIC, realDate} from './time.ts';
 import {fold} from './resolve.ts';
 import {verdictFor, COMFORT_WORD, BOAT_PHRASE} from './comfort.ts';
@@ -119,12 +120,17 @@ export function singleDay(text: string | null | undefined, now: number, tz = PAC
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Feed = any;
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
-/** `end` is the model's meta.data_end_time: an hour after it reads unknown, as web/map/forecast-grid.ts sample() does (the end itself is still read). */
+/** Bounds on a reading, the ones the guest app's reader uses (release/rebuild-a/server/tools/feeds.mjs). A value outside them is a broken feed, not weather, and reads as missing. */
+const BOUNDS: Readonly<Record<string, readonly [number, number]>> = {wind_speed_10m: [0, 200], wind_gusts_10m: [0, 250], wind_direction_10m: [0, 360], visibility: [0, 300000],
+  precipitation: [0, 250], temperature_2m: [-60, 140], wave_height: [0, 125], wind_wave_height: [0, 125], swell_wave_height: [0, 125], secondary_swell_wave_height: [0, 125],
+  wind_wave_period: [0, 60], swell_wave_period: [0, 60], swell_wave_direction: [0, 360], secondary_swell_wave_direction: [0, 360]};
+/** `end` is the model's meta.data_end_time: an hour after it reads unknown, and so does an hour listed twice, as web/map/forecast-grid.ts sample() does (the end itself is still read). */
 export function forecastSample(data: Feed, key: string, time: number, unit: string, end: number | null = null): number | null {
   const h = data?.hourly, i = Array.isArray(h?.time) ? h.time.indexOf(time) : -1;
   if (end !== null && time > end) return null;
-  if (data?.hourly_units?.[key] !== unit || data?.hourly_units?.time !== 'unixtime' || i < 0 || !Array.isArray(h?.[key]) || !finite(h[key][i])) return null;
-  return h[key][i];
+  if (data?.hourly_units?.[key] !== unit || data?.hourly_units?.time !== 'unixtime' || i < 0 || h.time.indexOf(time, i + 1) >= 0 || !Array.isArray(h?.[key]) || !finite(h[key][i])) return null;
+  const value: number = h[key][i], bounds = BOUNDS[key];
+  return bounds && (value < bounds[0] || value > bounds[1]) ? null : value;
 }
 
 /**
@@ -137,6 +143,25 @@ export function forecastPointsMatch(feed: Feed, region: Region): boolean {
   return JSON.stringify(feed?.forecast?.requested_points) === JSON.stringify(expected);
 }
 
+/**
+ * Every hour a point's forecast spans (epoch seconds, ascending): the timestamps of all four models readHour scores, with the hours missing between them.
+ * Reading fewer models hid rough water whenever they skipped, or ended before, an hour another one had. An hour no model has still counts, so it reads as a gap.
+ */
+export function forecastTimes(feed: Feed, point: number): number[] {
+  const m = feed?.forecast?.models ?? {};
+  const listed = (id: string): number[] => { const times = m[id]?.data?.[point]?.hourly?.time; return Array.isArray(times) ? times.filter((t: unknown): t is number => finite(t) && Number.isFinite(new Date(t * 1000).getTime())) : []; };
+  const gfs = listed('gfs_global');
+  if (!gfs.length) return [];
+  const known = [...new Set([...gfs, ...['ncep_gfswave016', 'ecmwf_ifs025', 'ecmwf_wam'].flatMap(id => m[id]?.error ? [] : listed(id))])].sort((a, b) => a - b), out: number[] = [];
+  for (const time of known) {
+    const last = out.at(-1);
+    // A longer jump is a broken timestamp, not a gap in one run.
+    if (last !== undefined && time - last <= HORIZON_DAYS * 86400) for (let t = last + 3600; t < time; t += 3600) out.push(t);
+    out.push(time);
+  }
+  return out;
+}
+
 export interface Hour extends FeedHour {time: number}
 
 /** One hour at one forecast point: GFS wind and GFS-Wave partitions, with ECMWF wind and WAM seas as the second opinion. */
@@ -144,7 +169,7 @@ export function readHour(feed: Feed, point: number, time: number): Hour {
   const m = feed?.forecast?.models ?? {};
   const at = (id: string, key: string, unit: string) => m[id]?.error ? null : forecastSample(m[id]?.data?.[point], key, time, unit, finite(m[id]?.meta?.data_end_time) ? m[id].meta.data_end_time : null);
   const period = at('ncep_gfswave016', 'wave_period', 's');
-  const valid = period === null || period > 0;
+  const valid = period === null || (period > 0 && period <= 60);
   return {
     time, wind: at('gfs_global', 'wind_speed_10m', 'kn'), gust: at('gfs_global', 'wind_gusts_10m', 'kn'), wind_from: at('gfs_global', 'wind_direction_10m', '°'),
     sea: valid ? at('ncep_gfswave016', 'wave_height', 'ft') : null, sea_period: valid ? period : null,
@@ -262,16 +287,17 @@ export function windowsAt(feed: Feed, region: Region, pointId: string) {
   const error = point < 0 || feed?.region_id !== region.id ? 'regional forecast unavailable'
     : !forecastPointsMatch(feed, region) ? 'forecast locations do not match this regional release' : null;
   const byDate = new Map<string, {hour: number; time: number}[]>();
-  const times = feed?.forecast?.models?.gfs_global?.data?.[point]?.hourly?.time;
-  if (!error && Array.isArray(times)) for (const time of times) {
-    if (!finite(time) || !Number.isFinite(new Date(time * 1000).getTime())) continue;
+  if (!error) for (const time of forecastTimes(feed, point)) {
     const {date, hour} = localParts(time * 1000, region.timezone);
     const day = byDate.get(date) ?? [];
     day.push({time, hour});
     byDate.set(date, day);
   }
   return (date: string, window: Window, boat: BoatFactors | null, advisories: readonly {event: string}[], advisoriesChecked: boolean, stale: readonly string[]) => {
-    const hours = (byDate.get(date) ?? []).filter(t => t.hour >= window.start && t.hour <= window.end).map(t => readHour(feed, point, t.time));
+    const listed = (byDate.get(date) ?? []).filter(t => t.hour >= window.start && t.hour <= window.end), last = listed.at(-1);
+    // A forecast that ends inside the window leaves its last hours unread: they count as missing, never as covered.
+    if (last) for (let hour = last.hour + 1; hour <= window.end; hour++) listed.push({hour, time: last.time + (hour - last.hour) * 3600});
+    const hours = listed.map(t => readHour(feed, point, t.time));
     return rateWindow(region, date, window, boat, advisories, advisoriesChecked, stale, hours, error);
   };
 }
@@ -345,14 +371,13 @@ export function marineNotices(daily: Feed, zones: readonly string[], additional?
         onset: a.onset ?? null, effective: a.effective ?? null, ends: a.ends ?? null, expires: a.expires ?? null});
     }
   }
-  const rank = (e: string) => /gale|storm|hurricane/i.test(e) ? 0 : /small craft/i.test(e) ? 1 : /hazardous seas/i.test(e) ? 2 : 3;
-  return rows.sort((a, b) => rank(a.event) - rank(b.event));
+  return rows.sort(bySeriousness);
 }
 
 /**
  * NWS alerts the daily feed recorded for the region's marine zones
  * (sources['alerts-<zone>'].data.alerts), keeping the boating ones that overlap
- * [from, to] (epoch ms). Small craft, gale and hazardous seas come first.
+ * [from, to] (epoch ms). The most serious comes first: day.advisory names it.
  */
 export function advisoriesFrom(daily: Feed, zones: readonly string[], from: number, to: number): Advisory[] {
   const out: Advisory[] = [];
@@ -363,7 +388,7 @@ export function advisoriesFrom(daily: Feed, zones: readonly string[], from: numb
   return out;
 }
 
-/** Oldest required-zone check, or null unless every configured zone has complete evidence (status ok, an alerts array, a parseable checked_at). No age cutoff. */
+/** Oldest required-zone check, or null unless every configured zone has complete evidence (status ok, an alerts array where every notice names its event, a parseable checked_at). No age cutoff. */
 export function advisoryCheckTime(sources: Record<string, unknown> | undefined, zones: readonly string[]): string | null {
   if (!zones.length) return null;
   let oldest: string | null = null, oldestTime = Infinity;
@@ -372,6 +397,8 @@ export function advisoryCheckTime(sources: Record<string, unknown> | undefined, 
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
     const source = value as {status?: unknown; data?: {alerts?: unknown}; checked_at?: unknown};
     if (source.status !== 'ok' || !Array.isArray(source.data?.alerts) || typeof source.checked_at !== 'string') return null;
+    // A notice nobody can read could be a gale, so the zone is not checked.
+    if (source.data.alerts.some((a: {event?: unknown} | null) => typeof a?.event !== 'string' || !a.event.trim())) return null;
     const time = Date.parse(source.checked_at);
     if (!Number.isFinite(time)) return null;
     if (time < oldestTime) { oldestTime = time; oldest = source.checked_at; }

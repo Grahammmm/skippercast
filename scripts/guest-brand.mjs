@@ -69,6 +69,9 @@ export async function addGuestBrand(dist) {
   const prior = edition.html.match(/<meta name="description"[^>]*>\n<title>[^<]+<\/title>\n<link rel="icon"[^>]+>\n<link rel="apple-touch-icon"[^>]+>/)[0];
   edition.html = replace(edition.html,prior,
     '<meta name="description" content="' + description + '">\n<title>' + title + '</title>\n' + links + '\n' + share);
+  // Chromium can stop reading at <body> and draw an empty background first. Hold drawing until the loading shell in
+  // #root has been read (AGE-6431, F29). Other browsers ignore this link.
+  edition.html = replace(edition.html,'</head>','<link rel="expect" href="#root" blocking="render">\n</head>');
   edition.html = replace(edition.html,scope + 'app.webmanifest',scope + 'cast-eye.webmanifest');
   edition.sw = replace(edition.sw,"'/app.webmanifest'", "'/cast-eye.webmanifest'");
   edition.sw = replace(edition.sw,"'/art/mark.svg'",
@@ -85,7 +88,11 @@ export async function addGuestBrand(dist) {
     const preview = '<meta property="og:image" content="' + site + '/skippercast-preview.jpg">' +
       '<meta name="twitter:card" content="summary_large_image">' +
       '<meta name="twitter:image" content="' + site + '/skippercast-preview.jpg">';
-    const updated = replace(body,old,links + '\n' + preview);
+    let updated = replace(body,old,links + '\n' + preview);
+    // The rules page lists the official sources. It has no date or area to
+    // check and no species filter, so the link must not promise them.
+    if (page.startsWith('species/')) updated = replace(updated,
+      'rules?species=' + page.slice(8) + '">Check by date and area ','rules">Official rules ');
     await writeFile(path,updated.replaceAll(scope + 'art/mark.svg',scope + 'art/cast-eye-reverse.svg'));
   }
   await writeFile(entry,'export default ' + JSON.stringify(edition) + ';\n');

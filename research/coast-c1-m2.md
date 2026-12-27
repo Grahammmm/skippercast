@@ -46,7 +46,8 @@ schema-grounded read-only inspection verified the successful stage commit
 without replaying it. This was a receipt-writer error, not an acquire error.
 
 Sanitized receipt: research/receipts/coast-c1-m2-held.json.
-Offline validation (no network or stage replay):
+Offline validation (no network or stage replay), from a worktree of the
+commit `c95eada7b2b`:
 
     python research/scripts/check_coast_c1_m2.py
     python research/scripts/check_coast_c1_m2.py --receipts /absolute/task/receipt-dir

@@ -1,0 +1,1 @@
+- Dive comfort no longer rises from 1/10 to 3/10 when the alert check gets too old while a named advisory still covers the trip. The score stays at 1, the advisory keeps its own dates, and the explanation says that marine alerts need a fresh check.

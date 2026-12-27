@@ -1,0 +1,1 @@
+- The Boat warning now shows the lowest visibility forecast for the selected hours alongside the 1.9 mi limit. Trip and Comfort show the same distance in English and Spanish.

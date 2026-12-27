@@ -30,7 +30,10 @@ test('Mendocino 2026 seasons and regional limits stay distinct from Northern and
     assert.match(data.species.rockfish.details[0],/2 vermilion\/sunset/);
     assert.equal(regulationState(data,'salmon',region,now,'2026-09-24').status,'closed');
     assert.equal(regulationState(data,'dungeness',region,now,'2026-09-24').status,'closed');
-    assert.equal(regulationState(data,'dungeness',region,now,'2026-11-08').status,'scheduled');
+    // CDFW Dec 14, 2026: Cape Mendocino to Ten Mile SMR opened that day, so the whole area is open from then, traps barred until Jan 2.
+    assert.equal(regulationState(data,'dungeness',region,now,'2026-11-08').status,'closed');
+    assert.equal(regulationState(data,'dungeness',region,now,'2026-12-14').status,'restricted');
+    assert.match(regulationState(data,'dungeness',region,now,'2027-01-01').reason,/may not be set or fished until 8:01 a\.m\. on Jan 2, 2027/);
     assert.equal(regulationState(data,'pacific-halibut',region,now,'2026-11-16').status,'closed');
     assert.equal(regulationState(data,'halibut',region,now,'2026-09-24').status,'open');
     assert.match(data.species.halibut.details.join(' '),/south of Point Arena/);

@@ -1,0 +1,1 @@
+- The first tap on Share or save trip now opens the menu also when a new forecast arrives or the signal drops while the menu is still loading. If the menu can’t load, the page says to reconnect. Choosing something else, going Back or leaving the page still ends that request, and nothing is saved or shared without a further tap.

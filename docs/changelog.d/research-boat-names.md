@@ -1,0 +1,1 @@
+- The research and sources pages no longer name individual boats or describe one boat's trip, and the vessel-name audit file is no longer published. The anonymous methods, data credits and limits stay.

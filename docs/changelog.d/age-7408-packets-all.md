@@ -1,0 +1,1 @@
+- The weekly legal review packets now also cover Southern California.

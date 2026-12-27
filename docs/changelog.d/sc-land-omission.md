@@ -1,0 +1,1 @@
+- The public map keeps known beach warnings when a refresh misses a previously seen zone, marks the check incomplete, and retries after a minute.

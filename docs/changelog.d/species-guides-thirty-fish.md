@@ -1,0 +1,1 @@
+- Guide pages for thirty more California fish, from brown rockfish and white croaker to shiner perch and bat ray. They give the state's eating advice where it names the fish. The pages stay hidden until the public pages are switched on.

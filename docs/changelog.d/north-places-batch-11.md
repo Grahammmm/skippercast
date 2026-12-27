@@ -1,0 +1,1 @@
+- Gold Bluffs Beach, Sue-meg State Park and Trinidad State Beach have a page under `/places`. They stay hidden until the public pages are switched on.

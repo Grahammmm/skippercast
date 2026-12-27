@@ -1,0 +1,1 @@
+- Eleven more San Francisco coast beaches have a page under `/places`, from Gualala Point to Pescadero. They stay hidden until the public pages are switched on.

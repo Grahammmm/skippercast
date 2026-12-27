@@ -77,7 +77,7 @@ an MMSI to any vessel but the one holding it in the registry.
 
 **State** (in the processor's ``state.sqlite``): the latest non-empty value of
 each static field per MMSI, first and last seen times, position counts per MMSI
-and day, the days each MMSI was inside each port geofence, and the days it sent a
+and day (a report two live feeds both heard counts once), the days each MMSI was inside each port geofence, and the days it sent a
 position outside every port geofence (at sea). Each run scans
 the store from the last scan to ``now - 10 min``; the first run looks back over
 the discovery retention. Statics the state lacks for an MMSI the Worker has a
@@ -86,9 +86,10 @@ the row, which has no type or length); with none left, the stored row stands.
 """
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 from collections import Counter
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
 import logging
 import math
 from typing import Any, Iterable, Mapping
@@ -99,7 +100,7 @@ from ..normalize import name_norm
 from ..ops import validate_ops
 from ...util import units
 from .events import iso_utc
-from .process import DAY, HOUR, SETTLE_MS, SOURCE_RIGHTS, VesselRef, WorkerError
+from .process import DAY, HOUR, SETTLE_MS, SOURCE_RIGHTS, STORES, VesselRef, WorkerError
 from .schedule import SCHEDULE, correlate, load_report_days, rules as schedule_rules
 from .watch import write_watch
 
@@ -118,7 +119,7 @@ OPS_PER_POST = 400
 FT_PER_M = round(units.FT_PER_M, 5)  # 3.28084: RF0708-1 keeps this precision (1/0.3048 flips a 20 % length verdict)
 FACT_SOURCE = "ais-static"
 SOURCE_URLS = {"aisstream": "https://aisstream.io/", "marinecadastre": "https://hub.marinecadastre.gov/",
-               "datalastic": "https://datalastic.com/",
+               "datalastic": "https://datalastic.com/", "open-waters": "https://openwaters.io/ais/",
                "local-nmea": "https://github.com/Grahammmm/skippercast/blob/main/src/skippercast/fleet/ais/sources/local_nmea.py"}
 CONFIDENCE = {"admin": 1.0, "registry": 0.9, "registry-disagrees": 0.5, "call-sign": 0.8, "ais-static-name": 0.7,
               "unknown": 0.1, "contradicted": 0.4, SCHEDULE: 0.85}
@@ -538,21 +539,20 @@ class MatchState:
             self.db.execute("DELETE FROM match_presence WHERE day<?", (before_day,))
             self.db.execute("DELETE FROM match_away WHERE day<?", (before_day,))
 
-    def add(self, statics: Iterable, positions: Iterable, ports, zone: ZoneInfo) -> None:
-        """Fold one slice of the store into the tables."""
-        known = self.statics()
-        changed: dict[int, Static] = {}
-        sightings: dict[int, list] = {}
+    def add(self, statics: Iterable, positions: Iterable, ports, zone: ZoneInfo, source: str = "aisstream",
+            advance: tuple[int | None, int, int] | None = None, twins: Iterable[tuple] = ()) -> bool:
+        """Fold one slice of ``source``'s store into the tables.
+
+        ``advance`` (the scan's cursor as read, and where this slice starts and ends) moves the cursor in the same transaction, and
+        only if it still stands where it was read: a run that crashed or a second run at the same time can never count
+        a slice twice. False, with nothing written, when another run took the slice.
+
+        ``twins`` (``(mmsi, ts, other source, its ts)``) are the reports another source's store holds too. One that the
+        other source's scan has already counted is not counted again; which scan counts it is settled in here, so the
+        two scans may run in any order or at the same time."""
+        statics = list(statics)
+        sightings: dict[int, tuple] = {}
         for s in statics:
-            base = changed.get(s.mmsi) or known.get(s.mmsi) or Static(s.mmsi, s.ts, s.source)
-            fresh = s.ts >= base.ts
-            length = (s.dim_bow + s.dim_stern) if s.dim_bow and s.dim_stern else None
-            values = {"name": _clean_name(s.name), "call_sign": _call(s.call_sign), "ship_type": s.ship_type or None,
-                      "length_m": float(length) if length else None, "ais_class": s.ais_class or None}
-            updates = {k: v for k, v in values.items() if v is not None and (fresh or getattr(base, k) is None)}
-            if fresh:
-                updates.update(ts=s.ts, source=s.source)
-            changed[s.mmsi] = replace(base, **updates)
             _sight(sightings, s.mmsi, s.ts, s.source)
         days: Counter = Counter()
         inside: set[tuple[int, str, str]] = set()
@@ -576,7 +576,18 @@ class MatchState:
             if not in_port:
                 away.add((p.mmsi, day))
         with self.db:
-            self.db.execute("BEGIN")
+            self.db.execute("BEGIN IMMEDIATE")
+            if advance is not None:
+                if self.state.get(_cursor(source)) != advance[0]:
+                    return False
+                self._recover_origin(zone)
+                self.state.put(_cursor(source), advance[2])
+                if advance[0] is None:
+                    self.state.put(_origin(source), advance[1])
+            for mmsi, ts, other, at in twins:
+                if (self.state.get(_origin(other)) or 0) <= at < (self.state.get(_cursor(other)) or 0):
+                    days[(mmsi, _day(ts, zone))] -= 1
+            changed = self._merged(statics)
             self.db.executemany("INSERT OR REPLACE INTO match_statics VALUES(?,?,?,?,?,?,?,?)",
                                 [(s.mmsi, s.ts, s.source, s.name, s.call_sign, s.ship_type, s.length_m, s.ais_class)
                                  for s in changed.values()])
@@ -588,6 +599,38 @@ class MatchState:
               DO UPDATE SET positions=positions+excluded.positions""", [(m, d, n) for (m, d), n in days.items()])
             self.db.executemany("INSERT OR IGNORE INTO match_presence VALUES(?,?,?)", sorted(inside))
             self.db.executemany("INSERT OR IGNORE INTO match_away VALUES(?,?)", sorted(away))
+        return True
+
+    def _recover_origin(self, zone: ZoneInfo) -> None:
+        """Settle where an earlier processor's scan began, which it did not keep, before this one writes anything.
+
+        Only reports it scanned are in ``match_days``, so it had begun by the end of the first day there. The sightings
+        cannot say: a name filled in from long before that scan is one too. A report it counted earlier on that first day
+        may count twice, but none is left out. Once another source has been scanned the days no longer tell them apart;
+        the earlier scan is then taken to have counted nothing, which errs the same way."""
+        cursor = self.state.get(_cursor(INCUMBENT))
+        if cursor is None or self.state.get(_origin(INCUMBENT)) is not None:
+            return
+        shared = any(self.state.get(_cursor(s)) is not None for s in LIVE if s != INCUMBENT)
+        first = None if shared else self.db.execute("SELECT MIN(day) FROM match_days").fetchone()[0]
+        begun = cursor if first is None else min(cursor, _day_end(first, zone))
+        self.state.put(_origin(INCUMBENT), begun)
+
+    def _merged(self, statics: Iterable) -> dict[int, Static]:
+        """The stored statics these change: the newest value wins, an older one only fills a gap."""
+        known = self.statics()
+        changed: dict[int, Static] = {}
+        for s in statics:
+            base = changed.get(s.mmsi) or known.get(s.mmsi) or Static(s.mmsi, s.ts, s.source)
+            fresh = s.ts >= base.ts
+            length = (s.dim_bow + s.dim_stern) if s.dim_bow and s.dim_stern else None
+            values = {"name": _clean_name(s.name), "call_sign": _call(s.call_sign), "ship_type": s.ship_type or None,
+                      "length_m": float(length) if length else None, "ais_class": s.ais_class or None}
+            updates = {k: v for k, v in values.items() if v is not None and (fresh or getattr(base, k) is None)}
+            if fresh:
+                updates.update(ts=s.ts, source=s.source)
+            changed[s.mmsi] = replace(base, **updates)
+        return changed
 
 
 def _sight(sightings: dict, mmsi: int, ts: int, source: str) -> None:
@@ -595,27 +638,98 @@ def _sight(sightings: dict, mmsi: int, ts: int, source: str) -> None:
     sightings[mmsi] = (min(first, ts), max(last, ts), source if ts >= last else src)
 
 
+INCUMBENT = "aisstream"
+LIVE = (INCUMBENT, "open-waters")   # feeds that can hear the same report side by side
+TWIN_MS = 60_000                    # two services' receive times of one report
+TWIN_MARGIN_MS = 5 * TWIN_MS
+TWIN_DEG = 2e-5                     # about 2 m: services round coordinates differently
+
+
+def _cursor(source: str) -> str:
+    """The state key of a source's scan cursor; aisstream keeps the key it had when it was the only source."""
+    return "match_scanned_ms" if source == INCUMBENT else f"match_scanned_ms:{source}"
+
+
+def _origin(source: str) -> str:
+    """The state key of where a source's first scan began; ``_recover_origin`` settles it for one from before it was kept."""
+    return f"match_scanned_from:{source}"
+
+
+def _twins(mine: Iterable, theirs: Iterable, other: str) -> list[tuple[int, int, str, int]]:
+    """The reports of ``mine`` that ``theirs`` holds too: the same MMSI at the same place within ``TWIN_MS``.
+
+    Two services stamp one report with their own receive times, so the times are near, not equal. Pairs are taken
+    one to one, nearest in time first, so a boat lying still keeps every report, and either side finds the same pairs."""
+    by_mmsi: dict[int, list] = {}
+    for q in theirs:
+        by_mmsi.setdefault(q.mmsi, []).append(q)
+    pairs = []
+    for rows in by_mmsi.values():
+        rows.sort(key=lambda q: q.ts)
+    times = {m: [q.ts for q in rows] for m, rows in by_mmsi.items()}
+    for i, p in enumerate(mine):
+        rows = by_mmsi.get(p.mmsi)
+        if not rows:
+            continue
+        at = times[p.mmsi]
+        for j in range(bisect_left(at, p.ts - TWIN_MS), bisect_right(at, p.ts + TWIN_MS)):
+            q = rows[j]
+            if abs(p.lat - q.lat) <= TWIN_DEG and abs(p.lon - q.lon) <= TWIN_DEG:
+                pairs.append((abs(p.ts - q.ts), min(p.ts, q.ts), max(p.ts, q.ts), i, p.mmsi, j, p.ts, q.ts))
+    used_mine, used_theirs, out = set(), set(), []
+    for _, _, _, i, mmsi, j, ts, at in sorted(pairs):
+        if i not in used_mine and (mmsi, j) not in used_theirs:
+            used_mine.add(i)
+            used_theirs.add((mmsi, j))
+            out.append((mmsi, ts, other, at))
+    return out
+
+
 def scan(ctx, mstate: MatchState) -> dict:
-    """Fold the store's rows from the last scan to ``now - 10 min`` into the state, a slice at a time."""
+    """Fold the store's rows from this source's last scan to ``now - 10 min`` into the state, a slice at a time.
+
+    Each source keeps its own cursor. The first scan after a switch therefore reads what the new source's store already
+    holds (as far back as raw positions are kept): names and harbour sightings gathered beside the old source."""
     end = ctx.now_ms - SETTLE_MS
-    lookback = int(ctx.region.thresholds["retention"]["discovery_days"]) * DAY
-    start = ctx.state.get("match_scanned_ms") or end - lookback
-    start = max(start, end - int(ctx.region.thresholds["retention"]["raw_days"]) * DAY)
+    keep = ctx.region.thresholds["retention"]
+    oldest = end - int(keep["raw_days"]) * DAY
+    first = oldest if ctx.source != INCUMBENT and ctx.state.get(_cursor(INCUMBENT)) else end - int(keep["discovery_days"]) * DAY
     zone = ZoneInfo(ctx.region.timezone)
-    slices = 0
-    for a in range(start, end, SCAN_SLICE_MS):
+    others = _live_beside(ctx)
+    slices, start = 0, None
+    while True:
+        cursor = ctx.state.get(_cursor(ctx.source))
+        a = max(first if cursor is None else cursor, oldest)
+        start = a if start is None else start
+        if a >= end:
+            break
         b = min(end, a + SCAN_SLICE_MS)
-        positions = [p for table in ("positions", "discovery") for p in ctx.store.read_positions(a, b, table=table)]
-        mstate.add(ctx.store.read_statics(a, b), positions, ctx.region.ports, zone)
-        slices += 1
-    if end > start:
-        ctx.state.put("match_scanned_ms", end)
+        # Read a little wider than the slice, so a report near its edge meets the same twin whichever source is scanned.
+        edge = a - TWIN_MARGIN_MS, b + TWIN_MARGIN_MS
+        wide = _positions(ctx.store, *edge)
+        twins = [t for other, store in others for t in _twins(wide, _positions(store, *edge), other) if a <= t[1] < b]
+        positions = [p for p in wide if a <= p.ts < b]
+        # False: another run took this slice; carry on from where it left the cursor.
+        slices += mstate.add(ctx.store.read_statics(a, b), positions, ctx.region.ports, zone, ctx.source, (cursor, a, b), twins)
     mstate.prune(_day(ctx.now_ms - WINDOW_DAYS * DAY, zone))
     return {"from": _iso(start), "to": _iso(end), "slices": slices}
 
 
+def _positions(store, start: int, end: int) -> list:
+    return [p for table in ("positions", "discovery") for p in store.read_positions(start, end, table=table)]
+
+
+def _live_beside(ctx) -> list[tuple[str, Any]]:
+    """The other live feeds' stores in this region: what they heard too is counted once."""
+    return [(source, STORES[source](ctx.root)) for source in LIVE if ctx.source in LIVE and source != ctx.source]
+
+
 def _day(ms: int, zone: ZoneInfo) -> str:
     return datetime.fromtimestamp(ms / 1000, zone).date().isoformat()
+
+
+def _day_end(day: str, zone: ZoneInfo) -> int:
+    return round(datetime.combine(date.fromisoformat(day) + timedelta(days=1), time.min, zone).timestamp() * 1000)
 
 
 # ---------------------------------------------------------------- the Worker

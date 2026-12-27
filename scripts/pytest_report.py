@@ -4,8 +4,7 @@
 
 prints a Markdown table (tests per layer, outcomes, time, slowest tests) to stdout;
 CI appends it to $GITHUB_STEP_SUMMARY. With --strict-skips it exits 1 for skips
-outside ALLOWED_SKIPS and the exact HISTORICAL_REPLAY_SKIPS pairs. The latter are
-read-only replays of private local evidence; their portable checks still run in CI.
+outside ALLOWED_SKIPS.
 
 An expected failure (pytest writes <skipped type="pytest.xfail">) is not a skip: it is its
 own counted outcome, "xfailed", and --strict-skips ignores it. Only that exact type counts;
@@ -24,8 +23,6 @@ import xml.etree.ElementTree as ET
 # Exact skip reasons allowed in the full (survey-science) run. Adding one needs review:
 # say in the PR why CI cannot provide the input and which test covers the committed output.
 ALLOWED_SKIPS = frozenset({
-    'Monthly job downloads original NOAA archive before full source audit',
-    'Monthly source job downloads original archives before full audit',
     'Original archives not cached locally',
     'Original archives or fresh official snapshots unavailable locally',
     'Original bathymetry metadata not fetched in this environment',
@@ -34,30 +31,13 @@ ALLOWED_SKIPS = frozenset({
     # in the same file run everywhere. The hosted image has no ffmpeg, so in CI the three strip tests
     # skip; they run only on a machine that has it.
     'ffmpeg and ffprobe are not installed (the advisor media runner needs them; docs/operations/runners.md)',
-    'Pinned NOAA PDFs are cached in var/review (gitignored); run the audit with --fetch locally',
     'Pinned NOAA scheme not cached',
     'Pinned original NOAA research assets are not cached',
     'Pinned original archive not cached locally',
     'Private coordinate fixture absent in CI',
     'Private reference grid absent; committed ledger tested separately',
-    'Private review blocks (var/review, gitignored) are only on the maintainer machine',
-    # Four128 original metadata is private; synthetic replay, accounting,
-    # selection and output-overlap checks run independently of the archive.
     'Host archive test; set SC_ARCHIVE_TESTS=1 to run',
-    # SC-4's retained source checkout is not distributed in CI; committed inventory
-    # identities, counts and handoff paths are checked without it in the same file.
-    'Retained coastal source snapshot unavailable; committed inventory checked separately',
-    'run after fetching the pinned original ROV release',
 })
-
-# SCA-110: private history is not provisioned in CI. LedgerReadCost, BlockRule and
-# SelectBlockMode exercise the corresponding behaviors with portable inputs.
-HISTORICAL_REPLAY_SKIPS = {
-    ('tests.unit.test_coastal_managed_output_overlap.PreservedAttempt5Ledger'
-     '::test_attempt5_ledger_is_accepted_unchanged'): 'Preserved attempt-5 coastal ledger absent',
-    ('tests.unit.test_coastal_four128_block_selection.RealReceiptOnThisMachine'
-     '::test_rule_over_the_real_candidate_table'): 'Historical four128 pre-scan receipt absent',
-}
 
 LAYERS = (('research.tests.gis.', 'claims (gis)'), ('research.tests.', 'claims'),
           ('tests.unit.', 'unit'), ('tests.contract.', 'contract'),
@@ -99,11 +79,6 @@ def cases(paths):
                    'outcome': outcome, 'reason': reason, 'time': time or 0.0, 'time_unreadable': time is None}
 
 
-def historical_replay_absent(row):
-    return (row['outcome'] == 'skipped' and row['id'] in HISTORICAL_REPLAY_SKIPS
-            and row['reason'] == HISTORICAL_REPLAY_SKIPS[row['id']])
-
-
 def report(rows, title, slowest=10):
     by_layer = Counter(row['layer'] for row in rows)
     outcomes = Counter(row['outcome'] for row in rows)
@@ -120,9 +95,6 @@ def report(rows, title, slowest=10):
                          f"| {sum(r['time'] for r in layer_rows):.1f} |")
     unreadable = sum(bool(row.get('time_unreadable')) for row in rows)
     lines += ['', f'{unreadable} test time(s) unreadable; counted as 0 s'] if unreadable else []
-    absent = [f"- {row['reason']} (`{row['id']}`)" for row in rows if historical_replay_absent(row)]
-    if absent:
-        lines += ['', 'Historical replays not run:', '', *absent]
     lines += ['', f'Slowest {slowest}:', '']
     lines += [f"- {row['time']:.2f} s `{row['id']}`" for row in sorted(rows, key=lambda r: -r['time'])[:slowest]]
     return '\n'.join(lines) + '\n'
@@ -137,7 +109,6 @@ _GIS_SKIP = re.compile(r"could not import \\?'(?:%s)(?:\.[\w.]+)?\\?': " % '|'.j
 NO_GIS_REASONS = frozenset({
     'numpy not installed',
     'Optional GRIB decoder not installed',
-    'worker imports numpy via authenticated_v1.supplement; no-GIS lane lacks it',
     # TA-M1: the check job does not install the advisor extra; survey-tests does, so there the image
     # half of tests/unit/test_advisor_media_job.py must run and this reason is an unexpected skip.
     'Pillow and pillow-heif are not installed (pip install -e ".[advisor]")',
@@ -146,7 +117,7 @@ NO_GIS_REASONS = frozenset({
 
 def unexpected_skips(rows, allowed=ALLOWED_SKIPS, no_gis=False):
     return [row for row in rows if row['outcome'] == 'skipped'
-            and row['reason'] not in allowed and not historical_replay_absent(row)
+            and row['reason'] not in allowed
             and not (no_gis and (any(r in (row['reason'] or '') for r in NO_GIS_REASONS) or _GIS_SKIP.search(row['reason'] or '')))]
 
 

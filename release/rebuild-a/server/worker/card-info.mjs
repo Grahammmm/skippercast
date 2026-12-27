@@ -1,6 +1,8 @@
 // Only reviewed names and public choices are printed. Do not accept a
 // rating, warning, catch, person, note or destination from a link.
 import {targets,ramps,totals,pacific} from './card-data.mjs';
+import {landZones} from './regions.mjs';
+import {metrics} from './card-type.mjs';
 
 const hour=3600,months='Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
 const weekdays='Sun Mon Tue Wed Thu Fri Sat'.split(' ');
@@ -25,7 +27,10 @@ const spanish={
   'Gale Watch':'Vigilancia de galerna', 'Gale Warning':'Aviso de galerna',
   'Storm Watch':'Vigilancia de tormenta', 'Storm Warning':'Aviso de tormenta',
   'Hazardous Seas Warning':'Aviso de mares peligrosos', 'Hazardous Seas Watch':'Vigilancia de mares peligrosos',
-  'Marine alert':'Alerta marina',
+  'Marine alert':'Alerta marina', 'Coastal alert':'Alerta costera',
+  'Coastal Flood Advisory':'Advertencia de inundación costera', 'Coastal Flood Watch':'Vigilancia de inundación costera',
+  'Coastal Flood Warning':'Aviso de inundación costera', 'High Surf Advisory':'Advertencia de oleaje alto',
+  'High Surf Watch':'Vigilancia de oleaje alto', 'High Surf Warning':'Aviso de oleaje alto',
 };
 const localName=(es,key)=>es && Object.hasOwn(spanish,key)?spanish[key]:key;
 let local;
@@ -136,11 +141,35 @@ export function details(input){
   return {place:name,badge,fish,date,order,subject,detail,title,description};
 }
 
+// The alert names a picture may print, most serious first: the order of packages/coast/src/alert-order.ts.
+const serious=['Tsunami Warning','Hurricane Force Wind Warning','Special Marine Warning','Storm Warning','Tsunami Advisory',
+  'Tsunami Watch','Gale Warning','Hazardous Seas Warning','Coastal Flood Warning','High Surf Warning',
+  'Small Craft Advisory','Coastal Flood Advisory','High Surf Advisory','Hurricane Force Wind Watch','Storm Watch','Gale Watch',
+  'Hazardous Seas Watch','High Wind Watch','Coastal Flood Watch','High Surf Watch','Beach Hazards Statement'];
+// Another name is shown only as "Marine alert" or "Coastal alert". It may be the worst one, so only a Tsunami Warning leads it.
+const rank=name=>name==='Tsunami Warning'?-2:serious.indexOf(name);
+
+// Break an English alert list between names. Type is 32 px and a full line may shrink to 30 px, never less.
+// A longer list fills up to three lines from the last, which shares its row with skippercast.com.
+const fits=(s,px)=>Array.from(s,c=>metrics[32][c][5]).reduce((a,b)=>a+b,0)*30/32<=px;
+function wrap(parts){
+  const line=parts.join(' · '),lines=[];
+  if(fits(line,745))return line;
+  for(let i=parts.length;i--;){
+    // The last line never takes the whole list: the lead then has a line of its own.
+    const longer=parts[i]+' · '+lines[0],room=lines.length>1?1090:i?780:0;
+    if(lines.length && fits(longer,room))lines[0]=longer;
+    else lines.unshift(parts[i]);
+  }
+  return lines.length<4 && lines.join('\n');
+}
+
 const recent=(at,now,h)=>Number.isFinite(at) && at<=now && now-at<=h*hour;
 const number=(n,max)=>Number.isFinite(n) && n>=0 && n<=max;
 
 // Use the selected public reference only. Never rate or clear the route.
-// Shore inputs deliberately exclude offshore seas and marine advisories.
+// Shore inputs exclude offshore seas and marine advisories. Shore and
+// spearfishing trips read the coastal land zones.
 export function outlook(input,pack,now,verified=pack){
   const {area,place,mode,at,duration,es}=input;
   const shore=mode==='Shore',end=at+duration*hour;
@@ -153,28 +182,39 @@ export function outlook(input,pack,now,verified=pack){
   const valid=p=>p?.id===area.region && Number.isFinite(p.saved) && p.saved<=now;
   const alerts=[];
   let expired=false;
-  if(!shore && valid(verified))for(const z of verified.zones||[]){
-    if(!area.zones.includes(z.zone))continue;
+  const land=shore || mode==='Spearfishing'?landZones.get(area.region)||[]:[];
+  const codes=[...shore?[]:area.zones,...land];
+  if(valid(verified))for(const z of [...verified.zones||[],...verified.shore||[]]){
+    if(!codes.includes(z.zone))continue;
     for(const e of z.events||[]){
       if(!(Number.isFinite(e.from) && Number.isFinite(e.until) && included(e.from) && e.until>at && e.from<e.until))continue;
       const live=recent(z.checked,now,6) && z.checked<=verified.saved && Number.isFinite(e.expires) && e.expires>now;
       if(!live){expired=true;continue;}
-      const name=['Small Craft Advisory','Gale Watch','Gale Warning','Storm Watch','Storm Warning',
-        'Hazardous Seas Warning','Hazardous Seas Watch'].includes(e.name)?e.name:'Marine alert';
-      alerts.push({from:e.from,name});
+      // Coastal names belong to trips that read land zones. In Spanish, a name missing from the table above stays general.
+      const named=serious.includes(e.name) && (land.length || !/^(Coastal Flood|High Surf|High Wind|Beach Hazards) /.test(e.name)) && (!es || Object.hasOwn(spanish,e.name));
+      alerts.push({from:e.from,name:named?e.name:land.includes(z.zone)?'Coastal alert':'Marine alert'});
     }
   }
   if(alerts.length){
-    const names=[...new Set(alerts.sort((a,b)=>a.from-b.from).map(e=>e.name))];
+    const names=[...new Set(alerts.sort((a,b)=>rank(a.name)-rank(b.name) || a.from-b.from).map(e=>e.name))];
     if(es){
       const note=names.map(name=>localName(true,name)).join(' · ')+
         (expired?' · Revisa las alertas':names.length===1?' · Vuelve a revisar antes de salir':'');
-      return {alert:true,note:note.length>85?'Varias alertas marinas · Revisa todas las horas':note};
+      return {alert:true,note:note.length>85?shore?'Varias alertas costeras · Revisa todas las horas':'Varias alertas marinas · Revisa todas las horas':note};
     }
-    const note=names.join(' · ')+(expired?' · Recheck alerts':names.length===1?' · Recheck before leaving':'');
-    return {alert:true,note:note.length>58?'Multiple marine alerts · Recheck all hours':note};
+    // No room for every name: keep the most serious and say there are more. The trip lists them all.
+    // An expired bulletin always leaves a recheck cue. It gets shorter before a name gives way, but never goes.
+    const cues=expired?[['Recheck alerts'],['Recheck']]:[names.length===1?['Recheck before leaving']:[]];
+    for(let n=names.length;n;n--){
+      const more=n<names.length?['More alerts']:[];
+      for(const cue of cues){
+        const note=wrap([...names.slice(0,n),...more,...cue]);
+        if(note)return {alert:true,note};
+      }
+    }
   }
-  if(expired)return {alert:true,note:es?'Vuelve a revisar la última alerta marina':'Recheck the last marine alert'};
+  if(expired)return {alert:true,note:es?shore?'Vuelve a revisar la última alerta costera':'Vuelve a revisar la última alerta marina':
+    shore?'Recheck the last coastal alert':'Recheck the last marine alert'};
   if(!valid(pack) || !recent(pack.saved,now,18))return unknown;
   const p=pack.points?.[place.point];
   const near=mode==='Spearfishing' || shore;

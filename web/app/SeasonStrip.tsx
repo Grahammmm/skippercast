@@ -9,6 +9,6 @@ export function SeasonStrip({data, species, region, year}: {data: any; species: 
   return <section class="app-season" aria-label={t('season.aria', lang, {name, year})}>
     <h4>{t('season.heading', lang, {name, year})}</h4>
     <ol>{season.months.map(m => <li key={m.month} data-state={m.state}><span>{t(`season.month.${m.month}` as StringId, lang)}</span> <span>{m.label}</span></li>)}</ol>
-    <p>{t('season.footer', lang, {revision: season.revision})}<a href={season.link.href} target="_blank" rel="noopener">{season.link.label}</a></p>
+    <p>{season.waiting ? t('season.waiting', lang) : t('season.footer', lang, {revision: season.revision})}<a href={season.link.href} target="_blank" rel="noopener">{season.link.label}</a></p>
   </section>;
 }

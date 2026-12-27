@@ -7,25 +7,22 @@ import test from 'node:test';
 import {BRIDGE, bridged, contrast} from '../scripts/check_contrast.mjs';
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
-const BRIEFING = read('packages/coast/src/ui/briefing.ts'), HISTORY = read('packages/coast/src/ui/history.ts');
+const HISTORY = read('packages/coast/src/ui/history.ts');
 /** Each series: its role and the v1 colour it keeps as the fallback. */
 const SERIES = {
-  briefing: {Wind: ['mint', '#64e4c0'], Gusts: ['series-gust', '#a5f4d8'], Offshore: ['blue', '#60b9ff'], Nearshore: ['series-violet', '#ab94ff'],
-    Tide: ['amber', '#eabd76'], Air: ['coral', '#ff9580'], Cloud: ['muted', '#abc5d7']},
   history: {'Sea temperature': ['coral', '#ff9e86'], 'Wave height': ['blue', '#66bfff'], Wind: ['mint', '#65e3c0'], 'Air temperature': ['amber', '#ecbb70'],
     'Reported gust': ['series-gust', '#b5eaaa'], 'Dominant wave period': ['series-violet', '#bb9aff']},
 };
 
 test('every chart series names its v2 role without a v1 fallback', () => {
-  for (const [file, source] of [['briefing', BRIEFING], ['history', HISTORY]])
+  for (const [file, source] of [['history', HISTORY]])
     for (const [label, [role]] of Object.entries(SERIES[file]))
       assert.ok(source.includes(`label:'${label}',`) && new RegExp(`label:'${label}',unit:'[^']*',color:'var\\(--coast-${role}\\)'`).test(source), `${file} ${label}`);
-  assert.equal(BRIEFING.match(/color:'var\(--coast-amber\)'/g).length, 2, 'both tide charts');
-  assert.doesNotMatch(`${BRIEFING}${HISTORY}`, /color:'#/, 'no bare series literal');
+  assert.doesNotMatch(HISTORY, /color:'#/, 'no bare series literal');
 });
 
 test('SVG colours that may be var() sit in style, never in a presentation attribute (which cannot resolve var())', () => {
-  for (const source of [BRIEFING, HISTORY, read('packages/coast/src/charts/series.ts')])
+  for (const source of [HISTORY, read('packages/coast/src/charts/series.ts')])
     assert.doesNotMatch(source, /(?:stroke|fill)="\$\{(?:spec|row)\.color\}"|(?:stroke|fill)="var\(/);
   assert.match(HISTORY, /style="stroke:var\(--coast-line\)"/, 'the gridline reads --coast-line');
 });

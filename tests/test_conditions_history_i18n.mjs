@@ -84,6 +84,30 @@ function renderConditions(lang) {
 const renderHourly = lang => { v.language.value = lang; const html = v.render(v.h(v.HourlyTable, {forecast: hourlyForecast(FALL), tide: null, at: FALL_AT, tz: TZ, now: FALL_NOW})); v.language.value = 'en'; return html; };
 const renderHistory = lang => { v.language.value = lang; const html = v.render(v.h(v.History, {now: NOW_H})); v.language.value = 'en'; return html; };
 
+test('hourly headings follow the selected wind and height units in both languages and the print fallback', () => {
+  try {
+    for (const [wind, label] of [['kt', 'kt'], ['mph', 'mph'], ['kmh', 'km/h']]) {
+      for (const lang of ['en', 'es']) {
+        v.setUnits({wind, height: 'm'});
+        const html = renderHourly(lang), header = html.match(/<thead>(.*?)<\/thead>/)[1];
+        const cells = [...header.matchAll(/<th scope="col">(.*?)<\/th>/g)].map(m => m[1]);
+        assert.equal(cells.length, 10);
+        for (const cell of cells.slice(1, 3)) assert.ok(cell.includes('(' + label), cell);
+        const heights = cells.slice(3, 7);
+        assert.equal(heights.length, 4);
+        for (const cell of heights) {
+          assert.match(cell, /class="app-screen-height">[^<]+\(m[ ·)]/);
+          assert.match(cell, /class="app-print-height">[^<]+\(ft[ ·)]/);
+        }
+        assert.doesNotMatch(header, /[{}]/);
+        const source = lang === 'es' ? 'La tabla muestra el viento y el oleaje de NOAA.' : 'The table uses NOAA wind and waves.';
+        assert.ok(html.includes(source + '</p><div class="app-hourly-box"'), 'attribution stays outside the scroller');
+        assert.ok(html.includes('aria-describedby="app-hourly-source"'));
+      }
+    }
+  } finally { v.setUnits({wind: 'kt', height: 'ft'}); }
+});
+
 test('hourly view uses the height preference on screen and keeps feet for print', () => {
   v.setUnits({height: 'm'});
   try {
@@ -102,11 +126,19 @@ function priorHistory(metric, days) {
   assert.equal((html.match(/history-measurement-caption/g) ?? []).length, 1);
   return html.replace(caption, '');
 }
+// Preserve the entire golden table after removing only its new source label.
+function withoutHourlySource(html) {
+  const source = '<p id="app-hourly-source" class="app-hourly-note">The table uses NOAA wind and waves.</p>';
+  const description = ' aria-describedby="app-hourly-source"';
+  assert.equal(html.split(source).length, 2);
+  assert.equal(html.split(description).length, 2);
+  return html.replace(source, '').replace(description, '');
+}
 const snapshot = () => ({
   history: sha(METRICS.flatMap(m => [7, 14, 45].map(d => priorHistory(m, d))).join('\n')),
   chart: sha(chartEn()),
-  conditions: sha(renderConditions('en')),
-  hourly: sha(renderHourly('en')),
+  conditions: sha(withoutHourlySource(renderConditions('en'))),
+  hourly: sha(withoutHourlySource(renderHourly('en'))),
 });
 // Hashes of main's English output (c8f1bec0) for exactly the calls above.
 const GOLDEN = {
@@ -158,9 +190,10 @@ test('conditions_en_es_en_roundtrip: Spanish chrome, row labels, caption, clocks
   assert.deepEqual(es.match(/<dd class="ui-mono">[^<]*<\/dd>/g).map(x => x.replace(',', '.')), en.match(/<dd class="ui-mono">[^<]*<\/dd>/g));
   assert.ok(strip(es).includes('NOAA GFS-Wave ejecución') && es.includes('PDT') && !es.includes('GMT-7'), 'model names stay as published');
   assert.equal(renderConditions('en'), en, 'switching back gives the English markup again');
-  assert.equal(sha(en), GOLDEN.conditions);
-  assert.equal(en.split(DAYLIGHT).length, 2, 'exactly one daylight paragraph');
-  assert.equal(sha(en.replace(DAYLIGHT, '')), PRIOR_CONDITIONS, 'removing only the daylight paragraph gives the prior markup');
+  const prior = withoutHourlySource(en);
+  assert.equal(sha(prior), GOLDEN.conditions);
+  assert.equal(prior.split(DAYLIGHT).length, 2, 'exactly one daylight paragraph');
+  assert.equal(sha(prior.replace(DAYLIGHT, '')), PRIOR_CONDITIONS, 'removing only the daylight paragraph gives the prior markup');
   assert.ok(es.includes('<p class="app-conditions-daylight">Amanecer y atardecer no disponibles</p>'));
 });
 
@@ -184,7 +217,7 @@ test('hourly_es_dst_and_missing: Spanish headers and notes; the repeated Novembe
   assert.deepEqual(attrs(es, 'data-at'), attrs(en, 'data-at'));
   assert.equal((es.match(/aria-current="true"/g) ?? []).length, 1);
   for (const html of [en, es]) assert.ok(html.includes('PST') && html.includes('PDT'), 'the repeated hour names its zone');
-  assert.equal(sha(en), GOLDEN.hourly);
+  assert.equal(sha(withoutHourlySource(en)), GOLDEN.hourly);
   // No forecast: the empty line, in both languages.
   v.language.value = 'es';
   const none = v.render(v.h(v.HourlyTable, {forecast: null, tide: null, at: FALL_AT, tz: TZ, now: FALL_NOW}));

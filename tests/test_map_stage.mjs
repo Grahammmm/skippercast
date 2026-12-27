@@ -129,7 +129,7 @@ test('the flow table: profile sets the depth limit, target the species, hour, ca
   const base = {profile: 'boat', target: null, hour: null, camera: null, current: 'off', habitat: null, presentation: '3d', appView: 'coast', hidden: false, now: NOW};
   assert.equal(terrainState({...base, profile: 'spear'}).depthLimit, 60, 'Spear: 60 ft');
   assert.equal(terrainState({...base, profile: 'boat'}).depthLimit, 300, 'Boat: 300 ft');
-  assert.equal(terrainState({...base, profile: 'shore'}).depthLimit, 300, 'Shore has no limit of its own: the renderer\'s 300 ft (test_profile pins these to experience.ts)');
+  assert.equal(terrainState({...base, profile: 'shore'}).depthLimit, 300, 'Shore has no limit of its own: the renderer\'s 300 ft (test_profile pins these)');
   assert.equal(terrainState({...base, profile: 'spear'}).species, 'cabezon-shallow-reef', 'no target: the profile default');
   assert.equal(coastSpecies('rockfish', 'boat'), 'rockfish-reef', 'SkipperCast targets map through coastTarget');
   assert.equal(coastSpecies('vermilion', 'boat'), 'vermilion', 'an unmapped target passes through; the renderer reports it unsupported');

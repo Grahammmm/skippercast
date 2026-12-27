@@ -1,0 +1,1 @@
+- The AIS cutover check no longer counts Open Waters positions that come from AISHub, which also ends on January 1.

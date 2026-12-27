@@ -15,8 +15,8 @@ def test_unlisted_markup_sink_in_coast_source_is_reported(tmp_path):
 
 
 def test_existing_coast_exception_does_not_exempt_the_whole_file(tmp_path):
-    # A file-wide exception would also admit a new assignment in the legacy report.
-    relative = "packages/coast/src/coast3d/report.ts"
+    # A file-wide exception would also admit a new assignment in the legacy viewer.
+    relative = "packages/coast/src/coast3d/viewer.ts"
     source = tmp_path / relative
     source.parent.mkdir(parents=True)
     original = (ROOT / relative).read_text()

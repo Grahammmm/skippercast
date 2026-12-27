@@ -106,4 +106,4 @@ class AssemblyContainment(TestCase):
         before = copy.deepcopy(feed)
         result = cr.assemble(http.FakeSession(base.routes()), feed, base.NOW)
         self.assertEqual(feed, before)
-        self.assertTrue(result == json.loads(base.FIXTURE.read_text()), "assembled report differs from committed fixture")
+        self.assertTrue(result == base.without_catch(), "assembled report differs from committed fixture")

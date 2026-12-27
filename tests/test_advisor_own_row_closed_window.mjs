@@ -63,14 +63,6 @@ for (const seed of ['dataset', 'feed+dataset']) {
       // for 2027) is quoted instead. Either way the day reads closed from a boat, never open.
       for (const [day, window] of [['2026-12-20', 'Oct 1 to Mar 31'], ['2027-01-15', 'Jan 1 to Mar 31']]) {
         const text = await reply('southern-california', key, day);
-        if (key === 'rock-greenling' && day.startsWith('2027')) {
-          // Rock greenling has no host row binding (only lingcod, cabezon and kelp greenling do), so with its own 2026 window
-          // lapsed the reply says double-check, and planning never reads the day as plainly open.
-          assert.match(text, /due for review, so double-check with CDFW/, `${key} ${day}: ${text}`);
-          const s = await brief('southern-california', key, day);
-          assert.ok(s.status !== 'open' || s.stale, `${key} ${day}: ${s.line}`);
-          continue;
-        }
         assert.match(text, new RegExp(`closed from a boat ${window}`), `${key} ${day}: ${text}`);
         assert.doesNotMatch(text, /open all year/, `${key} ${day}`);
         await limited('southern-california', key, day, window);

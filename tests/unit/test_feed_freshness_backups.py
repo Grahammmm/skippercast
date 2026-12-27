@@ -58,6 +58,21 @@ class OldBackupTests(unittest.TestCase):
         self.assertEqual(verdict(source("a", 11, status="retained"))[2], ["observation"])
         self.assertEqual(verdict(source("a", 11, status="stale"))[2], ["observation"])
 
+    def test_a_region_without_a_glider_is_not_an_outage_but_a_failed_glider_read_is(self):
+        elsewhere = {"dataset": "sp055-20260930T1713", "reason": "no profile with readings inside the region"}
+        empty = {"gliders": [], "skipped": [elsewhere], "sample_at": None}
+        self.assertEqual(verdict(source("gliders", None, kind="glider", status="missing", data=empty)), (0, [], []))
+        # A feed published before this change says missing for a failed read too.
+        failed = {"dataset": "sp999-later", "reason": "HTTPStatusError: HTTP 503 from gliders.ioos.us"}
+        for data in ({**empty, "skipped": [elsewhere, failed]}, {"gliders": []}, None):
+            self.assertIn("gliders (glider): missing",
+                          verdict(source("gliders", None, kind="glider", status="missing", data=data))[1][1])
+        for status in ("failed", "retained", "stale"):
+            self.assertIn(f"gliders (glider): {status}",
+                          verdict(source("gliders", None, kind="glider", status=status, data=empty))[1][1])
+        # A grid says missing when no cell in the region is usable: that is a gap.
+        self.assertIn("sst (grid): missing", verdict(source("sst", 1, kind="grid", status="missing"))[1][1])
+
 
 if __name__ == "__main__":
     unittest.main()

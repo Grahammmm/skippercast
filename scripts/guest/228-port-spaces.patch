@@ -1,0 +1,5 @@
+--- a/picker.js
++++ b/picker.js
+@@ -61,1 +61,1 @@
+-  const {list, search, coast, place, planTarget}=ctx;
++  const {list, coast, place, planTarget}=ctx, search=ctx.search.replace(/\s+/g,' ');

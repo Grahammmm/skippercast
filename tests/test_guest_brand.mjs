@@ -76,6 +76,10 @@ test('guest branding keeps install identity, noindex, saved guides and original 
   assert.doesNotMatch(edition.html,/Central Coast|California fishing windows/);
   assert.ok(edition.html.includes(scope + 'cast-eye.webmanifest'));
   assert.ok(edition.html.includes(scope + 'art/cast-eye-touch.png'));
+  // Drawing waits for the loading shell, so a phone never opens on an empty background (F29).
+  const [head,body] = edition.html.split('</head>');
+  assert.equal(head.split('<link rel="expect" href="#root" blocking="render">').length,2);
+  assert.match(body,/<div id="root"><main class="splash"><h1>/);
   const schema = JSON.parse(edition.html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)[1]);
   assert.equal(schema.find(r=>r['@type']==='Organization').logo,'https://skippercast.com/app-icon-512.png');
   const installed = JSON.parse(await read(join(root,'cast-eye.webmanifest')));
@@ -96,5 +100,8 @@ test('guest branding keeps install identity, noindex, saved guides and original 
     assert.ok(html.includes('https://skippercast.com/skippercast-preview.jpg'),path);
     assert.ok(html.includes('noindex'),path);
     assert.doesNotMatch(html,/art\/mark\.svg/);
+    // The rules page has no date, area or species choice, so no link offers one.
+    assert.doesNotMatch(html,/date and area|rules\?species/);
+    if (path.startsWith('species/')) assert.match(html,new RegExp('href="'+scope+'rules">Official rules <svg'),path);
   }
 });

@@ -4,8 +4,6 @@ import test, {mock} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {CLOCK_SKEW_MS, OFFLINE_REPORT_LIMIT_MS, SNAPSHOT_LIMIT_MS, admitSnapshot, createCoastData} from '../web/coast-data.ts';
-import {overviewReportContext} from '../web/overview-context.ts';
-import {managedReportState} from '../packages/coast/src/state/report-context.ts';
 
 const json = path => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
 const fixtures = {report: json('./fixtures/coast/report.json'), ocean: json('./fixtures/coast/ocean.json'), history: json('./fixtures/coast/history.json')};
@@ -14,10 +12,9 @@ const GENERATED = Date.parse(fixtures.report.generatedAt);
 const NOW = GENERATED + 3_600_000;
 const at = new Date(NOW);
 
-/** The context overviewReportContext builds for a published selection at `point` in `region`. */
+/** The place context for a published selection at a point in `region`. */
 function place(region, latitude, longitude, {profile = 'boat', target = 'lingcod', when = at} = {}) {
-  const point = {latitude, longitude};
-  return overviewReportContext(point, {...point, id: 'synthetic-selection', region}, regions, profile, target, when);
+  return {regionId: region, point: {latitude, longitude}, localAreas: regions.find(r => r.id === region).map?.local_areas ?? [], profile, target, at: when};
 }
 const MORRO = () => place('morro-bay', 35.36, -120.94);
 const CAMBRIA = () => place('cambria-san-simeon', 35.6, -121.15);
@@ -52,7 +49,6 @@ test('Monterey and Point Conception get null and request nothing', async t => {
   const net = bridge(); t.after(net.restore);
   const client = createCoastData(); t.after(client.destroy);
   for (const context of [MONTEREY(), CONCEPTION()]) {
-    assert.equal(context.regionId, '', 'overviewReportContext withholds the binding');
     assert.equal(client.setPlace(context), null);
     await client.load('report', 'ocean', 'history');
     await client.refresh();
@@ -87,8 +83,6 @@ test('a bound place loads each snapshot through the bridge with its original clo
   assert.equal(client.coastHistory.value.savedAt, '2026-10-07T12:00:00.000Z');
   assert.equal(client.coastOcean.value.data.currents[0].id, 'hfr-6');
   assert.deepEqual(client.coastStatus.value, {report: 'ready', ocean: 'ready', history: 'ready'});
-  // The admitted snapshot is what packages/coast's managed report reads for the same place.
-  assert.equal(managedReportState(report.data, MORRO(), new Date(NOW))?.areaId, 'central');
 
   // Hour, profile and target changes keep the place: no new request.
   assert.deepEqual(client.setPlace(place('morro-bay', 35.36, -120.94, {profile: 'spear', target: 'cabezon', when: new Date(NOW + 7_200_000)})), {areaId: 'central', localAreaId: 'estero-bay'});

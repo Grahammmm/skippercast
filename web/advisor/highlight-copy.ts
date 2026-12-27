@@ -11,7 +11,7 @@ export const HIGHLIGHT_COPY = {
   },
   es: {
     title: 'Lo más destacado', nearby: 'Zona cercana',
-    landings: (boats: number, total: string, fish: string) => `${boats} barcos de pesca con pasajeros reportaron capturas. Se conservaron unos ${total} ejemplares de ${fish}.`,
+    landings: (boats: number, total: string, fish: string) => `${boats} barcos de pesca con pasajeros enviaron reportes. Se conservaron unos ${total} ejemplares de ${fish}.`,
     peak: (months: string) => `Meses destacados · ${months}`,
     listed: 'En esta guía', ramp: '1 rampa', tractor: '1 botadura con tractor', hoist: '1 grúa',
     kayak: '1 acceso para kayak', pier: '1 muelle', jetty: '1 escollera', closed: 'aviso de cierre del muelle',

@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "species_group": "rcgl",
+  "checked": "2026-12-22",
+  "source_url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
+  "note": "Boat rules for rockfish, cabezon, greenlings and lingcod. North of 34 27 N every area was open at all depths from April 1 to December 31, 2026. South of it, July to September was open shoreward of the 50-fathom line only, and October to December seaward of it only (shelf and slope rockfish and lingcod; nearshore rockfish, cabezon and greenlings closed at every depth). open_species holds CDFW's shelf and slope lists and lingcod as catch labels; not_in_group holds the labels of the 2026 count pages that are surely other fish. A label on neither list, such as a plain \"Rockfish\", \"Copper\" or \"Red Snapper\", is never read as open there. January to March was closed and 2027 is not reviewed here, so trips on those days are left out. In-season changes must be checked before the days are extended. Private research context, not fishing advice.",
+  "not_in_group": [
+    "calico bass", "kelp bass", "sand bass", "barred sand bass", "striped bass", "white seabass", "yellowtail",
+    "bonito", "pacific bonito", "whitefish", "ocean whitefish", "sheephead", "sculpin", "barracuda", "dorado",
+    "pompano dorado", "wahoo", "opah", "monchong", "pacific pomfret", "albacore", "yellowfin tuna", "bluefin tuna",
+    "pacific bluefin tuna", "bigeye tuna", "bullet tuna", "skipjack tuna", "black skipjack", "striped marlin",
+    "blue marlin", "swordfish", "shortbill spearfish", "king salmon", "chinook salmon", "chinoook salmon",
+    "halibut", "california halibut", "pacific halibut", "petrale sole", "rock sole", "sand sole", "fantail sole",
+    "starry flounder", "sanddab", "sandab", "opaleye", "halfmoon", "blue perch", "rubberlip seaperch",
+    "redtail perch", "sargo", "blacksmith", "croaker", "black croaker", "white croaker", "yellowfin croaker",
+    "triggerfish", "finescale triggerfish", "mackerel", "pacific mackerel", "jack mackerel", "spanish mackerel",
+    "pilot fish", "popeye catalufa", "pacific porgy", "wolf eel", "sturgeon", "white sturgeon", "mako shark",
+    "blue shark", "thresher shark", "leopard shark", "soupfin shark", "sevengill shark", "seven gill shark",
+    "brown smoothhound", "spiny lobster", "lobster", "dungeness crab", "rock crab", "red rock crab", "giant squid",
+    "octopus"
+  ],
+  "reviewed": {"from": "2026-04-01", "to": "2026-12-31"},
+  "line": {
+    "source": "cdfw-rockfish-depth-lines",
+    "fathoms": 50,
+    "south_of": 34.45,
+    "ends": [42.0, 32.56],
+    "names": [
+      "50-fm (91-m) Contour - Coastwide",
+      "50-fm (91-m) Contour - Channel Islands - Northern",
+      "50-fm (91-m) Contour - Channel Islands - San Clemente Island",
+      "50-fm (91-m) Contour - Channel Islands - Santa Catalina Island",
+      "50-fm (91-m) Cortes Bank",
+      "50-fm (91-m) Tanner Bank",
+      "50-fm (91-m) San Nicolas Island",
+      "50-fm (91-m) Santa Barbara Island"
+    ]
+  },
+  "limits": [
+    {"from": "2026-07-01", "to": "2026-09-30", "open_side": "shoreward", "open_species": "all"},
+    {"from": "2026-10-01", "to": "2026-12-31", "open_side": "seaward", "open_species": [
+      "lingcod", "ling cod", "bocaccio", "bocaccio rockfish", "chilipepper", "vermilion", "canary rockfish",
+      "chilipepper rockfish", "dusky rockfish", "flag rockfish", "greenblotched rockfish", "greenspotted rockfish",
+      "greenstriped rockfish", "harlequin rockfish", "honeycomb rockfish", "mexican rockfish", "pink rockfish",
+      "redstripe rockfish", "rosethorn rockfish", "rosy rockfish", "shortbelly rockfish", "silvergray rockfish",
+      "speckled rockfish", "squarespot rockfish", "starry rockfish", "stripetail rockfish", "tiger rockfish",
+      "vermilion rockfish", "vermillion rockfish", "sunset rockfish", "widow rockfish", "yellowtail rockfish",
+      "aurora rockfish", "bank rockfish", "blackgill rockfish", "darkblotched rockfish", "redbanded rockfish",
+      "rougheye rockfish", "sharpchin rockfish", "shortraker rockfish", "splitnose rockfish",
+      "yellowmouth rockfish"
+    ]}
+  ]
+}

@@ -21,7 +21,8 @@ from skippercast.fleet.ais import __main__ as ais_cli
 from skippercast.fleet.ais import archive as archive_mod
 from skippercast.fleet.ais.archive import archive
 from skippercast.fleet.ais.sources.base import AisPosition, AisStatic
-from skippercast.fleet.ais.store import AisStore, RetentionLimits
+from skippercast.fleet.ais.sources.open_waters import OpenWatersPosition
+from skippercast.fleet.ais.store import AisStore, OpenWatersStore, RetentionLimits
 
 TODAY = date(2026, 11, 28)
 
@@ -242,6 +243,24 @@ class ArchiveTest(unittest.TestCase):
         self.assertEqual(line["archive"]["copied"], 1)
         self.assertNotIn("999000001", out.getvalue())
         self.assertTrue((base / "arc" / "CA" / "2020-01-01.sqlite").exists())
+
+    def test_cli_open_waters_store_goes_to_its_own_archive_directory(self):
+        base = Path(self.tmp.name)
+        live = AisStore.for_region("CA", base)
+        live.write(positions=[pos(ms(2020, 1, 1))])
+        heard = OpenWatersPosition(**{**vars(pos(ms(2020, 1, 1))), "source": "station:example"}, station="s", attribution="credit")
+        OpenWatersStore(live).write(positions=[heard, replace(heard, ts=heard.ts + 1000)])
+        with mock.patch.dict(os.environ, {"SKIPPERCAST_FLEET_VAR": str(base)}, clear=False):
+            for name, rows in (("live", 1), ("open-waters", 2)):
+                out = io.StringIO()
+                with redirect_stdout(out):
+                    self.assertEqual(ais_cli.main(["archive", "--region", "CA", "--dest", str(base / "arc"), "--store", name]), 0)
+                line = json.loads(out.getvalue())
+                self.assertEqual((line["store"], line["archive"]["copied"], line["archive"]["rows"]), (name, 1, rows))
+        self.assertEqual(count(base / "arc" / "CA" / "2020-01-01.sqlite"), 1, "the two feeds never share a file")
+        with closing(sqlite3.connect(base / "arc" / "CA-open-waters" / "2020-01-01.sqlite")) as con:
+            self.assertEqual(con.execute("SELECT DISTINCT source, station, attribution FROM positions").fetchall(),
+                             [("station:example", "s", "credit")], "who heard it and the credit line are kept")
 
     def test_cli_backfill_store_goes_to_its_own_archive_directory(self):
         base = Path(self.tmp.name)

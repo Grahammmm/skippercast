@@ -55,7 +55,7 @@ function setup({env = {}, now = T0} = {}) {
   app.route('/', adminRoutes({channelFor: () => ch, now: () => now}));
   app.onError(onError);
   return {sql, db, ch, real: withSessions(deployed), worker: withSessions({fetch: (request, e, ctx) => app.fetch(request, e, ctx)}),
-    env: {TEXT_ADVISOR_ENABLED: 'true', DB: db, ADVISOR_MEDIA: memoryBucket(), ADVISOR_PHONE_KEY: KEY, ...env}};
+    env: {TEXT_ADVISOR_ENABLED: 'true', DB: db, ADVISOR_MEDIA: memoryBucket(), ADVISOR_PHONE_KEY: KEY, ADVISOR_COLD_INVITES: 'true', ...env}};
 }
 const get = (worker, env, path, owner = ADMIN) => worker.fetch(new Request(ORIGIN + path, {headers: owner ? {'x-test-owner': owner} : {}}), env);
 const post = (worker, env, path, body, owner = ADMIN) => worker.fetch(new Request(ORIGIN + path, {method: 'POST',

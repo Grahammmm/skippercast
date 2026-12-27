@@ -2,7 +2,7 @@
 """Select cross-region seam QA candidates from explicit saved fixture files.
 
 The wire labels are properties.tier (including explicit "none"), as used by
-web/map/survey-detail.ts and survey-detail-tap.ts. Grid size, source and date
+web/map/survey-detail.ts. Grid size, source and date
 are not used to relabel or qualify a footprint. No label winner is selected.
 """
 

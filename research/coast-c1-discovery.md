@@ -63,7 +63,8 @@ metadata discovery.
 
 ## Reproduce offline verification
 
-Use an existing survey runtime with jsonschema and pyproj, from the worktree:
+Use an existing survey runtime with jsonschema and pyproj, from a worktree of the
+commit `c95eada7b2b`:
 
     PYTHONPATH=src:. <survey-python> research/scripts/check_coast_c1_discovery.py \
       --receipts var/coast-pilot/t_7b09857c

@@ -1,0 +1,1 @@
+- Port and species pages (preview): a short Common questions card answers questions such as hook limits, hoop nets before lobster season and the Ocean Enhancement Validation. Each answer links its official source and shows when it was checked, in English and Spanish.
