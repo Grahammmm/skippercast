@@ -232,6 +232,17 @@ test('Seacliff separates pier removal, temporary day-use restrictions and campgr
   assert.match(content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=543"/);
 });
 
+test('Albion separates the motorized launch fee, high-tide passage and seasonal ramp access', () => {
+  const {content} = placeContent(placePage('albion-river-campground-marina'), weather, origin);
+  const words = text(content);
+  assert.match(words, /\$20 motorized launch fee and dawn-to-dusk launch hours/);
+  assert.match(words, /high tide both to enter the river and to return to the pond/);
+  assert.match(words, /At low tide there is little or no passage/);
+  assert.match(words, /separate sand ramp is summer-only/);
+  assert.match(words, /dock-slip reservation for motorized launches before dawn or after sunset/);
+  assert.match(content, /href="https:\/\/albionrivercampground\.com\/marina\/"/);
+});
+
 test('Van Damme separates winter restrictions, conflicting park hours and cove fishing rules', () => {
   const {content} = placeContent(placePage('van-damme-state-park'), weather, origin);
   const words = text(content);
