@@ -1,0 +1,1 @@
+- Keep the status page’s links and the coverage page’s region list from jumping down when results arrive. The status page’s untracked-source notes are available in a disclosure, and the coverage drawing follows the region links.
