@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 import importlib
 import json
+import os
 import unittest
 from unittest.mock import patch
 
@@ -12,6 +13,8 @@ from skippercast.platform.contracts import REPO, ContractError, load_catalogs
 from tests._support import FIXTURES, NOW
 
 FIXTURE = FIXTURES / 'charter-reports'
+# No list, no report day (collect._without_listed_boats). The daily job runs this file with plain unittest, which reads no conftest.py.
+EMPTY_LIST = {'SKIPPERCAST_DO_NOT_COLLECT': str(FIXTURES / 'fleet/do-not-collect/empty.json')}
 URL = 'https://www.socalfishreports.com/dock_totals/boats.php?date=2026-09-20'
 
 
@@ -93,7 +96,7 @@ class CharterPortTests(unittest.TestCase):
                         'data': {'reports': []}, 'data_retrieved_at': '2026-09-28T12:00:00Z'}
             return {'id': ident, 'name': name, 'kind': kind, 'url': url, 'status': 'failed', 'data': None}
         with patch.object(daily, 'source', side_effect=read), patch.object(daily, 'grid_loader', return_value=None), \
-             patch.object(daily, 'regulatory_snapshot', return_value={}):
+             patch.object(daily, 'regulatory_snapshot', return_value={}), patch.dict(os.environ, EMPTY_LIST):
             feed = daily.collect(NOW, previous=previous, days=30 if previous else 7, region_id=region_id)
         return feed, [i for i in requested if i.startswith('catches-')]
 
