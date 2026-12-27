@@ -9,7 +9,8 @@ const START = at('2027-03-01', 10);
 test('work on the boats that hangs, or a list that cannot be read, costs no trip its check', async t => {
   const s = await planWorld(t, START, {sale: null, keys: false, limits: null}); s.person('ann'); const id = saved(await s.save('ann', '2027-03-03')), sent = [];
   let asked; const queued = new Promise(done => { asked = done; });
-  s.env.TRIP_QUEUE = {sendBatch: async list => { sent.push(...list.map(m => m.body)); asked(); }};
+  // The plans' own message never gets away either.
+  s.env.STRIPE_SECRET_KEY = 'made-up'; s.env.TRIP_QUEUE = {sendBatch: async list => { if (list.some(m => m.body.plans)) return new Promise(() => {}); sent.push(...list.map(m => m.body)); if (sent.some(body => body.owners)) asked(); }};
   // The boats' private store never answers.
   const waits = () => new Promise(() => {}); s.env.ADVISOR_MEDIA = {get: waits, head: waits, list: waits, put: waits, delete: waits};
   void worker.scheduled({cron: '*/15 * * * *', scheduledTime: START}, s.env, {waitUntil() {}}).catch(() => {});

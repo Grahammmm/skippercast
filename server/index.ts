@@ -30,13 +30,15 @@ async function scheduled(controller: ScheduledController, env: Env, ctx: Executi
   useBucket(env);
   const started = Date.now(), feed = liveFeed();
   const failed = (part: string) => (error: unknown) => { console.error(`Cron ${part} failed`, {reason: String((error as Error)?.message).slice(0, 200)}); return null; };
-  // Before anything that can take long: the checks name no boat, so they don't wait for the boats' list. The plans come first: cover that has ended is written down before the trips are looked at.
-  const checks = schedulePlans(env, controller?.scheduledTime ?? started).catch(failed('plans')).then(() => scheduleTripChecks(env, controller?.scheduledTime ?? started)).then(result => { if (result.action !== 'no-queue') console.log(JSON.stringify({event: 'trip_check_schedule', ...result})); return result; }).catch(failed('trip checks'));
+  // Before anything that can take long: the checks name no boat, so they don't wait for the boats' list, nor for the plans' message, which goes out first. Without a queue there is no trip check here.
+  const plans = schedulePlans(env, controller?.scheduledTime ?? started).catch(failed('plans'));
+  const checks = scheduleTripChecks(env, controller?.scheduledTime ?? started).then(result => { if (result.action !== 'no-queue') console.log(JSON.stringify({event: 'trip_check_schedule', ...result})); return result; }).catch(failed('trip checks'));
+  ctx.waitUntil(Promise.all([plans, checks]));
   const erase = await eraseCron(env, started).then(() => true).catch(failed('fleet erase'));   // server/fleet/erase.ts: before the rest, so no post or text names an erased boat after a restore
   const run = Promise.all([
     watchdog(env, started, feed).catch(failed('watchdog')),
     scheduledPrune(env),
-    checks,
+    checks.then(result => plans.then(() => result)),
     erase || !env.ADVISOR_MEDIA ? advisorCron(env, started).catch(() => 'error' as const) : 'unchecked' as const,
     startHourlyCheck(env, controller?.scheduledTime).catch(failed('hourly feed check')),
     resumeUnchecked(env, {channelFor, handler: engineHandler}, !!erase, started).catch(failed('waiting texts')),

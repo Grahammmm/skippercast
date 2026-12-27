@@ -15,7 +15,7 @@ export interface ZoneReading {alerts:ExternalJSON[]; unread:boolean; now?:boolea
 export interface ZoneRead {from:number; to:number; alerts:ExternalJSON[]}
 /** Parsed public inputs, shared by the trips of one check run (or queue batch). */
 export type FeedCache=Map<string,Promise<ExternalJSON>>;
-const KEY='nws_alerts.',LOG='nws_log.',/* The last answer that said itself that there is more: what it listed. */ HALF='nws_half.',ALERTS='https://api.weather.gov/alerts/active?zone=';
+const KEY='nws_alerts.',LOG='nws_log.',/* What the answers since the last full one listed that said themselves that there is more. */ HALF='nws_half.',ALERTS='https://api.weather.gov/alerts/active?zone=';
 /** An hour, less the five minutes readFeed may hold an answer. */
 export const ZONE_MEMORY_MS=55*60000;
 /** The log of a zone goes back this far, and holds no more readings than this that differ. */
@@ -33,13 +33,20 @@ const zoneLog=(env:Env,zone:string,at:number,alerts:ExternalJSON[]):D1PreparedSt
  */
 const dated=(alerts:ExternalJSON[],kept:ExternalJSON[],at:number):ExternalJSON[]=>alerts.map(a=>!a||a.sent!=null?a
   :{...a,sent:kept.filter(k=>k?.event===a.event&&Number.isFinite(Date.parse(k.sent))).map(k=>k.sent as string).sort((a,b)=>Date.parse(a)-Date.parse(b))[0]??new Date(at).toISOString()});
+interface Row {key:string; value:string; updated_at:string}
+/** Half an answer is added to the halves since the last full one: what one of them listed stands until a full one doesn't have it. */
+const halfNote=(env:Env,zone:string,alerts:ExternalJSON[],now:number):D1PreparedStatement=>db(env).prepare(`INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?)
+  ON CONFLICT(key) DO UPDATE SET value=CASE WHEN job_state.updated_at>COALESCE((SELECT f.updated_at FROM job_state f WHERE f.key=?),'')
+      THEN (SELECT json_group_array(json(value)) FROM (SELECT value FROM json_each(job_state.value) UNION SELECT value FROM json_each(excluded.value))) ELSE excluded.value END,
+    updated_at=MAX(job_state.updated_at,excluded.updated_at)`).bind(HALF+zone,JSON.stringify(alerts),new Date(now).toISOString(),KEY+zone);
 /** What is kept of a zone, and when it was last read in full (NaN: not since NWS said that there is more, or never). Half an answer that is newer than the full one adds to it. */
-function known(zone:string,rows:{key:string;value:string;updated_at:string}[]):{alerts:ExternalJSON[];at:number}{
+function known(zone:string,rows:Row[]):{alerts:ExternalJSON[];at:number}{
   const full=rows.find(r=>r.key===KEY+zone),half=rows.find(r=>r.key===HALF+zone),newer=half&&!(Date.parse(half.updated_at)<=Date.parse(full?.updated_at??''))?half:null;
-  return {alerts:[...JSON.parse(full?.value??'[]'),...JSON.parse(newer?.value??'[]')],at:newer||!full?NaN:Date.parse(full.updated_at)};
+  const before:ExternalJSON[]=JSON.parse(full?.value??'[]');
+  return {alerts:[...before,...newer?dated(JSON.parse(newer.value),before,Date.parse(newer.updated_at)):[]],at:newer||!full?NaN:Date.parse(full.updated_at)};
 }
 /** The zone as read now (`at` null: not read, or not in full), with what is kept of it when that is not enough. */
-async function settle(env:Env,zone:string,at:number|null,alerts:ExternalJSON[],now:number):Promise<ZoneReading>{
+async function settle(env:Env,zone:string,at:number|null,alerts:ExternalJSON[],now:number,half:ExternalJSON[]|null=null):Promise<ZoneReading>{
   const old=()=>db(env).prepare('SELECT value,updated_at FROM job_state WHERE key=?').bind(KEY+zone).first<{value:string;updated_at:string}>();
   if(at!==null){
     if(alerts.some(a=>a&&a.sent==null))alerts=dated(alerts,JSON.parse((await old())?.value??'[]'),at);
@@ -47,7 +54,9 @@ async function settle(env:Env,zone:string,at:number|null,alerts:ExternalJSON[],n
       .bind(KEY+zone,JSON.stringify(alerts),new Date(at).toISOString()),zoneLog(env,zone,at,alerts),db(env).prepare('SELECT value FROM job_state WHERE key=?').bind(LOG+zone)]);
     return {alerts,unread:false,now:at<=now&&now-at<=5*60000,logs:[JSON.parse(log!.results[0]!.value)]};
   }
-  const rows=(await db(env).prepare('SELECT key,value,updated_at FROM job_state WHERE key IN (?,?,?)').bind(KEY+zone,LOG+zone,HALF+zone).all<{key:string;value:string;updated_at:string}>()).results;
+  const kept=db(env).prepare('SELECT key,value,updated_at FROM job_state WHERE key IN (?,?,?)').bind(KEY+zone,LOG+zone,HALF+zone);
+  // One call to the database either way.
+  const rows=(half?(await db(env).batch<Row>([halfNote(env,zone,half,now),kept]))[1]!:await kept.all<Row>()).results;
   const {alerts:before,at:read}=known(zone,rows);
   return {alerts:[...before,...dated(alerts,before,now)],unread:!(now-read<ZONE_MEMORY_MS),logs:[JSON.parse(rows.find(r=>r.key===LOG+zone)?.value??'[]')]};
 }
@@ -62,9 +71,7 @@ async function marine(env:Env,zone:string,now:number):Promise<ZoneReading>{
   let partial:ExternalJSON[]|null=null;
   const answer=await readFeed(ALERTS+zone).catch(error=>{partial=Array.isArray(error?.partial)?error.partial:null;return null;}),features=Array.isArray(answer?.features)?answer.features as ExternalJSON[]:null;
   const listed=(features??partial??[]).map(notice);
-  if(!partial)return settle(env,zone,features?now:null,listed,now);
-  await db(env).prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at').bind(HALF+zone,JSON.stringify(dated(listed,[],now)),new Date(now).toISOString()).run();
-  return settle(env,zone,null,[],now);
+  return partial?settle(env,zone,null,[],now,listed):settle(env,zone,features?now:null,listed,now);
 }
 interface LandZone {zone:string; checked:number|null; events:{name:string;from:number;until:number;expires:number}[]}
 /**
@@ -97,7 +104,7 @@ export const marineZone=(region:Region,point:ForecastPoint|undefined):string=>(r
  */
 export async function storedZones(env:Env,region:Region,point:ForecastPoint|undefined,mode:string|null|undefined,now:number):Promise<ZoneReading&{readAt:number|null}>{
   const beach=FROM_THE_BEACH.has(mode)?landZones.get(region.id)??[]:[],zones=[marineZone(region,point),...beach];
-  const kept=await Promise.all(zones.map(async zone=>known(zone,(await db(env).prepare('SELECT key,value,updated_at FROM job_state WHERE key IN (?,?)').bind(KEY+zone,HALF+zone).all<{key:string;value:string;updated_at:string}>()).results)));
+  const kept=await Promise.all(zones.map(async zone=>known(zone,(await db(env).prepare('SELECT key,value,updated_at FROM job_state WHERE key IN (?,?)').bind(KEY+zone,HALF+zone).all<Row>()).results)));
   const times=kept.map(zone=>zone.at),complete=times.every(Number.isFinite);
   return {alerts:kept.flatMap(zone=>zone.alerts),
     unread:!complete||times.some(at=>!(now-at<ZONE_MEMORY_MS))||FROM_THE_BEACH.has(mode)&&!beach.length,readAt:complete?Math.min(...times):null};

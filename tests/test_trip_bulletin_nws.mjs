@@ -99,6 +99,9 @@ test('a partial bulletin retracts one saved all-clear; a complete gale is heard 
   // The trip page reads what the checks kept: no older full reading stands in for the half there either, and what the half lists is on it.
   const kept = async (later = 0) => { const z = await storedZones(env, region, region.forecast_points[0], 'boat', clock + later); return [z.unread, z.readAt, z.alerts.map(a => a.event)]; };
   assert.deepEqual(await kept(), [true, null, ['Gale Warning']]);
+  // Another half without the gale doesn't take it back, and one that comes late neither.
+  const quietHalf = {...firstPage, features: []}; bulletin = quietHalf; await tripZones(env, region, region.forecast_points[0], 'boat', clock + 1, new Map()); assert.deepEqual(await kept(1), [true, null, ['Gale Warning']]);
+  await tripZones(env, region, region.forecast_points[0], 'boat', clock - MINUTE / 2, new Map()); assert.deepEqual(await kept(1), [true, null, ['Gale Warning']]); bulletin = firstPage; calls.length -= 2; signals.length = 2;
   // Nor does it after a read that failed for any other reason.
   const read = globalThis.fetch; t.mock.method(globalThis, 'fetch', async () => new Response('', {status: 503}));
   const failed = await tripZones(env, region, region.forecast_points[0], 'boat', clock, new Map()); assert.deepEqual([failed.unread, failed.alerts.map(a => a.event)], [true, ['Gale Warning']]);
