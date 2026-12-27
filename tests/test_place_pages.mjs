@@ -488,7 +488,7 @@ test('San Francisco coast beaches name their no-take line and dated water postin
   assert.match(placePage('montara-state-beach').answer, /but not south of latitude 37° 32\.700′ N/);
   assert.match(placePage('salt-point-state-park').answer, /^You can fish only part of the shore/);
   assert.match(placePage('muir-beach').answer, /not in Redwood Creek, the lagoon or its tidewaters/);
-  for (const id of ['linda-mar-beach', 'pomponio-state-beach', 'san-gregorio-state-beach']) assert.match(placePage(id).answer, /December 16, 2026 list posts .* for high bacteria/, id);
+  for (const id of ['linda-mar-beach', 'san-gregorio-state-beach']) assert.match(placePage(id).answer, /December 16, 2026 list posts .* for high bacteria/, id);
 });
 
 test('Schoolhouse Beach links park access guidance without promising a paved route', () => {
@@ -499,6 +499,16 @@ test('Schoolhouse Beach links park access guidance without promising a paved rou
   assert.match(words, /Check park notices or call \(707\) 875-3483/);
   assert.doesNotMatch(words, /paved ramp|parking and restrooms|opposite Carmet/i);
   assert.match(content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=451"/);
+});
+
+test('Pomponio distinguishes the parking closure from the county water-contact advisory', () => {
+  const {content} = placeContent(placePage('pomponio-state-beach'), weather, origin);
+  const words = text(content);
+  assert.match(words, /day-use parking lot temporarily closed due to king tide and surf.*park was open with restrictions/);
+  assert.match(words, /December 23, 2026 water-quality postings, based on December 21 samples/);
+  assert.match(words, /water-contact advisory is not itself a beach closure/);
+  assert.doesNotMatch(words, /December 16, 2026/);
+  assert.match(content, /href="https:\/\/smchealth\.org\/beach-and-creek-updates\/"/);
 });
 
 test('Pescadero distinguishes the north lot closure from creek fishing restrictions', () => {
