@@ -1,1 +1,1 @@
-- Places: guide pages for 37 more public piers, nine with a page of their own and the small ones grouped by city or county, each fact with its source and date. San Francisco Bay piers say that our ocean forecast does not cover them.
+- Places: a directory linking to 13 guides for selected California piers, beaches and boat launches. Check the linked sources for current access before visiting.
