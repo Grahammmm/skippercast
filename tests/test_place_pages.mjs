@@ -669,6 +669,15 @@ test('the index lists every pier and port once, with its closure', () => {
   assert.doesNotMatch(words, /\bfree\b/i);
 });
 
+test('Harford Pier separates the public-pier license exception from district casting rules', () => {
+  const {content} = placeContent(placePage('harford-pier'), weather, origin);
+  const words = text(content);
+  assert.match(words, /CDFW lists Harford Pier.*Recreational angling from the pier does not require a fishing license/);
+  assert.match(words, /The exception does not extend to the shore or to a boat/);
+  assert.match(words, /Section 18\.090 .*District code prohibits overhead casting on district piers/);
+  assert.doesNotMatch(words, /south and southeast|king tides|heavy swells/);
+});
+
 test('the shell works one level down', () => {
   const html = placeHtml(placeContent(placePage('harford-pier'), null, origin), read('dist/coast-readable.html').replace('../web/tokens.css', './assets/tokens.css'), origin);
   assert.match(html, /<link rel="canonical" href="https:\/\/skippercast\.com\/places\/harford-pier">/);
