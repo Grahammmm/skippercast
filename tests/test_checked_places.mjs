@@ -557,6 +557,15 @@ test('wharf guides distinguish license rules from current access', () => {
   assert.doesNotMatch(santaCruz.content + santaCruz.data, /5 a\.m\. to 2 a\.m\.|winter rate|831-420-5725|200 feet/i);
 });
 
+test('Pepper Park distinguishes pier lighting from park hours and the license exception', () => {
+  const words = text(show('pepper-park-pier').content);
+  assert.match(words, /CDFW lists Pepper Park Pier as a public fishing pier/);
+  assert.match(words, /The Port posts park hours of 6 a\.m\. to 10:30 p\.m\./);
+  assert.match(words, /The Port lists lighting for night fishing, but does not give separate pier hours/);
+  assert.match(words, /On-site parking at no charge, including six accessible spaces/);
+  assert.doesNotMatch(words, /until the park closes/);
+});
+
 test('Oceanside distinguishes mapped launch access from dated trailer parking rates', () => {
   const page = show('oceanside-harbor-ramp'), words = text(page.content);
   assert.match(words, /The Port and State Parks list different street addresses/);
