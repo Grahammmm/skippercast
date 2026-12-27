@@ -1,0 +1,1 @@
+- Show reviewed close-up seafloor detail on the guest chart where it is available; keep the overview when it is not.

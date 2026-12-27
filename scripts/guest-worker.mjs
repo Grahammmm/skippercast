@@ -283,5 +283,60 @@ export async function packLaunch(dist) {
   // Nor may a later request put the site's current page in that place.
   at('      try { await cache.put(scoped(path),response.clone()); } catch { /* The response is usable',
     "      if(path!=='/')try { await cache.put(scoped(path),response.clone()); } catch { /* The response is usable");
+  const reader = staticFiles.findLast(f => /^trip-pack\.[a-f0-9]{16}\.js$/.test(f));
+  const overlays = edition.sw.match(/^const overlays=new Set\(\[[^\]]*\]\);/m)?.[0];
+  if (!reader || !overlays?.includes("'/" + reader + "'")) throw Error('Recheck the offline rules reader');
+  keepTripRules(at, reader);
   await writeFile(entry,'export default ' + JSON.stringify(edition) + ';\n');
+}
+
+// A waiting worker and the current worker each know their own reader URL.
+function keepTripRules(at, reader) {
+  const install = "worker.addEventListener('install', event=>{";
+  at(install, `async function keepRulesReader(){
+  try{
+    if(!(await caches.keys()).some(k=>k.startsWith('sc-trip-rules-v1:')))return false;
+    const path='/${reader}',key=scoped(path),cache=await caches.open(name);
+    if(await checked(path,await cache.match(key)))return true;
+    const file=await checked(path,await fetch(key,{credentials:'omit',redirect:'error',signal:AbortSignal.timeout(9000)}));
+    if(!file)return false;
+    await cache.put(key,file);
+    return !!await checked(path,await cache.match(key));
+  }catch{return false;}
+}
+` + install);
+  const ready = '    await cache.put(scope,new Response(launch,{headers}));';
+  at(ready, ready + '\n    // An unavailable optional reader must not block the app.\n    await keepRulesReader();');
+  at('const id = event.data?.region;', 'const id = event.data?.offlineTrip ?? event.data?.region;');
+  const last = '    if(charts[fine])bundle.push(fine);';
+  at(last, last + `
+    // Offline coverage is based only on durable files, never a forecast request.
+    if (event.data.offlineTrip) {
+      const reply=event.ports?.[0];
+      if (!reply || !event.source?.url?.startsWith(worker.registration.scope)) return;
+      try {
+        if(event.data.keepRules===true){reply.postMessage(await keepRulesReader());return;}
+        const read=(path,cacheName)=>caches.match(scoped(path),{cacheName}).then(r=>checked(path,r));
+        const water='/maps/protected-'+id+'.json';
+        const area=charts[water] && await read(water,regions);
+        const charted=area && {data:await area.json(),saved:Date.parse(area.headers.get('Date'))/1000||null};
+        if(event.data.areasOnly){reply.postMessage({charted});return;}
+        const [forecast,...maps]=await Promise.all(bundle.map(path=>read(path,regions)));
+        const assets=shell.filter(path=>path==='/' || path==='/data/places.json' || path==='/data/guide.json' || path.endsWith('.js') || path.endsWith('.css'));
+        if(!await caches.has(name))throw Error('No shell');
+        const held=new Set((await (await caches.open(name)).keys()).map(r=>r.url));
+        const app=overlays.has(event.data.reader) && held.has(new URL(scoped(event.data.reader),worker.location.origin).href) && assets.includes(event.data.entry) &&
+          assets.every(path=>held.has(new URL(scoped(path),worker.location.origin).href));
+        const map=maps.every(Boolean) && {saved:Math.min(...maps.map(r=>Date.parse(r.headers.get('Date'))/1000))||null};
+        const weather=await forecastTime(bundle[0],forecast)?await forecast.json():null;
+        const coastFull=Array.isArray(weather?.shore) && covers(weather.shore,weather.id);
+        reply.postMessage({app,map,weather,coastFull,charted});
+      } catch { reply.postMessage(null); }
+      finally { reply.close(); }
+      return;
+    }
+`);
+  // A survey handed over by the page has no network headers.
+  at("new Response(given,{headers:{'Content-Type':'application/json'}})",
+    "new Response(given,{headers:{'Content-Type':'application/json',Date:new Date().toUTCString()}})");
 }

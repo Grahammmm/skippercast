@@ -253,6 +253,8 @@ dbTest('Fishing counts a missing reading against the day while Comfort requires 
   sources['alerts-PZZ670'].checked_at = iso(NOW - 48 * 3600000);
   assert.deepEqual(await scores(), ['4', '–']);
   assert.match((await reasons())[0], /No comfort score until marine alerts can be checked/);
+  const month = visible(await page()).match(/(\d+)\/10 · Seasonal reference/);
+  assert.ok(month && Number(month[1]) <= 4, `the seasonal reference keeps the limit for unchecked alerts: ${month?.[0]}`);
   assert.match(visible(await page()), /Should I go\? Can’t tell yet/);
   assert.match(await watch(), /No clear Go day/);
   // Never combine the higher ECMWF height with NOAA's period or swell bearing.

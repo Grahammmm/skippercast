@@ -115,8 +115,8 @@ const AT_ONCE_MS=MINUTE;
 const NWS='NWS ',label=(a:Notice)=>NWS+(typeof a?.event==='string'?a.event:'notice we could not read');
 type Notice=ZoneReading['alerts'][number];
 /** The NWS notices on this trip in force at `at`, each to its time of issue, and whether that can be told: `sure`. */
-function noticesAt({zones,times}:Looked,at:number):{force:[string,number][];sure:boolean}{
-  const applies=(a:Notice)=>advisoryApplies(a,times.length?times[0]!*1000:null,times.length?times.at(-1)!*1000:null),force:[string,number][]=[];let sure=zones.logs!==undefined||!zones.unread;
+function noticesAt({zones,times,span}:Looked,at:number):{force:[string,number][];sure:boolean}{
+  const applies=(a:Notice)=>advisoryApplies(a,times.length?times[0]!*1000:null,span.end),force:[string,number][]=[];let sure=zones.logs!==undefined||!zones.unread;
   // Known now, and issued by then.
   for(const a of zones.alerts)if(applies(a)&&!(Date.parse(a?.sent)>at))force.push([label(a),Date.parse(a?.sent)]);
   for(const log of zones.logs??[]){

@@ -132,6 +132,7 @@
   {
    "fish": "rockfish",
    "label": "Rockfish, cabezon, greenlings and lingcod, by boat",
+   "winter_label": "reef",
    "areas": [
     "northern",
     "mendocino",
@@ -166,6 +167,7 @@
   {
    "fish": "rockfish",
    "label": "Rockfish, cabezon, greenlings and lingcod, by boat",
+   "winter_label": "reef",
    "areas": [
     "san-francisco"
    ],
@@ -199,6 +201,7 @@
   {
    "fish": "rockfish",
    "label": "Nearshore rockfish, cabezon and greenlings, by boat",
+   "winter_label": "nearshore",
    "areas": [
     "southern"
    ],

@@ -12,7 +12,7 @@
 // that check hands nothing over any more. So an older message never follows a newer one.
 import {assess,hoursAhead,inputsOf,keepForPage,pushConfigured,sendPush,tripSpan} from './trips.ts';
 import type {FeedCache,TripOutcome} from './trips.ts';
-import {dateInZone,finite,localHour,saidResult,tripTimes,withheld} from './alert-policy.ts';
+import {advisoryWindow,dateInZone,finite,localHour,saidResult,tripTimes,withheld} from './alert-policy.ts';
 import type {Assessment,SeenHour} from './alert-policy.ts';
 import {tripSchedule,WATCH_MS} from './trip-schedule.ts';
 import type {Channel,Check,Due,Outcome,Sent} from './trip-schedule.ts';
@@ -197,7 +197,7 @@ async function checkTrip(env:Env,trip:TripRow,member:TripMember,channels:Channel
   await begin(env,person,trip,now);
   const assessment=stop?withheld(judgement):judgement,warningsOnly=plan==='free'||stop?.kind==='ended';
   const periods=seen.flatMap(h=>h.period===null?[]:[h.period]),reviewed=Date.parse(daily?.regulations?.reviewed_at);
-  const found:Found={assessment,notices:warningsOf(zones.alerts,tripTimes(judged,zone)).map(({event,until})=>({event,until})),alertsRead:!zones.unread};
+  const found:Found={assessment,notices:warningsOf(zones.alerts,advisoryWindow(judged,zone)).map(({event,until})=>({event,until})),alertsRead:!zones.unread};
   const state:TripState={...found,trip:judged,zone,water:point?.name??trip.point,link:(trip.page_id?pageAddress(trip.page_id):await tripPageLink(env,trip.id)??'').replace(/^https:\/\//,''),
     warningsOnly,fogAt:seen.find(h=>h.fog)?.t??null,stormAt:seen.find(h=>h.storm)?.t??null,period:periods.length?Math.max(...periods):null,reviewedAt:finite(reviewed)?reviewed:null};
   const watched=owedSince(person,trip,member.since||0);

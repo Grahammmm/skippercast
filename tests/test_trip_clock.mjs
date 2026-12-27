@@ -281,6 +281,21 @@ test('two checks at once and two phones: a phone never shows the old message aft
   });
 });
 
+for (const when of ['evening', 'underway']) test(`a warning in the last partial hour counts through the return minute (${when})`, async t => {
+  const s = clock(t, at('2027-02-11T18:00:00-08:00'));
+  s.trip('alice', '2027-02-12', 7, 13, {plan: JSON.stringify({window: {return_by: '13:30'}})});
+  const hour = at('2027-02-12T13:00:00-08:00');
+  if (when === 'underway') { await s.tick(); assert.equal(s.stored('alice').status, 'within limits'); }
+  const before = s.said('alice').length;
+  s.alerts[MARINE] = [['Gale Warning', 15], ['Storm Warning', 30], ['Small Craft Advisory', 31]]
+    .map(([event, minute]) => notice(event, MARINE, hour + minute * MINUTE, hour + HOUR));
+  await s.tick(when === 'evening' ? s.now : hour + TICK);
+  assert.equal(s.said('alice').length, before + 1);
+  assert.deepEqual(s.stored('alice').warnings, ['Gale Warning', 'Storm Warning']);
+  assert.ok(s.stored('alice').call.blocks.includes('nws'));
+  assert.notEqual(s.stored('alice').status, 'within limits');
+});
+
 test('the last hour of a trip still ahead is not taken for overnight', async t => {
   await t.test('an ordinary trip with a planned return at 13:30', async t => {
     const s = clock(t, at('2027-02-11T17:45:00-08:00')); s.trip('alice', '2027-02-12', 7, 13, {plan: JSON.stringify({window: {return_by: '13:30'}})});

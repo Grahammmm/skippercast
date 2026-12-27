@@ -1,6 +1,6 @@
 // The trip page's data (GET /t/{id}, PRODUCT 15.1): what a saved trip's page may say, the page's own id and the owner's cancel.
 // Reading it writes nothing and asks NWS nothing: the alerts and the bar report are what the 15-minute checks last kept.
-import {answerWords,dateInZone,finite,saidResult,tripTimes,withheld} from './alert-policy.ts';
+import {advisoryWindow,answerWords,dateInZone,finite,saidResult,tripTimes,withheld} from './alert-policy.ts';
 import type {Assessment,SeenHour} from './alert-policy.ts';
 import {assess,hoursAhead,tripSpan,WATCH_MS} from './trips.ts';
 import type {Checked} from './trips.ts';
@@ -149,7 +149,7 @@ export async function pageData(env:Env,trip:TripRow,region:Region,now:number,fee
   await halt();
   const judged=span&&now>=span.launch?hoursAhead(trip,now):trip,hours:SeenHour[]=[];
   const result=assess(judged,region,intel,daily,zones,bar,stored?.arrived??stored,now,hours);
-  const assessment=data.halted?withheld(result):result,times=tripTimes(judged,region.timezone);
+  const assessment=data.halted?withheld(result):result,times=advisoryWindow(judged,region.timezone);
   const warnings=warningsOf(zones.alerts,times);
   data.checkedAt=zones.readAt;
   data.reviewedAt=moment(daily?.regulations?.reviewed_at);

@@ -140,7 +140,7 @@ test('a failed or missing land check says so by name, and never reads as no warn
 
 test('the notice and the missing check are in Spanish on a Spanish page', async t => {
   const posted = top(await plan(t, 'after', await pack(saved.features), {spanish: true}));
-  assert.match(posted, /Advertencia de inundación costera · Advertencia de oleaje alto/);
+  assert.match(posted, /Advertencia de inundación costera · Advertencia de fuerte oleaje/);
   assert.match(posted, /La alerta coincide con la salida/);
   assert.match(top(await plan(t, 'after', await pack(null), {spanish: true})), /No se han consultado las alertas de oleaje, playa e inundación costera\. Consulta weather\.gov antes de salir al agua\./);
 });

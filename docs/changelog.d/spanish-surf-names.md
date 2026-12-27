@@ -1,0 +1,1 @@
+- Use “fuerte oleaje” in Spanish guest-map notices, matching the port pages while keeping the three alert levels distinct.

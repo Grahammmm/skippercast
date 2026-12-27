@@ -1,7 +1,7 @@
 // The words of a watched trip's messages: the state of a trip goes in, two forms come out. Pure: nothing here sends, stores, schedules or reads a clock.
 // `full` (email, push, the trip page) always carries everything. `text` aims at two segments: over that it leaves things out in one fixed order, and only what may never go takes it further. It is never cut.
 // The result comes from trip-call.ts and the entrance from bar-report.ts, in their own words. Every other word is in EN, so Spanish can stand beside it.
-import {CALL_WITHDRAWN, finite, localHour, tripHours, tripTimes} from './alert-policy.ts';
+import {CALL_WITHDRAWN, advisoryWindow, finite, localHour, tripHours} from './alert-policy.ts';
 import type {AlertTrip, Assessment, Values} from './alert-policy.ts';
 import {callWords, changed, gotWorse, tripCall} from './trip-call.ts';
 import type {HourNames, TripCall} from './trip-call.ts';
@@ -141,7 +141,7 @@ export const restriction=(s:Found['assessment']):string|null=>s.entrance?.kind==
 const newNotices=(said:Found|null,now:Found)=>now.notices.filter(n=>!said?.notices.some(old=>old.event===n.event));
 /** Warnings the last message named that now last an hour or more longer into the trip, each with its latest end. One without an end lasts through the trip. */
 function longerNotices(said:Found|null,now:Found,{trip,zone}:Watched):Notice[]{
-  const end=(tripTimes(trip,zone).at(-1)??0)*1000,last=(s:Found,event:string|null)=>s.notices.filter(n=>n.event===event).reduce<Notice|null>((a,n)=>a&&(a.until??Infinity)>=(n.until??Infinity)?a:n,null),reach=(n:Notice)=>Math.min(n.until??Infinity,end);
+  const end=(advisoryWindow(trip,zone).at(-1)??0)*1000,last=(s:Found,event:string|null)=>s.notices.filter(n=>n.event===event).reduce<Notice|null>((a,n)=>a&&(a.until??Infinity)>=(n.until??Infinity)?a:n,null),reach=(n:Notice)=>Math.min(n.until??Infinity,end);
   return !said?[]:[...new Set(now.notices.map(n=>n.event))].flatMap(event=>{const before=last(said,event),after=last(now,event)!;return before&&reach(after)-reach(before)>=HOUR?[after]:[];});
 }
 /** An hour or a reason that could be checked, or was not named, before. A late forecast stood for every hour. */

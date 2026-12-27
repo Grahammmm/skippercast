@@ -871,6 +871,7 @@ advisorPublic.get(SITEMAP_PATH, async c => {
   const switchedOn = publicPagesSettings(env).enabled, fleet = fleetSettings(env).enabled;
   const render = async () => new Response(await sitemapXml(env.DB!, advisorSettings(env).publicBase, {
     fleet, advisor: advisorTextingOn(env), species: advisorPublicOn(env),
+    places: switchedOn,
     portIds: switchedOn ? await indexablePortIds(pagesDeps) : [],
   }), {headers: {'Content-Type': 'application/xml; charset=utf-8', 'X-Content-Type-Options': 'nosniff',
     // Neither a forecast-dependent port nor a fleet listing can wait an hour for a refresh.

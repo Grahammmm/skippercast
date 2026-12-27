@@ -20,6 +20,7 @@ const {pagesDeps, flagsVersion} = await import('../server/routes/advisor.ts');
 const {layout, html, raw, brandTitle, leadDescription, TITLE_MAX, DESCRIPTION_MAX} = await import('../server/advisor/pages/render.ts');
 const {sitemapXml, robotsTxt} = await import('../server/advisor/pages/sitemap.ts');
 const {SPECIES_PAGE_KEYS} = await import('../server/advisor/pages/species.ts');
+const {PLACE_PATHS, PLACES_UPDATED} = await import('../server/places.ts');
 
 const dbTest = (name, fn) => test(name, {skip: sqliteUnavailable || false}, fn);
 const now = Date.parse('2026-09-28T19:00:00Z');
@@ -80,14 +81,17 @@ dbTest('flag matrix: sitemap and robots.txt answer under advisor or public pages
   assert.equal((await get('/sitemap-advisor.xml', {FLEET_ENABLED: 'true', DB: db})).status, 404, 'the fleet alone does not open the sitemap');
 }));
 
-dbTest('entries: only ports with fresh forecasts; species only while the advisor is public; boats only with the fleet, advisor addresses only with both; a lastmod only on boats and the pages with a dated season status', withDb(async db => {
+dbTest('entries: fresh ports, gated places, species and vessels, with matching lastmod and language alternates', withDb(async db => {
   const text = async env => await (await get('/sitemap-advisor.xml', {...env, DB: db})).text();
+  const placeLocs = paths => paths.filter(path => /^\/places(?:\/|$)/.test(path));
   const pagesOnly = await text(PUB), list = locs(pagesOnly).map(l => l.replace(ORIGIN, ''));
   assert.ok(activePorts.length >= 2 && activePorts.length < ports.ports.length, 'a draft-region port is excluded');
   assert.deepEqual(list.filter(l => l.startsWith('/ports/')), freshPorts);
   assert.ok(!list.some(l => l.includes('fort-bragg') || /ports\/(?:san-diego|crescent-city)/.test(l)), 'preview and draft regions absent');
   assert.equal(list.filter(l => l.startsWith('/species/')).length, 0);
   assert.equal(list.filter(l => l.startsWith('/boats/')).length, 0, 'advisor off: no advisor boats (they would 404)');
+  assert.deepEqual(placeLocs(list), PLACE_PATHS);
+  assert.deepEqual(placeLocs(locs(await text(ADV)).map(l => l.replace(ORIGIN, ''))), [], 'advisor alone does not list places');
   const withAdvisor = await text({...PUB, ...ADV}), adv = locs(withAdvisor).map(l => l.replace(ORIGIN, ''));
   assert.equal(adv.filter(l => l.startsWith('/species/')).length, SPECIES_PAGE_KEYS.length + 1);
   assert.deepEqual(adv.filter(l => l.startsWith('/boats/')), [], 'the advisor alone has no boat pages');
@@ -97,11 +101,19 @@ dbTest('entries: only ports with fresh forecasts; species only while the advisor
   assert.match(everything, /boats\/sea-example<\/loc>\n    <lastmod>2026-09-01<\/lastmod>/, 'registry update, not the date of a trip');
   assert.equal(new Set(all).size, all.length, 'every loc is unique');
   assert.ok(all.every(l => l.startsWith('https://')) && all.length < 50000);
-  assert.equal(all.length, freshPorts.length + SPECIES_PAGE_KEYS.length + 6);
-  const both = all.length;
+  const places = placeLocs(all.map(l => l.replace(ORIGIN, '')));
+  assert.deepEqual(places, PLACE_PATHS);
+  assert.equal(all.length, freshPorts.length + SPECIES_PAGE_KEYS.length + 6 + PLACE_PATHS.length);
+  const both = all.length - places.length;
   assert.equal((everything.match(/hreflang="en"/g) || []).length, both); assert.equal((everything.match(/hreflang="es" href="[^"]+\?lang=es"/g) || []).length, both);
-  for (const block of everything.split('<url>').slice(1)) if (/\/(?:ports|species)\//.test(block))
-    assert.equal(block.includes('<lastmod>'), /\/species\/(?:in-season|rockfish|dungeness|salmon|lobster)</.test(block), block);
+  for (const block of everything.split('<url>').slice(1)) {
+    if (placeLocs(locs(block).map(l => l.replace(ORIGIN, ''))).length) {
+      assert.ok(block.includes(`<lastmod>${PLACES_UPDATED}</lastmod>`), block);
+      assert.doesNotMatch(block, /hreflang=/);
+    } else if (/\/(?:ports|species)\//.test(block)) {
+      assert.equal(block.includes('<lastmod>'), /\/species\/(?:in-season|rockfish|dungeness|salmon|lobster)</.test(block), block);
+    }
+  }
 }));
 
 test('xml safety: a name or slug with & < " is escaped in loc and href', async () => {

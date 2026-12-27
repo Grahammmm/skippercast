@@ -1,0 +1,609 @@
+--- a/app.js
++++ b/app.js
+@@ -603,3 +603,3 @@
+   const restoreFocus=reset?undefined:rememberFocus();
+-  const hold=stopMap?.();
++  const hold=stopMap?.(!reset && c.view==='map');
+   stopMap=zoom=null;c.pick=marks=undefined;
+--- a/map.js
++++ b/map.js
+@@ -3,5 +3,7 @@
+ import {makeSpots,placePins,pinButtons,project} from './spots.js';
+-import {known,surveyCache,visibleTiles,paintDepth,labelDepth,nearLine,depthLabel,overlap} from './depth.js';
++import {known,surveyCache,visibleTiles,paintDepth,labelDepth,overlap} from './depth.js';
+
+ const survey=surveyCache();
++/** @type {typeof import('./position.js')|undefined} */
++let positionModule;
+ const WORLD = 256 * 2 ** 11;
+@@ -190,2 +192,5 @@
+   let centerX=(px*2+anchor[0])/3, centerY=(py*2+anchor[1])/3;
++  let privateView=false;
++  /** @type {ReturnType<typeof import('./position.js').locate>|undefined} */
++  let positionWatch;
+   let width=0,height=0,scale=1,fit=0,started=false,frame,disposed=false,dragged=false;
+@@ -269,34 +274,11 @@
+     }
+-    if(key==='plan')return {title:'Plan a boat day',content:html`<p>${tr(spots?.note || 'No ranked spots for this choice.')}</p>
+-      <button class="primary" data-do="target">${tr('Choose a species')}</button>`};
+     const detail=await import('./spot-info.js');
+     if(!isCurrent() || stale())return;
+-    if(key==='list')return {title:'Find a spot',content:detail.options(ctx,spots,manifest.frame)};
+-    const cell=picks?picks.find(p=>p.letter===key):ctx.pins[Number(key)]?.();
+-    if(!cell || !spots?.targets)return;
+-    const held=planner?.withheldStop(ctx,cell);
+-    if(held)return held;
+-    if(cell.letter)center(cell.x,cell.y,4000);
+-    const water=(x,y)=>{
+-      if(!protectedWater || x<0 || y<0 || x>=w || y>=h)return false;
+-      g.save();g.resetTransform();
+-      const valid=g.isPointInPath(coast,x,y,'evenodd') && !g.isPointInPath(protectedWater,x,y,'evenodd');
+-      g.restore();
+-      return valid;
+-    };
+-    const editing=!!document.querySelector('dialog[open] .boat-editor');
+-    const card=()=>{
+-      const item={...detail.describe(spots,cell,lines,samples,editing),shared:spots.shared};
+-      item.missingSurvey=manifest.depth===null;
+-      return detail.spotView(ctx,item,key,manifest.frame,samples,lines,water);
+-    };
+-    const spot=cell.letter && !depthSet?
+-      detail.onDepth(ctx,cell.letter,depth,card,()=>disposed || !isCurrent() || stale()):card();
+-    // Only a stop opened from the editor can offer an unplotted draft.
+-    // Prepare the same geometry as Show on map without changing the chart.
+-    if(editing && ctx.itinerary && !ctx.itinerary.shown){
+-      const draft=planner?.savedCourse({...ctx,itinerary:{...ctx.itinerary,shown:true}},picks,toFrame);
+-      if(draft)return {...spot,draft:poster(draft)};
+-    }
+-    return spot;
++    return detail.pickSpot(ctx,key,{spots,planner,manifest,center,g,coast,protectedWater,samples,depth,
++      lines:()=>lines,depthSet,stale:()=>disposed || !isCurrent() || stale(),draftFor:()=>{
++        if(ctx.itinerary && !ctx.itinerary.shown){
++          const draft=planner?.savedCourse({...ctx,itinerary:{...ctx.itinerary,shown:true}},picks,toFrame);
++          if(draft)return {draft:poster(draft)};
++        }
++      }});
+   };
+@@ -348,3 +330,3 @@
+     // missing survey (null) must let optional shading start on the next draw.
+-    const close=manifest.depth!==undefined && scale>1.1 && navigator.onLine;
++    const close=!privateView && manifest.depth!==undefined && scale>1.1 && navigator.onLine;
+     if(close && relief===undefined){
+@@ -471,3 +453,3 @@
+   function hold() {
+-    if(ctx.view!=='map' || ctx.place!==place || !width || !height)return;
++    if(canvas.dataset.privatePosition!=null || ctx.view!=='map' || ctx.place!==place || !width || !height)return;
+     const next=/** @type {HTMLCanvasElement} */ (el('chart')),g=drawing(next);
+@@ -541,3 +523,3 @@
+       water:(a,b)=>brush.isPointInPath(coast,a,b,'evenodd')};
+-    if(closer && Math.log2(scale)+11.02>=minzoom) {
++    if(!privateView && closer && Math.log2(scale)+11.02>=minzoom) {
+       const close=closer();
+@@ -591,3 +573,7 @@
+     canvas.dataset.span=String(Math.round(meters*width/60));
+-    canvas.dataset.focus=[centerX,centerY].map(n=>n.toFixed(2)).join(',');
++    if(!privateView){
++      canvas.dataset.focus=[centerX,centerY].map(n=>n.toFixed(2)).join(',');
++      delete canvas.dataset.privatePosition;
++    }
++    positionWatch?.paint(view);
+     remember();
+@@ -597,5 +583,6 @@
+   function remember(){
+-    ctx.mapCamera={place:place.id,x:centerX,y:centerY,adjusted,across:width*mpp(centerY)/scale};
+-  }
+-  function clear(){here.remove();detail.textContent='';}
++    if(!privateView)ctx.mapCamera={place:place.id,x:centerX,y:centerY,adjusted,across:width*mpp(centerY)/scale};
++  }
++  let inspection=0;
++  function clear(){++inspection;here.remove();detail.textContent='';}
+   function position(x,y) {
+@@ -614,3 +601,19 @@
+   }
++  // A view derived from a fix is never published to ctx, shared or used to
++  // request tiles. Panning/zooming from that view remains private until Stop.
++  function centerPrivate(x,y,span){
++    privateView=true;
++    panFrame=null;
++    canvas.dataset.privatePosition='';
++    delete canvas.dataset.focus;
++    scale=clamp(width*mpp(y)/span,fit,2**(manifest.max-10));
++    position(x,y+(width<760?sheet.offsetHeight/(2*scale):0));
++  }
++  function restorePublic(){
++    if(!privateView || disposed)return;
++    const {x,y,across,adjusted:was}=ctx.mapCamera;
++    privateView=false;panFrame=null;center(x,y,across);adjusted=was;remember();
++  }
+   function pan(x,y){
++    positionWatch?.moved();
+     onMove();
+@@ -679,2 +682,9 @@
+     }
++    if(!privateView)restoreCamera();
++    if(kept && !frame && measure().key===drawnLayout)return;
++    if(kept){if(typeof g.reset==='function')g.reset();else{canvas.width=cols;canvas.height=rows;}}
++    if(frame)cancelAnimationFrame(frame);
++    draw();
++  }
++  function restoreCamera(){
+     const remembered=ctx.mapCamera;
+@@ -711,6 +721,2 @@
+     if(!ctx.mapCamera && !place.center && !shore && code==null){centerX=w/2;centerY=h/2;scale=fit;}
+-    if(kept && !frame && measure().key===drawnLayout)return;
+-    if(kept){if(typeof g.reset==='function')g.reset();else{canvas.width=cols;canvas.height=rows;}}
+-    if(frame)cancelAnimationFrame(frame);
+-    draw();
+   }
+@@ -727,32 +733,12 @@
+   }
+-  function inspect(x,y) {
++  async function inspect(x,y) {
+     const a=centerX+(x-width/2)/scale, b=centerY+(y-height/2)/scale;
++    clear();const press=inspection;
+     if (a<0 || a>=w || b<0 || b>=h) {here.remove();detail.textContent=tr('Outside this region. Switch places for another map.');return;}
++    const info=await import('./spot-info.js').catch(()=>null);
++    if(disposed || !isCurrent() || press!==inspection)return;
++    if(!info){detail.textContent=tr('Details are unavailable. Reconnect and try again.');return;}
+     here.onclick=()=>{canvas.focus();pan(a,b);};
+     detail.after(here);
+-    g.save();
+-    g.resetTransform();
+-    const restricted = protectedWater && g.isPointInPath(protectedWater,a,b,'evenodd');
+-    const water = g.isPointInPath(coast,a,b,'evenodd');
+-    g.restore();
+-    if (restricted) {detail.textContent=tr('Mapped restriction. Check official boundaries and current rules.');return;}
+-    if(shore){detail.textContent=tr(shore.at(g,a,b,scale));return;}
+-    if (!water) {detail.textContent=tr('Outside mapped water. Shorelines are approximate.');return;}
+-    const match=nearLine(shown,a,b,10/scale);
+-    const text=match?tr('Nearby contour ≈ {0}. ',depthLabel(match.metres,hd)):'';
+-    const estimate=manifest.bed?.at(g,a,b);
+-    if(estimate){detail.textContent=text+tr(estimate);return;}
+-    if (!colors.length) {detail.textContent=text+tr(heat?note || 'No survey coverage for this layer.':'Seafloor shading shows relative depth.');return;}
+-    const notes=[];
+-    for (const key of available) {
+-      const matches=habitat[key];
+-      for (let k=0;k<matches.length;k+=4) {
+-        const [left,top,n,rank]=matches.slice(k,k+4);
+-        if (b>=top && b<top+2 && a>=left && a<left+n*2) {
+-          notes.push(tr((rank===2?'Mostly ':'Some ')+(key==='rock'?'rocky':'soft')+' bottom.'));
+-          break;
+-        }
+-      }
+-    }
+-    detail.textContent=text+(notes.join(' ') || tr('No survey match here. Fish presence is unknown.'));
++    detail.textContent=info.chartDetail(g,a,b,{protectedWater,coast,shore,scale,shown,hd,manifest,colors,heat,note,available,habitat});
+   }
+@@ -786,3 +772,3 @@
+     if(dragged){settle=!pointers.size;render();}
+-    else if(e.type==='pointerup')start.pin?start.pin.click():inspect(e.offsetX,e.offsetY);
++    else if(e.type==='pointerup')return start.pin?start.pin.click():inspect(e.offsetX,e.offsetY);
+   };
+@@ -819,4 +805,23 @@
+   }).catch(()=>{});
+-  return {zoom,picks,center,dispose(){
++  const controls=canvas.parentElement?.querySelector('.map-buttons');
++  if(controls){
++    const button=document.createElement('button'), name=tr('Show my position');
++    button.type='button';button.className='circle';button.title=name;
++    button.setAttribute('aria-label',name);button.innerHTML=String(icon('locate',19));
++    controls.append(button);
++    const attach=(module,start=false)=>{
++      const held=module.shapes(manifest,habitat,id);
++      positionWatch=module.locate({place:place.id,frame:manifest.frame,held,
++        canvas,button,sheet,mpp,center:centerPrivate,reset:restorePublic},start);
++    };
++    if(positionModule)attach(positionModule);
++    else button.onclick=async()=>{
++      try{positionModule??=await import('./position.js');}
++      catch{if(!disposed)detail.textContent=tr('Location tools are unavailable. Reconnect and try again.');return;}
++      if(!disposed && isCurrent() && !positionWatch)attach(positionModule,true);
++    };
++  }
++  return {zoom,picks,center,dispose(keepPosition=false){
+     disposed=true;observer.disconnect();pending.disconnect();cancelAnimationFrame(frame);
++    positionWatch?.leave(keepPosition && ctx.place===place);
+     shore?.stop?.();
+--- a/plotter.js
++++ b/plotter.js
+@@ -59,3 +59,3 @@
+
+-function sheet(chart,habitat){
++export function usableSheet(chart,habitat){
+   const frame=chart?.frame;
+@@ -75,3 +75,3 @@
+ export function waterGrid(chart,habitat,north=chart?.north,month=0){
+-  if(!sheet(chart,habitat))return null;
++  if(!usableSheet(chart,habitat))return null;
+   // Without a grid the map still ranks spots, with no closure check. Stop
+@@ -85,3 +85,3 @@
+     if(chart.id!=='monterey-point-sur' || north.chart?.id!=='santa-cruz-monterey-bay' ||
+-       !sheet(north.chart,north.habitat))return null;
++       !usableSheet(north.chart,north.habitat))return null;
+     const [nx,ny,nw,nh]=north.chart.frame;
+--- a/position.js
++++ b/position.js
+@@ -1 +1,277 @@
+-
++// The visitor's own position on the open chart, read only after a tap. A fix
++// stays in this module. Never copy one to ctx, storage, an address, a request
++// or the chart canvas. Shared pictures and the next chart both reuse that canvas.
++import {html,tr,external,spanish} from './ui.js';
++import {latitude as parallel,project} from './spots.js';
++import {usableSheet} from './plotter.js';
++
++// Metres. The margin holds ten seconds of drifting, the chart's simplified
++// outline and the unknown gap between a drawn line and the legal one. Twice the
++// reported accuracy is added, because a fix is often outside its own circle.
++export const margin=100;
++// Allow for the simplified outline when the fix is close to the edge.
++export const drawn=10;
++// Seconds. A boat at 20 knots crosses the whole margin in ten.
++export const limit=10;
++const recheck=4,year=365*864e5;
++
++// Answer from the red shapes on the open chart, so the card and the line agree
++// and a saved trip already holds them. Refuse what plotter.js refuses.
++export function shapes(chart,habitat,id){
++  if(!id || chart?.id!==id || !usableSheet(chart,habitat))return null;
++  return {frame:chart.frame,rings:habitat.exclusions.rings,compared:habitat.exclusions.compared};
++}
++// When someone last compared the shapes with CDFW's map. Without that date, or
++// a year after it, the chart cannot say that protected water is absent.
++function comparedOn(text,now){
++  const at=/^\d{4}-\d\d-\d\d$/.test(text)?Date.parse(text):NaN;
++  return !Number.isFinite(at) || new Date(at).toISOString().slice(0,10)!==text || at>now?'undated':now-at>year?'outdated':'';
++}
++
++// Inside any one ring counts. An island is a ring within a ring, and treating
++// it as a hole would open pockets of closed water around the Farallones.
++/** @param {{longitude:number,latitude:number,accuracy:number|null}} fix @param {ReturnType<typeof shapes>|undefined} held @param {number} now */
++export function reading({longitude,latitude,accuracy},held,now){
++  if(!held)return {kind:'unavailable'};
++  const {frame,rings}=held,[,oy,w,h]=frame,[x,y]=project([longitude,latitude],frame);
++  if(!(x>=0 && y>=0 && x<=w && y<=h))return {kind:'uncovered',off:true};
++  if(accuracy===null)return {kind:'unmeasured'};
++  // Use the smallest metres per chart unit (at the north edge), so the
++  // uncertainty never shrinks at the upper side of the coverage circle.
++  const unit=40075016.686/524288*Math.cos(parallel(oy)*Math.PI/180);
++  const reach=margin+2*accuracy,r=reach/unit;
++  if(x<r || y<r || x+r>w || y+r>h)return {kind:'uncovered'};
++  let interior=0,near=Infinity;
++  for(const line of rings){
++    let odd=false;
++    let edge=Infinity;
++    for(let i=2;i<line.length;i+=2){
++      const a=line[i-2],b=line[i-1],u=line[i]-a,v=line[i+1]-b;
++      if((b>y)!==(b+v>y) && x<a+u*(y-b)/v)odd=!odd;
++      const t=Math.max(0,Math.min(1,((x-a)*u+(y-b)*v)/(u*u+v*v||1)));
++      edge=Math.min(edge,(x-a-t*u)**2+(y-b-t*v)**2);
++    }
++    const metres=Math.sqrt(edge)*unit;
++    // Another ring inside this one does not take away its protected water.
++    if(odd)interior=Math.max(interior,metres);
++    near=Math.min(near,metres);
++  }
++  if(interior>2*accuracy+drawn)return {kind:'inside'};
++  if(interior || near<=reach)return {kind:'near',uncertain:!!interior || near<=2*accuracy+drawn};
++  return {kind:comparedOn(held.compared,now)||'none',reach};
++}
++
++/** @typedef {{latitude:number,longitude:number,accuracy:number|null,time:number|null}} Fix */
++/** @returns {Fix|null} */
++export function fixFrom(position,now){
++  const {latitude,longitude,accuracy}=position?.coords??{};
++  if(!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude)>90 || Math.abs(longitude)>180)return null;
++  // A phone clock can trail GPS time by a little. Never accept a wild date.
++  const at=position.timestamp;
++  const time=!Number.isFinite(at) || at>now+limit*1000?null:Math.min(at,now);
++  return {latitude,longitude,accuracy:Number.isFinite(accuracy) && accuracy>=0?accuracy:null,time};
++}
++
++const length=m=>m<463?Math.round(m*3.28084)+' ft':(m/1852).toFixed(1)+' nm';
++// Tens of feet, always rounded toward the smaller claim.
++const tens=m=>m<463?Math.floor(m*.328084)*10+' ft':(Math.floor(m/185.2)/10).toFixed(1)+' nm';
++export function ago(seconds){
++  const s=Math.max(0,Math.floor(seconds));
++  return s<5?tr('just now'):s<60?tr('{0} s ago',s):s<3600?tr('{0} min ago',Math.floor(s/60)):tr('{0} h ago',Math.floor(s/3600));
++}
++const day=text=>new Date(text+'T00:00:00Z').toLocaleDateString(spanish()?'es-US':'en-US',{timeZone:'UTC',month:'short',day:'numeric',year:'numeric'});
++// What the card says. Only an answer about nearby water names its side. Every
++// doubt has its own words, and none of them reads as an all-clear.
++export function describe({fix,problem,held},now){
++  if(problem==='denied')return {kind:problem,title:tr('Location is blocked'),
++    note:tr('Allow it for this site in your browser settings, then try again. The chart still works.')};
++  if(problem==='unsupported')return {kind:problem,title:tr('No location on this browser'),note:tr('The chart still works.')};
++  if(!fix)return problem?{kind:problem,title:tr('No position yet'),note:tr('Move to open sky. Still trying.')}:
++    {kind:'waiting',title:tr('Finding your position…'),note:tr('It stays on this device.')};
++  const age=fix.time===null?null:(now-fix.time)/1000;
++  const facts=[fix.accuracy===null?tr('accuracy unknown'):'±'+length(fix.accuracy),age===null?tr('time unknown'):ago(age)].join(' · ');
++  const say=(kind,title,note='')=>({kind,title,note,facts});
++  if(age===null || age>limit)return say('stale',tr('Position out of date'),tr('Too old to check protected water.'));
++  const r=reading(fix,held,now);
++  if(r.kind==='inside')return say(r.kind,tr('Inside mapped protected water'));
++  if(r.kind==='near')return say(r.kind,tr('Near mapped protected water'),tr(r.uncertain?
++    'Too close to tell which side of the boundary you’re on.':'Too close to rule out protected water.'));
++  if(r.kind==='none')return say(r.kind,tr('No protected water mapped within {0}',tens(r.reach)),
++    tr('Boundaries compared with CDFW {0}. Season and depth closures are not checked.',day(held?.compared)));
++  return say(r.kind,tr('Can’t check for protected water'),tr(r.off?'You’re off this chart. Choose a closer port.':{
++    unavailable:'This chart’s boundaries are missing.',
++    unmeasured:'Your device gave no accuracy.',
++    uncovered:'Too close to the edge of this chart.',
++    undated:'We have no date for this chart’s boundaries.',
++    outdated:'This chart’s boundaries are over a year old.'
++  }[r.kind]));
++}
++
++// One watch at a time. It survives a redraw of the same chart, which happens
++// whenever the signal drops or the hour turns, and ends when the chart closes.
++export function follow(place,held){
++  let round=0,started=0,patience=recheck,timer,waiting;
++  /** @type {number|null} */
++  let watch=null;
++  const quiet=()=>{};
++  const s={place,held,on:true,fix:/** @type {Fix|null} */ (null),problem:'',show:quiet,stop,
++    hold(){s.show=quiet;waiting=setTimeout(stop,15000);},
++    resume(show){clearTimeout(waiting);s.show=show;show();}};
++  function clear(){
++    round++;
++    if(watch!==null)navigator.geolocation.clearWatch(watch);
++    watch=null;
++  }
++  function begin(){
++    clear();
++    if(document.hidden)return;
++    const own=round;
++    started=Date.now();
++    watch=navigator.geolocation.watchPosition(position=>{
++      if(own!==round)return;
++      const fix=fixFrom(position,Date.now());
++      if(!fix || fix.time && fix.time<(s.fix?.time??0))return;
++      s.fix=fix;s.problem='';patience=recheck;s.show();
++    },error=>{
++      if(own!==round)return;
++      if(error.code===1)return stop('denied');
++      s.problem='missing';s.show();
++    },{enableHighAccuracy:true,maximumAge:0,timeout:20000});
++  }
++  function tick(){
++    const now=Date.now();
++    // A still phone can stop reporting. Ask again before the fix expires, then
++    // less often, so a receiver that lost the sky has time to find it.
++    if(!document.hidden && now-started>patience*1000 && (s.fix?now-(s.fix.time??0)>recheck*1000:s.problem)){
++      patience=Math.min(30,patience*2);begin();
++    }
++    s.show();
++  }
++  // Neither a watch nor an old position belongs behind a locked screen.
++  function seen(){
++    if(document.hidden){clear();s.fix=null;s.show();}
++    else{begin();s.show();}
++  }
++  const leave=()=>stop();
++  function stop(problem=''){
++    if(!s.on)return;
++    s.on=false;clear();
++    clearInterval(timer);clearTimeout(waiting);
++    document.removeEventListener('visibilitychange',seen);
++    window.removeEventListener('pagehide',leave);
++    s.fix=null;s.problem=problem;
++    s.show();
++  }
++
++  if(!navigator.geolocation){stop('unsupported');return s;}
++  document.addEventListener('visibilitychange',seen);
++  // A page kept for Back must not return with the old marker on it.
++  window.addEventListener('pagehide',leave);
++  timer=setInterval(tick,1000);
++  begin();
++  return s;
++}
++
++/** @type {ReturnType<typeof follow>|undefined} */
++let live;
++/** @param {{place:string,frame:number[],held:ReturnType<typeof shapes>,canvas:HTMLCanvasElement,button:HTMLButtonElement,sheet:HTMLElement,
++ *  mpp:(y:number)=>number,center:(x:number,y:number,span:number)=>void,reset:()=>void}} host */
++export function locate({place,frame,held,canvas,button,sheet,mpp,center,reset},start=false){
++  const [ox,oy,w,h]=frame;
++  /** @type {{left:number,top:number,scale:number}|undefined} */
++  let view;
++  let tracking=true,centered=false;
++  const put=(node,text)=>{if(node.textContent!==text)node.textContent=text;};
++
++  const card=document.createElement('section');
++  card.className='position-card';
++  card.innerHTML=String(html`<div class="map-actions"><strong role="status"></strong><button type="button" class="link"></button></div>
++    <small class="position-facts"></small><small class="position-note"></small>
++    <small class="position-source">${tr('Planning only. Not for navigation.')} · ${external('https://wildlife.ca.gov/Conservation/Marine/MPAs','Check CDFW')}</small>`);
++  const title=card.querySelector('strong'),end=card.querySelector('button'),facts=card.querySelector('.position-facts');
++  const note=card.querySelector('.position-note'),source=/** @type {HTMLElement} */ (card.querySelector('.position-source'));
++  card.setAttribute('aria-label',tr('Your position'));
++  if(spanish() && tr('Your position')==='Your position')card.lang='en';
++  end?.addEventListener('click',()=>{live?.stop();close();});
++
++  // This overlay is never painted into the chart (it can be copied or shared).
++  const marker=document.createElementNS('http://www.w3.org/2000/svg','svg');
++  marker.setAttribute('aria-hidden','true');marker.setAttribute('data-position','');
++  marker.innerHTML='<circle fill="#1b6fe0" fill-opacity=".18" stroke="#fff" stroke-width="4"/>'+
++    '<circle fill="none" stroke="#1b6fe0" stroke-width="2"/><circle stroke="#fff" stroke-width="1.5"/>';
++  const [ring,edge,dot]=marker.children;
++
++  function label(){
++    const name=tr(live?.on?'Center on my position':'Show my position');
++    if(button.title===name)return;
++    button.title=name;button.setAttribute('aria-label',name);
++    Object.assign(button.style,live?.on?{background:'var(--deep)',color:'white'}:{background:'',color:''});
++  }
++  function close(){
++    const focused=card.contains(document.activeElement);
++    card.remove();marker.remove();reset();label();
++    if(focused)button.focus();
++  }
++  function point(){
++    const fix=live?.fix,p=fix && project([fix.longitude,fix.latitude],[ox,oy]);
++    return p && p[0]>=0 && p[1]>=0 && p[0]<=w && p[1]<=h?p:null;
++  }
++  function middle(){
++    const p=point(),time=live?.fix?.time;
++    if(!p || time==null || Date.now()-time>limit*1000)return;
++    center(p[0],p[1],Math.max(600,(live?.fix?.accuracy??0)*6));
++    tracking=centered=true;
++  }
++  // Keep up with a moving boat, but only until the visitor moves the chart.
++  function keepUp(){
++    const p=point();
++    if(!tracking || !p)return;
++    if(!centered || view && (Math.abs((p[0]-view.left)*view.scale/canvas.clientWidth-.5)>.25 ||
++      Math.abs((p[1]-view.top)*view.scale/Math.max(1,canvas.clientHeight-sheet.offsetHeight)-.5)>.27))middle();
++  }
++  function show(){
++    if(!live || !live.on && !live.problem)return close();
++    const said=describe(live,Date.now());
++    if(!card.isConnected){sheet.prepend(card);canvas.after(marker);}
++    card.dataset.kind=said.kind;
++
++    // Announce a new answer. The age below it changes in silence.
++    put(title,said.title);put(note,said.note);put(facts,said.facts||'');
++    put(end,tr(live.on?'Stop locating':'Close'));
++    source.hidden=!live.fix;
++    label();
++    if(!live.fix){reset();centered=false;}
++    keepUp();
++    paint();
++  }
++  function paint(next=view){
++    view=next;
++    const p=view && point();
++    marker.style.display=p?'':'none';
++    if(!p || !view || !live?.fix)return;
++    const old=card.dataset.kind==='stale',r=Math.min(1e6,(live.fix.accuracy??0)/mpp(p[1])*view.scale);
++    for(const node of marker.children){
++      node.setAttribute('cx',((p[0]-view.left)*view.scale).toFixed(1));
++      node.setAttribute('cy',((p[1]-view.top)*view.scale).toFixed(1));
++    }
++    for(const node of [ring,edge]){node.setAttribute('r',r.toFixed(2));node.setAttribute('display',r>0?'inline':'none');}
++    dot.setAttribute('r',String(r>0?Math.min(5,Math.max(1,r/2)):5));
++    edge.setAttribute('stroke-dasharray',old?'5 5':'none');
++    dot.setAttribute('fill',old?'#8b989c':'#1b6fe0');
++  }
++  if(live?.on && live.place===place){live.held=held;live.resume(show);}
++  else{live?.stop();live=undefined;}
++  function activate(){
++    if(live?.on)return middle();
++    tracking=true;centered=false;
++    live=follow(place,held);live.resume(show);
++  }
++  button.onclick=activate;
++  if(start)activate();
++  return {paint,
++    moved(){tracking=false;},
++    leave(keep){
++      if(keep && live?.on){live.hold();marker.remove();return;}
++      live?.stop();live=undefined;close();
++    }};
++}
+--- a/share-image.js
++++ b/share-image.js
+@@ -253,4 +253,5 @@
+   const point=!reef && ctx.pointOnly && ctx.mapData?.poster?.protectedWater && ctx.closeUp;
+-  const chart=!reef && !plan && !ctx.pointOnly && d.map && document.querySelector('#chart');
+-  const source=reef || route || point || chart || await load('/rebuild-a/9ba2424af790d98fda2a/art/coasts/ivory-'+ctx.place.id+'.webp');
++  let chart=!reef && !plan && !ctx.pointOnly && d.map && document.querySelector('#chart');
++  const coast=()=>load('/rebuild-a/9ba2424af790d98fda2a/art/coasts/ivory-'+ctx.place.id+'.webp');
++  let source=reef || route || point || chart || await coast();
+   await Promise.all([document.fonts.ready,icon?.decode().catch(()=>{})]);
+@@ -260,2 +261,6 @@
+   }
++  // Check after the asynchronous asset reads: a GPS callback can move the
++  // chart while the fonts are loading. Use public coast art instead of a
++  // viewport whose crop can reveal the position even without the blue dot.
++  if(chart && chart.hasAttribute('data-private-position')){chart=null;source=await coast();}
+   const band=(x,y,w,h,c,r=0)=>{
+--- a/spot-info.js
++++ b/spot-info.js
+@@ -6,2 +6,32 @@
+ import {nice,html,mi,mapName,external,icon,fishName,reef,tr} from './ui.js';
++
++// The chart asks for patch details on tap, not while drawing its first frame.
++export function chartDetail(g,a,b,{protectedWater,coast,shore,scale,shown,hd,manifest,colors,heat,note,available,habitat}){
++  g.save();
++  g.resetTransform();
++  const restricted=protectedWater && g.isPointInPath(protectedWater,a,b,'evenodd');
++  const water=g.isPointInPath(coast,a,b,'evenodd');
++  g.restore();
++  if(restricted)return tr('Mapped restriction. Check official boundaries and current rules.');
++  if(shore)return tr(shore.at(g,a,b,scale));
++  if(!water)return tr('Outside mapped water. Shorelines are approximate.');
++  const match=nearLine(shown,a,b,10/scale);
++  const text=match?tr('Nearby contour ≈ {0}. ',depthLabel(match.metres,hd)):'';
++  const estimate=manifest.bed?.at(g,a,b);
++  if(estimate)return text+tr(estimate);
++  if(!colors.length)return text+tr(heat?note || 'No survey coverage for this layer.':'Seafloor shading shows relative depth.');
++  const notes=[];
++  for(const key of available){
++    const matches=habitat[key];
++    for(let k=0;k<matches.length;k+=4){
++      const [left,top,n,rank]=matches.slice(k,k+4);
++      if(b>=top && b<top+2 && a>=left && a<left+n*2){
++        notes.push(tr((rank===2?'Mostly ':'Some ')+(key==='rock'?'rocky':'soft')+' bottom.'));
++        break;
++      }
++    }
++  }
++  return text+(notes.join(' ') || tr('No survey match here. Fish presence is unknown.'));
++}
++
+ function bestHours(context,targets,day){
+@@ -11,2 +41,32 @@
+   return hours.filter(h=>h.t>=Math.max(start,context.now) && h.t<start+10800).sort((a,b)=>Number(!!b.row)-Number(!!a.row) || b.score-a.score || a.t-b.t)[0];
++}
++
++export function pickSpot(ctx,key,{spots,planner,manifest,center,g,coast,protectedWater,samples,depth,lines,depthSet,stale,draftFor}){
++  if(key==='plan')return {title:'Plan a boat day',content:html`<p>${tr(spots?.note || 'No ranked spots for this choice.')}</p>
++    <button class="primary" data-do="target">${tr('Choose a species')}</button>`};
++  if(key==='list')return {title:'Find a spot',content:options(ctx,spots,manifest.frame)};
++  const picks=spots?.picks,cell=picks?picks.find(p=>p.letter===key):ctx.pins[Number(key)]?.();
++  if(!cell || !spots?.targets)return;
++  const held=planner?.withheldStop(ctx,cell);
++  if(held)return held;
++  if(cell.letter)center(cell.x,cell.y,4000);
++  const [,,w,h]=manifest.frame;
++  const water=(x,y)=>{
++    if(!protectedWater || x<0 || y<0 || x>=w || y>=h)return false;
++    g.save();g.resetTransform();
++    const valid=g.isPointInPath(coast,x,y,'evenodd') && !g.isPointInPath(protectedWater,x,y,'evenodd');
++    g.restore();
++    return valid;
++  };
++  const editing=!!document.querySelector('dialog[open] .boat-editor');
++  const card=()=>{
++    const drawn=lines();
++    const item={...describe(spots,cell,drawn,samples,editing),shared:spots.shared};
++    item.missingSurvey=manifest.depth===null;
++    return spotView(ctx,item,key,manifest.frame,samples,drawn,water);
++  };
++  const spot=cell.letter && !depthSet?onDepth(ctx,cell.letter,depth,card,stale):card();
++  // Only a stop opened from the editor can offer an unplotted draft.
++  const draft=editing && draftFor();
++  return draft?{...spot,...draft}:spot;
+ }
+--- a/style.css
++++ b/style.css
+@@ -497,2 +497,10 @@
+ #chart[data-tiles]~.map-opening,#ocean:has([data-plan-loading]) .map-opening{display:none}
++
++#ocean svg[data-position]{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
++.position-card{padding:0 0 6px;border-bottom:1px solid var(--edge);margin-bottom:4px}
++.position-card strong{flex:1;border-left:4px solid var(--edge);padding-left:8px}
++.position-card[data-kind="inside"] strong{border-color:#ac2946}
++.position-card[data-kind="near"] strong{border-color:#b4600a}
++.position-card small:not([hidden]):not(:empty){display:block}
++.position-card .position-facts{font-weight:700}
+ .map-sheet{container:legend / inline-size;background:white;position:absolute;max-height:48%;overflow:auto;inset:auto 10px 10px;border-radius:16px;box-shadow:0 4px 16px #05283240;padding:8px 12px}
+--- a/views.js
++++ b/views.js
+@@ -492,3 +492,3 @@
+       <div class="north"><b>N</b><span></span></div>
+-      <div class="map-buttons">${button('zoom:in','Zoom in','plus')}${button('zoom:out','Zoom out','minus')}${button('zoom:reset','Fit region','locate')}</div>
++      <div class="map-buttons">${button('zoom:in','Zoom in','plus')}${button('zoom:out','Zoom out','minus')}${button('zoom:reset','Fit region','expand')}</div>
+       <div class="scale"><span id="scale"></span></div>

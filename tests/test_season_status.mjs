@@ -106,9 +106,36 @@ test('a reading is dropped when it is too old, and its last day still counts if 
 
 test('the day turns at midnight Pacific time', () => {
   const at = iso => text(inSeasonPage('en', {publicBase: origin, number: null}, () => Date.parse(iso)));
-  const boats = page => page.match(/What is open in the Central area\?(.*?)What is open in the Southern/)[1].match(/greenlings and lingcod, by boat (Open|Closed) today/)[1];
+  const boats = page => page.match(/What is open in the Central area\?(.*?)What is open in the Southern/)[1].match(/(?:greenlings and lingcod|Rockfish and lingcod), by boat (Open|Closed) today/)[1];
   assert.equal(boats(at('2027-01-01T07:59:59Z')), 'Open');
   assert.equal(boats(at('2027-01-01T08:00:00Z')), 'Closed');
+});
+
+test('AGE-9362: the rockfish answer keeps its geographic row labels across the January rollover', () => {
+  const expected = SEASONS.rows.filter(r => r.fish === 'rockfish').map(r => r.where);
+  for (const lang of ['en', 'es']) for (const date of ['2026-12-31', '2027-01-01']) {
+    const {top} = seasonStatus('rockfish', date, lang);
+    const labels = [...String(top).matchAll(/<li><strong lang="[^"]+">([^<]+)<\/strong>/g)].map(([, label]) => text(label));
+    assert.deepEqual(labels, expected, `${lang} ${date}: each answer row keeps its area`);
+  }
+});
+
+test('AGE-9362: January advisor calendar does not attribute the winter boat closure to cabezon and kelp greenling', () => {
+  const at = iso => () => Date.parse(iso);
+  for (const [lang, label, reason] of [['en', 'Check rules', /cabezon and kelp greenling/], ['es', 'Revisa las reglas', /cabezón y la linga de algas/]]) {
+    const page = inSeasonPage(lang, {}, at('2027-01-01T08:00:00Z'));
+    const stateLink = 'https://fgc.ca.gov/Regulations/2027-New-and-Proposed';
+    for (const id of AREAS) {
+      const card = page.match(new RegExp(`<h2 id="${id}"[\\s\\S]*?</section>`))[0];
+      const notice = [...card.matchAll(/<li><strong class="adv-state adv-state-unknown">([\s\S]*?)<\/li>/g)];
+      assert.equal(notice.length, 1, id);
+      assert.ok(notice[0][1].startsWith(label), id);
+      assert.match(notice[0][1], reason, id);
+      assert.ok(notice[0][1].includes(`href="${stateLink}"`), id);
+      assert.doesNotMatch(card, /(?:cabezon|greenlings)[^<]*, by boat<\/strong>/i);
+    }
+    assert.ok(!inSeasonPage(lang, {}, at('2027-01-01T07:59:59Z')).includes(stateLink));
+  }
 });
 
 test('what is in season lists every area, open first, and its short answer comes from the same rows', () => {

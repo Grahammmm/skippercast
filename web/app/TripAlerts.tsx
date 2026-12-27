@@ -209,7 +209,8 @@ function SavedTripRules({trip, rules, lang, now}: {trip: SavedTrip; rules: Exclu
   // An overnight trip fishes on two days: the stricter one is shown, a closed day before one that is not confirmed.
   const rank = (line: PlanRuleLine) => line.kind === 'closed' ? 0 : line.kind === 'check' ? 1 : line.status === 'open' ? 3 : 2;
   return <>{[...new Set(tripTargets(trip).flatMap(ruleSpecies))].map(id => {
-    const [{day, line}] = [...new Set([trip.date, lastDay(trip)])].map(day => ({day, line: planRuleLine(other ? null : rules.data, id, day, region, now, lang)})).sort((a, b) => rank(a.line) - rank(b.line)) as [{day: string; line: PlanRuleLine}];
+    // Saved trips don't record a method. The current profile is not evidence about this trip.
+    const [{day, line}] = [...new Set([trip.date, lastDay(trip)])].map(day => ({day, line: planRuleLine(other ? null : rules.data, id, day, region, now, lang, null)})).sort((a, b) => rank(a.line) - rank(b.line)) as [{day: string; line: PlanRuleLine}];
     const date = readableDate(day, lang, region.timezone ?? DEFAULT_ZONE);
     const status = line.kind === 'check' ? 'unknown' : line.status;
     return <p key={id} class="small" data-status={status}>

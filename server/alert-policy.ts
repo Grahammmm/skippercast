@@ -79,6 +79,16 @@ export function tripHours(trip:AlertTrip):{start:number;end:number;depart:number
   const w=planWindow(trip),depart=w.depart==null?null:Number(w.depart.slice(0,2)),ret=w.return_by==null?null:Number(w.return_by.slice(0,2));
   return {start:Math.min(trip.start_hour,depart??trip.start_hour),end:Math.max(trip.end_hour,ret??trip.end_hour),depart,ret};
 }
+/** While underway the check drops the plan's legs but still watches until the planned minute. */
+export function returnMinute(trip:AlertTrip & {returnMinute?:number}):number{
+  if(trip.returnMinute!==undefined)return trip.returnMinute;
+  const {ret,end}=tripHours(trip);
+  return ret===end?Number(planWindow(trip).return_by!.slice(3)):0;
+}
+/** Notice boundaries in Unix seconds. Don't add a fractional hour to the forecast samples. */
+export function advisoryWindow(trip:AlertTrip,zone:string,times=tripTimes(trip,zone)):number[]{
+  return times.length?[times[0]!,times.at(-1)!+60*returnMinute(trip)]:[];
+}
 /** The feed's own completed_at: finite, at most 3 h old and at most 1 h ahead. */
 export const feedTimeOk=(intelligence:ExternalJSON,now:number):boolean=>{const t=Date.parse(intelligence?.completed_at);return finite(t)&&now-t<=3*3600000&&t<=now+3600000;};
 /** The time of a model run, Unix seconds: finite, at most 36 h old and at most 1 h ahead. */
@@ -177,7 +187,8 @@ export function assessTrip(trip:AlertTrip,region:Region,intelligence:ExternalJSO
   // An hour is checked when every limit that is set has a reading; with numbers only, when the three numbers do.
   const needed=(['wind','gust','sea'] as const).filter(k=>plain||limits[k]!==null);
   const notJudged=plain?[]:(['wind','gust','sea','chop'] as const).filter(k=>limits[k]===null&&(k!=='chop'||trip.travel_mode));
-  const advised=Array.isArray(advisories)&&advisories.some((a:unknown)=>advisoryApplies(a,times.length?times[0]!*1000:null,times.length?times.at(-1)!*1000:null));
+  const window=advisoryWindow(trip,region.timezone,times);
+  const advised=Array.isArray(advisories)&&advisories.some((a:unknown)=>advisoryApplies(a,window.length?window[0]!*1000:null,window.length?window[1]!*1000:null));
   const callOf=(readings:HourReading[]):TripCall=>{
     // Launch is the minute the plan gives; without one, the first hour of the window.
     const minutes=hours.depart===hours.start?Number(planWindow(trip).depart!.slice(3)):0;

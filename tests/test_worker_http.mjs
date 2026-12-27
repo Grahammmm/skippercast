@@ -239,7 +239,8 @@ test('a repeated ack keeps the first read time; a trip final_delivered_at is set
   for (const id of ['t1', 't2', 't3', 't4']) trip(id);
   trip('t5', push);
   event(hex('b'), 't1', 'update'); event(hex('c'), 't1', 'update', 'delivered', push);
-  event(hex('d'), 't2', 'final'); event(hex('e'), 't2', 'missed-final');
+  event(hex('d'), 't2', 'final');
+  event(hex('3'), 't3', 'final');
   event(hex('f'), 't3', 'missed-final'); event(hex('1'), 't4', 'final', 'delivered', push); event(hex('2'), 't5', 'final');
   try {
     // Another owner's id and a malformed id change nothing.
@@ -263,7 +264,12 @@ test('a repeated ack keeps the first read time; a trip final_delivered_at is set
     assert.deepEqual(await ack(hex('d')), [200, {read: true}]);
     assert.equal(fin('t2'), closed);
     tick(); assert.deepEqual(await ack(hex('d')), [200, {read: true}]); assert.equal(fin('t2'), closed);
+    event(hex('e'), 't2', 'missed-final');
     tick(); assert.deepEqual(await ack(hex('e')), [200, {read: true}]); assert.equal(fin('t2'), closed);
+    // If already reported missed, reading the original final cannot close the trip for the report.
+    const superseded = tick();
+    assert.deepEqual(await ack(hex('3')), [200, {read: true}]);
+    assert.equal(ev(hex('3')).delivered_at, superseded); assert.equal(fin('t3'), null);
     // Missed-final acked twice keeps the first time too.
     const missed = tick();
     assert.deepEqual(await ack(hex('f')), [200, {read: true}]); assert.equal(fin('t3'), missed);

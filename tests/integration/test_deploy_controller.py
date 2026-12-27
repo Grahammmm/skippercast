@@ -260,6 +260,7 @@ class ControllerWithPreChangeCandidate(unittest.TestCase):
         # The deploy step's condition: if: steps.recheck.outputs.hold == 'false'.
         if results['recheck'].returncode == 0 and recheck.get('hold') == 'false':
             (self.candidate / 'dist/client').mkdir(parents=True)
+            results['chat'] = self.bash(step("Release Chat's storage Worker"), env)
             results['deploy'] = self.bash(step('Back up D1, migrate and deploy'), env)
         return results, {**{'production_' + k: v for k, v in read.items()}, **recheck, **self.outputs()}
 
@@ -309,6 +310,9 @@ class ControllerWithPreChangeCandidate(unittest.TestCase):
         self.assertTrue(any('r2 object put skippercast-backups/d1/' in c and c.split()[5].endswith('-' + self.sha + '.sql')
                             for c in calls), calls)
         self.assertFalse(any(HEAD in call for call in calls), 'the newer, unchecked main head never labels anything')
+        # This candidate predates Chat's storage Worker, so its step does nothing.
+        self.assertEqual((results['chat'].returncode, results['chat'].stdout), (0, ''), results['chat'].stderr)
+        self.assertFalse(any('release/chat' in call for call in calls), calls)
         self.assert_only_controller_guards_ran()
 
     def test_without_the_label_override_the_old_script_would_name_the_unchecked_head(self):

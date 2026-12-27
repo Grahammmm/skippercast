@@ -1,0 +1,1 @@
+- Internal: the site now carries SkipperCast Chat's code, switched off. No page links to it, and it answers no questions.
