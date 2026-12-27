@@ -488,6 +488,15 @@ test('San Francisco coast beaches identify fishing boundaries', () => {
   assert.match(placePage('salt-point-state-park').answer, /^You can fish only part of the shore/);
 });
 
+test('Bean Hollow distinguishes the main lot closure from park access', () => {
+  const {content} = placeContent(placePage('bean-hollow-state-beach'), weather, origin);
+  const words = text(content);
+  assert.match(words, /main gated day-use parking area closed.*park was open with restrictions/);
+  assert.match(words, /cold water, rip currents and heavy surf/);
+  assert.doesNotMatch(words, /Pebble Beach (?:lot|parking) is open/);
+  assert.match(content, /href="https:\/\/wildlife\.ca\.gov\/Fishing\/Ocean\/Regulations\/Sport-Fishing"/);
+});
+
 test('Gray Whale Cove separates hazardous beach access from fishing rules', () => {
   const {content} = placeContent(placePage('gray-whale-cove'), weather, origin);
   const words = text(content);
