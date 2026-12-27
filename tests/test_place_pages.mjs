@@ -387,6 +387,15 @@ test('Mendocino pages lead with a fishing limit where one applies', () => {
   assert.match(placePage('trinidad-harbor').answer, /^Call Trinidad Rancheria.*before towing or bringing a kayak/);
 });
 
+test('Trinidad State Beach scopes the erosion closure to the named trail segments', () => {
+  const {content} = placeContent(placePage('trinidad-state-beach'), weather, origin);
+  const words = text(content);
+  assert.match(words, /College Cove access trail and the far western end of Elkhead Bluff Trail closed due to erosion\. Other trails remained open/);
+  assert.match(words, /closed from its intersection with Elkhead Loop Trail/);
+  assert.doesNotMatch(words, /April 2024|Low tide is the best time/);
+  assert.match(content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=418"/);
+});
+
 test('Sue-meg shows the storm closures without implying the whole park is closed', () => {
   const {content} = placeContent(placePage('sue-meg-state-park'), weather, origin);
   const words = text(content);
