@@ -1,7 +1,7 @@
 // AGE-5688 (J233): a first visitor typed "Santa Cruz fishing pier" and "Santa Cruz Municipal Wharf" at the home address and
 // found nothing, while "Santa Cruz pier" listed another town's wharf first. The site's own front door answers on a loopback
 // port with a synthetic forecast; nothing else is reachable.
-import type {Page} from '@playwright/test';
+import type {Locator, Page} from '@playwright/test';
 import {test as base, expect} from './fixtures.ts';
 import {guestOrigin, sideScroll, type GuestOrigin} from './guest-edition.ts';
 
@@ -15,6 +15,20 @@ const rows = (page: Page) => page.locator('.coast-results .row');
 const wharf = (page: Page) => page.getByRole('heading', {level: 1, name: 'Santa Cruz Wharf', exact: true});
 /** The count a screen reader hears, once the coastal names have arrived. */
 const count = (page: Page, n: number) => expect(page.locator('.directory-head [role="status"]')).toHaveText('Results · ' + n);
+
+// Arm the action before pressing a key; navigation can destroy an in-flight evaluate.
+// The input events and navigation still run together, before any debounce timer can fire.
+async function typeAndLeave(page: Page, search: Locator, words: readonly string[], way: 'forward' | 'back' | 'coverage') {
+  await search.evaluate((input: HTMLInputElement, [all, go]) => {
+    window.addEventListener('keydown', event => {
+      if (event.key !== 'F8') return;
+      for (const value of all) { input.value = value; input.dispatchEvent(new Event('input', {bubbles: true})); }
+      if (go === 'coverage') location.assign('/coverage');
+      else history[go]();
+    }, {once: true});
+  }, [[...words], way] as const);
+  await page.keyboard.press('F8');
+}
 
 test.describe('names for a pier', () => {
   test.beforeEach(async ({page}, info) => {
@@ -196,11 +210,7 @@ test.describe('names for a pier', () => {
       await expect(search).toHaveValue('Santa Cruz Municipal Wharf');
       await count(page, 1);
       await expect(rows(page).first()).toBeFocused();
-      // The edits and Forward happen in one task, so no timer can run between them.
-      await search.evaluate((input: HTMLInputElement, all) => {
-        for (const value of all) { input.value = value; input.dispatchEvent(new Event('input', {bubbles: true})); }
-        history.forward();
-      }, [...words]);
+      await typeAndLeave(page, search, words, 'forward');
       await expect(wharf(page)).toBeVisible();
       expect(await page.evaluate(() => JSON.stringify([location.href, document.referrer, history.state, window.name, {...localStorage}, {...sessionStorage}]))).not.toMatch(/avila|capitola|municipal/i);
       await page.goBack();
@@ -210,10 +220,7 @@ test.describe('names for a pier', () => {
       else await expect(rows(page)).toHaveCount(0);
       expect(await list(page)).toMatchObject({address: '/', words: last, style: ['setMode:Shore'], pin: '#coast:map:morro-bay::Shore'});
       // Leaving through a link is the same. The next page and a new visit have none of it.
-      await search.evaluate((input: HTMLInputElement) => {
-        for (const value of ['Avila', 'Avila Pier']) { input.value = value; input.dispatchEvent(new Event('input', {bubbles: true})); }
-        location.assign('/coverage');
-      });
+      await typeAndLeave(page, search, ['Avila', 'Avila Pier'], 'coverage');
       await expect(page).toHaveURL(/\/coverage$/);
       expect(await page.evaluate(() => JSON.stringify(history.state))).not.toMatch(/avila|capitola|municipal/i);
       await page.goto('/');
@@ -396,11 +403,7 @@ test.describe('names for a pier from a species guide', () => {
       const written = () => page.evaluate(() => (window as unknown as {written: [string, string][]}).written);
       const kept = () => page.evaluate(() => history.state?.list?.search);
       const elsewhere = () => page.evaluate(() => JSON.stringify([location.href, document.referrer, history.state, window.name, document.cookie, {...localStorage}, {...sessionStorage}]));
-      /** Type each value and leave in one task, so that no timer can run between them. */
-      const leave = (all: readonly string[], way: 'forward' | 'back') => search.evaluate((input: HTMLInputElement, [values, go]) => {
-        for (const value of values) { input.value = value; input.dispatchEvent(new Event('input', {bubbles: true})); }
-        history[go]();
-      }, [[...all], way] as const);
+      const leave = (all: readonly string[], way: 'forward' | 'back') => typeAndLeave(page, search, all, way);
       await plan(page, site, 'lingcod', 'Lingcod');
       await style(page, 'Shore').click();
       await search.fill('Santa Cruz Municipal Wharf');
