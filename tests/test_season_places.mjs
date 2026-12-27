@@ -56,6 +56,7 @@ const PLACES = {
   'web/admin/rules.tsx': uses('table', 'season_open'),
   'web/advisor/fishing-copy.ts': own('never means the season is open', 'Says that a score is no season; it names none as open.'),
   // The public season pages.
+  'server/species-answers.ts': own('seasonWords(', 'Quotes dated catalog rules with a CDFW reminder, not the daily rules watch.'),
   'server/advisor/pages/season-status.ts': uses('pages', 'moved.has(samePage(url))'),
   'server/advisor/pages/species.ts': uses('pages', 'await watchedChanges(db)'),
   'server/advisor/pages/index-pages.ts': own('IN_SEASON_PATH', 'Only links to the season page.'),
