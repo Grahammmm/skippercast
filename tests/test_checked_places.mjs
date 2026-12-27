@@ -280,6 +280,13 @@ test('the ramps: held drafts stay out, none repeats a launch on main, and each i
 
 test('a ramp page says what is closed: Davies in Long Beach and the Oyster Point fuel dock', () => {
   assert.match(placePage('long-beach-boat-ramps').answer, /Davies was closed for rebuilding when checked December 22, 2026/);
+  const longBeach = show('long-beach-boat-ramps'), words = text(longBeach.content);
+  assert.match(words, /early 2027 as its expected reopening, not a confirmed date/);
+  assert.match(words, /South Shore Near the Queen Mary\. Open 24 hours with overnight parking/);
+  assert.match(words, /Marine Stadium 8 a\.m\. to dusk for vessels up to 23 feet/);
+  assert.match(longBeach.data, /permitted events may close the ramp and parking lot/);
+  assert.doesNotMatch(longBeach.description + words + longBeach.data,
+    /590 Queensway|5255 Paoli|5300 E\. Ocean|1 S\. Granada|dangerous wreck|Fuel and bait/i);
   assert.match(text(show('oyster-point-ramp').content), /Fuel None: a harbor notice closed the fuel dock on April 2, 2019/);
 });
 
