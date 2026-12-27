@@ -34,13 +34,14 @@ function fixture(t, source) {
 }
 
 const layer = expression => `const layer = {layout: {'text-field': ${expression}}};`;
-for (const [name, expression] of [
+for (const [name, expression, prefix = ''] of [
   ['a direct translation call', `t('${key}', lang)`],
   ['an interpolated template', "`${t('savedSpots.card.unnamed', lang)}`"],
   ['a nested interpolated template', "`${`${t('savedSpots.card.unnamed', lang)}`}`"],
+  ['a typed local and its alias', 'alias', `const label: string = t('${key}', lang); const alias = label;`],
 ]) {
   test(`rejects a source name in ${name}`, t => {
-    const {run} = fixture(t, layer(expression));
+    const {run} = fixture(t, prefix + layer(expression));
     const {status, stdout, stderr} = run('--strings', '--json');
     assert.equal(status, 1, stderr);
     assert.deepEqual(JSON.parse(stdout), [finding]);
@@ -62,6 +63,7 @@ test('literal lookalikes and escape sequences are not translation calls', t => {
   const {run} = fixture(t, [
     layer("`t('savedSpots.card.unnamed', lang)`"),
     layer("`\\${t('savedSpots.card.unnamed', lang)}`").replace('const layer', 'const other'),
+    `const label = t('credit', lang); const map = label => ({layout: {'text-field': label}});`,
   ].join('\n'));
   assert.deepEqual(run('--strings', '--json'), {status: 0, stdout: '[]\n', stderr: ''});
 });
