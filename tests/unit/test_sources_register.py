@@ -3,6 +3,7 @@
 Offline. Fixture trees are tiny copies of the layout the generator reads (catalog/, regions/, dist/), built under tmp_path;
 nothing writes into the repository. Each test names the contract it protects and the believable bug that breaks it.
 """
+import gc
 import json
 import re
 import shutil
@@ -75,6 +76,22 @@ def section(page, anchor):
 
 # ---- the committed page and the generator's modes -------------------------------------------------------------------
 
+@pytest.fixture
+def defer_cycle_collection():
+    """Large contour JSON trees are acyclic. Let reference counting release them
+    without repeatedly scanning the worker's live objects during each build.
+    Keep every read, validation and rebuild independent.
+    """
+    enabled = gc.isenabled()
+    gc.disable()
+    try:
+        yield
+    finally:
+        if enabled:
+            gc.enable()
+
+
+@pytest.mark.usefixtures('defer_cycle_collection')
 def test_c3_committed_page_is_fresh_and_credits_morro_contours(capsys):
     """C3: A stale page or a generator that drops the live contour layer leaves Morro without its credits."""
     current, fresh, _ = bsr.build(ROOT)
@@ -282,6 +299,7 @@ def test_kelp_rows_are_held_until_kelp_3_and_the_generator_states_no_credit_of_i
     assert bsr.held(rows[0]) == 'KELP-3' and bsr.held(rows[2]) is None
 
 
+@pytest.mark.usefixtures('defer_cycle_collection')
 def test_real_page_never_prints_the_cdfw_kelp_credit_or_any_kelp_need_row():
     """Contract: the committed page carries no row that needs kelp (CDFW 2016 canopy, Kelpwatch) and no Sandoval kelp credit before KELP-3. Bug caught: the hold dropped or the page left stale after regeneration."""
     page = (ROOT / 'dist/sources.html').read_text()
@@ -558,6 +576,7 @@ def test_c2_region_anchors_are_unique_and_stable_under_name_changes(tmp_path):
 
 # ---- drift guards on the real repository ----------------------------------------------------------------------------
 
+@pytest.mark.usefixtures('defer_cycle_collection')
 def test_every_displayable_real_source_is_on_the_page_and_no_private_one_is():
     """Contract: the committed page lists every public_display=allowed row and none marked private/excluded. Bug caught: a filter that drops rows, or leaks a held one."""
     page = (ROOT / 'dist/sources.html').read_text()
@@ -574,6 +593,7 @@ def test_every_displayable_real_source_is_on_the_page_and_no_private_one_is():
             assert mark not in page, ident
 
 
+@pytest.mark.usefixtures('defer_cycle_collection')
 def test_register_follows_the_contract_usage_scan_and_names_every_runtime_service():
     """Contract: live use equals tests/contract usages(); a new runtime service needs a RUNTIME_SERVICE_INFO entry. Bug caught: a second, drifting notion of 'live'."""
     data = bsr.collect(ROOT)
