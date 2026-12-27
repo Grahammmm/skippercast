@@ -488,7 +488,7 @@ test('San Francisco coast beaches name their no-take line and dated water postin
   assert.match(placePage('montara-state-beach').answer, /but not south of latitude 37° 32\.700′ N/);
   assert.match(placePage('salt-point-state-park').answer, /^You can fish only part of the shore/);
   assert.match(placePage('muir-beach').answer, /not in Redwood Creek, the lagoon or its tidewaters/);
-  for (const id of ['linda-mar-beach', 'san-gregorio-state-beach']) assert.match(placePage(id).answer, /December 16, 2026 list posts .* for high bacteria/, id);
+  assert.match(placePage('linda-mar-beach').answer, /December 16, 2026 list posts .* for high bacteria/);
 });
 
 test('Schoolhouse Beach links park access guidance without promising a paved route', () => {
@@ -499,6 +499,16 @@ test('Schoolhouse Beach links park access guidance without promising a paved rou
   assert.match(words, /Check park notices or call \(707\) 875-3483/);
   assert.doesNotMatch(words, /paved ramp|parking and restrooms|opposite Carmet/i);
   assert.match(content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=451"/);
+});
+
+test('San Gregorio separates the beach advisory from creek fishing and checks low-flow rules', () => {
+  const {content} = placeContent(placePage('san-gregorio-state-beach'), weather, origin);
+  const words = text(content);
+  assert.match(words, /December 23, 2026 water-quality postings list San Gregorio Beach but do not list San Gregorio Creek/);
+  assert.match(words, /Check rules:.*mouth to the Stage Road bridge.*barbless hooks only/);
+  assert.doesNotMatch(words, /December 16, 2026|8 cfs/);
+  assert.match(content, /href="https:\/\/smchealth\.org\/beach-and-creek-updates\/"/);
+  assert.match(content, /href="https:\/\/www\.wildlife\.ca\.gov\/Fishing\/Inland\/Low-Flow"/);
 });
 
 test('Pomponio distinguishes the parking closure from the county water-contact advisory', () => {
