@@ -505,3 +505,18 @@ test('Monterey County ramps distinguish launch listings from fishing permissions
   assert.match(text(moss.content), /marine reserve allows no take/);
   assert.match(text(moss.content), /license is required on the adjacent rock walls/);
 });
+
+test('Del Monte Beach and Wharf 2 distinguish launch, fishing and parking rules', () => {
+  const beach = show('monterey-beach-kayak-launch');
+  const wharf = show('monterey-wharf-2');
+  assert.match(text(beach.content), /This is a beach launch, not a trailer ramp/);
+  assert.match(text(beach.content), /from a qualifying public pier, not from a kayak/);
+  assert.doesNotMatch(beach.content + beach.data, /646-3866|picnic area/);
+  assert.match(text(wharf.content), /East side of the wharf, on the 700-foot fishing promenade/);
+  assert.match(text(wharf.content), /In the marina and around commercial facilities/);
+  assert.match(text(wharf.content), /9 a\.m\. to 8 p\.m\. daily/);
+  for (const page of [beach, wharf]) {
+    assert.match(text(page.content), /\$2 an hour, \$14 daily maximum/);
+    assert.match(page.content, /href="https:\/\/monterey\.gov\/your_city_hall\/departments\/public_works\/parking\/public_garages_and_lots\.php"/);
+  }
+});
