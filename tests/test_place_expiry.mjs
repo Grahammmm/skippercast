@@ -98,6 +98,13 @@ test('no label, price or repeated value on the served page keeps the old claim a
   const malibu = await at('malibu-pier', '2027-02-01T00:00:00-08:00');
   assert.equal(fact(malibu, 'Closed'), undefined); assert.match(fact(malibu, 'End of the pier'), /check whether it has reopened/); assert.doesNotMatch(malibu.title + malibu.description, /closed end/);
   const wrights = [await at('wrights-beach', '2027-03-01T23:59:59-08:00'), await at('wrights-beach', '2027-03-02T00:00:00-08:00')];
+  const gualala = [await at('gualala-point-regional-park', '2027-01-03T23:59:59-08:00'), await at('gualala-point-regional-park', '2027-01-04T00:00:00-08:00')];
+  assert.match(gualala[0].text, /campground closed for flood risk.*rest of the park open for day use/);
+  assert.match(gualala[1].text, /closure notice ran through January 3, 2027.*Check the county notice/);
+  assert.equal(fact(gualala[0], 'Parking'), '$8; no charge for Sonoma County Regional Parks members.');
+  assert.equal(fact(gualala[1], 'Day use'), fact(gualala[0], 'Day use'));
+  assert.match(gualala[1].text, /park access does not mean the river is open to fishing/);
+  assert.doesNotMatch(gualala[1].data, /campground closed for flood risk|campground (?:is open|has reopened)/);
   assert.match(fact(wrights[0], 'Campground'), /No overnight camping through March 1, 2027/);
   assert.match(wrights[0].text, /applies to overnight camping, not day use/);
   assert.equal(fact(wrights[0], 'Day use'), fact(wrights[1], 'Day use'));
