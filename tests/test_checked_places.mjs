@@ -303,3 +303,15 @@ test('Mission Bay separates park hours from launch hours and omits unsupported v
   assert.doesNotMatch(page.description + words + page.data,
     /Ski Beach parking No charge|fills early|72 hours|Dana Landing|heavy surge|entrance swell|Is there a launch fee/i);
 });
+
+test('Shelter Island shows verified ramp logistics without fuel or navigation advice', () => {
+  const page = show('shelter-island-ramp');
+  const words = text(page.content);
+  assert.match(words, /Launch fee No charge/);
+  assert.match(words, /2210 Shelter Island Drive, San Diego/);
+  assert.match(words, /lot beside the ramp is for vehicles with trailers only/);
+  assert.match(words, /lists restrooms beside the ramp/);
+  assert.match(page.data, /California State Parks lists the launch at 2210 Shelter Island Drive/);
+  assert.doesNotMatch(page.description + words + page.data,
+    /closest port ramp|about 3 miles|bait barges|fuel docks|fuel hours|kelp beds|stay well offshore/i);
+});
