@@ -26,10 +26,10 @@ def make_packet(tmp_path, monkeypatch, empty=None):
     released = write(root, f'release/{GEN}/release.json', release)
     packed = stage(root, 'package', GEN, [contour], [released])
     qa = write(root, f'qa/{GEN}/qa.json', {'status': 'PASS'})
-    qa_stage = stage(root, 'qa', '2' * 64, [packed, contour], [qa],
+    qa_stage = stage(root, 'qa', None, [packed, contour], [qa],
                      inputs=[{'role': 'contours', 'path': producer.DETAIL, 'sha256': detail['sha256']}])
     env = write(root, f'review/{GEN}/envelope.json', {'schema': 'fixture-envelope'})
-    stage(root, 'envelope', '3' * 64, [packed, qa_stage], [env])
+    stage(root, 'envelope', None, [packed, qa_stage], [env])
     # The envelope module owns real schema/QA/layer verification; this test exercises the extra joins.
     monkeypatch.setattr(producer.envelope, 'verify_artifacts', lambda _: SimpleNamespace(
         envelope_sha256=env['sha256'], generation=GEN, layers=[archive], release=release,
@@ -56,6 +56,18 @@ def test_matching_receipts_generate_first_pointer_and_exact_contours(packet):
     pointer, pair = producer.verified_inputs(env, root.name, pin)
     assert pointer['envelope_sha256'] == pin and pointer['previous'] is None
     assert pair == tuple((root / path).read_bytes() for path in (producer.DETAIL, producer.OVERVIEW))
+
+
+@pytest.mark.parametrize('name', ['qa', 'envelope'])
+@pytest.mark.parametrize('params', [None, {'fixture': False}])
+def test_preview_refuses_malformed_or_stale_receipt_with_matching_links(packet, name, params):
+    root, env, pin = packet
+    path = root / 'stages' / f'{name}.json'
+    receipt = json.loads(path.read_bytes())
+    receipt['params'] = params
+    write(root, f'stages/{name}.json', receipt)
+    with pytest.raises(ValueError, match=rf'{name}: .*receipt generation'):
+        producer.verified_inputs(env, root.name, pin)
 
 
 def _served(region, contours=None):

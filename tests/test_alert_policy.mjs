@@ -50,6 +50,15 @@ test('a trip that lacks a limit is never within limits, however calm it is, and 
   const windy = intelligence(); for (const model of WIND) set(windy, model, ATMOS, 9, 40); assert.equal(check({...trip, sea_limit: null}, windy).status, 'above limits');
 });
 
+test('a trip that a newer version saved is never within limits here: its chop limit and its night are not read', () => {
+  for (const newer of [{travel_mode: 'boat', chop_limit: 1}, {travel_mode: 'boat', chop_limit: null}, {travel_mode: 'kayak'}, {travel_mode: 'boat', start_hour: 20, end_hour: 6}]) {
+    const t = {...trip, ...newer}, a = check(t); assert.equal(a.status, 'unverified', JSON.stringify(newer)); assert.ok(a.issues.includes('This trip was saved in a newer version and can only be checked in part'));
+    assert.doesNotMatch(say(a, 'initial', t), /within limits/);
+  }
+  const windy = intelligence(); for (const model of WIND) set(windy, model, ATMOS, 9, 40); assert.equal(check({...trip, travel_mode: 'boat'}, windy).status, 'above limits');
+  for (const today of [trip, {...trip, travel_mode: null}]) assert.equal(check(today).status, 'within limits', 'trips of today stay as they are');
+});
+
 test('one_model_fills_the_gap_of_the_other', () => {
   assert.deepEqual([check(trip).status, 'notes' in check(trip)], ['within limits', false], 'ECMWF never has a visibility');
   for (const [model, other] of [WIND, [...WIND].reverse()]) {
