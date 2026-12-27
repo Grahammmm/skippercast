@@ -565,7 +565,10 @@ test('Monterey County ramps distinguish launch listings from fishing permissions
   assert.match(text(monterey.content), /does not apply to fishing from a boat/);
   assert.doesNotMatch(monterey.content + monterey.data, /Parking is metered|373-7857|pier is gated/i);
   assert.match(text(moss.content), /\$25 for daily parking and launching and \$250 for an annual permit/);
-  assert.match(text(moss.content), /marine reserve allows no take/);
+  assert.match(text(moss.content), /Elkhorn Slough State Marine Reserve allows no take/);
+  assert.match(text(moss.content), /finfish by hook and line only, and clams only from the slough’s north shore near Moss Landing State Wildlife Area/);
+  assert.match(text(moss.content), /Call the Harbor District at \(831\) 633-2461 about the annual park and launch permit/);
+  assert.match(text(moss.content), /That exception does not cover fishing from a boat/);
   assert.match(text(moss.content), /license is required on the adjacent rock walls/);
 });
 
