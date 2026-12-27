@@ -22,7 +22,7 @@ import {SEA_TOO_FAR, seaTempNear, worthIt, type WorthIt} from '../score/drivers.
 export const APPROACH_NOTE = 'Follow HOW THEY FISH: check in check_first order (no_feed: its say, never a guess), lead in answer_order, name drivers with their confidence words, rules only from get_rules.';
 
 /** One tool read, plus room for piers and its note, so a long list never costs the safety part. Only pier mode uses it. */
-export const APPROACH_RESULT_MAX = TOOL_RESULT_MAX + 1500;
+export const APPROACH_RESULT_MAX = TOOL_RESULT_MAX + 2200;
 
 export const getApproach: AdvisorTool = {
   name: 'get_approach',
@@ -39,9 +39,10 @@ export const getApproach: AdvisorTool = {
   async run(input, ctx) {
     const asked = typeof input.mode === 'string' ? modeFrom(input.mode) : null;
     const saved = modeFrom(ctx.contact.fishing_mode ?? null);
-    const port = typeof input.port === 'string' ? findPort(input.port) : null;
     const place = typeof input.port === 'string' ? input.port : null;
     const piers = (asked ?? saved) === 'pier' ? publicPiersFor(place, ctx.contact.home_port) : null;
+    // For a pier, "Newport, Oregon" is not our Newport Beach.
+    const port = findPort(piers?.here ?? place);
     // A pier town that is no home port still has its own region; without it, the home port's would answer.
     const region = portRegion(port) ?? (place ? piers?.region : null) ?? contactRegion(ctx.contact, ctx.settings);
     const species = typeof input.species_key === 'string' && input.species_key.trim() ? input.species_key : null;
