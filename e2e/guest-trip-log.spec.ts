@@ -41,7 +41,10 @@ test('the guest map log records, reopens offline, exports and deletes on this de
   await caught.locator('summary').click();
   await caught.getByLabel('Count').fill('17');
   await caught.getByRole('button', {name: 'Save changes'}).click();
-  await expect(caught.getByLabel('Count')).toHaveValue('17');
+  // A committed edit closes the editor and renames the row from Catch to 17 fish.
+  const edited = log.locator('.log-entry').filter({has: page.locator('summary').getByText('17 fish', {exact: true})});
+  await expect(edited.locator('summary')).toBeVisible();
+  await expect(edited.locator('form')).toBeHidden();
   const record = page.waitForEvent('download');
   await log.getByRole('button', {name: 'Download JSON'}).click();
   const exported = JSON.parse(await readFile(await (await record).path(), 'utf8'));
@@ -69,7 +72,10 @@ test('the guest map log records, reopens offline, exports and deletes on this de
     await expect(blank.getByText('Delete this entry for good?', {exact: true})).toBeVisible();
     await blank.getByRole('button', {name: 'Delete', exact: true}).click();
     await expect(reopened.locator('.log-entry')).toHaveCount(1);
-    await expect(reopened).toContainText('Catch');
+    const kept = reopened.locator('.log-entry');
+    await expect(kept.locator('summary').getByText('17 fish', {exact: true})).toBeVisible();
+    await kept.locator('summary').click();
+    await expect(kept.getByLabel('Count')).toHaveValue('17');
     expect(await fresh.evaluate(async names => (await Promise.all(names.map(name => caches.match(new URL(name, location.href))))).every(Boolean), assets)).toBe(true);
     await fresh.close();
   } finally { await context.setOffline(false); }
