@@ -114,7 +114,7 @@ export const ruleLabel = (s: Pick<RuleState, 'label' | 'labelId'>, lang: Languag
 /**
  * The rule state for the chosen profile, trip day and hour, with no fishing location.
  */
-export function regulationState(data: Data, species: string, region: RulesRegion, now: number = Date.now(), tripDate: string | null = null, tripInstant: number | null = null, profile?: Profile): RuleState {
+export function regulationState(data: Data, species: string, region: RulesRegion, now: number = Date.now(), tripDate: string | null = null, tripInstant: number | null = null, profile?: Profile | null): RuleState {
   const tz = zoneOf(region);
   if (species === 'reef') {
     const members = ['lingcod', 'rockfish'].map(id => regulationState(data, id, region, now, tripDate, tripInstant, profile));

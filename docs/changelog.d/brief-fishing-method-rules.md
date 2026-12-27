@@ -1,1 +1,1 @@
-- The first answer, fishing brief and boat run now show the same “Check rules” warning and official source as the rules card when guidance conflicts for the selected fishing method.
+- The first answer, fishing brief, boat run and saved-trip rules now show “Check rules” with the official source when conflicting guidance applies or could apply to a trip with no recorded fishing method.
