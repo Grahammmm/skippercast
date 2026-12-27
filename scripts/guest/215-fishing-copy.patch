@@ -1,0 +1,24 @@
+--- a/catalog/fishing-score.js
++++ b/catalog/fishing-score.js
+@@ -169,21 +169,3 @@
+ }
+-function explainFishing(h) {
+-  return [
+-    "Fishing outlook - based on season, tides, light and conditions. A guide, not a guarantee.",
+-    h.hasSeason ? "Season " + round(h.base) + "." : "Limited seasonal history. Starting at " + h.base + ".",
+-    h.hasTide ? "Tide timing +" + round(h.tide) + "." : "Tide timing unavailable.",
+-    h.hasSun ? "Early or late light +" + round(h.light) + "." : "Daylight times unavailable.",
+-    h.reports ? "Recent reports " + (h.reports > 0 ? "+" : "") + round(h.reports) + "." : "No adjustment for reports.",
+-    round(h.cost) ? "Conditions \u2212" + round(h.cost) + "." : "No conditions deduction.",
+-    h.fog && "Low visibility.",
+-    h.missingSurf && "Local surf unknown.",
+-    h.partial && "Some forecasts are missing.",
+-    !h.checked && "Check current alerts.",
+-    h.alert && "Marine alert.",
+-    h.cap < 10 && "At most " + h.cap + " out of 10.",
+-    "Fishing " + h.score + "/10."
+-  ].filter(Boolean).join(" ");
+-}
+ export {
+-  explainFishing,
+   fishingHour,

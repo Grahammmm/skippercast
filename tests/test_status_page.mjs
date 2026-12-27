@@ -54,6 +54,23 @@ test('a constructed stale feed renders as stale, and so does a source the provid
   assert.match(html, /Provider data not current/);
 });
 
+test('retained sample age, six-hour lateness and no glider coverage render differently', () => {
+  const feeds = fresh();
+  feeds.data.sources.sst = src('sst', 'grid', {name: 'NOAA SST', status: 'retained', checked_at: hoursAgo(1), data: {sample_at: hoursAgo(9)}});
+  feeds.data.sources.buoy = src('buoy', 'observation', {name: 'NOAA buoy', max_age_hours: 6, last_success_at: hoursAgo(7)});
+  feeds.data.sources.glider = src('glider', 'glider', {name: 'IOOS glider', status: 'missing', data: {gliders: [], skipped: []}});
+  const html = renderRows(statusRows(feeds, NOW));
+  assert.match(html, /class="status-degraded"><th scope="row">NOAA SST<\/th>.*\(2\.0 h ago\).*Provider data not current.*Retained reading: 9\.0 h ago/);
+  assert.match(html, /class="status-late"><th scope="row">NOAA buoy<\/th>.*\(7\.0 h ago\)<\/td><td>6\.0 h<\/td><td>Overdue/);
+  assert.match(html, /class="status-ok"><th scope="row">IOOS glider<\/th>.*Inside its interval · No glider readings in the last regional check/);
+  feeds.data.sources.buoy.last_success_at = hoursAgo(6);
+  assert.equal(byName(statusRows(feeds, NOW))['NOAA buoy'].state, 'ok');
+  for (const sample_at of [null, 'invalid', hoursAgo(-1)]) {
+    feeds.data.sources.sst.data.sample_at = sample_at;
+    assert.doesNotMatch(renderRows(statusRows(feeds, NOW)), /Retained reading:/);
+  }
+});
+
 test('a region without a glider is not an outage; a failed or old glider read, or a grid with no usable cells, is', () => {
   const elsewhere = {dataset: 'sp055-20260930T1713', reason: 'no profile with readings inside the region'};
   const state = extra => {
@@ -61,11 +78,15 @@ test('a region without a glider is not an outage; a failed or old glider read, o
     feeds.data.sources.x = src('x', 'glider', {name: 'X', max_age_hours: 24, status: 'missing', data: {gliders: [], skipped: [elsewhere], sample_at: null}, ...extra});
     return byName(statusRows(feeds, NOW)).X;
   };
-  assert.deepEqual([state({}).state, state({}).note], ['ok', '']);
+  assert.deepEqual([state({}).state, state({}).note], ['ok', 'No glider readings in the last regional check']);
   assert.equal(state({data: {gliders: [], skipped: []}}).state, 'ok');
   // A feed published before this change says missing for a failed read too.
   const failed = {dataset: 'sp999-later', reason: 'HTTPStatusError: HTTP 503 from gliders.ioos.us'};
-  for (const data of [{gliders: [], skipped: [elsewhere, failed]}, {gliders: []}, null]) assert.equal(state({data}).state, 'degraded');
+  for (const data of [{gliders: [], skipped: [elsewhere, failed]}, {gliders: []}, null]) {
+    const failedRead = state({data});
+    assert.equal(failedRead.state, 'degraded');
+    assert.doesNotMatch(failedRead.note, /No glider readings/);
+  }
   assert.equal(state({last_success_at: hoursAgo(25)}).state, 'late');
   for (const status of ['failed', 'retained', 'stale']) assert.equal(state({status}).state, 'degraded', status);
   assert.equal(state({kind: 'grid'}).state, 'degraded');
@@ -85,6 +106,26 @@ test('a degraded buoy inside a region feed marks the region, not just the feed a
   const row = byName(statusRows(feeds, NOW))['Buoys: Morro Bay'];
   assert.equal(row.state, 'degraded');
   assert.match(row.note, /1 of 2/);
+});
+
+test('a recent regional publication cannot certify a missing or malformed buoy collection', () => {
+  const feeds = fresh();
+  feeds.index = {regions: [...index.regions, {id: 'monterey', name: 'Monterey'}]};
+  feeds.regions.monterey = regionFeed(0.3);
+  const good = src('a', 'observation');
+  for (const [label, payload] of Object.entries({
+    absent: {}, empty: {sources: {}}, null: {sources: null}, array: {sources: [good]},
+    'null member': {sources: {a: null}}, partial: {sources: {a: good, b: null}},
+    'array member': {sources: {a: good, b: []}}, 'missing status': {sources: {a: good, b: {}}},
+  })) {
+    feeds.regions['morro-bay'] = {published_at: hoursAgo(0.3), ...payload};
+    const rows = byName(statusRows(feeds, NOW));
+    assert.equal(rows['Buoys: Morro Bay'].state, 'unavailable', label);
+    assert.equal(rows['Buoys: Morro Bay'].lastSuccess, null, label);
+    assert.equal(rows['Buoys: Monterey'].state, 'ok', label);
+    assert.equal(rows['Live conditions feed'].state, 'ok', label);
+  }
+  assert.match(renderRows(statusRows(feeds, NOW)), /class="status-unavailable"><th scope="row">Buoys: Morro Bay<\/th>.*Cannot be read/);
 });
 
 test('the page never carries request URLs, error text, run ids or hosts from the feeds', () => {

@@ -73,6 +73,8 @@ function fakeApi(responses) {
 const fixture = name => read(`./fixtures/advisor/daily/${name}.json`).response;
 /** The fixture with its en/es replaced. */
 const withTexts = (name, en, es) => { const r = structuredClone(fixture(name)); Object.assign(r.body.content[0].input, {en, es}); return r; };
+const UNREAD_EN = "I couldn't check NWS marine alerts just now, so look at the NWS marine forecast. I couldn't read the forecast just now, so any wind and seas here may be old.";
+const UNREAD_ES = `${t('es', 'daily_alerts_unchecked')} ${t('es', 'daily_forecast_unread')}`;
 const noModel = async () => { throw Error('no model call expected'); };
 
 function setup(env = {}) {
@@ -280,7 +282,15 @@ dbTest('one failed feed composes without replacing the stored answer; total outa
     assert.deepEqual(stored(sql), before, fail);
   }
   const kept = await dailyAnswer(env, 'morro-bay', DATE, 'en', {feeds: feeds({fail: 'both'}), fetcher: noModel, clock: () => NOW});
-  assert.deepEqual([kept.source, kept.text], ['cache', good.text_en]);
+  // AGE-5157: the stored answer is from before the outage, so the reader is told that nobody could check the alerts or the forecast since.
+  assert.deepEqual([kept.source, kept.text], ['cache', `${UNREAD_EN} ${good.text_en.replace(' Full picture:', '')}`], 'capped at 480, with its link');
+  assert.ok(kept.text_es.startsWith(UNREAD_ES), kept.text_es);
+  // Two writers can finish in reverse order: a row from an older forecast may replace the newer one. The outage answer is safe over that row too.
+  sql.prepare('UPDATE advisor_daily_answers SET text_en=?,text_es=?,inputs_hash=?,generated_at=?').run(good.text_en.replace(/^/, 'Older. '), good.text_es.replace(/^/, 'Antes. '), 'older', iso(NOW - 20 * 3600000));
+  const late = await dailyAnswer(env, 'morro-bay', DATE, 'en', {feeds: feeds({fail: 'both'}), fetcher: noModel, clock: () => NOW});
+  assert.ok(late.source === 'cache' && late.text_en.startsWith(`${UNREAD_EN} Older.`) && late.text_es.startsWith(`${UNREAD_ES} Antes.`), late.text_en);
+  sql.prepare('UPDATE advisor_daily_answers SET text_en=?,text_es=?,inputs_hash=?,generated_at=?').run(before.text_en, before.text_es, before.inputs_hash, before.generated_at);
+  assert.deepEqual(stored(sql), before, 'the stored answer is left as it was');
   sql.prepare('DELETE FROM advisor_daily_answers').run();
   const api = fakeApi([]);
   const degraded = await dailyAnswer(env, 'morro-bay', DATE, 'en', {feeds: feeds({fail: 'intelligence'}), fetcher: api.fetcher, clock: () => NOW});
@@ -289,6 +299,76 @@ dbTest('one failed feed composes without replacing the stored answer; total outa
   assert.match(degraded.text_en, /Today's forecast isn't in yet\./);
   assert.deepEqual(api.requests, []);
   assert.equal(stored(sql), undefined);
+});
+
+dbTest('two warnings at once: one already late in a long answer is not cut when the other is put in front', async () => {
+  const OLD = {en: t('en', 'daily_forecast_old'), es: t('es', 'daily_forecast_old')}, ALERTS = {en: t('en', 'daily_alerts_unchecked'), es: t('es', 'daily_alerts_unchecked')};
+  // Alert checks missing and the run 30 hours old, with both feeds read.
+  const base = feeds(), broken = async url => {
+    const feed = structuredClone(await base(url));
+    for (const m of Object.values(feed.forecast?.models ?? {})) if (m?.meta) m.meta.last_run_initialisation_time = NOW / 1000 - 30 * 3600;
+    for (const [key, s] of Object.entries(feed.sources ?? {})) if (s?.kind === 'advisory') delete feed.sources[key];
+    return feed;
+  };
+  const fish = {en: 'Example Boat One reported Sun: 40 vermilion and 8 lingcod kept on a full-day trip. Another boat reported Sat with the same mix of fish. ', es: 'Example Boat One reportó el dom: 40 vermilion y 8 lingcod en un viaje de día completo. Otro barco reportó lo mismo el sáb. '};
+  const long = lang => `Morro Bay, Mon Sep 28: ${fish[lang]}${fish[lang]}Seas 7 ft at 17 s, wind 15-19 kt from the NW, rough. ${OLD[lang]} {{link:port:morro-bay}}`;
+  const check = (a, name) => { for (const lang of ['en', 'es']) {
+    const text = a[`text_${lang}`];
+    for (const line of [OLD[lang], ALERTS[lang]]) assert.equal(text.split(line).length, 2, `${name}, ${lang}: ${text}`);
+    assert.ok(text.length <= DAILY_MAX && text.endsWith(LINK), `${name}, ${lang}: ${text}`);
+  } };
+  const {sql, env} = setup();
+  twoReports(sql);
+  assert.ok(long('en').length > 400);
+  const {value: made} = await quiet(() => dailyAnswer(env, 'morro-bay', DATE, 'en', {feeds: broken, fetcher: fakeApi([withTexts('generate-skipper-reports', long('en'), long('es'))]).fetcher, clock: () => NOW}));
+  assert.equal(made.source, 'model');
+  check(made, 'model');
+  // A slower writer with older words lands last: the stored row is told again at read time.
+  sql.prepare('UPDATE advisor_daily_answers SET text_en=?,text_es=?').run(long('en').replace('{{link:port:morro-bay}}', LINK), long('es').replace('{{link:port:morro-bay}}', LINK));
+  const cached = await dailyAnswer(env, 'morro-bay', DATE, 'en', {feeds: broken, fetcher: noModel, clock: () => NOW});
+  assert.equal(cached.source, 'cache');
+  check(cached, 'late write');
+  check(await dailyAnswer(env, 'morro-bay', DATE, 'en', {feeds: broken, fetcher: noModel, clock: () => NOW}, {generate: false}), 'read again');
+  sql.prepare('DELETE FROM advisor_daily_answers').run();
+  check(await dailyAnswer(env, 'morro-bay', DATE, 'en', {feeds: broken, fetcher: noModel, clock: () => NOW}, {generate: false}), 'composed');
+});
+
+dbTest('a long composed answer over an old, rough forecast keeps the old-forecast warning on every path that skips the model', async () => {
+  const {sql, env} = setup();
+  const many = JSON.stringify([['vermilion', 'vermilion rockfish'], ['copper', 'copper rockfish'], ['lingcod', 'lingcod over the limit'], ['bocaccio', 'bocaccio rockfish']].map(([species_key, label]) => ({species_key, label, kept: 140, released: 0})));
+  for (const [id, boat, date] of [['r1', 'b1', '2026-09-27'], ['r2', 'b1', '2026-09-26'], ['r3', 'b1', '2026-09-28']]) report(sql, id, boat, date);
+  sql.prepare('UPDATE advisor_reports SET counts_json=?').run(many);
+  const old = (options, stale = false) => { const base = feeds(options); return async url => {
+    const feed = structuredClone(await base(url));
+    for (const m of Object.values(feed.forecast?.models ?? {})) if (m?.meta) m.meta.last_run_initialisation_time = NOW / 1000 - 30 * 3600;
+    if (stale && feed.reports) feed.generated_at = '2026-09-24T11:17:00Z';
+    return feed;
+  }; };
+  for (const [name, read_, options] of [['no generation', old(), {generate: false}], ['daily feed down', old({fail: 'daily'}), {}], ['landing feed stale', old({}, true), {}]]) {
+    const a = await dailyAnswer(env, 'morro-bay', DATE, 'en', {feeds: read_, fetcher: noModel, clock: () => NOW}, options);
+    assert.equal(a.source, 'composed', name);
+    for (const [text, line] of [[a.text_en, 'That forecast is getting old'], [a.text_es, 'Ese pronóstico ya es viejo']]) {
+      assert.ok(text.includes(line), `${name}: ${text}`);
+      assert.ok(text.length <= DAILY_MAX && text.endsWith(LINK), `${name}: ${text.length} ${text}`);
+    }
+  }
+});
+
+dbTest('a model-written answer over an old, rough forecast says the forecast is old, and keeps its link and length', async () => {
+  const {sql, env} = setup();
+  twoReports(sql);
+  const base = feeds(), aged = async url => {
+    const feed = structuredClone(await base(url));
+    for (const m of Object.values(feed.forecast?.models ?? {})) if (m?.meta) m.meta.last_run_initialisation_time = NOW / 1000 - 30 * 3600;
+    return feed;
+  };
+  const {value: a} = await quiet(() => dailyAnswer(env, 'morro-bay', DATE, 'en', {feeds: aged, fetcher: fakeApi([fixture('generate-skipper-reports')]).fetcher, clock: () => NOW}));
+  assert.equal(a.source, 'model');
+  assert.match(a.text_en, /^That forecast is getting old, so check a newer one before you go\. Morro Bay, Mon Sep 28: .*rough for a mid-size/);
+  assert.match(a.text_es, /^Ese pronóstico ya es viejo/);
+  for (const text of [a.text_en, a.text_es]) assert.ok(text.length <= DAILY_MAX && text.endsWith(LINK), text);
+  const again = await dailyAnswer(env, 'morro-bay', DATE, 'en', {feeds: aged, fetcher: noModel, clock: () => NOW});
+  assert.deepEqual([again.source, again.text], ['cache', a.text_en], 'said once');
 });
 
 test('composeDaily and acceptable on hand-built inputs: the 06 example passes, and every text is plain', () => {

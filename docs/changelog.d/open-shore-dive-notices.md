@@ -1,0 +1,1 @@
+- A Shore or Spearfishing plan for a beach or pier that stays open now picks up new surf, flood and marine notices by itself, as the Kayak plan does. A notice stays until a newer check clears it.

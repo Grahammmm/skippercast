@@ -1,0 +1,1 @@
+- Text Advisor: `ADVISOR_TEXTING_OPEN` runs texting while the web chat stays invite-only. Instagram and Facebook stay off until the invite is removed, whatever their own switches say.

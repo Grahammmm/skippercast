@@ -75,6 +75,11 @@ test('phone: a mark card raises the group above its taller peek', () => {
   assert.ok(peek('.app-sheet--mark') > peek('.app-sheet'), 'the mark peek is the taller one');
 });
 
+test('phone: a surf or beach notice raises the group above its taller peek too', () => {
+  const decls = one(chartRules, MARK.replace('.app-sheet--mark', '.app-beach-notice'));
+  assert.deepEqual(decls, {bottom: `calc(var(--app-tabs) + ${peek('.app-sheet:has(.app-beach-notice)')}px + var(--space-3))`});
+});
+
 test('the desktop and narrow-window placements are unchanged, and nothing is hidden or resized', () => {
   assert.deepEqual(one(chartRules, GROUP), {bottom: 'calc(2 * var(--touch-min) + var(--space-7) + var(--space-3))', right: 'var(--space-4)',
     display: 'flex', 'flex-direction': 'column', 'align-items': 'flex-end', gap: 'var(--space-2)'});

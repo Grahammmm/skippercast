@@ -7,7 +7,7 @@ import socket
 from zipfile import ZipFile
 
 import pytest
-from pyproj import CRS
+from pyproj import CRS, Transformer
 import shapefile
 from shapely.geometry import LineString, Point, shape
 
@@ -306,8 +306,6 @@ def test_C1_unusable_accuracy(held, capsys, name, accuracy, reason):
     pytest.param({_WEST: [_line(_WEST, '18', (-119.9999, 38.06), (-119.9999, 37.997))]},
                  'expected exactly one component at the west-frame seed', (_WEST, _EAST, _DECOY),
                  id='C2: a shoreline 8 m inside the west edge leaves no west-connected ocean'),
-    pytest.param({_EAST: [_ISLAND]}, 'ocean still reaches the east frame after connectivity cuts', (_EAST, _DECOY),
-                 id='C2: hold, not crash, when the ocean leaks to the inland east edge'),
     pytest.param({_EAST: []}, 'no shoreline lines in the frame of region synthetic-coast', (_EAST, _DECOY),
                  id='C2: hold a frame without shoreline'),
 ])
@@ -316,6 +314,35 @@ def test_C2_no_usable_ocean(held, capsys, tiles, reason, inputs):
     held.write(dict(_default_tiles(), **tiles))
     assert _run(held) == 4
     _assert_held(held, reason, capsys, inputs)
+
+
+def test_east_contact_holds_with_pinned_inputs_and_no_mask(held, capsys, tmp_path):
+    """With only an island, the entire checked eastern meridian stays connected to the west seed."""
+    held.write({**_default_tiles(), _EAST: [_ISLAND]})
+    assert _run(held) == 4
+    reason = _receipt(held.region)['held_reason']
+    receipt = _assert_held(held, reason, capsys)
+    prefix, separator, payload = reason.partition(': ')
+    assert prefix == 'ocean still reaches the east frame after connectivity cuts' and separator
+    w, s, e, n = _BOUNDS
+    ends = [[e, s], [e, n]]
+    # Independent projected polyline along the same meridian, in 0.005 degree steps.
+    forward = Transformer.from_crs(4326, 3310, always_xy=True)
+    length = round(LineString([forward.transform(e, s + i * 0.005) for i in range(9)]).length, 1)
+    assert json.loads(payload) == {
+        'frame_wgs84': [w, s, e, n], 'connect_frame_wgs84': [w, s, e, n],
+        'checked_east_lon_lat': ends, 'length_crs': 'EPSG:3310', 'contact_length_m': length,
+        'contacts': [{'kind': 'interval', 'from_lon_lat': ends[0], 'to_lon_lat': ends[1], 'length_m': length}],
+        'omitted_contacts': 0, 'shoreline_proxy': 'NOAA CUSP manifest tiles',
+        'bathymetry_vertical_datum': 'unknown',
+    }
+    assert str(held.root) not in reason
+    assert list((held.region / receipt['failed_dir']).iterdir()) == []
+
+    other = tmp_path / 'repeat'
+    assert _run(held, other) == 4
+    assert _receipt(other / _REGION)['held_reason'] == reason
+    _no_output(other / _REGION)
 
 
 def test_C2_unlisted_displacement(held, capsys, monkeypatch):
@@ -441,6 +468,12 @@ def test_bulk_cusp_mouth_closure_and_island(held, monkeypatch, closed):
     receipt = _receipt(held.region)
     if not closed:
         assert code == 4 and 'still reaches the east frame' in receipt['held_reason']
+        diagnostic = json.loads(receipt['held_reason'].partition(': ')[2])
+        assert diagnostic['shoreline_proxy'] == 'NOAA CUSP bulk archives'
+        assert diagnostic['bathymetry_vertical_datum'] == 'unknown'
+        assert {'path': str(archive), 'role': 'shoreline-bulk-archive', 'sha256': _sha(archive)} in receipt['inputs']
+        assert receipt['outputs'] == []
+        _no_output(held.region)
         return
     assert code == 0
     assert {'path': str(closures), 'role': 'mouth-closures', 'sha256': _sha(closures)} in receipt['inputs']
@@ -754,6 +787,24 @@ def _write_pad(inputs, pad=1, region=_REGION, **extra):
     path.write_text(json.dumps({'region': region, 'connect_pad_km': pad, 'reason': 'synthetic frame-cut harbour',
                                 **extra}))
     return path
+
+
+def test_east_contact_locates_checked_part_of_padded_frame(held):
+    held.write({**_default_tiles(), _EAST: [_ISLAND], _SOUTH_WEST: None, _SOUTH_EAST: None})
+    path = _write_pad(held, open_east_below_lat=38.016)
+    assert _run(held) == 4
+    receipt = _receipt(held.region)
+    diagnostic = json.loads(receipt['held_reason'].partition(': ')[2])
+    padded = list(water._pad_frame(_FRAME, 1))
+    assert diagnostic['frame_wgs84'] == _BOUNDS
+    assert diagnostic['connect_frame_wgs84'] == padded
+    ends = [[padded[2], 38.016], padded[2:]]
+    assert diagnostic['checked_east_lon_lat'] == ends
+    [span] = diagnostic['contacts']
+    assert [span['from_lon_lat'], span['to_lon_lat']] == ends
+    assert receipt['inputs'] == [*_inputs(held), {'path': str(path), 'role': 'water-frame', 'sha256': _sha(path)}]
+    assert receipt['outputs'] == []
+    _no_output(held.region)
 
 
 def test_C5_frame_pad_keeps_a_frame_cut_harbour(held, tmp_path):

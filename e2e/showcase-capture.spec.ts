@@ -67,22 +67,47 @@ test('the capture driver tells a missing route from a failed render', async ({},
 test('the comparison ignores rendering noise and still counts a one-letter change', async ({page}, info) => {
   test.skip(info.project.name !== 'phone', 'one browser run is enough; the driver decodes the PNGs itself');
   test.setTimeout(120_000);
-  const shot = async (body: string, name: string) => {
-    await page.setViewportSize({width: 240, height: 80});
-    await page.setContent(`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0;background:#0b1a26;color:#e8f1f5;font:16px/1.4 sans-serif">${body}</body>`);
+  // Compare mode takes PNG files. Draw each control independently in Chromium so a
+  // failed page screenshot cannot prevent the comparison. The capture test above
+  // still requires a real screenshot and the noise pair is still two real captures.
+  type Mark = {text: string} | {line: number} | {button: string};
+  const draw = async (name: string, mark: Mark) => {
+    const png = await page.evaluate(mark => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 240;
+      canvas.height = 80;
+      const ctx = canvas.getContext('2d')!;
+      ctx.fillStyle = '#0b1a26';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.font = '16px sans-serif';
+      ctx.fillStyle = '#e8f1f5';
+      if ('text' in mark) {
+        ctx.fillText(mark.text, 12, 28);
+      } else if ('line' in mark) {
+        ctx.fillStyle = '#4fd1c5';
+        ctx.fillRect(20, mark.line, 200, 1);
+      } else {
+        ctx.fillText('Wind', 12, 28);
+        ctx.fillStyle = mark.button;
+        ctx.fillRect(12, 42, 50, 34);
+        ctx.fillStyle = '#e8f1f5';
+        ctx.fillText('Go', 26, 65);
+      }
+      return canvas.toDataURL('image/png');
+    }, mark);
+    expect(png).toMatch(/^data:image\/png;base64,/);
     const file = info.outputPath(`${name}.png`);
-    writeFileSync(file, await page.screenshot());
+    writeFileSync(file, png.slice(png.indexOf(',') + 1), 'base64');
     return file;
   };
-  const button = (colour: string) => `<p style="margin:12px">Wind</p><span style="display:inline-block;margin:0 12px;padding:6px 14px;background:${colour}">Go</span>`;
   const files = {
-    text: await shot('<p style="margin:12px">Wind 12 kn, gusts 18</p>', 'text'),
-    textAgain: await shot('<p style="margin:12px">Wind 12 kn, gusts 18</p>', 'text-again'),
-    letter: await shot('<p style="margin:12px">Wind 13 kn, gusts 18</p>', 'letter'),
-    line: await shot('<div style="margin:20px;height:1px;background:#4fd1c5"></div>', 'line'),
-    lineMoved: await shot('<div style="margin:21px 20px;height:1px;background:#4fd1c5"></div>', 'line-moved'),
-    colour: await shot(button('#1e88e5'), 'colour'),
-    colourTweaked: await shot(button('#1976d2'), 'colour-tweaked'),
+    text: await draw('text', {text: 'Wind 12 kn, gusts 18'}),
+    textAgain: await draw('text-again', {text: 'Wind 12 kn, gusts 18'}),
+    letter: await draw('letter', {text: 'Wind 13 kn, gusts 18'}),
+    line: await draw('line', {line: 20}),
+    lineMoved: await draw('line-moved', {line: 21}),
+    colour: await draw('colour', {button: '#1e88e5'}),
+    colourTweaked: await draw('colour-tweaked', {button: '#1976d2'}),
   };
   const out = info.outputPath('compare.json'), job = info.outputPath('compare-job.json');
   const pair = (id: string, before: string, after: string) => ({id, before, after});
@@ -98,4 +123,5 @@ test('the comparison ignores rendering noise and still counts a one-letter chang
   expect(rows.same).toMatchObject({changed: 0, exact: 0});
   // One digit, a one-pixel move and a darker button are real changes.
   for (const id of ['letter', 'line', 'colour']) expect(rows[id].changed, id).toBeGreaterThan(10);
+  expect(rows.line).toMatchObject({changed: 400, box: {x: 20, y: 20, w: 200, h: 2}});
 });

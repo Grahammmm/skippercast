@@ -1,0 +1,1 @@
+- The mark forecast card, the trip plan, the port alert and the Conditions chart note now name the forecast point (for example Estero Bay) instead of showing its internal code.

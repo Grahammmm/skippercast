@@ -12,7 +12,7 @@
 // A season or temperature the card has no value for is listed in missing (get_approach's drivers.missing says what
 // is missing); a card range with no current reading gets no_reading with what to say.
 // No weights and no number: the call is one word (good-timing, poor-timing, mixed, no-call). No model has yet
-// beaten the seasonal baseline on held-out reports (ops-host Fish Brain M1 walk-forward, 2026-12-04: no call,
+// beaten the seasonal baseline on held-out reports (walk-forward, 2026-12-04: no call,
 // no labelled days), so every read says it is only a seasonal guess (spec 012 US2). Pure: no I/O, no clock.
 import type {Card} from '../answers/audience.ts';
 import type {Effect} from './explain.ts';
@@ -23,7 +23,7 @@ export interface DriverRead {driver: string; card: string; live: string; effect:
 export interface WorthIt {date: string; call: Call; drivers: DriverRead[]; missing?: string[]; no_reading?: string; confidence_words: string}
 export interface SeaTemp {f: number; at: string}
 
-/** The words every read carries until a Fish Brain model beats the seasonal baseline on held-out reports (FR-003); the HOW THEY FISH rule says why. */
+/** The words every read carries until a model beats the seasonal baseline on held-out reports (FR-003); the HOW THEY FISH rule says why. */
 export const SEASONAL_GUESS = 'only a seasonal guess';
 /** Said with a water temperature range that is only where the fish is found or does well (basis range). */
 export const RANGE_LIMIT = 'This is where the fish is found or does well, not a fishing-temperature source: it neither favours nor hurts the trip.';

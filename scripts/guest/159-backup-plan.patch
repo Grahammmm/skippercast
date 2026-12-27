@@ -1,0 +1,56 @@
+--- a/itinerary.js
++++ b/itinerary.js
+@@ -82,4 +82,11 @@
+
+ const valid=Number.isFinite;
++// Trip warns when its backup readings pass the boat limits. That is about the
++// departure hours, not a leg, so a plan keeps the warning and rates nothing.
++const backupLimit=({backup})=>!!backup && boatLimits([[0,backup.wind,null,null,backup.seas]]).rough;
++// Wording only. A complete, checked main forecast at least as rough has said it already.
++const backupKnown=({backup:b,metrics:m,comfortScore},{over,complete,warning}={})=>comfortScore===2 && over && complete && !warning &&
++  b.wind<=Math.max(10,m.wind) && b.seas<=Math.max(4,m.wave);
++const backupText=()=>tr('Backup wind or seas exceed the reference boat limits. Check marine bulletins.');
+ const ahead=(from,bearing)=>Math.max(0,Math.cos((from-bearing)*Math.PI/180));
+ function orders(options,count){
+@@ -204,5 +211,5 @@
+     const directional=plans.every(d=>d.directions && (run || d.complete));
+     const cost=d=>d.minutes+(directional?d.penalty:0);
+-    return plans.map(d=>({...d,directional})).sort((a,b)=>
++    return plans.map(d=>({...d,directional,comparison:d.comparison || !!plan.backup})).sort((a,b)=>
+       Number(a.comparison)-Number(b.comparison) || Number(b.complete)-Number(a.complete) ||
+       Number(a.over)-Number(b.over) || cost(a)-cost(b) || a.order.localeCompare(b.order));
+@@ -243,12 +250,15 @@
+   const extra=matching && plan.route?.warning?.split(' · ').filter(n=>!events.some(e=>e.name===n)) || [];
+   const alert=[alertTimes(events,r.start,returnAt),...extra.map(hazard)].filter(Boolean).join(' · ');
+-  const draft=alert?'Marine alert':plan.route?.over?'Rough ride':!checked || plan.route?.complete===false?'Recheck':
+-    plan.route?.worst<=2?'Rough ride':plan.route?.dark?'Outside daylight':plan.route?.comparison?'Recheck':'';
+-  const reason=[alert,plan.route?.over && tr('Conditions exceed the reference boat’s limits.'),
++  const backup=backupLimit(r);
++  const own=alert?'Marine alert':plan.route?.over?'Rough ride':!checked || plan.route?.complete===false?'Recheck':
++    plan.route?.worst<=2?'Rough ride':plan.route?.dark?'Outside daylight':!backup && plan.route?.comparison?'Recheck':'';
++  const draft=own || (backup?'Recheck':'');
++  const why=[alert,plan.route?.over && tr('Conditions exceed the reference boat’s limits.'),
+     plan.route?.dark && tr('Part of this window is outside daylight.'),
+     expired && tr('Routing forecast expired. Refresh the plan.'),
+     plan.route?.missingWeather && tr('Weather routing unavailable for this hour.')].filter(Boolean).join(' · ') ||
+-    tr(draft==='Recheck'?'Some checks are missing. Refresh the plan.':
+-      draft?'Conditions exceed the reference boat’s limits. Compare another day.':'Includes your return.');
++    (own || !backup) && tr(own==='Recheck'?'Some checks are missing. Refresh the plan.':
++      own?'Conditions exceed the reference boat’s limits. Compare another day.':'Includes your return.');
++  const reason=[why,backup && !(checked && !alert && backupKnown(r,plan.route)) && backupText()].filter(Boolean).join(' · ');
+   return {...alerts,start:r.start,checked,draft,reason,returnAt,expired,basis:routeBasis(plan.route),
+     hazard:alert && hazard([...events].sort(worstFirst)[0]?.name || extra[0]),approach:approach(place.id),
+@@ -467,5 +477,5 @@
+   const {grid,weather}=ctx.mapData||{};
+   const current=weather?.expires>nowSec() && !ctx.offline && !ctx.cached;
+-  return {start:ctx.r.start,back:windowStart(ctx.day,back),speed,grid,
++  return {start:ctx.r.start,back:windowStart(ctx.day,back),speed,grid,backup:backupLimit(ctx.r),
+     field:current?weather.field:null,expires:current?weather.expires:null};
+ }
+@@ -591,5 +601,5 @@
+       if(shown)highlight(false);
+       const caution=planCaution(route,ctx.why);
+-      output.innerHTML=String(html`${route.comparison && html`<p class="score-cap"><strong>${tr('Comparison only. No schedule or sharing.')}</strong> ${caution}</p>`}
++      output.innerHTML=String(html`${route.comparison && html`<p class="score-cap"><strong>${tr('Comparison only. No schedule or sharing.')}</strong> ${caution}${plan.backup && !backupKnown(ctx.r,route) && ' '+backupText()}</p>`}
+         ${(routes.length>1 || preferred) && html`<div class="run-fields">${compare()}</div>`}
+         <button class="primary" data-do="dismiss" data-trace>${tr('Show {0} on map',arrows(route.order))} ${icon('map',18)}</button>

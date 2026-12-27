@@ -8,7 +8,7 @@ import type {PageLanguage} from '../../../web/advisor/copy.ts';
 import {peakMonths, MONTH_REVIEWED, MONTH_SOURCE} from './fishing-season.ts';
 import {html} from './render.ts';
 
-export function portHighlights(id: string, language: PageLanguage) {
+export function portHighlights(id: string, language: PageLanguage, speciesLinks = true) {
   const area = annual.areas.find(a => a.ports.includes(id));
   const site = access.ports[id as keyof typeof access.ports];
   if (!area || !site) return null;
@@ -27,7 +27,7 @@ export function portHighlights(id: string, language: PageLanguage) {
   const strip = html`<section class="adv-highlights" aria-labelledby="highlights-title">
 <div><h2 id="highlights-title">${t.title}</h2><a href="${annual.source}">CDFW · ${annual.year}</a></div>
 <p><strong>${annual.nearby_only.includes(id) ? t.nearby + ' · ' : ''}${area.area}</strong><br>${t.landings(area.boats, number, fish)}</p>
-<ul>${area.guides.map(key => html`<li><a href="/species/${key}${es ? '?lang=es' : ''}">${name(key)}</a></li>`)}</ul>
+<ul>${area.guides.map(key => html`<li>${speciesLinks ? html`<a href="/species/${key}${es ? '?lang=es' : ''}">${name(key)}</a>` : name(key)}</li>`)}</ul>
 ${months ? html`<p>${t.peak(months)}</p>` : ''}
 <p class="adv-note">${t.listed} · ${facilities}</p>
 </section>`;

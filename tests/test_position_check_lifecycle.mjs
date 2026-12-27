@@ -11,7 +11,7 @@ import {build} from 'esbuild';
 const runtime = new URL('./fixtures/position_check_lifecycle/runtime.mjs', import.meta.url).pathname;
 const root = new URL('..', import.meta.url).pathname;
 const outfile = join(await mkdtemp(join(tmpdir(), 'position-lifecycle-')), 'bundle.mjs');
-const FAKE = new Set(['preact/hooks', '../state.ts', '../trip.ts', '../i18n.ts', '../position-check.ts', './PositionView.tsx']);
+const FAKE = new Set(['preact/hooks', '../state.ts', '../trip.ts', '../i18n.ts', '../position-check.ts', '../map/position-boundaries.ts', './PositionView.tsx']);
 await build({
   stdin: {resolveDir: root, loader: 'ts', contents: `export {PositionCheck} from './web/app/PositionCheck.tsx'; export {rt, reset, unmount} from '${runtime}';`},
   bundle: true, format: 'esm', platform: 'node', outfile, logLevel: 'silent', jsx: 'automatic', jsxImportSource: 'preact',
@@ -42,6 +42,7 @@ test('pending_reading_cannot_publish_after_region_change', async () => {
   assert.equal(render().state.phase, 'idle');
   render().onCheck(); m.rt.calls[1](result); await settle();
   assert.equal(render().state.phase, 'done', 'an explicit tap in B still works');
+  assert.deepEqual(m.rt.boundaryRegions, ['morro-bay', B], 'the tap loads only its own regional boundaries');
   // A -> B -> A must not revive A's first request.
   start(); m.rt.region.value = B; render(); m.rt.region.value = 'morro-bay'; render();
   m.rt.calls[0](result); await settle();

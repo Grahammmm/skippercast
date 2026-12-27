@@ -1,0 +1,15 @@
+--- a/coast.js
++++ b/coast.js
+@@ -371,9 +371,9 @@
+ function elsewhere(places,{spot,mode='',day,slot}){
+-  // A listed port has no kayak style. Its link stays as it was.
+-  const trip=mode && mode!=='Kayak'?'#seeDay:trip:'+mode+':'+day+':'+slot:'';
++  const nearby=nearestCovered(places,spot).filter(({port})=>!port || mode!=='Kayak');
++  const trip=mode?'#seeDay:trip:'+mode+':'+day+':'+slot:'';
+   return html`<p>${tr('This place is outside our coastal forecast area.')}</p>
+     <h2>${tr('Nearest places with a forecast')}</h2>
+-    <div class="card port-stack">${nearestCovered(places,spot).map(({p,port,miles})=>html`<a class="row"
++    <div class="card port-stack">${nearby.map(({p,port,miles})=>html`<a class="row"
+       href="${port?'/rebuild-a/9ba2424af790d98fda2a/?place='+p.id+(spanish()?'&lang=es':'')+trip:link(p,mode,mode && day,slot)}">
+       <span class="symbol">${icon(port?'port':p.type==='Pier'?'Pier':'pin')}</span>
+       <span><strong>${port?nice(p):p.name}</strong><small>${tr(port?'Port':p.type)} · ${distance(miles)} ${tr('in a straight line')}</small></span>

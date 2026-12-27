@@ -105,6 +105,7 @@ export const ADMIN_COPY = {
   pageTitle: 'SkipperCast admin',
   brand: 'SkipperCast admin',
   navLabel: 'Admin views',
+  privatePages: 'Private pages',
   views: {queue: 'Queue', skippers: 'Skippers', rules: 'Rules', posts: 'Posts', funnel: 'Funnel', health: 'Health'},
   loading: 'Loading…',
   loadFailed: 'Could not load this view. Reload to try again.',
@@ -475,6 +476,7 @@ export interface PageCopy {
   home: string; ports: string; species: string; boats: string; breadcrumbs: string; skip: string; otherLanguage: string;
   openMap: string; terms: string; privacy: string; disclaimer: string; forecastNote: string;
   ctaHeading: string; ctaBody: string; ctaButton: string; ctaChat: string; ctaDefaultMessage: string; saveContact: string; qrAlt: string;
+  ctaTerms: string;   // AGE-6621: the consent line beside the number (Twilio campaign review; the owner approves the wording)
   notFoundTitle: string; notFoundBody: string;
   date: string; trip: string; anglers: string; catch: string;
   edited: string; released: (n: number) => string; releasedOnly: (n: number, label: string) => string;
@@ -492,11 +494,12 @@ export interface PageCopy {
   };
   noForecast: string; checkForecast: string;
   modelAge: (hours: number) => string;
-  ratings: readonly string[]; portFactNames: readonly string[]; portFactNote: string; readingMissing: string;
+  ratings: readonly string[]; portFactNames: readonly string[]; portFactNote: string; tideHole: string; readingMissing: string;
   uncheckedAlerts: string; comfortNote: string; fishingNote: string; biteHint: (names: string) => string;
   rideBasis: (hours: string) => string; limitedRide: string; afterHours: string;
   bumpierBy: (time: string) => string; noWindow: string;
-  rideDetail: (window: string, wind: string, swell: string, period: number) => string;
+  rideDetail: (window: string, wind: string, swell: string, period: number, seas: string | null) => string;
+  combinedSeas: (feet: string | null) => string; combinedSeasBasis: string;
   tripIdeaHeading: string; tripSkip: (day: string | null | undefined) => string; tripUnknown: string;
   portThunder: string; forecastHeld: string; noLaterDays: string; noSeasons: string;
   nextDaysHeading: string; betterDay: (date: string) => string; noBetterDay: string;
@@ -508,7 +511,7 @@ export interface PageCopy {
 
   seasonsHeading: string; seasonsNote: string; ruleState: Record<RuleState, string>;
   speciesTitle: (name: string, catches: boolean) => string; guideTitle: (name: string) => string; planTrip: string; factsHeading: string; relatedHeading: string;
-  guideFacts: Record<'scientific' | 'size' | 'range' | 'depth', string>; guideQuestions: Record<'where' | 'when' | 'bait', (name: string) => string>; checkedOn: (date: string) => string;
+  guideFacts: Record<'scientific' | 'size' | 'range' | 'depth', string>; guideQuestions: Record<'where' | 'when' | 'how' | 'bait' | 'apart' | 'eat', (name: string) => string>; checkedOn: (date: string) => string;
   speciesRecognize: (name: string) => string; speciesPointer: (rules: boolean) => string;
   speciesNames: (en: string, es: string) => string; checkRulesMap: string;
   idHeading: string; lookalikesHeading: string; idNone: string;
@@ -554,6 +557,7 @@ const PAGES_EN: PageCopy = {
   ctaDefaultMessage: 'Hi SkipperCast',
   saveContact: 'Save the number',
   qrAlt: 'QR code: scan it to text SkipperCast',
+  ctaTerms: 'By texting this number you agree to get automated replies from SkipperCast. Msg frequency varies. Msg & data rates may apply. Reply STOP to opt out, HELP for help. You must be 18 or older.',
   notFoundTitle: 'Page not found',
   notFoundBody: 'We have no page at this address. The map has every port and species.',
   date: 'Date',
@@ -580,7 +584,8 @@ const PAGES_EN: PageCopy = {
   bitingHeading: 'What’s likely biting',
   bitingUnknown: 'Too little recent information to say.',
   biteHint: names => `${names} would be worth checking first.`,
-  rideDetail: (window, wind, swell, period) => `${window} brings ${wind} ${wind === '1' ? 'knot' : 'knots'} of wind and ${swell} ${swell === '1' ? 'foot' : 'feet'} of swell, ${period} ${period === 1 ? 'second' : 'seconds'} apart.`,
+  rideDetail: (window, wind, swell, period, seas) => `${window} brings ${wind} ${wind === '1' ? 'knot' : 'knots'} of wind and ${swell} ${swell === '1' ? 'foot' : 'feet'} of swell, ${period} ${period === 1 ? 'second' : 'seconds'} apart. ${seas ? `Combined seas, with wind waves: ${seas} ft.` : 'No combined seas reading.'}`,
+  combinedSeas: feet => feet ? `Combined seas ${feet} ft` : 'Combined seas –', combinedSeasBasis: 'Combined seas: swell and wind waves together, the higher of two models',
   askFriend: 'Ask Fishing Friend',
   askFriendOff: 'Ask Fishing Friend · not open yet',
   howWeKnow: 'How we know',
@@ -591,6 +596,7 @@ const PAGES_EN: PageCopy = {
   rideBasis: hours => `Wind, swell and comfort · ${hours} · midsize boat`,
   limitedRide: 'The comfort estimate is limited. We’re missing a wind chop reading or a fresh second forecast. The highest we’ll show is 6.',
   readingMissing: 'No current reading here. Check the station.',
+  tideHole: 'Some tide times may be missing. Check the station.',
   afterHours: 'Today’s daytime forecast has ended. Check the next few days.',
   bumpierBy: time => `Expect a bumpier ride by ${time}.`,
   noWindow: 'Boat outlook only. Check the entrance, beach or pier locally.',
@@ -599,7 +605,7 @@ const PAGES_EN: PageCopy = {
   portFactNote: 'All times are local. SunCalc estimates sunrise at the port. Low tide is a prediction at the station. A buoy can be miles away. Check the entrance separately. A dash means we can’t give a reading or rating.',
   uncheckedAlerts: 'We couldn’t confirm a recent alert check.',
   comfortNote: 'Comfort starts with the rougher hour for a midsize boat, using wind, gusts and waves. Rain and air outside 50–80 °F each cost a point. Long swell or limited data cap the result at 6. A marine warning or thunderstorm caps it at 1.',
-  fishingNote: 'A guide based on the season, tides, light and conditions. No catch is guaranteed.',
+  fishingNote: 'A guide based on the season, tides, light and conditions. The score does not predict what you will catch.',
   tripIdeaHeading: 'Your trip idea',
   tripSkip: day => day ? `Not today. Take another look on ${day}.` : 'Not today. Check again when the forecast updates.',
   portThunder: 'Thunderstorms could reach the water today.',
@@ -649,7 +655,8 @@ const PAGES_EN: PageCopy = {
   speciesTitle: (name, catches) => `${name} identification${catches ? ' and recent catches' : ''}`,
   guideTitle: name => `${name}: where and when to fish`, planTrip: 'Pick a port and plan a day', factsHeading: 'Key facts', relatedHeading: 'Read next',
   guideFacts: {scientific: 'Scientific name', size: 'How big it grows', range: 'Range', depth: 'Depth'},
-  guideQuestions: {where: name => `Where can you catch ${name}?`, when: name => `When is the best time to catch ${name}?`, bait: name => `What does ${name} eat?`},
+  guideQuestions: {where: name => `Where can you catch ${name}?`, when: name => `When is the best time to catch ${name}?`, bait: name => `What does ${name} eat?`,
+    how: name => `How do people catch ${name}?`, apart: name => `How do you tell ${name} from similar fish?`, eat: name => `What is the state’s eating advice for ${name}?`},
   checkedOn: date => `checked ${date}`,
   speciesRecognize: name => `How to recognize ${name}.`,
   speciesPointer: rules => rules ? 'Check fishing rules and their sources.' : 'Find local fishing rules on the CDFW map.',
@@ -751,6 +758,7 @@ const PAGES_ES: PageCopy = {
   ctaDefaultMessage: 'Hola SkipperCast',
   saveContact: 'Guarda el número',
   qrAlt: 'Código QR: escanéalo para escribir a SkipperCast',
+  ctaTerms: 'Al escribir a este número aceptas recibir respuestas automáticas de SkipperCast. La frecuencia de mensajes varía. Pueden aplicarse tarifas de mensajes y datos. Responde STOP para darte de baja, AYUDA para ayuda. Debes tener 18 años o más.',
   notFoundTitle: 'Página no encontrada',
   notFoundBody: 'No hay ninguna página en esta dirección. El mapa tiene todos los puertos y especies.',
   date: 'Fecha',
@@ -777,7 +785,8 @@ const PAGES_ES: PageCopy = {
   bitingHeading: 'Qué puede estar picando',
   bitingUnknown: 'Falta información reciente para saberlo.',
   biteHint: names => `Primero averiguaría por ${names}.`,
-  rideDetail: (window, wind, swell, period) => `Se esperan vientos de ${wind} ${wind === '1' ? 'nudo' : 'nudos'} y olas de ${swell} ${swell === '1' ? 'pie' : 'pies'} cada ${period} ${period === 1 ? 'segundo' : 'segundos'} (${window} h).`,
+  rideDetail: (window, wind, swell, period, seas) => `Se esperan vientos de ${wind} ${wind === '1' ? 'nudo' : 'nudos'} y olas de ${swell} ${swell === '1' ? 'pie' : 'pies'} cada ${period} ${period === 1 ? 'segundo' : 'segundos'} (${window} h). ${seas ? `Mar combinado: ${seas} ft.` : 'Sin datos de mar combinado.'}`,
+  combinedSeas: feet => `Mar combinado ${feet ? `${feet} ft` : '–'}`, combinedSeasBasis: 'Mar combinado: el mayor de dos modelos',
   askFriend: 'Pregúntale a Fishing Friend',
   askFriendOff: 'Fishing Friend · aún no está disponible',
   howWeKnow: 'Cómo lo sabemos',
@@ -788,6 +797,7 @@ const PAGES_ES: PageCopy = {
   rideBasis: hours => `Viento, oleaje y comodidad · ${hours} · lancha mediana`,
   limitedRide: 'La comodidad es una estimación limitada. Faltan datos del oleaje local o un segundo pronóstico reciente. El máximo es 6.',
   readingMissing: 'No hay datos actuales aquí. Consulta la estación.',
+  tideHole: 'Pueden faltar horas de marea. Consulta la estación.',
   afterHours: 'Ya terminó el pronóstico diurno de hoy. Mira los próximos días.',
   bumpierBy: time => `Se espera más movimiento para las ${time}.`,
   noWindow: 'Solo para embarcaciones. Confirma cómo están la entrada, la playa o el muelle.',
@@ -796,7 +806,7 @@ const PAGES_ES: PageCopy = {
   portFactNote: 'Horas locales. SunCalc calcula el amanecer en el puerto. La bajamar es una predicción para la estación. La boya puede estar lejos. Revisa la entrada por separado. Un guion indica que falta una lectura o puntuación.',
   uncheckedAlerts: 'Falta una revisión reciente de avisos.',
   comfortNote: 'Comodidad toma la peor hora para una lancha mediana según el viento, las ráfagas y el oleaje. La lluvia y el aire fuera de 50–80 °F restan un punto cada uno. El oleaje largo o los datos limitados dejan un máximo de 6. Con aviso marino o tormenta eléctrica, el máximo es 1.',
-  fishingNote: 'Una guía según la temporada, las mareas, la luz y las condiciones. No garantiza capturas.',
+  fishingNote: 'Una guía según la temporada, las mareas, la luz y las condiciones. La puntuación no predice lo que pescarás.',
   tripIdeaHeading: 'Idea para tu salida',
   tripSkip: day => day ? `Hoy no. Vuelve a revisar el ${day}.` : 'Hoy no. Revisa el próximo pronóstico.',
   portThunder: 'Podría haber tormentas eléctricas en el mar hoy.',
@@ -848,7 +858,8 @@ const PAGES_ES: PageCopy = {
   speciesTitle: (name, catches) => `${name} · Identificación${catches ? ' y capturas recientes' : ''}`,
   guideTitle: name => `${name}: dónde y cuándo pescar`, planTrip: 'Elige un puerto y planea un día', factsHeading: 'Datos clave', relatedHeading: 'Sigue leyendo',
   guideFacts: {scientific: 'Nombre científico', size: 'Cuánto crece', range: 'Distribución', depth: 'Profundidad'},
-  guideQuestions: {where: name => `${name}: ¿dónde se pesca?`, when: name => `${name}: ¿cuándo es mejor pescar?`, bait: name => `${name}: ¿qué come?`},
+  guideQuestions: {where: name => `${name}: ¿dónde se pesca?`, when: name => `${name}: ¿cuándo es mejor pescar?`, bait: name => `${name}: ¿qué come?`,
+    how: name => `${name}: ¿cómo se pesca?`, apart: name => `${name}: ¿cómo se distingue?`, eat: name => `${name}: ¿qué recomienda el estado sobre comerlo?`},
   checkedOn: date => `revisado el ${date}`,
   speciesRecognize: name => `Cómo identificar esta especie: ${name}.`,
   speciesPointer: rules => rules ? 'Consulta las reglas de pesca y sus fuentes.' : 'Consulta las reglas de tu zona en el mapa del CDFW.',

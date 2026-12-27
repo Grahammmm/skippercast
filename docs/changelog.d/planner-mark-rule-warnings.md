@@ -1,0 +1,1 @@
+- The trip planner and selected-mark card now show the same fishing-rule warnings as the plan view for the selected fishing method.

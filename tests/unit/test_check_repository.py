@@ -307,6 +307,7 @@ class MarkdownLinkTests(unittest.TestCase):
             (root / 'catalog/advisor').mkdir(parents=True)
             (root / check_repository.FIXTURE_HANDLES).write_bytes((ROOT / check_repository.FIXTURE_HANDLES).read_bytes())
             for name in files:
+                (root / name).parent.mkdir(exist_ok=True)
                 (root / name).write_text('ok\n')
             (root / 'README.md').write_text(readme)
             (Path(tmp) / 'outside.md').write_text('x\n')
@@ -351,6 +352,12 @@ class MarkdownLinkTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn('README.md: possible GitHub credential', printed)
         self.assertNotIn(secret, printed)
+
+    def test_a_planted_file_with_a_private_name_is_refused(self):
+        self.assertEqual(self.run_main('ok\n', files=('fish-day.json', 'brain.md'))[0], 0)
+        for name in ('fish-brain-day.json', 'test_fish_brain_day.mjs', 'fishbrain_keys.py', 'FishBrain.md', 'fishbrain/notes.md'):
+            with self.subTest(name=name):
+                self.assertEqual(self.run_main('ok\n', files=(name,)), (1, f'{name}: belongs in the private repository\n'))
 
 
 if __name__ == '__main__':

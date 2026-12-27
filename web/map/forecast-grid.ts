@@ -47,6 +47,8 @@ export interface WaveForecast {
   readonly model: {readonly issued: number; readonly end: number; readonly data: readonly unknown[]; readonly times: readonly number[]} | null;
 }
 
+/** More than this is a broken feed, not weather. The guest app's own limits (release/rebuild-a/server/tools/feeds.mjs). */
+const MOST: Readonly<Record<string, number>> = {wind_speed_10m: 200, wind_gusts_10m: 250, wave_height: 125, wind_wave_height: 125, swell_wave_height: 125, wave_period: 60, wind_wave_period: 60, swell_wave_period: 60, temperature_2m: 140};
 /** v1's `sample` (dist/marine-data.js): one unit-checked value at exactly `epoch` (seconds), or null. */
 export function sample(data: unknown, variable: string, epoch: number, unit: string, meta?: {data_end_time?: number} | null): number | null {
   const d = data as Series | null | undefined, times = d?.hourly?.time, values = d?.hourly?.[variable];
@@ -59,6 +61,7 @@ export function sample(data: unknown, variable: string, epoch: number, unit: str
   if (typeof n !== 'number' || !Number.isFinite(n)) return null;
   if (!['temperature_2m', 'sea_surface_temperature'].includes(variable) && n < 0) return null;
   if (variable.endsWith('direction') && n > 360) return null;
+  if (n > (MOST[variable] ?? Infinity)) return null;
   return n;
 }
 

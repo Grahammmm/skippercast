@@ -27,9 +27,12 @@ function withoutPageData(html){
  return html.replace(block,'');
 }
 
-test('default readable report explicitly labels SLO reference without native controls or JS',async()=>{
+test('default readable report labels the county example and selected hour without exposing internal copy',async()=>{
  const response=await serveCoastPage(request(),options()),html=await response.text();
- assert.equal(response.status,200);assert.match(html,/SLO reference report/);assert.match(html,/Wind \/ gust/);assert.match(html,/8 \/ 12 kt/);assert.doesNotMatch(withoutPageData(html),/<script|<select|type=["']range|<canvas/i);assert.match(html,/2026-10-07T11:50:00Z/);assert.match(html,/2026-10-07T10:30:00Z/);
+ assert.equal(response.status,200);assert.match(html,/San Luis Obispo County example: Morro Bay &amp; Point Estero/);
+ assert.match(html,/Selected hour: <time datetime="2026-10-07T12:00:00\.000Z">[^<]*5:00 AM PDT<\/time><\/p>/);
+ assert.doesNotMatch(html,/no shared map geography|The shared workspace supplies/);
+ assert.match(html,/Wind \/ gust/);assert.match(html,/8 \/ 12 kt/);assert.doesNotMatch(withoutPageData(html),/<script|<select|type=["']range|<canvas/i);assert.match(html,/2026-10-07T11:50:00Z/);assert.match(html,/2026-10-07T10:30:00Z/);
 });
 test('readable and information pages carry a canonical, description and share metadata',async()=>{
  for(const path of ['/report','/about','/methodology']){
@@ -86,7 +89,7 @@ test('the readable report labels the selected hour and says plainly when a sourc
  const beach=sampledAt=>({areaId:'central',name:'Beach',status:'Rain Advisory',...(sampledAt?{sampledAt}:{}),fetchedAt:'2026-10-07T11:50:00Z',url:'https://example.com/'});
  const text=async data=>await(await serveCoastPage(request('/report'),options(data))).text();
  const missing=await text({...report,sources:[{...report.sources[0],issuedAt:undefined}],waterQuality:[beach()]});
- assert.match(missing,/<p>Selected hour: <time datetime="2026-10-07T12:00:00.000Z">Oct 7, 2026, 5:00 AM PDT<\/time> \(<code>2026-10-07T12:00:00.000Z<\/code>\)\.<\/p>/);
+ assert.match(missing,/<p>Selected hour: <time datetime="2026-10-07T12:00:00\.000Z">Oct 7, 2026, 5:00 AM PDT<\/time><\/p>/);
  assert.doesNotMatch(missing,/Selected UTC hour/);
  assert.match(missing,/forecast · ok\. Issue time not published by the source; retrieved <time datetime="2026-10-07T11:50:00Z">/);
  assert.match(missing,/Rain Advisory · sample date not published · retrieved <time datetime="2026-10-07T11:50:00Z">/);
@@ -399,4 +402,53 @@ test('an alert NWS gives no end for never reads as expiring, and stays listed af
  assert.match(await at('2026-10-07T18:00Z',{...seas,ends:'2026-10-07T17:30:00Z'}),/No active marine alerts were reported/);
  const unread=await at('2026-10-07T18:00Z',{...seas,unreadableHazardTime:['ends']});
  assert.match(unread,/<h3>Hazardous Seas Warning<\/h3><p>Source: /); assert.doesNotMatch(unread,/unconfirmed|No active/);
+});
+
+// AGE-5157 (Duet task Grahammmm/duet-hermes#564)
+test('an impossible reading is a gap, a zero is a reading, and a future beach sample has no date',async()=>{
+ const page=async change=>{const data=structuredClone(report);change(data);return(await(await serveCoastPage(request(),options(data))).text()).replace(/<[^>]*>/g,' ').replace(/\s+/g,' ');};
+ const hour=data=>data.forecasts[0].hours[0],buoy=data=>data.observations[0];
+ for(const bad of [640,-7]){
+  assert.match(await page(d=>Object.assign(hour(d),{windKnots:bad,gustKnots:bad,waveFt:bad,wavePeriodS:bad})),/Wind \/ gust — \/ — kt Offshore seas \/ period — ft \/ — s/,String(bad));
+  assert.match(await page(d=>Object.assign(buoy(d),{waterTempF:bad,waveFt:bad,wavePeriodS:bad})),/Water — °F Waves \/ period — ft \/ — s/,String(bad));
+ }
+ assert.match(await page(d=>Object.assign(hour(d),{windKnots:0,gustKnots:0,waveFt:0})),/0 \/ 0 kt Offshore seas \/ period 0\.0 ft/);
+ const feed=structuredClone(report);Object.assign(feed.observations[0],{waterTempF:210,waveFt:325});
+ assert.match(await(await serveCoastPage(request('/feed.xml'),options(feed))).text(),/water not reported; waves — ft/);
+ const water=sampledAt=>d=>{d.waterQuality=[{id:'w',areaId:'central',name:'Test Beach',status:'Open',sampledAt,fetchedAt:at,url:'https://www.slocounty.ca.gov/'}];};
+ assert.match(await page(water('2026-11-07T12:00:00Z')),/Open · sample date not published/);
+ assert.match(await page(water('2026-10-05T12:00:00Z')),/Open · sample Oct 5, 2026/);
+});
+// Individually in-range readings can still contradict their companion in the same sample.
+test('readable report keeps valid primary and independent wind and wave readings',async()=>{
+ for(const [label,[windKnots,gustKnots,waveFt,wavePeriodS],[wind,height,period]] of [
+  ['contradictory',[16,4,4,0],['16 / —','4.0','—']],
+  ['before rounding',[16.4,16.3,0.04,0],['16 / —','0.0','—']],
+  ['equal wind and gust',[16,16,4,11],['16 / 16','4.0','11']],
+  ['calm',[0,0,0,0],['0 / 0','0.0','0']],
+  ['missing primaries',[null,4,null,0],['— / 4','—','0']],
+  ['invalid primaries',[201,4,126,0],['— / 4','—','0']],
+  ['missing companions',[16,null,4,null],['16 / —','4.0','—']],
+  ['valid pairs',[16,22,4,11],['16 / 22','4.0','11']],
+ ]){
+  const data=structuredClone(report),pair={windKnots,gustKnots,waveFt,wavePeriodS};
+  Object.assign(data.forecasts[0].hours[0],pair);
+  Object.assign(data.observations[0],pair);
+  Object.assign(data.nearshore[0].hours[0],{waveFt,periodS:wavePeriodS});
+  const response=await serveCoastPage(request(),options(data)),html=await response.text();
+  assert.equal(response.status,200,label);
+  assert.deepEqual([...html.matchAll(/<dt>Wind \/ gust<\/dt><dd>([^<]+)<\/dd>/g)].map(match=>match[1]),[`${wind} kt`,`${wind} kt`],label);
+  for(const heading of ['Offshore seas','Waves'])assert.ok(html.includes(`<dt>${heading} / period</dt><dd>${height} ft / ${period} s</dd>`),`${label}: ${heading}`);
+  assert.ok(html.includes(`<p>${height} ft · ${period} s. Original model sample <time datetime="${at}">`),`${label}: nearshore`);
+ }
+});
+test('an unreadable alert neither hides a gale beside it nor reads as no alerts',async()=>{
+ const gale={event:'Gale Warning',areaIds:['central'],effective:'2026-10-07T11:00:00Z',onset:'2026-10-07T11:00:00Z',ends:'2026-10-07T23:00:00Z',expires:'2026-10-07T23:00:00Z',url:'https://www.weather.gov/'};
+ const source={id:'nws-alerts',label:'NWS marine alerts',kind:'advisory',url:'https://www.weather.gov/',outcome:'ok',issuedAt:null,fetchedAt:'2026-10-07T11:50:00Z'};
+ const page=async alerts=>(await(await serveCoastPage(request(),options({...report,alerts,sources:[...report.sources.filter(s=>s.id!=='nws-alerts'),source]}))).text());
+ for(const bad of [{event:42},null,{...gale,areaIds:'central'}]){
+  const both=await page([bad,gale]);assert.match(both,/<h3>Gale Warning<\/h3>/);assert.match(both,/Another alert in this report could not be read/);
+  const alone=await page([bad]);assert.match(alone,/Marine alert source unavailable for this report/);assert.doesNotMatch(alone,/No (?:active )?marine alerts were/);
+ }
+ const clean=await page([gale]);assert.match(clean,/Gale Warning/);assert.doesNotMatch(clean,/could not be read/);
 });

@@ -1,0 +1,53 @@
+--- a/coast.js
++++ b/coast.js
+@@ -235,7 +235,7 @@
+       html`<p>${tr('Nearshore wave model unavailable for this time and place.')}</p>`}
+     <p>${!notice && tr(pier?'Check spray, waves and open sections at the pier or jetty.':'Check the breakers and an exit on arrival.')}
+       ${tr('Breaking surf is unknown.')}</p>
+-    ${data?.wind!=null && html`<p><strong>${tr('Wind')}</strong> ${tr('up to')} ${decimal(data.wind)} ${tr('kt · gusts')} ${decimal(data.gust)} ${tr('kt at')} ${result.place.station}, ${distance(result.miles)} ${tr('away.')}${data.rain>0 && html` ${tr('Rain')} ${inches(data.rain)} in.`}</p>`}
++    ${data?.wind!=null && html`<p><strong>${tr('Wind')}</strong> ${tr('up to')} ${decimal(data.wind)}${data.gust>=data.wind && html` ${tr('kt · gusts')} ${decimal(data.gust)}`} ${tr('kt at')} ${result.place.station}, ${distance(result.miles)} ${tr('away.')}${data.rain>0 && html` ${tr('Rain')} ${inches(data.rain)} in.`}</p>`}
+     ${!spot.caution && (entry || !notice && !spot.tamarack && html`<p>${tr('Parking and entry unconfirmed. Check local signs.')}</p>`)}
+     <p>${external(mpa,'Protected areas')} · ${external('https://wildlife.ca.gov/Fishing/Ocean/Beach-Fishing','Beach and pier rules')}</p>
+     ${!spot.caution && !spot.unconfirmed && menu.length>0 && html`<h3>${tr('Choose a target by spot')}</h3>
+@@ -323,7 +323,7 @@
+     ${!limited && scores}
+     ${m && limited?html`<div class="measures">${metric('Seas',m.wave,'ft')}${metric('Period',m.period,'s')}
+       ${metric('Swell',m.swell,'ft')}${metric('Period',m.swellPeriod,'s')}</div>`:
+-      m?html`<div class="measures">${metric('Wind',m.wind,'kt')}${metric('Gusts',m.gust,'kt')}
++      m?html`<div class="measures">${metric('Wind',m.wind,'kt')}${metric('Gusts',m.gust<m.wind?null:m.gust,'kt')}
+       ${metric('Seas',m.wave,'ft')}${metric('Period',m.period,'s')}</div>
+       <p class="caption">${tr('Swell')} ${decimal(m.swell)} ft · ${decimal(m.swellPeriod)} s${!sea?tr(mode==='Kayak'?' offshore.':' offshore. Breaking surf at the entry is unknown.'):'.'}</p>`:
+       html`<p>${tr('Incomplete sea readings for this window. Check the')} ${external('https://www.weather.gov/marine/','marine forecast')}.</p>`}
+--- a/conditions.js
++++ b/conditions.js
+@@ -265,7 +265,7 @@
+ const stat=(name,note,value)=>html`<div><dt>${tr(name)}<small>${tr(note)}</small></dt><dd>${tr(value)}</dd></div>`;
+ const measure=(label,value,unit)=>html`<div><small>${tr(label)}</small><strong>${unit==='in'?inches(value):decimal(value)} <em>${unit}</em></strong></div>`;
+ function readings(d){
+-  return html`<div class="measures">${measure('Wind',d.wind,'kt')}${measure('Gust',d.gust,'kt')}
++  return html`<div class="measures">${measure('Wind',d.wind,'kt')}${measure('Gust',d.gust<d.wind?null:d.gust,'kt')}
+     ${measure('Rain',d.rain,'in')}${measure('Waves',d.feet,'ft')}</div>`;
+ }
+ 
+--- a/paddle.js
++++ b/paddle.js
+@@ -114,7 +114,7 @@
+       ${!wind.complete && html`<br>${tr(plan.heading==='auto'?'Set the direction toward open water.':'Wind direction missing for part of this outing.')}`}
+     </div>
+     ${usable?html`<p>${tr('Peak wind {0} kt · gusts {1} kt. Swell {2} ft · up to {3} s.',
+-      decimal(r.metrics.wind),decimal(r.metrics.gust),decimal(r.metrics.swell),decimal(r.metrics.swellPeriod))}</p>`:
++      decimal(r.metrics.wind),decimal(r.metrics.gust<r.metrics.wind?null:r.metrics.gust),decimal(r.metrics.swell),decimal(r.metrics.swellPeriod))}</p>`:
+       html`<p class="adverse">${tr('Incomplete wind or sea data through the return. Check the forecast again.')}</p>`}
+     <p class="${partialLow || visibility!=null && visibility<lowVisibilityKm?'adverse':''}">${tr('Visibility ·')} ${partialLow?
+       tr('model shows {0} mi at {1} PT. Some hours are missing',mi(partialLow.km),clock(partialLow.at)):
+--- a/views.js
++++ b/views.js
+@@ -106,7 +106,7 @@
+ }
+ export function metrics(r) {
+   return html`<div class="measures">
+-    ${[['wind','Wind',r.metrics?.wind,'kt'],['wind','Gusts',r.metrics?.gust,'kt'],['swell','Seas',r.metrics?.wave,'ft'],['clock','Period',r.metrics?.period,'s']].map(([i,k,n,u])=>
++    ${[['wind','Wind',r.metrics?.wind,'kt'],['wind','Gusts',r.metrics?.gust<r.metrics?.wind?null:r.metrics?.gust,'kt'],['swell','Seas',r.metrics?.wave,'ft'],['clock','Period',r.metrics?.period,'s']].map(([i,k,n,u])=>
+       html`<div><small>${icon(i,15)}${tr(k)}</small><strong>${decimal(n)} <em>${u}</em></strong></div>`)}
+   </div>`;
+ }

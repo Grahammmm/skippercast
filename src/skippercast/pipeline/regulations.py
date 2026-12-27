@@ -24,12 +24,18 @@ _ecfr_index = {}
 _ecfr_last = 0.0
 
 
-def content_hash(registry):
+def legal_content(registry):
+    """What an approval covers: every rule, note, notice, area, period and page address."""
     keys = ('jurisdiction_id', 'valid_from', 'valid_through', 'timezone', 'scope',
             'common_notes', 'area_notices', 'species', 'authority_hosts', 'reviewed_regions')
     value = {key: registry.get(key) for key in keys}
     value['sources'] = {ident: {key: spec.get(key) for key in ('name', 'url', 'normalization')}
                         for ident, spec in registry['sources'].items()}
+    return value
+
+
+def content_hash(registry):
+    value = legal_content(registry)
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode()).hexdigest()
 
 
@@ -85,7 +91,7 @@ def validate_bindings(jurisdiction, registry):
 
 def watch_jobs(watches):
     """Same bounded adapters for scheduled checks and a review packet."""
-    from . import parsers
+    from . import cdfw_groundfish, parsers
     jobs = []
     for ident, spec in watches.items():
         url = spec['url']
@@ -93,6 +99,10 @@ def watch_jobs(watches):
             loader = lambda c, s=spec: ecfr_section(c, s)
         elif spec.get('format', 'html') == 'pdf':
             loader = lambda c, u=url: c.get(u, as_pdf=True)
+        elif ident == cdfw_groundfish.SOURCE_ID:
+            def loader(c, u=url, k=spec['keywords']):
+                body = c.get(u)
+                return {**parsers.page_watch(body, k), 'tables': cdfw_groundfish.facts(body)}
         else:
             loader = lambda c, u=url, k=spec['keywords']: parsers.page_watch(c.get(u), k)
         jobs.append((ident, spec['name'], 'page-watch', url, 36, loader))

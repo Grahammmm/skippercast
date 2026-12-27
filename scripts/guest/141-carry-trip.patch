@@ -1,0 +1,62 @@
+--- a/coast.js
++++ b/coast.js
+@@ -78,6 +78,19 @@
+   const selected=target || (mode==='Shore' && ['Pier','Jetty'].includes(spot.type)?'halibut':'');
+   return options.find(s=>s.id===selected) || options[0];
+ }
++// Change place opens a result without a departure. Bring the day, hour and style of
++// the trip it was opened from. The usual fish of a style are only suggestions: keep any
++// fish offered on this coast, as a species guide does. Otherwise name the replacement.
++export function carryTrip(places,{place,mode,day,slot,target}={},hash){
++  const [,id,extra]=hash.split(':'),spot=lookup(id);
++  const area=places.areas.find(a=>a.region===spot?.region);
++  if(extra!==undefined || !place || !day || !area)return;
++  const options=targets(places,area,mode,target);
++  const kept=options.some(s=>s.id===target);
++  const card=targetFor(options,spot,mode,kept?target:'');
++  return card && {hash:['#coast',id,'choose',mode,day,slot,card.id].join(':'),
++    replaced:kept?undefined:places.targets.find(s=>s.id===target)};
++}
+ export function forecast(places,trip,pack,now,offline){
+   const {spot,mode,day,slot}=trip;
+   const ref=reference(places,spot);
+@@ -153,6 +166,8 @@
+   return html`<h2>${tr('How are you fishing?')}</h2>
+     ${trip.changed && html`<p role="status">${tr('That time has passed or is outside this week. Showing the next trip.')}</p>`}
+     ${mode && html`<strong>${shortDay(windowStart(day,slot))} · ${hourLabel(slot)} PT${current && ' · '+fishName(current)}</strong>`}
++    ${trip.replaced && html`<p role="status">${spanish()?html`${fishName(trip.replaced)}: no figura en este lugar. Nueva especie: ${fishName(current)}.`:
++      html`${fishName(trip.replaced)} isn’t listed here. Target changed to ${fishName(current)}.`}</p>`}
+     <div class="card port-stack">${rows.map(({key,title,note,card,href})=>html`<a class="row" href="${href}" data-style="${key}" ${key===mode && html`aria-current="true"`}>
+       <span class="symbol">${symbol(key,25)}</span><span><strong>${tr(title)}</strong>
+       <small>${card && card.id!==current?.id?html`${tr('Target ·')} ${fishName(card)}`:tr(offer(key,note))}</small></span>
+@@ -387,7 +402,10 @@
+ // Returning to a tab or regaining Wi-Fi is not a fresh marine check.
+ // Invalidate even an in-flight request and retry on the next selection.
+ if(typeof window!=='undefined')window.addEventListener('offline',()=>{last=undefined;});
+-export async function openCoast(root,places,load,active,change){
++export async function openCoast(root,places,load,active,change,planned){
++  // Only for a tap in the open list. A typed, sent or reopened address stays exact.
++  const carried=root.querySelector('#directory') && carryTrip(places,planned,location.hash);
++  if(carried)change(carried.hash);
+   const id=location.hash.split(':')[1];
+   let pin;
+   if(id==='map' || id.startsWith('pin-')){
+@@ -403,6 +421,7 @@
+   }
+   const trip=readTrip(location.hash,nowSec(),pin);
+   if(!trip)throw Error('Invalid coast link');
++  trip.replaced=carried?.replaced;
+   const {spot,mode}=trip;
+   const area=places.areas.find(a=>a.region===spot.region);
+   const scene=coastArt({coast:area?.group||'Central'},area?.id);
+--- a/app.js
++++ b/app.js
+@@ -1009,7 +1009,7 @@
+             if(!active())return;
+             url.hash=hash;
+             history.replaceState(history.state,'',url);
+-          });
++          },c);
+           if(active())refreshCoast=refresh;
+         }
+       }catch{

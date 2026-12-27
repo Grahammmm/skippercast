@@ -1,0 +1,1 @@
+- The daily job now records how long each fishing-rules source has been changed or unreachable, and lists one status line per region (unchanged, changed, unreachable or stale).

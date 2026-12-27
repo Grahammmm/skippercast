@@ -1,0 +1,1 @@
+- Text Advisor (preview): an answer the AI could not finish is no longer sent half-written; SkipperCast says it will check instead.

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "reviewed_at": "2026-12-22",
-  "method": "Public guide pages, GET /species/<key>, for fish the advisor does not name from a photo or link in a text (AGE-3645). They are kept out of species-pages.json so its keys, the photo-ID list and text links stay as they are. `description` is the page's short answer to where and when; `guide` holds where, when and what they eat, `facts` the key facts, `related` the pages to read next. Every statement comes from a page in `sources`, read on `checked`. Sizes in `facts` are how big the fish grows, never a legal size. Nothing here states a legal size, limit or season: `rules_key` points at the rows of the rules table (advisor_rules), null when that table has none. `aliases` sends other common names and the research-draft addresses to the one page for that fish.",
+  "method": "Public guide pages, GET /species/<key>, for fish the advisor does not name from a photo or link in a text (AGE-3645). They are kept out of species-pages.json so its keys, the photo-ID list and text links stay as they are. `description` is the page's short answer to where and when; `guide` holds where, when and what they eat, for some fish how people catch it (`how`) and how to tell it from similar fish (`apart`), and the state's eating advice (`eat`), `facts` the key facts, `related` the pages to read next. Every statement comes from a page in `sources`, read on `checked`. A fish with no `es` text shows its English text on the Spanish page, marked as English. Empty `cues` mean no official page we read describes the fish. Sizes in `facts` are how big the fish grows, never a legal size. Nothing here states a legal size, limit or season: `rules_key` points at the rows of the rules table (advisor_rules), null when that table has none. `aliases` sends other common names and the research-draft addresses to the one page for that fish.",
   "species": {
     "barred-surfperch": {
       "names": {
@@ -25,13 +25,18 @@
       },
       "guide": {
         "where": "The surf zone of open sandy beaches and pocket beaches. They also use bays and estuaries, in smaller numbers.",
-        "when": "October to June in Central California and September to May in Southern California, from the state beach guides. The guides suggest an incoming high tide, early in the morning or in the hour before dusk.",
-        "bait": "They eat sand crabs (Pacific mole crabs) and amphipods."
+        "when": "October to June in Central California and September to May in Southern California, from the state beach guides. The guides suggest an incoming high tide, early in the morning or in the hour before dusk. Surfperch are closed in San Francisco Bay and San Pablo Bay from April 1 to July 31, so read the rules on this page first.",
+        "bait": "They eat sand crabs (Pacific mole crabs) and amphipods.",
+        "eat": "In San Francisco Bay, the state suggests no more than one serving a week for women aged 18 to 49 and children, and three for other adults. On open coast without its own local advice, it suggests two for women aged 18 to 49 and children, and six for other adults. From Santa Monica Pier south to Seal Beach Pier, it suggests no more than two servings of surfperch for everyone. Look up the advice for the place you fish."
       },
       "sources": [
         "https://marinespecies.wildlife.ca.gov/barred-surfperch-and-redtail-surfperch/the-species/",
         "https://caseagrant.ucsd.edu/sites/default/files/C.CAsurfbro.pdf",
-        "https://caseagrant.ucsd.edu/sites/default/files/S.CAsurfbro.pdf"
+        "https://caseagrant.ucsd.edu/sites/default/files/S.CAsurfbro.pdf",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -72,12 +77,15 @@
       "guide": {
         "where": "Shallow, wave-washed sand in Southern California, and sometimes shallow bays. The guide suggests casting near sand crab beds and learning to spot corbina feeding in the white water.",
         "when": "July to September. The guide suggests an incoming high tide, early in the morning or in the hour before dusk.",
-        "bait": null
+        "bait": null,
+        "eat": "On open coast without its own local advice, the state suggests no more than one serving a week for everyone. From Santa Monica Pier south to Seal Beach Pier, it suggests no more than two. Look up the advice for the place you fish."
       },
       "sources": [
         "https://marinespecies.wildlife.ca.gov/california-corbina/the-species/",
         "https://marinespecies.wildlife.ca.gov/california-corbina/the-fishery/",
-        "https://caseagrant.ucsd.edu/sites/default/files/S.CAsurfbro.pdf"
+        "https://caseagrant.ucsd.edu/sites/default/files/S.CAsurfbro.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -116,11 +124,13 @@
       "guide": {
         "where": "Hard bottom such as rocky reefs, pipes and wrecks. They range north to Santa Cruz but are common only south of Point Conception.",
         "when": "They feed mainly at night. Spawning runs from April to September and peaks in June and July.",
-        "bait": "They eat crustaceans, squid, octopus and small fish."
+        "bait": "They eat crustaceans, squid, octopus and small fish.",
+        "eat": "From Santa Monica Pier south to Seal Beach Pier, the state suggests no more than one serving a week for everyone. Look up the advice for the place you fish."
       },
       "sources": [
         "https://marinespecies.wildlife.ca.gov/california-scorpionfish/",
-        "https://caseagrant.ucsd.edu/seafood-profiles/california-scorpionfish"
+        "https://caseagrant.ucsd.edu/seafood-profiles/california-scorpionfish",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -159,13 +169,19 @@
       "guide": {
         "where": "Shallow bays, estuaries, kelp forest and nearshore sand, usually near the bottom and rarely in deep water.",
         "when": "Fall is when large numbers may be found in San Francisco and Monterey bays. In bays they move in and out with the tide to feed over the flats.",
-        "bait": "They eat fish such as anchovies, squid and crabs."
+        "bait": "They eat fish such as anchovies, squid and crabs.",
+        "eat": "In San Francisco Bay and San Diego Bay, the state tells women aged 18 to 49 and children not to eat any shark. It suggests no more than one serving a week for other adults. Its advice is the same on open coast without its own local advice. Look up the advice for the place you fish."
       },
       "sources": [
         "https://marinespecies.wildlife.ca.gov/leopard-shark/false/",
         "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34290",
         "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34410",
-        "https://caseagrant.ucsd.edu/seafood-profiles/leopard-shark"
+        "https://caseagrant.ucsd.edu/seafood-profiles/leopard-shark",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/sandiegoposter073118.pdf",
+        "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -204,12 +220,15 @@
         ]
       },
       "guide": {
-        "where": "Within about 20 miles of shore. Young fish stay off sandy beaches, around kelp beds and in open bays; adults hold near shallow banks.",
+        "where": "Within about 20 miles of shore. Young fish live in the water off sandy beaches, around kelp beds and in open bays; adults hold near shallow banks.",
         "when": "More abundant inshore from July to November.",
-        "bait": "They eat plankton and young anchovies and sardines."
+        "bait": "They eat plankton and young anchovies and sardines.",
+        "eat": "In San Diego Bay, the state tells women aged 18 to 49 and children not to eat Pacific mackerel, and suggests no more than one serving a week for other adults. From Santa Monica Pier south to Seal Beach Pier it suggests two and four. Look up the advice for the place you fish."
       },
       "sources": [
-        "https://www.fisheries.noaa.gov/species/pacific-mackerel"
+        "https://www.fisheries.noaa.gov/species/pacific-mackerel",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/sandiegoposter073118.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -291,19 +310,21 @@
       "guide": {
         "where": "San Francisco Bay and the Delta give by far the largest part of the catch. On the coast, look in shallow water along sandy beaches.",
         "when": "April to September on Central California beaches. Winter fishing is generally poor, because striped bass do not feed actively in cold water.",
-        "bait": "On sandy beaches they eat sand crabs, anchovies, surfperch and smelt."
+        "bait": "On sandy beaches they eat sand crabs, anchovies, surfperch and smelt.",
+        "eat": "In San Francisco Bay, the state tells women aged 18 to 49 and children not to eat striped bass. It suggests no more than one serving a week for other adults. Look up the advice for the place you fish."
       },
       "sources": [
         "https://marinespecies.wildlife.ca.gov/striped-bass/",
         "https://wildlife.ca.gov/Fishing/Inland/Striped-Bass",
         "https://caseagrant.ucsd.edu/sites/default/files/C.CAsurfbro.pdf",
-        "https://www.fisheries.noaa.gov/species/atlantic-striped-bass"
+        "https://www.fisheries.noaa.gov/species/atlantic-striped-bass",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf"
       ],
       "checked": "2026-12-22",
       "facts": {
         "scientific": "Morone saxatilis",
         "size": "Largest measured in California: 4 feet and 90 pounds",
-        "range": "In California: the Delta, San Francisco Bay and the coast from Tomales Bay to Cayucos",
+        "range": "British Columbia to far northern Baja California. In California: the Delta, San Francisco Bay and the coast from Tomales Bay to Cayucos",
         "depth": "Generally shallow water"
       },
       "related": [
@@ -326,24 +347,29 @@
       "cues": {
         "en": [
           "orange-red to dark, rusty red shell with a strongly toothed front edge",
-          "large red claws with black tips; the other eight legs are lighter"
+          "large red claws with black tips; the other eight legs are lighter",
+          "five teeth between the eyes, unlike the other two rock crabs"
         ],
         "es": [
           "caparazón de rojo anaranjado a rojo óxido, con el borde delantero muy dentado",
-          "pinzas rojas grandes con puntas negras; las otras ocho patas son más claras"
+          "pinzas rojas grandes con puntas negras; las otras ocho patas son más claras",
+          "cinco dientes entre los ojos, a diferencia de los otros dos cangrejos de roca"
         ]
       },
       "guide": {
         "where": "Rocky or reef bottom along the open coast near shore and inside bays, including around piers and jetties. The three common rock crabs overlap, and this one is most common in Northern California.",
-        "when": "They can be found all year. Mating happens all year in Southern California and peaks in spring. Crabs can hold natural toxins in their insides, so read CDFW's current health advisories before you eat one.",
-        "bait": "They hunt and scavenge, and their strong claws crush snails, clams, barnacles and oysters. CDFW suggests clams for bait."
+        "when": "They can be found all year. Mating happens all year in Southern California and peaks in spring.",
+        "bait": "They hunt and scavenge, and their strong claws crush snails, clams, barnacles and oysters. CDFW suggests clams for bait.",
+        "eat": "Read the current state warnings before you eat any. On December 22, 2026, the state advised against eating the internal organs of rock crab from the Oregon border to the Mendocino and Sonoma county line, and around Santa Rosa Island and the northern Channel Islands. That can change.",
+        "how": "By hand and with baited hoop nets, from piers, jetties and boats. CDFW says traditional traps are used north of Point Arguello, so check the trap rules first."
       },
       "sources": [
         "https://cdfwmarine.wordpress.com/2015/11/18/creature-feature-red-rock-crab/",
         "https://wildlife.ca.gov/Conservation/Marine/Life-History-Invertebrates",
         "https://caseagrant.ucsd.edu/seafood-profiles/rock-crab",
         "https://wildlife.ca.gov/Fishing/Ocean/Health-Advisories",
-        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/Invertebrate-Fishing-Regs"
+        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/Invertebrate-Fishing-Regs",
+        "https://marinespecies.wildlife.ca.gov/red,-yellow,-and-brown-rock-crab/the-species/"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -381,22 +407,25 @@
       },
       "guide": {
         "where": "Reefs, kelp beds and pilings. It ranges north to Point Reyes, but CDFW lists Southern California as its main area in the state.",
-        "when": "Males spend winter in deep water, and both sexes move toward shallower water in warmer weather. Crabs can hold natural toxins in their insides, so read CDFW's current health advisories before you eat one.",
-        "bait": "They scavenge and hunt on the bottom, eating living and dead things, including kelp."
+        "when": "Males spend winter in deep water, and both sexes move toward shallower water in warmer weather. In spring, divers see piles of adult females ringed by adult males.",
+        "bait": "They scavenge and hunt on the bottom, eating living and dead things, including kelp.",
+        "eat": "Domoic acid, a natural toxin, can build up in the guts of California crabs during harmful algal blooms. Sea Grant says to clean out the guts. The state posts warnings by area, so read the current ones before you eat any.",
+        "how": "By hand and in hoop nets. CDFW says traps are used north of Point Arguello, so check the trap rules first."
       },
       "sources": [
         "https://caseagrant.ucsd.edu/seafood-profiles/sheep-crab",
         "https://marinespecies.wildlife.ca.gov/sheep-crab/false/",
         "https://wildlife.ca.gov/Conservation/Marine/Life-History-Invertebrates",
         "https://wildlife.ca.gov/Fishing/Ocean/Health-Advisories",
-        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/Invertebrate-Fishing-Regs"
+        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/Invertebrate-Fishing-Regs",
+        "https://marinespecies.wildlife.ca.gov/sheep-crab/true/"
       ],
       "checked": "2026-12-22",
       "facts": {
         "scientific": "Loxorhynchus grandis",
         "size": "Body up to about 6.5 inches in males and 4.5 inches in females",
         "range": "Point Reyes to Baja California, Mexico",
-        "depth": "Mostly 20 to 410 feet"
+        "depth": "20 to 500 feet"
       },
       "related": [
         "red-rock-crab",
@@ -427,8 +456,9 @@
       },
       "guide": {
         "where": "Flat, sandy beaches open to the surf. They also live offshore and in the entrance channels of bays. CDFW says the heart of the population is near Pismo Beach, with more at beaches in Santa Barbara, Ventura, Los Angeles, Orange and San Diego counties.",
-        "when": "Go at low tide in daylight. Some counties have a closed season, and undersize clams must be reburied right away where you dug them, so read the clam rules first. Clams can hold natural toxins, so check CDFW's current health advisories before you eat them.",
-        "bait": "They filter plankton and bits of food from the water, so no bait is used."
+        "when": "Go at low tide in daylight. Some counties have a closed season, and undersize clams must be reburied right away where you dug them, so read the clam rules first.",
+        "bait": "They filter plankton and bits of food from the water, so no bait is used.",
+        "eat": "The state tests clams and other shellfish for natural toxins and posts warnings and closures. Read the current ones before you eat any."
       },
       "sources": [
         "https://cdfwmarine.wordpress.com/2020/09/01/creature-feature-pismo-clam/",
@@ -442,7 +472,7 @@
       "facts": {
         "scientific": "Tivela stultorum",
         "size": "Up to 7 inches or more",
-        "range": "Half Moon Bay south into Mexico; mostly south of Point Conception",
+        "range": "Recorded from Stinson Beach to Baja California Sur. A 2018 to 2019 survey covered Monterey Bay to San Diego; they also live at the northern Channel Islands",
         "depth": "Beach to 80 feet"
       },
       "related": [
@@ -474,15 +504,17 @@
       },
       "guide": {
         "where": "Offshore reefs, rock piles, cracks and undercut ledges with moving water. Concrete pier pilings and jetty rocks hold them in Southern California too. They look like the rock around them, so watch for the bright lip of the mantle.",
-        "when": "CDFW calls rare, calm days with little wind the best conditions, because these scallops live in high-current places. They can hold natural toxins, so check CDFW's current health advisories before you eat them.",
-        "bait": "They filter plankton and bits of food from the current, so no bait is used."
+        "when": "CDFW calls rare, calm days with little wind the best conditions, because these scallops live in high-current places.",
+        "bait": "They filter plankton and bits of food from the current, so no bait is used.",
+        "eat": "The state tests scallops and other shellfish for natural toxins and posts warnings and closures. Read the current ones before you eat any. Eat only the large muscle, never the organs, where toxins are stored. A state report describes one fatal poisoning, in 1980, of a diver who also ate the organs."
       },
       "sources": [
         "https://cdfwmarine.wordpress.com/2024/05/01/creature-feature-giant-rock-scallop/",
         "https://cdfwmarine.wordpress.com/2024/06/20/lets-go-the-deets-on-diving-for-giant-rock-scallops/",
         "https://wildlife.ca.gov/Conservation/Marine/Life-History-Invertebrates",
         "https://wildlife.ca.gov/Fishing/Ocean/Health-Advisories",
-        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/Invertebrate-Fishing-Regs"
+        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/Invertebrate-Fishing-Regs",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34336&inline"
       ],
       "checked": "2026-12-22",
       "facts": {
@@ -527,20 +559,1439 @@
         "https://caseagrant.ucsd.edu/seafood-profiles/purple-sea-urchin",
         "https://wildlife.ca.gov/Conservation/Marine/Life-History-Invertebrates",
         "https://wildlife.ca.gov/Conservation/Marine/Invertebrates/Sea-Urchin",
-        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/Invertebrate-Fishing-Regs"
+        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/Invertebrate-Fishing-Regs",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34393&inline"
       ],
       "checked": "2026-12-22",
       "facts": {
         "scientific": "Strongylocentrotus purpuratus",
         "size": "2 to 4 inches across",
-        "range": "Alaska to Baja California, Mexico",
-        "depth": "Shore to 300 feet; reported to 525 feet"
+        "range": "Alaska to Cedros Island, Baja California",
+        "depth": "Mostly shallow; found to 500 feet"
       },
       "related": [
         "rock-scallop",
         "sheephead",
         "lobster",
         "red-rock-crab"
+      ]
+    },
+    "brown-rockfish": {
+      "names": {
+        "en": "Brown rockfish",
+        "es": "Rocote café"
+      },
+      "rules_key": "rockfish",
+      "description": {
+        "en": "Look for brown rockfish near rocky areas and kelp beds, mostly in water shallower than 175 feet. They live along the whole California coast. Check for a dark spot on the edge of the gill cover.",
+        "es": "Busca el rocote café cerca de zonas rocosas y bosques de kelp, casi siempre a menos de 175 pies de profundidad. Vive en toda la costa de California. Busca una mancha oscura en el borde del opérculo."
+      },
+      "cues": {
+        "en": [
+          "dark spot on the edge of the gill cover",
+          "pinkish underside of the throat and jaw; the fins may be pink too"
+        ],
+        "es": [
+          "mancha oscura en el borde del opérculo",
+          "parte inferior de la garganta y la mandíbula rosada; las aletas también pueden ser rosadas"
+        ]
+      },
+      "guide": {
+        "where": "Rocky areas and kelp beds, and low hard or soft bottom. Most are shallower than 175 feet.",
+        "when": "CDFW names no best months. From a boat, the open dates for your area decide it, so start with the rules on this page. They spawn from December to June, most in December and January.",
+        "bait": "They ambush prey. Adults eat crabs and small fish.",
+        "eat": "On open coast without its own local advice, the state suggests no more than one serving of brown rockfish a week for women aged 18 to 49 and children, and four for other adults. That does not cover enclosed bays or places with their own advice, such as parts of Southern California. Look up the advice for the place you fish."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/brown-rockfish/",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=36305&inline",
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
+        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Sebastes auriculatus",
+        "size": "Up to 22 inches",
+        "range": "Prince William Sound, Alaska, to southern Baja California",
+        "depth": "Mostly shallower than 175 feet; found to 964 feet"
+      },
+      "related": [
+        "copper",
+        "grass-rockfish",
+        "kelp-rockfish",
+        "rockfish"
+      ]
+    },
+    "china-rockfish": {
+      "names": {
+        "en": "China rockfish",
+        "es": "Rocote China"
+      },
+      "rules_key": "rockfish",
+      "description": {
+        "en": "Look for China rockfish on rocky reefs, most often from Central California north. They keep small home areas, and one fish may stay on the same reef for years. A yellow band along the side marks them.",
+        "es": "Busca el rocote China en arrecifes rocosos, sobre todo del centro de California hacia el norte. Se mueve poco, y un pez puede quedarse años en el mismo arrecife. Una banda amarilla a lo largo del costado lo distingue."
+      },
+      "cues": {
+        "en": [
+          "yellow band that runs from the dorsal fin along the lateral line",
+          "white to yellow freckles",
+          "black-and-yellow rockfish have uneven yellow blotches and no freckles"
+        ],
+        "es": [
+          "banda amarilla que va de la aleta dorsal a lo largo de la línea lateral",
+          "pecas blancas a amarillas",
+          "el rocote negro y amarillo tiene manchas amarillas irregulares y no tiene pecas"
+        ]
+      },
+      "guide": {
+        "where": "Rocky reefs, and kelp forests at times. Most live between 10 and 420 feet.",
+        "when": "CDFW names no best months. From a boat, the open dates for your area decide it, so start with the rules on this page. Off Central and Northern California they spawn from January to June, most in January.",
+        "bait": "They eat crustaceans, brittle stars and mollusks.",
+        "eat": "On open coast without its own local advice, the state tells women aged 18 to 49 and children not to eat China rockfish, and suggests no more than one serving a week for other adults. That does not cover enclosed bays or places with their own advice, such as parts of Southern California. Look up the advice for the place you fish."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/china-rockfish/",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=197176&inline",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=36305&inline",
+        "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
+        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Sebastes nebulosus",
+        "size": "Up to 17.7 inches",
+        "range": "Kodiak Island, Alaska, to Redondo Beach and San Nicolas Island",
+        "depth": "Most common from 10 to 420 feet"
+      },
+      "related": [
+        "quillback",
+        "gopher",
+        "copper",
+        "rockfish"
+      ]
+    },
+    "grass-rockfish": {
+      "names": {
+        "en": "Grass rockfish",
+        "es": "Rocote de zacate"
+      },
+      "rules_key": "rockfish",
+      "description": {
+        "en": "Look for grass rockfish in very shallow water, around rocks and kelp with crevices to hide in. Most live from the intertidal zone to about 20 feet.",
+        "es": "Busca el rocote de zacate en aguas muy someras, entre rocas y kelp con grietas donde esconderse. La mayoría vive desde la zona entre mareas hasta unos 20 pies."
+      },
+      "cues": {
+        "en": [
+          "mottled green, black or gray sides",
+          "short, white gill rakers on the first gill arch; kelp rockfish have long ones"
+        ],
+        "es": [
+          "costados con manchas verdes, negras o grises",
+          "branquiespinas cortas y blancas en el primer arco; las del rocote de kelp son largas"
+        ]
+      },
+      "guide": {
+        "where": "Hard structure and kelp beds with crevices. They are most common from the intertidal zone to 20 feet. Young fish use tide pools.",
+        "when": "CDFW names no best months. Open dates differ for shore and boat anglers, so start with the rules on this page. They spawn from January to March, most in January.",
+        "bait": null,
+        "eat": "From Santa Monica Pier south to Seal Beach Pier, the state suggests no more than one serving of rockfish a week for women aged 18 to 49 and children, and two for other adults. Its advice for the open coast does not name this rockfish. Look up the advice for the place you fish."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/grass-rockfish/",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=36305&inline",
+        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Sebastes rastrelliger",
+        "size": "Up to 22 inches and 6.4 pounds",
+        "range": "Vancouver Island to central Baja California; most common from Northern California south",
+        "depth": "Mostly 0 to 20 feet; found to 150 feet"
+      },
+      "related": [
+        "kelp-rockfish",
+        "brown-rockfish",
+        "cabezon",
+        "rockfish"
+      ]
+    },
+    "kelp-rockfish": {
+      "names": {
+        "en": "Kelp rockfish",
+        "es": "Rocote de kelp"
+      },
+      "rules_key": "rockfish",
+      "description": {
+        "en": "Look for kelp rockfish in kelp beds and on rocky reefs, mostly shallower than 98 feet. CDFW says no other rockfish depends on kelp as much. They are most abundant from Point Reyes to northern Baja California.",
+        "es": "Busca el rocote de kelp en bosques de kelp y arrecifes rocosos, casi siempre a menos de 98 pies. Según el CDFW, ningún otro rocote depende tanto del kelp. Abunda más de Point Reyes al norte de Baja California."
+      },
+      "cues": {
+        "en": [
+          "sloping forehead",
+          "light brown to greenish-brown mottling",
+          "long, white gill rakers on the first gill arch; grass rockfish have short ones"
+        ],
+        "es": [
+          "frente inclinada",
+          "manchas de café claro a café verdoso",
+          "branquiespinas largas y blancas en el primer arco; las del rocote de zacate son cortas"
+        ]
+      },
+      "guide": {
+        "where": "Kelp beds and rocky reefs, mostly shallower than 98 feet.",
+        "when": "CDFW names no best months. From a boat, the open dates for your area decide it, so start with the rules on this page. They spawn from February to June off Central California and from March to June in the south.",
+        "bait": "They eat crustaceans such as shrimp and amphipods, and small fish, especially young blue rockfish.",
+        "eat": "On open coast without its own local advice, the state suggests no more than one serving of kelp rockfish a week for women aged 18 to 49 and children, and four for other adults. That does not cover enclosed bays or places with their own advice, such as parts of Southern California. Look up the advice for the place you fish."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/kelp-rockfish/",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=36305&inline",
+        "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
+        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Sebastes atrovirens",
+        "size": "Up to 16.8 inches",
+        "range": "Fort Bragg to Bahia San Carlos, Baja California; most abundant from Point Reyes to northern Baja California",
+        "depth": "Mostly shallower than 98 feet; found to 269 feet"
+      },
+      "related": [
+        "grass-rockfish",
+        "olive-rockfish",
+        "blue",
+        "kelp-bass"
+      ]
+    },
+    "olive-rockfish": {
+      "names": {
+        "en": "Olive rockfish",
+        "es": "Rocote olivo"
+      },
+      "rules_key": "rockfish",
+      "description": {
+        "en": "Look for olive rockfish at any level of the water in and around kelp beds. They are most common from Cape Mendocino to Santa Barbara and around the northern Channel Islands. Count the anal fin rays to tell them from yellowtail rockfish.",
+        "es": "Busca el rocote olivo a cualquier altura del agua, dentro y alrededor de los bosques de kelp. Es más común de Cape Mendocino a Santa Bárbara y en las islas del norte del Canal. Cuenta los radios de la aleta anal para distinguirlo del rocote cola amarilla."
+      },
+      "cues": {
+        "en": [
+          "drab olive sides and a longer body than yellowtail rockfish",
+          "nine soft rays in the anal fin; yellowtail rockfish have eight",
+          "olive to bright yellow fins"
+        ],
+        "es": [
+          "costados de color olivo apagado y cuerpo más alargado que el rocote cola amarilla",
+          "nueve radios blandos en la aleta anal; el rocote cola amarilla tiene ocho",
+          "aletas de olivo a amarillo brillante"
+        ]
+      },
+      "guide": {
+        "where": "In and around kelp beds, oil platforms, surfgrass and other structure, from the surface to the bottom.",
+        "when": "CDFW names no best months. From a boat, the open dates for your area decide it, so start with the rules on this page. They spawn from December through March, most in January.",
+        "bait": "They eat fish, especially young rockfish, and small crustaceans, worms, tunicates, and squid and their relatives.",
+        "eat": "On open coast without its own local advice, the state suggests no more than one serving of olive rockfish a week for women aged 18 to 49 and children, and four for other adults. That does not cover enclosed bays or places with their own advice, such as parts of Southern California. Look up the advice for the place you fish."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/olive-rockfish/",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=213022&inline",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=36305&inline",
+        "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
+        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Sebastes serranoides",
+        "size": "Up to 24 inches and 5.9 pounds",
+        "range": "Southern Oregon to Islas San Benito, Baja California",
+        "depth": "Surface to about 570 feet"
+      },
+      "related": [
+        "yellowtail-rockfish",
+        "kelp-rockfish",
+        "blue",
+        "kelp-bass"
+      ]
+    },
+    "yellowtail-rockfish": {
+      "names": {
+        "en": "Yellowtail rockfish",
+        "es": "Rocote cola amarilla"
+      },
+      "rules_key": "rockfish",
+      "description": {
+        "en": "Look for adult yellowtail rockfish over deeper rocky reefs, often up off the bottom. They are common north of Point Conception. Count the soft rays in the anal fin to tell them from olive rockfish.",
+        "es": "Busca los adultos del rocote cola amarilla sobre arrecifes rocosos más profundos, a menudo separados del fondo. Es común al norte de Point Conception. Cuenta los radios blandos de la aleta anal para distinguirlo del rocote olivo."
+      },
+      "cues": {
+        "en": [
+          "brown flecks on the sides",
+          "slanted anal fin with eight soft rays; olive rockfish have nine",
+          "more football-shaped body than olive rockfish"
+        ],
+        "es": [
+          "motas cafés en los costados",
+          "aleta anal inclinada con ocho radios blandos; el rocote olivo tiene nueve",
+          "cuerpo más parecido a un balón de fútbol americano que el del rocote olivo"
+        ]
+      },
+      "guide": {
+        "where": "Over rocky reefs and near steep slopes, in midwater as well as near the bottom. Young fish live near the surface.",
+        "when": "CDFW names no best months. From a boat, the open dates for your area decide it, so start with the rules on this page. They spawn from January through May.",
+        "bait": "Adults eat small fish such as anchovies, hake and lanternfish, plus small squid and shrimp-like animals.",
+        "eat": "From Santa Monica Pier south to Seal Beach Pier, the state suggests no more than one serving of rockfish a week for women aged 18 to 49 and children, and two for other adults. Its advice for the open coast does not name this rockfish. Look up the advice for the place you fish."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/yellowtail-rockfish/",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=213022&inline",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=36552&inline",
+        "https://www.fisheries.noaa.gov/species/yellowtail-rockfish",
+        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Sebastes flavidus",
+        "size": "Up to 26 inches",
+        "range": "Unalaska Island, Alaska, to northern Baja California",
+        "depth": "Surface to about 1,800 feet"
+      },
+      "related": [
+        "olive-rockfish",
+        "widow-rockfish",
+        "black",
+        "yellowtail"
+      ]
+    },
+    "widow-rockfish": {
+      "names": {
+        "en": "Widow rockfish",
+        "es": "Rocote viuda"
+      },
+      "rules_key": "rockfish",
+      "description": {
+        "en": "Look for widow rockfish in schools over high rocky bottom, in midwater or near the bottom. They are found statewide but are much more abundant to the north. Black fin membranes set them apart from olive and yellowtail rockfish.",
+        "es": "Busca el rocote viuda en cardúmenes sobre fondos rocosos altos, a media agua o cerca del fondo. Se encuentra en todo el estado, pero abunda mucho más al norte. Las membranas negras de las aletas lo distinguen del rocote olivo y del cola amarilla."
+      },
+      "cues": {
+        "en": [
+          "black fin membranes",
+          "bronze sides",
+          "slanted anal fin, and a body that narrows where the tail attaches"
+        ],
+        "es": [
+          "membranas negras en las aletas",
+          "costados color bronce",
+          "aleta anal inclinada y cuerpo que se estrecha donde empieza la cola"
+        ]
+      },
+      "guide": {
+        "where": "High rocky bottom, in midwater and near the bottom. They travel in schools.",
+        "when": "CDFW names no best months. From a boat, the open dates for your area decide it, so start with the rules on this page.",
+        "bait": "Adults eat small drifting crustaceans, and at times salps, small squid and anchovies.",
+        "eat": "From Santa Monica Pier south to Seal Beach Pier, the state suggests no more than one serving of rockfish a week for women aged 18 to 49 and children, and two for other adults. Its advice for the open coast does not name this rockfish. Look up the advice for the place you fish."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/widow-rockfish/",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=213022&inline",
+        "https://www.fisheries.noaa.gov/species/widow-rockfish",
+        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Sebastes entomelas",
+        "size": "Up to 24 inches and 6.6 pounds",
+        "range": "Kodiak Island, Alaska, to northern Baja California; more abundant in the north",
+        "depth": "NOAA gives 80 to 1,200 feet; CDFW gives up to 2,625 feet"
+      },
+      "related": [
+        "yellowtail-rockfish",
+        "olive-rockfish",
+        "blue",
+        "rockfish"
+      ]
+    },
+    "treefish": {
+      "names": {
+        "en": "Treefish",
+        "es": "Rocote árbol"
+      },
+      "rules_key": "rockfish",
+      "description": {
+        "en": "Look for treefish on shallow rocky reefs and in kelp forests, most often in Southern California. They hunt at night by ambush. Look for pink lips and five or six black bars.",
+        "es": "Busca el rocote árbol en arrecifes rocosos someros y bosques de kelp, sobre todo en el sur de California. Caza de noche, al acecho. Fíjate en los labios rosados y las cinco o seis barras negras."
+      },
+      "cues": {
+        "en": [
+          "five or six vertical black bars on a yellowish to dark olive body",
+          "pink lips"
+        ],
+        "es": [
+          "cinco o seis barras negras verticales sobre un cuerpo de amarillento a olivo oscuro",
+          "labios rosados"
+        ]
+      },
+      "guide": {
+        "where": "Rocky reefs and kelp forests, usually in shallow water.",
+        "when": "CDFW names no best months, but says treefish feed at night. From a boat, the open dates for your area come first, so start with the rules on this page. They spawn in late winter.",
+        "bait": "They ambush crustaceans, mollusks and small fish near the bottom.",
+        "eat": "From Santa Monica Pier south to Seal Beach Pier, the state suggests no more than one serving of rockfish a week for women aged 18 to 49 and children, and two for other adults. Its advice for the open coast does not name this rockfish. Look up the advice for the place you fish."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/treefish/",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=36305&inline",
+        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Sebastes serriceps",
+        "size": "Up to 16 inches and 4 pounds",
+        "range": "San Francisco to Isla Cedros, Baja California; most common from Southern California to northern Baja California",
+        "depth": "Usually shallow; found to 338 feet"
+      },
+      "related": [
+        "gopher",
+        "kelp-rockfish",
+        "california-scorpionfish",
+        "rockfish"
+      ]
+    },
+    "starry-rockfish": {
+      "names": {
+        "en": "Starry rockfish",
+        "es": "Rocote estrellado"
+      },
+      "rules_key": "rockfish",
+      "description": {
+        "en": "Look for starry rockfish around rocky offshore reefs, from 50 to 900 feet down. They are most common from Central California to central Baja California. CDFW says they are not usually targeted, because they are small, and are often caught while fishing for other species.",
+        "es": "Busca el rocote estrellado en arrecifes rocosos mar adentro, de 50 a 900 pies de profundidad. Es más común del centro de California al centro de Baja California. Según el CDFW no suele buscarse, por ser pequeño, y a menudo sale al pescar otras especies."
+      },
+      "cues": {
+        "en": [
+          "three to six large white spots on the back",
+          "white specks over an orange-red body"
+        ],
+        "es": [
+          "de tres a seis manchas blancas grandes en el lomo",
+          "puntos blancos sobre un cuerpo rojo anaranjado"
+        ]
+      },
+      "guide": {
+        "where": "Rocky offshore reefs, so usually from a boat.",
+        "when": "CDFW names no best months. From a boat, the open dates for your area decide it, so start with the rules on this page.",
+        "bait": "They eat fish, krill, octopus and other small sea life.",
+        "eat": "From Santa Monica Pier south to Seal Beach Pier, the state suggests no more than one serving of rockfish a week for women aged 18 to 49 and children, and two for other adults. Its advice for the open coast does not name this rockfish. Look up the advice for the place you fish."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/starry-rockfish/",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=36552&inline",
+        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Sebastes constellatus",
+        "size": "Up to 18 inches and 2 pounds 14 ounces",
+        "range": "Humboldt County to Todos Santos, Baja California",
+        "depth": "50 to 900 feet"
+      },
+      "related": [
+        "vermilion",
+        "greenspotted-rockfish",
+        "copper",
+        "rockfish"
+      ]
+    },
+    "greenspotted-rockfish": {
+      "names": {
+        "en": "Greenspotted rockfish",
+        "es": "Rocote de manchas verdes"
+      },
+      "rules_key": "rockfish",
+      "description": {
+        "en": "Look for greenspotted rockfish on deep rocky reefs, from about 98 to 1,243 feet. CDFW says recreational anglers catch them only now and then, and often do not keep them because they are small. Distinct dark green spots on the head and back identify them.",
+        "es": "Busca el rocote de manchas verdes en arrecifes rocosos profundos, de unos 98 a 1,243 pies. Según el CDFW, los pescadores deportivos lo sacan de vez en cuando y a menudo no se lo quedan por ser pequeño. Lo identifican las manchas de verde oscuro en la cabeza y el lomo."
+      },
+      "cues": {
+        "en": [
+          "distinct dark green spots on the head and back",
+          "smooth chin and upper jaw; greenblotched rockfish have a rough jaw",
+          "yellowish-pink body and fins"
+        ],
+        "es": [
+          "manchas definidas de verde oscuro en la cabeza y el lomo",
+          "barbilla y mandíbula superior lisas; el rocote de motas verdes tiene la mandíbula áspera",
+          "cuerpo y aletas de color rosa amarillento"
+        ]
+      },
+      "guide": {
+        "where": "Deep rocky reefs and canyons, so from a boat.",
+        "when": "CDFW names no best months. From a boat, the open dates for your area decide it, so start with the rules on this page. They spawn from March to September in Northern and Central California and from February through July in the south. In both areas most spawn in April.",
+        "bait": "They eat crustaceans and small fish.",
+        "eat": "From Santa Monica Pier south to Seal Beach Pier, the state suggests no more than one serving of rockfish a week for women aged 18 to 49 and children, and two for other adults. Its advice for the open coast does not name this rockfish. Look up the advice for the place you fish."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/greenspotted-rockfish/",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=36552&inline",
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Sebastes chlorostictus",
+        "size": "Up to about 21 inches",
+        "range": "Vancouver Island to Cedros Island, Baja California",
+        "depth": "98 to 1,243 feet"
+      },
+      "related": [
+        "starry-rockfish",
+        "chilipepper",
+        "bocaccio",
+        "rockfish"
+      ]
+    },
+    "rock-greenling": {
+      "names": {
+        "en": "Rock greenling",
+        "es": "Molva de roca"
+      },
+      "rules_key": "rock-greenling",
+      "description": {
+        "en": "Look for rock greenling in shallow water along rocky coasts, around jetties and in kelp beds. Anglers catch them from shore and from boats north of San Francisco. They are seldom seen farther south.",
+        "es": "Busca la molva de roca en aguas someras de costas rocosas, alrededor de escolleras y en bosques de kelp. Se pesca desde la orilla y en bote al norte de San Francisco. Más al sur se ve pocas veces."
+      },
+      "cues": {
+        "en": [],
+        "es": []
+      },
+      "guide": {
+        "where": "Rocky shores, jetties and kelp beds north of San Francisco.",
+        "when": "CDFW names no best months. Open dates differ for shore and boat anglers, so start with the rules on this page. They spawn from June through August.",
+        "bait": "They eat crabs, shrimp, snails, chitons, octopus, fish, fish eggs and algae."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/rock-greenling/",
+        "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Hexagrammos lagocephalus",
+        "size": "Up to 24 inches and 4.7 pounds",
+        "range": "Bering Sea to Point Conception; seldom seen south of San Francisco",
+        "depth": "Intertidal zone to 262 feet"
+      },
+      "related": [
+        "kelp-greenling",
+        "cabezon",
+        "grass-rockfish",
+        "lingcod"
+      ]
+    },
+    "opaleye": {
+      "names": {
+        "en": "Opaleye",
+        "es": "Chopa verde"
+      },
+      "rules_key": null,
+      "description": {
+        "en": "Look for opaleye along rocky shores and in kelp beds. Young fish live in tide pools and move deeper as they grow. They eat mostly seaweed, along with small worms and crabs.",
+        "es": "Busca la chopa verde en costas rocosas y bosques de kelp. Las jóvenes viven en pozas de marea, y al crecer bajan a más profundidad. Come sobre todo algas, además de gusanos y cangrejos pequeños."
+      },
+      "cues": {
+        "en": [],
+        "es": []
+      },
+      "guide": {
+        "where": "Rocky shorelines and kelp beds, down to about 105 feet.",
+        "when": "CDFW names no best months. In spawning time they gather in dense schools in shallower water. Fish with ripe eggs have been found from April to June.",
+        "bait": "Mostly seaweed such as feather boa kelp, giant kelp and sea lettuce, along with small worms and red crabs.",
+        "eat": "From Santa Monica Pier south to Seal Beach Pier, the state suggests no more than two servings of opaleye a week. Other areas have their own advice."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/opaleye/",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Girella nigricans",
+        "size": "Up to 26 inches and 13.5 pounds",
+        "range": "Otter Rock, Oregon, to Cabo San Lucas",
+        "depth": "Tide pools to 105 feet"
+      },
+      "related": [
+        "halfmoon",
+        "sheephead",
+        "kelp-bass",
+        "cabezon"
+      ]
+    },
+    "halfmoon": {
+      "names": {
+        "en": "Halfmoon",
+        "es": "Medialuna"
+      },
+      "rules_key": null,
+      "description": {
+        "en": "Look for halfmoon over shallow rocky areas and in kelp beds, most often in Southern California and around the Channel Islands. Anglers usually catch them from 8 to 65 feet down. They eat both seaweed and animals, such as sponges.",
+        "es": "Busca la medialuna sobre zonas rocosas someras y en bosques de kelp, sobre todo en el sur de California y en las islas del Canal. Suele pescarse de 8 a 65 pies de profundidad. Come algas y también animales, como las esponjas."
+      },
+      "cues": {
+        "en": [],
+        "es": []
+      },
+      "guide": {
+        "where": "Shallow rocky areas and kelp beds, especially around the Channel Islands.",
+        "when": "CDFW names no best months. They spawn in summer.",
+        "bait": "Plants and animals, including red, green and brown algae and sponges. They have been seen catching bits of seaweed stirred up along rough shores."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/halfmoon/"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Medialuna californiensis",
+        "size": "Up to 19 inches and 4.75 pounds",
+        "range": "Vancouver Island to the Gulf of California; most common in Southern California",
+        "depth": "Usually caught from 8 to 65 feet; found to 130 feet"
+      },
+      "related": [
+        "opaleye",
+        "kelp-bass",
+        "sheephead",
+        "whitefish"
+      ]
+    },
+    "white-croaker": {
+      "names": {
+        "en": "White croaker",
+        "es": "Corvineta blanca"
+      },
+      "rules_key": "white-croaker",
+      "description": {
+        "en": "Look for white croaker over muddy bottom near shore and in bays, where most are caught from the shore. Before you keep any, check the state’s eating advice. From Santa Monica Pier south to Seal Beach Pier it says nobody should eat them.",
+        "es": "Busca la corvineta blanca sobre fondos de lodo cerca de la costa y en bahías; casi siempre se pesca desde la orilla. Antes de quedarte con alguna, revisa las recomendaciones del estado. Desde el muelle de Santa Mónica hasta el de Seal Beach, indican que nadie debe comerla."
+      },
+      "cues": {
+        "en": [],
+        "es": []
+      },
+      "guide": {
+        "where": "Muddy bottom near shore and in bays, often in cloudy water. It is mainly a shore fishery.",
+        "when": "CDFW names no best months. They spawn from November to April, most in February and March.",
+        "bait": "Small bottom animals, mainly amphipods, copepods and worms.",
+        "eat": "From Santa Monica Pier south to Seal Beach Pier, the state tells everyone not to eat white croaker. In San Francisco Bay, it suggests no more than one serving a week for everyone. On open coast without its own local advice, it suggests no more than two servings a week for women aged 18 to 49 and children, and four for other adults. Look up the advice for the place you fish."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/white-croaker/",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf",
+        "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Genyonemus lineatus",
+        "size": "Up to 16 inches",
+        "range": "Barkley Sound, British Columbia, to southern Baja California",
+        "depth": "Most common from 10 to 426 feet; found to 781 feet"
+      },
+      "related": [
+        "yellowfin-croaker",
+        "california-corbina",
+        "barred-surfperch",
+        "halibut"
+      ]
+    },
+    "yellowfin-croaker": {
+      "names": {
+        "en": "Yellowfin croaker",
+        "es": "Corvineta de aleta amarilla"
+      },
+      "rules_key": null,
+      "description": {
+        "en": "Look for yellowfin croaker over sand in the surf, bays and harbors south of Point Conception. The state beach guide lists June to September as the main months. CDFW says they can be caught from shore with light spinning gear.",
+        "es": "Busca la corvineta de aleta amarilla sobre arena en el oleaje, bahías y puertos al sur de Point Conception. La guía estatal de playa señala de junio a septiembre como los meses principales. Según el CDFW se pesca desde la orilla con equipo ligero de spinning."
+      },
+      "cues": {
+        "en": [
+          "two strong spines at the front of the anal fin; California corbina have one weak one"
+        ],
+        "es": [
+          "dos espinas fuertes al frente de la aleta anal; la corbina de California tiene una débil"
+        ]
+      },
+      "guide": {
+        "where": "Sandy beaches open to the surf, bays, channels and harbors.",
+        "when": "June to September, from the state beach guide. They are more abundant along beaches in summer, when they spawn, and may move deeper in winter.",
+        "bait": "Mainly small fish and fry, and many small crustaceans, worms and mollusks.",
+        "eat": "In San Diego Bay, the state tells women aged 18 to 49 and children not to eat yellowfin croaker, and suggests no more than one serving a week for other adults. From Santa Monica Pier south to Seal Beach Pier, it suggests no more than two for everyone. On open coast without its own local advice, it suggests two for women aged 18 to 49 and children, and four for other adults. Look up the advice for the place you fish."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/yellowfin-croaker/",
+        "https://caseagrant.ucsd.edu/sites/default/files/S.CAsurfbro.pdf",
+        "https://marinespecies.wildlife.ca.gov/california-corbina/the-species/",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/sandiegoposter073118.pdf",
+        "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Umbrina roncador",
+        "size": "Up to 21.9 inches",
+        "range": "Point Conception to southern Baja California and the Gulf of California",
+        "depth": "Surf zone to 150 feet"
+      },
+      "related": [
+        "california-corbina",
+        "barred-surfperch",
+        "white-croaker",
+        "spotted-bass"
+      ]
+    },
+    "queenfish": {
+      "names": {
+        "en": "Queenfish"
+      },
+      "rules_key": null,
+      "description": {
+        "en": "Look for queenfish over shallow sand and around pier pilings in Southern California, where anglers commonly catch them from piers. In summer they are common there, around the pilings. They are rare north of Monterey."
+      },
+      "cues": {
+        "en": []
+      },
+      "guide": {
+        "where": "Shallow, sandy water from the surf zone out, most often 4 to 27 feet deep. In summer they are common around pier pilings on sandy bottom. They also use bays and sloughs.",
+        "when": "Summer is when they are common in shallow water around piers. They spawn at night: the state life history table gives March to September, and the state species page says summer.",
+        "bait": "They eat small crustaceans that swim in open water, small crabs and fish.",
+        "how": "With hook and line, commonly from piers in Southern California.",
+        "apart": null,
+        "eat": "From Santa Monica Pier south to Seal Beach Pier, the state suggests no more than two servings a week. On open coast without its own local advice, it suggests two for women aged 18 to 49 and children, and four for other adults. Look up the advice for the place you fish."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/queenfish/false/",
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Seriphus politus",
+        "size": "Up to 12 inches",
+        "range": "Vancouver, British Columbia, to Baja California; common in Southern California and rare north of Monterey",
+        "depth": "Surf zone to 594 feet; most often 4 to 27 feet"
+      },
+      "related": [
+        "barred-surfperch",
+        "california-corbina",
+        "walleye-surfperch",
+        "jacksmelt",
+        "halibut"
+      ]
+    },
+    "redtail-surfperch": {
+      "names": {
+        "en": "Redtail surfperch"
+      },
+      "rules_key": "surfperch",
+      "description": {
+        "en": "Look for redtail surfperch in the surf along sandy beaches of Northern California. They make up most of the surfperch catch in Mendocino, Humboldt and Del Norte counties, and are rarely found south of San Mateo County."
+      },
+      "cues": {
+        "en": [
+          "the longest spines of the back fin are much longer than its soft rays",
+          "usually barred, not spotted, on the sides",
+          "a little longer in the body than calico surfperch"
+        ]
+      },
+      "guide": {
+        "where": "Open sandy beaches and pocket beaches, in the surf. They also use bays and estuaries, in smaller numbers. Females carrying young move into estuaries before they give birth.",
+        "when": "The state beach guide lists October to June as the main surfperch months in Central California. It covers surfperch as a group. It suggests an incoming high tide, early in the morning or in the hour before dusk. The state says stormy winter seas make them harder to fish for, so catches drop then. Surfperch are closed in San Francisco Bay and San Pablo Bay from April 1 to July 31, so read the rules on this page first.",
+        "bait": "They eat mostly Pacific mole crabs (sand crabs), amphipods, skeleton shrimp and marine worms, and sometimes small fish. Anglers have reported them feeding on night smelt.",
+        "how": "From the beach with hook and line. For light bait or grubs on a Carolina rig, the Central California guide suggests a 7- to 9-foot rod and casting near sand crab beds.",
+        "apart": "Compare the back fin. On a redtail the longest spines stand well above the soft rays; on a calico surfperch the two are nearly equal. Barred surfperch have no red in the tail.",
+        "eat": "The state's advice for San Francisco Bay and for the open coast does not name this fish. It does cover other surfperches, and some should not be eaten from bays. Look up the advice for the place you fish."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/barred-surfperch-and-redtail-surfperch/the-species/",
+        "https://marinespecies.wildlife.ca.gov/barred-surfperch-and-redtail-surfperch/the-fishery/",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=36617",
+        "https://caseagrant.ucsd.edu/sites/default/files/C.CAsurfbro.pdf",
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
+        "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Amphistichus rhodoterus",
+        "size": "Up to 16 inches and about 4 pounds",
+        "range": "Vancouver Island, British Columbia, to Avila Beach; rarely south of San Mateo County",
+        "depth": "Mainly the surf to 60 feet"
+      },
+      "related": [
+        "barred-surfperch",
+        "calico-surfperch",
+        "walleye-surfperch",
+        "surf-smelt",
+        "striped-bass"
+      ]
+    },
+    "calico-surfperch": {
+      "names": {
+        "en": "Calico surfperch"
+      },
+      "rules_key": "surfperch",
+      "description": {
+        "en": "Look for calico surfperch in shallow, sandy surf and near rocky reefs, from the surf zone to about 30 feet deep. Anglers take them now and then from piers and from beaches with cobble."
+      },
+      "cues": {
+        "en": [
+          "a clear notch between the spines and the soft rays of the back fin",
+          "longest spines and longest soft rays of the back fin nearly equal",
+          "broken bars and spots on the sides",
+          "rounder, more disc-like body than redtail surfperch"
+        ]
+      },
+      "guide": {
+        "where": "Shallow, sandy surf, rocky reefs and man-made structures. Beaches with some cobble and piers are where anglers take them.",
+        "when": "The state beach guide lists October to June as the main surfperch months in Central California. It covers surfperch as a group, not this fish alone. It suggests an incoming high tide, early in the morning or in the hour before dusk. Surfperch are closed in San Francisco Bay and San Pablo Bay from April 1 to July 31, so read the rules on this page first.",
+        "bait": "They eat small crustaceans, such as amphipods, sand crabs and shrimp.",
+        "how": "With hook and line, from piers and beaches.",
+        "apart": "Compare it with a redtail surfperch. A calico has a rounder body, spots as well as broken bars, and back-fin spines about as long as the soft rays. A redtail has much longer spines and usually has bars without spots.",
+        "eat": "The state's advice for San Francisco Bay and for the open coast does not name this fish. It does cover other surfperches, and some should not be eaten from bays. From Santa Monica Pier south to Seal Beach Pier, the state suggests no more than two servings of surfperch a week. Look up the advice for the place you fish."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/calico-surfperch/false/",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=36617",
+        "https://caseagrant.ucsd.edu/sites/default/files/C.CAsurfbro.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
+        "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Amphistichus koelzi",
+        "size": "About 12.5 to 12.8 inches at most",
+        "range": "Cape Flattery, Washington, to northern Baja California",
+        "depth": "Surf zone to 30 feet"
+      },
+      "related": [
+        "redtail-surfperch",
+        "barred-surfperch",
+        "walleye-surfperch",
+        "jacksmelt",
+        "striped-bass"
+      ]
+    },
+    "walleye-surfperch": {
+      "names": {
+        "en": "Walleye surfperch"
+      },
+      "rules_key": "surfperch",
+      "description": {
+        "en": "Look for walleye surfperch in dense schools along sandy beaches, near rocks and around piers, anywhere on the California coast. They pair off to mate in October, November and December, when those schools break up."
+      },
+      "cues": {
+        "en": [
+          "black tips on the pelvic fins",
+          "large eyes",
+          "silvery sides, with or without bars"
+        ]
+      },
+      "guide": {
+        "where": "Sandy beaches, rocks and piers in bays and close to shore. They appear to move into bays such as Humboldt Bay in summer.",
+        "when": "The state beach guides list October to June as the main surfperch months in Central California and September to May in Southern California. They cover surfperch as a group, not this fish alone. Walleye surfperch school most of the year and pair off to mate from October to December. Surfperch are closed in San Francisco Bay and San Pablo Bay from April 1 to July 31, so read the rules on this page first.",
+        "bait": "They eat mainly small crustaceans.",
+        "how": "With hook and line, from piers and beaches. Fish caught in Northern California tend to be larger than those in the south.",
+        "apart": "Silver surfperch look similar. Check the pelvic fins, the pair under the belly: walleye surfperch have black tips there and silver surfperch do not. Silver surfperch also usually have a pinkish tail.",
+        "eat": "In San Francisco Bay, the state suggests no more than one serving a week for everyone. On open coast without its own local advice, it suggests no more than two. Look up the advice for the place you fish."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/walleye-surfperch/false/",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=36617",
+        "https://caseagrant.ucsd.edu/sites/default/files/C.CAsurfbro.pdf",
+        "https://caseagrant.ucsd.edu/sites/default/files/S.CAsurfbro.pdf",
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
+        "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Hyperprosopon argenteum",
+        "size": "Up to 12 inches; most caught from piers are under 10",
+        "range": "Vancouver Island, British Columbia, to central Baja California",
+        "depth": "Surface to 597 feet; mainly the surf to 60 feet"
+      },
+      "related": [
+        "barred-surfperch",
+        "calico-surfperch",
+        "shiner-perch",
+        "queenfish",
+        "jacksmelt"
+      ]
+    },
+    "black-perch": {
+      "names": {
+        "en": "Black perch"
+      },
+      "rules_key": "surfperch",
+      "description": {
+        "en": "Look for black perch around kelp, rocky reefs, pier pilings and jetties, from Fort Bragg south. Anglers catch them from piers, jetties, rocky shores, boats and kayaks."
+      },
+      "cues": {
+        "en": [
+          "orange or yellow lips, with a dark mustache mark on the upper lip",
+          "a patch of large scales below the pectoral fin",
+          "often blue flecks on the scales, and a bluish-white line at the base of the anal fin"
+        ]
+      },
+      "guide": {
+        "where": "Kelp forest, rocky reef, pier pilings and other structures, and sometimes open sand. They also use eelgrass in estuaries. Sea Grant describes them as a shallow-water fish, often found in the surf.",
+        "when": "Our sources give no best months for this fish. The state beach guides cover surfperch as a group, and list October to June in Central California and September to May in Southern California. Surfperch are closed in San Francisco Bay and San Pablo Bay from April 1 to July 31, so read the rules on this page first.",
+        "bait": "Adults eat marine worms, crustaceans, snails and other mollusks.",
+        "how": "With hook and line from piers, jetties, rocky shores, boats and kayaks. Divers also take them with spears.",
+        "apart": "The name misleads: color runs from silvery or tan to orange-brown, to match the bottom. Look for the colored lips and the patch of large scales below the pectoral fin.",
+        "eat": "In San Francisco Bay, the state suggests no more than one serving a week for women aged 18 to 49 and children, and three for other adults. In San Diego Bay it suggests one for women aged 18 to 49 and children, and two for other adults. On open coast without its own local advice, it suggests two for women aged 18 to 49 and children, and six for other adults. From Santa Monica Pier south to Seal Beach Pier, it suggests no more than two servings of surfperch for everyone. Look up the advice for the place you fish."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/black-perch/false/",
+        "https://caseagrant.ucsd.edu/seafood-profiles/black-perch",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=36617",
+        "https://caseagrant.ucsd.edu/sites/default/files/C.CAsurfbro.pdf",
+        "https://caseagrant.ucsd.edu/sites/default/files/S.CAsurfbro.pdf",
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/sandiegoposter073118.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Embiotoca jacksoni",
+        "size": "About 15 to 15.5 inches and 4.5 pounds at most; adults average about 6 inches",
+        "range": "Fort Bragg to central Baja California",
+        "depth": "Surface to 239 feet; mainly to 130 feet"
+      },
+      "related": [
+        "striped-seaperch",
+        "walleye-surfperch",
+        "kelp-bass",
+        "sheephead",
+        "cabezon"
+      ]
+    },
+    "striped-seaperch": {
+      "names": {
+        "en": "Striped seaperch"
+      },
+      "rules_key": "surfperch",
+      "description": {
+        "en": "Look for striped seaperch in shallow kelp and around rocky reefs, and in bays and estuaries. They are a very popular sport fish. North of San Francisco they can be up to a tenth of the sport catch, not counting salmon."
+      },
+      "cues": {
+        "en": [
+          "orange and blue stripes along the sides",
+          "blue spots on the head"
+        ]
+      },
+      "guide": {
+        "where": "Shallow kelp, rocky reef, bays and estuaries. State life history tables put them mainly in water less than 55 feet deep.",
+        "when": "Our sources give no best months for this fish. The Central California beach guide lists October to June for surfperch as a group. Surfperch are closed in San Francisco Bay and San Pablo Bay from April 1 to July 31, so read the rules on this page first.",
+        "bait": "They eat brittle stars, fish eggs, bryozoans, clams and other bivalves, snails and sea urchins.",
+        "how": "With hook and line.",
+        "apart": "Look at the stripes. A striped seaperch has orange and blue stripes along its body and blue spots on its head. Rainbow surfperch are both barred and striped, with a dark spot on the anal fin and on the soft part of the back fin.",
+        "eat": "The state's advice for San Francisco Bay and for the open coast does not name this fish. It does cover other surfperches, and some should not be eaten from bays. From Santa Monica Pier south to Seal Beach Pier, the state suggests no more than two servings of surfperch a week. Look up the advice for the place you fish."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/striped-seaperch/false/",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=36617",
+        "https://caseagrant.ucsd.edu/sites/default/files/C.CAsurfbro.pdf",
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
+        "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Embiotoca lateralis",
+        "size": "About 15 to 16 inches at most",
+        "range": "Southeastern Alaska to central Baja California",
+        "depth": "Surface to 312 feet; mainly to 55 feet"
+      },
+      "related": [
+        "black-perch",
+        "redtail-surfperch",
+        "kelp-greenling",
+        "cabezon",
+        "lingcod"
+      ]
+    },
+    "shiner-perch": {
+      "names": {
+        "en": "Shiner perch"
+      },
+      "rules_key": "surfperch",
+      "description": {
+        "en": "Look for shiner perch around piers and jetties in bays and estuaries, where most are caught. They are most plentiful in bays in spring and move to deeper water in winter. They are also used as live bait."
+      },
+      "cues": {
+        "en": [
+          "faint yellow bars on silvery sides",
+          "often dark speckles on the sides",
+          "small, with a forked tail"
+        ]
+      },
+      "guide": {
+        "where": "Bays, estuaries, eelgrass, kelp, sandy bottom and man-made structures. Most of the recreational catch comes from San Francisco Bay area counties.",
+        "when": "Spring is when they are more plentiful in bays and estuaries. In San Francisco Bay they move from shallow flats to the channels in fall and winter.",
+        "bait": "They eat zooplankton, small crustaceans, marine worms, mollusks and fish eggs.",
+        "how": "Near piers, with small baited hooks or a sabiki jig on light tackle. They are used as live bait for striped bass and California halibut around San Francisco Bay.",
+        "apart": "Look for the faint yellow bars. Males may show them only in winter. Spotfin surfperch are often mistaken for shiner perch, but have black spots on the back and anal fins.",
+        "eat": "In San Francisco Bay and San Diego Bay, the state tells everyone not to eat shiner perch. On open coast without its own local advice, it suggests no more than two servings a week. Look up the advice for the place you fish."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/shiner-perch/the-species/",
+        "https://marinespecies.wildlife.ca.gov/shiner-perch/the-fishery/",
+        "https://marinespecies.wildlife.ca.gov/shiner-perch/false/",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=36617",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=36324",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/sandiegoposter073118.pdf",
+        "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Cymatogaster aggregata",
+        "size": "About 7 to 8 inches at most",
+        "range": "Alaska to Bahia San Quintin, Baja California",
+        "depth": "Tide pools and surf to 480 feet"
+      },
+      "related": [
+        "walleye-surfperch",
+        "black-perch",
+        "jacksmelt",
+        "striped-bass",
+        "halibut"
+      ]
+    },
+    "starry-flounder": {
+      "names": {
+        "en": "Starry flounder"
+      },
+      "rules_key": null,
+      "description": {
+        "en": "Look for starry flounder on sand, mud and gravel in bays, estuaries and river mouths, most often north of Point Conception. They spend summer in shallow water and estuaries and move deeper in winter."
+      },
+      "cues": {
+        "en": [
+          "dark bars, with white to orange between them, on the back and anal fins",
+          "large star-shaped scales on the eyed side",
+          "eyes can be on either side of the head"
+        ]
+      },
+      "guide": {
+        "where": "Bays, estuaries, river mouths and the coast, over gravel, sand and mud. They can live in brackish and even fresh water.",
+        "when": "Summer is when they are in shallow water and estuaries. They spawn from November through February, mostly in December and January, near river mouths and sloughs.",
+        "bait": "Small ones eat mostly worms and small crustaceans. Larger ones also eat small fish, such as sardines, sanddabs and surfperch.",
+        "how": "With baited hook and line. Sea Grant lists sardines, clams, shrimp, squid and worms as baits.",
+        "apart": "Look at the fins first: no eye-side check works, because the eyes can be on the left or the right. The bold bars on the back and anal fins and the large, star-shaped scales on the eyed side mark a starry flounder.",
+        "eat": "The state's advice for San Francisco Bay and for the open coast does not name this fish. Look up the place you fish before you eat any."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/starry-flounder/false/",
+        "https://caseagrant.ucsd.edu/seafood-profiles/starry-flounder",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=151205",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
+        "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Platichthys stellatus",
+        "size": "Up to 36 inches and 19.8 pounds",
+        "range": "Bering Sea to Los Angeles Harbor; most common north of Point Conception",
+        "depth": "Shore to 1,968 feet"
+      },
+      "related": [
+        "halibut",
+        "pacific-sanddab",
+        "striped-bass",
+        "leopard-shark",
+        "redtail-surfperch"
+      ]
+    },
+    "skipjack-tuna": {
+      "names": {
+        "en": "Skipjack tuna"
+      },
+      "rules_key": null,
+      "description": {
+        "en": "Look for skipjack tuna offshore, usually in fall, when warm water, about 68°F, reaches California on currents from the south or southwest. Most are caught by boats fishing for albacore or other tuna."
+      },
+      "cues": {
+        "en": [
+          "four to six dark bands along the silvery lower sides and belly",
+          "dark purplish-blue back",
+          "no scales, except around the front of the body and along the lateral line"
+        ]
+      },
+      "guide": {
+        "where": "Open ocean. They swim in large schools in warm surface water, and go as deep as 850 feet by day.",
+        "when": "Usually fall, when the water off California is relatively warm.",
+        "bait": "They eat fish such as anchovies and sardines, pelagic red crabs and squid.",
+        "how": "With hook and line, trolling or with live bait. State biologists say they bite a feather eagerly and come to the boat when live anchovies are used as chum.",
+        "apart": "Turn the fish over: the four to six dark bands on the lower sides and belly are the mark to look for.",
+        "eat": "The state's advice for San Francisco Bay and for the open coast does not name this fish. Look up the place you fish before you eat any."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/skipjack-tuna/false/",
+        "https://www.fisheries.noaa.gov/species/pacific-skipjack-tuna",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
+        "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Katsuwonus pelamis",
+        "size": "Most caught off California: 18 to 22 inches and 3.5 to 6.5 pounds. Largest reported: about 3.7 feet and 74 pounds",
+        "range": "Warm seas worldwide; in the eastern Pacific, Vancouver Island to Peru",
+        "depth": "Surface to 850 feet by day"
+      },
+      "related": [
+        "albacore",
+        "bluefin",
+        "yellowfin",
+        "bonito",
+        "yellowtail"
+      ]
+    },
+    "jacksmelt": {
+      "names": {
+        "en": "Jacksmelt"
+      },
+      "rules_key": "jacksmelt",
+      "description": {
+        "en": "Look for jacksmelt in schools near shore, in bays, along sandy beaches and around piers. The state beach guide lists April to August as the main beach months in Central California."
+      },
+      "cues": {
+        "en": [
+          "two separate back fins",
+          "the anal fin starts behind the first back fin",
+          "teeth not forked, in two rows"
+        ]
+      },
+      "guide": {
+        "where": "Bays, estuaries, kelp canopy and sandy beaches, in schools from 5 to 50 feet deep. Most of the recreational catch comes from San Francisco Bay area counties.",
+        "when": "April to August on Central California beaches. State biologists say pier and shore anglers commonly catch them when the water is warmer than 60°F.",
+        "bait": "They eat amphipods and other small invertebrates, algae and small fish.",
+        "how": "From piers, beaches and boats, with sabiki bait jigs, small strips of squid, lures or flies. Surf anglers also catch them on sand crabs and worms meant for surfperch.",
+        "apart": "Topsmelt look much alike. On a jacksmelt the anal fin starts behind the first back fin; on a topsmelt it starts beneath it. True smelts, such as surf smelt, have a single back fin and a small fleshy fin near the tail.",
+        "eat": "In San Francisco Bay, the state suggests no more than one serving a week for women aged 18 to 49 and children, and two for other adults. From Santa Monica Pier south to Seal Beach Pier it suggests four and seven. Look up the advice for the place you fish."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/jacksmelt/the-species/",
+        "https://marinespecies.wildlife.ca.gov/jacksmelt/the-fishery/",
+        "https://marinespecies.wildlife.ca.gov/jacksmelt/false/",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=36324",
+        "https://caseagrant.ucsd.edu/sites/default/files/C.CAsurfbro.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Atherinopsis californiensis",
+        "size": "Largest measured: 19.3 inches and 1.26 pounds; a 22-inch fish has been reported",
+        "range": "Oregon to Baja California",
+        "depth": "Mostly 5 to 50 feet; found to 95 feet"
+      },
+      "related": [
+        "surf-smelt",
+        "walleye-surfperch",
+        "barred-surfperch",
+        "striped-bass",
+        "halibut"
+      ]
+    },
+    "surf-smelt": {
+      "names": {
+        "en": "Surf smelt"
+      },
+      "rules_key": null,
+      "description": {
+        "en": "Look for surf smelt in the wash of coarse sand beaches, mainly from San Mateo County to Del Norte County. They come in by day to spawn, mainly from April to September, and people take them from shore with nets."
+      },
+      "cues": {
+        "en": [
+          "one back fin, plus a small fleshy fin near the tail",
+          "small mouth: the jaw reaches only to the front of the eye",
+          "pectoral fin reaches less than halfway to the pelvic fin"
+        ]
+      },
+      "guide": {
+        "where": "The surf along open beaches with coarse sand. Many of the beaches where they have been seen spawning are near fresh water running out to sea.",
+        "when": "They spawn from April into September or October, and landing records peak in June and July. The Central California beach guide lists February to August for surf and night smelt together. For surf smelt it suggests daytime, on a falling high tide, in mild surf.",
+        "bait": "They eat zooplankton, small crustaceans and larval fish.",
+        "how": "From shore with a net. They are not usually caught on hook and line. A-frame dip nets are traditional on the North Coast, and many people throw cast nets along the San Mateo County coast. Check the net rules before you go.",
+        "apart": "Night smelt use the same beaches after dark. A surf smelt's jaw ends at the front of its eye; a night smelt's reaches the back of the eye. Jacksmelt have two back fins with no fleshy fin.",
+        "eat": "The state's advice for San Francisco Bay and for the open coast does not name this fish. Look up the place you fish before you eat any."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/surf-smelt/the-species/",
+        "https://marinespecies.wildlife.ca.gov/surf-smelt/the-fishery/",
+        "https://marinespecies.wildlife.ca.gov/surf-smelt/false/",
+        "https://marinespecies.wildlife.ca.gov/jacksmelt/the-species/",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=36324",
+        "https://caseagrant.ucsd.edu/sites/default/files/C.CAsurfbro.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
+        "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Hypomesus pretiosus",
+        "size": "About 11 to 12 inches at most; commonly up to 10",
+        "range": "Southeast Alaska to Point Arguello or Long Beach (state pages differ); now fished from San Mateo County to Del Norte County",
+        "depth": "Surf to about 420 feet"
+      },
+      "related": [
+        "jacksmelt",
+        "redtail-surfperch",
+        "striped-bass",
+        "calico-surfperch",
+        "salmon"
+      ]
+    },
+    "sablefish": {
+      "names": {
+        "en": "Sablefish"
+      },
+      "rules_key": null,
+      "description": {
+        "en": "Look for sablefish, also called black cod, on deep, soft bottom, mainly off Northern California. They live deep, so the sport fishery is small. NOAA puts adults below 650 feet, but California says they are usually taken in 80 to 600."
+      },
+      "cues": {
+        "en": [
+          "long body, dark gray to black above and lighter gray below",
+          "separate back fins",
+          "looks like a cod but is not one"
+        ]
+      },
+      "guide": {
+        "where": "Deep mud and sand bottom. NOAA puts adults deeper than 650 feet. California's species page says they are usually taken in 80 to 600 feet, and that schools of small ones sometimes enter shallow water.",
+        "when": "Our sources give no best months for sport fishing. Sablefish spawn in deep water from January to March between California and British Columbia.",
+        "bait": "They eat marine worms, crustaceans and small fish.",
+        "how": "Mostly a commercial catch, on baited longlines and in traps. The sport fishery is small because the fish live so deep.",
+        "apart": "People call it black cod, but it is not in the cod family. Look for separate back fins and a dark gray to black back.",
+        "eat": "The state's advice for San Francisco Bay and for the open coast does not name this fish. Look up the place you fish before you eat any."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/sablefish/false/",
+        "https://www.fisheries.noaa.gov/species/sablefish",
+        "https://caseagrant.ucsd.edu/seafood-profiles/sablefish-black-cod",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
+        "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Anoplopoma fimbria",
+        "size": "Usually 2 to 3 feet; largest recorded 40 inches",
+        "range": "Bering Sea and Japan to Cedros Island, Baja California",
+        "depth": "Surface (young fish) to 8,989 feet; adults deeper than 650 feet"
+      },
+      "related": [
+        "lingcod",
+        "rockfish",
+        "pacific-halibut",
+        "pacific-sanddab",
+        "chilipepper"
+      ]
+    },
+    "brown-smoothhound": {
+      "names": {
+        "en": "Brown smoothhound"
+      },
+      "rules_key": null,
+      "description": {
+        "en": "Look for brown smoothhound sharks on sandy or muddy bottom in bays and estuaries. Most of the sport catch comes from the San Francisco Bay Area. They use the bay in spring and fall and are thought to move offshore in winter."
+      },
+      "cues": {
+        "en": [
+          "slender body, small head and long snout",
+          "two broad, triangular back fins, with a frayed rear edge",
+          "red-brown or bronze above, silvery below"
+        ]
+      },
+      "guide": {
+        "where": "Inshore bays and estuaries with sand or mud bottom, and deeper water on the continental shelf. Bay Area counties made up most of the recreational catch from 2005 to 2019.",
+        "when": "Spring and fall in San Francisco Bay. A tracking study in Tomales Bay found them more active at night.",
+        "bait": "They eat crabs, shrimp and small fish.",
+        "how": "With hook and line, mostly from private and rental boats.",
+        "apart": "Gray smoothhound look very similar. A brown smoothhound has sharp teeth, where a gray has blunt ones, and a frayed rear edge on the back fin.",
+        "eat": "In San Francisco Bay and San Diego Bay, the state tells women aged 18 to 49 and children not to eat any shark. It suggests no more than one serving a week for other adults. Its advice is the same on open coast without its own local advice. Look up the advice for the place you fish."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/brown-smoothhound-shark/the-species/",
+        "https://marinespecies.wildlife.ca.gov/brown-smoothhound-shark/the-fishery/",
+        "https://marinespecies.wildlife.ca.gov/brown-smoothhound-shark/false/",
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
+        "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/sandiegoposter073118.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Mustelus henlei",
+        "size": "Largest measured: 60 inches",
+        "range": "Northern Washington to the Gulf of California, and Costa Rica to Peru",
+        "depth": "Mainly shore to 360 feet"
+      },
+      "related": [
+        "leopard-shark",
+        "bat-ray",
+        "shovelnose-guitarfish",
+        "striped-bass",
+        "halibut"
+      ]
+    },
+    "bat-ray": {
+      "names": {
+        "en": "Bat ray"
+      },
+      "rules_key": "bat-ray",
+      "description": {
+        "en": "Look for bat rays on shallow sand and mud, mainly in bays and estuaries but also on the open coast. The tail carries venomous spines: a sting is painful, though not usually serious."
+      },
+      "cues": {
+        "en": [
+          "wide, pointed fins like wings",
+          "raised head that sticks out in front of the wings",
+          "long, thin tail with a stinger behind a small fin at its base",
+          "brown to black above, white below"
+        ]
+      },
+      "guide": {
+        "where": "Shallow sandy bottom in bays, sloughs and estuaries, and along the open coast.",
+        "when": "Bat rays are caught all year. Sea Grant says the catch is lowest in spring in Southern California.",
+        "bait": "They eat clams, oysters, shrimp, crabs and snails, which they dig out by flapping their wings.",
+        "how": "With hook and line. Sea Grant suggests squid or mackerel for bait. Expect a hard fight: anglers call this fish the mud marlin.",
+        "apart": "The head sets it apart: it is raised and sticks out in front of the wings.",
+        "eat": "The state's advice for San Francisco Bay and for the open coast does not name this fish. Look up the place you fish before you eat any."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/bat-ray/false/",
+        "https://caseagrant.ucsd.edu/seafood-profiles/bat-ray",
+        "https://www.aquariumofpacific.org/onlinelearningcenter/species/bat_ray",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf",
+        "https://oehha.ca.gov/fish/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/californiacoastaladvisory110916.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Myliobatis californica",
+        "size": "Wingspan up to 6 feet; females can weigh about 200 pounds",
+        "range": "Oregon to the Gulf of California",
+        "depth": "Mainly surface to 150 feet"
+      },
+      "related": [
+        "shovelnose-guitarfish",
+        "leopard-shark",
+        "brown-smoothhound",
+        "halibut",
+        "california-corbina"
+      ]
+    },
+    "shovelnose-guitarfish": {
+      "names": {
+        "en": "Shovelnose guitarfish"
+      },
+      "rules_key": null,
+      "description": {
+        "en": "Look for shovelnose guitarfish on shallow sand and mud, along beaches and in bays and estuaries from San Francisco south. By day they lie hidden in the sand, and at night they hunt along the bottom."
+      },
+      "cues": {
+        "en": [
+          "flat, shovel-shaped front, with a triangular head",
+          "long, thick, shark-like tail with two back fins of about the same size",
+          "light tan to brownish gray above",
+          "no stinger"
+        ]
+      },
+      "guide": {
+        "where": "Sandy or muddy bottom along the coast, in bays and in estuaries. They have been seen feeding on sand crabs in water only a few inches deep.",
+        "when": "Our sources give no best sport months. Sea Grant says females give birth in shallow water from June to October; the state page says spring and summer.",
+        "bait": "They eat crabs, worms, clams and small fish.",
+        "how": "The state page says they are caught incidentally, not targeted. The state beach guide lists them among the fish commonly caught in Southern California surf.",
+        "apart": "It looks like a shark but is a ray: the front half is flat, with the eyes on top and the mouth underneath. Unlike a bat ray, it has no stinger.",
+        "eat": "In San Diego Bay, and from Santa Monica Pier south to Seal Beach Pier, the state suggests no more than one serving a week for women aged 18 to 49 and children, and two for other adults. Look up the advice for the place you fish."
+      },
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/shovelnose-guitarfish/false/",
+        "https://caseagrant.ucsd.edu/seafood-profiles/shovelnose-guitarfish",
+        "https://www.aquariumofpacific.org/onlinelearningcenter/species/shovelnose_guitarfish",
+        "https://caseagrant.ucsd.edu/sites/default/files/S.CAsurfbro.pdf",
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/sandiegoposter073118.pdf",
+        "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf"
+      ],
+      "checked": "2026-12-22",
+      "facts": {
+        "scientific": "Pseudobatos productus",
+        "size": "About 5.1 to 5.6 feet at most; reported weights reach the 40s of pounds",
+        "range": "San Francisco to southern Mexico and the Gulf of California",
+        "depth": "Shallows to about 300 feet; mainly to 50 feet"
+      },
+      "related": [
+        "bat-ray",
+        "leopard-shark",
+        "brown-smoothhound",
+        "california-corbina",
+        "halibut"
       ]
     }
   },
@@ -569,6 +2020,14 @@
     "spider-crab": "sheep-crab",
     "giant-rock-scallop": "rock-scallop",
     "purple-hinge-rock-scallop": "rock-scallop",
-    "purple-urchin": "purple-sea-urchin"
+    "purple-urchin": "purple-sea-urchin",
+    "black-surfperch": "black-perch",
+    "striped-surfperch": "striped-seaperch",
+    "shiner-surfperch": "shiner-perch",
+    "skipjack": "skipjack-tuna",
+    "black-cod": "sablefish",
+    "guitarfish": "shovelnose-guitarfish",
+    "brown-smoothhound-shark": "brown-smoothhound",
+    "day-fish": "surf-smelt"
   }
 }

@@ -1,0 +1,1 @@
+- A boat plan at skippercast.com now counts the gusts of the hours its legs are on the water, in both forecast models. A strong gust during the last leg was missed, and one from before departure was counted. A leg without that gust from both models no longer counts as checked.

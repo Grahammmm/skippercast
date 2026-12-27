@@ -5,7 +5,7 @@
 // rule is quoted: legality is a pointer to the rules card, never a ruling.
 import type {BriefVerdict, DayVerdict} from './brief/verdict.ts';
 import type {Profile} from './profile.ts';
-import {CDFW_OCEAN, regulationState, ruleSummary, type RulesRegion} from './regs.ts';
+import {CDFW_OCEAN, regulationState, ruleReason, ruleSummary, type RulesRegion} from './regs.ts';
 import {t, type Language, type StringId} from './i18n.ts';
 
 export type Fishable = 'yes' | 'marginal' | 'no' | 'unknown';
@@ -47,7 +47,8 @@ const LINE: Readonly<Record<Fishable, StringId>> = {yes: 'fa.yes', marginal: 'fa
 function legality(s: FirstAnswerState): {note: string; href: string} {
   const lang = s.lang ?? 'en';
   if (!s.rules || !s.regs) return {note: t('fa.rules.unavailable', lang), href: CDFW_OCEAN};
-  const state = regulationState(s.regs, s.target, s.rules, s.now.getTime(), s.date, null), sum = ruleSummary(s.regs, s.target, state, s.rules, lang);
+  const state = regulationState(s.regs, s.target, s.rules, s.now.getTime(), s.date, null, s.profile), sum = ruleSummary(s.regs, s.target, state, s.rules, lang);
+  if (state.publicReview) return {note: `${sum.label}: ${ruleReason(state, lang).text}`, href: sum.link};
   if (state.status === 'unknown' || state.overdue) return {note: t('fa.rules.due', lang), href: sum.link};
   return {note: t('fa.rules.reviewed', lang, {label: sum.label}), href: sum.link};
 }
@@ -59,6 +60,6 @@ export function firstAnswer(s: FirstAnswerState): FirstAnswer {
   return {
     fishable, legalityNote: law.note, rulesHref: law.href, asOf: s.now.toISOString(),
     line: `${t(LINE[fishable], lang, {day: s.day})}${assumed}`,
-    reason: v ? `${v.limit}${v.held ? ` ${v.held}` : ''}` : t('common.waiting', lang),
+    reason: v ? `${v.notices ? `${v.notices} ` : ''}${v.limit}${v.held ? ` ${v.held}` : ''}` : t('common.waiting', lang),
   };
 }

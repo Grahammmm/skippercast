@@ -1,0 +1,1 @@
+- The guest Trip and Port pages read the higher of the NOAA and ECMWF models for wind, gusts and seas, and do not call a window calmer when one model is missing or old. Shore trips say when there is no surf height and show the seas offshore. The most serious marine alert comes first.

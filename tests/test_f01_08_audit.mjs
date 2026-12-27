@@ -39,7 +39,7 @@ function fixture(language, kind = 'image') {
     },
   }};
   const contact = {id: 'synthetic-angler', role: 'angler', home_port: null};
-  const settings = {publicBase: 'https://example.invalid', regionDefault: 'morro-bay'};
+  const settings = {publicBase: 'https://example.invalid', regionDefault: 'morro-bay', socialEnabled: true};
   const run = (text, carry = []) => anglerFlow({db, env, deps, contact, settings, language, now,
     text, media: text ? [] : [media.id], carry});
   return {run, identified, async open() {

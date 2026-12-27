@@ -1,0 +1,18 @@
+--- a/views.js
++++ b/views.js
+@@ -763,3 +763,3 @@
+     case 'hours': {
+-      if(r.style && ctx.mode!=='Charter')return sheet('Hourly coast forecast',ctx.styleGuide.hourly(ctx,timeline(ctx)));
++      if(r.style && ctx.mode!=='Charter')return sheet('Hourly coast forecast',ctx.styleGuide.hourly(ctx,timeline(ctx),ctx.offline && snapshot(ctx)));
+       const {label,until}=selectedHours(ctx,marine(ctx));
+--- a/conditions.js
++++ b/conditions.js
+@@ -354,2 +354,2 @@
+-export function hourly(ctx,day){
++export function hourly(ctx,day,trip){
+   const r=ctx.r;
+@@ -366,3 +366,4 @@
+       </tr>`)}</tbody></table></div>
++      ${trip && html`<h3>${tr('Trip')}</h3>${trip}`}
+       ${row('scores','info','How scores work')}`;
+ }

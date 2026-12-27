@@ -102,7 +102,7 @@ dbTest('advisor_off_does_not_relax_public_or_consent_filters', withDb(({operator
 }));
 
 dbTest('fleet_disabled_and_empty_database_keep_existing_entries', withDb(linkedRows, async db => {
-  const xml = await sitemapXml(db, ORIGIN, {fleet: false, advisor: false});
+  const xml = await sitemapXml(db, ORIGIN, {fleet: false, advisor: false, portIds: ['morro-bay']});
   assert.deepEqual(boatLocs(xml), [], 'no registry path with the fleet off');
   assert.ok(locs(xml).some(l => l.startsWith('/ports/')) && locs(xml).some(l => l.startsWith('/species/')));
   assert.deepEqual(boatLocs(await sitemapXml(db, ORIGIN, {fleet: false, advisor: true})), ['/boats/adv-linked']);

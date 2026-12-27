@@ -1,0 +1,1 @@
+- The guest app leaves out a gust that is lower than the wind. Long Beach showed 26.8 kt of wind with a gust of 25.3 kt.

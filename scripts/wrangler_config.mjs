@@ -10,6 +10,7 @@
 //   ENABLE_QUEUES     the trip-check queue and its dead-letter queue (server/trip-queue.ts)
 //   ENABLE_ANALYTICS  the Workers Analytics Engine dataset skippercast_events (server/analytics.ts)
 //   ENABLE_ADVISOR    the Text Advisor's private media bucket and queue pair (docs/plans/text-advisor/)
+//   ENABLE_PRIVATE_ADMIN  the owner's private pages (server/routes/admin.ts)
 // and one switched off the same way:
 //   WORKERS_INVOCATION_LOGS  "false" turns off Workers Logs' per-request invocation log (its
 //                     message is the request URL, so a path secret such as the BlueBubbles webhook
@@ -64,6 +65,10 @@ export const TRIP_QUEUES = {
 
 // Workers Analytics Engine: the dataset is created by Cloudflare on first write.
 export const ANALYTICS_DATASETS = [{binding: 'ANALYTICS', dataset: 'skippercast_events'}];
+
+// The owner's private pages: a Worker of the private repository without a public address. Only this binding opens
+// its door "Admin". A deploy fails while that Worker is missing; with the variable off, the site deploys without it.
+export const PRIVATE_ADMIN = [{binding: 'PRIVATE_ADMIN', service: 'skippercast-private-admin', entrypoint: 'Admin'}];
 
 // Text Advisor queue (docs/plans/text-advisor/01-architecture.md): its own consumer
 // entry, not shared with trip checks. Up to 10 inbound messages a batch, at most 2
@@ -126,12 +131,27 @@ export const COAST_VARS = ['COAST_FEEDS'];
 /** The coast snapshots' plain vars from an environment: COAST_VARS only, non-empty only. */
 export function coastVars(environ = {}) { return pickVars(COAST_VARS, environ); }
 
+// SkipperCast Chat's plain settings (release/chat), by name. All unset means Chat is off. Its keys
+// are Worker secrets and never pass through here.
+export const CHAT_VARS = ['CHAT_ENABLED', 'CHAT_DEVICE_TOOLS', 'CHAT_TURNSTILE_SITE', 'CHAT_AI_ENABLED',
+  'CHAT_PRIVACY_APPROVED', 'CHAT_AI_FUNDING', 'CHAT_FEATURE_CATCH'];
+
+/** Chat's plain vars from an environment: CHAT_VARS only, non-empty only. */
+export function chatVars(environ = {}) { return pickVars(CHAT_VARS, environ); }
+
+// Chat's limits and records live in a Worker of their own (release/chat/store.json), so the site
+// never adds, moves or drops a storage class. Cloudflare refuses a site that points at a missing
+// Worker, so the site points there only once Chat has a setting.
+const CHAT_STORE = {bindings: [['CHAT_ROOM', 'ChatRoom'], ['CHAT_INBOX', 'ChatInbox'], ['CHAT_CONSENT', 'ChatConsent']]
+  .map(([name, class_name]) => ({name, class_name, script_name: 'skippercast-chat-store'}))};
+
 // Public deploy receipt: enumerate names, never prefixes. Advisor phone/contact
 // settings and future *_ENABLED names are deliberately not public by default.
 export const DEPLOY_PUBLIC_VARS = Object.freeze([
   'COAST_FEEDS', 'ENABLE_QUEUES', 'ENABLE_ANALYTICS', 'ENABLE_ADVISOR',
   'TEXT_ADVISOR_ENABLED', 'ADVISOR_REPLIES_ENABLED', 'ADVISOR_SOCIAL_ENABLED', 'ADVISOR_INBOX_ENABLED',
   'FLEET_ENABLED', 'FLEET_MAP_ENABLED', 'CUSTOM_DOMAINS', 'WORKERS_INVOCATION_LOGS',
+  'CHAT_ENABLED', 'CHAT_AI_ENABLED', 'CHAT_FEATURE_CATCH',
 ]);
 
 // A name that looks like a credential can never be in the public receipt, whoever edits the list.
@@ -158,14 +178,14 @@ export function deploySummary(snapshot) {
   ].join('\n');
 }
 
-/** {queues, analytics, advisor} from environment variables; "true" (any case) turns a feature on. */
+/** {queues, analytics, advisor, privateAdmin} from environment variables; "true" (any case) turns a feature on. */
 export function features(environ = {}) {
   const on = name => String(environ[name] ?? '').trim().toLowerCase() === 'true';
   const off = name => String(environ[name] ?? '').trim().toLowerCase() === 'false';
-  return {queues: on('ENABLE_QUEUES'), analytics: on('ENABLE_ANALYTICS'), advisor: on('ENABLE_ADVISOR'), invocationLogs: !off('WORKERS_INVOCATION_LOGS')};
+  return {queues: on('ENABLE_QUEUES'), analytics: on('ENABLE_ANALYTICS'), advisor: on('ENABLE_ADVISOR'), privateAdmin: on('ENABLE_PRIVATE_ADMIN'), invocationLogs: !off('WORKERS_INVOCATION_LOGS')};
 }
 
-export function deployConfig(text, databaseId, bucket, domains = '', {queues = false, analytics = false, advisor = false, invocationLogs = true, environ = {}} = {}) {
+export function deployConfig(text, databaseId, bucket, domains = '', {queues = false, analytics = false, advisor = false, privateAdmin = false, invocationLogs = true, environ = {}} = {}) {
   if (!/^[0-9a-f-]{36}$/.test(databaseId)) throw Error(`not a D1 database id: ${databaseId}`);
   if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket)) throw Error(`not an R2 bucket name: ${bucket}`);
   const config = JSON.parse(stripJsonComments(text));
@@ -178,6 +198,7 @@ export function deployConfig(text, databaseId, bucket, domains = '', {queues = f
   if (hosts.length) config.routes = hosts.map(pattern => ({pattern, custom_domain: true}));
   if (queues) config.queues = structuredClone(TRIP_QUEUES);
   if (analytics) config.analytics_engine_datasets = structuredClone(ANALYTICS_DATASETS);
+  if (privateAdmin) config.services = structuredClone(PRIVATE_ADMIN);
   // Workers Logs keeps our own lines; only the automatic per-request record (with the URL) goes.
   if (!invocationLogs) config.observability = {...config.observability, logs: {...config.observability?.logs, invocation_logs: false}};
   if (advisor) {
@@ -188,7 +209,9 @@ export function deployConfig(text, databaseId, bucket, domains = '', {queues = f
     config.r2_buckets.push({...ADVISOR_BUCKET});
     config.vars = {...config.vars, ...advisorVars(environ)};
   }
-  const switches = {...fleetVars(environ), ...coastVars(environ)};
+  const chat = chatVars(environ);
+  if (Object.keys(chat).length) config.durable_objects = structuredClone(CHAT_STORE);
+  const switches = {...fleetVars(environ), ...coastVars(environ), ...pickVars(['PUBLIC_PAGES_ENABLED'], environ), ...chat};
   if (Object.keys(switches).length) config.vars = {...config.vars, ...switches};
   return config;
 }

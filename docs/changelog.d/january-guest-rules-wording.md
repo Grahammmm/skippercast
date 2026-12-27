@@ -1,0 +1,1 @@
+- Clarify the January groundfish seasons by fishing method, show the Lovers Point reserve restriction, and name Eureka and Humboldt Bay in the Dungeness health closure.

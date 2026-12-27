@@ -153,7 +153,7 @@
     "intent": "reports",
     "texts": 1,
     "reply_contains": [
-      "Let me check on that and get back to you."
+      "Let me check on that and get back to you. In danger? Call 911."
     ],
     "review": "tool_loop",
     "executed": 4

@@ -1,0 +1,11 @@
+--- a/conditions.js
++++ b/conditions.js
+@@ -305,7 +305,7 @@
+   if(mode==='Charter')return html`<section class="card inset" data-style="Charter">
+     <div class="section-line"><h2>${tr('Before you board')}</h2>${icon('Charter')}</div>
+     <p>${tr('Ride comfort covers three hours from your selected start. Ask the landing about check-in, gear and the return forecast.')}</p>
+-    ${row('view:port','port','Explore the fleet','Boat profiles, example fares and landing links')}
++    ${ref?row('view:port','port','Find local charters','See port services'):row('view:port','port','Choose a port','Find local charters')}
+     ${warning}</section>`;
+   return html`<section class="card inset" data-style="${mode}">
+     <div class="section-line"><h2>${dive?tr('At the entry'):grid?.name||tr('Shore conditions')}</h2>${icon(mode)}</div>

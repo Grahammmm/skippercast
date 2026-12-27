@@ -1,0 +1,172 @@
+--- a/outlook.js
++++ b/outlook.js
+@@ -75,7 +75,11 @@
+ // value, a day that only ECMWF calls rough reads as calm. A run past 18
+ // hours still counts: its values are in the rows, so it can only lower a score.
+-function alone(point,t,now){
+-  const second=point?.second;
+-  return !!point && (!Array.isArray(second?.missing) || second.missing.includes(t) ||
+-    ![second.windAt,second.seaAt].every(at=>recent(at,now,36)));
++// `missing` is for the time of a row, `coast` for its wind and the gust after it.
++// A file without `coast` needs the whole next row. At the return, `back`, no later
++// gust counts.
++export function alone(point,t,now,back,hours=36){
++  const second=point?.second;
++  return !!point && (!Array.isArray(second?.missing) || second.missing.includes(t) ||
++    t!==back && (Array.isArray(second.coast)?second.coast.includes(t):second.missing.includes(t+3600)) ||
++    ![second.windAt,second.seaAt].every(at=>recent(at,now,hours)));
+ }
+@@ -87,3 +91,3 @@
+   const raw=factors(input,state,t),styled=adjust?adjust(raw):raw;
+-  const lone=!raw.partial && alone(state.point,t,input.now);
++  const lone=!raw.partial && alone(state.point,t,input.now,state.back);
+   const h=styled===raw?{...raw,...lone?{partial:true,cap:Math.min(raw.cap,v.unknownCap)}:{},
+--- a/day.js
++++ b/day.js
+@@ -1,3 +1,3 @@
+-import {fishingHour, fishingWindow, prepareFishing} from './outlook.js';
++import {alone, fishingHour, fishingWindow, prepareFishing} from './outlook.js';
+ import {reef,guestOnly,spanish,tr,hazard} from './ui.js';
+ import {weights} from './catalog/fishing-v1.js';
+@@ -194,8 +194,6 @@
+ const valid = v => Number.isFinite(v) && v >= 0;
++const peak=(rows,i)=>Math.max(...rows.map(r=>r[i]));
+ function limits(rows) {
+-  const all = rows.every(r => [r[1],r[2],r[4],r[5],r[6],r[7],r[8]].every(valid) && r[5]>0 && r[7]>0);
+-  if (!all) return null;
+-  return { wind: Math.max(...rows.map(r => r[1])), gust: Math.max(...rows.map(r => r[2])),
+-    wave: Math.max(...rows.map(r => r[4])), period: Math.min(...rows.map(r => r[5])),
+-    swell: Math.max(...rows.map(r => r[6])), swellPeriod: Math.max(...rows.map(r => r[7])) };
++  if(!rows.every(r=>[1,2,4,5,6,7,8].every(i=>valid(r[i])) && r[5]>0 && r[7]>0))return null;
++  return {wind:peak(rows,1),gust:peak(rows,2),wave:peak(rows,4),period:Math.min(...rows.map(r=>r[5])),swell:peak(rows,6),swellPeriod:peak(rows,7)};
+ }
+@@ -204,6 +202,4 @@
+   const lowVisibility=rows.some(r=>valid(r[8]) && r[8]<weights.visibilityM[1]);
+-  const rough=rows.some(r=>valid(r[1]) && r[1]>10 || valid(r[2]) && r[2]>15 ||
+-    valid(r[4]) && r[4]>4 || valid(r[6]) && r[6]>4);
+-  const swell=rows.some(r=>valid(r[4]) && r[4]>=2.5 && valid(r[5]) && r[5]>=15 ||
+-    valid(r[6]) && r[6]>=2.5 && valid(r[7]) && r[7]>=15);
+-  return {lowVisibility,rough,swell};
++  const rough=rows.some(r=>[1,2,4,6].some((i,n)=>valid(r[i]) && r[i]>[10,15,4,4][n]));
++  const swell=rows.some(r=>[4,6].some(i=>valid(r[i]) && r[i]>=2.5 && valid(r[i+1]) && r[i+1]>=15));
++  return {lowVisibility,rough,swell,over:lowVisibility || rough || swell};
+@@ -212,4 +208,13 @@
++// The gust of a saved row is the peak of the hour that ends there. Give each hour
++// of a trip its own, from the next row. The row at `back`, the time of a return, keeps
++// its gust, the last of the trip. All other readings are for the start of the hour.
++// Without exactly one row to read, the gust is missing. The saved rows stay as they are.
++export const tripRows=(hours,start,duration=1,back)=>hours.filter(r=>r[0]>=start && r[0]<start+duration*3600).map(([t,wind,,...rest])=>{
++  const ends=hours.filter(r=>r[0]===(t===back?t:t+3600));
++  return [t,wind,ends.length===1?ends[0][2]:null,...rest];
++});
++
+ export const ashoreNotice=warnings=>warnings.some(w=>w.land);
+ // A point forecast cannot clear a passage.
+ /** @param {import('../types/model.js').Selection} selection */
+-export function assess({area, place, pack, mode, now, offline = false}, start, duration) {
++export function assess({area, place, pack, mode, now, back, offline = false}, start, duration) {
+@@ -220,13 +225,9 @@
+   const verified = checked && !warnings.some(w => w.stale);
+-  const rows = (point?.hours || []).filter(r => r[0] >= start && r[0] < start+duration*3600);
++  const rows = tripRows(point?.hours || [],start,duration,back);
+   const whole = rows.length === duration && rows.every((r,i) => r[0] === start + i*3600);
+-  const runs = [point?.windAt,point?.seaAt];
+-  const recent = runs.every(t => fresh(t,now,18)) && fresh(matching?.saved,now,18);
+-  const usable = runs.every(t => fresh(t,now,36)) && fresh(matching?.saved,now,36);
++  const [recent,usable] = [18,36].map(hours => [point?.windAt,point?.seaAt,matching?.saved].every(t => fresh(t,now,hours)));
+   const metrics = whole && usable ? limits(rows) : null;
+   // The rows hold the higher of the NOAA and ECMWF models. Without a current
+   // reading from both for each hour nothing was compared, so do not call it calm.
+-  const second=point?.second;
+-  const compared=[second?.windAt,second?.seaAt].every(t=>fresh(t,now,18)) && Array.isArray(second?.missing) &&
+-    !rows.some(r=>second.missing.includes(r[0]));
+-  const {lowVisibility,rough,swell}=boatLimits(rows);
++  const compared=whole && !rows.some(r=>alone(point,r[0],now,back,18));
++  const {lowVisibility,swell,over}=boatLimits(rows);
+@@ -254,3 +255,3 @@
+     reason = 'Model visibility falls below 1.9 mi. Check local conditions.';
+-  } else if (rough || swell) {
++  } else if (over) {
+     title = 'Above comfort limits';
+@@ -272,4 +273,4 @@
+   const score=mode==='Boat' && verified && start+duration*3600>now
+-    ? warnings.length ? 1 : recent && metrics && (rough || swell || lowVisibility) ? 2 : comfort
++    ? warnings.length ? 1 : recent && metrics && over ? 2 : comfort
+     : null;
+-  return {start,warnings,checked,landChecked:bulletin.landChecked,metrics,compared,comfort,comfortScore:score,title,reason:tr(reason),recent,point,rows:usable?rows:[],matching};
++  return {start,back,warnings,checked,landChecked:bulletin.landChecked,metrics,compared,comfort,comfortScore:score,title,reason:tr(reason),recent,point,rows:usable?rows:[],matching};
+@@ -321,11 +322,9 @@
+   if(numeric && rows.every((h,i)=>h[0]===r.start+3600*i)){
+-    wind=Math.max(...rows.map(h=>h[1]));
+-    sea=Math.max(...rows.map(h=>h[4]));
++    wind=peak(rows,1);sea=peak(rows,4);
+     source=label('NOAA GFS',r.point.windKm)+' · '+label('GFS-Wave',r.point.seaKm)+(r.point.second?.windAt || r.point.second?.seaAt?' · ECMWF':'');
+   }else if(backup?.runs.every(run=>fresh(run.issued,now,18))){
+     wind=backup.wind;sea=backup.seas;
+     source=backup.runs.map(b=>label(b.name,b.km)).join(' · ');
+   }else return null;
+-  const rough=wind>10 || sea>4 || rows.some(h=>h[2]>15 || h[6]>4 ||
+-    (valid(h[8]) && h[8]<weights.visibilityM[1]) || (h[4]>=2.5 && h[5]>=15) || (h[6]>=2.5 && h[7]>=15));
++  const rough=wind>10 || sea>4 || boatLimits(rows).over;
+   const score=r.warnings.length?1:rough?2:!r.checked?3:wind>7 || sea>2.5?4:5;
+@@ -403,3 +402,3 @@
+   if(!last)return {state,style,fish:rate(reference,state,style)};
+-  const from={...state,recent:true,rows:last.hours.filter(r=>r[0]===t)};
++  const from={...state,recent:true,rows:tripRows(last.hours,t,1,context.back)};
+   const surf=reference.surf?.issued<=reference.now?{...reference.surf,issued:reference.now}:reference.surf;
+--- a/views.js
++++ b/views.js
+@@ -2,5 +2,5 @@
+ import {modes,reef,targetOptions,languageSwitch} from './places.js';
+ import { shift, dateKey, shortDay, windowLabel, weekday, hourLabel, dayStamp, fresh, slots,
+-  nowSec, clock, format, outlook, timeline, mapChoices, ashore, ashoreNotice } from './day.js';
++  nowSec, clock, format, outlook, timeline, tripRows, mapChoices, ashore, ashoreNotice } from './day.js';
+ import {ruleText,ruleURL,tideReference,winterClosure,diveTarget} from './source-links.js';
+ import {highlights,spotlight,parkingNote} from './highlights.js';
+@@ -766,5 +766,5 @@
+         <tbody>${timeline(ctx).map(h=>html`<tr class="${h.t>=r.start && h.t<until?'chosen':''}">
+           <th scope="row">${format(h.t,{hour:'numeric',timeZoneName:'short'}).replace(' ','').replace('AM','am').replace('PM','pm')}</th>
+-          ${hourCells(r.previous?r.previous.hours.find(row=>row[0]===h.t):h.row)}
++          ${hourCells(r.previous?tripRows(r.previous.hours,h.t)[0]:h.row)}
+           <td>${r.previous?'—':h.comfort ?? '—'}</td><td>${r.previous?'—':h.fishing}</td></tr>`)}</tbody></table></div>
+       <p><strong>—</strong> ${tr('Missing reading or no Comfort rating. A zero shows as 0.')}</p>
+--- a/itinerary.js
++++ b/itinerary.js
+@@ -61,5 +61,5 @@
+   const cache=new Map();
+-  return (destination,t)=>{
+-    const place=destination.rating?.context?.place || ctx.place, key=[place.point,...ctx.area.zones].join('/');
++  return (destination,t,back)=>{
++    const place=destination.rating?.context?.place || ctx.place, key=[place.point,...ctx.area.zones,back].join('/');
+     if(!cache.has(key)){
+-      const base={...ctx,place},series=timeline(base),rows=new Map();
++      const base={...ctx,place,back},series=timeline(base),rows=new Map();
+@@ -176,3 +176,4 @@
+   // Keep a reserve before the requested return, including adverse conditions
+-  // in that interval in the caution shown on the plan.
+-  for(let h=hour(t);h<=back;h+=3600)check(at(launch,h));
++  // in that interval in the caution shown on the plan. The return itself counts,
++  // but no gust after it.
++  for(let h=hour(t);h<=back;h+=3600)check(at(launch,h,back));
+@@ -253,3 +254,3 @@
+-    at=next.r.start<now?(p,t)=>{
+-      const row=read(p,t);
+-      return t<now && !row?.over && !valid(row?.comfort)?before(p,t):row;
++    at=next.r.start<now?(p,t,back)=>{
++      const row=read(p,t,back);
++      return t<now && !row?.over && !valid(row?.comfort)?before(p,t,back):row;
+--- a/coast.js
++++ b/coast.js
+@@ -82,4 +82,4 @@
+   const guide={species:options,history:{},rules:[],access:{}};
+-  const context={area,place,places,pack,mode,day,slot,now,offline,target,rule:null,guide,styleGuide:mode==='Kayak'?undefined:styleGuide};
+   const paddle=mode==='Kayak'?paddleWindow(slot,readSettings(trip.setup)):null;
++  const context={area,place,places,pack,mode,day,slot,now,offline,target,rule:null,guide,back:paddle && windowStart(day,paddle.back),styleGuide:paddle?undefined:styleGuide};
+   const state=outlook(context,paddle?.duration);
+--- a/paddle.js
++++ b/paddle.js
+@@ -86,3 +86,3 @@
+   const {duration}=plan;
+-  const r=assess({...trip,...ref,pack,now,offline},start,duration);
++  const r=assess({...trip,...ref,pack,now,offline,back:windowStart(trip.day,plan.back)},start,duration);
+   const current=!offline && r.recent && start>=now;
