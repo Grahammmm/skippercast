@@ -1,0 +1,1 @@
+- On a charter trip, "Before you board" now points to local charter contacts instead of boat pages that are off the site. Opening an older boat link on a charter page keeps the trip and removes the party and boat details from the address.

@@ -1,0 +1,1 @@
+- The Post and Story of a Spearfishing spot now say "Mapped restriction · check limits" when its card does, in the picture and in its text for screen readers. If there is also an alert for those hours, "no dive recommendation" stands beside it. Before, only the link said so.

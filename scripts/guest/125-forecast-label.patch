@@ -1,0 +1,81 @@
+--- a/views.js
++++ b/views.js
+@@ -74,10 +74,21 @@
+     <span class="number">${n==null?html`<em>${tr('Unavailable')}</em>`:html`${n}<em>/10</em>`}</span><small>${tr(detail)}</small></button>`;
+ }
+-// Both models feed the readings, so the older run dates them.
+-const oldestRun=p=>Math.min(p?.windAt,p?.seaAt,...[p?.second?.windAt,p?.second?.seaAt].filter(t=>t>0));
+-function forecastIssue({pack,r,offline}) {
++// Both models feed the readings, so the older run dates them. Without each
++// NOAA time, or with a time still to come, there is no age to give.
++function mainAge(p,now) {
++  const runs=[p?.windAt,p?.seaAt,...[p?.second?.windAt,p?.second?.seaAt].filter(t=>t>0)];
++  return runs.every(t=>t>0 && t<=now)?age(Math.min(...runs),now):'';
++}
++// Backup readings stand in only where the main forecast has a gap or an old or
++// unclear run. Beside a complete one they are for reference.
++const standIn=({r,now})=>r.recent && r.metrics && mainAge(r.point,now)?null:r.backup;
++function forecastIssue(ctx) {
++  const {pack,r,offline}=ctx,b=r.backup;
+   if (!pack) return navigator.onLine?'Forecast update failed':'No saved forecast';
+   if(pack.recovery && !offline)return 'Backup forecast';
+-  if (r.backup) return offline || r.backupSaved?'Saved backup forecast':'Backup forecast';
++  if (standIn(ctx)) return offline || r.backupSaved?'Saved backup forecast':'Backup forecast';
++  // On Boat the headline says this already.
++  if (b && ctx.mode!=='Boat' && (b.wind>Math.max(10,r.metrics.wind) || b.seas>Math.max(4,r.metrics.wave)))
++    return 'Backup wind or seas exceed the reference boat limits. Check marine bulletins.';
+   if (r.coastal) return offline || r.coastal.heldAt?'Saved coastal forecast':'Coastal forecast only';
+   if (r.forecastGap) return 'Forecast update failed';
+@@ -97,5 +108,5 @@
+     <button data-do="refresh">${icon('refresh',16)} ${tr('Retry')}</button></div>${saving(ctx)}${result}`;
+   const issue = forecastIssue(ctx), held = !!issue;
+-  const oldest=oldestRun(r.point);
++  const main=mainAge(r.point,ctx.now), backup=standIn(ctx);
+   const showIssue = held && !inDecision && !(ctx.view==='port' && issue===r.title);
+   return html`${guideNote(ctx)}<div class="snapshot ${held?'held':''}" data-saved="${String(ctx.regionReady)}">
+@@ -103,10 +114,11 @@
+       <span>${icon(held?'warning':'clock',16)} <span class="stamp">
+         ${showIssue && html`<strong>${tr(issue)}</strong>`}
+-        ${tr(pack.recovery&&!ctx.offline?'Backup ·':r.forecastGap?'Checked':held?'Saved':'Forecast ·')} ${shortDay(pack.saved)} <time>${clock(pack.saved)} PT</time>
+-        ${!r.backup && oldest>0 && oldest<=ctx.now && html`<br>NOAA GFS${r.point.second?.windAt && ' + ECMWF'} · ${tr('oldest run {0}',age(oldest,ctx.now))}`}
++        ${tr(pack.recovery&&!ctx.offline?'Backup ·':r.forecastGap?'Checked':ctx.offline?'Saved':held?'Checked':'Forecast ·')} ${shortDay(pack.saved)} <time>${clock(pack.saved)} PT</time>
++        ${backup?backup.runs.map(run=>html`<br>${run.name} · ${age(run.issued,ctx.now)}`):
++          main && html`<br>NOAA GFS${(r.point.second?.windAt || r.point.second?.seaAt) && ' + ECMWF'} · ${tr('oldest run {0}',main)}`}
+         ${saving(ctx)}<b class="ready-note">${tr('Trip & map saved offline')}</b></span></span>
+       ${icon('info',16)}
+     </button>
+-    ${held && html`<button data-do="refresh">${icon('refresh',16)} ${tr('Check again')}</button>`}
++    ${(held || r.backup) && html`<button data-do="refresh">${icon('refresh',16)} ${tr('Check again')}</button>`}
+     <button data-do="retrySave" aria-label="${tr('Retry saving the trip and map offline')}">${icon('refresh',16)} ${tr('Retry save')}</button>
+   </div>${result}`;
+@@ -205,5 +217,5 @@
+     ${(!r.style||ctx.mode==='Charter') && html`<h2 class="station">${ctx.place.station}</h2>
+     ${notice.tripHours && html`<p class="caption">${tr('Departure window')} · ${windowLabel(r.slot)} PT</p>`}
+-    ${r.backup ? html`<p>${tr('See the backup forecast for this window. The chart uses the main forecast only.')}</p>` : r.metrics ? html`${metrics(r)}
++    ${standIn(ctx) ? html`<p>${tr('See the backup forecast for this window. The chart uses the main forecast only.')}</p>` : r.metrics ? html`${metrics(r)}
+       <p class="caption">${tr('Peak wind and seas · shortest period')}</p>
+       <p class="caption">${tr('Peak swell {0} ft · up to {1} s',decimal(r.metrics.swell),decimal(r.metrics.swellPeriod))}</p>`:
+@@ -294,7 +306,6 @@
+ const age=(at,now)=>now-at<3600?tr('under 1h old'):tr('{0}h old',Math.floor((now-at)/3600));
+ export function forecastClock(r,now){
+-  const oldest=oldestRun(r?.point);
+-  const main=oldest>0?age(oldest,now):'';
+-  if(r?.backup)return (r.backupSaved||'')+r.backup.runs.map(run=>run.name+age(run.issued,now)).join();
++  const main=mainAge(r?.point,now);
++  if(r?.backup)return main+(r.backupSaved||'')+r.backup.runs.map(run=>run.name+age(run.issued,now)).join();
+   if(r?.coastal)return main+'coastal'+age(r.coastal.issued,now);
+   if(r?.previous)return main+'saved'+age(Math.min(r.previous.windAt,r.previous.seaAt),now);
+@@ -399,5 +410,5 @@
+     return html`<p class="caption">${tr(ctx.mode)} · ${tr('Check local conditions')}</p>`;
+   return html`${unfit(ctx)}<button class="link outlook-link" data-do="scores">${tr('Fishing outlook')} ${ctx.r.fishing.score}/10 · ${!ctx.pack && tr('No forecast · season guide')+' · '}${fishName(ctx.r.card)} ${icon('info',16)}</button>
+-    ${ctx.r.style && ctx.mode!=='Charter'?ctx.styleGuide.summary(ctx):html`${!ctx.r.backup && metrics(ctx.r)}<p class="caption">${ctx.place.station} ${tr('· wind and sea forecast')}</p>`}`;
++    ${ctx.r.style && ctx.mode!=='Charter'?ctx.styleGuide.summary(ctx):html`${!standIn(ctx) && metrics(ctx.r)}<p class="caption">${ctx.place.station} ${tr('· wind and sea forecast')}</p>`}`;
+ }
+ export function port(ctx) {
+@@ -561,5 +572,5 @@
+   return html`${guestOnly && html`<p class="about-lead">${tr('SkipperCast helps you plan a fishing trip on the California coast. It brings forecasts, tides, catch reports and fishing rules for each port into one place.')}</p>
+     <p>${tr('Help:')} <a href="/rebuild-a/9ba2424af790d98fda2a/how-we-score">${tr('how the scores work')}</a> · ${external('https://wildlife.ca.gov/Fishing/Ocean',tr('current CDFW rules'))}</p>`}
+-    <h3>${ctx.area.name}</h3><p>${tr('All times are Pacific.')} ${ctx.pack ? tr(r.forecastGap?'Last check ':'Saved ')+stamp(ctx.pack.saved)+'.' : tr('No saved data.')}</p>
++    <h3>${ctx.area.name}</h3><p>${tr('All times are Pacific.')} ${ctx.pack ? tr(r.forecastGap?'Last check ':ctx.offline?'Saved ':forecastIssue(ctx)?'Last check ':'Forecast ·')+' '+stamp(ctx.pack.saved)+'.' : tr('No saved data.')}</p>
+     <p>${tr(ctx.regionReady?'This trip and map are saved for offline use. Recheck conditions online for Comfort.':'The trip and map are not yet saved together on this device.')}</p>
+     ${guestOnly && html`<p>${tr('We combine public and partner data to help you plan. Check current rules, local conditions and access before you go.')}</p>`}

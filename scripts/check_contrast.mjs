@@ -686,7 +686,10 @@ export const SURFACE_SOURCE_SHA256 = {
   // that entry before mounting. Existing surfaces, text roles and source lines are unchanged.
   // AGE-5688 replaces one brand icon color with the Cast Eye image radius.
   // No panel, legend or sheen paint changes, and cited CSS lines are unchanged.
-  "appCss": "9d199855bf34760aaa3051a54d51ccda653607a1105eab0a9b9f6457ff3ff4af",
+  // K-23: app.css appends one .app-beach-notice rule at its end (coral on the brief panel, an existing reading-text pair above) and the 220 px sheet peek while it shows; the cited lines and every other role are unchanged. Rebound from the final bytes.
+  // AGE-9026: app.css only lets the phone profile row (.app-profile) wrap and keeps it one row in landscape, on the same lines;
+  // no colour, opacity, backing or legend rule changes, and no cited line moves.
+  "appCss": "061d0fec91876e080b632dc8ea5c573947ca632ac3ef8cbeb2f332ee6362cc0b",
   // SCA-479: app.css drops only the earlier of two byte-identical phone account-trigger blocks (five lines, after the skip-link rules); the cited legend lines and every contrast role are unchanged. Rebound from the final bytes.
   // SC1407-15: one decorative dashed route swatch; existing text roles/backing unchanged. Later citations shift by one.
   // UXFIX-10 only appends a scoped .app-account[data-top] block at the end of app.css (the phone top-card account button: icon size, hidden label, open-state text/panel colour, z-index);

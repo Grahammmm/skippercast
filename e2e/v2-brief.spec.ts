@@ -43,7 +43,8 @@ function feed() {
       tides: {id: 'tides', name: 'NOAA CO-OPS 9412110 predictions', kind: 'prediction', url: 'https://tidesandcurrents.noaa.gov/stationhome.html?id=9412110',
         checked_at: checked, max_age_hours: 36, status: 'ok',
         data: {station: '9412110', datum: 'MLLW', predictions: [{time: iso(2 * HOUR), height_ft: 4.1, type: 'H'}, {time: iso(8 * HOUR), height_ft: 0.6, type: 'L'}]}},
-      'nws-alerts': {id: 'nws-alerts', name: 'NWS marine alerts', kind: 'advisory', url: 'https://api.weather.gov/alerts/active?zone=PZZ670', checked_at: checked, status: 'ok', data: {alerts: []}},
+      // As the collector writes them: one alert check for each of the region's marine zones.
+      ...Object.fromEntries(['PZZ645', 'PZZ670'].map(zone => [`alerts-${zone}`, {id: `alerts-${zone}`, name: `NWS ${zone} advisories`, kind: 'advisory', url: `https://api.weather.gov/alerts/active/zone/${zone}`, checked_at: checked, status: 'ok', data: {alerts: []}}])),
     },
     // Every region's feed carries the publisher's trips; the landing names pick this region's (the Santa Cruz boat is not counted).
     landing_names: ['Morro Bay', 'Avila'],

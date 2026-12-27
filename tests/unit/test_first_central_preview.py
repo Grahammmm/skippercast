@@ -1,6 +1,5 @@
 """The first-preview command must not leave a candidate beside stale contours."""
 import json
-import subprocess
 from types import SimpleNamespace
 
 import pytest
@@ -27,10 +26,10 @@ def make_packet(tmp_path, monkeypatch, empty=None):
     released = write(root, f'release/{GEN}/release.json', release)
     packed = stage(root, 'package', GEN, [contour], [released])
     qa = write(root, f'qa/{GEN}/qa.json', {'status': 'PASS'})
-    qa_stage = stage(root, 'qa', '2' * 64, [packed, contour], [qa],
+    qa_stage = stage(root, 'qa', None, [packed, contour], [qa],
                      inputs=[{'role': 'contours', 'path': producer.DETAIL, 'sha256': detail['sha256']}])
     env = write(root, f'review/{GEN}/envelope.json', {'schema': 'fixture-envelope'})
-    stage(root, 'envelope', '3' * 64, [packed, qa_stage], [env])
+    stage(root, 'envelope', None, [packed, qa_stage], [env])
     # The envelope module owns real schema/QA/layer verification; this test exercises the extra joins.
     monkeypatch.setattr(producer.envelope, 'verify_artifacts', lambda _: SimpleNamespace(
         envelope_sha256=env['sha256'], generation=GEN, layers=[archive], release=release,
@@ -57,6 +56,18 @@ def test_matching_receipts_generate_first_pointer_and_exact_contours(packet):
     pointer, pair = producer.verified_inputs(env, root.name, pin)
     assert pointer['envelope_sha256'] == pin and pointer['previous'] is None
     assert pair == tuple((root / path).read_bytes() for path in (producer.DETAIL, producer.OVERVIEW))
+
+
+@pytest.mark.parametrize('name', ['qa', 'envelope'])
+@pytest.mark.parametrize('params', [None, {'fixture': False}])
+def test_preview_refuses_malformed_or_stale_receipt_with_matching_links(packet, name, params):
+    root, env, pin = packet
+    path = root / 'stages' / f'{name}.json'
+    receipt = json.loads(path.read_bytes())
+    receipt['params'] = params
+    write(root, f'stages/{name}.json', receipt)
+    with pytest.raises(ValueError, match=rf'{name}: .*receipt generation'):
+        producer.verified_inputs(env, root.name, pin)
 
 
 def _served(region, contours=None):
@@ -238,33 +249,3 @@ def test_refuses_contour_receipt_replaced_since_qa(packet):
     stage(root, 'contours', 'f' * 64)
     with pytest.raises(ValueError, match='current contours does not match'):
         producer.verified_inputs(env, root.name, pin)
-
-
-def _region(region_id, west):
-    point = {'id': f'{region_id}-point', 'name': 'Point', 'latitude': 34.0, 'longitude': west + 0.1}
-    return {'id': region_id, 'name': region_id, 'status': 'preview', 'timezone': 'America/Los_Angeles',
-            'fishing_bounds': [west, 33.0, west + 0.5, 34.5], 'forecast_points': [point],
-            'default_forecast_point': point['id'], 'marine_zones': {}, 'daily_feed': 'd', 'intelligence_feed': 'i'}
-
-
-def test_first_pointer_rebuilds_the_fish_brain_door_list(tmp_path):
-    # FB02 (tests/test_fish_brain_door.mjs) fails a region PR whose door list still says relief_pointer false.
-    tree = tmp_path / 'tree'
-    build = tree / producer.FISH_BRAIN_BUILD
-    build.parent.mkdir(parents=True)
-    build.write_bytes((ROOT / producer.FISH_BRAIN_BUILD).read_bytes())
-    for region_id, west in (('alpha-coast', -120.0), ('beta-coast', -119.0)):
-        path = tree / 'regions' / region_id / 'region.json'
-        path.parent.mkdir(parents=True)
-        path.write_text(json.dumps(_region(region_id, west)))
-    (tree / 'catalog/advisor').mkdir(parents=True)
-    (tree / 'catalog/relief').mkdir()
-    subprocess.run(['node', str(build)], cwd=tree, check=True, capture_output=True)
-    for args in (('init', '-q'), ('add', '-A'), ('-c', 'user.name=F', '-c', 'user.email=f@example.invalid',
-                                                  'commit', '-q', '-m', 'main')):
-        subprocess.run(['git', '-C', str(tree), *args], check=True, capture_output=True)
-    assert producer.rebuild_fish_brain(tree) == set()  # no new pointer, nothing to carry
-    (tree / 'catalog/relief/alpha-coast.json').write_text('{}\n')
-    assert producer.rebuild_fish_brain(tree) == {producer.controller.FISH_BRAIN}
-    rows = json.loads((tree / producer.controller.FISH_BRAIN).read_text())['regions']
-    assert {r['id']: r['relief_pointer'] for r in rows} == {'alpha-coast': True, 'beta-coast': False}

@@ -26,8 +26,9 @@ Rules:
   the copies 0600, whatever the umask.
 
 The archive directory comes from ``--dest`` or ``$SKIPPERCAST_FLEET_ARCHIVE``: ``<dest>/<region>/`` holds
-the listener store's day files, ``<dest>/<region>-backfill/`` those of the MarineCadastre backfill store
-(``--store backfill``). Output is one JSON line of counts; no positions, MMSIs or times.
+the listener's aisstream day files, ``<dest>/<region>-open-waters/`` its Open Waters day files (``--store open-waters``:
+the listener keeps them in a store of their own) and ``<dest>/<region>-backfill/`` those of the MarineCadastre backfill
+store (``--store backfill``). Output is one JSON line of counts; no positions, MMSIs or times.
 """
 from __future__ import annotations
 
@@ -51,8 +52,9 @@ __all__ = ["ArchiveResult", "archive", "main"]
 ENV = "SKIPPERCAST_FLEET_ARCHIVE"
 LOCK = ".archive.lock"
 _AT_FDCWD, _RENAME_NOREPLACE = -100, 1   # <fcntl.h>, <linux/fs.h>
-# --store -> (process.STORES source, archive directory suffix): the listener's store and the backfill's own.
-STORES = {"live": ("aisstream", ""), "backfill": ("marinecadastre", "-backfill")}
+# --store -> (process.STORES source, archive directory suffix): the listener's two stores and the backfill's own.
+STORES = {"live": ("aisstream", ""), "open-waters": ("open-waters", "-open-waters"),
+          "backfill": ("marinecadastre", "-backfill")}
 
 
 @dataclass
@@ -177,7 +179,8 @@ def main(argv=None) -> int:
     ap.add_argument("--region", required=True)
     ap.add_argument("--dest", default=os.environ.get(ENV, ""), help=f"archive root (default ${ENV})")
     ap.add_argument("--store", choices=STORES, default="live",
-                    help="live: the listener's raw store -> <dest>/<region>; backfill: the MarineCadastre store "
+                    help="live: the aisstream raw store -> <dest>/<region>; open-waters: the Open Waters raw store "
+                         "-> <dest>/<region>-open-waters; backfill: the MarineCadastre store "
                          "-> <dest>/<region>-backfill")
     args = ap.parse_args(argv)
     if not args.dest.strip():

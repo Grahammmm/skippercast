@@ -1,0 +1,15 @@
+--- a/coast-names.js
++++ b/coast-names.js
+@@ -1574,2 +1574,5 @@
+ advise('g224133','Gerstle Cove boat launch closed','Gerstle Cove Marine Reserve is no-take.',parks+'31805','Launch closed');
++// CDFW reserve boundary and no-take rule checked Dec 23, 2026.
++advise('g227739','Lovers Point–Julia Platt State Marine Reserve · no take',
++  'Do not fish inside the reserve. Check the boundary before fishing nearby.',rules+'Edward-F-Ricketts-Lovers-Point-Julia-Platt','No fishing');
+ advise('g223554','Fisk Mill day use area and lot closed','Check for reopening.',parks+'31805','Day use closed');
+--- a/spanish.js
++++ b/spanish.js
+@@ -795,2 +795,4 @@
+   "Gerstle Cove Marine Reserve is no-take.": "En la reserva marina de Gerstle Cove está prohibida toda extracción.",
++  "Lovers Point–Julia Platt State Marine Reserve · no take": "Reserva marina estatal Lovers Point–Julia Platt · prohibida toda extracción",
++  "Do not fish inside the reserve. Check the boundary before fishing nearby.": "No pesques dentro de la reserva. Consulta sus límites antes de pescar en los alrededores.",
+   "Launch closed": "Rampa cerrada",

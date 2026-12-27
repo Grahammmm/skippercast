@@ -1,0 +1,1 @@
+- When CDFW's groundfish season dates no longer match the reviewed rules, the daily check can open a draft pull request with the proposed dates. Nothing changes on the site until it is reviewed.

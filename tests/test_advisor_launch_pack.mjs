@@ -116,7 +116,7 @@ dbTest('FORGET ME then DELETE: one confirmation, and no table or stored object n
   const {id, phone_hash, phone_enc} = l.contact(), at = iso(l.clock());
   l.sql.prepare("INSERT INTO advisor_media(id,contact_id,message_id,provider_ref,kind,mime,bytes,r2_key,sha256,publish_state,created_at) SELECT 'media1',?,id,'ref','image','image/jpeg',1,?,'x','private',? FROM advisor_messages LIMIT 1").run(id, `advisor/media/${id}/media1.jpg`, at);
   l.sql.prepare("INSERT INTO advisor_reviews(id,kind,ref_id,reason,status,opened_at) VALUES('review1','media','media1','new','open',?)").run(at);
-  for (const key of [`advisor.flow.${id}`, `advisor.link.${id}`, `advisor.share.${id}`, `advisor.crewinvite.${id}`, `advisor.once.homeport.${id}`])
+  for (const key of [`advisor.flow.${id}`, `advisor.link.${id}`, `advisor.share.${id}`, `advisor.crewinvite.${id}`, `advisor.once.homeport.${id}`, `advisor.stopwait.${id}.SM1`])
     l.sql.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?)').run(key, '{}', at);
   for (const key of [`advisor/media/${id}/media1.jpg`, 'advisor/derived/media1/public.jpg', `advisor/exports/${id}/export.json`]) l.bucket.store.add(key);
   const needles = [id, phone_hash, phone_enc, 'media1', '5555550101'];
@@ -144,7 +144,7 @@ dbTest('a DELETE more than 24 hours after FORGET ME deletes nothing', async () =
 
 dbTest('ADVISOR_GLOBAL_DAILY_COLD is one cap across link codes, crew invitations and admin invites; 0 stops them all; a new day resets it', async () => {
   const {sql, db} = advisorDatabase(), keys = await deriveKeys(KEY);
-  const ask = async (kind, n, cap, now = T0) => checkOutbound(db, {globalDailyCold: cap}, {kind, recipientHash: await phoneHash(keys, `+1805555${n}`), origin: `from-${n}`, now});
+  const ask = async (kind, n, cap, now = T0) => checkOutbound(db, {globalDailyCold: cap, coldInvites: true}, {kind, recipientHash: await phoneHash(keys, `+1805555${n}`), origin: `from-${n}`, now});
   for (const [kind, n] of [['link_code', 1001], ['crew_invite', 1002], ['admin_invite', 1003]]) {
     assert.deepEqual(await ask(kind, n, 0), {ok: false, reason: 'global'}, `${kind} with a cap of 0`);
     const verdict = await ask(kind, n, 3);
@@ -163,7 +163,7 @@ dbTest('the per-person cap: one notice a day, HELP and STOP still answered past 
   assert.equal(third.length, 1);
   assert.equal(l.sql.prepare("SELECT intent FROM advisor_messages WHERE direction='in' ORDER BY created_at DESC LIMIT 1").get().intent, 'capped');
   assert.deepEqual(await l.say('and another'), [], 'the notice goes once a day');
-  assert.deepEqual(await l.say('HELP'), [t('en', 'help')]);
+  assert.deepEqual(await l.say('HELP'), [t('en', 'welcome'), "Here's my contact card.", t('en', 'help')], 'no AI key here, so nothing before this was a real answer and the welcome is still owed');
   assert.deepEqual(await l.say('STOP'), [t('en', 'stop_done')]);
 });
 
@@ -218,14 +218,15 @@ dbTest('FORGET ME after STOP erases at once and silently, in every wording, and 
     const {id: newId, last_seen_at, created_at, updated_at, ...row} = optOut(l);
     assert.notEqual(newId, id);
     assert.deepEqual(row, {phone_hash, phone_enc, web_session: null, ig_sid: null, channel: 'sms', role: 'angler', boat_id: null, display_name: null, language: 'en',
-      home_port: null, targets_json: null, source: null, status: 'stopped', messages_today: 0, messages_day: null, last_error_notice_at: null, source_post_id: null, fishing_mode: null}, word);
+      home_port: null, targets_json: null, source: null, status: 'stopped', messages_today: 0, messages_day: null, last_error_notice_at: null, source_post_id: null, fishing_mode: null,
+      terms_agreed_at: null, terms_message_id: null, terms_minor_at: null}, word);
     for (const kind of ['link_code', 'crew_invite', 'admin_invite'])
       assert.deepEqual(await checkOutbound(l.db, {globalDailyCold: 50}, {kind, recipientHash: phone_hash, origin: 'someone', now: l.clock()}), {ok: false, reason: 'stopped'}, `${kind} after ${word}`);
     // Still silent, still erasable, and START works as for anyone who stopped.
     assert.deepEqual(await l.say('what is biting?'), []);
     assert.deepEqual(await l.say(word), []);
     assert.equal(l.sql.prepare('SELECT COUNT(*) n FROM advisor_messages').get().n, 0, `${word} again`);
-    assert.deepEqual(await l.say('START'), [t('en', 'welcome')]);
+    assert.deepEqual(await l.say('START'), [t('en', 'terms_ask')], 'their agreement was erased too');
     assert.equal(l.contact().status, 'active');
   }
 });
@@ -260,7 +261,7 @@ dbTest('a STOP that lands while DELETE is being handled survives the erase', asy
 const arrive = async (l, body) => { l.wait(MINUTE); assert.equal((await l.post(l.webhook(body))).status, 200); return l.pending.pop(); };
 
 dbTest('a STOP still waiting, or being handled, when DELETE erases is not lost', async () => {
-  for (const [body, status, kept] of [['STOP', 'queued', 'stopped'], [' Stop. ', 'processing', 'stopped'], ['PARAR', 'queued', 'stopped'], ['STOP\u00a0', 'queued', 'stopped'], ['\u2003¡Alto!\ufeff', 'processing', 'stopped'], ['please stop calling it a cod', 'queued', null], ['STOP', 'done', null]]) {
+  for (const [body, status, kept] of [['STOP', 'queued', 'stopped'], [' Stop. ', 'processing', 'stopped'], ['PARAR', 'queued', 'stopped'], ['STOP\u00a0', 'queued', 'stopped'], ['\u2003¡Alto!\ufeff', 'processing', 'stopped'], ['Please stop texting me', 'queued', 'stopped'], ['please stop calling it a cod', 'queued', null], ['STOP', 'done', null]]) {
     const l = line(), name = `${body} ${status}`;
     await l.say('HELP');
     await l.say('forget me');
@@ -269,6 +270,7 @@ dbTest('a STOP still waiting, or being handled, when DELETE erases is not lost',
     l.sql.prepare('UPDATE advisor_messages SET status=?,created_at=? WHERE id=?').run(status, iso(l.clock()), stop);
     // The engine reads the message before this one by time, so the erase must see FORGET ME as the last answered text.
     l.sql.prepare("UPDATE advisor_messages SET intent='forget.ask' WHERE id=?").run(stop);
+    if (status === 'done') l.sql.prepare("UPDATE advisor_contacts SET status='active'").run();   // handled, and they came back since
     await l.deliver(erase);
     const row = l.sql.prepare('SELECT id,status FROM advisor_contacts WHERE phone_hash=?').get(phone_hash);
     assert.equal(row?.status ?? null, kept, name);
@@ -313,7 +315,7 @@ async function eraseRace(arrivals, {status = 'active', channel = 'sms', fail = (
 dbTest('an ordinary text that lands between the erase\'s read and its batch opts nobody out, whatever words are in it', async () => {
   const {COMMANDS, parseCommand} = await import('../server/advisor/intents.ts');
   const words = Object.keys(COMMANDS).filter(word => COMMANDS[word] === 'stop');
-  for (const body of ['what is biting this weekend', 'please stop calling it a cod', 'can I cancel my trip?', 'quitting time is 5', 'salto', 'DELETE', '', ...words.flatMap(word => [`${word} it`, `re${word}`, `is it ${word}?`])]) {
+  for (const body of ['what is biting this weekend', 'please stop calling it a cod', 'can I cancel my trip?', 'quitting time is 5', 'salto', 'DELETE', '', ...words.flatMap(word => [`${word} at noon`, `re${word}`, `is it ${word}?`])]) {
     assert.notEqual(parseCommand(body), 'stop', body);
     const race = await eraseRace([body]), result = await race.erase();
     assert.equal(race.batches(), 2, `${body}: read again, then erased`);

@@ -223,13 +223,14 @@ def fronts_for(rows, res, when):
     return out
 
 
-def publish(region_id, tiles, health, now, product="NOAA Geo-Polar Blended night SST", credit="NOAA CoastWatch"):
-    """The region's fronts document from its tiles (an iterable of (name, parsed tile)), at `now`."""
+def publish(region_id, tiles, health, now, product="NOAA Geo-Polar Blended night SST", credit="NOAA CoastWatch", stride=1):
+    """The region's fronts document from its tiles (an iterable of (name, parsed tile)), at `now`. Neighbouring cells lie
+    `stride` grid steps apart."""
     limit = max_age_hours(health)
     usable, refused = usable_frames(list(tiles), now, limit)
     newest = max((u[0] for u in usable), default=None)
     pooled = [r for when, rows, _ in usable if when == newest for r in rows]
-    resolutions = {res for when, _, res in usable if when == newest}
+    resolutions = {round(res * stride, 6) for when, _, res in usable if when == newest}
     if len(resolutions) > 1:
         raise SstFrontError("tiles of one observation disagree on grid resolution")
     fronts = fronts_for(pooled, resolutions.pop(), newest) if newest else []
@@ -247,7 +248,13 @@ def publish_region(region_dir, health_path, now):
     from skippercast.platform.contracts import atomic_json
     region_dir = Path(region_dir)
     tiles = [(p.name, json.loads(p.read_text())) for p in sorted((region_dir / "habitat-tiles").glob("sst-analysis-*.json"))]
-    document = publish(region_dir.name, tiles, json.loads(Path(health_path).read_text()), now)
+    manifest = region_dir / "habitat-dynamics.json"
+    manifest = json.loads(manifest.read_text()) if manifest.is_file() else {}
+    layer, source = (manifest.get(part, {}).get("sst-analysis", {}) for part in ("layers", "sources"))
+    made_by = {}
+    if layer and source.get("fallback_for"):  # the backup analysis (habitat_dynamics.py): its own name, credit and spacing
+        made_by = {"product": source["name"].split(",")[0], "credit": source["rights"]["attribution"], "stride": layer["native_stride"]}
+    document = publish(region_dir.name, tiles, json.loads(Path(health_path).read_text()), now, **made_by)
     atomic_json(region_dir / "sst-fronts.json", document)
     return document
 

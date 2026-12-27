@@ -226,8 +226,8 @@ const SEVEN = [
     old: 'Essential habitat is not a hotspot. The app does not assign a tuna school to a management polygon.',
     now: 'Essential habitat is not a hotspot. The app assigns no tuna school to a management polygon.'},
   {file: 'dist/species-research.html',
-    old: 'It is presented as dated context, not mapped as a present hotspot. Named features such as White Rocks must not be confused with a similarly named reef near Cayucos.',
-    now: 'It is presented as dated context, not mapped as a present hotspot. Keep named features such as White Rocks distinct from a similarly named reef near Cayucos.'},
+    old: 'Individual charter trips are not described here or mapped as present hotspots. Named features such as White Rocks must not be confused with a similarly named reef near Cayucos.',
+    now: 'Individual charter trips are not described here or mapped as present hotspots. Keep named features such as White Rocks distinct from a similarly named reef near Cayucos.'},
   {file: 'dist/species-research.html',
     old: 'They are not a local adult-Chinook catch-temperature model. Freshwater spawning or egg-survival temperatures are not used as ocean-fishing targets.',
     now: 'They are not a local adult-Chinook catch-temperature model. Freshwater spawning or egg-survival temperatures are excluded as ocean-fishing targets.'},
@@ -309,14 +309,16 @@ test('published_ground_name_stays_escaped: the ground card keeps the esc call, t
   assert.match(out, /approximate search water, not a boat track or a confirmed reef/);
 });
 
-test('research_caveats_keep_distinctions: salmon, tuna, dated charter and AIS pages keep every limit and link', () => {
+test('research_caveats_keep_distinctions: salmon, tuna, charter and AIS pages keep every limit and link, with no single charter trip', () => {
   const research = plain(read('dist/species-research.html'));
   for (const s of [
     'concern food-web conditions and survival. They are not a local adult-Chinook catch-temperature model. Freshwater spawning or egg-survival temperatures are excluded as ocean-fishing targets.',
     'are broad management habitat descriptions. Essential habitat is not a hotspot. The app assigns no tuna school to a management polygon.',
-    'starting in 280 ft before moving shallower. It is outside the requested bottom-fishing area/depth and provides no reusable exact GPS stops. It is presented as dated context, not mapped as a present hotspot. Keep named features such as White Rocks distinct from a similarly named reef near Cayucos.',
+    'No verified local sportfishing-charter tracks were identified in the expanded eleven-date NOAA sample. Map Options now exposes that status directly. Individual charter trips are not described here or mapped as present hotspots. Keep named features such as White Rocks distinct from a similarly named reef near Cayucos.',
   ]) assert.ok(research.includes(s), s);
-  for (const href of ['local-physical-indicators', 'inport/item/80237', 'inport/item/80247', 'wonews.com/a-trip-to-lingcod-alley']) assert.ok(research.includes(href), href);
+  for (const href of ['local-physical-indicators', 'inport/item/80237', 'inport/item/80247']) assert.ok(research.includes(href), href);
+  // AGE-5688: one boat's dated trip and its article stay off the page.
+  assert.doesNotMatch(research, /wonews\.com|first-hand|280 ft/);
   const ais = read('dist/commercial-ais.html');
   assert.ok(ais.includes('2024 vessel classification is provisional. AIS coverage omits some boats; detection and classification errors remain possible. Apparent fishing effort is not proof of fishing or catches.'));
 });

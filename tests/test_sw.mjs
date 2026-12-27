@@ -7,6 +7,7 @@ import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 import {saveCoastalSnapshot} from '../dist/coastal-offline-core.js';
 import {tileKey, tileURL, ENC_WMS, basemapRangeKey} from '../dist/offline-core.js';
+import {WITHHELD_BOAT_ASSETS, WITHHELD_CATCH_ASSETS} from '../server/catch-boundary.ts';
 import {regionalCurrentsStatus} from '../web/map/currents.ts';
 import {regionalCurrents, regionalSST} from '../web/map/habitat-feed.ts';
 import {TILES_NOT_SAVED} from '../web/map/offline.ts';
@@ -435,6 +436,32 @@ test('saved daily feeds, daily brief and region coast reports holding catch rows
  };
  for(const [path,body] of Object.entries(withheld)){await cache.put(ORIGIN+path,new Response(JSON.stringify(body),{headers:{'X-SC-Saved-At':T}}));
   const response=await dispatch(worker,get(path));assert.equal(response.headers.get('X-SC-Offline'),T,path);assert.deepEqual(await response.json(),body,path);}
+});
+// AGE-5688: the files the site stopped shipping (boat names, charter catch reports). A phone that saved one earlier keeps
+// its copy; a page saved with it (an old /map) still asks for it.
+test('a boat or catch file saved before it was withheld is answered as not found, online and offline; the saved copy and other files stay',async()=>{
+ const T='2026-11-27T12:00:00.000Z',files=[...WITHHELD_BOAT_ASSETS,...WITHHELD_CATCH_ASSETS].map(path=>'/'+path),pack='sc-pack-morro-bay-1';
+ assert.equal(files.length,3);
+ const old=loadWorker();
+ await keep(old,pack,'/__skippercast-pack.json',T,{schema_version:1,region_id:'morro-bay',saved_at:T});
+ for(const name of ['sc-data',pack])for(const path of [...files,files[0]+'?v=1','/data/regulations.json','/data/commercial-ais-effort.geojson'])await keep(old,name,path,T,'Fixture Boat '+path);
+ const saved=async()=>Promise.all(['sc-data',pack].map(async name=>(await (await old.storage.open(name)).keys()).map(r=>r.url))),before=await saved();
+ for(const [label,network] of [['offline',undefined],['online, a stale 200',()=>new Response('Fixture Boat')],['online, gone',()=>new Response('',{status:404})]]){
+  const worker=loadWorker({network});worker.context.caches=old.storage;worker.storage=old.storage;
+  // The page's own read, the address opened in a tab, and a part of the file: the browser's HTTP cache can hold it for all three.
+  for(const path of files)for(const url of [path,path+'?v=1',path+'?v=2'])for(const request of [get(url),nav(url),ranged(ORIGIN+url,'bytes=0-9')]){
+   const answer=await dispatch(worker,request),what=`${label} ${url} ${request.mode} ${request.headers.get('range')}`;
+   assert.equal(answer?.status,404,what);assert.equal(await answer.text(),'',what);
+  }
+  assert.deepEqual(worker.calls,[],`${label}: nothing is fetched`);
+  assert.deepEqual(worker.messages,[],`${label}: the page is not told saved data is on screen`);
+ }
+ assert.deepEqual(await saved(),before,'nothing saved is removed or added');
+ // Controls: the unnamed files beside them still answer from the same pack, and a longer name is another file.
+ const worker=loadWorker();worker.context.caches=old.storage;worker.storage=old.storage;
+ for(const path of ['/data/regulations.json','/data/commercial-ais-effort.geojson']){const answer=await dispatch(worker,get(path));
+  assert.equal(await answer.text(),'Fixture Boat '+path);assert.equal(answer.headers.get('X-SC-Offline'),T);}
+ await assert.rejects(dispatch(worker,get(files[0]+'.bak')),/offline/);
 });
 test('a catch key skips the browser HTTP cache, and a network answer still holding catch rows never reaches the page or the offline store',async()=>{
  // The browser HTTP cache is modelled by the stub: a default fetch gets the copy fetched before withholding (still fresh

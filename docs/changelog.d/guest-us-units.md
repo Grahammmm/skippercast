@@ -1,0 +1,1 @@
+- Trip pages now show rain in inches, distances and the map scale in miles or feet, and visibility in miles, like the rest of the page.

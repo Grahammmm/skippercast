@@ -123,7 +123,7 @@ def test_source_is_ok_inside_21_days_of_the_newest_sample_and_stale_after():
 
 
 # One fresh site and one dated a day ahead: the collected source stays ok on the fresh site, keeps the future one for
-# the intake to withhold, and equals the fixture tests/test_fish_brain_intake.mjs feeds to the intake (collector -> door).
+# a reader to withhold, and equals the committed fixture.
 FUTURE = {**LIVE, 'MorroBayFrontBay': LIVE['MorroBayFrontBay'].replace('2026-10-13T18:20:00Z', '2026-12-10T08:00:00Z')}
 FIXTURE = FIXTURES / 'advisor' / 'hab-sampling-future-site.json'
 

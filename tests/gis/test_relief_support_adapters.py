@@ -6,7 +6,7 @@ import rasterio
 from rasterio.transform import from_origin
 
 from skippercast.relief import normalize as norm, support_adapters as sa
-from tests.gis.test_coastal_vr_refinements import make_vr_bag
+from tests.gis._vr_bag import make_vr_bag
 from tests.gis import test_regular_bag_native_window as bag_fixture  # module import: no re-collected tests
 from tests.gis.test_relief_normalize import result_files, values
 

@@ -1,0 +1,99 @@
+--- a/depth.js
++++ b/depth.js
+@@ -213,6 +213,12 @@
+ const enclosed=(rings,[,,w,h])=>Array.isArray(rings) && rings.length>0 && rings.every(r=>Array.isArray(r) &&
+   r.length>7 && r.length%2===0 && r[0]===r.at(-2) && r[1]===r.at(-1) &&
+   r.every((n,i)=>Number.isFinite(n) && n>=-1 && n<=(i%2?h:w)+1) && roomy(r));
++// These two charts once drew land as water. Published files keep their bytes, so the
++// corrected ones have a second name. Without signal a phone may only have the first.
++export async function shoreChart(id,path,read) {
++  const again=['san-pedro-orange-county','santa-barbara-channel'].includes(id) && await read(path+'-land.json').catch(()=>null);
++  return again || read(path+'.json');
++}
+ export function surveyCache() {
+   let current;
+   return (id,ask,decode)=>{
+@@ -251,7 +257,7 @@
+       if(data?.id!==id || bounded && !enclosed(data.exclusions?.rings,(await chart).frame))throw Error('Mismatched area');
+       return data;
+     });
+-    const base='/rebuild-a/9ba2424af790d98fda2a/maps/'+id, chart=read(base+'.json');
++    const base='/rebuild-a/9ba2424af790d98fda2a/maps/'+id, chart=shoreChart(id,base,read);
+     const art=once('art',()=>picture(base+'.webp')),habitat=read(base+'.habitat.json',true)
+       // The bottom survey can fail alone. Its closed areas have their own small copy.
+       .catch(()=>read(base+'.closed.json',true));
+--- a/coast-map.js
++++ b/coast-map.js
+@@ -3,6 +3,7 @@
+ import {html,icon,external,spanish,tr} from './ui.js';
+ import {languageSwitch} from './places.js';
+ import {coastSites,lookup,paddleCode,readSettings} from './coast-names.js';
++import {shoreChart} from './depth.js';
+ 
+ const world=256*2**11;
+ const clamp=(v,a,b)=>Math.min(Math.max(v,a),b);
+@@ -26,7 +27,7 @@
+ }
+ async function readChart(region,load){
+   const path='/rebuild-a/9ba2424af790d98fda2a/maps/'+region;
+-  const [m,h]=await Promise.all([load(path+'.json'),load(path+'.habitat.json')]);
++  const [m,h]=await Promise.all([shoreChart(region,path,load),load(path+'.habitat.json')]);
+   if(m?.id!==region || h?.id!==region || !Array.isArray(m.frame) || m.frame.length!==4 ||
+     !m.frame.every(Number.isInteger) || !rings(m.rings) || !h.exclusions?.ds582 || !rings(h.exclusions.rings))
+     throw Error('Missing shoreline or restrictions');
+--- a/offshore.js
++++ b/offshore.js
+@@ -53,10 +53,10 @@
+ // The colours order search clues, not probabilities. Room for a modest
+ // seasonal cue, but a month and a temperature alone cannot promote a cell.
+ export function weight(p,target,m){
+-  const {edge,boundary,range,bank,distance}=p;
++  const {edge,boundary,range,bank,shore}=p;
+   const shelf=range && range[0]<=100,change=range && range[1]-range[0]>=30;
+   let value=0;
+-  if(target==='bluefin' && distance>=8 && (edge || boundary))
++  if(target==='bluefin' && shore>=8 && (edge || boundary))
+     value=(edge?3:0)+(boundary?2:0)+(change?1:0);
+   if(target==='bonito' && shelf && (edge || boundary))
+     value=1+(edge?1:0)+(boundary?3:0);
+@@ -68,7 +68,19 @@
+   return [p.edge && 'Temperature change',p.boundary && 'Colour change',p.bank && 'Nearby bank',
+     p.range && 'Contour lines '+p.range.map(n=>Math.round(n/.3048)).filter((n,i,a)=>!i||n!==a[0]).join('–')+' ft'].filter(Boolean).join(' · ');
+ }
+-export function sectors(rows,ctx,frame,project,water,lines=[]){
++// Pixels to the nearest drawn shore, islands included. The outline also runs along the edges of the chart. Past the
++// north and east edges the coast can go on, so those count as shore. The west and south edges do not.
++function offing(rings,[,,,h],x,y){
++  let best=Infinity;
++  for(const r of rings)for(let i=2;i<r.length;i+=2){
++    const a=r[i-2],b=r[i-1],dx=r[i]-a,dy=r[i+1]-b;
++    if(!a && !dx || b===h && !dy)continue;
++    const t=Math.max(0,Math.min(1,((x-a)*dx+(y-b)*dy)/(dx*dx+dy*dy||1)));
++    best=Math.min(best,Math.hypot(x-a-t*dx,y-b-t*dy));
++  }
++  return best;
++}
++export function sectors(rows,ctx,frame,project,water,lines=[],rings=[]){
+   const origin=ctx.place.center||ctx.place.xy;
+   const ranges=relief(frame,lines);
+   const cells=[];
+@@ -84,7 +96,9 @@
+     const distance=km(lon,lat,origin);
+     const direction=['N','NE','E','SE','S','SW','W','NW'][(Math.round(Math.atan2((lon-origin[0])*Math.cos(lat*Math.PI/180),lat-origin[1])*4/Math.PI)+8)%8];
+     const name=(near?'Near '+near.name+' · ':'')+Math.round(distance/1.852)+' nm '+direction;
+-    const cell={...p,x,y,w,n,e,s,distance,name,bank:near?.name.endsWith('Bank'),range:ranges.get(id(lon,lat))};
++    // Offshore means 5 miles from land. A cell far from the port can lie right off a beach.
++    const shore=ctx.target==='bluefin' && (p.edge || p.boundary)?offing(rings,frame,x,y)*5.566*Math.cos(lat*Math.PI/180)/(e-w):0;
++    const cell={...p,x,y,w,n,e,s,distance,shore,name,bank:near?.name.endsWith('Bank'),range:ranges.get(id(lon,lat))};
+     cell.weight=weight(cell,ctx.target,month(ctx.day));
+     if(cell.weight)cells.push(cell);
+   }
+@@ -191,7 +205,7 @@
+         if(data.chl?.until<=now)data.chl=undefined;
+         g.save();g.resetTransform();
+         let zones;
+-        try{zones=sectors(surface(data,now),ctx,frame,project,allowed,lines);}
++        try{zones=sectors(surface(data,now),ctx,frame,project,allowed,lines,ctx.mapData.rings);}
+         finally{g.restore();}
+         done=true;cells=zones.cells;
+         picks.splice(0,picks.length,...zones.picks);

@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import edition from '../release/rebuild-a/server/edition.mjs';
-import {frontDoor} from '../release/rebuild-a/server/worker/front-door.mjs';
+import {frontDoor, olderPlaces} from '../release/rebuild-a/server/worker/front-door.mjs';
+import {FISH_REGIONS} from '../web/fish-links.ts';
 import {advisories} from '../release/rebuild-a/server/tools/feeds.mjs';
 
 const {scope, directory} = edition;
 const origin = 'https://skippercast.com';
-const englishShell = edition.html.replace('</head>',
+// The port list leaves the planner's files to app.js.
+const englishShell = edition.html.replace(/(?:<link rel="modulepreload" [^>]*fetchpriority="low">\s*)+/,'').replace('</head>',
   '<link rel="canonical" href="'+origin+scope+'">\n'+
   '<link rel="alternate" hreflang="en" href="'+origin+scope+'?lang=en">\n'+
   '<link rel="alternate" hreflang="es" href="'+origin+scope+'?lang=es">\n</head>');
@@ -21,13 +23,17 @@ test('only a primary home navigation switches, and a connected guest launch hono
     for (const mode of ['navigate', 'same-origin']) {
       const home = await worker.fetch(request('/', mode));
       const guest = await worker.fetch(request(scope, mode));
-      const switched = entry === 'candidate';
-      const redirect = switched ? home : guest;
-      assert.equal(redirect.status, 302);
-      assert.equal(redirect.headers.get('location'), switched ? scope : '/');
-      assert.equal(redirect.headers.get('cache-control'), 'no-store');
-      if (switched) assert.match(await guest.text(), /data-guest-only/);
-      else assert.equal(await home.text(), origin + '/');
+      if (entry === 'candidate') {
+        for (const page of [home, guest]) {
+          assert.equal(page.status, 200);
+          assert.match(await page.text(), /data-guest-only/);
+        }
+        continue;
+      }
+      assert.equal(guest.status, 302);
+      assert.equal(guest.headers.get('location'), '/');
+      assert.equal(guest.headers.get('cache-control'), 'no-store');
+      assert.equal(await home.text(), origin + '/');
     }
     await original(request('/', 'same-origin', '*/*'));
     await original(request('https://other.example/'));
@@ -44,6 +50,44 @@ test('only a primary home navigation switches, and a connected guest launch hono
       assert.equal((await worker.fetch(request(scope + path))).status, 404);
     }
   }
+});
+
+// G decision 3434 (AGE-5688): search may list the bare home address, and no other guest address.
+test('the bare home address serves the planner to visitors and search, and no other address does', async () => {
+  const worker = frontDoor({fetch: req => new Response(req.url, {status: 202})}, edition, 'candidate');
+  const guest = await worker.fetch(request(scope)), page = await guest.text();
+  const crawler = {headers: {Accept: 'text/html,application/xhtml+xml,*/*;q=0.8'}};
+  for (const req of [request('/'), request('/', 'same-origin'), new Request(origin, crawler), new Request(origin + '/', {...crawler, method: 'HEAD'})]) {
+    const home = await worker.fetch(req), html = await home.text();
+    assert.equal(home.status, 200);
+    assert.equal(home.headers.get('location'), null);
+    assert.equal(home.headers.get('x-robots-tag'), null);
+    assert.equal(home.headers.get('vary'), 'Accept, Sec-Fetch-Mode', 'the older page still answers other requests here');
+    for (const [name, value] of guest.headers) if (name !== 'x-robots-tag') assert.equal(home.headers.get(name), value, name);
+    if (req.method === 'HEAD') { assert.equal(html, ''); continue; }
+    // The same page, less its search exclusion and the language addresses that keep one.
+    assert.doesNotMatch(html, /noindex|nofollow|noarchive|hreflang/);
+    assert.equal(html, page.replace(/<meta name="robots"[^>]*>\n/, '').replace(/<link rel="alternate" hreflang[^>]*>\n/g, '')
+      .replace('rel="canonical" href="' + origin + scope, 'rel="canonical" href="' + origin + '/'));
+    assert.deepEqual(html.match(/rel="canonical" href="[^"]*"/g), ['rel="canonical" href="https://skippercast.com/"']);
+  }
+  // Any query leaves for an address that search is told to skip. A mark that an app or a campaign adds is a query too.
+  for (const query of ['?', '?lang=en', '?lang=es', '?view=places', '?place=morro-bay', '?place=atlantis', '?fbclid=x', '?fbclid', '?gclid=x', '?utm_source=x&utm_medium=y',
+    '?lang=es&fbclid=x', '?utm_source=x&place=morro-bay']) for (const method of ['GET', 'HEAD']) for (const headers of [{'Sec-Fetch-Mode': 'navigate', Accept: 'text/html'}, crawler.headers]) {
+    const moved = await worker.fetch(new Request(origin + '/' + query, {method, headers}));
+    assert.equal(moved.status, 302, query);
+    const next = await worker.fetch(new Request(new URL(moved.headers.get('location'), origin), {method, headers}));
+    assert.match(next.headers.get('x-robots-tag'), /noindex/, query);
+    if (method === 'GET') assert.match(await next.text(), /<meta name="robots" content="noindex/, query);
+  }
+  // A mark alone opens the page that a link without it opened, and an undo gives both back to the older page.
+  const marked = await worker.fetch(request('/?fbclid=x')), undo = frontDoor({fetch: req => new Response(req.url, {status: 202})}, edition);
+  assert.equal(await (await worker.fetch(request(marked.headers.get('location')))).text(), page);
+  for (const path of ['/', '/?fbclid=x']) assert.equal(await (await undo.fetch(request(path))).text(), origin + path);
+  // Unknown queries, other hosts, writes and cache fills keep the older page.
+  for (const req of [request('/?note=example'), request('/?note=example&fbclid=x'), request('/?lang=en&note=example'), request('/index.html'), request('https://www.skippercast.com/'),
+    request('/', 'cors', '*/*'), new Request(origin + '/', {headers: {Accept: '*/*'}}), new Request(origin + '/', {method: 'POST', headers: {Accept: 'text/html'}})])
+    assert.equal((await worker.fetch(req)).status, 202, req.url);
 });
 
 test('a port or area shortcut opens its requested guest view without taking over saved maps', async () => {
@@ -75,7 +119,7 @@ test('a port or area shortcut opens its requested guest view without taking over
     for (const req of [request(path, 'same-origin', '*/*'), new Request(origin+path, {method:'POST', headers:{Accept:'text/html'}})])
       assert.equal((await worker.fetch(req)).status, 202);
   }
-  for (const path of ['/?lang=es&lang=en', '/?lang=fr', '/?lang=es&note=test', '/?place=unknown', '/?place=monterey&view=chat', '/?place=monterey&note=example',
+  for (const path of ['/?lang=es&lang=en', '/?lang=fr', '/?lang=es&note=test', '/?place=morro', '/?place=coast', '/?place=monterey&view=chat', '/?place=monterey&note=example',
     '/?view=map&item=example', '/?place=san-diego&place=monterey', '/?place=san-diego&view=map&view=port',
     '/?place=morro-bay&view=port&layer=base', '/?place=monterey&view=map&plan=incomplete',
     '/map?region=morro-bay', '/map?region=southern-california', '/map?region=monterey-point-sur&profile=shore',
@@ -145,8 +189,71 @@ test('only guest documents request no-transform while redirects and scripts keep
       }
     }
     assert.equal((await read('sw.js')).headers.get('cache-control'), 'no-store');
-    assert.equal((await read('app.js')).headers.get('cache-control'), 'public, max-age=31536000, immutable');
+    assert.equal((await read('app.js')).headers.get('cache-control'), 'no-cache');
   }
+});
+
+test('a browser keeps only a file named by its hash and checks any other for a newer copy',async()=>{
+  const kept=['app.0123456789abcdef.js','style.0123456789abcdef.css','boats/day-0123456789abcdef.js'];
+  const checked=['app.js','data/places.json','maps/morro-bay.webp','art/mark.svg','cast-eye.webmanifest',
+    'app.0123456789abcde.js','art/0123456789abcdef.webp'];
+  // As Cloudflare answers for a static file. Compression makes a tag weak.
+  const env={ASSETS:{async fetch(req){
+    const headers={'Content-Type':'text/plain',ETag:'"now"'};
+    return ['"now"','W/"now"'].includes(req.headers.get('If-None-Match'))
+      ? new Response(null,{status:304,headers}) : new Response('new bytes',{headers});
+  }}};
+  for(const entry of ['bridge','candidate']){
+    const worker=frontDoor({},{...edition,staticFiles:[...kept,...checked]},entry);
+    const read=(key,tag)=>worker.fetch(new Request(origin+scope+key,{headers:tag?{'If-None-Match':tag}:{}}),env,{});
+    for(const key of kept)
+      assert.equal((await read(key)).headers.get('cache-control'),'public, max-age=31536000, immutable',key);
+    for(const key of checked){
+      for(const old of [undefined,'"before"']){
+        const page=await read(key,old);
+        assert.equal(page.status,200);
+        assert.equal(page.headers.get('cache-control'),'no-cache',key);
+        assert.equal(page.headers.get('etag'),'"now"');
+        assert.equal(await page.text(),'new bytes');
+      }
+      for(const tag of ['"now"','W/"now"']){
+        const same=await read(key,tag);
+        assert.equal(same.status,304,key);
+        assert.equal(same.headers.get('cache-control'),'no-cache');
+        assert.equal(await same.text(),'');
+      }
+    }
+  }
+});
+
+test('an open guest tab sees changed unversioned bytes after release and undo', async () => {
+  const key = 'data/places.json';
+  const versions = ['first', 'second', 'first'];
+  const entries = ['bridge', 'candidate', 'bridge'];
+  let cached;
+  const bodies = [], statuses = [];
+  for (const [i, version] of versions.entries()) {
+    const etag = `"${version}"`;
+    const worker = frontDoor({}, {...edition, staticFiles: [key]}, entries[i]);
+    const env = {ASSETS: {async fetch(req) {
+      const unchanged = req.headers.get('If-None-Match') === etag;
+      return new Response(unchanged ? null : version, {status: unchanged ? 304 : 200, headers: {ETag: etag}});
+    }}};
+    // The same tab keeps its cached bytes across cutovers. Model a fresh
+    // immutable response as a cache hit and revalidate mutable responses.
+    const read = async () => {
+      if (cached?.immutable) return 'cache';
+      const headers = cached?.tag ? {'If-None-Match': cached.tag} : {};
+      const response = await worker.fetch(new Request(origin + scope + key, {headers}), env, {});
+      if (response.status === 200) cached = {body: await response.text(), tag: response.headers.get('ETag'),
+        immutable: response.headers.get('Cache-Control')?.includes('immutable')};
+      return response.status;
+    };
+    statuses.push(await read(), await read());
+    bodies.push(cached?.body);
+  }
+  assert.deepEqual(bodies, versions);
+  assert.deepEqual(statuses, [200, 304, 200, 304, 200, 304]);
 });
 
 test('the guest client withholds the three-hour rating on an overlap, outage, gap or stale copy', async () => {
@@ -279,5 +386,88 @@ test('F01: a shared Morro Bay port link opens Morro Bay, not a saved port', asyn
     const response = await worker.fetch(request('/' + query));
     assert.equal(response.status, 302);
     assert.equal(response.headers.get('location'), scope + '?place=morro-bay&view=port');
+  }
+});
+
+test('a home link to a place nobody lists opens the place list and says so', async () => {
+  const legacy = {fetch: req => new Response(req.url, {status: 202})};
+  const worker = frontDoor(legacy, edition, 'candidate'), undo = frontDoor(legacy, edition);
+  for (const [query, target] of [
+    ['?place=half-moon-bay', '?place=unknown'], ['?place=atlantis&view=map', '?place=unknown'],
+    ['?place=', '?place=unknown'], ['?place=atlantis&lang=es', '?place=unknown&lang=es'],
+    ['?place=atlantis&lang=fr&note=private', '?place=unknown'],
+  ]) {
+    const result = await worker.fetch(request('/' + query));
+    assert.equal(result.status, 302, query);
+    assert.equal(result.headers.get('location'), scope + target, query);
+    assert.equal((await undo.fetch(request('/' + query))).status, 202);
+    assert.equal((await worker.fetch(request('/' + query, 'same-origin', '*/*'))).status, 202);
+  }
+  // A named region decides the area, and every older place name still reaches the older map.
+  assert.deepEqual([...olderPlaces].sort(), ['coast', ...Object.keys(FISH_REGIONS)].sort());
+  for (const query of ['?region=morro-bay&place=atlantis', '?coast=central&place=atlantis', '?place=atlantis&place=monterey',
+    ...[...olderPlaces].filter(id => ![...directory.ports, ...directory.areas].some(p => p.id === id)).map(id => '?place=' + id)])
+    assert.equal((await worker.fetch(request('/' + query))).status, 202, query);
+});
+
+test('a mark that Facebook, Google or a campaign adds to a link does not lead to the older app', async () => {
+  const legacy = {fetch: async req => new Response(req.url, {status: 202})};
+  const worker = frontDoor(legacy, edition, 'candidate'), prior = '/rebuild-a/11111111111111111111/';
+  const trip = '?place=monterey&view=map&layer=species&card=Boat.2026-12-24.7.halibut';
+  for (const mark of ['fbclid=IwAR0x_y-z', 'gclid=Cj0x', 'gad_source=1&gbraid=0AA', 'utm_source=news&utm_medium=email', 'igsh=MWx0', 'ttclid=x', 'msclkid=x', 'mc_cid=x&mc_eid=y']) {
+    for (const [from, to] of [['/', ''], ['/?lang=es', '?lang=es'], ['/' + trip, trip], ['/?view=places', '?view=places'], ['/?view=map', 'coverage'],
+      ['/?place=half-moon-bay', '?place=unknown'], [prior + trip, trip], [prior + 'species/lingcod', 'species/lingcod']]) {
+      const [path, query] = from.split('?');
+      for (const marked of [path + '?' + [query, mark].filter(Boolean).join('&'), path + '?' + [mark, query].filter(Boolean).join('&')]) {
+        const response = await worker.fetch(request(marked));
+        assert.equal(response.status, 302, marked);
+        assert.equal(response.headers.get('location'), scope + to, marked);
+      }
+    }
+    // The page itself is the same with a mark, its preview picture too. The older map still gets the whole address.
+    assert.equal(await (await worker.fetch(request(scope + trip + '&' + mark))).text(), await (await worker.fetch(request(scope + trip))).text());
+    const old = request('/map?region=morro-bay&' + mark);
+    assert.equal(await (await worker.fetch(old)).text(), old.url);
+  }
+  // Any other word still counts as somebody's own field.
+  for (const path of ['/?place=monterey&note=fbclid', '/?place=monterey&my_utm_source=x', '/?place=monterey&fbclid2=x'])
+    assert.equal((await worker.fetch(request(path))).status, 202, path);
+});
+
+test('a wrong guide address gets the page-not-found page, and an old guide link opens the current guide', async () => {
+  const asked = [];
+  const legacy = {fetch: async req => {
+    asked.push(new URL(req.url).pathname);
+    return new Response("<h1>This page isn't here.</h1>", {status: 404, headers: {'Content-Type': 'text/html; charset=utf-8'}});
+  }};
+  const prior = '/rebuild-a/11111111111111111111/';
+  const worker = frontDoor(legacy, edition, 'candidate');
+  for (const path of [scope + 'ports/half-moon-bay', scope + 'species/not-a-fish', prior + 'species/not-a-fish',
+    prior + 'ports/morro-bay?note=example', '/rebuild-a/short/ports/morro-bay']) {
+    // The service worker fetches a guide without asking for HTML.
+    for (const req of [request(path), request(path, 'cors', '*/*')]) {
+      const response = await worker.fetch(req);
+      assert.equal(response.status, 404, path);
+      assert.equal(response.headers.get('location'), null);
+      assert.match(await response.text(), /This page isn't here/, path);
+    }
+  }
+  assert.deepEqual([...new Set(asked)], ['/rebuild-a/page-not-found'], 'the visitor’s address is not passed on');
+  asked.length = 0;
+  for (const path of [scope + 'member.js', scope + 'data/unknown.json', scope + 'data/unknown', scope + 'api/signin', prior + 'app.js', prior + 'ports%2fmorro-bay'])
+    assert.equal(await (await worker.fetch(request(path))).text(), '', path);
+  assert.equal((await worker.fetch(new Request(origin + scope + 'ports/half-moon-bay', {method: 'HEAD'}))).status, 404);
+  assert.deepEqual(asked, []);
+
+  for (const key of ['ports/morro-bay', 'species/lingcod', 'species', 'coverage', 'how-we-score']) {
+    const response = await worker.fetch(request(prior + key));
+    assert.equal(response.status, 302, key);
+    assert.equal(response.headers.get('location'), scope + key);
+  }
+  // If the site cannot supply the page, the reply is still a plain 404.
+  for (const broken of [() => { throw Error('down'); }, async () => new Response('home', {headers: {'Content-Type': 'text/html'}})]) {
+    const response = await frontDoor({fetch: broken}, edition, 'candidate').fetch(request(scope + 'ports/half-moon-bay'));
+    assert.equal(response.status, 404);
+    assert.equal(await response.text(), '');
   }
 });

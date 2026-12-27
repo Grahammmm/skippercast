@@ -14,7 +14,7 @@ const neighbor = 'california-north';
 const t0 = Date.parse('2026-01-01T00:00:00Z');
 const t1 = Date.parse('2026-01-02T00:00:00Z');
 const file = (area, names, note) => ({jurisdiction: area, data: {
-  official_map_url: 'https://example.invalid/fixture',
+  official_map_url: 'https://example.invalid/fixture', reviewed_at: '2025-12-01T00:00:00Z',
   species: Object.fromEntries(names.map(name => [name, {details: [note]}])),
 }});
 const present = ['changed', 'unchanged', 'retired', 'legacy', 'lingcod'];

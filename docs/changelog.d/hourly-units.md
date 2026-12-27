@@ -1,0 +1,1 @@
+- The hourly table now matches your wind and height units and identifies its NOAA wind and wave forecast. The tide explanation works in both feet and metres.

@@ -23,7 +23,7 @@ def _parents(region, change=''):
         (out / 'elevation.tif').write_bytes(b'changed' if change == 'elevation' else b'synthetic')
 
     assert receipts.run_stage(receipts.StageRun(
-        region, 'select', select, '1' * 64,
+        region, 'select', select, ('8' if change == 'select-code' else '1') * 64,
         plan=receipts.Plan([receipts.Input(census, 'census')], dict(input_paths=paths)))).exit_code == 0
     assert receipts.run_stage(receipts.StageRun(
         region, 'mosaic', elevation, ('9' if change == 'code' else '2') * 64,
@@ -130,7 +130,8 @@ def test_pre_adapter_recipe_requires_both_exact_digests(sealed, tmp_path, monkey
 
 
 @pytest.mark.parametrize(('change', 'why'), [
-    ('census', 'selection inputs'), ('paths', 'selection inputs'), ('code', 'mosaic inputs'),
+    ('census', 'selection inputs'), ('paths', 'selection inputs'), ('select-code', 'code changed'),
+    ('code', 'mosaic inputs'),
     ('native', 'select output'), ('elevation', 'mosaic.public output'), ('alias', 'alias'),
     ('pin', 'receipt pin'), ('missing', 'not current'), ('upstream', 'not current'),
     ('archive', 'not current'), ('generation', 'tiles.public generation'), ('water', 'tile inputs changed'),

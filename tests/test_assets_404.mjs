@@ -52,10 +52,10 @@ async function assertUntouched(response, label) {
   assert.equal((await response.text()).length, 0, label);
 }
 
-test('the page is small, static and links back to /map and /', () => {
+test('the page is small, static and links back to the coverage map and /', () => {
   assert.ok(Buffer.byteLength(PAGE) < 6 * 1024);
   assert.match(PAGE, /<html lang="en">/); assert.match(PAGE, /name="robots" content="noindex"/); assert.match(PAGE, /SkipperCast/);
-  assert.match(PAGE, /<a href="\/map"[^>]*>Open the map<\/a>/); assert.match(PAGE, /<a href="\/"[^>]*>Home<\/a>/);
+  assert.match(PAGE, /<a href="\/coverage"[^>]*>Open the map<\/a>/); assert.match(PAGE, /<a href="\/"[^>]*>Home<\/a>/);
   assert.doesNotMatch(PAGE, /<script|<form|<style|https?:\/\//i);
 });
 
@@ -66,7 +66,7 @@ test('not_found_has_spanish_block', async () => {
   assert.ok(spanish, 'the served page has a Spanish section');
   assert.match(spanish, /<h2\b[^>]*>Esta página no está aquí\.<\/h2>/);
   assert.match(spanish, /El enlace puede ser antiguo o estar mal escrito\./);
-  assert.match(spanish, /<a href="\/map"[^>]*>Abrir el mapa<\/a>/);
+  assert.match(spanish, /<a href="\/coverage"[^>]*>Abrir el mapa<\/a>/);
   assert.match(spanish, /<a href="\/"[^>]*>Inicio<\/a>/);
   assert.ok(body.indexOf('<section lang="es"') > body.indexOf('>Home</a>'), 'Spanish follows English');
   assert.match(body, /<title>Page not found · Página no encontrada · SkipperCast<\/title>/);

@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import report from './fixtures/coast/skippercast-report.json' with {type: 'json'};
+import {hourlyTable} from '../web/hourly-table.ts';
 
 const {chart} = await import('../packages/coast/src/charts/series.ts');
 const {briefForecast, coastRows, conditionsRows, conditionsSpan, forecastRows, parseConditionsForecast, readingsAt, sourceClocks, SPAN_HOURS} = await import('../web/conditions.ts');
@@ -44,7 +45,7 @@ test('the forecast point is the inshore one nearest the region centre, and a fee
 
 test('acceptance 1: a 2 h hole produces two path segments through chart()', () => {
   const f = parseConditionsForecast(feed({hole: [10, 11]}), 'morro-bay', [35.34, -120.965]);
-  const rows = conditionsRows(forecastRows(f, 'gfs', span.start), []);
+  const rows = conditionsRows(forecastRows(f, 'gfs', span.start, now), []);
   const svg = chart(rows, span.start, span.end, span.start, 'America/Los_Angeles');
   const wind = pathOf(svg, 'Wind');
   assert.equal((wind.match(/M/g) ?? []).length, 2, 'the wind path breaks once at the hole');
@@ -56,13 +57,46 @@ test('acceptance 1: a 2 h hole produces two path segments through chart()', () =
 
 test('gusts below the sustained wind and seas without a positive period stay blank (v1 rules); nothing is filled', () => {
   const f = parseConditionsForecast(feed({hole: [3], holeVariable: 'wave_period'}), 'morro-bay', [35.34, -120.965]);
-  const rows = forecastRows(f, 'gfs', span.start);
+  const rows = forecastRows(f, 'gfs', span.start, now);
   assert.deepEqual(rows.map(r => r.label), ['Wind', 'Gusts', 'Offshore seas', 'Air', 'Cloud']);
   assert.equal(rows[2].points[3].value, null);
   assert.equal(rows[2].points[4].value, 4.2);
-  const ecmwf = forecastRows(f, 'ecmwf', span.start);
+  const ecmwf = forecastRows(f, 'ecmwf', span.start, now);
   assert.equal(ecmwf[0].points[0].value, 10, 'the ECMWF family reads its own wind');
-  assert.ok(forecastRows(null, 'gfs', span.start).every(r => r.points.every(p => p.value === null)), 'no feed: every row is empty, not guessed');
+  assert.ok(forecastRows(null, 'gfs', span.start, now).every(r => r.points.every(p => p.value === null)), 'no feed: every row is empty, not guessed');
+});
+
+test('Conditions chart and NOAA table withdraw the same forecast runs', () => {
+  const day = span.start.slice(0, 10);
+  const chartValues = f => forecastRows(f, 'gfs', span.start, now).map(row => row.points[0].value);
+  const tableValues = f => {
+    const {wind, gust, seas, visibilityMi} = hourlyTable(f, null, day, 'UTC', now).rows.find(r => r.at === span.start);
+    return [wind, gust, seas, visibilityMi];
+  };
+  const raw = feed();
+  for (const point of raw.models.gfs_global.data) {
+    point.hourly_units.visibility = 'm';
+    point.hourly.visibility = point.hourly.time.map(() => 1609.344);
+  }
+  const read = () => parseConditionsForecast(raw, 'morro-bay', null);
+  const setClock = (id, seconds) => { raw.models[id].meta = {...raw.models[id].meta, last_run_initialisation_time: seconds}; };
+  const nowSec = +now / 1000;
+  for (const good of [nowSec - 36 * 3600, nowSec + 3600]) {
+    setClock('gfs_global', good);
+    setClock('ncep_gfswave016', good);
+    assert.deepEqual(tableValues(read()), [8, 12, 4.2, 1]);
+    assert.deepEqual(chartValues(read()), [8, 12, 4.2, 61, 40]);
+  }
+  for (const bad of [nowSec - 36 * 3600 - 1, nowSec + 3600 + 1, undefined]) {
+    setClock('gfs_global', bad);
+    setClock('ncep_gfswave016', bad);
+    const f = read();
+    assert.deepEqual(tableValues(f), [null, null, null, null], 'fresh ECMWF supplies hours, not NOAA values');
+    assert.deepEqual(chartValues(f), [null, null, null, null, null], 'the chart must not show weather from those rejected runs');
+    assert.equal(forecastRows(f, 'ecmwf', span.start, now)[0].points[0].value, 10, 'explicit ECMWF selection still works');
+  }
+  setClock('gfs_global', nowSec - 3600);
+  assert.deepEqual(chartValues(read()), [8, 12, null, 61, 40], 'a missing wave run does not withdraw fresh wind');
 });
 
 test('acceptance 2: the seven-day horizon stays when the coast report covers fewer hours', () => {
@@ -70,7 +104,7 @@ test('acceptance 2: the seven-day horizon stays when the coast report covers few
   assert.ok(lastTide < Date.parse(span.end) - 3 * 24 * HOUR, 'the fixture report ends days before the horizon');
   const f = parseConditionsForecast(feed(), 'morro-bay', null);
   const local = coastRows(report, 'estero-bay', now);
-  const rows = conditionsRows(forecastRows(f, 'gfs', span.start), local.rows);
+  const rows = conditionsRows(forecastRows(f, 'gfs', span.start, now), local.rows);
   assert.equal(Date.parse(span.end) - Date.parse(span.start), SPAN_HOURS * HOUR);
   assert.deepEqual(rows.map(r => r.label), ['Wind', 'Gusts', 'Offshore seas', 'Tide', 'Air', 'Cloud']);
   assert.equal(rows[0].points.length, SPAN_HOURS + 1, 'forecast rows span all 169 hours');
@@ -94,7 +128,7 @@ test('nearshore joins only from a fresh site for the bound area, with its own cl
   const clocks = sourceClocks(f, 'gfs', bound, local.site);
   assert.deepEqual(clocks.map(c => [c.label, c.kind]), [['NOAA GFS', 'run'], ['NOAA GFS-Wave', 'run'], ['Regional forecast feed', 'retrieved'], ['Nearshore model · Synthetic site', 'fetched'], [report.sources.find(s => s.kind === 'prediction').label, 'fetched']]);
   assert.equal(clocks[0].at, new Date((t0 - 6 * 3600) * 1000).toISOString());
-  const rows = conditionsRows(forecastRows(f, 'gfs', span.start), local.rows);
+  const rows = conditionsRows(forecastRows(f, 'gfs', span.start, now), local.rows);
   assert.deepEqual(readingsAt(rows, span.start).map(r => [r.label, r.value]).slice(0, 4), [['Wind', 8], ['Gusts', 12], ['Offshore seas', 4.2], ['Nearshore', 3]]);
 });
 

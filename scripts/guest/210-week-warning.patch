@@ -1,0 +1,15 @@
+--- a/views.js
++++ b/views.js
+@@ -58,1 +58,1 @@
+-    const phase=windowPhase(r,ctx.now);
++    const phase=windowPhase(r,ctx.now),alert=['Boat','Charter'].includes(ctx.mode) && phase!=='Window ended' && r.warnings.length>0;
+@@ -60,2 +60,2 @@
+-    return html`<button data-do="day:${day}" aria-label="${tr('{0} {1} · Fishing {2} out of 10',name,Number(day.slice(-2)),score)}" aria-description="${format(t,{month:'long',day:'numeric',year:'numeric'})} · ${window} PT${phase?' · '+tr(phase):''}${r===best?' · '+tr('highest'):limit}"
+-      aria-pressed="${String(day===ctx.day)}" ${phase&&html`data-past `}${r===best&&html`data-top `}${limit&&!ctx.offline&&html`data-limited`}><span>${name}</span> <b>${Number(day.slice(-2))}</b>
++    return html`<button data-do="day:${day}" aria-label="${tr('{0} {1} · Fishing {2} out of 10',name,Number(day.slice(-2)),score)}" aria-description="${format(t,{month:'long',day:'numeric',year:'numeric'})} · ${window} PT${phase?' · '+tr(phase):''}${r===best?' · '+tr('highest'):limit}${alert&&' · '+r.reason}"
++      aria-pressed="${String(day===ctx.day)}" ${phase&&html`data-past `}${r===best&&html`data-top `}${limit&&!ctx.offline&&html`data-limited`}><span>${name}</span> <b>${Number(day.slice(-2))}${alert&&icon('warning',12)}</b>
+--- a/style.css
++++ b/style.css
+@@ -286,1 +286,1 @@
+-.days span{font-weight:600;letter-spacing:-.02em;color:var(--muted);font-size:12px}
++.days span{font-weight:600;letter-spacing:-.02em;color:var(--muted);font-size:12px}.days b:has(.icon){padding-inline:11px}.days b .icon{margin:-3px -12px 0 0}

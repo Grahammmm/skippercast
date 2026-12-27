@@ -1,0 +1,1 @@
+- Boat trips for rockfish, lingcod, cabezon and greenlings now say the season is closed from January 1 through March 31, on the trip card and in the rules section.

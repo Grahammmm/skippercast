@@ -206,7 +206,7 @@ test('7. rockfish members (v1.2): portal spawning/prey/common depth for six Morr
     }
   }
   assert.deepEqual(members.filter(m => m.facts.spawning).map(m => m.key).sort(), [...PORTAL_MEMBERS].sort());
-  // Fish Brain v2 temperatures for these fish are lab, aggregator or out-of-region values, never a fishing temperature.
+  // The research pack's temperatures for these fish are lab, aggregator or out-of-region values, never a fishing temperature.
   for (const key of PORTAL_MEMBERS) assert.equal(kbFor(key).facts.temperature, null, `${key}.temperature stays null`);
 });
 

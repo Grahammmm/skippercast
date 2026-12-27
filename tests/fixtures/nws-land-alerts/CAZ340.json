@@ -1,0 +1,269 @@
+{
+    "@context": [
+        "https://geojson.org/geojson-ld/geojson-context.jsonld",
+        {
+            "@version": "1.1",
+            "wx": "https://api.weather.gov/ontology#",
+            "@vocab": "https://api.weather.gov/ontology#"
+        }
+    ],
+    "type": "FeatureCollection",
+    "features": [
+        {
+            "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.01abf8eed76a314040fd8855113ef51e70ac2ee5.004.2",
+            "type": "Feature",
+            "geometry": null,
+            "properties": {
+                "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.01abf8eed76a314040fd8855113ef51e70ac2ee5.004.2",
+                "@type": "wx:Alert",
+                "id": "urn:oid:2.49.0.1.840.0.01abf8eed76a314040fd8855113ef51e70ac2ee5.004.2",
+                "areaDesc": "San Luis Obispo County Beaches; San Luis Obispo County Inland Central Coast; Santa Barbara County Central Coast Beaches; Santa Barbara County Inland Central Coast; Lake Casitas; Ojai Valley; Central Ventura County Valleys",
+                "geocode": {
+                    "SAME": [
+                        "006079",
+                        "006083",
+                        "006111"
+                    ],
+                    "UGC": [
+                        "CAZ340",
+                        "CAZ341",
+                        "CAZ346",
+                        "CAZ347",
+                        "CAZ356",
+                        "CAZ357",
+                        "CAZ358"
+                    ]
+                },
+                "affectedZones": [
+                    "https://api.weather.gov/zones/forecast/CAZ340",
+                    "https://api.weather.gov/zones/forecast/CAZ341",
+                    "https://api.weather.gov/zones/forecast/CAZ346",
+                    "https://api.weather.gov/zones/forecast/CAZ347",
+                    "https://api.weather.gov/zones/forecast/CAZ356",
+                    "https://api.weather.gov/zones/forecast/CAZ357",
+                    "https://api.weather.gov/zones/forecast/CAZ358"
+                ],
+                "references": [],
+                "sent": "2026-12-22T10:37:00-08:00",
+                "effective": "2026-12-22T10:37:00-08:00",
+                "onset": "2026-12-22T22:00:00-08:00",
+                "expires": "2026-12-22T18:00:00-08:00",
+                "ends": "2026-12-24T08:00:00-08:00",
+                "status": "Actual",
+                "messageType": "Alert",
+                "category": "Met",
+                "severity": "Severe",
+                "certainty": "Likely",
+                "urgency": "Expected",
+                "event": "Freeze Warning",
+                "sender": "w-nws.webmaster@noaa.gov",
+                "senderName": "NWS Los Angeles/Oxnard CA",
+                "headline": "Freeze Warning issued December 22 at 10:37AM PST until December 24 at 8:00AM PST by NWS Los Angeles/Oxnard CA",
+                "description": "* WHAT...Sub-freezing temperatures as low as 28 expected.\n\n* WHERE...Central Ventura County Valleys, Lake Casitas, Ojai Valley,\nSan Luis Obispo County Beaches, San Luis Obispo County Inland\nCentral Coast, Santa Barbara County Central Coast Beaches, and\nSanta Barbara County Inland Central Coast.\n\n* WHEN...From 10 PM this evening to 8 AM PST Thursday.\n\n* IMPACTS...Frost and freeze conditions could kill crops, other\nsensitive vegetation and possibly damage unprotected outdoor\nplumbing.",
+                "instruction": "Take steps now to protect tender plants from the cold.",
+                "response": "Execute",
+                "note": null,
+                "parameters": {
+                    "AWIPSidentifier": [
+                        "NPWLOX"
+                    ],
+                    "WMOidentifier": [
+                        "WWUS76 KLOX 221837"
+                    ],
+                    "NWSheadline": [
+                        "FREEZE WARNING IN EFFECT FROM 10 PM THIS EVENING TO 8 AM PST THURSDAY"
+                    ],
+                    "BLOCKCHANNEL": [
+                        "EAS",
+                        "NWEM",
+                        "CMAS"
+                    ],
+                    "VTEC": [
+                        "/O.NEW.KLOX.FZ.W.0010.261223T0600Z-261224T1600Z/"
+                    ],
+                    "eventEndingTime": [
+                        "2026-12-24T08:00:00-08:00"
+                    ]
+                },
+                "scope": "Public",
+                "code": "IPAWSv1.0",
+                "language": "en-US",
+                "web": "http://www.weather.gov",
+                "eventCode": {
+                    "SAME": [
+                        "NWS"
+                    ],
+                    "NationalWeatherService": [
+                        "FZW"
+                    ]
+                }
+            }
+        },
+        {
+            "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.7c7d71250c00f0ba2de558127da71b24630eb64f.001.1",
+            "type": "Feature",
+            "geometry": null,
+            "properties": {
+                "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.7c7d71250c00f0ba2de558127da71b24630eb64f.001.1",
+                "@type": "wx:Alert",
+                "id": "urn:oid:2.49.0.1.840.0.7c7d71250c00f0ba2de558127da71b24630eb64f.001.1",
+                "areaDesc": "San Luis Obispo County Beaches; Santa Barbara County Central Coast Beaches",
+                "geocode": {
+                    "SAME": [
+                        "006079",
+                        "006083"
+                    ],
+                    "UGC": [
+                        "CAZ340",
+                        "CAZ346"
+                    ]
+                },
+                "affectedZones": [
+                    "https://api.weather.gov/zones/forecast/CAZ340",
+                    "https://api.weather.gov/zones/forecast/CAZ346"
+                ],
+                "references": [],
+                "sent": "2026-12-22T09:40:00-08:00",
+                "effective": "2026-12-22T09:40:00-08:00",
+                "onset": "2026-12-22T09:40:00-08:00",
+                "expires": "2026-12-22T21:00:00-08:00",
+                "ends": "2026-12-26T12:00:00-08:00",
+                "status": "Actual",
+                "messageType": "Alert",
+                "category": "Met",
+                "severity": "Minor",
+                "certainty": "Likely",
+                "urgency": "Expected",
+                "event": "Coastal Flood Advisory",
+                "sender": "w-nws.webmaster@noaa.gov",
+                "senderName": "NWS Los Angeles/Oxnard CA",
+                "headline": "Coastal Flood Advisory issued December 22 at 9:40AM PST until December 26 at 12:00PM PST by NWS Los Angeles/Oxnard CA",
+                "description": "* WHAT...For the High Surf Warning, dangerously large breaking\nwaves of 15 to 20 feet with dangerous rip currents. For the\nCoastal Flood Advisory, minor coastal flooding. For the High\nSurf Advisory, large breaking waves of 12 to 16 feet with\ndangerous rip currents.\n\n* WHERE...San Luis Obispo County Beaches and Santa Barbara\nCounty Central Coast Beaches.\n\n* WHEN...For the Coastal Flood Advisory, until noon PST\nSaturday. For the High Surf Advisory, until 3 AM PST Wednesday.\n\n* IMPACTS...Moderate flooding of sea water is likely over some\nvulnerable low-lying coastal areas, especially around the time\nof high tide, including over beach parking lots, bike paths,\nand harbor walkways. Moderate beach erosion is likely.\nIsolated damage is unlikely but possible. Powerful waves and\nstrong rip currents will pose an exceptional risk of ocean\ndrowning and damage to coastal structures like piers and\njetties. Large breaking waves can cause injury, wash people\noff beaches and rocks, and capsize small boats near shore.\n\n* ADDITIONAL DETAILS...High astronomical tides of up to 8.0 feet\ncan be expected each morning. Times of the morning high tide\nwill advance forward from around 730 AM Today to around 11 AM\nSaturday.",
+                "instruction": "Take the necessary actions to protect flood-prone property. Do\nNOT drive around barricades or through water of unknown depth.\n\nEveryone should remain out of the water due to life-threatening\nsurf conditions. Stay off of jetties, piers, and other water side\ninfrastructure.",
+                "response": "Monitor",
+                "note": null,
+                "parameters": {
+                    "AWIPSidentifier": [
+                        "CFWLOX"
+                    ],
+                    "WMOidentifier": [
+                        "WHUS46 KLOX 221740"
+                    ],
+                    "NWSheadline": [
+                        "COASTAL FLOOD ADVISORY REMAINS IN EFFECT UNTIL NOON PST SATURDAY... ...HIGH SURF ADVISORY REMAINS IN EFFECT UNTIL 3 AM PST WEDNESDAY"
+                    ],
+                    "BLOCKCHANNEL": [
+                        "EAS",
+                        "NWEM",
+                        "CMAS"
+                    ],
+                    "VTEC": [
+                        "/O.CON.KLOX.CF.Y.0022.000000T0000Z-261226T2000Z/"
+                    ],
+                    "eventEndingTime": [
+                        "2026-12-26T12:00:00-08:00"
+                    ],
+                    "expiredReferences": [
+                        "w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.120ae17a61fb6ee204aab6e7918abffec3bae10f.002.3,2026-12-21T19:14:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.b60d69eb207a0298d5f7968e0afb2df91720525e.001.1,2026-12-21T13:29:00-08:00"
+                    ]
+                },
+                "scope": "Public",
+                "code": "IPAWSv1.0",
+                "language": "en-US",
+                "web": "http://www.weather.gov",
+                "eventCode": {
+                    "SAME": [
+                        "NWS"
+                    ],
+                    "NationalWeatherService": [
+                        "CFY"
+                    ]
+                }
+            }
+        },
+        {
+            "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.7c7d71250c00f0ba2de558127da71b24630eb64f.001.2",
+            "type": "Feature",
+            "geometry": null,
+            "properties": {
+                "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.7c7d71250c00f0ba2de558127da71b24630eb64f.001.2",
+                "@type": "wx:Alert",
+                "id": "urn:oid:2.49.0.1.840.0.7c7d71250c00f0ba2de558127da71b24630eb64f.001.2",
+                "areaDesc": "San Luis Obispo County Beaches; Santa Barbara County Central Coast Beaches",
+                "geocode": {
+                    "SAME": [
+                        "006079",
+                        "006083"
+                    ],
+                    "UGC": [
+                        "CAZ340",
+                        "CAZ346"
+                    ]
+                },
+                "affectedZones": [
+                    "https://api.weather.gov/zones/forecast/CAZ340",
+                    "https://api.weather.gov/zones/forecast/CAZ346"
+                ],
+                "references": [],
+                "sent": "2026-12-22T09:40:00-08:00",
+                "effective": "2026-12-22T09:40:00-08:00",
+                "onset": "2026-12-22T09:40:00-08:00",
+                "expires": "2026-12-22T21:00:00-08:00",
+                "ends": "2026-12-23T03:00:00-08:00",
+                "status": "Actual",
+                "messageType": "Alert",
+                "category": "Met",
+                "severity": "Minor",
+                "certainty": "Likely",
+                "urgency": "Expected",
+                "event": "High Surf Advisory",
+                "sender": "w-nws.webmaster@noaa.gov",
+                "senderName": "NWS Los Angeles/Oxnard CA",
+                "headline": "High Surf Advisory issued December 22 at 9:40AM PST until December 23 at 3:00AM PST by NWS Los Angeles/Oxnard CA",
+                "description": "* WHAT...For the High Surf Warning, dangerously large breaking\nwaves of 15 to 20 feet with dangerous rip currents. For the\nCoastal Flood Advisory, minor coastal flooding. For the High\nSurf Advisory, large breaking waves of 12 to 16 feet with\ndangerous rip currents.\n\n* WHERE...San Luis Obispo County Beaches and Santa Barbara\nCounty Central Coast Beaches.\n\n* WHEN...For the Coastal Flood Advisory, until noon PST\nSaturday. For the High Surf Advisory, until 3 AM PST Wednesday.\n\n* IMPACTS...Moderate flooding of sea water is likely over some\nvulnerable low-lying coastal areas, especially around the time\nof high tide, including over beach parking lots, bike paths,\nand harbor walkways. Moderate beach erosion is likely.\nIsolated damage is unlikely but possible. Powerful waves and\nstrong rip currents will pose an exceptional risk of ocean\ndrowning and damage to coastal structures like piers and\njetties. Large breaking waves can cause injury, wash people\noff beaches and rocks, and capsize small boats near shore.\n\n* ADDITIONAL DETAILS...High astronomical tides of up to 8.0 feet\ncan be expected each morning. Times of the morning high tide\nwill advance forward from around 730 AM Today to around 11 AM\nSaturday.",
+                "instruction": "Take the necessary actions to protect flood-prone property. Do\nNOT drive around barricades or through water of unknown depth.\n\nEveryone should remain out of the water due to life-threatening\nsurf conditions. Stay off of jetties, piers, and other water side\ninfrastructure.",
+                "response": "Avoid",
+                "note": null,
+                "parameters": {
+                    "AWIPSidentifier": [
+                        "CFWLOX"
+                    ],
+                    "WMOidentifier": [
+                        "WHUS46 KLOX 221740"
+                    ],
+                    "NWSheadline": [
+                        "COASTAL FLOOD ADVISORY REMAINS IN EFFECT UNTIL NOON PST SATURDAY... ...HIGH SURF ADVISORY REMAINS IN EFFECT UNTIL 3 AM PST WEDNESDAY"
+                    ],
+                    "BLOCKCHANNEL": [
+                        "EAS",
+                        "NWEM",
+                        "CMAS"
+                    ],
+                    "VTEC": [
+                        "/O.CON.KLOX.SU.Y.0031.000000T0000Z-261223T1100Z/"
+                    ],
+                    "eventEndingTime": [
+                        "2026-12-23T03:00:00-08:00"
+                    ],
+                    "expiredReferences": [
+                        "w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.120ae17a61fb6ee204aab6e7918abffec3bae10f.002.1,2026-12-21T19:14:00-08:00"
+                    ]
+                },
+                "scope": "Public",
+                "code": "IPAWSv1.0",
+                "language": "en-US",
+                "web": "http://www.weather.gov",
+                "eventCode": {
+                    "SAME": [
+                        "NWS"
+                    ],
+                    "NationalWeatherService": [
+                        "SUY"
+                    ]
+                }
+            }
+        }
+    ],
+    "title": "Current watches, warnings, and advisories for San Luis Obispo County Beaches (CAZ340) CA",
+    "updated": "2026-12-22T21:28:00+00:00"
+}

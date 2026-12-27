@@ -1,0 +1,1 @@
+- Guest links: a region map opens on the whole region, a link to a place we do not list says so, a wrong or outdated guide address opens a "page not found" page or the current guide, and charter fares for days already past are marked.

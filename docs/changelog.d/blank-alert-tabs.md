@@ -1,0 +1,1 @@
+- A new marine warning at skippercast.com now reaches every open tab when the copy saved on the phone by an earlier version holds an empty marine zone record. Before, the phone saved the warning, but tabs that were already open were not told.

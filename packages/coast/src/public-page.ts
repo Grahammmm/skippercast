@@ -5,12 +5,12 @@ const imageAlt = 'The SkipperCast hook beside a buoy on a coastal chart. Plan yo
 
 /** Both the Worker and the static build use the visible brand link and heading.
  * No station data, account fields or shared map parameters belong in a card. */
-export function publicPageTags(url: string, title: string, heading: string, description: string): string {
+export function publicPageTags(url: string, title: string, heading: string, description: string, parents: readonly {name: string; url: string}[] = []): string {
   const page = {
     '@context': 'https://schema.org', '@type': 'WebPage', name: heading, url, inLanguage: 'en',
     breadcrumb: {'@type': 'BreadcrumbList', itemListElement: [
       {'@type': 'ListItem', position: 1, name: 'SkipperCast', item: 'https://skippercast.com/'},
-      {'@type': 'ListItem', position: 2, name: heading, item: url},
+      ...[...parents, {name: heading, url}].map((crumb, i) => ({'@type': 'ListItem', position: i + 2, name: crumb.name, item: crumb.url})),
     ]},
   };
   return `<meta property="og:type" content="website"><meta property="og:site_name" content="SkipperCast">

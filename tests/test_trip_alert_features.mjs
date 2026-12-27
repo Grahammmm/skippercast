@@ -42,7 +42,7 @@ async function run(answers, {trips = [['trip-1', 'north']], owner = false} = {})
   const {sql, adapter} = database(trips), original = globalThis.fetch;
   globalThis.fetch = async url => {
     const u = new URL(String(url));
-    if (u.hostname === 'api.weather.gov') { const body = answers[u.searchParams.get('zone')]; return body === undefined ? Response.json({}, {status: 503}) : Response.json(body); }
+    if (u.hostname === 'api.weather.gov') { const body = answers[u.searchParams.get('zone')]; return body === undefined ? Response.json({}, {status: 503}) : Response.json({type: 'FeatureCollection', ...body}, {headers: {'Content-Type': 'application/geo+json', Date: new Date().toUTCString()}}); }
     return String(url) === REGION.intelligence_feed ? Response.json(INTEL) : Response.json({}, {status: 503});
   };
   useBucket({FEEDS: feedBucket()});   // published feeds come only from R2

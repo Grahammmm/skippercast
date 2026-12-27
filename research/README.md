@@ -5,9 +5,12 @@ screens, triage queues, discovery crawls, reviews and one-off dataset builders.
 It records *how* evidence was checked. It is not part of the app, the Worker or
 the scheduled product feeds.
 
-- **Not product.** Nothing in `src/`, `server/`, `dist/` or `scripts/` imports or
-  runs anything here. `tests/contract/test_research_boundary.py` enforces that, and also
-  fails if a new `audit_*`/`screen_*`/`triage_*`/… script is added to `scripts/`.
+- **Not product, with one exception.** The region build (`src/skippercast/relief/mosaic.py`)
+  runs `scripts/coast_mvp/coast_mosaic.py`. Its path and content are part of a stage
+  digest: moving or editing it rebuilds every region. Nothing else in `src/`, `server/`,
+  `dist/` or `scripts/` imports or runs anything here. `tests/contract/test_research_boundary.py`
+  enforces that, and also fails if a new `audit_*`/`screen_*`/`triage_*`/… script is added
+  to `scripts/`.
 - **Dated.** Each script pins the sources, hashes and review dates it was written
   against. A script that no longer matches today's sources is a finding to review,
   not a product outage.
@@ -21,11 +24,34 @@ the scheduled product feeds.
 
   Most need the survey packages (`pip install -r requirements-survey.txt`).
 
+- **Old scripts are in Git.** In December 2026 the three `research-*.yml` workflows, the
+  scripts that nothing else used and their tests were removed. Dated documents still name
+  them, and ten receipts hold the SHA-256 of one (`audit_native_terrain_support.py`).
+  To run one: `git worktree add ../old-research c95eada7b2b`.
+- **Published files without their script.** Fifteen published files were last built by
+  scripts removed then, all in September 2026. Rebuild them from that commit:
+
+  | File | Script in `research/scripts/` |
+  | --- | --- |
+  | `dist/data/usgs-ds781-character-semantics.json` | `audit_usgs_character_semantics.py` |
+  | `dist/data/noaa-induration-camera-review.json` | `audit_noaa_induration_camera.py` |
+  | `dist/data/noaa-regular-native-depth-review.json` | `screen_regular_native_depth.py` |
+  | `dist/data/nbs-hard-footprint-original-class-overlap.json` | `review_nbs_hard_footprint_overlap.py` |
+  | `dist/data/central-nbs-usgs-hard-research-context.geojson` | `build_nbs_hard_research_context.py`, `merge_nbs_hard_research_context.py` |
+  | `dist/data/northern-nbs-usgs-hard-research-context.geojson`, `dist/data/san-francisco-nbs-usgs-hard-research-context.geojson` | `build_nbs_hard_research_context.py` |
+  | `dist/data/point-conception-native-hard-review-summary.json`, `dist/data/gaviota-native-hard-review-summary.json` | `summarize_native_hard_reviews.py` |
+  | `dist/data/point-conception-original-4m-patch-robustness.json` | `audit_point_conception_4m_patch_robustness.py` |
+  | `dist/data/point-conception-processing-control-review.json` | `audit_point_conception_control_reports.py` |
+  | `dist/regions/bodega-point-reyes/survey-habitat.geojson` | `build_bodega_survey_habitat.py` |
+  | `dist/regions/humboldt-bay-cape-mendocino/survey-habitat.geojson` | `build_native_context_survey_habitat.py` |
+  | `dist/regions/point-arena-bodega/survey-habitat.geojson` | `build_regional_native_hard_preview.py` |
+  | `dist/regions/point-arguello-conception/survey-habitat.geojson` | `build_point_arguello_preview.py` |
+
 ## Layout
 
 | Path | What it holds |
 | --- | --- |
-| `scripts/` | Audit, screen, triage, review, discovery, inspect, summarize, queue, compile, reconcile and measure scripts, plus one-off builders for research datasets and manually refreshed app data (for example `build_habitat_regions.py`, `export_web_targets.mjs`). Maintained by Codex. |
+| `scripts/` | Audit, screen, triage, review, discovery, inspect, summarize, queue, compile, reconcile and measure scripts, plus one-off builders for research datasets and manually refreshed app data (for example `build_habitat_regions.py`). Maintained by Codex. |
 | `lib/` | Helpers shared by several research scripts, so they need not import an unrelated audit for them (`lib/paths.py`: repository `ROOT`; `lib/receipts.py`: `RECEIPTS`, `locate()`). |
 | `catalog/` | Dated research pins and review bindings (source screens, triage profiles, sample tiles, hazard scopes) that only research scripts and tests read. Product catalogs stay in the top-level `catalog/`; `platform.build` never reads this folder. |
 | `receipts/` | Audit receipts (JSON/GeoJSON) that used to ship in `dist/data/`. `receipts/manifest.json` pins each file's sha256; regenerate it with `python -m research.lib.receipts` after a reviewed change. |
@@ -78,61 +104,11 @@ policies, source catalogs, caches, reaches, screens or publication outputs,
 and it makes no habitat, fish-presence, depth-datum, measurement or ranking
 claim.
 
-## Private terrain acceptance and clean reruns
-
-Four128 admission uses a single JSON-configured issuer/assembler with historical
-byte replay and a hash-bound charge ledger. See [four128 admission](four128-admission.md)
-for the separate replay/live modes, review boundary, commands and rerun card template.
-
-`research/scripts/check_terrain_acceptance.py` renders reviewed terrain-only
-packets, one per `core-<X>/` directory, with the existing
-`skippercast.coastal.render.terrain_only` CLI (`run`), or checks renders that
-already exist (`verify`). It writes one receipt. For each core it checks the
-output hashes, that the render is bound to the reviewed acceptance digest, and
-that the preview is a bounded 640x480 PNG. It also checks that holes and
-separate supported regions are kept: mesh support equals the mask, no-data
-stays NaN, and every triangle lies inside a quad whose corners are all
-supported. Across cores it checks for a single CRS and no overlap. It counts
-supported cells, holes and connected regions; it does not judge geography or
-depth, so a vision-capable reviewer must still look at the previews.
-
-`research/scripts/rerun_clean_twice.py` runs a declared step list twice. Each
-pass starts in a new empty root with its own `HOME`, `TMPDIR` and `XDG_*`
-directories; a spec or step `env` that tries to set one of these is refused.
-The script hashes guarded read-only trees before and after each pass and
-compares the declared outputs between passes. It writes one report covering
-COAST-PROD-01 to COAST-PROD-06. Each id can be backed by rerun steps that write
-a checked JSON receipt, by earlier receipts cited with a pinned sha256 and at
-least one `equals` check, or by both. A receipt whose top-level verdict is not
-`PASS`, or whose status is a hold or failure, never backs an id. The top-level
-`verdict` must be exactly `"PASS"`: qualified or inexact forms such as
-`PASS_WITH_GAPS`, `PASS (qualified)`, `pass` or `"PASS "` are rejected, and
-there is no allow-list for them. Put qualifiers in other fields, such as
-`qualifications`, `gaps` or `notes`. A top-level `status` or `outcome` must not
-carry a hold or failure value (for example `HELD`, `FAIL`, `BLOCKED`,
-`PARTIAL` or `PENDING`, in any case). An id with
-neither is `NO_RECEIPT` and a declared hold is `HELD`. Neither counts as a
-PASS. The overall verdict also needs every declared step to succeed in both
-passes with identical declared outputs, so cited receipts cannot stand in for
-a failed or nondeterministic rerun.
-
-Both scripts produce private, review-required evidence. They never read sources,
-download or publish.
-
 ## Workflows
 
-Research runs only in `.github/workflows/research-*.yml`, each with a read-only
-token and results uploaded as workflow artifacts:
-
-- `research-daily.yml`: NOAA BAG head triage, bounded ENC danger reviews and USGS
-  map-block/DOI discovery and XML audits, after each `daily-data.yml` run
-  (formerly steps inside it); incremental state lives in the Actions cache.
-- `research-substrate.yml`, `research-fish-survey.yml` (formerly `monthly-*.yml`):
-  the source re-verifications, run by hand (`workflow_dispatch` only; the monthly
-  schedules were removed).
-
-`tests/contract/test_research_boundary.py` fails if a product workflow references
-`research/` or a research workflow can publish.
+No workflow runs research; `tests/contract/test_research_boundary.py` fails if one names
+`research/`. No CI runner or storage is approved for the licence-held CSUMB originals
+(SCA-137): never cache, fetch or upload them in a workflow.
 
 ## Receipts and their historical paths
 

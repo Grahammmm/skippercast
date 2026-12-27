@@ -1,0 +1,1 @@
+- The week on a Shore or Spearfishing trip now marks coastal notices for the hours you picked. You can spot a warning before opening that day. Each marked date also names the notices for screen readers.

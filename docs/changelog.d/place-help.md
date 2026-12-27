@@ -1,0 +1,1 @@
+- Guest place search offers the nearest names after a typo, a town outside the forecast area (such as San Francisco) lists the nearest covered pier, beach and port, and the rules link on species pages is named "Official rules".

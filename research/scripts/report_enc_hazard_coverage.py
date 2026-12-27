@@ -28,7 +28,7 @@ import re
 
 if __package__:
     from .refresh_enc_hazards import validate_feature_geometries
-else:  # Direct CLI invocation by research-daily.yml.
+else:  # Direct CLI invocation.
     from refresh_enc_hazards import validate_feature_geometries
 
 SCOPES = ("santa-barbara-island", "point-reyes-tomales", "h11967-greenwood-tile")

@@ -1,0 +1,1 @@
+- Text Advisor (preview): ask what you may take in a named marine protected area or special closure, and the answer gives that area's own rule and its source.

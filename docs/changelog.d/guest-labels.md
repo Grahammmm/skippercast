@@ -1,0 +1,1 @@
+- Guest app labels: "Current marine forecast" opens the forecast for the trip's own NWS zones, a shore trip for bluefin tuna says it is an offshore fish, the boat map key names both colors, map pins have full names for screen readers, and an exact port in search lines up with the other results.

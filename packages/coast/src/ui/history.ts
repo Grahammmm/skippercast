@@ -29,7 +29,7 @@ type Vars=Readonly<Record<string,string|number>>;
 const T=(copy:CoastCopy|undefined,key:CoastCopyKey,vars:Vars|undefined,en:string)=>copy?esc(copy.text(key,vars)):en;
 const unavailable=(copy?:CoastCopy)=>`<div class="view-heading"><div><span class="eyebrow">${T(copy,'history.eyebrow',undefined,'RECORDED OCEAN HISTORY')}</span><h2>${T(copy,'history.unavail.heading',undefined,'A longer view of the coast.')}</h2><p>${T(copy,'history.unavail.body',undefined,'Historical observations are unavailable for this county.')}</p></div></div>`;
 const supportedSeason=(m:MonthlyDistribution|undefined):m is MonthlyDistribution=>!!m&&m.count>0&&finite(m.median)&&finite(m.p10)&&finite(m.p90)&&m.p10<=m.median&&m.median<=m.p90;
-// The fields of AppState this view reads; declared here so the view type-checks without state/experience.ts.
+// The county and the clock are all this view reads of the app state.
 export type HistoryViewContext={county:County;now:Date};
 export function historyView(s:HistoryViewContext,bundle:HistoryBundle|null,selection:HistorySelection,copy?:CoastCopy,units?:HistoryUnits){
  if(!bundle||bundle.countyId!==s.county.id||!Array.isArray(bundle.stations)||!bundle.stations.length)return unavailable(copy);

@@ -1,0 +1,1 @@
+- New guide pages for red rock crab, sheep crab, Pismo clam, rock scallop and purple sea urchin: where and when to look, how to tell them apart, and links to the rules and health advisories.

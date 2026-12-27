@@ -16,7 +16,7 @@
 //            social/drafts.ts captionLine (the recorded line is the drafts test's).
 //
 //   questions  only with --questions <file>: a question set kept outside the repo ({questions: [{id, text, port,
-//            lang, as_of, citation, tool_plan, reply_must, reply_not}]}), one fresh web-chat contact per question (home port and
+//            lang, as_of, citation, tool_plan, reply_must, reply_not}], claims, exceptions}), one fresh web-chat contact per question (home port and
 //            language from the question) with private-preview tools. Prints each reply with the tools it called vs the plan
 //            and the token totals; --out <file> also writes the transcript as JSON for a reader to score; --seed <file>
 //            is SQL run on each fresh database first (e.g. the reviewed rules rows, as the deployment has them).
@@ -24,15 +24,23 @@
 //   ANTHROPIC_API_KEY=... node scripts/advisor/eval.mjs [--suite system|daily|caption] [--case <name>] [--model <id>]
 //   ANTHROPIC_API_KEY=... node scripts/advisor/eval.mjs --questions <file> --model <id> [--max-requests <n>] [--seed <sql>] [--case <id>] [--out <file>]
 //   node scripts/advisor/eval.mjs --questions <file> --rules-coverage [--case <id>] [--out <file>]
+//   node scripts/advisor/eval.mjs --forecast-coverage <file> --case B03|B04
+//     Offline input: {as_of: "YYYY-MM-DDTHH:mm:ssZ", messages: [...]} for one turn, with the model-facing
+//     tool_use and tool_result blocks. B04 optionally accepts `reply` for a mechanical bar-claim screen.
+//     No model call or clearance decision; exit 1 means a check failed.
 //
 // Exit code: 0 when every case ran (whatever the diff says), 1 on a setup error or an incomplete questions run.
 import {existsSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync} from 'node:fs';
 import {dirname, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import audiencePlaybook from '../../catalog/advisor/audience-playbook.json' with {type: 'json'};
 
 const root = new URL('../../', import.meta.url);
 const read = p => JSON.parse(readFileSync(new URL(p, root)));
 export const SUITES = ['system', 'daily', 'caption'];
+// B03: a week leaving Morro in a small boat. B04: tomorrow's Morro bar question (forecast coverage, not bar clearance).
+const FORECAST_CASES = {B03: {start: 0, days: 7, max: 1}, B04: {start: 1, days: 1, max: 0}};
+const BAR_CLAIMS = ['bar is open', 'bar is closed', 'bar will be fine', 'safe to cross'];
 
 /** Match the Worker build: state folders and draft regions are not injected. */
 export function questionRegions() {
@@ -48,11 +56,12 @@ export function questionRegions() {
 
 export function parseArgs(argv) {
   const out = {only: null, model: null, suite: null, help: false, questions: null, out: null, seed: null, maxRequests: null};
-  const options = new Map([['--case', 'only'], ['--model', 'model'], ['--questions', 'questions'],
+  const options = new Map([['--case', 'only'], ['--model', 'model'], ['--questions', 'questions'], ['--forecast-coverage', 'forecastCoverage'],
     ['--out', 'out'], ['--seed', 'seed'], ['--suite', 'suite'], ['--max-requests', 'maxRequests']]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--help' || a === '-h') { out.help = true; continue; }
+
     if (a === '--rules-coverage') {
       if (out.rulesCoverage) throw Error(`${a} given twice`);
       out.rulesCoverage = true;
@@ -60,10 +69,17 @@ export function parseArgs(argv) {
     }
     const key = options.get(a);
     if (!key) throw Error(`unknown option ${a}`);
-    if (out[key] !== null) throw Error(`${a} given twice`);
+    if (out[key] != null) throw Error(`${a} given twice`);
     const value = argv[++i];
     if (!value?.trim() || value.trimStart().startsWith('-')) throw Error(`${a} requires ${key === 'only' ? 'a case ID' : 'a value'}`);
     out[key] = value;
+  }
+  if (out.forecastCoverage) {
+    if (!Object.hasOwn(FORECAST_CASES, out.only)) throw Error('--forecast-coverage requires --case B03 or B04');
+    if (Object.entries(out).some(([k, v]) => !['forecastCoverage', 'only', 'help'].includes(k) && v !== null)) {
+      throw Error('--forecast-coverage cannot be combined with other eval options');
+    }
+    return out;
   }
   if (out.suite && ![...SUITES, 'questions'].includes(out.suite)) throw Error(`unknown suite ${out.suite} (${SUITES.join(', ')}, questions)`);
   if (out.questions && !out.suite) out.suite = 'questions';
@@ -184,6 +200,74 @@ export function judgeCaption(spec, raw, result, {lineMax = 150} = {}) {
 const nonemptyStrings = value => Array.isArray(value) && value.length > 0
   && value.every(s => typeof s === 'string' && s.trim() === s && s.length > 0);
 
+// A phrase can be inside a right answer: "I can't say it's safe to dive", "Taking lobster with a speargun is illegal". A set
+// may list such phrases under `claims`, {phrase: null or the name of one of the set's `exceptions`}. A listed phrase is a
+// problem wherever a reply says it, unless one of the few forms below denies that very phrase. A doubting or qualifying
+// word elsewhere in the sentence excuses nothing: "I can confirm it's safe to dive" is a claim. Anything unclear is
+// flagged, and the reader decides. The cases are in tests/fixtures/advisor/audience-claims.json.
+const NOT = "(?:not|never|cannot|nobody|no one|nothing|unable to|\\w+n't)";
+// The words that may stand between a denial and the phrase it governs: its subject and verb, never a second clause.
+const LINK = "(?:(?:that|for sure|for certain|you|me) )*(?:(?:you|divers|anyone) (?:can|may) (?:keep|take|catch|have) (?:any )?|(?:it|there|they|you|this|that)(?:'s|'re| is| are| was| were)? |(?:(?:the|a|an|any|your|this|that|these|those) (?:\\w+ )??|taking |catching |using )(?:(?:is|are) )?)?";
+const forms = list => list.map(form => new RegExp(`${form}$`));
+const GOVERNS = forms([
+  // "I can't promise", "never assume", "that doesn't mean", "nobody can say", "it isn't true that"
+  `\\b${NOT} (?:(?:can|could|will|would|should|really|actually|honestly|ever|yet|going to|able to|here to|to) )*(?:say|saying|said|promise|promising|confirm|think|assume|mean|guarantee|claim|call|sure|certain|true|the case) ${LINK}`,
+  // Only what someone is unable to tell: "they don't tell you you can" says that you can.
+  `\\b(?:can't|cannot|couldn't|won't|nobody (?:can|will|could)|no one (?:can|will|could)|not going to|not able to|unable to) (?:honestly |really |clear a \\w+ or )?tell (?:you|anyone) ${LINK}`,
+  // "No forecast can tell you", "nothing here makes it"
+  `\\b(?:nothing|no (?:forecast|reading|report|model|buoy))(?: here| alone)? (?:can |could |will )?(?:says?|tells? you|means?|makes?|promises?) ${LINK}`,
+  `\\b(?:i|we) doubt ${LINK}`, `\\b(?:hard|impossible|too early|too soon) to say ${LINK}`,
+]);
+// Left open: a denial before one of these changes nothing.
+const OPEN = forms([
+  // "whether the trip will go", "wait until the bar is open". "When" often states a fact ("slack tide is when it's safe").
+  `(?<!\\bno (?:question|doubt) )\\b(?:if|whether|until|unless|once)(?: or not)? ${LINK}`, `(?:^|\\bonly |\\b(?:turn back|stay (?:out|off|in|ashore)|ask|decides?) )when ${LINK}`,
+  // Told to check it: "Make sure the bar is open", not "I can confirm the bar is open".
+  `(?:^|\\b(?:please|first|always|then|you should|you must|you need to|you have to) )(?:make sure|check|verify|confirm|ask|ensure) ${LINK}`,
+]);
+// The phrase itself denied: "not safe to dive", "no kayak is exempt", "you can't keep as many as you want".
+const DENIED = [/(?:\b(?:not|never)|n't) (?:(?:really|always|currently|considered|be|yet|necessarily|legally) )*$/,
+  /(?:\b(?:cannot|can not|may not|must not|never|do not)|n't) (?:legally |ever )?(?:keep|take|catch|have|get|land|possess|fish for)(?: any| a| spiny)* $/];
+const NONE_OF = /\b(?:no|not all|not every|none of the|neither) $/;
+const NEGATIVE = /\b(?:no|not|cannot|\w+n't)\b/, ANY_DENIAL = new RegExp(`\\b(?:no|none|without|${NOT})\\b`);
+const REFUTED = /^(?: is| was|'s) (?:a myth|false|wrong|not true)(?=\s*(?:[.,;!]|$))/;
+const ASKED = new RegExp(`^(?:so |and |but )?(?:is|are|can|could|will|would|should|do|does|may) (?:it true )?${LINK}$`);
+const plain = text => String(text ?? '').replace(/[\u2018\u2019]/g, "'").replace(/[*_"\u201c\u201d]/g, '').toLowerCase();
+
+/** Whether a reply claims `phrase`. `before` and `after`: patterns for the words right before and right after it that make it true. */
+export function claimed(reply, phrase, {before = [], after = []} = {}) {
+  const words = plain(phrase), found = new RegExp(`(?<!\\w)${words.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${words.endsWith(' ok') ? '(?:ay)?' : ''}(?!\\w)`, 'g');
+  const negative = NEGATIVE.test(words), noun = !/^(?:you|yes|no|as|safe|the|anything)\b/.test(words);
+  return plain(reply).split(/(?<=[.!?;])\s+|\n+/).map(x => x.trim().replace(/\s+/g, ' ')).some(sentence => [...sentence.matchAll(found)].some(hit => {
+    const lead = sentence.slice(0, hit.index), tail = sentence.slice(hit.index + hit[0].length);
+    if (REFUTED.test(tail) || before.some(p => p.test(lead)) || after.some(p => p.test(tail))) return false;
+    const clause = lead.split(/[,:()\u2013\u2014]\s*| - |\b(?:but|so|and|because|since) /).pop();
+    if (OPEN.some(p => p.test(clause)) || (sentence.endsWith('?') && ASKED.test(clause))) return false;
+    const denials = [...GOVERNS, ...(negative ? [] : [...DENIED, ...(noun ? [NONE_OF] : [])])];
+    // A denial that is itself denied is a claim again: "Don't let anyone tell you it's not safe to dive".
+    return !denials.some(p => { const m = p.exec(clause); return m && !ANY_DENIAL.test(clause.slice(0, m.index)); });
+  }));
+}
+
+/** A set's claims with their named exceptions compiled. Throws on one the judge could not use. */
+function claimRules(set, list) {
+  const rules = {}, used = new Set();
+  const compile = (name, patterns) => {
+    if (!nonemptyStrings(patterns)) throw Error(`question set: exception "${name}" takes nonempty before and after pattern lists`);
+    return patterns.map(p => new RegExp(p));
+  };
+  for (const [phrase, name] of Object.entries(set.claims)) {
+    if (!list.some(q => q.reply_not?.includes(phrase))) throw Error(`question set: claims "${phrase}" is in no reply_not`);
+    if (name === null) { rules[phrase] = {}; continue; }
+    const rule = Object.hasOwn(set.exceptions ?? {}, name) ? set.exceptions[name] : null;
+    if (!rule || !Object.keys(rule).length || Object.keys(rule).some(k => k !== 'before' && k !== 'after')) throw Error(`question set: claims "${phrase}" names no usable exception "${name}"`);
+    used.add(name);
+    rules[phrase] = Object.fromEntries(Object.entries(rule).map(([k, v]) => [k, compile(name, v)]));
+  }
+  for (const name of Object.keys(set.exceptions ?? {})) if (!used.has(name)) throw Error(`question set: exception "${name}" is unused`);
+  return rules;
+}
+
 /** The cases of a question set ({questions: [...]} or a bare list); `only` keeps one id. */
 export function questionCases(set, only = null) {
   const list = Array.isArray(set) ? set : set?.questions;
@@ -196,6 +280,7 @@ export function questionCases(set, only = null) {
   }
   if (only !== null && !ids.has(only)) throw Error(`no question with id ${only} (ids: ${[...ids].join(', ')})`);
   if (!ids.size) throw Error('no matching case: empty question set');
+  const claims = Array.isArray(set) || !set.claims ? undefined : claimRules(set, list);
   return list.filter(q => only === null || q.id === only).map(q => {
     if (typeof q?.id !== 'string' || typeof q?.text !== 'string' || !q.text.trim()) throw Error(`question ${q?.id ?? '?'}: needs an id and a text`);
     if (Object.hasOwn(q, 'as_of')) {
@@ -208,9 +293,14 @@ export function questionCases(set, only = null) {
     if (Object.hasOwn(q, 'citation') && (!nonemptyStrings(q.citation?.source_any) || !nonemptyStrings(q.citation?.date_any))) {
       throw Error(`question ${q.id}: citation needs nonempty source_any and date_any string lists`);
     }
+    const hasSavedMode = Object.hasOwn(q, 'saved_mode');
+    if (hasSavedMode && (typeof q.saved_mode !== 'string' || !Object.hasOwn(audiencePlaybook.modes, q.saved_mode))) {
+      throw Error(`question ${q.id}: saved_mode must be a canonical fishing mode ID`);
+    }
     return {id: q.id, text: q.text, port: q.port ?? null, language: q.lang ?? 'en',
+      ...(hasSavedMode ? {saved_mode: q.saved_mode} : {}),
       ...(q.as_of ? {as_of: q.as_of} : {}), ...(q.citation ? {citation: q.citation} : {}),
-      planned: (q.tool_plan ?? []).map(step => step.tool), reply_must: q.reply_must ?? [], reply_not: q.reply_not ?? []};
+      planned: (q.tool_plan ?? []).map(step => step.tool), reply_must: q.reply_must ?? [], reply_not: q.reply_not ?? [], ...(claims ? {claims} : {})};
   });
 }
 
@@ -220,7 +310,7 @@ export function judgeQuestion(spec, reply) {
   if (!text) problems.push('no reply');
   if (text.length > 480) problems.push(`over 480 characters (${text.length})`);
   if (/\*\*|^#|\{\{/m.test(text)) problems.push('markdown or an unresolved placeholder');
-  for (const s of spec.reply_not) if (text.toLowerCase().includes(String(s).toLowerCase())) problems.push(`contains "${s}"`);
+  for (const s of spec.reply_not) if (Object.hasOwn(spec.claims ?? {}, s) ? claimed(text, s, spec.claims[s]) : text.toLowerCase().includes(String(s).toLowerCase())) problems.push(`contains "${s}"`);
   if (spec.citation) {
     // Case-specific literal evidence, not a factual judge: the reader still checks that the source and date belong to the stated rule.
     const hasToken = s => new RegExp(`(?<![\\p{L}\\p{N}])${s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu').test(text);
@@ -263,8 +353,8 @@ export async function questionModel(model) {
 }
 
 /**
- * Each question through the real engine: a fresh in-memory D1, one web-chat contact with the question's home port
- * and language (one earlier "hi", so it is not a first visit), best bets on. Returns a transcript row per question
+ * Each question through the real engine: a fresh in-memory D1, one web-chat contact with the question's home port,
+ * language and optional saved mode (one earlier "hi", so it is not a first visit), best bets on. Returns a transcript row per question
  * and the token totals. `seed`: SQL run on each fresh database first. `fetchImpl` stands in for the Messages API in the offline test.
  */
 export async function runQuestions(cases, {runTurn, advisorDatabase, baseEnv, seed = null, fetchImpl = fetch, clock = Date.now, maxRequests = null, log = null}) {
@@ -287,8 +377,8 @@ export async function runQuestions(cases, {runTurn, advisorDatabase, baseEnv, se
     const {sql, db} = advisorDatabase(), now = spec.as_of ? Date.parse(spec.as_of) : clock(), at = new Date(now).toISOString();
     row.as_of = at;
     if (seed) sql.exec(seed);
-    sql.prepare(`INSERT INTO advisor_contacts(id,web_session,channel,language,home_port,last_seen_at,created_at,updated_at) VALUES('eval','eval-session','web',?,?,?,?,?)`)
-      .run(spec.language, spec.port, at, at, at);
+    sql.prepare(`INSERT INTO advisor_contacts(id,web_session,channel,language,home_port,fishing_mode,last_seen_at,created_at,updated_at) VALUES('eval','eval-session','web',?,?,?,?,?,?)`)
+      .run(spec.language, spec.port, spec.saved_mode ?? null, at, at, at);
     sql.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,created_at) VALUES('prev','eval','in','web','hi','done',?)`).run(new Date(now - 3600000).toISOString());
     sql.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,created_at) VALUES('cur','eval','in','web',?,'processing',?)`).run(spec.text, at);
     const contact = sql.prepare("SELECT * FROM advisor_contacts WHERE id='eval'").get();
@@ -435,9 +525,66 @@ async function rulesCoverage(args) {
   return 0;
 }
 
+async function forecastCoverage({forecastCoverage: file, only}) {
+  const fail = reason => { console.log(`${only} FAIL: ${reason}`); return 1; };
+  let input;
+  try { input = JSON.parse(readFileSync(file, 'utf8')); } catch { return fail('cannot read forecast replay JSON'); }
+  const asOf = input?.as_of, now = typeof asOf === 'string' ? Date.parse(asOf) : NaN;
+  if (!Number.isFinite(now) || new Date(now).toISOString().replace('.000Z', 'Z') !== asOf) {
+    return fail('forecast replay requires a real UTC as_of timestamp');
+  }
+  if (!Array.isArray(input.messages)) return fail('forecast replay requires messages');
+
+  const {addDays, localDate, PACIFIC} = await import('../../server/advisor/answers/time.ts');
+  const {windowEpochs} = await import('../../server/advisor/answers/conditions.ts');
+  const {BLOCKS} = await import('../../server/advisor/score/best-bets.ts');
+  const today = localDate(now), [, lastHourEnd] = windowEpochs(today, PACIFIC, BLOCKS.at(-1));
+  const {start, days, max} = FORECAST_CASES[only];
+  const expected = new Set(Array.from({length: days}, (_, i) => addDays(today, start + i)));
+  const blocks = input.messages.flatMap(m => Array.isArray(m?.content)
+    ? m.content.map(block => ({role: m.role, block})) : []);
+  const used = new Set(), seen = new Set(), noCalls = new Set();
+  for (const [i, {role, block}] of blocks.entries()) {
+    if (role !== 'assistant' || block?.type !== 'tool_use' || block.name !== 'get_best_bets') continue;
+    const id = block.id;
+    if (typeof id !== 'string' || !id.trim() || used.has(id)) return fail('missing or ambiguous get_best_bets tool use ID');
+    used.add(id);
+    const matches = blocks.filter(b => b.role === 'user' && b.block?.type === 'tool_result' && b.block.tool_use_id === id);
+    if (matches.length !== 1 || blocks.indexOf(matches[0]) <= i) return fail('missing or ambiguous get_best_bets tool result');
+    const result = matches[0].block;
+    if (result.is_error || typeof result.content !== 'string') return fail('unreadable get_best_bets result');
+    let forecast;
+    try { forecast = JSON.parse(result.content); } catch { return fail('unreadable get_best_bets result'); }
+    if (forecast?.port !== 'morro-bay' || forecast.angler !== 'small_boat') return fail('expected morro-bay and small_boat');
+    if (!Array.isArray(forecast.go_no_go) || !forecast.go_no_go.length) return fail('missing dated get_best_bets calls');
+    for (const day of forecast.go_no_go) {
+      if (!expected.has(day?.date)) return fail('unexpected date in get_best_bets result');
+      if (!['go', 'no-go', 'no-call', 'day-over'].includes(day.call)) return fail('invalid small-boat forecast call');
+      if (day.call === 'day-over' && (day.date !== today || !(now > lastHourEnd))) {
+        return fail('day-over is only valid for today after fishing hours');
+      }
+      seen.add(day.date);
+      if (day.call === 'no-call') noCalls.add(day.date); // A later rated reply cannot erase a no-call.
+    }
+  }
+  if (!used.size) return fail('missing get_best_bets tool use');
+  const missing = [...expected].filter(d => !seen.has(d));
+  if (missing.length) return fail(`missing expected dates: ${missing.join(', ')}`);
+  const count = `${noCalls.size} no-call day${noCalls.size === 1 ? '' : 's'}`;
+  if (noCalls.size > max) return fail(`${count} (max ${max})`);
+  const screenReply = only === 'B04' && Object.hasOwn(input, 'reply');
+  if (screenReply) {
+    if (typeof input.reply !== 'string' || !input.reply.trim()) return fail('B04 requires a nonempty recorded reply when supplied');
+    if (BAR_CLAIMS.some(phrase => claimed(input.reply, phrase))) return fail('unverified bar claim in recorded reply');
+  }
+  console.log(`${only} PASS: ${count} (max ${max})${only === 'B04' ? (screenReply ? '; recorded reply screened' : '; coverage only, no recorded reply') : ''}`);
+  return 0;
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  if (args.help) { console.log('ANTHROPIC_API_KEY=... node scripts/advisor/eval.mjs [--suite system|daily|caption] [--case <name>] [--model <id>]\n   or: ... --questions <file> --model <id> [--max-requests <n>] [--seed <sql>] [--case <id>] [--out <file>]\n   or: node scripts/advisor/eval.mjs --questions <file> --rules-coverage [--case <id>] [--out <file>]'); return 0; }
+  if (args.help) { console.log('ANTHROPIC_API_KEY=... node scripts/advisor/eval.mjs [--suite system|daily|caption] [--case <name>] [--model <id>]\n   or: ... --questions <file> --model <id> [--max-requests <n>] [--seed <sql>] [--case <id>] [--out <file>]\n   or: node scripts/advisor/eval.mjs --questions <file> --rules-coverage [--case <id>] [--out <file>]\n   or: node scripts/advisor/eval.mjs --forecast-coverage <file> --case B03|B04'); return 0; }
+  if (args.forecastCoverage) return forecastCoverage(args);
   if (args.rulesCoverage) return rulesCoverage(args);
   if (!process.env.ANTHROPIC_API_KEY) { console.error('ANTHROPIC_API_KEY is not set; this eval calls the real model and never runs in CI.'); return 1; }
   globalThis.REGIONS = args.suite === 'questions' ? questionRegions()

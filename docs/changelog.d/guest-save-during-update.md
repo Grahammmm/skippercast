@@ -1,0 +1,1 @@
+- A trip you save while we are updating the site now opens without a signal. Before, your phone could keep parts of two versions, and you had to close every SkipperCast tab and reopen online to finish.

@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -106,7 +107,38 @@ def display_path(path: Path, root: Path) -> str:
     return str(path.relative_to(root) if path.is_relative_to(root) else path)
 
 
-def scan(root: Path, styles: list[Path], data: list[Path], fields: set[str]) -> Iterator[dict]:
+def catalogue_labels(root: Path) -> Iterator[tuple[dict, str | None]]:
+    directory = root / 'web/map'
+    if not files_in(directory, '.ts'):
+        return
+    helper = Path(__file__).resolve().with_name('label_lint_keys.mjs')
+    try:
+        result = subprocess.run(['node', str(helper), str(directory)], capture_output=True,
+                                encoding='utf-8', timeout=30, check=False)
+        if result.returncode:
+            raise InputError(f'{directory}: label parser failed: {result.stderr.strip()}')
+        keys = json.loads(result.stdout)
+    except (OSError, UnicodeError, subprocess.TimeoutExpired, json.JSONDecodeError) as exc:
+        raise InputError(f'{directory}: label parser failed: {exc}') from exc
+    if not isinstance(keys, list) or any(not isinstance(key, str) for key in keys):
+        raise InputError(f'{directory}: expected label parser to return a list of string keys')
+    if not keys:
+        return
+    for lang in ('en', 'es'):
+        path = root / f'web/strings.{lang}.generated.json'
+        table = object_at(read_json(path), path, 'string catalogue')
+        for key in keys:
+            location = {'file': display_path(path, root), 'key': key, 'lang': lang}
+            if key not in table:
+                yield location, None
+                continue
+            text = object_at(table[key], path, key).get('en') if lang == 'en' else table[key]
+            if not isinstance(text, str):
+                raise InputError(f'{path}: expected translated text for {key}')
+            yield location, text
+
+
+def scan(root: Path, styles: list[Path], data: list[Path], fields: set[str], *, strings: bool = False) -> Iterator[dict]:
     patterns = source_patterns(root)
 
     def matches(text: str, location: dict) -> Iterator[dict]:
@@ -145,6 +177,13 @@ def scan(root: Path, styles: list[Path], data: list[Path], fields: set[str]) -> 
                 if isinstance(value, str):
                     yield from matches(value, {'file': file, 'feature_index': i, 'property': field})
 
+    if strings:
+        for location, text in catalogue_labels(root):
+            if text is None:
+                yield {**location, 'kind': 'missing-key'}
+            else:
+                yield from matches(text, location)
+
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -154,12 +193,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--data', type=Path, nargs='+', action='extend', default=[],
                         help='GeoJSON inputs in addition to catalog/depth-contours/*.geojson')
     parser.add_argument('--field', nargs='+', action='extend', help='extra feature properties (default: label)')
+    parser.add_argument('--strings', action='store_true', help='also check translations used in drawn map labels (requires Node and pnpm install)')
     parser.add_argument('--json', action='store_true', help='print a JSON array of findings')
     args = parser.parse_args(argv)
     root = args.root.resolve()
     try:
         findings = list(scan(root, [root / p for p in args.style], [root / p for p in args.data],
-                             set(args.field or ['label'])))
+                             set(args.field or ['label']), strings=args.strings))
     except InputError as exc:
         print(f'label_lint: {exc}', file=sys.stderr)
         return 2
@@ -167,13 +207,19 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(findings, indent=2, ensure_ascii=False))
     elif findings:
         for finding in findings:
+            if 'key' in finding:
+                where = f"{finding['file']}: {finding['lang']} key {finding['key']!r}"
+                detail = (f"{finding['text']!r} matches {finding['source_id']!r}"
+                          if 'source_id' in finding else 'missing-key')
+                print(f'{where}: {detail}')
+                continue
             origin = (f"layer {finding['layer_id']!r}" if 'layer_id' in finding
                       else f"feature {finding['feature_index']}")
             print(f"{finding['file']}: {origin}, {finding['property']!r}: "
                   f"{finding['text']!r} matches {finding['source_id']!r}")
     else:
         print('No source names found in scanned labels.')
-    return int(bool(findings))
+    return int(any('source_id' in finding for finding in findings))
 
 
 if __name__ == '__main__':

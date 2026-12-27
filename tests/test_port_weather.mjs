@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
 import {planningWeather} from './_port_weather.mjs';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
@@ -12,6 +13,16 @@ const {fishingOutlook, FISHING_MODES} = await import('../server/advisor/pages/fi
 const NOW = Date.parse('2026-09-28T19:00:00Z');
 const iso = ms => new Date(ms).toISOString();
 const current = deps => portWeather(REGIONS['morro-bay'], 'morro-bay', '2026-09-28', NOW, deps);
+
+test('an alert that starts after the last block is handed on as later, not dropped', async () => {
+  const {sources, deps} = planningWeather(NOW), hour = 3600000; // noon Pacific; the outlook ends at 6 pm
+  sources['alerts-PZZ645'].data.alerts = [{event: 'Gale Warning', onset: iso(NOW + 8 * hour), ends: iso(NOW + 20 * hour), expires: iso(NOW + 12 * hour)}];
+  const tonight = await current(deps);
+  assert.deepEqual([tonight.warnings.length, tonight.later.map(a => [a.event, a.start])], [0, [['Gale Warning', NOW + 8 * hour]]]);
+  sources['alerts-PZZ645'].data.alerts[0].onset = iso(NOW + 2 * hour);
+  const today = await current(deps);
+  assert.deepEqual([today.warnings.map(a => a.event), today.later], [['Gale Warning'], []]);
+});
 
 test('hourly guides separate tide, light, fading local evidence and exposure by mode', async () => {
   const {air, sources, deps} = planningWeather(NOW), hour = 3600000;
@@ -61,7 +72,8 @@ test('hourly guides separate tide, light, fading local evidence and exposure by 
   }
   const missing = await current({clock: () => NOW, feeds: async () => null});
   assert.ok(missing.hourly.every(h => h.comfort === null));
-  assert.ok(fishingOutlook({...ctx, weather: missing}, 'boat').hours.every(h => h.value > 0 && h.value <= 6));
+  // Until duet-hermes #602 the season alone gave 2 or more here, above a rough day that had a forecast.
+  assert.ok(fishingOutlook({...ctx, weather: missing}, 'boat').hours.every(h => h.value >= 0 && h.value <= 1 && h.partial));
 });
 
 test('each fact keeps its own station and clock, with no fallback to another location', async () => {
@@ -88,6 +100,44 @@ test('each fact keeps its own station and clock, with no fallback to another loc
   const area = await portWeather(REGIONS['southern-california'], 'dana-point', '2026-09-28', NOW, deps);
   assert.deepEqual(area.zones, ['PZZ655', 'PZZ745']);
   assert.equal(area.low, null);
+});
+
+test('the next low is withheld only when a high shares its instant', async () => {
+  const hour = 3600000, first = NOW + 2 * hour;
+  const low = {time: iso(first), type: 'L', height_ft: 0.5};
+  const high = {...low, type: 'H', height_ft: 4.1};
+  const between = {...high, time: iso(NOW + 8 * hour)};
+  const later = {...low, time: iso(NOW + 14 * hour)};
+  const {sources, deps} = planningWeather(NOW);
+  for (const [name, rows, expected] of [
+    ['high first', [high, low], null],
+    ['low first', [low, high], null],
+    ['same instant with a different offset', [low, {...high, time: '2026-09-28T14:00:00-07:00'}], null],
+    ['do not promote a later low', [high, low, between, later], null],
+    ['time-only high still contradicts the low', [low, {time: low.time, type: 'H'}], null],
+    ['identical lows', [low, {...low}, between, later], first],
+    ['time-only low', [{time: low.time, type: 'L'}], first],
+    ['unordered turns', [later, between, low], first],
+    ['later clash does not hide a valid first low', [low, between, later, {...high, time: later.time}], first],
+  ]) {
+    sources.tides.data.predictions = rows;
+    const result = await current(deps);
+    assert.equal(result.low?.at ?? null, expected, name);
+    assert.equal(result.tideHole, false, `${name}: keep the existing gap horizon`);
+  }
+});
+
+test('the port fact and its station source both withhold a clashing next low', {skip: sqliteUnavailable || false}, async t => {
+  const {sql, db} = advisorDatabase();
+  t.after(() => sql.close());
+  const {sources, deps} = planningWeather(NOW);
+  const {portPage} = await import('../server/advisor/pages/port.ts');
+  const page = async () => String((await portPage({DB: db}, 'morro-bay', 'en', {publicBase: 'https://skippercast.com', number: null}, deps)).body);
+  assert.match(await page(), /<dt>Next low tide<\/dt><dd>2:00 PM<\/dd>/i);
+  sources.tides.data.predictions.push({time: iso(NOW + 7200000), type: 'H'});
+  const body = await page();
+  assert.match(body, /<dt>Next low tide<\/dt><dd>–<\/dd>/);
+  assert.match(body, /Next low tide · <a href="[^"]*id=9412110">[^<]*<\/a>\s*· No current reading here\. Check the station\./);
 });
 
 test('a new port outlook outlives the exact station or model deadline without borrowing stale values', async () => {
@@ -365,4 +415,70 @@ test('daylight-saving changes keep local six o’clock slots and next lows on th
   assert.equal(result.low.at, now + 20 * 3600000);
   assert.deepEqual(result.coming.map(d => d.date), ['2026-11-02', '2026-11-03', '2026-11-04']);
   assert.equal(result.coming[0].ride, 'nice');
+});
+
+test('combined seas stand beside a small swell, and a missing or stale reading is never a height', async () => {
+  const {intel, wave, deps} = planningWeather(NOW), wam = intel.forecast.models.ecmwf_wam.data[intel.forecast.requested_points.findIndex(([id]) => id === 'central')];
+  const heights = async () => { const {next} = await current(deps); return next.day && [next.day.swell_ft, next.day.seas_ft]; };
+  for (const [field, value] of [['swell_wave_height', 0.2], ['swell_wave_period', 13], ['wave_height', 10.6], ['wave_period', 8], ['wind_wave_height', 10.5]]) wave.hourly[field].fill(value);
+  assert.deepEqual(await heights(), [[0, 0], [11, 11]], 'a large wind sea is not hidden by 0 ft of swell');
+  assert.equal((await current(deps)).next.ride, 'rough');
+  wam.hourly.wave_height.fill(12.2);
+  assert.deepEqual((await heights())[1], [12, 13], 'the higher model counts, rounded up at the top');
+  // Either hour of the block missing, or a negative height, leaves no combined height. ECMWF alone does not fill the gap.
+  for (const bad of [null, -1]) for (const hour of [0, 1]) {
+    wave.hourly.wave_height.fill(10.6); wave.hourly.wave_height[hour] = bad;
+    assert.deepEqual(await heights(), [[0, 0], null], `${bad} at hour ${hour}`);
+  }
+  wave.hourly.wave_height.fill(10.6);
+  const ran = hoursAgo => { for (const model of Object.values(intel.forecast.models)) if (model?.meta) model.meta.last_run_initialisation_time = NOW / 1000 - hoursAgo * 3600; };
+  ran(40);
+  const old = await current(deps);
+  assert.deepEqual([old.modelState, old.next.day], ['unusable', null], 'no height from a run past its limit');
+});
+
+// Change only the listed hourly series of one model, so its time array no longer matches the others.
+const editRows = (series, edit) => {
+  const keys = Object.keys(series), rows = edit(series.time.map((_, i) => Object.fromEntries(keys.map(k => [k, series[k][i]]))));
+  for (const k of keys) series[k] = rows.map(r => r[k]);
+};
+// Small seas in the first hour of each block and 12 ft in the second.
+const roughSecondHour = wave => wave.hourly.time.forEach((t, i) => {
+  const odd = i % 2;
+  wave.hourly.wave_height[i] = odd ? 12 : 2; wave.hourly.wind_wave_height[i] = odd ? 11 : 1; wave.hourly.swell_wave_height[i] = odd ? 9 : 1;
+});
+
+test('a block reads both of its hours when a model’s time list is missing, repeated or out of order', async () => {
+  const cases = {
+    'no gap': [() => {}, [2, 12], [1, 9], 'rough'],
+    'second GFS hour missing': [({air}) => editRows(air.hourly, r => r.filter((_, i) => i !== 1)), [2, 12], [1, 9], 'rough'],
+    'first GFS hour missing': [({air}) => editRows(air.hourly, r => r.filter((_, i) => i !== 0)), [2, 12], [1, 9], 'rough'],
+    'GFS ends inside the block': [({air}) => editRows(air.hourly, r => r.slice(0, 1)), [2, 12], [1, 9], 'rough'],
+    'GFS out of order': [({air}) => editRows(air.hourly, r => r.toReversed()), [2, 12], [1, 9], 'rough'],
+    'GFS hour repeated in place of the second': [({air}) => editRows(air.hourly, r => [r[0], r[0], ...r.slice(2)]), [2, 12], [1, 9], 'rough'],
+    'waves out of order': [({wave}) => editRows(wave.hourly, r => r.toReversed()), [2, 12], [1, 9], 'rough'],
+    // Two values for one hour: neither is known to be right.
+    'wave hour repeated with another height': [({wave}) => editRows(wave.hourly, r => [r[0], {...r[1], wave_height: 2, swell_wave_height: 1}, ...r.slice(1)]), null, null, 'unknown'],
+    'second wave hour missing': [({wave}) => editRows(wave.hourly, r => r.filter((_, i) => i !== 1)), null, null, 'unknown'],
+    'both models miss the second hour': [({air, wave}) => { for (const m of [air, wave]) editRows(m.hourly, r => r.filter((_, i) => i !== 1)); }, null, null, 'unknown'],
+  };
+  for (const [name, [change, seas, swell, ride]] of Object.entries(cases)) {
+    const weather = planningWeather(NOW);
+    roughSecondHour(weather.wave); change(weather);
+    const {next} = await current(weather.deps);
+    assert.deepEqual([next.day?.seas_ft ?? null, next.day?.swell_ft ?? null, next.ride], [seas, swell, ride], name);
+  }
+});
+
+test('a missing GFS hour hides no rough water after either clock change or across midnight Pacific', async () => {
+  for (const [date, six] of [['2026-11-01', '2026-11-01T14:00:00Z'], ['2026-11-02', '2026-11-02T14:00:00Z'], ['2027-03-14', '2027-03-14T13:00:00Z'], ['2027-03-15', '2027-03-15T13:00:00Z']]) {
+    // Midnight Pacific, seven hours of clock time before the first block on the day the clock falls back.
+    const midnight = Date.parse(`${date}T${date > '2026-11-01' && date < '2027-03-15' ? '08' : '07'}:00:00Z`);
+    const {intel, deps, air, wave} = planningWeather(midnight), at = Date.parse(six), n = (at - midnight) / 3600000;
+    for (const model of Object.values(intel.forecast.models)) if (model?.meta) model.meta.data_end_time = midnight / 1000 + 80 * 3600;
+    wave.hourly.wave_height.fill(2); wave.hourly.wave_height[n + 1] = 12;
+    editRows(air.hourly, r => r.filter((_, i) => i !== n + 1));
+    const {next} = await portWeather(REGIONS['morro-bay'], 'morro-bay', date, midnight, deps);
+    assert.deepEqual([next.from, next.day.seas_ft, next.day.wind_kt, next.ride], [at, [2, 12], null, 'rough'], date);
+  }
 });

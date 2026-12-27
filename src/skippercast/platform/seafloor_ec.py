@@ -5,6 +5,8 @@ reads a raster, converts a datum or certifies navigation; a machine-valid receip
 acceptance. See docs/seafloor-ec.md.
 """
 from collections import namedtuple
+from decimal import Decimal
+from numbers import Real
 from pathlib import PurePath
 from types import MappingProxyType
 import math
@@ -17,20 +19,40 @@ CODES = MappingProxyType({
     'nodata': 0, 'measured': 10, 'measured-suspect-shoal': 11, 'filled-hole': 20, 'filled-pit': 21, 'verified': 30,
     'unresolved-hole': 40, 'unresolved-conflict': 41, 'unresolved-ring-range': 42, 'unresolved-datum-suspect': 43,
     'masked-sentinel': 50})
-_NAME = {code: name for name, code in CODES.items()}
-_CLASS = {0: 'nodata', 1: 'measured', 2: 'filled', 3: 'verified', 4: 'unresolved', 5: 'masked'}
+_NAME: dict[object, str] = {code: name for name, code in CODES.items()}
+
+def _provenance_name(code):
+    if not isinstance(code, bool) and isinstance(code, (Real, Decimal)):
+        try:
+            return _NAME[code]
+        except (KeyError, TypeError):
+            pass
+    raise ValueError(f'unknown provenance code: {code!r}')
 
 def CLASS_OF(code):
-    """Class of a provenance code by its tens digit; ValueError for a code not in CODES."""
-    if isinstance(code, bool) or code not in _NAME: raise ValueError(f'unknown provenance code: {code!r}')
-    return _CLASS[code // 10]
+    """Class of a provenance code; ValueError for a code not in CODES."""
+    return _provenance_name(code).partition('-')[0]
 
 def REASON_OF(code):
-    """The code name without its class prefix: 41 -> 'conflict', 20 -> 'hole', 10 -> 'measured', 0 -> 'nodata'."""
-    return _NAME[code].removeprefix(CLASS_OF(code) + '-')
+    """Code name without its class prefix, if any; ValueError for a code not in CODES."""
+    cls, _, reason = _provenance_name(code).partition('-')
+    return reason or cls
+
+def _positive_finite(value):
+    if isinstance(value, Decimal):
+        return value.is_finite() and value > 0
+    return not isinstance(value, bool) and isinstance(value, Real) and value < math.inf and not value <= 0
 
 # Thresholds (DESIGN §5); THRESHOLDS bundles them read-only for the EC tools.
-def hole_max_cells(cell_m): return min(9, int(64 // (cell_m * cell_m)))
+def hole_max_cells(cell_m):
+    """Largest fillable hole; reject a cell size that is not positive and finite."""
+    if not _positive_finite(cell_m):
+        raise ValueError('cell size must be a positive finite number')
+    # The existing cap and area limit determine these results without squaring extrema.
+    if cell_m <= 2: return 9
+    if cell_m > 8: return 0
+    return min(9, int(64 // (cell_m * cell_m)))
+
 def hole_ring_max_range_m(shallowest_m): return max(2.0, 0.10 * abs(shallowest_m))
 def outlier_min_m(ring_median_m): return max(3.0, 0.20 * abs(ring_median_m))
 OUTLIER_MAX_CELLS = 2

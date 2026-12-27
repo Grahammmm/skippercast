@@ -316,7 +316,7 @@
         "base": "https://www.oregonfishreports.com",
         "directory": "/charter_boats/index.php"
       },
-      "note": "TECK.net Oregon site; same boat directory and boat pages as the California report sites."
+      "note": "TECK.net Oregon site; same boat directory and boat pages as the California report sites. Paused: the HTTP client refuses this site (skippercast.http.REPORT_SITES) until counsel clears it. Kept enabled so a run lists it as unavailable and never counts its boats as gone."
     },
     {
       "id": "dockside-charters",

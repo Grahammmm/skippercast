@@ -17,3 +17,27 @@ export function dateTimeFormat(locale: string, timeZone: string, options: Readon
   }
   return format;
 }
+
+/** The local calendar day ("YYYY-MM-DD"), hour (0-23) and short English weekday of one instant. */
+export interface ZonedHour {readonly day: string; readonly hour: number; readonly weekday: string}
+
+// #1762 R2: opening /map asks for the same few hundred hours thousands of times, and formatToParts was the largest cost in
+// our own code there. An instant never changes its local hour, so each answer is kept by exact millisecond and zone. The
+// answers are shared, so they are frozen. A full table is emptied rather than grown.
+const HOURS_CAP = 4096;
+const zonedHours = new Map<string, Map<number, ZonedHour>>();
+let kept = 0;
+
+/** `ms` in `timeZone`. An invalid instant or zone throws Intl's own error and is never kept. */
+export function zonedHour(ms: number, timeZone: string): ZonedHour {
+  let hours = zonedHours.get(timeZone);
+  const known = hours?.get(ms);
+  if (known) return known;
+  const part: Record<string, string> = {};
+  for (const {type, value} of dateTimeFormat('en-US', timeZone, {year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23', weekday: 'short'}).formatToParts(new Date(ms))) part[type] = value;
+  const answer = Object.freeze({day: `${part.year}-${part.month}-${part.day}`, hour: Number(part.hour) % 24, weekday: part.weekday ?? ''});
+  if (kept >= HOURS_CAP) { zonedHours.clear(); kept = 0; hours = undefined; }
+  if (!hours) zonedHours.set(timeZone, hours = new Map());
+  hours.set(ms, answer); kept++;
+  return answer;
+}

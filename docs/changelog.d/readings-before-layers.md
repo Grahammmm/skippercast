@@ -1,0 +1,1 @@
+- Buoy readings no longer wait for the slower map layers. In about one of three update rounds they came out half an hour late.

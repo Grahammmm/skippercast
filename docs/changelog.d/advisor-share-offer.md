@@ -1,0 +1,1 @@
+- Text Advisor (preview): anglers are asked to share a photo only while social posting is switched on.

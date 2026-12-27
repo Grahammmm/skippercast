@@ -1,6 +1,6 @@
 // AGE-915 (a67f1e79): in the Central area the boat closure for lingcod, cabezon and greenlings (Jan 1-Mar 31) lives only
 // on the rockfish rows, labelled "Rockfish, lingcod, cabezon, greenlings"; their own rows carry no season. The photo ID
-// reply and the planning season read those host rows (lookupGateRules, as the Fish Brain gates do), so on the committed
+// reply and the planning season read those host rows (lookupGateRules), so on the committed
 // table, seeded as the deploy seeds it and with the feed too, every row approved, the photo ID reply says closed from a
 // boat in January and the planning season reads limited with that closure named (planning knows no mode: closureOn), and
 // neither does so on open dates. Own rows still come first, and a rockfish reply is unchanged.
@@ -52,7 +52,10 @@ for (const feed of [false, true]) {
       }
       // The feed's own rows are dated 2026 (04-01..2026-12-31), so with the feed a 2027 open date already reads closed on main.
       for (const day of feed ? ['2026-12-20'] : ['2027-04-01', '2027-08-15', '2026-12-20']) {
-        assert.doesNotMatch(await reply(key, day), /closed/i, `${key} ${day}`);
+        // Outside the window the reply may name the yearly closure (duet-hermes #590), never "open all year" and never that it is closed now.
+        const text = await reply(key, day);
+        assert.doesNotMatch(text.replace(/Rockfish, lingcod, cabezon, greenlings: closed from a boat Jan 1 to Mar 31/, ''), /closed/i, `${key} ${day}: ${text}`);
+        assert.doesNotMatch(text, /open all year/, `${key} ${day}: ${text}`);
         assert.equal((await season(key, [day])).status, 'open', `${key} ${day}`);
       }
       const edge = await season(key, ['2027-03-31', '2027-04-01']);

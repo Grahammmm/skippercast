@@ -1,0 +1,1 @@
+- If you change the harbor, size, or colors while copying widget code, the old copy no longer shows a confirmation or selects the new code.

@@ -5,7 +5,6 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {effect, signal} from '@preact/signals';
 import {createCoastData} from '../web/coast-data.ts';
-import {overviewReportContext} from '../web/overview-context.ts';
 
 const json = path => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
 const fixtures = {report: json('./fixtures/coast/report.json'), ocean: json('./fixtures/coast/ocean.json'), history: json('./fixtures/coast/history.json')};
@@ -13,10 +12,7 @@ const region = json('../dist/regions/morro-bay/region.json');
 const GENERATED = Date.parse(fixtures.report.generatedAt);
 const NOW = GENERATED + 3_600_000;
 
-const MORRO = () => {
-  const point = {latitude: 35.36, longitude: -120.94};
-  return overviewReportContext(point, {...point, id: 'synthetic-selection', region: 'morro-bay'}, [region], 'boat', 'lingcod', new Date(NOW));
-};
+const MORRO = () => ({regionId: 'morro-bay', point: {latitude: 35.36, longitude: -120.94}, localAreas: region.map.local_areas, profile: 'boat', target: 'lingcod', at: new Date(NOW)});
 const respond = body => new Response(JSON.stringify(body), {headers: {'Content-Type': 'application/json'}});
 const bad = () => new Response('no', {status: 503});
 

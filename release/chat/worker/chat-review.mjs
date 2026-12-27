@@ -66,15 +66,17 @@ const unfinished=(path,id,op)=>page(path,html`<section>${op==='remove'?'The phot
 const outcomes={posted:'Posted',withdrawn:'Removed at the guest’s request',declined:'Removed by SkipperCast'};
 
 // The photo is gone, so show only what the guest agreed to and when.
-async function consent(env,path,id){
+async function consent(env,path,id,conflict){
   const {status,record,events,agreement}=await call(env.CHAT_CONSENT,{op:'view',id});
-  if(agreement)return page(path,html`<section><strong>AI Chat agreement</strong><br><small>${id}</small>
+  if(agreement)return page(path,html`${conflict && html`<section role="alert"><strong>Your entry wasn’t saved.</strong>
+    The saved day changed after that form was opened. Check it below, and correct it if it’s wrong.</section>`}
+    <section><strong>AI Chat agreement</strong><br><small>${id}</small>
     <p>Agreed ${date(agreement.at)} to being 18 or older and to the Terms. Terms ${agreement.terms}. Wording ${agreement.version}. This record has no end date yet.</p>
     ${agreement.optout && html`<p>Arbitration opt-out sent ${date(agreement.optout)}.</p>`}
-    <form action="${path}optout" method="post">${idField(id)}
+    <form action="${path}optout" method="post">${idField(id)}<input type="hidden" name="edits" value="${agreement.edits}">
       <label>The day this guest emailed or mailed an arbitration opt-out
       <input type="date" name="sent" required min="${dayOf(agreement.at-86400000)}" max="${dayOf(Date.now())}" value="${agreement.optout||''}"></label>
-      <button>${agreement.optout?'Correct the day':'Record the opt-out'}</button></form><a href="${path}">Back to list</a></section>`);
+      <button>${agreement.optout?'Correct the day':'Record the opt-out'}</button></form><a href="${path}">Back to list</a></section>`,conflict?409:200);
   if(status!==200)return page(path,html`<section>No submission, consent record or agreement has that number.<br><a href="${path}">Back to list</a></section>`,404);
   return page(path,html`<section><strong>${record.credit || 'No credit requested'}</strong><br><small>${record.id}</small>
     <p>The photo is no longer here. This is the consent record. It deletes itself on ${date(record.until)}.</p>
@@ -132,9 +134,9 @@ export async function review(req,env,path){
           <button class="remove">Remove submission</button>
         </form><a href="${path}">Back to list</a></section>`);
     }
-    if(op==='optout' && id && data.size===2 && data.has('sent')){
-      const result=await call(env.CHAT_CONSENT,{op,id,sent:data.get('sent')});
-      return result.status===204?await consent(env,path,id):reply(result.status);
+    if(op==='optout' && id && data.size===3 && data.has('sent') && /^\d{1,6}$/.test(data.get('edits'))){
+      const result=await call(env.CHAT_CONSENT,{op,id,sent:data.get('sent'),edits:Number(data.get('edits'))});
+      return [204,409].includes(result.status)?await consent(env,path,id,result.status===409):reply(result.status);
     }
     const kind=data.get('confirm');
     if(id && data.size===2 && (op==='posted' && data.get('shared')==='yes' ||

@@ -124,7 +124,7 @@ test('a boat window needs a complete daylight block and a target must match the 
   const run = (id, opt = {}) => plan(id, {...before, ...opt}).run?.value ?? '';
   assert.equal(run('morro-bay', {now}), '', 'no run to a window starting this instant');
   assert.match(run('morro-bay'), /data-port-run="1,5"[^>]*data-block="120"/);
-  assert.match(run('port-san-luis', {language: 'es'}), /data-port-run="3,6".*No podemos leer.*Tus límites.*velocidad/s);
+  assert.match(run('port-san-luis', {language: 'es'}), /data-port-run="4,6".*No podemos leer.*Tus límites.*velocidad/s);
   assert.equal(run('noyo-harbor'), '');
   assert.equal(run('morro-bay', {sunset: new Date(now + 7100000)}), '');
   assert.equal(run('morro-bay', {weather: {...weather, barAt: now}}), '');

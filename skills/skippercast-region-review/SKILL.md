@@ -23,7 +23,7 @@ Machine-valid packet: review-required, not acceptance. A reviewer of another run
 3. Agent review: a reviewer whose runtime family differs from `BUILD.json` `run.author_family` reads the rubric
    (`cat skills/skippercast-region-review/PROMPT.md`) and writes `<run>/REVIEW.md`.
 4. Validate: `python3 skills/skippercast-region-review/scripts/region_review.py --check <run>` prints `REVIEW OK <region_id> <overall>`.
-5. 3D segments: not reviewed here; see `skills/coast-sign-off`.
+5. 3D segments: not reviewed here.
 
 ## Outputs
 

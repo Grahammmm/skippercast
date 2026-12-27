@@ -1,0 +1,1 @@
+- Deploys no longer roll back a good candidate when one Cloudflare location still answers `/deploy.json` from the previous version; the read is repeated for up to two minutes. A verified automatic rollback now shows as "Rolled back" in the Cloudflare deploy check, apart from other failed deploys.

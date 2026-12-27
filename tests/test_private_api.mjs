@@ -14,6 +14,16 @@ const {readFeed}=await import('../server/feeds.ts');
 // deployed.fetch is the Worker exactly as deployed.
 const worker=withSessions(deployed);
 
+test('rollback: a stored newer final never supplies an all-clear to the old digest', async () => {
+  const {publicTrip} = await import('../server/routes/trips.ts');
+  const saved = {status:'within limits', hazards:['Long swell']};
+  const read = (travel_mode, a) => JSON.parse(publicTrip({travel_mode, final_delivered_at:'2027-01-15T22:00:00Z', last_assessment:JSON.stringify(a)}).last_assessment);
+  for (const mode of ['boat', null]) assert.deepEqual(read(mode, {...saved, call:{result:'within'}}), {...saved, status:'unverified'});
+  assert.deepEqual(read('boat', saved), {...saved, status:'unverified'});
+  assert.deepEqual(read(null, saved), saved);
+  assert.equal(read('boat', {...saved, status:'above limits'}).status, 'above limits');
+});
+
 function database(){
   // Apply every migration in journal order, as `wrangler d1 migrations apply` does.
   const sql=new DatabaseSync(':memory:'),journal=read('../drizzle/meta/_journal.json');
@@ -25,6 +35,82 @@ function request(path,{owner,method='GET',body,requestOrigin=origin}={}){
   const headers={'Content-Type':'application/json'};if(owner)headers['x-test-owner']=owner;if(method!=='GET')headers.Origin=requestOrigin;
   return new Request(origin+'/api/'+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body)});
 }
+// Run the second request just before SQLite executes the first request's write.
+// A separate SELECT or a check during sign-in is already too early.
+function beforeWrite(adapter, prefix, action) {
+  let ran = false;
+  const DB = {...adapter, prepare(query) {
+    const stmt = adapter.prepare(query);
+    if (query.startsWith(prefix)) {
+      for (const method of ['run', 'first']) {
+        const execute = stmt[method];
+        stmt[method] = async () => {
+          if (!ran) {
+            ran = true;
+            const deleted = await action();
+            assert.equal(deleted.status, 200);
+          }
+          return execute.call(stmt);
+        };
+      }
+    }
+    return stmt;
+  }};
+  return {DB, verify: () => assert.ok(ran, 'missing interleaving at ' + prefix)};
+}
+
+const tripToSave = {region: 'morro-bay', point: 'north', species: 'reef', date: '2027-01-11',
+  start_hour: 7, end_hour: 13, wind_limit: 8, gust_limit: 12, sea_limit: 3};
+const blankOuting = {outcome: 'blank', started_at: '2027-01-10T12:00:00Z'};
+const childWrites = [
+  ['trips', 'trips', tripToSave],
+  ['subscriptions', 'subscription', {endpoint: 'https://web.push.apple.com/fixture',
+    keys: {p256dh: 'a'.repeat(87), auth: 'b'.repeat(22)}}],
+  ['comfort_feedback', 'comfort', {region: 'morro-bay', point: 'north', rating: 8, phase: 'fishing'}],
+  ['saved_spots', 'spots', {name: 'Fixture', lat: 1, lon: 1}],
+  ['catch_log', 'catch-log', blankOuting],
+];
+
+for (const [table, path, body] of childWrites) {
+  test('account deletion before a save leaves no ' + table, async t => {
+    t.mock.timers.enable({apis: ['Date'], now: Date.parse('2027-01-10T12:00:00Z')});
+    const {sql, adapter} = database(), owner = 'alice';
+    t.after(() => sql.close());
+    const race = beforeWrite(adapter, 'INSERT INTO ' + table + '(', () =>
+      worker.fetch(request('privacy', {owner, method: 'DELETE', body: {}}), {DB: adapter}));
+    const result = await worker.fetch(request(path, {owner, method: 'POST', body}), {DB: race.DB});
+    race.verify();
+    assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM users').get().n, 0);
+    assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM ' + table).get().n, 0);
+    assert.equal(result.status, 401);
+    assert.equal((await result.json()).signIn, '/#account');
+  });
+}
+
+for (const method of ['POST', 'PATCH']) {
+  test('trip removed before ' + method + ' cannot acquire a new outing link', async t => {
+    t.mock.timers.enable({apis: ['Date'], now: Date.parse('2027-01-10T12:00:00Z')});
+    const {sql, adapter} = database(), owner = 'alice';
+    t.after(() => sql.close());
+    const create = async (path, body) => {
+      const r = await worker.fetch(request(path, {owner, method: 'POST', body}), {DB: adapter});
+      assert.equal(r.status, 201);
+      return (await r.json()).id;
+    };
+    const trip_id = await create('trips', tripToSave);
+    const edit = method === 'PATCH', path = edit ? 'catch-log/' + await create('catch-log', blankOuting) : 'catch-log';
+    const race = beforeWrite(adapter, edit ? 'UPDATE catch_log SET' : 'INSERT INTO catch_log(', () =>
+      worker.fetch(request('trips', {owner, method: 'DELETE', body: {id: trip_id}}), {DB: adapter}));
+    const body = edit ? {trip_id, note: 'edit'} : {...blankOuting, trip_id};
+    const result = await worker.fetch(request(path, {owner, method, body}), {DB: race.DB});
+    race.verify();
+    assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM trips').get().n, 0);
+    assert.deepEqual(sql.prepare('SELECT trip_id, note FROM catch_log').all().map(r => ({...r})),
+      edit ? [{trip_id: null, note: null}] : []);
+    assert.equal(result.status, 404);
+  });
+}
+
 test('private API denies anonymous access, enforces owner isolation and supports complete deletion',async()=>{
   const {sql,adapter}=database(),env={DB:adapter};
   assert.equal((await worker.fetch(request('trips'),env)).status,401);

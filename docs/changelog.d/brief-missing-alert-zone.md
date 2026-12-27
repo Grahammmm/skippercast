@@ -1,0 +1,1 @@
+- The map's daily brief says the marine alert check is missing when the feed leaves out one of the region's alert zones, and names the zone.

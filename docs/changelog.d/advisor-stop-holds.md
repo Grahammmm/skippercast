@@ -1,0 +1,1 @@
+- Text Advisor (preview): a STOP now counts from the moment it arrives, even when an older START or YES is handled after it, when it was sent while blocked, or when its text could not be handled.

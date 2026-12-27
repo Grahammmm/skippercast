@@ -1,0 +1,1 @@
+- A trip link through the home page now leads preview readers to its own picture even when they accept any file type. Older map links still open as before.

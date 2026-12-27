@@ -1,0 +1,1 @@
+- The season pages stop saying "open" or "closed" on a reading whose official page the daily rules watch has since found changed, and say to check CDFW instead. The watch now also runs when only the public pages are switched on.

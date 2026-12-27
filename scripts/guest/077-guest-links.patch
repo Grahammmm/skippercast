@@ -1,0 +1,52 @@
+--- a/map.js
++++ b/map.js
+@@ -653,6 +653,8 @@
+       scale=clamp(Math.min((width-128)/(Math.max(...xs)-Math.min(...xs)),Math.max(1,height-reserve)/(Math.max(...ys)-Math.min(...ys))),fit,scale);
+       if(shore)centerY+=(sheet.offsetHeight+10)/2/scale;
+     }
++    // A region has no harbor. Its forecast point can be miles from any shore.
++    if(!ctx.mapCamera && !place.center && !shore && code==null){centerX=w/2;centerY=h/2;scale=fit;}
+     if(kept && !frame && measure().key===drawnLayout)return;
+     if(kept){if(typeof g.reset==='function')g.reset();else{canvas.width=cols;canvas.height=rows;}}
+     if(frame)cancelAnimationFrame(frame);
+--- a/app.js
++++ b/app.js
+@@ -247,6 +247,7 @@
+   // just as the dock does while the desktop map remains in view.
+   if (view==='chat' && c.view==='map') c.target=friendContext().target;
+   c.view=view;
++  c.lost=false;
+   if (!(replace && incoming?.path===path()) && path() !== location.pathname+location.search+(guestOnly?location.hash:'')) history[replace?'replaceState':'pushState'](visitState(),'',path());
+   render(true);
+ }
+@@ -751,8 +752,9 @@
+   courseFailure=incoming=c.itinerary=framed=undefined;
+   const guidePath=url.pathname.match(/\/ports\/([a-z-]+)$/)?.[1];
+   const explicit=guidePath || url.searchParams.get('place');
+-  const id=explicit || (history.state?.initialPlace ?? profile.place);
++  const id=explicit ?? (history.state?.initialPlace ?? profile.place);
+   const place=findPlace(id);
++  c.lost=guestOnly && !place && explicit!=null;
+   const v=guidePath?'port':url.searchParams.get('view');
+   const legacy=guestOnly && explicit && !url.hash && url.searchParams.get('mode')?.toLowerCase();
+   const oldStyle=legacy==='pier'?'Shore':legacy==='kayak'?'Boat':'';
+--- a/picker.js
++++ b/picker.js
+@@ -143,6 +143,7 @@
+         guestOnly?html`<a class="primary" data-pick-coast href="${pinAddress(ctx)}">${icon('pin',22)} ${tr('Drop a pin')} ${icon('arrow',18)}</a>
+         <p class="intro">${tr('Free wind, wave, tide and fishing forecasts for the California coast. No account needed.')}</p>`:
+         html`<p>${tr('Pick a style and a port for a 7-day outlook.')}</p>`}
++      ${ctx.lost && html`<p role="status"><strong>${tr('We couldn’t find that place. Choose one below.')}</strong></p>`}
+       <label class="search">${icon('search')}<input id="search" type="search" aria-label="${hint}" aria-controls="directory" autocomplete="off" spellcheck="false" placeholder="${spanish() && guestOnly && !planTarget?tr('Beach, pier or port'):hint}" value="${search}"></label>
+       <div id="directory">${directory(ctx)}</div>
+       <div class="find-port">
+--- a/spanish.js
++++ b/spanish.js
+@@ -1714,5 +1714,7 @@
+   "Help:": "Ayuda:",
+   "how the scores work": "cómo funcionan las puntuaciones",
+   "current CDFW rules": "normas vigentes del CDFW",
++  // AGE-5688 · A link to a place that is not listed.
++  "We couldn’t find that place. Choose one below.": "No encontramos ese lugar. Elige uno de la lista.",
+   // End of guest copy.
+ };

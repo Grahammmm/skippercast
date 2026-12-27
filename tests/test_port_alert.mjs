@@ -86,6 +86,8 @@ test('the panel is catalogue copy, mounted in Conditions, and says what it is no
   const panel = readFileSync(new URL('../web/app/PortAlert.tsx', import.meta.url), 'utf8');
   assert.match(panel, /portAlert\.notnav/);
   assert.match(readFileSync(new URL('../web/app/views/Conditions.tsx', import.meta.url), 'utf8'), /<PortAlert\b/);
+  // AGE-9026: the source line names the forecast point from the region file, as the Brief tiles do
+  assert.match(panel, /briefForecast\(raw, 'gfs', regionInfo\.value\)/);
   const catalogue = JSON.parse(readFileSync(new URL('../catalog/app/strings.json', import.meta.url), 'utf8'));
   const ids = Object.keys(catalogue.strings ?? catalogue).filter(k => k.startsWith('portAlert.'));
   assert.ok(ids.length >= 10, 'catalogue ids exist');

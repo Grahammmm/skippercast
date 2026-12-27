@@ -304,6 +304,7 @@
     }
   },
   "assets": {
+    "federal_groundfish": "data/noaa-federal-areas.json",
     "atlas": "regions/big-sur-coast/atlas.json",
     "habitats": "regions/big-sur-coast/habitats.json",
     "protected_areas": "regions/big-sur-coast/protected-areas.geojson",

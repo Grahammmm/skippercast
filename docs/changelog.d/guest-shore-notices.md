@@ -1,0 +1,1 @@
+- The card of a beach or pier now names every coastal and marine notice for the trip's hours, with its zones and any start or end during the trip. Before, a friend who opened a shared beach saw no notice there, although its picture named one. A tap opens the full times on the same card. If alerts could not be checked, the card says so.

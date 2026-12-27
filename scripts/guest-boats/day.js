@@ -77,6 +77,10 @@ function missing(rods,kits){
   const items=[rods && rods+(rods===1?' rod':' rods'),kits && kits+(kits===1?' tackle kit':' tackle kits')].filter(Boolean);
   return items.length?items.join(', ')+' · price unknown · excluded':'';
 }
+// The examples are fixed December 2026 dates. Once the day is over in
+// California, say so. Links carry an example's position, so keep the order.
+const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Los_Angeles',dateStyle:'short'}).format();
+const past=day=>'2026-12-'+String(day).padStart(2,'0')<today;
 function groupFare(el,group){
   const count=Number(group.get('adults'))||2,[rods,kits]=requested(group,count);
   const {gear}=el.dataset;
@@ -88,7 +92,8 @@ function groupFare(el,group){
   if(sample){
     const price=money.format(cents/100);
     const fare=sample===examples[0]?price.replace(/\.00$/,''):price;
-    label.textContent='Dec '+sample[0]+', 2026 · '+sample[2]/60+' hours · '+fare+' per adult';
+    const trip=sample[2]/60+' hours · '+fare+' per adult';
+    label.textContent=past(sample[0])?trip+' · Past fare, Dec '+sample[0]+', 2026':'Dec '+sample[0]+', 2026 · '+trip;
   }
   const rentals=gear==='1'?rods*1500+kits*1000:0;
   const party=count+(count===1?' adult':' adults');
@@ -197,6 +202,7 @@ const clock=m=>(Math.floor(m/60)%12||12)+(m%60?':'+String(m%60).padStart(2,'0'):
 function planner(){
   const party=byId('party'),rod=byId('rod'),tackle=byId('tackle'),price=byId('price'),unit=byId('unit');
   const offers=all('[data-day]');
+  for(const offer of offers)if(past(offer.dataset.day))offer.querySelector('small').textContent+=' · past';
   const program=byId('program'),extra=byId('extras');
   const combined=byId('share-trip'),drop=byId('drop');
   byId('share').append(' boat');
@@ -248,7 +254,7 @@ function planner(){
       }else byId('remaining').textContent='Ask the crew for an estimate. Allow extra time for moving between spots.';
       byId('duration').textContent=duration/60+' hours on the water';
       byId('length').textContent=duration/60+' hours';
-      byId('sample').textContent='Dec '+offer.day+', 2026';
+      byId('sample').textContent='Dec '+offer.day+', 2026'+(past(offer.day)?' (past)':'');
       byId('each').textContent=money.format(Number(offer.cents)/100)+' per adult';
       if(choice)state.set('day',String(choice));
     }

@@ -1,0 +1,1 @@
+- Rockfish, Dungeness crab, salmon and lobster pages now open with whether the season is open today, by area, with the CDFW page and the day it was read. A new page lists what is in season by area. A status that is out of date says to check CDFW.

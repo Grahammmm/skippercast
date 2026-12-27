@@ -39,17 +39,18 @@ has "$health" '"service":"SkipperCast"' || fail "/api/health did not identify Sk
 revision_ok || fail 'site did not serve the expected Worker revision'
 if [ -n "${SMOKE_COMMIT:-}" ]; then
   rollout="${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
-  # A pinned request reaches the candidate at once. Right after promotion an unpinned request can still
-  # reach the previous version for a few seconds (deploy runs 48533084770, 48596120847 rolled back a good
-  # deploy that way), so it is read again, up to 12 tries.
-  tries=1; [ -n "${SMOKE_VERSION:-}" ] || tries=12
-  for attempt in $(seq 1 "$tries"); do
-    if get "$SITE/deploy.json?smoke=$rollout-${SMOKE_VERSION:-promoted}-$attempt" |
-      jq -e --arg sha "$SMOKE_COMMIT" --arg rollout "$rollout" '.commit == $sha and .rollout == $rollout' >/dev/null; then
+  # Each Cloudflare location receives a new deployment on its own. Until it has, it ignores the version
+  # override (or, after promotion, still serves the previous version), even when /api/health was just
+  # answered by the new one. Good deploys were rolled back that way pinned (runs 49555222192, 50925974467,
+  # 51120303895) and promoted (48533084770, 48596120847), so both are read again, up to 12 tries.
+  for attempt in $(seq 1 12); do
+    receipt=$(get "$SITE/deploy.json?smoke=$rollout-${SMOKE_VERSION:-promoted}-$attempt" || true)
+    if jq -e --arg sha "$SMOKE_COMMIT" --arg rollout "$rollout" '.commit == $sha and .rollout == $rollout' <<<"$receipt" >/dev/null; then
       break
     fi
-    [ "$attempt" -lt "$tries" ] || fail "deploy.json did not confirm the expected commit and rollout attempt ($attempt tries)"
-    echo "Waiting for deploy.json to confirm rollout $rollout (try $attempt)…"; sleep "${SMOKE_RETRY_SLEEP:-10}"
+    got=$(jq -c '{commit, rollout}' <<<"$receipt" 2>/dev/null || true)
+    [ "$attempt" -lt 12 ] || fail "deploy.json did not confirm the expected commit and rollout attempt ($attempt tries): served ${got:-no valid receipt}"
+    echo "Waiting for deploy.json to confirm rollout $rollout (try $attempt): served ${got:-no valid receipt}"; sleep "${SMOKE_RETRY_SLEEP:-10}"
   done
 fi
 echo "health ok (build ${served:-unknown})"

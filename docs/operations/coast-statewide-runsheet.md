@@ -6,11 +6,16 @@ run, statewide completion, a datum qualification or source-use permission.
 Candidate, restricted and unknown catalog values remain unchanged. The six SoCal
 draft regions remain draft; adding a recipe publishes nothing. Not for navigation.
 
+Status (December 2026): the coast campaign's code was removed from `main`.
+`skills/coast-sign-off`, `validate_coast_receipt.py` and the coast-prefetch runbook
+named below are in commit `c95eada7b2b`. A future run starts from a worktree of that
+commit.
+
 ## Future order: Central → SoCal → NorCal
 
 Finish and sign off each stage before advancing. At most two segments run at once.
 Pause the whole loop on any regression. Each segment needs its own approved
-sign-off through [`skills/coast-sign-off`](../../skills/coast-sign-off/SKILL.md).
+sign-off through `skills/coast-sign-off` (commit `c95eada7b2b`).
 A failed run gets a card; otherwise no new cards are created. This document
 creates no timer, automatic job, downloads, prefetch or segment execution.
 
@@ -46,9 +51,9 @@ edge 32.5 is below discovery coverage 32.5343 and it overlaps the SoCal regions.
    recipe or green CI cannot replace that attended admission.
 2. The hot-cache ceiling and reserve are available, including preflight for the
    actual segment. The recipe cap remains 25,000,000,000 bytes; no cap increase.
-3. `prefetch_receipts_check.py` passes on the admitted inputs, with all retained
+3. `prefetch_receipts_check.py` (commit `c95eada7b2b`) passes on the admitted inputs, with all retained
    source, host, size and receipt holds respected.
-4. The receipt validates against run admission with `validate_coast_receipt.py`.
+4. The receipt validates against run admission with `validate_coast_receipt.py` (same commit).
    Missing, synthetic, unclosed or invalid receipts are not completed runs.
 5. Each segment has approved sign-off via `skills/coast-sign-off`; any regression
    pauses the entire loop for correction, not an automatic retry.
@@ -88,7 +93,7 @@ OC-BAG1 retains:
 
 > Any download, prefetch or live segment run (S-030/S-031 holds stand).
 
-The existing [coast-prefetch runbook](coast-prefetch.md) retains:
+The coast-prefetch runbook (commit `c95eada7b2b`) retains:
 
 > GEBCO reviewed-host subset, Borderland and Gridimage TIFF holds remain explicit.
 

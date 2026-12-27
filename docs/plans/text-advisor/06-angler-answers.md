@@ -284,7 +284,17 @@ above:
   asked_at, id_offered?}`, written by the consumer's `share_state` action), good
   for 24 h. `yes`, `y`, `sure`, `ok`, `sí`, `si`, `claro`, `dale`, … within 24 h
   share; any other message deletes the offer and goes on as usual ("else
-  ignore"). The photo stays `private` until then.
+  ignore"). The photo stays `private` until then. Only while
+  `ADVISOR_SOCIAL_ENABLED` is on (AGE-6621): with posting off nobody is asked to
+  share, "Nice shot" offers an ID alone and asks for `ID` (`yes` works too), a
+  yes to an offer made before the switch shares nothing and ends it, and
+  `share_angler_photo` answers that sharing is not open yet. An offer nobody
+  answered stays good for its 24 h, so a yes counts again if posting is back on
+  by then. Before posting is turned on: the permission wording and the privacy
+  text are approved ([data rights](../../legal/data-rights-register.md),
+  `advisor-angler-photos`), and FORGET ME ends an open offer, also when its turn
+  overlaps with a yes or a photo. Today a yes after FORGET ME still answers the
+  offer.
 - **Sharing.** A yes: the `angler_share` action (the contact's own photo with no
   boat, `private` → `queued`), a `review.media` item with reason `angler_photo`
   (which texts the admin), and the credit. The credit is asked once per contact:
@@ -445,7 +455,17 @@ Where the code differs from § "Is Saturday worth going" above:
 - **Size.** The engine passes the model at most 4000 characters of a tool
   result (`TOOL_RESULT_MAX`, now in `tools/tool.ts`); a longer JSON would be cut
   and no longer parse, so `fit` drops the advisory headlines first, then the
-  oldest skipper reports, then count lines past three.
+  oldest skipper reports, then count lines past three. `get_rules` alone has more
+  room (`resultMax`, 18000): a rockfish question has up to 18 rows, and with
+  4000 the bag limit was among the rows cut (AGE-3341). Its rows go in the order
+  the trip day needs them (`rowsByNeed`): limits, seasons and closures in force
+  first, then closures on other days, gear and transit rules, and expired rows.
+  `rules_not_shown` counts every row left out. Lingcod, cabezon and greenlings
+  also get the rockfish season rows whose label names them; lingcod gets no limit
+  from them (it has its own). A row whose words cover only the other side of Point
+  Sur is not quoted (`coversRegion`); halibut has its own row for Monterey and
+  Santa Cruz. `checked` is the day a person read the source: the importer takes
+  it from the feed file, never from its own clock.
 - **Prompt.** RULES OF EVIDENCE has the planning order (advisory_line first, a
   closed season, conditions and comfort, the season line, reports with date and
   boat, `confidence_phrase` exactly once, the closer last; `horizon_line` past

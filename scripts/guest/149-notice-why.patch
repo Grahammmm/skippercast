@@ -1,0 +1,70 @@
+--- a/reasons.js
++++ b/reasons.js
+@@ -109,7 +109,11 @@
+   if(score==null)return unrated((dive?warnings.length:ashoreNotice(warnings) || !r.landChecked)?r.reason:
+     offline?'This saved copy can’t check for new marine alerts.':r.start+10800<=now?'Choose a future departure to compare conditions.':
+     'A fresh wind and wave forecast is needed.');
+-  if(d.diveAlert)return tr('A marine alert ({0}) sets this to {1}/10.',bulletins(warnings),score)+' '+(d.recheck?tr(unchecked)+' ':'')+r.reason;
++  if(d.diveAlert){
++    // Any notice sets this. Name the current ones, or else those still running, or else one that has expired, with its end.
++    const named=[w=>!w.stale,w=>!w.expired,(w,i)=>!i].map(kept=>warnings.filter(kept)).find(list=>list.length);
++    return tr('A marine alert ({0}) sets this to {1}/10.',bulletins(named),score)+' '+(named[0].expired?ended(named[0])+' ':'')+(d.recheck?tr(unchecked)+' ':'')+r.reason;
++  }
+   const parts=[d.windCost && (d.gust>15 && d.gust>=d.wind?tr('gusts of {0} kt',decimal(d.gust)):tr('wind of {0} kt',decimal(d.wind))),
+     d.waves && tr(d.feet>=1.5 && d.period>=14?'waves up to {0} ft, up to {1} seconds apart':'waves up to {0} ft',decimal(d.feet),decimal(d.period)),
+     d.rainCost && (d.rain<.254?tr('a trace of rain'):tr('{0} in of rain',inches(d.rain)))].filter(Boolean);
+@@ -142,13 +146,27 @@
+ /** The readings past the boat limits in one hour of a boat plan. */
+ export const hourWhy=({at,...r})=>tr('At {0}, expect {1}.',hourLabel(hour(at)),listed(past(r,ride.Boat.rough,true).parts));
+
++// An old notice still sets the limit. Say that it is old, in the words of the alert list.
++const ended=({expires:t})=>tr('Bulletin expired {0}.',tr('{0} at {1} PT',format(t,{month:'short',day:'numeric'}),format(t,{hour:'numeric',minute:'2-digit'}).toLowerCase()));
++const old=w=>!w.stale?'':' '+(w.expired?ended(w)+' '+tr('Recheck.'):tr(unchecked));
++// A warning sets a lower limit than an advisory, whatever its age. Of those that set it, name a current one.
++function limiting(warnings) {
++  const severe=warnings.filter(w=>/warning|emergency/i.test(w.name)),own=severe.length?severe:warnings;
++  return own.find(w=>!w.stale) || own[0];
++}
++/** The notice behind the fishing limit, for the line that ends in that limit. The score itself can be lower. */
++export function limitWhy({warnings}) {
++  const alert=limiting(warnings);
++  return hazard(alert.name)+'.'+old(alert);
++}
++
+ /** The fishing outlook in plain words: the limit that decides it, or the season and what these hours add and take away. */
+ export function fishingWhy(r,{mode,pack=true}) {
+   const {fishing:f,warnings,card,rows}=r,d=mode==='Charter'?null:r.style;
+   if(!pack)return tr('Without a forecast, only the season, tides and light count toward this score.');
+   if(f.score===f.cap && f.cap<10){
+-    const alert=f.cap<4 && (warnings.find(w=>/warning|emergency/i.test(w.name)) || warnings[0]);
+-    return alert?tr('A marine alert ({0}) limits fishing to {1}/10.',hazard(alert.name),f.cap):
++    const alert=f.cap<4 && limiting(warnings);
++    return alert?tr('A marine alert ({0}) limits fishing to {1}/10.',hazard(alert.name),f.cap)+old(alert):
+       tr(r.checked?'Missing readings limit fishing to {0}/10.':'A pending alert check limits fishing to {0}/10.',f.cap);
+   }
+   const m=weights.modes[mode] || weights.modes.Boat,[ft,seconds]=weights.longSwell;
+--- a/conditions.js
++++ b/conditions.js
+@@ -380,3 +380,5 @@
+   const d=r.style;
++  // Any notice sets dive comfort to 1. Name the first current one, as the reason does, or else the first, which has expired only when all have.
++  const alert=d.diveAlert && (r.warnings.find(w=>!w.stale) || r.warnings[0]);
+   const deductions=[['Wind and gusts',d.windCost],['Rain',d.rainCost],['Waves',d.waves]]
+     .filter(([,value])=>value).map(([name,value])=>tr(name)+' −'+value);
+@@ -386,3 +388,4 @@
+     html`${d.comfortScore!=null && (d.diveAlert?
+-        html`<p><b>${tr('{0} sets dive comfort to 1/10.',hazard(d.diveAlert))}</b>${d.recheck && html`<br>${tr('Marine alerts need a fresh check.')}`}</p>`:
++        html`<p><b>${tr('{0} sets dive comfort to 1/10.',hazard(alert.name))}</b>${d.recheck && html`<br>${alert.expired &&
++          tr('Bulletin expired {0}.',tr('{0} at {1} PT',shortDay(alert.expires),clock(alert.expires)))+' '}${tr('Marine alerts need a fresh check.')}`}</p>`:
+         html`<p><b>${deductions.join(' · ')||tr('No weather deductions')}</b>
+--- a/views.js
++++ b/views.js
+@@ -609,7 +609,7 @@
+   const change=n=>n>0?'+'+n:n<0?'−'+Math.abs(n):'0';
+   const factor=(label,value,detail)=>html`<div><dt>${tr(label)}<small>${tr(detail)}</small></dt><dd>${value}</dd></div>`;
+   const station=pack?.tides?.name?.replace(/^NOAA | reference tide predictions$/g,'');
+-  const limit=r.warnings.length ? r.reason : !r.checked?'Check for new marine alerts.':
++  const limit=r.warnings.length ? ctx.why?.limitWhy(r) || 'Marine alert in this window.' : !r.checked?'Check for new marine alerts.':
+     f.missingSurf?'No local surf height.':f.partial?'Missing or older conditions.':'';
+   const basis=html`<p>${tr(pack?'Based on season, tides, light and conditions. A guide, not a guarantee.':'No forecast here yet. This score uses season, tides and light only, not today’s wind or seas.')}</p>`;
+   return html`<h3>${tr('Fishing outlook')}</h3>${!compare && basis}

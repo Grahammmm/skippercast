@@ -1,9 +1,9 @@
 {
-  "commit": "400dab4a9ee6280cd98d8aaedcce66f7d5c4fcfc",
+  "commit": "52a43c0d8ac8f056e17333e2f04285d03a9c4f9b",
   "files": {
     "store.json": "6ac1e2ee0742b4cbced84165e8fb4504465a741a3e2ce0224f7b3e0e0cea8fbb",
     "worker/chat-budget.mjs": "5ff2efc70b658c4075193f7058c5a613b6d12ef456f133494a42409a8dfbb075",
-    "worker/chat-consent.mjs": "4d8e20ba14d1e323f90e639f65d8b809e3eba91ec741519b962f8d806a8af406",
+    "worker/chat-consent.mjs": "8d45739d9cbab34079bdfac5a1cda8232665a3f466ab9600ba01824c9d4671fb",
     "worker/chat-inbox.mjs": "47155c94e07e507cdce5982b20d082342c24039800ed2562981783376d459a58",
     "worker/chat-jpeg.mjs": "f4ef11959a4aab413dd75e9b9b6f6e30848c20ee488dc84679f23208905d8b2f",
     "worker/chat-permission.mjs": "63af3dc42c673899bebe0abf4a5a8f93bb2f235db6bbdbae883bfad7dc187539",
@@ -28,7 +28,7 @@
     "worker/chat-forecast.mjs": "39e6991df9d24681826e9ef1d87948016ff27988b2116214f4ec0831f6099f74",
     "worker/chat-photo.mjs": "2936ede78d3d1b909fba44c8976e18c9291a1d9350fb8114b6d547ce417c1aca",
     "worker/chat-policy.mjs": "80ac74b082759224e3fdaa55748de46392eacee4e5002ecb68b147bd828ece61",
-    "worker/chat-review.mjs": "2e6d7e01df314c8dc73b7f26d7da5b11c39cece39f2a6531f095f3aaa314c0b4",
+    "worker/chat-review.mjs": "ace8784ac8ed9e3fcdb8798f4829d6352839512d8e58f4842b234290654acb98",
     "worker/chat-share.mjs": "f1d4fa3888cac3562053043d525febd8691d7e845bbbb1dcb149fef4eb92e5fa",
     "worker/chat-sign.mjs": "b5deaa7ed8d52d68aff241d7d184d36affdc3c68a67bc6a7389b6965de7a6803",
     "worker/chat-tips.mjs": "2a1f62ac996561c56289010570b17ba477855b0bc49ad8567be202e316bc4a05",

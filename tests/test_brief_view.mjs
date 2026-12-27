@@ -24,7 +24,8 @@ async function load() {
   await build({
     stdin: {resolveDir: ROOT, loader: 'ts', contents: `
       export * from './web/brief/Brief.tsx';
-      export {parseConditionsForecast} from './web/conditions.ts';
+      export {briefForecast, parseConditionsForecast} from './web/conditions.ts';
+      export {createRegionReader} from './web/app/region-info.ts';
       export {Tiles, tileProps, ageText, sourceLine} from './web/brief/Tiles.tsx';
       export {Brief} from './web/app/Desktop.tsx';
       export {regionInfo} from './web/app/App.tsx';
@@ -206,6 +207,30 @@ test('#542: an old run reads stale with its age, never as fresh', async () => {
   assert.equal(brief.status, 'Unknown');
   const html = render(h(Tiles, {tiles: brief.tiles}));
   assert.equal((html.match(/NOAA GFS model · monterey-bay · 30 h old/g) || []).length, 2);
+});
+
+test('Brief wind and swell name the selected published point; blank or mismatched metadata does not rename it', async () => {
+  const {briefFrom, briefForecast, createRegionReader, parseConditionsForecast, Tiles, render, h} = await load();
+  const point = 'monterey-bay';
+  const read = async (id, points) => createRegionReader(async () => Response.json({
+    ...INFO, id, map: {center: INFO.center}, forecast_points: points,
+  }))(id);
+  const forecast = parseConditionsForecast(forecastFeed(), INFO.id, INFO.center);
+  assert.equal(forecast.point.id, point);
+  for (const [points, expected] of [
+    [[{id: point, name: ' Monterey Bay East '}], 'Monterey Bay East'],
+    [[{id: point, name: '  '}, {id: point, name: 42}, {id: 'elsewhere', name: 'Not this point'}], point],
+    [undefined, point],
+  ]) {
+    const info = await read(INFO.id, points);
+    const brief = briefFrom(sources({info, forecast}), NOW);
+    const source = `NOAA GFS model · ${expected}`;
+    assert.deepEqual(brief.tiles.filter(tile => ['wind', 'swell'].includes(tile.id)).map(tile => tile.source), [source, source]);
+    assert.ok(render(h(Tiles, {tiles: brief.tiles})).includes(source));
+  }
+  const other = await read('morro-bay', [{id: point, name: 'Wrong-region name'}]);
+  assert.equal(briefForecast(forecast, 'gfs', other).label, `NOAA GFS model · ${point}`);
+  assert.equal(forecast.point.id, point);
 });
 
 test('#542: a missing forecast, or one for another region, leaves wind and swell unavailable', async () => {

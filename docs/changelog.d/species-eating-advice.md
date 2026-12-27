@@ -1,0 +1,1 @@
+- Species pages show the state's eating advice where one of its posters names the fish. For barred sand bass, that includes not eating any caught from Santa Monica Pier to Seal Beach Pier.

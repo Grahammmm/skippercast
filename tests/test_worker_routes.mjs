@@ -18,6 +18,7 @@ globalThis.SHELLS = {
   '/status.html': '/status.0123456789.html',
   '/coverage.html': '/coverage.0123456789.html',
   '/skill.html': '/skill.0123456789.html',
+  '/widget.html': '/widget.0123456789.html',
 };
 globalThis.BUILD_ID = 'build-test';
 import {withSessions} from './fixtures/test-sessions.mjs';
@@ -52,6 +53,7 @@ for (const [path, shell] of [
   ['/status', '/status.0123456789'],
   ['/coverage', '/coverage.0123456789'],
   ['/skill', '/skill.0123456789'],
+  ['/widget', '/widget.0123456789'],
 ]) {
   test(`public shell alias ${path}`, async () => {
     const response = await call(path);

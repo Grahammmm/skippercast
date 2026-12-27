@@ -1,0 +1,29 @@
+--- a/app.js
++++ b/app.js
+@@ -809,4 +809,4 @@
+   if(target && !target.region_groups.includes(place.group))
+     return message(tr('No outlook for this species at {0}. Choose a listed place.',nice(place)));
+-  return choose(place,'trip',false,target?.id).catch(fail);
++  return choose(place,'trip',false,target?.id,c.fromCard).catch(fail);
+ }
+@@ -838,2 +838,2 @@
+-async function choose(place,view='trip',back=false,forSpecies='') {
++async function choose(place,view='trip',back=false,forSpecies='',restart=false) {
+   if (!place || !c.places) throw Error('Unknown place');
+@@ -935,3 +935,10 @@
+   c.regionReady=null;
++  if(restart){
++    // A shared visit is not the guest's own departure or fishing setup.
++    setStyle(history.state?.restartMode || fishingStyle(profile.mode) || 'Boat');
++    c.target=profile.target || (c.mode==='Shore'?'surfperch':'reef-fish');
++    c.day='';
++    c.fishChoices=undefined;
++  }
+   c.target=targetFor(place,forSpecies || c.target);
+   if(forSpecies && forSpecies===c.target)selectTarget(c.target);
+@@ -1341,4 +1348,5 @@
+       if(guestOnly && c.view==='places'){
+         picker.pickMode(c,root);
++        if(c.fromCard)history.replaceState({...history.state,restartMode:value},'');
+         return;
+       }

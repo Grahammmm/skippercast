@@ -171,7 +171,7 @@ def build(monkeypatch, region):
 
 
 def test_morro_bay_daily_job_reads_every_forecast_point_and_matches_the_intake_fixture(monkeypatch):
-    """Collector -> intake: the source written here is the fixture tests/test_fish_brain_intake.mjs reads."""
+    """The source written here equals the committed fixture."""
     monkeypatch.setattr(collect, 'HRRR_STEPS', (0, 3))
     LOADERS.clear()
     build(monkeypatch, 'morro-bay')

@@ -25,14 +25,16 @@ function checkout({plan = PLAN, runbooks = RUNBOOKS} = {}) {
   return root;
 }
 function deployment(overrides = {}, boats = ['one', 'two', 'three']) {
-  const health = {replies_enabled: true, relay: {state: 'up', failures: 0, checked_at: 'x'}, queue: {stale_queued: 0, held_outbound: 0}, vision: [{name: 'claude'}],
+  const health = {replies_enabled: true, relay: {state: 'up', failures: 0, checked_at: 'x'}, queue: {stale_queued: 0, held_outbound: 0}, vision: [{name: 'claude', configured: true}],
+    texting: {phone_key: true, webhook_token: true, web_chat_private: true, public_base: BASE}, social_enabled: true, beta: {regions: null, langs: null},
     caps: {llm: {used: 1, limit: 2000}, vision: {used: 1, limit: 400}}, media_jobs: {pending: 0}, meta: {configured: true, quota_usage: 1, quota_total: 50, page_token: 'EAAB' + 'q9Z'.repeat(20)}, inbox: {webhook_ready: true}};
   const routes = {
     '/api/health': [200, {build: 'b1'}], '/api/advisor/health': [200, {enabled: true, channel: 'bluebubbles', providers: ['claude']}], '/api/admin/health': [200, health],
     '/api/admin/rules?jurisdiction=california-central': [200, {rules: PILOT_SPECIES.map(k => ({species_key: k, jurisdiction: 'california-central', region: '*', status: 'active', due: false, reviewed_at: '2026-10-10T00:00:00Z', source_url: 'https://wildlife.ca.gov/x'}))}],
     '/api/admin/boats': [200, {boats: boats.map(slug => ({slug, status: 'verified'})).concat([{slug: 'invited', status: 'pending'}])}],
     '/contact.vcf': [200, 'BEGIN:VCARD'], '/text': [302, '', {location: 'sms:+15550100'}],
-    '/privacy.html': [200, '<h2 id="text-advisor">x</h2><p>Automatic deletion.</p>'], ...Object.fromEntries(boats.map(s => [`/boats/${s}`, [200, '<html>']])), ...overrides,
+    '/privacy.html': [200, '<h2>Text messages</h2><p>We do not sell your mobile number. We do not sell or share your SMS opt-in data with third parties for marketing purposes. We delete message text after 180 days and photos after 90 days. Message frequency varies. Message and data rates may apply.</p>'], '/ports/morro-bay': [200, '<a href="sms:+1" data-advisor-cta>'], '/species/rockfish': [200, '<a href="sms:+1" data-advisor-cta>'],
+    '/terms.html': [200, '<h2>Text messages</h2><p>Message frequency varies. Message and data rates may apply. Reply STOP to opt out, HELP for help. Carriers are not liable for delayed messages. See our privacy policy.</p>'], ...Object.fromEntries(boats.map(s => [`/boats/${s}`, [200, '<html>']])), ...overrides,
   };
   return async url => { const [status, body, headers = {}] = routes[url.slice(BASE.length)] ?? [404, {}]; return new Response(typeof body === 'string' ? body : JSON.stringify(body), {status, headers}); };
 }
@@ -43,9 +45,9 @@ const run = async (o = {}) => {
 };
 const stateOf = line => line?.split(/\s+/)[0];
 
-test('the real plan parses: 18 numbered rows and the owner items, in the plan\'s order', () => {
+test('the real plan parses: 19 numbered rows and the owner items, in the plan\'s order', () => {
   const {rows, owner} = parsePlan(PLAN);
-  assert.deepEqual(rows.map(r => r.id), Array.from({length: 18}, (_, i) => String(i + 1)));
+  assert.deepEqual(rows.map(r => r.id), Array.from({length: 19}, (_, i) => String(i + 1)));
   assert.deepEqual(owner.slice(0, 2).map(o => o.id), ['A1', 'A2']);
   assert.ok(owner.some(o => o.id === 'B7') && owner.some(o => o.id === 'H1') && owner.length >= 40);
 });
@@ -53,7 +55,7 @@ test('the real plan parses: 18 numbered rows and the owner items, in the plan\'s
 test('every row and owner item has one of the four states, none says unknown, owner-only rows come last, no secret value is printed', async () => {
   const {text, lines, exitCode, row} = await run();
   const entries = lines.filter(l => /^(PASS|FAIL|OWNER-ONLY|BLOCKED)\s/.test(l));
-  assert.equal(entries.length, 18 + parsePlan(PLAN).owner.length);
+  assert.equal(entries.length, 19 + parsePlan(PLAN).owner.length);
   assert.ok(!/unknown/i.test(text));
   const states = entries.map(stateOf);
   assert.ok(states.every(s => ['PASS', 'FAIL', 'OWNER-ONLY', 'BLOCKED'].includes(s)));
@@ -69,7 +71,7 @@ test('edge 1: a readiness row the parser cannot read fails the run naming that r
   await assert.rejects(run({plan: PLAN.replace(/^\| 7 \| Wording reviewed by the owner \| by hand: .*$/m, '| 7 | Wording reviewed by the owner |')}), /could not be parsed: \| 7 \| Wording reviewed/);
   await assert.rejects(run({plan: PLAN.replace('| 9 | Golden', '| nine | Golden')}), /could not be parsed.*nine/);
   // Valid Markdown table shapes are read, never dropped: indented rows and rows without the opening pipe.
-  for (const shape of [m => `  ${m}`, m => m.replace(/^\| /, '')]) assert.equal(parsePlan(PLAN.replace(/^\| 7 \|.*$/m, shape)).rows.length, 18);
+  for (const shape of [m => `  ${m}`, m => m.replace(/^\| /, '')]) assert.equal(parsePlan(PLAN.replace(/^\| 7 \|.*$/m, shape)).rows.length, 19);
   // Anything in the table that is not a row fails naming it: a pipe-less line, or a row after a break.
   await assert.rejects(run({plan: PLAN.replace(/^\| 7 \|.*$/m, m => `${m}\nrow seven and a half`)}), /could not be parsed: row seven and a half/);
   await assert.rejects(run({plan: PLAN.replace(/^\| 7 \|.*$/m, m => `${m}\n\n| 77 | Late | by hand: x | y |`)}), /could not be parsed: \| 77 \| Late/);
@@ -83,8 +85,8 @@ test('edge 5: zero rows parsed, or no owner items, fails the run; an empty repor
 test('a row removed from the plan leaves the report; a row added without a check is fail, with a by-hand step owner-only', async () => {
   const gone = await run({plan: PLAN.replace(/^\| 12 \|.*\n/m, '')});
   assert.equal(gone.row('12'), undefined); assert.match(gone.text, /not in the plan table \(ignored\): 12/);
-  const added = await run({plan: PLAN.replace(/^\| 18 \|.*$/m, m => `${m}\n| 19 | New row | preflight: nothing yet | x |\n| 20 | Hand row | by hand: do the thing | x |`)});
-  assert.equal(stateOf(added.row('19')), 'FAIL'); assert.match(added.row('19'), /no preflight check covers this row/);
+  const added = await run({plan: PLAN.replace(/^\| 19 \|.*$/m, m => `${m}\n| 21 | New row | preflight: nothing yet | x |\n| 20 | Hand row | by hand: do the thing | x |`)});
+  assert.equal(stateOf(added.row('21')), 'FAIL'); assert.match(added.row('21'), /no preflight check covers this row/);
   assert.equal(stateOf(added.row('20')), 'OWNER-ONLY'); assert.match(added.row('20'), /by hand: do the thing/);
 });
 

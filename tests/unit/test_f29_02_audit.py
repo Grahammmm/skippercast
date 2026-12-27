@@ -6,7 +6,6 @@ from xml.sax.saxutils import escape
 import pytest
 
 from research.scripts import audit_usgs_ds781_metadata as fgdc
-from research.scripts.audit_usgs_character_semantics import audit as audit_classes
 from research.scripts.audit_usgs_ds781_native_character import audit as audit_native
 
 ARCHIVE = 'https://pubs.usgs.gov/ds/781/synthetic-class.zip'
@@ -64,7 +63,7 @@ def test_only_reviewed_terms_for_original_product_are_admitted(terms, access, ch
     assert candidate['status'] == 'reviewed'
     assert candidate['rights_evidence'] == (POSITIVE if change is None else 'requires-review')
 
-    # Replay a legacy receipt with a false affirmative label at both consumers.
+    # Replay a legacy receipt with a false affirmative label.
     candidate['rights_evidence'] = POSITIVE
     archive_opens = []
 
@@ -76,16 +75,6 @@ def test_only_reviewed_terms_for_original_product_are_admitted(terms, access, ch
     row = native['products'][0]
     assert archive_opens == ([ARCHIVE] if change is None else [])
     assert row['status'] == ('failed' if change is None else 'held')
-
-    # Replay a prior native receipt claiming it had already inspected this raster.
-    row.update(status='ok', archive_sha256='synthetic', class_table_status='missing', class_counts={'3': 1})
-    native['inspected_count'] = 1
-    if change is None:
-        result = audit_classes(native, triage, getter=lambda url: {XML: raw}[url])
-        assert result['verified_class_3_count'] == 1
-    else:
-        with pytest.raises(ValueError, match='redistribution review is not pinned'):
-            audit_classes(native, triage, getter=lambda _: pytest.fail('held metadata must not be opened'))
 
 
 def test_negated_redistribution_does_not_receive_affirmative_label_from_parser():

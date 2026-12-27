@@ -7,6 +7,7 @@ import {json, body, db} from '../http.ts';
 import {ClientError} from '../errors.ts';
 import {coordinates} from './catch-log.ts';
 import type {AppEnv} from '../env.ts';
+import {CURRENT_OWNER, closedAccount} from './owner-write.ts';
 
 export const spots = new Hono<AppEnv>();
 // 100 is what a GPX export of saved points carries (dist/trip-export.js userWaypoints); 80 UTF-16 units is its name limit.
@@ -34,8 +35,14 @@ spots.post('/api/spots', async c => {
   const owner = c.var.owner, d = db(c.env), s = validateSpot(await body(c.req.raw, 4096 + NOTE_CHARS * 4));
   const id = crypto.randomUUID(), created_at = new Date().toISOString();
   // Capacity check and insert are one statement, so two saves at 99 cannot both pass a stale count.
-  const added = await d.prepare('INSERT INTO saved_spots(id,owner,name,lat,lon,note,created_at) SELECT ?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM saved_spots WHERE owner=?) < ?').bind(id, owner, s.name, s.lat, s.lon, s.note, created_at, owner, MAX_SPOTS).run();
-  if (!added.meta.changes) throw new ClientError(`you can keep at most ${MAX_SPOTS} saved spots; remove one first`);
+  const added = await d.prepare(`INSERT INTO saved_spots(id,owner,name,lat,lon,note,created_at)
+    SELECT ?,?,?,?,?,?,? WHERE ${CURRENT_OWNER} AND (SELECT COUNT(*) FROM saved_spots WHERE owner=?) < ?`)
+    .bind(id, owner, s.name, s.lat, s.lon, s.note, created_at, owner, owner, MAX_SPOTS).run();
+  if (!added.meta.changes) {
+    const gone = await closedAccount(c);
+    if (gone) return gone;
+    throw new ClientError(`you can keep at most ${MAX_SPOTS} saved spots; remove one first`);
+  }
   return json({id, owner, ...s, created_at}, 201);
 });
 // Rename or re-note a spot. Only these two columns can change: a new position is a new spot, because the

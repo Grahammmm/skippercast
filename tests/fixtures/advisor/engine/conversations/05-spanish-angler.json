@@ -1,6 +1,9 @@
 {
   "_source": "Golden conversation 5 (docs/plans/text-advisor/11-testing-rollout.md § Engine golden conversations). Model and vision responses are hand-written to the API shapes, not captured from the live API; the landing trip and the advisory come from tests/fixtures/feeds/ (the alert moved to the test day); the rules rows are made up in the shape scripts/advisor/import-rules.mjs writes.",
   "description": "Golden 5 (TA-A6): a Spanish-speaking angler end to end. The first message gets the Spanish welcome and the day's port answer in Spanish from the pre-router; a planning question in Spanish (the second Spanish message, so the stored language becomes es) calls get_conditions with the species and gets the advisory first, the season, the one ladder phrase and the NWS closer in Spanish; a photo is identified in Spanish with the Spanish look-alike cue and the rule; SÍ shares it and asks for the credit in Spanish; 'me llamo Lupe' stores the credit; a canary that could be a vermilion gets the Spanish cue pair; AYUDA gets the Spanish help. No English sentence reaches the angler.",
+  "env": {
+    "ADVISOR_SOCIAL_ENABLED": "true"
+  },
   "seen": false,
   "contact": {
     "home_port": "morro-bay",

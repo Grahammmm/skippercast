@@ -384,7 +384,8 @@ member's consent:
 - **Nothing is said about the number.** The tool's result is the same for any
   valid number (`{invited: true, note}`); the consumer quietly sends nothing to
   a stopped or blocked contact, another boat's owner, a contact already on this
-  crew, or one that declined this boat in the last 30 days.
+  crew, one that declined this boat in the last 30 days, or, unless
+  `ADVISOR_COLD_INVITES` is `true`, a number that has never texted us (AGE-6621).
 - **YES.** `yes`, `y`, `ok`, `sí`, `si`, `claro`, … (the consent words) within
   72 hours: the Stage 2 flow `crew-invite` (first in `STAGE_TWO_FLOWS`, so the
   word never reaches the consent or report flows) emits `crew_accept`. The

@@ -100,7 +100,7 @@ test('published regions are sorted, mapped within the viewBox, and linked exactl
   assert.match(svg, />Active<\/text>/);
   assert.match(svg, />Preview<\/text>/);
   assert.match(renderList(model), /Active \(reviewed\)/);
-  assert.match(renderList(model), /Preview \(not fully reviewed; see its banner\)/);
+  assert.match(renderList(model), /Preview \(not fully reviewed\)/);
 });
 
 test('adjoining latitudes are both drawn, inverted and zero bounds are counted', () => {
@@ -231,7 +231,7 @@ test('C1: Spanish Coverage distinguishes 404 from unreadable evidence and locali
   assert.equal(heading.textContent, 'Cobertura');
   assert.match(page, /<noscript>.*lang="es"/);
   assert.match(svg, /<title>Point Reyes — Vista previa<\/title>/);
-  assert.match(list.innerHTML, /Point Reyes — Vista previa \(revisión incompleta; consulta el aviso\)/);
+  assert.match(list.innerHTML, /Point Reyes — Vista previa \(revisión incompleta\)/);
   assert.match(list.innerHTML, /Regiones que no se pudieron dibujar: 1/);
   assert.match(renderList(coverageModel(null), 'es'), /No se pudo leer la lista de regiones/);
   assert.deepEqual(list.states(), [
@@ -301,7 +301,7 @@ test('C2: render before parallel GETs and make no additional requests for credit
 test('C2: Coverage shows a generic credits link without source names or IDs', async ({mock}) => {
   const {svg, list} = await loadPage(mock, 'no-sources', async url => url === '/regions/index.json'
     ? json({regions: [region('port', bounds)]}) : json(pointer('port')));
-  assert.equal(list.innerHTML, '<ul><li><a href="/?view=places&amp;lang=en">port — Preview (not fully reviewed; see its banner)</a> — <span data-depth-region="port">Depth map: live — <a href="/sources#region-port">Sources</a></span></li></ul>');
+  assert.equal(list.innerHTML, '<ul><li><a href="/?view=places&amp;lang=en">port — Preview (not fully reviewed)</a> — <span data-depth-region="port">Depth map: live — <a href="/sources#region-port">Sources</a></span></li></ul>');
   assert.doesNotMatch(svg, /Fictional Survey Institute|fixture-survey/);
 });
 
@@ -335,11 +335,12 @@ test('an empty inventory proves absence; malformed or missing inventories do not
 });
 
 // The hash changed for F15 (duet #239): only the region hrefs moved to the guest app and now carry lang=en; the copy is identical.
+// It changed again for D15 (duet #453): the preview label no longer points to a banner that the guest map does not show.
 test('coverage English map, region links and messages retain their existing copy', () => {
   const models = [coverageModel({regions: [region('port', [-123, 35, -122, 36], {name: 'Port & Bay', status: 'active'}), region('preview', [-123, 36, -122, 37]), null]}), coverageModel(null), coverageModel({regions: []})];
   const html = models.map(m => renderMap(m, {lang: 'en'}) + renderList(m, 'en')).join('\n')
     .replaceAll(/ — <span data-depth-region="[^"]+">Depth map: checking…<\/span>/g, '');
-  assert.equal(createHash('sha256').update(html).digest('hex'), 'b881f2873d1f9ad6862a4dfac72be05a19dad50bc9a8f9d88d4f3ca60be9da3d');
+  assert.equal(createHash('sha256').update(html).digest('hex'), '99a4f144943bfc9044587058c2a77e4bb5f71f5fc0b2ff8a9a35e0a7f0403a37');
 });
 
 // F15 (duet #239): every published region link opens the current guest app, never the legacy /map.

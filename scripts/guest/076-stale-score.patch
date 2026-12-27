@@ -1,0 +1,224 @@
+--- a/conditions.js
++++ b/conditions.js
+@@ -162,15 +162,23 @@
+     ${s && html`<p class="caption">${s.name} · ${tr('{0} ft waves at {1} s forecast for {2}.',decimal(s.feet),decimal(s.period),stampPT(s.at))}</p>`}`;
+ }
+ 
++// The nearshore feed can pass its own limit first.
++const readAt=place=>stamp(pending.get(place.region)?.data?.generated_at);
++export function expired({mode,place,now}){
++  if(!['Shore','Spearfishing'].includes(mode) || mode!=='Shore' && place.id.startsWith('coast-'))return false;
++  const data=pending.get(place.region)?.data,at=readAt(place);
++  return at<now && !coastalPoint(data,place,now) && !!coastalPoint(data,place,at);
++}
+ function coast(ctx,state,length){
+   const {place,area,pack,now}=ctx;
++  const seen=ctx.held?readAt(place):now;
+   if(place.region!==area.region || pack?.id!==place.region || !fresh(pack.saved,now,18))return {};
+   const point=pack.points?.[place.point];
+   const grid=ctx.mode!=='Shore' && place.id.startsWith('coast-')?undefined:
+-    coastalPoint(pending.get(place.region)?.data,place,now);
++    coastalPoint(pending.get(place.region)?.data,place,seen);
+   const times=Array.from({length},(_,i)=>state.start+i*hour);
+   const weather=times.map(t=>windAt(point,t));
+-  const waves=times.map(t=>nearHour(grid,t,now));
++  const waves=times.map(t=>nearHour(grid,t,seen));
+   const local=waves.every(Boolean);
+   const complete=fresh(point?.windAt,now,18) && point.windAt<=pack.saved && weather.every(Boolean);
+   const rain=complete && weather.every(h=>Number.isFinite(h?.rain))?weather.reduce((n,h)=>n+(h?.rain??NaN),0):null;
+--- a/day.js
++++ b/day.js
+@@ -79,6 +79,25 @@
+ 
+ // A backup lacks a fresh check even when a bulletin has time left.
+ // Keep the expired rows for the notice and all rating checks.
++// `saved` dates the weather, not the bulletins: two answers with one stamp can
++// carry different warnings, and either can arrive last. Keep the newer weather,
++// and for each zone the later check. At the same second, or when the new answer
++// could not check, keep both sets of warnings and do not call the zone checked.
++// `seen` then holds the last confirmed check, so an older clear cannot pass it.
++export function keepWarnings(next,held,now) {
++  if(!next || next===held || next.id!==held?.id || !Array.isArray(next.zones) || !Array.isArray(held.zones))return next;
++  const at=z=>z.checked||z.seen||0,same=(a,b)=>['name','from','until','expires'].every(k=>a[k]===b[k]);
++  const merge=(list,known)=>[...list,...known.filter(k=>!list.some(z=>z.zone===k.zone)).map(k=>({zone:k.zone,name:k.name,events:[]}))].map(zone=>{
++    const old=known.find(z=>z.zone===zone.zone),a=at(zone),b=old?at(old):0;
++    if(!Array.isArray(old?.events) || !Array.isArray(zone.events) || a>b)return zone;
++    if(a && a<b)return old;
++    const lost=old.events.filter(e=>e.until>now && !zone.events.some(o=>same(o,e)));
++    return !lost.length && zone.checked?zone:{...zone,checked:null,...b?{seen:b}:{},events:[...zone.events,...lost]};
++  });
++  // The coastal land list is not in every answer.
++  const land=Array.isArray(held.shore)?{shore:merge(Array.isArray(next.shore)?next.shore:[],held.shore)}:Array.isArray(next.shore)?{shore:next.shore}:{};
++  return {...next.saved<held.saved?held:next,zones:merge(next.zones,held.zones),...land};
++}
+ export const bulletinPriority=(a,b)=>Number(!!a.expired)-Number(!!b.expired);
+ 
+ /** @param {import('../types/model.js').Area} area @param {import('../types/model.js').Pack | null} pack */
+@@ -285,11 +304,29 @@
+   const local=fishing(guide?.monthly?.[place.id]?.[target],{port:place.id,target,mode,day,tripClass:'three-hour'});
+   return prepareFishing(context,local);
+ }
++// Age alone must never raise a score. Past the limit, keep deducting for the
++// last readings we had, and hold the hour to the missing-data limit.
++function lastReadings(context,state) {
++  const {pack,place,now}=context,point=state.point;
++  if(state.recent)return context.styleGuide?.expired(context)?{pack,now,hours:point.hours||[]}:null;
++  const held=point?.hours?.length?{...point,saved:pack.saved}:point?.previous;
++  if(!held?.hours?.length)return null;
++  const until=Math.min(held.windAt,held.seaAt,held.saved)+18*3600;
++  return {hours:held.hours,now:Math.min(now,until),
++    pack:{...pack,saved:Math.min(held.saved,until),points:{[place.point]:held}}};
++}
+ function atHour(context,reference,t) {
+   const state=assess(context,t,1);
+   const guide=context.styleGuide,style=guide?.rate(context,state,1);
++  const last=lastReadings(context,state);
+   if(style)Object.assign(state,style);
+-  return {state,style,fish:fishingHour(reference,state,t,style?h=>guide.adjust(context.mode,style,h):null)};
++  const rate=(input,from,look)=>fishingHour(input,from,t,look?h=>guide.adjust(context.mode,look,h):null);
++  if(!last)return {state,style,fish:rate(reference,state,style)};
++  const from={...state,recent:true,rows:last.hours.filter(r=>r[0]===t)};
++  const surf=reference.surf?.issued<=reference.now?{...reference.surf,issued:reference.now}:reference.surf;
++  const fish=rate({...reference,surf},from,guide?.rate({...context,now:last.now,pack:last.pack,held:true},from,1));
++  const cap=Math.min(fish.cap,weights.unknownCap);
++  return {state,style,fish:{...fish,partial:true,cap,score:Math.min(fish.score,cap)}};
+ }
+ 
+ // Walk actual UTC hours between local midnights. DST days have 23 or 25 observations.
+--- a/app.js
++++ b/app.js
+@@ -107,6 +107,7 @@
+   document.querySelectorAll('.snapshot').forEach(node=>node.setAttribute('data-saved',String(ready)));
+   if (activePanel==='sources') show('sources');
+ }
++const bulletins=pack=>JSON.stringify([pack?.zones,pack?.shore]);
+ const sw=!document.documentElement.hasAttribute('data-preview') && navigator.serviceWorker;
+ if (sw) {
+   // The guest worker may take control later.
+@@ -121,8 +122,14 @@
+     if(next){
+       const worker=sw.controller;
+       if(!worker || source!==worker || worker.scriptURL!==new URL('/rebuild-a/9ba2424af790d98fda2a/sw.js',location.origin).href ||
+-        next.id!==c.pack.id || !Number.isSafeInteger(next.saved) || next.saved<=c.pack.saved)return;
+-      c.pack=next;
++        next.id!==c.pack.id || !Number.isSafeInteger(next.saved))return;
++      // The same or older weather can still bring a later warning.
++      const held=c.pack;
++      c.pack=keepWarnings(next,held,nowSec());
++      if(next.saved<=held.saved){
++        if(bulletins(c.pack)!==bulletins(held))update(true);
++        return;
++      }
+       // A cached warning cannot restore Comfort.
+       c.cached=c.cached || data.live!==true || !navigator.onLine;
+       c.regionReady=null;
+@@ -147,7 +154,7 @@
+     <button class="link" lang="en" data-do="english">Continue in English</button></main>`);
+ }).catch(fail);
+ const [{features,freshForecast,tripFor,lastLook},{shell,panel,planPath,activePlan,shownPlan,offerTrip,friendStamp,comparison,forecastResult,forecastClock,mapClock},
+-  {nowSec,firstWindow,outlook,mapChoices,substrate,watchKey,validRule,defaultRule,dateKey,shift,hour,slots,windowStart}]
++  {nowSec,keepWarnings,firstWindow,outlook,mapChoices,substrate,watchKey,validRule,defaultRule,dateKey,shift,hour,slots,windowStart}]
+   =await planner;
+ c.now=nowSec();
+ const linked=features({state:c,feedback:message,go:openSaved,visible:()=>c.view==='chat' || c.view==='alerts' || dock?.visible(),changed(op){
+@@ -684,11 +691,13 @@
+   c.coast=place.group;
+   c.area=c.places.areas.find(p=>p.region===place.region) ?? null;
+   if (!c.area) throw Error('Unknown region');
+-  c.pack=pack?.id===place.region ? pack : null;
++  // Opening the port again cannot drop a warning already on this page.
++  c.pack=pack?.id===place.region ? keepWarnings(pack,c.pack,nowSec()) : null;
++  if(pack?.recovery && !c.pack?.recovery)c.cached=true;
+   c.regionReady=null;
+   c.target=targetFor(place,forSpecies || c.target);
+   if(forSpecies && forSpecies===c.target)selectTarget(c.target);
+-  c.now=nowSec();
++  c.now=checkedAt=nowSec();
+   // Compare ports for the same departure. A new visit still starts with
+   // the next window, and a date that rolled out of the week is rechecked.
+   if (c.day) reopenDay(c.day,c.slot);
+@@ -836,7 +845,7 @@
+   if(view==='chat' && wide.matches)void launchFriend();
+ }
+ function storeRegion(region) {
+-  const data={region,saved:c.pack?.saved,attempt:++saveId};
++  const data={region,saved:c.pack?.saved,zones:c.pack?.zones,shore:c.pack?.shore,attempt:++saveId};
+   if (!sw || c.pack?.recovery) return;
+   if(guestOnly){
+     const active=sw.controller;
+@@ -1140,35 +1149,56 @@
+   node.scrollIntoView({block:'nearest'});
+ }
+ // Restore ratings only on a matching live reply.
+-let checking;
++let checking,checkedAt=nowSec();
++// An open page looks for a newer forecast every half hour, or every five
++// minutes while it shows a saved copy. A failed check marks the page saved.
++const checkDue=()=>!document.hidden && nowSec()-checkedAt>=(c.cached?300:1800);
+ async function reconnect(action='') {
+   const place=c.place;
+   if (placing || !place || !(c.cached || action) || !navigator.onLine) return;
+   const pending=checking?.request===connection;
+-  if(!pending)checking={request:++connection};
++  if(!pending){checking={request:++connection};checkedAt=nowSec();}
+   const check=checking;
+-  if(action){
+-    check[action]=true;
++  if(action)check[action]=true;
++  if(action && action!=='quiet'){
+     message(check.save?'Checking the forecast and saving your map…':'Checking the forecast…');
+   }
+   if(pending)return;
+   const active=()=>check.request===connection && place===c.place;
+-  let pack=await freshForecast(place.region,c.pack,saved=>load(regionURL(place.region),saved,undefined,true),active);
+-  if(!pack && active() && (!check.save||check.refresh))pack=await recovery(place);
++  const asked=c.pack;
++  let last;
++  let pack=await freshForecast(place.region,null,saved=>load(regionURL(place.region),saved,undefined,true).then(p=>last=p),active);
++  // A saved answer proves nothing is current, but it can hold a later warning.
++  if(!pack && active() && c.pack && Number.isSafeInteger(last?.saved)){
++    const seen=bulletins(c.pack);
++    c.pack=keepWarnings(last,c.pack,nowSec());
++    if(bulletins(c.pack)!==seen)update(true);
++  }
++  if(!pack && active() && (check.refresh || !check.save && !check.quiet))pack=await recovery(place);
+   if (!active()) return;
+   checking=undefined;
+-  if(pack && pack.saved<(c.pack?.saved??0))return;
++  const held=c.pack,before=bulletins(held);
++  // An answer with older weather can still carry the later bulletins. It is a
++  // failed check, unless newer weather arrived while it was on its way.
++  if(pack && pack.saved<(held?.saved??0)){
++    c.pack=keepWarnings(pack,held,nowSec());
++    if(bulletins(c.pack)!==before)update(true);
++    if(held.saved!==asked?.saved)return;
++    pack=null;
++  }
+   if (!pack) {
+     if(!c.cached){c.cached=true;update();}
+     if(check.refresh||check.save)showForecastResult(
+       (check.save?'Couldn’t check or save.':'Couldn’t check here.')+' Try again when connected.');
+     return;
+   }
++  pack=keepWarnings(pack,held,nowSec());
++  if(!c.cached && !check.refresh && !check.save && JSON.stringify(pack)===JSON.stringify(held))return;
+   c.pack=pack;
+   c.cached=false;
+   offlineSave(null);
+   storeRegion(place.region);
+-  update();
++  update(bulletins(pack)!==before);
+   const result=pack.recovery?'Backup forecast only.':c.r?.forecastGap?'Forecast update failed. Check again later.':!c.r?.recent?'Still out of date.':'';
+   if(check.save)saveNotice={attempt:saveId,text:check.refresh?tr(result||'Forecast checked.')+' ':''};
+   if(check.refresh||recheckText)showForecastResult(result,!!check.refresh);
+@@ -1176,8 +1206,8 @@
+ }
+ window.addEventListener('online',()=>void reconnect());
+ window.addEventListener('offline',()=>{connection++;c.cached=true;update();});
+-document.addEventListener('visibilitychange',()=>{if (!document.hidden) {update();void reconnect();}});
+-setInterval(update,60000);
++document.addEventListener('visibilitychange',()=>{if (!document.hidden) {update();void reconnect(!c.cached && checkDue()?'quiet':'');}});
++setInterval(()=>{update();if(checkDue())void reconnect('quiet');},60000);
+ async function start(places){
+   c.places=places;
+   // Older directories have no species coverage. Validate those links as before.
