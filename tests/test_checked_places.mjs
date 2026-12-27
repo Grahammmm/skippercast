@@ -101,6 +101,9 @@ test('fact-checked access, parking and directory copy do not overstate the sourc
     assert.match(ramp.content, /href="https:\/\/wildlife\.ca\.gov\/Fishing\/Ocean\/Regulations\/Fishing-Map\/SF-Bay"/, id);
   }
   assert.match(show('oyster-point-ramp').data, crabRule);
+  const coyote = show('coyote-point-ramp');
+  assert.match(text(coyote.content), /\$6 to launch, plus its standard \$6 park vehicle entry fee/);
+  assert.doesNotMatch(text(coyote.content), /Boarding floats\s*16/);
   const ventura = show('ventura-pier');
   assert.doesNotMatch(ventura.content + ventura.data, /Restrooms and disabled access at the pier/);
   const jStreet = show('j-street-pier-chula-vista');
