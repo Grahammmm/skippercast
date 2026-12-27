@@ -327,6 +327,18 @@ jobs:
           PRODUCTION_SHA: ${{ steps.production.outputs.sha }}
           PRODUCTION_REASON: ${{ steps.production.outputs.reason }}
         run: python3 "$CONTROLLER/scripts/check_deploy_source.py" --production
+      - name: Release Chat's storage Worker
+        if: steps.recheck.outputs.hold == 'false'
+        # While Chat is off, a failure or a hang here must not stop the site's own release.
+        timeout-minutes: 3
+        continue-on-error: ${{ vars.CHAT_ENABLED != '1' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          # A checked ancestor may predate Chat's storage.
+          if [ -f scripts/chat_store_deploy.mjs ]; then node scripts/chat_store_deploy.mjs; fi
       - name: Back up D1, migrate and deploy
         id: deploy
         if: steps.recheck.outputs.hold == 'false'
