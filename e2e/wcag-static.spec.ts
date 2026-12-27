@@ -156,6 +156,45 @@ test.describe('the coverage drawing', () => {
 test.describe('at 360 px', () => {
   test.use({viewport: {width: 360, height: 740}, isMobile: false, hasTouch: false});
 
+  for (const [path, delayed, anchor, ready] of [
+    ['/status', '/feeds/conditions/latest.json', '#status-content a[href="/skill"]', '#status-rows tbody tr'],
+    ['/coverage', '/regions/index.json', '#coverage-list', '#coverage-map svg'],
+  ]) {
+    test(`${path} does not push existing content down when its data arrives`, async ({page}) => {
+      const requested = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      await page.route(url => url.pathname === delayed, async route => {
+        requested.resolve();
+        await release.promise;
+        await route.continue();
+      });
+      const fixed = page.locator(anchor);
+      let before;
+      try {
+        expect((await page.goto(path, {waitUntil: 'domcontentloaded'}))?.status()).toBe(200);
+        await requested.promise;
+        await page.evaluate(() => document.fonts.ready);
+        const fallback = path === '/status' ? '#status-rows a[href="/report"]' : '[data-saved-regions] li > a';
+        await expect(page.locator(fallback).first()).toBeVisible();
+        before = await fixed.evaluate(el => el.getBoundingClientRect().top);
+      } finally {
+        release.resolve();
+      }
+      await expect(page.locator(ready).first()).toBeVisible();
+      const after = await fixed.evaluate(el => el.getBoundingClientRect().top);
+      // Allow a list margin to change when the labelled saved copy is replaced,
+      // but not the height of the map or of the newly revealed status lead.
+      expect(after - before).toBeLessThan(24);
+      if (path === '/status') {
+        const notes = page.getByText('What this page does not show', {exact: true});
+        await notes.focus();
+        await notes.press('Enter');
+        await expect(page.locator('#status-coverage')).toBeVisible();
+        await expect(page.locator('#status-checked')).toContainText('UTC');
+      }
+    });
+  }
+
   for (const [name, path] of PAGES) {
     test(`${name} does not scroll sideways`, async ({page}) => {
       await open(page, name, path);
