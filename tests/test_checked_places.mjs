@@ -520,3 +520,16 @@ test('Del Monte Beach and Wharf 2 distinguish launch, fishing and parking rules'
     assert.match(page.content, /href="https:\/\/monterey\.gov\/your_city_hall\/departments\/public_works\/parking\/public_garages_and_lots\.php"/);
   }
 });
+
+test('Cambria and Morro Bay guides separate launch access from protected-area fishing rules', () => {
+  const leffingwell = show('leffingwell-landing');
+  const morro = show('morro-bay-state-park');
+  assert.match(text(leffingwell.content), /did not identify the Leffingwell Landing ramp as closed/);
+  assert.match(text(leffingwell.content), /White Rock State Marine Conservation Area prohibits recreational take/);
+  assert.match(text(morro.content), /finfish only north of 35° 19\.700′ N within the Morro Bay State Marine Recreational Management Area/);
+  assert.match(text(morro.content), /No take below the mean high tide line in Morro Bay east of 120° 50\.340′ W/);
+  assert.doesNotMatch(morro.content + morro.data, /hand launch|east of White Point/i);
+  for (const page of [leffingwell, morro]) {
+    assert.match(text(page.content), /does not apply to shore or kayak fishing here/);
+  }
+});
