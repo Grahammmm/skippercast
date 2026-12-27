@@ -10,6 +10,30 @@ import {quickWorker} from './guest-worker.mjs';
 import {landZones} from '../release/rebuild-a/server/worker/regions.mjs';
 
 const editions = ['001-trip-outlook.patch','002-cast-eye.patch','004-boat-day.patch','005-week-scores.patch','006-comfort-estimate.patch','007-reef-range.patch','008-trip-return.patch','009-fishing-styles.patch','010-boat-comparison.patch','011-coastal-outlooks.patch','012-map-picker.patch','013-boat-marks.patch','014-reef-relief.patch','015-chart-waypoints.patch','016-reef-drift.patch','017-boat-plan.patch','018-plan-map.patch','019-share-course.patch','020-shore-spots.patch','021-dive-approach.patch','022-reef-context.patch','023-wide-chart.patch','024-offshore-species.patch','025-ocean-zones.patch','026-about.patch','027-trip-windows.patch','028-map-links.patch','029-share-images.patch','029-watch-return.patch','030-preview-links.patch','032-trip-clip.patch','033-chart-ivory.patch','035-charter-day.patch','036-comfort-details.patch','037-nearby-spots.patch','038-map-access.patch','039-coast-search.patch','040-coast-map.patch','041-kayak-launch.patch','042-coast-dive.patch','043-coast-shore.patch','044-open-shared-map.patch','045-whole-day-notice.patch','046-shore-notice.patch','047-scheduled-reef.patch','048-kayak-return.patch','049-pin-start.patch','050-shore-choices.patch','051-spanish-guest.patch','052-return-alerts.patch','053-crew-day.patch','054-browser-language.patch','055-keep-outing.patch','056-crew-order.patch','057-sailing-return.patch','058-backup-bulletins.patch','059-port-forecast.patch','060-same-party.patch','061-stop-notices.patch','062-guest-icons.patch','064-return-hours.patch','065-point-or-plan.patch','066-spot-outlook.patch','067-draft-pictures.patch','068-outer-coast.patch','069-depth-key.patch','070-crab-guide.patch','071-water.patch','072-guest-intro.patch','073-language-name.patch','074-source-lang.patch','075-guest-polish.patch','077-guest-links.patch','076-stale-score.patch','078-shore-alerts.patch','080-us-units.patch','084-weak-signal.patch','082-place-help.patch','083-guest-labels.patch','085-early-files.patch','085-winter-closure.patch','086-withhold-boats.patch','089-gust-below-wind.patch','092-phone-layout.patch','090-early-tap.patch','091-partial-failures.patch','086-higher-model.patch','086-missing-score.patch','109-home-address.patch','101-charter-guide.patch','110-land.patch','110-plain-scores.patch','079-round-24.patch','087-tide-gap.patch','088-tide-fade.patch','110-one-model.patch','111-winter-line.patch','088-lost-launch.patch','093-kayak-surf.patch','118-dive-target.patch','095-open-kayak-plan.patch','119-stale-rules.patch','094-early-reply.patch','120-forecast-backup.patch','121-first-save.patch','122-late-page.patch','123-open-coast.patch','124-ride-check.patch','125-forecast-label.patch','124-lovers-point.patch','126-dive-notices.patch','127-spot-picture.patch','131-saved-charts.patch','132-coastal-list.patch','133-dive-check.patch','135-shore-notices.patch','159-backup-plan.patch','160-current-plan.patch','129-dive-weather.patch','128-downloaded.patch','130-other-tab.patch','134-saved-rain.patch','136-save-directions.patch','137-open-shore.patch','138-pier-search.patch','139-list-return.patch','206-marine-clock.patch','207-trip-gust.patch','208-route-gust.patch','209-trip-size.patch','210-week-warning.patch','140-guide-search.patch','141-carry-trip.patch','142-home-style.patch','143-ventura-notice.patch','215-fishing-copy.patch','144-places-return.patch','216-first-screen.patch','217-saved-runs.patch','218-trip-guide.patch','222-boat-files.patch','219-rain-run.patch','220-kayak-nearby.patch','225-plan-tap.patch','221-coast-source.patch','224-preview-restart.patch','145-look-score.patch','146-port-alias.patch','212-coast-week.patch','227-return-warning.patch','205-save-tap.patch','228-port-spaces.patch','147-ride-age.patch','148-saved-waves.patch','230-restore-trip.patch','149-notice-why.patch','232-hourly-sea.patch','233-visibility.patch','223-map-name.patch'];
+// One new public module, from the exact #272 source head and patch. The
+// normal source table never contains relief.js, even after this edition.
+const relief272 = Object.freeze({
+  file:'234-seafloor-detail.patch', head:'8050e8faf8095368a2d1907be3cf57e543b878c4',
+  patch:'e5569d5e79f0cb46a1c0cf7ad292aae1bda4f2b67835b420e52c54e0818742c1',
+  blob:'c8a59b1f4857454908f05e5b771ed3ac5345475ce1dbcea75374482ab72dab7c'
+});
+editions.push(relief272.file);
+editions.push('235-trip-rules.patch');
+const tripLog260 = Object.freeze({
+  file:'236-trip-log.patch', merge:'2544f5736bae59d70a618bcbed1eba0bd543a012',
+  patch:'c5a4772e0fac610926662865c8e3e6d47f544334b2115c7e730d32f467e71264',
+  js:'8b2e26641490f4642c385fcae7a12a68a3c542a22c7a3aa874da93d95a2ad816',
+  css:'e2c70fceb0adf31aab73a82fe77fca59410e353d53079d8fa5971b8de037b6dd'
+});
+editions.push(tripLog260.file);
+editions.push('237-surf-names.patch');
+const livePosition = Object.freeze({
+  file:'238-live-position.patch', merge:'7087b390e4c07b2d43e611c9d6e4cf77eb16912e',
+  patch:'95aa1ed5bf164a9f99b36a00d074ab53b8dbe3d8cf52281116c9f1d9eeb71437',
+  js:'35caed7805a608f1ae8487e49494eb99f0f4e4a49aab25440aa052cfccf3ab8a'
+});
+editions.push(livePosition.file);
+editions.push('239-slow-forecast.patch');
 export const guestEditionOrder = Object.freeze(editions);
 // These were published before 124-lovers-point took its place ahead of them. Tabs opened
 // then ask for modules without its text, so these editions are also built without it.
@@ -17,10 +41,18 @@ const beforeLoversPoint = ['126-dive-notices.patch','127-spot-picture.patch','13
 // Dependencies before importers. No map data, private features or worker code.
 const modules = ['reads', 'spanish', 'source-links', 'ui', 'beaches', 'places', 'coast-names', 'picker', 'connect', 'catalog/fishing-score', 'catalog/fishing-v1', 'catalog/seasons', 'outlook', 'day', 'reasons', 'highlights', 'conditions', 'depth', 'spots', 'views', 'terrain', 'current', 'chart-frame', 'chart-frame-north', 'chart-frame-central', 'plotter', 'transit', 'planned-stops', 'course', 'itinerary', 'spot-info', 'shore-lines', 'shore', 'dive', 'estimated-north', 'estimated-central', 'estimated-south', 'seabed', 'shelf', 'coast-map', 'paddle', 'coast-dive', 'coast', 'ocean-data', 'offshore', 'about', 'share-image', 'sharing', 'map', 'app'];
 const additions = new Set(['reads', 'reasons', 'picker', 'spanish', 'coast-names', 'coast-map', 'paddle', 'coast-dive', 'coast', 'conditions', 'spot-info', 'terrain', 'current', 'chart-frame', 'chart-frame-north', 'chart-frame-central', 'plotter', 'transit', 'planned-stops', 'itinerary', 'course', 'shore-lines', 'shore', 'beaches', 'dive', 'estimated-north', 'estimated-central', 'estimated-south', 'seabed', 'shelf', 'ocean-data', 'offshore', 'about', 'sharing', 'share-image']);
-const optional = ['coast-names','coast-map','paddle','coast-dive','coast','seabed','estimated-north','estimated-central','estimated-south'];
+// Emit the reviewed reader before resolving the dynamic import in sharing.
+modules.splice(modules.indexOf('sharing'), 0, 'trip-pack');
+additions.add('trip-pack');
+// Only the approved edition can supply this reader. After its dependencies,
+// before the chart that imports it on a tap. Keep earlier builds untouched.
+const withPosition = [...modules];
+withPosition.splice(withPosition.indexOf('map'),0,'position');
+const optional = ['coast-names','coast-map','paddle','coast-dive','coast','seabed','estimated-north','estimated-central','estimated-south','trip-pack'];
 const guide = 'how-we-score.html';
 const sheet = 'style.css';
-const hash = body => createHash('sha256').update(body).digest('hex').slice(0, 16);
+const sha256 = body => createHash('sha256').update(body).digest('hex');
+const hash = body => sha256(body).slice(0, 16);
 const read = file => readFile(file, 'utf8');
 const active = (edition, id) => edition.staticFiles.findLast(f => f.startsWith(id + '.') && f.endsWith('.js'));
 
@@ -78,6 +110,41 @@ export function withholdBoats(body) {
   const text = body.replace(/\{\s*['"]morro-bay['"]:\s*\[[^{}]*\}(?=\[)/, '{}');
   if ((text === body) === body.includes('-mini.webp"')) throw Error('Recheck the boats named on Port');
   return text;
+}
+
+export function applySeafloorDetail(source, diff, head) {
+  if (head !== relief272.head || sha256(diff) !== relief272.patch || Object.hasOwn(source,'relief.js'))
+    throw Error('Unexpected #272 guest patch');
+  const updated = {'map.js':source['map.js'], 'relief.js':'\n'};
+  applyGuestDiff(updated, diff);
+  if (sha256(updated['relief.js']) !== relief272.blob) throw Error('Unexpected #272 relief source');
+  source['map.js'] = updated['map.js'];
+  return updated['relief.js'];
+}
+
+export function applyTripLog(source, diff, merge) {
+  if (merge !== tripLog260.merge || sha256(diff) !== tripLog260.patch ||
+      ['trip-log.js','trip-log.css'].some(name => Object.hasOwn(source,name)))
+    throw Error('Unexpected #260 guest patch');
+  const updated = {'map.js':source['map.js'],'sharing.js':source['sharing.js'],'trip-log.js':'\n','trip-log.css':'\n'};
+  applyGuestDiff(updated,diff);
+  const js = updated['trip-log.js'], css = updated['trip-log.css'];
+  if (sha256(js) !== tripLog260.js || sha256(css) !== tripLog260.css) throw Error('Unexpected #260 trip log source');
+  source['map.js'] = updated['map.js'];
+  source['sharing.js'] = updated['sharing.js'];
+  return {js,css};
+}
+
+export function applyLivePosition(source, diff, merge) {
+  if (merge !== livePosition.merge || sha256(diff) !== livePosition.patch || Object.hasOwn(source,'position.js'))
+    throw Error('Unexpected #288 guest patch');
+  const names = ['app.js','map.js','plotter.js','share-image.js','spot-info.js','style.css','views.js'];
+  const updated = Object.fromEntries(names.map(name=>[name,source[name]]));
+  updated['position.js'] = '\n';
+  applyGuestDiff(updated,diff);
+  if (sha256(updated['position.js']) !== livePosition.js) throw Error('Unexpected #288 position source');
+  for (const name of names) source[name] = updated[name];
+  return updated['position.js'];
 }
 
 async function originals(root, edition) {
@@ -357,9 +424,33 @@ export async function addGuestEditions(dist) {
       edition.staticFiles.push(name);
     };
     const prior = source[sheet];
-    applyGuestDiff(source, await read(new URL('./guest/' + delta, import.meta.url)));
+    const patch = await read(new URL('./guest/' + delta, import.meta.url));
+    if (delta === relief272.file) {
+      const body = applySeafloorDetail(source, patch, relief272.head);
+      line.relief = 'relief.' + hash(body) + '.js';
+      await save(line.relief, body);
+    } else if (delta === tripLog260.file) {
+      line.tripLog = applyTripLog(source, patch, tripLog260.merge);
+    } else if (delta === livePosition.file) {
+      line.position = applyLivePosition(source,patch,livePosition.merge);
+    } else applyGuestDiff(source, patch);
     const names = {}, app = chartLoader(source['app.js'], edition, delta >= '051-' ? templates : null, isPacked(delta));
-    for (const id of modules) {
+    for (const id of line.position ? withPosition : modules) {
+      if (id === 'sharing' && line.tripLog) {
+        const {js} = line.tripLog;
+        // Public link buttons set display explicitly, overriding the default [hidden] style.
+        const css = line.tripLog.css + '\n#trip-log [hidden]{display:none}\n';
+        const style = 'trip-log.' + hash(css) + '.css';
+        let body = replace(js,"'./trip-log.css'","'./" + style + "'");
+        // Geolocation accuracy arrives in meters; match the public chart's feet/miles display.
+        body = replace(body,"pos.accuracy+' m':decimal(pos.accuracy/1000)+' km'",
+          "Math.round(pos.accuracy/0.3048)+' ft':decimal(pos.accuracy/1609.344)+' mi'");
+        for (const dep of ['ui','day','spots']) body = replace(body,"'./" + dep + ".js'","'./" + names[dep] + "'");
+        const name = names['trip-log'] = 'trip-log.' + hash(body) + '.js';
+        if (!edition.staticFiles.includes(name)) await save(name,body);
+        if (!edition.staticFiles.includes(style)) await save(style,css);
+        line.tripLogFiles = [name,style];
+      }
       // Older charts and trips import the original files. Preserve every
       // byte of those releases until each input first changes.
       if (id === 'source-links' && source['source-links.js'] === oldLinks) continue;
@@ -367,7 +458,8 @@ export async function addGuestEditions(dist) {
       if (['catalog/fishing-score','catalog/fishing-v1'].includes(id) && !isPacked(delta)) continue;
       if (id === 'catalog/seasons' && source['catalog/seasons.js'] === oldSeasons) continue;
       const previous = active(edition,id);
-      let body = id === 'app' ? app : source[id + '.js'];
+      let body = id === 'app' ? app : id === 'position' ? line.position : source[id + '.js'];
+      if (id === 'map' && line.relief) body = body.replaceAll("'./relief.js'", "'./" + line.relief + "'");
       if (!previous && additions.has(id) && body === '\n') continue;
       if (delta >= '051-' && id === 'app') body = saveReplies(body);
       if (delta >= '064-' && id === 'app') body = compactEntry(body);
@@ -403,7 +495,7 @@ export async function addGuestEditions(dist) {
       if (name === previous) continue;
       await save(name, id === 'highlights' ? withholdBoats(body) : body);
       if (optional.includes(id)) continue;
-      if ((!previous && additions.has(id)) || (id === 'source-links' && previous === 'source-links.js')) {
+      if ((!previous && (additions.has(id) || id === 'position')) || (id === 'source-links' && previous === 'source-links.js')) {
         // Preserve the placeholder's original dependency in the offline shell too.
         if (id === 'source-links') edition.html = replace(edition.html, edition.scope + previous + '"', edition.scope + name + '"');
         const pin = "'/how-we-score', '/style.css',";
@@ -522,6 +614,8 @@ export async function addGuestEditions(dist) {
     '<style>' + splash + '</style>\n<link rel="preload" href="' + full + '" as="style">');
   const shellPin = "'/how-we-score', '/style.css',";
   edition.sw = replace(edition.sw, shellPin, shellPin + " '/" + starterName + "',");
+  if (current.tripLogFiles) edition.sw = replace(edition.sw,shellPin,
+    shellPin + current.tripLogFiles.map(name => " '/" + name + "',").join(''));
   // A phone with bars but no data waits half a minute on a dead request. Give the
   // whole document three seconds, then open the saved copy. The network still comes
   // first, so a connected launch honors a rollback. Never abort the request: that
@@ -550,6 +644,7 @@ export async function addGuestEditions(dist) {
     if (!name) throw Error('Missing overlay ' + id);
     return "'/" + name + "'";
   });
+  if (current.relief) paths.push("'/" + current.relief + "'");
   const lists = "shell.push('/species',";
   edition.sw = replace(edition.sw, lists, 'const overlays=new Set(['+paths.join(',')+']);\n'
     + 'const hashed = /^\\/(?!highlights\\.).*[.-][0-9a-f]{16}\\.(js|css)$/;\n'+lists);

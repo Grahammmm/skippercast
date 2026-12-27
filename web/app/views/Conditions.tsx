@@ -176,7 +176,7 @@ export function Conditions({now = new Date()}: {now?: Date} = {}) {
         <li>{targetRules(now).available ? <TargetRules now={now} /> : <><TargetRules now={now} /><a href={CDFW_REGULATIONS} target="_blank" rel="noopener">{t('conditions.cdfw', lang)}</a></>}</li>
         <li><PlanLink /></li>
       </ul>
-      {rulesRegion ? <SeasonStrip data={rules} species={species.value ?? notes.defaultTarget} region={rulesRegion} year={Number(new Intl.DateTimeFormat('en-US', {timeZone: tz, year: 'numeric'}).format(now))} /> : null}
+      {rulesRegion ? <SeasonStrip data={rules} species={species.value ?? notes.defaultTarget} region={rulesRegion} year={Number(new Intl.DateTimeFormat('en-US', {timeZone: tz, year: 'numeric'}).format(now))} profile={profile.value} /> : null}
       <h3 class="ui-eyebrow">{t('conditions.current', lang)}</h3>
       <div class="app-conditions-current"><CurrentSource /><p class="app-empty">{t('conditions.currentNote', lang)}</p></div>
     </section>

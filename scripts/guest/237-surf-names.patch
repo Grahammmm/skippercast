@@ -1,0 +1,20 @@
+--- a/spanish.js
++++ b/spanish.js
+@@ -10 +10 @@
+-  "High Surf Advisory": "Advertencia de oleaje alto",
++  "High Surf Advisory": "Advertencia de fuerte oleaje",
+@@ -11 +11 @@
+-  "High Surf Warning": "Aviso de oleaje alto",
++  "High Surf Warning": "Aviso de fuerte oleaje",
+@@ -12 +12 @@
+-  "High Surf Watch": "Vigilancia de oleaje alto",
++  "High Surf Watch": "Vigilancia de fuerte oleaje",
+@@ -703 +703 @@
+-  "High-surf closure at San Simeon Pier and the lower parking lot at Hearst Beach.": "El muelle de San Simeon y el estacionamiento inferior de Hearst Beach están cerrados por oleaje alto.",
++  "High-surf closure at San Simeon Pier and the lower parking lot at Hearst Beach.": "El muelle de San Simeon y el estacionamiento inferior de Hearst Beach están cerrados por fuerte oleaje.",
+@@ -721 +721 @@
+-  "State Parks posted a high-surf closure at Spooners Cove on Dec 18, 2026. Corallina Cove access is closed for erosion. Skip both until": "Parques Estatales anunció el cierre de Spooners Cove por oleaje alto el 18 de diciembre de 2026. El acceso a Corallina Cove está cerrado por erosión. Evita ambos hasta que",
++  "State Parks posted a high-surf closure at Spooners Cove on Dec 18, 2026. Corallina Cove access is closed for erosion. Skip both until": "Parques Estatales anunció el cierre de Spooners Cove por fuerte oleaje el 18 de diciembre de 2026. El acceso a Corallina Cove está cerrado por erosión. Evita ambos hasta que",
+@@ -1168 +1168 @@
+-  "confirms reopening. High-surf notice on Dec 18, 2026 at Spooners.": "confirme la reapertura. Aviso por oleaje alto el 18 de diciembre de 2026 en Spooners.",
++  "confirms reopening. High-surf notice on Dec 18, 2026 at Spooners.": "confirme la reapertura. Aviso por fuerte oleaje el 18 de diciembre de 2026 en Spooners.",

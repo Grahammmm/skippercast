@@ -96,7 +96,7 @@ ${hour.format(used.at)} · ${explanation}</p>`};
   const month = marks.map(({result: {mode, used}, match, hide}) => {
     const shore = mode === 'shore' || mode === 'pier';
     const points = fishingSeason(ctx.date, undefined, ctx.id, shore).points;
-    const ceiling = weather.warnings.length || weather.thunder || (!shore && weather.barAt !== undefined)
+    const ceiling = weather.warnings.length || !weather.checked || weather.thunder || (!shore && weather.barAt !== undefined)
       ? used.cap : 10;
     return html`<span data-trip-for="${match}"${hide}>${copy.ratings[0]} · ${Math.round(Math.min(points, ceiling))}/10 · ${t.monthOnly} · ${ctx.date.slice(0, 7)}</span>`;
   });

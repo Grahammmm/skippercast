@@ -235,8 +235,8 @@ test('the app judges a time when the answer arrives, however long the page then 
   const loader = (fetch, planner = Promise.resolve(), held = new Map()) => Function('held', 'fetch', 'placesURL', 'guideURL', 'guestOnly', 'tripCatalog', 'modules', 'Date', reader + 'return load;')(
     held, fetch, '', '', true, null, () => planner.then(() => ({...day, keepWarnings})), Clock);
   // Opening a port. The planner is there two minutes later, or the app itself is late for a reply that reads.js asked for.
-  const opening = app.match(/const forecast = load\([\s\S]*?recovery\(place, choice\.signal\)\);/)[0];
-  const open = Function('load', 'regionURL', 'place', 'signal', 'planner', 'keepWarnings', 'recovery', 'choice', 'nowSec', 'let cached;' + opening + 'return forecast;');
+  const opening = app.match(/const arrival = load\([\s\S]*?recovery\(place, choice\.signal\)\);/)[0];
+  const open = Function('load', 'regionURL', 'place', 'within', 'planner', 'keepWarnings', 'recovery', 'choice', 'nowSec', 'let copied;' + opening + 'return arrival;');
   const early = await readFile(join(root, file('reads')), 'utf8');
   for (const ahead of [false, true]) for (const at of [T, T + 1, T + 2]) {
     const planner = Promise.withResolvers(), page = {AbortSignal, Date: Clock, document: {querySelector: () => ({getAttribute: () => path})}}, why = [ahead ? 'early read' : 'own read', at - T].join();
@@ -244,7 +244,7 @@ test('the app judges a time when the answer arrives, however long the page then 
     const fetch = async () => { asked++; return reply(); };
     clock = at;
     if (ahead) { runInNewContext(early, {...page, fetch, get globalThis() { return page; }}); await new Promise(setImmediate); clock = T + 60; }
-    const waiting = open(loader(fetch, planner.promise, page.firstReads), () => path, place, null, planner.promise, keepWarnings, () => assert.fail('no backup'), {}, nowSec);
+    const waiting = open(loader(fetch, planner.promise, page.firstReads), () => path, place, () => null, planner.promise, keepWarnings, () => assert.fail('no backup'), {}, nowSec);
     await new Promise(setImmediate);
     assert.equal(asked, 1, why + ', the request does not wait');
     clock = T + 120; planner.resolve();
@@ -258,8 +258,8 @@ test('the app judges a time when the answer arrives, however long the page then 
   }
   clock = T;
   // The recheck of an open trip.
-  const recheck = app.match(/let last;\s*let pack = await freshForecast\([\s\S]*?active\);/)[0];
-  const again = await Function('load', 'regionURL', 'place', 'keepWarnings', 'freshForecast', 'active', 'nowSec', 'return (async()=>{' + recheck + 'return [pack,last];})()')(
+  const recheck = app.match(/let last;\s*let pack = await first \|\| await freshForecast\([\s\S]*?active\);/)[0];
+  const again = await Function('load', 'regionURL', 'place', 'keepWarnings', 'freshForecast', 'active', 'nowSec', 'let first;return (async()=>{' + recheck + 'return [pack,last];})()')(
     loader(async () => reply(T + 60)), () => path, place, keepWarnings, (id, prior, ask) => ask(() => {}), () => true, nowSec);
   clock = T;
   // A coast plan, which several styles can share for a minute.

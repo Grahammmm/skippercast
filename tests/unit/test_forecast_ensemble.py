@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from skippercast.forecast import ensemble
+from skippercast.forecast import ensemble, fetch
 
 CYCLE = datetime(2026, 9, 27, 0, tzinfo=timezone.utc)
 HAS_ECCODES = importlib.util.find_spec('eccodes') is not None and importlib.util.find_spec('numpy') is not None
@@ -120,6 +120,45 @@ class BuildTests(unittest.TestCase):
     def build(self, output, bucket, previous=None, force=False):
         return ensemble.build(output, previous, force, now=datetime(2026, 9, 27, 5, tzinfo=timezone.utc),
                               regions=self.regions, http=bucket, exists=self.exists, log=lambda *_: None)
+
+    def test_a_file_that_aws_lacks_or_fails_to_send_is_read_from_googles_copy(self):
+        everything = FakeBucket(3, (0, 3, 6, 9))
+        one_file = ensemble.gefs_url(CYCLE, 2, 6)
+        copies = {ensemble.GEFS_GOOGLE: ensemble.GEFS_AWS, fetch.GFS_GOOGLE: ensemble.GFS_AWS}
+        cases = {  # name: (what each host does with that one file and with the others, missing member-steps)
+            'both answer': ({}, 0),
+            'one file missing on AWS': ({'aws one': 'missing'}, 0),
+            'one file fails on AWS': ({'aws one': 'down'}, 0),
+            'AWS down': ({'aws one': 'down', 'aws other': 'down'}, 0),
+            'one file missing on both': ({'aws one': 'missing', 'google one': 'missing'}, 1),
+            'no host answers': ({'aws one': 'down', 'aws other': 'down', 'google one': 'down', 'google other': 'down'}, None)}
+        built = {}
+        for name, (faults, missing) in cases.items():
+            asked = []
+
+            def http(url, byte_range=None, method='GET', timeout=60, retries=None, session=None):
+                google = next((copy for copy in copies if url.startswith(copy + '/')), None)
+                file = url.replace(google, copies[google]) if google else url
+                host = 'google' if google else 'aws'
+                asked.append(host)
+                fault = faults.get(f"{host} {'one' if file.startswith(one_file) else 'other'}")
+                if fault == 'down':
+                    raise OSError('no answer')
+                return None if fault == 'missing' else everything(file, byte_range)
+
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp, patch.object(fetch, 'http', http), \
+                    patch.object(fetch, '_FAILED', set()):
+                status = ensemble.build(Path(tmp), now=datetime(2026, 9, 27, 5, tzinfo=timezone.utc), regions=self.regions,
+                                        log=lambda *_: None)
+                if missing is None:
+                    self.assertEqual((status['status'], status['kept_previous'], status['issue']), ('failed', False, 'no answer'))
+                    continue
+                self.assertEqual((status['status'], status['cycle'], status['missing_member_steps']),
+                                 ('ok', ensemble.stamp(CYCLE), missing))
+                built[name] = Path(tmp, 'ncep_gefs025/regions/test-region.json').read_bytes()
+                self.assertEqual('google' in asked, name != 'both answer')
+        same = {name for name, body in built.items() if body == built['both answer']}
+        self.assertEqual(same, set(built) - {'one file missing on both'})
 
     def test_members_are_sampled_at_the_nearest_sea_cell_with_receipts(self):
         bucket = FakeBucket(3, (0, 3, 6, 9), absent={(2, 6)})

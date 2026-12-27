@@ -9,7 +9,7 @@ import {runInNewContext} from 'node:vm';
 import {extname, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {addChartNames} from '../scripts/guest-chart-names.mjs';
-import {addGuestEditions, applyGuestDiff, compactEntry} from '../scripts/guest-editions.mjs';
+import {addGuestEditions, applyGuestDiff, applyLivePosition, applySeafloorDetail, applyTripLog, compactEntry} from '../scripts/guest-editions.mjs';
 import {packLaunch} from '../scripts/guest-worker.mjs';
 import original from '../release/rebuild-a/server/edition.mjs';
 import {printEntry} from './helpers/guest-entry.mjs';
@@ -18,7 +18,7 @@ const kit = new URL('../release/rebuild-a/', import.meta.url);
 const {scope} = original;
 const read = file => readFile(file, 'utf8');
 const data = async id => JSON.parse(await read(new URL('client' + scope + 'data/' + id + '.json', kit)));
-let dist, root, previous, edition, entryText;
+let dist, root, previous, unpacked, edition, entryText;
 const file = (id, release = edition) => release.staticFiles.findLast(f => f.startsWith(id + '.') && f.endsWith('.js'));
 const load = (id, release) => import(pathToFileURL(join(root, file(id, release))));
 const printed = async () => printEntry(entryText,await read(join(root,file('app'))));
@@ -36,10 +36,134 @@ before(async () => {
   await addChartNames(dist);
   previous = (await import(pathToFileURL(entry) + '?previous')).default;
   ({entryText} = await addGuestEditions(dist));
+  unpacked = (await import(pathToFileURL(entry) + '?unpacked')).default;
   await packLaunch(dist);
   edition = (await import(pathToFileURL(entry))).default;
 });
 after(async () => { if (dist) await rm(dist, {recursive: true, force: true}); });
+
+test('only the pinned seafloor-detail patch can emit relief, and earlier charts do not import it', async () => {
+  const patch = await read(new URL('../scripts/guest/234-seafloor-detail.patch',import.meta.url));
+  const head = '8050e8faf8095368a2d1907be3cf57e543b878c4';
+  const plain = {'map.js':await read(join(root,'map.js'))};
+  assert.throws(() => applySeafloorDetail(plain,patch,'0'.repeat(40)), /Unexpected #272 guest patch/);
+  assert.throws(() => applySeafloorDetail(plain,patch+'\n',head), /Unexpected #272 guest patch/);
+  assert.throws(() => applySeafloorDetail({...plain,'relief.js':'\n'},patch,head), /Unexpected #272 guest patch/);
+  assert.throws(() => applyGuestDiff({},patch.slice(patch.indexOf('--- a/relief.js'))), /Guest source does not match/);
+  const relief = file('relief'), map = file('map');
+  assert.equal(relief,'relief.c8a59b1f48574549.js');
+  assert.equal(createHash('sha256').update(await read(join(root,relief))).digest('hex'),
+    'c8a59b1f4857454908f05e5b771ed3ac5345475ce1dbcea75374482ab72dab7c');
+  const body = await read(join(root,map));
+  assert.ok(body.includes(`import("./${relief}")`));
+  const separate=/\b(?:position\.js|positionModule|privateView|trip-pack\.js)\b/;
+  assert.doesNotMatch(await read(join(root,relief)),separate);
+  assert.doesNotMatch(body,/\b(?:position\.js|trip-pack\.js)\b/);
+  assert.ok(!edition.html.includes(relief));
+  assert.ok(!edition.sw.match(/const shell\s*=\s*\[[^\]]*\]/)?.[0]?.includes(relief));
+  assert.ok(edition.sw.match(/const overlays\s*=\s*new Set\(\[[^\]]*\]/)?.[0]?.includes(relief));
+  const older = edition.staticFiles.filter(name => name.startsWith('map.') && name !== map);
+  const firstRelief = older.indexOf('map.018df74c4b1029fa.js');
+  assert.ok(firstRelief>0);
+  // Through the last trip-log chart no release could request position.
+  const previousChart=older.indexOf('map.56d8b2bbcf3115b5.js');
+  assert.ok(previousChart>firstRelief);
+  for (const [index,name] of older.entries()) {
+    const text=await read(join(root,name));
+    if(index<=previousChart){
+      assert.doesNotMatch(text,separate,name);
+      assert.doesNotMatch(text,/\/position\.[a-f0-9]{16}\.js/,name);
+    }
+    if (index<firstRelief) assert.doesNotMatch(text, /import\(["']\.\/relief\./,name);
+    else assert.ok(text.includes(`import("./${relief}")`),name);
+  }
+  const {released} = await load('relief');
+  assert.equal(released('morro-bay',{private:true}),null);
+});
+
+test('only the reviewed location patch can supply a position reader',async()=>{
+  const merge='7087b390e4c07b2d43e611c9d6e4cf77eb16912e';
+  const patch=await read(new URL('../scripts/guest/238-live-position.patch',import.meta.url));
+  const source={'app.js':'old'};
+  assert.throws(()=>applyLivePosition(source,patch,'0'.repeat(40)),/Unexpected #288 guest patch/);
+  assert.throws(()=>applyLivePosition(source,patch+'\n',merge),/Unexpected #288 guest patch/);
+  assert.throws(()=>applyLivePosition({...source,'position.js':'\n'},patch,merge),/Unexpected #288 guest patch/);
+  assert.throws(()=>applyLivePosition(source,patch,merge),/Guest source does not match/);
+  assert.deepEqual(source,{'app.js':'old'});
+  assert.throws(()=>applyGuestDiff(source,patch.slice(patch.indexOf('--- a/position.js'))),/Guest source does not match/);
+});
+
+test('a live position opens on demand from the new chart and is available offline',async()=>{
+  const position=file('position');
+  assert.match(position??'',/^position\.[a-f0-9]{16}\.js$/);
+  const js=await read(join(root,position));
+  assert.equal(position,'position.'+createHash('sha256').update(js).digest('hex').slice(0,16)+'.js');
+  const shell=edition.sw.match(/^const shell = \[[^\]]*\];/m)[0];
+  assert.ok(shell.includes("'/" + position + "'"));
+  assert.ok(!edition.html.includes(position));
+  for(const id of ['ui','spots','plotter'])assert.ok(js.includes("'./"+file(id)+"'"),id);
+  assert.doesNotMatch(js,/\b(?:fetch|postMessage|sendBeacon|XMLHttpRequest|WebSocket|localStorage|sessionStorage|indexedDB)\b/);
+  assert.match(js,/navigator\.geolocation\.watchPosition\(/);
+  assert.match(js,/navigator\.geolocation\.clearWatch\(/);
+  for(const module of ['app','sharing','trip-log','share-image']){
+    assert.doesNotMatch(await read(join(root,file(module))),/\/position\.[a-f0-9]{16}\.js/,module);
+  }
+  const map=await read(join(root,file('map')));
+  assert.ok(map.includes('import("./'+position+'")'));
+  const {reading,describe,limit}=await load('position');
+  const now=Date.parse('2026-12-26T22:00Z');
+  const here={latitude:0,longitude:0,accuracy:4,time:now};
+  const held={frame:[262044,262044,200,200],rings:[[90,90,110,90,110,110,90,110,90,90]],compared:'2026-12-01'};
+  assert.equal(reading(here,held,now).kind,'inside');
+  assert.equal(reading({...here,accuracy:400},held,now).kind,'near');
+  assert.equal(reading(here,{...held,rings:[]},now).kind,'none');
+  assert.equal(reading(here,{...held,rings:[],compared:''},now).kind,'undated');
+  assert.equal(describe({fix:here,held},now+(limit+1)*1000).kind,'stale');
+  assert.equal(describe({problem:'denied'},now).kind,'denied');
+});
+
+test('the pinned #260 release adds only a lazy public log, with both files available offline', async () => {
+  const patch=await read(new URL('../scripts/guest/236-trip-log.patch',import.meta.url));
+  const merge='2544f5736bae59d70a618bcbed1eba0bd543a012';
+  const sources={'map.js':'wrong','sharing.js':'wrong'};
+  assert.throws(()=>applyTripLog(sources,patch,'0'.repeat(40)),/Unexpected #260 guest patch/);
+  assert.throws(()=>applyTripLog(sources,patch+'\n',merge),/Unexpected #260 guest patch/);
+  assert.throws(()=>applyTripLog({...sources,'trip-log.css':'\n'},patch,merge),/Unexpected #260 guest patch/);
+  assert.throws(()=>applyTripLog(sources,patch,merge),/Guest source does not match/);
+  assert.deepEqual(sources,{'map.js':'wrong','sharing.js':'wrong'});
+  const log=file('trip-log'), css=edition.staticFiles.filter(name=>/^trip-log\.[a-f0-9]{16}\.css$/.test(name));
+  assert.equal(edition.staticFiles.filter(name=>/^trip-log\.[a-f0-9]{16}\.js$/.test(name)).length,1);
+  assert.equal(css.length,1);
+  const shell=edition.sw.match(/^const shell = \[[^\]]*\];/m)[0];
+  const body=await read(join(root,log));
+  assert.equal(css[0],`trip-log.${createHash('sha256').update(await read(join(root,css[0]))).digest('hex').slice(0,16)}.css`);
+  for(const name of [log,css[0]]) {
+    assert.ok(shell.includes(`'/${name}'`),name);
+    assert.ok(!edition.html.includes(name),name);
+  }
+  assert.ok(body.includes(`new URL('./${css[0]}',import.meta.url)`));
+  const firstReaders={map:'map.56d8b2bbcf3115b5.js',sharing:'sharing.77739cbdda45c7d3.js'};
+  for(const [name,first] of Object.entries(firstReaders)) {
+    const readers=edition.staticFiles.filter(f=>f.startsWith(name+'.') && f.endsWith('.js'));
+    const start=readers.indexOf(first), importLog=new RegExp(`import\\(["']\\./${log.replaceAll('.','\\.')}["']\\)`);
+    assert.ok(start>0,first);
+    for(const [index,reader] of readers.entries()) {
+      const text=await read(join(root,reader));
+      if(index<start) assert.doesNotMatch(text,/import\(["']\.\/trip-log\./,reader);
+      else {
+        assert.match(text,importLog,reader);
+        assert.doesNotMatch(text,/['"]\.\/(?:position|member|dock)\.js/,reader);
+      }
+    }
+  }
+  assert.doesNotMatch(body,/\b(?:fetch|sendBeacon|XMLHttpRequest|WebSocket)\s*\(|['"]\.\/(?:position|member|dock)\.js/);
+  assert.match(body,/const MOST=500;/);
+  const {where}=await load('trip-log');
+  assert.match(where({pos:{lat:0,lon:0,from:'device',accuracy:3}}),/± 10 ft$/);
+  assert.match(where({pos:{lat:0,lon:0,from:'device',accuracy:1609.344}}),/± 1 mi$/);
+  const privacy=await read(new URL('../dist/privacy.html',import.meta.url));
+  assert.match(privacy,/private map log \(up to 500 entries, including positions you pick on the\s+map\) and saved offline map data are kept in your browser’s storage and\s+never sent to us\./);
+});
 
 test('entry compression leaves credits, strings and statement boundaries alone', () => {
   const input = [
@@ -186,12 +310,18 @@ test('a shared course uses the original public patches after a ranking change', 
   const writes=[],pasted=[];
   let grant;
   const wait=new Promise(resolve=>{grant=resolve;});
-  const c={sharing:{async send(key,selection){
+  const sharingSource=await readFile(join(root,file('sharing')),'utf8');
+  const queue=sharingSource.match(/let sending,shareId;[\s\S]+?(?=export function send\()/)?.[0];
+  assert.ok(queue,'Read the clipboard queue from the published sharing module');
+  const send=async (key,selection)=>{
     const url=address(selection);
     writes.push(url);
     if(writes.length===1)await wait;
     pasted.push(url);
-  }}};
+  };
+  const sendLink=runInNewContext(queue.replace('export async function','async function')+'\nsendLink',
+    {send,navigator:{},tr:text=>text});
+  const c={sharing:{sendLink}};
   const copyFrom=runInNewContext(menu+`
     (next,request)=>{
       if(dialog.status)dialog.status.isConnected=false;
@@ -1815,7 +1945,7 @@ test('a backup puts the unexpired warning first in both languages and retains bo
 });
 
 test('changing language keeps the hours, zone and official name of a marine warning and a copied trip',async()=>{
-  const {hazard,useSpanish}=await load('ui');
+  const {hazard,tr,useSpanish}=await load('ui');
   const {warnings,planPath}=await load('views');
   const {address}=await load('sharing');
   const {assess,windowStart}=await load('day');
@@ -1830,6 +1960,18 @@ test('changing language keeps the hours, zone and official name of a marine warn
   const en=link();
   assert.equal(en.searchParams.get('lang'),'en');
   assert.match(render(),/PZZ645.*Gale Warning.*10:00 am PT.*2:00 pm PT.*expires.*1:00 pm PT/s);
+  const surf={
+    'High Surf Advisory':'Advertencia de fuerte oleaje',
+    'High Surf Warning':'Aviso de fuerte oleaje',
+    'High Surf Watch':'Vigilancia de fuerte oleaje',
+  };
+  const closures={
+    'High-surf closure at San Simeon Pier and the lower parking lot at Hearst Beach.':'El muelle de San Simeon y el estacionamiento inferior de Hearst Beach están cerrados por fuerte oleaje.',
+    'State Parks posted a high-surf closure at Spooners Cove on Dec 18, 2026. Corallina Cove access is closed for erosion. Skip both until':'Parques Estatales anunció el cierre de Spooners Cove por fuerte oleaje el 18 de diciembre de 2026. El acceso a Corallina Cove está cerrado por erosión. Evita ambos hasta que',
+    'confirms reopening. High-surf notice on Dec 18, 2026 at Spooners.':'confirme la reapertura. Aviso por fuerte oleaje el 18 de diciembre de 2026 en Spooners.',
+  };
+  for(const name of Object.keys(surf)) assert.equal(hazard(name),name);
+  for(const name of Object.keys(closures)) assert.equal(tr(name),name);
   try{
     useSpanish(await load('spanish'));
     const es=link();
@@ -1838,7 +1980,8 @@ test('changing language keeps the hours, zone and official name of a marine warn
     es.searchParams.set('lang','en');
     assert.equal(es.href,en.href);
     assert.equal(hazard('Gale Watch'),'Vigilancia de galerna');
-    assert.equal(hazard('High Surf Advisory'),'Advertencia de oleaje alto');
+    for(const [name,text] of Object.entries(surf)) assert.equal(hazard(name),text);
+    for(const [name,text] of Object.entries(closures)) assert.equal(tr(name),text);
     assert.equal(hazard('Other advisory'),'Other advisory');
     assert.match(render(),/PZZ645.*Aviso de galerna.*\(Gale Warning\).*10:00 PT.*14:00 PT.*vence.*13:00 PT/s);
     assert.match(render(),/no autorizan la salida/);
@@ -2687,11 +2830,19 @@ test('old modules survive and every active import is in the same offline shell',
       assert.ok(edition.staticFiles.includes(dep), dep);
       assert.ok(edition.sw.includes("'/" + dep + "'"), dep);
     }
-    if (['chart-frame','chart-frame-north','chart-frame-central','plotter','transit','planned-stops'].includes(id)) {
-      assert.ok(!edition.html.includes(scope + entry), 'Keep boat routing out of the first Trip download');
+    if (['chart-frame','chart-frame-north','chart-frame-central','plotter','transit','planned-stops','trip-log','position'].includes(id)) {
+      assert.ok(!edition.html.includes(scope + entry), 'Keep optional chart tools out of the first Trip download');
       continue;
     }
-    if (!['reads','reasons','spanish','picker','coast-names','coast','coast-map','coast-dive','paddle','map','spots','share-image','sharing','about','offshore','ocean-data','shelf','seabed','estimated-south','estimated-central','estimated-north','dive','beaches','shore','shore-lines','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
+    if (id === 'trip-pack') {
+      assert.ok(!edition.html.includes(scope + entry), 'Keep the reader out of the first Trip download');
+      const shell=edition.sw.match(/^const shell = \[[^\]]*\];/m)[0];
+      const overlays=edition.sw.match(/^const overlays=new Set\(\[[^\]]*\]\);/m)[0];
+      assert.ok(!shell.includes(entry) && overlays.includes("'/" + entry + "'"));
+      assert.ok((await read(join(root,file('sharing')))).includes(`import('./${entry}')`), entry);
+      continue;
+    }
+    if (!['reads','reasons','spanish','picker','coast-names','coast','coast-map','coast-dive','paddle','map','spots','share-image','sharing','about','offshore','ocean-data','shelf','seabed','relief','estimated-south','estimated-central','estimated-north','dive','beaches','shore','shore-lines','course','itinerary','current','terrain','spot-info','conditions','depth'].includes(id)) assert.ok(edition.html.includes(scope + entry + '"'), entry);
   }
   assert.equal(withheld, 25);
   assert.equal(edition.staticFiles.includes('member.js'), false);
@@ -3793,7 +3944,7 @@ test('a later warning survives the backup forecast, and an older clear after it'
   const body=(await printed()).match(/async function recovery\(place[\s\S]*?\n\}\n/)[0];
   const {keepWarnings}=await load('day'),place={region:'morro-bay',point:'central'};
   const c={places:{areas:[{region:place.region,zones:['PZZ645']}]},pack:answer(T0-60,true)};
-  const recovery=Function('c','load','nowSec','guestOnly','navigator',body+'return recovery;')(c,async()=>({...answer(null,false,T0-60),recovery:true}),()=>T0,true,{onLine:true});
+  const recovery=Function('c','load','nowSec','guestOnly','navigator','within',body+'return recovery;')(c,async()=>({...answer(null,false,T0-60),recovery:true}),()=>T0,true,{onLine:true},()=>{});
   const back=keepWarnings(await recovery(place,new AbortController().signal),c.pack,T0);
   assert.deepEqual([back.recovery,back.zones[0].checked,names(back)],[true,null,['Gale Warning']]);
   assert.deepEqual(names(keepWarnings(answer(T0-90,false,T0),back,T0)),['Gale Warning']);
@@ -3885,7 +4036,7 @@ test('the backup forecast adds to the land notices in the tab and never clears o
     const back={recovery:true,id:place.region,saved:now,points:{p:{}},zones:[list('PZZ565',[])],shore};
     const c={places:{areas:[{region:place.region,zones:['PZZ565']}]},
       pack:prior && {id:place.region,zones:[list('PZZ565',[event('Gale Warning')],now)],...prior}};
-    const recovery=Function('c','load','nowSec','guestOnly','navigator',body+'return recovery;')(c,async()=>back,()=>now,true,{onLine:true});
+    const recovery=Function('c','load','nowSec','guestOnly','navigator','within',body+'return recovery;')(c,async()=>back,()=>now,true,{onLine:true},()=>{});
     const pack=await recovery(place,new AbortController().signal);
     assert.ok([...pack.zones,...pack.shore].every(z=>z.checked===null));
     return pack.shore.map(z=>[z.zone,z.events.map(e=>e.name)]);
@@ -3916,7 +4067,8 @@ test('the offline copy waits for a slow line, and stops for a silent or endless 
   const settle=async()=>{for(let i=0;i<40;i++)await new Promise(resolve=>setImmediate(resolve));};
   // The small files arrive at once. The survey arrives in <pieces>, one every <gap> ms.
   // <page> is what an open page sends over its port, as [ms, message] pairs.
-  async function save({gap,pieces=5,damage=false,page,full=false}){
+  const arrived=new Date('2026-12-27T09:00:00Z');
+  async function save({gap,pieces=5,damage=false,page,full=false,showDate=false}){
     let clocks=[],now=0,reads=0;
     const later=(run,ms)=>{const clock={at:now+ms,run};clocks.push(clock);return clock;};
     const drop=clock=>{clocks=clocks.filter(c=>c!==clock);};
@@ -3939,6 +4091,7 @@ test('the offline copy waits for a slow line, and stops for a silent or endless 
     const signals={timeout:ms=>{const c=new AbortController();later(()=>c.abort(),ms);return c.signal;}};
     const subtle={digest:async(_,data)=>new Uint8Array(digest(new Uint8Array(data))).buffer};
     runInNewContext(script,{Response,Headers,URL,Blob,AbortController,AbortSignal:signals,crypto:{subtle},btoa,fetch,
+      Date:class extends Date {constructor(...args){super(...(args.length?args:[arrived.getTime()]));}},
       setTimeout:later,clearTimeout:drop,caches:{open:async()=>cache},
       self:{addEventListener(type,run){on[type]=run;},navigator:{},location:{origin:'https://sc.test'}}});
     const port={addEventListener(type,run){if(type==='close')port.closed=run;}};
@@ -3951,7 +4104,8 @@ test('the offline copy waits for a slow line, and stops for a silent or endless 
       await settle();
     }
     const kept=stored.get(survey);
-    return {ready:sent[0]?.ready,at:now,survey:kept && await kept.text(),files:stored.size,reads};
+    return {ready:sent[0]?.ready,at:now,survey:kept && await kept.text(),files:stored.size,reads,
+      ...showDate && {date:kept?.headers.get('Date')}};
   }
   const whole={ready:true,survey:files[survey],files:5};
   // 45 seconds for one survey, never silent for ten.
@@ -3964,7 +4118,8 @@ test('the offline copy waits for a slow line, and stops for a silent or endless 
   assert.deepEqual(await save({gap:10,full:true}),{...whole,ready:false,files:4,at:50,reads:1},'a forecast only in memory is not saved');
   // A first visit's page may already be reading the survey. Take its bytes without a second read.
   const bytes=text=>new TextEncoder().encode(text).buffer;
-  assert.deepEqual(await save({gap:10,page:[[9000,true],[18000,true],[18001,bytes(files[survey])]]}),{...whole,at:18001,reads:0});
+  assert.deepEqual(await save({gap:10,page:[[9000,true],[18000,true],[18001,bytes(files[survey])]],showDate:true}),
+    {...whole,at:18001,reads:0,date:arrived.toUTCString()});
   // Never trust the page. Another file, a failed read or a closed page means one ordinary read.
   for(const last of [bytes('y'.repeat(30)),null,'gone'])
     assert.deepEqual(await save({gap:10,page:[[5000,true],[6000,last]]}),{...whole,at:6050,reads:1});
@@ -4030,6 +4185,56 @@ test('a worker keeps the launch page of its own release, and stores it only besi
   await assert.rejects(pack(edition),/Recheck the guest install/);
   for(const name of ['app.0123456789abcdef.js',file('seabed')])
     await assert.rejects(pack({...edition,html:edition.html.replaceAll(file('app'),name)}),{message:'The launch page needs a file that is not saved: '+name});
+});
+
+test('an offline rules reader is optional during install but must be the current overlay', async t=>{
+  const trial=await mkdtemp(join(tmpdir(),'guest-rules-'));
+  t.after(()=>rm(trial,{recursive:true,force:true}));
+  const entry=join(trial,'server/edition.mjs');
+  await mkdir(join(trial,'server'));
+  const pack=async release=>{
+    await writeFile(entry,'export default '+JSON.stringify(release)+';\n');
+    await packLaunch(trial);
+    return JSON.parse((await read(entry)).match(/^export default (.*);$/m)[1]);
+  };
+  const reader=file('trip-pack'), next='trip-pack.0123456789abcdef.js';
+  const absent=unpacked.sw.replace(",'/"+reader+"'",'');
+  assert.notEqual(absent,unpacked.sw);
+  for (const release of [
+    {...unpacked,sw:absent},
+    {...unpacked,sw:absent+"\n// '/"+reader+"'\n"},
+    {...unpacked,staticFiles:unpacked.staticFiles.filter(f=>f!==reader)},
+    {...unpacked,staticFiles:[...unpacked.staticFiles,next]},
+  ]) await assert.rejects(pack(release),{message:'Recheck the offline rules reader'});
+
+  const update=await pack({...unpacked,staticFiles:[...unpacked.staticFiles,next],
+    sw:unpacked.sw.replace('const overlays=new Set([',()=>"const overlays=new Set(['/"+next+"',")});
+  const origin='https://sc.test', held=['sc-trip-rules-v1:morro-bay:1'];
+  async function install(sw, names, reply) {
+    let start, pending;
+    const store=new Map(), requested=[];
+    const self={location:{origin},registration:{scope:origin+scope},navigator:{},
+      addEventListener:(event,fn)=>{if(event==='install') start=fn;}};
+    const cache={match:async key=>store.get(key)?.clone(),put:async(key,response)=>{store.set(key,response.clone());},
+      addAll:async requests=>{for(const req of requests)store.set(new URL(req.url).pathname,new Response('page'));}};
+    const caches={open:async()=>cache,keys:async()=>{if(names===null)throw Error('No storage');return names;}};
+    runInNewContext(sw,{self,caches,Request,Response,Headers,URL,AbortSignal,
+      fetch:async key=>{requested.push(key);return reply();}});
+    start({waitUntil:job=>{pending=job;}});
+    await pending;
+    assert.ok(store.has(scope),'Optional reader failure must not block the launch page');
+    return {store,requested};
+  }
+  const script=()=>new Response('export {};',{headers:{'Content-Type':'text/javascript'}});
+  const {store,requested}=await install(update.sw,held,script);
+  assert.deepEqual(requested,[scope+next]);
+  assert.ok(store.has(scope+next) && !store.has(scope+reader));
+  for (const names of [[],null]) assert.deepEqual((await install(edition.sw,names,script)).requested,[]);
+  for (const reply of [()=>{throw TypeError('Offline');},()=>new Response('busy',{status:503}),()=>new Response('<html>')]) {
+    const result=await install(edition.sw,held,reply);
+    assert.deepEqual(result.requested,[scope+reader]);
+    assert.ok(!result.store.has(scope+reader));
+  }
 });
 
 test('a returning launch reads its own forecast once, and a later warning still survives it',async()=>{

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {build} from 'esbuild';
 import {preparedRendererPlugins} from './helpers/esbuild-url.mjs';
@@ -6,8 +7,12 @@ import {preparedRendererPlugins} from './helpers/esbuild-url.mjs';
 const {outputFiles: [bundle]} = await build({
   stdin: {resolveDir: new URL('..', import.meta.url).pathname, loader: 'ts', contents: `
     export {LeadRules} from './web/brief/Brief.tsx';
+    export {RunLine} from './web/brief/Run.tsx';
+    export {firstAnswer} from './web/first-answer.ts';
+    export {cruiseSpeed, wantedHours} from './web/limits.ts';
     export {RulesLine} from './web/app/RulesCard.tsx';
     export {PlanRules} from './web/app/PlanRules.tsx';
+    export {SavedTrips} from './web/app/TripAlerts.tsx';
     export {regionInfo} from './web/app/region-info.ts';
     export {markData} from './web/map/marks.ts';
     export {region, species, profile} from './web/state.ts';
@@ -78,6 +83,121 @@ const render = (lang, mode, target, profiles = {}) => {
 };
 const aria = html => [...html.matchAll(/aria-label="([^"]*)"/g)].map(m => m[1]);
 const hrefs = html => [...html.matchAll(/href="([^"]*)"/g)].map(m => m[1]);
+const surveyDate = '2026-12-26';
+const surveyNow = Date.parse(`${surveyDate}T20:00:00Z`);
+function ruleCards(lang, mode, id, date = surveyDate) {
+  const read = path => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.url)));
+  const region = read(`regions/${id}/region.json`), data = read(`dist/regions/${id}/regulations-startup.json`);
+  data.reviewed_at = new Date(surveyNow).toISOString();
+  data.rules_review_status = 'reviewed';
+  for (const [key, source] of Object.entries(data.sources)) {
+    source.approved_content_sha256 = 'a'.repeat(64);
+    data.checks[key] = {url: source.url, normalization: source.normalization, status: 'unchanged', source_status: 'ok',
+      content_sha256: source.approved_content_sha256, data_retrieved_at: data.reviewed_at};
+  }
+  m.language.value = lang;
+  m.region.value = id;
+  m.profile.value = mode;
+  m.species.value = 'reef';
+  m.regionInfo.value = {...region, rules: region};
+  m.markData.value = {region};
+  m.regsData.value = {region: id, data};
+  return [m.render(m.h(m.PlanRules, {date, now: surveyNow, species: 'reef', region})),
+    m.render(m.h(m.RulesLine, {mark: {id: 'spot:fixture'}}))];
+}
+
+for (const [lang, badge, conflict, method, allDepths, outside, limited] of [
+  ['en', 'Check rules', /California and federal guidance differ/, /not spearfishing/, 'All depths', 'Outside 50-fm line', 'Open · limits'],
+  ['es', 'Revisa las reglas', /Las indicaciones de California y las federales difieren/, /no a la pesca submarina/, 'Todas las profundidades', 'Fuera de la línea de 50 brazas', 'Abierto · con límites'],
+]) {
+  const federal = 'https://www.govinfo.gov/content/pkg/FR-2026-06-23/pdf/2026-12566.pdf';
+  const southern = 'https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern';
+  function check(html, reason, source, mode) {
+    assert.match(html, new RegExp(`data-status="unknown">${badge}<`), mode);
+    assert.match(html, reason, mode);
+    assert.ok(hrefs(html).includes(source), mode);
+    assert.doesNotMatch(html, /data-status="(?:open|closed|restricted)"|Verified|Verificado/, mode);
+    assert.ok(!html.includes(allDepths) && !html.includes(outside), mode);
+  }
+  test(`AGE-9362 ${lang}: planner and selected mark apply the SF boat conflict`, t => {
+    t.mock.timers.enable({apis: ['Date'], now: surveyNow});
+    for (const mode of ['boat', 'kayak']) for (const html of ruleCards(lang, mode, 'bodega-point-reyes')) check(html, conflict, federal, mode);
+    for (const html of ruleCards(lang, 'shore', 'bodega-point-reyes')) {
+      assert.match(html, /data-status="open"/);
+      assert.ok(html.includes(allDepths));
+    }
+    assert.ok(!hrefs(ruleCards(lang, 'boat', 'bodega-point-reyes', '2027-01-01')[0]).includes(federal), 'planner uses the trip date');
+  });
+  test(`AGE-9362 ${lang}: planner and selected mark do not borrow Southern rod rules for spear`, t => {
+    t.mock.timers.enable({apis: ['Date'], now: surveyNow});
+    for (const html of ruleCards(lang, 'spear', 'san-diego')) check(html, method, southern, 'spear');
+    for (const mode of ['boat', 'kayak']) for (const html of ruleCards(lang, mode, 'san-diego')) {
+      assert.ok(html.includes(limited) && html.includes(outside), mode);
+      assert.doesNotMatch(html, method);
+    }
+  });
+  test(`AGE-9362 ${lang}: first answer, brief lead and boat run show the SF conflict`, () => {
+    const date = '2026-12-27', now = new Date(`${date}T22:00:00Z`);
+    ruleCards(lang, 'boat', 'bodega-point-reyes', date);
+    const rules = m.regionInfo.value.rules, regs = m.regsData.value.data;
+    const lead = m.render(m.h(m.LeadRules, {date, now}));
+    check(lead, conflict, federal, 'brief lead');
+    const answer = m.firstAnswer({verdict: null, rules, regs, target: 'reef', date, day: date, now, profile: 'boat', chosen: true, lang});
+    assert.ok(answer.legalityNote.includes(badge));
+    assert.match(answer.legalityNote, conflict);
+    assert.equal(answer.rulesHref, federal);
+    const shownRun = () => m.render(m.h(m.RunLine, {now, brief: {profile: 'boat', tiles: [], alerts: [], missing: [],
+      windows: [{start: `${date}T22:00:00Z`, end: '2026-12-28T01:00:00Z', reasons: []}]},
+    ranking: {picks: [{id: 'fixture', name: 'Test reef', nm: 3, basis: 'straight', kind: 'spot'}]}}));
+    m.cruiseSpeed.value = 20;
+    try {
+      for (const hours of [2, null]) {
+        m.wantedHours.value = hours;
+        const run = shownRun();
+        assert.match(run, /data-state="ok"/);
+        assert.ok(run.includes(badge));
+        assert.match(run, conflict);
+        assert.ok(hrefs(run).includes(federal));
+        assert.doesNotMatch(run, /data-kind="enough"|Up to .* fishing|Hasta .* de pesca/);
+      }
+    } finally {
+      m.cruiseSpeed.value = m.wantedHours.value = null;
+    }
+  });
+  test(`AGE-9362 ${lang}: saved reef trip cannot assert an opening without a fishing method`, t => {
+    t.mock.timers.enable({apis: ['Date'], now: surveyNow});
+    ruleCards(lang, 'shore', 'bodega-point-reyes');
+    const region = m.regionInfo.value.rules, data = m.regsData.value.data;
+    const draw = (date, id = region.id) => m.render(m.h(m.SavedTrips, {
+      recaps: {upcoming: [{id: 'saved-reef', region: id, point: 'test-point', species: 'reef', date, start_hour: 7, end_hour: 12}], past: []},
+      rules: {region, data}, names: {point: new Map(), species: new Map()}, remove: () => () => {}, useAgain: () => {},
+    }));
+    const rows = html => [...html.matchAll(/<p class="small" data-status="[^"]+">.*?<\/p>/g)].map(m => m[0]);
+    for (const current of ['shore', 'boat']) {
+      m.profile.value = current; // The currently selected method is not the saved trip's method.
+      const readings = rows(draw('2026-12-27'));
+      assert.equal(readings.length, 2);
+      for (const [i, reading] of readings.entries()) {
+        assert.match(reading, i === 0 ? /Lingcod/ : /rockfish/i);
+        check(reading, conflict, federal, current);
+        assert.deepEqual(hrefs(reading), [federal]);
+      }
+    }
+    const beforeConflict = rows(draw('2026-11-30'));
+    assert.equal(beforeConflict.length, 2);
+    for (const reading of beforeConflict) {
+      assert.match(reading, /data-status="open"/);
+      assert.doesNotMatch(reading, conflict);
+      assert.ok(!hrefs(reading).includes(federal), 'the trip date, not the current date, scopes the review');
+    }
+    const other = rows(draw('2026-12-27', 'san-diego'));
+    assert.equal(other.length, 2);
+    for (const reading of other) {
+      assert.match(reading, /data-status="unknown"/);
+      assert.ok(!hrefs(reading).includes(federal), 'no borrowing another region’s registry or warning');
+    }
+  });
+}
 const headings = html => [...html.matchAll(/<strong>([^<]*)<\/strong>/g)].map(m => m[1]);
 const leadText = html => /<span [^>]*>([^<]*)<\/span> ([^<]*?\.) /.exec(html)?.slice(1).join(' ');
 // Spoken copy = text nodes + aria-label values (other attributes are selectors/links). The display name is

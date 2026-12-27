@@ -120,7 +120,7 @@ export async function serveBoatRouting(page: Page): Promise<void> {
 
 /** The app file of the next release (`next` below). */
 export const NEXT_APP = `app.${'0'.repeat(16)}.js`;
-export interface GuestOrigin {origin: string; scope: string; requests: string[]; down: boolean; warning: string | null; locks: boolean; hold: ((address: string) => Promise<void> | undefined) | null; lose: ((address: string) => boolean) | null; worker: ((source: string) => string) | null; forecast: ((pack: any) => object) | null; launch: ((page: string) => string) | null; next: boolean; close(): Promise<void>}
+export interface GuestOrigin {origin: string; scope: string; requests: string[]; down: boolean; warning: string | null; locks: boolean; hold: ((address: string) => Promise<void> | undefined) | null; lose: ((address: string) => boolean) | null; worker: ((source: string) => string) | null; forecast: ((pack: any) => object) | null; launch: ((page: string) => string) | null; daily?: (url: URL) => Response; next: boolean; close(): Promise<void>}
 
 /**
  * The site's own front door on a loopback port, for the home address and the guest service worker, which routes cannot
@@ -156,7 +156,7 @@ export async function guestOrigin(): Promise<GuestOrigin> {
     if (state.down || state.lose?.(address)) { response.destroy(); return; }
     const area = regions.get(url.pathname);
     const headers = new Headers(Object.entries(request.headers).filter(([name]) => ['accept', 'sec-fetch-mode'].includes(name)) as [string, string][]);
-    const built: Response = area ? Response.json({id: area.region, saved, points: Object.fromEntries([area, ...edition.directory.ports].filter(p => p.region === area.region).map(p => [p.point, point])),
+    const built: Response = url.pathname === '/api/daily' && state.daily ? state.daily(url) : area ? Response.json({id: area.region, saved, points: Object.fromEntries([area, ...edition.directory.ports].filter(p => p.region === area.region).map(p => [p.point, point])),
       buoys: [], zones: area.zones.map(zone => state.warning ? {zone, checked: saved + 30, events: [{name: state.warning, from: saved, until: saved + 86400, expires: saved + 86400}]} : {zone, checked: saved, events: []}), shore: [], tides: {}}, {headers: {'Cache-Control': 'no-store'}})
       : await door.fetch(new Request(url, {method: request.method, headers}), {ASSETS});
     const answer = area && state.forecast ? Response.json(state.forecast(await built.json()), {headers: {'Cache-Control': 'no-store'}}) : built;

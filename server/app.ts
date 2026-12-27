@@ -21,6 +21,7 @@ import {om} from './routes/om.ts';
 import {publicApi} from './routes/public.ts';
 import {coastData} from './routes/coast.ts';
 import {coastPages} from './routes/coast-pages.ts';
+import {placePages} from './routes/places.ts';
 import {widget} from './routes/widget.ts';
 import {speciesAnswers} from './routes/species-answers.ts';
 import {telemetry} from './routes/telemetry.ts';
@@ -54,13 +55,14 @@ app.route('/', om);
 app.route('/', publicApi);
 app.route('/', coastData);
 app.route('/', coastPages);
+app.route('/', placePages);
 // AGE-3645: /widget/<port>, the one document other sites may frame (docs/widget.md).
 app.route('/', widget);
 app.route('/', speciesAnswers);
 app.route('/', telemetry);
 app.route('/', jobs);
 // Text Advisor: webhooks, pages, media; 404 per request unless TEXT_ADVISOR_ENABLED=true (server/advisor/gate.ts).
-// AGE-8471: places and weekly reports are not mounted until their pages pass release checks.
+// AGE-8471: weekly reports remain unmounted.
 app.route('/', advisorPublic);
 // Charter fleet: job routes now, admin and map later; 404 per request unless FLEET_ENABLED=true (routes/fleet.ts).
 app.route('/', fleetRouter);

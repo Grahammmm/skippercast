@@ -1,15 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync, writeFileSync, mkdtempSync, rmSync} from 'node:fs';
+import {readFileSync, readdirSync, writeFileSync, mkdtempSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {stripJsonComments, deployConfig, customDomains, features, advisorVars, fleetVars, FLEET_VARS, coastVars, COAST_VARS, ADVISOR_SECRETS, DEPLOY_PUBLIC_VARS, SECRET_NAME, deploySnapshot, deploySummary} from '../scripts/wrangler_config.mjs';
+import {stripJsonComments, deployConfig, customDomains, features, advisorVars, fleetVars, FLEET_VARS, coastVars, COAST_VARS, chatVars, CHAT_VARS, ADVISOR_SECRETS, DEPLOY_PUBLIC_VARS, SECRET_NAME, deploySnapshot, deploySummary} from '../scripts/wrangler_config.mjs';
 
 const PUBLIC_SWITCHES = ['COAST_FEEDS', 'ENABLE_QUEUES', 'ENABLE_ANALYTICS', 'ENABLE_ADVISOR',
   'TEXT_ADVISOR_ENABLED', 'ADVISOR_REPLIES_ENABLED', 'ADVISOR_SOCIAL_ENABLED', 'ADVISOR_INBOX_ENABLED',
-  'FLEET_ENABLED', 'FLEET_MAP_ENABLED', 'CUSTOM_DOMAINS', 'WORKERS_INVOCATION_LOGS'];
+  'FLEET_ENABLED', 'FLEET_MAP_ENABLED', 'CUSTOM_DOMAINS', 'WORKERS_INVOCATION_LOGS',
+  'CHAT_ENABLED', 'CHAT_AI_ENABLED', 'CHAT_FEATURE_CATCH'];
 const PRIVATE_VARS = Object.fromEntries([...ADVISOR_SECRETS, 'ADVISOR_NUMBER', 'ADVISOR_ADMIN_CONTACT_ID',
   'ADVISOR_MODEL', 'ADVISOR_FUTURE_ENABLED', 'FLEET_FUTURE_ENABLED', 'CLOUDFLARE_API_TOKEN', 'UNRELATED']
   .map(name => [name, 'private-value']));
@@ -90,7 +91,7 @@ test('the committed wrangler.jsonc becomes a valid deploy config', () => {
   const config = deployConfig(text, '12345678-1234-1234-1234-123456789abc', 'skippercast-feeds');
   assert.equal(config.d1_databases[0].database_id, '12345678-1234-1234-1234-123456789abc');
   assert.equal(config.r2_buckets[0].bucket_name, 'skippercast-feeds');
-  assert.equal(config.main, 'dist/server/candidate.mjs');
+  assert.equal(config.main, 'dist/server/chat.mjs');
   assert.deepEqual(config.assets.run_worker_first, ['/rebuild-a/*']);
   assert.equal(config.assets.directory, 'dist/client');
   assert.equal(config.assets.binding, 'ASSETS');
@@ -315,6 +316,33 @@ test('the deploy script creates the advisor bucket and queues only with ENABLE_A
 });
 
 // CF-01: the charter fleet's switches have no bindings, so its allowlisted vars are copied whenever set.
+test("Chat's settings reach the Worker only from the deploy, and its keys never do", () => {
+  const base = deployConfig(committed(), ID, 'skippercast-feeds');
+  assert.ok(!Object.keys(base.vars).some(name => name.startsWith('CHAT_')), 'off unless a repository variable says so');
+  assert.ok(!('durable_objects' in base), 'while Chat is off, a missing storage Worker cannot stop the site');
+  assert.deepEqual(deployConfig(committed(), ID, 'skippercast-feeds', '', {environ: {CHAT_ENABLED: ' ', CHAT_AI_ENABLED: ''}}), base);
+  const on = deployConfig(committed(), ID, 'skippercast-feeds', '', {environ: {CHAT_ENABLED: ' 1 ', CHAT_AI_FUNDING: '2027-01:100'}});
+  assert.deepEqual(on.vars, {...base.vars, CHAT_ENABLED: '1', CHAT_AI_FUNDING: '2027-01:100'});
+  // The site owns no storage class. It points at the ones Chat's own Worker has released.
+  const store = JSON.parse(readFileSync(new URL('../release/chat/store.json', import.meta.url), 'utf8'));
+  const {bindings} = on.durable_objects;
+  assert.ok(!('migrations' in on));
+  assert.deepEqual(bindings.map(b => b.class_name), store.migrations.flatMap(m => m.new_sqlite_classes));
+  assert.ok(bindings.every(b => b.script_name === store.name));
+  // Reviewers can still take a photo down after Chat itself is switched off again.
+  assert.deepEqual(deployConfig(committed(), ID, 'skippercast-feeds', '', {environ: {CHAT_DEVICE_TOOLS: '1'}}).durable_objects, on.durable_objects);
+  // Every setting Chat's code reads is a listed variable, a binding or a secret.
+  const worker = new URL('../release/chat/worker/', import.meta.url);
+  const read = new Set(readdirSync(worker).flatMap(name => [...readFileSync(new URL(name, worker), 'utf8').matchAll(/env\.(CHAT_[A-Z_]+)/g)].map(m => m[1])));
+  const secrets = ['CHAT_OPENAI_KEY', 'CHAT_OWNER_KEY', 'CHAT_REVIEW_OWNER', 'CHAT_REVIEW_PARTNER', 'CHAT_SIGNING_KEY', 'CHAT_TURNSTILE_SECRET'];
+  // CHAT_CREDITS is an optional link to a spending ledger that this site does not have.
+  assert.deepEqual([...read].sort(), [...CHAT_VARS, ...secrets, ...bindings.map(b => b.name), 'CHAT_CREDITS'].sort());
+  assert.deepEqual(chatVars(Object.fromEntries(secrets.map(name => [name, 'leak-me']))), {});
+  const workflow = readFileSync(new URL('../.github/workflows/deploy-cloudflare.yml', import.meta.url), 'utf8');
+  for (const name of CHAT_VARS) assert.match(workflow, new RegExp(`^ {10}${name}: \\$\\{\\{ vars\\.${name} \\}\\}$`, 'm'), name);
+  for (const name of secrets) assert.doesNotMatch(workflow, new RegExp(name), name);
+});
+
 test('fleet vars: FLEET_ENABLED, FLEET_MAP_ENABLED and FLEET_PUBLIC_HEAT_ENABLED only are copied (trimmed, non-empty) with or without ENABLE_ADVISOR; without them the config is unchanged', () => {
   const base = deployConfig(committed(), ID, 'skippercast-feeds');
   assert.deepEqual(deployConfig(committed(), ID, 'skippercast-feeds', '', {environ: {PATH: '/usr/bin', FLEET_ENABLED: '', FLEET_MAP_ENABLED: '  '}}), base);

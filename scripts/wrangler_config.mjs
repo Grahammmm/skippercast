@@ -131,12 +131,27 @@ export const COAST_VARS = ['COAST_FEEDS'];
 /** The coast snapshots' plain vars from an environment: COAST_VARS only, non-empty only. */
 export function coastVars(environ = {}) { return pickVars(COAST_VARS, environ); }
 
+// SkipperCast Chat's plain settings (release/chat), by name. All unset means Chat is off. Its keys
+// are Worker secrets and never pass through here.
+export const CHAT_VARS = ['CHAT_ENABLED', 'CHAT_DEVICE_TOOLS', 'CHAT_TURNSTILE_SITE', 'CHAT_AI_ENABLED',
+  'CHAT_PRIVACY_APPROVED', 'CHAT_AI_FUNDING', 'CHAT_FEATURE_CATCH'];
+
+/** Chat's plain vars from an environment: CHAT_VARS only, non-empty only. */
+export function chatVars(environ = {}) { return pickVars(CHAT_VARS, environ); }
+
+// Chat's limits and records live in a Worker of their own (release/chat/store.json), so the site
+// never adds, moves or drops a storage class. Cloudflare refuses a site that points at a missing
+// Worker, so the site points there only once Chat has a setting.
+const CHAT_STORE = {bindings: [['CHAT_ROOM', 'ChatRoom'], ['CHAT_INBOX', 'ChatInbox'], ['CHAT_CONSENT', 'ChatConsent']]
+  .map(([name, class_name]) => ({name, class_name, script_name: 'skippercast-chat-store'}))};
+
 // Public deploy receipt: enumerate names, never prefixes. Advisor phone/contact
 // settings and future *_ENABLED names are deliberately not public by default.
 export const DEPLOY_PUBLIC_VARS = Object.freeze([
   'COAST_FEEDS', 'ENABLE_QUEUES', 'ENABLE_ANALYTICS', 'ENABLE_ADVISOR',
   'TEXT_ADVISOR_ENABLED', 'ADVISOR_REPLIES_ENABLED', 'ADVISOR_SOCIAL_ENABLED', 'ADVISOR_INBOX_ENABLED',
   'FLEET_ENABLED', 'FLEET_MAP_ENABLED', 'CUSTOM_DOMAINS', 'WORKERS_INVOCATION_LOGS',
+  'CHAT_ENABLED', 'CHAT_AI_ENABLED', 'CHAT_FEATURE_CATCH',
 ]);
 
 // A name that looks like a credential can never be in the public receipt, whoever edits the list.
@@ -194,7 +209,9 @@ export function deployConfig(text, databaseId, bucket, domains = '', {queues = f
     config.r2_buckets.push({...ADVISOR_BUCKET});
     config.vars = {...config.vars, ...advisorVars(environ)};
   }
-  const switches = {...fleetVars(environ), ...coastVars(environ), ...pickVars(['PUBLIC_PAGES_ENABLED'], environ)};
+  const chat = chatVars(environ);
+  if (Object.keys(chat).length) config.durable_objects = structuredClone(CHAT_STORE);
+  const switches = {...fleetVars(environ), ...coastVars(environ), ...pickVars(['PUBLIC_PAGES_ENABLED'], environ), ...chat};
   if (Object.keys(switches).length) config.vars = {...config.vars, ...switches};
   return config;
 }

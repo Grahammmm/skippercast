@@ -13,11 +13,22 @@ const OWNER = {signIn: '/#account', signedIn: true, is_admin: true, user: {id: '
 const RELIEF = /\/catalog\/relief\/|\/feeds\/.*\.pmtiles(?:$|\?)|\/relief\/.*\.pmtiles/i;
 // M42: once the repo commits a reviewed public pointer for Morro Bay (the go-live data), the public Chart reads it at
 // startup for its always-on Depth shading and ft-v3 depth lines; that read is a public, budgeted startup cost
-// (e2e/startup.spec.ts), not a request of the owner layer. It is allowed once, as a GET, and only when that pointer is
+// (e2e/startup.spec.ts), not a request of the owner layer. It is allowed as a GET, once (or once more, see `reliefReads`), and only when that pointer is
 // committed; with no pointer (today's v1) no relief request at all is allowed. Archive and tile requests are never allowed.
 const MORRO_POINTER = new URL('../catalog/relief/morro-bay.json', import.meta.url);
 const PUBLIC_RELIEF = existsSync(MORRO_POINTER) && ((p: Record<string, unknown>) => p.region === 'morro-bay' && p.private === false && p.status === 'reviewed')(JSON.parse(readFileSync(MORRO_POINTER, 'utf8')));
-const PUBLIC_READS = PUBLIC_RELIEF ? ['GET /catalog/relief/morro-bay.json'] : [];
+const POINTER_READ = 'GET /catalog/relief/morro-bay.json';
+const PUBLIC_READS = PUBLIC_RELIEF ? [POINTER_READ] : [];
+// On a phone the Chart prepares a second overview of the depth lines. One that is not ready 250 ms after the first
+// (web/map/depth-contours.ts) is checked against its own fresh pointer, so a slow machine reads the pointer once more.
+const SECOND_CHART = 'GET /regions/morro-bay/depth-reference-overview.geojson';
+/** The relief requests in `all`, without that one late read: a pointer read after the second overview was asked for. */
+function reliefReads(all: string[]): string[] {
+  const reads = all.filter(r => RELIEF.test(r.split(' ')[1]));
+  const late = all.includes(SECOND_CHART) && all.lastIndexOf(POINTER_READ) > all.indexOf(SECOND_CHART);
+  if (late && reads.filter(r => r === POINTER_READ).length === 2) reads.splice(reads.lastIndexOf(POINTER_READ), 1);
+  return reads;
+}
 
 async function openWithOwner(page: Page, v2: {open(page: 'app', params?: Record<string, string>): Promise<void>}) {
   const all: string[] = [];
@@ -37,7 +48,7 @@ test('MB-12: with the relief layer off the app makes no relief request', async (
   const all = await openWithOwner(page, v2);
   await layersSheet(page);
   await expect(page.getByRole('button', {name: /^Seafloor relief \(medium\)/}).first()).toHaveAttribute('aria-pressed', 'false');
-  expect(all.filter(r => RELIEF.test(r.split(' ')[1])), 'relief requests while the layer is off').toEqual(PUBLIC_READS);
+  expect(reliefReads(all), 'relief requests while the layer is off').toEqual(PUBLIC_READS);
   expect(pageErrors).toEqual([]);
 });
 
@@ -70,6 +81,6 @@ test('MB-12: a theme toggle with the layer off triggers no resource request', as
   await page.waitForLoadState('networkidle');
   // Telemetry can flush asynchronously, independently of the theme toggle (CI run 44222344613).
   expect(all.slice(before).filter(r => r !== 'POST /api/telemetry'), 'resource requests after the theme toggles').toEqual([]);
-  expect(all.filter(r => RELIEF.test(r.split(' ')[1]))).toEqual(PUBLIC_READS);
+  expect(reliefReads(all)).toEqual(PUBLIC_READS);
   expect(pageErrors).toEqual([]);
 });

@@ -1,0 +1,1 @@
+- The boat season calendar flags the winter cabezon and kelp greenling rules separately from rockfish and lingcod, with an official source in English and Spanish.

@@ -25,7 +25,7 @@ import {landingNames, resolvePort, resolveSpecies} from './resolve.ts';
 import {regionConfig} from '../data/regions.ts';
 import {dailyFeed, intelligenceFeed, feedReader} from '../data/feeds.ts';
 import type {FeedReader} from '../data/feeds.ts';
-import {advisoriesFrom, advisoryCheckTime, parseTripDate, regionZones, requestBoat, windowConditions, windowEpochs, withForecastClock, WINDOW, HORIZON_DAYS} from './conditions.ts';
+import {advisoriesFrom, advisoryCheckTime, parseTripDate, pointZones, requestBoat, windowConditions, windowEpochs, withForecastClock, WINDOW, HORIZON_DAYS} from './conditions.ts';
 import {forecastClock} from './forecast-clock.ts';
 import {advisorBarCheck, withBarHold} from './bar.ts';
 import type {Advisory, DayConditions, Window} from './conditions.ts';
@@ -113,7 +113,7 @@ export async function tripConditions(input: ConditionsInput, opts: PlanningOptio
   const [intel, daily] = await Promise.all([intelligenceFeed(region, read), dailyFeed(region, read)]);
   const pointId = FORECAST_POINT.get(port) ?? region.forecast_points[0]?.id ?? '';
   const clock = forecastClock(intel, opts.now), boat = requestBoat(input.boat);
-  const zones = regionZones(region);
+  const zones = pointZones(region, pointId);
   const advisoriesAsOf = advisoryCheckTime(daily?.sources, zones);
   const byDay = when.dates.map(date => { const [from, to] = windowEpochs(date, tz, window); return {date, advisories: daily ? advisoriesFrom(daily, zones, from, to) : []}; });
   // SC0022-08: the brief's harbour-bar hold (bar.ts), once per day, before the clock; an unusable run is read as no forecast, so its bar is unjudged.

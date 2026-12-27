@@ -12,7 +12,7 @@ import re
 
 from ..http import ContractError, HTTPStatusError, default_session
 from ..log import get_logger
-from .models import ECMWF_GOOGLE, ECMWF_PORTAL, GFS_AWS, GFS_GOOGLE
+from .models import ECMWF_GOOGLE, ECMWF_PORTAL, GEFS_AWS, GEFS_GOOGLE, GFS_AWS, GFS_GOOGLE
 
 RETRIES = 7
 # Any error status except "not there" (403/404 from S3 and ECMWF) is retried.
@@ -22,7 +22,7 @@ INVALID_RANGE = 'Invalid forecast byte-range response'
 # Both hosts of a family carry the provider's own files, byte for byte, so an index read from one gives the byte
 # ranges of the other. NOAA's second copy is Google's, not NOMADS: a build makes about 2,500 small requests.
 # ECMWF's AWS copy is left out: at times it answers even single requests with 503, and builds from it took up to 22 minutes.
-HOSTS = {'gfs': (GFS_AWS, GFS_GOOGLE), 'ecmwf': (ECMWF_GOOGLE, ECMWF_PORTAL)}
+HOSTS = {'gfs': (GFS_AWS, GFS_GOOGLE), 'gefs': (GEFS_AWS, GEFS_GOOGLE), 'ecmwf': (ECMWF_GOOGLE, ECMWF_PORTAL)}
 _FAILED = set()  # hosts that failed in this process; asked last from then on, so a hang is paid for once
 
 
@@ -272,6 +272,30 @@ def mirror(url):
         if here in pair:
             return pair[1 - pair.index(here)] + url[len(here):]
     return None
+
+
+def http_either(url, byte_range=None, method='GET', timeout=60):
+    """`http` for a file that both hosts of a family carry. None when a host answered and none has the file; when no
+    host answered, the last error."""
+    answered, failure = False, None
+    copies = sorted((url, mirror(url)), key=lambda copy: host_of(copy) in _FAILED)
+    for copy, retries in zip(copies, (4, RETRIES)):
+        try:
+            data = http(copy, byte_range, method, timeout, retries)
+        except Exception as error:
+            _failed(host_of(copy), error)
+            failure = error
+            continue
+        if data is not None:
+            return data
+        answered = True
+    if not answered:
+        raise failure
+    return None
+
+
+def exists_either(url):
+    return http_either(url, method='HEAD', timeout=30) is not None
 
 
 def download_all(jobs, workers=16):

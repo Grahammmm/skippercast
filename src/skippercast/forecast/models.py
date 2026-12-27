@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 
 GFS_AWS = 'https://noaa-gfs-bdp-pds.s3.amazonaws.com'
 GFS_GOOGLE = 'https://storage.googleapis.com/global-forecast-system'
+GEFS_AWS = 'https://noaa-gefs-pds.s3.amazonaws.com'
+GEFS_GOOGLE = 'https://storage.googleapis.com/gfs-ensemble-forecast-system'
 ECMWF_GOOGLE = 'https://storage.googleapis.com/ecmwf-open-data'
 ECMWF_PORTAL = 'https://data.ecmwf.int/forecasts'
 

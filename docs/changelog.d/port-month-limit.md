@@ -1,0 +1,1 @@
+- Port pages keep the seasonal fishing number at 4 or lower while marine alerts cannot be checked.
