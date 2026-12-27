@@ -15,7 +15,7 @@ globalThis.REGIONS = {[region.id]: region};
 globalThis.DEPLOYMENT = {allowed_origins: []};
 const {checkTrip} = await import('../server/trips.ts');
 const trip = {id: 'trip', owner: 'owner', region: region.id, point: 'p', date: '2026-12-27', species: 'rockfish',
-  start_hour: 7, end_hour: 11, wind_limit: 15, gust_limit: 20, sea_limit: 6, created_at: iso(NOW - HOUR)};
+  start_hour: 7, end_hour: 11, wind_limit: 15, gust_limit: 20, sea_limit: 6, created_at: iso(NOW - HOUR), updated_at: null};
 const time = windowInstants(trip.date, region.timezone, trip.start_hour, trip.end_hour);
 const hourly_units = {time: 'unixtime', wind_speed_10m: 'kn', wind_gusts_10m: 'kn', visibility: 'm',
   weather_code: 'wmo code', wave_height: 'ft', wave_period: 's', wind_wave_height: 'ft'};
@@ -37,8 +37,9 @@ const firstPage = {...clear, features: [expired], pagination: {next: 'https://ap
 function database(t) {
   const sql = new DatabaseSync(':memory:');
   t.after(() => sql.close());
-  sql.exec(`CREATE TABLE trips(id TEXT PRIMARY KEY,owner TEXT,last_assessment TEXT,final_delivered_at TEXT);
-    INSERT INTO trips VALUES('trip','owner',NULL,NULL);
+  sql.exec(`CREATE TABLE trips(id TEXT PRIMARY KEY,owner TEXT,last_assessment TEXT,final_delivered_at TEXT,
+      enabled INTEGER NOT NULL DEFAULT 1,updated_at TEXT);
+    INSERT INTO trips(id,owner) VALUES('trip','owner');
     CREATE TABLE subscriptions(id,owner);
     CREATE TABLE delivery_receipts(id,event_id,subscription_id,status,http_status,attempt_at);
     CREATE TABLE alert_events(id TEXT PRIMARY KEY,trip_id,owner,kind,message,created_at,status TEXT DEFAULT 'pending',delivered_at);`);
@@ -46,6 +47,14 @@ function database(t) {
     const stmt = sql.prepare(query); let args = [];
     return {bind(...a) { args = a; return this; }, async first() { return stmt.get(...args) ?? null; },
       async all() { return {results: stmt.all(...args)}; }, async run() { return {meta: {changes: stmt.run(...args).changes}}; }};
+  }, async batch(queries) {
+    sql.exec('BEGIN');
+    try {
+      const out = [];
+      for (const q of queries) out.push(await q.run());
+      sql.exec('COMMIT');
+      return out;
+    } catch (e) { sql.exec('ROLLBACK'); throw e; }
   }};
   return {sql, env: {DB}};
 }
