@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Mirror the committed contents of a published feed worktree to Cloudflare R2.
 #   scripts/publish_branch_r2.sh <worktree> <conditions|data|forecasts>
-# Archives the worktree's committed HEAD, never untracked files. A data mirror
-# checks that this exact commit is still on origin before promoting it in R2.
+# Archives the worktree's committed HEAD, never untracked files. A data or forecasts
+# mirror checks that this exact commit is still on origin before promoting it in R2.
 # Without Cloudflare credentials this does nothing. With credentials, an upload
 # failure exits non-zero: the site serves R2 first, so it must not go stale silently.
 set -euo pipefail
@@ -28,7 +28,7 @@ if ! tar -xf "$archive" -C "$staging/tree"; then
   exit 1
 fi
 options=(--branch-archive "$archive")
-if [ "$prefix" = data ]; then
+if [ "$prefix" = data ] || [ "$prefix" = forecasts ]; then
   options+=(--branch-worktree "$tree")
 fi
 if ! python scripts/publish_r2.py "$staging/tree" "$prefix" "${options[@]}"; then

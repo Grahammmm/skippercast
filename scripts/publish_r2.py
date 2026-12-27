@@ -41,6 +41,8 @@ from urllib.request import Request, urlopen
 INDEX = '.r2-sync.json'
 CURRENT = '.r2-current.json'
 SNAPSHOT_PREFIXES = {'conditions', 'data', 'forecasts'}
+# Two workflows can publish these at once, so an archive that is no longer the branch head on origin is not promoted.
+BRANCH_CHECKED = {'data', 'forecasts'}
 RUN_FILE = re.compile(r'^[a-z][a-z0-9-]{1,63}/[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\.json$')
 POINTER = re.compile(r'(^|/)(latest|index|manifest|status|health|intelligence-health|habitat-health)[^/]*\.json$')
 TYPES = {'.json': 'application/json', '.geojson': 'application/json', '.md': 'text/markdown; charset=utf-8',
@@ -105,17 +107,17 @@ def archive_commit(path):
                                 capture_output=True, text=True, check=True, timeout=30)
     commit = result.stdout.strip()
     if not re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}', commit):
-        raise ValueError('Invalid commit in data branch archive')
+        raise ValueError('Invalid commit in feed branch archive')
     return commit
 
 
-def current_data_commit(worktree):
-    ref = 'refs/heads/data'
+def current_commit(worktree, branch):
+    ref = f'refs/heads/{branch}'
     result = subprocess.run(['git', '-C', worktree, 'ls-remote', '--exit-code', 'origin', ref],
                             capture_output=True, text=True, check=True, timeout=30)
     commit, sep, name = result.stdout.rstrip('\n').partition('\t')
     if not sep or name != ref or not re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}', commit):
-        raise ValueError('Invalid response for the origin data branch')
+        raise ValueError(f'Invalid response for the origin {branch} branch')
     return commit
 
 
@@ -160,7 +162,7 @@ def main():
     parser.add_argument('prefix', choices=['conditions', 'data', 'forecasts', 'tiles', 'runs'])
     parser.add_argument('--bucket', default=os.environ.get('R2_BUCKET', 'skippercast-feeds'))
     parser.add_argument('--branch-archive', help='Require staged files to match this committed feed tar')
-    parser.add_argument('--branch-worktree', help='Worktree whose origin holds the data branch')
+    parser.add_argument('--branch-worktree', help='Worktree whose origin holds the feed branch')
     args = parser.parse_args()
     refuse_reserved(args.prefix)
     token, account = os.environ.get('CLOUDFLARE_API_TOKEN'), os.environ.get('CLOUDFLARE_ACCOUNT_ID')
@@ -168,9 +170,9 @@ def main():
         print(f'R2 not configured (no CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID); skipped {args.prefix}.')
         return
     options = {}
-    if args.prefix == 'data':
+    if args.prefix in BRANCH_CHECKED:
         if not args.branch_archive or not args.branch_worktree:
-            parser.error('data requires --branch-archive and --branch-worktree')
+            parser.error(f'{args.prefix} requires --branch-archive and --branch-worktree')
         options['branch_source'] = (args.branch_worktree, archive_commit(args.branch_archive))
     if args.branch_archive is not None:
         if args.prefix not in SNAPSHOT_PREFIXES:
@@ -379,8 +381,8 @@ def sync_snapshot(s3, bucket, source, prefix, expected, pointer, *, inventory=No
         # Read origin AFTER capturing the pointer's CAS baseline. A writer
         # that promoted before that read must already be reflected in Git;
         # a later promotion invalidates our frozen ETag, even for equal bytes.
-        if current_data_commit(worktree) != commit:
-            return f'R2 {bucket}/{prefix}: data commit {commit} superseded on origin; promotion skipped.'
+        if current_commit(worktree, prefix) != commit:
+            return f'R2 {bucket}/{prefix}: commit {commit} superseded on origin; promotion skipped.'
         release['source_commit'] = commit
     if (pointer and pointer['generation'] == generation
             and (branch_source is None or pointer.get('source_commit') == release['source_commit'])):
