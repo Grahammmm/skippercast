@@ -26,6 +26,7 @@ const tripLog260 = Object.freeze({
   css:'e2c70fceb0adf31aab73a82fe77fca59410e353d53079d8fa5971b8de037b6dd'
 });
 editions.push(tripLog260.file);
+editions.push('237-surf-names.patch');
 export const guestEditionOrder = Object.freeze(editions);
 // These were published before 124-lovers-point took its place ahead of them. Tabs opened
 // then ask for modules without its text, so these editions are also built without it.
