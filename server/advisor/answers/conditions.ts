@@ -412,6 +412,14 @@ export function regionZones(region: Region): string[] {
   return [...new Set(zones)];
 }
 
+/** The region's zones without those that only another part of it (region.json `contexts`) uses. A zone no part names, such as a harbor bar, stays; so do all of them for an unknown point. */
+export function pointZones(region: Region, pointId: string): string[] {
+  const contexts = region.contexts ?? {}, own = contexts[region.forecast_points.find(p => p.id === pointId)?.context ?? '']?.marine_zones;
+  if (!own) return regionZones(region);
+  const mine = new Set(Object.values(own)), parts = new Set(Object.values(contexts).flatMap(c => Object.values(c?.marine_zones ?? {})));
+  return regionZones(region).filter(zone => mine.has(zone) || !parts.has(zone));
+}
+
 /** The local epoch range of [start hour, end hour] on `date` in `tz`, approximately (to the hour). */
 export function windowEpochs(date: string, tz: string, window: Window = WINDOW): [number, number] {
   // Find the UTC instant whose local date and hour match, searching around noon UTC of the date.

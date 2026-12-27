@@ -7,7 +7,8 @@ import {isDeepStrictEqual} from 'node:util';
 import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
-globalThis.REGIONS = {'morro-bay': read('../regions/morro-bay/region.json'), 'southern-california': read('../regions/southern-california/region.json')};
+globalThis.REGIONS = {'morro-bay': read('../regions/morro-bay/region.json'), 'southern-california': read('../regions/southern-california/region.json'),
+  'humboldt-bay-cape-mendocino': read('../regions/humboldt-bay-cape-mendocino/region.json')};
 globalThis.DEPLOYMENT = read('../deployments/production.json');
 const conditions = await import('../server/advisor/answers/conditions.ts');
 const {tripConditions} = await import('../server/advisor/answers/planning.ts');
@@ -110,6 +111,25 @@ test('get_conditions over a two-day ask: only the day the advisory overlaps read
   assert.equal('advisory' in sat, false);
   assert.deepEqual([sun.comfort, sun.advisory], ['rough', 'Small Craft Advisory']);
   assert.ok(isDeepStrictEqual([sun.wind_kt, sun.seas_ft], [sat.wind_kt, sat.seas_ft]), 'the same numbers both days');
+});
+
+test("get_conditions reads the alerts of the port's own waters, not of the whole region (AGE-5157)", async () => {
+  const ask = async (port, region, alerts, unread = []) => {
+    const checked_at = '2026-09-28T14:00:00Z', sources = Object.fromEntries(Object.values(REGIONS[region].marine_zones).filter(z => !unread.includes(z))
+      .map(z => [`alerts-${z}`, {status: 'ok', checked_at, data: {alerts: alerts[z] ?? []}}]));
+    const daily = {...DAILY(), region_id: region, sources};
+    const feeds = async url => /latest\.json$/.test(url) ? daily : Promise.reject(Error('no feed'));
+    const out = await tripConditions({port, date: 'today'}, {now: Date.parse('2026-09-28T15:00:00Z'), language: 'en', contact: null, settings: advisorSettings({}), deps: {feeds}});
+    return [out.advisories.map(a => a.zone), out.advisories_checked];
+  };
+  const gale = [alert('Gale Warning', '2026-09-28T06:00:00-07:00', '2026-09-28T20:00:00-07:00')], socal = 'southern-california', humboldt = 'humboldt-bay-cape-mendocino';
+  assert.deepEqual(await ask('san-diego', socal, {PZZ650: gale, PZZ673: gale}), [[], true], 'a gale off Santa Barbara is not San Diego weather');
+  assert.deepEqual(await ask('santa-barbara', socal, {PZZ650: gale}), [['PZZ650'], true]);
+  for (const zone of ['PZZ740', 'PZZ745']) assert.deepEqual(await ask('san-diego', socal, {[zone]: gale}), [[zone], true], 'coastal and offshore both count');
+  assert.deepEqual(await ask('san-diego', socal, {}, ['PZZ650']), [[], true]);
+  assert.deepEqual(await ask('san-diego', socal, {}, ['PZZ745']), [[], false], 'its own zone unread is still unchecked');
+  for (const zone of ['PZZ410', 'PZZ415']) assert.deepEqual(await ask('humboldt-bay', humboldt, {[zone]: gale}), [[zone], true], 'the bar and the bay belong to no part of the region and stay');
+  assert.deepEqual(conditions.pointZones(REGIONS[socal], 'nowhere'), conditions.regionZones(REGIONS[socal]), 'an unknown point keeps every zone');
 });
 
 test('daily report inputs: an advisory in the window makes conditions.day.comfort rough; without it, not', {skip: sqliteUnavailable || false}, async () => {
