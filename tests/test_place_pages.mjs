@@ -232,6 +232,16 @@ test('Seacliff separates pier removal, temporary day-use restrictions and campgr
   assert.match(content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=543"/);
 });
 
+test('Twin Lakes gives park access and dog rules separately from harbor operations', () => {
+  const {content} = placeContent(placePage('twin-lakes-state-beach'), weather, origin);
+  const words = text(content);
+  assert.match(words, /Call the beach: \(831\) 427-4868/);
+  assert.match(words, /east side of the yacht harbor only.*attended.*six feet/);
+  assert.match(words, /Restrooms, outdoor showers and drinking water/);
+  assert.match(content, /href="https:\/\/www\.santacruzharbor\.org\/dredge-operations"/);
+  assert.doesNotMatch(words, /no current restriction|Lifeguard|12th Avenue|permitted through April 30/);
+});
+
 test('Sunset separates the dated Palm Beach parking closure from the campground and take rules', () => {
   const {content} = placeContent(placePage('sunset-state-beach'), weather, origin);
   const words = text(content);
