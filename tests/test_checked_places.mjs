@@ -565,6 +565,15 @@ test('Pismo separates the overnight parking pass from pier access', () => {
   assert.match(words, /November 25 and 26, 2026.*do not establish current access/);
 });
 
+test('Santa Barbara separates overnight parking from ramp access and itemizes fees', () => {
+  const words = text(show('santa-barbara-harbor-ramp').content);
+  assert.match(words, /parking exception does not establish ramp hours/);
+  assert.match(words, /yellow diamond stalls.*\$3\.50 an hour.*\$8 per 24 hours/);
+  assert.match(words, /towing vehicle is charged separately.*\$3\.50 an hour.*\$20 per 24 hours/);
+  assert.match(words, /\$1 per five minutes/);
+  assert.doesNotMatch(words, /rather than a separate launch fee/);
+});
+
 test('San Clemente distinguishes posted access hours from the fishing license exception', () => {
   const words = text(show('san-clemente-pier').content);
   assert.match(words, /No fishing license is needed when fishing is allowed from this CDFW-listed public pier/);
