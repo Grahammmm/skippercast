@@ -1,6 +1,6 @@
 // Pure, region-independent alert assessment. Threshold fit is not trip clearance.
 import type {Region, ExternalJSON} from './types.ts';
-import {LONG_PERIOD_SWELL} from '../web/score.ts';
+import {FORECAST_AGE,LONG_PERIOD_SWELL} from '../web/score.ts';
 import {BAR_CHECK, barHours, entranceFor} from '../packages/coast/src/bar-conditions.ts';
 import type {ForecastHour, TideEvent} from '../packages/coast/src/types.ts';
 
@@ -156,6 +156,9 @@ export function assessTrip(trip:AlertTrip,region:Region,intelligence:ExternalJSO
     return v!==null&&v>=0?v:null;
   };
   const either=(a:string,b:string,key:string,t:number,unit:string)=>higher(read(a,key,t,unit),read(b,key,t,unit));
+  // A run past FORECAST_AGE.holdHours still counts toward "above", but a reading that only such runs give is never "within".
+  const recent=[...usable].filter(model=>now/1000-models[model].meta.last_run_initialisation_time<=FORECAST_AGE.holdHours*3600);
+  const onlyOld=(a:string,b:string,key:string,t:number,unit:string)=>either(a,b,key,t,unit)!==null&&!recent.some(model=>(model===a||model===b)&&read(model,key,t,unit)!==null);
   // Long-period swell: height and period from the same wave model, point and hour. A hazard note, never an issue.
   const swell:{t:number;model:string;height:number;period:number}[]=[];
   const unchecked:number[]=[],missing=new Set<string>(),open={fog:false,storm:false,period:false,chop:false};
@@ -176,6 +179,7 @@ export function assessTrip(trip:AlertTrip,region:Region,intelligence:ExternalJSO
     const visibility=read('gfs_global','visibility',t,'m'),code=either('gfs_global','ecmwf_ifs025','weather_code',t,'wmo code');
     if(visibility===null)open.fog=true;
     if(code===null)open.storm=true;
+    if(onlyOld('gfs_global','ecmwf_ifs025','wind_speed_10m',t,'kn')||onlyOld('gfs_global','ecmwf_ifs025','wind_gusts_10m',t,'kn')||onlyOld('ncep_gfswave016','ecmwf_wam','wave_height',t,'ft'))issues.push(`Forecast run is over ${FORECAST_AGE.holdHours} hours old`);
     if(visibility!==null&&visibility<1609.344||code!==null&&code>=95)issues.push('Fog or thunderstorm signal');
     let named=false;
     for(const model of ['ncep_gfswave016','ecmwf_wam']){

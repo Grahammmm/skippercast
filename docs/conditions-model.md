@@ -133,7 +133,7 @@ every limit; the limits differ because each surface reads a different input):
 | --- | --- | --- | --- |
 | Brief verdict (`web/brief/verdict.ts`) | Comfortable | model run older than 18 h (`FORECAST_AGE.holdHours`); older than 36 h (`dropHours`) or more than 1 h ahead is read as missing; alert check missing | held at Marginal with the run's age; no usable run reads Unknown |
 | Coast assessment (`packages/coast/src/assessment.ts`) | a status with a window | forecast issued over 18 h ago or over 1 h ahead; fetched over 2 h ago; `nws-alerts` over 2 h old | Unknown |
-| Trip alert policy (`server/alert-policy.ts`) | within limits | feed `completed_at` over 3 h old or ahead; a model run over 36 h old or over 1 h ahead, or its source not `ok`, is not read | the other model answers; an hour neither has makes the trip unverified |
+| Trip alert policy (`server/alert-policy.ts`) | within limits | a reading that only model runs over 18 h old give (`FORECAST_AGE.holdHours`); feed `completed_at` over 3 h old or ahead; a model run over 36 h old or over 1 h ahead, or its source not `ok`, is not read | unverified (`above limits` stays); a run that is not read leaves the hour to the other model, and an hour neither has makes the trip unverified |
 | Text advisor comfort word (`server/advisor/answers/forecast-clock.ts`) | comfortable | oldest model run over 18 h; over 36 h, over 1 h ahead or with no run time; `completed_at` is not read | a calmer word held at unknown with `comfort_held` (rough stays rough); past 36 h the forecast reads as unavailable |
 
 Saved-trip alerts (`server/alert-policy.ts`) decide `within limits` or `above

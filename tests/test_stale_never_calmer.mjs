@@ -72,13 +72,13 @@ const REGION = {id: 'r', timezone: TZ, forecast_points: [{id: 'p', latitude: 1, 
 const TRIP = {point: 'p', date: '2026-10-31', species: 'rockfish', start_hour: 7, end_hour: 12, wind_limit: 15, gust_limit: 20, sea_limit: 6};
 const RULES = {valid_from: '2026-01-01', valid_through: '2026-12-31', species: {rockfish: {windows: [{start: '2026-01-01', end: '2026-12-31'}], source_ids: []}}};
 const P_TIMES = Array.from({length: 14}, (_, i) => Date.parse('2026-10-31T10:00:00Z') / 1000 + i * 3600);
-function policyIntel(ageS, {completed = 600} = {}) {
+function policyIntel(ageS, {completed = 600, ages = {}, values = {}} = {}) {
   const pt = (units, values) => [{hourly_units: {time: 'unixtime', ...units}, hourly: {time: P_TIMES, ...Object.fromEntries(Object.entries(values).map(([k, x]) => [k, P_TIMES.map(() => x)]))}}];
-  const wind = pt({wind_speed_10m: 'kn', wind_gusts_10m: 'kn', visibility: 'm', weather_code: 'wmo code'}, {wind_speed_10m: 5, wind_gusts_10m: 8, visibility: 20000, weather_code: 0});
+  const wind = pt({wind_speed_10m: 'kn', wind_gusts_10m: 'kn', visibility: 'm', weather_code: 'wmo code'}, {wind_speed_10m: 5, wind_gusts_10m: 8, visibility: 20000, weather_code: 0, ...values});
   const wave = pt({wave_height: 'ft', wave_period: 's', wind_wave_height: 'ft'}, {wave_height: 2, wave_period: 10, wind_wave_height: 0.5});
   const ids = ['gfs_global', 'ecmwf_ifs025', 'ncep_gfswave016', 'ecmwf_wam'];
   return {region_id: 'r', completed_at: new Date(P_NOW - completed * 1000).toISOString(), sources: Object.fromEntries(ids.map(id => [`model-${id}`, {status: 'ok'}])),
-    forecast: {requested_points: [['p', 1, 2]], models: Object.fromEntries(ids.map((id, i) => [id, {data: i < 2 ? wind : wave, error: null, meta: {last_run_initialisation_time: P_NOW / 1000 - ageS, data_end_time: P_TIMES.at(-1) + 86400}}]))}};
+    forecast: {requested_points: [['p', 1, 2]], models: Object.fromEntries(ids.map((id, i) => [id, {data: i < 2 ? wind : wave, error: null, meta: {last_run_initialisation_time: P_NOW / 1000 - (ages[id] ?? ageS), data_end_time: P_TIMES.at(-1) + 86400}}]))}};
 }
 const policy = intel => assessTrip(TRIP, REGION, intel, RULES, [], P_NOW);
 
@@ -123,8 +123,21 @@ test('coast assessment: a window through 18 h, Unknown past it or ahead; the ale
   assert.deepEqual([2 * H, 2 * H + 1].map(fetched => coastAt({fetched})), ['calm', 'Unknown'], 'forecast fetch age');
 });
 
-test('trip alert policy: within limits through 36 h, unverified past it or ahead; the feed clock at 3 h ± 1 s', () => {
-  ladder('trip alert policy', age => policy(policyIntel(age)).status, LIMIT(36 * H, 'within limits', 'within limits', 'unverified'), 'within limits');
+test('trip alert policy: within limits through 18 h, unverified past it or ahead; the feed clock at 3 h ± 1 s', () => {
+  ladder('trip alert policy', age => policy(policyIntel(age)).status, LIMIT(18 * H, 'within limits', 'unverified'), 'within limits');
+  // Providers down: the feed is rebuilt from saved tiles and has a new completed_at, but its runs stay old. The numbers stay, the word goes.
+  const kept = policy(policyIntel(20 * H, {completed: 0}));
+  assert.deepEqual([kept.issues, kept.values.wind, kept.values.sea], [['Forecast run is over 18 hours old'], 5, 2]);
+  assert.equal(policy(policyIntel(20 * H, {values: {wind_speed_10m: 30}})).status, 'above limits', 'an old run still says above');
+  // One recent run of each pair is enough: ECMWF's age reaches 20 h on a normal day. Without a recent run for the seas, the wind's does not help.
+  const at = ages => policy(policyIntel(H, {ages})).status;
+  assert.equal(at({ecmwf_ifs025: 20 * H, ecmwf_wam: 20 * H}), 'within limits');
+  assert.equal(at({gfs_global: 20 * H, ncep_gfswave016: 20 * H}), 'within limits');
+  assert.equal(at({ncep_gfswave016: 20 * H, ecmwf_wam: 20 * H}), 'unverified');
+  // A recent run that lacks one hour does not vouch for that hour.
+  const gap = policyIntel(H, {ages: {ecmwf_ifs025: 20 * H}}), hourly = structuredClone(gap.forecast.models.gfs_global.data);
+  hourly[0].hourly.wind_gusts_10m[P_TIMES.indexOf(Date.parse('2026-10-31T16:00:00Z') / 1000)] = null; gap.forecast.models.gfs_global.data = hourly;
+  assert.deepEqual([policy(gap).status, policy(gap).issues], ['unverified', ['Forecast run is over 18 hours old']]);
   assert.deepEqual([3 * H - 1, 3 * H, 3 * H + 1, -2 * H].map(completed => policy(policyIntel(H, {completed})).status), ['within limits', 'within limits', 'unverified', 'unverified'], 'feed completed_at');
   // A cached feed rebuilt now still flags the old runs.
   assert.ok(policy(policyIntel(40 * H, {completed: 0})).issues.includes('No wind, gust, sea forecast from either model for part of the trip'));
