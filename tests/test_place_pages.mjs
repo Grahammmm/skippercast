@@ -237,6 +237,16 @@ test('Limekiln separates dated beach and trail restrictions from live highway gu
   assert.doesNotMatch(content + data, /full closure at Point Sur Lighthouse/);
 });
 
+test('Manresa separates State Parks catch examples from current take rules', () => {
+  const {content} = placeContent(placePage('manresa-state-beach'), weather, origin);
+  const words = text(content);
+  assert.match(words, /San Andreas Road from Highway 1 south of Aptos/);
+  assert.match(words, /outdoor showers, drinking water and picnic tables on the bluff/);
+  assert.match(words, /posted western snowy plover nesting areas/);
+  assert.match(words, /barred surf perch.*does not establish what you may keep/);
+  assert.match(content, /href="https:\/\/wildlife\.ca\.gov\/Fishing\/Ocean\/Regulations\/Sport-Fishing"/);
+});
+
 test('Mendocino pages lead with a fishing limit where one applies', () => {
   assert.match(placePage('big-river-beach').answer, /^Fishing is limited here\./);
   assert.match(placePage('mackerricher-state-park').answer, /^Shore fishing is limited at the park's north end/);
