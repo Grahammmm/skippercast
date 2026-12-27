@@ -18,7 +18,7 @@ from scripts import build_sources_register as sources  # noqa: E402
 from scripts.relief import morro_stage_controller as controller  # noqa: E402
 from skippercast.relief import previous_chart  # noqa: E402
 from skippercast.platform import contour_reference as reference  # noqa: E402
-from scripts.relief.central_region_packet_compare import _link, _read_stage  # noqa: E402
+from scripts.relief.central_region_packet_compare import _link, _read_stage, _verify_generation  # noqa: E402
 from skippercast.platform import build as platform  # noqa: E402
 from skippercast.relief import envelope, package, qa as relief_qa, receipts, stage_regions, survey_delivery  # noqa: E402
 
@@ -73,6 +73,10 @@ def verified_inputs(review, region, pin, served=None, replace=False):
     if (v.envelope_sha256, v.release['region']) != (pin, region):
         raise ValueError('envelope pin or region differs')
     packed, qa, env, contour = (_read_stage(root, name) for name in ('package', 'qa', 'envelope', 'contours'))
+    # Joining generation labels is not enough: the current QA and envelope must
+    # still describe the records those labels were derived from.
+    for stage in (qa, env):
+        _verify_generation(stage)
     for child, parent in ((env, packed), (env, qa), (qa, packed), (qa, contour), (packed, contour)):
         _link(child, parent)
     for stage, path, digest in ((env, f'review/{v.generation}/envelope.json', pin),
