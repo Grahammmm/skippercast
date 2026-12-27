@@ -486,7 +486,17 @@ test('Olde Port Beach renders verified launch rules without inferring hours or a
   assert.match(words, /swim zones marked by white buoys/);
   assert.match(page.data, /generally need a California sport fishing license/);
   assert.doesNotMatch(page.description + words + page.data, /6520 Avila|posted hours|less than a mile|open to weather from the south/i);
-  assert.match(text(show('morro-bay-launch-ramp').content), /Trailer spaces/);
+});
+
+test('Morro Bay separates launch fees, parking, ramp hours and the bar warning', () => {
+  const page = show('morro-bay-launch-ramp'), words = text(page.content);
+  assert.match(words, /The city does not charge to launch a boat/);
+  assert.match(words, /\$12 for a trailer stall or \$5 for a single stall for 24 hours/);
+  assert.match(words, /Confirm ramp hours with the Harbor Department at \(805\) 772-6254/);
+  assert.match(words, /on VHF channel 16.*An unlit warning light does not mean the bar is safe/);
+  assert.match(words, /Recreational fishing in the management area is limited to finfish north of 35° 19\.700′ N/);
+  assert.match(words, /Trailer spaces 42 Boarding floats 2/);
+  assert.doesNotMatch(page.description + words + page.data, /22A|South of that line nothing may be taken/i);
 });
 
 test('crab guidance links to current rules rather than promising a trap reopening date', () => {
