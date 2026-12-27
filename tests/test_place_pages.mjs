@@ -484,11 +484,20 @@ test('a pier or launch with limited or doubtful access says so first', () => {
   for (const id of ['morro-bay-state-park', 'monterey-breakwater-ramp']) assert.match(placePage(id).answer, /^Fishing (?:here )?is limited(?: here)?.*finfish/, id);
 });
 
-test('San Francisco coast beaches name their no-take line and dated water postings first', () => {
+test('San Francisco coast beaches identify fishing boundaries', () => {
   assert.match(placePage('montara-state-beach').answer, /but not south of latitude 37° 32\.700′ N/);
   assert.match(placePage('salt-point-state-park').answer, /^You can fish only part of the shore/);
   assert.match(placePage('muir-beach').answer, /not in Redwood Creek, the lagoon or its tidewaters/);
-  assert.match(placePage('linda-mar-beach').answer, /December 16, 2026 list posts .* for high bacteria/);
+});
+
+test('Linda Mar renders verified day use and both county water-contact postings', () => {
+  const {content} = placeContent(placePage('linda-mar-beach'), weather, origin);
+  const words = text(content);
+  assert.match(words, /closes at sundown.*\$9 vehicle day-use fee/);
+  assert.match(words, /December 23, 2026 water-quality postings list Linda Mar #5 \(Linda Mar Blvd\.\) and #7/);
+  assert.match(words, /water-contact advisory is not itself a beach closure/);
+  assert.doesNotMatch(words, /December 16, 2026|showers/);
+  assert.match(content, /href="https:\/\/smchealth\.org\/beach-and-creek-updates\/"/);
 });
 
 test('Schoolhouse Beach links park access guidance without promising a paved route', () => {
