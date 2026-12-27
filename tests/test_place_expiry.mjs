@@ -97,8 +97,14 @@ test('no label, price or repeated value on the served page keeps the old claim a
   }
   const malibu = await at('malibu-pier', '2027-02-01T00:00:00-08:00');
   assert.equal(fact(malibu, 'Closed'), undefined); assert.match(fact(malibu, 'End of the pier'), /check whether it has reopened/); assert.doesNotMatch(malibu.title + malibu.description, /closed end/);
-  const wrights = await at('wrights-beach', '2027-03-02T00:00:00-08:00');
-  assert.doesNotMatch(wrights.title + wrights.description + wrights.text, /campground closed|cannot camp|this winter/); assert.match(fact(wrights, 'Campground'), /check whether it has reopened/);
+  const wrights = [await at('wrights-beach', '2027-03-01T23:59:59-08:00'), await at('wrights-beach', '2027-03-02T00:00:00-08:00')];
+  assert.match(fact(wrights[0], 'Campground'), /No overnight camping through March 1, 2027/);
+  assert.match(wrights[0].text, /applies to overnight camping, not day use/);
+  assert.equal(fact(wrights[0], 'Day use'), fact(wrights[1], 'Day use'));
+  assert.match(fact(wrights[1], 'Campground'), /check whether it has reopened/);
+  for (const field of ['title', 'description', 'text', 'data']) {
+    assert.doesNotMatch(wrights[1][field], /campground closed|No overnight camping|campground (?:is open|has reopened)/);
+  }
 });
 
 test('a dated amount is never left behind elsewhere on its page', async () => {
