@@ -81,7 +81,8 @@ def test_keeps_the_resample_where_nothing_else_has_data(tmp_path):
 
 
 @pytest.mark.parametrize(('spacing', 'survey_res', 'goes'), [
-    (2, 4, False), (5, 4, False),            # near enough to measured: kept
+    (2, 4, False), (3, 4, False),            # finer than the survey: kept
+    (5, 4, True), (5, 8, False),             # 5 m fill gives way only to the 4 m survey
     (10, 4, True), (10, 8, True), (10, 16, False),  # only a survey finer than the fill
     (30, 16, True), (30, 32, False),
 ])
@@ -104,6 +105,18 @@ def test_a_cover_stands_in_only_where_it_is_not_itself_interpolated(tmp_path):
 
     gone = read(tmp_path / 'out.tif') == NODATA
     assert count == SIDE * 256 and gone[:, :256].all() and not gone[:, 256:].any()
+
+
+@pytest.mark.parametrize(('spacing', 'goes'), [(5, False), (30, True)])
+def test_partly_resolving_4m_survey_keeps_its_coarser_cover_role(tmp_path, spacing, goes):
+    source = write(tmp_path / 'coned.tif', resampled(spacing))
+    blue = (write(tmp_path / 'blue.tif', resampled(6, SIDE // 4), res=4), 4.0)
+    target = tmp_path / 'out.tif'
+
+    count = coarse_fill.drop_fill(source, [blue], target)
+
+    assert count == (SIDE * SIDE if goes else 0)
+    assert target.exists() == goes
 
 
 def test_a_survey_wider_than_the_tile_lands_in_place(tmp_path):
