@@ -28,6 +28,12 @@ test('unverified queenfish FAQ and citation are absent across the audited piers'
 });
 
 test('fact-checked access, parking and directory copy do not overstate the source', () => {
+  const shoreline = show('long-beach-shoreline-piers');
+  assert.match(shoreline.content, /CDFW lists seven public fishing piers/);
+  assert.match(shoreline.content, /on parts of those piers open for fishing/);
+  assert.match(shoreline.content, /North and south fishing piers/);
+  assert.doesNotMatch(shoreline.description + shoreline.content + shoreline.data,
+    /paid parking|roadside parking|restrooms|disabled access|We found none at an official source|GeoCoordinates/i);
   for (const id of ['redondo-beach-pier', 'cabrillo-beach-pier']) {
     const pier = show(id);
     assert.match(pier.content, /No fishing license is needed on parts of the pier open for fishing/, id);
