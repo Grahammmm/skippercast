@@ -55,6 +55,10 @@ def branch(tmp_path):
     git = ['git', '-C', str(tree), '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid']
     for args in (['init', '-q'], ['add', '--all'], ['commit', '-qm', 'synthetic snapshot']):
         subprocess.run(git + args, check=True, timeout=30)
+    # The mirror asks origin whether this commit is still the published one.
+    origin = str(tmp_path / 'origin.git')
+    for args in (['init', '-q', '--bare', origin], ['remote', 'add', 'origin', origin], ['push', '-q', 'origin', 'HEAD:refs/heads/forecasts']):
+        subprocess.run(git + args, check=True, timeout=30)
     (tree / TILE).write_text('uncommitted modification')
     (tree / 'untracked.json').write_text('{}')
     executable(tmp_path / 'python', '#!/bin/sh\nshift\n'
