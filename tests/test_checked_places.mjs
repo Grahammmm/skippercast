@@ -291,3 +291,15 @@ test('Santa Cruz Harbor shows verified payment details, not unconfirmed fuel hou
   assert.doesNotMatch(page.title + page.description + page.content + page.data,
     /fuel hours|open 7 days|4 p.m. on weekdays|entrance|shoals heavily|channel 16|lnm11502026/i);
 });
+
+test('Mission Bay separates park hours from launch hours and omits unsupported visitor advice', () => {
+  const page = show('mission-bay-boat-ramps');
+  const words = text(page.content);
+  assert.match(words, /2900 Ingraham Street, at Vacation Road/);
+  assert.match(words, /404 Sea World Drive/);
+  assert.match(words, /South Shores park hours 4 a\.m\. to 2 a\.m\./);
+  assert.match(page.data, /south side of Ski Beach/);
+  assert.match(words, /launch hours may be restricted/);
+  assert.doesNotMatch(page.description + words + page.data,
+    /Ski Beach parking No charge|fills early|72 hours|Dana Landing|heavy surge|entrance swell|Is there a launch fee/i);
+});
