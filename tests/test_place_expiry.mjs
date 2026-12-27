@@ -102,6 +102,12 @@ test('no label, price or repeated value on the served page keeps the old claim a
   assert.match(doran.text, /boats up to 20 feet and a wheelchair-accessible kayak launch/);
   assert.match(fact(doran, 'Launch fee'), /County pages disagree.*confirm the current trailer fee/);
   assert.doesNotMatch(doran.text + doran.data, /\$[45]\b/);
+  const westside = await at('westside-regional-park', '2026-12-29T23:59:59-08:00');
+  assert.match(fact(westside, 'Coast Guard closures'), /Through December 29, 2026/);
+  assert.match(fact(westside, 'Launch fee'), /County pages disagree.*confirm the current trailer fee/);
+  assert.match(fact(westside, 'Park hours'), /5:30 a.m. to sunset/);
+  assert.match(westside.text, /three-lane ramp and a wheelchair-accessible kayak launch/);
+  assert.doesNotMatch(westside.text + westside.data, /\$[45]\b|What time does the Westside ramp open/);
   const malibu = await at('malibu-pier', '2027-02-01T00:00:00-08:00');
   assert.equal(fact(malibu, 'Closed'), undefined); assert.match(fact(malibu, 'End of the pier'), /check whether it has reopened/); assert.doesNotMatch(malibu.title + malibu.description, /closed end/);
   const wrights = [await at('wrights-beach', '2027-03-01T23:59:59-08:00'), await at('wrights-beach', '2027-03-02T00:00:00-08:00')];
