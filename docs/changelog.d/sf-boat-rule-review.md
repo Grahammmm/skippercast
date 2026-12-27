@@ -1,0 +1,1 @@
+- The San Francisco-area boat plan shows “Check rules” when the applicable state and federal guidance differs, with a reason and the official federal source.

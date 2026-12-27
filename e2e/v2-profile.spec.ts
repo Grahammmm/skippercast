@@ -70,6 +70,21 @@ test('linked unresearched target shows the region reason and rules without a sea
   await v2.a11y('unresearched-target-plan');
 });
 
+test('AGE-9362: the December SF boat plans link to the official conflict source at phone width', async ({page, v2}) => {
+  await page.clock.setFixedTime(new Date('2026-12-26T20:05:32Z'));
+  for (const region of ['bodega-point-reyes', 'point-arena-bodega', 'point-reyes-pigeon']) {
+    for (const [lang, label, reason] of [['en', 'Check rules', /California and federal guidance differ/], ['es', 'Revisa las reglas', /California y las federales difieren/]] as const) {
+      await v2.open('app', {region, profile: 'boat', target: 'reef', view: 'plan', lang}, 'phone');
+      const rules = page.locator('.app-plan-rules');
+      await expect(rules).toBeVisible();
+      await expect(rules.locator('.app-mark-regs-badge')).toHaveText(label);
+      await expect(rules).toContainText(reason);
+      await expect(rules.getByRole('link')).toHaveAttribute('href', 'https://www.govinfo.gov/content/pkg/FR-2026-06-23/pdf/2026-12566.pdf');
+      await expect(rules).not.toContainText(/\b(?:Open|All depths|Verified|Abierto|Todas las profundidades|Verificado)\b/);
+    }
+  }
+});
+
 test('Shore hides reef marks and lists surfperch first on the Chart and in the terrain; Spear keeps marks within 60 ft', async ({page, pageErrors, v2}) => {
   await v2.open('app', {region: 'morro-bay', presentation: 'chart', target: 'lingcod', view: VIEW});
   const chart = page.locator('.app-chart');
