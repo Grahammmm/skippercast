@@ -378,3 +378,11 @@ test('Dana Point Harbor shows verified access and scopes the no-wake limit to pr
   assert.match(page.data, /5 mph no-wake limit in the protected waters of Dana Point Harbor/);
   assert.doesNotMatch(page.description + words + page.data, /breakwater|300 yards|fuel dock/i);
 });
+
+test('Sunset Aquatic shows verified parking and facility details without route advice', () => {
+  const page = show('sunset-aquatic-ramp'), words = text(page.content);
+  assert.match(words, /Edinger Avenue, Huntington Beach/);
+  assert.match(words, /Fee \$10, with 24 hours of parking Trailer spaces 187 Boarding floats 2 Restrooms Yes/);
+  assert.match(words, /recommends visiting the facility first/);
+  assert.doesNotMatch(page.description + words + page.data, /2901|592-2833|Anaheim Bay|way to the ocean|call first/i);
+});
