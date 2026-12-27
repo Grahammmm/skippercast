@@ -1,1 +1,1 @@
-The Conditions chart now leaves forecast values blank when the same model run is too old, too far in the future, or missing its issue time. Fresh values from the selected family still appear, and the source clocks remain visible.
+- The Conditions chart now leaves forecast values blank when the same model run is too old, too far in the future, or missing its issue time. Fresh values from the selected family still appear, and the source clocks remain visible.
