@@ -232,6 +232,17 @@ test('Seacliff separates pier removal, temporary day-use restrictions and campgr
   assert.match(content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=543"/);
 });
 
+test('New Brighton distinguishes park hours, shore licensing and campsite types', () => {
+  const {content} = placeContent(placePage('new-brighton-state-beach'), weather, origin);
+  const words = text(content);
+  assert.match(words, /Park hours are 8 a\.m\. to sunset/);
+  assert.match(words, /New Brighton\/Park Avenue exit/);
+  assert.match(words, /Parking, restrooms, showers and drinking water/);
+  assert.match(words, /RV hookups.*no hike-in campsites/);
+  assert.match(words, /public-pier exception does not apply to shore fishing/);
+  assert.match(content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=542"/);
+});
+
 test('Morro Strand separates dated lot closures from day use and year-round habitat rules', () => {
   const {content} = placeContent(placePage('morro-strand-state-beach'), weather, origin);
   const words = text(content);
