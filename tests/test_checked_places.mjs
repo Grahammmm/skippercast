@@ -396,3 +396,19 @@ test('Alameda County keeps verified pier details and cites the Bay-specific fish
   assert.match(page.content, /href="https:\/\/wildlife\.ca\.gov\/Fishing\/Ocean\/Regulations\/Fishing-Map\/SF-Bay"/);
   assert.doesNotMatch(page.description + words + page.data, /five public piers|close at night|\$40 a vehicle|portable restrooms|fish cleaning station|Oak Street side|report card to fish/i);
 });
+
+test('grouped Bay pier guides retain sourced details without promising access or local catch rules', () => {
+  const cases = [
+    ['san-francisco-piers', /end of Broadway at Pier 7/, /ten public piers|Warming Hut|open at night/i],
+    ['contra-costa-piers', /Accessible restrooms, a paved path and picnic tables/, /park shuttle|close early|38 spaces/i],
+    ['solano-piers', /About 100 feet long, next to the boat launch/, /sunrise to sunset|need a report card to fish for one|west of the Carquinez Bridge/i],
+  ];
+  for (const [id, retained, omitted] of cases) {
+    const page = show(id), words = text(page.content);
+    assert.match(words, retained, id);
+    assert.doesNotMatch(page.description + words + page.data, omitted, id);
+    assert.match(page.content, /href="https:\/\/wildlife\.ca\.gov\/Fishing\/Ocean\/Regulations\/Fishing-Map\/SF-Bay"/, id);
+    if (id === 'solano-piers') assert.doesNotMatch(words, /prohibits taking or keeping Dungeness crab/);
+    else assert.match(words, /prohibits taking or keeping Dungeness crab from San Francisco Bay or San Pablo Bay year-round/);
+  }
+});
