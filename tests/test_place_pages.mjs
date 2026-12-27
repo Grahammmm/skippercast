@@ -398,6 +398,9 @@ test('Manresa separates State Parks catch examples from current take rules', () 
   assert.match(words, /outdoor showers, drinking water and picnic tables on the bluff/);
   assert.match(words, /posted western snowy plover nesting areas/);
   assert.match(words, /barred surf perch.*does not establish what you may keep/);
+  assert.match(words, /Beach day-use hours.*8 a\.m\. to sunset/);
+  assert.match(words, /Manresa Uplands is a separate walk-in tent campground/);
+  assert.match(words, /Check campground access separately/);
   assert.match(content, /href="https:\/\/wildlife\.ca\.gov\/Fishing\/Ocean\/Regulations\/Sport-Fishing"/);
 });
 
