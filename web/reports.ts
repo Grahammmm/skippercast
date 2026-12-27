@@ -8,9 +8,7 @@
 //   over the region's daily evidence feed (the `data` branch, the feed v1's
 //   Forecast panel reads), with its Insufficient / Low / Moderate rule;
 // - seasonal watch: dist/coasts.js `loadCoasts`, `coastForPackage`,
-//   `loadCoastalStatus` and `sourceFresh`, as `seasonalMarkup` reads them;
-// - charter evidence: dist/charter-grounds.js `reportSummary` over the
-//   region's published charter grounds, broad regional names left out.
+//   `loadCoastalStatus` and `sourceFresh`, as `seasonalMarkup` reads them.
 // Catch cards are packages/coast `catchSheet`, mounted by the view through
 // CoastMarkup. This module is loaded with a dynamic import when the view
 // first opens, so none of these v1 modules joins the app entry.
@@ -19,7 +17,6 @@
 // their source links, ordered by date. A failed source gives that section an
 // unavailable state; the others still show.
 import {validFeed, reportEvidence} from '../dist/bite-evidence.js';
-import {reportSummary} from '../dist/charter-grounds.js';
 import {coastForPackage, loadCoastalStatus, loadCoasts, sourceFresh} from '../dist/coasts.js';
 import {recentDiscussionState} from '../dist/recent-discussions.js';
 import {matchesTargetSpecies} from '../dist/target-groups.js';
@@ -28,8 +25,6 @@ import {t} from './i18n.ts';
 export const DISCUSSIONS_FEED = '/feeds/data/recent-intel.json';
 /** The region's daily evidence feed (region.json `daily_feed`, routed through /feeds/). */
 export const evidenceFeed = (region: string): string => `/feeds/data/regions/${encodeURIComponent(region)}/latest.json`;
-/** Charter grounds shown at most; the rest are counted. */
-export const CHARTER_LIMIT = 6;
 
 const https = (value: unknown): string | null => {
   try { const url = new URL(String(value)); return url.protocol === 'https:' && !url.username && !url.password ? url.href : null; } catch { return null; }
@@ -109,37 +104,10 @@ export function watchFrom(catalog: Catalog, coast: Coast, status: Status, now = 
   })};
 }
 
-export interface CharterRow {readonly label: string; readonly ground: string; readonly trips: number; readonly boats: number; readonly latest: string | null; readonly sources: readonly {date: string; boat: string; url: string}[]}
-export interface Charters {readonly audit: string; readonly rows: readonly CharterRow[]; readonly more: number}
-type Ground = {label: string; reported_ground: string; precision: string; reports: {species: string[]; date: string; boat: string; source_url?: unknown}[]};
-
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isStrings = (v: unknown): boolean => Array.isArray(v) && v.every(s => typeof s === 'string');
-/** Structure `reportSummary` and the row mapping read; broad regional names are excluded before their reports are inspected. */
-const groundShapeOk = (g: unknown): boolean => {
-  if (!isRecord(g) || typeof g.precision !== 'string') return false;
-  if (g.precision === 'Broad regional name') return true;
-  return typeof g.label === 'string' && typeof g.reported_ground === 'string' && Array.isArray(g.reports)
-    && g.reports.every(r => isRecord(r) && typeof r.date === 'string' && typeof r.boat === 'string' && isStrings(r.species));
-};
-
-/** Grounds with trips reported for `species`, newest report first (not a ranking); broad regional names left out, as v1 does. A malformed ground refuses the whole section (null). */
-export function chartersFrom(evidence: {audit_date?: unknown; grounds?: unknown} | null, species: string): Charters | null {
-  if (!evidence || typeof evidence.audit_date !== 'string' || !Array.isArray(evidence.grounds)) return null;
-  if (!evidence.grounds.every(groundShapeOk)) return null;
-  const all = (evidence.grounds as Ground[]).filter(g => g.precision !== 'Broad regional name')
-    .map(g => ({g, s: reportSummary(g, species)})).filter(({s}) => s.trips > 0)
-    .sort((a, b) => String(b.s.latest).localeCompare(String(a.s.latest)) || a.g.label.localeCompare(b.g.label))
-    .map(({g, s}) => ({label: g.label, ground: g.reported_ground, trips: s.trips, boats: s.boats.length, latest: s.latest,
-      sources: g.reports.filter(r => r.species.some(id => matchesTargetSpecies(id, species)))
-        .flatMap(r => { const url = https(r.source_url); return url ? [{date: r.date, boat: r.boat, url}] : []; })}));
-  return {audit: evidence.audit_date, rows: all.slice(0, CHARTER_LIMIT), more: Math.max(0, all.length - CHARTER_LIMIT)};
-}
-
 export interface ReportsData {
-  readonly discussions: Discussions; readonly evidence: Evidence | EvidenceNotAvailable | null; readonly watch: Watch | null; readonly charters: Charters | null;
+  readonly discussions: Discussions; readonly evidence: Evidence | EvidenceNotAvailable | null; readonly watch: Watch | null;
 }
-export interface ReportsInput {readonly region: string; readonly species: string; readonly charters?: string | null; readonly now?: number}
+export interface ReportsInput {readonly region: string; readonly species: string; readonly now?: number}
 
 const json = async (fetchFn: typeof fetch, url: string): Promise<unknown> => {
   const response = await fetchFn(url, {cache: 'no-cache', signal: AbortSignal.timeout(15000)});
@@ -148,11 +116,10 @@ const json = async (fetchFn: typeof fetch, url: string): Promise<unknown> => {
 };
 
 /** Load every section for `region` and `species`; each failure is that section's alone. */
-export async function loadReports({region, species, charters, now = Date.now()}: ReportsInput, fetchFn: typeof fetch = fetch): Promise<ReportsData> {
-  const [intel, daily, grounds, watch] = await Promise.all([
+export async function loadReports({region, species, now = Date.now()}: ReportsInput, fetchFn: typeof fetch = fetch): Promise<ReportsData> {
+  const [intel, daily, watch] = await Promise.all([
     json(fetchFn, DISCUSSIONS_FEED).catch(() => null),
     json(fetchFn, evidenceFeed(region)).catch(() => null),
-    charters ? json(fetchFn, charters).catch(() => null) : Promise.resolve(null),
     (async () => {
       const catalog = await loadCoasts() as Catalog;
       const coast = coastForPackage(region, catalog) as Coast | null;
@@ -163,6 +130,5 @@ export async function loadReports({region, species, charters, now = Date.now()}:
     discussions: recentDiscussionState(intel, region, now) as Discussions,
     evidence: evidenceFrom(daily, region, species, now),
     watch,
-    charters: chartersFrom(grounds as {audit_date?: unknown; grounds?: unknown} | null, species),
   };
 }

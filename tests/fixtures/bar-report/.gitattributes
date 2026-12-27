@@ -1,0 +1,3 @@
+# Preserve the captured XML: CRLF inside conditions, LF elsewhere.
+allbars-20261221.xml -text whitespace=cr-at-eol
+allbars-20261222.xml -text whitespace=cr-at-eol

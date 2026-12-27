@@ -14,21 +14,11 @@ const {readFeed}=await import('../server/feeds.ts');
 // deployed.fetch is the Worker exactly as deployed.
 const worker=withSessions(deployed);
 
-test('rollback: a stored newer final never supplies an all-clear to the old digest', async () => {
-  const {publicTrip} = await import('../server/routes/trips.ts');
-  const saved = {status:'within limits', hazards:['Long swell']};
-  const read = (travel_mode, a) => JSON.parse(publicTrip({travel_mode, final_delivered_at:'2027-01-15T22:00:00Z', last_assessment:JSON.stringify(a)}).last_assessment);
-  for (const mode of ['boat', null]) assert.deepEqual(read(mode, {...saved, call:{result:'within'}}), {...saved, status:'unverified'});
-  assert.deepEqual(read('boat', saved), {...saved, status:'unverified'});
-  assert.deepEqual(read(null, saved), saved);
-  assert.equal(read('boat', {...saved, status:'above limits'}).status, 'above limits');
-});
-
 function database(){
   // Apply every migration in journal order, as `wrangler d1 migrations apply` does.
   const sql=new DatabaseSync(':memory:'),journal=read('../drizzle/meta/_journal.json');
   for(const {tag} of [...journal.entries].sort((a,b)=>a.idx-b.idx))sql.exec(readFileSync(new URL(`../drizzle/${tag}.sql`,import.meta.url),'utf8'));
-  const adapter={prepare(query){let args=[];const statement=sql.prepare(query);return {bind(...a){args=a;return this;},async first(){return statement.get(...args)||null;},async all(){return {results:statement.all(...args)};},async run(){const info=statement.run(...args);return {meta:{changes:Number(info.changes)}};}};},async batch(queries){sql.exec('BEGIN');try{const result=[];for(const q of queries)result.push(await q.run());sql.exec('COMMIT');return result;}catch(e){sql.exec('ROLLBACK');throw e;}}};return {sql,adapter};
+  const adapter={prepare(query){let args=[];const statement=sql.prepare(query);return {bind(...a){args=a;return this;},async first(){return statement.get(...args)||null;},async all(){return {results:statement.all(...args)};},async run(){if (/^SELECT/.test(query)) return {results: statement.all(...args), meta: {changes: 0}}; const info=statement.run(...args);return {meta:{changes:Number(info.changes)}};}};},async batch(queries){sql.exec('BEGIN');try{const result=[];for(const q of queries)result.push(await q.run());sql.exec('COMMIT');return result;}catch(e){sql.exec('ROLLBACK');throw e;}}};return {sql,adapter};
 }
 const origin='https://skippercast.com';
 function request(path,{owner,method='GET',body,requestOrigin=origin}={}){
@@ -76,8 +66,13 @@ for (const [table, path, body] of childWrites) {
     t.mock.timers.enable({apis: ['Date'], now: Date.parse('2027-01-10T12:00:00Z')});
     const {sql, adapter} = database(), owner = 'alice';
     t.after(() => sql.close());
-    const race = beforeWrite(adapter, 'INSERT INTO ' + table + '(', () =>
-      worker.fetch(request('privacy', {owner, method: 'DELETE', body: {}}), {DB: adapter}));
+    // withSessions records terms acceptance. Close through the retention prompt before the paused write resumes.
+    const race = beforeWrite(adapter, 'INSERT INTO ' + table + '(', async () => {
+      const ask = await worker.fetch(request('privacy', {owner, method: 'DELETE', body: {}}), {DB: adapter});
+      assert.equal(ask.status, 409);
+      assert.equal((await ask.json()).record_stays, true);
+      return worker.fetch(request('privacy', {owner, method: 'DELETE', body: {confirmed: true}}), {DB: adapter});
+    });
     const result = await worker.fetch(request(path, {owner, method: 'POST', body}), {DB: race.DB});
     race.verify();
     assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM users').get().n, 0);
@@ -122,7 +117,7 @@ test('private API denies anonymous access, enforces owner isolation and supports
   await worker.fetch(request('trips',{owner:'bob',method:'DELETE',body:{id}}),env);assert.ok(sql.prepare('SELECT id FROM trips').get());
   await worker.fetch(request('comfort',{owner:'alice',method:'POST',body:{region:'morro-bay',rating:8,phase:'fishing',point:'north',wind:4,sea:2}}),env);
   const exported=await(await worker.fetch(request('privacy',{owner:'alice'}),env)).json();assert.equal(exported.trips.length,1);assert.equal(exported.feedback.length,1);
-  await worker.fetch(request('privacy',{owner:'alice',method:'DELETE',body:{}}),env);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM trips').get().n,0);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM comfort_feedback').get().n,0);
+  await worker.fetch(request('privacy',{owner:'alice',method:'DELETE',body:{confirmed:true}}),env);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM trips').get().n,0);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM comfort_feedback').get().n,0);
   assert.equal((await worker.fetch(request('jobs/check',{method:'POST',body:{}}),env)).status,401);
   sql.close();
 });
@@ -175,7 +170,8 @@ test('public habitat endpoint is region-pinned and rejects a cross-region produc
     assert.equal((await worker.fetch(request('habitat?region=morro-bay'),{FEEDS:feedBucket()})).status,503);
   }finally{globalThis.fetch=original;}
 });
-test('outbox produces one in-app event for repeated checks and does not silently skip a missed final',async()=>{
+test('outbox produces one in-app event for repeated checks and does not silently skip a missed final',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-11-10T20:00:00Z')});
   const {sql,adapter}=database(),env={DB:adapter};const originalFetch=globalThis.fetch;
   const date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles'}).format(new Date(Date.now()+2*86400000));
   sql.prepare('INSERT INTO trips(id,owner,region,point,species,date,start_hour,end_hour,wind_limit,gust_limit,sea_limit,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run('trip-1','alice','morro-bay','north','reef',date,7,13,8,12,3,new Date().toISOString());
@@ -183,7 +179,7 @@ test('outbox produces one in-app event for repeated checks and does not silently
   try{
     const first=await checkTrips(env);assert.equal(first.changes,1);assert.equal(first.in_app,1);
     const second=await checkTrips(env);assert.equal(second.changes,0);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM alert_events').get().n,1);
-    sql.prepare('UPDATE trips SET date=?,created_at=?').run('2026-01-01','2025-12-30T12:00:00.000Z');const missed=await checkTrips(env);assert.equal(missed.changes,1);
+    t.mock.timers.setTime(Date.parse('2026-11-12T17:00:00Z'));const missed=await checkTrips(env);assert.equal(missed.changes,1);
     assert.equal(sql.prepare("SELECT kind FROM alert_events WHERE kind='missed-final'").get().kind,'missed-final');
   }finally{globalThis.fetch=originalFetch;sql.close();}
 });
@@ -251,6 +247,21 @@ test('the stable service worker is served with no-cache',async()=>{
   const response=await worker.fetch(new Request(origin+'/sw.js'),{ASSETS});
   assert.equal(response.status,200);assert.equal(response.headers.get('Cache-Control'),'no-cache');
   assert.equal(await response.text(),'self.x=1');
+});
+test('port requests expire at seven days only if unconfirmed, even on repeated cleanup',async t=>{
+  const {prune,scheduledPrune}=await import('../server/trips.ts');
+  const {sql,adapter}=database(),env={DB:adapter},now=Date.parse('2027-04-08T12:00:00Z');
+  t.after(()=>sql.close());
+  t.mock.method(Date,'now',()=>now);
+  const put=sql.prepare('INSERT INTO port_news(id,email,port,asked_at,confirmed_at) VALUES(?,?,?,?,?)');
+  const cutoff=now-7*86400000;
+  for(const [id,asked,confirmed] of [['due',cutoff,null],['fresh',cutoff+1,null],['kept',cutoff-1000,cutoff]])
+    put.run(id,`${id}@example.com`,'san-diego',new Date(asked).toISOString(),confirmed===null?null:new Date(confirmed).toISOString());
+  const ids=()=>sql.prepare('SELECT id FROM port_news ORDER BY id').all().map(r=>r.id);
+  assert.equal(await scheduledPrune(env),'ok');
+  assert.deepEqual(ids(),['fresh','kept']);
+  await prune(env,now);
+  assert.deepEqual(ids(),['fresh','kept']);
 });
 test('the cron trigger prunes expired records without any job call',async()=>{
   const {sql,adapter}=database(),originalFetch=globalThis.fetch,now=Date.now(),sec=Math.floor(now/1000);

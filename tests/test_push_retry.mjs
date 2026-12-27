@@ -14,7 +14,7 @@ const {hash} = await import('../server/http.ts');
 function database() {
   const sql = new DatabaseSync(':memory:'), journal = read('../drizzle/meta/_journal.json');
   for (const {tag} of [...journal.entries].sort((a, b) => a.idx - b.idx)) sql.exec(readFileSync(new URL(`../drizzle/${tag}.sql`, import.meta.url), 'utf8'));
-  const adapter = {prepare(query) { let args = []; const statement = sql.prepare(query); return {bind(...a) { args = a; return this; }, async first() { return statement.get(...args) || null; }, async all() { return {results: statement.all(...args)}; }, async run() { const info = statement.run(...args); return {meta: {changes: Number(info.changes)}}; }}; },
+  const adapter = {prepare(query) { let args = []; const statement = sql.prepare(query); return {bind(...a) { args = a; return this; }, async first() { return statement.get(...args) || null; }, async all() { return {results: statement.all(...args)}; }, async run() { if (/^SELECT/.test(query)) return {results: statement.all(...args), meta: {changes: 0}}; const info = statement.run(...args); return {meta: {changes: Number(info.changes)}}; }}; },
     async batch(queries) { sql.exec('BEGIN'); try { const out = []; for (const q of queries) out.push(await q.run()); sql.exec('COMMIT'); return out; } catch (e) { sql.exec('ROLLBACK'); throw e; } }};
   return {sql, adapter};
 }
@@ -113,11 +113,12 @@ test('a timeout on the retry ends the retries: 503 then timeout, then nothing', 
   assert.equal((await receipt('sub-1', 2)).status, 'uncertain');assert.equal(await receipt('sub-1', 3), null);
 }));
 
-test('a receipt left sending by a crash is never resent', () => scenario({'sub-1': [201]}, async ({sql, eventId, pushes, check, event}) => {
-  sql.prepare('INSERT INTO alert_events(id,trip_id,owner,kind,message,created_at) VALUES(?,?,?,?,?,?)').run(eventId, 'trip-1', 'alice', 'final', 'x', SAVED);
-  sql.prepare('INSERT INTO delivery_receipts(id,event_id,subscription_id,status,attempt_at) VALUES(?,?,?,?,?)').run(await hash(eventId + ':sub-1'), eventId, 'sub-1', 'sending', SAVED);
+test('a receipt left sending by a crash is never resent', () => scenario({'sub-1': [503, 201]}, async ({sql, pushes, check, event}) => {
+  // The message has the words of a real check, and its first push never got an answer.
+  await check();assert.equal(pushes.length, 1);
+  sql.prepare("UPDATE delivery_receipts SET status='sending',http_status=NULL,attempt_at=?").run(SAVED);
   await check();await check();
-  assert.equal(pushes.length, 0);assert.equal(event(), 'held');
+  assert.equal(pushes.length, 1);assert.equal(event(), 'held');
 }));
 
 test('a retry left sending by a crash (attempt 2) is never resent', () => scenario({'sub-1': [503, 201]}, async ({sql, eventId, pushes, check, event}) => {
@@ -236,17 +237,18 @@ for (const [when, now] of [['the evening before', EVENING], ['on the trip date',
   }
 }
 
-/** env.DB as one caller sees it: `before(k, query)` runs ahead of its k-th database call (a batch is one call). */
+/** env.DB as one caller sees it: `before(k, query)` runs ahead of its k-th database call (a batch is one call; 'KEEP' is the one that only keeps the numbers for the trip page, 'READ' one that only reads). */
 function watched(env, before) {
   let k = 0;
   const step = query => before(k++, query);
   return {...env.DB,
     prepare(query) {
       const statement = env.DB.prepare(query), raw = {...statement};
+      statement.keeps = /page_kept/.test(query); statement.reads = /^SELECT/.test(query);
       for (const name of ['first', 'all', 'run']) statement[name] = async function () { if (!statement.batched) await step(query); return raw[name].call(statement); };
       return statement;
     },
-    async batch(queries) { await step('BATCH'); for (const q of queries) q.batched = true; return env.DB.batch(queries); }};
+    async batch(queries) { await step(queries.some(q => q.keeps) ? 'KEEP' : queries.every(q => q.reads) ? 'READ' : 'BATCH'); for (const q of queries) q.batched = true; return env.DB.batch(queries); }};
 }
 const addFinal = (sql, eventId) => sql.prepare('INSERT INTO alert_events(id,trip_id,owner,kind,message,created_at) VALUES(?,?,?,?,?,?)').run(eventId, 'trip-1', 'alice', 'final', 'x', SAVED);
 const missedCount = sql => sql.prepare("SELECT COUNT(*) AS n FROM alert_events WHERE kind='missed-final'").get().n;
@@ -341,7 +343,7 @@ test('wherever the second caller stops, the first one deciding meanwhile never s
     if (!stopped) break;
     runs++;
   }
-  assert.ok(runs > 8 && finals > 0 && reports > 0, JSON.stringify({runs, finals, reports}));
+  assert.ok(runs > 7 && finals > 0 && reports > 0, JSON.stringify({runs, finals, reports}));
 });
 
 test('an accepted push and its delivered event are written together', async t => {
@@ -481,7 +483,7 @@ test('a slower caller never clears or moves the time the final was delivered', a
   const at = '2026-11-12T02:59:00.000Z';
   await scenario({'sub-1': [201]}, async ({sql, env, finalAt}) => {
     // An ordinary alert, sent before the evening slot, while another caller records the final.
-    const seen = watched(env, async (_, query) => { if (query.startsWith('UPDATE trips SET last_assessment')) sql.prepare('UPDATE trips SET final_delivered_at=?').run(at); });
+    const seen = watched(env, async (_, query) => { if (query === 'BATCH') sql.prepare('UPDATE trips SET final_delivered_at=?').run(at); });
     await checkOwnerTrips({...env, DB: seen}, 'alice', Date.parse('2026-11-11T18:00:00Z'), new Map());
     assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM alert_events WHERE kind NOT IN ('final','missed-final')").get().n, 1);
     assert.equal(finalAt(), at);

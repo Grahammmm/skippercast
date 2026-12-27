@@ -39,7 +39,7 @@ export const BASELINE = 'scripts/copy-lint-baseline.json';
 /** Pages skipped entirely (legal text, owned by the owner and counsel). */
 export const LEGAL_PAGES = new Set(['dist/terms.html', 'dist/privacy.html', 'dist/licenses.html']);
 /** Pages that are themselves the "how we know" disclosure: method names allowed. */
-export const DISCLOSURE_PAGES = new Set(['dist/sources.html', 'dist/species-research.html', 'dist/commercial-ais.html']);
+export const DISCLOSURE_PAGES = new Set(['dist/sources.html', 'dist/species-research.html']);
 /** Modules whose strings are disclosures by definition. */
 // web/confidence.ts builds the badges' why text, shown only when a badge is opened.
 export const DISCLOSURE_MODULES = new Set(['web/disclaimers.ts', 'web/confidence.ts']);
@@ -266,7 +266,7 @@ export const COVERED = ['web/first-answer.ts', 'web/brief/Brief.tsx', 'web/app/F
   'web/app/views/Conditions.tsx', 'web/app/views/HourlyTable.tsx', 'web/app/views/History.tsx', 'web/model-disagreement.ts', 'web/view-copy.ts',
   'web/app/MarkCard.tsx', 'web/saved-spots.ts', 'web/mark-copy.ts', 'web/map/status-copy.ts',
   'web/app/PlanView.tsx', 'web/plan.ts', 'web/app/ControlsTour.tsx', 'web/tour.ts', 'web/app/Presets.tsx', 'web/app/presets.ts',
-  'web/app/TripAlerts.tsx', 'web/alerts.ts', 'web/digest.ts', 'web/app/PortAlert.tsx',
+  'web/app/TripAlerts.tsx', 'web/app/TripForm.tsx', 'web/trip-form.ts', 'web/alerts.ts', 'web/digest.ts', 'web/app/PortAlert.tsx',
   'web/app/views/Reports.tsx', 'web/app/views/LazyReports.tsx', 'web/reports.ts', 'web/reports-copy.ts', 'web/app/views/Fleet.tsx',
   'dist/account.js', 'web/account-copy.ts', 'web/app/PrivateMapLog.tsx',
   'web/app/PlanRules.tsx', 'web/app/RuleReason.tsx', 'web/landing/LayerDots.tsx'];
@@ -307,6 +307,9 @@ export function catalogueProblems(root = ROOT) {
 export const COVERAGE_ROOTS = ['web/app', 'web/brief', 'web/landing'];
 export const NOT_COVERED = {
   'web/app/PreviewLayers.tsx': 'MAPLIVE-1 owner-only private map previews; admin-only research wording marked lang="en", outside the Spanish scope like the admin views (#1512)',
+  'web/landing/WatchCard.tsx': 'both languages in the file itself, so they load with the card and not with the home page (K-11)',
+  'web/landing/PortNews.tsx': 'both languages in the file itself, so they load with the form and not with the home page (K-11)',
+  'web/app/OfferCard.tsx': 'three short lines in both languages in the file itself, so they load with the card and not with the app (K-11)',
   'web/app/App.tsx': 'composition and region loading; no visible text of its own',
   'web/app/CoastMarkup.tsx': 'renders the coast package\'s chart markup, whose labels are drawn in packages/coast; deferred, not translated here',
   'web/app/EnglishDetail.tsx': 'wraps official English text in lang="en"; the one prefix it adds already comes from the catalogue',

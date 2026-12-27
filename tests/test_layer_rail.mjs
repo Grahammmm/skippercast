@@ -35,8 +35,6 @@ async function load() {
       export {waterTempState} from './web/map/sst.ts';
       export {swellState} from './web/map/swell.ts';
       export {cloudStamp} from './web/map/clouds.ts';
-      export {groundsState} from './web/map/charter-grounds.ts';
-      export {aisOn, aisState} from './web/map/commercial-ais.ts';
       export {currentStatus, terrainCoarsened, terrainOptions, terrainShading, TERRAIN_DEFAULTS} from './web/map/stage.ts';
       export * as state from './web/state.ts';
       export {PROFILE_TABLE, RAIL_IDS} from './web/profile.ts';
@@ -59,7 +57,7 @@ const railItems = html => Object.fromEntries([...html.matchAll(
 }));
 const pressed = items => Object.keys(items).filter(label => items[label].on);
 /** MB-13 (D5): the menu rows that are on at open and are not Conditions; `cond` is what a test of the Conditions and Seafloor rows means by "pressed". */
-const MENU_ON = ['Depth shading', 'Depth lines', 'Spots & charter activity'];
+const MENU_ON = ['Depth shading', 'Depth lines', 'Spots'];
 const cond = items => pressed(items).filter(label => !MENU_ON.includes(label));
 /** The colour keys the legend shows, in order. */
 const swatches = html => [...html.matchAll(/class="app-swatch" data-layer="([a-z-]+)"/g)].map(m => m[1]);
@@ -170,7 +168,7 @@ test('the legend shows a colour key only while its layer draws, and says why oth
   t.after(() => {
     for (const [signal, value] of reset) signal.value = value;
   });
-  const reset = [m.mpaState, m.seafloorState, m.currentsState, m.waterTempState, m.swellState, m.cloudStamp, m.currentStatus, m.groundsState, m.aisOn, m.aisState].map(signal => [signal, signal.value]);
+  const reset = [m.mpaState, m.seafloorState, m.currentsState, m.waterTempState, m.swellState, m.cloudStamp, m.currentStatus].map(signal => [signal, signal.value]);
   s.configureStore({v2: true, storage: null});
   s.syncFromURL(`${ORIGIN}?region=morro-bay&presentation=chart&layers=seafloor,currents,water-temp,swell,fleet,clouds`);
   m.swellState.value = {...m.swellState.value, drawn: null, reason: 'Swell unavailable: no forecast grid for this region.'};
@@ -178,7 +176,6 @@ test('the legend shows a colour key only while its layer draws, and says why oth
   m.waterTempState.value = {...m.waterTempState.value, drawn: null, reason: 'Water temp unavailable: no analysis for this region.'};
   let html = m.render(m.h(m.Legend));
   assert.deepEqual(swatches(html), [], 'nothing draws, including boundaries that have not loaded');
-  assert.equal(reasons(html)['charter-grounds'], 'Loading charter grounds.', 'FE-21: the grounds say why they do not draw');
   assert.equal(reasons(html).currents, 'Loading the surface-current packet.');
   assert.match(reasons(html)['water-temp'], /^Water temp unavailable/);
   assert.match(reasons(html).swell, /^Swell unavailable/);
@@ -189,43 +186,28 @@ test('the legend shows a colour key only while its layer draws, and says why oth
   m.waterTempState.value = {...m.waterTempState.value, drawn: {range: [57, 65], product: 'Synthetic analysis', stamp: 'Oct 8'}, reason: ''};
   m.swellState.value = {...m.swellState.value, drawn: {key: 'k', validAt: 0, issuedAt: 0, step: [0.25, 0.25], height: [3, 5], period: [11, 13], from: 290, stamp: 'run Oct 8'}, reason: ''};
   m.cloudStamp.value = {at: '2026-10-08T20:00:00Z', label: 'observed 1:00 pm · 5 min ago', canLoop: false};
-  m.groundsState.value = {drawn: 2, note: '', audit: '2026-09-21'};
-  m.aisOn.value = true;
-  m.aisState.value = {offered: true, drawn: 3, note: '3 historical grid cells · Jul & Sep 2024 · depth unknown'};
   html = m.render(m.h(m.Legend));
-  assert.deepEqual(swatches(html), ['seafloor', 'currents', 'currents-fast', 'water-temp', 'swell', 'swell', 'charter-grounds', 'commercial-ais', 'clouds', 'mpas'], 'the swell row\'s key and its scale');
-  assert.equal(reasons(html)['charter-grounds'], undefined, 'FE-21: drawn grounds give no reason');
-  assert.equal(reasons(html)['commercial-ais'], '3 historical grid cells · Jul &amp; Sep 2024 · depth unknown', 'v1\'s status line (HTML-escaped)');
-  // The Charter fleet entry offers v1's commercial AIS layer as an option where the region has it, off by default.
-  // MB-13: a rail checkbox carries a 24 px minimum target (WCAG 2.5.8; e2e/wcag-views.spec.ts fails the page without it).
-  assert.match(m.render(m.h(m.LayerRail)), /<label class="app-rail-option"><input type="checkbox" style="min-width:24px;min-height:24px;" checked\/?>Commercial AIS 2024<\/label>/);
-  m.aisState.value = {offered: false, drawn: 0, note: ''};
+  assert.deepEqual(swatches(html), ['seafloor', 'currents', 'currents-fast', 'water-temp', 'swell', 'swell', 'clouds', 'mpas'], 'the swell row\'s key and its scale');
   assert.doesNotMatch(m.render(m.h(m.LayerRail)), /app-rail-option/);
   // In 3D the Chart's layers draw nothing: chart-only rows say so, Currents gives the renderer's status, and
-  // the layers the terrain drapes (FE-82: charter grounds, protected areas) keep their keys.
+  // the layers the terrain drapes (FE-82: protected areas) keep their keys.
   m.currentStatus.value = 'Surface currents: NOAA WCOFS forecast.';
   s.syncFromURL(`${ORIGIN}?region=morro-bay&presentation=3d&layers=seafloor,currents,water-temp,swell,fleet,clouds`);
   html = m.render(m.h(m.Legend));
-  assert.deepEqual(swatches(html), ['seafloor', 'charter-grounds', 'mpas'], 'FE-80: the Seafloor row keys the terrain\'s depth ramp');
+  assert.deepEqual(swatches(html), ['seafloor', 'mpas'], 'FE-80: the Seafloor row keys the terrain\'s depth ramp');
   const why = reasons(html);
   for (const id of ['water-temp', 'swell', 'clouds']) assert.equal(why[id], m.CHART_ONLY, id);
   assert.equal(why.seafloor, `Screened candidates: ${m.CHART_ONLY}`, 'the screened candidates still draw on the Chart only');
-  assert.equal(why.fleet, undefined, 'the charter grounds drape on the terrain');
+  assert.equal(why.fleet, undefined, 'a visitor has no fleet row');
   assert.equal(why.currents, 'Surface currents: NOAA WCOFS forecast.');
   assert.match(html, /app-legend-mpa/, 'the protected areas drape on the terrain');
-  // Commercial AIS has no drape: its option says so in the terrain and shows no key.
-  m.aisState.value = {offered: true, drawn: 3, note: '3 historical grid cells · Jul & Sep 2024 · depth unknown'};
-  html = m.render(m.h(m.Legend));
-  assert.equal(reasons(html)['commercial-ais'], m.CHART_ONLY);
-  assert.deepEqual(swatches(html), ['seafloor', 'charter-grounds', 'mpas']);
-  m.aisState.value = {offered: false, drawn: 0, note: ''};
 });
 
 test('in Terrain, chart-only entries and the base read "Chart only" and cannot be switched (Accept 4)', async () => {
   const m = await load(), s = m.state;
   for (const id of m.RAIL_IDS) assert.equal(m.drawsIn(id, 'chart'), true, `${id} draws on the Chart`);
-  assert.deepEqual(m.RAIL_IDS.filter(id => m.drawsIn(id, '3d')).sort(), ['currents', 'fleet', 'seafloor'],
-    'Currents (setCurrentLayer), the charter grounds (FE-82 setOverlay) and the terrain itself (FE-80, the Seafloor entry\'s options) draw in the terrain');
+  assert.deepEqual(m.RAIL_IDS.filter(id => m.drawsIn(id, '3d')).sort(), ['currents', 'seafloor'],
+    'Currents (setCurrentLayer) and the terrain itself (FE-80, the Seafloor entry\'s options) draw in the terrain');
   assert.deepEqual([m.drawsIn('base', 'chart'), m.drawsIn('base', '2d')], [true, false]);
   s.configureStore({v2: true, storage: null});
   s.syncFromURL(`${ORIGIN}?region=morro-bay&presentation=3d&layers=seafloor,water-temp`);
@@ -237,7 +219,7 @@ test('in Terrain, chart-only entries and the base read "Chart only" and cannot b
   assert.deepEqual([items['Depth lines'].disabled, items['Depth lines'].note], [true, m.CHART_ONLY], 'MB-13: the depth lines are a Chart layer');
   assert.deepEqual(cond(items), ['Seafloor type', '3D view', 'Water temp'], 'the choice is kept for the Chart; the 3D view row shows the 3D terrain');
   assert.equal(items.Currents.disabled, false);
-  assert.deepEqual([items['Spots & charter activity'].disabled, items['Spots & charter activity'].note], [false, ''], 'FE-82: no "Chart only" on an entry the terrain drapes');
+  assert.deepEqual([items['Spots'].disabled, items['Spots'].note], [false, ''], 'FE-82: no "Chart only" on the spots, which the terrain drapes');
   assert.match(baseChoice(html), /<select disabled aria-describedby="app-rail-base-note">.*<span id="app-rail-base-note" class="ui-rail-note ui-mono">Chart only<\/span>/s);
   // On the Chart, and wherever the stage falls back to it, every entry can be switched.
   for (const href of [`${ORIGIN}?region=morro-bay&presentation=chart`, `${ORIGIN}?region=santa-cruz-monterey-bay&presentation=3d`]) {
@@ -264,7 +246,7 @@ test('SC2222-06: a "Chart only" toggle stays focusable, names its note and ignor
   for (const shown of ['3d', '2d']) {
     const items = go(shown);
     for (const label of chartOnly) assert.deepEqual([items[label].disabled, items[label].note, items[label].describedBy], [true, m.CHART_ONLY, items[label].noteId ?? 'no note id'], `${shown} ${label}`);
-    for (const label of ['Seafloor type', 'Currents', 'Spots & charter activity']) assert.equal(items[label].describedBy, undefined, `${shown} ${label}`);
+    for (const label of ['Seafloor type', 'Currents', 'Spots']) assert.equal(items[label].describedBy, undefined, `${shown} ${label}`);
     for (const label of chartOnly) press(label, () => assert.fail(`${shown} ${label}: onToggle called`));
     for (const label of chartOnly) press(label);
     assert.deepEqual([s.layers.value, s.current.value], [['seafloor', 'water-temp'], 'wcofs'], `${shown}: presses change nothing`);
@@ -342,34 +324,10 @@ test('SC0452-04: a coarsened protected-area fill shows one note in 2D and 3D, ne
     assert.deepEqual(drapeNotes(m.render(m.h(m.Legend))), [], `${presentation}: a layer without a note row shows none`);
   }
   s.syncFromURL(`${ORIGIN}?region=morro-bay&presentation=chart`);
-  m.terrainCoarsened.value = ['mpas', 'charter-grounds'];
+  m.terrainCoarsened.value = ['mpas'];
   assert.deepEqual(drapeNotes(m.render(m.h(m.Legend))), [], 'the Chart never draws that fill, though the flag is retained');
   s.syncFromURL(`${ORIGIN}?region=morro-bay&presentation=3d&layers=none`);
   assert.deepEqual(drapeNotes(m.render(m.h(m.Legend))), [['mpas', DRAPE_NOTE]], 'back on the terrain the retained flag speaks again (no charter fleet, so no fleet note)');
-});
-
-test('SC0452-04: a coarsened charter-grounds fill shows one note in the Charter fleet row, in 2D and 3D only', async t => {
-  const m = await load(), s = m.state;
-  t.after(() => { m.terrainCoarsened.value = []; m.groundsState.value = grounds; });
-  const grounds = m.groundsState.value;
-  s.configureStore({v2: true, storage: null});
-  m.groundsState.value = {drawn: 2, note: '', audit: '2026-09-21'};
-  for (const presentation of ['2d', '3d']) {
-    s.syncFromURL(`${ORIGIN}?region=morro-bay&presentation=${presentation}&layers=fleet`);
-    m.terrainCoarsened.value = [];
-    assert.deepEqual(drapeNotes(m.render(m.h(m.Legend))), [], `${presentation}: nominal grounds show none`);
-    m.terrainCoarsened.value = ['charter-grounds'];
-    const html = m.render(m.h(m.Legend));
-    assert.deepEqual(drapeNotes(html), [['charter-grounds', DRAPE_NOTE]], `${presentation}: one fleet note`);
-    assert.match(html.match(/<li class="app-legend-fleet">.*?<\/li>/s)[0], /data-drape="charter-grounds"/, `${presentation}: inside the fleet row`);
-    m.terrainCoarsened.value = ['mpas', 'charter-grounds'];
-    assert.deepEqual(drapeNotes(m.render(m.h(m.Legend))).map(n => n[0]), ['charter-grounds', 'mpas'], `${presentation}: each fill keeps its own note`);
-  }
-  s.syncFromURL(`${ORIGIN}?region=morro-bay&presentation=chart&layers=fleet`);
-  assert.deepEqual(drapeNotes(m.render(m.h(m.Legend))), [], 'the Chart shows none');
-  s.syncFromURL(`${ORIGIN}?region=morro-bay&presentation=3d&layers=none`);
-  m.terrainCoarsened.value = ['charter-grounds'];
-  assert.deepEqual(drapeNotes(m.render(m.h(m.Legend))), [], 'fleet off: no fleet row, so no note');
 });
 
 test('MB-13 (D5): every profile opens with depth shading, depth lines and spots only, under the title "Map layers" with the Map theme row', async () => {
@@ -379,7 +337,7 @@ test('MB-13 (D5): every profile opens with depth shading, depth lines and spots 
     s.syncFromURL(`${ORIGIN}?region=morro-bay&presentation=chart&profile=${profile}`);
     const html = m.render(m.h(m.LayerRail)), items = railItems(html);
     assert.deepEqual(pressed(items), MENU_ON, profile);
-    assert.deepEqual(Object.keys(items).slice(0, 5), ['Depth shading', 'Depth lines', 'Seafloor type', '3D view', 'Spots & charter activity'], 'the menu\'s row order');
+    assert.deepEqual(Object.keys(items).slice(0, 5), ['Depth shading', 'Depth lines', 'Seafloor type', '3D view', 'Spots'], 'the menu\'s row order');
     assert.equal(s.current.value, 'off', `${profile}: no flow at open`);
     assert.match(html, /<h2 class="ui-eyebrow app-rail-title">Map layers<\/h2>/);
     assert.match(html, /role="group" class="app-rail-theme"[^>]*><h2[^>]*>Map theme<\/h2>.*?Auto.*?Light.*?Dark/s, `${profile}: the theme row reuses ThemeChoice`);
@@ -419,11 +377,11 @@ test('MB-13: the menu writes the lists the rules say (press the rows)', async t 
   assert.deepEqual([rows(), s.current.value], [['Currents', 'Water temp'], 'wcofs'], 'a second flow replaces the first');
   press('Swell + wind');
   assert.deepEqual([rows(), s.current.value], [['Swell + wind', 'Water temp'], 'off'], 'Wind ends the current source');
-  press('Depth lines'); press('Spots & charter activity');
+  press('Depth lines'); press('Spots');
   assert.deepEqual(pressed(railItems(m.render(m.h(m.LayerRail)))), ['Depth shading', 'Swell + wind', 'Water temp']);
   assert.deepEqual([m.depthLinesOn(s.layers.value), m.spotsOn(s.layers.value)], [false, false]);
   assert.match(new URL(location.href).searchParams.get('layers'), /lines-off/);
-  press('Depth lines'); press('Spots & charter activity');
+  press('Depth lines'); press('Spots');
   assert.deepEqual([m.depthLinesOn(s.layers.value), m.spotsOn(s.layers.value)], [true, true]);
   press('Depth shading');
   assert.equal(m.depthLinesOn(s.layers.value), true, 'Depth shading is the base map and cannot be switched off');

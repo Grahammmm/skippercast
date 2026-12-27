@@ -41,6 +41,7 @@ import {agrees, nearlyAgrees} from './terms.ts';
 import {t, both, noAnswer} from './strings.ts';
 import type {StringKey} from './strings.ts';
 import {resolveLinks, portRegion, portName} from './links.ts';
+import {openBoatLinks} from '../fleet/published.ts';
 import {resolvePort} from './answers/resolve.ts';
 import {modeLabel} from './answers/audience.ts';
 import {systemPrompt, REFUSAL_EN, ABUSE_EN} from './prompts/system.ts';
@@ -479,6 +480,17 @@ async function reminderKey(db: D1Database, contact: AdvisorContactRow, message: 
   return nearlyAgrees(message.body ?? '') && !recent.includes(ids[1]!) && !recent.includes(ids[3]!) ? `${name}.${again}` : null;
 }
 
+/**
+ * The same for a message that could not be stored or read, because the database is down (AGE-7726): only its words are known, so a person
+ * who stopped the texts is not known either.
+ */
+export function alarmUnread(env: Env, message: {text: string; channel: string}): string | null {
+  const text = message.text.trim(), settings = advisorSettings(env);
+  if (!settings.enabled || !settings.repliesEnabled || message.channel === 'instagram_comment' || parseCommand(text) || !mayBeDanger(text)) return null;
+  const language = chooseLanguage('en', detectLanguage(text), null).reply;
+  return outsideBeta(env, {home_port: null} as AdvisorContactRow, settings, language) ? null : emergencyFor(text, language);
+}
+
 async function answerTurn(input: EngineInput): Promise<EngineResult> {
   const {env, contact, message, now, signal} = input;
   const deps = input.deps ?? {};
@@ -754,7 +766,7 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
     reply = `${turn.advisory.line} ${reply}`;
     advisorLog('warn', 'advisor_advisory_backstop', {intent, events: turn.advisory.events.length});
   }
-  const whole = reply, resolved = resolveLinks(reply, settings.publicBase);
+  const whole = reply, resolved = resolveLinks(await openBoatLinks(env, reply, db), settings.publicBase);   // K-26: no link to a boat without a page
   reply = LIST_INTENTS.has(intent) ? resolved.text : capReply(resolved.text, resolved.links);
   if ([REFUSAL_EN, ABUSE_EN, ...both('refusal'), ...both('abuse_stop')].some(line => reply.startsWith(line))) intent = 'refused';
   // TA-S6: a comment's answer is one public reply; only reviews and the stored language go with it.

@@ -14,6 +14,7 @@ globalThis.DEPLOYMENT = read('../deployments/production.json');
 globalThis.BUILD_ID = 'build-test';
 const {default: worker} = await import('../server/index.ts');
 const {SESSION_SECONDS, COOKIE} = await import('../server/auth.ts');
+const {TRIP_TERMS} = await import('../web/trip-page-terms.ts');
 
 function database() {
   const sql = new DatabaseSync(':memory:'), journal = read('../drizzle/meta/_journal.json');
@@ -28,7 +29,7 @@ const now = () => Math.floor(Date.now() / 1000);
 let ipCounter = 0;
 function client(adapter, {host = ORIGIN, provider = 'skippercast', extra} = {}) {
   const ip = '203.0.113.' + (++ipCounter);   // a fresh auth budget per client
-  const env = {DB: adapter, ...(provider === null ? {} : {IDENTITY_PROVIDER: provider}), ...(extra ? {EXTRA_ORIGINS: extra} : {})};
+  const env = {DB: adapter, TERMS_STAND_IN: 'true', ...(provider === null ? {} : {IDENTITY_PROVIDER: provider}), ...(extra ? {EXTRA_ORIGINS: extra} : {})};
   const jar = {cookie: null};
   async function call(path, {method = 'GET', body, origin = host, headers = {}} = {}) {
     const h = {'Content-Type': 'application/json', 'CF-Connecting-IP': ip, 'User-Agent': 'Mozilla/5.0 (test) Safari', ...headers};
@@ -58,6 +59,8 @@ const trip = () => ({region: 'morro-bay', point: 'north', species: 'reef', date:
 // The per-IP budget counts in fixed wall-clock minutes (server/http.ts budget); a burst that straddles :00 would be split across two
 // counters and never reach the limit. Start such a burst only when the current minute has time left.
 const withinOneMinute = async () => { const left = 60000 - (Date.now() % 60000); if (left < 5000) await new Promise(r => setTimeout(r, left + 50)); };
+/** Saving a trip asks for the terms first (tests/test_email_sign_in.mjs). */
+const acceptTerms = async c => assert.equal((await c.call('/api/terms', {method: 'POST', body: {version: TRIP_TERMS.version}})).status, 201);
 const count = (sql, table) => sql.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
 
 test('comfort_delete_is_owner_scoped_and_unknown_is_indistinguishable', async () => {
@@ -152,6 +155,7 @@ test('register → session → private trip → sign out → 401 → sign in aga
   const session = (await c.call('/api/session')).data;
   assert.deepEqual([session.signedIn, session.signIn, session.user], [true, '/#account', {id: userId, display_name: 'Graham'}]);
   assert.equal(session.is_admin, false, 'TA-W2: an account is not an admin until grant-admin.mjs sets the role');
+  await acceptTerms(c);
   const created = await c.call('/api/trips', {method: 'POST', body: trip()});
   assert.equal(created.status, 201);
   assert.equal(sql.prepare('SELECT owner FROM trips').get().owner, userId, 'owner is users.id');
@@ -369,6 +373,7 @@ test('export includes the account; deleting records deletes the account, passkey
   const {result} = await register(c, new SoftwareAuthenticator(), 'Graham');
   await register(other, new SoftwareAuthenticator(), 'Other');
   const userId = result.data.user.id;
+  await acceptTerms(c);
   await c.call('/api/trips', {method: 'POST', body: trip()});
   assert.equal((await c.call('/api/comfort', {method: 'POST', body: {region: 'morro-bay', rating: 7, phase: 'fishing'}})).status, 201);
   sql.prepare('INSERT INTO subscriptions(id,owner,endpoint,p256dh,auth,created_at) VALUES(?,?,?,?,?,?)').run('s1', userId, 'https://fcm.googleapis.com/x', 'k', 'a', 'x');
@@ -383,7 +388,7 @@ test('export includes the account; deleting records deletes the account, passkey
   assert.equal(exported.account.sessions.length, 1);
   assert.equal(exported.trips.length, 1);
 
-  const deleted = await c.call('/api/privacy', {method: 'DELETE', body: {}});
+  const deleted = await c.call('/api/privacy', {method: 'DELETE', body: {confirmed: true}});
   assert.equal(deleted.status, 200);
   assert.match(deleted.setCookie, /Max-Age=0/);
   for (const [table, column] of [['users', 'id'], ['passkeys', 'user_id'], ['sessions', 'user_id'], ['auth_challenges', 'user_id'], ['trips', 'owner'], ['comfort_feedback', 'owner'], ['subscriptions', 'owner'], ['alert_events', 'owner']])
@@ -503,14 +508,14 @@ test('session_advisor_matches_gate: the session flag follows the gate that answe
 // SC1822-01: the deletion copy names every record DELETE /api/privacy removes and the retention of the ones with no age limit.
 test('delete_confirmation_names_all_private_record_categories', () => {
   const src = readFileSync(new URL('../web/app/TripAlerts.tsx', import.meta.url), 'utf8');
-  // SC0922-12: the sentence moved to the catalogue; the paragraph still draws it by id.
-  assert.match(src, /<p id=\{id\}>\{t\('alerts\.confirm', lang\)\}<\/p>/, 'ConfirmDelete paragraph');
+  // Only the plan notice is conditional; the catalogue question must always follow it.
+  assert.ok(src.includes(`<p id={id}>{closing ? <strong>{closing[lang]} </strong> : null}{t('alerts.confirm', lang)}</p>`), 'ConfirmDelete paragraph');
   const sentence = JSON.parse(readFileSync(new URL('../catalog/app/strings.json', import.meta.url), 'utf8')).strings['alerts.confirm'].en;
   for (const word of ['account', 'passkeys', 'sign-in sessions', 'pending sign-in requests', 'saved trips', 'notification subscriptions', 'assessments', 'notification delivery records', 'comfort feedback', 'catch log', 'saved spots', 'This cannot be undone.']) assert.ok(sentence.includes(word), word);
   assert.match(src, /role="alertdialog"[\s\S]*alerts\.cancel[\s\S]*alerts\.confirmYes/);
   const strings = JSON.parse(readFileSync(new URL('../catalog/app/strings.json', import.meta.url), 'utf8')).strings;
   assert.equal(strings['alerts.cancel'].en, 'Cancel');
-  assert.equal(strings['alerts.confirmYes'].en, 'Yes, delete everything');
+  assert.equal(strings['alerts.confirmYes'].en, 'Yes, delete my account', 'not "everything": the records stay');
   assert.ok(strings['alerts.confirm'].es.includes('Esto no se puede deshacer.'), 'the Spanish keeps the irreversibility');
 });
 
@@ -519,7 +524,7 @@ test('privacy_copy_distinguishes_retained_log_and_spots', () => {
   assert.match(src, /<p>\{t\('alerts\.privacy\.body', lang\)\}<\/p>/, 'privacy paragraph');
   const para = JSON.parse(readFileSync(new URL('../catalog/app/strings.json', import.meta.url), 'utf8')).strings['alerts.privacy.body'].en;
   assert.ok(para.includes('catch-log entries and saved spots are stored privately'));
-  assert.ok(para.includes('Comfort feedback is retained for one year; trips and assessments for 90 days.'));
+  assert.ok(para.includes('Comfort feedback is retained for one year; trips and assessments for 90 days, or four years if we checked the trip and you saved it after accepting the terms.'));
   assert.ok(para.includes('Catch-log entries and saved spots are kept until you delete them or delete your account.'));
   assert.doesNotMatch(para, /(catch|spots)[^.]*(90 days|one year)/i);
 });
@@ -597,6 +602,7 @@ test('sessions_end_others_counts_actual_rows_and_preserves_current_and_other_own
   const bid = sql.prepare('SELECT user_id FROM sessions WHERE id=?').get(sha(b.jar.cookie)).user_id;
   assert.equal((await a.call('/api/auth/sessions/end-others', {method: 'POST'})).data.ended, 0);
   const PHONE = 'p'.repeat(43); seedSession(sql, aid, PHONE); seedSession(sql, aid, 'old', {expires: now() - 5});
+  await acceptTerms(a);
   const trips = await a.call('/api/trips', {method: 'POST', body: trip()});
   assert.ok(trips.status < 300, JSON.stringify(trips.data));
   const phone = client(adapter); withToken(phone, PHONE);

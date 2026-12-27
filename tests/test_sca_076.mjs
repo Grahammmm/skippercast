@@ -123,12 +123,22 @@ for (const statuses of [[401, 401], [404, 404], [403, 204], [500, 404], [200, 40
     const ui = await mount(t, '#queue');
     await ui.respond(healthPath, statuses[0], {}); // a generic success body is not a Health result either
     await ui.respond(capability, statuses[1]);
+    // With both features off the incident holds say whether this is an admin (K-10).
+    if (statuses[0] !== 401 && statuses[0] !== 403) { assert.ok(ui.body().includes(copy.loading)); await ui.respond('/api/admin/holds', 404); }
     assert.ok(ui.body().includes(copy.signedOut));
     assert.deepEqual(ui.links(), ['/']);
     assert.ok(!ui.requests.some(r => r.path === queuePath));
     assert.deepEqual(requestedFleetData(ui), []);
   });
 }
+
+for (const hash of ['#queue', '#holds']) test(`with both features off an admin gets the incident holds and nothing else (${hash})`, async t => {
+  const ui = await mount(t, hash);
+  await ui.respond(healthPath, 404, {}); assert.ok(ui.body().includes(copy.loading)); await ui.respond(capability, 404);
+  await ui.respond('/api/admin/holds', 200, {holds: []}); await ui.respond('/api/admin/holds', 200, {holds: []});
+  assert.ok(ui.body().includes(copy.holds.none)); assert.deepEqual(ui.links(), ['/', '#holds']);
+  assert.ok(!ui.requests.some(r => r.path === queuePath)); assert.deepEqual(requestedFleetData(ui), []);
+});
 
 test('a confirmed fleet deep link does not wait for advisor health', async t => {
   const ui = await mount(t, '#fleet-review');

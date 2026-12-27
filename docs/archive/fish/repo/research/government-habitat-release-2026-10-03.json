@@ -202,18 +202,7 @@
     "all65AnnualBaselinesCatalogsAndOriginalReceiptsPreserved": true,
     "murOriginalLayerAndClocksPreserved": true,
     "retainedCatchFactsAndTripDatesPreserved": true,
-    "omittedPriorTrips": [
-      {
-        "id": "6a3f70dc02242976",
-        "date": "2026-09-22",
-        "boat": "Starfire"
-      },
-      {
-        "id": "f7768beac89910a9",
-        "date": "2026-09-22",
-        "boat": "Endeavor (MB)"
-      }
-    ],
+    "omittedPriorTrips": [],
     "verificationCorrection": "Initial same-edition assertion rejected an actual new upstream edition; independently reviewed omissions are recorded separately.",
     "report": {
       "catchCount": 19,

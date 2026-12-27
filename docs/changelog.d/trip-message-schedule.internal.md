@@ -1,0 +1,1 @@
+- Which message of a watched trip goes when, and by push, email or text: a pure function with the hours for texts, the two caps, a failed text and a missed message. Nothing calls it yet.

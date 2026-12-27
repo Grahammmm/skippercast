@@ -194,6 +194,11 @@ export const getContact = (id: string): Promise<ContactDetail> => call(`/api/adm
 export const setBlocked = (id: string, blocked: boolean): Promise<{status: string}> => postJson(`/api/admin/contacts/${encodeURIComponent(id)}/block`, {blocked});
 export const getFunnel = (days: 7 | 30): Promise<Funnel> => call(`/api/admin/funnel?days=${days}`);
 export const subscribeWebhooks = (): Promise<{subscribed: boolean; fields: string}> => postJson('/api/admin/meta/subscribe', {});   // TA-S6
+// ---- K-10: incident holds (server/incident-holds.ts) ----
+export interface Hold {id: string; trip_id: string | null; account: string | null; account_closed: boolean; reason: string; set_by: string; set_at: string; lifted_by: string | null; lifted_at: string | null; lift_reason: string | null}
+export const getHolds = (): Promise<{holds: Hold[]}> => call('/api/admin/holds');
+export const placeHold = (hold: Record<string, string>): Promise<{hold: Hold}> => postJson('/api/admin/holds', hold);
+export const liftHold = (id: string, reason: string): Promise<{hold: Hold}> => postJson(`/api/admin/holds/${encodeURIComponent(id)}/lift`, {reason});
 export const getPosts = (status: string, kind: string, cursor?: string | null): Promise<PostsPage> => call(postsPath(status, kind, cursor));
 export const getPost = (id: string): Promise<Post> => call<{post: Post}>(`/api/admin/posts/${encodeURIComponent(id)}`).then(r => r.post);
 export const publishPost = (id: string): Promise<PostActionResult> => postJson(`/api/admin/posts/${encodeURIComponent(id)}/publish`, {});
@@ -238,6 +243,19 @@ export function fleetPath(path: string, query: Record<string, string | null | un
 }
 export const getFleet = <T>(path: string, query?: Record<string, string | null | undefined>): Promise<T> => call(fleetPath(path, query));
 export const postFleet = <T>(path: string, data: unknown): Promise<T> => postJson(fleetPath(path), data);
+// ---- K-20: the safety stop (server/trip-safety.ts) ----
+export interface SafetyReport {stop: {id: string; kind: 'stopped' | 'ended'; at: number; seen: string} | null; may_restart: boolean; staged: Record<string, string>;
+  stops: {id: string; kind: string; open: string | null; at: number; seen: string; trip_id: string | null; cause: string | null; restarted_at: number | null}[];
+  checks: {which: string; state: 'failed' | 'cannot'; trip_id: string; at: number; seen: string; source_late: number | null}[]; test: {at: number; passed: boolean; arrived: Record<string, number>} | null}
+export const getSafety = (): Promise<SafetyReport> => call('/api/admin/safety');
+export const postSafety = (path: 'tests' | 'restart' | 'end', data: unknown): Promise<SafetyReport> => postJson(`/api/admin/safety/${path}`, data);
+// ---- K-06: the daily truth check and the sales stop (server/truth-check.ts) ----
+export interface SalesDay {day: string; finished_at: string | null; answered: number | null; total: number | null; green: boolean | null; share: string | null; message: string | null; opened_at: string | null;
+  misses: {point: string; day: string; species: string; reason: string}[]; summary: string[]; ages: Record<string, number | null> | null}
+export interface SalesReport {open: boolean; why: string | null; start: string | null; checked_at: string; days: SalesDay[]}
+export const getSales = (): Promise<SalesReport> => call('/api/admin/sales');
+export const startSales = (day: string): Promise<SalesReport> => postJson('/api/admin/sales/start', {day});
+
 /** Only the private, no-content capability response enables Fleet navigation. */
 export async function getFleetEnabled(): Promise<boolean> {
   const response = await fetch(fleetPath('capability'), {credentials: 'same-origin', redirect: 'error'});
@@ -275,8 +293,9 @@ export interface FleetFact {
 }
 /** GET /api/admin/fleet/vessels/:id (vessels.ts vesselDetail). */
 export interface FleetVesselDetail {
+  legal_demand?: {reason: string; held_at: string} | null;
   vessel: Record<string, unknown> & {id: string; region: string; slug: string; name: string; status: string; profile_status: string;
-    map_display_consent: string; removal_requested_at: string | null; completeness: number | null; pinned: string[]};
+    map_display_consent: string; removal_requested_at: string | null; has_page: boolean; completeness: number | null; pinned: string[]};
   fields: Record<string, {value: unknown; pinned: FleetPin; fact_id: string | null}>;
   facts: FleetFact[];
   aliases: {alias: string; alias_norm: string; kind: string; source_url: string | null; first_seen_at: string; last_seen_at: string}[];
@@ -303,9 +322,20 @@ export const getFleetVessels = (filters: FleetVesselQuery, cursor?: string | nul
 export const getFleetVessel = (id: string): Promise<FleetVesselDetail> => getFleet(`vessels/${encodeURIComponent(id)}`);
 export const editFleetVessel = (id: string, edit: FleetVesselEdit): Promise<FleetVesselDetail> => postFleet(`vessels/${encodeURIComponent(id)}`, edit);
 
-/** True when a vessel can appear on public pages (server/fleet/display.ts): active, listed and no removal request (Q15). */
-export const vesselIsPublic = (v: {status: string; profile_status: string; removal_requested_at: string | null}): boolean =>
-  v.status === 'active' && v.profile_status === 'listed' && !v.removal_requested_at;
+// Erase a boat, or hide it under a legal demand (server/fleet/erase.ts).
+/** A radio number, call sign, registration or name that can be another boat's too, with what the database knows of it (erase.ts Weak). */
+export interface EraseNumber {key: string; kind: string; value: string; rows: number; seen: string[]; since: string | null; other_boat: boolean}
+export interface ErasePreview {name: string; total: number; rows: Record<string, number>; operator_too: boolean; same_boat: {id: string; name: string}[];
+  look_alikes: {id: string; name: string; region: string}[]; waits_for_lawyer: number; numbers: EraseNumber[]; outside: {store: string; who: string; hours: number; what: string}[]}
+export interface FleetErasure {id: string; requested_at: string; rows: number; finished_at: string | null; owner_text: string | null;
+  stores: {store: string; who: string; what: string; due_at: string; done_at: string | null; removed: number | null; overdue: boolean; posts?: string[]; radios?: string[]; texts?: string[]; numbers?: EraseNumber[]; regions?: string[]; undecided?: number}[]}
+export const getErasePreview = (id: string): Promise<ErasePreview> => getFleet(`vessels/${encodeURIComponent(id)}/erase`);
+export const eraseFleetVessel = (id: string, name: string, only: string[]): Promise<FleetErasure> => postFleet(`vessels/${encodeURIComponent(id)}/erase`, {confirm_name: name, cannot_be_undone: true, only_this_boats: only});
+export const confirmEraseNumber = (id: string, key: string): Promise<FleetErasure> => postFleet(`erasures/${encodeURIComponent(id)}/confirm`, {only_this_boats: key});
+export const setLegalDemand = (id: string, change: {reason: string} | {release: true}): Promise<{owner_text?: string}> => postFleet(`vessels/${encodeURIComponent(id)}/legal-demand`, change);
+export const getFleetErasures = (): Promise<{erasures: FleetErasure[]}> => getFleet('erasures');
+export const postEraseReceipt = (id: string, store: string, removed: number): Promise<unknown> => postFleet(`erasures/${encodeURIComponent(id)}/receipt`, {store, removed});
+
 /** A source URL as a link target: plain https only (an admin:<id> source is never a link). */
 export function httpsUrl(url: unknown): string | null {
   if (typeof url !== 'string' || !url.startsWith('https://')) return null;

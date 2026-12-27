@@ -1,0 +1,1 @@
+- Saved trips are checked every 15 minutes from 72 hours before launch until the trip ends, also when no new forecast comes: then the alert says the trip could not be checked. A trip can be saved up to 90 days ahead and shows its forecast, where there is one, before the checks start.

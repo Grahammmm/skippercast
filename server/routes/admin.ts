@@ -9,10 +9,19 @@
 //
 //   GET  /admin                     302 -> /admin.html (admins only)
 //   GET  /admin.html                the admin app shell (dist/admin.html, web/admin/app.tsx)
+//   GET  /api/admin/safety          the safety stop, what was seen and the staged tests (trip-safety.ts, K-20); open with the advisor or the fleet
+//   POST /api/admin/safety/tests    {arrived: {test: ISO time}}   a run of the staged tests, with the time each message arrived
+//   POST /api/admin/safety/restart  {id, cause}   start again after that stop; refused until the staged tests have passed since
+//   POST /api/admin/safety/end      {reason, confirm: 'END'}   stop judging limits for good
+//   GET  /api/admin/sales           the daily truth check and whether we may sell (truth-check.ts, K-06); open with the advisor or the fleet
+//   POST /api/admin/sales/start     {day}   Graham's tap: start sales again on that green day
 //   GET  /api/admin/reviews         ?status=open|approved|edited|rejected|all &kind= &cursor=   newest first, 50 a page
 //   POST /api/admin/reviews/:id     {decision: approve|edit|reject, patch?, note?, reply?}   admin/decisions.ts
 //   GET  /api/admin/media/:id       the photo's bytes from R2: thumb.jpg, public.jpg or the stripped original if upright (?v=original: the original)
 //   GET  /api/admin/health          admin/health.ts
+//   GET  /api/admin/holds           incident holds, open ones first (K-10, server/incident-holds.ts); also while the advisor and the fleet are off, as the page is
+//   POST /api/admin/holds           {trip | account, reason}   no record of it is deleted until the hold is lifted
+//   POST /api/admin/holds/:id/lift  {reason}
 //   POST /api/admin/meta/subscribe  Instagram DMs and comments to the app's webhook (TA-S6, admin/health.ts subscribeWebhooks)
 //   GET  /api/admin/boats           admin/skippers.ts listBoats (TA-W3)
 //   POST /api/admin/boats/invite    {phone, boat_name?, language?}   the number is hashed on receipt and never echoed; 20 a day
@@ -39,6 +48,9 @@
 //   GET  /api/admin/fleet/vessels/:id
 //   POST /api/admin/fleet/vessels/:id   {fields?, unpin?, removal_requested?}   admin facts, pinned
 //   POST /api/admin/fleet/vessels/:id/link-advisor   {boat_id, unlink?: true}
+//   GET, POST /api/admin/fleet/vessels/:id/erase   {confirm_name, cannot_be_undone: true, only_this_boats?: []}   fleet/erase.ts
+//   POST /api/admin/fleet/vessels/:id/legal-demand   {reason} | {release: true}
+//   GET  /api/admin/fleet/erasures; POST /api/admin/fleet/erasures/:id/receipt   {store, removed}, .../confirm   {only_this_boats}
 //   GET  /api/admin/fleet/operators  ?region= &outreach_status= &consent_status=   fleet/admin/operators.ts (CF-32): never sends
 //   GET|POST /api/admin/fleet/operators/:id, GET|POST /api/admin/fleet/operators/:id/outreach, POST /api/admin/fleet/outreach/:id
 //   GET  /api/admin/fleet/coverage     ?region=   fleet/admin/coverage.ts (CF-35)
@@ -47,8 +59,9 @@
 //   GET  /api/admin/fleet/trips/:id, POST /api/admin/fleet/trips/:id/labels {started_at, ended_at, label, basis}, POST /api/admin/fleet/labels/:id/delete
 //   POST /api/admin/fleet/trips/:id/approve   {reviewed_ids}: the reviewed agent labels become the signed-in admin's (N7)
 import {Hono} from 'hono';
+import type {Context} from 'hono';
 import {json, body} from '../http.ts';
-import {requireAdmin, adminUser, NOT_FOUND} from '../middleware/admin.ts';
+import {requireAdmin, adminUser, HOLDS, NOT_FOUND} from '../middleware/admin.ts';
 import {shellResponse} from './assets.ts';
 import {fleetMap} from '../fleet/map.ts';   // CF-50
 import {advisorSettings} from '../advisor/settings.ts';
@@ -83,6 +96,8 @@ import {clickQuery, clickReport} from '../fleet/admin/clicks.ts';
 // CF-30: fleet reviews and vessels.
 import {listFleetReviews, decideFleetReview} from '../fleet/admin/reviews.ts';
 import {listVessels, vesselDetail, editVessel, linkAdvisor} from '../fleet/admin/vessels.ts';
+import {confirmNumber, eraseVessel, legalDemand, listErasures, personReceipt, previewErase} from '../fleet/erase.ts';
+import {closeRequest, listRequests, putBack} from '../fleet/page-requests.ts';   // K-26
 // CF-32: fleet operators, outreach drafts (never sent) and the lead score.
 import {listOperators, operatorDetail, editOperator, listOutreach, addOutreach, decideOutreach} from '../fleet/admin/operators.ts';
 // CF-35: coverage and AIS health.
@@ -90,6 +105,13 @@ import {coverageQuery, coverageReport} from '../fleet/admin/coverage.ts';
 import {healthQuery, aisHealth} from '../fleet/admin/ais-health.ts';
 // CF-48: trip labelling for the classifier's validation.
 import {listTrips, tripDetail, addLabel, deleteLabel, approveTrip} from '../fleet/admin/labels.ts';
+// K-10: incident holds.
+import {liftHold, listHolds, placeHold} from '../incident-holds.ts';
+// K-20: the safety stop.
+import {endJudging, recordTests, restart, safetyReport} from '../trip-safety.ts';
+import type {Outcome} from '../trip-safety.ts';
+// K-06: the sales stop.
+import {salesReport, startSales} from '../truth-check.ts';
 import type {AppEnv} from '../env.ts';
 import type {ConsumerDeps} from '../advisor/types.ts';
 
@@ -138,9 +160,9 @@ export interface AdminDeps extends ConsumerDeps {analyticsSql?: SqlFetcher | nul
 export function adminRoutes(deps: AdminDeps = {}): Hono<AppEnv> {
   const admin = new Hono<AppEnv>();
 
-  admin.get('/admin', async c => (await adminUser(c)) ? new Response(null, {status: 302, headers: {Location: '/admin.html', 'Cache-Control': 'no-store'}}) : PAGE_NOT_FOUND());
+  admin.get('/admin', async c => (await adminUser(c, true)) ? new Response(null, {status: 302, headers: {Location: '/admin.html', 'Cache-Control': 'no-store'}}) : PAGE_NOT_FOUND());
   admin.get('/admin.html', async c => {
-    if (!await adminUser(c)) return PAGE_NOT_FOUND();
+    if (!await adminUser(c, true)) return PAGE_NOT_FOUND();
     const shell = await shellResponse(c, '/admin.html');
     const fresh = new Response(shell.body, shell);
     fresh.headers.set('Cache-Control', 'no-store');
@@ -156,11 +178,34 @@ export function adminRoutes(deps: AdminDeps = {}): Hono<AppEnv> {
     const {url, method, headers, body: sent} = c.req.raw;
     return c.env.PRIVATE_ADMIN.fetch(url, {method, body: sent, headers: {'Content-Type': headers.get('Content-Type') ?? ''}, redirect: 'manual'});
   });
+  // ---- K-20: before the advisor's gate, so it answers whichever feature opened the admin ----
+  const safety = async (c: Context<AppEnv>, done: Outcome): Promise<Response> => done.ok ? json(await safetyReport(c.env)) : json({error: done.error}, 409);
+  admin.get('/api/admin/safety', async c => json(await safetyReport(c.env)));
+  admin.post('/api/admin/safety/tests', async c => safety(c, await recordTests(c.env, c.var.owner, (await body(c.req.raw)).arrived)));
+  admin.post('/api/admin/safety/restart', async c => { const {id, cause} = await body(c.req.raw); return safety(c, await restart(c.env, c.var.owner, id, cause)); });
+  admin.post('/api/admin/safety/end', async c => { const {reason, confirm} = await body(c.req.raw); return safety(c, await endJudging(c.env, c.var.owner, reason, confirm)); });
+  // ---- K-06: before the advisor's gate, so it answers whichever feature opened the admin ----
+  admin.get('/api/admin/sales', async c => json(await salesReport(c.env, (deps.now ?? Date.now)())));
+  admin.post('/api/admin/sales/start', async c => {
+    const {day} = await body(c.req.raw, 1024), at = (deps.now ?? Date.now)(), started = await startSales(c.env, day, c.var.owner, at);
+    return json(started ? await salesReport(c.env, at) : {error: 'That morning can\'t start sales now. Reload to see why.'}, started ? 200 : 409);
+  });
   // The Text Advisor's admin API stays dark while the advisor is off, even when
   // the fleet opened the admin (CF-01); /api/admin/fleet/* has its own gate (routes/fleet.ts).
   admin.use('/api/admin/*', async (c, next) => {
-    if (!c.var.path.startsWith('/api/admin/fleet/') && !advisorSettings(c.env).enabled) return NOT_FOUND();
+    if (!/^\/api\/admin\/fleet\//.test(c.var.path) && !HOLDS.test(c.var.path) && !advisorSettings(c.env).enabled) return NOT_FOUND();
     await next();
+  });
+
+  // ---- K-10: incident holds ----
+  admin.get('/api/admin/holds', async c => json({holds: await listHolds(c.env)}));
+  admin.post('/api/admin/holds', async c => {
+    const hold = await placeHold(c.env, await body(c.req.raw, 4096), c.var.owner);
+    return hold ? json({hold}, 201) : NOT_FOUND();
+  });
+  admin.post('/api/admin/holds/:id/lift', async c => {
+    const hold = await liftHold(c.env, c.req.param('id'), await body(c.req.raw, 4096), c.var.owner);
+    return hold ? json({hold}) : NOT_FOUND();
   });
 
   admin.get('/api/admin/reviews', async c => {
@@ -326,7 +371,21 @@ export function adminRoutes(deps: AdminDeps = {}): Hono<AppEnv> {
     return detail ? json(detail) : NOT_FOUND();
   });
   admin.post('/api/admin/fleet/vessels/:id/link-advisor', async c => answer(await linkAdvisor(c.env.DB!, c.req.param('id'), await body(c.req.raw, 1024), stamp())));
+  admin.get('/api/admin/fleet/vessels/:id/erase', async c => {
+    const preview = await previewErase(c.env.DB!, c.req.param('id'));
+    return preview ? json(preview) : NOT_FOUND();
+  });
+  admin.post('/api/admin/fleet/vessels/:id/erase', async c => answer(await eraseVessel(c.env, c.req.param('id'), await body(c.req.raw, 16384), c.var.owner, stamp())));
+  admin.post('/api/admin/fleet/vessels/:id/legal-demand', async c => answer(await legalDemand(c.env.DB!, c.req.param('id'), await body(c.req.raw, 4096), c.var.owner, stamp())));
+  admin.get('/api/admin/fleet/erasures', async c => json(await listErasures(c.env.DB!, stamp())));
+  admin.post('/api/admin/fleet/erasures/:id/confirm', async c => answer(await confirmNumber(c.env, c.req.param('id'), await body(c.req.raw, 1024), stamp())));
+  admin.post('/api/admin/fleet/erasures/:id/receipt', async c => answer(await personReceipt(c.env, c.req.param('id'), await body(c.req.raw, 1024), stamp())));
   admin.post('/api/admin/fleet/vessels/:id', async c => answer(await editVessel(c.env.DB!, c.req.param('id'), await body(c.req.raw, 16384), c.var.owner, stamp())));
+
+  // ---- K-26: "fix or remove" from a boat's page ----
+  admin.get('/api/admin/fleet/page-requests', async c => json(await listRequests(c.env.DB!, stamp())));
+  admin.post('/api/admin/fleet/page-requests/:id', async c => answer(await closeRequest(c.env.DB!, c.req.param('id'), await body(c.req.raw, 8192), c.var.owner, stamp())));
+  admin.post('/api/admin/fleet/vessels/:id/put-back', async c => answer(await putBack(c.env.DB!, c.req.param('id'), await body(c.req.raw, 8192), c.var.owner, stamp())));
 
   // ---- CF-32: fleet operators and outreach (FLEET_ENABLED gate in routes/fleet.ts) ----
   const found = (out: unknown): Response => out ? json(out) : NOT_FOUND();

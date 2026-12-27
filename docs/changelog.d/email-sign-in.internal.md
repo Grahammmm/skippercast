@@ -1,0 +1,1 @@
+- Built, and off until the final terms are in: accounts tick the terms once before they save a trip or see how one compares with their limits; trips saved earlier are still watched. Sign-in by email link stays off until email can be sent.

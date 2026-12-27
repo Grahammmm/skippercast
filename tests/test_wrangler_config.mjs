@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {stripJsonComments, deployConfig, customDomains, features, advisorVars, fleetVars, FLEET_VARS, coastVars, COAST_VARS, chatVars, CHAT_VARS, ADVISOR_SECRETS, DEPLOY_PUBLIC_VARS, SECRET_NAME, deploySnapshot, deploySummary} from '../scripts/wrangler_config.mjs';
+import {stripJsonComments, deployConfig, customDomains, features, advisorVars, fleetVars, FLEET_VARS, coastVars, COAST_VARS, tripVars, TRIP_VARS, chatVars, CHAT_VARS, ADVISOR_SECRETS, DEPLOY_PUBLIC_VARS, SECRET_NAME, deploySnapshot, deploySummary} from '../scripts/wrangler_config.mjs';
 
 const PUBLIC_SWITCHES = ['COAST_FEEDS', 'ENABLE_QUEUES', 'ENABLE_ANALYTICS', 'ENABLE_ADVISOR',
   'TEXT_ADVISOR_ENABLED', 'ADVISOR_REPLIES_ENABLED', 'ADVISOR_SOCIAL_ENABLED', 'ADVISOR_INBOX_ENABLED',
@@ -154,7 +154,7 @@ test('queues are added only when ENABLE_QUEUES is "true" (any case), and their b
   const [main, dlq] = config.queues.consumers;
   assert.equal(main.queue, 'skippercast-trip-checks');
   assert.equal(main.dead_letter_queue, 'skippercast-trip-checks-dlq');
-  assert.equal(main.max_batch_size, 25);
+  assert.equal(main.max_batch_size, 1);
   assert.equal(main.max_retries, 3);
   assert.equal(dlq.queue, 'skippercast-trip-checks-dlq');
   const env = readFileSync(new URL('../server/env.ts', import.meta.url), 'utf8');
@@ -408,6 +408,30 @@ test('coast vars: COAST_FEEDS only is copied (trimmed, non-empty); the Worker de
   assert.match(readFileSync(new URL('../server/env.ts', import.meta.url), 'utf8'), /^\s+COAST_FEEDS\?:/m, 'server/env.ts declares COAST_FEEDS');
   const workflow = readFileSync(new URL('../.github/workflows/deploy-cloudflare.yml', import.meta.url), 'utf8');
   assert.match(workflow, /^ {10}COAST_FEEDS: \$\{\{ vars\.COAST_FEEDS \}\}$/m, 'deploy-cloudflare.yml passes COAST_FEEDS');
+});
+
+test('visit vars: the visitor count is off unless its variable is set; the labels, names of businesses, are never a deploy variable', () => {
+  const base = deployConfig(committed(), ID, 'skippercast-feeds'), on = deployConfig(committed(), ID, 'skippercast-feeds', '', {environ: {VISIT_COUNT: ' true ', VISIT_LABELS: '{"f1":"made up"}'}});
+  assert.equal(base.vars?.VISIT_COUNT, undefined); assert.deepEqual(on.vars, {...base.vars, VISIT_COUNT: 'true'});
+  const workflow = readFileSync(new URL('../.github/workflows/deploy-cloudflare.yml', import.meta.url), 'utf8');
+  assert.match(workflow, /VISIT_COUNT: \$\{\{ vars\.VISIT_COUNT \}\}/); assert.doesNotMatch(workflow, /VISIT_LABELS/);
+});
+
+test('trip vars: the free limits are copied by name, declared, passed by the workflow, and never in the public receipt; the offer is no deploy variable', () => {
+  const base = deployConfig(committed(), ID, 'skippercast-feeds'), environ = {TRIP_LIMITS_FROM: ' 2027-01-20T09:00-08:00 ', TRIP_OFFER: '[]', TRIP_TOKEN: 'secret'};
+  assert.deepEqual(tripVars(environ, () => '  standIn: false,\n'), {TRIP_LIMITS_FROM: '2027-01-20T09:00-08:00'});
+  assert.deepEqual(tripVars(environ, () => null), {}, 'a version from before the terms');
+  // While the terms are the stand-in, the deploy itself refuses the limits. With the final text this line turns round.
+  assert.throws(() => deployConfig(committed(), ID, 'skippercast-feeds', '', {environ}), /TRIP_LIMITS_FROM waits for the final terms/);
+  assert.deepEqual(TRIP_VARS, ['TRIP_LIMITS_FROM']);
+  assert.deepEqual(tripVars({TRIP_LIMITS_FROM: ' ', TRIP_OFFER: '[]'}), {});
+  const env = readFileSync(new URL('../server/env.ts', import.meta.url), 'utf8'), workflow = readFileSync(new URL('../.github/workflows/deploy-cloudflare.yml', import.meta.url), 'utf8');
+  assert.match(env, /^ +TRIP_OFFER\?:/m); assert.doesNotMatch(workflow, /TRIP_OFFER/);
+  for (const name of TRIP_VARS) {
+    assert.match(env, new RegExp(`^ +${name}\\?:`, 'm'));
+    assert.match(workflow, new RegExp(`^ {10}${name}: \\$\\{\\{ vars\\.${name} \\}\\}$`, 'm'));
+    assert.ok(!DEPLOY_PUBLIC_VARS.includes(name)); assert.ok(!Object.hasOwn(base.vars, name), 'and the committed settings have none');
+  }
 });
 
 test('the CLI copies the fleet vars from the environment without ENABLE_ADVISOR', () => {

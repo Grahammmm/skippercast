@@ -8,7 +8,7 @@ import {readFileSync} from 'node:fs';
 import {boatVerdict, feedReader, ALERT_CHECK_MISSING} from '../web/brief/verdict.ts';
 import {assess} from '../packages/coast/src/assessment.ts';
 import {slo} from '../packages/coast/src/counties.ts';
-import {assessTrip} from '../server/alert-policy.ts';
+import {answerWords, assessTrip} from '../server/alert-policy.ts';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
 globalThis.REGIONS = {'morro-bay': read('../regions/morro-bay/region.json')};
@@ -129,6 +129,13 @@ test('trip alert policy: within limits through 18 h, unverified past it or ahead
   const kept = policy(policyIntel(20 * H, {completed: 0}));
   assert.deepEqual([kept.issues, kept.values.wind, kept.values.sea], [['Forecast run is over 18 hours old'], 5, 2]);
   assert.equal(policy(policyIntel(20 * H, {values: {wind_speed_10m: 30}})).status, 'above limits', 'an old run still says above');
+  // What the messages, the trip page and the letter say comes from `call`: it holds the same.
+  const said = a => [a.call.result, a.call.blocks, answerWords(a, TRIP)];
+  assert.deepEqual(said(kept).slice(0, 2), [null, ['unchecked']]); assert.doesNotMatch(said(kept)[2], /^within/i);
+  assert.equal(policy(policyIntel(18 * H)).call.result, 'within'); assert.equal(policy(policyIntel(20 * H, {values: {wind_speed_10m: 30}})).call.result, 'above');
+  // A limit he left blank is not judged, so the age of its reading holds nothing.
+  const noSeas = assessTrip({...TRIP, sea_limit: null}, REGION, policyIntel(H, {ages: {ncep_gfswave016: 20 * H, ecmwf_wam: 20 * H}}), RULES, [], P_NOW);
+  assert.deepEqual([noSeas.status, noSeas.call.result], ['within limits', 'within']);
   // One recent run of each pair is enough: ECMWF's age reaches 20 h on a normal day. Without a recent run for the seas, the wind's does not help.
   const at = ages => policy(policyIntel(H, {ages})).status;
   assert.equal(at({ecmwf_ifs025: 20 * H, ecmwf_wam: 20 * H}), 'within limits');
