@@ -21,6 +21,8 @@ import {regsStartupURL} from './startup-forms.ts';
 import {zonedHour} from '../packages/coast/src/date-format.ts';
 import {DEFAULT_ZONE} from './zone.ts';
 import {shortDate, t, type Language, type StringId} from './i18n.ts';
+import type {Profile} from './profile.ts';
+import {RULE_REVIEW_HOSTS, ruleReviewsFor} from './rule-reviews.ts';
 
 /** The registry is v1's JSON, read field by field as v1 reads it. */
 type Data = any;
@@ -35,6 +37,7 @@ export interface RuleState {
   reasonId?: StringId; reasonVars?: Record<string, string | number>; labelId?: StringId;
   /** A source check is older than the registry's own `check_interval_hours` (still inside the `maxAgeHours` ceiling). */
   overdue?: boolean;
+  publicReview?: {source: string; linkLabel: StringId};
 }
 export interface RuleSummary {
   status: string; label: string; bag: string[]; size: string[]; depth: string | null; verified: string | null; checked: string | null; link: string; linkLabel: string;
@@ -112,16 +115,19 @@ export const ruleLabel = (s: Pick<RuleState, 'label' | 'labelId'>, lang: Languag
  * dist/regulations.js `regulationState` with no method and no location, for the trip day
  * `tripDate` (the dock's) and its hour `tripInstant`.
  */
-export function regulationState(data: Data, species: string, region: RulesRegion, now: number = Date.now(), tripDate: string | null = null, tripInstant: number | null = null): RuleState {
+export function regulationState(data: Data, species: string, region: RulesRegion, now: number = Date.now(), tripDate: string | null = null, tripInstant: number | null = null, profile?: Profile): RuleState {
   const tz = zoneOf(region);
   if (species === 'reef') {
-    const members = ['lingcod', 'rockfish'].map(id => regulationState(data, id, region, now, tripDate, tripInstant));
+    const members = ['lingcod', 'rockfish'].map(id => regulationState(data, id, region, now, tripDate, tripInstant, profile));
     const status = ['excluded', 'unknown', 'closed', 'scheduled', 'restricted', 'open'].find(s => members.some(m => m.status === s))!;
-    const first = members.find(m => m.status === status)!;
+    const first = members.find(m => m.status === status && m.publicReview) ?? members.find(m => m.status === status)!;
     return {...first, members, overdue: members.some(m => m.overdue), issues: [...new Set(members.flatMap(m => m.issues))],
       ...(status === 'closed' && members.some(m => m.status !== 'closed') ? {label: 'Check both seasons', labelId: 'rules.label.checkBoth' as StringId} : {})};
   }
   const today = dateOnly(tripDate) ? tripDate! : dayIn(tz, now);
+  const review = ruleReviewsFor(region.jurisdiction_id, today, profile).find(r => r.species.includes(species));
+  if (review) return {status: 'unknown', label: 'Check rules', today, reason: t(review.reason, 'en'), issues: [],
+    labelId: 'rules.label.unknown', reasonId: review.reason, publicReview: review};
   const p = validRegulations(data, region) ? ruleProfile(data, species, region) : null;
   if (!p) return {status: 'unknown', label: 'Check rules', today, reason: 'Regulations unavailable. Open the official CDFW rules before fishing.', issues: [], labelId: 'rules.label.unknown', reasonId: 'rules.reason.unavailable'};
   const issues = sourceIssues(data, p.source_ids, now);
@@ -222,6 +228,10 @@ export function ruleSummary(data: Data, species: string, state: RuleState, regio
   const profiles = validRegulations(data, region) ? ids.map(id => ruleProfile(data, id, region)).filter(Boolean) : [];
   const status = SUMMARY_STATUS[state.status] ? state.status : 'unknown';
   const summary: RuleSummary = {status, label: t(SUMMARY_STATUS[status]!, lang), bag: [], size: [], depth: null, verified: null, checked: null, link: CDFW_OCEAN, linkLabel: t('rules.link.cdfw', lang)};
+  if (state.publicReview) {
+    const link = officialURL(state.publicReview.source, {...region, regulatory_authority_hosts: RULE_REVIEW_HOSTS});
+    return {...summary, link, linkLabel: link === CDFW_OCEAN ? summary.linkLabel : t(state.publicReview.linkLabel, lang)};
+  }
   if (profiles.length !== ids.length) return summary;
   const named = profiles.length > 1;
   for (const p of profiles) {

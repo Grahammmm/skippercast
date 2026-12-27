@@ -14,7 +14,9 @@ import test from 'node:test';
 import {build} from 'esbuild';
 import {rendererPlugins} from './helpers/esbuild-url.mjs';
 import {createHash} from 'node:crypto';
-import {CDFW_OCEAN, freshnessLabel, loadRegs, officialURL, openingAt, regsData, regulationState, resetRegs, ruleProfile, ruleSummary, speciesPage, validRegulations, verifiedText} from '../web/regs.ts';
+import {ruleReviews} from '../scripts/build_rule_reviews.mjs';
+import {prepareCatalogue} from '../web/i18n.ts';
+import {CDFW_OCEAN, freshnessLabel, loadRegs, officialURL, openingAt, regsData, regulationState, resetRegs, ruleProfile, ruleReason, ruleSummary, speciesPage, validRegulations, verifiedText} from '../web/regs.ts';
 import {isDeepStrictEqual} from 'node:util';
 
 const ROOT = new URL('..', import.meta.url).pathname;
@@ -62,6 +64,40 @@ const fields = s => ({status: s.status, label: s.label, today: s.today, reason: 
 // digest was 2a00529fc1145ddaf4d3b74ee98130a4ccb7274b3f579e7301e7eba85a2d2a7b.
 const V1_DIGEST = {grid: 'e48a0a7730896a7b4fae6a4000d565c264a0361778a397889ff72c7e2e4a5cdc', evidence: '9845ca291ad962d581d162241d51f0cd41dcf147405a061ea8fd05806235586b'};
 const digest = rows => createHash('sha256').update(JSON.stringify(rows)).digest('hex');
+
+test('AGE-9362: the December SF boat reef answer does not repeat the state-only opening', async () => {
+  await prepareCatalogue('es');
+  const at = Date.parse('2026-12-26T20:05:32Z');
+  for (const id of ['bodega-point-reyes', 'point-arena-bodega', 'point-reyes-pigeon']) {
+    const region = JSON.parse(readFileSync(`${ROOT}regions/${id}/region.json`));
+    const registry = JSON.parse(readFileSync(`${ROOT}dist/regions/${id}/regulations-startup.json`));
+    const d = {...registry, reviewed_at: new Date(at).toISOString(), rules_review_status: 'reviewed'};
+    for (const [key, src] of Object.entries(d.sources)) {
+      src.approved_content_sha256 = 'a'.repeat(64);
+      d.checks[key] = {url: src.url, normalization: src.normalization, status: 'unchanged', source_status: 'ok', content_sha256: src.approved_content_sha256, data_retrieved_at: d.reviewed_at};
+    }
+    for (const input of [d, {...d, rules_review_status: 'pending'}, null]) {
+      const state = regulationState(input, 'reef', region, at, '2026-12-26', null, 'boat');
+      for (const [lang, label, reason] of [['en', 'Check rules', /California and federal/], ['es', 'Revisa las reglas', /California y las federales/]]) {
+        const row = ruleSummary(input, 'reef', state, region, lang);
+        assert.equal(row.label, label, `${id}/${lang}`);
+        assert.match(ruleReason(state, lang).text, reason);
+        assert.equal(row.depth, null);
+        assert.equal(row.verified, null);
+        assert.equal(row.link, 'https://www.govinfo.gov/content/pkg/FR-2026-06-23/pdf/2026-12566.pdf');
+      }
+    }
+    assert.equal(regulationState(d, 'reef', region, at, '2026-12-26', null, 'shore').status, 'open');
+    assert.equal(regulationState(d, 'reef', region, at, '2026-12-31', null, 'kayak').publicReview?.source, 'https://www.govinfo.gov/content/pkg/FR-2026-06-23/pdf/2026-12566.pdf');
+    assert.equal(regulationState(d, 'reef', region, at, '2027-01-01', null, 'boat').publicReview, undefined);
+    assert.equal(regulationState(d, 'halibut', region, at, '2026-12-26', null, 'boat').publicReview, undefined);
+  }
+  assert.equal(regulationState(data(at), 'reef', MORRO, at, '2026-12-26', null, 'boat').status, 'open');
+});
+
+test('public rule review slice matches its catalog projection', () => {
+  assert.deepEqual(JSON.parse(readFileSync(`${ROOT}web/rule-reviews.generated.json`)), ruleReviews());
+});
 
 test('state and row equal dist/regulations.js for every species, date and trip hour', () => {
   assert.ok(validRegulations(data(), MORRO), 'the frozen registry passes for Morro Bay');
