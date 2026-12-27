@@ -9,7 +9,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
+import {advisorDatabase, sqliteUnavailable, sayYes} from './_advisor_d1.mjs';
 import {planningWeather} from './_port_weather.mjs';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
@@ -78,6 +78,7 @@ function seed() {
   boat('b-evil', 'script-boat', EVIL, 'verified');
   boat('b-gray', 'gray-example', 'Gray Example', 'pending');
   boat('b-gone', 'gone-boat', 'Gone Boat', 'rejected');
+  for (const id of ['b-sea', 'b-evil', 'b-gray', 'b-gone']) sayYes(sql, id);
   const report = (id, boatId, date, counts, verified, version = 1, port = 'morro-bay') => sql.prepare(`INSERT INTO advisor_reports(id,boat_id,region,port,report_date,trip_type,anglers,counts_json,source,status,verified,version,published_at,created_at,updated_at)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, boatId, 'morro-bay', port, date, 'full-day', 22, JSON.stringify(counts), 'text', 'published', verified, version, at, at, at);
   report('r1', 'b-sea', '2026-09-27', [{label: 'vermilion', species_key: 'rockfish', kept: 45, released: null}, {label: 'lingcod', species_key: 'lingcod', kept: 12, released: 2}], 1, 2);
@@ -594,64 +595,21 @@ dbTest('the port page renders conditions and seasons, but reports only species f
   assert.deepEqual(portSpeciesKeys('morro-bay'), ['lingcod', 'rockfish', 'halibut', 'salmon', 'dungeness', 'albacore', 'bluefin']);
 });
 
-dbTest('hardening: a pending boat page shows only its name, port, the unverified badge and the note; no booking link, phone, Instagram, landing, reports or photos until verified', async () => {
+dbTest('a boat page takes nothing from the advisor boat: a pending or rejected one has none, a verified one shows its registry vessel; names render inert', async () => {
   noCache();
-  const {sql, db} = seed();
-  sql.prepare("UPDATE advisor_boats SET booking_url='https://phish.example/login',phone_public='+18055550177',instagram='fake_boat_handle',landing='Sketchy Landing' WHERE id='b-gray'").run();
-  sql.prepare(`INSERT INTO advisor_media(id,contact_id,boat_id,kind,mime,bytes,r2_key,sha256,exif_stripped,publish_state,credit,created_at) VALUES('m-wolf','c9','b-gray','image','image/jpeg',100,'advisor/media/c9/m-wolf.jpg','z',1,'approved','Gray Example',?)`).run(iso(NOW - 86400000));
-  const response = await get('/boats/gray-example', {...ON, DB: db});
-  assert.equal(response.status, 200);
-  const page = await response.text(), text = visible(page);
-  for (const hidden of ['phish.example', 'tel:', '555-0177', 'fake_boat_handle', 'instagram.com', 'Sketchy Landing', 'm-wolf', 'lings', 'Booking page'])
-    assert.ok(!page.includes(hidden) && !text.includes(hidden), `${hidden} is not on a pending boat's page`);
-  assert.match(page, /<h1>Gray Example<\/h1>/);
-  assert.match(page, /<a href="\/ports\/morro-bay">Morro Bay/);
-  assert.match(page, /<span class="adv-badge adv-badge-pending">Not verified yet<\/span>/);
-  assert.match(text, /This boat hasn't been confirmed yet\./);
-  assert.match(page, /<meta name="robots" content="noindex">/);
-  assert.ok(!/og:image/.test(page) || !page.includes('/media/m-wolf'), 'no photo as the share image either');
-  const es = await (await get('/boats/gray-example?lang=es', {...ON, DB: db})).text();
-  assert.match(visible(es), /Este barco aún no ha sido confirmado\./);
-  assert.ok(!es.includes('phish.example'));
-  // Never in the sitemap while pending.
-  const sitemap = await (await get('/sitemap-advisor.xml', {...ON, DB: db})).text();
-  assert.ok(sitemap.includes('/boats/sea-example') && !sitemap.includes('/boats/gray-example'));
-  // Once verified, the details show.
-  sql.prepare("UPDATE advisor_boats SET status='verified',verified_at=? WHERE id='b-gray'").run(iso(NOW));
-  const verified = await (await get('/boats/gray-example', {...ON, DB: db})).text();
-  assert.match(verified, /<a href="https:\/\/phish.example\/login" rel="noopener nofollow">Booking page<\/a>/);
-  assert.match(verified, /fake_boat_handle/);
-});
-
-dbTest('the boat page: verified badge, 30 days of reports, approved photos credited, booking, phone and Instagram; pending is unverified and noindex; rejected is 404', async () => {
-  noCache();
-  const {db} = seed();
-  const sea = await (await get('/boats/sea-example', {...ON, DB: db})).text(), text = visible(sea);
-  assert.match(text, /Sea Example Gull's Landing, Morro Bay/);
-  assert.match(sea, /<span class="adv-badge adv-badge-verified">Verified boat<\/span>/);
+  const {sql, db} = seed(), on = {...ON, FLEET_ENABLED: 'true', DB: db};
+  sql.prepare('UPDATE fleet_vessels SET name=? WHERE id=?').run(EVIL, 'yes-b-evil');
+  const sea = await (await get('/boats/sea-example', on)).text(), text = visible(sea);
+  assert.match(sea, /<h1>Example b-sea<\/h1>/);
   assert.ok(!sea.includes('name="robots"'), 'a verified boat is indexable');
-  assert.match(text, /Sun, Sep 27 edited Full day 22 45 vermilion, 12 lingcod \(2 released\)/);
-  assert.ok(!text.includes('99 lingcod'), 'reports older than 30 days are left out');
-  assert.match(sea, /<img src="\/media\/m-ok.jpg" alt="Photo from Sea Example" loading="lazy"><figcaption>Photo: Sea Example<\/figcaption>/);
-  assert.ok(!sea.includes('m-private'), 'a private photo is never shown');
-  assert.match(sea, /<a href="https:\/\/example.com\/book" rel="noopener nofollow">Booking page<\/a>/);
-  assert.match(sea, /<a href="tel:\+18055550188">Call \(805\) 555-0188<\/a>/);
-  assert.match(sea, /<a href="https:\/\/www.instagram.com\/seaexample_fishing\/" rel="noopener nofollow">Instagram: @seaexample_fishing<\/a>/);
-  assert.match(sea, /data-advisor-page="boat" data-region="morro-bay"/);
-
-  const evil = await (await get('/boats/script-boat', {...ON, DB: db})).text();
+  assert.match(sea, /data-advisor-page="boat" data-region="CA"/);
+  for (const gone of ['Verified boat', 'vermilion', 'm-ok', 'm-private', 'example.com/book', 'instagram.com', 'Gull']) assert.ok(!sea.includes(gone) && !text.includes(gone), gone);
+  const evil = await (await get('/boats/script-boat', on)).text();
   assert.ok(!evil.includes(EVIL) && !evil.includes('<script>alert'), 'the <script> name renders inert');
   assert.match(evil, /<h1>&lt;script&gt;alert\(&quot;boat&quot;\)&lt;\/script&gt;<\/h1>/);
-  assert.match(evil, /<title>&lt;script&gt;alert\(&quot;boat&quot;\)&lt;\/script&gt;: fish reports · SkipperCast<\/title>/);
   assert.ok(evil.includes('"name":"\\u003cscript\\u003ealert(\\"boat\\")\\u003c/script\\u003e"'), 'JSON-LD escapes it too');
-
-  const wolf = await (await get('/boats/gray-example', {...ON, DB: db})).text();
-  assert.match(wolf, /<span class="adv-badge adv-badge-pending">Not verified yet<\/span>/);
-  assert.match(wolf, /<meta name="robots" content="noindex">/);
-  assert.ok(!/lings/.test(visible(wolf)), 'hardening: a pending boat shows no reports until verified');
-
-  for (const path of ['/boats/gone-boat', '/boats/no-such-boat', '/boats/Bad_Slug!', '/ports/atlantis', '/species/unicorn']) {
-    const response = await get(path, {...ON, DB: db});
+  for (const path of ['/boats/gray-example', '/boats/gone-boat', '/boats/no-such-boat', '/boats/Bad_Slug!', '/ports/atlantis', '/species/unicorn']) {
+    const response = await get(path, on);
     assert.equal(response.status, 404, path);
     assert.equal(response.headers.get('Cache-Control'), 'no-store', path);
     const body = await response.text();
@@ -1059,9 +1017,6 @@ dbTest('Spanish by ?lang=es or Accept-Language, with its own cache entry', async
     assert.match(species, /cabeza y boca enormes con dientes grandes y filosos/);
     assert.match(species, /Talla mínima 22 pulg/);
     assert.match(species, /Las notas de pesca están en inglés\./);
-    const boat = visible(await (await get('/boats/sea-example?lang=es', {...ON, DB: db})).text());
-    assert.match(boat, /Barco verificado/);
-    assert.match(boat, /dom 27 de sep editado Día completo 22 45 vermilion, 12 lingcod \(2 liberados\)/);
   } finally { noCache(); }
 });
 
@@ -1069,19 +1024,19 @@ dbTest('the cache key carries the build, the pages version and the language; a b
   const store = fakeCache();
   try {
     const {sql, db} = seed();
-    const url = new URL(`${ORIGIN}/boats/sea-example?s=txt&utm=x`);
-    assert.equal(pageCacheKey(url, 'en', '0').url, `${ORIGIN}/boats/sea-example?lang=en&sc-build=0123456789%3A0`);
-    assert.equal(pageCacheKey(url, 'es', '7').url, `${ORIGIN}/boats/sea-example?lang=es&sc-build=0123456789%3A7`);
-    const first = await get('/boats/sea-example?s=txt', {...ON, DB: db});
+    const url = new URL(`${ORIGIN}/ports/morro-bay?s=txt&utm=x`);
+    assert.equal(pageCacheKey(url, 'en', '0').url, `${ORIGIN}/ports/morro-bay?lang=en&sc-build=0123456789%3A0`);
+    assert.equal(pageCacheKey(url, 'es', '7').url, `${ORIGIN}/ports/morro-bay?lang=es&sc-build=0123456789%3A7`);
+    const first = await get('/ports/morro-bay?s=txt', {...ON, DB: db});
     assert.equal(first.headers.get('X-SC-Cache'), 'miss');
-    const again = await get('/boats/sea-example?s=ig', {...ON, DB: db});
+    const again = await get('/ports/morro-bay?s=ig', {...ON, DB: db});
     assert.equal(again.headers.get('X-SC-Cache'), 'hit', 'the source parameter is not part of the key');
-    sql.prepare("UPDATE advisor_boats SET name='Sea Example II' WHERE id='b-sea'").run();
-    assert.match(await (await get('/boats/sea-example', {...ON, DB: db})).text(), /<h1>Sea Example<\/h1>/, 'cached until the version moves');
+    sql.prepare("UPDATE advisor_reports SET counts_json='[]'").run();
+    assert.match(await (await get('/ports/morro-bay', {...ON, DB: db})).text(), /Skippers reported/, 'cached until the version moves');
     await bumpPagesVersion(db, NOW);
-    const fresh = await get('/boats/sea-example', {...ON, DB: db});
+    const fresh = await get('/ports/morro-bay', {...ON, DB: db});
     assert.equal(fresh.headers.get('X-SC-Cache'), 'miss');
-    assert.match(await fresh.text(), /<h1>Sea Example II<\/h1>/);
+    assert.doesNotMatch(await fresh.text(), /Skippers reported/);
     assert.ok([...store.keys()].some(k => k.includes('sc-build=0123456789%3A1%3A')), 'stored under the new version');
     const missing = await get('/boats/nope', {...ON, DB: db});
     assert.equal(missing.status, 404);
@@ -1092,9 +1047,9 @@ dbTest('the cache key carries the build, the pages version and the language; a b
 dbTest('no page says a percentage or "hotspot": every species page, the ports and the boats', async () => {
   noCache();
   const {db} = seed();
-  const paths = [...SPECIES_PAGE_KEYS.map(k => `/species/${k}`), '/ports/morro-bay', '/ports/port-san-luis', '/boats/sea-example', '/boats/gray-example'];
+  const paths = [...SPECIES_PAGE_KEYS.map(k => `/species/${k}`), '/ports/morro-bay', '/ports/port-san-luis', '/boats/sea-example'];
   for (const path of paths) for (const q of ['', '?lang=es']) {
-    const response = await get(path + q, {...ON, DB: db});
+    const response = await get(path + q, {...ON, FLEET_ENABLED: 'true', DB: db});
     assert.equal(response.status, 200, path + q);
     const text = visible(await response.text());
     assert.doesNotMatch(text, /%/, `${path}${q} has a percentage`);
@@ -1112,16 +1067,16 @@ dbTest('no page says a percentage or "hotspot": every species page, the ports an
 dbTest('the advisor-only sitemap lists every advisor species and verified boats but no port details; robots.txt names it while the advisor is on', async () => {
   noCache();
   const {db} = seed();
-  const response = await get('/sitemap-advisor.xml', {...ON, DB: db});
+  const response = await get('/sitemap-advisor.xml', {...ON, FLEET_ENABLED: 'true', DB: db});
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('Content-Type'), 'application/xml; charset=utf-8');
-  assert.equal(response.headers.get('Cache-Control'), 'public, max-age=3600');
+  assert.equal(response.headers.get('Cache-Control'), 'no-store', 'with the boats in it nobody keeps it (K-26)');
   const xml = await response.text();
   const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1].replace(ORIGIN, ''));
   assert.deepEqual(locs.filter(l => l.startsWith('/ports/')), [], 'the port indexing switch is off');
   assert.equal(locs.filter(l => l.startsWith('/species/')).length, SPECIES_PAGE_KEYS.length + 1, 'and what is in season');
-  assert.deepEqual(locs.filter(l => l.startsWith('/boats/')), ['/boats/script-boat', '/boats/sea-example'], 'verified boats only');
-  assert.match(xml, /<loc>https:\/\/skippercast.com\/boats\/sea-example<\/loc>\n    <lastmod>2026-09-27<\/lastmod>/);
+  assert.deepEqual(locs.filter(l => l.startsWith('/boats/')), ['/boats/script-boat', '/boats/sea-example', '/boats/yes-b-gone', '/boats/yes-b-gray'], 'verified boats at their own address, others at the registry\'s');
+  assert.match(xml, /<loc>https:\/\/skippercast.com\/boats\/sea-example<\/loc>\n    <lastmod>2026-09-01<\/lastmod>/);
   assert.match(xml, /hreflang="es" href="https:\/\/skippercast.com\/species\/lingcod\?lang=es"/);
 
   const robots = await get('/robots.txt', {...ON, DB: db});
@@ -1156,16 +1111,18 @@ dbTest('ADVISOR_TEXTING_OPEN: pages offer the number with the consent line, neve
   noCache();
   const {db} = seed();
   const {flagsVersion} = await import('../server/routes/advisor.ts');
-  const held = {...ON, DB: db, ADVISOR_WEB_INVITE: 'preview-invite-code-0001'}, open = {...held, ADVISOR_TEXTING_OPEN: 'true'};
+  const held = {...ON, FLEET_ENABLED: 'true', DB: db, ADVISOR_WEB_INVITE: 'preview-invite-code-0001'}, open = {...held, ADVISOR_TEXTING_OPEN: 'true'};
   assert.equal((await get('/boats/sea-example', held)).status, 404);
   const response = await get('/boats/sea-example', open), page = await response.text();
-  assert.equal(response.status, 200); assert.match(page, /Verified boat/);
+  assert.equal(response.status, 200); assert.match(page, /<h1>Example b-sea/);
   const pub = {...open, PUBLIC_PAGES_ENABLED: 'true'};
   // The port page has its own switch: no link to a 404.
   assert.ok(!page.includes('href="/ports/')); assert.equal((await get('/ports/morro-bay', open)).status, 404);
   assert.match(await (await get('/boats/sea-example', pub)).text(), /href="\/ports\/morro-bay"/);
-  for (const [path, env] of [['/boats/sea-example', open], ['/ports/morro-bay', pub]]) {
-    const html = await (await get(path, env)).text(), es = path.endsWith('lang=es');
+  // K-26: the boat links to the port, but only the port offers the advisor.
+  assert.doesNotMatch(page, /adv-cta|advisor-chat|sms:|\/chat\.html/);
+  for (const path of ['/ports/morro-bay', '/ports/morro-bay?lang=es']) {
+    const html = await (await get(path, pub)).text(), es = path.endsWith('lang=es');
     assert.match(html, /<a class="adv-button" href="sms:\+\d{11}\?&amp;body=[^"]+" data-advisor-cta>/, path);
     assert.match(html, /src="\/qr\/text.svg"/, path);
     assert.match(html, es ? /La frecuencia de mensajes varía\. Pueden aplicarse tarifas de mensajes y datos\. Responde STOP para darte de baja, AYUDA para ayuda\./
@@ -1176,7 +1133,7 @@ dbTest('ADVISOR_TEXTING_OPEN: pages offer the number with the consent line, neve
   // Held, open with no number set, or replies off: no button, because nobody would answer.
   const silent = {...pub, ADVISOR_REPLIES_ENABLED: 'false'};
   for (const env of [{...pub, ADVISOR_TEXTING_OPEN: ''}, {...pub, ADVISOR_NUMBER: ''}, silent]) assert.ok(!(await (await get('/ports/morro-bay', env)).text()).includes('adv-cta'));
-  assert.ok((await (await get('/boats/sea-example', {...ON, DB: db})).text()).includes('advisor-chat'), 'control: the open chat is offered');
+  assert.ok((await (await get('/ports/morro-bay', {...ON, DB: db})).text()).includes('advisor-chat'), 'control: the open chat is offered');
   const fleet = {FLEET_ENABLED: 'true'};
   assert.equal(new Set([held, open, silent, pub, {...ON, DB: db}].map(env => flagsVersion({...env, ...fleet}, 'v'))).size, 5, 'a flipped switch never serves the other page from the cache');
 });
@@ -1185,8 +1142,8 @@ dbTest('ADVISOR_TEXTING_OPEN: pages offer the number with the consent line, neve
 dbTest('without a number, or with replies off, every page offers the web chat and no way to text', async () => {
   noCache();
   const {db} = seed();
-  for (const env of [{TEXT_ADVISOR_ENABLED: 'true', DB: db}, {...ON, ADVISOR_REPLIES_ENABLED: 'false', DB: db}])
-    for (const path of ['/species/lingcod', '/species/in-season', '/species', '/ports', '/ports/morro-bay', '/boats/sea-example']) {
+  for (const env of [{TEXT_ADVISOR_ENABLED: 'true', FLEET_ENABLED: 'true', DB: db}, {...ON, ADVISOR_REPLIES_ENABLED: 'false', FLEET_ENABLED: 'true', DB: db}])
+    for (const path of ['/species/lingcod', '/species/in-season', '/species', '/ports', '/ports/morro-bay']) {
       const response = await get(path, env), page = await response.text();
       assert.equal(response.status, 200, path);
       assert.match(page, /<a class="adv-button" href="\/chat.html" data-advisor-cta>Ask SkipperCast<\/a>/, path);
@@ -1201,7 +1158,15 @@ dbTest('a changed number or replies switch shows on the next visit, whichever wa
   try {
     const {db} = seed(), chat = {...ON, DB: db};
     const beside = {...chat, ADVISOR_WEB_INVITE: 'preview-invite-code-0001', ADVISOR_TEXTING_OPEN: 'true', PUBLIC_PAGES_ENABLED: 'true'};
-    for (const open of [chat, beside]) for (const path of [...open === chat ? ['/species/lingcod', '/species'] : [], '/ports/morro-bay', '/boats/sea-example']) {
+    // Boat pages must never enter the edge cache, even across number and reply changes.
+    for (const open of [chat, beside]) for (const env of [open, {...open, ADVISOR_NUMBER: other}, {...open, ADVISOR_REPLIES_ENABLED: 'false'}]) {
+      const boat = await get('/boats/sea-example', {...env, FLEET_ENABLED: 'true'});
+      assert.equal(boat.status, 200);
+      assert.equal(boat.headers.get('Cache-Control'), 'no-store');
+      assert.doesNotMatch(await boat.text(), /adv-cta|advisor-chat|sms:|\/chat\.html/);
+      assert.equal(store.size, 0);
+    }
+    for (const open of [chat, beside]) for (const path of [...open === chat ? ['/species/lingcod', '/species'] : [], '/ports/morro-bay', '/ports/morro-bay?lang=es']) {
       const visit = async env => {
         const response = await get(path, env), [, number = null] = /href="sms:(\+\d+)/.exec(await response.text()) ?? [];
         return [number, response.headers.get('X-SC-Cache'), response.headers.get('Cache-Control') === 'no-cache'];

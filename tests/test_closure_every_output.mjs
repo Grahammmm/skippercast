@@ -9,7 +9,6 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {pointInGeometry, geometryIntersects} from '../dist/geo-screen.js';
 import {assessScreen, withheld, surveyFeatures, markFeatures} from '../web/map/habitat.ts';
-import {screened as groundScreened} from '../web/map/charter-grounds.ts';
 import {insideAreas} from '../web/map/shore.ts';
 import {atlasPicks, habitatPicks} from '../web/ranking.ts';
 import {rankedHabitat} from '../packages/coast/src/coast3d/regional.ts';
@@ -63,9 +62,6 @@ test('survey-habitat outlines are screened at run time', () => {
   const survey = {type: 'FeatureCollection', region_id: 'morro-bay', features: [{type: 'Feature', geometry: square, properties: {id: 's1', name: 'fixture', habitat_kind: 'rock', species_ids: ['reef']}}]};
   assert.equal(surveyFeatures({...DATA, survey}, 'reef', SCREEN).features.length, 0);
 });
-test('charter grounds refuse it (already true)', () => {
-  assert.equal(groundScreened({latitude: corner[1], longitude: corner[0]}, square, SCREEN), false);
-});
 test('planner boundary context covers the selected spot\'s reef area, not only its point', async () => {
   // web/planner.ts passes the selected targets (point only) and the trip atlas's areas.
   const hits = protectedPlanHits(await v1Screen(), [target], atlas.areas);
@@ -99,7 +95,6 @@ test('a 70 m planning margin applies in metres, not degrees (CRS check)', async 
   assert.ok(p65, 'an outside point due east or west of the vertex');
   assert.ok(withheld({latitude: p65[1], longitude: p65[0]}, SCREEN), 'map gate holds a point 65 m outside');
   assert.equal((await v1Screen()).pointAllowed({latitude: p65[1], longitude: p65[0]}), false, 'export holds a point 65 m outside');
-  assert.equal(groundScreened({latitude: p65[1], longitude: p65[0]}, null, SCREEN), false, 'charter grounds hold a point 65 m outside');
   const run = {type: 'Feature', id: 'r1', geometry: {type: 'MultiLineString', coordinates: [[p65, [p65[0], p65[1] + 0.001]]]}, properties: {access: []}};
   assert.deepEqual(insideAreas(run, SCREEN), ['Point Buchon State Marine Reserve'], 'a shore run 65 m outside is held and named');
   // 150 m out is clear of the margin: the margin is 70 m, not a blanket buffer.

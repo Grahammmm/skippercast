@@ -1,0 +1,1 @@
+- A daily scorecard for the admin and a visitor count that follows nobody: daily totals by link, page and phone, members and refunds as they stand, and money and hours typed by hand. The count is off until its setting is made.

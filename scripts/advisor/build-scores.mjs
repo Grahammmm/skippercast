@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Offline "best bets" score file for one region (server/advisor/score/best-bets.ts, issue #3845).
 // Reads local copies of the region's intelligence feed (forecast models) and daily feed
-// (NWS alerts), the reviewed region manifest, the public-grounds allowlist, the charter
-// grounds and the atlas targets; writes the score file and prints the top three bets.
+// (NWS alerts), the reviewed region manifest, the public-grounds allowlist, their
+// areas and the atlas targets; writes the score file and prints the top three bets.
 // No network, no model call, no D1.
 //
 //   node scripts/advisor/build-scores.mjs --intel intel.json --daily latest.json [--region morro-bay]
@@ -30,7 +30,7 @@ globalThis.REGIONS = {[region.id]: region};
 const {buildScores, bestBets, groundCatalog, reefGrounds} = await import('../../server/advisor/score/best-bets.ts');
 const {addDays, localDate} = await import('../../server/advisor/answers/time.ts');
 
-const grounds = reefGrounds(region, read('catalog/advisor/public-grounds.json').regions[region.id] ?? [], read('dist/data/charter-grounds.json').grounds);
+const grounds = reefGrounds(region, read('catalog/advisor/public-grounds.json').regions[region.id] ?? [], read('catalog/advisor/ground-areas.json').grounds);
 const targets = read('dist/data/atlas.json').targets;
 if (args['grounds-out']) {
   const path = args['grounds-out'];

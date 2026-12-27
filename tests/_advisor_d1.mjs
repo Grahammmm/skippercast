@@ -19,10 +19,15 @@ export const migrationSql = tag => read(`../drizzle/${tag}.sql`);
  * terms (AGE-6621), because most tests are about what comes after; `agreed: false` is the real start of a person who texts us
  * (tests/test_advisor_failure_modes.mjs).
  */
-export function advisorDatabase({agreed = true} = {}) {
-  const sql = new DatabaseSync(':memory:');
-  for (const {tag} of [...journal().entries].sort((a, b) => a.idx - b.idx)) sql.exec(migrationSql(tag));
-  if (agreed) sql.exec("CREATE TRIGGER test_agreed AFTER INSERT ON advisor_contacts BEGIN UPDATE advisor_contacts SET terms_agreed_at='2020-01-01T00:00:00.000Z' WHERE id=NEW.id; END");
+export function advisorDatabase(options = {}) {
+  // The fleet restore walk passes a disposable copy of a migrated fixture, including its triggers.
+  const file = typeof options === 'string' ? options : null;
+  const sql = new DatabaseSync(file ?? ':memory:');
+  if (file) sql.exec('PRAGMA journal_mode=MEMORY; PRAGMA synchronous=OFF');
+  else {
+    for (const {tag} of [...journal().entries].sort((a, b) => a.idx - b.idx)) sql.exec(migrationSql(tag));
+    if (options.agreed ?? true) sql.exec("CREATE TRIGGER test_agreed AFTER INSERT ON advisor_contacts BEGIN UPDATE advisor_contacts SET terms_agreed_at='2020-01-01T00:00:00.000Z' WHERE id=NEW.id; END");
+  }
   const db = {
     prepare(query) {
       let args = []; const statement = sql.prepare(query);
@@ -40,6 +45,25 @@ export function advisorDatabase({agreed = true} = {}) {
     },
   };
   return {sql, db};
+}
+
+/** What fleet_operators.consent_scope_json holds once an owner said yes in writing to a page for the boat (server/fleet/display.ts hasPageSql). Who recorded it, and when, stand beside it; that it names a boat stands on the boat (page_yes_operator_id). */
+export const WRITTEN_YES = JSON.stringify({scope: ['profile'], note: 'Signed form (synthetic).', written_on: '2026-09-01', written_how: 'signed paper'});
+/** An owner who said yes for an advisor boat: a made-up operator, and the registry vessel `yes-<boat id>` the boat is linked to. */
+export function sayYes(sql, boat, at = '2026-09-01T00:00:00Z') {
+  sql.prepare(`INSERT INTO fleet_operators(id,region,slug,name,consent_status,consent_scope_json,consent_recorded_by,created_at,updated_at,consent_recorded_at) VALUES(?,'CA',?,?,'content-sharing',?,'admin-example',?,?,'2026-09-01T00:00:00Z')`)
+    .run(`owner-${boat}`, `owner-${boat}`, `Owner of ${boat}`, WRITTEN_YES, at, at);
+  sql.prepare(`INSERT INTO fleet_vessels(id,region,slug,name,name_norm,operator_id,page_yes_operator_id,port_id,status,profile_status,first_seen_at,last_seen_at,created_at,updated_at)
+      VALUES(?,'CA',?,?,?,?,?,'morro-bay','active','listed',?,?,?,?)`).run(`yes-${boat}`, `yes-${boat}`, `Example ${boat}`, `EXAMPLE ${boat}`, `owner-${boat}`, `owner-${boat}`, at, at, at, at);
+  sql.prepare('UPDATE advisor_boats SET fleet_vessel_id=? WHERE id=?').run(`yes-${boat}`, boat);
+}
+/** Every registry boat without an operator gets a made-up one who said yes in writing. */
+export function ownersSaidYes(sql, at = '2026-09-01T00:00:00Z') {
+  for (const {id} of sql.prepare('SELECT id FROM fleet_vessels WHERE operator_id IS NULL').all()) {
+    sql.prepare(`INSERT INTO fleet_operators(id,region,slug,name,consent_status,consent_scope_json,consent_recorded_by,created_at,updated_at,consent_recorded_at) VALUES(?,'CA',?,?,'content-sharing',?,'admin-example',?,?,'2026-09-01T00:00:00Z')`)
+      .run(`owner-${id}`, `owner-${id}`, `Owner of ${id}`, WRITTEN_YES, at, at);
+    sql.prepare('UPDATE fleet_vessels SET operator_id=?,page_yes_operator_id=? WHERE id=?').run(`owner-${id}`, `owner-${id}`, id);
+  }
 }
 
 /**

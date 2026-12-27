@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
+import {readdirSync, readFileSync} from 'node:fs';
 import {useBucket} from '../server/feeds.ts';
 import {windowInstants} from '../server/alert-policy.ts';
 
@@ -14,6 +15,7 @@ const region = {
 globalThis.REGIONS = {[region.id]: region};
 globalThis.DEPLOYMENT = {allowed_origins: []};
 const {checkTrip} = await import('../server/trips.ts');
+const {storedZones, tripZones} = await import('../server/trip-zones.ts');
 const trip = {id: 'trip', owner: 'owner', region: region.id, point: 'p', date: '2026-12-27', species: 'rockfish',
   start_hour: 7, end_hour: 11, wind_limit: 15, gust_limit: 20, sea_limit: 6, created_at: iso(NOW - HOUR)};
 const time = windowInstants(trip.date, region.timezone, trip.start_hour, trip.end_hour);
@@ -37,16 +39,18 @@ const firstPage = {...clear, features: [expired], pagination: {next: 'https://ap
 function database(t) {
   const sql = new DatabaseSync(':memory:');
   t.after(() => sql.close());
-  sql.exec(`CREATE TABLE trips(id TEXT PRIMARY KEY,owner TEXT,last_assessment TEXT,final_delivered_at TEXT);
-    INSERT INTO trips VALUES('trip','owner',NULL,NULL);
-    CREATE TABLE subscriptions(id,owner);
-    CREATE TABLE delivery_receipts(id,event_id,subscription_id,status,http_status,attempt_at);
-    CREATE TABLE alert_events(id TEXT PRIMARY KEY,trip_id,owner,kind,message,created_at,status TEXT DEFAULT 'pending',delivered_at);`);
+  const dir = new URL('../drizzle/', import.meta.url);
+  for (const f of readdirSync(dir).filter(f => f.endsWith('.sql')).sort()) sql.exec(readFileSync(new URL(f, dir), 'utf8'));
+  sql.exec("INSERT INTO users(id,created_at) VALUES('owner','x')");
+  const row = {...trip, enabled: 1};
+  sql.prepare(`INSERT INTO trips(${Object.keys(row)}) VALUES(${Object.keys(row).map(() => '?')})`).run(...Object.values(row));
   const DB = {prepare(query) {
     const stmt = sql.prepare(query); let args = [];
     return {bind(...a) { args = a; return this; }, async first() { return stmt.get(...args) ?? null; },
-      async all() { return {results: stmt.all(...args)}; }, async run() { return {meta: {changes: stmt.run(...args).changes}}; }};
+      async all() { return {results: stmt.all(...args)}; }, async run() { return {meta: {changes: stmt.run(...args).changes}}; },
+      async any() { return /^\s*SELECT/i.test(query) ? this.all() : this.run(); }};
   }};
+  DB.batch = async list => { const out = []; for(const s of list) out.push(await s.any()); return out; };
   return {sql, env: {DB}};
 }
 
@@ -92,6 +96,13 @@ test('a partial bulletin retracts one saved all-clear; a complete gale is heard 
   assert.deepEqual(state().issues, ['Marine advisories unavailable']);
   assert.equal(state().checked_at, iso(NOW + MINUTE));
   assert.deepEqual(await check(2, firstPage), {created: false, outcome: 'unchanged'});
+  // The trip page reads what the checks kept: no older full reading stands in for the half there either, and what the half lists is on it.
+  const kept = async (later = 0) => { const z = await storedZones(env, region, region.forecast_points[0], 'boat', clock + later); return [z.unread, z.readAt, z.alerts.map(a => a.event)]; };
+  assert.deepEqual(await kept(), [true, null, ['Gale Warning']]);
+  // Nor does it after a read that failed for any other reason.
+  const read = globalThis.fetch; t.mock.method(globalThis, 'fetch', async () => new Response('', {status: 503}));
+  const failed = await tripZones(env, region, region.forecast_points[0], 'boat', clock, new Map()); assert.deepEqual([failed.unread, failed.alerts.map(a => a.event)], [true, ['Gale Warning']]);
+  t.mock.method(globalThis, 'fetch', read); signals.pop();
   assert.equal(signals.length, 2);
   assert.ok(signals.every(([label, detail]) => label === 'Regional feed unavailable' && /Incomplete NWS/.test(detail.reason)));
   assert.deepEqual(await check(3, completeGale), {created: true, outcome: 'in_app'});
@@ -100,6 +111,7 @@ test('a partial bulletin retracts one saved all-clear; a complete gale is heard 
   assert.deepEqual(await check(5, clear), {created: true, outcome: 'in_app'});
   assert.equal(state().status, 'within limits');
   assert.equal(state().checked_at, iso(NOW + 5 * MINUTE));
+  assert.deepEqual(await kept(), [false, NOW + 5 * MINUTE, []], 'a full reading ends it');
   assert.deepEqual(await check(6, clear), {created: false, outcome: 'unchanged'});
   const events = sql.prepare('SELECT kind,status,message,created_at FROM alert_events ORDER BY created_at').all();
   assert.deepEqual(events.map(e => [e.kind, e.status, e.created_at]),
@@ -107,6 +119,6 @@ test('a partial bulletin retracts one saved all-clear; a complete gale is heard 
   assert.match(events[1].message, /^Can no longer be confirmed/);
   assert.match(events[2].message, /Applicable marine advisory/);
   assert.ok(!calls.includes(firstPage.pagination.next));
-  assert.equal(calls.length, 14, 'only the two original zone requests per check');
+  assert.equal(calls.length, 7, 'only the request for the zone of this trip, once per check');
   assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM delivery_receipts').get().n, 0);
 });

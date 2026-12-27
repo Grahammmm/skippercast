@@ -37,7 +37,7 @@ export function savePreset(id, storage = browserStorage(), now = new Date()) {
   const preset = PRESETS.find((p) => p.id === id);
   if (!preset) return false;
   try {
-    storage.setItem(BOAT_KEY, JSON.stringify({ schema_version: 1, boat: normalizeBoat(preset.boat), query: '', preset: id, saved_at: now.toISOString(), lookup: null }));
+    storage.setItem(BOAT_KEY, JSON.stringify({ schema_version: 1, boat: normalizeBoat(preset.boat), length_from: 'preset', query: '', preset: id, saved_at: now.toISOString(), lookup: null }));
     return true;
   } catch { return false; }
 }

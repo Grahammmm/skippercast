@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "method": "Offline input of scripts/advisor/build-scores.mjs: the centre and the nearby atlas targets of each place in public-grounds.json. No boat, trip, date or count. Never shown to a reader.",
+  "grounds": [
+    {
+      "id": "CHARTER-DIABLO",
+      "latitude": 35.183771,
+      "longitude": -120.847401,
+      "nearby_target_ids": [
+        "SC26-003",
+        "SC26-044",
+        "SC26-040",
+        "SC26-043",
+        "SC26-046",
+        "SC26-039",
+        "SC26-042",
+        "SC26-045"
+      ]
+    },
+    {
+      "id": "CHARTER-MORRO",
+      "latitude": 35.364932,
+      "longitude": -120.894754,
+      "nearby_target_ids": [
+        "SC26-008",
+        "SC26-005",
+        "SC26-007",
+        "SC26-006",
+        "SC26-071",
+        "SC26-083",
+        "SC26-079",
+        "SC26-092",
+        "SC26-064",
+        "SC26-088",
+        "SC26-070",
+        "SC26-082",
+        "SC26-085",
+        "SC26-078",
+        "SC26-084",
+        "SC26-059",
+        "SC26-062",
+        "SC26-063",
+        "SC26-060",
+        "SC26-058",
+        "SC26-065",
+        "SC26-080",
+        "SC26-089",
+        "SC26-090",
+        "SC26-066",
+        "SC26-077",
+        "SC26-061",
+        "SC26-069",
+        "SC26-057",
+        "SC26-072",
+        "SC26-076",
+        "SC26-074",
+        "SC26-067",
+        "SC26-075",
+        "SC26-073",
+        "SC26-068"
+      ]
+    }
+  ]
+}

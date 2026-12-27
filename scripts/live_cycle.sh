@@ -73,6 +73,11 @@ PY
   if ! python -m skippercast.pipeline.coast_report --root var/live-published; then
     echo "::warning title=Coast report::nothing usable or assembly failed; the Worker falls back to the Fish bridge once the last report is 2 h old"
   fi
+  # The trip checks' small copy of each regional forecast, in the same commit and release as the whole one. Nothing may
+  # change an intelligence.json after this. Without it the checks read the whole file.
+  if ! node scripts/trip_feeds.mjs var/live-published; then
+    echo "::warning title=Small trip forecast::not written; trips are checked from the whole files"
+  fi
   # One parentless commit, force-pushed with a lease: the branch never grows history.
   bash scripts/publish_branch_snapshot.sh conditions var/live-published 'Refresh regional ocean evidence and forecast archive'
   echo "published"

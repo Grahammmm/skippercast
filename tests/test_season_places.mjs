@@ -23,6 +23,11 @@ const PLACES = {
   // Trip messages and the pages about a saved trip.
   'server/alert-policy.ts': uses('trip', 'function tripRules('),
   'server/trips.ts': uses('trip', 'assessTrip('),
+  'server/truth-check.ts': uses('trip', 'tripRules('),
+  'server/trip-page-view.ts': uses('trip', "a.legal==='reviewed season'&&data.reviewedAt!==null"),
+  'web/trip-page-copy.ts': uses('trip', 'seasonOpen:'),
+  'server/weekend-letter.ts': own('assessTrip(', 'Reads the forecast hours only, not the fishing season.'),
+  'web/weekend-copy.ts': own('Thursdays in season', 'Describes when the outlook is sent, not whether fishing is open.'),
   'web/digest.ts': uses('trip', 'SEASON_WORD'),
   // The map app.
   'web/regs.ts': uses('map', 'export function regulationState('),

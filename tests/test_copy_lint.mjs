@@ -209,19 +209,13 @@ test('the old joined unchecked sentences still read as consecutive-not', () => {
   assert.deepEqual(rules(unitFindings('Protected areas not checked for this spot: outside coverage or check unavailable. Not saved.')), ['consecutive-not']);
 });
 
-// SC0452-11: seven caveats that the baseline once excused are now plain copy, and the baseline keeps only the five
+// SC0452-11: caveats that the baseline once excused are now plain copy, and the baseline keeps only the four
 // method-name entries (published model, survey and datum labels in source lines).
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
-const SEVEN = [
+const CAVEATS = [
   {file: 'dist/bite-evidence.js',
     old: 'A regulation-page check detects access and changes, not permission to fish. Harbor information is not live entrance clearance.',
     now: 'A regulation-page check detects access and changes, not permission to fish. Harbor information provides no live entrance clearance.'},
-  {file: 'dist/charter-grounds.js',
-    old: 'Captains named “${esc(g.reported_ground)}”; they did not publish GPS positions or fishing depths. Purple shows our approximate search water, not a boat track or a confirmed reef.',
-    now: 'Captains named “${esc(g.reported_ground)}” without publishing GPS positions or fishing depths. Purple shows our approximate search water, not a boat track or a confirmed reef.'},
-  {file: 'dist/commercial-ais.html',
-    old: 'AIS does not cover every boat; detection and classification errors remain possible.',
-    now: 'AIS coverage omits some boats; detection and classification errors remain possible.'},
   {file: 'dist/species-research.html',
     old: 'Essential habitat is not a hotspot. The app does not assign a tuna school to a management polygon.',
     now: 'Essential habitat is not a hotspot. The app assigns no tuna school to a management polygon.'},
@@ -236,7 +230,6 @@ const SEVEN = [
     now: 'This file stays unchanged offline. The planned date is a label, not a future clearance.'},
 ];
 const METHOD_LABELS = [
-  {file: 'dist/charter-grounds.js', rule: 'method-name', text: 'Outline survey depths X ft X · MLLW'},
   {file: 'dist/forecast.js', rule: 'method-name', text: 'NOAA GFS Wave 0.16°'},
   {file: 'dist/live-conditions.js', rule: 'method-name', text: 'X ft MLLW'},
   {file: 'dist/tomorrow.js', rule: 'method-name', text: 'GFS and ECMWF agree'},
@@ -246,8 +239,8 @@ const notRule = findings => findings.filter(f => f.rule === 'consecutive-not');
 // Entities and the escape boundary are the source's own; the lint sees the same text the person reads.
 const plain = html => html.replace(/&#x27;/g, "'").replace(/&amp;/g, '&');
 
-test('seven_caveats_are_present_and_lint_clean: each new span is in its file, the old one is gone, and the files lint clean', () => {
-  for (const {file, old, now} of SEVEN) {
+test('caveats_are_present_and_lint_clean: each new span is in its file, the old one is gone, and the files lint clean', () => {
+  for (const {file, old, now} of CAVEATS) {
     const source = read(file);
     assert.ok(source.includes(now), `${file} says: ${now}`);
     assert.ok(!source.includes(old), `${file} no longer says: ${old}`);
@@ -255,14 +248,14 @@ test('seven_caveats_are_present_and_lint_clean: each new span is in its file, th
     // Positive control: restoring the old wording in that file is a finding again.
     assert.equal(notRule(lintFile(file, source.replace(now, old))).length, 1, `${file} with the old wording is flagged`);
   }
-  assert.deepEqual(rules(unitFindings(SEVEN[6].old)), ['consecutive-not']);
-  assert.deepEqual(rules(unitFindings(SEVEN[6].now)), []);
+  assert.deepEqual(rules(unitFindings(CAVEATS[4].old)), ['consecutive-not']);
+  assert.deepEqual(rules(unitFindings(CAVEATS[4].now)), []);
 });
 
-test('baseline_keeps_five_method_labels_exactly: only the five method-name entries remain, unchanged', () => {
+test('baseline_keeps_four_method_labels_exactly: only the four method-name entries remain, unchanged', () => {
   const entries = JSON.parse(read(BASELINE)).entries;
-  assert.equal(entries.length, 5);
-  assert.ok(util.isDeepStrictEqual(entries, METHOD_LABELS), 'the baseline is exactly the five original method-name entries');
+  assert.equal(entries.length, 4);
+  assert.ok(util.isDeepStrictEqual(entries, METHOD_LABELS), 'the baseline is exactly the four original method-name entries that remain');
   assert.ok(entries.every(e => e.rule === 'method-name'));
 });
 
@@ -289,26 +282,6 @@ test('bite_evidence_html_keeps_access_and_clearance_limits: the emitted evidence
   assert.ok(!html.includes('Harbor information is not live entrance clearance'));
 });
 
-test('published_ground_name_stays_escaped: the ground card keeps the esc call, the esc implementation and every qualification', () => {
-  const source = read('dist/charter-grounds.js');
-  const escSource = source.match(/const esc = \(s\) =>[\s\S]*?\n  \);\n/)?.[0] ?? '';
-  assert.equal(escSource, [
-    'const esc = (s) =>', '  String(s ?? "").replace(', '    /[&<>"\']/g,', '    (c) =>',
-    '      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", \'"\': "&quot;", "\'": "&#39;" })[', '        c', '      ],', '  );', ''].join('\n'));
-  const paragraph = source.match(/<p class="evidence-note charter-note">[\s\S]*?<\/p>/)?.[0] ?? '';
-  assert.ok(paragraph.includes('<strong>Reported area, exact stops unknown.</strong><br>Captains named “${esc(g.reported_ground)}” without publishing GPS positions or fishing depths. Purple shows our approximate search water, not a boat track or a confirmed reef.'));
-  assert.equal((paragraph.match(/\$\{/g) || []).length, 1, 'the ground name is the only interpolation');
-  // Render the paragraph from the file's own text with a hostile name: the escape boundary holds.
-  const esc = new Function(`${escSource}; return esc;`)();
-  const render = new Function('esc', 'g', `return \`${paragraph}\`;`);
-  const out = render(esc, {reported_ground: '<b>Pecho & “Rock”</b> Café'});
-  assert.ok(out.includes('Captains named “&lt;b&gt;Pecho &amp; “Rock”&lt;/b&gt; Café”'));
-  assert.ok(!out.includes('<b>'));
-  // The qualifications: unpublished positions AND depths, approximate search water, neither a track nor a confirmed reef.
-  assert.match(out, /without publishing GPS positions or fishing depths/);
-  assert.match(out, /approximate search water, not a boat track or a confirmed reef/);
-});
-
 test('research_caveats_keep_distinctions: salmon, tuna, charter and AIS pages keep every limit and link, with no single charter trip', () => {
   const research = plain(read('dist/species-research.html'));
   for (const s of [
@@ -319,8 +292,6 @@ test('research_caveats_keep_distinctions: salmon, tuna, charter and AIS pages ke
   for (const href of ['local-physical-indicators', 'inport/item/80237', 'inport/item/80247']) assert.ok(research.includes(href), href);
   // AGE-5688: one boat's dated trip and its article stay off the page.
   assert.doesNotMatch(research, /wonews\.com|first-hand|280 ft/);
-  const ais = read('dist/commercial-ais.html');
-  assert.ok(ais.includes('2024 vessel classification is provisional. AIS coverage omits some boats; detection and classification errors remain possible. Apparent fishing effort is not proof of fishing or catches.'));
 });
 
 // SC0922-15: every .tsx screen is classified. Synthetic trees only (COPY_LINT_ROOT for the CLI).

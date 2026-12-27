@@ -907,12 +907,12 @@ export function createPlanner(deps: PlannerDeps) {
   }
 
   // SC1822-04: an explicit, signed-in-only save of the current plan with the alert POST. Nothing is sent until the click; every refusal says why.
-  const alertOpen = signal(false), alertStatus = signal(''), alertBusy = signal(false), alertSaved = signal(''), alertSavedKeys = signal<string[]>([]);
+  const alertOpen = signal(false), alertStatus = signal(''), alertBusy = signal(false), alertSaved = signal(''), /** The request the saved-trip form has to take over, as JSON (K-11). */ alertForm = signal(''), alertSavedKeys = signal<string[]>([]);
   let alertGen = 0, alertAbort: AbortController | null = null, alertFor: unknown = null;
   const alertActive = (): boolean => !disposed && alertOpen.value && session.value.state === 'signed-in' && activeRegion.value === region.id;
   const resetAlert = (): void => {
     alertGen++; alertAbort?.abort(); alertAbort = null; alertFor = null;
-    batch(() => { alertBusy.value = false; alertStatus.value = ''; alertSaved.value = ''; alertSavedKeys.value = []; });
+    batch(() => { alertBusy.value = false; alertStatus.value = ''; alertForm.value = ''; alertSaved.value = ''; alertSavedKeys.value = []; });
   };
   const stopAlert = effect(() => {
     const s = session.value; void alertOpen.value; void activeRegion.value;
@@ -951,7 +951,7 @@ export function createPlanner(deps: PlannerDeps) {
     if (alertSavedKeys.peek().includes(key)) { alertStatus.value = ALERT_MSG.again; return; }
     const mine = ++alertGen, rev = revision, who = session.value, ctl = new AbortController();
     alertAbort?.abort(); alertAbort = ctl;
-    batch(() => { alertBusy.value = true; alertStatus.value = ''; });
+    batch(() => { alertBusy.value = true; alertStatus.value = ''; alertForm.value = ''; });
     try {
       // The same gates as a GPX download (restore, filters, research, publication recheck), without handing the file over.
       try { await exportFile('gpx'); } catch (error) { if (mine === alertGen) alertStatus.value = (error as Error).message; return; }
@@ -962,9 +962,11 @@ export function createPlanner(deps: PlannerDeps) {
       if (JSON.stringify(again.body) !== key) { alertStatus.value = ALERT_MSG.changed; return; }
       const result = await postTrip(again.body, deps.alertFetch ?? ((...a: Parameters<typeof fetch>) => fetch(...a)), ctl);
       if (mine !== alertGen) return;
-      batch(() => { alertStatus.value = result.message; if (result.ok) { alertSaved.value = key; alertSavedKeys.value = [...alertSavedKeys.peek(), key]; } });
+      batch(() => { alertStatus.value = result.message; alertForm.value = result.form ? key : ''; if (result.ok) { alertSaved.value = key; alertSavedKeys.value = [...alertSavedKeys.peek(), key]; } });
     } finally { if (mine === alertGen) alertBusy.value = false; }
   }
+  /** The form has the trip now: what was said of it here is over. */
+  function alertTaken(): void { batch(() => { alertStatus.value = ''; alertForm.value = ''; }); }
   function setAlertOpen(on: boolean): void { alertOpen.value = on; }
 
   return {
@@ -972,7 +974,7 @@ export function createPlanner(deps: PlannerDeps) {
     scopeStatus, actionStatus, storageNote, tick, summary, spots, protectedHits, notesReady, waypointPosition,
     chooseWaypoint, saveWaypoint, removeWaypoint, addPlace,
     savedSpots, savedSpotsState, savedSpotsStatus, setSavedSpotsOpen, refreshSavedSpots, addSavedSpot,
-    alertStatus, alertBusy, alertSaved, alertIsSaved: (body: unknown): boolean => alertSavedKeys.value.includes(JSON.stringify(body)), setAlertOpen, alertPreview, saveAlert,
+    alertStatus, alertBusy, alertSaved, alertIsSaved: (body: unknown): boolean => alertSavedKeys.value.includes(JSON.stringify(body)), alertForm, alertTaken, setAlertOpen, alertPreview, saveAlert,
     floatPlan, floatBackAuto, floatErrors, setFloatPlanOpen, editFloatPlan, reseedFloatBackBy,
     setFilter, edit, editTiming, setLayer, contourTracks, setContourTracks, toggleSpot, moveStop, shortenRun, shorterNote, shorterRunOrder, orderedStops, setResearch, preset, add, review(id: string) { add(id); open(); }, open,
     selectBest, openReady, restore, exportFile, deliver, showOnMap, checkConditions,
