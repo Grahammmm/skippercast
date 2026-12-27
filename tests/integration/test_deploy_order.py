@@ -296,8 +296,18 @@ class SourceSelectionTests(unittest.TestCase):
         self.assertEqual(guard.verify_source(REPO, 'refs/heads/main', E, metadata), 9)
 
     def test_serialized_workflow_wiring_and_rollback_boundary(self):
-        self.assertIn('group: deploy-cloudflare\n  cancel-in-progress: false', SOURCE)
-        gate = SOURCE.split('\n  source:', 1)[1]
+        header, gate = SOURCE.split('\n  source:', 1)
+        concurrency = header.split('\nconcurrency:\n', 1)[1].split('\njobs:', 1)[0]
+        source_if = ' '.join(gate.split('    if: >-\n', 1)[1].split('    runs-on:', 1)[0].split())
+        ci_admission = source_if.split("(github.event_name == 'workflow_run' && ", 1)[1][:-1]
+        self.assertEqual(
+            ' '.join(line.strip() for line in concurrency.splitlines()
+                     if line.strip() and not line.lstrip().startswith('#')),
+            "group: >- ${{ (github.event_name != 'workflow_run' || (" + ci_admission + ")) "
+            "&& 'deploy-cloudflare' || format('deploy-skipped-{0}', github.run_id) }} "
+            "cancel-in-progress: false",
+            'non-admitted CI completions must not evict a pending deploy; dispatch stays serialized',
+        )
         self.assertNotIn('secrets.', gate)
         self.assertNotIn('actions/checkout', gate)
         self.assertIn('TRIGGER_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}', gate)
