@@ -371,12 +371,20 @@ test('New Brighton distinguishes park hours, shore licensing and campsite types'
   assert.match(content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=542"/);
 });
 
+test('Morro Bay State Park separates park access from the two mapped fishing areas', () => {
+  const words = text(placeContent(placePage('morro-bay-state-park'), weather, origin).content);
+  assert.match(words, /Within the Morro Bay State Marine Recreational Management Area.*finfish only north of 35° 19\.700′ N/);
+  assert.match(words, /separate Morro Bay State Marine Reserve allows no take/);
+  assert.match(words, /State Parks posts park hours of 6 a\.m\. to 10 p\.m\./);
+  assert.match(words, /Keep dogs leashed in permitted areas and follow posted restrictions/);
+});
+
 test('Morro Strand separates dated lot closures from day use and year-round habitat rules', () => {
   const {content} = placeContent(placePage('morro-strand-state-beach'), weather, origin);
   const words = text(content);
   assert.match(words, /When checked December 26, 2026.*24th Street and Studios parking lots as closed due to high surf/);
-  assert.match(words, /Day use 6 a\.m\. to 10 p\.m\.; check separately for parking restrictions/);
-  assert.match(words, /except service animals.*leash no longer than six feet/);
+  assert.match(words, /State Parks posts day-use hours of 6 a\.m\. to 10 p\.m\. Parking closures can still apply/);
+  assert.match(words, /Only service animals are allowed on the beach.*leash no longer than six feet/);
   assert.match(words, /March 1 through September 30.*habitat is closed year-round/);
   assert.match(content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=593"/);
 });
@@ -522,7 +530,8 @@ test('a pier or launch with limited or doubtful access says so first', () => {
   assert.match(placePage('avila-pier').answer, /^Do not plan on fishing Avila Pier without calling/);
   assert.match(placePage('capitola-wharf').answer, /^Check that Capitola Wharf is open first\./);
   assert.match(placePage('leffingwell-landing').answer, /^Check access before you go\./);
-  for (const id of ['morro-bay-state-park', 'monterey-breakwater-ramp']) assert.match(placePage(id).answer, /^Fishing (?:here )?is limited(?: here)?.*finfish/, id);
+  assert.match(placePage('morro-bay-state-park').answer, /^Within the Morro Bay State Marine Recreational Management Area, recreational anglers may take finfish only north/);
+  assert.match(placePage('monterey-breakwater-ramp').answer, /^Fishing is limited.*finfish/);
 });
 
 test('San Francisco coast beaches identify fishing boundaries', () => {
