@@ -486,7 +486,16 @@ test('a pier or launch with limited or doubtful access says so first', () => {
 
 test('San Francisco coast beaches identify fishing boundaries', () => {
   assert.match(placePage('salt-point-state-park').answer, /^You can fish only part of the shore/);
-  assert.match(placePage('muir-beach').answer, /not in Redwood Creek, the lagoon or its tidewaters/);
+});
+
+test('Muir Beach distinguishes the fishing closure from the lagoon access closure', () => {
+  const {content} = placeContent(placePage('muir-beach'), weather, origin);
+  const words = text(content);
+  assert.match(words, /Redwood Creek, including Muir Beach Lagoon and its tidewaters, is closed to fishing/);
+  assert.match(words, /lagoon and surrounding streamside area are closed to all access/);
+  assert.match(words, /ocean beach is not on that closure list.*check current park notices and California ocean fishing rules/i);
+  assert.doesNotMatch(words, /no fee listed/);
+  assert.match(content, /href="https:\/\/www\.nps\.gov\/goga\/learn\/management\/superintendents-compendium\.htm"/);
 });
 
 test('Montara separates park access from the mapped no-take reserve', () => {
