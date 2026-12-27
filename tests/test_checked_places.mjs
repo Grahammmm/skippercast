@@ -449,3 +449,12 @@ test('crab guidance links to current rules rather than promising a trap reopenin
     assert.doesNotMatch(page.content + page.data, /January 2, 2027|8:01 a\.m\.|banned statewide/i, id);
   }
 });
+
+test('Humboldt guides link to current crab health notices instead of restating the December closure', () => {
+  for (const id of ['trinidad-harbor', 'sue-meg-state-park', 'trinidad-state-beach']) {
+    const page = show(id);
+    assert.match(text(page.content), /Check rules: confirm whether a health closure applies/, id);
+    assert.match(page.content, /href="https:\/\/wildlife\.ca\.gov\/Fishing\/Ocean\/Regulations\/Inseason"/, id);
+    assert.doesNotMatch(page.content + page.data, /December 14|take and possession closed off this coast|crab closure/i, id);
+  }
+});
