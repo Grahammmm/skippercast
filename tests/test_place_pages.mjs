@@ -232,6 +232,18 @@ test('Seacliff separates pier removal, temporary day-use restrictions and campgr
   assert.match(content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=543"/);
 });
 
+test('Van Damme separates winter restrictions, conflicting park hours and cove fishing rules', () => {
+  const {content} = placeContent(placePage('van-damme-state-park'), weather, origin);
+  const words = text(content);
+  assert.match(words, /beach and parking lot are west of Highway 1/);
+  assert.match(words, /conflicting hours, so call/);
+  assert.match(words, /December 26, 2026.*closed past bridge 3 to bridge 7.*campsites 14–92 closed/);
+  assert.match(words, /Recreational take is subject to current fishing regulations/);
+  assert.match(content, /href="https:\/\/wildlife\.ca\.gov\/Conservation\/Marine\/MPAs\/Van-Damme"/);
+  assert.match(content, /href="https:\/\/wildlife\.ca\.gov\/Fishing\/Ocean\/Regulations\/Sport-Fishing"/);
+  assert.doesNotMatch(words, /6 a\.m\. to sunset|8 a\.m\. to 9 p\.m\./i);
+});
+
 test('Greenwood gives verified beach access and keeps creek rules separate', () => {
   const page = placePage('greenwood-state-beach');
   const {content} = placeContent(page, weather, origin);
