@@ -7,8 +7,12 @@ import {preparedRendererPlugins} from './helpers/esbuild-url.mjs';
 const {outputFiles: [bundle]} = await build({
   stdin: {resolveDir: new URL('..', import.meta.url).pathname, loader: 'ts', contents: `
     export {LeadRules} from './web/brief/Brief.tsx';
+    export {RunLine} from './web/brief/Run.tsx';
+    export {firstAnswer} from './web/first-answer.ts';
+    export {cruiseSpeed, wantedHours} from './web/limits.ts';
     export {RulesLine} from './web/app/RulesCard.tsx';
     export {PlanRules} from './web/app/PlanRules.tsx';
+    export {SavedTrips} from './web/app/TripAlerts.tsx';
     export {regionInfo} from './web/app/region-info.ts';
     export {markData} from './web/map/marks.ts';
     export {region, species, profile} from './web/state.ts';
@@ -130,6 +134,67 @@ for (const [lang, badge, conflict, method, allDepths, outside, limited] of [
     for (const mode of ['boat', 'kayak']) for (const html of ruleCards(lang, mode, 'san-diego')) {
       assert.ok(html.includes(limited) && html.includes(outside), mode);
       assert.doesNotMatch(html, method);
+    }
+  });
+  test(`AGE-9362 ${lang}: first answer, brief lead and boat run show the SF conflict`, () => {
+    const date = '2026-12-27', now = new Date(`${date}T22:00:00Z`);
+    ruleCards(lang, 'boat', 'bodega-point-reyes', date);
+    const rules = m.regionInfo.value.rules, regs = m.regsData.value.data;
+    const lead = m.render(m.h(m.LeadRules, {date, now}));
+    check(lead, conflict, federal, 'brief lead');
+    const answer = m.firstAnswer({verdict: null, rules, regs, target: 'reef', date, day: date, now, profile: 'boat', chosen: true, lang});
+    assert.ok(answer.legalityNote.includes(badge));
+    assert.match(answer.legalityNote, conflict);
+    assert.equal(answer.rulesHref, federal);
+    const shownRun = () => m.render(m.h(m.RunLine, {now, brief: {profile: 'boat', tiles: [], alerts: [], missing: [],
+      windows: [{start: `${date}T22:00:00Z`, end: '2026-12-28T01:00:00Z', reasons: []}]},
+    ranking: {picks: [{id: 'fixture', name: 'Test reef', nm: 3, basis: 'straight', kind: 'spot'}]}}));
+    m.cruiseSpeed.value = 20;
+    try {
+      for (const hours of [2, null]) {
+        m.wantedHours.value = hours;
+        const run = shownRun();
+        assert.match(run, /data-state="ok"/);
+        assert.ok(run.includes(badge));
+        assert.match(run, conflict);
+        assert.ok(hrefs(run).includes(federal));
+        assert.doesNotMatch(run, /data-kind="enough"|Up to .* fishing|Hasta .* de pesca/);
+      }
+    } finally {
+      m.cruiseSpeed.value = m.wantedHours.value = null;
+    }
+  });
+  test(`AGE-9362 ${lang}: saved reef trip cannot assert an opening without a fishing method`, t => {
+    t.mock.timers.enable({apis: ['Date'], now: surveyNow});
+    ruleCards(lang, 'shore', 'bodega-point-reyes');
+    const region = m.regionInfo.value.rules, data = m.regsData.value.data;
+    const draw = (date, id = region.id) => m.render(m.h(m.SavedTrips, {
+      recaps: {upcoming: [{id: 'saved-reef', region: id, point: 'test-point', species: 'reef', date, start_hour: 7, end_hour: 12}], past: []},
+      rules: {region, data}, names: {point: new Map(), species: new Map()}, remove: () => () => {}, useAgain: () => {},
+    }));
+    const rows = html => [...html.matchAll(/<p class="small" data-status="[^"]+">.*?<\/p>/g)].map(m => m[0]);
+    for (const current of ['shore', 'boat']) {
+      m.profile.value = current; // The currently selected method is not the saved trip's method.
+      const readings = rows(draw('2026-12-27'));
+      assert.equal(readings.length, 2);
+      for (const [i, reading] of readings.entries()) {
+        assert.match(reading, i === 0 ? /Lingcod/ : /rockfish/i);
+        check(reading, conflict, federal, current);
+        assert.deepEqual(hrefs(reading), [federal]);
+      }
+    }
+    const beforeConflict = rows(draw('2026-11-30'));
+    assert.equal(beforeConflict.length, 2);
+    for (const reading of beforeConflict) {
+      assert.match(reading, /data-status="open"/);
+      assert.doesNotMatch(reading, conflict);
+      assert.ok(!hrefs(reading).includes(federal), 'the trip date, not the current date, scopes the review');
+    }
+    const other = rows(draw('2026-12-27', 'san-diego'));
+    assert.equal(other.length, 2);
+    for (const reading of other) {
+      assert.match(reading, /data-status="unknown"/);
+      assert.ok(!hrefs(reading).includes(federal), 'no borrowing another region’s registry or warning');
     }
   });
 }

@@ -12,8 +12,9 @@ export interface RuleReview {
 const publicReviews = reviews as readonly RuleReview[];
 export const RULE_REVIEW_HOSTS = ['www.govinfo.gov', 'fgc.ca.gov'];
 
-export function ruleReviewsFor(jurisdiction: string | undefined, day: string, profile?: Profile, through = day): RuleReview[] {
-  if (!jurisdiction?.startsWith('california-') || !profile) return [];
-  const area = jurisdiction.slice('california-'.length), method = PROFILE_TABLE[profile].method;
-  return publicReviews.filter(r => r.areas.includes(area) && r.modes.includes(method) && day <= r.through && through >= r.from);
+/** null: a saved trip's method is unknown; surface any potentially applicable published review. */
+export function ruleReviewsFor(jurisdiction: string | undefined, day: string, profile?: Profile | null, through = day): RuleReview[] {
+  if (!jurisdiction?.startsWith('california-') || profile === undefined) return [];
+  const area = jurisdiction.slice('california-'.length), method = profile === null ? null : PROFILE_TABLE[profile].method;
+  return publicReviews.filter(r => r.areas.includes(area) && (method === null || r.modes.includes(method)) && day <= r.through && through >= r.from);
 }
