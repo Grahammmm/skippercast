@@ -387,6 +387,15 @@ test('Mendocino pages lead with a fishing limit where one applies', () => {
   assert.match(placePage('trinidad-harbor').answer, /^Call Trinidad Rancheria.*before towing or bringing a kayak/);
 });
 
+test('Sue-meg shows the storm closures without implying the whole park is closed', () => {
+  const {content} = placeContent(placePage('sue-meg-state-park'), weather, origin);
+  const words = text(content);
+  assert.match(words, /On December 26, 2026.*Agate and Palmers Point Trail closed after storms.*Other areas of Sue-meg State Park remained open/);
+  assert.match(words, /Bishop Pine, Mussel Rock, Wedding Rock, Agate, Lookout Rock, Red Alder, Palmers Point Trail and Sue-meg Village closed until further notice/);
+  assert.doesNotMatch(words, /Stairs and paths to the beach/);
+  assert.match(content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=417"/);
+});
+
 test('Gold Bluffs distinguishes the confirmed road closure from normal access rules', () => {
   const {content} = placeContent(placePage('gold-bluffs-beach'), weather, origin);
   const words = text(content);
