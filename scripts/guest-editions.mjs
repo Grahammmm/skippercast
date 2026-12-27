@@ -18,6 +18,7 @@ const relief272 = Object.freeze({
   blob:'c8a59b1f4857454908f05e5b771ed3ac5345475ce1dbcea75374482ab72dab7c'
 });
 editions.push(relief272.file);
+editions.push('235-trip-rules.patch');
 export const guestEditionOrder = Object.freeze(editions);
 // These were published before 124-lovers-point took its place ahead of them. Tabs opened
 // then ask for modules without its text, so these editions are also built without it.
@@ -25,7 +26,10 @@ const beforeLoversPoint = ['126-dive-notices.patch','127-spot-picture.patch','13
 // Dependencies before importers. No map data, private features or worker code.
 const modules = ['reads', 'spanish', 'source-links', 'ui', 'beaches', 'places', 'coast-names', 'picker', 'connect', 'catalog/fishing-score', 'catalog/fishing-v1', 'catalog/seasons', 'outlook', 'day', 'reasons', 'highlights', 'conditions', 'depth', 'spots', 'views', 'terrain', 'current', 'chart-frame', 'chart-frame-north', 'chart-frame-central', 'plotter', 'transit', 'planned-stops', 'course', 'itinerary', 'spot-info', 'shore-lines', 'shore', 'dive', 'estimated-north', 'estimated-central', 'estimated-south', 'seabed', 'shelf', 'coast-map', 'paddle', 'coast-dive', 'coast', 'ocean-data', 'offshore', 'about', 'share-image', 'sharing', 'map', 'app'];
 const additions = new Set(['reads', 'reasons', 'picker', 'spanish', 'coast-names', 'coast-map', 'paddle', 'coast-dive', 'coast', 'conditions', 'spot-info', 'terrain', 'current', 'chart-frame', 'chart-frame-north', 'chart-frame-central', 'plotter', 'transit', 'planned-stops', 'itinerary', 'course', 'shore-lines', 'shore', 'beaches', 'dive', 'estimated-north', 'estimated-central', 'estimated-south', 'seabed', 'shelf', 'ocean-data', 'offshore', 'about', 'sharing', 'share-image']);
-const optional = ['coast-names','coast-map','paddle','coast-dive','coast','seabed','estimated-north','estimated-central','estimated-south'];
+// Emit the reviewed reader before resolving the dynamic import in sharing.
+modules.splice(modules.indexOf('sharing'), 0, 'trip-pack');
+additions.add('trip-pack');
+const optional = ['coast-names','coast-map','paddle','coast-dive','coast','seabed','estimated-north','estimated-central','estimated-south','trip-pack'];
 const guide = 'how-we-score.html';
 const sheet = 'style.css';
 const sha256 = body => createHash('sha256').update(body).digest('hex');
