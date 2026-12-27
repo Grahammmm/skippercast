@@ -28,6 +28,11 @@ test('unverified queenfish FAQ and citation are absent across the audited piers'
 });
 
 test('fact-checked access, parking and directory copy do not overstate the source', () => {
+  const dana = show('dana-point-harbor-pier');
+  assert.doesNotMatch(dana.description + dana.content + dana.data, /Baby Beach|Where do you park|disabled access|quarter mile|harbor says so too/);
+  assert.match(dana.content, /when it is open for fishing/);
+  assert.match(dana.content, /Dana Point State Marine Conservation Area: about 0\.2 mi away/);
+  assert.match(dana.data, /GeoCoordinates/);
   const oceanside = show('oceanside-pier');
   assert.doesNotMatch(oceanside.content + oceanside.data, /On the street and in lots nearby/);
   assert.doesNotMatch(oceanside.description, /closed far end|nearby protected areas/);
