@@ -565,6 +565,16 @@ test('Pismo separates the overnight parking pass from pier access', () => {
   assert.match(words, /November 25 and 26, 2026.*do not establish current access/);
 });
 
+test('Shelter Island separates park hours and open-water forecasts from pier access', () => {
+  const words = text(show('shelter-island-pier').content);
+  assert.match(words, /CDFW lists Shelter Island Pier as a public fishing pier/);
+  assert.match(words, /The Port posts park hours of 6 a\.m\. to 10:30 p\.m\./);
+  assert.match(words, /Paid parking at Port meters from 8 a\.m\. to 6 p\.m\. daily, except holidays/);
+  assert.match(words, /does not list separate pier hours/);
+  assert.match(words, /forecast is for open water, not conditions at the pier/);
+  assert.doesNotMatch(words, /Until 10:30 p\.m\.|look rougher/);
+});
+
 test('Santa Monica distinguishes pier access from bridge and parking access', () => {
   const page = show('santa-monica-pier'), words = text(page.content);
   assert.match(words, /CDFW-listed public pier/);
