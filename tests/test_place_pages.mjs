@@ -387,6 +387,16 @@ test('Mendocino pages lead with a fishing limit where one applies', () => {
   assert.match(placePage('trinidad-harbor').answer, /^Call Trinidad Rancheria.*before towing or bringing a kayak/);
 });
 
+test('Gold Bluffs distinguishes the confirmed road closure from normal access rules', () => {
+  const {content} = placeContent(placePage('gold-bluffs-beach'), weather, origin);
+  const words = text(content);
+  assert.match(words, /both listed the road closed after storms.*campground and Fern Canyon closed, with no reopening date/);
+  assert.match(words, /Vehicle limits when open.*no trailers/);
+  assert.match(words, /Day-use permits when open.*May 15 to September 15/);
+  assert.doesNotMatch(words, /showed the road open|two agencies disagree/);
+  assert.match(content, /href="https:\/\/www\.nps\.gov\/redw\/planyourvisit\/conditions\.htm"/);
+});
+
 test('Crescent City Harbor does not present conflicting launch rates as current', () => {
   const {content} = placeContent(placePage('crescent-city-harbor'), weather, origin);
   const words = text(content);
