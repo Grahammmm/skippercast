@@ -223,8 +223,17 @@ test('Central and northern pages use the marine zone they sit in, their own coas
 });
 
 test('a closure on a page says when it was read', () => {
-  for (const id of ['morro-strand-state-beach', 'seacliff-state-beach'])
-    assert.match(placePage(id).answer, /when checked December 22, 2026/i, id);
+  assert.match(placePage('seacliff-state-beach').answer, /when checked December 22, 2026/i);
+});
+
+test('Morro Strand separates dated lot closures from day use and year-round habitat rules', () => {
+  const {content} = placeContent(placePage('morro-strand-state-beach'), weather, origin);
+  const words = text(content);
+  assert.match(words, /When checked December 26, 2026.*24th Street and Studios parking lots as closed due to high surf/);
+  assert.match(words, /Day use 6 a\.m\. to 10 p\.m\.; check separately for parking restrictions/);
+  assert.match(words, /except service animals.*leash no longer than six feet/);
+  assert.match(words, /March 1 through September 30.*habitat is closed year-round/);
+  assert.match(content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=593"/);
 });
 
 test('Limekiln separates dated beach and trail restrictions from live highway guidance', () => {
