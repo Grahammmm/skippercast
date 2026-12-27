@@ -5,6 +5,7 @@ import {Hono} from 'hono';
 import {json, body, db} from '../http.ts';
 import {ClientError} from '../errors.ts';
 import type {AppEnv} from '../env.ts';
+import {CURRENT_OWNER, closedAccount} from './owner-write.ts';
 
 export const catchLog = new Hono<AppEnv>();
 export const OUTCOMES = ['fish', 'blank', 'unknown'] as const;
@@ -99,12 +100,17 @@ catchLog.get('/api/catch-log/:id', async c => {
   const row = await db(c.env).prepare('SELECT * FROM catch_log WHERE id=? AND owner=?').bind(c.req.param('id'), c.var.owner).first();
   return row ? json(row) : notFound();
 });
+// An outing can be unlinked or linked to an existing trip of this owner.
+// Deleting the trip detaches earlier links. A later save must not recreate one.
+const VALID_LINK = '(? IS NULL OR EXISTS (SELECT 1 FROM trips WHERE id=? AND owner=?))';
 catchLog.post('/api/catch-log', async c => {
   const owner = c.var.owner, d = db(c.env), e = validateLogEntry(await body(c.req.raw, 4096 + NOTE_CHARS * 4));
-  if (e.trip_id && !await d.prepare('SELECT 1 AS ok FROM trips WHERE id=? AND owner=?').bind(e.trip_id, owner).first()) return notFound();
   const id = crypto.randomUUID(), created_at = new Date().toISOString();
-  await d.prepare('INSERT INTO catch_log(id,owner,trip_id,started_at,ended_at,method,species,outcome,count,lat,lon,note,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')
-    .bind(id, owner, e.trip_id, e.started_at, e.ended_at, e.method, e.species, e.outcome, e.count, e.lat, e.lon, e.note, created_at).run();
+  const saved = await d.prepare(`INSERT INTO catch_log(id,owner,trip_id,started_at,ended_at,method,species,outcome,count,lat,lon,note,created_at)
+    SELECT ?,?,?,?,?,?,?,?,?,?,?,?,? WHERE ${CURRENT_OWNER} AND ${VALID_LINK}`)
+    .bind(id, owner, e.trip_id, e.started_at, e.ended_at, e.method, e.species, e.outcome, e.count, e.lat, e.lon, e.note, created_at,
+      owner, e.trip_id, e.trip_id, owner).run();
+  if (!saved.meta.changes) return await closedAccount(c) ?? notFound();
   return json({id, owner, ...e, created_at}, 201);
 });
 // SC1137-10: PATCH merges the named fields into the stored entry and validates the whole result once. Omitted fields keep their
@@ -119,13 +125,14 @@ catchLog.patch('/api/catch-log/:id', async c => {
   if (named.some(k => !(MUTABLE as readonly string[]).includes(k))) throw new ClientError(`only ${MUTABLE.join(', ')} can be changed`);
   if (('lat' in patch || 'lon' in patch) && !('lat' in patch && 'lon' in patch)) throw new ClientError('coordinates_incomplete: send latitude and longitude together or neither');
   const e = validateLogEntry({...Object.fromEntries(MUTABLE.map(k => [k, stored[k]])), ...patch});
-  if (e.trip_id && !await d.prepare('SELECT 1 AS ok FROM trips WHERE id=? AND owner=?').bind(e.trip_id, owner).first()) return notFound();
   // RF1540-2: compare-and-swap. The write applies only while every mutable column still equals the value read above (null-safe IS),
   // so a concurrent saved correction is never restored over. No row left: gone -> 404, still there but changed -> 409 (no row data).
-  const row = await d.prepare(`UPDATE catch_log SET ${MUTABLE.map(k => `${k}=?`).join(',')} WHERE id=? AND owner=? AND ${MUTABLE.map(k => `${k} IS ?`).join(' AND ')} RETURNING *`)
-    .bind(e.trip_id, e.started_at, e.ended_at, e.method, e.species, e.outcome, e.count, e.lat, e.lon, e.note, id, owner, ...MUTABLE.map(k => stored[k])).first();
+  const row = await d.prepare(`UPDATE catch_log SET ${MUTABLE.map(k => `${k}=?`).join(',')}
+    WHERE id=? AND owner=? AND ${VALID_LINK} AND ${MUTABLE.map(k => `${k} IS ?`).join(' AND ')} RETURNING *`)
+    .bind(e.trip_id, e.started_at, e.ended_at, e.method, e.species, e.outcome, e.count, e.lat, e.lon, e.note, id, owner,
+      e.trip_id, e.trip_id, owner, ...MUTABLE.map(k => stored[k])).first();
   if (row) return json(row);
-  return await d.prepare('SELECT 1 AS ok FROM catch_log WHERE id=? AND owner=?').bind(id, owner).first()
+  return await d.prepare(`SELECT 1 AS ok FROM catch_log WHERE id=? AND owner=? AND ${VALID_LINK}`).bind(id, owner, e.trip_id, e.trip_id, owner).first()
     ? json({error: 'This entry changed while you were editing it. Reload it and try again.'}, 409) : notFound();
 });
 catchLog.delete('/api/catch-log/:id', async c => {
