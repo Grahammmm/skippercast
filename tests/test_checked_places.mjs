@@ -430,3 +430,13 @@ test('Port San Luis shows audited launch guidance, not the planner facility inve
   assert.match(words, /ramp at Olde Port Beach/);
   assert.doesNotMatch(page.description + words + page.data, /3950 Avila|trailer spaces|boarding floats|valet launch|diesel fuel|regulated bar/i);
 });
+
+test('Olde Port Beach renders verified launch rules without inferring hours or an address', () => {
+  const page = show('olde-port-beach'), words = text(page.content);
+  assert.match(words, /launch ramp at Olde Port Beach/);
+  assert.match(words, /Boat loading and unloading only/);
+  assert.match(words, /swim zones marked by white buoys/);
+  assert.match(page.data, /generally need a California sport fishing license/);
+  assert.doesNotMatch(page.description + words + page.data, /6520 Avila|posted hours|less than a mile|open to weather from the south/i);
+  assert.match(text(show('morro-bay-launch-ramp').content), /Trailer spaces/);
+});

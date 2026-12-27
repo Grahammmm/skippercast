@@ -156,8 +156,8 @@ interface PlaceLinks {advisor?: boolean; port?: (id: string) => boolean}
 
 export function placeContent(page: Page, weather: Weather | null, origin: string, now = weather?.now ?? Date.now(), {advisor = true, port = () => true}: PlaceLinks = {}): PlaceContent {
   const p = placeAt(page, now);
-  // Keep the planner location; its Port San Luis facility details are not verified for this guide.
-  const here = placePoint(p), launch = p.id === 'port-san-luis-launch' ? undefined : launchOf(p), path = `/places/${p.id}`, county = countyOf(p);
+  // Keep planner locations for these launches without displaying unverified facility details on their guides.
+  const here = placePoint(p), launch = ['port-san-luis-launch', 'olde-port-beach'].includes(p.id) ? undefined : launchOf(p), path = `/places/${p.id}`, county = countyOf(p);
   const coast = coasts.regions.find(c => c.packages.includes(portData.ports.find(o => o.id === p.port)?.region ?? ''))?.id;
   const geography = geographyOf(p), located = geography?.position === true;
   const near = PAGES.filter(o => o.id !== p.id).map(o => ({o, d: apart(p, o)})).filter(({d}) => Number.isFinite(d)).sort((a, b) => a.d - b.d).slice(0, 5)
