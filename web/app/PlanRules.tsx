@@ -27,7 +27,7 @@ export interface PlanRuleLine {
 }
 
 /** The line, with its limits split into the registry's own (English) bag and size clauses and the app-written depth line. */
-function readLine(data: unknown, species: string, date: string, region: RulesRegion, now: number, lang: Language, mode?: Profile) {
+function readLine(data: unknown, species: string, date: string, region: RulesRegion, now: number, lang: Language, mode?: Profile | null) {
   const state = regulationState(data, species, region, now, date, null, mode), s = ruleSummary(data, species, state, region, lang), fresh = freshnessLabel(data, species, state, region, now, lang);
   const confirmed = (fresh.state === 'checked-today' || fresh.state === 'checked-earlier') && !state.overdue;
   const kind = s.status === 'unknown' || !confirmed ? 'check' : s.status === 'closed' ? 'closed' : 'open';
@@ -37,9 +37,9 @@ function readLine(data: unknown, species: string, date: string, region: RulesReg
   return {line, official, depth: s.depth};
 }
 
-/** One species' reading for `date` (labels in `lang`). Stale, overdue, unknown and not-reviewed rules, a missing registry, and a season that needs a fishing location are `check`, never `open`. */
-export function planRuleLine(data: unknown, species: string, date: string, region: RulesRegion, now: number, lang: Language = 'en'): PlanRuleLine {
-  return readLine(data, species, date, region, now, lang).line;
+/** One species' reading for `date`. Pass null when a saved trip has no recorded method, to include potentially applicable reviews. */
+export function planRuleLine(data: unknown, species: string, date: string, region: RulesRegion, now: number, lang: Language = 'en', mode?: Profile | null): PlanRuleLine {
+  return readLine(data, species, date, region, now, lang, mode).line;
 }
 
 export function PlanRules({date, species, region, now = Date.now()}: {date: string; species: string; region: {id: string; timezone?: string}; now?: number}) {

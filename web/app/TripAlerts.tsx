@@ -141,7 +141,8 @@ function SavedTripRules({trip, rules, lang, now}: {trip: SavedTrip; rules: Exclu
   const region: RulesRegion = other ?? rules.region;
   const date = readableDate(trip.date, lang, region.timezone ?? DEFAULT_ZONE);
   return <>{[...new Set(tripTargets(trip).flatMap(ruleSpecies))].map(id => {
-    const line = planRuleLine(other ? null : rules.data, id, trip.date, region, now, lang);
+    // Saved trips don't record a method. The current profile is not evidence about this trip.
+    const line = planRuleLine(other ? null : rules.data, id, trip.date, region, now, lang, null);
     const status = line.kind === 'check' ? 'unknown' : line.status;
     return <p key={id} class="small" data-status={status}>
       <strong>{line.name}</strong> · <span class="app-mark-regs-badge" data-status={status}>{line.label}</span>{' '}
