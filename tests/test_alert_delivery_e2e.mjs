@@ -579,3 +579,18 @@ for (const [now, wind] of [['still true', 6], ['no longer true', 23]]) test(`tri
   assert.equal(WITHIN.test(event('missed-final').message), wind === 6); assert.equal(f.saved().values.wind, wind);
   await f.check(wind, day + 15); assert.equal(f.offers.length, 2, 'once');
 });
+
+// A check can hang on its forecast while a later one runs from start to end. It knows less, so it leaves the later one's words alone, and sends none of its own.
+for (const [kind, start] of [['final', 0], ['missed-final', 360]]) for (const [older, newer] of [[6, 23], [23, 6]]) for (const first of [false, true]) {
+  test(`trip race: a check from before (wind ${older}) does not replace the ${kind} of a later one (wind ${newer})${first ? ', which it had made itself' : ''}`, async t => {
+    const f = await race(t), feed = pause(), at = f.evening + start, words = () => [last(f).kind, last(f).status, last(f).message, f.saved().values.wind];
+    if (first) { f.replies.push({status: 503}); await f.check(older, at); }
+    const before = f.offers.length; let later;
+    f.replies.push({status: 503});
+    await feed.during(f.check(older, at + 5, {feed}), async () => { await f.check(newer, at + 15); later = words(); });
+    assert.deepEqual(later.toSpliced(2, 1), [kind, 'pending', newer]); assert.equal(WITHIN.test(later[2]), newer === 6);
+    assert.deepEqual([words(), f.offers.length], [later, before + 1]);
+    await f.check(newer, at + 30); assert.deepEqual([last(f).kind, last(f).status, f.saved().values.wind, f.offers.length], [kind, 'delivered', newer, before + 2]);
+    await f.check(newer, at + 45); assert.equal(f.offers.length, before + 2, 'once');
+  });
+}

@@ -1,6 +1,6 @@
 // Pure, region-independent alert assessment. Threshold fit is not trip clearance.
 import type {Region, ExternalJSON} from './types.ts';
-import {LONG_PERIOD_SWELL} from '../web/score.ts';
+import {FORECAST_AGE,LONG_PERIOD_SWELL} from '../web/score.ts';
 import {BAR_CHECK, barHours, entranceFor} from '../packages/coast/src/bar-conditions.ts';
 import type {ForecastHour, TideEvent} from '../packages/coast/src/types.ts';
 import {promises, SENT, tripCall, type HourReading, type TripCall} from './trip-call.ts';
@@ -189,10 +189,11 @@ export function assessTrip(trip:AlertTrip,region:Region,intelligence:ExternalJSO
   const notJudged=plain?[]:(['wind','gust','sea','chop'] as const).filter(k=>limits[k]===null&&(k!=='chop'||trip.travel_mode));
   const window=advisoryWindow(trip,region.timezone,times);
   const advised=Array.isArray(advisories)&&advisories.some((a:unknown)=>advisoryApplies(a,window.length?window[0]!*1000:null,window.length?window[1]!*1000:null));
+  let old=false;
   const callOf=(readings:HourReading[]):TripCall=>{
     // Launch is the minute the plan gives; without one, the first hour of the window.
     const minutes=hours.depart===hours.start?Number(planWindow(trip).depart!.slice(3)):0;
-    return tripCall({launch:(times[0]??0)+minutes*60,hours:readings,limits,blank:notJudged,conditions:{nws:advised,coastGuard:entrance?.blocks===true,entrance:ramp!==null&&ramp.hit!==null,unchecked:!Array.isArray(advisories),numbersOnly:plain}},
+    return tripCall({launch:(times[0]??0)+minutes*60,hours:readings,limits,blank:notJudged,conditions:{nws:advised,coastGuard:entrance?.blocks===true,entrance:ramp!==null&&ramp.hit!==null,unchecked:!Array.isArray(advisories)||old,numbersOnly:plain}},
       {hour:t=>hourWords(localHour(t,region.timezone)),hours:ts=>hourSpans(ts,region.timezone)});
   };
   // Only the four regulated harbours have a bar note; any other region keeps its old assessment shape.
@@ -214,6 +215,9 @@ export function assessTrip(trip:AlertTrip,region:Region,intelligence:ExternalJSO
     return v!==null&&v>=0?v:null;
   };
   const either=(a:string,b:string,key:string,t:number,unit:string)=>higher(read(a,key,t,unit),read(b,key,t,unit));
+  // A run past FORECAST_AGE.holdHours still counts toward "above", but a reading that only such runs give is never "within".
+  const recent=[...usable].filter(model=>now/1000-models[model].meta.last_run_initialisation_time<=FORECAST_AGE.holdHours*3600);
+  const onlyOld=(a:string,b:string,key:string,t:number,unit:string)=>either(a,b,key,t,unit)!==null&&!recent.some(model=>(model===a||model===b)&&read(model,key,t,unit)!==null);
   // Long-period swell: height and period from the same wave model, point and hour. A hazard note, never an issue.
   const swell:{t:number;model:string;height:number;period:number}[]=[];
   const readings:HourReading[]=[],unchecked:number[]=[],missing=new Set<string>(),open={fog:false,storm:false,period:false,chop:false};
@@ -235,6 +239,8 @@ export function assessTrip(trip:AlertTrip,region:Region,intelligence:ExternalJSO
     const visibility=read('gfs_global','visibility',t,'m'),code=either('gfs_global','ecmwf_ifs025','weather_code',t,'wmo code');
     if(visibility===null)open.fog=true;
     if(code===null)open.storm=true;
+    const late={wind:onlyOld('gfs_global','ecmwf_ifs025','wind_speed_10m',t,'kn'),gust:onlyOld('gfs_global','ecmwf_ifs025','wind_gusts_10m',t,'kn'),sea:onlyOld('ncep_gfswave016','ecmwf_wam','wave_height',t,'ft')};
+    if(needed.some(k=>late[k])){old=true;issues.push(`Forecast run is over ${FORECAST_AGE.holdHours} hours old`);}
     if(visibility!==null&&visibility<1609.344||code!==null&&code>=95)issues.push('Fog or thunderstorm signal');
     let named=false,hourPeriod:number|null=null;
     for(const model of ['ncep_gfswave016','ecmwf_wam']){

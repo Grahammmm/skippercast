@@ -19,7 +19,8 @@ const pt = (day, time) => ['-08:00', '-07:00'].map(zone => Date.parse(`${day}T${
 function publish(s, day, edit = () => {}) {
   const move = Date.parse(day) - Date.parse(SAVED_FOR), later = iso => iso && new Date(Date.parse(iso) + move).toISOString(), {intelligence, daily} = structuredClone(SAVED);
   for (const {meta, data} of Object.values(intelligence.forecast.models)) {
-    for (const key of ['last_run_initialisation_time', 'data_end_time']) meta[key] += move / 1000;
+    // It was collected at 3 pm the day before. The runs a feed has at 5 am are twelve hours newer, so none is over 18 hours old.
+    meta.last_run_initialisation_time += (move + 12 * HOUR) / 1000; meta.data_end_time += move / 1000;
     for (const {hourly} of data) hourly.time = hourly.time.map(t => t + move / 1000);
   }
   for (const check of Object.values(daily.regulations.checks)) check.data_retrieved_at = later(check.data_retrieved_at);

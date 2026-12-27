@@ -252,11 +252,11 @@ async function reopen(env:Env,trip:TripRow,event:AlertEventRow,message:string,no
 }
 /**
  * A day-before message, or the report that it was missed, that is still to be pushed and no longer says how it is, or any alert that is about the trip as it was before he changed it: it gets the words of this
- * check, and its tries anew. One whose push had no answer may be on the phone, and the new one takes its place there. `also`: what goes with it.
+ * check, and its tries anew, unless a later check wrote it. One whose push had no answer may be on the phone, and the new one takes its place there. `also`: what goes with it.
  */
 async function reword(env:Env,trip:TripRow,event:AlertEventRow,message:string,at:string,also:D1PreparedStatement[]):Promise<AlertEventRow>{
-  const worded=(await db(env).batch([db(env).prepare("UPDATE alert_events SET status='pending',message=?,created_at=? WHERE id=? AND status IN ('pending','held') AND message=? AND "+[NO_OPEN_ATTEMPT,NOT_ACCEPTED,event.kind==='final'?FINAL_OPEN:AS_READ].join(' AND '))
-      .bind(message,at,event.id,event.message,event.id,openSince(),event.id,trip.id,trip.updated_at??null),
+  const worded=(await db(env).batch([db(env).prepare("UPDATE alert_events SET status='pending',message=?,created_at=? WHERE id=? AND status IN ('pending','held') AND message=? AND created_at<=? AND "+[NO_OPEN_ATTEMPT,NOT_ACCEPTED,event.kind==='final'?FINAL_OPEN:AS_READ].join(' AND '))
+      .bind(message,at,event.id,event.message,at,event.id,openSince(),event.id,trip.id,trip.updated_at??null),
     db(env).prepare("DELETE FROM delivery_receipts WHERE event_id=? AND EXISTS (SELECT 1 FROM alert_events WHERE id=? AND status='pending' AND message=? AND created_at=?)").bind(event.id,event.id,message,at),...also]))?.[0];
   return worded?worded.meta.changes?{...event,status:'pending',message,created_at:at}:event:asStored(env,event);
 }
@@ -629,7 +629,7 @@ async function checkNow(env:Env,trip:TripRow,now:number,feeds:FeedCache,covered:
   }
   // An older message about the same gap may be the one that goes out: then the trip keeps the chop number that message says, or the last one said before it, not the one of this check.
   const words=JSON.stringify(!joined&&(told||event.message===message)?assessment:{...assessment,values:{...assessment.values,...joined?saidNumbers(event.message):null,chop:saidChop(event.message)??was??null},notes:[...new Set([...assessment.notes??[],CHOP_GAPS])]});
-  // Still those words: another caller is sending them. The next check has the answer.
+  // Still those words: another caller is sending them, or a later check wrote them. The next check has the answer.
   const old=past(event);
   const sent=event.status==='pending'&&!old?await deliver(env,trip,event,now,false,final||missed?null:{words,sent:assessment.checked_at,was:trip.last_assessment}):'none';
   if(sent==='delivered')return {outcome:'delivered',created};
