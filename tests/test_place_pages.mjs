@@ -170,6 +170,10 @@ test('a beach page needs a license, names its county and never reads as a launch
   assert.match(text(capistrano.content), /35005 Beach Road/);
   assert.match(text(capistrano.content), /Check OC Parks alerts for current parking and pedestrian access/);
   assert.doesNotMatch(text(capistrano.content) + capistrano.description, /closed (?:parking lot|until further notice)|still open from Pacific Coast Highway|flaggers/i);
+  const bolsa = placeContent(placePage('bolsa-chica-state-beach'), weather, origin).content;
+  assert.match(text(bolsa), /entry gates close at 9 p\.m\./);
+  assert.match(text(bolsa), /CDFW closes grunion take in April, May and June/);
+  assert.match(bolsa, /https:\/\/wildlife\.ca\.gov\/Fishing\/Ocean\/Grunion/);
 });
 
 test('a closed pier leads with the closure and its report date, and claims no reopening', () => {
