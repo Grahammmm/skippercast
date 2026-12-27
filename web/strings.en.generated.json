@@ -86,6 +86,7 @@
 "rules.reason.scheduled":{"en":"Scheduled opening only. A new review of season, health and trap restrictions is required before showing open."},
 "rules.reason.closures":{"en":"Local closures, MPAs and gear restrictions still apply."},
 "rules.reason.stateFederal":{"en":"California and federal guidance differ for boat fishing here on this date. Check the official rules for your fishing location before you go."},
+"rules.reason.spearMethod":{"en":"Our rule record covers rod-and-reel fishing, not spearfishing. Check the official rules for your method and location before you go."},
 "rules.link.federalRegister":{"en":"Official federal rule"},
 "rules.reason.seasonStarts":{"en":"Season starts {time}. The opening date is not an all-day opening."},
 "rules.reason.beforeOpening":{"en":"Before the legal opening time. Season starts {time}. The opening date is not an all-day opening."},

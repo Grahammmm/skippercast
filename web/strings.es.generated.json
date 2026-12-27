@@ -86,6 +86,7 @@
 "rules.reason.scheduled":"Solo una apertura programada. Hace falta una nueva revisión de la temporada y de las restricciones sanitarias y de trampas antes de mostrarla como abierta.",
 "rules.reason.closures":"Siguen vigentes los cierres locales, las áreas marinas protegidas y las restricciones de artes.",
 "rules.reason.stateFederal":"Las indicaciones de California y las federales difieren para la pesca desde embarcación aquí en esta fecha. Consulta las reglas oficiales para tu lugar de pesca antes de salir.",
+"rules.reason.spearMethod":"Este registro se refiere a la pesca con caña y carrete, no a la pesca submarina. Consulta las reglas oficiales para tu método y lugar de pesca antes de salir.",
 "rules.link.federalRegister":"Regla federal oficial",
 "rules.reason.seasonStarts":"La temporada empieza el {time}. El día de apertura no está abierto todo el día.",
 "rules.reason.beforeOpening":"Antes de la hora legal de apertura. La temporada empieza el {time}. El día de apertura no está abierto todo el día.",
