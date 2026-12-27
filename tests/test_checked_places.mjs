@@ -412,3 +412,13 @@ test('grouped Bay pier guides retain sourced details without promising access or
     else assert.match(words, /prohibits taking or keeping Dungeness crab from San Francisco Bay or San Pablo Bay year-round/);
   }
 });
+
+test('Newport and Balboa distinguish posted fishing restrictions from fixed pier hours', () => {
+  for (const id of ['newport-pier', 'balboa-pier']) {
+    const page = show(id), words = text(page.content);
+    assert.match(words, /two fishing lines or pieces of tackle at a time/, id);
+    assert.match(words, /metal or mineral weights or sinkers over your head or shoulders/, id);
+    assert.match(words, /city can post closures or restrict fishing/, id);
+    assert.doesNotMatch(page.description + words + page.data, /paid parking|pay station|listed by the state|ten p\.m\.|six a\.m\.|You can fish from .* without a license/i, id);
+  }
+});
