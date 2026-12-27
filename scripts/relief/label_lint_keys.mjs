@@ -3,13 +3,22 @@ import {readdirSync, readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {parseSync} from 'vite';
 
-function* nodes(value) {
+function* nodes(value, scopes, locals) {
   if (Array.isArray(value)) {
-    for (const child of value) yield* nodes(child);
+    for (const child of value) yield* nodes(child, scopes, locals);
   } else if (value && typeof value.type === 'string') {
+    if (scopes) {
+      // Only preceding const bindings in the same lexical body; no outer scopes or mutable dataflow.
+      if (/^(?:Program|BlockStatement)$/.test(value.type)) {
+        locals = new Map();
+        for (const {kind, declarations} of value.body) if (kind === 'const')
+          for (const {id, init} of declarations) if (id.type === 'Identifier' && init) locals.set(id.name, init);
+      } else if (/^(?:Function|ArrowFunction|For|Switch|Catch|Class|StaticBlock)/.test(value.type)) locals = undefined;
+      scopes.set(value, locals);
+    }
     yield value;
     // TemplateElement has no expression children; TemplateLiteral has real expression nodes.
-    for (const child of Object.values(value)) yield* nodes(child);
+    for (const child of Object.values(value)) yield* nodes(child, scopes, locals);
   }
 }
 
@@ -21,7 +30,15 @@ function propertyName(node) {
 
 function labelKeys(program) {
   const fields = new Set(), keys = new Set(), features = [];
+  const scopes = new WeakMap();
+  const syntax = [...nodes(program, scopes)];
   function collect(expression, includeFields = false) {
+    const locals = scopes.get(expression);
+    while (expression?.type === 'Identifier') {
+      const init = locals?.get(expression.name);
+      if (!init || init.end > expression.start) return; // no forward references or cycles
+      expression = init;
+    }
     for (const node of nodes(expression)) {
       if (node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 't') {
         const key = literal(node.arguments[0]);
@@ -33,7 +50,7 @@ function labelKeys(program) {
       }
     }
   }
-  for (const node of nodes(program)) {
+  for (const node of syntax) {
     const name = propertyName(node);
     if ((name !== 'layout' && name !== 'properties') || node.value.type !== 'ObjectExpression') continue;
     if (name === 'layout') {
