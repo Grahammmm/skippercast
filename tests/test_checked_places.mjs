@@ -565,6 +565,16 @@ test('Pismo separates the overnight parking pass from pier access', () => {
   assert.match(words, /November 25 and 26, 2026.*do not establish current access/);
 });
 
+test('Port Hueneme flags conflicting pier hours without treating the park hours as pier hours', () => {
+  const page = show('port-hueneme-pier'), words = text(page.content);
+  assert.match(words, /Check rules: the city lists conflicting pier hours/);
+  assert.match(words, /pier page says 6 a\.m\. to 10 p\.m\. daily.*park page lists 24-hour pier access/);
+  assert.match(words, /park itself is listed as open from 6 a\.m\. to 10 p\.m\./);
+  assert.match(words, /No overhead casting/);
+  assert.match(words, /Check posted rates/);
+  assert.doesNotMatch(page.content + page.data, /\$2\.50|November 15, 2026/);
+});
+
 test('Pepper Park distinguishes pier lighting from park hours and the license exception', () => {
   const words = text(show('pepper-park-pier').content);
   assert.match(words, /CDFW lists Pepper Park Pier as a public fishing pier/);
