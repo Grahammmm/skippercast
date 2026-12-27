@@ -230,7 +230,7 @@ test('a closure on a page says when it was read', () => {
 test('Mendocino pages lead with a fishing limit where one applies', () => {
   assert.match(placePage('big-river-beach').answer, /^Fishing is limited here\./);
   assert.match(placePage('mackerricher-state-park').answer, /^Shore fishing is limited at the park's north end/);
-  assert.match(placePage('navarro-beach').answer, /was closed.*when checked December 22, 2026.*only for salmonids/);
+  assert.match(placePage('navarro-beach').answer, /listed Navarro Beach closed.*when checked December 22, 2026.*limited to salmonids/);
   assert.match(placePage('russian-gulch-state-park').answer, /fishing in the creek is not/);
   assert.match(placePage('trinidad-harbor').answer, /closed for the season when checked December 22, 2026/);
 });

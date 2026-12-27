@@ -458,3 +458,12 @@ test('Humboldt guides link to current crab health notices instead of restating t
     assert.doesNotMatch(page.content + page.data, /December 14|take and possession closed off this coast|crab closure/i, id);
   }
 });
+
+test('Navarro Beach separates the estuary rule from current season and low-flow status', () => {
+  const page = show('navarro-beach');
+  assert.match(text(page.content), /allows fishing only for salmonids by hook and line/);
+  assert.match(text(page.content), /Check rules: low flow can close the Navarro River/);
+  assert.match(page.content, /href="https:\/\/www\.wildlife\.ca\.gov\/Fishing\/Inland\/Low-Flow"/);
+  assert.match(page.content, /href="https:\/\/wildlife\.ca\.gov\/Fishing\/Inland\/Regulations"/);
+  assert.doesNotMatch(page.content + page.data, /through March 31|salmon fishing is closed|wild steelhead must be released/i);
+});
