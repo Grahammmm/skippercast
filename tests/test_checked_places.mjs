@@ -369,3 +369,12 @@ test('Newport Dunes separates seasonal launch fees from the estimate to the brea
   assert.match(page.data, /5 mph no-wake limit through Newport Harbor to the breakwater/);
   assert.doesNotMatch(page.description + words + page.data, /run to the ocean|extremely shallow|729-3863|fuel docks/i);
 });
+
+test('Dana Point Harbor shows verified access and scopes the no-wake limit to protected waters', () => {
+  const page = show('dana-point-harbor-ramp'), words = text(page.content);
+  assert.match(words, /Embarcadero Place, Dana Point/);
+  assert.match(words, /Lanes Six Hours 24 hours, every day Fee \$15 for a vehicle with a trailer/);
+  assert.match(words, /wider than 10 feet to call Embarcadero Marina at \(949\) 496-6177/);
+  assert.match(page.data, /5 mph no-wake limit in the protected waters of Dana Point Harbor/);
+  assert.doesNotMatch(page.description + words + page.data, /breakwater|300 yards|fuel dock/i);
+});
