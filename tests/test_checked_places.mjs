@@ -546,3 +546,15 @@ test('Refugio distinguishes beach access from camping and links official visitor
   assert.match(page.content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=603"/);
   assert.doesNotMatch(page.content + page.data, /no upcoming camping reservations/i);
 });
+
+test('El Capitán distinguishes parking rates and retires the winter camping notice at local midnight', () => {
+  const page = placePage('el-capitan-state-beach');
+  const before = placeContent(page, null, origin, new Date('2027-03-31T06:59:59Z'));
+  const after = placeContent(page, null, origin, new Date('2027-03-31T07:00:00Z'));
+  assert.match(text(before.content), /\$3 hourly parking; \$10 vehicle day use/);
+  assert.match(text(before.content), /Exit 117 from Highway 101/);
+  assert.match(text(before.content), /First-come, first-served from December 1, 2026 through March 30, 2027/);
+  assert.doesNotMatch(after.content + after.data, /First-come, first-served from December 1/);
+  assert.match(text(after.content), /Check State Parks for current camping arrangements/);
+  assert.match(after.content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=601"/);
+});
