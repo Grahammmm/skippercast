@@ -558,3 +558,13 @@ test('El Capitán distinguishes parking rates and retires the winter camping not
   assert.match(text(after.content), /Check State Parks for current camping arrangements/);
   assert.match(after.content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=601"/);
 });
+
+test('Carlsbad park hours do not imply Tamarack vehicle access', () => {
+  const page = show('carlsbad-state-beach');
+  const words = text(page.content);
+  assert.match(words, /park hours of 6 a\.m\. to 11 p\.m\./);
+  assert.match(words, /Tamarack day-use lot as closed to vehicles after erosion\. Pedestrians and bicyclists could still enter/);
+  assert.match(words, /gave no reopening date/);
+  assert.match(page.content, /href="https:\/\/www\.parks\.ca\.gov\/\?page_id=653"/);
+  assert.doesNotMatch(page.content + page.data, /7 a\.m\. to 10 p\.m\.|best time to surf fish/i);
+});
