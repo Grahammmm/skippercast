@@ -565,6 +565,14 @@ test('Pismo separates the overnight parking pass from pier access', () => {
   assert.match(words, /November 25 and 26, 2026.*do not establish current access/);
 });
 
+test('Stearns Wharf separates parking hours from fishing access', () => {
+  const words = text(show('stearns-wharf').content);
+  assert.match(words, /CDFW lists Stearns Wharf as a public fishing pier/);
+  assert.match(words, /8 a\.m\. to 10 p\.m\..*parking hours do not establish fishing hours/);
+  assert.match(words, /90 minutes at no charge, then \$4 per hour or part of an hour, up to \$40/);
+  assert.match(words, /wharf’s end.*posted restrictions/);
+});
+
 test('Shelter Island separates park hours and open-water forecasts from pier access', () => {
   const words = text(show('shelter-island-pier').content);
   assert.match(words, /CDFW lists Shelter Island Pier as a public fishing pier/);
