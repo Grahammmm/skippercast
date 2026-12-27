@@ -75,6 +75,7 @@ ASSET_SOURCES = {
     'data/daily-evidence.json': ['mur-sst', 'modis-chlorophyll', 'ioos-hfr', 'ndbc-buoys', 'noaa-tides', 'nws-weather',
                                  'cdfw-rules', 'cdfw-mpas', 'harbor-authority', 'landing-reports'],
     'data/protected-areas.geojson': ['cdfw-mpas'],
+    'data/noaa-federal-areas.json': ['noaa-groundfish-areas'],
     'data/regulations.json': ['cdfw-rules', 'ecfr-security', 'noaa-groundfish-areas'],
     'data/regulations-mendocino.json': ['cdfw-rules', 'ecfr-security', 'noaa-groundfish-areas'],
     'data/regulations-northern.json': ['cdfw-rules', 'ecfr-security', 'noaa-groundfish-areas'],

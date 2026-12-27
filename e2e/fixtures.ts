@@ -106,6 +106,13 @@ export const test = base.extend<{pageErrors: string[]; v2: V2}>({
       if (new URL(route.request().url()).searchParams.get('part') !== 'brief') { await route.fallback(); return; }
       await route.fulfill({status: 503, json: {error: 'Offline UI test'}});
     });
+    // The Worker would ask NWS itself for the land zones (/api/land-alerts, K-23). Answer a full check with nothing posted, dated by the
+    // page's own clock; e2e/v2-land-alerts.spec.ts answers the saved notices.
+    await context.route('**/api/land-alerts?*', async route => {
+      const now = await route.request().frame().evaluate(() => Date.now()).catch(() => Date.now());
+      await route.fulfill({json: {schema_version: 1, region_id: new URL(route.request().url()).searchParams.get('region'),
+        zones: [{zone: 'CAZ340', name: 'Fixture beaches', checked: Math.floor(now / 1000), events: []}]}});
+    });
     const fixtureNow = Date.now();
     await context.route('**/api/om/**', route => {
       try {

@@ -23,6 +23,14 @@ export const percent = (within, n) => (within === n ? 100 : within === 0 ? 0 : M
 const validRow = r => object(r) && typeof r.port === 'string' && typeof r.station === 'string' && Object.hasOwn(VARIABLES, r.variable) && Object.hasOwn(LEADS, r.lead_hours) &&
   WINDOWS.includes(r.window_days) && whole(r.n) && (r.within === null || (whole(r.within) && r.within <= r.n)) && typeof r.tolerance === 'string' && typeof r.enough === 'boolean';
 
+// Older rows can omit distinct counts. A supplied count must be usable and meet any declared minimum.
+const meetsSupport = (row, minima) => ['valid_times', 'days', 'runs'].every(key => {
+  if (!Object.hasOwn(row, key)) return true;
+  const count = row[key], minimum = minima[key];
+  return Number.isSafeInteger(count) && count >= 0 &&
+    (!Object.hasOwn(minima, key) || (Number.isSafeInteger(minimum) && minimum > 0 && count >= minimum));
+});
+
 /**
  * What the page may show, or null when the file or the region list cannot be trusted.
  * Ports missing from the region list and rows that do not read are left out and counted.
@@ -34,15 +42,15 @@ export function readScorecard(file, index, now = Date.now()) {
   const known = new Set(index.regions.map(r => r?.id));
   const ports = file.ports.filter(p => object(p) && typeof p.id === 'string' && typeof p.name === 'string' && known.has(p.id));
   const valid = file.scores.filter(validRow);
-  return {minimum, generated, future: generated - now > FUTURE_TOLERANCE, now, skippedPorts: file.ports.length - ports.length, skippedRows: file.scores.length - valid.length,
+  return {minimum, supportMinima: file.minimum, generated, future: generated - now > FUTURE_TOLERANCE, now, skippedPorts: file.ports.length - ports.length, skippedRows: file.scores.length - valid.length,
     ports: ports.map(p => ({id: p.id, name: p.name, stations: (Array.isArray(p.stations) ? p.stations : []).filter(s => object(s) && typeof s.id === 'string')
       .map(s => ({id: s.id, name: typeof s.name === 'string' ? s.name : s.id, rows: valid.filter(r => r.port === p.id && r.station === s.id)}))}))};
 }
 
 /** One table cell: the hit rate with its sample size and window, or "not enough data yet" and no percentage. */
-export function cell(row, minimum, window, lang = 'en') {
+export function cell(row, minimum, window, lang = 'en', supportMinima = {valid_times: minimum}) {
   const label = t('window', lang, {days: window});
-  if (!row || !row.enough || row.within === null || row.n < minimum) return `<td class="skill-none">${text(t('notEnough', lang))} <small>(${text(row ? t('checked', lang, {n: row.n, window: label}) : label)})</small></td>`;
+  if (!row || !row.enough || row.within === null || row.n < minimum || !meetsSupport(row, supportMinima)) return `<td class="skill-none">${text(t('notEnough', lang))} <small>(${text(row ? t('checked', lang, {n: row.n, window: label}) : label)})</small></td>`;
   return `<td><strong>${percent(row.within, row.n)}%</strong> <small>(${text(t('hits', lang, {within: row.within, n: row.n, window: label}))})</small></td>`;
 }
 
@@ -50,7 +58,7 @@ export function cell(row, minimum, window, lang = 'en') {
 export function renderScorecard(card, lang = 'en', {snapshot = false} = {}) {
   const stamp = card.future ? text(t('future', lang))
     : `${text(t('published', lang))} <time datetime="${text(new Date(card.generated).toISOString())}">${text(new Date(card.generated).toISOString().slice(0, 16).replace('T', ' '))} UTC</time>.`;
-  const formatTime = ms => new Date(ms).toISOString().replace('T', ' ').replace(/\.000Z$/, ' UTC').replace(/Z$/, ' UTC');
+  const formatTime = ms => new Date(ms).toISOString().replace('T', ' ').replace(lang === 'en' ? /\.\d{3}Z$/ : /\.000Z$/, ' UTC').replace(/Z$/, ' UTC');
   const context = card.future ? '' : `<p>${text(t('anchored', lang))}</p>${!snapshot && card.now - card.generated > MAX_AGE ? `<p role="status"><strong>${text(t('stale', lang))}</strong></p>` : ''}`
     + WINDOWS.map(days => `<p>${text(t('bounds', lang, {days, start: formatTime(card.generated - days * 86_400_000), end: formatTime(card.generated)}))}</p>`).join('');
   const skipped = [card.skippedPorts && t('skippedPorts', lang, {n: card.skippedPorts}), card.skippedRows && t('skippedRows', lang, {n: card.skippedRows})].filter(Boolean);
@@ -59,7 +67,7 @@ export function renderScorecard(card, lang = 'en', {snapshot = false} = {}) {
     const rows = Object.keys(VARIABLES).flatMap(variable => Object.keys(LEADS).filter(lead => WINDOWS.some(w => find(variable, lead, w))).map(lead => {
       const tolerance = (find(variable, lead, 7) || find(variable, lead, 30)).tolerance, id = 'tolerance.' + variable;
       // Only translate known publisher wording; never substitute a threshold the feed did not send.
-      return `<tr><th scope="row">${text(t('variable.' + variable, lang))}</th><td>${text(t('lead.' + lead, lang))}</td><td>${text(tolerance === t(id) ? t(id, lang) : tolerance)}</td>${WINDOWS.map(w => cell(find(variable, lead, w), card.minimum, w, lang)).join('')}</tr>`;
+      return `<tr><th scope="row">${text(t('variable.' + variable, lang))}</th><td>${text(t('lead.' + lead, lang))}</td><td>${text(tolerance === t(id) ? t(id, lang) : tolerance)}</td>${WINDOWS.map(w => cell(find(variable, lead, w), card.minimum, w, lang, card.supportMinima)).join('')}</tr>`;
     }));
     return `<h3>${text(station.name)} <small>(${text(t('buoy', lang, {id: station.id}))})</small></h3>\n${rows.length ? `<table class="evidence-table skill-table"><thead><tr>${['forecast', 'lead', 'tolerance', 'week', 'month'].map(key => `<th scope="col">${text(t('column.' + key, lang))}</th>`).join('')}</tr></thead><tbody>\n${rows.join('\n')}\n</tbody></table>` : `<p>${text(t('noScores', lang))}</p>`}`;
   }).join('\n') || `<p>${text(t('noBuoy', lang))}</p>`}`).join('\n');

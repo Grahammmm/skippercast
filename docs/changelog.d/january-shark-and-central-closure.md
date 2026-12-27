@@ -1,0 +1,1 @@
+- From January 1 the white shark gear ban reads in force through March 31, and the Central boat closure reads in force instead of "may have ended".\n

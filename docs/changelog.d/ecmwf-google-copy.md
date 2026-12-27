@@ -1,0 +1,1 @@
+- The European wind and wave forecast, which backs up NOAA's, now updates in minutes when one public copy of its files is overloaded.

@@ -1,0 +1,54 @@
+--- a/conditions.js
++++ b/conditions.js
+@@ -124,7 +124,7 @@
+ // regional clues for a conversation at the water, never a visibility
+ // measurement, forecast in feet or reason to clear an entry.
+ const energetic=(ft,seconds)=>ft>=3 && ft*ft*seconds>=110;
+-export function leadIn(point,grid,start,now,saved){
++export function leadIn(point,grid,start,now,saved,offline){
+   const rain=new Map();
+   if(fresh(point?.windAt,now,18) && point.windAt<=saved && Array.isArray(point.coast)){
+     for(const row of point.coast){
+@@ -141,7 +141,7 @@
+       if(!stir || stir.at<at)stir={...h,at,name:grid.name};
+     }
+   }
+-  return {rain:amounts.reduce((sum,v)=>sum+v,0),hours:amounts.length,stir};
++  return {rain:amounts.reduce((sum,v)=>sum+v,0),hours:amounts.length,stir,saved:offline && saved};
+ }
+
+ export function clarity(d){
+@@ -157,7 +157,7 @@
+   if(!lead)return '';
+   const amount=inches(lead.rain);
+   return html`<p class="caption">${lead.hours?
+-    tr('Port rain model · {0} in across {1} of 72 hours before departure.',amount,lead.hours):
++    (lead.saved?tr('Saved forecast')+' · '+stampPT(lead.saved)+'. ':'')+tr('Port rain model · {0} in across {1} of 72 hours before departure.',amount,lead.hours):
+     tr('No pre-trip rain history here.')} ${lead.hours<72 && tr('Check for recent runoff.')}</p>
+     ${s && html`<p class="caption">${s.name} · ${tr('{0} ft waves at {1} s forecast for {2}.',decimal(s.feet),decimal(s.period),stampPT(s.at))}</p>`}`;
+ }
+@@ -170,9 +170,11 @@
+   return at<now && !coastalPoint(data,place,now) && !!coastalPoint(data,place,at);
+ }
+ function coast(ctx,state,length){
+-  const {place,area,pack,now}=ctx;
++  const {place,area,pack,now,offline}=ctx;
+   const seen=ctx.held?readAt(place):now;
+-  if(place.region!==area.region || pack?.id!==place.region || !fresh(pack.saved,now,18))return {};
++  // Rain before a dive that is missing or out of date is unknown, never dry.
++  const lead=(...from)=>ctx.mode==='Spearfishing' && length===3 && state.start>=now?leadIn(...from):undefined;
++  if(place.region!==area.region || pack?.id!==place.region || !fresh(pack.saved,now,18))return {lead:lead()};
+   const point=pack.points?.[place.point];
+   const grid=ctx.mode!=='Shore' && place.id.startsWith('coast-')?undefined:
+     coastalPoint(pending.get(place.region)?.data,place,seen);
+@@ -188,8 +190,8 @@
+   const second=point?.second,gaps=second?.coast ?? second?.missing;
+   const compared=fresh(second?.windAt,now,18) && Array.isArray(gaps) && !times.some(t=>gaps.includes(t));
+   return {compared,
+-    lead:ctx.mode==='Spearfishing' && length===3 && !ctx.offline && state.start>=now?
+-      leadIn(point,grid,state.start,now,pack.saved):undefined,
++    // A saved copy keeps its rain and says when it was saved. Waves before departure need a connection.
++    lead:lead(point,offline?undefined:grid,state.start,now,pack.saved,offline),
+     wind:complete?Math.max(...weather.map(h=>h?.wind??NaN)):null,gust:complete?Math.max(...weather.map(h=>h?.gust??NaN)):null,rain,
+     km:point?.windKm?.[place.id],buoy,color:fresh(color?.at,now,48) && color.at<=pack.saved && valid(color.km,5) && valid(color.chl)?color:null,
+     grid:local?grid:null,feet:local?Math.max(...waves.map(h=>h?.feet??NaN)):null,period:local?Math.max(...waves.map(h=>h?.period??NaN)):null

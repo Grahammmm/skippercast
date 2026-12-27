@@ -94,6 +94,28 @@ test('mixed reviewed states with unreviewed days are mixed, not a fabricated clo
     assert.ok(seasonYear(d, 'lingcod', region, 2026).months.every(m => m.state === 'not-reviewed'));
   }
 });
+test('a cited page whose text is no longer the reviewed one leaves no month open or closed, also when it could not be read since', () => {
+  const d = data(), [page] = d.species.lingcod.source_ids, was = structuredClone(d.checks[page]), year = (species = 'lingcod') => seasonYear(d, species, region, 2026);
+  assert.equal(was.status, 'unchanged'); assert.equal(year().waiting, false); assert.ok(year().months.every(m => m.state === 'open'));
+  for (const check of [{status: 'changed', content_sha256: 'a'.repeat(64)}, {status: 'unavailable', source_status: 'error', content_sha256: 'a'.repeat(64)}]) {
+    d.checks[page] = {...was, ...check};
+    for (const species of ['lingcod', 'reef']) { assert.equal(year(species).waiting, true); assert.ok(year(species).months.every(m => m.state === 'not-reviewed')); }
+  }
+  // On hold: no approved text. Read since, or not at all, or left out of the check.
+  const approved = d.sources[page].approved_content_sha256; d.sources[page].approved_content_sha256 = null;
+  for (const check of [{...was, status: 'unreviewed'}, {...was, status: 'unavailable', content_sha256: null}, undefined]) {
+    d.checks[page] = check; assert.equal(year().waiting, true); assert.ok(year().months.every(m => m.state === 'not-reviewed'));
+  }
+  d.sources[page].approved_content_sha256 = approved;
+  // Read before and the same, never read, or not asked for in this region: the reviewed dates stay, as before.
+  for (const check of [{...was, status: 'unavailable'}, {...was, status: 'unavailable', content_sha256: null}, {status: 'out-of-scope', content_sha256: null}, undefined]) {
+    d.checks[page] = check; assert.equal(year().waiting, false); assert.ok(year().months.every(m => m.state === 'open'));
+  }
+  // A page that this fish doesn't rest on.
+  d.checks[page] = was; const other = Object.keys(d.sources).find(id => !d.species.lingcod.source_ids.includes(id) && !d.species.rockfish.source_ids.includes(id));
+  d.checks[other] = {...d.checks[other], status: 'changed'}; assert.equal(year('reef').waiting, false);
+  d.sources[other].approved_content_sha256 = null; assert.equal(year('reef').waiting, false);
+});
 test('invalid registry, inherited or missing target, and invalid year fail closed', () => {
   for (const edit of [d => { delete d.checks; }, d => { d.valid_from = '2026-02-30'; }, d => { d.species.lingcod.windows[0].start = 'invalid'; }]) {
     const d = data(); edit(d); assert.equal(seasonYear(d, 'lingcod', region, 2026), null);
@@ -142,6 +164,9 @@ test('strip has twelve word-labelled cells, safe link and no promises; Condition
     assert.equal((html.match(/<span>Open<\/span>/g) ?? []).length, 12);
     assert.match(html, /From the reviewed rules \(revision/); assert.match(html, /Not legal advice/);
     assert.doesNotMatch(html, /\b(?:best|hot|bite|guarantee)/i);
+    const moved = structuredClone(d); moved.checks[moved.species.lingcod.source_ids[0]].status = 'changed'; const held = render({data: moved});
+    assert.match(held, /An official page behind these rules is waiting for our review, so we show no season here\. Check the official page\. <a href="https:\/\/wildlife\.ca\.gov/); assert.doesNotMatch(held, /<span>(?:Open|Closed)|revision/);
+    assert.equal((held.match(/data-state="not-reviewed"/g) ?? []).length, 12);
     assert.equal(render({data: null}), ''); assert.equal(render({species: 'constructor'}), '');
     d.sources[d.species.lingcod.source_ids[0]].url = 'https://example.com/untrusted';
     assert.doesNotMatch(render({}), /href="https:\/\/example.com/);

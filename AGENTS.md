@@ -31,7 +31,6 @@ the commit.
 | --- | --- | --- |
 | Region coverage, notes, contracts (`dist/regions/*/coverage.json`, `region.json`, `manifest.json`, `region-default.js`) | `regions/<id>/region.json`, `catalog/`, `src/skippercast/platform/` | `PYTHONPATH=src python -m skippercast.platform.build` |
 | Species search plans (`dist/regions/*/search-plans.json`) | `regions/`, `catalog/search-methods.json`, `scripts/build_search_plans.py` | `python scripts/build_search_plans.py` (needs `requirements-survey.txt`) |
-| Packaged coastal schemas (`src/skippercast/coastal/resources/*.schema.json`) | `schemas/<name>.schema.json` (the packaged names are symlinks to it; never write a second copy) | nothing |
 | Worker and client bundle (`dist/client`, `dist/server`) | `dist/*.js`, `dist/*.html`, `web/` (client TypeScript and Preact), `server/` (TypeScript, entry `server/index.ts`; plain names; Vite (`vite.config.mjs`) bundles and hashes them, so never add `-v200` copies, `?v=` tags or hand-written `modulepreload` links) | `pnpm typecheck && pnpm build && node scripts/check_client.mjs` |
 
 Commit the regenerated files in the same PR as the source change.
@@ -40,8 +39,9 @@ Commit the regenerated files in the same PR as the source change.
 
 `research/` holds dated audit, screening and discovery tooling (see
 [research/README.md](research/README.md)). Product code (`src/`, `server/`,
-`dist/`, `scripts/`) never imports or runs it; `tests/contract/test_research_boundary.py`
-fails if it does. New audit scripts go in `research/scripts/`, not `scripts/`.
+`dist/`, `scripts/`) never imports it and runs one script from it, `coast_mosaic.py` in the
+region build; `tests/contract/test_research_boundary.py` fails on anything else. No workflow
+runs research. New audit scripts go in `research/scripts/`, not `scripts/`.
 
 ## Feature research for Hermes
 

@@ -21,6 +21,7 @@
 //
 // The build id hashes every page and every hashed asset name, so any change
 // to a module, stylesheet or page gives a new id (and a new service worker).
+// The full build adds the digest of the guest app (scripts/guest-build-id.mjs).
 import {createHash} from 'node:crypto';
 import {existsSync} from 'node:fs';
 import {cp, lstat, mkdir, readdir, readFile, rename, rm, writeFile} from 'node:fs/promises';
@@ -33,7 +34,7 @@ import {PORT_ENTRY, writePrecache} from './precache.mjs';
 import {generate as generateStrings} from './build_landing_strings.mjs';
 import {publicPageTags} from '../packages/coast/src/public-page.ts';
 import {GLYPH_VERSION} from '../web/map/style.ts';
-import {WITHHELD_CATCH_ASSETS} from '../server/catch-boundary.ts';
+import {WITHHELD_BOAT_ASSETS, WITHHELD_CATCH_ASSETS} from '../server/catch-boundary.ts';
 
 export const STABLE = new Set(['sw.js']);
 export const MANIFEST = '.vite/manifest.json';
@@ -102,8 +103,8 @@ async function keepStatic(src, from) {
   }
   if (PRIVATE_OUTPUT.test(posix)) return false;
   if (BUNDLED_ADVISOR_SOURCES.has(rel)) return false;
-  // Internal-only charter catch rows (server/catch-boundary.ts): the files stay in the repository, not on the site.
-  if (WITHHELD_CATCH_ASSETS.includes(rel)) return false;
+  // Internal-only charter catch rows and boat names (server/catch-boundary.ts): the files stay in the repository, not on the site.
+  if (WITHHELD_CATCH_ASSETS.includes(rel) || WITHHELD_BOAT_ASSETS.includes(rel)) return false;
   // A link can expose a whole private directory without naming a raw artifact.
   if ((await lstat(from)).isSymbolicLink()) throw Error(`refusing to publish ${rel}: symbolic link`);
   // SCA-091: don't ship stale local copies left by an older checkout or generator.
@@ -171,10 +172,11 @@ export function publicPreview(html) {
   return html.replace('<!--PAGE_PREVIEW-->', () => publicPageTags(url, title, heading, description));
 }
 
-/** Fingerprint the Worker-served files. Only HTML gets a build meta tag. */
-export async function hashPages(out, pages, root = 'dist') {
+/** Fingerprint the Worker-served files, with the guest app's digest if there is one. Only HTML gets a build meta tag. */
+export async function hashPages(out, pages, root = 'dist', guest = null) {
   const assets = (await readdir(join(out, 'assets')).catch(() => [])).sort();
   const hash = createHash('sha256');
+  if (guest !== null) hash.update('guest').update('\0').update(guest).update('\0');
   for (const name of assets) hash.update(name).update('\0');
   const html = new Map();
   for (const name of pages) {
@@ -278,8 +280,10 @@ export async function copyReliefPointers(src, out, schemaFile = RELIEF_SCHEMA) {
  * Build the client into `out` (default dist/client). `copy` filters which
  * static entries are copied (tests skip the large data directories); `relief`
  * is the directory of reviewed relief pointers (default the repository's).
+ * `guestDigest` gets `out` before it has a build id and returns the SHA-256 of
+ * the guest app that will be attached; without it the id covers the site alone.
  */
-export async function buildClient({root = 'dist', out = join(root, 'client'), copy, headers = '', relief = RELIEF_SOURCE} = {}) {
+export async function buildClient({root = 'dist', out = join(root, 'client'), copy, headers = '', relief = RELIEF_SOURCE, guestDigest} = {}) {
   root = resolve(root); out = resolve(out);
   generateStrings();   // SC1407-09: the readers' English and Spanish tables, from catalog/app/strings.json
   await rm(out, {recursive: true, force: true});
@@ -288,9 +292,9 @@ export async function buildClient({root = 'dist', out = join(root, 'client'), co
   await copyStatic(root, out, {only: copy});
   const pointers = await copyReliefPointers(relief, out);
   const pageNames = pages(root);
-  // A static /robots.txt would win before the Worker could check the sitemap
-  // gate. Keep its exact bytes as the fallback behind the same stable URL.
-  if (existsSync(join(out, 'robots.txt'))) pageNames.push('robots.txt');
+  // These discovery assets must reach the Worker before the asset layer so
+  // the sitemap entries follow which public renderer is enabled.
+  for (const name of ['robots.txt', 'sitemap.xml']) if (existsSync(join(out, name))) pageNames.push(name);
   if (pageNames.includes('coverage.html')) {
     // Put the deployment's inventory in its own fingerprinted shell. A separately
     // cached JSON index could report false absences across publishes or rollbacks.
@@ -309,9 +313,12 @@ export async function buildClient({root = 'dist', out = join(root, 'client'), co
     await writeFile(coverage, html.replace(marker, `data-relief-inventory="v1:${pointers.map(name => name.slice(0, -5)).join(',')}"`));
   }
   await versionGlyphs(out);
-  const {buildId, shells} = await hashPages(out, pageNames, root);
   await writeFile(join(out, '_headers'), headers + IMMUTABLE_ASSETS + IMMUTABLE_GLYPHS + STATIC_DATA + SAFETY_FILES);
+  const guest = guestDigest ? await guestDigest(out) : null;
+  if (guestDigest && !/^[0-9a-f]{64}$/.test(guest)) throw Error('No digest of the guest app');
+  const {buildId, shells} = await hashPages(out, pageNames, root, guest);
   await writeFile(join(out, '.assetsignore'), '.vite\n');
-  await writePrecache(out, buildId);
-  return {buildId, shells, manifest};
+  const made = {};
+  await writePrecache(out, buildId, made);
+  return {buildId, shells, manifest, made, guest};
 }

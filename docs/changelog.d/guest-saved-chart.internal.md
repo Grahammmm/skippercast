@@ -1,0 +1,1 @@
+- The first Trip download is 944 bytes smaller, 60,024 instead of 60,968. The guest entry no longer lists every earlier chart. When a new page loses its signal while an earlier worker still answers for it, the entry finds that worker's own chart in the stores of this app's releases, and opens no other store of the site. Earlier charts keep their address and their bytes.

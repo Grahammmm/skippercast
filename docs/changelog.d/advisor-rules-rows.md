@@ -1,0 +1,1 @@
+- Text Advisor (preview): a rules answer now gets every bag limit, season and closure for the trip day, for the right fish and the right side of Point Sur.

@@ -1,0 +1,1 @@
+- The coastal report no longer says an alert expires when only its bulletin does, and it keeps an alert listed when the National Weather Service gives no end time.

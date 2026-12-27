@@ -10,7 +10,8 @@
 // the catalogs do not know becomes species_key 'other' with its label kept.
 //
 // Every row starts as status 'review' (02: nothing is quotable as current until
-// an admin marks it 'active'), reviewed_at = now, review_due = now + 90 days
+// an admin marks it 'active'), reviewed_at = the day a person checked its source
+// (the file's own date, never the import time: AGE-3341; without a valid one the import stops), review_due = now + 90 days
 // (or the season end, when that is sooner and still ahead). Ids are
 // deterministic, so running it twice changes nothing. Only this feed's
 // non-retired rows can be updated; changed content sends them back to 'review'.
@@ -26,6 +27,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath, pathToFileURL} from 'node:url';
+import {isDate, isLaterSeason} from '../../server/advisor/score/legal.ts';
 
 export const DATABASE = 'skippercast';
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -94,11 +96,21 @@ export function bagLimit(text) {
   return m ? Number(m[1]) : null;
 }
 
-/** Season bounds from the reviewed windows: one or more -> first start, last end; none -> closed (null, null, closed). */
-function season(windows) {
-  const list = Array.isArray(windows) ? windows.filter(w => w?.start && w?.end) : [];
-  if (!list.length) return {open: null, close: null, closed: true};
-  return {open: list[0].start, close: list.at(-1).end, closed: false, notes: list.map(w => w.restriction).filter(Boolean)};
+/**
+ * Season bounds from the reviewed windows, one entry for each run of windows that follow on; none -> closed (null, null,
+ * closed). A gap is a closure, and one pair of bounds cannot hold it: sheephead's Mar 1 to Dec 31 and next March's window read
+ * as open through its January and February boat closure (duet-hermes #601). Each later run becomes a row of its own.
+ */
+function seasons(windows) {
+  const all = Array.isArray(windows) ? windows.filter(w => w?.start && w?.end) : [];
+  if (!all.length) return [{open: null, close: null, closed: true}];
+  const runs = [];
+  for (const w of all) {
+    const run = runs.at(-1);
+    if (!run || Date.parse(w.start) - Date.parse(run.close) > DAY) runs.push({open: w.start, close: w.end, closed: false, notes: [w.restriction]});
+    else { run.close = w.end > run.close ? w.end : run.close; run.notes.push(w.restriction); }
+  }
+  return runs.map(run => ({...run, notes: run.notes.filter(Boolean)}));
 }
 
 const clean = s => String(s ?? '').replace(/\s+/g, ' ').trim();
@@ -113,65 +125,80 @@ export function rowsForFile({jurisdiction, data}) {
     const own = SPECIES_SOURCE[id] ?? `rules-${id}`, area = `rules-${String(jurisdiction).replace(/^california-/, '')}`;
     const sourceId = listed.find(s => s === own) ?? listed.find(s => s === area) ?? listed[0] ?? null;
     const source = sourceId ? data.sources[sourceId] : {name: 'CDFW official regulation index', url: data.official_map_url};
-    const s = season(sp.windows);
     const key = speciesKeyFor(id);
     const seasonText = clean(sp.season);
-    const base = {
-      region: '*', jurisdiction, file_species: id,
-      season_open: s.open, season_close: s.close,
-      area_notes: join_([s.closed ? `Closed: ${seasonText}` : `Season: ${seasonText}`, ...(s.notes ?? []), data.scope]),
-      source_name: clean(source.name), source_url: source.url,
-    };
-    const details = (sp.details ?? []).map(clean);
-    rows.push({...base, species_key: key, species_label: key === 'other' ? clean(sp.name || id) : clean(sp.name || NAMES.get(key) || id),
-      size_min_in: sizeInches(sp.size), size_max_in: null, bag_limit: s.closed ? 0 : bagLimit(sp.bag), bag_notes: clean(sp.bag) || null,
-      depth_limit_ft: null, gear_notes: join_([clean(sp.size), ...details]) });
-    if (id !== 'rockfish') continue;
-    // Sub-species the rockfish text names.
-    const text = [sp.bag, ...details].join(' ');
-    const sub = (word, fields, label) => {
-      const k = speciesKeyFor(word);
-      const name = k === 'other' ? label : NAMES.get(k);
-      if (!rows.some(r => r.species_key === k && r.species_label === name))
-        rows.push({...base, species_key: k, species_label: name, size_min_in: null, size_max_in: null, depth_limit_ft: null,
-          gear_notes: details.find(d => /hook|descending/i.test(d)) ?? null, ...fields});
-    };
-    const subLimit = /at most\s+([^.]+?)(?:\s+rockfish)?\s+combined/i.exec(text);
-    if (subLimit) for (const m of subLimit[1].matchAll(/(\d+)\s+([a-z]+(?:\/[a-z]+)?)/gi)) {
-      const words = m[2].toLowerCase().split('/');
-      for (const w of words) sub(w, {bag_limit: Number(m[1]), bag_notes: clean(`Within the rockfish limit: at most ${m[1]} ${m[2]}${words.length > 1 ? ' combined' : ''}. ${clean(sp.bag)}`)},
-        `${w[0].toUpperCase()}${w.slice(1)} rockfish`);
+    // One set of rows per run of windows, each saying where the next takes over (silentOn in score/legal.ts).
+    const runs = seasons(sp.windows);
+    for (const [run, s] of runs.entries()) {
+      const added = rows.length;
+      const base = {
+        region: '*', jurisdiction, file_species: id,
+        season_open: s.open, season_close: s.close,
+        area_notes: join_([s.closed ? `Closed: ${seasonText}` : `Season: ${seasonText}`, ...(s.notes ?? []), data.scope,
+          run ? `Later season from ${s.open}.` : '', runs[run + 1] ? `Next season from ${runs[run + 1].open}.` : '']),
+        source_name: clean(source.name), source_url: source.url, source_checked: source.reviewed_at ?? data.reviewed_at,
+      };
+      const details = (sp.details ?? []).map(clean);
+      rows.push({...base, species_key: key, species_label: key === 'other' ? clean(sp.name || id) : clean(sp.name || NAMES.get(key) || id),
+        size_min_in: sizeInches(sp.size), size_max_in: null, bag_limit: s.closed ? 0 : bagLimit(sp.bag), bag_notes: clean(sp.bag) || null,
+        depth_limit_ft: null, gear_notes: join_([clean(sp.size), ...details]) });
+      if (id !== 'rockfish') continue;
+      // Sub-species the rockfish text names.
+      const text = [sp.bag, ...details].join(' ');
+      const sub = (word, fields, label) => {
+        const k = speciesKeyFor(word);
+        const name = k === 'other' ? label : NAMES.get(k);
+        if (!rows.slice(added).some(r => r.species_key === k && r.species_label === name))
+          rows.push({...base, species_key: k, species_label: name, size_min_in: null, size_max_in: null, depth_limit_ft: null,
+            gear_notes: details.find(d => /hook|descending/i.test(d)) ?? null, ...fields});
+      };
+      const subLimit = /at most\s+([^.]+?)(?:\s+rockfish)?\s+combined/i.exec(text);
+      if (subLimit) for (const m of subLimit[1].matchAll(/(\d+)\s+([a-z]+(?:\/[a-z]+)?)/gi)) {
+        const words = m[2].toLowerCase().split('/');
+        for (const w of words) sub(w, {bag_limit: Number(m[1]), bag_notes: clean(`Within the rockfish limit: at most ${m[1]} ${m[2]}${words.length > 1 ? ' combined' : ''}. ${clean(sp.bag)}`)},
+          `${w[0].toUpperCase()}${w.slice(1)} rockfish`);
+      }
+      const none = /(?:no retention of|do not retain)\s+([^.]+?)\s+rockfish/i.exec(text);
+      if (none) for (const w of none[1].split(/,\s*|\s+or\s+|\s+and\s+/).map(x => x.trim().toLowerCase()).filter(Boolean))
+        sub(w, {bag_limit: 0, bag_notes: clean(`No retention. ${none[0]}.`)}, `${w[0].toUpperCase()}${w.slice(1)} rockfish`);
+      if (/cabezon/i.test(sp.bag ?? '')) sub('cabezon', {bag_limit: null, bag_notes: clean(`Counts toward: ${clean(sp.bag)}`)}, 'Cabezon');
+      if (/greenling/i.test(sp.bag ?? '')) sub('greenling', {bag_limit: null, bag_notes: clean(`Counts toward: ${clean(sp.bag)}`)}, 'Kelp greenling');
     }
-    const none = /(?:no retention of|do not retain)\s+([^.]+?)\s+rockfish/i.exec(text);
-    if (none) for (const w of none[1].split(/,\s*|\s+or\s+|\s+and\s+/).map(x => x.trim().toLowerCase()).filter(Boolean))
-      sub(w, {bag_limit: 0, bag_notes: clean(`No retention. ${none[0]}.`)}, `${w[0].toUpperCase()}${w.slice(1)} rockfish`);
-    if (/cabezon/i.test(sp.bag ?? '')) sub('cabezon', {bag_limit: null, bag_notes: clean(`Counts toward: ${clean(sp.bag)}`)}, 'Cabezon');
-    if (/greenling/i.test(sp.bag ?? '')) sub('greenling', {bag_limit: null, bag_notes: clean(`Counts toward: ${clean(sp.bag)}`)}, 'Kelp greenling');
   }
   return rows;
 }
 
-/** The deterministic row id: (jurisdiction, region, species_key), plus the label for 'other'. */
-export const ruleId = row => createHash('sha256').update([row.jurisdiction, row.region, row.species_key, row.species_key === 'other' ? row.species_label : ''].join('|')).digest('hex').slice(0, 32);
+/** The deterministic row id: (jurisdiction, region, species_key), plus the label for 'other' and a later season's first day. */
+export const ruleId = row => createHash('sha256').update([row.jurisdiction, row.region, row.species_key, row.species_key === 'other' ? row.species_label : '',
+  ...(isLaterSeason(row) ? [row.season_open] : [])].join('|')).digest('hex').slice(0, 32);
 
 const isoDay = ms => new Date(ms).toISOString().slice(0, 10);
-/** Every row with its id, status 'review', reviewed_at now and review_due (90 days, or the season end when sooner and not past). */
+/**
+ * When a person read a rule's source, as written there ("2026-12-06" or with a time). A date that is missing, unreadable or still
+ * to come stops the import: the import time in its place would tell an angler the rule was checked today. Still to come by the
+ * real clock, so a replay at an earlier `now` keeps the true date.
+ */
+function checkedAt(date, rule) {
+  const text = String(date ?? ''), at = isDate(text.slice(0, 10)) && /^.{10}(?:T.+)?$/.test(text) ? Date.parse(text) : NaN;
+  if (!(at <= Date.now())) throw new Error(`No valid review date (${text || 'missing'}): ${rule}`);
+  return new Date(at).toISOString();
+}
+/** Every row with its id, status 'review', reviewed_at from its source and review_due (90 days, or the season end when sooner and not past). */
 export function importRows(now = Date.now(), files = regulationFiles()) {
   const today = isoDay(now), due90 = isoDay(now + REVIEW_DAYS * DAY), stamp = new Date(now).toISOString();
   const out = files.flatMap(rowsForFile).map(row => {
     const end = /^\d{4}-\d{2}-\d{2}$/.test(row.season_close ?? '') && row.season_close >= today && row.season_close < due90 ? row.season_close : due90;
-    const {file_species, ...rest} = row;
-    return {id: ruleId(row), ...rest, reviewed_at: stamp, review_due: end, status: 'review', updated_by: UPDATED_BY, updated_at: stamp, file_species};
+    const {file_species, source_checked, ...rest} = row;
+    return {id: ruleId(row), ...rest, reviewed_at: checkedAt(source_checked, `${row.jurisdiction}/${file_species}`), review_due: end, status: 'review', updated_by: UPDATED_BY, updated_at: stamp, file_species};
   });
   return uniqueRows(out);
 }
 
-// Unlike the published feed's import clock, the dataset's review timestamp comes from its source.
 export function datasetRows(now = Date.now(), rows = json('catalog/advisor/ca-rules-2026.json')) {
   return uniqueRows(rows.map(({id, checked, ...row}) => {
     const stamp = new Date(now).toISOString();
     return {...row, id: createHash('sha256').update(`${DATASET_ORIGIN}|${row.jurisdiction}|${id}`).digest('hex').slice(0, 32),
-      reviewed_at: `${checked}T00:00:00.000Z`, review_due: isoDay(Date.parse(checked) + REVIEW_DAYS * DAY),
+      reviewed_at: checkedAt(checked, `${row.jurisdiction}/${id}`), review_due: isoDay(Date.parse(checked) + REVIEW_DAYS * DAY),
       status: 'review', updated_by: UPDATED_BY, updated_at: stamp};
   }));
 }
@@ -203,12 +230,24 @@ export function rulesSql(rows, {state = 'seed', jurisdiction, origin = IMPORT_OR
   const set = [...CONTENT.map(c => `${c}=excluded.${c}`), 'reviewed_at=excluded.reviewed_at', 'review_due=excluded.review_due',
     "status='review'", 'updated_by=excluded.updated_by', 'updated_at=excluded.updated_at'];
   const compared = origin === DATASET_ORIGIN ? [...CONTENT, 'reviewed_at'] : CONTENT;
-  const changed = compared.map(c => `advisor_rules.${c} IS NOT excluded.${c}`).join(' OR ');
+  // A feed row stored with the import time gets its source's date, unless a person has approved or edited it since.
+  const early = "(advisor_rules.status='review' AND advisor_rules.updated_by=excluded.updated_by AND excluded.reviewed_at<advisor_rules.reviewed_at)";
+  // A later season this import retired comes back to review when the season returns; a person's retirement stays.
+  const returned = "(advisor_rules.status='retired' AND advisor_rules.updated_by=excluded.updated_by AND advisor_rules.area_notes LIKE '%Later season from %')";
+  const changed = [...compared.map(c => `advisor_rules.${c} IS NOT excluded.${c}`), ...(origin === IMPORT_ORIGIN ? [early, returned] : [])].join(' OR ');
+  const open = origin === IMPORT_ORIGIN ? `(advisor_rules.status<>'retired' OR ${returned})` : "advisor_rules.status<>'retired'";
   // The species pages cache on advisor.pages.version (server/advisor/intake/reports.ts pagesVersionWrite): bump it right after any
   // statement that actually wrote a row (changes() > 0; a no-op rerun leaves it alone), so a cached page cannot keep an old rule as current.
   const stamp = literal(new Date(rows[0].updated_at).toISOString());
   const bump = `INSERT INTO job_state(key,value,updated_at) SELECT ${literal(PAGES_VERSION_KEY)},'1',${stamp} WHERE changes() > 0 ON CONFLICT(key) DO UPDATE SET value=CAST(CAST(value AS INTEGER)+1 AS TEXT),updated_at=excluded.updated_at;`;
-  const sql = rows.flatMap(r => [`INSERT INTO advisor_rules(${COLUMNS.join(',')}) VALUES(${COLUMNS.map(c => literal(c === 'import_origin' ? origin : r[c])).join(',')}) ON CONFLICT(id) DO UPDATE SET ${set.join(',')} WHERE advisor_rules.import_origin=excluded.import_origin AND advisor_rules.status<>'retired' AND (${changed});`, bump]);
+  const sql = rows.flatMap(r => [`INSERT INTO advisor_rules(${COLUMNS.join(',')}) VALUES(${COLUMNS.map(c => literal(c === 'import_origin' ? origin : r[c])).join(',')}) ON CONFLICT(id) DO UPDATE SET ${set.join(',')} WHERE advisor_rules.import_origin=excluded.import_origin AND ${open} AND (${changed});`, bump]);
+  // A later season has its own row id (its first day), so a season that moved or was withdrawn gets no upsert: retire it.
+  // Only for a fish this batch still has, so a jurisdiction or fish missing from a feed keeps its rows.
+  // The same fish as ruleId has it: a renamed species is still that fish; only 'other' is told apart by its label.
+  const fish = r => [r.jurisdiction, r.species_key, r.species_key === 'other' ? r.species_label : ''].join('|');
+  if (origin === IMPORT_ORIGIN) {
+    sql.push(`UPDATE advisor_rules SET status='retired',updated_by=${literal(rows[0].updated_by)},updated_at=${stamp} WHERE import_origin=${literal(origin)} AND status<>'retired' AND region='*' AND area_notes LIKE '%Later season from %' AND jurisdiction||'|'||species_key||'|'||CASE WHEN species_key='other' THEN species_label ELSE '' END IN (${[...new Set(rows.map(fish))].map(literal).join(',')}) AND id NOT IN (${rows.map(r => literal(r.id)).join(',')});`, bump);
+  }
   if (state === 'complete') {
     sql.push(`UPDATE advisor_rules SET status='review' WHERE status='active' AND import_origin=${literal(IMPORT_ORIGIN)} AND jurisdiction=${literal(jurisdiction)} AND region='*' AND id NOT IN (${rows.map(r => literal(r.id)).join(',')});`, bump);
   }

@@ -1,0 +1,198 @@
+--- a/picker.js
++++ b/picker.js
+@@ -149,11 +149,17 @@
+     history.replaceState(history.state,'',url);
+   }catch{ /* The browser can refuse a change. */ }
+ }
+-function openStyle(ctx,setStyle){
+-  const query=new URL(location.href).searchParams,[style,...more]=query.getAll('style');
+-  if(ctx.planTarget || query.get('view')!=='places' || more.length || !modes.includes(style))return '';
++// Each list opens with the words and coast in its own history entry, or with none.
++// Words left waiting there are later than the ones it has.
++function openList(ctx,setStyle){
++  const left=history.state?.list;
++  if(left)Object.assign(ctx,{search:unsaved.get(left.id) ?? left.search,coast:left.coast,list:left.list});
++  else if(listed(ctx))ctx.search='';
++  const query=new URL(location.href).searchParams,styles=query.getAll('style');
++  const style=ctx.planTarget || query.get('view')!=='places'?left?.mode:styles.length===1 && styles[0];
++  if(!modes.includes(style))return '';
+   // With a trip still open, its style is the later choice.
+-  if(ctx.place)nameStyle(ctx);
++  if(ctx.place && !ctx.planTarget)nameStyle(ctx);
+   else setStyle(style);
+   return ctx.mode;
+ }
+@@ -167,61 +173,95 @@
+     root.querySelector('[data-do="'+action+'"]')?.focus({preventScroll:true});
+   }else root.querySelectorAll('.depart button').forEach(b=>b.setAttribute('aria-pressed',String(b.getAttribute('data-do')===action)));
+ }
+-// A trip opens as a page of its own, so Back loads the home address again. That
+-// history entry alone keeps the list as the guest left it. The words never go
+-// into an address, a request, storage or another entry. A species guide's list has
+-// an entry too. Its trips open in the same page, where the browser keeps the scroll,
++// From the home address a trip opens as a page of its own, so Back loads the list
++// again. That history entry alone keeps the list as the guest left it. The words
++// never go into an address, a request, storage or another entry. All places and a
++// species guide's list open a trip in the same page, where the browser keeps the scroll,
+ // and where the guest can reach another entry with a letter still waiting. So each
+ // list has a number, and its last words wait in this page's memory until it is open.
+ const control=node=>node.getAttribute('data-do') ?? node.getAttribute('href');
+ const leaving=['beforeunload','pagehide'];
+ const unsaved=new Map();
+-let kept=0,typing,leave;
++let kept=0,due=0,run=0,writes=0,typing,leave;
+ function settle(){
+   clearTimeout(typing);
+-  typing=0;
+   leaving.forEach(name=>removeEventListener(name,leave));
++  leave=undefined;
+ }
+-export function keepList(ctx,node){settle();write(ctx,node);}
+-function write({search,coast,list,planTarget},node){
+-  const used=node?.closest('a,button');
++// While a trip or a coastal page loads, the list can still show under its address.
++function listed(ctx){
++  const {pathname,hash,searchParams}=new URL(location.href);
++  return (guestOnly || ctx.planTarget) && !hash.startsWith('#coast:') &&
++    (pathname==='/' || searchParams.get('view')==='places' || history.state?.initialPlace==='');
++}
++export function keepList(ctx,node){
++  if(!listed(ctx))return;
++  settle();
++  write(ctx,node);
++}
++function write(ctx,node){
++  const {search,coast,list}=ctx,used=node?.closest('a,button');
+   put({id:history.state?.list?.id ?? Math.random(),search,coast,list,mode:picked,down:scrollY,
+-    used:used && control(used),ring:used?.matches(':focus-visible')},planTarget);
++    used:used && control(used),ring:used?.matches(':focus-visible')},ctx);
+ }
+-function put(list,planTarget){
++function put(list,ctx){
++  writes++;
+   kept=Date.now();
++  due=Math.min(Math.max(due,kept)+budget(ctx)[2],kept+60000);
+   unsaved.set(list.id,list.search);
+   try{
+-    if(!planTarget)history.scrollRestoration='manual';
++    if(location.pathname==='/')history.scrollRestoration='manual';
+     history.replaceState({...history.state,list},'');
+     unsaved.delete(list.id);
+   }catch{ /* The browser can refuse a change. */ }
+ }
+ // Safari refuses more than 100 changes in a short time, and would keep half a word.
+-// So a letter can wait, but not past the page. Safari has moved to the other entry by
++// So the words are kept at each letter, but after so many letters without a pause, or
++// quick changes in all, the rest wait for half a second's pause. All places keeps 44
++// letters, enough for its longest name, and 50 quick changes, then one each 1.2 seconds.
++// The home list keeps 17 letters and 30 changes, then one each 0.6 seconds. A species
++// guide's list keeps a letter each half second. The last number is the longest wait.
++function budget({planTarget}){
++  const {pathname,searchParams}=new URL(location.href);
++  return planTarget?[0,17400,600,501]:
++    pathname!=='/' && searchParams.get('view')==='places'?[44,58800,1200,2000]:[17,17400,600,2000];
++}
++// A letter can wait, but not past the page. Safari has moved to the other entry by
+ // pagehide when the guest goes Back or Forward, so beforeunload has to write it. Both
+ // listen only while a letter waits: one that stays can keep a page out of Firefox's Back cache.
+ export function keepWords(ctx){
+-  const id=history.state?.list?.id;
+-  if(!id || Date.now()-kept>500)return keepList(ctx);
+-  unsaved.set(id,ctx.search);
+-  if(typing)return;
+-  // By then another entry of this page can be open. It never gets these words.
+-  leave=()=>{if(history.state?.list?.id===id)write(ctx);};
+-  typing=setTimeout(()=>{settle();leave();},500);
+-  leaving.forEach(name=>addEventListener(name,leave));
++  const id=history.state?.list?.id,now=Date.now(),[letters,room,,longest]=budget(ctx);
++  // An empty field or a first letter begins another search.
++  run=ctx.search.length<2?1:run+1;
++  if(!id || due-now<=room && (run<=letters || now-kept>=longest))keepList(ctx);
++  else{
++    unsaved.set(id,ctx.search);
++    if(!leave){
++      // By then another entry of this page can be open. It never gets these words.
++      leave=()=>{if(history.state?.list?.id===id)write(ctx);};
++      leaving.forEach(name=>addEventListener(name,leave));
++    }
++  }
++  clearTimeout(typing);
++  // With no quick change left, a pause has to last until the next one.
++  typing=setTimeout(()=>{
++    const last=leave;
++    run=0;
++    settle();
++    last?.();
++  },Math.max(500,Math.min(due-now-room,1200)));
+ }
+ export function returnToList(ctx,root){
+   settle();
++  run=0;
+   let left=history.state?.list;
+   const box=root.querySelector('#directory');
+-  if(!left)return;
+-  if(unsaved.has(left.id))put(left={...left,search:ctx.search,used:undefined},ctx.planTarget);
+-  picked=left.mode;
+-  pointLinks(ctx,root);
++  if(!left || !box)return;
++  if(unsaved.has(left.id))put(left={...left,search:ctx.search,used:undefined},ctx);
++  const before=writes;
+   const ready=()=>{
+     // The coastal names can arrive after the guest has scrolled or chosen something.
+-    if(!box.isConnected || document.activeElement!==document.body || scrollY)return;
++    if(!box.isConnected || writes!==before || history.state?.list?.id!==left.id || document.activeElement!==document.body || scrollY)return;
+     window.scrollTo(0,left.down);
+     if(left.used)Array.from(root.querySelectorAll('a,button')).find(node=>control(node)===left.used)?.focus({focusVisible:left.ring});
+   };
+@@ -229,9 +269,7 @@
+   else ready();
+ }
+ export function welcome(ctx,reset=false,setStyle=undefined) {
+-  if(reset)picked=setStyle?openStyle(ctx,setStyle):'';
+-  // Back at a list that was left with a letter waiting.
+-  if(reset && unsaved.size)ctx.search=unsaved.get(history.state?.list?.id) ?? ctx.search;
++  if(reset)picked=setStyle?openList(ctx,setStyle):'';
+   const {place, search, planTarget} = ctx;
+   const groups=planTarget?.region_groups;
+   const hint=tr(guestOnly?'Beach, pier, island, town or port':'Find a port or region');
+--- a/app.js
++++ b/app.js
+@@ -109,7 +109,7 @@
+     endChoice();
+   }
+   if (action && !placing) handle(action);
+-  if(front || c.planTarget)picker?.keepList(c,e.target);
++  picker?.keepList(c,e.target);
+   if (e.target===dialog && !e.target.closest('[data-do]')) {
+     const rect=dialog.getBoundingClientRect();
+     if (e.clientX<rect.left || e.clientX>rect.right || e.clientY<rect.top || e.clientY>rect.bottom) handle('dismiss');
+@@ -124,7 +124,7 @@
+     element('status').textContent='';
+     c.search=e.target.value;
+     picker.searchDirectory(c,element('directory'));
+-    if(front || c.planTarget)picker.keepWords(c);
++    picker.keepWords(c);
+   }
+   if (e.target.type==='range') {
+     const {name,value}=e.target;
+@@ -648,7 +648,7 @@
+     });
+   }
+   if (reset) window.scrollTo(0,0);
+-  if(reset && (front || c.planTarget))picker.returnToList(c,root);
++  if(reset)picker?.returnToList(c,root);
+   restoreFocus?.();
+   if(c.r)void loadReasons();
+   if (c.view==='map') {
+@@ -1022,11 +1022,6 @@
+       }
+       return;
+     }
+-    const left=(front || c.planTarget) && history.state?.list;
+-    if(left){
+-      ({search:c.search,coast:c.coast,list:c.list}=left);
+-      if(modes.includes(left.mode))setStyle(left.mode);
+-    }else if(c.planTarget)c.search='';
+     render(true);
+     if(target && !c.planTarget)message('No trip outlook for that species. Choose a place to start over.');
+     if(url.hash.startsWith('#seeDay:'))message('Trip link unavailable. Choose a place.');

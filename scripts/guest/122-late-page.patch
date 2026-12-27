@@ -1,0 +1,117 @@
+--- a/app.js
++++ b/app.js
+@@ -133,5 +133,5 @@
+ // Only a guest with a saved trip needs this part of sharing.js.
+ let kept,keeping;
+-const keep=()=>keeping??=import('./sharing.js').then(mod=>kept=mod.keeper({c,sw,setup,readPin,message,save:offlineSave,latest:()=>saveId,ask:storeRegion}))
++const keep=()=>keeping??=import('./sharing.js').then(mod=>kept=mod.keeper({c,sw,own:ownWorker,enroll,setup,readPin,message,save:offlineSave,latest:()=>saveId,ask:storeRegion}))
+   .catch(()=>{keeping=undefined;});
+ function offlineSave(ready,attempt,looked) {
+@@ -173,21 +173,31 @@
+   ask();
+ });
+-let setup, ahead;
++let setup, ahead, met;
++// A worker takes control only of pages that have opened. One that was still on
++// its way asks the active worker of its own registration, until one has control.
++const ownWorker=()=>[sw.controller,met?.state==='activated' && met].find(worker=>
++  worker?.scriptURL===new URL('/rebuild-a/9ba2424af790d98fda2a/sw.js',location.origin).href);
++const askAgain=()=>{
++  if(!c.pack)return;
++  offlineSave(null); // An answer from before does not count.
++  storeRegion(c.pack.id);
++};
++const enroll=()=>sw.register('/rebuild-a/9ba2424af790d98fda2a/sw.js').then(reg=>{
++  const next=reg?.active || reg?.installing; // A browser that blocks workers can answer with nothing.
++  const look=()=>{if(!ownWorker() && next?.state==='activated'){met=next;askAgain();}};
++  next?.addEventListener('statechange',look);
++  look();
++  return reg;
++},()=>{});
+ if (sw) {
+-  // The guest worker may take control later.
+-  if(guestOnly)sw.addEventListener('controllerchange',()=>{
+-    if(!c.pack)return;
+-    offlineSave(null); // An answer from before does not count.
+-    storeRegion(c.pack.id);
+-  });
++  // The guest worker may take control later. One that was met has its question.
++  if(guestOnly)sw.addEventListener('controllerchange',()=>{if(sw.controller!==met)askAgain();});
+   sw.addEventListener('message',({data,source})=>{
+-    if(guestOnly && source!==sw.controller)return;
++    if(guestOnly && source!==ownWorker())return;
+     if (!c.pack || data?.region!==c.pack.id) return;
+     // Even an older attempt may carry a newer warning.
+     const next=data.update;
+     if(next){
+-      const worker=sw.controller;
+-      if(!worker || source!==worker || worker.scriptURL!==new URL('/rebuild-a/9ba2424af790d98fda2a/sw.js',location.origin).href ||
+-        next.id!==c.pack.id || !Number.isSafeInteger(next.saved))return;
++      if(!source || next.id!==c.pack.id || !Number.isSafeInteger(next.saved))return;
+       // The same or older weather can still bring a later warning.
+       const held=c.pack;
+@@ -209,5 +219,5 @@
+   // The first trip starts the worker. One started at the home address could
+   // take control before that trip arrives, and would never keep its forecast.
+-  if(!front)setup=new Promise(done=>window.addEventListener('load',()=>sw.register('/rebuild-a/9ba2424af790d98fda2a/sw.js').then(done,()=>done()), {once:true}));
++  if(!front)setup=new Promise(done=>window.addEventListener('load',()=>enroll().then(done), {once:true}));
+ }
+
+@@ -1025,5 +1035,5 @@
+   // idle. Read the large survey here meanwhile. An open map asks by itself.
+   if(!sw.controller)setup.then(reg=>{
+-    if(reg?.installing && c.view!=='map' && c.place?.region===region)readAhead(region);
++    if(!met && reg?.installing && c.view!=='map' && c.place?.region===region)readAhead(region);
+   });
+   // Hand over each piece as it arrives, then the bytes, or null after a failure.
+@@ -1040,6 +1050,7 @@
+   };
+   if(guestOnly){
+-    const active=sw.controller;
+-    if(active?.scriptURL===new URL('/rebuild-a/9ba2424af790d98fda2a/sw.js',location.origin).href)send(active);
++    const active=ownWorker();
++    data.claim=active!==sw.controller; // Its map needs a worker in control too.
++    if(active)send(active);
+     return;
+   }
+--- a/sharing.js
++++ b/sharing.js
+@@ -162,10 +162,9 @@
+
+ // A saved departure is on the device at once. It opens without a connection only
+-// when the worker in control also holds the app, forecast and map. This keeps the
++// when the page's own worker also holds the app, forecast and map. This keeps the
+ // line under the forecast, and in the map key, true for the departure that is
+ // saved now, in whichever tab.
+-export function keeper({c,sw,setup,readPin,message,save,latest,ask}){
+-  const worker='/rebuild-a/9ba2424af790d98fda2a/sw.js',app=worker.slice(0,-5);
+-  const own=()=>sw && sw.controller?.scriptURL===new URL(worker,location.origin).href;
++export function keeper({c,sw,own,enroll,setup,readPin,message,save,latest,ask}){
++  const app='/rebuild-a/9ba2424af790d98fda2a/';
+   const fail=()=>{if(c.regionReady===null)save(false,latest());};
+   let announced,limit,later,needed=false,looking=false;
+@@ -198,10 +197,14 @@
+   }
+   // The first worker can fail to arrive or install. Ask once more, then say so.
+-  // controllerchange (app.js) goes on from one that works.
++  // app.js goes on from one that works, in control of this page or not.
+   async function need(){
+     if(needed)return;
+     needed=true;
+-    const coming=reg=>reg?.installing || reg?.waiting || reg?.active;
+-    const next=coming(await setup) || coming(await sw.register(worker).catch(()=>undefined));
++    const coming=reg=>reg?.installing || reg?.waiting,reg=await setup;
++    let next=own()?undefined:coming(reg);
++    if(!next && !own()){
++      const again=await enroll();
++      next=coming(again) || again?.active;
++    }
+     const look=()=>{
+       if(next && !['activated','redundant'].includes(next.state))return;
+@@ -212,5 +215,5 @@
+     look();
+   }
+-  // Whether the worker in control holds the page a new tab would open, every
++  // Whether this worker holds the page a new tab would open, every
+   // file that page names, the fish guide and the map's code. Its store is the
+   // oldest: the next release fills its own while it waits.

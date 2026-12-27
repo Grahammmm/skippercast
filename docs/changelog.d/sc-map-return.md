@@ -1,0 +1,1 @@
+- “Back to the map” on Coverage, Data Status, Forecast Accuracy, and Widget Help now opens the map directly instead of returning to the home page.

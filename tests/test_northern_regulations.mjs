@@ -12,19 +12,21 @@ const at = Date.parse(original.checked_at);
 function freshAt(time) {
   const data = structuredClone(original);
   for (const check of Object.values(data.checks)) check.data_retrieved_at = new Date(time).toISOString();
+  data.reviewed_at = new Date(Math.min(time, Date.parse(original.reviewed_at))).toISOString(); // a later review does not date the season
   return data;
 }
 
-test('all three Northern packages keep closed KMZ salmon and conditional crab', () => {
+test('all three Northern packages keep closed KMZ salmon and crab only north of Reading Rock', () => {
   for (const region of regions) {
     assert.equal(regulationState(original, 'salmon', region, at).status, 'closed');
-    assert.equal(regulationState(original, 'dungeness', region, at).status, 'closed');
     assert.equal(regulationState(original, 'halibut', region, at).status, 'open');
     assert.equal(regulationState(original, 'reef', region, at).status, 'open');
     const november = Date.parse('2026-11-07T20:00:00Z');
-    assert.equal(regulationState(freshAt(november), 'dungeness', region, november).status, 'scheduled');
+    // CDFW: closed for domoic acid from 41°17.6′ N to Cape Mendocino, so no location means no season badge.
+    assert.equal(regulationState(freshAt(november), 'dungeness', region, november).labelId, 'rules.label.chooseLocation');
   }
   assert.equal(original.species.dungeness.methods.trap.requires_clearance, true);
+  for (const w of original.species.dungeness.windows) assert.equal(w.geography.south.toFixed(4), '41.2933');
 });
 
 test('Pacific halibut ends November 15 and a quota-source change withholds open sooner', () => {
@@ -59,8 +61,8 @@ test('shared holds, failures and stale checks withhold species in both neighbors
   }
 });
 
-test('expired registry cannot authorize 2027 despite fresh source checks', () => {
-  const time = Date.parse('2027-01-01T08:00:00Z');
+test('expired registry cannot authorize dates after Mar 31, 2027 despite fresh source checks', () => {
+  const time = Date.parse('2027-04-01T08:00:00Z');
   for (const region of regions) {
     for (const species of Object.keys(original.species)) {
       assert.equal(regulationState(freshAt(time), species, region, time).status, 'unknown');

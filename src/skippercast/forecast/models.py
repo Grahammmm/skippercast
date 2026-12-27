@@ -7,7 +7,8 @@ interpolation happens at sampling time.
 from dataclasses import dataclass, field
 
 GFS_AWS = 'https://noaa-gfs-bdp-pds.s3.amazonaws.com'
-ECMWF_AWS = 'https://ecmwf-forecasts.s3.eu-central-1.amazonaws.com'
+GFS_GOOGLE = 'https://storage.googleapis.com/global-forecast-system'
+ECMWF_GOOGLE = 'https://storage.googleapis.com/ecmwf-open-data'
 ECMWF_PORTAL = 'https://data.ecmwf.int/forecasts'
 
 # Box served to the app (it rejects points outside 32.4-42.1 N, 126-116.7 W),

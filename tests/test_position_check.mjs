@@ -285,7 +285,9 @@ test('the screen says inside / near / outside <area name>, the distance, the acc
   assert.match(outside, /Nearest closure: 0\.7 nmi \(1\.2 km\) away/);
   for (const s of [inside, near, outside]) {
     assert.match(s, /Position accuracy: ±8 m \(26 ft\)/);
-    assert.match(s, /Official CDFW rules govern/);
+    assert.match(s, /not every fishing restriction/);
+    assert.match(s, /official rules control/);
+    assert.match(s, /NOAA groundfish rules and boundaries/);
     assert.match(s, /Check the official rules/);
     assert.match(s, /within 70 m \(230 ft\) of a boundary plus your position accuracy/);
   }
@@ -304,6 +306,13 @@ test('far from every closure, low accuracy, stale boundaries: each is said plain
   assert.match(shown, /Low accuracy\. Your real position may be well away/);
   assert.match(text(html(checked('outside', {stale: true, clock: 'old', checkedAt: OLD}))), new RegExp(`last checked ${new Intl.DateTimeFormat('en-US', {timeZone: 'America/Los_Angeles', dateStyle: 'medium'}).format(new Date(OLD))}, more than 36 hours ago`));
   assert.match(text(html(checked('outside'))), new RegExp(`Boundaries last checked ${new Intl.DateTimeFormat('en-US', {timeZone: 'America/Los_Angeles', dateStyle: 'medium'}).format(new Date(FRESH))}`));
+});
+
+test('a named NOAA boundary with unknown applicability is shown beside the checked result and missing-layer notice', () => {
+  const markup = html(checked('near', {distanceM: 22, stale: true, missing: ['mpa-boundaries'],
+    conditional: {name: 'Test YRCA', inside: false}}));
+  assert.match(markup, /data-where="near"/);
+  assert.match(text(markup), /You are near Point Buchon State Marine Reserve.*CDFW protected areas.*You are near the mapped Test YRCA.*Whether this area is closed to your fishing is unknown/);
 });
 
 test('permission denied, no fix, no API, no boundaries, outside coverage and no pack: plain words, no verdict', () => {
@@ -335,7 +344,16 @@ test('Spanish', () => {
   const es = text(html(checked('near', {distanceM: 42}), 'saved', 'es'));
   assert.match(es, /Estás cerca de Point Buchon State Marine Reserve/);
   assert.match(es, /Consulta las reglas oficiales/);
-  assert.match(es, /Rigen las reglas oficiales del CDFW/);
+  assert.match(es, /rigen las reglas oficiales/);
+  assert.match(es, /Reglas y límites de pesca de fondo de NOAA/);
+});
+
+test('a mapped Yelloweye area never reads as clear or as a confirmed fishing prohibition', () => {
+  const fix = fixOf(OUTSIDE, 8);
+  const shown = html(done({located: {ok: true, fix}, reading: {kind: 'conditional', name: 'Point St. George YRCA', inside: true, fix,
+    clock: 'ok', checkedAt: FRESH, stale: false}}));
+  assert.match(shown, /data-where="unknown"/);
+  assert.match(text(shown), /inside the mapped Point St. George YRCA.*closed to your fishing is unknown/);
 });
 
 test('no background tracking or notification code in the check', () => {

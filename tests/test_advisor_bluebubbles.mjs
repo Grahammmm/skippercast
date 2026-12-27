@@ -392,9 +392,9 @@ dbTest('without a queue the consumer runs inline: the stub reply goes out throug
   const inbound = sql.prepare("SELECT * FROM advisor_messages WHERE direction='in'").get();
   const out = sql.prepare("SELECT * FROM advisor_messages WHERE direction='out'").get();
   assert.equal(inbound.status, 'done');
-  assert.deepEqual({status: out.status, provider_id: out.provider_id, body: out.body, channel: out.channel}, {status: 'sent', provider_id: 'GUID-SENT-1', body: WARM_UP_TEXT, channel: 'imessage'});
+  assert.deepEqual({status: out.status, provider_id: out.provider_id, body: out.body, channel: out.channel}, {status: 'sent', provider_id: 'GUID-SENT-1', body: `${WARM_UP_TEXT} Reply STOP to end all texts.`, channel: 'imessage'});
   const sent = JSON.parse(r.calls[0].body);
-  assert.deepEqual(sent, {chatGuid: 'iMessage;-;+15555550101', tempGuid: out.id, message: WARM_UP_TEXT, method: 'apple-script'}, 'last channel picks the GUID; tempGuid is the outbound id');
+  assert.deepEqual(sent, {chatGuid: 'iMessage;-;+15555550101', tempGuid: out.id, message: out.body, method: 'apple-script'}, 'last channel picks the GUID; tempGuid is the outbound id');
 });
 
 dbTest('updated-message confirms an unknown row as sent; message-send-error marks it failed', async () => {

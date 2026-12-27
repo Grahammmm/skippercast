@@ -1,0 +1,202 @@
+{
+  "schema_version": 1,
+  "jurisdiction_id": "california-southern",
+  "STATUS": "PENDING owner: nothing here is approved. Run `regulation_review collect`, read each saved source, then fill its decision (approve or hold), the content_sha256 from that packet and a note of 20+ characters, then reviewed_at, revision and record_path. apply refuses until every field is explicit.",
+  "reviewed_species": [
+    "lingcod",
+    "rockfish",
+    "halibut",
+    "salmon",
+    "albacore",
+    "bluefin",
+    "dungeness",
+    "sheephead",
+    "whitefish",
+    "kelp-bass",
+    "sand-bass",
+    "spotted-bass",
+    "white-seabass",
+    "yellowtail",
+    "bonito",
+    "barracuda",
+    "yellowfin",
+    "dorado",
+    "lobster"
+  ],
+  "revision": null,
+  "reviewed_at": null,
+  "record_path": null,
+  "rules_content_sha256": "d72a0cb98f2ea9c5fdd57db85fafa738c45b4b1cd25c6e795be4bc86e1ad978c",
+  "sources": {
+    "rules-gear": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-invertebrates": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-whales": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-health": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-ocean": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-groundfish": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-inseason": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-salmon": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-crab": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-southern": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-gea": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-lobster": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-anacapa": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-mpa": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-book": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-proposals": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-tuna-federal": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-salmon-pdf": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-groundfish-pdf": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-park": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-park-compendium": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-san-miguel": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-catalina-blue": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-catalina-arrow": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-navy-sci": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-navy-sci-base": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-navy-sci-amendment": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-navy-sni": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-point-mugu": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-san-diego-naval": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-pendleton": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-fallbrook": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-sci-east": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    },
+    "rules-sni-anchorage": {
+      "decision": null,
+      "content_sha256": null,
+      "note": ""
+    }
+  }
+}

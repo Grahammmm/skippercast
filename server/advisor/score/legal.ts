@@ -6,6 +6,7 @@
 // never "open" and never "closed" (06-angler-answers.md: stale -> "double-check"). Which days get no best bet is a separate,
 // conservative answer (seasonShut): a day outside the table's season gets no best bet even when the row is stale.
 import type {Rule} from '../answers/rules.ts';
+import {noteOnlyWindow} from './closed-window.ts';
 
 /** The reef fish best bets are made for, in the order the friend answers them. */
 export const REEF_SPECIES = ['rockfish', 'lingcod'] as const;
@@ -56,6 +57,18 @@ export function inSeason(open: string | null, close: string | null, date: string
   return null;
 }
 
+/**
+ * A fish with a gap between reviewed windows has one row per run of windows. The later row says "Later season from
+ * YYYY-MM-DD." and the one before it "Next season from YYYY-MM-DD.", so for any date one of them speaks: the earlier row up
+ * to that day (through the gap, as ended), the later row from it on.
+ */
+export const isLaterSeason = (row: Pick<Rule, 'area_notes'>): boolean => /\bLater season from \d{4}-\d{2}-\d{2}\./.test(row.area_notes ?? '');
+export function silentOn(row: Pick<Rule, 'area_notes'>, date: string): boolean {
+  const day = (marker: string): string | undefined => row.area_notes?.match(new RegExp(`\\b${marker} season from (\\d{4}-\\d{2}-\\d{2})\\.`))?.[1];
+  const from = day('Later'), until = day('Next');
+  return (from !== undefined && date < from) || (until !== undefined && date >= until);
+}
+
 /** The importer writes a species closed all year as no bounds and a 0 bag ("Closed: ..."); no bounds with a bag is year-round. */
 const closedAllYear = (row: Rule) => row.season_open === null && row.season_close === null && row.bag_limit === 0;
 
@@ -91,7 +104,9 @@ export function dayStatus(row: Rule | null, date: string): DayStatus {
  * legal answer: on a stale row the friend still says "double-check" (dayStatus).
  */
 export function seasonShut(row: Rule | null, date: string): boolean {
-  if (!row || !isDate(date)) return false;
+  if (!row || !isDate(date) || silentOn(row, date)) return false;
+  const window = noteOnlyWindow(row);
+  if (window) return inEvidenceYear(row, date) && !isSubRule(row) && inSeason(window.from, window.to, date) === true;
   return closedAllYear(row) || inSeason(row.season_open, row.season_close, date) === false;
 }
 
@@ -139,6 +154,7 @@ export const NAMED_IN_LABEL: Readonly<Record<string, {host: string; name: RegExp
   lingcod: {host: 'rockfish', name: /\blingcod\b/i},
   cabezon: {host: 'rockfish', name: /\bcabezon\b/i},
   'kelp-greenling': {host: 'rockfish', name: /\bgreenlings?\b/i},
+  'rock-greenling': {host: 'rockfish', name: /\bgreenlings?\b/i},
 });
 
 /** Whether a row is one of the species' own rules: its own key, or a host row whose label names it (NAMED_IN_LABEL). A
@@ -159,7 +175,7 @@ export function bindsSpecies(row: Pick<Rule, 'species_key' | 'species_label' | '
 export const isSubRule = (row: Pick<Rule, 'area_notes'>): boolean => /\bsub-rule\b/i.test(row.area_notes ?? '');
 
 /**
- * The Fish Brain spot and week rules gate (wave 2, AGE-2378): every one of the species' own rows, not the first by label.
+ * A species' rule status per day from every one of its own rows, not the first by label.
  * The table can hold several rows under one key (surfperch: family, redtail and shiner rows; rockfish: closures, gear and
  * mode rows), and lookupRules orders them by label, so the first is not the season row. A day is open only when the species
  * has a row and every row is reviewed, in date and open that day; closed only when every row says closed; otherwise
@@ -175,10 +191,24 @@ export const isSubRule = (row: Pick<Rule, 'area_notes'>): boolean => /\bsub-rule
  */
 export function everyRowLegal(rules: readonly Rule[], species: string, dates: readonly string[], mode?: TableWay): SpeciesLegal {
   const rows = rules.filter(r => bindsSpecies(r, species) && (!mode || appliesTo(r, mode)));
+  return rowsLegal(rows, species, dates, dayStatus);
+}
+
+/** The legal summary has no angler mode: never turn a mode-specific note into an unqualified closure or open season. */
+export function reefSpeciesLegal(rules: readonly Rule[], species: string, dates: readonly string[]): SpeciesLegal {
+  return rowsLegal(rules.filter(r => bindsSpecies(r, species)), species, dates, (row, date) => {
+    const window = noteOnlyWindow(row);
+    if (!window) return dayStatus(row, date);
+    return !isSubRule(row) && TABLE_WAYS.every(mode => appliesTo(row, mode)) && current(row, date) &&
+      inSeason(window.from, window.to, date) === true ? 'closed' : 'double_check';
+  });
+}
+
+function rowsLegal(rows: readonly Rule[], species: string, dates: readonly string[], statusFor: (row: Rule, date: string) => DayStatus): SpeciesLegal {
   const closed: string[] = [], double_check: string[] = [];
   for (const date of dates) {
-    const live = rows.filter(row => !isSubRule(row) || inSeason(row.season_open, row.season_close, date) !== false);
-    const seen = new Set(live.map(row => dayStatus(row, date)));
+    const live = rows.filter(row => !silentOn(row, date) && (!isSubRule(row) || inSeason(row.season_open, row.season_close, date) !== false));
+    const seen = new Set(live.map(row => statusFor(row, date)));
     const status: DayStatus = seen.size === 1 && live.some(row => !isSubRule(row)) ? [...seen][0]! : 'double_check';
     if (status !== 'open') (status === 'closed' ? closed : double_check).push(date);
   }

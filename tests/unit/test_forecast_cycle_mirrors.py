@@ -1,16 +1,28 @@
-"""latest_cycle checks both existing ECMWF mirrors per cycle, newest cycle first; GFS is unchanged."""
+"""latest_cycle asks both hosts of the provider per cycle, newest cycle first, and never mistakes an outage for a gap."""
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import pytest
 
 from skippercast.forecast import fetch
-from skippercast.forecast.models import ECMWF_AWS, ECMWF_PORTAL, MODELS
+from skippercast.forecast.models import ECMWF_GOOGLE, ECMWF_PORTAL, GFS_AWS, GFS_GOOGLE, MODELS
 
 NOW = datetime(2026, 11, 1, 23, 30, tzinfo=timezone.utc)
-NEWEST = datetime(2026, 11, 1, 12, tzinfo=timezone.utc)
-PREVIOUS = datetime(2026, 11, 1, 0, tzinfo=timezone.utc)
-ECMWF = MODELS['ecmwf_ifs025']
-GFS = next(model for model in MODELS.values() if model.family == 'gfs')
+FAMILIES = {'ecmwf': (MODELS['ecmwf_ifs025'], ECMWF_GOOGLE, ECMWF_PORTAL, 12, 0),
+            'gfs': (MODELS['gfs_global'], GFS_AWS, GFS_GOOGLE, 18, 12)}
+
+
+@pytest.fixture(params=FAMILIES)
+def case(request, monkeypatch):
+    """The model and, for its newest and previous cycle, (cycle, index URL on the first host, on the second)."""
+    monkeypatch.setattr(fetch, '_FAILED', set())
+    model, first, second, newest, previous = FAMILIES[request.param]
+
+    def urls(hour):
+        cycle = datetime(2026, 11, 1, hour, tzinfo=timezone.utc)
+        return cycle, *(fetch.index_url(model, cycle, model.steps[-1], base) for base in (first, second))
+
+    return SimpleNamespace(model=model, newest=urls(newest), previous=urls(previous))
 
 
 def probe(monkeypatch, answers):
@@ -28,46 +40,39 @@ def probe(monkeypatch, answers):
     return calls
 
 
-def url(model, cycle, base):
-    return fetch.index_url(model, cycle, model.steps[-1], base)
+def test_second_host_serves_newest_cycle_when_the_first_lacks_it(monkeypatch, case):
+    (newest, _, second), (_, old, _) = case.newest, case.previous
+    probe(monkeypatch, {second: True, old: True})
+    assert fetch.latest_cycle(case.model, NOW) == newest
 
 
-def test_portal_serves_newest_cycle_when_aws_lacks_it(monkeypatch):
-    probe(monkeypatch, {url(ECMWF, NEWEST, ECMWF_PORTAL): True, url(ECMWF, PREVIOUS, ECMWF_AWS): True})
-    assert fetch.latest_cycle(ECMWF, NOW) == NEWEST
+def test_transport_error_moves_on_to_the_second_host_and_asks_it_first_from_then_on(monkeypatch, case):
+    newest, first, second = case.newest
+    calls = probe(monkeypatch, {first: OSError('down'), second: True})
+    assert fetch.latest_cycle(case.model, NOW) == newest
+    assert calls == [first, second]
+    assert fetch.latest_cycle(case.model, NOW) == newest
+    assert calls == [first, second, second]
 
 
-def test_aws_transport_error_still_checks_portal(monkeypatch):
-    calls = probe(monkeypatch, {url(ECMWF, NEWEST, ECMWF_AWS): OSError('mirror down'),
-                                url(ECMWF, NEWEST, ECMWF_PORTAL): True})
-    assert fetch.latest_cycle(ECMWF, NOW) == NEWEST
-    assert calls == [url(ECMWF, NEWEST, ECMWF_AWS), url(ECMWF, NEWEST, ECMWF_PORTAL)]
+def test_both_hosts_missing_falls_to_next_cycle_then_none(monkeypatch, case):
+    (_, first, second), (previous, _, old) = case.newest, case.previous
+    probe(monkeypatch, {first: OSError('down'), old: True})
+    assert fetch.latest_cycle(case.model, NOW) == previous
+    calls = probe(monkeypatch, {first: OSError('down')})
+    assert fetch.latest_cycle(case.model, NOW, lookback_hours=12) is None
+    assert second in calls
 
 
-def test_both_mirrors_missing_falls_to_next_cycle_then_none(monkeypatch):
-    probe(monkeypatch, {url(ECMWF, NEWEST, ECMWF_AWS): OSError('down'), url(ECMWF, PREVIOUS, ECMWF_PORTAL): True})
-    assert fetch.latest_cycle(ECMWF, NOW) == PREVIOUS
-    calls = probe(monkeypatch, {url(ECMWF, NEWEST, ECMWF_AWS): OSError('down')})
-    assert fetch.latest_cycle(ECMWF, NOW, lookback_hours=12) is None
-    assert url(ECMWF, NEWEST, ECMWF_PORTAL) in calls and url(ECMWF, PREVIOUS, ECMWF_PORTAL) not in calls
+def test_first_host_success_does_not_ask_the_second(monkeypatch, case):
+    newest, first, _ = case.newest
+    calls = probe(monkeypatch, {first: True})
+    assert fetch.latest_cycle(case.model, NOW) == newest
+    assert calls == [first]
 
 
-def test_aws_success_does_not_probe_portal(monkeypatch):
-    calls = probe(monkeypatch, {url(ECMWF, NEWEST, ECMWF_AWS): True})
-    assert fetch.latest_cycle(ECMWF, NOW) == NEWEST
-    assert calls == [url(ECMWF, NEWEST, ECMWF_AWS)]
-
-
-def test_gfs_checks_only_its_own_index_and_misses_stay_misses(monkeypatch):
-    cycle = datetime(2026, 11, 1, 18, tzinfo=timezone.utc)
-    calls = probe(monkeypatch, {fetch.index_url(GFS, cycle, GFS.steps[-1]): True})
-    assert fetch.latest_cycle(GFS, NOW) == cycle
-    assert calls == [fetch.index_url(GFS, cycle, GFS.steps[-1])]
-    probe(monkeypatch, {})
-    assert fetch.latest_cycle(GFS, NOW, lookback_hours=6) is None
-
-
-def test_gfs_transport_error_still_propagates(monkeypatch):
-    probe(monkeypatch, {fetch.index_url(GFS, datetime(2026, 11, 1, 18, tzinfo=timezone.utc), GFS.steps[-1]): OSError('x')})
-    with pytest.raises(OSError):
-        fetch.latest_cycle(GFS, NOW)
+def test_no_answer_from_either_host_is_an_error_not_an_older_cycle(monkeypatch, case):
+    (_, first, second), (_, old, _) = case.newest, case.previous
+    probe(monkeypatch, {first: OSError('down'), second: OSError('also down'), old: True})
+    with pytest.raises(OSError, match='also down'):
+        fetch.latest_cycle(case.model, NOW)

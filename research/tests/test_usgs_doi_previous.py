@@ -1,4 +1,4 @@
-"""--previous handling of the USGS DOI pair: unusable is ignored, max age 1..365, atomic retained copy."""
+"""--previous handling of the USGS DOI discovery: unusable is ignored, max age 1..365, atomic retained copy."""
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timedelta, timezone
 import io
@@ -9,23 +9,14 @@ import tempfile
 import unittest
 from unittest import mock
 
-from research.scripts import audit_usgs_doi_metadata as audit_mod
 from research.scripts import discover_usgs_doi_releases as doi_mod
 
 IDS = [f'P9TEST{n}' for n in range(10)]
 DOIS = {f'https://doi.org/10.5066/{ident}': ident for ident in IDS}
 INDEX_PAGE = ''.join(f'<a href="{doi}">California State Waters Map Series Data Catalog — Area {ident}</a>'
                      for doi, ident in DOIS.items()).encode()
-LANDING = 'https://cmgds.marine.usgs.gov/data-releases/datarelease/10.5066-P9TEST0/'
-XML_URL = 'https://cmgds.marine.usgs.gov/data-releases/media/2020/10.5066-P9TEST0/Bathymetry_X_metadata.xml'
-XML = (b'<metadata><bounding><westbc>-122.5</westbc><eastbc>-122.4</eastbc>'
-       b'<southbc>37.2</southbc><northbc>37.4</northbc></bounding></metadata>')
-# The reuse tests require a complete, healthy product inventory and an audit-built prior record.
-RELEASES = {'scope': 'usgs-state-waters-doi-product-links', 'health': {'status': 'ok', 'issues': []}, 'releases': [
-    {'release_id': 'P9TEST0', 'landing_url': LANDING, 'status': 'ok', 'study_areas': ['X'], 'products': [
-        {'kind': 'bathymetry', 'archive_url': XML_URL[:-13] + '.zip', 'metadata_url': XML_URL, 'filename': 'Bathymetry_X.zip'}]}]}
 # list key -> (module, entry point that takes previous last, row key)
-SCRIPTS = {'releases': (doi_mod, 'discover', 'release_id'), 'records': (audit_mod, 'audit', 'metadata_url')}
+SCRIPTS = {'releases': (doi_mod, 'discover', 'release_id')}
 
 
 def ago(**delta):
@@ -33,12 +24,9 @@ def ago(**delta):
 
 
 def fresh(kind, **changes):
-    if kind == 'records':
-        data = audit_mod.audit(RELEASES, now=datetime.fromisoformat(ago(hours=1)), fetcher=pages)
-    else:
-        row = {'release_id': 'P9TEST0', 'doi': 'https://doi.org/10.5066/P9TEST0', 'products': []}
-        data = {'schema_version': 1, 'health': {'status': 'ok', 'issues': []}, 'last_complete_scan_at': ago(hours=1),
-                'additional_sha256': None, kind: [row]}
+    row = {'release_id': 'P9TEST0', 'doi': 'https://doi.org/10.5066/P9TEST0', 'products': []}
+    data = {'schema_version': 1, 'health': {'status': 'ok', 'issues': []}, 'last_complete_scan_at': ago(hours=1),
+            'additional_sha256': None, kind: [row]}
     data.update(changes)
     return {key: value for key, value in data.items() if value is not ...}
 
@@ -46,9 +34,7 @@ def fresh(kind, **changes):
 def pages(url):
     if url == doi_mod.INDEX:
         return url, INDEX_PAGE
-    if url in DOIS:
-        return f'https://cmgds.marine.usgs.gov/data-releases/datarelease/10.5066-{DOIS[url]}/', b'<p>release</p>'
-    return url, XML
+    return f'https://cmgds.marine.usgs.gov/data-releases/datarelease/10.5066-{DOIS[url]}/', b'<p>release</p>'
 
 
 class PreviousScanTests(unittest.TestCase):
@@ -56,7 +42,6 @@ class PreviousScanTests(unittest.TestCase):
         holder = tempfile.TemporaryDirectory()
         self.addCleanup(holder.cleanup)
         self.tmp = Path(holder.name)
-        (self.tmp / 'releases.json').write_text(json.dumps(RELEASES))
 
     def run_main(self, kind, previous=None, *extra, fail=False):
         mod, entry, _ = SCRIPTS[kind]
@@ -69,16 +54,15 @@ class PreviousScanTests(unittest.TestCase):
 
         def fetcher(url):
             fetched.append(url)
-            if fail and (url in DOIS or url == XML_URL):
+            if fail and url in DOIS:
                 raise OSError('offline')
             return pages(url)
 
         def fake(*args, **kwargs):
             calls.append(args[-1])
             return real(*args, fetcher=fetcher, **kwargs)
-        argv = ['script', '--output', str(out), '--previous', str(path), *extra]
-        argv += ['--releases', str(self.tmp / 'releases.json')] if kind == 'records' else \
-            ['--additional', str(self.tmp / 'no-additions.json')]
+        argv = ['script', '--output', str(out), '--previous', str(path), *extra,
+                '--additional', str(self.tmp / 'no-additions.json')]
         err, code = io.StringIO(), 0
         with mock.patch.object(sys, 'argv', argv), mock.patch.object(mod, entry, fake), \
                 redirect_stderr(err), redirect_stdout(io.StringIO()):

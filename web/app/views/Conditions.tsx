@@ -8,13 +8,14 @@
 import {useEffect, useId, useState} from 'preact/hooks';
 import type {Series} from '../../../packages/coast/src/charts/series.ts';
 import type {Alert} from '../../../packages/coast/src/types.ts';
+import {LAND_CHECK_MISSING} from '../../brief/verdict.ts';
 import {hazardEnd, hazardStart} from '../../../packages/coast/src/alert-window.ts';
 import {alertTimeSpan} from '../../alert-time.ts';
 import {daylightText} from '../../conditions-daylight.ts';
 import {Segmented} from '../../ui/Chip.tsx';
 import {currentBrief, ensureRegionalForecast, ForecastFailure, regionalForecast, regionalForecastState, verdictEpoch} from '../../brief/Brief.tsx';
 import {coastBinding, coastData, coastReport} from '../../coast-data.ts';
-import {coastRows, conditionsRows, conditionsSpan, FAMILIES, forecastRows, readingsAt, sourceClocks, type Family, type ForecastFailureReason} from '../../conditions.ts';
+import {coastRows, conditionsRows, conditionsSpan, FAMILIES, forecastPointName, forecastRows, readingsAt, sourceClocks, type Family, type ForecastFailureReason} from '../../conditions.ts';
 import {CDFW_REGULATIONS} from '../../map/habitat.ts';
 import {disagreements, sentence} from '../../model-disagreement.ts';
 import disagreeStyles from './model-disagreement.css?url';
@@ -152,7 +153,7 @@ export function Conditions({now = new Date()}: {now?: Date} = {}) {
         <CoastMarkup renderer="chart" args={[rows, span.start, span.end, selected, tz, {windows: [...brief?.windows ?? []], ...copy.chart ? {copy: copy.chart} : {}}]}
           onCursor={at => selectHour(now, tz, Date.parse(at))} />
       </div>
-      <p class="app-conditions-caption">{t(local.rows.length ? 'conditions.caption.local' : 'conditions.caption.nolocal', lang, {model: FAMILIES[family].label, point: forecast?.point.id ?? '—'})}</p>
+      <p class="app-conditions-caption">{t(local.rows.length ? 'conditions.caption.local' : 'conditions.caption.nolocal', lang, {model: FAMILIES[family].label, point: forecast ? forecastPointName(regionInfo.value, forecast.region, forecast.point.id) : '—'})}</p>
       <HourlyTable forecast={forecast} tide={local.rows.find(r => r.label === 'Tide') ?? null} at={state.at} tz={tz} now={now} />
       <h3 class="ui-eyebrow">{t('conditions.clocks', lang)}</h3>
       <ul class="app-conditions-clocks">
@@ -170,6 +171,7 @@ export function Conditions({now = new Date()}: {now?: Date} = {}) {
       <ul class="app-conditions-notes">
         <li>{lang === 'en' ? notes.caveat : copy.caveat(profile.value)}</li>
         {brief?.alerts.map(a => <AlertLine key={a.id} alert={a} tz={tz} lang={lang} />)}
+        {brief?.missing.includes(LAND_CHECK_MISSING) ? <li>{t('verdict.noLandCheck', lang)}</li> : null}
         {brief?.notice ? <li><a href={brief.notice.url} target="_blank" rel="noopener">{t('conditions.notice', lang, {name: brief.notice.name})}</a></li> : null}
         <li>{targetRules(now).available ? <TargetRules now={now} /> : <><TargetRules now={now} /><a href={CDFW_REGULATIONS} target="_blank" rel="noopener">{t('conditions.cdfw', lang)}</a></>}</li>
         <li><PlanLink /></li>

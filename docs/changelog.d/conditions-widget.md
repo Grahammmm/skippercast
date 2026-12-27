@@ -1,0 +1,1 @@
+- Harbors, clubs and shops can add an ocean conditions widget to their own website: pick a place at /widget, preview it and copy one line of code. It shows forecast wind and swell, the next tides, water temperature and marine alerts with their times, and says so when a source is late or missing.

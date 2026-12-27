@@ -1,0 +1,1 @@
+- The conditions widget shows no current tide prediction when a gap or repeated turn makes the next high and low uncertain. It still shows both across a known NOAA tide fade.

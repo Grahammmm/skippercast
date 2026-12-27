@@ -1,0 +1,1 @@
+- The map's daily brief no longer waits for a buoy feed that never answers. Wind, tides and marine alerts show after 5 seconds, with a line saying the live buoys could not be read.

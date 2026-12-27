@@ -1,0 +1,538 @@
+--- a/app.js
++++ b/app.js
+@@ -525,3 +525,3 @@
+   const restoreFocus=reset?undefined:rememberFocus();
+-  stopMap?.();
++  const hold=stopMap?.();
+   stopMap=zoom=null;c.pick=marks=undefined;
+@@ -555,2 +555,3 @@
+   root.innerHTML=String(c.view==='places' ? picker.welcome(c,reset) : shell(c,localViews,!!tab));
++  hold?.();
+   const finish=opening?c.sharing?.chartOpening(opening,c):undefined;
+@@ -1099,2 +1100,3 @@
+         c[key]=+value||undefined;
++        if(c.pick && c.habitat)return handle('pin:list');
+         if(c.view==='map')openPlan=request;
+--- a/dive.js
++++ b/dive.js
+@@ -208,17 +208,28 @@
+     ${external('https://californiacoastaltrail.org/info-point/silver-strand-state-beach/','Silver Strand reference')}</p>`;
+-export function shoreline(ctx,key,frame,project,g,mask,coast,depth){
++export function shoreline(ctx,key,frame,project,g,mask,coast,depth,reread){
+   ctx.styleGuide=styleGuide;
+-  /** @type {Array<ReturnType<typeof shoreRefs>[number] | ReturnType<typeof coastReadings>[number]>} */
+-  const picks=shoreRefs(ctx.place,frame,project);
+-  const plotted=depth.then(data=>{
+-    if(data && ctx.place.center && ctx.diveLimit && ['rock','soft'].includes(key) &&
+-       !['lobster','dungeness','salmon'].includes(ctx.target)){
+-      const edges=segments(key==='rock'?rocks:sand,frame);
+-      const traffic=[...ctx.places.ports.filter(p=>p.center).map(p=>p.center),...piers.map(([_,x,y])=>[x,y])];
+-      picks.unshift(...coastReadings({frame,edges,lines:data.lines,habitat:ctx.habitat,key,
+-        traffic:traffic.map(xy=>project(xy,frame)),
+-        from:project(ctx.place.center,frame),max:ctx.diveLimit,yards:ctx.diveReach||100,water,blocked}));
+-    }
+-    return data;
++  const refs=shoreRefs(ctx.place,frame,project);
++  const choose=()=>({max:ctx.diveLimit,yards:ctx.diveReach||100});
++  const same=(a,b)=>a.max===b.max && a.yards===b.yards;
++  // The limits on the chart, its key and the sheet always change together.
++  let shown=choose(),redraw=()=>{};
++  /** @returns {Array<ReturnType<typeof shoreRefs>[number] | ReturnType<typeof coastReadings>[number]>} */
++  const choices=(data,{max,yards})=>{
++    if(!data || !ctx.place.center || !max || !['rock','soft'].includes(key) ||
++       ['lobster','dungeness','salmon'].includes(ctx.target))return refs;
++    const edges=segments(key==='rock'?rocks:sand,frame);
++    const traffic=[...ctx.places.ports.filter(p=>p.center).map(p=>p.center),...piers.map(([_,x,y])=>[x,y])];
++    return [...coastReadings({frame,edges,lines:data.lines,habitat:ctx.habitat,key,
++      traffic:traffic.map(xy=>project(xy,frame)),
++      from:project(ctx.place.center,frame),max,yards,water,blocked}),...refs];
++  };
++  const picks=choices(null,shown).slice();
++  let read=null,again;
++  const plot=(list,data)=>{read=data;picks.splice(0,picks.length,...list);};
++  let plotted=depth.then(data=>{plot(choices(data,shown),data);return data;});
++  // Edits share one new attempt at a survey that failed.
++  const recheck=()=>again??=plotted.then(data=>data||reread?.()||null).then(data=>{
++    again=undefined;plotted=Promise.resolve(data);return data;
+   });
++  const note=()=>(shown.max?shown.max+' ft max':'Set depth')+' · '+shown.yards+' yd';
+   const request=()=>{if(!ctx.offline && navigator.onLine)return styleGuide.load(ctx.place,ctx.mode,nowSec(),()=>{});};
+@@ -231,4 +242,10 @@
+   const water=(x,y)=>inspect(coast,x,y);
+-  return {picks,cells:picks,name:p=>p.name,credit,
+-    note:(ctx.diveLimit?ctx.diveLimit+' ft max':'Set depth')+' · '+(ctx.diveReach||100)+' yd',
++  return {picks,cells:picks,name:p=>p.name,credit,note:note(),plain:true,
++    attach(_manifest,_canvas,button,_action,render){
++      redraw=()=>{
++        const line=button.querySelector('small');
++        if(line)line.textContent=tr(note());
++        render();
++      };
++    },
+     paint(){},
+@@ -236,4 +253,9 @@
+     async card(letter){
+-      const selection={...ctx};
+-      const [data]=await Promise.all([plotted,request()]);
++      const selection={...ctx},limits=choose(),edited=!same(limits,shown);
++      // A new limit filters the depths already here. The open sheet has just
++      // checked the waves, so wait only for a reading still on its way.
++      const [data]=await Promise.all([edited?recheck():again||plotted,
++        edited && !styleGuide.checking(ctx.place)?null:request()]);
++      const fresh=data!==read || !same(limits,shown);
++      const list=fresh?choices(data,limits):picks;
+       selection.now=nowSec();
+@@ -247,4 +269,4 @@
+         hours.map(t=>r.point?.waveFrom?.find(p=>p[0]===t)?.[1]):null;
+-      const yards=selection.diveReach||100,max=selection.diveLimit;
+-      const items=picks.map(p=>{
++      const {yards,max}=limits;
++      const items=list.map(p=>{
+         const sample='reading' in p?p.reading:approach({frame,point:p,max,yards,key,water,blocked,habitat:selection.habitat,lines:data?.lines||[]});
+@@ -262,3 +284,7 @@
+       });
+-      return cards(selection,items,letter);
++      const card=cards(selection,items,letter);
++      // Drop an edit that a later one replaced. Otherwise move the pins and
++      // key now, for the same frame as the sheet.
++      if(fresh && same(limits,choose())){shown=limits;plot(list,data);redraw();}
++      return card;
+     }};
+--- a/map.js
++++ b/map.js
+@@ -157,3 +157,8 @@
+   const protectedWater=boundaries ? coastPath(boundaries.rings) : null;
+-  const shore=beaches?.shoreline(ctx,group.key,manifest.frame,project,g,protectedWater,coast,depth);
++  // A dive edit can read a survey that failed when the chart opened.
++  const reread=()=>survey(id,load,regionPicture).depth.then(data=>{
++    if(data && !disposed && !manifest.depth){depthSet=false;useDepth(data);}
++    return data;
++  });
++  const shore=beaches?.shoreline(ctx,group.key,manifest.frame,project,g,protectedWater,coast,depth,reread);
+   manifest.shore=shore?.credit;
+@@ -177,2 +182,3 @@
+   }
++  const stops=planner && await import('./planned-stops.js');
+   if(!isCurrent())return;
+@@ -231,2 +237,3 @@
+     course=plan;
++    if(plan)plan.ramp=ctx.itinerary.ramp;
+     if(guestOnly && plan){
+@@ -250,2 +257,6 @@
+   ctx.pick=async (key,stale)=>{
++    if(key==='R'){
++      clear(); // An earlier survey reply describes other water.
++      return course && launch?.card(course.ramp);
++    }
+     if(shore){
+@@ -303,4 +314,6 @@
+   const keyButton=el('legend');
++  const rock=heat && !shore && group.key==='rock';
+   keyButton.innerHTML=String(guestOnly?
+-    html`<span class="heat-key ${shore?'shore':heat?group.key:''}"><b>${heat && ctx.mode!=='Spearfishing' && html`<i></i>`}${heat?fishName(ctx.r.card):tr('No species')} ${icon('down',14)}</b>
++    html`<span class="heat-key ${shore?'shore':heat?group.key:''}"><b>${heat && !rock && ctx.mode!=='Spearfishing' && html`<i></i>`}${heat?fishName(ctx.r.card):tr('No species')} ${icon('down',14)}</b>
++      ${available.includes('rock') && html`<small><i></i>${tr('Orange · surveyed rock')}</small>`}
+       ${note && !spots?.lost && html`<small>${tr(note)}</small>`}</span>`:legend(heat,group,note));
+@@ -388,3 +401,3 @@
+   }
+-  if(guestOnly && heat && !shore && protectedWater && !habitat.missing && group.key==='rock'){
++  if(guestOnly && rock && protectedWater && !habitat.missing){
+     import('./seabed.js').then(m=>m.seabed(manifest.frame,habitat,protectedWater)).then(layer=>{
+@@ -395,5 +408,4 @@
+         // The first line may still be a season or survey warning.
+-        const hint=document.createElement('small');
+-        hint.append(tr('Orange · surveyed rock'),document.createElement('br'),tr('Violet · estimated rock'));
+-        keyButton.firstElementChild?.append(hint);
++        keyButton.firstElementChild?.insertAdjacentHTML('beforeend',
++          String(html`<small><i class="estimated"></i>${tr('Violet · estimated rock')}</small>`));
+       }
+@@ -405,9 +417,3 @@
+     const {left,top}=view;
+-    g.setTransform(dpr,0,0,dpr,pad*dpr,pad*dpr);
+-    g.fillStyle='#d1e0dd'; g.fillRect(-pad,-pad,width+pad*2,height+pad*2);
+-    g.save();
+-    g.scale(scale,scale);
+-    g.translate(-left,-top);
+-    g.beginPath();g.rect(0,0,w,h);g.clip();
+-    g.fillStyle='#eeeee0';g.fillRect(0,0,w,h);
++    ground(g,view,dpr,pad);
+     g.save();
+@@ -427,2 +433,15 @@
+     shore?.paint?.(g,scale);
++    edges(g);
++    return {depths,native};
++  }
++  function ground(g,{left,top},dpr,pad) {
++    g.setTransform(dpr,0,0,dpr,pad*dpr,pad*dpr);
++    g.fillStyle='#d1e0dd'; g.fillRect(-pad,-pad,width+pad*2,height+pad*2);
++    g.save();
++    g.scale(scale,scale);
++    g.translate(-left,-top);
++    g.beginPath();g.rect(0,0,w,h);g.clip();
++    g.fillStyle='#eeeee0';g.fillRect(0,0,w,h);
++  }
++  function edges(g) {
+     if (protectedWater) {
+@@ -444,3 +463,15 @@
+     g.restore();
+-    return {depths,native};
++  }
++  // Start the next chart of this port on the last picture, so no frame is
++  // empty while it loads. Habitat, routes and zones of the old choice stay
++  // behind. Those charts pass on the seafloor and restrictions alone.
++  function hold() {
++    if(ctx.view!=='map' || ctx.place!==place || !width || !height)return;
++    const next=/** @type {HTMLCanvasElement} */ (el('chart')),g=drawing(next);
++    next.width=canvas.width;next.height=canvas.height;
++    if(!heat || shore?.plain){g.drawImage(canvas,0,0);return;}
++    ground(g,{left:centerX-width/(2*scale),top:centerY-height/(2*scale)},canvas.width/width,0);
++    g.fillStyle=gap;g.fill(coast,'evenodd');
++    g.drawImage(overview(),0,0,w,h);
++    edges(g);
+   }
+@@ -518,3 +549,6 @@
+     shown=depths.visible;
++    // The painter reserves its gold dot first, then R while that is in view.
++    const covers=[...occupied];
+     course?.paint(g,view,coast,protectedWater);
++    const mark=occupied[covers.length+1];
+     canvas.dataset.route=course?.order||'';
+@@ -525,2 +559,3 @@
+     if(picks)port();
++    launch?.place(course?.ramp,mark,covers,view);
+     const signature=pins.map(p=>[p.name,p.cell.x,p.cell.y,p.cell.score,p.sign].join('/')).join('|');
+@@ -561,5 +596,6 @@
+   }
++  function clear(){here.remove();detail.textContent='';}
+   function position(x,y) {
+     aim=null;
+-    here.remove();detail.textContent='';
++    clear();
+     adjusted=true;
+@@ -750,3 +786,3 @@
+   canvas.onwheel=holder.onwheel=e=>{e.preventDefault();const {x,y}=cursor(e);setScale(e.deltaY<0?1.25:.8,x,y);};
+-  canvas.onkeydown=e=>{
++  canvas.onkeydown=holder.onkeydown=e=>{
+     const offset={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[e.key];
+@@ -770,2 +806,3 @@
+   watchLauncher();
++  const launch=stops?.launchMark(canvas,holder);
+   resize();
+@@ -780,2 +817,3 @@
+     activeTiles.clear(ctx.view!=='map');
++    return hold;
+   }};
+--- a/paddle.js
++++ b/paddle.js
+@@ -58,5 +58,4 @@
+
+-export function waterOptions(plan,target='reef-fish'){
+-  if(!plan.site)return [];
+-  const {site,range}=plan;
++function nearby({site},target){
++  if(!site)return [];
+   return coastSites.filter(p=>distinctSite(p,site) && p.island===site.island && p.region===site.region &&
+@@ -64,5 +63,18 @@
+     .map(p=>({...p,miles:miles(site.xy,p.xy),fit:p.type===(target==='halibut'?'Beach':'Cove')}))
+-    .filter(p=>p.miles>.08 && p.miles<=range)
++    .filter(p=>p.miles>.08);
++}
++export function waterOptions(plan,target='reef-fish'){
++  return nearby(plan,target).filter(p=>p.miles<=plan.range)
+     .sort((a,b)=>a.miles-b.miles+.25*(Number(b.fit)-Number(a.fit))).slice(0,20);
+ }
++// The map screens options in order and stops at a full list. Anything after
++// the last match of a full list may have passed, so make no claim about it.
++export function unlisted(plan,options,shown){
++  const full=shown.length>=3;
++  const end=full?options.findIndex(p=>p.id===shown.at(-1).id):options.length;
++  const withheld=options.slice(0,end).filter(p=>!shown.some(s=>s.id===p.id)).sort((a,b)=>a.miles-b.miles);
++  const outside=full?undefined:nearby(plan).filter(p=>p.miles>plan.range && p.miles<=Math.max(...units))
++    .sort((a,b)=>a.miles-b.miles)[0];
++  return {withheld,outside};
++}
+ export function surfReference(site){
+@@ -99,2 +111,4 @@
+ const near=m=>m<.1?tr('Under 0.1 mi'):decimal(m)+' mi';
++// 0.51 mi rounds to 0.5. Never print a place outside the limit as equal to it.
++const past=(m,range)=>Number(decimal(m))>range?near(m):tr('just over {0} mi',range);
+ const units=[.5,1,2,3,5,8];
+@@ -163,5 +177,6 @@
+     </div>
+-    ${site.distance>.1 && html`<p class="${site.distance>plan.range?'adverse':'caption'}">${tr('Your destination is {0} from here',near(site.distance))}${site.distance>plan.range?tr(', outside this radius'):''}.</p>`}`;
++    <p class="caption" data-radius-help>${tr('Max radius is a straight line from the launch, not a paddling distance. The shoreline screen uses the same limit, so a close spot can drop out when mapped land is in the way. A listed spot does not confirm a route or a safe launch.')}</p>
++    ${site.distance>.1 && html`<p class="${site.distance>plan.range?'adverse':'caption'}">${tr('Your destination is {0} from here',site.distance>plan.range?past(site.distance,plan.range):near(site.distance))}${site.distance>plan.range?tr(', outside this radius'):''}.</p>`}`;
+ }
+-function suggestions(list,focus,target){
++function suggestions(plan,list,focus,target){
+   return html`${list.length?html`<p>${tr('Nearest first, with a slight preference for')} ${tr(target==='halibut'?'beaches':'coves')}.</p>
+@@ -170,3 +185,13 @@
+         <small>${tr(p.type)} · ${near(p.miles)} ${tr('from launch')}</small></span>${icon('pin',18)}</button>`)}</div>`:
+-      html`<p>${tr('No nearby spots passed the shoreline screen at this radius.')}</p>`}`;
++      html`<p>${tr('No spots to list within {0} mi.',plan.range)}</p>`}`;
++}
++// Names here failed a check or were never screened. Keep them out of the choices.
++export function reasons(plan,options,list){
++  const {withheld,outside}=unlisted(plan,options,list);
++  return html`${withheld.length>0 && html`<p data-withheld><strong>${tr('Inside {0} mi, held back by the shoreline screen',plan.range)}</strong><br>
++      ${withheld.slice(0,3).map(p=>p.name+' · '+near(p.miles)).join(', ')}${withheld.length>3?tr(' and {0} more',withheld.length-3):''}.
++      <small>${tr('The screen found no link over mapped water within this limit. Land, mapped restrictions or missing coverage can cause this.')}</small></p>`}
++    ${outside && html`<p data-outside><strong>${tr('Nearest outside {0} mi',plan.range)}</strong><br>
++      ${outside.name} · ${past(outside.miles,plan.range)}.
++      <small>${tr('Straight-line distance only. The shoreline screen has not checked it at this radius.')}</small></p>`}`;
+ }
+@@ -179,3 +204,4 @@
+     <div data-water-options>${tr('Checking nearby waters…')}</div>
+-    <p class="caption">${tr('Straight-line distances. The shoreline screen can miss barriers. Allow for wind, current and the paddle back. Check access and private property. Verify')} ${external('https://wildlife.ca.gov/Conservation/Marine/MPAs/','protected waters')} ${tr('locally. Fish presence unknown.')}</p>
++    <div data-water-reasons></div>
++    <p class="fine">${tr('Straight-line distances. The shoreline screen can miss barriers. Allow for wind, current and the paddle back. Check access and private property. Verify')} ${external('https://wildlife.ca.gov/Conservation/Marine/MPAs/','protected waters')} ${tr('locally. Fish presence unknown.')}</p>
+   </section>`;
+@@ -265,3 +291,4 @@
+       credit.innerHTML=String(mapCredits(shown.m));
+-      spots.innerHTML=String(suggestions(shown.list,focus,target));
++      spots.innerHTML=String(suggestions(plan,shown.list,focus,target));
++      root.querySelector('[data-water-reasons]').innerHTML=String(reasons(plan,list,shown.list));
+       const buttons=spots.querySelectorAll('[data-highlight]');
+--- a/planned-stops.js
++++ b/planned-stops.js
+@@ -1,4 +1,6 @@
+ // The offshore reference separates the harbor estimate from charted water.
+-// Keep R as a label only. No line between the ramp and the open run.
++// R only names the launch. No line between the ramp and the open run.
+ import {dateKey} from './day.js';
++import {overlap} from './depth.js';
++import {external,html,tr} from './ui.js';
+ import {waterGrid} from './plotter.js';
+@@ -6,2 +8,58 @@
+
++// The course paints R on the chart itself. Lay a button over that same
++// footprint, with the name of the launch where there is room for it.
++/** @param {HTMLCanvasElement} chart @param {HTMLElement} pins */
++export function launchMark(chart,pins){
++  const node=document.createElement('button'),tag=document.createElement('span'),word=document.createElement('small');
++  let name,size=[0,0];
++  node.className='spot-pin';
++  node.setAttribute('data-do','pin:R');
++  // Keep the whole focus ring inside the footprint, clear of its neighbours.
++  Object.assign(node.style,{display:'none',minHeight:0,borderRadius:'50%',outlineOffset:'-4px'});
++  // The name covers water. Only the circle is the launch.
++  Object.assign(tag.style,{position:'absolute',top:0,left:0,margin:0,padding:'3px 7px',whiteSpace:'nowrap',pointerEvents:'none'});
++  word.style.display='block';
++  node.append(tag);
++  // A press here can still start a drag or a zoom, as it does on a stop.
++  node.onpointerdown=pins.onpointerdown;node.onwheel=pins.onwheel;
++  node.ontouchstart=pins.ontouchstart;node.ontouchend=pins.ontouchend;
++  node.onclick=pins.onclick;node.onkeydown=chart.onkeydown;
++  chart.after(node);
++  return {
++    card:ramp=>({title:ramp.name,content:html`
++      <p>${tr('R marks your launch. Runs begin at the gold dot. No harbor route is shown.')}</p>
++      <p>${external(ramp.url,tr('Launch')+' · '+tr('State Parks'))}</p>
++      <button class="primary" data-do="pin:plan">${tr('Back to plan')}</button>`}),
++    // Panels sit above the chart. Do not leave a tab stop entirely under one.
++    place(ramp,box,panels,{width,height,occupied}){
++      if(!ramp || !box || panels.some(p=>p.x<=box.x && p.y<=box.y &&
++        p.x+p.w>=box.x+box.w && p.y+p.h>=box.y+box.h)){
++        if(node===document.activeElement)chart.focus({preventScroll:true});
++        node.style.display='none';
++        return;
++      }
++      node.style.display='';
++      if(name!==ramp.name){
++        name=ramp.name;word.textContent='R · '+tr('Launch');
++        tag.replaceChildren(word,name);tag.hidden=false;
++        node.setAttribute('aria-label',word.textContent+' · '+name);
++        size=[tag.offsetWidth,tag.offsetHeight];
++      }
++      const within=(n,low,high)=>Math.round(Math.max(low,Math.min(high,n)));
++      const x=box.x=within(box.x,0,width-box.w),y=box.y=within(box.y,0,height-box.h);
++      Object.assign(node.style,{width:box.w+'px',height:box.h+'px',transform:'translate('+x+'px,'+y+'px)'});
++      // Beside R first, then over or under it, clear of the approach note.
++      const [w,h]=size,level=(box.h-h)/2;
++      const rows=[-h-1,box.h+1].flatMap(b=>[(box.w-w)/2,6,box.w-w-6].map(a=>[a,b]));
++      const spot=[[box.w+1,level],[-w-1,level],...rows]
++        .map(([a,b])=>({x:within(x+a,5,width-w-5),y:within(y+b,5,height-h-5),w,h}))
++        .find(r=>!occupied.some(o=>overlap(o,r,1)));
++      tag.hidden=!spot;
++      if(!spot)return;
++      tag.style.transform='translate('+(spot.x-x)+'px,'+(spot.y-y)+'px)';
++      occupied.push(spot);
++    }
++  };
++}
++
+ export function travel(from,to,speed){
+--- a/share-image.js
++++ b/share-image.js
+@@ -21,3 +21,5 @@
+   const r=local?outlook({...ctx,place:{...place,point:local.point,station:local.station,xy:local.xy}}):ctx.r;
+-  const limited=mode==='Shore' && (point?.limited || point?.outside);
++  // A single shore marker still identifies the place after its card closes.
++  const access=map && !plan && mode==='Shore' && (point || (ctx.pins?.length===1 && ctx.pins[0]()));
++  const limited=access?.limited || access?.outside;
+   const outer=map && mode==='Shore' && ctx.mapData?.outerCoast && (!point || point.letter==='P');
+@@ -62,3 +64,3 @@
+       route?(draft?'Check the route':'Whole day outlook'):r.title),
+-    limit:limited && tr(point.outside?'Outside this chart · access only':'Access only · mapped restriction'),
++    limit:limited && tr(access.outside?'Outside this chart · access only':'Access only · mapped restriction'),
+     advice:limited && tr('No fishing recommendation here.'),
+@@ -472,3 +474,3 @@
+   for(const f of formats)f.onclick=()=>paint(f);
+-  void paint(formats[0]);
++  void paint(formats.find(f=>f.getAttribute('aria-pressed')==='true'));
+ }
+--- a/sharing.js
++++ b/sharing.js
+@@ -23,3 +23,6 @@
+   const card=[ctx.mode,ctx.day,ctx.slot,ctx.target,frame].filter(Boolean).join('.');
+-  return path+'&card='+encodeURIComponent(card)+'#'+jump+(frame?'~'+frame:'');
++  // Keep the installed client's scope for reload and Back. Send just the
++  // public selection through the root so a link survives the next edition.
++  const query=path.slice(path.indexOf('?'));
++  return '/'+query+'&card='+encodeURIComponent(card)+'#'+jump+(frame?'~'+frame:'');
+ }
+@@ -206,2 +209,8 @@
+   if(!box)return;
++  // Show a tap made before the drawing code arrives. It starts from the
++  // pressed format and then handles the buttons itself.
++  const formats=[...box.querySelectorAll('[data-height]')];
++  for(const chosen of formats)chosen.onclick=()=>{
++    for(const f of formats)f.setAttribute('aria-pressed',String(f===chosen));
++  };
+   box.addEventListener('toggle',()=>{
+--- a/spanish.js
++++ b/spanish.js
+@@ -1037,3 +1037,10 @@
+   "from launch": "del punto de salida",
+-  "No nearby spots passed the shoreline screen at this radius.": "Ningún lugar cercano pasó la verificación de la línea de costa en este radio.",
++  "just over {0} mi": "poco más de {0} mi",
++  "Max radius is a straight line from the launch, not a paddling distance. The shoreline screen uses the same limit, so a close spot can drop out when mapped land is in the way. A listed spot does not confirm a route or a safe launch.": "El radio máximo se mide en línea recta desde el punto de salida. No es la distancia a remo. La revisión de la costa usa el mismo límite, así que un lugar cercano puede desaparecer si hay tierra de por medio en el mapa. Que un lugar aparezca no confirma una ruta ni una salida segura.",
++  "No spots to list within {0} mi.": "No hay lugares para mostrar dentro de {0} mi.",
++  "Inside {0} mi, held back by the shoreline screen": "Dentro de {0} mi, excluidos por la revisión de la costa",
++  " and {0} more": " y {0} más",
++  "The screen found no link over mapped water within this limit. Land, mapped restrictions or missing coverage can cause this.": "La revisión no encontró una conexión por agua en el mapa dentro de este límite. Puede deberse a tierra, a restricciones en el mapa o a falta de cobertura.",
++  "Nearest outside {0} mi": "El más cercano fuera de {0} mi",
++  "Straight-line distance only. The shoreline screen has not checked it at this radius.": "Solo es la distancia en línea recta. La revisión de la costa no lo ha comprobado con este radio.",
+   "{0} mi radius": "Radio de {0} mi",
+--- a/spot-info.js
++++ b/spot-info.js
+@@ -228,8 +228,3 @@
+     external(ocean,'Current ocean rules');
+-  return html`${crab && html`<div class="health-check">
+-      <strong>${tr('Dungeness crab')}</strong>
+-      <div>${external(ocean+'/Health-Advisories','Latest health notices at CDFW')}</div>
+-      <a href="/rebuild-a/9ba2424af790d98fda2a/species/dungeness" target="_blank" rel="noopener noreferrer">${tr('Health closure in the dated guide')} ${icon('open',15)}</a>
+-    </div>`}
+-    <div class="map-limits">
++  return html`<div class="map-limits">
+       <div>${rules}${external(protectedAreas,'Protected areas')}</div>
+@@ -239,2 +234,16 @@
+
++// A standalone point uses this departure and bulletin at the patch station.
++// A scheduled visit already has readings for its own arrival and departure.
++function pointComfort(ctx,{point,station,xy},advisory){
++  const r=outlook({...ctx,place:{...ctx.place,point,station,xy}});
++  const value=r.comfortScore??r.estimate?.score;
++  const label=value==null?tr('Comfort unavailable'):
++    tr(r.comfortScore==null?'Est. comfort':'Comfort')+' '+value+'/10';
++  return html`<div class="${r.comfort?'':'score-cap'}">
++    <strong>${tr(r.title)}</strong> · ${label}
++    <p>${r.reason}${advisory && advisory!==r.reason && ' '+advisory}</p>
++    <small>${windowLabel(ctx.slot)} PT · ${tr('{0} forecast',station)}</small>
++  </div>`;
++}
++
+ export function spotInfo(ctx,spot,data=undefined,frame=undefined) {
+@@ -247,3 +256,12 @@
+   const ref=spot.reference,boat=ctx.mode==='Boat',stop=spot.stop;
++  const local=spot.letter && !stop && boat && rating.context?.place;
++  const health=target==='dungeness' && html`<div class="health-check">
++      <strong>${tr('Dungeness crab')}</strong>
++      ${local && html`<div>${tr('The dated guide lists a health closure. Check CDFW notices.')}</div>`}
++      <div>${external(ocean+'/Health-Advisories','Latest health notices at CDFW')}</div>
++      <a href="/rebuild-a/9ba2424af790d98fda2a/species/dungeness" target="_blank" rel="noopener noreferrer">${tr('Health closure in the dated guide')} ${icon('open',15)}</a>
++    </div>`;
+   return html`${stop && stopCard(stop)}
++    ${local && pointComfort(ctx,local,advisory)}
++    ${local && health}
+     ${ref && html`<h3>${ref.feature}</h3>
+@@ -252,3 +270,3 @@
+       ${ref.sanctuary?tr('Check sanctuary rules.')+' ':''}${tr('Check current closures before going.')}</small>`}
+-    ${spot.letter && !stop && advisory && html`<p class="score-cap">${advisory}</p>`}
++    ${spot.letter && !stop && !local && advisory && html`<p class="score-cap">${advisory}</p>`}
+     ${spot.letter && (spot.missingSurvey?html`<p class="caption">${tr('Survey unavailable. Reconnect and reopen the map.')}</p>`:reliefCard(data,spot.letter))}
+@@ -276,2 +294,3 @@
+     </details>`}
++    ${!local && health}
+     ${spotRules(target)}
+--- a/style.css
++++ b/style.css
+@@ -217,6 +217,6 @@
+ }
+-/* Fit decoration to the screen. The header can grow with the brand and safe area. */
++/* Allow for a taller brand and safe area. */
+ @media(max-width:759px){
+   .welcome-art{min-height:clamp(86px,24svh - 68px,min(42vw,224px));padding-bottom:20px}
+-  /* Ink wash over the light Chart Ivory picture keeps the header lettering at 4.5:1 or more (AGE-5042). */
++  /* AGE-5042 · Chart Ivory header contrast ≥ 4.5:1. */
+   .welcome-art:after{content:'';position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(#02273875 calc(env(safe-area-inset-top) + 56px),#02273800 calc(env(safe-area-inset-top) + 90px))}
+@@ -263,4 +263,4 @@
+ .tabs button[aria-current=page] .icon{stroke-width:2.3}
+-.sheet-content :focus-visible{scroll-margin-top:76px}
+-/* Measure the tab against its own type, including enlarged text. */
++.sheet-content :focus-visible{scroll-margin-block:min(132px,51dvh) 8px}
++/* Size to the tab’s font. */
+ .tabs [data-do="view:alerts"]{container-type:inline-size}
+@@ -410,2 +410,3 @@
+   dialog:has(.hourly-table) .sheet-content{padding-top:0}
++  .hourly-table:focus-visible{scroll-margin-top:62px}
+   .hourly-table thead th{padding-block:3px}
+@@ -435,3 +436,2 @@
+
+-/* Map and question screens keep their controls within thumb reach. */
+ .screen-map,.screen-chat{padding-bottom:0}
+@@ -445,2 +445,4 @@
+ .map-clock .departure{display:flex;flex-wrap:wrap;gap:0 8px;justify-content:center}
++[data-guest-only] .map-clock:has(>.sr){flex-wrap:wrap;align-content:center;row-gap:0;padding-block:2px}
++[data-guest-only] .map-clock>.sr{position:static;order:1;width:100%;height:auto;color:var(--sun)}
+ .departure span:first-child{white-space:nowrap}
+@@ -450,3 +452,2 @@
+ .map-time .icon{vertical-align:middle;margin-right:2px}
+-/* Keep date, hours and status together as the available type width changes. */
+ @container clock (width >= 17ch){
+@@ -510,2 +511,4 @@
+ .heat-key i{flex:none;width:12px;height:12px;background:#ff8c32;border-radius:4px;box-shadow:inset 0 0 0 1px #a94e1540}
++.heat-key small i{display:inline-block;margin-right:4px}
++.heat-key i.estimated{background:#c294fb}
+ .soft i{background:#ffea58;box-shadow:inset 0 0 0 1px #a98711a1}
+@@ -773,3 +776,3 @@
+
+-/* Keep the chart key and conversation composer reachable above browser controls. */
++/* Leave room for browser controls. */
+ @media(max-width:759px) and (max-height:560px){
+@@ -785,2 +788,3 @@
+   .screen-map{--head:clamp(150px,100vw - var(--rail) - env(safe-area-inset-right) - 313px,308px)}
++  [data-guest-only] .screen-map:has(.language){--head:clamp(208px,100vw - var(--rail) - env(safe-area-inset-right) - 305px,400px)}
+   .screen-map .top{position:absolute;top:0;left:var(--rail);width:var(--head);min-height:52px;padding:0 4px 0 8px;gap:3px}
+@@ -814,3 +818,3 @@
+ }
+-/* A map can be narrow relative to the reader’s text even on a wide screen. */
++/* The key must fit enlarged text. */
+ @container legend (width < 30ch){
+@@ -843,2 +847,9 @@
+ @media(max-height:490px) and (min-width:480px) and (max-width:759px){
++  [data-guest-only] .screen-map .tools{gap:0}
++  [data-guest-only] .screen-map .top :is(.share-plan span,.place svg){display:none}
++  [data-guest-only] .screen-map .place span{white-space:normal;text-wrap:balance}
++  [data-guest-only] .map-mode{width:min-content;min-width:44px;padding-inline:4px;font-size:12px}
++  [data-guest-only] .map-mode .icon{display:none}
++  [data-guest-only] .map-clock:has(>.sr){padding-inline:3px;font-size:12px;line-height:1.15}
++  [data-guest-only] .map-clock:has(>.sr)>.icon:last-child{display:none}
+   .screen-map:has(.map-time) .place svg{display:none}
+@@ -851,5 +862,4 @@
+ @media(max-height:530px){
+-  /* The chooser also lists the species. Keep the local warning on the map. */
+   @container legend (width < 30ch){
+-    #legend .heat-key small:first-of-type:not(:last-child){display:none}
++    html:not([data-guest-only]) #legend .heat-key small:first-of-type:not(:last-child){display:none}
+     .map-sheet:has(.beach-access) .map-actions{row-gap:2px}

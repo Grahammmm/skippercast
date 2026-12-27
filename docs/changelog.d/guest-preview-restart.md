@@ -1,0 +1,1 @@
+- Starting your own trip from a shared preview no longer carries over the sender’s departure or fishing setup.

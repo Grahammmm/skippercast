@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 from skippercast.forecast import fetch
-from skippercast.forecast.models import ECMWF_AWS, ECMWF_PORTAL, MODELS
+from skippercast.forecast.models import ECMWF_GOOGLE, ECMWF_PORTAL, GFS_GOOGLE, MODELS
 
 ECMWF = MODELS['ecmwf_ifs025']
 GFS = next(model for model in MODELS.values() if model.family == 'gfs')
@@ -28,7 +28,7 @@ def run(model, now, answers=None, **kw):
             raise answer
         return answer
 
-    with mock.patch.object(fetch, 'exists', exists):
+    with mock.patch.object(fetch, 'exists', exists), mock.patch.object(fetch, '_FAILED', set()):
         return fetch.latest_cycle(model, now, **kw), calls
 
 
@@ -42,7 +42,7 @@ class ForecastCycleZones(unittest.TestCase):
     def test_equivalent_clocks_select_same_utc_cycle_and_urls(self):
         instant = datetime(2026, 9, 27, 9, 30, tzinfo=UTC)
         want = [(GFS, (datetime(2026, 9, 27, 6, tzinfo=UTC), [url(GFS, 2026, 9, 27, 6)])),
-                (ECMWF, (datetime(2026, 9, 27, 0, tzinfo=UTC), [url(ECMWF, 2026, 9, 27, 0, ECMWF_AWS)]))]
+                (ECMWF, (datetime(2026, 9, 27, 0, tzinfo=UTC), [url(ECMWF, 2026, 9, 27, 0, ECMWF_GOOGLE)]))]
         for model, expected in want:
             for clock in (instant, instant.astimezone(IST), instant.astimezone(PDT)):
                 cycle, calls = run(model, clock)
@@ -68,12 +68,12 @@ class ForecastCycleZones(unittest.TestCase):
 
     def test_mirror_fallback_and_gfs_errors_are_preserved(self):
         clock = datetime(2026, 9, 27, 9, 30, tzinfo=UTC).astimezone(IST)
-        aws, portal = url(ECMWF, 2026, 9, 27, 0, ECMWF_AWS), url(ECMWF, 2026, 9, 27, 0, ECMWF_PORTAL)
-        cycle, calls = run(ECMWF, clock, answers={aws: OSError('down'), portal: True})
-        self.assertEqual((cycle, calls), (datetime(2026, 9, 27, 0, tzinfo=UTC), [aws, portal]))
-        self.assertEqual(run(ECMWF, clock, answers={aws: True})[1], [aws])
+        google, portal = url(ECMWF, 2026, 9, 27, 0, ECMWF_GOOGLE), url(ECMWF, 2026, 9, 27, 0, ECMWF_PORTAL)
+        cycle, calls = run(ECMWF, clock, answers={google: OSError('down'), portal: True})
+        self.assertEqual((cycle, calls), (datetime(2026, 9, 27, 0, tzinfo=UTC), [google, portal]))
+        self.assertEqual(run(ECMWF, clock, answers={google: True})[1], [google])
         with self.assertRaises(OSError):
-            run(GFS, clock, answers={url(GFS, 2026, 9, 27, 6): OSError('x')})
+            run(GFS, clock, answers={url(GFS, 2026, 9, 27, 6): OSError('x'), url(GFS, 2026, 9, 27, 6, GFS_GOOGLE): OSError('y')})
 
 
 if __name__ == '__main__':

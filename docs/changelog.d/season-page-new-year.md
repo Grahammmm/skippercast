@@ -1,0 +1,1 @@
+- The in-season page now says California sheephead closes to boats on January 1, and that crab traps are banned until January 2.

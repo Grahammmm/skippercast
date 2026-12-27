@@ -1,1 +1,0 @@
-{"type": "object", "$defs": {"bad": {"$ref": 5}}}

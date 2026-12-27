@@ -77,26 +77,31 @@ def collect_packet(ident, output, root=REPO, now=None):
         return _collect_into(ident, output, jurisdiction, registry, now)
 
 
+def keeping_client(output, source_id):
+    """A collector client that also saves the document it read, beside the hash it reports."""
+    class ReviewClient(Client):
+        def get(self, url, as_json=False, as_pdf=False, as_binary=False):
+            if as_pdf:
+                body = super().get(url, as_pdf=True, as_binary=True)
+                if not body.startswith(b'%PDF-'):
+                    raise ValueError('Expected PDF')
+                (output / (source_id + '.pdf')).write_bytes(body)
+                return {'content_sha256': hashlib.sha256(body).hexdigest(), 'normalization': 'pdf-bytes-v1',
+                        'interpretation': 'manual review required', 'permission_to_fish': None}
+            body = super().get(url, as_json, as_pdf, as_binary)
+            if isinstance(body, str):
+                (output / (source_id + '.html')).write_text(body)
+                (output / (source_id + '.txt')).write_text(watch_content_v4(body))
+            return body
+    return ReviewClient
+
+
 def _collect_into(ident, output, jurisdiction, registry, now):
     def fetch(job):
         source_id = job[0]
         if not ID.fullmatch(source_id):
             raise ValueError('Invalid source ID')
-        class ReviewClient(Client):
-            def get(self, url, as_json=False, as_pdf=False, as_binary=False):
-                if as_pdf:
-                    body = super().get(url, as_pdf=True, as_binary=True)
-                    if not body.startswith(b'%PDF-'):
-                        raise ValueError('Expected PDF')
-                    (output / (source_id + '.pdf')).write_bytes(body)
-                    return {'content_sha256': hashlib.sha256(body).hexdigest(), 'normalization': 'pdf-bytes-v1',
-                            'interpretation': 'manual review required', 'permission_to_fish': None}
-                body = super().get(url, as_json, as_pdf, as_binary)
-                if isinstance(body, str):
-                    (output / (source_id + '.html')).write_text(body)
-                    (output / (source_id + '.txt')).write_text(watch_content_v4(body))
-                return body
-        return source_id, source(*job, now=now, client_factory=ReviewClient)
+        return source_id, source(*job, now=now, client_factory=keeping_client(output, source_id))
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         sources = dict(pool.map(fetch, watch_jobs(jurisdiction['watches'])))

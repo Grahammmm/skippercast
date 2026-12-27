@@ -228,7 +228,8 @@ test('thin_all_advisor_paths: daily inputs hold the same way, project the reason
   const missing = await inputs(feed(), daily({zones: ['PZZ645']})), failed = await inputs(feed(), null);
   for (const out of [missing, failed]) assert.deepEqual([out.conditions.available, out.conditions.day.comfort, out.conditions.day[HELD]], [true, 'bumpy', NO_ALERTS]);
   assert.deepEqual(Object.keys(missing.conditions.day).sort(), ['comfort', 'comfort_held', 'sea_period_s', 'seas_ft', 'wind_from', 'wind_kt'], 'no new day key');
-  assert.deepEqual(Object.keys(missing.conditions).sort(), ['advisories', 'available', 'day']);
+  assert.deepEqual(Object.keys(missing.conditions).sort(), ['advisories', 'alerts_unchecked', 'available', 'day']);
+  assert.deepEqual(Object.keys(ok.conditions).sort(), ['advisories', 'available', 'day'], 'a complete check adds nothing');
   // A known warning wins over the holds here too, and an old run is Unknown with its age.
   const warned = await inputs(feed(), daily({zones: ['PZZ645'], over: {PZZ645: {data: {alerts: [SCA]}}}}));
   assert.deepEqual([warned.conditions.day.comfort, HELD in warned.conditions.day, warned.conditions.advisories], ['rough', false, ['Small Craft Advisory']]);
@@ -238,4 +239,14 @@ test('thin_all_advisor_paths: daily inputs hold the same way, project the reason
   const again = await inputs(feed(), daily({zones: ['PZZ645']}));
   assert.equal(await hashInputs(again), await hashInputs(missing), 'the same feeds hash the same');
   assert.notEqual(await hashInputs(missing), await hashInputs(ok), 'a recovered check changes the hash');
+});
+
+test('AGE-3645: hours only the other models cover are rated, and hours no model reaches count as missing', () => {
+  const ids = ['gfs_global', 'ncep_gfswave016', 'ecmwf_ifs025', 'ecmwf_wam'], ten = at(DATE, 10);
+  const end = (f, names) => { for (const id of names) { const h = f.forecast.models[id].data[INDEX].hourly, n = h.time.indexOf(ten); for (const k of Object.keys(h)) h[k] = h[k].slice(0, n); } return f; };
+  const say = f => windowConditions(f, REGION, POINT, DATE);
+  assert.equal(say(feed()).comfort, 'comfortable');
+  for (const values of [{wam: 12}, {ecmwf_wind: 32, ecmwf_gust: 40}]) assert.equal(say(end(feed({by: only([10], values)}), ids.slice(0, 2))).comfort, 'rough');
+  const missing = WINDOW.end - 10 + 1, total = WINDOW.end - WINDOW.start + 1, short = say(end(feed(), ids));
+  assert.deepEqual([short.comfort, short[HELD]], ['bumpy', `${missing} of ${total} hours have no forecast`]);
 });

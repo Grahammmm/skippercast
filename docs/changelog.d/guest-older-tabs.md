@@ -1,0 +1,1 @@
+- A page left open from before the Lovers Point notice can still load its chart, coastal search and share menu. The build again keeps the 12 files that such a page asks for.

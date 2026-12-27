@@ -37,6 +37,7 @@ export function shellFor(path: string, search: URLSearchParams): string | undefi
   if(path === '/status') return '/status.html'; // SC-LAUNCH-5: per-source data freshness.
   if(path === '/coverage') return '/coverage.html'; // ROUTE-1: the whole-coast coverage map.
   if(path === '/skill') return '/skill.html'; // SC2207-03: the forecast skill page, as /status and /coverage.
+  if(path === '/widget') return '/widget.html'; // AGE-3645: the widget picker; /widget/<port> is routes/widget.ts.
   if (path === '/' || path === '/index.html') return AREA_PARAMS.some(name => search.has(name)) ? V2_SHELLS.app : V2_SHELLS.landing;
   if (path === '/map') return V2_SHELLS.app;
   if (path === '/next') return V2_SHELLS.app; // AGE-2481: the three-screen phone preview, unlisted and noindex (serveAsset).

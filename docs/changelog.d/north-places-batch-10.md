@@ -1,0 +1,1 @@
+- Fourteen more places have a page under `/places`: Twin Lakes, the Mendocino coast, Shelter Cove, Trinidad and Crescent City. They stay hidden until the public pages are switched on.

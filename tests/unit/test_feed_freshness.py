@@ -52,7 +52,8 @@ class PublicRouteTests(unittest.TestCase):
     def test_public_route_default_and_override(self):
         with patch.dict(os.environ, {"FEEDS_PUBLIC_BASE": ""}):
             self.assertEqual(public_url(), DEFAULT_PUBLIC_BASE + "/feeds/conditions/latest.json")
-            self.assertEqual(DEFAULT_PUBLIC_BASE, "https://skippercast.g4651.workers.dev")
+            # The only address that serves both the feeds and the app; the workers.dev one answers 404 for the app.
+            self.assertEqual(DEFAULT_PUBLIC_BASE, "https://skippercast.com")
         with patch.dict(os.environ, {"FEEDS_PUBLIC_BASE": "https://site.example/"}):
             self.assertEqual(public_url(), self.PUBLIC)
         self.assertEqual(public_url("https://other.example"), "https://other.example/feeds/conditions/latest.json")
@@ -234,6 +235,15 @@ class RunAllTests(unittest.TestCase):
         # A recent issue time must not mask a frozen observation clock.
         frozen["data"] = {"sample_at": "2026-09-01T12:00:00Z", "issued_at": RECENT}
         self.assertIn("warn chlorophyll (grid): stale, data 631.6 h old", self.run_all(feeds)[1])
+        # An unreadable observation must not fall back to the issue or retrieval clock.
+        for stamp in ("invalid", RECENT.removesuffix("Z"), "2026-09-31T19:00:00Z"):
+            with self.subTest(sample_at=stamp):
+                frozen["data"] = {"sample_at": stamp, "issued_at": RECENT}
+                bits, message = self.run_all(feeds)
+                self.assertEqual(bits, 0, message)
+                self.assertIn("warn chlorophyll (grid): unknown, no data time (advisory)", message)
+                self.assertEqual(frozen["data"], {"sample_at": stamp, "issued_at": RECENT})
+                self.assertEqual(frozen["status"], "ok")
         # Control: an issued-only record (a forecast run) is judged by its issue time.
         frozen["data"] = {"issued_at": RECENT}
         self.assertNotIn("warn chlorophyll", self.run_all(feeds)[1])
@@ -319,8 +329,10 @@ class RunAllTests(unittest.TestCase):
         data = feed_of(published="2026-09-27T05:00:00Z")
         site = self.site({**self.feeds(live, data),
                           **{f"{self.BASE}/feeds/forecasts/{model}/manifest.json": {"cycle_iso": "2026-09-27T12:00:00Z"}
-                             for model in FORECASTS["models"]}})
-        with tempfile.TemporaryDirectory() as tmp, patch("scripts.check_feed_freshness.published_regions", return_value=[]):
+                             for model in FORECASTS["models"]},
+                          f"{self.BASE}/feeds/{FORECASTS['intelligence']['path']}": {"completed_at": RECENT}})
+        with tempfile.TemporaryDirectory() as tmp, patch("scripts.check_feed_freshness.published_regions", return_value=[]), \
+                patch("scripts.check_feed_freshness.check_app", return_value=(0, "app")):  # test_feed_freshness_app.py
             report = Path(tmp) / "report.json"
             with self.assertRaises(SystemExit) as exited:
                 main(["--public-base", self.BASE, "--report", str(report)], site, NOW)

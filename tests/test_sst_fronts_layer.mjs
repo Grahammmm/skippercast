@@ -82,6 +82,38 @@ test('an absent, unreadable or malformed file reads "no current front data" and 
   assert.equal(frontsStatus(false, {state: 'none'}, NOW).reason, '', 'off: says nothing');
 });
 
+test('invalid observation times never draw or report an observed absence', async () => {
+  const now = new Date('2026-03-02T18:00:00Z'), valid = front('2026-03-02T12:00:00Z');
+  for (const observed_at of ['2026-03-02', '2026-03-02T06:00:00', '2026-02-30T15:00:00Z', '2026-02-29T15:00:00-08:00', '2026-03-01T24:00:00Z', '2026-03-02T06:00:00+00:60']) {
+    for (const body of [doc([valid, front(observed_at, 'f2')]), doc([], {observed_at}), doc([valid], {observed_at})]) {
+      const status = frontsStatus(true, await regionalFronts(REGION, {fetchFn: fetchOf(200, body), page: PAGE}), now);
+      assert.equal(status.drawn, null, observed_at);
+      assert.match(status.reason, /no usable observation time/, observed_at);
+    }
+  }
+});
+
+test('valid zones, leap day and an observed empty analysis remain usable', () => {
+  const observed_at = '2028-02-29T22:00:00.500-08:00';
+  const now = new Date('2028-03-01T12:00:00.500Z');
+  const surveyed = frontsStatus(true, ready(doc([], {observed_at})), now);
+  assert.equal(surveyed.drawn, null);
+  assert.equal(surveyed.reason, 'No front found in the analysis observed 6 hours ago.');
+  assert.match(frontsStatus(true, ready(doc([])), now).reason, /^No current front data/, 'null timestamp is not an observed absence');
+  assert.match(frontsStatus(true, ready(doc([], {observed_at: ago(49)})), NOW).reason, /^No current front data/, 'stale empty analysis');
+});
+
+test('the age of multiple drawn fronts uses the latest instant, not the largest timestamp string', () => {
+  const newest = '2026-10-16T06:00:00Z';
+  const older = '2026-10-16T07:00:00+02:00';
+  for (const fronts of [[front(newest), front(older, 'f2')], [front(older, 'f2'), front(newest)]]) {
+    const status = frontsStatus(true, ready(doc(fronts)), NOW);
+    assert.equal(status.drawn.observedAt, newest);
+    assert.equal(status.note, '2 fronts · observed 6 hours ago');
+    assert.match(status.basis, /observed 6 hours ago/);
+  }
+});
+
 test('a front is withheld past the feed\'s limit and never past 72 hours', () => {
   const at = hours => frontsStatus(true, ready(doc([front(ago(hours))])), NOW);
   assert.ok(at(48).drawn, 'exactly at the limit still draws');
@@ -90,6 +122,11 @@ test('a front is withheld past the feed\'s limit and never past 72 hours', () =>
   assert.equal(at(60).drawn, null);
   const lax = frontsStatus(true, ready(doc([front(ago(80))], {max_age_hours: 120})), NOW);
   assert.equal(lax.drawn, null, 'a file cannot widen the 72-hour ceiling');
+  const atMs = (ms, max_age_hours = 48) => frontsStatus(true, ready(doc([front(new Date(NOW.getTime() + ms).toISOString())], {max_age_hours})), NOW);
+  assert.ok(atMs(-72 * HOUR, 120).drawn, 'exactly at the ceiling');
+  assert.equal(atMs(-72 * HOUR - 1, 120).drawn, null, 'one millisecond past the ceiling');
+  assert.ok(atMs(300_000).drawn, 'exactly at the future allowance');
+  assert.equal(atMs(300_001).drawn, null, 'one millisecond beyond the future allowance');
   assert.equal(MAX_AGE_MS, 72 * HOUR);
   assert.equal(frontsStatus(true, ready(doc([front('not a time')])), NOW).drawn, null, 'no usable observation time');
   assert.equal(frontsStatus(true, ready(doc([front(new Date(NOW.getTime() + HOUR).toISOString())])), NOW).drawn, null, 'an observation in the future');

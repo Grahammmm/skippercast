@@ -1,0 +1,1 @@
+- The saved-trip NWS reader no longer treats a paginated, invalid, or stale active-alert response as a complete marine bulletin. The existing trip check can withdraw a prior within-limits assessment when the bulletin cannot be verified.

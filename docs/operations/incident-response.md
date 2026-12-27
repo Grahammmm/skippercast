@@ -9,7 +9,7 @@ How SkipperCast handles something going wrong in production: how bad it is, who 
 | **SEV1** | People's private data exposed or lost, a credential that writes data or spends money is exposed, or the app shows something dangerously wrong as if it were current | One person can read another's trips; forged identity accepted; a leaked `CLOUDFLARE_API_TOKEN`; a forecast or rule shown as fresh when it is not | Start now, any hour. Contain first (revoke, roll back, switch off the feature), then fix. |
 | **SEV2** | A core public feature is broken or stale for everyone | Live feed more than 3 hours stale; map or forecast fails to load; `/feeds/*` failing; a deploy broke the site; loss of saved trips | Start the same day. |
 | **SEV3** | Degraded or partial | One region or source failing; push delivery held; AI boat lookup down; Cloudflare staging broken while skippercast.com is fine | Next working session. |
-| **SEV4** | Cosmetic or internal | A research workflow red; a doc wrong | Normal issue and PR. |
+| **SEV4** | Cosmetic or internal | An advisory workflow red; a doc wrong | Normal issue and PR. |
 
 When unsure, pick the higher level; downgrade later in the timeline. Fail-closed behaviour the app already shows to users (a source labelled stale, a rule withheld pending review) is working as designed, not an incident, unless it lasts long enough to hide the product.
 

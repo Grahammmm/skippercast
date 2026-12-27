@@ -1,0 +1,1 @@
+- Wind and wave forecasts update soon after each new NOAA or European model run again. Since November 20, a new run could reach the site up to six hours late.

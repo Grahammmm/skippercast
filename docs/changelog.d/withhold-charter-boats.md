@@ -1,0 +1,1 @@
+- Individual charter boat pages are off the site until each boat's owner approves in writing. Port pages link to local charter contacts instead; forecasts, maps and shared trips work as before.

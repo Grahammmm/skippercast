@@ -1,0 +1,1 @@
+- New place pages cover eight places on the San Francisco coast and one in the south: Pacifica Pier (closed after a partial collapse), Spud Point Marina, the Doran, Westside and Pillar Point launches, Heart’s Desire, Bean Hollow and Gray Whale Cove beaches, and South Carlsbad State Beach.

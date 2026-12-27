@@ -3,6 +3,7 @@
 // marker a deep link pre-fills (03 § contact card and deep links): the body
 // "<message> [via <source>]" says where a first message came from. TA-E1 adds
 // the Stage 1 commands table (en and es) and the language detection below.
+import {bare, optOutInside, wordsOf} from './opt-out.ts';
 
 /** Sources the /text deep link accepts (`s=`): lowercase letters, digits, ':', '_' and '-', 1 to 32 characters. */
 export const SOURCE_PATTERN = /^[a-z0-9:_-]{1,32}$/;
@@ -50,7 +51,8 @@ export type Command = 'stop' | 'start' | 'help' | 'forget' | 'delete' | 'export'
  * forget-me prompt asks for it). `revoke` is one of the seven opt-out words US
  * rules name (47 CFR 64.1200(a)(10)); from a boat's owner it also withdraws the
  * photo consent (engine.ts). Not STOP words: `cancelar` withdraws a pending
- * report (intake/reports.ts), and `baja` is also where someone fishes.
+ * report (intake/reports.ts), and `baja` is also where someone fishes. An
+ * opt-out in other words is STOP too (optOutLanguage below).
  */
 export const COMMANDS: Readonly<Record<string, Command>> = Object.freeze({
   stop: 'stop', stopall: 'stop', unsubscribe: 'stop', cancel: 'stop', end: 'stop', quit: 'stop', alto: 'stop', parar: 'stop',
@@ -67,10 +69,23 @@ export const COMMANDS: Readonly<Record<string, Command>> = Object.freeze({
 /** The text as commands compare it: trimmed, lower-cased, inner spaces collapsed, trailing . ! removed. */
 export const normalizeCommand = (text: string): string => String(text ?? '').normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ').replace(/[.!¡]+$/u, '').replace(/^¡/u, '').trim();
 
+/** A plain STOP word with a "please", or said twice. The longer ones count only as the whole message. */
+const STOP_WORD = /^(?:(?:please|pls|plz) )*(stop all|stopall|stop|unsubscribe|cancel(?: my subscription)?|end|quit|revoke|opt ?out|(?:dont|do not) text|(?:im )?no longer interested)(?:(?: (?:please|pls|plz))? \1)*(?: (?:please|pls|plz|now|thanks|thank you))*$/;
+
+/** The language of an opt-out in other words than the table's (US rules count any clear one, opt-out.ts), or null. */
+export function optOutLanguage(text: string): 'en' | 'es' | null {
+  const value = String(text ?? ''), asked = value.includes('?'), words = wordsOf(value).replace(/ ?,/g, '');
+  // "Stop?" can only mean one thing here; "cancel?" may be about a trip.
+  const word = STOP_WORD.exec(words)?.[1];
+  if (word && (!asked || /^(?:stop|unsub|opt)/.test(word))) return 'en';
+  const found = bare(words);
+  return found && !(asked && found === 'es') ? found : optOutInside(value);   // "¿Alto?" asks how high
+}
+
 /** The command this message is, or null. */
 export function parseCommand(text: string): Command | null {
   const key = normalizeCommand(text);
-  return key && Object.hasOwn(COMMANDS, key) ? COMMANDS[key]! : null;
+  return key && Object.hasOwn(COMMANDS, key) ? COMMANDS[key]! : optOutLanguage(text) ? 'stop' : null;
 }
 
 /** The STOP words Twilio answers itself by default: these whole words, English only (03 § Twilio adapter). */

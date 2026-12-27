@@ -33,8 +33,7 @@ function packet(id: string) {
   if (!entry) return null;
   const region = read(`dist/${entry.config}`);
   const mpas = read(`dist/${region.assets.protected_areas}`);
-  // Some unqualified regions still share a different region's asset. Never
-  // make those polygons look like a current check of this region.
+  // Never make another region's polygons look like a current check of this region.
   if (!boundaryEnvelopeMatches(mpas.source_url, region.mpa.bounds)) return null;
   return {region, mpas,
     closures: region.assets.closures ? read(`dist/${region.assets.closures}`) : null};

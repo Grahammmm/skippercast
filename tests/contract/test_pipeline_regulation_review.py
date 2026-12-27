@@ -118,7 +118,7 @@ class ReviewGate(TestCase):
     def test_scheduled_report_identifies_expired_review_periods(self):
         result = self.apply()
         self.assertTrue(coverage(result, self.packet['sources'], self.now)['valid_for_current_date'])
-        self.assertFalse(coverage(result, self.packet['sources'], datetime(2027,1,1,8,tzinfo=timezone.utc))['valid_for_current_date'])
+        self.assertFalse(coverage(result, self.packet['sources'], datetime(2027,4,1,8,tzinfo=timezone.utc))['valid_for_current_date'])
 
 
 class FederalAndCompressedSources(TestCase):

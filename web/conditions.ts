@@ -23,6 +23,7 @@
 // Erasable syntax only: tests/test_conditions_rows.mjs imports it by type stripping.
 import type {Point, Series} from '../packages/coast/src/charts/series.ts';
 import type {ForecastHour, Report} from '../packages/coast/src/types.ts';
+import type {RegionInfo} from './app/region-info.ts';
 import type {RegionalForecast} from './brief/types.ts';
 import {sample} from './map/forecast-grid.ts';
 import {responseProvenance} from './offline-response.ts';
@@ -106,6 +107,12 @@ export async function loadConditionsForecast(region: string, near: readonly [num
   } catch (error) { return {state: 'failed', reason: failureOf(error)}; }
 }
 
+type PointNames = Pick<RegionInfo, 'id' | 'forecastPointNames'>;
+/** The name `info` publishes for forecast point `pointId` of `region`; the id with no file, another region's or no name. Display only. */
+export function forecastPointName(info: PointNames | null | undefined, region: string, pointId: string): string {
+  return (info?.id === region ? info.forecastPointNames?.get(pointId) : undefined) ?? pointId;
+}
+
 /**
  * The brief's forecast from the feed at its chosen point: `family`'s wind and
  * wave models sampled at every hour the wind model lists (v1's rules: gusts
@@ -115,7 +122,7 @@ export async function loadConditionsForecast(region: string, near: readonly [num
  * retrieval or run clock counts as missing: the other run's clock is never
  * borrowed in its place.
  */
-export function briefForecast(f: ConditionsForecast | null, family: Family = 'gfs'): RegionalForecast | null {
+export function briefForecast(f: ConditionsForecast | null, family: Family = 'gfs', info?: PointNames | null): RegionalForecast | null {
   const {label, wind: windId, wave: waveId} = FAMILIES[family];
   const wind = f?.models[windId], wave = f?.models[waveId];
   const issued = [wind?.issued, wave?.issued].filter((s): s is number => finite(s) && dateOk(s * 1000));
@@ -137,7 +144,7 @@ export function briefForecast(f: ConditionsForecast | null, family: Family = 'gf
     };
   });
   return {
-    label: `${label} ${family === 'gfs' ? 'GFS ' : ''}model · ${f.point.id}`, url: '/sources',
+    label: `${label} ${family === 'gfs' ? 'GFS ' : ''}model · ${forecastPointName(info, f.region, f.point.id)}`, url: '/sources',
     issuedAt: new Date(Math.min(...issued) * 1000).toISOString(), fetchedAt: new Date(f.retrieved).toISOString(), hours,
   };
 }

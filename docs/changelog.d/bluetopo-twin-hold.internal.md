@@ -1,0 +1,1 @@
+- A region build now stops right after source selection when BlueTopo originals were skipped for want of a normalized copy, instead of building without them.

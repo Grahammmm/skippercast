@@ -1,0 +1,1 @@
+- In the guest app, a tap on “Harbor guide” opens the harbor guide, larger text no longer cuts off the Shore scores, and the map keeps the place name on a small phone held sideways.

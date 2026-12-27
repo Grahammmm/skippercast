@@ -1,0 +1,1 @@
+- The daily rules check now reads CDFW's groundfish season and bag tables and reports when they differ from the reviewed lingcod and rockfish rules.

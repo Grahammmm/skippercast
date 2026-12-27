@@ -40,8 +40,8 @@ with ``--agents <file> --agent charter-osint`` (its body replaces the system pro
 ``--permission-mode dontAsk`` with ``--permission-prompts none`` denies every call not
 pre-approved; ``--allowedTools`` approves WebFetch, WebSearch, writes under ``profiles/``,
 ``summaries/`` and the manifest's cache directory, and Bash for the profile validator
-only; ``--disallowedTools`` denies WebFetch to every host in ``catalog/fleet/off-limits.json``
-and in ``NOT_CLEARED`` and their subdomains, and every MCP tool. Those rules hold only if no settings file adds
+only; ``--disallowedTools`` denies WebFetch to every host in ``catalog/fleet/off-limits.json``,
+in ``NOT_CLEARED`` and in ``http.REPORT_SITES`` and their subdomains, and every MCP tool. Those rules hold only if no settings file adds
 allow rules, so no settings file is read: ``--setting-sources ""`` loads none of the user,
 project and local files, and ``CLAUDE_CONFIG_DIR`` is a dedicated directory the runner owns
 (``<fleet var>/osint/claude-config``), never the runner user's ``~/.claude``; the runner
@@ -79,7 +79,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
-from skippercast import validate  # noqa: E402
+from skippercast import http, validate  # noqa: E402
 from skippercast.fleet import profile  # noqa: E402
 from skippercast.fleet.runs import RUN_ID, fleet_var  # noqa: E402
 
@@ -250,7 +250,7 @@ def absolute(path: Path) -> str:
 def command(claude: str, run_dir: Path, cache_dir: Path, agents_file: Path, hosts, max_turns: int) -> list[str]:
     allowed = ["WebFetch", "WebSearch", f"Bash({VALIDATOR} *)"]
     allowed += [f"Edit({absolute(d)}/**)" for d in (run_dir / "profiles", run_dir / "summaries", cache_dir)]
-    denied = [rule for host in (*hosts, *NOT_CLEARED)
+    denied = [rule for host in (*hosts, *NOT_CLEARED, *http.REPORT_SITES)
               for rule in (f"WebFetch(domain:{host})", f"WebFetch(domain:*.{host})")]
     denied.append("mcp__*")
     return [claude, "-p",

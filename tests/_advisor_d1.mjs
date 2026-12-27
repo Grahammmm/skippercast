@@ -14,10 +14,15 @@ const read = p => readFileSync(new URL(p, import.meta.url), 'utf8');
 export const journal = () => JSON.parse(read('../drizzle/meta/_journal.json'));
 export const migrationSql = tag => read(`../drizzle/${tag}.sql`);
 
-/** {sql, db}: the raw DatabaseSync for assertions and the D1-shaped adapter for code under test. */
-export function advisorDatabase() {
+/**
+ * {sql, db}: the raw DatabaseSync for assertions and the D1-shaped adapter for code under test. Everyone in it has agreed to the
+ * terms (AGE-6621), because most tests are about what comes after; `agreed: false` is the real start of a person who texts us
+ * (tests/test_advisor_failure_modes.mjs).
+ */
+export function advisorDatabase({agreed = true} = {}) {
   const sql = new DatabaseSync(':memory:');
   for (const {tag} of [...journal().entries].sort((a, b) => a.idx - b.idx)) sql.exec(migrationSql(tag));
+  if (agreed) sql.exec("CREATE TRIGGER test_agreed AFTER INSERT ON advisor_contacts BEGIN UPDATE advisor_contacts SET terms_agreed_at='2020-01-01T00:00:00.000Z' WHERE id=NEW.id; END");
   const db = {
     prepare(query) {
       let args = []; const statement = sql.prepare(query);
@@ -35,6 +40,16 @@ export function advisorDatabase() {
     },
   };
   return {sql, db};
+}
+
+/**
+ * Regulation files (import-rules.mjs regulationFiles) as if a person had reviewed each of them by `now`: for a test that replays a
+ * day before the files' own dates. The importer itself never moves a date.
+ */
+export function reviewedBy(files, now) {
+  const by = date => date && Date.parse(date) > now ? new Date(now).toISOString() : date;
+  return files.map(({jurisdiction, data}) => ({jurisdiction, data: {...data, reviewed_at: by(data.reviewed_at),
+    sources: Object.fromEntries(Object.entries(data.sources ?? {}).map(([id, s]) => [id, {...s, reviewed_at: by(s.reviewed_at)}]))}}));
 }
 
 /** A minimal R2 bucket: put/list(prefix, cursor, limit)/delete(keys). */

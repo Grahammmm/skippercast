@@ -162,6 +162,10 @@ test('acceptance 1: each events filter narrows the seeded fixture as expected', 
     assert.deepEqual(await ids(`${q}&season_part=summer`), ['e1', 'e2', 'e3']);
     assert.deepEqual(await ids(`${q}&source=marinecadastre`), ['e4']);
     assert.deepEqual(await ids(`${q}&source=aisstream`), ['e1', 'e2', 'e3', 'e5']);
+    assert.deepEqual(await ids(`${q}&source=open-waters`), [], 'a known source with no rows yet');
+    sql.prepare("UPDATE fleet_events SET source='open-waters' WHERE id='e5'").run();
+    assert.deepEqual(await ids(`${q}&source=open-waters`), ['e5']);
+    sql.prepare("UPDATE fleet_events SET source='aisstream' WHERE id='e5'").run();
     assert.deepEqual(await ids(`${q}&bbox=-120.9,35.0,-120.7,35.2`), ['e2', 'e3']);
     assert.deepEqual(await ids(`${q}&vessel=v-sea-example&kind=troll-slow&season_part=fall&bbox=-121.1,35.3,-120.9,35.5`), ['e5']);
     assert.deepEqual(await ids(`/api/fleet/map/events?region=elsewhere`), []);

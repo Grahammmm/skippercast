@@ -1,0 +1,1 @@
+- The map no longer draws a surface current over 13.8 knots or a sea temperature front past the publisher's limits. It draws nothing and says why.

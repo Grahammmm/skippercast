@@ -1,0 +1,1 @@
+- The "page not found" page opens the map of all regions, and the coverage list no longer mentions a banner the map does not show.

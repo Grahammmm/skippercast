@@ -132,6 +132,35 @@
         "46244": "Humboldt Bay North Spit (CDIP 168) is a nearshore shelf buoy about 75 km north of 46213, off the Humboldt Bay entrance; its shallow-water exposure differs from the deep-water 46213 and it already serves Trinidad-Klamath's nearshore role.",
         "46014": "Point Arena is already this region's offshore role; naming it twice would show one place under two labels."
       }
+    },
+    {
+      "region": "point-reyes-pigeon",
+      "role": "nearshore_buoy",
+      "primary": "46012",
+      "backup": "46026",
+      "distance_km": 43.97,
+      "primary_coordinates": [
+        37.356,
+        -122.881
+      ],
+      "backup_coordinates": [
+        37.75,
+        -122.838
+      ],
+      "exposure": "Open-ocean NDBC weather stations off the San Francisco coast: Half Moon Bay (uncrewed surface vehicle, 24 NM south-southwest of San Francisco, 208.8 m of water) and San Francisco (3-meter buoy, 18 NM west, 53 m). Both face the same northwest wind and swell.",
+      "reason": "This region's nearshore role is an offshore reference, not a reading at a harbor or reef. 46012 stopped reporting on 2026-12-15 (its NDBC station page says No Recent Reports), which left four critical live sources about 148 h stale (issue #4586). NDBC's 45-day files hold 890 hours in which 46012 and 46026 both reported, 2026-10-31 to 2026-12-15, paired within 40 minutes. 46026 read 0.20 m higher on average, with a mean difference of 0.40 m; 76% of hours were within 0.5 m. With 46012 at 3 to 4 m it read 0.75 m or more low in 1% of hours, and at 4 m or more in 14%. Mean wind difference 1.6 m/s, water 0.6 C colder. It also reports the swell and wind-wave parts that 46012 leaves empty. It is a different place about 44 km north, and it already serves this region's offshore role, so during an outage both roles read one station: the label names 46026 as the backup and the app says both readings come from the same buoy.",
+      "endpoints": [
+        "https://www.ndbc.noaa.gov/data/realtime2/46012.txt",
+        "https://www.ndbc.noaa.gov/data/realtime2/46026.txt",
+        "https://www.ndbc.noaa.gov/data/realtime2/46026.spec"
+      ],
+      "observed_primary_sample_at": "2026-12-15T23:00:00Z",
+      "observed_backup_sample_at": "2026-12-22T03:10:00Z",
+      "rejected": {
+        "46237": "San Francisco Bar (CDIP 142, 52.74 km) is a different place from 46026, but it sits on the bar in 16.76 m of water and reports no wind. Over the same 890 hours its mean difference was 0.42 m, but it read 0.75 m or more low in 18% of hours with 46012 at 3 to 4 m, and in 33% at 4 m or more. Its water was 2.0 C colder. A backup must not make a rough day look calmer.",
+        "46042": "Monterey (76.7 km) read 1.02 m higher than 46012 on average over the same hours; only 27% were within 0.5 m.",
+        "1801589": "SD 1073, the Saildrone NDBC lists at the site of 46012, has no realtime file (HTTP 404)."
+      }
     }
   ],
   "unconfigured_policy": "Keep all other roles single-station in this bounded rollout: an adjacent station is not evidence of comparable exposure, and offshore wind buoys are not substitutes for CDIP nearshore wave sensors. Never substitute tide heights across a headland, harbor or island without a separate review.",
@@ -178,7 +207,7 @@
     },
     {
       "id": "point-reyes-pigeon",
-      "reason": "No nearby backup with documented comparable exposure reviewed in this change; existing single-station references retained."
+      "reason": "Nearshore buoy chain configured above (46012 then 46026). Offshore 46026 and tide 9414131 stay single-station: no reviewed backup of comparable exposure."
     },
     {
       "id": "santa-cruz-monterey-bay",

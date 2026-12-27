@@ -3,18 +3,16 @@
 // The curve is the station's CO-OPS prediction series as packages/coast reads
 // it into the coast report (`report.tides`) and buildDaily cuts to the day
 // (`DailyBrief.tides`, carried on the brief). This module adds nothing to that
-// series; it states two rules packages/coast `ui/briefing.ts` applies, so v2
-// can use them without importing that module (it does not yet type-check
-// under web/tsconfig.json, see web/app/CoastMarkup.tsx):
-// - the trend (`tideAt`): the curve point within 4 minutes of the selected
+// series; it states two rules:
+// - the trend (`tideTrend`): the curve point within 4 minutes of the selected
 //   time and the next point, if it follows within 15 minutes, decide Rising,
 //   Falling or Turning (a change under 0.005 ft); otherwise there is no trend;
 //   here a non-finite height or an unreadable or out-of-order next point reads no trend too;
-// - the sparkline (`tideChart`): `chart()` in mini mode over the day's curve
+// - the sparkline (`sparkArgs`): `chart()` in mini mode over the day's curve
 //   with night shading, a 15-minute gap rule and the curve's range; fewer
 //   than two points draw nothing: with no events either they read
 //   "Tide series unavailable", with events they read TIDE_NO_CURVE.
-// tests/test_tides.mjs pins both against briefing.ts.
+// tests/test_tides.mjs pins both.
 //
 // Erasable syntax only: Node tests import this file by type stripping.
 import type {Series} from '../packages/coast/src/charts/series.ts';

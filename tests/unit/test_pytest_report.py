@@ -155,8 +155,7 @@ class PytestReportTest(unittest.TestCase):
         body = ("<skipped type=\"pytest.skip\" message=\"collection skipped\">"
                 "('/w/t.py', 11, &quot;Skipped: could not import \\'shapely.geometry\\': No module&quot;)</skipped>")
         worker = ("<skipped type=\"pytest.skip\" message=\"collection skipped\">"
-                  "('/w/t.py', 27, 'Skipped: worker imports numpy via authenticated_v1.supplement; "
-                  "no-GIS lane lacks it')</skipped>")
+                  "('/w/t.py', 27, 'Skipped: numpy not installed')</skipped>")
         bad = ("<skipped type=\"pytest.skip\" message=\"collection skipped\">"
                "('/w/t.py', 11, &quot;Skipped: could not import \\'requests\\': No module&quot;)</skipped>")
         path = self.write('p.xml', suite(case('a', skipped('numpy not installed')),

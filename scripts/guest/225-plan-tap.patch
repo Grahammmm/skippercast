@@ -1,0 +1,30 @@
+--- a/app.js
++++ b/app.js
+@@ -92 +92 @@
+-let dock,localViews,picker,refreshCoast,openPlan=0,incoming,courseFailure,framed,marks;
++let dock,localViews,picker,refreshCoast,incoming,courseFailure,framed,marks;
+@@ -664,3 +664,1 @@
+   if (c.view==='map') {
+-    const plan=openPlan;
+-    openPlan=0;
+@@ -758,2 +756,1 @@
+-        if(plan && plan===actionId)handle(c.mode==='Spearfishing'?'pin:list':'pin:plan');
+       }
+@@ -1224 +1221 @@
+-        if(c.view==='map')openPlan=request;
++        if(c.view==='map')tapped={value:'list',request};
+@@ -1374 +1371 @@
+-        openPlan=request;c.heat=true;navigate('map');
++        tapped={value:'plan',request};c.heat=true;navigate('map');
+@@ -1378,5 +1375,8 @@
+       const pick=c.pick;
+-      if(!pick){tapped={value,request};message('Map still loading.');return;}
++      // A late fish guide can redraw the chart even while the planner waits for weather.
++      if(!pick || value==='plan')tapped={value,request};
++      if(!pick)return message('Map still loading.');
++      const finish=()=>{if(pick!==c.pick || request!==actionId)return false;tapped=undefined;return true;};
+       void pick(value,()=>request!==actionId).then(spot=>{
+-        if(pick===c.pick && request===actionId && spot)reveal(spot,marks?.find(p=>p.letter===value));
+-      }).catch(()=>{if(pick===c.pick && request===actionId)message('Reconnect to see this spot.');});
++        if(finish() && spot)reveal(spot,marks?.find(p=>p.letter===value));
++      }).catch(()=>{if(finish())message('Reconnect to see this spot.');});

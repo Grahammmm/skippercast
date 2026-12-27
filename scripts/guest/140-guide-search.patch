@@ -1,0 +1,348 @@
+--- a/coast-names.js
++++ b/coast-names.js
+@@ -1695,10 +1695,10 @@
+     p.county,p.island==='catalina'?'Catalina Island':p.island?'Channel Islands':''].join(' '));
+   return {p,key,terms};
+ });
+-function matches(words){
++function matches(words,offered){
+   const q=words.join(' ');
+   return keys.flatMap(({p,key,terms})=>{
+-    if(!words.every(w=>terms.includes(w)))return [];
++    if(!words.every(w=>terms.includes(w)) || !offered(p))return [];
+     // For Santa Cruz pier, the pier with that name comes before others in the county.
+     const rank=key===q?0:q==='catalina' && ['avalon','two-harbors'].includes(p.id)?1:
+       key.startsWith(q)?2:key.includes(q)?3:words.every(w=>key.includes(w))?4:
+@@ -1707,15 +1707,15 @@
+   }).sort((a,b)=>a.rank-b.rank || Number(!!b.p.region)-Number(!!a.p.region) ||
+     a.p.name.length-b.p.name.length || a.p.name.localeCompare(b.p.name)).map(r=>r.p);
+ }
+-export function searchCoast(query){
++export function searchCoast(query,offered=()=>true){
+   const q=clean(query.slice(0,90));
+   if(q.length<2)return [];
+-  const words=q.split(' '),found=matches(words);
++  const words=q.split(' '),found=matches(words,offered);
+   // Few piers have "fishing" in their name. After those, list the piers found without the
+   // word, or without the start of it while it is typed. Other unknown words find nothing.
+   const rest=words.filter((w,i)=>w!=='fishing' && (found.length || i<words.length-1 || !'fishing'.startsWith(w)));
+   if(rest.length && rest.length<words.length)
+-    found.push(...matches(rest).filter(p=>p.type==='Pier' && !found.includes(p)));
++    found.push(...matches(rest,offered).filter(p=>p.type==='Pier' && !found.includes(p)));
+   return found.slice(0,12);
+ }
+
+@@ -1735,12 +1735,12 @@
+ // For a search that found nothing. Compare the start of each name too, so
+ // a slip in Monterey also reaches longer names. Ports and regions go first.
+ /** @template {{name:string}} P @param {string} query @param {P[]} places */
+-export function closeNames(query,places,coast=true){
++export function closeNames(query,places,offered=()=>true){
+   const q=clean(query.slice(0,40)),limit=q.length<4?0:q.length<7?1:2;
+   if(!limit)return [];
+   const words=q.split(' ').length;
+   const options=[...places.map(place=>({place,key:clean(place.name)})),
+-    ...coast?keys.map(({p,key})=>({p,key})):[]];
++    ...keys.filter(({p})=>offered(p)).map(({p,key})=>({p,key}))];
+   const seen=new Set();
+   const close=options.map(o=>{
+     const whole=slips(q,o.key),start=slips(q,o.key.split(' ').slice(0,words).join(' '));
+--- a/picker.js
++++ b/picker.js
+@@ -19,7 +19,7 @@
+ export const emptyArt = () => html`<svg class="empty-art" width="224" height="66" viewBox="0 0 224 66" fill="none" aria-hidden="true"><defs><pattern id="empty-grid" width="14" height="14" patternUnits="userSpaceOnUse"><path d="M7 0v14M0 7h14" stroke="#e2d6bf" stroke-width=".6"/></pattern></defs><rect width="224" height="66" rx="11" fill="#f8f2e6"/><rect width="224" height="66" rx="11" fill="url(#empty-grid)"/><g stroke="#183a57" stroke-width="1.6" stroke-linecap="round"><path d="M12 16h8m-4-4v8m186 30h8m-4-4v8"/><path d="M26 33h46M152 33h46" stroke-dasharray="3 4"/><ellipse cx="112" cy="49" rx="32" ry="7" stroke="#8a7a62"/><ellipse cx="112" cy="49" rx="18" ry="3" stroke="#8a7a62"/><path d="M70 20v23m-3-23h6m-6 23h6"/><path d="M112 39v10m-8-18 6-15h4l6 15M112 16V9m-6 12h12"/><path d="M96 30h32l-6 9h-20z" fill="#e0661a"/><circle cx="112" cy="9" r="2.6" fill="#e0661a" stroke="none"/><path d="M139 15q6 5 0 10m4-14q11 9 0 18M85 15q-6 5 0 10m-4-14q-11 9 0 18" stroke="#6e7f8f"/></g></svg>`;
+
+ // One row for a coastal place, so a suggestion carries the same closure label as a match.
+-const siteRow=p=>html`<a class="row" href="#coast:${p.id}">
++const siteRow=(p,trip)=>html`<a class="row" href="#coast:${p.id}${trip}">
+   <span class="symbol">${icon(p.type==='Pier'?'Pier':p.type==='Harbor'?'port':'pin')}</span>
+   <span><strong>${p.name}</strong><small>${tr(p.type)} · ${p.island==='catalina'?tr('Catalina Island'):p.county}
+     ${p.notice?' · '+tr(p.notice.tag):p.caution==='park'?' · '+tr('Closed'):['notice','ventura','west','hearst'].includes(p.caution)?' · '+tr('Closure notice'):
+@@ -41,7 +41,7 @@
+     box.replaceChildren(...next.childNodes);
+   };
+   draw();
+-  if(guestOnly && ctx.search && !findCoast && !unavailable)Promise.all([import('./beaches.js').catch(()=>null),import('./coast-names.js').catch(()=>null)]).then(([beaches,coast])=>{
++  if(guestOnly && ctx.search && !findCoast && !unavailable)Promise.all([import('./beaches.js').catch(()=>null),import('./coast-names.js').catch(()=>null),ctx.planTarget && ctx.calendar]).then(([beaches,coast])=>{
+     if(findCoast || unavailable || !box.isConnected || !ctx.search)return;
+     entry=beaches?.entryName;
+     unavailable=!coast;
+@@ -73,14 +73,19 @@
+           aria-pressed="${String(ctx.coast===group && list==='ports' && !search.trim())}">${tr(group)}</button>`)}</div>
+       <div class="depart" role="group" aria-label="${tr('Fishing from')}">${modes.map(m=>html`
+         <button data-do="setMode:${m}" aria-pressed="${String(ctx.mode===m)}">${symbol(m,22)}${tr(m)}</button>`)}</div>`;
+-  const waiting=guestOnly && !planTarget && !findCoast && !unavailable && !!q && !group;
+-  const partial=guestOnly && !planTarget && unavailable && !!q && !group;
+-  const hits=(!planTarget && q && !group && findCoast?.(q)) || [];
++  // From a species guide, list only the coasts it covers. Each place opens with
++  // that fish and the chosen style, which the link can name only beside a date.
++  const offered=p=>!planTarget || places.areas.some(a=>a.region===p.region);
++  const trip=planTarget?ctx.coastTrip?.(planTarget.id):'';
++  const find=trip!==undefined && findCoast;
++  const waiting=guestOnly && !find && !unavailable && !!q && !group;
++  const partial=guestOnly && unavailable && !!q && !group;
++  const hits=(q && !group && find && find(q,offered)) || [];
+   const port=q && hits.length && places.ports.find(p=>nice(p).toLowerCase()===q);
+   const first=port?html`<button class="row port-button" data-do="choose:${port.id}">
+     <span class="symbol">${icon('port')}</span><span><strong>${nice(port)}</strong><small>${tr('Port')} · ${tr(ctx.mode)}</small></span>${icon('next',17)}</button>`:'';
+   const close=(q && !items.length && !hits.length &&
+-    closeNames?.(q,[...places.ports.map(p=>({...p,name:nice(p)})),...places.areas],!planTarget)) || [];
++    closeNames?.(q,[...places.ports.map(p=>({...p,name:nice(p)})),...places.areas],offered)) || [];
+   return html`${!q && filters}<div class="directory-head">
+     <span role="status">${tr(waiting || partial?'Ports and regions':q?'Results':ports?coast+' coast':'All regions')} · ${items.length+hits.length}</span>
+     ${q?html`<button class="link" data-do="clearSearch">${tr('Clear search')}</button>`:
+@@ -90,7 +95,7 @@
+       ${icon('port',17)} Catalina <a href="#coast:avalon">Avalon</a><a href="#coast:two-harbors">Two Harbors</a></div>`}
+     ${waiting && html`<small role="status">${tr('Looking along the coast…')}</small>`}
+     ${partial && items.length>0 && html`<small role="status">${tr('Reconnect and reload for beaches and islands.')}</small>`}
+-    ${hits.length>0 && html`<div class="card port-stack coast-results">${first}${hits.map(siteRow)}</div>`}
++    ${hits.length>0 && html`<div class="card port-stack coast-results">${first}${hits.map(p=>siteRow(p,trip))}</div>`}
+     ${q && filters}
+     <div class="port-grid">${items.filter(p=>p!==port).map(p=>{
+       const port=places.ports.includes(p);
+@@ -106,7 +111,7 @@
+     })}</div>
+     ${!guestOnly && items.length>0 && html`<p class="art-note">${tr('Place pictures are illustrations, not photographs.')}</p>`}
+     ${!waiting && !items.length && !hits.length && html`<div class="empty">${emptyArt()}<h3>${tr(partial?'Coastal search unavailable':'No matching place')}</h3>
+-      ${close.length>0 && html`<p>${tr('Did you mean one of these?')}</p><div class="card port-stack coast-results">${close.map(({p,place})=>p?siteRow(p):
++      ${close.length>0 && html`<p>${tr('Did you mean one of these?')}</p><div class="card port-stack coast-results">${close.map(({p,place})=>p?siteRow(p,trip):
+         html`<button class="row" data-do="choose:${place.id}"><span class="symbol">${icon(place.center?'port':'map')}</span>
+           <span><strong>${place.name}</strong><small>${tr(place.center?'Port':'Region')}</small></span>${icon('next',17)}</button>`)}</div>`}
+       <p>${tr(partial?'Reconnect and reload for beaches and islands, or pick a port or region.':
+@@ -124,8 +129,8 @@
+ }
+ export function pickMode(ctx,root){
+   const pin=root.querySelector('[data-pick-coast]');
++  picked=ctx.mode;
+   if(pin){
+-    picked=ctx.mode;
+     pin.setAttribute('href',pinAddress(ctx));
+   }
+   const action='setMode:'+ctx.mode;
+@@ -136,9 +141,13 @@
+ }
+ // A trip opens as a page of its own, so Back loads the home address again. That
+ // history entry alone keeps the list as the guest left it. The words never go
+-// into an address, a request, storage or another entry.
++// into an address, a request, storage or another entry. A species guide's list has
++// an entry too. Its trips open in the same page, where the browser keeps the scroll,
++// and where the guest can reach another entry with a letter still waiting. So each
++// list has a number, and its last words wait in this page's memory until it is open.
+ const control=node=>node.getAttribute('data-do') ?? node.getAttribute('href');
+ const leaving=['beforeunload','pagehide'];
++const unsaved=new Map();
+ let kept=0,typing,leave;
+ function settle(){
+   clearTimeout(typing);
+@@ -146,13 +155,18 @@
+   leaving.forEach(name=>removeEventListener(name,leave));
+ }
+ export function keepList(ctx,node){settle();write(ctx,node);}
+-function write({search,coast,list},node){
+-  kept=Date.now();
++function write({search,coast,list,planTarget},node){
+   const used=node?.closest('a,button');
++  put({id:history.state?.list?.id ?? Math.random(),search,coast,list,mode:picked,down:scrollY,
++    used:used && control(used),ring:used?.matches(':focus-visible')},planTarget);
++}
++function put(list,planTarget){
++  kept=Date.now();
++  unsaved.set(list.id,list.search);
+   try{
+-    history.scrollRestoration='manual';
+-    history.replaceState({...history.state,list:{search,coast,list,mode:picked,down:scrollY,
+-      used:used && control(used),ring:used?.matches(':focus-visible')}},'');
++    if(!planTarget)history.scrollRestoration='manual';
++    history.replaceState({...history.state,list},'');
++    unsaved.delete(list.id);
+   }catch{ /* The browser can refuse a change. */ }
+ }
+ // Safari refuses more than 100 changes in a short time, and would keep half a word.
+@@ -160,16 +174,21 @@
+ // pagehide when the guest goes Back or Forward, so beforeunload has to write it. Both
+ // listen only while a letter waits: one that stays can keep a page out of Firefox's Back cache.
+ export function keepWords(ctx){
+-  if(Date.now()-kept>500)return keepList(ctx);
++  const id=history.state?.list?.id;
++  if(!id || Date.now()-kept>500)return keepList(ctx);
++  unsaved.set(id,ctx.search);
+   if(typing)return;
+-  typing=setTimeout(()=>keepList(ctx),500);
+-  leave=()=>write(ctx);
++  // By then another entry of this page can be open. It never gets these words.
++  leave=()=>{if(history.state?.list?.id===id)write(ctx);};
++  typing=setTimeout(()=>{settle();leave();},500);
+   leaving.forEach(name=>addEventListener(name,leave));
+ }
+ export function returnToList(ctx,root){
+   settle();
+-  const left=history.state?.list,box=root.querySelector('#directory');
++  let left=history.state?.list;
++  const box=root.querySelector('#directory');
+   if(!left)return;
++  if(unsaved.has(left.id))put(left={...left,search:ctx.search,used:undefined},ctx.planTarget);
+   picked=left.mode;
+   root.querySelector('[data-pick-coast]')?.setAttribute('href',pinAddress(ctx));
+   const ready=()=>{
+@@ -183,9 +202,11 @@
+ }
+ export function welcome(ctx,reset=false) {
+   if(reset)picked='';
++  // Back at a list that was left with a letter waiting.
++  if(reset && unsaved.size)ctx.search=unsaved.get(history.state?.list?.id) ?? ctx.search;
+   const {place, search, planTarget} = ctx;
+   const groups=planTarget?.region_groups;
+-  const hint=tr(guestOnly && !planTarget?'Beach, pier, island, town or port':'Find a port or region');
++  const hint=tr(guestOnly?'Beach, pier, island, town or port':'Find a port or region');
+   const coast=coastArt(ctx);
+   return html`<main id="main" class="welcome">
+     <section class="welcome-art">
+@@ -201,7 +222,7 @@
+         <p class="intro">${tr('Free wind, wave, tide and fishing forecasts for the California coast. No account needed.')}</p>`:
+         html`<p>${tr('Pick a style and a port for a 7-day outlook.')}</p>`}
+       ${ctx.lost && html`<p role="status"><strong>${tr('We couldn’t find that place. Choose one below.')}</strong></p>`}
+-      <label class="search">${icon('search')}<input id="search" type="search" aria-label="${hint}" aria-controls="directory" autocomplete="off" spellcheck="false" placeholder="${spanish() && guestOnly && !planTarget?tr('Beach, pier or port'):hint}" value="${search}"></label>
++      <label class="search">${icon('search')}<input id="search" type="search" aria-label="${hint}" aria-controls="directory" autocomplete="off" spellcheck="false" placeholder="${spanish() && guestOnly?tr('Beach, pier or port'):hint}" value="${search}"></label>
+       <div id="directory">${directory(ctx)}</div>
+       <div class="find-port">
+         <button class="nearby" data-do="locate">${icon('locate',18)} ${tr('Use my location')}</button>
+--- a/coast.js
++++ b/coast.js
+@@ -1,7 +1,8 @@
+ // Public reference locations. A forecast point, fishing destination, entry
+ // and service harbor can be four different places. No device location needed.
+ import {symbol} from './picker.js';
+-import {brand,icon,tr,hazard,spanish,html,external,decimal,inches,nice,fishName} from './ui.js';
++import {brand,icon,tr,hazard,spanish,html,external,decimal,inches,nice,fishName,reef} from './ui.js';
++import {winterClosure} from './source-links.js';
+ import {dateKey,shift,shortDay,weekday,clock,slots,hourLabel,firstWindow,windowStart,windowLabel,nowSec,outlook,keepWarnings,ashore} from './day.js';
+ import {coastArt,languageSwitch} from './places.js';
+ import * as styleGuide from './conditions.js';
+@@ -18,6 +19,7 @@
+ ];
+ const mpa='https://wildlife.ca.gov/Conservation/Marine/MPAs/';
+ const distance=m=>m<.1?tr('Under 0.1 mi'):decimal(m)+' mi';
++const rocky=id=>id==='reef-fish' || reef.includes(id);
+ export function nearby(spot,mode,target=''){
+   if(!spot.region || spot.unconfirmed)return [];
+   const shore=mode==='Shore';
+@@ -27,7 +29,7 @@
+     .map(p=>({...p,miles:miles(spot.xy,p.xy)})).filter(p=>p.miles<=24 &&
+       (p.miles>.04 || p.type==='Pier' && spot.type==='Beach'))
+     .map(p=>({...p,fit:target==='surfperch' || target==='striped-bass'?p.type==='Beach':
+-      !shore?p.type==='Cove':target==='reef-fish'?['Cove','Jetty'].includes(p.type):p.type==='Pier'}))
++      !shore?p.type==='Cove':rocky(target)?['Cove','Jetty'].includes(p.type):p.type==='Pier'}))
+     .sort((a,b)=>a.miles-b.miles+(Number(b.fit)-Number(a.fit))*.75).slice(0,3);
+ }
+
+@@ -62,10 +64,13 @@
+   const usable=day && day>=today && day<=shift(today,6) && day===shift(day,0) && windowStart(day,+time)>=now;
+   return {spot,choosing,mode,target,setup,changed:!!day && !usable,...usable?{day,slot:+time}:firstWindow(now)};
+ }
+-function targets(places,area,mode){
++// A species guide can bring a fish that is not usual for the style. Keep it on
++// the coasts it covers, never exchange it for another one.
++function targets(places,area,mode,brought=''){
+   const ids=mode==='Shore'?['surfperch','halibut','reef-fish','striped-bass']:
+     mode==='Spearfishing'?['reef-fish','halibut','white-seabass','kelp-bass']:
+     ['reef-fish','halibut','lingcod','yellowtail'];
++  if(!ids.includes(brought))ids.push(brought);
+   const cards=places.targets?.filter(s=>s.region_groups.includes(area.group))||[];
+   return ids.map(id=>cards.find(c=>c.id===id)).filter(Boolean);
+ }
+@@ -77,7 +82,7 @@
+   const {spot,mode,day,slot}=trip;
+   const ref=reference(places,spot);
+   const {area,place}=ref;
+-  const options=targets(places,area,mode);
++  const options=targets(places,area,mode,trip.target);
+   const target=targetFor(options,spot,mode,trip.target)?.id || (mode==='Shore'?'surfperch':'reef-fish');
+   const guide={species:options,history:{},rules:[],access:{}};
+   const paddle=mode==='Kayak'?paddleWindow(slot,readSettings(trip.setup)):null;
+@@ -130,8 +135,10 @@
+ }
+ export function methodChoices(places,{spot,mode,day,slot,target,setup}){
+   const area=places.areas.find(a=>a.region===spot.region);
++  // Every style lists reef fish, so a change of style can keep one of them.
++  const brought=mode && (rocky(target) || !targets(places,area,mode).some(s=>s.id===target))?target:'';
+   return styles.map(([key,title,note])=>{
+-    const card=mode && targetFor(targets(places,area,key),spot,key,target);
++    const card=mode && targetFor(targets(places,area,key,brought),spot,key,target);
+     const end=key==='Kayak' && card && setup?':'+setup:'';
+     return {key,title,note,card,href:link(spot,key,day,slot,card?.id)+end};
+   });
+@@ -254,7 +261,7 @@
+   return html`<section class="card inset" data-nearby>
+     <h2>${icon('pin')} ${tr(mode!=='Shore'?'Other shores to check':spot.caution?'Other spots to check':'Compare nearby spots')}</h2>
+     ${list.length?html`<p>${tr(mode!=='Shore'?'Check water entry separately. Straight lines can cross land.':
+-      'By distance, favoring '+(target==='surfperch' || target==='striped-bass'?'beaches.':target==='reef-fish'?'coves and jetties.':'piers.'))}</p>
++      'By distance, favoring '+(target==='surfperch' || target==='striped-bass'?'beaches.':rocky(target)?'coves and jetties.':'piers.'))}</p>
+       <div class="port-stack">${list.map((p,i)=>html`<a class="row" href="${link(p,mode,day,slot,target)}">
+         <span class="symbol">${i+1}</span><span><strong>${p.name}</strong>
+         <small>${tr(approachLabel(p))} · ${distance(p.miles)} ${tr('straight line')}</small></span>${icon('next',17)}</a>`)}</div>`:
+@@ -281,6 +288,7 @@
+     ${trip.changed && html`<p role="status">${tr('That time has passed or is outside this week. Showing the next trip.')}</p>`}
+     ${options.length>0 && html`<details class="goal"><summary>${tr('Target ·')} ${fishName(result.state.card)}</summary>
+       ${options.map(card=>html`<a class="row" href="${link(spot,mode,day,slot,card.id)+end}">${fishName(card)} ${card.id===target && icon('check',17)}</a>`)}</details>`}
++    ${winterClosure(target,day,mode) && html`<p class="adverse"><strong>${tr('Closed to boats January 1 through March 31: rockfish, lingcod, cabezon and greenlings.')}</strong></p>`}
+   </div>`;
+ }
+ const metric=(label,n,units)=>html`<div><small>${tr(label)}</small><strong>${decimal(n)} <em>${units}</em></strong></div>`;
+--- a/app.js
++++ b/app.js
+@@ -109,7 +109,7 @@
+     endChoice();
+   }
+   if (action && !placing) handle(action);
+-  if(front)picker?.keepList(c,e.target);
++  if(front || c.planTarget)picker?.keepList(c,e.target);
+   if (e.target===dialog && !e.target.closest('[data-do]')) {
+     const rect=dialog.getBoundingClientRect();
+     if (e.clientX<rect.left || e.clientX>rect.right || e.clientY<rect.top || e.clientY>rect.bottom) handle('dismiss');
+@@ -124,7 +124,7 @@
+     element('status').textContent='';
+     c.search=e.target.value;
+     picker.searchDirectory(c,element('directory'));
+-    if(front)picker.keepWords(c);
++    if(front || c.planTarget)picker.keepWords(c);
+   }
+   if (e.target.type==='range') {
+     const {name,value}=e.target;
+@@ -252,6 +252,14 @@
+ const planner=Promise.all([import('./connect.js'),import('./views.js'),import('./day.js'),
+   import('./outlook.js'),import('./highlights.js'),import('./source-links.js'),
+   import('./catalog/fishing-v1.js'),import('./catalog/fishing-score.js'),import('./catalog/seasons.js')]);
++// The list opens before the calendar. A coastal link from a species guide needs
++// it for the departure: the one already chosen at a port, or else the next.
++c.calendar=planner.then(([,,{firstWindow,nowSec}])=>{
++  c.coastTrip=fish=>{
++    const {day,slot}=c.day?c:firstWindow(nowSec());
++    return ':'+[c.mode,day,slot,fish].join(':');
++  };
++}).catch(()=>{});
+ // A module that failed to download stays failed in this page. Reopen it
+ // (scripts/guest/slow-start.js). The files that did arrive are kept.
+ let reopening=false;
+@@ -640,7 +648,7 @@
+     });
+   }
+   if (reset) window.scrollTo(0,0);
+-  if(reset && front)picker.returnToList(c,root);
++  if(reset && (front || c.planTarget))picker.returnToList(c,root);
+   restoreFocus?.();
+   if(c.r)void loadReasons();
+   if (c.view==='map') {
+@@ -1014,11 +1022,11 @@
+       }
+       return;
+     }
+-    const left=front && history.state?.list;
++    const left=(front || c.planTarget) && history.state?.list;
+     if(left){
+       ({search:c.search,coast:c.coast,list:c.list}=left);
+       if(modes.includes(left.mode))setStyle(left.mode);
+-    }
++    }else if(c.planTarget)c.search='';
+     render(true);
+     if(target && !c.planTarget)message('No trip outlook for that species. Choose a place to start over.');
+     if(url.hash.startsWith('#seeDay:'))message('Trip link unavailable. Choose a place.');

@@ -22,9 +22,12 @@ STAGES = ('select', 'mosaic.public', 'tiles.public')
 # Hash *all* tile code including tiles.py and build_bathy_tiles.py except
 # this non-rendering adapter, so the destination pin is not self-referential.
 # A further change requires a new comparison and review or a fresh bake.
+# AGE-828 (#4790) changed only what select writes (select.py is in the tile
+# recipe), not how a tile is drawn. A bake from the earlier select code is
+# still refused, by the select generation check in _upstream.
 _COMPATIBLE = {
     ('df570208e010245c64663e6097ee27750c0d7ba43b258ebbf97a14df505113e8',
-     'b7498804bdb1bf08ca47e372d2657ef850443265d62e3d3a73c27b60e870fcfe'),
+     '5906d3ac46a3af0f8b12cd9076bb912c9dccf84e69894fb3dbe1f4d26bca06e8'),
 }
 
 

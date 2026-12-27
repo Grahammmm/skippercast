@@ -1,0 +1,1 @@
+- The California rules were reviewed again on December 24 after the Fish and Game Commission added a filing date to its tuna harpoon proposal; no rule changed, and cards that had gone blank show again.

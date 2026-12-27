@@ -288,7 +288,7 @@ test('the white seabass card gains a not-measured diet row from the CDFW species
   for (const prey of ['northern anchovy', 'jack mackerel', 'Pacific mackerel', 'Pacific sardine', 'market squid', 'pelagic red crabs']) assert.ok(card.diet.not_measured.said.includes(prey), prey);
   assert.match(card.diet.not_measured.said, /without amounts\.$/);
   assert.deepEqual([card.diet.not_measured.sources, card.diet.not_measured.checked_at], [[SPECIES], '2026-12-12']);
-  // The drivers the Friend and the FB03 catalog read are the 12-05 card's: spring-summer months, no tide effect (so no
+  // The drivers the Friend reads are the 12-05 card's: spring-summer months, no tide effect (so no
   // shore timing), squid first.
   assert.deepEqual(card.drivers.season.fit.months, [4, 5, 6, 7, 8, 9]);
   assert.equal(card.drivers.tide_current.fit.effect, 'none');

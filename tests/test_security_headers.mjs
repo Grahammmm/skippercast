@@ -65,7 +65,7 @@ test('the NAIP aerial base\'s host is allowed for MapLibre\'s tile fetches, and 
 // allowed by the CSP or known to be a plain link (never fetched or embedded).
 // raw.githubusercontent.com appears only as the logical name of a published
 // feed, which the client rewrites to the site's /feeds/ route (dist/feeds.js).
-const LINK_ONLY = new Set(['docs.raymarine.com', 'inavx.com', 'marinespecies.wildlife.ca.gov', 'support.garmin.com',
+const LINK_ONLY = new Set(['skippercast.com', 'docs.raymarine.com', 'inavx.com', 'marinespecies.wildlife.ca.gov', 'support.garmin.com',
   'wildlife.ca.gov', 'www.fisheries.noaa.gov', 'www.lowrance.com', 'www.morrobayca.gov', 'www.ndbc.noaa.gov',
   'www.simrad-yachting.com', 'www8.garmin.com']);
 test('every origin the client code names is allowed by the CSP or is a plain link', () => {

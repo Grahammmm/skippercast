@@ -221,6 +221,18 @@ function farApart(a, b) {
   const [kx, ky] = mPerDeg((x[1] + x[3]) / 2);
   return Math.max(x[0] - y[2], y[0] - x[2], 0) * kx > FAR_M || Math.max(x[1] - y[3], y[1] - x[3], 0) * ky > FAR_M;
 }
+/** `positions(g)[0][1]` without listing the rest. */
+function firstLatitude(g) {
+  let lat;
+  const walk = c => typeof c?.[0] === 'number' ? (lat = c[1], true) : (c || []).some(walk);
+  walk(g.coordinates);
+  return lat;
+}
+/** No more than distanceM(a, b), from their boxes alone: the same projection, less a part in 10^6 (far above its rounding). */
+function boxGapM(a, b) {
+  const x = bbox(a), y = bbox(b), [kx, ky] = mPerDeg((firstLatitude(a) + firstLatitude(b)) / 2);
+  return Math.hypot(Math.max(x[0] - y[2], y[0] - x[2], 0) * kx, Math.max(x[1] - y[3], y[1] - x[3], 0) * ky) * (1 - 1e-6) - 1e-6;
+}
 /**
  * One place's verdict: `place` is {latitude, longitude} plus an optional `geometry` / `geometries` (a line, a leg, an area).
  * `inside` is true when any of it touches or lies in a closure; `name` and `distanceM` are those of the nearest closure
@@ -244,8 +256,13 @@ export function screenPlace(s, place) {
     const blocked = shapes.some(g => g.type === 'Point' ? !s.pointAllowed({longitude: g.coordinates[0], latitude: g.coordinates[1]}) : !s.geometryAllowed(g));
     return {inside: blocked, name: null, distanceM: blocked ? 0 : null, screened: true};
   }
+  // #1762 R1: measure the pair whose boxes are closest first; a pair whose boxes alone are farther apart than that cannot hold the
+  // nearest closure. The rest are read in the closures' order as before, so a tie still names the first one listed.
+  const pairs = [];
+  for (const c of closures) for (const g of shapes) if (!farApart(g, c.geometry)) pairs.push({c, g, low: boxGapM(g, c.geometry), d: null});
+  const first = pairs.reduce((a, b) => a && a.low <= b.low ? a : b, null), limit = first ? first.d = distanceM(first.g, first.c.geometry) : null;
   let near = null;
-  for (const c of closures) for (const g of shapes) { if (farApart(g, c.geometry)) continue; const d = distanceM(g, c.geometry); if (d !== null && (!near || d < near.d)) near = {d, name: c.name}; }
+  for (const p of pairs) { if (limit !== null && p.low > limit) continue; const d = p.d ?? distanceM(p.g, p.c.geometry); if (d !== null && (!near || d < near.d)) near = {d, name: p.c.name}; }
   return {inside: near?.d === 0, name: near?.name ?? null, distanceM: near ? Math.round(near.d * 10) / 10 : null, screened: true};
 }
 /** True when an output must not hand the place over as clear: not checked, inside a closure, or within the planning margin of one. */

@@ -26,7 +26,8 @@ function checkout({runbooks = RUNBOOKS, threat = '## Text Advisor\n'} = {}) {
 /** A fake deployment: routes -> [status, body, headers]; records each request. */
 function deployment(overrides = {}) {
   const adminHealth = {replies_enabled: true, relay: {state: 'up', failures: 0, checked_at: '2026-10-20T15:45:00Z', last_ok_at: '2026-10-20T15:45:00Z'},
-    queue: {stale_queued: 0, oldest_queued_at: null, held_outbound: 0, failed_today: 0}, vision: [{name: 'claude', down_until: null}],
+    queue: {stale_queued: 0, oldest_queued_at: null, held_outbound: 0, failed_today: 0}, vision: [{name: 'claude', configured: true, down_until: null}],
+    texting: {phone_key: true, webhook_token: true, twilio: false, same_number: false, web_chat_private: true, public_base: BASE}, social_enabled: true, beta: {regions: null, langs: null},
     caps: {day: '2026-10-20', llm: {used: 3, limit: 2000}, vision: {used: 1, limit: 400}}, media_jobs: {pending: 0}, reviews: {open: 1},
     meta: {configured: true, quota_usage: 1, quota_total: 50, checked_at: '2026-10-20T15:50:00Z', error: null}, inbox: {enabled: false, public_replies: false, webhook_ready: true}};
   const routes = {
@@ -38,7 +39,9 @@ function deployment(overrides = {}) {
     '/boats/one': [200, '<html>'], '/boats/two': [200, '<html>'], '/boats/three': [200, '<html>'],
     '/contact.vcf': [200, 'BEGIN:VCARD'],
     '/text': [302, '', {location: 'sms:+15555550100?&body=hi'}],
-    '/privacy.html': [200, '<h2 id="text-advisor">Text Advisor</h2><p><strong>Automatic deletion.</strong></p>'],
+    '/privacy.html': [200, '<h2>Text messages</h2><p>We do not sell your mobile number. We do not sell or share your SMS opt-in data with third parties for marketing purposes. We delete message text after 180 days and photos after 90 days. Message frequency varies. Message and data rates may apply.</p>'],
+    '/terms.html': [200, '<h2>Text messages</h2><p>Message frequency varies. Message and data rates may apply. Reply STOP to opt out, HELP for help. Carriers are not liable for delayed messages. See our privacy policy.</p>'],
+    '/ports/morro-bay': [200, '<a href="sms:+1" data-advisor-cta>'], '/species/rockfish': [200, '<a href="sms:+1" data-advisor-cta>'],
     ...overrides,
   };
   const requests = [];
@@ -68,6 +71,8 @@ test('a ready deployment: every automatic item passes, the rest are manual; GET 
   assert.deepEqual(failed, []);
   assert.ok(results.filter(r => r.status === 'pass').length >= 18);
   for (const id of ['1', '3', '4', '6', '7', '8', '10', '12', '13', '15', '17', '18']) assert.ok(results.some(r => r.id === id && r.status === 'manual'), `item ${id} has a manual part`);
+  // Words on a page never pass on their own: a person reads both.
+  assert.deepEqual(results.filter(r => /^(?:Privacy|Terms) page/.test(r.title)).map(r => [r.id, r.status, r.detail]), [['15', 'manual', 'GET /privacy.html: 200, every word is there'], ['15', 'manual', 'GET /terms.html: 200, every word is there']]);
   for (const r of results) assert.match(r.id, /^\d{1,2}$/);
   assert.ok(d.requests.every(r => r.method === 'GET'));
   for (const r of d.requests) assert.equal(r.cookie !== null, r.path.startsWith('/api/admin/'), r.path);
@@ -91,7 +96,7 @@ test('what fails: advisor off, no session, replies off on live, stale rules, too
     '/api/admin/health': [200, health],
     '/api/admin/rules?jurisdiction=california-central': [200, {rules: [rule('rockfish', {status: 'review'}), ...PILOT_SPECIES.slice(1, -1).map(k => rule(k))]}],
     '/api/admin/boats': [200, {boats: [{slug: 'one', status: 'verified', consent: 'given'}, {slug: 'gone', status: 'verified', consent: 'given'}]}],
-    '/privacy.html': [200, '<h2 id="text-advisor">Text Advisor</h2>'],
+    '/privacy.html': [200, '<p>We do not sell your data.</p>'],
   });
   const results = await runPreflight({base: BASE, cookie: SESSION, fetcher: bad.fetcher, root: checkout({runbooks: RUNBOOKS.slice(0, -1), threat: '# Threat model\n'}), now: NOW});
   assert.equal(statusOf(results, '5', 'Replies'), 'fail');
@@ -103,12 +108,56 @@ test('what fails: advisor off, no session, replies off on live, stale rules, too
   assert.equal(statusOf(results, '12', 'quota'), 'fail');
   assert.equal(statusOf(results, '13', 'Media job'), 'fail');
   assert.match(results.find(r => r.id === '14').detail, /missing: advisor-queue-stuck/);
-  assert.equal(statusOf(results, '15', 'retention'), 'fail');
+  assert.equal(statusOf(results, '15', 'Privacy page'), 'fail');
   assert.equal(statusOf(results, '16'), 'fail');
 
   // The dark stage: replies off is what it should be.
   const dark = await runPreflight({base: BASE, cookie: SESSION, stage: 'dark', fetcher: bad.fetcher, root: checkout(), now: NOW});
   assert.equal(statusOf(dark, '5', 'Replies'), 'pass');
+});
+
+test('the dark stage wants the number hidden on the pages: a text sent then gets no answer', async () => {
+  const hidden = async pages => statusOf(await runPreflight({base: BASE, cookie: SESSION, stage: 'dark', fetcher: deployment(pages).fetcher, root: checkout(), now: NOW}), '19', 'hide the number');
+  assert.deepEqual([await hidden({}), await hidden({'/ports/morro-bay': [200, ''], '/species/rockfish': [200, '']})], ['fail', 'pass']);
+});
+
+// Contract (AGE-6621): the check goes green on a Twilio number with Instagram off, and never while a texter would get no answer,
+// a dead link, or a reply from another number.
+test('a Twilio launch: ready without the Mac relay or Meta; every missing piece fails by name', async () => {
+  const twilio = {'/api/advisor/health': [200, {enabled: true, channel: 'twilio', providers: ['claude'], relay: null}]};
+  const health = change => { const h = structuredClone(deployment().routes['/api/admin/health'][1]); Object.assign(h, {relay: null, social_enabled: false, meta: {configured: false}, texting: {phone_key: true, webhook_token: true, twilio: true, same_number: true, web_chat_private: true, public_base: BASE}}); change?.(h); return {'/api/admin/health': [200, h]}; };
+  const check = async routes => (await runPreflight({base: BASE, cookie: SESSION, fetcher: deployment({...twilio, ...health(), ...routes}).fetcher, root: checkout(), now: NOW})).filter(r => r.status === 'fail').map(r => `${r.id} ${r.title}: ${r.detail}`);
+  assert.deepEqual(await check({}), []);
+  for (const [name, routes, want] of [
+    ['no model key', health(h => { h.vision[0].configured = false; }), /^4 .*ANTHROPIC_API_KEY/],
+    ['no phone key', health(h => { h.texting.phone_key = false; }), /^4 .*ADVISOR_PHONE_KEY/],
+    ['no webhook token', health(h => { h.texting.webhook_token = false; }), /^4 .*ADVISOR_WEBHOOK_TOKEN/],
+    ['no Twilio keys', health(h => { h.texting.twilio = false; }), /^3 Twilio.*keys false/],
+    ['replies come from another number', health(h => { h.texting.same_number = false; }), /^3 Twilio.*same number false/],
+    ['the pilot regions are still set', health(h => { h.beta.regions = ['morro-bay']; }), /^2 .*morro-bay/],
+    ['the old web chat is open to everyone', health(h => { h.texting.web_chat_private = false; }), /^2 The old web chat/],
+    ['links and the signature use another address', health(h => { h.texting.public_base = `${BASE}/old`; }), /^4 .*ADVISOR_PUBLIC_BASE.*\/old$/],
+    ['the preview caps are still set', health(h => { h.caps.llm.limit = 60; }), /^8 /],
+    ['port pages are private', {'/ports/morro-bay': [404, '']}, /^19 .*\/ports\/morro-bay 404/],
+    ['nobody can find the number', {'/ports/morro-bay': [200, '<html>']}, /^19 .*button on \/ports\/morro-bay$/],
+    ['species pages are private', {'/species/rockfish': [404, '']}, /^19 .*\/species\/rockfish 404/],
+    ['the terms page says nothing about texts', {'/terms.html': [200, '<p>Terms</p>']}, /^15 Terms page.*missing: text messages, message frequency, message and data rates, STOP, HELP, carriers not liable, privacy policy$/],
+    ['the terms page has the words, but not about texts', {'/terms.html': [200, '<p>Message frequency varies. Message and data rates may apply. STOP HELP. Carriers are not liable. Privacy policy.</p>']}, /^15 Terms page.*missing: text messages$/],
+    ['the privacy page shares numbers', {'/privacy.html': [200, '<p>Text messages: we do not sell your mobile number. We share mobile numbers for marketing. 180 days, 90 days. Message frequency varies. Message and data rates may apply.</p>']}, /^15 Privacy page.*missing: opt-in data not sold or shared$/],
+    ['the privacy page says nothing about texts', {'/privacy.html': [200, '<p>We do not sell your data.</p>']}, /^15 Privacy page.*missing: text messages, mobile number not sold, opt-in data not sold or shared, 180 days, 90 days, message frequency, message and data rates$/],
+  ]) {
+    const failed = await check(routes);
+    assert.equal(failed.length, 1, `${name}: ${failed.join(' | ')}`);
+    assert.match(failed[0], want, name);
+  }
+  // A Worker from before this check does not report these fields: that is a fail, never a pass.
+  const old = await check(health(h => { delete h.texting; delete h.beta; delete h.vision[0].configured; }));
+  assert.deepEqual(old.map(f => f.split(' ')[0]).sort(), ['2', '2', '3', '4', '4', '4', '4']);
+  // With Instagram switched on, its keys and quota are required again.
+  assert.deepEqual((await check(health(h => { h.social_enabled = true; }))).map(f => f.split(' ')[0]), ['4', '12']);
+  // The page must give the periods the code uses.
+  const {RETENTION_DAYS} = await import('../server/advisor/retention.ts');
+  assert.deepEqual([RETENTION_DAYS.bodies, RETENTION_DAYS.media], [180, 90]);
 });
 
 // Contract (Fable eval F2): every rules row is imported as `review`, and the friend then says "double-check" for every

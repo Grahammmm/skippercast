@@ -1,0 +1,419 @@
+--- a/about.js
++++ b/about.js
+@@ -21,7 +21,7 @@
+   if(key==='habitat')return html`
+       <h3>Habitat &amp; spots</h3>
+       <p>${ctx.habitat?.sources?.length?'USGS seafloor surveys · published '+[...new Set(ctx.habitat.sources.map(s=>s.published))].sort().join(', '):'No habitat survey available here.'}</p>
+-      ${ctx.mapData?.shore || html`<p>Historical survey squares are about 120 m wide. Dots mean a 25–74% match for the selected bottom. Solid color means at least 75%.</p>
++      ${ctx.mapData?.shore || html`<p>Historical survey squares are about 400 ft wide. Dots mean a 25–74% match for the selected bottom. Solid color means at least 75%.</p>
+       <p>We omit cells near historical restrictions. Check current rules and boundaries separately.</p>
+       <p>Spots use the group’s average Fishing outlook, then the amount of matching bottom and distance. The same area can share one forecast.</p>
+       <p>Each fish has one main habitat here. Sand includes mud. Surf means a sandy beach. Check shore access. We don’t have live locations of offshore fish.</p>`}
+--- a/coast-dive.js
++++ b/coast-dive.js
+@@ -125,7 +125,7 @@
+       <p class="caption">${tr('Straight line to the contour. No swim route. Tide and swell change the depth. Waves can bend around land.')}</p>`:
+       html`<p>${tr('No depth matches within these limits. Keep your own limits and check a different place.')}</p>`}
+     <details class="fine"><summary>${tr('Depth and access checks')}</summary>
+-      <p>${tr('We compare beaches and coves within 18 miles. A nearby contour does not confirm an entry. We skip contours in or close to mapped restrictions. Wave exposure compares three hourly regional directions with mapped land within 1.5 km. Shelter and breaking waves at the entry remain unknown. Bottom type is unknown unless shown. Access and fish presence are unconfirmed. Check')} ${external(rules,'current boundaries')} ${tr('and')}
++      <p>${tr('We compare beaches and coves within 18 miles. A nearby contour does not confirm an entry. We skip contours in or close to mapped restrictions. Wave exposure compares three hourly regional directions with mapped land within 0.9 miles. Shelter and breaking waves at the entry remain unknown. Bottom type is unknown unless shown. Access and fish presence are unconfirmed. Check')} ${external(rules,'current boundaries')} ${tr('and')}
+         ${external('https://www.parks.ca.gov/?page_id=30044','State Parks dive guidance')}${tr('. Not for navigation.')}</p>
+       ${sources.map(s=>html`<p>${external(s.url,s.credit)} · ${s.datum}</p>`)}
+       <p>${tr('NOAA NGS CUSP shoreline · CDFW ds582 · NOAA groundfish exclusions in the south.')}</p>
+--- a/coast.js
++++ b/coast.js
+@@ -1,7 +1,7 @@
+ // Public reference locations. A forecast point, fishing destination, entry
+ // and service harbor can be four different places. No device location needed.
+ import {symbol} from './picker.js';
+-import {brand,icon,tr,hazard,spanish,html,external,decimal,nice,fishName} from './ui.js';
++import {brand,icon,tr,hazard,spanish,html,external,decimal,inches,nice,fishName} from './ui.js';
+ import {dateKey,shift,shortDay,weekday,clock,slots,hourLabel,firstWindow,windowStart,windowLabel,nowSec,outlook} from './day.js';
+ import {coastArt,languageSwitch} from './places.js';
+ import * as styleGuide from './conditions.js';
+@@ -235,7 +235,7 @@
+       html`<p>${tr('Nearshore wave model unavailable for this time and place.')}</p>`}
+     <p>${!notice && tr(pier?'Check spray, waves and open sections at the pier or jetty.':'Check the breakers and an exit on arrival.')}
+       ${tr('Breaking surf is unknown.')}</p>
+-    ${data?.wind!=null && html`<p><strong>${tr('Wind')}</strong> ${tr('up to')} ${decimal(data.wind)} ${tr('kt · gusts')} ${decimal(data.gust)} ${tr('kt at')} ${result.place.station}, ${distance(result.miles)} ${tr('away.')}${data.rain>0 && html` ${tr('Rain')} ${data.rain<.1?tr('under 0.1'):decimal(data.rain)} mm.`}</p>`}
++    ${data?.wind!=null && html`<p><strong>${tr('Wind')}</strong> ${tr('up to')} ${decimal(data.wind)} ${tr('kt · gusts')} ${decimal(data.gust)} ${tr('kt at')} ${result.place.station}, ${distance(result.miles)} ${tr('away.')}${data.rain>0 && html` ${tr('Rain')} ${inches(data.rain)} in.`}</p>`}
+     ${!spot.caution && (entry || !notice && !spot.tamarack && html`<p>${tr('Parking and entry unconfirmed. Check local signs.')}</p>`)}
+     <p>${external(mpa,'Protected areas')} · ${external('https://wildlife.ca.gov/Fishing/Ocean/Beach-Fishing','Beach and pier rules')}</p>
+     ${!spot.caution && !spot.unconfirmed && menu.length>0 && html`<h3>${tr('Choose a target by spot')}</h3>
+--- a/conditions.js
++++ b/conditions.js
+@@ -1,6 +1,6 @@
+ // Only public coastal references, never a visitor location. A dive depth
+ // preference lives in this tab only. It is not an assessment of ability.
+-import {html,decimal,icon,row,external,tr,hazard} from './ui.js';
++import {html,decimal,mi,inches,icon,row,external,tr,hazard} from './ui.js';
+ import {fresh,shortDay,clock,ashoreNotice} from './day.js';
+ import {parkingNote} from './highlights.js';
+ 
+@@ -155,9 +155,9 @@
+ export function visibilityNotes(d){
+   const lead=d?.lead,s=lead?.stir;
+   if(!lead)return '';
+-  const amount=lead.rain>0 && lead.rain<.1?tr('Under 0.1'):decimal(lead.rain);
++  const amount=inches(lead.rain);
+   return html`<p class="caption">${lead.hours?
+-    tr('Port rain model · {0} mm across {1} of 72 hours before departure.',amount,lead.hours):
++    tr('Port rain model · {0} in across {1} of 72 hours before departure.',amount,lead.hours):
+     tr('No pre-trip rain history here.')} ${lead.hours<72 && tr('Check for recent runoff.')}</p>
+     ${s && html`<p class="caption">${s.name} · ${tr('{0} ft waves at {1} s forecast for {2}.',decimal(s.feet),decimal(s.period),stampPT(s.at))}</p>`}`;
+ }
+@@ -241,7 +241,7 @@
+     strong?'Strong coastal wind':feet>=5?'Big sets near shore':long?'Long sets near shore':dive?'Check the entry':
+     rain>=.5?'Rain at the coast':breezy?'Breezy on shore':!surf?'Check the breakers':'A look at the beach';
+   const windText=Number.isFinite(wind)?tr('Wind up to {0} kt',decimal(wind)):tr('Check the wind');
+-  const rainText=!wet?'':!rain?tr(' and no rain forecast'):rain<.1?tr(' and a trace of rain'):tr(' and {0} mm of rain',mm(rain));
++  const rainText=!wet?'':!rain?tr(' and no rain forecast'):rain<.1?tr(' and a trace of rain'):tr(' and {0} in of rain',inches(rain));
+   const reason=land?portWarning(state,mode):unread?tr('Coastal flood and surf alerts were not checked. See weather.gov before going to the shore.'):dive && bulletin?tr('Check the {0} and watch the entry with your buddy.',hazard(bulletin)):
+     windText+rainText+(surf?tr(' with {0} ft waves near {1}.',decimal(feet),data.grid?.name):tr(' — check surf at the entry.'));
+   return {...data,cost,windCost,rainCost,waves,partial,comfortScore,title,reason,
+@@ -263,11 +263,10 @@
+     ${[0,...depths].map(n=>html`<button class="option" data-do="diveLimit:${n}" aria-pressed="${String(n===(ctx.diveLimit||0))}">${n?n+' ft':tr('No limit set')}</button>`)}`;
+ }
+ const stat=(name,note,value)=>html`<div><dt>${tr(name)}<small>${tr(note)}</small></dt><dd>${tr(value)}</dd></div>`;
+-const mm=v=>!Number.isFinite(v)?'—':v>0 && v<.01?'<0.01':String(Math.round(v*100)/100);
+-const measure=(label,value,unit)=>html`<div><small>${tr(label)}</small><strong>${unit==='mm'?mm(value):decimal(value)} <em>${unit}</em></strong></div>`;
++const measure=(label,value,unit)=>html`<div><small>${tr(label)}</small><strong>${unit==='in'?inches(value):decimal(value)} <em>${unit}</em></strong></div>`;
+ function readings(d){
+   return html`<div class="measures">${measure('Wind',d.wind,'kt')}${measure('Gust',d.gust,'kt')}
+-    ${measure('Rain',d.rain,'mm')}${measure('Waves',d.feet,'ft')}</div>`;
++    ${measure('Rain',d.rain,'in')}${measure('Waves',d.feet,'ft')}</div>`;
+ }
+ 
+ // Keep regional warnings independent of the Shore weather sentence.
+@@ -283,7 +282,7 @@
+   const status=checking(place)?tr('Checking the nearshore wave model…')+' ':!d.grid && tr('Nearshore waves unavailable. ');
+   return html`<p class="caption">${tr(mode)} · ${d.grid?.name||place.station}</p>
+     ${readings(d)}
+-    <p class="caption">${status}${tr('Offshore seas')}${Number.isFinite(km) && tr(' ({0} km away)',km)}${Number.isFinite(r.metrics?.wave)?tr(' up to {0} ft',decimal(r.metrics.wave)):tr(' unavailable')}${tr('. Check breaking waves at the entry.')}</p>`;
++    <p class="caption">${status}${tr('Offshore seas')}${Number.isFinite(km) && tr(' ({0} mi away)',mi(km))}${Number.isFinite(r.metrics?.wave)?tr(' up to {0} ft',decimal(r.metrics.wave)):tr(' unavailable')}${tr('. Check breaking waves at the entry.')}</p>`;
+ }
+ export function card(ctx){
+   const {r,place,mode,guide,diveLimit}=ctx,d=r.style;
+@@ -299,12 +298,12 @@
+     <div class="section-line"><h2>${dive?tr('At the entry'):grid?.name||tr('Shore conditions')}</h2>${icon(mode)}</div>
+     ${dive && row('diveDepth','Spearfishing',diveLimit?tr('My max depth · {0} ft',diveLimit):'What’s your max depth?','Filter chart readings · beach markers stay visible')}
+     ${readings(d)}
+-    <p class="caption">${place.station} · ${Number.isFinite(d.km) && tr('wind model {0} km away · ',d.km)}${grid?
++    <p class="caption">${place.station} · ${Number.isFinite(d.km) && tr('wind model {0} mi away · ',mi(d.km))}${grid?
+       tr('{0} waves up to {1} s',grid.name,decimal(d.period)):tr('Check breaking surf locally')}.</p>
+     ${dive?html`<dl class="factors">
+       ${stat('Water temperature',buoy?tr('Buoy')+' '+buoy.station+' · '+stampPT(buoy.time):'No recent buoy reading',number(buoy?.fahrenheit,'°F'))}
+       ${stat('Underwater visibility',clarity(d)||'Check with your buddy at the entry','Unknown')}
+-      ${color && stat('Surface chlorophyll',tr('{0} · {1} km away',stampPT(color.at),color.km),decimal(color.chl)+' mg/m³')}
++      ${color && stat('Surface chlorophyll',tr('{0} · {1} mi away',stampPT(color.at),mi(color.km)),decimal(color.chl)+' mg/m³')}
+       ${stat('Swell shelter',grid?tr('Nearshore estimate at {0}',grid.name):'No entry observation','Unverified')}</dl>
+       ${visibilityNotes(d)}
+       <p class="caption">${tr('Check surge and the exit in person.')} ${color && tr('Water color alone cannot tell you how far you can see.')}</p>`:
+@@ -341,13 +340,13 @@
+   const f=n=>Number.isFinite(n)?decimal(n):'—';
+   return html`<h3>${ctx.place.station} · ${shortDay(r.start)}</h3>
+     <p>${tr('Pacific time · wind at the start of each hour, peak gust during that hour (kt). A gust estimate can be lower than the starting wind.')}</p>
+-    <p>${tr('Rain in mm · nearshore waves in feet. Gaps mean missing readings.')}</p>
++    <p>${tr('Rain in inches · nearshore waves in feet. Gaps mean missing readings.')}</p>
+     <div class="hourly-table" tabindex="0" role="region" aria-label="${tr('Hourly coast conditions and ratings')}">
+     <table><thead><tr><th scope="col">PT</th><th scope="col">${tr('Wind')}<br>${tr('Gust')}</th><th scope="col">${tr('Rain')}</th>
+       <th scope="col">${tr('Waves')}</th><th scope="col">${tr('Comfort')}<br>/10</th><th scope="col">${tr('Fish')}<br>/10</th></tr></thead>
+       <tbody>${day.map(h=>html`<tr class="${h.t>=r.start && h.t<r.start+10800?'chosen':''}">
+         <th scope="row">${clock(h.t)}</th><td>${f(h.style?.wind)}<br>${f(h.style?.gust)}</td>
+-        <td>${mm(h.style?.rain)}</td><td>${f(h.style?.feet)}</td><td>${f(h.comfort)}</td><td>${f(h.fishing)}</td>
++        <td>${inches(h.style?.rain)}</td><td>${f(h.style?.feet)}</td><td>${f(h.comfort)}</td><td>${f(h.fishing)}</td>
+       </tr>`)}</tbody></table></div>
+       ${row('scores','info','How scores work')}`;
+ }
+--- a/day.js
++++ b/day.js
+@@ -182,7 +182,7 @@
+     reason = 'Choose a future departure to compare conditions.';
+   } else if (lowVisibility) {
+     title = 'Low visibility';
+-    reason = 'Model visibility falls below 3 km. Check local conditions.';
++    reason = 'Model visibility falls below 1.9 mi. Check local conditions.';
+   } else if (rough || swell) {
+     title = 'Above comfort limits';
+     reason = swell ? 'Long-period seas reach the reference boat limit.' : 'Wind, gusts or seas exceed the reference boat limits.';
+@@ -245,7 +245,7 @@
+   const rows=r.rows;
+   const label=(name,distances)=>{
+     const km=distances?.[ctx.place.id];
+-    return name+(Number.isFinite(km)?' · '+km+' km':'');
++    return name+(Number.isFinite(km)?' · '+Math.round(km*6.213712)/10+' mi':'');
+   };
+   let wind,sea,source;
+   if(numeric && rows.every((h,i)=>h[0]===r.start+3600*i)){
+--- a/dive.js
++++ b/dive.js
+@@ -1,6 +1,6 @@
+ // Planning references only. The chart cannot certify an entry, a swim,
+ // visibility or the depth someone will encounter after tide and swell.
+-import {html,decimal,external,row,fishName,tr,hazard} from './ui.js';
++import {html,decimal,mi,external,row,fishName,tr,hazard} from './ui.js';
+ import {shortDay,nowSec,windowLabel,outlook} from './day.js';
+ import * as styleGuide from './conditions.js';
+ import {segments} from './shore.js';
+@@ -197,8 +197,8 @@
+     ${advice}${row('pin:list','map','Compare dive areas')}${row('mapTrip','clock','Dive conditions')}`};
+ }
+ 
+-const credit=html`<p>Numbered pins show approximate beach references. X and Y show depths near historical rocky or sandy shoreline within 25 km of port. The shore type does not prove what lies underwater. Pins avoid a 2 km radius around listed ports and piers, but do not detect channels or traffic. We look for a chart contour within both filters and prefer a surveyed bottom match. No line means no depth claim.</p>
+-  <p>We check for land up to 1.5 km toward arriving waves, across three bearings each hour. Refraction, breaking waves and local surge can differ.</p>
++const credit=html`<p>Numbered pins show approximate beach references. X and Y show depths near historical rocky or sandy shoreline within 16 miles of port. The shore type does not prove what lies underwater. Pins avoid a 1.2-mile radius around listed ports and piers, but do not detect channels or traffic. We look for a chart contour within both filters and prefer a surveyed bottom match. No line means no depth claim.</p>
++  <p>We check for land up to 0.9 miles toward arriving waves, across three bearings each hour. Refraction, breaking waves and local surge can differ.</p>
+   <p>${external('https://cdip.ucsd.edu/documents/index/product_docs/mops/mop_intro.html','CDIP nearshore model')} · NOAA GFS-Wave &amp; CoastWatch ·
+     ${external('https://www.parks.ca.gov/?page_id=30044','California State Parks dive checks')} ·
+     ${external('https://dan.org/alert-diver/article/working-with-freedivers/','Buddy guidance')}</p>
+@@ -255,7 +255,7 @@
+         const [a,b]=project(loc,frame);
+         const near=current && grid && sample && Math.hypot(a-sample.x,b-sample.y)*metres(frame[1]+sample.y)<=5000;
+         const local=near && hours.map(t=>styleGuide.nearHour(grid,t,selection.now)?.from);
+-        const source=near?tr('Wave direction at {0}.',grid.name):tr('Wave direction from the port model, {0} km from port.',modelKm);
++        const source=near?tr('Wave direction at {0}.',grid.name):tr('Wave direction from the port model, {0} mi from port.',mi(modelKm));
+         const side=sample && exposure(sample,frame,near?local:bearings,water);
+         const order=near && sample?.match && side==='land'?2:near && sample?.match && side==='mixed'?1:0;
+         return {...p,reason,order,sample:sample && {...sample,exposure:side,source}};
+--- a/how-we-score.html
++++ b/how-we-score.html
+@@ -25,3 +25,3 @@
+       <p>Estimated comfort uses wind and wave forecasts for the selected three hours when the full checks are unavailable. Estimates stop at 5, or 3 if the alert check is incomplete. They cannot trigger a watch or mark the best day. Distances refer to model cells, not conditions inside the harbor.</p>
+-      <p>A current marine alert scores 1. Rough conditions or visibility below 3 km score 2. A bumpy ride scores 5 and calmer conditions score 10. Old or missing checks can leave a gap. Check your arrival, access, return and local notices separately.</p>
++      <p>A current marine alert scores 1. Rough conditions or visibility below 1.9 mi score 2. A bumpy ride scores 5 and calmer conditions score 10. Old or missing checks can leave a gap. Check your arrival, access, return and local notices separately.</p>
+       <a class="external" href="https://www.weather.gov/marine/" target="_blank" rel="noopener noreferrer">Current marine forecasts <svg class="icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 4h7v7m-1-6L9 15M10 5H4v15h15v-6"/></svg></a> · <a class="external" href="https://wildlife.ca.gov/Fishing/Ocean" target="_blank" rel="noopener noreferrer">Current California rules <svg class="icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 4h7v7m-1-6L9 15M10 5H4v15h15v-6"/></svg></a>
+--- a/map.js
++++ b/map.js
+@@ -477,7 +477,7 @@
+     const xy=point=>[(point[0]-left)*scale,(point[1]-top)*scale];
+     // Reserve the updated scale label.
+     const meters=mpp(centerY)/scale*60;
+-    const distanceLabel='≈ '+(meters>=1000 ? (meters/1000).toFixed(1)+' km' : Math.round(meters)+' m');
++    const distanceLabel='≈ '+(meters>=800 ? (meters/1609.344).toFixed(1)+' mi' : 10*Math.round(meters*.3280840)+' ft');
+     if(el('scale').textContent!==distanceLabel)el('scale').textContent=distanceLabel;
+     if(warning.isConnected){
+       const bar=el('scale').parentElement || el('scale');
+--- a/paddle.js
++++ b/paddle.js
+@@ -1,6 +1,6 @@
+ // Launch and deadline belong to the outing. A hand-entered breaker report
+ // is for this page only and never enters storage, requests or the trip link.
+-import {html,decimal,icon,external,tr,hazard} from './ui.js';
++import {html,decimal,mi,icon,external,tr,hazard} from './ui.js';
+ import {assess,windowStart,hourLabel,clock,nowSec} from './day.js';
+ import {coastSites,lookup,miles,reference,launches,headings,paddleCode,readSettings,paddleWindow,distinctSite} from './coast-names.js';
+ import {weights} from './catalog/fishing-v1.js';
+@@ -117,8 +117,8 @@
+       decimal(r.metrics.wind),decimal(r.metrics.gust),decimal(r.metrics.swell),decimal(r.metrics.swellPeriod))}</p>`:
+       html`<p class="adverse">${tr('Incomplete wind or sea data through the return. Check the forecast again.')}</p>`}
+     <p class="${partialLow || visibility!=null && visibility<lowVisibilityKm?'adverse':''}">${tr('Visibility ·')} ${partialLow?
+-      tr('model shows {0} km at {1} PT. Some hours are missing',decimal(partialLow.km),clock(partialLow.at)):
+-      visibility==null?tr('no complete estimate'):tr('model minimum {0} km',decimal(visibility))}${tr('. Check')} ${external('https://www.weather.gov/safety/fog-boating','fog')} ${tr('locally.')}</p>
++      tr('model shows {0} mi at {1} PT. Some hours are missing',mi(partialLow.km),clock(partialLow.at)):
++      visibility==null?tr('no complete estimate'):tr('model minimum {0} mi',mi(visibility))}${tr('. Check')} ${external('https://www.weather.gov/safety/fog-boating','fog')} ${tr('locally.')}</p>
+     <small>${reading.place.station} · ${near(reading.miles)} ${tr('from launch. Regional forecast from')} ${hourLabel(plan.slot)} ${tr('through')} ${hourLabel(plan.back)} PT.</small>`;
+ }
+ function flowText(flow,now){
+@@ -126,7 +126,7 @@
+   if(!flow || flow.expires<=now)return tr('No recent surface estimate near launch.');
+   const speed=Math.hypot(flow.u,flow.v)*1.9438445;
+   const toward=speed<.1?'':tr(' toward ')+tr(compass(Math.atan2(flow.u,flow.v)*180/Math.PI));
+-  return tr('Model {0} kt{1} at {2} PT · {3} km from launch. Local flow can differ.',speed<.1?tr('under 0.1'):decimal(speed),toward,clock(flow.time),decimal(flow.km));
++  return tr('Model {0} kt{1} at {2} PT · {3} mi from launch. Local flow can differ.',speed<.1?tr('under 0.1'):decimal(speed),toward,clock(flow.time),mi(flow.km));
+ }
+ function surf(plan,reading,now,observed){
+   const {site}=plan;
+--- a/spanish.js
++++ b/spanish.js
+@@ -169,7 +169,7 @@
+   "A fresh wind and wave forecast is needed.": "Hace falta un pronóstico actualizado de viento y oleaje.",
+   "Choose a future departure to compare conditions.": "Elige una hora de salida futura para comparar las condiciones.",
+   "Low visibility": "Poca visibilidad",
+-  "Model visibility falls below 3 km. Check local conditions.": "El modelo indica una visibilidad inferior a 3 km. Revisa las condiciones locales.",
++  "Model visibility falls below 1.9 mi. Check local conditions.": "El modelo indica una visibilidad inferior a 1.9 mi. Revisa las condiciones locales.",
+   "Above comfort limits": "Se superan los límites de comodidad",
+   "Long-period seas reach the reference boat limit.": "El oleaje de periodo largo alcanza el límite de la lancha de referencia.",
+   "Wind, gusts or seas exceed the reference boat limits.": "El viento, las ráfagas o el oleaje superan los límites de la lancha de referencia.",
+@@ -438,7 +438,7 @@
+   "Estimated comfort": "Comodidad estimada",
+   "Reading the scores": "Cómo interpretar las calificaciones",
+   "At {0}, our reference boat scores 10 up to 7 kt wind, 11 kt gusts and 2.5 ft seas and swell. Within 10 kt, 15 kt and 4 ft it scores 5.": "En {0}, la lancha de referencia recibe un 10 con viento de hasta 7 kt, ráfagas de hasta 11 kt y oleaje y mar de fondo de hasta 2.5 ft. Por encima de esos valores y hasta 10 kt, 15 kt y 4 ft, respectivamente, recibe un 5.",
+-  "A current marine alert scores 1. Rougher conditions, visibility below 3 km or seas or swell of 2.5 ft or more at 15 seconds or longer score 2. Neither qualifies for a suggested departure. Check the launch, bar, route and return.": "Una alerta marina vigente da una calificación de 1. Condiciones más agitadas, visibilidad inferior a 3 km u oleaje o mar de fondo de al menos 2.5 ft con un periodo de 15 segundos o más dan un 2. En ninguno de los dos casos se sugiere salir. Revisa el punto de salida, la barra del puerto, la ruta y el regreso.",
++  "A current marine alert scores 1. Rougher conditions, visibility below 1.9 mi or seas or swell of 2.5 ft or more at 15 seconds or longer score 2. Neither qualifies for a suggested departure. Check the launch, bar, route and return.": "Una alerta marina vigente da una calificación de 1. Condiciones más agitadas, visibilidad inferior a 1.9 mi u oleaje o mar de fondo de al menos 2.5 ft con un periodo de 15 segundos o más dan un 2. En ninguno de los dos casos se sugiere salir. Revisa el punto de salida, la barra del puerto, la ruta y el regreso.",
+   "Check this map": "Revisa este mapa",
+   "The shared view is unavailable or the spots have changed. Choose a new spot on this map.": "La vista compartida no está disponible o los lugares cambiaron. Elige otro lugar en el mapa.",
+   "See current map": "Ver mapa actual",
+@@ -844,7 +844,7 @@
+   "Long or large waves could stir up sediment.": "Las olas grandes o de período largo pueden remover sedimentos.",
+   "Surface chlorophyll suggests greener water.": "La clorofila de la superficie indica que el agua podría verse más verde.",
+   "Wind may disturb the surface.": "El viento puede agitar la superficie.",
+-  "Port rain model · {0} mm across {1} of 72 hours before departure.": "Modelo de lluvia del puerto · {0} mm en {1} de las 72 horas previas a la salida.",
++  "Port rain model · {0} in across {1} of 72 hours before departure.": "Modelo de lluvia del puerto · {0} in en {1} de las 72 horas previas a la salida.",
+   "No pre-trip rain history here.": "No hay datos de lluvia anteriores a la salida para este lugar.",
+   "Check for recent runoff.": "Comprueba si ha llegado agua de lluvia al mar recientemente.",
+   "{0} ft waves at {1} s forecast for {2}.": "Se esperan olas de {0} ft con un período de {1} s para el {2}.",
+@@ -871,7 +871,7 @@
+   "Check the wind": "Revisa el viento",
+   " and no rain forecast": " y sin lluvia prevista",
+   " and a trace of rain": " y algo de lluvia",
+-  " and {0} mm of rain": " y {0} mm de lluvia",
++  " and {0} in of rain": " y {0} in de lluvia",
+   "Check the {0} and watch the entry with your buddy.": "Revisa la alerta ({0}) y observa la entrada al agua con tu compañero de buceo.",
+   " with {0} ft waves near {1}.": ", con olas de {0} ft cerca de {1}.",
+   " — check surf at the entry.": ". Revisa el oleaje en la entrada al agua.",
+@@ -881,7 +881,7 @@
+   "Nearshore": "Cerca de la costa",
+   "Nearshore waves unavailable. ": "Sin datos de oleaje costero. ",
+   "Offshore seas": "Oleaje mar adentro",
+-  " ({0} km away)": " (a {0} km)",
++  " ({0} mi away)": " (a {0} mi)",
+   " up to {0} ft": " de hasta {0} ft",
+   " unavailable": " sin datos",
+   ". Check breaking waves at the entry.": ". Revisa cómo rompen las olas en la entrada al agua.",
+@@ -897,7 +897,7 @@
+   "My max depth · {0} ft": "Mi profundidad máxima · {0} ft",
+   "What’s your max depth?": "¿Cuál es tu profundidad máxima?",
+   "Filter chart readings · beach markers stay visible": "Filtra las profundidades del mapa · las marcas de playa siguen visibles",
+-  "wind model {0} km away · ": "modelo de viento a {0} km · ",
++  "wind model {0} mi away · ": "modelo de viento a {0} mi · ",
+   "{0} waves up to {1} s": "{0} · olas con períodos de hasta {1} s",
+   "Check breaking surf locally": "Verifica la rompiente en el lugar",
+   "Water temperature": "Temperatura del agua",
+@@ -905,7 +905,7 @@
+   "Underwater visibility": "Visibilidad bajo el agua",
+   "Check with your buddy at the entry": "Verifícala con tu compañero en la entrada al agua",
+   "Surface chlorophyll": "Clorofila en la superficie",
+-  "{0} · {1} km away": "{0} · a {1} km",
++  "{0} · {1} mi away": "{0} · a {1} mi",
+   "Swell shelter": "Protección del mar de fondo",
+   "Nearshore estimate at {0}": "Estimación costera en {0}",
+   "No entry observation": "Sin observación en la entrada",
+@@ -931,7 +931,7 @@
+   "Dive comfort rates the surface only, up to 7. It gives waves extra weight and falls to 1 for a current marine alert. Check visibility, depth, current and shelter at the entry.": "La comodidad al bucear solo evalúa la superficie, con un máximo de 7. Da más peso a las olas y baja a 1 con una alerta marina vigente. Verifica la visibilidad, la profundidad, la corriente y la protección del oleaje en la entrada al agua.",
+   "Wave estimates use the higher of the two adjacent three-hour model readings. Breaking waves can vary within a beach. Fishing uses the same wind, rain and wave penalties and keeps regional alert limits.": "Para estimar las olas usamos la mayor de las dos lecturas contiguas del modelo de tres horas. La rompiente puede variar en una misma playa. La puntuación de pesca usa los mismos descuentos por viento, lluvia y oleaje, y mantiene los límites por alertas regionales.",
+   "Pacific time · wind at the start of each hour, peak gust during that hour (kt). A gust estimate can be lower than the starting wind.": "Hora del Pacífico · viento al inicio de cada hora y ráfaga máxima durante esa hora (kt). La ráfaga estimada puede ser menor que el viento inicial.",
+-  "Rain in mm · nearshore waves in feet. Gaps mean missing readings.": "Lluvia en mm · olas cerca de la costa en pies. Los espacios en blanco indican que faltan datos.",
++  "Rain in inches · nearshore waves in feet. Gaps mean missing readings.": "Lluvia en pulgadas · olas cerca de la costa en pies. Los espacios en blanco indican que faltan datos.",
+   "Hourly coast conditions and ratings": "Condiciones costeras y puntuaciones por hora",
+   "Fish": "Pesca",
+ 
+@@ -995,9 +995,9 @@
+   "Peak wind {0} kt · gusts {1} kt. Swell {2} ft · up to {3} s.": "Viento máximo de {0} kt · ráfagas de {1} kt. Mar de fondo de {2} ft · hasta {3} s.",
+   "Incomplete wind or sea data through the return. Check the forecast again.": "Faltan datos de viento u oleaje para el período que incluye el regreso. Vuelve a consultar el pronóstico.",
+   "Visibility ·": "Visibilidad ·",
+-  "model shows {0} km at {1} PT. Some hours are missing": "el modelo indica {0} km a las {1} PT. Faltan datos de algunas horas",
++  "model shows {0} mi at {1} PT. Some hours are missing": "el modelo indica {0} mi a las {1} PT. Faltan datos de algunas horas",
+   "no complete estimate": "estimación incompleta",
+-  "model minimum {0} km": "mínimo del modelo de {0} km",
++  "model minimum {0} mi": "mínimo del modelo de {0} mi",
+   ". Check": ". Comprueba",
+   "fog": "si hay niebla",
+   "locally.": "en el lugar.",
+@@ -1005,7 +1005,7 @@
+   "Checking the surface forecast…": "Consultando el pronóstico de la superficie…",
+   "No recent surface estimate near launch.": "No hay estimaciones recientes de la corriente superficial cerca del punto de salida.",
+   " toward ": " hacia el ",
+-  "Model {0} kt{1} at {2} PT · {3} km from launch. Local flow can differ.": "Modelo de {0} kt{1} a las {2} PT · a {3} km del punto de salida. La corriente local puede ser distinta.",
++  "Model {0} kt{1} at {2} PT · {3} mi from launch. Local flow can differ.": "Modelo de {0} kt{1} a las {2} PT · a {3} mi del punto de salida. La corriente local puede ser distinta.",
+   "Check the ramp and the harbor mouth separately.": "Revisa por separado la rampa y la bocana del puerto.",
+   "Check the cove and ask the rental desk about the return.": "Revisa la cala y consulta al personal de alquiler sobre el regreso.",
+   "Watch the breakers and check again before coming ashore.": "Observa la rompiente y vuelve a revisarla antes de regresar a tierra.",
+@@ -1094,7 +1094,7 @@
+   "Straight line to the contour. No swim route. Tide and swell change the depth. Waves can bend around land.": "Distancia en línea recta a la curva de profundidad. No indica una ruta para nadar. La marea y el mar de fondo cambian la profundidad. Las olas pueden rodear la tierra.",
+   "No depth matches within these limits. Keep your own limits and check a different place.": "No hay profundidades que cumplan estos límites. Respeta tus límites y busca otro lugar.",
+   "Depth and access checks": "Verificación de profundidad y acceso",
+-  "We compare beaches and coves within 18 miles. A nearby contour does not confirm an entry. We skip contours in or close to mapped restrictions. Wave exposure compares three hourly regional directions with mapped land within 1.5 km. Shelter and breaking waves at the entry remain unknown. Bottom type is unknown unless shown. Access and fish presence are unconfirmed. Check": "Comparamos playas y calas en un radio de 18 millas. Una curva de profundidad cercana no confirma que se pueda entrar. Excluimos las curvas dentro o cerca de zonas restringidas en el mapa. Para estimar la exposición al oleaje, comparamos tres direcciones regionales por hora con la tierra cartografiada en un radio de 1.5 km. Se desconocen la protección y la rompiente en la entrada. El tipo de fondo se desconoce salvo que se indique. No se han confirmado el acceso ni la presencia de peces. Consulta los",
++  "We compare beaches and coves within 18 miles. A nearby contour does not confirm an entry. We skip contours in or close to mapped restrictions. Wave exposure compares three hourly regional directions with mapped land within 0.9 miles. Shelter and breaking waves at the entry remain unknown. Bottom type is unknown unless shown. Access and fish presence are unconfirmed. Check": "Comparamos playas y calas en un radio de 18 millas. Una curva de profundidad cercana no confirma que se pueda entrar. Excluimos las curvas dentro o cerca de zonas restringidas en el mapa. Para estimar la exposición al oleaje, comparamos tres direcciones regionales por hora con la tierra cartografiada en un radio de 0.9 millas. Se desconocen la protección y la rompiente en la entrada. El tipo de fondo se desconoce salvo que se indique. No se han confirmado el acceso ni la presencia de peces. Consulta los",
+   "current boundaries": "límites vigentes",
+   "State Parks dive guidance": "las recomendaciones de buceo de Parques Estatales",
+   ". Not for navigation.": ". No usar para navegar.",
+@@ -1160,7 +1160,7 @@
+   "No chart depths loaded": "No se cargaron las profundidades del mapa",
+   "No contour within {0} yd at {1} ft or shallower": "No hay curvas a {1} ft o menos de profundidad en un radio de {0} yd",
+   "Wave direction at {0}.": "Dirección de las olas en {0}.",
+-  "Wave direction from the port model, {0} km from port.": "Dirección de las olas según el modelo del puerto, a {0} km del puerto.",
++  "Wave direction from the port model, {0} mi from port.": "Dirección de las olas según el modelo del puerto, a {0} mi del puerto.",
+ 
+   // Map labels and search field
+   "Beach, pier or port": "Playa, muelle o puerto",
+@@ -1626,7 +1626,7 @@
+   "Actual runs vary.": "Los recorridos reales varían.",
+   "Check {0} conditions": "Ver condiciones en {0}",
+   "Light outboard · about {0} {1} of {2} to start, drifting {3} across the patch in 15 minutes.": "Lancha ligera con motor fuera de borda · inicio a unos {0} al {1} de {2}, con deriva hacia el {3} a través de la zona en 15 minutos.",
+-  "Light outboard · {0} m {1} of {2} to start, drifting {3} across the patch in 15 minutes.": "Lancha ligera con motor fuera de borda · inicio a {0} m al {1} de {2}, con deriva hacia el {3} a través de la zona en 15 minutos.",
++  "Light outboard · {0} ft {1} of {2} to start, drifting {3} across the patch in 15 minutes.": "Lancha ligera con motor fuera de borda · inicio a {0} ft al {1} de {2}, con deriva hacia el {3} a través de la zona en 15 minutos.",
+   "Drift unavailable. Check marine alerts and conditions. Planning only. Not for navigation.": "No hay datos de deriva. Revisa las alertas marinas y las condiciones. Solo para planificar. No usar para navegar.",
+   "No complete forecast for a 15-minute drift during this stop.": "No hay un pronóstico completo para una deriva de 15 minutos durante esta parada.",
+   "No terrain view for a drift example here.": "Aquí no hay una vista del fondo para ilustrar la deriva.",
+--- a/spot-info.js
++++ b/spot-info.js
+@@ -3,7 +3,7 @@
+ import {mean,latitude,runMinutes} from './spots.js';
+ import {timeline,windowStart,shortDay,hourLabel,windowLabel,habitats,outlook,clock,nowSec,hour} from './day.js';
+ import {readCurrent,driftExample} from './current.js';
+-import {nice,html,mapName,external,icon,fishName,reef,tr} from './ui.js';
++import {nice,html,mi,mapName,external,icon,fishName,reef,tr} from './ui.js';
+ function bestHours(context,targets,day){
+   const bySpecies=targets.map(target=>timeline({...context,target,day}));
+   const hours=bySpecies[0].map(({t,h,row},i)=>({t,h,row,score:mean(bySpecies.map(list=>list[i].fishing))}));
+@@ -133,7 +133,7 @@
+ }
+ 
+ export function driftSummary(letter,vector){
+-  return html`<p>${tr('Light outboard · {0} m {1} of {2} to start, drifting {3} across the patch in 15 minutes.',vector.metres,tr(vector.from),letter,tr(vector.toward))}</p>
++  return html`<p>${tr('Light outboard · {0} ft {1} of {2} to start, drifting {3} across the patch in 15 minutes.',10*Math.round(vector.metres*.3280840),tr(vector.from),letter,tr(vector.toward))}</p>
+     <p class="caption">${tr('Planning only. Not for navigation.')}</p>`;
+ }
+ 
+@@ -175,7 +175,7 @@
+     <small>${tr('Wind {0} kt from {1} · surface flow {2}.',wind[1],tr(heading(Math.sin(wind[3]*Math.PI/180),Math.cos(wind[3]*Math.PI/180))),set)}</small>
+     <details class="spot-score"><summary>${tr('Wind, water and tide')}</summary>
+       <p>${tide?tr(tide[1]==='H'?'High tide at {0}':'Low tide at {0}',clock(tide[0]))+' · '+context.pack.tides.name+'. '+tr('Tide height alone can’t tell you where the water is moving.'):tr('No tide schedule for this day.')}</p>
+-      <p>NOAA WCOFS · ${shortDay(flow.time)}, ${clock(flow.time)} PT. ${tr('Surface forecast {0} away on a grid about {1} wide. Local flow can differ.',flow.km.toFixed(1)+' km','4 km')}</p>
++      <p>NOAA WCOFS · ${shortDay(flow.time)}, ${clock(flow.time)} PT. ${tr('Surface forecast {0} away on a grid about {1} wide. Local flow can differ.',mi(flow.km)+' mi','2.5 mi')}</p>
+       <p>${external('https://ntlrepository.blob.core.windows.net/lib/13000/13600/13624/ADA348357.pdf#page=15','Light outboard example')} ${tr('with no drift sock. Wind push can angle 35° either way or vary with your boat. Check actual drift on the water.')}</p>
+     </details>`);
+   draw(vector);
+--- a/terrain.js
++++ b/terrain.js
+@@ -55,7 +55,7 @@
+     <div class="section-line"><b>3D · ${tr(mesh?'Surveyed bottom':'Depth points')}</b>
+       <button type="button" class="link" data-spin>${tr('Turn view')} ${icon('refresh',16)}</button>
+     </div>
+-    <p class="caption">${tr(mesh?'USGS CoNED · {0} across. Heights exaggerated. Gaps are unknown.':'Contour samples · {0} across. Heights exaggerated. Gaps are unknown.',(data.width/1000).toFixed(1)+' km')}</p>
++    <p class="caption">${tr(mesh?'USGS CoNED · {0} across. Heights exaggerated. Gaps are unknown.':'Contour samples · {0} across. Heights exaggerated. Gaps are unknown.',(data.width/1609.344).toFixed(1)+' mi')}</p>
+   </section>`;
+ }
+ 
+--- a/ui.js
++++ b/ui.js
+@@ -110,6 +110,9 @@
+ export const nice = place => place.name.split(/ · | \/ /)[0];
+ export const reef=['rockfish','lingcod','cabezon'];
+ export const fishName = card => tr(card?.name.split(' (')[0] || 'Select a species');
++// The feeds and the model grids are metric. Guests read miles and inches.
++export const mi = km => decimal(km*.6213712);
++export const inches = mm => !Number.isFinite(mm)?'—':mm>0 && mm<.127?'<0.01':String(Math.round(mm/.254)/100);
+ export const decimal = n => Number.isFinite(n) ? String(Math.round(n*10)/10) : '—';
+ export function element(id) {
+   const node=document.getElementById(id);
+--- a/views.js
++++ b/views.js
+@@ -272,7 +272,7 @@
+   const e=r.estimate;
+   return e?html`<p>${show && html`<b>${tr('Estimated comfort · {0}/10',e.score)}</b><br>`}
+     ${tr('Peak wind {0} kt · Seas up to {1} ft',decimal(e.wind),decimal(e.sea))}</p>
+-    <p class="caption">${e.source}${e.source.includes(' km')?' · '+tr('model distance from selected location'):''}</p>
++    <p class="caption">${e.source}${e.source.includes(' mi')?' · '+tr('model distance from selected location'):''}</p>
+     <p>${tr('Some checks are missing. Confirm current marine alerts, the entrance and your return.')}</p>`:'';
+ }
+ export function forecastReference({r,now,offline=false}){
+@@ -733,7 +733,7 @@
+       <h3 class="outlook-top">${tr(r.estimate?'Comfort estimate':'Comfort')} <b>${value==null?tr('Check again'):value+'/10'}</b></h3>
+       ${when}<p>${r.reason}</p>${estimateNote(r,false)}
+       <p>${tr('At {0}, our reference boat scores 10 up to 7 kt wind, 11 kt gusts and 2.5 ft seas and swell. Within 10 kt, 15 kt and 4 ft it scores 5.',place.station)}</p>
+-      <p>${tr('A current marine alert scores 1. Rougher conditions, visibility below 3 km or seas or swell of 2.5 ft or more at 15 seconds or longer score 2. Neither qualifies for a suggested departure. Check the launch, bar, route and return.')}</p>
++      <p>${tr('A current marine alert scores 1. Rougher conditions, visibility below 1.9 mi or seas or swell of 2.5 ft or more at 15 seconds or longer score 2. Neither qualifies for a suggested departure. Check the launch, bar, route and return.')}</p>
+       `;
+       return sheet('Reading the scores',html`${key==='comfort'?[comfort,fish]:[fish,comfort]}
+         ${row('warnings','warning','Marine bulletins')}${!r.style && row('sources','book',guestOnly?'About SkipperCast':'Sources & limits')}`);

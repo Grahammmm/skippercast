@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "checked": "2026-12-22",
+  "method": "The state's eating advice (OEHHA) for the fish on species-pages.json that one of these four posters names, read from the posters as images. A fish no poster names has no entry: that is not advice that it can be eaten without care. Fish on species-guides.json carry theirs in guide.eat.",
+  "posters": {
+    "santa-monica": {
+      "name": "Santa Monica to Seal Beach",
+      "url": "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/santamonicasealbeach.pdf"
+    },
+    "coast": {
+      "name": "California coast",
+      "url": "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/coastalposter092718.pdf"
+    },
+    "san-diego-bay": {
+      "name": "San Diego Bay",
+      "url": "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/sandiegoposter073118.pdf"
+    },
+    "san-francisco-bay": {
+      "name": "San Francisco Bay",
+      "url": "https://oehha.ca.gov/sites/default/files/media/downloads/advisories/fishadvisorysfbayposter2023english.pdf"
+    }
+  },
+  "species": {
+    "sand-bass": {
+      "en": "From Santa Monica Pier south to Seal Beach Pier, the state tells everyone not to eat barred sand bass. In San Diego Bay, it tells women aged 18 to 49 and children not to eat it, and suggests no more than one serving a week for other adults. On open coast without its own local advice, it suggests one for women aged 18 to 49 and children, and two for other adults. Look up the advice for the place you fish.",
+      "posters": ["santa-monica", "san-diego-bay", "coast"]
+    },
+    "spotted-bass": {
+      "en": "In San Diego Bay, the state tells women aged 18 to 49 and children not to eat spotted sand bass, and suggests no more than one serving a week for other adults. Look up the advice for the place you fish.",
+      "posters": ["san-diego-bay"]
+    },
+    "barracuda": {
+      "en": "From Santa Monica Pier south to Seal Beach Pier, the state tells women aged 18 to 49 and children not to eat Pacific barracuda, and suggests no more than one serving a week for other adults. Look up the advice for the place you fish.",
+      "posters": ["santa-monica"]
+    },
+    "kelp-bass": {
+      "en": "From Santa Monica Pier south to Seal Beach Pier, the state suggests no more than one serving a week for everyone. On open coast without its own local advice, it suggests one for women aged 18 to 49 and children, and two for other adults. Look up the advice for the place you fish.",
+      "posters": ["santa-monica", "coast"]
+    },
+    "halibut": {
+      "en": "In San Francisco Bay, and from Santa Monica Pier south to Seal Beach Pier, the state suggests no more than one serving of California halibut a week for women aged 18 to 49 and children, and two for other adults. Look up the advice for the place you fish.",
+      "posters": ["san-francisco-bay", "santa-monica"]
+    },
+    "salmon": {
+      "en": "In San Francisco Bay, the state suggests no more than two servings of Chinook salmon a week for women aged 18 to 49 and children, and five for other adults. Look up the advice for the place you fish.",
+      "posters": ["san-francisco-bay"]
+    },
+    "lingcod": {
+      "en": "On open coast without its own local advice, the state suggests no more than one serving of lingcod a week for women aged 18 to 49 and children, and two for other adults. Look up the advice for the place you fish.",
+      "posters": ["coast"]
+    },
+    "cabezon": {
+      "en": "On open coast without its own local advice, the state suggests no more than one serving of cabezon a week for women aged 18 to 49 and children, and two for other adults. Look up the advice for the place you fish.",
+      "posters": ["coast"]
+    },
+    "lobster": {
+      "en": "In San Diego Bay, the state suggests no more than one serving of spiny lobster a week for women aged 18 to 49 and children, and two for other adults. Look up the advice for the place you fish.",
+      "posters": ["san-diego-bay"]
+    },
+    "rockfish": {
+      "en": "On open coast without its own local advice, it depends on the kind. The state tells women aged 18 to 49 and children not to eat black-and-yellow, China, copper or gopher rockfish, and suggests no more than one serving a week for other adults. For black, blue, brown, kelp, olive, rosethorn and vermilion rockfish it suggests one for women aged 18 to 49 and children, and four for other adults. From Santa Monica Pier south to Seal Beach Pier, it suggests no more than one serving of rockfish a week for women aged 18 to 49 and children, and two for other adults. Look up the advice for the place you fish.",
+      "posters": ["coast", "santa-monica"]
+    },
+    "copper": {
+      "en": "On open coast without its own local advice, the state tells women aged 18 to 49 and children not to eat copper rockfish, and suggests no more than one serving a week for other adults. From Santa Monica Pier south to Seal Beach Pier, it suggests no more than one serving of rockfish a week for women aged 18 to 49 and children, and two for other adults. Look up the advice for the place you fish.",
+      "posters": ["coast", "santa-monica"]
+    },
+    "gopher": {
+      "en": "On open coast without its own local advice, the state tells women aged 18 to 49 and children not to eat gopher rockfish, and suggests no more than one serving a week for other adults. From Santa Monica Pier south to Seal Beach Pier, it suggests no more than one serving of rockfish a week for women aged 18 to 49 and children, and two for other adults. Look up the advice for the place you fish.",
+      "posters": ["coast", "santa-monica"]
+    },
+    "black": {
+      "en": "On open coast without its own local advice, the state suggests no more than one serving of black rockfish a week for women aged 18 to 49 and children, and four for other adults. From Santa Monica Pier south to Seal Beach Pier, it suggests no more than one serving of rockfish a week for women aged 18 to 49 and children, and two for other adults. Look up the advice for the place you fish.",
+      "posters": ["coast", "santa-monica"]
+    },
+    "blue": {
+      "en": "On open coast without its own local advice, the state suggests no more than one serving of blue rockfish a week for women aged 18 to 49 and children, and four for other adults. From Santa Monica Pier south to Seal Beach Pier, it suggests no more than one serving of rockfish a week for women aged 18 to 49 and children, and two for other adults. Look up the advice for the place you fish.",
+      "posters": ["coast", "santa-monica"]
+    },
+    "vermilion": {
+      "en": "On open coast without its own local advice, the state suggests no more than one serving of vermilion rockfish a week for women aged 18 to 49 and children, and four for other adults. From Santa Monica Pier south to Seal Beach Pier, it suggests no more than one serving of rockfish a week for women aged 18 to 49 and children, and two for other adults. Look up the advice for the place you fish.",
+      "posters": ["coast", "santa-monica"]
+    },
+    "canary": {
+      "en": "From Santa Monica Pier south to Seal Beach Pier, the state suggests no more than one serving of rockfish a week for women aged 18 to 49 and children, and two for other adults. Its advice for the open coast does not name this rockfish. Look up the advice for the place you fish.",
+      "posters": ["santa-monica", "coast"]
+    },
+    "bocaccio": {
+      "en": "From Santa Monica Pier south to Seal Beach Pier, the state suggests no more than one serving of rockfish a week for women aged 18 to 49 and children, and two for other adults. Its advice for the open coast does not name this rockfish. Look up the advice for the place you fish.",
+      "posters": ["santa-monica", "coast"]
+    },
+    "chilipepper": {
+      "en": "From Santa Monica Pier south to Seal Beach Pier, the state suggests no more than one serving of rockfish a week for women aged 18 to 49 and children, and two for other adults. Its advice for the open coast does not name this rockfish. Look up the advice for the place you fish.",
+      "posters": ["santa-monica", "coast"]
+    }
+  }
+}

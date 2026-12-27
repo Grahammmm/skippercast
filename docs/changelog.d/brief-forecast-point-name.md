@@ -1,0 +1,1 @@
+- The Brief’s wind and swell tiles show the forecast point’s published name instead of its internal ID when a name is available.

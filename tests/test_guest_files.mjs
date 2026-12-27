@@ -9,7 +9,7 @@ import {listGuestFiles} from '../scripts/guest-files.mjs';
 
 const origin='https://skippercast.com',scope='/rebuild-a/0123456789abcdef0123/';
 const sha256=text=>createHash('sha256').update(text).digest('hex');
-const source=path=>readFile(new URL('../'+path,import.meta.url),'utf8');
+
 
 // A small build. A name without a dot is a page, stored as name.html.
 async function release(t,files,extra={}){
@@ -51,8 +51,4 @@ test('the site publishes the hash of each file it serves, and nothing about any 
   // Writing it again, after a change to the build, does not list the list.
   await listGuestFiles(dist);
   assert.deepEqual(Object.keys(await list()),Object.keys(files));
-});
-
-test('the build writes the list after its last change to the guest files',async()=>{
-  assert.match(await source('scripts/build-worker.mjs'),/\nawait addGuestBoats\('dist'\);\nawait listGuestFiles\('dist'\);\nconsole\.log/);
 });

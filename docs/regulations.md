@@ -2,7 +2,7 @@
 
 The compact Rules card follows the selected forecast date and time, or a date chosen in the card. It shows season status, daily and possession limits, size, method, sublimits and direct official links. Lingcod and rockfish share a selector but retain separate legal limits. An opening with a start time is never treated as an all-day opening.
 
-Each region binds one jurisdiction in `jurisdictions/<id>.json`. Morro Bay–Avila and Cambria–San Simeon share California Central; Southern California uses its own management area and species records. The September 22, 2026 review covers the remainder of 2026. The registry expires after December 31 even where a described season extends into 2027. Future openers requiring review remain unconfirmed.
+Each region binds one jurisdiction in `jurisdictions/<id>.json`. Morro Bay–Avila and Cambria–San Simeon share California Central; Southern California uses its own management area and species records. The September 22, 2026 review covers the remainder of 2026. The registries end on March 31, 2027 even where a described season extends past it. Future openers requiring review remain unconfirmed.
 
 Season, gear and local access are separate. The Southern card includes Channel Islands park rules, Anacapa and San Miguel special closures, Catalina exceptions, military island access and mainland naval restrictions. Official legal text is checked; live Navy clearance is not. The map conservatively excludes mapped MPAs and groundfish exclusion areas. It does not dynamically apply every date-dependent RCA boundary or operational closure. Habitat outlines are not clearance to fish there. Consult the exact official boundaries before choosing a position.
 
@@ -46,7 +46,7 @@ The data branch publishes `regions/<id>/latest.json` and `regions/<id>/regulatio
      --jurisdiction california-southern
    ```
 
-   If the local Mac cannot reach the official hosts, the existing `Regional legal review packets` Actions workflow retains a ZIP per Northern, Mendocino and San Francisco jurisdiction. Download that run's ZIP into ignored `var/rules/` and verify it before inspecting or extracting source documents:
+   If the local Mac cannot reach the official hosts, the existing `Regional legal review packets` Actions workflow retains a ZIP per Northern, Mendocino, San Francisco and Southern California jurisdiction. Central California is collected locally: its Vandenberg maritime page refuses the download, and the verifier requires every source. Download that run's ZIP into ignored `var/rules/` and verify it before inspecting or extracting source documents:
 
    ```bash
    PYTHONPATH=src python scripts/verify_legal_review_artifact.py \

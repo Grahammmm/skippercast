@@ -4,6 +4,10 @@ export const currentLayers=['off','wcofs','hfr-1','hfr-6'] as const;
 export type CurrentLayer=typeof currentLayers[number];
 export function isCurrentLayer(id:unknown):id is CurrentLayer{return currentLayers.some(value=>value===id);}
 const object=(value:unknown):value is Record<string,any>=>value!==null&&typeof value==='object'&&!Array.isArray(value);
+/** The publisher's own limit is 5 m/s for each component (src/skippercast/pipeline/ocean.py vector), so 13.8 kt at most. More is a
+ * broken feed, not a current: the field is refused whole, as any malformed cell refuses it (duet-hermes #591). */
+const MOST_MS=5,MOST_KT=14;
+const reading=(value:unknown)=>typeof value==='number'&&Math.abs(value)<=MOST_MS;
 const instant=(value:unknown)=>typeof value==='string'?Date.parse(value):NaN;
 /** Validate the original selected product, not unrelated optional products. */
 export function validCurrentField(value:unknown):value is CurrentField{
@@ -15,7 +19,7 @@ export function validCurrentField(value:unknown):value is CurrentField{
  let previous=-Infinity;
  for(const frame of value.frames){
   if(!object(frame)||!Number.isFinite(instant(frame.validAt))||instant(frame.validAt)<=previous||!Array.isArray(frame.cells))return false;previous=instant(frame.validAt);
-  if(!frame.cells.every((cell:unknown)=>object(cell)&&Number.isFinite(cell.lat)&&Math.abs(cell.lat)<=90&&Number.isFinite(cell.lon)&&Math.abs(cell.lon)<=180&&Number.isFinite(cell.uMs)&&Number.isFinite(cell.vMs)&&Number.isFinite(cell.speedKnots)&&cell.speedKnots>=0&&Number.isFinite(cell.towardDeg)&&cell.towardDeg>=0&&cell.towardDeg<=360))return false;
+  if(!frame.cells.every((cell:unknown)=>object(cell)&&Number.isFinite(cell.lat)&&Math.abs(cell.lat)<=90&&Number.isFinite(cell.lon)&&Math.abs(cell.lon)<=180&&reading(cell.uMs)&&reading(cell.vMs)&&Number.isFinite(cell.speedKnots)&&cell.speedKnots>=0&&cell.speedKnots<=MOST_KT&&Number.isFinite(cell.towardDeg)&&cell.towardDeg>=0&&cell.towardDeg<=360))return false;
  }
  return true;
 }

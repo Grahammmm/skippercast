@@ -25,7 +25,7 @@ wheel/dependencies/resources/launcher identity and positive/negative consumers.
 Thus plan:04 is terrain, skill:04 is private handoff; plan:06 is browser,
 skill:06 is integrated operations. Neither pair is interchangeable.
 
-Sources: [coastal-pipeline.md](../../../skills/skippercast-discover-coastal-sources/references/coastal-pipeline.md)
+Sources: coastal-pipeline.md
 sections “Evidence snapshot” and COAST-PROD table (repository-relative path is
 `skills/skippercast-discover-coastal-sources/references/coastal-pipeline.md`,
 lines 226–338 at the snapshot). The historical T15c-b v1 report was NOT_PASS

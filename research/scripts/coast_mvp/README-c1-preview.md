@@ -20,22 +20,12 @@ From the repository root, using the existing survey Python (numpy/rasterio):
 ```sh
 python research/scripts/coast_mvp/coast_c1_preview.py \
   --manifest /admitted/c1/manifest.json --output /task-owned/new-preview
-python research/scripts/coast_mvp/capture_c1_preview.py \
-  --preview /task-owned/new-preview --browser /installed/chromium
 ```
 
 The output directory must be new and outside the input directory. The renderer
 verifies the exact elevation/contributor hashes, grid metadata, actual source
 counts and total contributors before writing the page. It never opens the source
 paths or downloads citation URLs. Only the three named C1 files are read.
-
-The capture tool uses an already installed browser, no server, no scripts,
-local file URLs and blocked remote DNS. It refuses existing screenshot files,
-and records the hashes of both HTML and actual browser PNGs. A default sandbox
-failure is a host capability problem, not authorization to change host settings.
-The explicit `--no-sandbox` option, if admitted for self-generated local pages,
-is disclosed in the receipt; it changes only that disposable browser process.
-Do not use this option with remote or untrusted pages.
 
 ## Rendering limits
 

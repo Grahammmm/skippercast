@@ -1,0 +1,1 @@
+- The San Luis Obispo County report leaves an inconsistent gust or wave period blank without hiding the valid wind speed or wave height.
