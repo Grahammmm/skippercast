@@ -1,0 +1,1 @@
+- Tap Show my position on a chart to see the age and accuracy of your fix and check nearby mapped protected water, even on a saved chart. Your location stays on this device.
