@@ -38,6 +38,14 @@ test('Cabrillo Mole separates fishing rules from construction access', () => {
   assert.doesNotMatch(words + page.data, /mole stays open|Restrooms and a deli/i);
 });
 
+test('Belmont Pier treats the dated reopening notice as historical', () => {
+  const page = show('belmont-pier');
+  const words = text(page.content);
+  assert.match(words, /February 18, 2017.*reopened.*some areas could still be restricted/);
+  assert.match(words, /Check current access before traveling/);
+  assert.doesNotMatch(words + page.data, /Undated notice|notice has no date|Yes, with a fee/);
+});
+
 test('unverified queenfish FAQ and citation are absent across the audited piers', () => {
   for (const id of ['cabrillo-beach-pier', 'coronado-ferry-landing-pier', 'dana-point-harbor-pier',
     'j-street-pier-chula-vista', 'long-beach-shoreline-piers', 'redondo-beach-pier', 'seal-beach-pier', 'venice-pier']) {
