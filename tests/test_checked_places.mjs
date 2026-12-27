@@ -527,6 +527,10 @@ test('Manchester and Gualala guides scope freshwater rules to the right reaches'
     assert.match(page.content, /href="https:\/\/www\.wildlife\.ca\.gov\/Fishing\/Inland\/Low-Flow"/, id);
     assert.doesNotMatch(page.content + page.data, /through March 31|barbless hooks may be used from November 1/i, id);
   }
+  const manchester = text(show('manchester-state-park').content);
+  assert.match(manchester, /Ocean surf fishing and creek fishing follow different rules/);
+  assert.match(manchester, /State Parks allows dogs in the campground, not on the beach or trails/);
+  assert.match(manchester, /Check the current low-flow notice even during the regular season/);
 });
 
 test('wharf guides distinguish license rules from current access', () => {
