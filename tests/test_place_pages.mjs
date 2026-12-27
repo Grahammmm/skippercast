@@ -383,8 +383,18 @@ test('Mendocino pages lead with a fishing limit where one applies', () => {
   assert.match(placePage('big-river-beach').answer, /^In the Big River Estuary conservation area, the recreational fishing exceptions are surfperch by hook and line from shore only/);
   assert.match(placePage('mackerricher-state-park').answer, /^Fishing rules change at the mapped marine protected area boundaries, not at the state park boundary/);
   assert.match(placePage('navarro-beach').answer, /listed Navarro Beach closed.*when checked December 22, 2026.*limited to salmonids/);
-  assert.match(placePage('russian-gulch-state-park').answer, /fishing in the creek is not/);
+  assert.match(placePage('russian-gulch-state-park').answer, /^State Parks prohibits fishing in Russian Gulch Creek/);
   assert.match(placePage('trinidad-harbor').answer, /closed for the season when checked December 22, 2026/);
+});
+
+test('Russian Gulch distinguishes a parking closure and seasonal camping from fishing rules', () => {
+  const {content} = placeContent(placePage('russian-gulch-state-park'), weather, origin);
+  const words = text(content);
+  assert.match(words, /prohibits fishing in Russian Gulch Creek.*Ocean fishing follows current CDFW rules/);
+  assert.match(words, /On December 26, 2026.*park open with restrictions and the lower beach parking lot closed/);
+  assert.match(words, /parking near Devil's Punch Bowl and by the Recreation Hall/);
+  assert.match(words, /April 2, 2027 reopening for first-come, first-served camping/);
+  assert.match(content, /href="https:\/\/wildlife\.ca\.gov\/Conservation\/Marine\/MPAs\/Russian-Gulch"/);
 });
 
 test('Mendocino Headlands distinguishes the stair closure from park and estuary rules', () => {
