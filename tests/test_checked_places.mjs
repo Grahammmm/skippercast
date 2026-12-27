@@ -19,6 +19,17 @@ const weather = {now: NOW, checked: true, modelState: 'fresh', modelAge: 4, poin
 const show = id => placeContent(placePage(id), weather, origin);
 
 test('fact-checked access, parking and directory copy do not overstate the source', () => {
+  const oceanside = show('oceanside-pier');
+  assert.doesNotMatch(oceanside.content + oceanside.data, /On the street and in lots nearby/);
+  assert.doesNotMatch(oceanside.description, /closed far end|nearby protected areas/);
+  assert.match(oceanside.content, /No overhead casting/);
+  const crabRule = /prohibits taking or keeping Dungeness crab from San Francisco Bay or San Pablo Bay year-round/;
+  for (const id of ['oyster-point-ramp', 'coyote-point-ramp', 'encinal-boat-ramp']) {
+    const ramp = show(id);
+    assert.match(ramp.content, crabRule, id);
+    assert.match(ramp.content, /href="https:\/\/wildlife\.ca\.gov\/Fishing\/Ocean\/Regulations\/Fishing-Map\/SF-Bay"/, id);
+  }
+  assert.match(show('oyster-point-ramp').data, crabRule);
   const ventura = show('ventura-pier');
   assert.doesNotMatch(ventura.content + ventura.data, /Restrooms and disabled access at the pier/);
   const jStreet = show('j-street-pier-chula-vista');
