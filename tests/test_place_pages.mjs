@@ -166,6 +166,10 @@ test('a beach page needs a license, names its county and never reads as a launch
   assert.match(corona, /Iris Street and Ocean Boulevard/);
   assert.match(corona, /\$4 per hour off-peak and \$10 per hour at peak times/);
   assert.match(corona, /Check CDFW.s map before fishing to see whether your spot is inside the conservation area/);
+  const capistrano = placeContent(placePage('capistrano-beach-park'), weather, origin);
+  assert.match(text(capistrano.content), /35005 Beach Road/);
+  assert.match(text(capistrano.content), /Check OC Parks alerts for current parking and pedestrian access/);
+  assert.doesNotMatch(text(capistrano.content) + capistrano.description, /closed (?:parking lot|until further notice)|still open from Pacific Coast Highway|flaggers/i);
 });
 
 test('a closed pier leads with the closure and its report date, and claims no reopening', () => {
