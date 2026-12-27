@@ -281,5 +281,13 @@ test('the ramps: held drafts stay out, none repeats a launch on main, and each i
 test('a ramp page says what is closed: Davies in Long Beach and the Oyster Point fuel dock', () => {
   assert.match(placePage('long-beach-boat-ramps').answer, /Davies was closed for rebuilding when checked December 22, 2026/);
   assert.match(text(show('oyster-point-ramp').content), /Fuel None: a harbor notice closed the fuel dock on April 2, 2019/);
-  assert.match(text(show('santa-cruz-harbor-ramp').content), /shoals heavily from November through May/);
+});
+
+test('Santa Cruz Harbor shows verified payment details, not unconfirmed fuel hours or entrance advice', () => {
+  const page = show('santa-cruz-harbor-ramp');
+  assert.match(text(page.content), /\$18 the same day, \$20 if you pay within 7 days after/);
+  assert.match(text(page.content), /Use ParkMobile or pay at the harbor office during office hours \(9 a\.m\. to 5 p\.m\.\)/);
+  assert.match(text(page.content), /Fuel Gas and diesel/);
+  assert.doesNotMatch(page.title + page.description + page.content + page.data,
+    /fuel hours|open 7 days|4 p.m. on weekdays|entrance|shoals heavily|channel 16|lnm11502026/i);
 });
