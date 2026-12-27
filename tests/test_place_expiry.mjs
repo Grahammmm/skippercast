@@ -11,7 +11,7 @@ globalThis.DEPLOYMENT = json('deployments/production.json'); globalThis.BUILD_ID
 // The unmounted place renderer still has to obey its expiry contract.
 const {placePages: worker} = await import('../server/routes/places.ts');
 const {pagesDeps} = await import('../server/routes/advisor.ts');
-const {placeAt, placePage, publicPlacePage, nextPlaceChange, nextIndexChange} = await import('../server/places.ts');
+const {placeAt, placePage, publicPlacePage, nextPlaceChange, placeHtml, placeContent} = await import('../server/places.ts');
 const env = {PUBLIC_PAGES_ENABLED: 'true', ASSETS: {fetch: async request => new URL(request.url).pathname.startsWith('/coast-readable') ? new Response(file('dist/coast-readable.html')) : new Response('', {status: 404})}};
 test.after(() => { delete pagesDeps.clock; delete pagesDeps.feeds; });
 
@@ -30,7 +30,7 @@ const END = Date.parse('2026-12-27T08:00:00Z'), WARNING = /Weather Service warne
 
 test('no copy of a page keeps the coast warning past midnight Pacific, with or without weather', async () => {
   const live = planningWeather(Date.parse('2026-12-27T06:00:00Z')), feeds = async url => live.deps.feeds(url);
-  for (const id of ['montara-state-beach', 'muir-beach', 'santa-cruz-wharf', 'limekiln-state-park']) for (const [name, options] of [['no weather', {}], ['weather', {feeds}]]) {
+  for (const id of ['doran-regional-park', 'pillar-point-launch-ramp', 'hearts-desire-beach']) for (const [name, options] of [['no weather', {}], ['weather', {feeds}]]) {
     assert.equal((await page(id, END - 3000_000, options)).seconds, 300, 'far from the cutoff the usual limit holds');
     for (const before of [299_000, 60_000, 1500]) {
       const {html, seconds} = await page(id, END - before, options);
@@ -41,12 +41,12 @@ test('no copy of a page keeps the coast warning past midnight Pacific, with or w
     const after = await page(id, END, options);
     assert.doesNotMatch(after.html, WARNING, `${id} ${name}`); assert.equal(after.seconds, 300);
   }
-  assert.equal((await page('muir-beach', END - 60_000, {method: 'HEAD'})).seconds, 60);
+  assert.equal((await page('pillar-point-launch-ramp', END - 60_000, {method: 'HEAD'})).seconds, 60);
 });
 
 test('the time the feeds take comes off the limit, and a page finished after the cutoff has no warning', async () => {
-  assert.equal((await page('muir-beach', END - 10_000, {reads: 8000})).seconds, 2);
-  const late = await page('muir-beach', END - 1000, {reads: 2000});
+  assert.equal((await page('pillar-point-launch-ramp', END - 10_000, {reads: 8000})).seconds, 2);
+  const late = await page('pillar-point-launch-ramp', END - 1000, {reads: 2000});
   assert.doesNotMatch(late.html, WARNING); assert.equal(late.header, 'no-store', 'its forecast hour is the old one');
 });
 
@@ -79,7 +79,10 @@ test('every dated line and label reads right up to its moment and changes then, 
 });
 
 test('no label, price or repeated value on the served page keeps the old claim after its cutoff', async () => {
-  const at = async (id, when) => shown((await page(id, Date.parse(when))).html), fact = (p, label) => p.facts.find(f => f[0] === label)?.[1];
+  const at = async (id, when) => {
+    const now = Date.parse(when), origin = 'https://skippercast.com';
+    return shown(publicPlacePage(id) ? (await page(id, now)).html : placeHtml(placeContent(placePage(id), null, origin, now), file('dist/coast-readable.html'), origin));
+  }, fact = (p, label) => p.facts.find(f => f[0] === label)?.[1];
   const hearts = [await at('hearts-desire-beach', '2026-12-27T23:59:59-08:00'), await at('hearts-desire-beach', '2026-12-28T00:00:00-08:00')];
   assert.match(fact(hearts[0], 'Parking closed'), /December 21 to 27/);
   assert.match(hearts[0].text, /Tomales Bay State Park remains open with restrictions/);
@@ -147,27 +150,16 @@ test('a dated amount is never left behind elsewhere on its page', async () => {
   }
 });
 
-test('a dated note on /places changes on time, and no copy of the list outlives it', async () => {
-  const dated = data.notices.filter(n => n.length > 3);
-  assert.ok(dated.length > 0);
-  for (const [, words, , at, later] of dated) {
-    const moment = Date.parse(at), old = await page('', moment - 60_000), next = await page('', moment);
-    assert.ok(shown(old.html).text.includes(words) && old.seconds <= 60, words);
-    assert.ok(!shown(next.html).text.includes(words) && shown(next.html).text.includes(later), later);
-    assert.equal(nextIndexChange(moment - 1), moment);
-  }
-  assert.equal((await page('', END)).seconds, 3600);
-});
-
-test('a slow page shell cannot carry a note on /places past its moment, or let a copy outlive it', async () => {
-  for (const [, words, , at, later] of data.notices.filter(n => n.length > 3)) for (const method of ['GET', 'HEAD']) {
-    const moment = Date.parse(at), late = await page('', moment - 10_000, {shell: 20_000, method}), early = await page('', moment - 30_000, {shell: 20_000, method});
-    if (method === 'GET') {
-      assert.ok(!shown(late.html).text.includes(words) && shown(late.html).text.includes(later), later);
-      assert.ok(shown(early.html).text.includes(words), words);
+test('the link-only directory never carries dated notices, even over a notice transition', async () => {
+  for (const [, old, , at, later] of data.notices.filter(n => n.length > 3)) {
+    const moment = Date.parse(at);
+    const before = await page('', moment - 30_000), after = await page('', moment - 10_000, {shell: 20_000});
+    for (const result of [before, after]) {
+      const visible = shown(result.html).text;
+      assert.ok(!visible.includes(old) && !visible.includes(later), at);
+      assert.equal(result.seconds, 3600);
     }
-    assert.ok(late.seconds > 10, `${method}: the limit runs to the next change, not to the one just past`);
-    assert.equal(early.seconds, 10, method);
+    assert.equal((await page('', moment - 10_000, {shell: 20_000, method: 'HEAD'})).seconds, 3600);
   }
 });
 

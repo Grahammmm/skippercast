@@ -17,7 +17,7 @@ const weather = {now: NOW, checked: true, modelState: 'fresh', modelAge: 4, poin
 test('every place page meets the page standard', () => {
   const titles = new Set();
   for (const {id} of data.pages) {
-    const page = placePage(id), {title, description, content, data: schema} = placeContent(page, weather, origin);
+    const page = placePage(id), {title, description, content, data: schema} = placeContent(page, weather, origin, undefined, {draft: true});
     assert.ok(title.length <= 60, title);
     assert.ok(description.length <= 155, `${id} description ${description.length}`);
     assert.ok(!titles.has(title)); titles.add(title);
@@ -193,8 +193,7 @@ test('a closed pier leads with the closure and its report date, and claims no re
   for (const id of ['hermosa-beach-pier', 'manhattan-beach-pier']) {
     assert.match(placePage(id).answer, /closed.*latest report we found, dated December 1, 2026.*no reopening notice as of December 22/, id);
   }
-  assert.match(text(placesIndex().content), /Hermosa Beach Pier · Los Angeles County/);
-  assert.doesNotMatch(text(placesIndex().content), /Hermosa Beach Pier · Los Angeles County · Closed/);
+  assert.doesNotMatch(text(placesIndex().content), /Hermosa Beach Pier/);
   assert.match(placePage('crystal-pier').answer, /high surf closed it again in November 2026.*check before you go/i);
 });
 
@@ -231,7 +230,7 @@ test('the San Francisco coast pages name their own coast, weather office and mar
   }
   assert.match(placePage('pacifica-pier').answer, /^You cannot fish from Pacifica Pier: it is closed\./);
   for (const id of ['doran-regional-park', 'westside-regional-park']) assert.match(placePage(id).answer, /through December 29, 2026 the Coast Guard can close the Bodega Bay bar to all vessels/, id);
-  assert.match(text(placesIndex().content), /Pacifica Pier · San Mateo County · Closed after a partial collapse/);
+  assert.doesNotMatch(text(placesIndex().content), /Pacifica Pier/);
 });
 
 test('Pacifica Pier distinguishes the indefinite pier closure from dated beach warnings', () => {
@@ -695,19 +694,10 @@ test('each page lists its nearest protected areas, at the published distances', 
   }
 });
 
-test('the index lists every pier and port once, with its closure', () => {
+test('the index lists each published place once and no independent closure claims', () => {
   const {content} = placesIndex(), words = text(content);
-  for (const [ref, name] of data.piers) assert.equal(words.split(` ${name} · `).length, 2, `${ref} ${name}`);
-  for (const port of json('catalog/home-ports.json').ports) assert.ok(content.includes(`href="/?place=${port.id}&amp;view=port"`), port.id);
-  const listed = new Set(PLACE_PATHS);
-  for (const page of data.pages) assert.equal(content.includes(`href="/places/${page.id}"`), listed.has(`/places/${page.id}`), page.id);
-  assert.match(words, /Avila Pier · San Luis Obispo County · CDFW lists it as closed/);
-  assert.doesNotMatch(words, /\bfree\b/i);
-});
-
-test('the Ventura notice does not imply the whole pier is closed or the remainder is open', () => {
-  const notice = text(placesIndex().content).match(/Ventura Pier · Ventura County · ([^.]+\.)/)?.[1];
-  assert.equal(notice, 'State Parks reports a closure from just beyond Beach House Fish to the pier end; check current access.');
+  assert.deepEqual([...content.matchAll(/href="(\/places\/[^"?#]+)"/g)].map(m => m[1]), PLACE_PATHS.slice(1));
+  assert.doesNotMatch(words, /\bfree\b|Ventura Pier|Beach House Fish|season.*apply/i);
 });
 
 test('Harford Pier separates the public-pier license exception from district casting rules', () => {
@@ -753,9 +743,9 @@ test('every place page leads to its port page, two or three fish guides and the 
   assert.ok(!keys('gold-bluffs-beach').some(k => /surfperch|corbina|striped/.test(k)), 'no guide outside its published range');
 });
 
-test('/places links each port page and both indexes', () => {
+test('/places links the planner and public port and forecast resources', () => {
   const {content} = placesIndex();
-  for (const {id} of json('catalog/home-ports.json').ports) assert.ok(content.includes(`href="/ports/${id}"`), id);
-  assert.match(content, /href="\/ports"/); assert.match(content, /href="\/species"/);
+  for (const path of ['/?view=places', '/ports', '/coverage', '/methodology']) assert.ok(content.includes(`href="${path}"`), path);
+  assert.doesNotMatch(content, /href="\/(?:ports\/|species)/);
   for (const [, item] of content.matchAll(/<li>(.*?)<\/li>/g)) for (const [tag] of item.matchAll(/<a [^>]*>/g)) assert.match(tag, /display:inline-block;line-height:24px/, 'list links keep a 24 px target');
 });

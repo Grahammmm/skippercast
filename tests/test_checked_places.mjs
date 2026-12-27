@@ -16,7 +16,7 @@ const text = html => html.replace(/<script[\s\S]*?<\/script>/g, ' ').replace(/<[
 const NOW = Date.parse('2026-12-22T19:00:00Z');
 const weather = {now: NOW, checked: true, modelState: 'fresh', modelAge: 4, pointName: 'Outer water', zones: ['PZZ645'], warnings: [{event: 'Gale Warning', zone: 'PZZ645'}],
   remaining: [{from: NOW, to: NOW + 7199999, day: {wind_kt: [5, 8], swell_ft: [4, 4], swell_period_s: 12, seas_ft: [5, 6]}}]};
-const show = id => placeContent(placePage(id), weather, origin);
+const show = id => placeContent(placePage(id), weather, origin, undefined, {draft: true});
 
 test('Avalon pier licensing does not override either marine conservation area rule', () => {
   const page = show('avalon-pier');
@@ -118,7 +118,7 @@ test('fact-checked access, parking and directory copy do not overstate the sourc
   assert.match(simeon.content, /no separate pier schedule/);
   assert.match(text(simeon.content), /December 26, 2026.*pier and the lower parking lot.*high surf/);
   assert.doesNotMatch(simeon.content + simeon.data, /1:36 a\.m\.|Plan on daylight only/);
-  assert.match(text(placesIndex().content), /High-surf closure reported Dec 26, 2026; check access/);
+
   assert.doesNotMatch(simeon.content + simeon.data, /including the pier, operating hours/);
   const avila = show('avila-pier');
   assert.match(avila.content, /did not confirm which sections/);
@@ -132,10 +132,7 @@ test('fact-checked access, parking and directory copy do not overstate the sourc
   assert.match(ramp.content, /Anacapa Island Federal Marine Reserve<\/li>/);
   assert.doesNotMatch(ramp.content + ramp.data, /Approximate position|GeoCoordinates|mi away/);
   assert.match(arena.data, /qualifying public pier that are open for fishing/);
-  const index = placesIndex();
-  assert.match(index.content, /This directory lists 101 selected/);
-  assert.doesNotMatch(index.content, /California has 101|Closed in November|Closed in the latest report found|Closed until further notice|Areas follow the CDFW/);
-  for (const name of ['Avalon Pier', 'Cabrillo Mole']) assert.match(index.content, new RegExp(`${name}[^\\n]*Los Angeles County \\(Catalina Island\\)`));
+
 });
 
 test('unverified nearby distances are omitted without dropping confirmed links or distances', () => {
@@ -153,7 +150,7 @@ test('every checked page meets the page standard, and no title or address repeat
   const pages = all.map(p => show(p.id));
   assert.equal(new Set(pages.map(p => p.title)).size, all.length);
   assert.equal(new Set(pages.map(p => p.path)).size, all.length);
-  assert.deepEqual(PLACE_PATHS, ['/places', ...pages.filter(p => !excluded.has(p.path.slice('/places/'.length))).map(p => p.path)]);
+
   for (const {id} of data.pages) {
     const page = placePage(id), {title, description, content, data: schema, path} = show(id), words = text(content);
     assert.equal(path, `/places/${id}`);
@@ -180,15 +177,15 @@ test('every link on a checked page goes to a page that exists', () => {
   }
 });
 
-test('one page per pier: no second page for a pier on main, and the index links each covered pier to its page', () => {
+test('one catalog guide per pier, and the index links only published pier guides', () => {
   const refs = all.flatMap(p => [...p.ref ? [p.ref] : [], ...p.members ?? []]), {content} = placesIndex(), listed = new Map(first.piers.map(p => [p[0], p]));
   assert.equal(new Set(refs).size, refs.length);
   for (const p of piers) for (const ref of p.members ?? [p.ref]) {
     assert.ok(listed.has(ref) && !listed.get(ref)[4], `${p.id}: ${ref} is on the state list and not closed there`);
-    const name = listed.get(ref)[1].replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
-    assert.ok(content.includes(`href="/places/${p.id}">${name}</a>`), `${p.id}: ${name}`);
+    const path = `/places/${p.id}`;
+    assert.equal(content.includes(`href="${path}"`), PLACE_PATHS.includes(path), path);
   }
-  assert.match(text(content), /Ventura Pier · Ventura County · State Parks reports a closure from just beyond Beach House Fish to the pier end/);
+
 });
 
 test('the pages held back by the fact check are not here', () => {
@@ -220,8 +217,8 @@ test('a page for several piers shows no single position, and the bay pages show 
 
 test('rendered positions and protected-area labels require exact geography evidence', () => {
   let positions = 0, labels = 0;
-  for (const path of PLACE_PATHS.slice(1)) {
-    const id = path.split('/').at(-1), {content, data: schema} = show(id), review = checkedGeography[id];
+  for (const {id} of all.filter(p => !excluded.has(p.id))) {
+    const {content, data: schema} = show(id), review = checkedGeography[id];
     const position = content.includes('<dt>Approximate position</dt>');
     assert.equal(position, review?.position === true, id);
     assert.equal(schema.includes('GeoCoordinates'), position, id);
@@ -313,13 +310,17 @@ test('each checked page lists its nearest protected areas at the published dista
   }
 });
 
-test('the ramps: held drafts stay out, none repeats a launch on main, and each is listed with its port or county on /places', () => {
+test('the ramps: held drafts stay out, none repeats a launch on main, and the index links only published guides', () => {
   assert.equal(ramps.length, 15);
   const words = JSON.stringify(ramps);
   for (const held of ['Berkeley', 'Loch Lomond', 'Noyo', 'Richmond', 'Cabrillo Beach', 'Crescent City', 'Doran', 'Westside', 'Monterey', 'Morro Bay', 'Moss Landing', 'Oceanside', 'Pillar Point', 'Santa Barbara'])
     assert.ok(!ramps.some(p => p.name.includes(held)), held);
   const {content} = placesIndex();
-  for (const p of ramps) { assert.ok(content.includes(`href="/places/${p.id}"`), p.id); assert.match(text(show(p.id).content), /License Required from age 16/, p.id); }
+  for (const p of ramps) {
+    const path = `/places/${p.id}`;
+    assert.equal(content.includes(`href="${path}"`), PLACE_PATHS.includes(path), path);
+    assert.match(text(show(p.id).content), /License Required from age 16/, p.id);
+  }
   assert.doesNotMatch(words, /https?:/);
 });
 

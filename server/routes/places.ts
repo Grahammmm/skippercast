@@ -6,7 +6,7 @@ import {regions, deployment} from '../config.ts';
 import {publicPagesSettings} from '../pages-settings.ts';
 import {advisorPublicOn} from '../advisor/gate.ts';
 import {launchablePort} from '../advisor/pages/port.ts';
-import {nextIndexChange, nextPlaceChange, placeContent, placeHtml, publicPlacePage, placesIndex, type PlaceContent, type Weather} from '../places.ts';
+import {nextPlaceChange, placeContent, placeHtml, publicPlacePage, placesIndex, type PlaceContent, type Weather} from '../places.ts';
 import {portWeather} from '../advisor/pages/port-weather.ts';
 import {feedReader} from '../advisor/data/feeds.ts';
 import {portRegion} from '../advisor/links.ts';
@@ -41,11 +41,7 @@ for (const path of ['/places', '/places/:id']) placePages.on(['GET', 'HEAD'], pa
     const at = clock(), until = Math.min(weather?.validUntil ?? Infinity, nextPageHour(now), nextPlaceChange(place, at));
     maxAge = Math.max(0, Math.min(MAX_AGE, Math.floor((until - at) / 1000)));
     content = placeContent(place, weather, origin, at, links);
-  } else {
-    const at = clock(); // after the shell read, which can take the page past a note's moment
-    maxAge = Math.max(0, Math.min(maxAge, Math.floor((nextIndexChange(at) - at) / 1000)));
-    content = placesIndex(at, links);
-  }
+  } else content = placesIndex();
   const body = template === null ? null : placeHtml(content, template, origin);
   if (body === null) return new Response('Readable page shell unavailable.', {status: 503, headers: {'Content-Type': 'text/plain;charset=utf-8', 'Cache-Control': 'no-store'}});
   return new Response(c.req.method === 'HEAD' ? null : body, {headers: {'Content-Type': 'text/html;charset=utf-8', 'Cache-Control': maxAge > 0 ? `public, max-age=${maxAge}` : 'no-store'}});
@@ -54,7 +50,7 @@ for (const path of ['/places', '/places/:id']) placePages.on(['GET', 'HEAD'], pa
 // The home page and llms.txt name the index only while it answers, so neither ever links a 404.
 const LISTED: Readonly<Record<string, readonly [before: string, line: string]>> = {
   '/': ['<li><a href="/coverage"', '<li><a href="/places" data-i18n="landing.link.places">Places to fish</a></li>\n            '],
-  '/llms.txt': ['- [Methodology](', "- [Places to fish](https://skippercast.com/places): California's public piers and ports by region, with launch ramps, beaches and dated closure notices\n"],
+  '/llms.txt': ['- [Methodology](', '- [Places to fish](https://skippercast.com/places): guides to selected California piers, beaches and boat launches\n'],
 };
 for (const [path, [before, line]] of Object.entries(LISTED)) placePages.get(path, async (c, next) => {
   await next();

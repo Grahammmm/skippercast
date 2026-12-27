@@ -6,6 +6,7 @@
 // PAGE_GUARD_CSV=<file> also writes the result of every check for every page.
 import {ANSWER_PATHS} from '../server/species-answers.ts';
 import {PLACE_PATHS} from '../server/places.ts';
+import placeCatalog from '../server/place-data.ts';
 import {REPORTS, WEEKLY_FEED, WEEKLY_PATHS} from '../server/weekly-report.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -119,17 +120,17 @@ function site(setup) {
   for (const [id, status] of [['verified', 'verified'], ['pending', 'pending']])
     sql.prepare("INSERT INTO advisor_boats(id,slug,name,port,region,status,verified_at,created_at,updated_at) VALUES(?,?,?,'morro-bay','morro-bay',?,?,?,?)").run(id, `example-${id}`, `Example ${id}`, status, at, at, at);
   const env = {ASSETS, DB: db, ADVISOR_NUMBER: '+15555550100', ...SETUPS[setup]};
-  async function load(start) {
+  async function load(start, method = 'GET') {
     let path = start;
     for (let hops = 0; hops < 5; hops++) {
-      const response = await worker.fetch(new Request(ORIGIN + path, {headers: {Accept: 'text/html'}}), env), location = response.headers.get('location');
+      const response = await worker.fetch(new Request(ORIGIN + path, {method, headers: {Accept: 'text/html'}}), env), location = response.headers.get('location');
       if (!location) return {status: response.status, moved: hops > 0, path, type: response.headers.get('content-type') ?? '', robots: response.headers.get('x-robots-tag') ?? '', text: await response.text()};
       const next = new URL(location, ORIGIN + path);
       path = next.pathname + next.search;
     }
     return {status: 508, moved: true, path, type: '', robots: '', text: ''};
   }
-  return {sql, get(path) { if (!seen.has(path)) seen.set(path, load(path)); return seen.get(path); }};
+  return {sql, head: path => load(path, 'HEAD'), get(path) { if (!seen.has(path)) seen.set(path, load(path)); return seen.get(path); }};
 }
 
 const decode = text => text.replaceAll('&#39;', "'").replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
@@ -290,6 +291,11 @@ for (const setup of Object.keys(SETUPS)) test(`every public page holds together:
 });
 
 test('unconfirmed places, weekly reports and unlaunched advisor species stay out', {skip: sqliteUnavailable || false}, async () => {
+  const guides = ['channel-islands-harbor-ramp', 'doran-regional-park', 'goleta-pier', 'hearts-desire-beach', 'morro-bay-north-t-pier', 'oceanside-pier',
+    'oyster-point-ramp', 'pillar-point-launch-ramp', 'russian-gulch-state-park', 'samoa-boat-ramp', 'san-simeon-pier', 'ventura-harbor-ramp', 'westside-regional-park'];
+  const published = new Set(guides.map(id => `/places/${id}`));
+  const excluded = placeCatalog.pages.map(({id}) => `/places/${id}`).filter(path => !published.has(path));
+  assert.deepEqual([...PLACE_PATHS].sort(), ['/places', ...published].sort());
   const network = globalThis.fetch;
   globalThis.fetch = async url => /coast|report/.test(String(url?.url ?? url)) ? Response.json(coastReport()) : network(url);
   try {
@@ -298,9 +304,20 @@ test('unconfirmed places, weekly reports and unlaunched advisor species stay out
       try {
         const charts = REPORTS.flatMap(r => ['waves', 'water'].map(kind => `/report/weekly/${r.week}/${kind}.svg`));
         const served = SETUPS[setup].PUBLIC_PAGES_ENABLED;
-        const excluded = ['/places/cayucos-pier', '/places/crystal-pier', '/places/hermosa-beach-pier', '/places/manhattan-beach-pier'];
         for (const path of [...excluded, ...served ? [] : PLACE_PATHS, ...WEEKLY_PATHS, WEEKLY_FEED, ...charts])
           assert.equal((await web.get(path)).status, 404, `${setup}: ${path}`);
+        for (const path of excluded) assert.equal((await web.head(path)).status, 404, `${setup}: HEAD ${path}`);
+        if (served) {
+          const index = await web.get('/places');
+          assert.equal(index.status, 200);
+          assert.deepEqual(all(index.text, /href="(\/places\/[^"?#]+)"/g).sort(), [...published].sort());
+          assert.doesNotMatch(index.text, /Ventura Pier ·|Beach House Fish|CDFW lists it as closed/);
+          for (const path of published) {
+            const page = await web.get(path);
+            assert.equal(page.status, 200, path);
+            for (const target of all(page.text, /href="(\/places\/[^"?#]+)"/g)) assert.ok(published.has(target), `${path} links to ${target}`);
+          }
+        }
         for (const path of ['/', '/report', '/llms.txt', '/sitemap.xml', '/sitemap-advisor.xml', '/robots.txt', '/ports', '/ports/morro-bay', '/species/lingcod']) {
           const text = (await web.get(path)).text;
           assert.doesNotMatch(text, /\/report\/weekly/, `${setup}: ${path}`);
