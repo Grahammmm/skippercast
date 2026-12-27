@@ -101,7 +101,7 @@ async function race(t) {
   const trip = {region: REGION.id, point: 'north', species: 'reef', date, start_hour: 7, end_hour: 13,
     wind_limit: 15, gust_limit: 30, sea_limit: 5, launch_point: 'port-san-luis-launch'};
   const {id} = await call('POST', 'trips', trip);
-  const check = (wind, step = 0, {feed, claim, write, make, silent, lose, calls} = {}) => {
+  const check = (wind, step = 0, {feed, claim, write, make, before = 'INSERT OR IGNORE INTO alert_events', silent, lose, calls} = {}) => {
     let making = false;
     const at = now + step * 60000;
     // What a check run has read, by its address. The forecast can be held up; the bar report and the safety stop come from the database.
@@ -115,7 +115,7 @@ async function race(t) {
       return silent ? undefined : out;
     }, prepare(query) {
       const statement = adapter.prepare(query);
-      making ||= query.startsWith('INSERT OR IGNORE INTO alert_events');
+      making ||= query.startsWith(before);
       // Only for one check by itself: this database takes one transaction at a time, and the wrapper lets overlapping ones meet.
       if (calls) for (const way of ['first', 'all', 'run']) { const go = statement[way]; statement[way] = async (...a) => { calls.n++; if (way === 'run' && lose && query.startsWith('INSERT OR IGNORE INTO alert_events')) lose(); return go(...a); }; }
       if (claim && query.startsWith('INSERT OR IGNORE INTO delivery_receipts')) {
@@ -275,8 +275,10 @@ test('trip race: a safety stop does not put the words for the old trip into the 
   const f = await race(t), gate = pause(), day = f.evening + 360;
   f.replies.push({status: 503}); await f.check(6, day); const before = last(f); assert.deepEqual([before.kind, before.status], ['missed-final', 'pending']);
   f.sql.prepare("INSERT INTO safety_stop(id,kind,open,at,seen) VALUES('s','by hand','open',?,'{}')").run(Date.parse(f.at(day + 10)));
-  await gate.during(f.check(6, day + 15, {make: gate}), () => { moved(f, day + 14); });
-  assert.equal(last(f).message, before.message, 'not touched by the old check'); assert.equal(f.offers.length, 1);
+  const stored = () => f.sql.prepare('SELECT last_assessment FROM trips').get().last_assessment, was = stored();
+  // Right before the batch that writes the new words.
+  await gate.during(f.check(6, day + 15, {make: gate, before: "UPDATE alert_events SET status='pending'"}), () => { moved(f, day + 14); });
+  assert.deepEqual([last(f).message, stored()], [before.message, was], 'neither the report nor what is stored is touched by the old check'); assert.equal(f.offers.length, 1);
   f.sql.prepare('UPDATE trips SET updated_at=?').run(f.at(day + 16)); await f.check(6, day + 30);
   assert.equal(f.offers.length, 2); assert.equal(last(f).status, 'delivered'); assert.ok(last(f).message.includes(f.name('south')), last(f).message);
 });
@@ -287,6 +289,15 @@ test('trip race: an alert that could not be sent goes out with the words for the
     assert.equal(f.offers.length, 2); assert.equal(last(f).status, 'delivered'); assert.ok(last(f).message.includes(f.name('south')), last(f).message);
     await f.check(6, later + 15); assert.equal(f.offers.length, 2, 'once');
   });
+});
+test('trip race: he changes the trip before every try: each has the words of its moment, and one arrives', async t => {
+  const f = await race(t); f.replies.push({status: 503}, {status: 400}, {status: 503}); await f.check(6);
+  for (const [step, point] of [[15, 'south'], [30, 'central'], [45, 'south']]) {
+    f.sql.prepare('UPDATE trips SET point=?,updated_at=?').run(point, f.at(step - 1)); await f.check(6, step);
+    assert.ok(last(f).message.includes(f.name(point)), last(f).message);
+  }
+  assert.deepEqual([f.offers.length, last(f).status, f.kinds()], [4, 'delivered', ['initial']]);
+  await f.check(6, 60); assert.equal(f.offers.length, 4, 'and it stays one');
 });
 test('trip race: a held alert is not opened again by a check of the old trip', async t => {
   const f = await race(t), gate = pause(); f.replies.push({status: 400}); await f.check(6); const before = last(f);
