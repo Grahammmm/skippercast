@@ -19,6 +19,13 @@ const relief272 = Object.freeze({
 });
 editions.push(relief272.file);
 editions.push('235-trip-rules.patch');
+const tripLog260 = Object.freeze({
+  file:'236-trip-log.patch', merge:'2544f5736bae59d70a618bcbed1eba0bd543a012',
+  patch:'c5a4772e0fac610926662865c8e3e6d47f544334b2115c7e730d32f467e71264',
+  js:'8b2e26641490f4642c385fcae7a12a68a3c542a22c7a3aa874da93d95a2ad816',
+  css:'e2c70fceb0adf31aab73a82fe77fca59410e353d53079d8fa5971b8de037b6dd'
+});
+editions.push(tripLog260.file);
 export const guestEditionOrder = Object.freeze(editions);
 // These were published before 124-lovers-point took its place ahead of them. Tabs opened
 // then ask for modules without its text, so these editions are also built without it.
@@ -101,6 +108,19 @@ export function applySeafloorDetail(source, diff, head) {
   if (sha256(updated['relief.js']) !== relief272.blob) throw Error('Unexpected #272 relief source');
   source['map.js'] = updated['map.js'];
   return updated['relief.js'];
+}
+
+export function applyTripLog(source, diff, merge) {
+  if (merge !== tripLog260.merge || sha256(diff) !== tripLog260.patch ||
+      ['trip-log.js','trip-log.css'].some(name => Object.hasOwn(source,name)))
+    throw Error('Unexpected #260 guest patch');
+  const updated = {'map.js':source['map.js'],'sharing.js':source['sharing.js'],'trip-log.js':'\n','trip-log.css':'\n'};
+  applyGuestDiff(updated,diff);
+  const js = updated['trip-log.js'], css = updated['trip-log.css'];
+  if (sha256(js) !== tripLog260.js || sha256(css) !== tripLog260.css) throw Error('Unexpected #260 trip log source');
+  source['map.js'] = updated['map.js'];
+  source['sharing.js'] = updated['sharing.js'];
+  return {js,css};
 }
 
 async function originals(root, edition) {
@@ -385,9 +405,26 @@ export async function addGuestEditions(dist) {
       const body = applySeafloorDetail(source, patch, relief272.head);
       line.relief = 'relief.' + hash(body) + '.js';
       await save(line.relief, body);
+    } else if (delta === tripLog260.file) {
+      line.tripLog = applyTripLog(source, patch, tripLog260.merge);
     } else applyGuestDiff(source, patch);
     const names = {}, app = chartLoader(source['app.js'], edition, delta >= '051-' ? templates : null, isPacked(delta));
     for (const id of modules) {
+      if (id === 'sharing' && line.tripLog) {
+        const {js} = line.tripLog;
+        // Public link buttons set display explicitly, overriding the default [hidden] style.
+        const css = line.tripLog.css + '\n#trip-log [hidden]{display:none}\n';
+        const style = 'trip-log.' + hash(css) + '.css';
+        let body = replace(js,"'./trip-log.css'","'./" + style + "'");
+        // Geolocation accuracy arrives in meters; match the public chart's feet/miles display.
+        body = replace(body,"pos.accuracy+' m':decimal(pos.accuracy/1000)+' km'",
+          "Math.round(pos.accuracy/0.3048)+' ft':decimal(pos.accuracy/1609.344)+' mi'");
+        for (const dep of ['ui','day','spots']) body = replace(body,"'./" + dep + ".js'","'./" + names[dep] + "'");
+        const name = names['trip-log'] = 'trip-log.' + hash(body) + '.js';
+        if (!edition.staticFiles.includes(name)) await save(name,body);
+        if (!edition.staticFiles.includes(style)) await save(style,css);
+        line.tripLogFiles = [name,style];
+      }
       // Older charts and trips import the original files. Preserve every
       // byte of those releases until each input first changes.
       if (id === 'source-links' && source['source-links.js'] === oldLinks) continue;
@@ -551,6 +588,8 @@ export async function addGuestEditions(dist) {
     '<style>' + splash + '</style>\n<link rel="preload" href="' + full + '" as="style">');
   const shellPin = "'/how-we-score', '/style.css',";
   edition.sw = replace(edition.sw, shellPin, shellPin + " '/" + starterName + "',");
+  if (current.tripLogFiles) edition.sw = replace(edition.sw,shellPin,
+    shellPin + current.tripLogFiles.map(name => " '/" + name + "',").join(''));
   // A phone with bars but no data waits half a minute on a dead request. Give the
   // whole document three seconds, then open the saved copy. The network still comes
   // first, so a connected launch honors a rollback. Never abort the request: that

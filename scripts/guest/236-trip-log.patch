@@ -1,0 +1,757 @@
+--- a/map.js
++++ b/map.js
+@@ -814,6 +814,9 @@
+     if(active)trace(active,true);
+     else {ctx.itinerary=undefined;changed(true);}
+   }
++  if(guestOnly)void import('./trip-log.js').then(log=>{
++    if(isCurrent() && !disposed) return log.mount(ctx);
++  }).catch(()=>{});
+   return {zoom,picks,center,dispose(){
+     disposed=true;observer.disconnect();pending.disconnect();cancelAnimationFrame(frame);
+     shore?.stop?.();
+--- a/sharing.js
++++ b/sharing.js
+@@ -1,4 +1,4 @@
+-import {html,nice,tr,spanish,icon,row,postcard,brand} from './ui.js';
++import {html,nice,tr,spanish,guestOnly,icon,row,postcard,brand} from './ui.js';
+ import {coastArt} from './places.js';
+ import {hourLabel,shortDay,nowSec,dateKey,shift,weekday,windowStart} from './day.js';
+ import {sameTrip,sheet,tripSummary,shownPlan,activePlan,expiredPlan,planPath,windowPhase} from './views.js';
+@@ -7,13 +7,14 @@
+ // eligible list, never constructed from coordinates supplied by a link.
+ const unit=n=>Math.round(n*100);
+ const stamp=p=>[p.letter,unit(p.x),unit(p.y)].join('-');
+-export function focus(ctx){
++const cameraChecked=Symbol();
++export function focus(ctx,camera=!guestOnly || ctx[cameraChecked]===true){
+   if(ctx.view!=='map')return '';
+   const point=ctx.closeUp;
+   if(point && ctx.heat && /^[ABCPS1-9]$/.test(point.letter))
+     return 's1-'+stamp(point)+'-'+(ctx.turn??'x');
+   const cam=ctx.mapCamera;
+-  if(!cam?.adjusted || cam.place!==ctx.place.id || activePlan(ctx))return '';
++  if(!camera || !cam?.adjusted || cam.place!==ctx.place.id || activePlan(ctx))return '';
+   return ['m1',unit(cam.x),unit(cam.y),Math.round(cam.across)].join('-');
+ }
+
+@@ -27,6 +28,16 @@
+   return '/'+query+'&card='+encodeURIComponent(card)+'#'+jump+(frame?'~'+frame:'');
+ }
+
++function checkedAddress(ctx){
++  const plain=address(ctx);
++  if(!guestOnly || !focus(ctx,true).startsWith('m1-'))return plain;
++  const selection={...ctx,mapCamera:{...ctx.mapCamera}};
++  // Fail closed if the module or device storage cannot be read. Persistent
++  // manual links and prebuilt picture links use address() without a camera.
++  return import('./trip-log.js').then(log=>log.nearLog(selection))
++    .then(near=>near?plain:address({...selection,[cameraChecked]:true}),()=>plain);
++}
++
+ // A messaging app may drop the fragment. Recover only a public selection
+ // and pass it through the same date, mode, range and map checks as before.
+ export function restoreLink(url){
+@@ -165,7 +176,9 @@
+     status.textContent=tr('Comparison only. No schedule or sharing.');
+     return;
+   }
+-  const url=new URL(address(selection),location.origin).href;
++  const link=checkedAddress(selection);
++  const url=new URL(typeof link==='string'?link:await link,location.origin).href;
++  if(!status.isConnected)return;
+   if(action==='sharePlan' && navigator.share){
+     const text=spanish()?[tr(selection.mode),shortDay(selection.r.start),hourLabel(selection.slot)+' PT',
+       tr('Check conditions and marine alerts before leaving.'),
+--- a/trip-log.js
++++ b/trip-log.js
+@@ -1 +1,611 @@
++// A private log of catches and blank trips, kept by this browser alone. The map
++// loads it on demand. Nothing here may send a request, log a value or change
++// the address. Conditions come from the forecast already on the device.
++//
++// The snapshot rules follow the conditions-at-a-catch code in skippercast
++// bb66763d: server/catch-conditions-plan.ts, catch-conditions-pending.ts,
++// catch-forecast.ts, web/catch-conditions-line.ts and catch-conditions-csv.ts.
++import {html,icon,nice,decimal} from './ui.js';
++import {format} from './day.js';
++import {latitude} from './spots.js';
+
++// Keep the log bounded on this device.
++const MOST=500;
++const WORLD=256*2**11, HOUR=3600, KEEP=8*86400, PAGE=50;
++const places={device:'My location',chart:'Chart center',none:'No location'};
++const finite=Number.isFinite;
++
++// ---- One entry -----------------------------------------------------------
++
++/** The middle of the visible chart, marked by the cross. */
++export function chartCenter({place,mapCamera:cam,mapData}){
++  if(!cam || !mapData?.frame || cam.place!==place?.id)return null;
++  const [ox,oy]=mapData.frame;
++  return {lat:+latitude(cam.y+oy).toFixed(5),lon:+((cam.x+ox)/WORLD*360-180).toFixed(5),from:'chart'};
++}
++
++// Keep each source and its own clock. A gap stays a gap.
++export function conditions(entry,{pack,offline},now){
++  const {at,region,point}=entry;
++  if(!Number.isSafeInteger(at))return {v:1,missing:'bad time'};
++  if(at>now)return {v:1,missing:'future time'};
++  const series=pack && pack.id===region?pack.points?.[point]:null;
++  const row=series?.hours?.find(h=>Math.abs(h[0]-at)<=HOUR/2);
++  if(!row || !finite(row[1]) && !finite(row[4]))return {v:1,pending:true};
++  const [valid_at,kn,gust,from,ft,period]=row;
++  const turns=pack.tides?.turns||[], next=turns.findIndex(t=>t[0]>at);
++  const buoy=pack.buoys?.find(b=>finite(b.fahrenheit) && Math.abs(b.time-at)<=3*HOUR);
++  return {v:1,at,added:now,saved:pack.saved,offline:!!offline,layers:{
++    wind:finite(kn)?{kn,gust_kn:gust??null,from_deg:finite(from)?from%360:null,run:'NOAA GFS',run_at:series.windAt,valid_at}:{missing:'no value'},
++    seas:finite(ft)?{ft,period_s:period??null,run:'NOAA GFS-Wave',run_at:series.seaAt,valid_at}:{missing:'no value'},
++    // Both neighbouring turns must be listed to call the stage.
++    tide:next>0?{stage:turns[next][1]==='H'?'rising':'falling',next_at:turns[next][0],next_ft:turns[next][2],
++      station:pack.tides.station,name:pack.tides.name.replace(/^NOAA | reference tide predictions$/g,'')}:{missing:'no prediction'},
++    water_temp:buoy?{value:buoy.fahrenheit,unit:'F',product:'NDBC '+buoy.station,sample_at:buoy.time}:{missing:'no recent reading'}
++  }};
++}
++
++// Fill only what is still waiting. A recorded snapshot never changes when the
++// network returns, however often that happens.
++export function refill(entry,ctx,now){
++  if(entry.conditions?.pending!==true)return;
++  const next=conditions(entry,ctx,now);
++  if(next.layers)return {...entry,conditions:next};
++  if(now-entry.at>KEEP)return {...entry,conditions:{v:1,missing:'not archived'}};
++}
++
++// The planner works in Pacific time, whatever zone the device is in.
++export const pacificInput=t=>format(t,{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'},'en-US')
++  .replace(/^(\d+)\/(\d+)\/(\d+), (\d+:\d+)$/,'$3-$1-$2T$4');
++export function fromPacific(text){
++  for(const zone of ['-08:00','-07:00']){
++    const t=Date.parse(text+':00'+zone)/1000;
++    if(finite(t) && pacificInput(t)===text)return t;
++  }
++}
++const clock=t=>format(t,{hour:'numeric',minute:'2-digit'},'en-US').toLowerCase().replace(/\s/g,'\u00a0');
++function stamp(t){
++  const year=format(t,{year:'numeric'},'en-US');
++  return format(t,{month:'short',day:'numeric'},'en-US')+(year===format(Date.now()/1000,{year:'numeric'},'en-US')?'':', '+year)+', '+clock(t);
++}
++const heading=d=>finite(d)?['N','NE','E','SE','S','SW','W','NW'][Math.round(d/45)%8]:'';
++const fishName=(id,guide)=>id==='other'?'Other fish':
++  [...guide?.species||[],...guide?.mapSpecies||[]].find(s=>s.id===id)?.name.split(' (')[0]||id;
++
++export function title({outcome,species,count},guide){
++  const fish=species && fishName(species,guide);
++  if(outcome==='blank')return 'Blank trip'+(fish?' · '+fish:'');
++  return fish?fish+(count?' × '+count:''):count?count+' fish':'Catch';
++}
++export function line(c){
++  if(c?.pending)return 'Conditions pending';
++  if(!c?.layers)return 'No conditions for this time';
++  const {wind,seas,tide,water_temp:water}=c.layers;
++  return [!wind.missing && ['Wind',decimal(wind.kn),'kt',heading(wind.from_deg)].join(' ').trim(),
++    !seas.missing && 'Seas '+decimal(seas.ft)+' ft'+(seas.period_s?' at '+decimal(seas.period_s)+' s':''),
++    !tide.missing && 'Tide '+tide.stage,!water.missing && 'Water '+decimal(water.value)+' °F']
++    .filter(text=>typeof text==='string').map(text=>text.replaceAll(' ','\u00a0')).join(' · ');
++}
++const source=({pos})=>!pos?'no exact location':pos.from==='chart'?'chart center':'your location'+
++  (finite(pos.accuracy)?' ± '+(pos.accuracy<1000?pos.accuracy+' m':decimal(pos.accuracy/1000)+' km'):'');
++export const where=e=>e.pos?e.pos.lat.toFixed(4)+', '+e.pos.lon.toFixed(4)+' · '+source(e):'No exact location';
++/** The choice behind an entry's location, for a closed row. Never the place. */
++export const placed=(e,finding=false)=>finding?places.device+' pending':e.pos?places[e.pos.from]:
++  e.spot?(e.spot==='no-chart'?places.chart:places.device)+' unavailable':places.none;
++
++// Match the original export's guard, so a spreadsheet never runs a cell.
++const cell=v=>{
++  if(v==null)return '';
++  const text=typeof v==='string' && /^[ \n]*[=+\-@\t\r]/.test(v)?"'"+v:String(v);
++  return /[",\n\r]/.test(text)?'"'+text.replaceAll('"','""')+'"':text;
++};
++const iso=t=>finite(t)?new Date(t*1000).toISOString().slice(0,19)+'Z':null;
++const columns=['pacific_time','utc_time','outcome','species','count','port','latitude','longitude','location_source','accuracy_m',
++  'wind_kn','gust_kn','wind_from_deg','wind_run_utc','seas_ft','seas_period_s','seas_run_utc','tide_stage','tide_station',
++  'water_temp_f','water_station','water_utc','conditions_note'];
++export function csv(entries,guide){
++  const rows=entries.map(e=>{
++    const c=e.conditions,l=c?.layers||{},{wind={},seas={},tide={},water_temp:water={}}=l;
++    const gaps=Object.entries(l).filter(([,v])=>v.missing).map(([k,v])=>k+': '+v.missing).join('; ');
++    return [pacificInput(e.at).replace('T',' '),iso(e.at),e.outcome,e.species && fishName(e.species,guide),e.count,e.port,
++      e.pos?.lat,e.pos?.lon,e.pos?.from,e.pos?.accuracy,wind.kn,wind.gust_kn,wind.from_deg,iso(wind.run_at),
++      seas.ft,seas.period_s,iso(seas.run_at),tide.stage,tide.station && 'NOAA '+tide.station,water.value,water.product,iso(water.sample_at),
++      c?.pending?'pending':c?.missing||gaps];
++  });
++  return [columns,...rows].map(r=>r.map(cell).join(',')).join('\r\n')+'\r\n';
++}
++export const json=(entries,now)=>JSON.stringify({format:'skippercast-trip-log',version:1,exported:iso(now),
++  entries:entries.map(({owner,...e})=>e)},null,2);
++
++// ---- Device storage ------------------------------------------------------
++
++/** @type {Promise<IDBDatabase> | undefined} */
++let database;
++function connect(){
++  return database??=new Promise((resolve,reject)=>{
++    const request=indexedDB.open('sc-trip-log',1);
++    request.onupgradeneeded=()=>{
++      // The owner is part of every key. No read or write can omit it.
++      request.result.createObjectStore('entries',{keyPath:['owner','id']});
++      request.result.createObjectStore('settings',{keyPath:'owner'});
++    };
++    request.onsuccess=()=>{
++      const db=request.result;
++      db.onversionchange=()=>{db.close();database=undefined;};
++      db.onclose=()=>{database=undefined;};
++      resolve(db);
++    };
++    request.onerror=()=>reject(request.error);
++  }).catch(error=>{database=undefined;throw error;});
++}
++// Report success once the whole change is on the device, never on a request.
++async function change(name,mode,run){
++  const db=await connect();
++  return new Promise((resolve,reject)=>{
++    const tx=db.transaction(name,mode,{durability:'strict'});
++    let result;
++    tx.oncomplete=()=>resolve(result);
++    tx.onabort=()=>reject(tx.error||Error('Not saved'));
++    run(tx.objectStore(name),value=>{result=value;});
++  });
++}
++export function journal(owner){
++  if(typeof owner!=='string' || !owner)throw Error('Log owner required');
++  const all=()=>IDBKeyRange.bound([owner],[owner,[]]);
++  const edit=(id,revise)=>change('entries','readwrite',(store,done)=>{
++    const read=store.get([owner,id]);
++    read.onsuccess=()=>{
++      const next=read.result && revise(read.result);
++      if(next){store.put({...next,owner,id});done(next);}
++    };
++  });
++  return {
++    owner,
++    list:()=>change('entries','readonly',(store,done)=>{
++      const read=store.getAll(all());
++      read.onsuccess=()=>done(read.result.sort((a,b)=>b.at-a.at || (a.id<b.id?-1:1)));
++    }),
++    // The ID is made at the tap. Saving the same tap again replaces it. A new
++    // one is counted and written in one turn, so two tabs can't both take the
++    // last place. A full log refuses it and gives up nothing it holds.
++    save:async entry=>{
++      const full=await change('entries','readwrite',(store,done)=>{
++        const known=store.count([owner,entry.id]),total=store.count(all());
++        total.onsuccess=()=>{
++          if(!known.result && total.result>=MOST)return done(true);
++          try{store.put({...entry,owner});}catch{store.transaction.abort();}
++        };
++      });
++      if(full)throw Object.assign(Error('Log full'),{full});
++    },
++    edit,
++    remove:id=>change('entries','readwrite',store=>{store.delete([owner,id]);}),
++    clear:()=>change('entries','readwrite',store=>{store.delete(all());}),
++    settle:(ctx,now)=>change('entries','readwrite',store=>{
++      const read=store.getAll(all());
++      read.onsuccess=()=>{for(const e of read.result){const next=refill(e,ctx,now);if(next)store.put(next);}};
++    }),
++    choice:()=>change('settings','readonly',(store,done)=>{
++      const read=store.get(owner);
++      read.onsuccess=()=>done(Object.hasOwn(places,read.result?.place)?read.result.place:'');
++    }),
++    choose:place=>change('settings','readwrite',store=>{store.put({owner,place});})
++  };
++}
++
++// ---- The row on the map --------------------------------------------------
++
++/** @type {any} */
++let ctx;
++/** @type {ReturnType<typeof journal>} */
++let book;
++/** @type {HTMLElement | undefined} */
++let bar;
++/** @type {any[]} */
++let entries=[];
++/** @type {{id?:string,text?:string} | null} */
++let note=null;
++// Taps not on the device yet, each with the log it belongs to. One that was
++// refused says why. It stays in view, and only its own button tries it again.
++/** @type {{own:ReturnType<typeof journal>,entry:any,why:string}[]} */
++let unsaved=[];
++const held=()=>unsaved.filter(i=>i.why);
++// Entries logged before the first choice of location. One answer covers them.
++const undecided=new Set();
++let choice='',shown='',lastTap={outcome:'',at:0},saving=Promise.resolve(),fade,styles;
++// Entries still waiting for this page's location request.
++const waiting=new Set();
++const now=()=>Math.floor(Date.now()/1000);
++const find=id=>entries.find(e=>e.id===id);
++
++function loadStyles(){
++  return styles??=new Promise((resolve,reject)=>{
++    const link=document.createElement('link');
++    link.rel='stylesheet';link.href=new URL('./trip-log.css',import.meta.url).href;
++    link.onload=resolve;
++    link.onerror=()=>{link.remove();styles=undefined;reject(Error('Styles unavailable'));};
++    document.head.append(link);
++  });
++}
++const refused=e=>!e.pos && (e.spot==='denied' || e.spot==='unavailable');
++const act=(name,label,cls='link')=>html`<button type="button" class="${cls}" data-log="${name}">${label}</button>`;
++
++export function mount(context){
++  const actions=document.querySelector('#key-panel .map-actions');
++  if(!actions)return;
++  const row=document.createElement('div');
++  actions.after(row);
++  return attach(row,context).catch(()=>{
++    row.textContent='Trip log unavailable. Try reopening the map.';
++  });
++}
++
++// Read at the point of sharing. The visible log may have been mounted before
++// a different tab saved a catch, or this tab may still be saving its own tap.
++export async function nearLog(context){
++  const at=chartCenter(context);
++  if(!at || !finite(at.lat) || !finite(at.lon))return true;
++  const near=({pos})=>pos && 111320*Math.hypot(pos.lat-at.lat,(pos.lon-at.lon)*Math.cos(at.lat*Math.PI/180))<500;
++  const pending=()=>waiting.size>0 || unsaved.some(i=>i.own.owner==='guest' && near(i.entry));
++  if(pending())return true;
++  return (await journal('guest').list()).some(near) || pending();
++}
++
++/** Fill the row reserved by the map. `owner` keeps simulated profiles apart. */
++export async function attach(row,context,owner='guest'){
++  if(book && book.owner!==owner){
++    // Nothing on screen or waiting may pass to the next profile.
++    modal?.close();modal?.replaceChildren();
++    entries=[];unsaved=[];undecided.clear();note=null;choice='';
++  }
++  const own=journal(owner);
++  ctx=context;book=own;
++  await loadStyles();
++  let ready=true,read=/** @type {any[]} */([]),place='';
++  try{
++    await own.settle(ctx,now());
++    [read,place]=await Promise.all([own.list(),own.choice()]);
++  }catch{ready=false;}
++  if(!row.isConnected || book.owner!==owner)return;
++  entries=read;choice=place;shown='';
++  bar=row;
++  row.id='log-bar';row.lang='en';row.setAttribute('aria-label','My trip log');
++  row.innerHTML=String(ready?html`<div class="log-row">
++      <button type="button" class="log-tap" data-log="catch" aria-label="Log a catch now">${icon('fish',18)} Catch</button>
++      <button type="button" class="log-tap" data-log="blank" aria-label="Log a blank trip now">Blank trip</button>
++      <button type="button" class="link" data-log="open">My log <span data-count></span>${icon('next',15)}</button>
++    </div><div class="log-note" role="status"></div>`:
++    html`<p class="caption">The trip log needs browser storage, which is off here.</p>`);
++  row.onclick=press;
++  paint();
++}
++const kind=e=>e.outcome==='blank'?'Blank trip':'Catch';
++// Why the held taps are not saved, in the same words on the map and in My log.
++function refusal(){
++  const taps=held(),room=MOST-entries.length,full=taps.at(-1)?.why==='full';
++  return {taps,full,ready:!full || room>0,why:!full?'This browser refused storage.':
++    room<=0?'My log is full at '+MOST+' entries.':room<taps.length?'There’s room for '+room+' now, earliest first.':'There’s room now.'};
++}
++function paint(){
++  const count=bar?.querySelector('[data-count]'),box=bar?.querySelector('.log-note');
++  if(count)count.textContent=entries.length?String(entries.length):'';
++  const e=note?.id && find(note.id),asking=e && !choice;
++  if(box){
++    const {taps:[late,...more],full,ready,why}=refusal();
++    const said=asking?html`<p><strong>${undecided.size>1?undecided.size+' entries':kind(e)} saved on this device.</strong> Add a location?</p>
++        <div class="log-ask">${Object.entries(places).map(([key,label])=>act('place:'+key,label,'log-tap'))}</div>
++        ${!late && html`<small>Later taps use the same choice.</small>`}`:
++      e?html`<p class="${refused(e) && 'log-full'}"><strong>${kind(e)} saved</strong> · ${clock(e.at)} PT<br><small>${
++        waiting.has(e.id)?'Finding your location…':
++        e.spot==='denied'?'No location added. This site isn’t allowed to read it.':
++        e.spot==='unavailable'?'No location added. Your device couldn’t find it.':
++        e.spot==='no-chart'?'No location added. The chart wasn’t ready.':'On this device · '+source(e)}</small></p>
++        ${refused(e) && act('place:chart','Use chart center')}${act('details','Details')}${act('undo','Undo')}`:
++      note?.text?html`<p>${note.text}</p>`:'';
++    const name=more.length?more.length+1+(said?' others':' entries'):late && kind(late.entry)+(said && ' at '+clock(late.entry.at));
++    const next=String(html`${said}${late && html`<p class="${said && 'log-late'}"><strong>${name} not saved.</strong> ${why}${!said && !ready && ' Delete one to make room.'}</p>
++      ${!said && ready && act('retry',full?'Save now':'Try again')}${(said || full) && act('open','Open My log')}`}`);
++    if(next!==shown){
++      const inside=box.contains(document.activeElement);
++      box.innerHTML=shown=next;
++      // Answering replaces the buttons. Leave a keyboard on the next one.
++      const button=(next?box:bar)?.querySelector('button');
++      if(inside && button instanceof HTMLElement)button.focus();
++    }
++  }
++  // The cross shows exactly what "Chart center" will save.
++  const ocean=document.getElementById('ocean');
++  const cross=ocean?.querySelector('.log-cross');
++  const wanted=choice==='chart' || asking || e && refused(e);
++  if(wanted && !cross && bar?.isConnected){
++    const mark=document.createElement('span');
++    mark.className='log-cross';mark.setAttribute('aria-hidden','true');
++    ocean?.append(mark);
++  }else if(!wanted)cross?.remove();
++}
++function say(next){
++  note=next;
++  clearTimeout(fade);
++  paint();
++  // A question waits for an answer. So does a tap that was refused.
++  if(note && !(note.id && !choice))fade=setTimeout(()=>{
++    if(bar?.querySelector('.log-note')?.contains(document.activeElement))return;
++    note=null;paint();
++  },12000);
++}
++async function refresh(){
++  const {owner}=book,read=await book.list();
++  if(book.owner!==owner)return;
++  entries=read;
++  paint();
++  if(modal?.open){
++    // A position that arrives late must not drop a reader out of the reason.
++    const inside=modal.querySelector('.log-hold')?.contains(document.activeElement);
++    if(dirty)hold();else list();
++    if(inside)top();
++  }
++}
++// Save these taps in order and return the ones that are now on the device.
++async function store(items){
++  const saved=[];
++  for(const item of items){
++    try{await item.own.save(item.entry);}
++    catch(/** @type {any} */error){
++      for(const late of items.slice(saved.length))late.why=error?.full?'full':'storage';
++      break;
++    }
++    unsaved=unsaved.filter(i=>i!==item);
++    saved.push(item.entry);
++    if(!choice && item.own.owner===book.owner)undecided.add(item.entry.id);
++  }
++  return saved;
++}
++// Save one new tap or, without one, the taps held back earlier. A new tap
++// never carries an older one in with it.
++async function record(entry){
++  const own=book,item=entry && {own,entry,why:''};
++  if(item)unsaved.push(item);
++  // One at a time, so a slow save and the next tap cannot cross.
++  const task=saving.then(()=>store(item?[item]:held()));
++  saving=task.then(()=>{});
++  const saved=await task,last=saved.at(-1);
++  // A second press on "Save now" finds nothing left to do.
++  if(!last && !held().length)return;
++  await refresh().catch(paint);
++  if(book.owner!==own.owner)return;
++  if(last)say({id:last.id});
++  // Explain a refusal beside a question that is still open, not over it.
++  else if(held().length)say(note?.id && !choice?note:null);
++  // The position belongs to the tap. A later retry must not read a new one.
++  if(item && choice==='device')locate([entry.id]);
++  // Ask the browser not to clear a log that now has something in it.
++  if(last && entries.length===saved.length)navigator.storage?.persist?.().catch(()=>{});
++  return last?.id;
++}
++function tap(outcome){
++  // A wet thumb often lands twice. The second one is the same fish.
++  // Measure the gap without the wall clock, which a phone can set back.
++  const tick=performance.now();
++  if(lastTap.outcome===outcome && tick-lastTap.at<1200)return;
++  lastTap={outcome,at:tick};
++  const {place,mode,target}=ctx,seconds=now();
++  const entry={id:crypto.randomUUID(),at:seconds,outcome,species:null,count:null,port:nice(place),region:place.region,point:place.point,
++    station:place.station,mode,target,...choice==='chart'?center():{pos:null,spot:null}};
++  return record({...entry,conditions:conditions(entry,ctx,seconds)});
++}
++function center(){
++  const pos=chartCenter(ctx);
++  return {pos,spot:pos?null:'no-chart'};
++}
++// Runs only after a tap or an edit that asked for the device's position. The
++// entry is already saved or held, so a slow, refused or missing answer cannot
++// lose it.
++function locate(ids){
++  const own=book;
++  const revise=(id,run)=>{
++    const item=unsaved.find(i=>i.entry.id===id);
++    if(item)item.entry=run(item.entry)||item.entry;
++    return own.edit(id,run);
++  };
++  const finish=(pos,spot)=>{
++    // A deletion or a different choice made meanwhile wins. A failed request
++    // leaves any earlier place alone.
++    void Promise.all(ids.map(id=>{
++      waiting.delete(id);
++      return revise(id,e=>e.spot==='locating'?{...e,pos:pos||e.pos,spot}:undefined);
++    })).then(refresh).catch(()=>{});
++  };
++  void Promise.all(ids.map(id=>{
++    waiting.add(id);
++    return revise(id,e=>({...e,spot:'locating'}));
++  })).then(refresh).catch(()=>{});
++  if(!navigator.geolocation)return finish(null,'unavailable');
++  navigator.geolocation.getCurrentPosition(({coords,timestamp})=>finish({lat:+coords.latitude.toFixed(5),lon:+coords.longitude.toFixed(5),
++    from:'device',accuracy:Math.round(coords.accuracy),at:Math.floor(timestamp/1000)},null),
++  error=>finish(null,error.code===1?'denied':'unavailable'),{enableHighAccuracy:true,maximumAge:0,timeout:15000});
++}
++async function choose(place){
++  const ids=[...new Set([...undecided,...note?.id?[note.id]:[]])],spot=place==='chart'?center():{pos:null,spot:null};
++  await book.choose(place);
++  choice=place;undecided.clear();
++  if(place==='device')locate(ids);
++  else for(const id of ids)await book.edit(id,e=>({...e,...spot}));
++  await refresh();
++  say(note);
++}
++function press(event){
++  const [key,value]=event.target.closest?.('[data-log]')?.dataset.log.split(':')||[];
++  if(!key)return;
++  const run={
++    catch:()=>tap('catch'),blank:()=>tap('blank'),
++    place:()=>choose(value),
++    details:()=>open(note?.id),open:()=>open(),
++    undo:async()=>{if(note?.id)await book.remove(note.id);undecided.delete(note?.id);await refresh();say({text:'Entry removed.'});},
++    ...actions
++  }[key];
++  Promise.resolve(run?.(value,event)).catch(()=>modal?.open?fault('Not changed. This browser refused storage.'):say({text:'Not changed. This browser refused storage.'}));
++}
++
++// ---- The history ---------------------------------------------------------
++
++/** @type {HTMLDialogElement | undefined} */
++let modal;
++let dirty=false,opened,limit=PAGE;
++const fault=text=>{const box=modal?.querySelector('[role=alert]');if(box)box.textContent=text;};
++const options=(pairs,selected)=>pairs.map(([value,label])=>html`<option value="${value}" ${value===selected && html`selected`}>${label}</option>`);
++
++function sources(e){
++  const c=e.conditions;
++  if(c?.pending)return html`<p>Conditions pending. We’ll add them on this device if a forecast for ${e.port} still covers this hour.</p>`;
++  if(!c?.layers)return html`<p>No forecast was kept for this hour.</p>`;
++  const {wind,seas,tide,water_temp:water}=c.layers;
++  return html`<dl class="log-facts">
++    <dt>Wind</dt><dd>${wind.missing?'No value':html`${decimal(wind.kn)} kt ${heading(wind.from_deg)}${finite(wind.gust_kn) && ', gusts '+decimal(wind.gust_kn)}<small>${wind.run} run ${stamp(wind.run_at)}, for ${clock(wind.valid_at)}</small>`}</dd>
++    <dt>Seas</dt><dd>${seas.missing?'No value':html`${decimal(seas.ft)} ft${finite(seas.period_s) && ' at '+decimal(seas.period_s)+' s'}<small>${seas.run} run ${stamp(seas.run_at)}, for ${clock(seas.valid_at)}</small>`}</dd>
++    <dt>Tide</dt><dd>${tide.missing?'No prediction':html`${tide.stage} to ${tide.next_ft.toFixed(1)} ft at ${clock(tide.next_at)}<small>NOAA prediction, ${tide.name} ${tide.station}</small>`}</dd>
++    <dt>Water</dt><dd>${water.missing?'No recent reading':html`${decimal(water.value)} °F<small>${water.product} buoy, ${stamp(water.sample_at)}</small>`}</dd>
++  </dl>
++  <p class="caption">Forecast for ${e.station}, not a reading where you fished. ${c.offline?'Saved offline copy':'Forecast file'} from ${stamp(c.saved)}.${
++    c.added-e.at>HOUR && ' Added '+stamp(c.added)+'.'}</p>`;
++}
++const tag=e=>{
++  const finding=waiting.has(e.id),cls=finding?' log-none':e.pos?'':e.spot?' log-missed':' log-none';
++  return html`<span class="log-from${cls}"><span class="sr">Location: </span>${placed(e,finding)}</span>`;
++};
++// A refused tap waits here in plain sight. Saving or dropping it is a choice.
++function holding(){
++  const {taps,full,ready,why}=refusal(),many=taps.length>1;
++  if(!taps.length)return entries.length<MOST?'':html`<p class="log-held">This log is full at ${MOST} entries. Delete one to make room for the next.</p>`;
++  return html`<section class="log-held" tabindex="-1" aria-labelledby="log-held" aria-describedby="log-why">
++    <h3 id="log-held">${many?taps.length+' entries':kind(taps[0].entry)} not saved</h3>
++    <ul>${taps.map(({entry:e})=>html`<li>${many && kind(e)+' · '}${stamp(e.at)} ${tag(e)}</li>`)}</ul>
++    <p id="log-why">${why} ${ready?'Saving keeps the original time.':'Delete '+(many?'one for each, then save these':'an entry you don’t need, then save this one')+' here.'} Closing or reloading this page loses ${many?'them':'it'}.</p>
++    ${ready && act('retry',full?'Save now':'Try again','primary')}${act('ask',many?'Discard these '+taps.length:'Discard this')}
++    <div class="log-sure" hidden><span>Discard ${many?'these unsaved entries':'this unsaved entry'}?</span>${act('discard','Discard')}${act('back','Keep')}</div>
++  </section>`;
++}
++const hold=()=>{const box=modal?.querySelector('.log-hold');if(box)box.innerHTML=String(holding());};
++function item(e){
++  const {guide}=ctx,known=[...guide?.species||[],...guide?.mapSpecies||[]].filter(s=>s.id!=='reef-fish');
++  const fish=[['','Not recorded'],...known.map(s=>[s.id,fishName(s.id,guide)]).sort((a,b)=>a[1]<b[1]?-1:1),['other','Other fish']];
++  return html`<details class="log-entry" data-id="${e.id}" ${e.id===opened && html`open`}>
++    <summary><span class="symbol">${icon(e.outcome==='blank'?'wave':'fish')}</span>
++      <span><span class="log-name"><strong>${title(e,guide)}</strong>${tag(e)}</span><small>${stamp(e.at)} · ${e.port}</small><small>${line(e.conditions)}</small></span>${icon('down',18)}</summary>
++    <p>${where(e)}${waiting.has(e.id)?' · Finding your location…':e.spot && (e.spot==='no-chart'?' · The chart wasn’t ready':' · Your location wasn’t available')}</p>${sources(e)}
++    <form>
++      <label>Result<select name="outcome">${options([['catch','Catch'],['blank','Blank trip']],e.outcome)}</select></label>
++      <label class="log-count">Count<input name="count" type="number" inputmode="numeric" min="1" max="999" value="${e.count}"></label>
++      <label class="log-wide">Species<select name="species">${options(fish,e.species||'')}</select></label>
++      <label class="log-wide">Pacific time<input name="when" type="datetime-local" required value="${pacificInput(e.at)}"></label>
++      <label class="log-wide">Location<select name="where">${options([...e.pos?[['keep','Keep '+where(e)]]:[],['none',places.none],
++        ['chart','Chart center now'],['device','My location now']],e.pos?'keep':'none')}</select></label>
++      <button class="primary">Save changes</button>${act('ask','Delete')}
++      <div class="log-sure" hidden><span>Delete this entry for good?</span>${act('erase:'+e.id,'Delete')}${act('back','Keep')}</div>
++    </form></details>`;
++}
++function list(){
++  if(!modal)return;
++  dirty=false;
++  modal.innerHTML=String(html`<div class="sheet-top"><h2 id="log-title" tabindex="-1">My trip log</h2>
++      <button type="button" class="bare" data-log="close" aria-label="Close">${icon('close')}</button></div>
++    <div class="sheet-content">
++      <div class="log-hold">${holding()}</div>
++      <p class="log-private">${icon('lock',19)}<span><strong>Kept only in this browser.</strong> Never sent or added to shared maps. Anyone using this browser can open it. Clearing site data, or a long time away, can erase it. Download a copy to keep.</span></p>
++      <p role="alert"></p>
++      ${entries.length?entries.slice(0,limit).map(item):html`<p>No entries yet. Tap Catch or Blank trip on the map.</p>`}
++      ${entries.length>limit && act('more','Show older entries')}
++      <label class="log-default">Location for new entries<select name="default">${options([['','Ask me next time'],...Object.entries(places)],choice)}</select></label>
++      ${entries.length>0 && html`<h3>Your copy</h3><div class="log-files">${act('csv','Download CSV','log-tap')}${act('json','Download JSON','log-tap')}</div>
++      <p class="caption">The file includes your exact locations. Anyone you give it to can read them.</p>
++      ${act('ask','Delete all entries')}
++      <div class="log-sure" hidden><span>Delete all ${entries.length} for good?</span>${act('wipe','Delete all')}${act('back','Keep')}</div>`}
++    </div>`);
++}
++function download(kind,type,text){
++  const a=document.createElement('a');
++  a.href=URL.createObjectURL(new Blob([text],{type}));
++  a.download='skippercast-trip-log-'+pacificInput(now()).slice(0,10)+'.'+kind;
++  a.click();
++  setTimeout(()=>URL.revokeObjectURL(a.href),60000);
++}
++const sure=(event,show)=>{
++  const box=event.target.closest('form,section,.sheet-content'),ask=box.querySelector(':scope>[data-log=ask]'),answer=box.querySelector(':scope>.log-sure');
++  ask.hidden=show;answer.hidden=!show;
++  (show?answer.querySelector('[data-log=back]'):ask).focus();
++};
++const focus=selector=>{const node=modal?.querySelector(selector);if(node instanceof HTMLElement)node.focus();};
++const top=()=>focus(held().length?'section.log-held':'h2');
++const actions={
++  retry:async()=>{
++    const id=await record();
++    if(!modal?.open || !id && !held().length)return;
++    top();
++    if(!held().length)focus('[data-id="'+id+'"] summary');
++  },
++  discard:async()=>{
++    // Let a save in progress finish first, so nothing discarded comes back.
++    await saving;
++    unsaved=unsaved.filter(i=>!i.why);
++    paint();hold();top();
++  },
++  close:()=>modal?.close(),
++  more:()=>{const next=entries[limit]?.id;limit+=PAGE;list();focus('[data-id="'+next+'"] summary');},
++  ask:(_,event)=>sure(event,true),back:(_,event)=>sure(event,false),
++  erase:async id=>{await book.remove(id);dirty=false;await refresh();top();},
++  wipe:async()=>{await book.clear();dirty=false;note=null;await refresh();top();},
++  csv:()=>download('csv','text/csv',csv(entries,ctx.guide)),
++  json:()=>download('json','application/json',json(entries,now()))
++};
++async function save(form){
++  const id=form.closest('[data-id]').dataset.id,data=new FormData(form),old=find(id),typed=String(data.get('when'));
++  // An untouched time keeps its seconds and its side of a clock change.
++  const at=old && typed===pacificInput(old.at)?old.at:fromPacific(typed),time=now();
++  if(!at || at>time)return fault('Choose a Pacific time that has already passed.');
++  const place=data.get('where'),outcome=data.get('outcome');
++  const spot=place==='chart'?chartCenter(ctx):null;
++  if(place==='chart' && !spot)return fault('Open the chart first, then add its center.');
++  const done=await book.edit(id,e=>{
++    const next={...e,at,outcome,species:data.get('species')||null,count:outcome==='catch' && Number(data.get('count'))||null};
++    if(at!==e.at)next.conditions=conditions(next,ctx,time);
++    if(place!=='device')Object.assign(next,{pos:place==='keep'?e.pos:spot,spot:null});
++    return next;
++  });
++  dirty=false;
++  undecided.delete(id);
++  if(done && place==='device')locate([id]);
++  await refresh();
++  if(!done)return fault('That entry was already deleted.');
++  opened=undefined;list();
++  focus('[data-id="'+id+'"] summary');
++}
++async function open(id){
++  if(!modal){
++    modal=document.createElement('dialog');
++    modal.id='trip-log';modal.lang='en';modal.setAttribute('aria-labelledby','log-title');
++    document.body.append(modal);
++    modal.addEventListener('click',event=>{
++      // A stray tap outside must not discard a half-finished edit.
++      if(event.target!==modal)press(event);
++      else if(!dirty)modal?.close();
++    });
++    modal.addEventListener('submit',event=>{
++      event.preventDefault();
++      save(event.target).catch(()=>fault('Not changed. This browser refused storage.'));
++    });
++    modal.addEventListener('input',event=>{if(event.target instanceof Element && event.target.closest('form'))dirty=true;});
++    modal.addEventListener('change',event=>{
++      const {target}=event;
++      if(target instanceof HTMLSelectElement && target.name==='default')
++        book.choose(target.value).then(()=>{choice=target.value;paint();}).catch(()=>fault('Not changed. This browser refused storage.'));
++    });
++    modal.addEventListener('close',()=>{dirty=false;});
++  }
++  opened=id;limit=PAGE;
++  await book.settle(ctx,now());
++  entries=await book.list();
++  list();
++  if(!modal.open)modal.showModal();
++  modal.scrollTop=0;
++  if(id)modal.querySelector('[data-id="'+id+'"]')?.scrollIntoView({block:'start'});
++  else if(held().length)top();
++}
+--- a/trip-log.css
++++ b/trip-log.css
+@@ -1 +1,75 @@
++/* Loaded with the trip log, never on the first trip. */
++#log-bar{border-top:1px solid var(--edge);padding-top:6px}
++.log-row,.log-ask,.log-files{display:flex;align-items:center;gap:7px}
++.log-tap{border:1px solid #bfd6cd;background:var(--soft);color:#065c54;border-radius:13px;padding:0 13px;font-size:14px;white-space:nowrap}
++.log-tap:hover{background:#cfe9de}
++.log-row .link{margin-left:auto}
++.log-row [data-count]:not(:empty){margin:0 1px 0 4px;min-width:22px;padding:2px 6px;border-radius:9px;background:var(--deep);color:#fff;font-size:12px;line-height:1.4}
++.log-note{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;font-size:14px}
++.log-note:not(:empty){padding-top:5px}
++.log-note p{flex:1 1 170px;font-size:14px;line-height:1.35;color:var(--ink)}
++.log-note .log-full{flex-basis:100%}
++.map-page .map-sheet .log-note .link{border:0;padding:0 2px;font-size:14px}
++.log-note .log-late{font-size:13px;color:#663c0c}
++.log-ask{flex:1 0 100%;margin:4px 0 2px}
++.log-ask .log-tap{flex:1 1 auto;padding:0 5px;font-size:13px}
++.log-cross{position:absolute;left:50%;top:50%;width:34px;height:34px;margin:-17px 0 0 -17px;pointer-events:none;border-radius:50%;
++  border:2px solid #fffdf3;box-shadow:0 0 0 1.5px var(--deep),inset 0 0 0 1.5px var(--deep)}
++.log-cross:before,.log-cross:after{content:'';position:absolute;background:var(--deep);box-shadow:0 0 0 1px #fffdf3}
++.log-cross:before{left:14px;top:9px;width:2px;height:12px}
++.log-cross:after{left:9px;top:14px;width:12px;height:2px}
+
++#trip-log h2:focus{outline:none}
++#trip-log [role=alert]:empty{display:none}
++#trip-log [role=alert]{background:#fff0d2;color:#663c0c;border-radius:12px;padding:10px 13px}
++.log-held{margin:0 0 10px;padding:10px 13px;border-radius:12px;background:#fff0d2;line-height:1.4}
++#trip-log :is(.log-held,.log-held p){font-size:14px;color:#663c0c}
++.log-held:focus{outline:none}
++.log-held h3{margin:0}
++.log-held ul{display:grid;gap:4px;margin:5px 0 7px;padding:0;list-style:none}
++.log-held li{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;font-weight:650}
++.log-held .log-from{background:#fffdf3;box-shadow:none;color:inherit}
++.log-held>button{margin:4px 16px 0 0}
++.log-private{display:flex;gap:10px;background:var(--fog);border-radius:14px;padding:12px;line-height:1.4}
++#trip-log .log-private{font-size:14px}
++.log-private .icon{color:var(--sea);margin-top:1px}
++.log-private strong{display:block;color:var(--ink)}
++.log-entry{border-bottom:1px solid var(--edge)}
++.log-entry summary{display:flex;align-items:center;gap:12px;padding:11px 0;cursor:pointer;list-style:none}
++.log-entry summary::-webkit-details-marker{display:none}
++.log-entry summary:focus-visible,#trip-log :is(input,select):focus-visible{outline:3px solid #de8722;outline-offset:2px}
++.log-entry summary>span:nth-child(2){flex:1;min-width:0}
++.log-entry summary strong{font-size:16px}
++.log-name{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}
++.log-from{padding:1px 8px;border-radius:9px;background:#e4f3ec;color:#065c54;font-size:12px;font-weight:650;line-height:1.5;white-space:nowrap}
++.log-from.log-none{background:none;box-shadow:inset 0 0 0 1px #b9cbc4;color:var(--muted)}
++.log-from.log-missed{background:#fff0d2;color:#663c0c}
++.log-entry[open] summary>.icon{transform:rotate(180deg)}
++.log-entry[open] summary small:last-child{display:none}
++.log-facts{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;margin:0 0 10px;font-size:15px}
++.log-facts dt{color:var(--muted)}
++.log-facts dd{margin:0;font-weight:650}
++.log-entry form{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:4px 0 16px}
++#trip-log label{font-size:14px;font-weight:700;min-width:0}
++#trip-log :is(select,input){display:block;width:100%;min-width:0;min-height:46px;margin-top:4px;padding:5px 10px;font:inherit;font-size:16px;font-weight:500;color:inherit;
++  background:var(--paper);border:1px solid #b9cbc4;border-radius:12px}
++.log-wide,.log-sure{grid-column:1/-1}
++.log-entry form:has([name=outcome] [value=blank]:checked) .log-count{display:none}
++.log-sure:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;font-weight:650}
++.log-sure span{flex:1 1 180px}
++#trip-log [data-log=ask],.log-sure [data-log^=erase],.log-sure [data-log=wipe]{color:#a02a35}
++.log-default{display:block;margin:18px 0 6px}
++@media(min-width:760px){#trip-log{width:560px}}
++@media(max-width:350px){.log-row{gap:5px}.log-tap{padding:0 9px;font-size:13px}.log-entry form{grid-template-columns:1fr}}
++/* On a short screen the answer takes the place of the map key for a moment. */
++@media(max-height:600px){
++  .map-sheet:has(.log-note:not(:empty)) .map-actions{display:none}
++  .map-sheet:has(.log-note:not(:empty)) #log-bar{border-top:0;padding-top:0}
++}
++/* Keep the panel off the cross while someone lines up a spot. */
++@media(min-width:480px) and (max-height:490px){
++  .screen-map .map-sheet:has(.log-note:not(:empty)){width:min(330px,calc(100% - 20px))}
++}
++@media(min-width:480px) and (max-width:700px) and (max-height:490px),(max-width:350px) and (max-height:600px){
++  #log-bar:has(.log-ask) .log-row{display:none}
++}
