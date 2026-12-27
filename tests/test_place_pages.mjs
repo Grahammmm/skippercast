@@ -384,7 +384,17 @@ test('Mendocino pages lead with a fishing limit where one applies', () => {
   assert.match(placePage('mackerricher-state-park').answer, /^Fishing rules change at the mapped marine protected area boundaries, not at the state park boundary/);
   assert.match(placePage('navarro-beach').answer, /listed Navarro Beach closed.*when checked December 22, 2026.*limited to salmonids/);
   assert.match(placePage('russian-gulch-state-park').answer, /^State Parks prohibits fishing in Russian Gulch Creek/);
-  assert.match(placePage('trinidad-harbor').answer, /closed for the season when checked December 22, 2026/);
+  assert.match(placePage('trinidad-harbor').answer, /^Call Trinidad Rancheria.*before towing or bringing a kayak/);
+});
+
+test('Trinidad Harbor distinguishes the posted launch schedule from confirmed access', () => {
+  const {content} = placeContent(placePage('trinidad-harbor'), weather, origin);
+  const words = text(content);
+  assert.match(words, /closed for the season and listed May 2027 for reopening.*did not confirm off-season hand launching/);
+  assert.match(words, /operator lists \$45; confirm the fee and hours/);
+  assert.match(words, /listing does not confirm trailer access/);
+  assert.match(words, /separate reopening notice lists only the month/);
+  assert.match(content, /href="https:\/\/dbw\.parks\.ca\.gov\/BoatingFacilities\/f\/39"/);
 });
 
 test('Russian Gulch distinguishes a parking closure and seasonal camping from fishing rules', () => {
