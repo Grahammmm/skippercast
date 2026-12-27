@@ -23,6 +23,9 @@ test('fact-checked access, parking and directory copy do not overstate the sourc
   const ramp = show('channel-islands-harbor-ramp');
   assert.match(ramp.content, /\$17 for day use or \$24 overnight for unoccupied vehicles only/);
   assert.doesNotMatch(ramp.content + ramp.data, /Launch fee|can shoal fast/);
+  assert.match(ramp.content, /Anacapa Island Federal Marine Reserve<\/li>/);
+  assert.doesNotMatch(ramp.content + ramp.data, /Approximate position|GeoCoordinates|mi away/);
+  assert.match(arena.data, /qualifying public pier that are open for fishing/);
   const index = placesIndex();
   assert.match(index.content, /This directory lists 101 selected/);
   assert.doesNotMatch(index.content, /California has 101|Closed in November|Closed in the latest report found|Closed until further notice|Areas follow the CDFW/);
@@ -35,6 +38,9 @@ test('unverified nearby distances are omitted without dropping confirmed links o
   assert.match(nearby('goleta-pier'), /<\/a>: [\d.]+ mi<\/li>/);
   assert.match(nearby('samoa-boat-ramp'), /href="\/places\/trinidad-harbor">[^<]+<\/a><\/li>/);
   assert.doesNotMatch(nearby('samoa-boat-ramp'), /<\/a>:/);
+  assert.match(nearby('point-arena-pier'), /href="\/places\/manchester-state-park">[^<]+<\/a><\/li>/);
+  assert.match(nearby('point-arena-pier'), /href="\/places\/greenwood-state-beach">[^<]+<\/a>: 15 mi/);
+  assert.match(nearby('ventura-harbor-ramp'), /href="\/places\/channel-islands-harbor-ramp">[^<]+<\/a><\/li>/);
 });
 
 test('every checked page meets the page standard, and no title or address repeats across all place pages', () => {
@@ -97,7 +103,8 @@ test('nothing here ends on a known date: no king tide closure, bar rule or crab 
 test('a page for several piers shows no single position, and the bay pages show no ocean forecast or marine zone', () => {
   for (const p of data.pages) {
     const {content, data: schema} = show(p.id), words = text(content), group = Boolean(p.members || p.several);
-    assert.equal(/Approximate position/.test(words), !group, p.id); assert.equal(/"@type":"Place"/.test(schema), !group, p.id);
+    const located = !group && p.id !== 'channel-islands-harbor-ramp';
+    assert.equal(/Approximate position/.test(words), located, p.id); assert.equal(/"@type":"Place"/.test(schema), located, p.id);
     assert.equal(/from the closest of these (piers|ramps)/.exec(words)?.[1], group ? `${p.kind}s` : undefined, p.id);
     assert.equal(/5–8 kt/.test(words), !p.bay, p.id); assert.equal(/Gale Warning/.test(words), !p.bay, p.id);
     if (p.bay) { assert.match(words, /Not on this page\. Our forecasts are for the open ocean/, p.id); assert.match(content, /href="\/\?view=places"/); assert.doesNotMatch(content, /place=pillar-point|\/ports\/pillar-point/, p.id); }
@@ -122,13 +129,13 @@ test('a page for several piers or ramps is measured from the closest one, on its
     rows.forEach(([, id, said], i) => {
       const d = closest(p, pages.get(id)); assert.ok(Math.abs(d - wanted[i]) < 1e-6, `${p.id}: ${id} is not number ${i + 1}`);
       if (said === undefined) {
-        assert.ok([p.id, id].some(id => id === 'goleta-pier' || id === 'samoa-boat-ramp'), `${p.id}: ${id} lost its distance`);
+        assert.ok([p.id, id].some(id => ['goleta-pier', 'samoa-boat-ramp', 'point-arena-pier', 'channel-islands-harbor-ramp'].includes(id)), `${p.id}: ${id} lost its distance`);
         return;
       }
       assert.equal(said, d < 0.1 ? 'next to it' : `${d < 10 ? d.toFixed(1) : Math.round(d)} mi`, `${p.id}: ${id}`);
       if (grouped(p)) group++; else if (grouped(pages.get(id))) single++;
     });
-    assert.equal(/measured from the closest one/.test(content), grouped(p) || rows.some(([, id]) => grouped(pages.get(id))), p.id);
+    assert.equal(/measured from the closest one/.test(content), rows.some(([, id, said]) => said && (grouped(p) || grouped(pages.get(id)))), p.id);
   }
   assert.ok(group > 0 && single > 0, 'both directions are covered');
 });
