@@ -9,6 +9,7 @@ const file = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'
 const first = json('catalog/public-places.json'), data = json('catalog/public-places-checked.json'), origin = 'https://skippercast.com';
 const piers = data.pages.filter(p => p.kind === 'pier'), ramps = data.pages.filter(p => p.kind === 'ramp');
 const sources = {...first.sources, ...data.sources}, all = [...first.pages, ...data.pages];
+const checkedNearby = json('catalog/public-places-checked-nearby.json');
 const excluded = new Set(['cayucos-pier', 'crystal-pier', 'hermosa-beach-pier', 'manhattan-beach-pier']);
 const text = html => html.replace(/<script[\s\S]*?<\/script>/g, ' ').replace(/<[^>]*>/g, ' ').replaceAll('&#39;', "'").replaceAll('&quot;', '"').replaceAll('&amp;', '&').replace(/\s+/g, ' ');
 const NOW = Date.parse('2026-12-22T19:00:00Z');
@@ -121,23 +122,23 @@ test('a page for several piers or ramps is measured from the closest one, on its
   // The Alameda piers run from Emeryville to Dumbarton, about 24 miles: one of them cannot stand for the rest.
   const [alameda] = groups.filter(p => p.id === 'alameda-county-piers'), spread = Math.max(...of(alameda).map(y => miles(of(alameda)[0], y)));
   assert.ok(spread > 20, `${spread}`);
-  let group = 0, single = 0;
+  let group = 0, single = 0, publicLabels = 0;
   for (const p of all) {
     const {content} = show(p.id), list = /<h2>Other places nearby<\/h2><ul>(.*?)<\/ul>/s.exec(content)[1], rows = [...list.matchAll(/href="\/places\/([a-z0-9-]+)">[^<]*<\/a>(?:: (next to it|[\d.]+ mi))?<\/li>/g)];
     const wanted = all.filter(o => o.id !== p.id && !excluded.has(o.id)).map(o => closest(p, o)).sort((a, b) => a - b);
     assert.equal(rows.length, 5, p.id);
     rows.forEach(([, id, said], i) => {
       const d = closest(p, pages.get(id)); assert.ok(Math.abs(d - wanted[i]) < 1e-6, `${p.id}: ${id} is not number ${i + 1}`);
-      if (said === undefined) {
-        assert.ok([p.id, id].some(id => ['goleta-pier', 'samoa-boat-ramp', 'point-arena-pier', 'channel-islands-harbor-ramp'].includes(id)), `${p.id}: ${id} lost its distance`);
-        return;
-      }
-      assert.equal(said, d < 0.1 ? 'next to it' : `${d < 10 ? d.toFixed(1) : Math.round(d)} mi`, `${p.id}: ${id}`);
+      const label = d < 0.1 ? 'next to it' : `${d < 10 ? d.toFixed(1) : Math.round(d)} mi`;
+      assert.equal(said, checkedNearby[p.id]?.[id] === label ? label : undefined, `${p.id}: ${id}`);
+      if (said === undefined) return;
+      if (!excluded.has(p.id)) publicLabels++;
       if (grouped(p)) group++; else if (grouped(pages.get(id))) single++;
     });
     assert.equal(/measured from the closest one/.test(content), rows.some(([, id, said]) => said && (grouped(p) || grouped(pages.get(id)))), p.id);
   }
   assert.ok(group > 0 && single > 0, 'both directions are covered');
+  assert.equal(publicLabels, Object.values(checkedNearby).reduce((n, links) => n + Object.keys(links).length, 0));
 });
 
 test('a group missing member coordinates does not show distances based on its first member', () => {

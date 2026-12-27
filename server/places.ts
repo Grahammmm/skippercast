@@ -3,6 +3,7 @@
 // enough sourced facts for a page of its own (catalog/public-places.json); the rest stay rows on /places. Rendered in
 // the readable shell, like /report and /about. English only. No catch, safety or price claim.
 import places from './place-data.ts';
+import checkedNearby from '../catalog/public-places-checked-nearby.json' with {type: 'json'};
 import launchData from '../catalog/launch-points.json' with {type: 'json'};
 import portData from '../catalog/home-ports.json' with {type: 'json'};
 import accessData from '../catalog/advisor/port-access.json' with {type: 'json'};
@@ -107,16 +108,13 @@ const miles = (a: [number, number], b: [number, number]) =>
 const pointsOf = (p: Page) => grouped(p) ? p.member_points ?? [] : [placePoint(p)];
 const apart = (a: Page, b: Page) => Math.min(...pointsOf(a).flatMap(x => pointsOf(b).map(y => miles(x, y))));
 const far = (n: number) => n < 0.1 ? 'next to it' : `${n < 10 ? n.toFixed(1) : Math.round(n)} mi`;
-// The release fact-check did not confirm both endpoints of these links.
-const UNVERIFIED_NEARBY = new Map<string, Set<string>>([
-  ['goleta-pier', new Set(['el-capitan-state-beach', 'refugio-state-beach', 'santa-barbara-harbor-ramp'])],
-  ['point-arena-pier', new Set(['albion-river-campground-marina', 'gualala-point-regional-park', 'manchester-state-park', 'navarro-beach'])],
-  ['samoa-boat-ramp', new Set(['black-sands-beach-shelter-cove', 'gold-bluffs-beach', 'sue-meg-state-park', 'trinidad-harbor', 'trinidad-state-beach'])],
-]);
 // The ramp's address is sourced, but the exact launch point is not.
 const UNVERIFIED_POSITION = new Set(['channel-islands-harbor-ramp']);
-const showDistance = (a: Page, b: Page) => !UNVERIFIED_POSITION.has(a.id) && !UNVERIFIED_POSITION.has(b.id)
-  && !UNVERIFIED_NEARBY.get(a.id)?.has(b.id) && !UNVERIFIED_NEARBY.get(b.id)?.has(a.id);
+// AGE-3645: labels independently checked against the December 26 candidate.
+// Keep related links, but omit any label not checked on this page or changed by new coordinates.
+const reviewLabels: Record<string, Record<string, string>> = checkedNearby;
+const showDistance = (a: Page, b: Page, d: number) => !UNVERIFIED_POSITION.has(a.id) && !UNVERIFIED_POSITION.has(b.id)
+  && reviewLabels[a.id]?.[b.id] === far(d);
 
 export type Weather = Awaited<ReturnType<typeof portWeather>>;
 const span = (range: readonly number[] | null | undefined, unit: string) => range ? `${[...new Set(range)].join('–')} ${unit}` : 'not available';
@@ -157,7 +155,8 @@ export function placeContent(page: Page, weather: Weather | null, origin: string
   const here = placePoint(p), launch = launchOf(p), path = `/places/${p.id}`, county = countyOf(p);
   const coast = coasts.regions.find(c => c.packages.includes(portData.ports.find(o => o.id === p.port)?.region ?? ''))?.id;
   const located = !UNVERIFIED_POSITION.has(p.id);
-  const near = PAGES.filter(o => o.id !== p.id).map(o => ({o, d: apart(p, o), show: showDistance(p, o)})).filter(({d}) => Number.isFinite(d)).sort((a, b) => a.d - b.d).slice(0, 5);
+  const near = PAGES.filter(o => o.id !== p.id).map(o => ({o, d: apart(p, o)})).filter(({d}) => Number.isFinite(d)).sort((a, b) => a.d - b.d).slice(0, 5)
+    .map(({o, d}) => ({o, d, show: showDistance(p, o, d)}));
   const warnings = WARNINGS.filter(n => n.counties.includes(county) && now < Date.parse(n.until));
   const pier = p.kind === 'pier', used = new Set<SourceKey>([p.answerSource, ...p.facts.map(f => f[2]), ...p.qa.map(q => q[2]), ...p.water?.sources ?? [], ...warnings.map(n => n.source), 'cdfw-mpas', pier ? 'cdfw-pier-rule' : p.kind === 'beach' ? 'cdfw-license' : 'dbw', ...pier ? ['cdfw-piers' as const] : []]);
   const facts: [string, string][] = [['Type', p.members ? 'Public piers' : p.several ? 'Boat ramps' : pier ? 'Public pier' : p.kind === 'ramp' ? 'Boat ramp' : p.kind === 'hoist' ? 'Boat launch and hoist' : p.kind === 'beach' ? 'Beach' : 'Beach launch'],
