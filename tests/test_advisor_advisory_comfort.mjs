@@ -143,6 +143,19 @@ test('daily report inputs: an advisory in the window makes conditions.day.comfor
     assert.deepEqual(quiet.advisories, []);
     assert.ok(NOT_ROUGH.includes(quiet.day.comfort), `reads ${quiet.day.comfort}`);
     assert.ok(isDeepStrictEqual([quiet.day.wind_kt, quiet.day.seas_ft], [rough.day.wind_kt, rough.day.seas_ft]));
+    // AGE-5157: the port's own waters, not the whole region's; its own zone unread is still "not checked".
+    const socal = 'southern-california', gale = alert('Gale Warning', '2026-09-28T06:00:00-07:00', '2026-09-28T20:00:00-07:00');
+    const zones = async (port, windy, unread) => {
+      const sources = Object.fromEntries(Object.values(REGIONS[socal].marine_zones).filter(z => z !== unread)
+        .map(z => [`alerts-${z}`, {status: 'ok', checked_at: '2026-09-28T14:00:00Z', data: {alerts: z === windy ? [gale] : []}}]));
+      const feeds = async url => /latest\.json$/.test(url) ? {...DAILY(), region_id: socal, sources} : Promise.reject(Error('no feed'));
+      const {advisories, alerts_unchecked} = (await dailyInputs({DB: db}, port, '2026-09-28', {feeds}, NOW)).conditions;
+      return [advisories, Boolean(alerts_unchecked)];
+    };
+    assert.deepEqual(await zones('san-diego', 'PZZ650'), [[], false], 'a gale off Santa Barbara is not San Diego weather');
+    assert.deepEqual(await zones('santa-barbara', 'PZZ650'), [['Gale Warning'], false]);
+    assert.deepEqual(await zones('san-diego', 'PZZ740'), [['Gale Warning'], false]);
+    assert.deepEqual(await zones('san-diego', null, 'PZZ745'), [[], true]);
   } finally { sql.close(); }
 });
 

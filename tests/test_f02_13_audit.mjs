@@ -6,7 +6,7 @@ const region = 'morro-bay'; // Matches the existing home-port and slot catalogs.
 const day = '2026-09-28';
 const now = Date.parse(`${day}T14:05:00Z`);
 globalThis.REGIONS = {[region]: {id: region, status: 'active', name: 'Fixture Coast', timezone: 'America/Los_Angeles',
-  species: [], marine_zones: {coastal: 'fixture'}, daily_feed: 'daily', intelligence_feed: 'intelligence'}};
+  species: [], forecast_points: [], marine_zones: {coastal: 'fixture'}, daily_feed: 'daily', intelligence_feed: 'intelligence'}};
 globalThis.DEPLOYMENT = {allowed_origins: []};
 const {conditionsStoryId, morningStories} = await import('../server/advisor/social/stories.ts');
 const {graphicState} = await import('../server/advisor/media.ts');

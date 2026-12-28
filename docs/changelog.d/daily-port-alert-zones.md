@@ -1,0 +1,1 @@
+- Text Advisor (preview): the daily answer for a harbor now reads the marine alerts of that harbor's waters, as a question about one harbor already did.
