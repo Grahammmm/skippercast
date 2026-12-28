@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
 import {BANNER, LIVE_SITE, TEST_FEEDS, stagingEnv, stagingFeeds, stagingWorker, testFeeds} from '../server/staging.ts';
+import {MAIL_SETTINGS} from '../server/staging-outside.ts';
 import {createFeedReader, serveFeed, useBucket, RAW} from '../server/feeds.ts';
 import {QUEUES, PRODUCTION_SETTINGS} from '../scripts/staging/plan.mjs';
 import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
@@ -119,8 +120,8 @@ test('a live feed answers ranges, revalidation, a missing file and an outage the
 test('the production code sees no sending key, even one typed into the dashboard', () => {
   const added = Object.fromEntries([...PRODUCTION_SETTINGS, 'GITHUB_TOKEN', 'ADVISOR_MEDIA', 'ADVISOR_QUEUE', 'ANALYTICS', 'SOMETHING_NEW'].map(name => [name, 'x']));
   const env = stagingEnv({...added, DB: 'db', TRIP_QUEUE: 'queue', IDENTITY_PROVIDER: 'skippercast', SESSION_SIGNING_KEY: 'k'}, HERE);
-  // TRIP_LIMITS_FROM is a date, no key; the plan holds it to staging's own value.
-  assert.deepEqual(env, {DB: 'db', TRIP_QUEUE: 'queue', IDENTITY_PROVIDER: 'skippercast', TRIP_LIMITS_FROM: 'x', SESSION_SIGNING_KEY: 'k', EXTRA_ORIGINS: HERE});
+  // TRIP_LIMITS_FROM is a date and FLEET_ENABLED a switch, no keys; the plan holds both to staging's own values.
+  assert.deepEqual(env, {DB: 'db', TRIP_QUEUE: 'queue', IDENTITY_PROVIDER: 'skippercast', TRIP_LIMITS_FROM: 'x', FLEET_ENABLED: 'x', SESSION_SIGNING_KEY: 'k', EXTRA_ORIGINS: HERE, ...MAIL_SETTINGS});
 });
 
 function site(answer) {
@@ -178,7 +179,7 @@ test("the timer and both queues reach the production code under production's que
   asked[1].batch.ackAll();
   assert.deepEqual(asked.slice(1).map(a => [a.batch.queue, a.batch.messages.length]), [[TRIP_QUEUE, 1], [TRIP_DLQ, 1]]);
   assert.equal(acked, 1);
-  assert.ok(asked.every(a => Object.keys(a.env).length === 0));
+  assert.ok(asked.every(a => { assert.deepEqual(a.env, {...MAIL_SETTINGS}); return true; }));
 });
 
 test('the clock person is written down once a quarter hour, and only when the check went through', {skip: sqliteUnavailable || false}, async () => {

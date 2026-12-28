@@ -2,4 +2,7 @@
 import production from '../../dist/server/candidate.mjs';
 import {stagingWorker} from '../../server/staging.ts';
 
-export default stagingWorker(production);
+const {outside, ...worker} = stagingWorker(production), real = globalThis.fetch;
+// Before any run: whatever the app asks of the outside goes through server/staging-outside.ts.
+globalThis.fetch = outside((input, init) => real(input, init));
+export default worker;

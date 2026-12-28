@@ -15,8 +15,8 @@ import {STAGING_BINDINGS, STAGING_SECRETS, STAGING_VARS} from '../../server/stag
 export const WORKER = 'skippercast-staging';
 /** The second one. The first, `skippercast-staging`, ran steps under numbers they no longer have, so it can't take today's; it stays as it was. */
 export const DATABASE = 'skippercast-staging-2';
-/** What the live site has switched off and staging tries: the stand-in terms, with the trip page and the records behind them, and the free limits. Nobody real reads either here. */
-export const SWITCHES = Object.freeze({TERMS_STAND_IN: 'true', TRIP_LIMITS_FROM: '2026-12-27T00:00-08:00'});
+/** What the live site has switched off and staging tries: the stand-in terms, with the trip page and the records behind them, and the free limits. Nobody real reads either here. The fleet is on as on the live site: the admin's safety page opens with it. */
+export const SWITCHES = Object.freeze({TERMS_STAND_IN: 'true', TRIP_LIMITS_FROM: '2026-12-27T00:00-08:00', FLEET_ENABLED: 'true'});
 export const BUCKET = 'skippercast-feeds-staging';
 export const QUEUES = Object.freeze(['skippercast-trip-checks-staging', 'skippercast-trip-checks-dlq-staging']);
 /** R2 reads a day before the Worker degrades (server/cost-ceiling.ts): at most 3.1 of the 10 million free ones a month. */

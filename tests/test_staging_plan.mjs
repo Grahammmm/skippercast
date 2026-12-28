@@ -19,11 +19,11 @@ test('the staging plan holds exactly the expected names', () => {
     ['skippercast-staging', ['skippercast-staging-2'], ['skippercast-feeds-staging'], ['skippercast-trip-checks-staging'], ['skippercast-trip-checks-staging', 'skippercast-trip-checks-dlq-staging']]);
   assert.deepEqual(config.triggers.crons, ['*/15 * * * *']);
   assert.deepEqual([config.workers_dev, config.preview_urls, config.routes, config.account_id], [true, false, undefined, undefined]);
-  assert.deepEqual(Object.keys(config.vars).sort(), ['BOAT_LOOKUP_ENABLED', 'BOAT_LOOKUP_GLOBAL_DAILY_LIMIT', 'COST_CEILING_R2_READS_PER_DAY', 'IDENTITY_PROVIDER', 'STAGING_COMMIT', 'TERMS_STAND_IN', 'TRIP_LIMITS_FROM']);
+  assert.deepEqual(Object.keys(config.vars).sort(), ['BOAT_LOOKUP_ENABLED', 'BOAT_LOOKUP_GLOBAL_DAILY_LIMIT', 'COST_CEILING_R2_READS_PER_DAY', 'FLEET_ENABLED', 'IDENTITY_PROVIDER', 'STAGING_COMMIT', 'TERMS_STAND_IN', 'TRIP_LIMITS_FROM']);
 });
 test('refused: the first staging database, and a switch with another value', () => {
   refused(c => { c.d1_databases[0].database_name = 'skippercast-staging'; }, /names production's|the only database is skippercast-staging-2/);
-  for (const name of ['TERMS_STAND_IN', 'TRIP_LIMITS_FROM']) for (const value of [undefined, 'other']) refused(c => { c.vars[name] = value; }, new RegExp(`the switch ${name} must be`));
+  for (const name of ['TERMS_STAND_IN', 'TRIP_LIMITS_FROM', 'FLEET_ENABLED']) for (const value of [undefined, 'other']) refused(c => { c.vars[name] = value; }, new RegExp(`the switch ${name} must be`));
   const workflow = readFileSync(new URL('../.github/workflows/deploy-staging.yml', import.meta.url), 'utf8');
   assert.deepEqual([...workflow.matchAll(/ d1 (?:migrations apply|execute) (\S+)/g)].map(m => m[1]), Array(3).fill(DATABASE));
 });

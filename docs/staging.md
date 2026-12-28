@@ -14,7 +14,7 @@ A second SkipperCast for testing, on a separate, free Cloudflare account that ho
 | Timer | Every 15 minutes | Every 15 minutes |
 | Address | skippercast.com | One workers.dev address, no domain |
 | Forecasts | Its own bucket | Read from skippercast.com over https |
-| Sends messages | Web push | Nothing |
+| Sends messages | Web push | Nothing. Letters to example.com go into its own database (`server/staging-outside.ts`) |
 | Terms, trip page, free limits | Off | On, with the stand-in terms (`SWITCHES` in `scripts/staging/plan.mjs`) |
 | Deployed by | A merge to `main` | A push to the branch `staging` |
 
@@ -48,6 +48,22 @@ After the read-back every run proves the two things only a real account can show
 - **Staging reads the live forecast but can't publish to it.** It puts the live forecast with a made-up `run_id` and the switch `staging/test-feeds-on` in the staging bucket, waits until staging shows it, and checks that skippercast.com doesn't. Then it deletes both and waits for the live forecast.
 
 To read this without a deploy, push the staging commit to the branch `staging-read`. Its job only reads: it prints the same lines and the minutes whose 99th percentile is over 10 ms. Cloudflare doesn't give the longest call. It also prints the Coast Guard's Morro Bay report three times: as weather.gov has it now, as staging stored it, and what the made-up trip `staging-trip-1` says of it. Staging's time there is the one its timer was due. A read that failed leaves the older time. The timer tries to read the file before it queues its checks, so when that time and the latest recorded check's slot and end are all in one quarter hour, the read was too. A check without news stores no new assessment, so that one can be older; the line says from which report it is.
+
+### The watched-trip proof
+
+`scripts/staging/watched.mjs` plays two safety failures through on the deployed version, by its real timer. To start it, push the deployed commit to a third branch: `git push origin <commit>:refs/heads/staging-watch`. It deploys nothing, stops when another commit is running, and takes up to four hours.
+
+1. Three made-up people save trips and get their first letter. The link in one is opened by somebody who isn't signed in: the numbers first, the result only after the terms are ticked.
+2. A made-up gale warning, and a member who launches in it and can't be reached. The calls must stop. Another member's page and letter must take the call back within the hour. An admin can't start again before the staged tests are written down.
+3. The same with a made-up Coast Guard restriction, 45 minutes after it came out.
+
+**What it doesn't show:** a real phone or a real letter, because the times of the staged tests are made up, and the closed sale, because nothing is on sale on staging. The tests show that one.
+
+**Messages that go nowhere.** Everything the app asks of the outside goes through `server/staging-outside.ts`. Only reads leave. A letter that the app hands to Postmark is written into `staging_letters` and goes no further; an address that isn't at example.com is refused, so nobody can sign in by email there. A row in `staging_outside` can stand in for the NWS warnings or the Coast Guard's file until its time is over.
+
+Don't start it while somebody is testing: for that time all of staging sees the made-up warning, and the calls stop for everybody there. If a run is cut off, its warnings end by themselves after six hours, and the next run clears the rest.
+
+### The last step of a deploy
 
 The last step prints how long the calls compute (the free plan allows 10 ms for each request) and how the clock test stands. The person `staging-clock` has one trip that no deploy moves. The 288 quarter hours before its start are known beforehand: `over` says how many have passed, `checked` how many of them have a check that ended in that same quarter hour, `first_missing` the first without one. The proof is 288, 288 and nothing missing. `last_claimed` is the quarter hour the timer last began, never more than 15 minutes ago. It says that the timer ran, not that the messages were sent.
 

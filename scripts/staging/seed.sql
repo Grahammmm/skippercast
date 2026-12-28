@@ -15,6 +15,10 @@ INSERT INTO trips(id,owner,region,point,species,date,start_hour,end_hour,wind_li
   ('staging-trip-3','staging-person-2','morro-bay','avila','reef',date('now','-8 hours','+2 days'),8,14,10,15,4,1,'2026-12-01T16:00:00.000Z',NULL,NULL,NULL,NULL,'["reef"]','planned'),
   ('staging-trip-4','staging-person-3','morro-bay','north','reef',date('now','-8 hours','+5 days'),7,15,20,25,8,0,'2026-12-01T16:00:00.000Z',NULL,NULL,NULL,NULL,'["reef"]','draft')
 ON CONFLICT(id) DO UPDATE SET date=excluded.date,enabled=excluded.enabled,status=excluded.status,last_assessment=NULL,final_delivered_at=NULL;
+-- What server/staging-outside.ts reads and writes: the letters that went no further, whose letters are refused, and made-up warnings.
+CREATE TABLE IF NOT EXISTS staging_letters(id TEXT PRIMARY KEY,at INTEGER NOT NULL,address TEXT NOT NULL,subject TEXT NOT NULL,body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS staging_deaf(address TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS staging_outside(url TEXT PRIMARY KEY,type TEXT NOT NULL,body TEXT NOT NULL,until INTEGER NOT NULL);
 -- The clock test: one person with one trip, saved once and never moved by a later deploy. It is checked every quarter
 -- hour from 72 hours before its start, and server/staging.ts writes each check down.
 CREATE TABLE IF NOT EXISTS staging_checks(owner TEXT NOT NULL,slot TEXT NOT NULL,at TEXT NOT NULL,PRIMARY KEY(owner,slot));

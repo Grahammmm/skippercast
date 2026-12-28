@@ -19,8 +19,8 @@ export function address(site) {
   return site;
 }
 
-/** Signs a made-up person up with a passkey, saves a trip, and looks for it on both sites. */
-export async function trip(site, fetcher = fetch, now = Date.now()) {
+/** Signs a made-up person up with a passkey. `ask`: a request in that person's name, to staging unless another address is given. */
+export async function signUp(site, name, fetcher = fetch) {
   let cookie = '';
   const ask = async (path, method = 'GET', body, base = site) => {
     const response = await fetcher(base + path, {method, redirect: 'manual', signal: AbortSignal.timeout(20_000),
@@ -28,12 +28,17 @@ export async function trip(site, fetcher = fetch, now = Date.now()) {
     const text = await response.text(); let json = null; try { json = JSON.parse(text); } catch { /* not JSON */ }
     return {status: response.status, json, text, cookies: response.headers.getSetCookie()};
   };
-  const person = {display_name: 'Staging Proof'};
+  const person = {display_name: name};
   const options = await ask('/api/auth/register/options', 'POST', person);
   if (!options.json?.challenge) fail(`no passkey can be made (${options.status})`);
   const signed = await ask('/api/auth/register/verify', 'POST', {...person, response: await new SoftwareAuthenticator().create(options.json, site)});
   cookie = signed.cookies[0]?.split(';')[0] ?? '';
   if (signed.status !== 201 || !cookie) fail(`the passkey isn't accepted (${signed.status})`);
+  return {ask};
+}
+/** A made-up person saves a trip, and it is looked for on both sites. */
+export async function trip(site, fetcher = fetch, now = Date.now()) {
+  const {ask} = await signUp(site, 'Staging Proof', fetcher);
   try {
     // The terms are on here, and not on the live site: the tick comes first, as in the app.
     const terms = await ask('/api/terms');

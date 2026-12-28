@@ -2,7 +2,8 @@ name: Deploy the staging copy
 
 # Deploys the test copy of SkipperCast to a separate, free Cloudflare account that holds nothing else
 # (docs/staging.md). It runs only when someone with write access pushes to the branch `staging`: never on main, a
-# pull request, a schedule or by hand. A push to `staging-read` starts the job `read`, which changes nothing there. This repository is public, so no pull request may start it: a pull request,
+# pull request, a schedule or by hand. A push to `staging-read` starts the job `read`, which changes nothing there, and one
+# to `staging-watch` the job `watch`, which deploys nothing and plays two safety failures through on what is deployed. This repository is public, so no pull request may start it: a pull request,
 # from a fork or not, isn't a push to `staging`, and GitHub gives a fork's jobs no secrets.
 #
 # It reads the BP_TEST_ secrets and no other, and no repository variable. The two Cloudflare ones are handed only to
@@ -11,7 +12,7 @@ name: Deploy the staging copy
 # refuses any account but the test one before it makes anything there.
 on:
   push:
-    branches: [staging, staging-read]
+    branches: [staging, staging-read, staging-watch]
 
 permissions:
   contents: read
@@ -159,3 +160,51 @@ jobs:
           node scripts/staging/account.mjs clock
           node scripts/staging/account.mjs computing
           node scripts/staging/account.mjs entrance
+
+  # Two safety failures by the real timer, with made-up people and warnings (scripts/staging/watched.mjs). The commit has to be the one that is deployed.
+  watch:
+    if: github.event_name == 'push' && github.repository == 'Grahammmm/skippercast' && github.ref == 'refs/heads/staging-watch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10
+      - name: Install locked web dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Install locked Wrangler
+        run: bash scripts/deploy-tools/install.sh
+      - name: Check the test account and find its database
+        id: account
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.BP_TEST_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.BP_TEST_CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node scripts/staging/account.mjs address
+          node scripts/staging/account.mjs usage
+          node scripts/staging/account.mjs prepare
+      - name: Name that database in the checked file
+        env:
+          DATABASE_ID: ${{ steps.account.outputs.id }}
+        run: |
+          node scripts/staging/plan.mjs plan "$GITHUB_SHA" "$DATABASE_ID"
+          node scripts/staging/plan.mjs check "$GITHUB_SHA" "$DATABASE_ID"
+      - name: Check that this commit is the one that is deployed
+        env:
+          SITE: ${{ steps.account.outputs.site }}
+        run: bash scripts/staging/read_back.sh "$SITE" "$GITHUB_SHA"
+      - name: Play both safety failures through
+        env:
+          SITE: ${{ steps.account.outputs.site }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.BP_TEST_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.BP_TEST_CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/staging/watched.mjs "$SITE"
