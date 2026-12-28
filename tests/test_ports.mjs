@@ -201,6 +201,15 @@ test('/map with no area loads the directory only for a saved port and reads the 
   assert.equal(await savedHomeURL(BARE, saved, null, async () => { throw Error('offline'); }), 'https://skippercast.com/?ui=v2', 'a failed directory opens the landing');
 });
 
+test('an explicit map return keeps saved homes and uses the guest coast chart only without one', async () => {
+  const back='https://skippercast.com/map#return-map';
+  const saved=memory();
+  saved.setItem(HOME_PORT_KEY,'san-diego');
+  assert.equal(await savedHomeURL(back,saved,deniedJar,async()=>PORTS),portURL(back,sanDiego));
+  assert.equal(await savedHomeURL(back,denied,deniedJar),'https://skippercast.com/#coast:map:morro-bay');
+  assert.equal(await savedHomeURL(back+'-extra',null,null),'https://skippercast.com/');
+});
+
 // Pure URL acceptance only: opening/closing the account dialog remains browser acceptance.
 test('SC-B05: URL helpers retain only the exact explicit account fragment', () => {
   const native = {native: {v: 1, place: 'cambria', mode: 'spear'}};
