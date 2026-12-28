@@ -4,7 +4,8 @@ name: Deploy the staging copy
 # (docs/staging.md). It runs only when someone with write access pushes to the branch `staging`: never on main, a
 # pull request, a schedule or by hand. A push to `staging-read` starts the job `read`, which changes nothing there, and one
 # to `staging-watch` the job `watch`, which deploys nothing and plays two safety failures through on what is deployed.
-# One to `staging-erase` starts the job `erase`, which deploys nothing either and erases a made-up boat there. This repository is public, so no pull request may start it: a pull request,
+# One to `staging-erase` starts the job `erase`, which deploys nothing either and erases a made-up boat there.
+# One to `staging-truth` starts the job `truth`, which deploys nothing and makes the daily truth check fail once. This repository is public, so no pull request may start it: a pull request,
 # from a fork or not, isn't a push to `staging`, and GitHub gives a fork's jobs no secrets.
 #
 # It reads the BP_TEST_ secrets and no other, and no repository variable. The two Cloudflare ones are handed only to
@@ -13,14 +14,14 @@ name: Deploy the staging copy
 # refuses any account but the test one before it makes anything there.
 on:
   push:
-    branches: [staging, staging-read, staging-watch, staging-erase]
+    branches: [staging, staging-read, staging-watch, staging-erase, staging-truth]
 
 permissions:
   contents: read
 
 concurrency:
   # A proof takes hours and has to see one version, so a deploy waits for it, and it for a deploy.
-  group: deploy-${{ (github.ref_name == 'staging-watch' || github.ref_name == 'staging-erase') && 'staging' || github.ref_name }}
+  group: deploy-${{ (github.ref_name == 'staging-watch' || github.ref_name == 'staging-erase' || github.ref_name == 'staging-truth') && 'staging' || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -282,3 +283,50 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.BP_TEST_CLOUDFLARE_ACCOUNT_ID }}
           MARK: ${{ steps.mark.outputs.run }}
         run: node scripts/staging/erase.mjs "$SITE" clear "$MARK"
+
+  # Makes the daily truth check fail once on what is deployed (scripts/staging/truth.mjs). It deploys nothing.
+  truth:
+    if: github.event_name == 'push' && github.repository == 'Grahammmm/skippercast' && github.ref == 'refs/heads/staging-truth'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10
+      - name: Install locked web dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Check the test account and what R2 has used
+        id: account
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.BP_TEST_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.BP_TEST_CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node scripts/staging/account.mjs address
+          node scripts/staging/account.mjs usage
+      - name: Give this proof its mark
+        id: mark
+        run: echo "run=$(cat /proc/sys/kernel/random/uuid)" >> "$GITHUB_OUTPUT"
+      - name: Force one red morning and see it stop sales
+        id: play
+        env:
+          SITE: ${{ steps.account.outputs.site }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.BP_TEST_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.BP_TEST_CLOUDFLARE_ACCOUNT_ID }}
+          MARK: ${{ steps.mark.outputs.run }}
+        run: node scripts/staging/truth.mjs "$SITE" run "$MARK"
+      # Also when the run was cancelled or took too long: then it could not do this itself.
+      - name: Take away what the proof made up
+        if: always() && steps.play.outcome != 'skipped' && steps.play.outcome != ''
+        env:
+          SITE: ${{ steps.account.outputs.site }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.BP_TEST_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.BP_TEST_CLOUDFLARE_ACCOUNT_ID }}
+          MARK: ${{ steps.mark.outputs.run }}
+        run: node scripts/staging/truth.mjs "$SITE" clear "$MARK"

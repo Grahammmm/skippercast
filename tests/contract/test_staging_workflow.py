@@ -32,10 +32,10 @@ def index(text):
 
 def test_only_a_push_to_the_staging_branch_starts_it():
     # YAML reads the bare key `on` as True.
-    assert WORKFLOW[True] == {'push': {'branches': ['staging', 'staging-read', 'staging-watch', 'staging-erase']}}
+    assert WORKFLOW[True] == {'push': {'branches': ['staging', 'staging-read', 'staging-watch', 'staging-erase', 'staging-truth']}}
     assert JOB['if'] == ("github.event_name == 'push' && github.repository == 'Grahammmm/skippercast' "
                          "&& github.ref == 'refs/heads/staging'")
-    assert list(WORKFLOW['jobs']) == ['deploy', 'read', 'watch', 'erase']
+    assert list(WORKFLOW['jobs']) == ['deploy', 'read', 'watch', 'erase', 'truth']
 
 
 def test_the_read_job_changes_nothing_and_holds_only_the_two_keys_it_needs():
@@ -48,7 +48,7 @@ def test_the_read_job_changes_nothing_and_holds_only_the_two_keys_it_needs():
     assert set(re.findall(r'secrets\.(\w+)', str(job))) == {'BP_TEST_CLOUDFLARE_API_TOKEN', 'BP_TEST_CLOUDFLARE_ACCOUNT_ID'}
     # Waiting behind a deploy, a read would take the place of the next one.
     # The proof shares the deploy's queue: no version changes under it.
-    assert WORKFLOW['concurrency'] == {'group': "deploy-${{ (github.ref_name == 'staging-watch' || github.ref_name == 'staging-erase') && 'staging' || github.ref_name }}", 'cancel-in-progress': False}
+    assert WORKFLOW['concurrency'] == {'group': "deploy-${{ (github.ref_name == 'staging-watch' || github.ref_name == 'staging-erase' || github.ref_name == 'staging-truth') && 'staging' || github.ref_name }}", 'cancel-in-progress': False}
 
 
 def test_the_watch_job_deploys_nothing_and_plays_only_on_the_commit_that_is_there():
@@ -90,6 +90,18 @@ def test_the_erase_job_deploys_nothing_and_each_key_is_only_where_it_is_needed()
     assert [step.get('if') for step in steps if 'if' in step] == ["always() && steps.play.outcome != 'skipped' && steps.play.outcome != ''"] and 'if' in steps[-1]
     # Never GitHub's own identity: the app would take that one for our computer's.
     assert 'id-token' not in TEXT
+
+
+def test_the_truth_job_deploys_nothing_and_always_cleans_up():
+    job, steps, erase = WORKFLOW['jobs']['truth'], WORKFLOW['jobs']['truth']['steps'], WORKFLOW['jobs']['erase']['steps']
+    assert job['if'] == JOB['if'].replace('refs/heads/staging', 'refs/heads/staging-truth')
+    assert 'env' not in job and 'permissions' not in job and 'WRANGLER' not in str(job)
+    # The erase job's own steps, without Python, the version check and the caller's key. The proof names the version it saw.
+    shared = [step for step in erase if not any(text in step.get('run', '') + step.get('uses', '') for text in ('setup-python', 'pip install', 'read_back.sh'))]
+    assert steps[:-2] == shared[:-2] and len(steps) == len(shared)
+    assert [step['run'] for step in steps[-2:]] == ['node scripts/staging/truth.mjs "$SITE" run "$MARK"', 'node scripts/staging/truth.mjs "$SITE" clear "$MARK"']
+    assert steps[-2]['id'] == 'play' and steps[-1] == {**erase[-1], 'run': steps[-1]['run']}
+    assert set(re.findall(r'secrets\.(\w+)', str(job))) == {'BP_TEST_CLOUDFLARE_API_TOKEN', 'BP_TEST_CLOUDFLARE_ACCOUNT_ID'}
 
 
 def test_it_reads_the_test_keys_and_no_other_setting():
