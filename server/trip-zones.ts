@@ -6,7 +6,7 @@ import {db} from './http.ts';
 import type {Env} from './env.ts';
 import type {ExternalJSON,ForecastPoint,Region} from './types.ts';
 
-/** These go in from the beach, so its land zones are theirs too. A boat, and a trip saved without an answer, has its marine zone only. */
+/** These go in from the beach, so its land zones are theirs too. A boat, and a trip saved without an answer, has its marine zones only. */
 const FROM_THE_BEACH=new Set<string|null|undefined>(['kayak','shore','dive']);
 
 /** `alerts`: every notice known, also from a reading that is old or not complete. `unread`: no full reading in the last hour. */
@@ -98,12 +98,17 @@ async function land(env:Env,region:string,now:number):Promise<ZoneReading>{
 }
 /** The marine zone of a trip's water. */
 export const marineZone=(region:Region,point:ForecastPoint|undefined):string=>(region.contexts?.[point?.context??'']?.marine_zones||region.marine_zones)[point?.offshore?'offshore':'coastal'];
+/** A harbor's own zones, such as its bar: in the region's table, and no part of it (`contexts`) names them. From shore nobody crosses it. */
+function harborZones(region:Region,mode:string|null|undefined):string[]{
+  const parts=new Set(Object.values(region.contexts??{}).flatMap(part=>Object.values(part?.marine_zones??{})));
+  return mode==='shore'?[]:Object.entries(region.marine_zones).filter(([name,zone])=>name!=='coastal'&&name!=='offshore'&&!parts.has(zone)).map(([,zone])=>zone);
+}
 /**
  * What the checks last kept of a trip's zones, for the trip page: nothing is asked of NWS and nothing is written. `readAt` is the oldest
  * of those reads, null when a zone has none. The same hour-old rule as a check decides `unread`.
  */
 export async function storedZones(env:Env,region:Region,point:ForecastPoint|undefined,mode:string|null|undefined,now:number):Promise<ZoneReading&{readAt:number|null}>{
-  const beach=FROM_THE_BEACH.has(mode)?landZones.get(region.id)??[]:[],zones=[marineZone(region,point),...beach];
+  const beach=FROM_THE_BEACH.has(mode)?landZones.get(region.id)??[]:[],zones=[marineZone(region,point),...harborZones(region,mode),...beach];
   const kept=await Promise.all(zones.map(async zone=>known(zone,(await db(env).prepare('SELECT key,value,updated_at FROM job_state WHERE key IN (?,?)').bind(KEY+zone,HALF+zone).all<Row>()).results)));
   const times=kept.map(zone=>zone.at),complete=times.every(Number.isFinite);
   return {alerts:kept.flatMap(zone=>zone.alerts),
@@ -112,7 +117,6 @@ export async function storedZones(env:Env,region:Region,point:ForecastPoint|unde
 /** Every alert zone of one trip. A zone is read once per check run; after an error, again for the next trip. */
 export async function tripZones(env:Env,region:Region,point:ForecastPoint|undefined,mode:string|null|undefined,now:number,cache:FeedCache):Promise<ZoneReading>{
   const once=(key:string,read:()=>Promise<ZoneReading>):Promise<ZoneReading>=>{if(!cache.has(key))cache.set(key,read().catch(error=>{cache.delete(key);throw error;}));return cache.get(key)!;};
-  const zone=marineZone(region,point);
-  const readings=await Promise.all([once('marine:'+zone,()=>marine(env,zone,now)),...FROM_THE_BEACH.has(mode)?[once('land:'+region.id,()=>land(env,region.id,now))]:[]]);
+  const readings=await Promise.all([...[marineZone(region,point),...harborZones(region,mode)].map(zone=>once('marine:'+zone,()=>marine(env,zone,now))),...FROM_THE_BEACH.has(mode)?[once('land:'+region.id,()=>land(env,region.id,now))]:[]]);
   return {alerts:readings.flatMap(r=>r.alerts),unread:readings.some(r=>r.unread),now:readings.every(r=>r.now),logs:readings.flatMap(r=>r.logs??[])};
 }
