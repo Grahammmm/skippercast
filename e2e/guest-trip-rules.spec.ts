@@ -19,9 +19,9 @@ const visits={
 for(const [visit,title] of Object.entries(visits)){
   test(title,async({page,context,site})=>{
     const fail=visit==='fail';
-    const checked=new Date(Date.now()-3600000).toISOString();
+    const now=Date.now(),checked=new Date(now-3600000).toISOString();
     const date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles'});
-    const today=date.format(Date.now()),day=date.format(Date.now()+3*86400000);
+    const today=date.format(now),day=date.format(now+3*86400000);
     const requests:string[]=[];
     let lost=fail;
     site.daily=(url:URL)=>{
@@ -49,6 +49,10 @@ for(const [visit,title] of Object.entries(visits)){
     const offer=page.locator('dialog[open] [data-do="pinRules"]');
     await expect(offer).toHaveText(/Save trip with offline rules.*[0-9]+ KB/);
     expect(requests).toEqual([]);
+    // The saved-at caption is part of the rule text. Give the unchanged-copy
+    // visit two distinct saves in the same displayed minute, even on a slow VM.
+    const minute=Math.floor(now/60000)*60000;
+    if(visit==='refresh')await page.clock.setFixedTime(minute+5000);
     await offer.click();
     await expect(status).toContainText(fail?'They aren’t saved':'Offline rules saved',{timeout:20000});
     expect(requests.sort()).toEqual(['morro-bay/mpa-boundaries','morro-bay/regulations']);
@@ -59,6 +63,7 @@ for(const [visit,title] of Object.entries(visits)){
       await heading.click();
       const rule=box.getByText('Season in this sample',{exact:false});
       await expect(rule).toBeVisible();
+      const text=await box.locator('[data-pack-reading]').textContent();
       const original=await heading.elementHandle();
       const regions=await box.locator('[role=status]').elementHandles();
       expect(regions).toHaveLength(2);
@@ -72,10 +77,12 @@ for(const [visit,title] of Object.entries(visits)){
         await expect(action).toBeFocused();
         await expect(rule).toBeVisible();
         await heading.focus();
+        await page.clock.setFixedTime(minute+35000);
       }finally{site.hold=null;release();}
       await expect(status).toContainText('Offline rules saved',{timeout:20000});
       expect(requests).toHaveLength(4);
       await expect(rule).toBeVisible();
+      expect(await box.locator('[data-pack-reading]').textContent()).toBe(text);
       await expect(heading).toBeFocused();
       expect(await original.evaluate(node=>node===document.activeElement && node.isConnected)).toBe(true);
       for(const region of regions)expect(await region.evaluate(node=>node.isConnected)).toBe(true);
