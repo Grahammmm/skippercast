@@ -286,7 +286,7 @@
     "verdict.alertMissing": {"en": "the marine alert check is unavailable", "es": "la revisión de avisos marinos no está disponible"},
     "verdict.landMissing": {"en": "surf and beach alerts were not checked", "es": "no se revisaron los avisos de oleaje y playa"},
     "verdict.bar": {"en": "the bar estimate reads hazardous at {at}", "es": "la estimación de la barra indica condiciones peligrosas a las {at}"},
-    "verdict.separatePeriod": {"en": "separate sea height and long-period readings at {at}", "es": "lecturas separadas de altura y periodo largo a las {at}"},
+    "verdict.separatePeriod": {"en": "separate sea height and long-period readings at {at}", "es": "lecturas separadas de altura y período largo a las {at}"},
     "verdict.separateGust": {"en": ", peak gust {gust} {windUnit} from another model", "es": ", ráfaga máxima de {gust} {windUnit} de otro modelo"},
     "verdict.longPeriod": {"en": "{model} long-period seas ({height} {heightUnit} at {period} s) at {at}", "es": "{model} · mar combinado de período largo ({height} {heightUnit} a {period} s) a las {at}"},
     "verdict.longPeriodSwell": {"en": "{model} long-period swell ({height} {heightUnit} at {period} s) at {at}", "es": "{model} · mar de fondo de período largo ({height} {heightUnit} a {period} s) a las {at}"},

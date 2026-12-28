@@ -33,7 +33,7 @@ function series(fn, {step = 1, hole = [], holeVar = null} = {}) {
     hourly: {time, ...Object.fromEntries(keys.map(k => [k, hours.map(h => k === holeVar && hole.includes(h) ? null : fn(h)[k])]))}};
 }
 // Values differ by hour and by family: NOAA wind 10 + hour, ECMWF wind 20 + hour; seas 2 + hour/2 (NOAA) and 3 + hour/2 (ECMWF).
-const wind = (base, frac) => h => ({wind_speed_10m: base + h + frac, wind_gusts_10m: base + 6 + h + frac, wind_direction_10m: 300});
+const wind = (base, frac) => h => ({wind_speed_10m: base + h + frac, wind_gusts_10m: base + 6 + (h - 1) + frac, wind_direction_10m: 300});
 const wave = (base, period) => h => ({wave_height: base + h / 2, wave_period: period, wave_direction: 290});
 function feed({runAgeH = 4, retrievedAgeH = 0.3, frac = 0, step = 1, windHole = null, gustLow = false} = {}) {
   const meta = {last_run_initialisation_time: NOW / 1000 - runAgeH * 3600, data_end_time: T0 + 71 * 3600};

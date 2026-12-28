@@ -132,10 +132,9 @@ function models(feed, place, now) {
   const waveFrom=sea && Array.from(sea.values).flatMap(([t,values])=>
     values[0]!==null && values[4]!==null?[[t,values[4]]]:[]);
   const times = new Set([...(wind?.values.keys() || []), ...(sea?.values.keys() || [])]);
-  // Keep both pairs by UTC hour. Current readers take their own shortest
-  // period and check each pair for long waves. Already open tabs can only
-  // check the nine-column row, including for fishing and watch decisions.
-  const missing=[],seas={};
+  // Already-open tabs use the same column for the shortest period and
+  // the long-wave limit. They cannot express both when these disagree.
+  const missing=[],seas={},blocked=new Set();
   const hours = Array.from(times).sort((a, b) => a - b).map(t => {
     const [speed,gust,direction,visibility]=wind?.values.get(t) || [null,null,null,null];
     const [height,period,swell,spacing]=sea?.values.get(t) || [null,null,null,null];
@@ -143,14 +142,18 @@ function models(feed, place, now) {
     const shortest=height===null || !period ? null : water===null ? period :
       seconds ? Math.min(period,seconds) : null;
     seas[t]=[height,period,water,seconds];
-    // Preserve the old NOAA long-period threshold, including its precaution
-    // on a higher WAM sea. Also cover a genuine long WAM pair. Keep a gap
-    // for missing NOAA height and never shift the swell columns.
-    const legacy=height===null ? null : period>=15 ? period :
-      water>=2.5 && seconds>=15 ? seconds : shortest;
+    const combined=higher(height,water);
+    // Fail closed in that hour. Hiding just the period would still let the
+    // old reader estimate comfort from height. Retain the actual readings
+    // for readers which can evaluate both pairs. Never fill a NOAA gap.
+    const hide=combined>=2.5 && (period>=15 || water>=2.5 && seconds>=15) && !(shortest>=15);
+    if(hide){
+      blocked.add(t);
+      seas[t].push(combined,shortest);
+    }
     // A usable gust also proves its wind. Each model needs one, as on the port pages.
     if([gustOf([speed,gust]),gustOf(air),water,shortest].includes(null))missing.push(t);
-    return [t,higher(speed,air?.[0]),higher(gust,gustOf(air)),direction,higher(height,water),legacy,swell,spacing,visibility];
+    return [t,higher(speed,air?.[0]),higher(gust,gustOf(air)),direction,hide?null:combined,hide?null:shortest,swell,spacing,visibility];
   });
   // Precipitation and peak gust at the *end* cover the preceding hour.
   // https://open-meteo.com/en/docs (hourly variable definitions)
@@ -163,7 +166,12 @@ function models(feed, place, now) {
   const second={windAt:otherWind?.issue ?? null,seaAt:otherSea?.issue ?? null,missing,seas,
     coast:coast?.map(([t])=>t).filter(t=>[otherWind?.values.get(t)?.[0]??null,
       ...[wind,otherWind].map(run=>gustOf(run?.values.get(t+3600))??null)].includes(null))};
-  return {waveFrom:waveFrom?.length?waveFrom:undefined,coast:coast?.length?coast:undefined,windKm:wind?.km,seaKm:sea?.km,windAt: wind?.issue ?? null, seaAt: sea?.issue ?? null, hours, second:hours.length?second:undefined, backup:backup(feed,place,now,wind,sea) };
+  const spare=backup(feed,place,now,wind,sea);
+  // The backup can otherwise trigger the same height-only estimate in an
+  // older tab, even when its primary combined-sea row is unavailable.
+  if(blocked.size)for(const run of spare||[])if(run.key==='seas')
+    run.values=run.values.filter(([t])=>!blocked.has(t));
+  return {waveFrom:waveFrom?.length?waveFrom:undefined,coast:coast?.length?coast:undefined,windKm:wind?.km,seaKm:sea?.km,windAt: wind?.issue ?? null, seaAt: sea?.issue ?? null, hours, second:hours.length?second:undefined, backup:spare };
 }
 
 export function advisories(source, zone, now) {

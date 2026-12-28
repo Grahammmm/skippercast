@@ -86,7 +86,9 @@ test('one hour, midnight and both clock changes keep the same rule', () => {
     const from = Date.parse(iso) / 1000, clock = Math.min(now, from - 12 * HOUR);
     for (const [at, gust] of [[0, 8.2], [duration, PEAK], [duration + 1, 8.2]]) {
       // The rule does not depend on the date, so one built file moves to each.
-      const shift = from - start, pack = changed(p => { p.hours = p.hours.map(h => h.with(0, h[0] + shift)); p.windAt = p.seaAt = p.second.windAt = p.second.seaAt = clock - HOUR; }, packOf(put => put(GFS, GUST, at, PEAK)));
+      const shift = from - start, pack = changed(p => { p.hours = p.hours.map(h => h.with(0, h[0] + shift));
+        p.second.seas = Object.fromEntries(Object.entries(p.second.seas).map(([t, v]) => [+t + shift, v]));
+        p.windAt = p.seaAt = p.second.windAt = p.second.seaAt = clock - HOUR; }, packOf(put => put(GFS, GUST, at, PEAK)));
       pack.saved = clock; for (const z of pack.zones) z.checked = clock;
       const r = day.assess({area, place, pack, mode: 'Boat', now: clock}, from, duration);
       assert.deepEqual([r.metrics.gust, r.comfortScore], [gust, gust === PEAK ? 2 : 10], [iso, duration, at].join(' '));

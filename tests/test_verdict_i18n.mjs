@@ -32,7 +32,7 @@ const UNITS = {wind_speed_10m: 'kn', wind_gusts_10m: 'kn', wind_direction_10m: '
 function forecast({over = {}, at = () => ({}), drop = [], runAgeH = 4} = {}) {
   const v = epoch => ({...BASE, ...over, ...at(epoch)});
   const series = keys => ({utc_offset_seconds: 0, hourly_units: {time: 'unixtime', ...Object.fromEntries(keys.map(([k]) => [k, UNITS[k]]))},
-    hourly: {time: TIMES, ...Object.fromEntries(keys.map(([k, src]) => [k, TIMES.map(t0 => v(t0)[src ?? k])]))}});
+    hourly: {time: TIMES, ...Object.fromEntries(keys.map(([k, src]) => [k, TIMES.map(t0 => v(k === 'wind_gusts_10m' ? t0 - 3600 : t0)[src ?? k])]))}});
   const run = (id, keys) => ({id, issued: NOW.getTime() / 1000 - runAgeH * 3600, end: TIMES.at(-1), data: series(keys)});
   const models = {
     gfs_global: run('gfs_global', [['wind_speed_10m'], ['wind_gusts_10m'], ['wind_direction_10m']]),

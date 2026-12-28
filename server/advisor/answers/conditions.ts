@@ -124,7 +124,7 @@ const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFi
 /** Bounds on a reading, the ones the guest app's reader uses (release/rebuild-a/server/tools/feeds.mjs). A value outside them is a broken feed, not weather, and reads as missing. */
 const BOUNDS: Readonly<Record<string, readonly [number, number]>> = {wind_speed_10m: [0, 200], wind_gusts_10m: [0, 250], wind_direction_10m: [0, 360], visibility: [0, 300000],
   precipitation: [0, 250], temperature_2m: [-60, 140], wave_height: [0, 125], wind_wave_height: [0, 125], swell_wave_height: [0, 125], secondary_swell_wave_height: [0, 125],
-  wave_period: [0, 60], wind_wave_period: [0, 60], swell_wave_period: [0, 60], swell_wave_direction: [0, 360], secondary_swell_wave_direction: [0, 360]};
+  wind_wave_period: [0, 60], swell_wave_period: [0, 60], swell_wave_direction: [0, 360], secondary_swell_wave_direction: [0, 360]};
 /** `end` is the model's meta.data_end_time: an hour after it reads unknown, and so does an hour listed twice, as web/map/forecast-grid.ts sample() does (the end itself is still read). */
 export function forecastSample(data: Feed, key: string, time: number, unit: string, end: number | null = null): number | null {
   const h = data?.hourly, i = Array.isArray(h?.time) ? h.time.indexOf(time) : -1;
@@ -169,7 +169,9 @@ export interface Hour extends FeedHour {time: number}
 export function readHour(feed: Feed, point: number, time: number): Hour {
   const m = feed?.forecast?.models ?? {};
   const at = (id: string, key: string, unit: string) => m[id]?.error ? null : forecastSample(m[id]?.data?.[point], key, forecastStamp(key, time), unit, finite(m[id]?.meta?.data_end_time) ? m[id].meta.data_end_time : null);
+  // Keep out-of-range distinct from absent before validating the NOAA pair.
   const period = at('ncep_gfswave016', 'wave_period', 's');
+  const otherPeriod = at('ecmwf_wam', 'wave_period', 's');
   const valid = period === null || (period > 0 && period <= 60);
   return {
     time, wind: at('gfs_global', 'wind_speed_10m', 'kn'), gust: at('gfs_global', 'wind_gusts_10m', 'kn'), wind_from: at('gfs_global', 'wind_direction_10m', '°'),
@@ -178,7 +180,7 @@ export function readHour(feed: Feed, point: number, time: number): Hour {
     swell: at('ncep_gfswave016', 'swell_wave_height', 'ft'), swell_period: at('ncep_gfswave016', 'swell_wave_period', 's'), swell_from: at('ncep_gfswave016', 'swell_wave_direction', '°'),
     secondary: at('ncep_gfswave016', 'secondary_swell_wave_height', 'ft'), secondary_from: at('ncep_gfswave016', 'secondary_swell_wave_direction', '°'),
     other_wind: at('ecmwf_ifs025', 'wind_speed_10m', 'kn'), other_gust: at('ecmwf_ifs025', 'wind_gusts_10m', 'kn'), other_sea: at('ecmwf_wam', 'wave_height', 'ft'),
-    other_sea_period: at('ecmwf_wam', 'wave_period', 's'),
+    other_sea_period: otherPeriod !== null && otherPeriod > 0 && otherPeriod <= 60 ? otherPeriod : null,
   };
 }
 

@@ -167,7 +167,8 @@ dbTest('spec check 3: the page shows numbers and a booking link with counted tap
     if (!path.includes('lang')) {
       assert.doesNotMatch(text, VERDICTS, path);
       for (const shown of ['Sea Example', 'Pier Example Landing, Morro Bay', '42 ft long', 'Up to 24 passengers', 'Forecast numbers for Morro Bay', 'Official warnings', 'Fix or remove']) assert.ok(text.includes(shown), `${path}: ${shown} in ${text}`);
-      assert.match(text, /Wind \d+(–\d+)? kt/); assert.match(text, /Swell \d+(\.\d+)?(–\d+(\.\d+)?)? ft @ \d+/);
+      assert.match(text, /Wind \d+(–\d+)? kt/); assert.match(text, /Swell \d+(\.\d+)?(–\d+(\.\d+)?)? ft · longest period \d+ s/);
+      assert.match(text, /NOAA wind and swell\. Peak gusts and combined seas use the higher of two forecasts and may come from different hours\./);
     }
     assert.match(page, /href="\/go\/sea-example\?t=booking&amp;p=profile"/);
   }

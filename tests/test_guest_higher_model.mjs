@@ -123,17 +123,36 @@ test('an already open 241 Trip and Port retain both long-sea decisions on a new 
     return {...ctx, r: old.outlook(ctx)};
   };
   const reference = open(seaRun(3, 9, 2, 9)).r;
-  for (const values of [[3, 16, 2, 9], [2, 9, 3, 16]]) {
+  for (const values of [[3, 16, 2, 9], [2, 9, 3, 16], [3, null, 3, 16], [3, 16, 2, null]]) {
     const forecast = seaRun(...values), older = open(forecast), latest = visit(forecast);
-    assert.equal(older.r.comfortScore, 2, 'the retained reader still charges long seas');
+    assert.doesNotMatch(text(pages.trip(older)), /Period 16 s/);
+    assert.doesNotMatch(text(pages.port({...older, view: 'port'})), /Period 16 s/);
+    assert.doesNotMatch(text(pages.panel('hours', older)), /3 16 2 9/);
+    assert.equal(older.r.comfortScore, null, 'the retained reader cannot rate this hour');
+    assert.ok(!older.r.estimate && !older.r.metrics && !older.r.comfort, 'no fallback to a higher score');
+    assert.deepEqual(older.r.rows[0].slice(4, 8), [null, null, 2, 9]);
+    assert.match(text(pages.panel('hours', older)), /— — 2 9/);
     assert.ok(older.r.fishing.score < reference.fishing.score);
-    assert.equal(older.r.fishing.score, latest.r.fishing.score);
+    assert.ok(older.r.fishing.score <= latest.r.fishing.score);
     assert.equal(old.matches(older.r, {target: older.target, wind: 10, wave: 3, comfort: 1, fishing: 0}, 'Boat'), false);
     assert.doesNotMatch(text(pages.trip(older)), /Calmer at this point/);
     assert.doesNotMatch(text(pages.port({...older, view: 'port'})), /Calmer at this point/);
-    assert.deepEqual([latest.r.metrics.period, latest.r.comfortScore], [9, 2]);
+    if (values.includes(null)) {
+      assert.equal(latest.r.metrics, null);
+      assert.equal(latest.r.estimate?.score, 2);
+    } else assert.deepEqual([latest.r.metrics.period, latest.r.comfortScore], [9, 2]);
     assert.equal(older.r.point.hours.find(h => h[0] === start).length, 9);
   }
+  const equal = open(seaRun(3, 16, 2, 16)).r;
+  assert.deepEqual([equal.metrics.period, equal.comfortScore], [16, 2]);
+  const withBackup = seaRun(3, 16, 2, 9);
+  at(withBackup.models, 'gfs_global', 'wind_speed_10m', 8, null);
+  const held = open(withBackup).r;
+  assert.ok(held.point.backup?.length, 'a separate wind gap activated the backup');
+  assert.ok(!held.backup && !held.estimate && !held.comfortScore, 'no fallback around the long-sea check');
+  const morro = open(seaRun(8.14, 14.73, 9.26, 10.42));
+  for (const page of [pages.trip(morro), pages.port({...morro, view: 'port'})])
+    assert.match(text(page), /Seas 9\.3 ft Period 10\.4 s/);
 });
 
 test('separate peaks never create a long-period limit or hide either real model pair on Trip or a leg', async () => {
