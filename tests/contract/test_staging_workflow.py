@@ -47,22 +47,26 @@ def test_the_read_job_changes_nothing_and_holds_only_the_two_keys_it_needs():
     assert job['steps'][2]['run'].splitlines() == [f'node scripts/staging/account.mjs {c}' for c in ('clock', 'computing', 'entrance')]
     assert set(re.findall(r'secrets\.(\w+)', str(job))) == {'BP_TEST_CLOUDFLARE_API_TOKEN', 'BP_TEST_CLOUDFLARE_ACCOUNT_ID'}
     # Waiting behind a deploy, a read would take the place of the next one.
-    assert WORKFLOW['concurrency'] == {'group': 'deploy-${{ github.ref_name }}', 'cancel-in-progress': False}
+    # The proof shares the deploy's queue: no version changes under it.
+    assert WORKFLOW['concurrency'] == {'group': "deploy-${{ github.ref_name == 'staging-watch' && 'staging' || github.ref_name }}", 'cancel-in-progress': False}
 
 
 def test_the_watch_job_deploys_nothing_and_plays_only_on_the_commit_that_is_there():
     job, steps = WORKFLOW['jobs']['watch'], WORKFLOW['jobs']['watch']['steps']
     assert job['if'] == JOB['if'].replace('refs/heads/staging', 'refs/heads/staging-watch')
-    assert job['env'] == JOB['env'] and 'permissions' not in job and not any('if' in step for step in steps)
+    assert job['env'] == JOB['env'] and 'permissions' not in job
     assert '"$WRANGLER"' not in str([step.get('run') for step in steps])
-    # The same steps as the deploy's, with the same guards; only the last one is its own.
+    # The same steps as the deploy's, with the same guards; only the last two are its own.
     for text in ('actions/checkout', 'actions/setup-node', 'pnpm/action-setup', 'pnpm install', 'deploy-tools/install.sh', 'account.mjs prepare', 'plan.mjs check', 'read_back.sh'):
         mine = [step for step in steps if text in step.get('run', '') + step.get('uses', '')]
         assert len(mine) == 1 and {**mine[0], 'name': ''} == {**STEPS[index(text)], 'name': ''}, text
     runs = [step.get('run', step.get('uses', '')) for step in steps]
-    order = [next(i for i, run in enumerate(runs) if text in run) for text in ('pnpm install', 'account.mjs prepare', 'plan.mjs check', 'read_back.sh', 'watched.mjs')]
+    order = [next(i for i, run in enumerate(runs) if text in run) for text in ('pnpm install', 'account.mjs prepare', 'plan.mjs check', 'read_back.sh', 'watched.mjs "$SITE" "$GITHUB_SHA"', 'watched.mjs "$SITE" clear')]
     assert order == sorted(order) and order[-1] == len(steps) - 1
-    assert [i for i, step in enumerate(steps) if 'secrets.' in str(step)] == [order[1], order[-1]]
+    assert [i for i, step in enumerate(steps) if 'secrets.' in str(step)] == [order[1], *order[-2:]]
+    # Also after a cancelled run, and never when an earlier check stopped the job.
+    assert steps[order[-2]]['id'] == 'play'
+    assert [step.get('if') for step in steps if 'if' in step] == ["always() && steps.play.outcome != 'skipped' && steps.play.outcome != ''"] and 'if' in steps[-1]
     assert set(re.findall(r'secrets\.(\w+)', str(job))) == {'BP_TEST_CLOUDFLARE_API_TOKEN', 'BP_TEST_CLOUDFLARE_ACCOUNT_ID'}
 
 

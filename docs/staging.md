@@ -51,17 +51,17 @@ To read this without a deploy, push the staging commit to the branch `staging-re
 
 ### The watched-trip proof
 
-`scripts/staging/watched.mjs` plays two safety failures through on the deployed version, by its real timer. To start it, push the deployed commit to a third branch: `git push origin <commit>:refs/heads/staging-watch`. It deploys nothing, stops when another commit is running, and takes up to four hours.
+`scripts/staging/watched.mjs` plays two safety failures through on the deployed version, by its real timer. To start it, push the deployed commit to a third branch: `git push origin <commit>:refs/heads/staging-watch`. It deploys nothing, stops when another commit is running, and takes up to four hours. A push to `staging` waits until it is over.
 
 1. Three made-up people save trips and get their first letter. The link in one is opened by somebody who isn't signed in: the numbers first, the result only after the terms are ticked.
-2. A made-up gale warning, and a member who launches in it and can't be reached. The calls must stop. Another member's page and letter must take the call back within the hour. An admin can't start again before the staged tests are written down.
-3. The same with a made-up Coast Guard restriction, 45 minutes after it came out.
+2. A made-up gale warning, and a member who launches in it and can't be reached. The calls must stop, for that member's trip and that reason. Another member's page and letter must take the call back within an hour of the launch. An admin can't start again before the staged tests are written down.
+3. The same with a made-up Coast Guard restriction. The hour counts from the end of the 45 minutes in which it had to reach him.
 
 **What it doesn't show:** a real phone or a real letter, because the times of the staged tests are made up, and the closed sale, because nothing is on sale on staging. The tests show that one.
 
 **Messages that go nowhere.** Everything the app asks of the outside goes through `server/staging-outside.ts`. Only reads leave. A letter that the app hands to Postmark is written into `staging_letters` and goes no further; an address that isn't at example.com is refused, so nobody can sign in by email there. A row in `staging_outside` can stand in for the NWS warnings or the Coast Guard's file until its time is over.
 
-Don't start it while somebody is testing: for that time all of staging sees the made-up warning, and the calls stop for everybody there. If a run is cut off, its warnings end by themselves after six hours, and the next run clears the rest.
+Don't start it while somebody is testing: for that time all of staging sees the made-up warning, and the calls stop for everybody there. Everything a run makes carries its random mark, and the last step takes away what has one, also after a cancelled run. The next run does it again before it starts. Nobody else's trip, stop or warning is touched: while one of those stops or warnings stands, the proof doesn't start.
 
 ### The last step of a deploy
 

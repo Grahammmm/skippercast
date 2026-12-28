@@ -18,7 +18,9 @@ ON CONFLICT(id) DO UPDATE SET date=excluded.date,enabled=excluded.enabled,status
 -- What server/staging-outside.ts reads and writes: the letters that went no further, whose letters are refused, and made-up warnings.
 CREATE TABLE IF NOT EXISTS staging_letters(id TEXT PRIMARY KEY,at INTEGER NOT NULL,address TEXT NOT NULL,subject TEXT NOT NULL,body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS staging_deaf(address TEXT PRIMARY KEY);
-CREATE TABLE IF NOT EXISTS staging_outside(url TEXT PRIMARY KEY,type TEXT NOT NULL,body TEXT NOT NULL,until INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS staging_outside(url TEXT PRIMARY KEY,type TEXT NOT NULL,body TEXT NOT NULL,until INTEGER NOT NULL,run TEXT NOT NULL);
+-- The marks of the proofs whose people and rows are still there (scripts/staging/watched.mjs).
+CREATE TABLE IF NOT EXISTS staging_proof(run TEXT PRIMARY KEY,at INTEGER NOT NULL);
 -- The clock test: one person with one trip, saved once and never moved by a later deploy. It is checked every quarter
 -- hour from 72 hours before its start, and server/staging.ts writes each check down.
 CREATE TABLE IF NOT EXISTS staging_checks(owner TEXT NOT NULL,slot TEXT NOT NULL,at TEXT NOT NULL,PRIMARY KEY(owner,slot));

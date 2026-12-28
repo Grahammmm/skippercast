@@ -18,7 +18,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: deploy-${{ github.ref_name }}
+  # A proof takes hours and has to see one version, so a deploy waits for it, and it for a deploy.
+  group: deploy-${{ github.ref_name == 'staging-watch' && 'staging' || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -203,8 +204,17 @@ jobs:
           SITE: ${{ steps.account.outputs.site }}
         run: bash scripts/staging/read_back.sh "$SITE" "$GITHUB_SHA"
       - name: Play both safety failures through
+        id: play
         env:
           SITE: ${{ steps.account.outputs.site }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.BP_TEST_CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.BP_TEST_CLOUDFLARE_ACCOUNT_ID }}
-        run: node scripts/staging/watched.mjs "$SITE"
+        run: node scripts/staging/watched.mjs "$SITE" "$GITHUB_SHA"
+      # Also when the run was cancelled or took too long: then it could not do this itself.
+      - name: Take away what the proof made up
+        if: always() && steps.play.outcome != 'skipped' && steps.play.outcome != ''
+        env:
+          SITE: ${{ steps.account.outputs.site }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.BP_TEST_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.BP_TEST_CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/staging/watched.mjs "$SITE" clear

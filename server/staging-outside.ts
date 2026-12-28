@@ -21,7 +21,7 @@ async function mail(db: D1Database, path: string, method: string, body: string):
   if (path !== 'email') return answer({ErrorCode: 300, Message: 'Not played here'}, 422);
   const {To: to, Subject: subject, TextBody: text} = JSON.parse(body) as Record<string, string>, id = crypto.randomUUID();
   // Only addresses that belong to nobody (RFC 2606). A tester who types his own gets no letter, and it is not kept.
-  if (!/@(?:[a-z0-9-]+\.)*example\.com$/.test(to ?? '')) return answer({ErrorCode: 300, Message: 'Staging writes to example.com only'}, 422);
+  if (!/^[^\s,;<>@]+@(?:[a-z0-9-]+\.)*example\.com$/.test(to ?? '')) return answer({ErrorCode: 300, Message: 'Staging writes to example.com only'}, 422);
   const kept = await db.prepare('INSERT INTO staging_letters(id,at,address,subject,body) SELECT ?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM staging_deaf WHERE address=?)').bind(id, Date.now(), to, subject, text, to).run();
   return kept.meta.changes ? answer({ErrorCode: 0, Message: 'OK', MessageID: id, To: to}) : answer({ErrorCode: 300, Message: 'Made-up refusal'}, 422);
 }
