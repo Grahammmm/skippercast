@@ -1,5 +1,6 @@
 // AGE-3645: English place guides in the readable shell. The directory and sitemap list only publishable guides.
 import places from './place-data.ts';
+import planning from '../catalog/place-planning.json' with {type: 'json'};
 import checkedNearby from '../catalog/public-places-checked-nearby.json' with {type: 'json'};
 import checkedGeography from '../catalog/public-places-checked-geography.json' with {type: 'json'};
 import launchData from '../catalog/launch-points.json' with {type: 'json'};
@@ -49,6 +50,7 @@ const DATED_LABELS = places.dated_labels as Dated[];
 const BAY = new Set(['Alameda', 'Contra Costa', 'Marin', 'Napa', 'San Francisco', 'San Mateo', 'Solano', 'Sonoma']);
 const NORTH = new Set(['Del Norte', 'Humboldt', 'Mendocino']);
 export const PLACES_UPDATED = places.updated;
+export const PLACES_INDEX_UPDATED = planning.checked > PLACES_UPDATED ? planning.checked : PLACES_UPDATED;
 export const PLACE_PATHS: readonly string[] = ['/places', ...[...PUBLIC_PAGES.keys()].map(id => `/places/${id}`)];
 export const placePage = (id: string): Page | null => ALL_PAGES.find(p => p.id === id) ?? null;
 export const publicPlacePage = (id: string): Page | null => PUBLIC_PAGES.get(id) ?? null;
@@ -196,15 +198,79 @@ ${fishLinks.length || advisor ? `<h2>Which fish guides should you read next?</h2
     + json({'@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: faq.map(([q, words]) => ({'@type': 'Question', name: q, acceptedAnswer: {'@type': 'Answer', text: words}}))})};
 }
 
+type Reference = {label: string; url: string};
+type Entry = {title: string; text: string; sources: Reference[]; schedule?: {start: string; end?: string; location: string}[]};
+const references = (sources: Reference[]) => sources.map(s => row(s.url, s.label)).join(' · ');
+const checked = `Sources checked <time datetime="${esc(planning.checked)}">${day(planning.checked)}</time>.`;
+const back = row('#browse', 'Back to sections');
+
+// Each dated statement travels with the authority or organizer that published it.
+const sourced = (item: Entry) => Boolean(item.sources?.length && item.sources.every(s => s.label?.trim() && s.url?.startsWith('https://')));
+const eventDate = (iso: string) => `<time datetime="${esc(iso)}">${new Date(iso).toLocaleDateString('en-US',{month:'long',day:'numeric',timeZone:'UTC'})}</time>`;
+function entryBody(item: Entry): string {
+  const dates = item.schedule?.map(({start,end,location}) =>
+    `<li>${eventDate(start)}${end ? ` to ${eventDate(end)}` : ''} · ${esc(location)}</li>`).join('');
+  return `<p>${esc(item.text)}</p>${dates ? `<ul>${dates}</ul>` : ''}<p class="small">${references(item.sources)}</p>`;
+}
+const entries = (items: Entry[]) => items.filter(sourced).map(item => `<article><h3>${esc(item.title)}</h3>${entryBody(item)}</article>`).join('\n');
+
+function startingPoints(): string {
+  const forecasts: Record<string, Reference> = planning.zones;
+  return planning.starts.filter(sourced).map(item => {
+    const {tide, service} = item;
+    const tideLink = row(`https://tidesandcurrents.noaa.gov/noaatidepredictions.html?id=${tide.id}`, `NOAA tides · ${tide.name} (${tide.id})`);
+    const zones = item.zones.map(id => {
+      const zone = forecasts[id]!;
+      return row(zone.url, `NWS PZZ${id} · ${zone.label}`);
+    });
+    return `<details class="credit-group"><summary>${esc(item.title)}</summary>
+${entryBody(item)}
+<p>${tideLink}${tide.reference ? ` · Reference station ${esc(tide.reference)}` : ''}${tide.scope ? `<br>${esc(tide.scope)}` : ''}</p>
+<p>${zones.join('<br>')}</p>
+<p>${row(`/?place=area-${item.region}&view=map`, 'Regional map')}${service ? ` · ${row(planner(service), `Regional port · ${portName(service)}`)}` : ''}</p>
+</details>`;
+  }).join('\n');
+}
+
 export function placesIndex(): PlaceContent {
-  const heading = 'Places to fish on the California coast';
-  return {title: 'California piers, beaches and boat ramps · SkipperCast', heading, path: '/places', data: '',
-    description: 'Browse SkipperCast guides to selected California fishing piers, beaches and boat launches. Check the linked sources before you go.',
+  const heading = 'California fishing dates and access';
+  return {title: '2027 California fishing calendar and access · SkipperCast', heading, path: '/places', data: '',
+    description: 'Check California fishing dates, report card deadlines and tournaments for 2027. Find coastal starting points, pier notices and official sources.',
     content: `<h1>${heading}</h1>
-<p><strong>Choose a guide below for its sources and access notes. Check the operator’s current information before you go.</strong></p>
+<p><strong>Check the rules for your date and waters, then confirm access with the operator. A listed launch or pier can close at any time.</strong></p>
+<p class="small">${references(planning.rules)} · ${checked}</p>
+<nav id="browse" aria-label="Fishing dates and access">
+<a href="#fishing-calendar">2027 calendar</a><a href="#tournaments">Tournaments</a>
+<a href="#starting-points">Starting points</a><a href="#pier-access">Pier access</a><a href="#guides">Local guides</a>
+</nav>
 <p><a class="button" href="/?view=places">Choose a place in the planner</a></p>
+<section id="fishing-calendar">
+<h2>2027 fishing calendar</h2>
+<p>Check the California Department of Fish and Wildlife (CDFW) for changes. A report card deadline is not a fishing date.</p>
+${entries(planning.calendar)}
+${back}</section>
+<section id="tournaments">
+<h2>2027 tournaments and events</h2>
+<p>Confirm eligibility, dates and ramps with the organizer. Check fishing rules and protected areas separately. ${checked}</p>
+${entries(planning.events)}
+${back}</section>
+<section id="starting-points">
+<h2>Coastal starting points</h2>
+<p>Choose a starting point to see access, tide and weather links. Keep your launch, regional port and fishing destination separate. Check protected waters and get permission before crossing private property.</p>
+<p class="small">${checked} Maps are for orientation only. Not for navigation.</p>
+${sourced(planning.tides) ? entryBody(planning.tides) : ''}
+${startingPoints()}
+${back}</section>
+<section id="pier-access">
+<h2>Pier access and nearby launches</h2>
+<p>Check the approach, the pier and any launch separately. Follow signs and current directions on site.</p>
+<p class="small">${row('https://wildlife.ca.gov/Fishing/Ocean/Beach-Fishing', 'CDFW public pier list')} · ${checked}</p>
+${entries(planning.notices)}
+${back}</section>
+<section id="guides">
 <h2>Which place guides can you browse?</h2><p>Pick a pier, beach or boat launch:</p><ul>${[...PUBLIC_PAGES.values()].map(p => `<li>${row(`/places/${p.id}`, p.name)}</li>`).join('')}</ul>
 <p class="small">Official reference: ${source('cdfw-piers')}.</p>
+${back}</section>
 <p>${link('/ports', 'Port forecasts')} · ${link('/coverage', 'Forecast and map coverage')} · ${link('/methodology', 'How the forecasts work')}</p>`};
 }
 

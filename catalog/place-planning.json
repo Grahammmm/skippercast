@@ -1,0 +1,338 @@
+{
+  "checked": "2026-12-28",
+  "rules": [
+    {"label": "CDFW ocean regulations", "url": "https://wildlife.ca.gov/Fishing/Ocean"},
+    {"label": "In-season changes", "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason"}
+  ],
+  "calendar": [
+    {
+      "title": "January 1 · Measuring ocean fish",
+      "text": "Use total length for California barracuda, white seabass, kelp bass, barred sand bass and spotted sand bass. Measure Pacific bonito by fork length. Check the exception for smaller bonito before keeping any.",
+      "sources": [
+        {"label": "Approved rules, pp. 2 and 80–83 (PDF)", "url": "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=247915&inline="},
+        {"label": "Fish and Game Commission effective date", "url": "https://fgc.ca.gov/Regulations/2026-New-and-Proposed"}
+      ]
+    },
+    {
+      "title": "January 1 · Salmon samples",
+      "text": "If an authorized CDFW agent or employee asks, immediately provide a tissue sample from a recreationally caught salmon with the adipose fin present. If that fin is missing, surrender the head immediately on request. This rule sets no fishing dates.",
+      "sources": [
+        {"label": "Approved rules, pp. 2 and 80–83 (PDF)", "url": "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=247915&inline="},
+        {"label": "Fish and Game Commission effective date", "url": "https://fgc.ca.gov/Regulations/2026-New-and-Proposed"}
+      ]
+    },
+    {
+      "title": "January 2 · Recreational crab traps",
+      "text": "CDFW scheduled the trap restriction to lift at 8:01 a.m. Pacific in zones 1–5, from the Oregon border to Point Conception. This changes gear rules only. The separate health closure still barred taking or possessing Dungeness crab from the southern boundary of the Reading Rock protected areas to Cape Mendocino on December 28, 2026. Recheck both notices before setting gear.",
+      "sources": [
+        {"label": "CDFW trap notice", "url": "https://wildlife.ca.gov/News/Archive/recreational-crab-trap-restrictions-lifting-jan-2-commercial-dungeness-crab-fishery-to-open-jan-5-in-a-portion-of-central-california"},
+        {"label": "Current gear restrictions", "url": "https://wildlife.ca.gov/Conservation/Marine/Whale-Safe-Fisheries"},
+        {"label": "CDFW closure boundaries", "url": "https://wildlife.ca.gov/News/Archive/recreational-dungeness-crab-fishery-opens-in-portions-of-humboldt-and-mendocino-counties"},
+        {"label": "Current health advisories", "url": "https://wildlife.ca.gov/Fishing/Ocean/Health-Advisories"}
+      ]
+    },
+    {
+      "title": "January 31 · Report 2026 catches and effort",
+      "text": "Report the 2026 steelhead card in January. January is also the regular online reporting period for the 2026 North Coast Salmon card for the Smith, Klamath and Trinity river systems.",
+      "sources": [
+        {"label": "CDFW steelhead cards", "url": "https://wildlife.ca.gov/Conservation/Inland-Fisheries/Steelhead-Report-Card"},
+        {"label": "CDFW card reporting periods", "url": "https://wildlife.ca.gov/Licensing/Fishing/Fish-Report-Cards"}
+      ]
+    },
+    {
+      "title": "March and April · Ocean salmon decisions pending",
+      "text": "CDFW expects decisions during the March and April meetings. As of December 28, 2026, no recreational ocean salmon opening date was confirmed. Check the decision for your area.",
+      "sources": [
+        {"label": "CDFW ocean salmon updates", "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Salmon"}
+      ]
+    },
+    {
+      "title": "March 17 · Spiny lobster",
+      "text": "CDFW lists March 17 as the end of the 2026–27 recreational spiny lobster season in the Southern Region.",
+      "sources": [
+        {"label": "CDFW Southern Region", "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Southern"}
+      ]
+    },
+    {
+      "title": "April 30 · Report spiny lobster",
+      "text": "Report every 2026–27 lobster card, even if you never went out or caught nothing.",
+      "sources": [
+        {"label": "CDFW lobster reporting", "url": "https://wildlife.ca.gov/Conservation/Marine/Invertebrates/Lobster"}
+      ]
+    },
+    {
+      "title": "May 31 · Report short-season steelhead",
+      "text": "Report the January–April 2027 card in May. The next full card covers August 2027 through April 2028.",
+      "sources": [
+        {"label": "CDFW steelhead cards", "url": "https://wildlife.ca.gov/Conservation/Inland-Fisheries/Steelhead-Report-Card"},
+        {"label": "CDFW card reporting periods", "url": "https://wildlife.ca.gov/Licensing/Fishing/Fish-Report-Cards"}
+      ]
+    },
+    {
+      "title": "July 3 and September 4 · Fishing without a license",
+      "text": "On these two Saturdays, California waives the sport fishing license requirement. Keep following all other rules, including report cards, hours, gear restrictions, closures, size and bag limits.",
+      "sources": [
+        {"label": "CDFW license exception", "url": "https://wildlife.ca.gov/Licensing/Fishing/Free-Fishing-Days"}
+      ]
+    },
+    {
+      "title": "July 31 · Report white sturgeon",
+      "text": "Report online or return the card in July for the card ending June 30, 2027. White sturgeon fishing is catch and release only.",
+      "sources": [
+        {"label": "CDFW white sturgeon cards", "url": "https://wildlife.ca.gov/Conservation/Fishes/Sturgeon/Report-Card"},
+        {"label": "CDFW card reporting periods", "url": "https://wildlife.ca.gov/Licensing/Fishing/Fish-Report-Cards"}
+      ]
+    }
+  ],
+  "events": [
+    {
+      "title": "January 1 to March 31 · Dana Wharf Halibut Derby",
+      "text": "In Dana Point, eligible open-party half-day and three-quarter-day trips begin January 1. The Friday derby trip starts January 8.",
+      "sources": [
+        {"label": "Dana Wharf dates and entry rules", "url": "https://danawharf.com/fishing-trips/halibut-derby/"}
+      ]
+    },
+    {
+      "title": "January to June · Saltwater Bass Series",
+      "text": "Only qualifying teams fish the two-day championship in San Diego. Check the schedule for ramp announcements.",
+      "schedule": [
+        {"start": "2027-01-16", "location": "Newport Harbor · Newport Dunes"},
+        {"start": "2027-02-20", "location": "San Diego Bay · Outboard Boating Club"},
+        {"start": "2027-03-27", "location": "Long Beach · Ramp pending"},
+        {"start": "2027-04-24", "location": "Mission Bay · Dana Landing"},
+        {"start": "2027-05-15", "location": "Long Beach · Ramp pending"},
+        {"start": "2027-06-12", "end": "2027-06-13", "location": "San Diego championship · Ramp pending"}
+      ],
+      "sources": [
+        {"label": "Series schedule and rules", "url": "https://saltwaterbassseries.com/2027-schedule-%2F-results"}
+      ]
+    },
+    {
+      "title": "April 11 · Day at the Docks",
+      "text": "This San Diego Bay festival includes casting and knot tying. Check the program for activities.",
+      "sources": [
+        {"label": "Festival program", "url": "https://sportfishing.org/day-docks-to-do/"}
+      ]
+    },
+    {
+      "title": "April 17–18 · Inland permits only",
+      "text": "CDFW lists approved permits for Central Valley Anglers on the Delta in Sacramento County on April 17 (striped bass) and the Neal Taylor Nature Center at Lake Cachuma on April 17–18. A permit does not confirm public entry or open a fishing season.",
+      "sources": [
+        {"label": "CDFW contest register (text)", "url": "https://nrm.dfg.ca.gov/FishingContests/Data.ashx?fmt=txt"}
+      ]
+    }
+  ],
+  "tides": {
+    "title": "Tides and currents",
+    "text": "A prediction is for the named station. High and low tide may occur at different times from slack water. Check currents separately.",
+    "sources": [
+      {"label": "NOAA tide stations", "url": "https://tidesandcurrents.noaa.gov/noaatidepredictionshelp.html"},
+      {"label": "NOAA currents and slack water", "url": "https://tidesandcurrents.noaa.gov/faq.html"}
+    ]
+  },
+  "starts": [
+    {
+      "title": "Trinidad Harbor · Check the crab closure",
+      "text": "Seascape Trinidad Harbor is a marina and launch. Check the water you plan to visit. On December 28, 2026, the health closure prohibited taking or possessing Dungeness crab from the southern boundary of the Reading Rock protected areas to Cape Mendocino. A gear change does not lift this closure.",
+      "sources": [
+        {"label": "State Parks marina", "url": "https://dbw.parks.ca.gov/BoatingFacilities/f/39"},
+        {"label": "CDFW closure boundaries", "url": "https://wildlife.ca.gov/News/Archive/recreational-dungeness-crab-fishery-opens-in-portions-of-humboldt-and-mendocino-counties"},
+        {"label": "Current health advisories", "url": "https://wildlife.ca.gov/Fishing/Ocean/Health-Advisories"},
+        {"label": "Reading Rock rules", "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Reading-Rock"}
+      ],
+      "region": "trinidad-klamath", "service": "humboldt-bay", "zones": [450],
+      "tide": {"id": "9419059", "name": "Trinidad Harbor", "reference": "9419750"}
+    },
+    {
+      "title": "Point Arena and Arena Cove · Confirm access",
+      "text": "The city announced a closure of its cove facilities from December 23, 2026 through that weekend. Check for reopening and verify park and pier access separately. The pier hoist depends on weather. Check the reserve, conservation area and Sea Lion Cove boundaries before fishing.",
+      "sources": [
+        {"label": "City notices and hoist", "url": "https://pointarena.ca.gov/recreation/fishing/"},
+        {"label": "Municipal pier", "url": "https://pointarena.ca.gov/pier/"},
+        {"label": "Point Arena and Sea Lion Cove", "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Point-Arena-Sea-Lion-Cove"}
+      ],
+      "region": "point-arena-bodega", "service": "noyo-harbor", "zones": [455, 540],
+      "tide": {"id": "9416841", "name": "Arena Cove"}
+    },
+    {
+      "title": "Moss Landing",
+      "text": "The four-lane launch is in North Harbor beside Highway 1. Check ramp fees and choose your route. Fishing is prohibited in the Elkhorn Slough reserve. The adjoining conservation area has exceptions, including recreational hook-and-line fishing for finfish.",
+      "sources": [
+        {"label": "Harbor district ramp", "url": "https://mosslandingharbor.specialdistrict.org/launch-ramp"},
+        {"label": "Elkhorn Slough rules", "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Elkhorn-Slough"}
+      ],
+      "region": "santa-cruz-monterey-bay", "service": "monterey", "zones": [535],
+      "tide": {"id": "9413616", "name": "Moss Landing, Ocean Pier", "reference": "9413450", "scope": "Check predictions inside Elkhorn Slough separately."}
+    },
+    {
+      "title": "San Simeon and Cambria · Surf closure",
+      "text": "State Parks listed San Simeon Pier and the lower Hearst Beach lot as closed for high surf on December 28, 2026, with conditions reassessed during the day. Wait for a reopening notice. Check Cambria access separately.",
+      "sources": [
+        {"label": "State Parks alerts", "url": "https://www.parks.ca.gov/?page_id=590"},
+        {"label": "Hearst Memorial State Beach", "url": "https://parks.ca.gov/?page_id=589"},
+        {"label": "Cambria and White Rock", "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Cambria-White-Rock"},
+        {"label": "Piedras Blancas", "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Piedras-Blancas"}
+      ],
+      "region": "cambria-san-simeon", "service": "morro-bay", "zones": [645],
+      "tide": {"id": "9412553", "name": "San Simeon", "reference": "9412110", "scope": "Check Cambria tides separately."}
+    },
+    {
+      "title": "Pismo Beach and Oceano",
+      "text": "The Pismo Pier fishing license exception does not extend to shore or boat fishing. Other restrictions still hold. For Oceano vehicle entry, check the Grand Avenue and Pier Avenue kiosks, tides, rain and creek conditions.",
+      "sources": [
+        {"label": "City pier guidance", "url": "https://www.pismobeach.org/678/Fishing-License"},
+        {"label": "Oceano Dunes access", "url": "https://ohv.parks.ca.gov/?page_id=1207"},
+        {"label": "CDFW beach rules", "url": "https://wildlife.ca.gov/Fishing/Ocean/Beach-Fishing"},
+        {"label": "Point Buchon boundaries", "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Point-Buchon"}
+      ],
+      "region": "morro-bay", "service": "port-san-luis", "zones": [645],
+      "tide": {"id": "9412110", "name": "Port San Luis", "scope": "Regional comparison only. Check the local surf and creek before driving."}
+    },
+    {
+      "title": "Gaviota State Park · Pier closure",
+      "text": "On December 28, 2026, State Parks reported day use had reopened but still listed the separate Gaviota Pier closure. Leave the pier and hoist out of your plans until cleared. The park lists an October 1, 2026 to April 1, 2027 campground closure. The Kashtayit recreational exception for invertebrates excludes rock scallops and mussels.",
+      "sources": [
+        {"label": "State Parks pier order", "url": "https://www.parks.ca.gov/?page_id=31053"},
+        {"label": "Park alerts", "url": "https://www.parks.ca.gov/?page_id=606"},
+        {"label": "Kashtayit rules", "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Kashtayit"}
+      ],
+      "region": "santa-barbara-channel", "service": "santa-barbara", "zones": [650],
+      "tide": {"id": "9411399", "name": "Gaviota State Park, Pacific Ocean"}
+    },
+    {
+      "title": "Channel Islands Harbor, Oxnard",
+      "text": "For kayaks and paddleboards, the East Bank Day Dock is north of the public launch ramp off Victoria Avenue. The harbor and channel speed limit is 5 mph. For Anacapa Island, check both state and federal zones.",
+      "sources": [
+        {"label": "Harbor launch guide", "url": "https://www.channelislandsharbor.org/blog/the-ultimate-guide-to-launching-your-kayak-or-paddleboard-at-channel-islands-harbor/"},
+        {"label": "Harbor navigation rules", "url": "https://www.channelislandsharbor.org/navigating-the-harbor/"},
+        {"label": "Anacapa Island zones", "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Anacapa-Island"}
+      ],
+      "region": "santa-barbara-channel", "service": "ventura", "zones": [650, 655],
+      "tide": {"id": "9411065", "name": "Port Hueneme", "reference": "9410660", "scope": "Regional comparison only. Check the harbor entrance separately."}
+    },
+    {
+      "title": "Leo Carrillo State Park · Park closure",
+      "text": "On December 28, 2026, State Parks listed the park closed after flooding and debris flow, with North Beach Access Road also closed. Wait for the park to reopen. The Point Dume reserve and conservation area have separate rules.",
+      "sources": [
+        {"label": "Park alerts", "url": "https://www.parks.ca.gov/?page_id=616"},
+        {"label": "Point Dume boundaries", "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Point-Dume"}
+      ],
+      "region": "santa-monica-palos-verdes", "service": "ventura", "zones": [655],
+      "tide": {"id": "9410840", "name": "Santa Monica, Municipal Pier", "scope": "Regional comparison only. A tide prediction cannot establish beach access."}
+    },
+    {
+      "title": "King Harbor, Redondo Beach · Trailer launch unconfirmed",
+      "text": "State Parks lists Redondo Beach Small BLF as a launch and King Harbor Marina separately. Confirm your launch method before towing. The listing does not establish trailer access. Check the boundary between no-take Point Vicente and Abalone Cove.",
+      "sources": [
+        {"label": "Redondo Beach facilities", "url": "https://dbw.parks.ca.gov/BoatingFacilities/City/Redondo%20Beach"},
+        {"label": "Small boat launch", "url": "https://dbw.parks.ca.gov/BoatingFacilities/f/1199"},
+        {"label": "Point Vicente and Abalone Cove", "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Point-Vicente-Abalone-Cove"}
+      ],
+      "region": "santa-monica-palos-verdes", "service": "marina-del-rey", "zones": [655],
+      "tide": {"id": "9410738", "name": "King Harbor, Santa Monica Bay", "reference": "9410660"}
+    },
+    {
+      "title": "Avalon Harbor, Catalina",
+      "text": "Visiting boats get moorings in arrival order. Confirm availability with Harbor Patrol at the entrance. Keep your mooring separate from your fishing destination. At Lover’s Cove the recreational hook-and-line exception is only from Cabrillo Mole. Casino Point is a separate no-take area.",
+      "sources": [
+        {"label": "City moorings", "url": "https://www.cityofavalon.gov/178/Mooring-Availability-Reservations"},
+        {"label": "Avalon facilities", "url": "https://dbw.parks.ca.gov/BoatingFacilities/f/1004"},
+        {"label": "Lover’s Cove rules", "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Lovers-Cove"},
+        {"label": "Casino Point rules", "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Casino-Point"},
+        {"label": "Passenger ferry schedule", "url": "https://catalinaexpress.com/schedule-fares/"}
+      ],
+      "region": "outer-islands-borderland", "zones": [655],
+      "tide": {"id": "9410079", "name": "Avalon, Santa Catalina Island"}
+    },
+    {
+      "title": "Two Harbors, Catalina",
+      "text": "Choose between the Isthmus Cove and Catalina Harbor mooring fields. Verify which side you will arrive on and your return arrangements. Blue Cavern Onshore is a no-take area. Check Blue Cavern Offshore and Cat Harbor exceptions separately.",
+      "sources": [
+        {"label": "State Parks mooring fields", "url": "https://dbw.parks.ca.gov/BoatingFacilities/City/Two%20Harbors"},
+        {"label": "Marina listing", "url": "https://dbw.parks.ca.gov/BoatingFacilities/f/161"},
+        {"label": "Blue Cavern rules", "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Blue-Cavern"},
+        {"label": "Cat Harbor rules", "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Cat-Harbor"},
+        {"label": "Passenger ferry schedule", "url": "https://catalinaexpress.com/schedule-fares/"}
+      ],
+      "region": "outer-islands-borderland", "zones": [655],
+      "tide": {"id": "9410092", "name": "Catalina Harbor, Santa Catalina Island", "reference": "9410660", "scope": "Catalina Harbor side only. Check Isthmus Cove separately."}
+    },
+    {
+      "title": "Mission Bay, San Diego",
+      "text": "The city lists launch ramps at Dana Landing, De Anza Cove and Ski Beach. Ski Beach has trailer parking by the launch. If heading toward South La Jolla, check the boundary. Fishing is prohibited in the reserve and the neighboring conservation area has separate exceptions.",
+      "sources": [
+        {"label": "San Diego launches", "url": "https://www.sandiego.gov/lifeguards/safety/boating"},
+        {"label": "Ski Beach access", "url": "https://www.sandiego.gov/park-and-recreation/parks/regional/missionbay/skibeach"},
+        {"label": "South La Jolla rules", "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/South-La-Jolla"}
+      ],
+      "region": "san-diego", "service": "san-diego", "zones": [740],
+      "tide": {"id": "9410196", "name": "Mission Bay, Campland", "scope": "Campland is inside the bay. Check the entrance separately."}
+    }
+  ],
+  "notices": [
+    {
+      "title": "Eckley Pier · Water service",
+      "text": "Use Bull Valley staging. Carquinez Scenic Drive does not connect the two staging areas. On December 27, 2026, the park district reported no water at the pier after a line break. Bring drinking water and check for repairs.",
+      "sources": [
+        {"label": "East Bay parks alerts", "url": "https://www.ebparks.org/parks/carquinez-strait"}
+      ]
+    },
+    {
+      "title": "Point Pinole Pier · Trail closure",
+      "text": "On December 27, 2026, the district reported a sinkhole closure on the Bay Trail east of the Atlas Bridge entrance. Check the approach to the pier. Dogs are prohibited on the pier.",
+      "sources": [
+        {"label": "Point Pinole trail alerts", "url": "https://www.ebparks.org/parks/point-pinole"}
+      ]
+    },
+    {
+      "title": "Cullinan Ranch · Fishing pier and kayak launch",
+      "text": "The separate kayak dock is about 250 feet from the lot, accessible only from westbound Highway 37. Check the tide for exposed mud and watch for seasonal hunting. In the Cullinan Ranch Unit, use only designated launches and nonmotorized craft. Fish only from sunrise to sunset with pole and line or rod and reel.",
+      "sources": [
+        {"label": "U.S. Fish and Wildlife Service rules", "url": "https://www.fws.gov/locations/san-pablo-bay-national-wildlife-refuge/fishing"},
+        {"label": "Bay Water Trail launch", "url": "https://sfbaywatertrail.org/trailhead/cullinan-ranch-boat-launch/"}
+      ]
+    },
+    {
+      "title": "Candlestick Point · Eastern fishing pier",
+      "text": "State Parks expects construction fencing to interrupt paths through central Candlestick Point from December 7, 2026 until about June 2027. Follow the entrance road on foot and check posted detours.",
+      "sources": [
+        {"label": "State Parks construction notice", "url": "https://www.parks.ca.gov/?page_id=519"}
+      ]
+    },
+    {
+      "title": "Seal Beach Pier · Lifeguard directions",
+      "text": "Lifeguards can restrict or stop fishing for safety. Check directions when you arrive.",
+      "sources": [
+        {"label": "City of Seal Beach rules", "url": "https://sealbeachca.gov/Departments/Marine-Safety-Lifeguards/Beach-Rules/"}
+      ]
+    },
+    {
+      "title": "La Jolla Shores · Surf launch and reserve",
+      "text": "Small craft launch through the surf at Avenida de la Playa. Vehicles must stay in the limited launch area at 5 mph or less. The Shores border the ecological reserve. La Jolla Cove lies inside it. The city prohibits fishing and possession of game in the reserve. Check the Matlahuayl reserve and adjacent San Diego–Scripps Coastal conservation area boundaries before launching.",
+      "sources": [
+        {"label": "City launch rules", "url": "https://www.sandiego.gov/lifeguards/safety/bchreg"},
+        {"label": "Shores and reserve", "url": "https://www.sandiego.gov/lifeguards/beaches/shores"},
+        {"label": "La Jolla Cove rules", "url": "https://www.sandiego.gov/lifeguards/beaches/cove"},
+        {"label": "CDFW boundaries and exceptions", "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/San-Diego-Scripps-Coastal-Matlahuayl"}
+      ]
+    },
+    {
+      "title": "Chula Vista · J Street Marina and Harbor Park",
+      "text": "CDFW lists J Street Marina Pier in Chula Vista. The Port of San Diego lists a fishing pier at Harbor Park, formerly Bayside Park, where expansion is underway. Confirm the exact entrance and access to your pier before going.",
+      "sources": [
+        {"label": "CDFW pier names", "url": "https://wildlife.ca.gov/Fishing/Ocean/Beach-Fishing"},
+        {"label": "Port of San Diego park updates", "url": "https://www.portofsandiego.org/experiences/where-go/chula-vista-bayfront/harbor-park-formerly-bayside-park"}
+      ]
+    }
+  ],
+  "zones": {
+    "450": {"label": "Point St. George to Cape Mendocino", "url": "https://forecast.weather.gov/MapClick.php?TextType=1&zoneid=PZZ450"},
+    "455": {"label": "Cape Mendocino to Point Arena", "url": "https://forecast.weather.gov/MapClick.php?TextType=1&zoneid=PZZ455"},
+    "535": {"label": "Monterey Bay", "url": "https://forecast.weather.gov/MapClick.php?TextType=1&zoneid=PZZ535"},
+    "540": {"label": "Point Arena to Point Reyes", "url": "https://forecast.weather.gov/shmrn.php?mz=pzz540"},
+    "645": {"label": "Point Piedras Blancas to Point Sal", "url": "https://forecast.weather.gov/MapClick.php?TextType=2&zoneid=PZZ645"},
+    "650": {"label": "East Santa Barbara Channel", "url": "https://forecast.weather.gov/MapClick.php?TextType=2&zoneid=PZZ650"},
+    "655": {"label": "Point Mugu to San Mateo Point, including Catalina and Anacapa", "url": "https://forecast.weather.gov/MapClick.php?TextType=2&zoneid=PZZ655"},
+    "740": {"label": "San Mateo Point to the Mexican border", "url": "https://forecast.weather.gov/MapClick.php?TextType=1&zoneid=PZZ740"}
+  }
+}

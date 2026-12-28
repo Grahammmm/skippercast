@@ -20,7 +20,7 @@ const {pagesDeps, flagsVersion} = await import('../server/routes/advisor.ts');
 const {layout, html, raw, brandTitle, leadDescription, TITLE_MAX, DESCRIPTION_MAX} = await import('../server/advisor/pages/render.ts');
 const {sitemapXml, robotsTxt} = await import('../server/advisor/pages/sitemap.ts');
 const {SPECIES_PAGE_KEYS} = await import('../server/advisor/pages/species.ts');
-const {PLACE_PATHS, PLACES_UPDATED} = await import('../server/places.ts');
+const {PLACE_PATHS, PLACES_INDEX_UPDATED, PLACES_UPDATED} = await import('../server/places.ts');
 
 const dbTest = (name, fn) => test(name, {skip: sqliteUnavailable || false}, fn);
 const now = Date.parse('2026-09-28T19:00:00Z');
@@ -108,7 +108,8 @@ dbTest('entries: fresh ports, gated places, species and vessels, with matching l
   assert.equal((everything.match(/hreflang="en"/g) || []).length, both); assert.equal((everything.match(/hreflang="es" href="[^"]+\?lang=es"/g) || []).length, both);
   for (const block of everything.split('<url>').slice(1)) {
     if (placeLocs(locs(block).map(l => l.replace(ORIGIN, ''))).length) {
-      assert.ok(block.includes(`<lastmod>${PLACES_UPDATED}</lastmod>`), block);
+      const modified = block.includes('/places</loc>') ? PLACES_INDEX_UPDATED : PLACES_UPDATED;
+      assert.ok(block.includes(`<lastmod>${modified}</lastmod>`), block);
       assert.doesNotMatch(block, /hreflang=/);
     } else if (/\/(?:ports|species)\//.test(block)) {
       assert.equal(block.includes('<lastmod>'), /\/species\/(?:in-season|rockfish|dungeness|salmon|lobster)</.test(block), block);

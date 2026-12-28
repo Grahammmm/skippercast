@@ -1,0 +1,20 @@
+--- a/picker.js
++++ b/picker.js
+@@ -261,3 +261,13 @@
+ export function returnToList(ctx,root){
++  // The public guides can be off. Ask only on this screen, without a trip,
++  // search, referrer or credentials, and never hold up the picker.
++  const guide=root.querySelector('[data-place-guide]');
++  if(guide)fetch('/places',{method:'HEAD',credentials:'omit',referrerPolicy:'no-referrer',
++    cache:'no-store',redirect:'error',signal:AbortSignal.timeout(6000)}).then(reply=>{
++      if(!guide.isConnected || reply.status!==200 || !/^text\/html\b/i.test(reply.headers.get('content-type')||''))return;
++      guide.href='/places';
++      guide.className='guide-link';
++      guide.hidden=false;
++    }).catch(()=>{});
+   settle();
+   run=0;
+@@ -304,2 +314,3 @@
+       <a class="guide-link" href="/rebuild-a/9ba2424af790d98fda2a/coverage">${tr('California port guides')} ${icon('next',17)}</a>
++      ${guestOnly && html`<a hidden data-place-guide>${spanish()?'Calendario y accesos de 2027 (en inglés)':'2027 fishing calendar and access'} ${icon('next',17)}</a>`}
+       ${guestOnly && legalLinks()}

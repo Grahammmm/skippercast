@@ -795,6 +795,33 @@ test('the regional forecast on a kayak pin includes the return block and no late
   }
 });
 
+test('the guest picker only links a public HTML guide and sends no trip or account context',async()=>{
+  const {outputFiles}=await build({absWorkingDir:root,write:false,bundle:true,format:'cjs',entryPoints:[file('picker')]});
+  const module={exports:{}},requests=[];
+  let reply;
+  runInNewContext(outputFiles[0].text,{module,history:{},clearTimeout,removeEventListener(){},AbortSignal,
+    fetch:async(path,options)=>{requests.push([path,options]);return reply();}});
+  const {returnToList}=module.exports;
+  returnToList({},{querySelector:()=>null});
+  assert.equal(requests.length,0,'no check on other screens');
+  for (const [status,type,attached,shown] of [[404,'text/html',true,false],[200,'text/plain',true,false],
+    [0,'offline',true,false],[200,'text/html',false,false],[200,'text/html;charset=utf-8',true,true]]) {
+    const guide={isConnected:attached,hidden:true};
+    reply=()=>{if(!status)throw Error('unavailable');return new Response(null,{status,headers:{'content-type':type}});};
+    returnToList({search:'example trip'},{querySelector:q=>q==='[data-place-guide]'?guide:null});
+    await new Promise(resolve=>setImmediate(resolve));
+    const [path,options]=requests.pop();
+    assert.equal(path,'/places');
+    assert.equal(options.method,'HEAD');
+    assert.equal(options.credentials,'omit');
+    assert.equal(options.referrerPolicy,'no-referrer');
+    assert.equal(options.redirect,'error');
+    assert.equal(options.cache,'no-store');
+    assert.equal(guide.href,shown?'/places':undefined);
+    assert.equal(guide.hidden,!shown);
+  }
+});
+
 test('the first action opens the pin map and only a chosen style skips the question',async()=>{
   // The ordinary Node import has no guest document at module load time.
   // Bundle the picker with its own UI instance so the Spanish catalog applies to it.
@@ -805,6 +832,8 @@ test('the first action opens the pin map and only a chosen style skips the quest
   const {welcome,pickMode,useSpanish}=module.exports;
   const ctx={places:edition.directory,search:'',list:'ports',coast:'Central',mode:'Boat'};
   const first=String(welcome(ctx,true));
+  assert.match(first,/hidden data-place-guide>2027 fishing calendar and access/);
+  assert.doesNotMatch(first,/href="\/places"/);
   assert.match(first,/data-pick-coast href="#coast:map:morro-bay".*Drop a pin.*id="search"/s);
   // A new guest learns what this is and that it is free before choosing, with Drop a pin still first.
   assert.match(first,/Drop a pin.*<p class="intro">Free wind, wave, tide and fishing forecasts for the California coast\. No account needed\.<\/p>.*id="search"/s);
@@ -813,6 +842,7 @@ test('the first action opens the pin map and only a chosen style skips the quest
   useSpanish(await load('spanish'));
   try{
     const es=String(welcome(ctx,true));
+    assert.match(es,/Calendario y accesos de 2027 \(en inglés\)/);
     assert.match(es,/Marcar en el mapa.*<p class="intro">Pronósticos gratuitos de viento, olas, mareas y pesca para la costa de California\. Sin necesidad de cuenta\.<\/p>.*id="search"/s);
     assert.doesNotMatch(es,/Free wind/);
   }finally{useSpanish(undefined);}
