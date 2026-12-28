@@ -1,0 +1,1 @@
+- The cost answer on the About page links to the sign-in it mentions.
