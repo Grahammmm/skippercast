@@ -87,7 +87,7 @@ export async function clock(call) {
   if (row.over === row.checked || !row.starts) return line;
   // Which quarter hours are not counted, and when their check ended after all.
   const ended = new Map((await call('read the counted checks', `/accounts/{account}/d1/database/${database}/query`, {method: 'POST', body: {sql: "SELECT slot,at FROM staging_checks WHERE owner='staging-clock' ORDER BY slot DESC LIMIT 400"}}))?.[0]?.results?.map(r => [Date.parse(r.slot), r.at]));
-  const begin = Date.parse(row.starts.replace(' ', 'T') + 'Z'), slots = Array.from({length: row.over}, (_, i) => begin + i * 900_000).filter(at => !(Date.parse(ended.get(at)) < at + 900_000));
+  const begin = Date.parse(row.starts.replace(' ', 'T') + 'Z'), slots = Array.from({length: row.over}, (_, i) => begin + i * 900_000).filter(at => { const end = Date.parse(ended.get(at)); return !(end >= at && end < at + 900_000); });   // the view's two bounds
   return `${line}\nNot in time: ${slots.map(at => `${new Date(at).toISOString()} (${ended.has(at) ? `ended ${ended.get(at)}` : 'no check'})`).join(', ')}`;
 }
 /** The last three daily truth checks, as staging's own timer stored them: made-up trips only. It only reads. */

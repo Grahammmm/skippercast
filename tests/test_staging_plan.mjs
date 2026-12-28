@@ -259,9 +259,9 @@ test('the entrance report is shown as weather.gov has it, as staging stored it, 
 });
 
 test('the clock test is read with one question, a second one when a check is missing, in the test account only', async () => {
-  const asked = [], row = {over: 4, checked: 3, first_missing: '2026-12-23 15:15:00', starts: '2026-12-23 15:00:00', last_claimed: null};
-  const read = (holds, results) => clock((what, path, options) => { if (options?.method !== 'POST') return account(holds).call(what, path, options); asked.push([path, options.body]); return [{results: /FROM staging_checks/.test(options.body.sql) ? [{slot: '2026-12-23T15:00:00.000Z', at: '2026-12-23T15:00:20.000Z'}, {slot: '2026-12-23T15:15:00.000Z', at: '2026-12-23T15:31:00.000Z'}, {slot: '2026-12-23T15:45:00.000Z', at: '2026-12-23T15:45:20.000Z'}] : results}]; });
-  assert.equal(await read({databases: [DATABASE]}, [row]), 'The clock test: over 4, checked 3, first_missing 2026-12-23 15:15:00, starts 2026-12-23 15:00:00, last_claimed none\nNot in time: 2026-12-23T15:15:00.000Z (ended 2026-12-23T15:31:00.000Z), 2026-12-23T15:30:00.000Z (no check)');
+  const asked = [], row = {over: 5, checked: 2, first_missing: '2026-12-23 15:15:00', starts: '2026-12-23 15:00:00', last_claimed: null};
+  const read = (holds, results) => clock((what, path, options) => { if (options?.method !== 'POST') return account(holds).call(what, path, options); asked.push([path, options.body]); return [{results: /FROM staging_checks/.test(options.body.sql) ? [{slot: '2026-12-23T15:00:00.000Z', at: '2026-12-23T15:00:20.000Z'}, {slot: '2026-12-23T15:15:00.000Z', at: '2026-12-23T15:31:00.000Z'}, {slot: '2026-12-23T15:45:00.000Z', at: '2026-12-23T15:45:20.000Z'}, {slot: '2026-12-23T16:00:00.000Z', at: '2026-12-23T15:59:59.000Z'}] : results}]; });
+  assert.equal(await read({databases: [DATABASE]}, [row]), 'The clock test: over 5, checked 2, first_missing 2026-12-23 15:15:00, starts 2026-12-23 15:00:00, last_claimed none\nNot in time: 2026-12-23T15:15:00.000Z (ended 2026-12-23T15:31:00.000Z), 2026-12-23T15:30:00.000Z (no check), 2026-12-23T16:00:00.000Z (ended 2026-12-23T15:59:59.000Z)');
   assert.deepEqual(asked, [[`/accounts/{account}/d1/database/${ID}/query`, {sql: 'SELECT * FROM staging_clock'}], [`/accounts/{account}/d1/database/${ID}/query`, {sql: "SELECT slot,at FROM staging_checks WHERE owner='staging-clock' ORDER BY slot DESC LIMIT 400"}]]);
   await assert.rejects(read({databases: [DATABASE]}, []), /has no row/);
   await assert.rejects(read({databases: []}, [row]), /no staging database/);
