@@ -1,5 +1,5 @@
 // AGE-6168: the guest page asks once whether Chat is on, and loads none of its files before a yes. The front door here has
-// no Chat, as on the site while its switch is off. A case that turns it on answers for Chat's Worker with invented replies.
+// no Chat. Each case answers for Chat's Worker with invented replies.
 import type {Page} from '@playwright/test';
 import {test as base, expect} from './fixtures.ts';
 import {guestEdition, guestOrigin, type GuestOrigin} from './guest-edition.ts';
@@ -38,13 +38,16 @@ test.describe('guest app and the switch of Chat', () => {
   test.beforeEach(({}, info) => { test.skip(!['phone', 'laptop'].includes(info.project.name), 'Phone and desktop widths only'); });
 
   test('off: one question per visit, no Chat, and Chat appears on a return after it is turned on', async ({page, site, context}) => {
+    let questions = 0; // The site's own answer while Chat is off (tests/test_guest_chat.mjs).
+    await page.route('**' + STATUS, route => { questions++; return route.fulfill({status: 200, body: ''}); });
     await page.goto(site.scope + TRIP);
     await expect(trip(page)).toBeVisible();
-    await expect.poll(() => asked(site)).toBe(1);
+    await expect.poll(() => questions).toBe(1);
     await back(page, 1);
     await back(page, 14);
+    expect(questions).toBe(1);
     await back(page, 16);
-    await expect.poll(() => asked(site)).toBe(2);
+    await expect.poll(() => questions).toBe(2);
     expect(files(site)).toEqual([]);
     await expect(tab(page)).toHaveCount(0);
     expect(await context.cookies()).toEqual([]);
