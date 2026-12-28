@@ -39,7 +39,7 @@ test('mpa notice: Morro Bay names its eight areas and what each kind means, revi
   assert.equal(n.review_required, true);
   // #3894 RETURN 1: a regional list, not a spot lookup; the reply gets a usable map link, never the raw source_url.
   assert.deepEqual([n.coverage, n.spot_checked, n.map_link], ['partial', false, '{{link:map:morro-bay}}']);
-  assert.match(resolveLinks(n.map_link, 'https://skippercast.com').text, /^https:\/\/skippercast\.com\/\?region=morro-bay&s=txt$/, 'the map with the region\'s boundaries');
+  assert.match(resolveLinks(n.map_link, {publicBase: 'https://skippercast.com', openPages: 'all'}).text, /^https:\/\/skippercast\.com\/\?region=morro-bay&s=txt$/, 'the map with the region\'s boundaries');
   assert.doesNotMatch(MPA_NOTE, /near their spot/, 'the note no longer asks for the areas near their spot');
   assert.match(MPA_NOTE, /partial list for the whole region; no spot was checked/);
   assert.match(MPA_NOTE, /Never say an area is near, at, inside or outside their spot/);

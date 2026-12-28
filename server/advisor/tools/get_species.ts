@@ -13,6 +13,7 @@ import {kbFor} from '../score/species-kb.ts';
 import {speciesCatalog as catalog, speciesExtra as extra, lookalikes} from '../data/catalog.ts';
 import {PROTECTED, canonicalSpecies} from '../vision/species.ts';
 import {resolveSpecies} from '../answers/resolve.ts';
+import {speciesLink} from '../links.ts';
 
 interface Claim {claim: string; source_url: string; confidence?: string}
 interface CatalogSpecies {id: string; name: string; scientific_name?: string; claims?: Claim[]; depth_strategy?: string}
@@ -73,7 +74,7 @@ export const getSpecies: AdvisorTool = {
       lookalikes: (cue?.lookalikes ?? []).map(canonicalSpecies).filter(k => k !== key).map(k => ({species_key: k, name: nameOf(k), cues: cuesIn(cuesFor(k), ctx?.language)})),
       protected: prot ? {must_release: prot.must_release, note: prot.note, source: prot.source} : null,
       rules: 'Not here: call get_rules for size, bag and season.',
-      link: `{{link:species:${key}}}`,
+      link: speciesLink(key, ctx?.settings),
     };
     while (result.claims.length && JSON.stringify(result).length > FIT) result.claims.pop();
     return {result};

@@ -1,0 +1,1 @@
+- Text Advisor (preview): a text links only to a port or species page that is open. Without one, a port link opens the map of its area and a rules link opens CDFW's ocean fishing rules.

@@ -1019,7 +1019,7 @@ dbTest('get_trips (06 § trips): verified boats only, with landing, https bookin
   sayYes(sql, 'alpha');
   const page = async env => (await TOOL_BY_NAME.get('get_trips').run({port: 'morro-bay'}, {...dataCtx({db}), env})).result.boats.map(b => b.boat_page);
   assert.deepEqual([alpha.boat_page, await page({}), await page({FLEET_ENABLED: 'true'})], [null, [null, null, null], [null, '{{link:boat:slug-alpha}}', null]], 'only a boat with a page (K-26)');
-  assert.equal(resolveLinks('Book or read more: {{link:boat:slug-alpha}}', 'https://skippercast.com').text, 'Book or read more: https://skippercast.com/boats/slug-alpha?s=txt');
+  assert.equal(resolveLinks('Book or read more: {{link:boat:slug-alpha}}', {publicBase: 'https://skippercast.com', openPages: 'all'}).text, 'Book or read more: https://skippercast.com/boats/slug-alpha?s=txt');
   // Trip types: distinct values from published reports of the last 60 days (the 60th day counts, the 61st does not; drafts and withdrawn reports never).
   assert.deepEqual(alpha.trip_types, ['full-day', 'overnight']);
   assert.deepEqual(zulu.trip_types, ['half-day']);

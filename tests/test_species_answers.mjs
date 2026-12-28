@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
-import {advisorDatabase} from './_advisor_d1.mjs';
+import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
 globalThis.REGIONS = Object.fromEntries(readdirSync(new URL('../regions/', import.meta.url), {withFileTypes: true})
@@ -213,4 +213,36 @@ test('served launch guides link to named public port pages only while those page
 test('the static sitemap lists the eight answer pages', () => {
   const sitemap = readFileSync(new URL('../dist/sitemap.xml', import.meta.url), 'utf8');
   for (const path of ANSWER_PATHS) assert.ok(sitemap.includes(`<url><loc>https://skippercast.com${path}</loc></url>`), path);
+});
+
+// AGE-6621: texting opens while most port and species pages are still closed. A text may link only to a page that answers.
+test('every port, species and rules link in a text opens, whichever pages are public', {skip: sqliteUnavailable || false}, async t => {
+  const {db, sql} = advisorDatabase(), {clock, feeds} = pagesDeps;
+  t.after(() => { Object.assign(pagesDeps, {clock, feeds}); sql.close(); });
+  Object.assign(pagesDeps, {clock: () => Date.parse('2026-09-28T19:00:00Z'), feeds: async () => null});
+  const {linkPath, resolveLinks, speciesLink, PORT_IDS, CDFW_RULES} = await import('../server/advisor/links.ts');
+  const {ALL_SPECIES_KEYS} = await import('../server/advisor/vision/species.ts');
+  const {advisorSettings} = await import('../server/advisor/settings.ts');
+  const {TOOL_BY_NAME} = await import('../server/advisor/tools/index.ts');
+  const texting = {TEXT_ADVISOR_ENABLED: 'true', DB: db, ADVISOR_WEB_INVITE: 'preview-invite-code-0001', ADVISOR_TEXTING_OPEN: 'true'};
+  const own = {};
+  for (const env of [texting, {...texting, PUBLIC_PAGES_ENABLED: 'true'}]) {
+    const settings = advisorSettings(env), {openPages} = settings, link = spec => linkPath(spec, 'txt', openPages);
+    const paths = [...[...PORT_IDS].map(id => link(`port:${id}`)), ...[...ALL_SPECIES_KEYS].flatMap(key => [link(`species:${key}`), link(`rules:${key}`)])];
+    own[openPages] = [...new Set(paths)].filter(path => /^\/(?:ports|species)\//.test(path));
+    for (const path of own[openPages]) assert.equal((await get(path, env)).status, 200, `${openPages} ${path}`);
+    assert.equal(link('rules:halibut'), '/species/california-halibut?s=txt#rules', 'the page under its own address');
+    assert.deepEqual([link('rules:vermilion'), link('species:vermilion'), link('rules:unicorn')], [CDFW_RULES, null, null]);
+    assert.equal(link('port:san-diego'), '/?region=southern-california&s=txt', 'the map of a port without a page');
+    assert.equal(resolveLinks('Double-check before you keep it: {{link:rules:vermilion}}', settings).text, `Double-check before you keep it: ${CDFW_RULES}`);
+    for (const name of ['get_species', 'get_strategy']) for (const [key, offered] of [['lingcod', '{{link:species:lingcod}}'], ['vermilion', null]]) {
+      const {result} = await TOOL_BY_NAME.get(name).run({species_key: key}, {env, db, settings, contact: {id: 'c1', home_port: 'morro-bay'}, message: {id: 'm1'}, language: 'en', deps: {}, now: pagesDeps.clock()});
+      assert.equal(result.link, offered, `${name} ${key}`);
+    }
+    assert.equal(speciesLink('vermilion', advisorSettings({})), '{{link:species:vermilion}}', 'every page is open once the advisor is public');
+  }
+  const ports = list => list.filter(path => path.startsWith('/ports/')).sort();
+  assert.deepEqual(ports(own.species), []);
+  assert.deepEqual(ports(own.launch), ['bodega-bay', 'monterey', 'morro-bay', 'pillar-point', 'port-san-luis', 'santa-cruz'].map(id => `/ports/${id}?s=txt`));
+  assert.equal(own.launch.filter(path => path.startsWith('/species/')).length, 14, 'each as a species and as a rules link; striped bass, a rules-only fish, has the general one');
 });

@@ -305,7 +305,7 @@ async function generate(env: Env, settings: AdvisorSettings, inputs: DailyInputs
   }
 }
 
-const capped = (text: string, base: string): string => { const r = resolveLinks(text, base); return capReply(r.text, r.links, DAILY_MAX); };
+const capped = (text: string, settings: AdvisorSettings): string => { const r = resolveLinks(text, settings); return capReply(r.text, r.links, DAILY_MAX); };
 
 export interface DailyAnswer {port: string; date: string; text: string; text_en: string; text_es: string; inputs_hash: string; generated_at: string; source: 'cache' | 'model' | 'composed'}
 
@@ -350,12 +350,12 @@ export async function dailyAnswer(env: Env, port: string, date: string, language
   const link = `{{link:port:${port}}}`;
   // Compose from the surviving evidence, without sending retained catch facts to the model or storing a partial answer.
   if (options.generate === false || mixedDailyFeeds(inputs) || staleLandingFeed(inputs)) {
-    const en = told(capped(composeDaily(inputs, 'en'), settings.publicBase), 'en'), es = told(capped(composeDaily(inputs, 'es'), settings.publicBase), 'es');
+    const en = told(capped(composeDaily(inputs, 'en'), settings), 'en'), es = told(capped(composeDaily(inputs, 'es'), settings), 'es');
     return {port, date, text: language === 'es' ? es : en, text_en: en, text_es: es, inputs_hash: hash, generated_at: new Date(now).toISOString(), source: 'composed'};
   }
   const nothing = !inputs.skipper_reports.length && !inputs.landing.activity.some(a => a.trips > 0);
   const made = nothing ? null : await generate(env, settings, inputs, link, deps);
-  const en = told(capped(made?.en ?? composeDaily(inputs, 'en'), settings.publicBase), 'en'), es = told(capped(made?.es ?? composeDaily(inputs, 'es'), settings.publicBase), 'es');
+  const en = told(capped(made?.en ?? composeDaily(inputs, 'en'), settings), 'en'), es = told(capped(made?.es ?? composeDaily(inputs, 'es'), settings), 'es');
   const at = new Date(now).toISOString();
   await db.prepare('INSERT INTO advisor_daily_answers(key,text_en,text_es,inputs_hash,generated_at) VALUES(?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET text_en=excluded.text_en,text_es=excluded.text_es,inputs_hash=excluded.inputs_hash,generated_at=excluded.generated_at')
     .bind(key, en, es, hash, at).run();

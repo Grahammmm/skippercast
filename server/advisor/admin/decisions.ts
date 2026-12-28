@@ -284,7 +284,7 @@ async function boatOwner(db: D1Database, boatId: string, status?: string) {
 /** What the owner is told; the address of his page only while he has one (K-26). */
 export async function boatOwnerText(env: Env, owner: {language: string; boat_name: string; boat_slug: string}, ok: boolean): Promise<string> {
   const key = !ok ? 'boat_rejected' : await publishedBoat(env, owner.boat_slug) ? 'boat_verified' : 'boat_verified_no_page';
-  return resolveLinks(t(owner.language, key, {name: owner.boat_name, slug: owner.boat_slug}), advisorSettings(env).publicBase).text;
+  return resolveLinks(t(owner.language, key, {name: owner.boat_name, slug: owner.boat_slug}), advisorSettings(env)).text;
 }
 async function notifyBoat(env: Env, boatId: string, ok: boolean, text: (owner: AdvisorContactRow, body: string) => Promise<void>, checkStatus = false): Promise<void> {
   const owner = await boatOwner(env.DB!, boatId, checkStatus ? (ok ? 'verified' : 'rejected') : undefined);

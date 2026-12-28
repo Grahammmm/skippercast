@@ -25,7 +25,7 @@ import {rulesFor, type RuleRow} from '../data/records.ts';
 import {isStale, ruleKeys} from '../answers/rules.ts';
 import {silentOn} from '../score/legal.ts';
 import {addDays, localDate, realDate} from '../answers/time.ts';
-import {portName, portRegion, PORT_IDS} from '../links.ts';
+import {launchablePort, portName, portRegion, PORT_IDS} from '../links.ts';
 import {questionsBlock, questionsFor} from './questions.ts';
 import {html, layout, copyFor, nextPageHour, brandTitle} from './render.ts';
 import {PAGE_CATCH_DAYS, pageCatches} from './public-catches.ts';
@@ -45,11 +45,7 @@ export const portExists = (id: string): boolean => PORT_IDS.has(id) && Boolean(r
 /** Ports of active regions. */
 export const activePortIds = (): string[] => ports.ports.filter(p => regionConfig(p.region)?.status === 'active').map(p => p.id);
 
-// The ports whose pages passed the page check and the fact check (AGE-8471). A map region that turns active releases its
-// map, not its port pages: a port joins this list only when its own page has passed.
-const LAUNCH_PORTS = new Set(['morro-bay', 'port-san-luis', 'monterey', 'santa-cruz', 'pillar-point', 'bodega-bay']);
-export const launchablePort = (id: string): boolean =>
-  LAUNCH_PORTS.has(id) && ['active', 'preview'].includes(regionConfig(portRegion(id))?.status ?? '');
+export {launchablePort};
 
 // This forecast point lies west of Point Santa Cruz, outside the bay. The map's name for it is part of a pinned map
 // release (release/rebuild-a checks home-ports.json by hash), so the page corrects it here until that release is rebuilt.

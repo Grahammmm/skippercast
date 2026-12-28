@@ -12,6 +12,7 @@ import {strategyFor} from '../answers/advice.ts';
 import {contactRegion, resolveSpecies} from '../answers/resolve.ts';
 import {regionConfig} from '../data/regions.ts';
 import {searchPlans} from '../data/records.ts';
+import {speciesLink} from '../links.ts';
 import {t} from '../strings.ts';
 
 /** The AD-2 line in English (the prompt quotes it); the note gives it in the reply language (TA-A6). */
@@ -41,7 +42,7 @@ export const getStrategy: AdvisorTool = {
       ...strategy,
       first_time: !earlier,
       note: `General areas and depth bands only. Missing fields are not in our notes: do not fill them in.${earlier ? '' : ` This is the first time they asked: end the reply with "${t(ctx.language, 'ad2_line')}"`}`,
-      link: `{{link:species:${strategy.species_key}}}`,
+      link: speciesLink(strategy.species_key, ctx.settings),
     }};
   },
 };

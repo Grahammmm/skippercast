@@ -643,8 +643,8 @@ const AUTO_OFF = /^(?:ask me|ask me first|ask first|preg[uú]ntame|preg[uú]ntam
 export const onceKey = (what: string, id: string): string => `${what}.${id}`;
 
 const say = (settings: AdvisorSettings, language: Language, key: StringKey, vars: Record<string, string | number> = {}): Action =>
-  ({type: 'send_text', text: resolveLinks(t(language, key, vars), settings.publicBase).text});
-const text = (settings: AdvisorSettings, value: string): Action => ({type: 'send_text', text: resolveLinks(value, settings.publicBase).text});
+  ({type: 'send_text', text: resolveLinks(t(language, key, vars), settings).text});
+const text = (settings: AdvisorSettings, value: string): Action => ({type: 'send_text', text: resolveLinks(value, settings).text});
 /** The boat's slug for the link in a text while it has a page, else '' and the text goes without a link (K-26). */
 const linked = async (env: Env, db: D1Database, slug: string): Promise<string> => await publishedBoat(env, slug, db) ? slug : '';
 const view = (boat: {name: string}, f: ReportFields): ReportView => ({...f, boat_name: boat.name});

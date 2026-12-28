@@ -11,6 +11,7 @@ import {readFileSync} from 'node:fs';
 
 const {STRINGS, LANGUAGES, noAnswer, t, variablesOf} = await import('../server/advisor/strings.ts');
 const {resolveLinks, linkPath} = await import('../server/advisor/links.ts');
+const site = publicBase => ({publicBase, openPages: 'all'});
 
 test('every key has both languages, non-empty, with the same variables and placeholders', () => {
   assert.deepEqual(LANGUAGES, ['en', 'es']);
@@ -70,17 +71,17 @@ test('links: every placeholder kind, ?s=txt, one link at most, unknown ones drop
   assert.equal(linkPath('species:lingcod'), '/species/lingcod?s=txt');
   assert.equal(linkPath('species:california-halibut'), '/species/halibut?s=txt', 'synonyms resolve to the catalog key');
   assert.equal(linkPath('boat:example-boat'), '/boats/example-boat?s=txt');
-  assert.equal(linkPath('rules'), '/?s=txt#species-regulations');
+  assert.equal(linkPath('rules'), 'https://wildlife.ca.gov/Fishing/Ocean', 'no page of ours lists every rule');
   assert.equal(linkPath('rules:vermilion'), '/species/vermilion?s=txt#rules');
   assert.equal(linkPath('map:port-san-luis'), '/?region=morro-bay&s=txt');
   assert.equal(linkPath('home'), '/?s=txt');
   for (const bad of ['port:atlantis', 'species:unicorn', 'boat:Bad Slug', 'map:nowhere', 'admin', 'home:x', 'port:morro-bay:x']) assert.equal(linkPath(bad), null, bad);
-  assert.deepEqual(resolveLinks('A {{link:port:morro-bay}} and B {{link:home}}.', base), {text: 'A https://skippercast.com/ports/morro-bay?s=txt and B.', links: ['https://skippercast.com/ports/morro-bay?s=txt']});
-  assert.deepEqual(resolveLinks("Back tomorrow, or see {{link:port:atlantis}}", base), {text: 'Back tomorrow', links: []}, 'an unknown link takes its lead-in with it');
-  assert.deepEqual(resolveLinks('Rules: {{link:rules}}', 'https://example.test/sub'), {text: 'Rules: https://example.test/sub/?s=txt#species-regulations', links: ['https://example.test/sub/?s=txt#species-regulations']});
+  assert.deepEqual(resolveLinks('A {{link:port:morro-bay}} and B {{link:home}}.', site(base)), {text: 'A https://skippercast.com/ports/morro-bay?s=txt and B.', links: ['https://skippercast.com/ports/morro-bay?s=txt']});
+  assert.deepEqual(resolveLinks("Back tomorrow, or see {{link:port:atlantis}}", site(base)), {text: 'Back tomorrow', links: []}, 'an unknown link takes its lead-in with it');
+  assert.deepEqual(resolveLinks('Rules: {{link:rules}}', site('https://example.test/sub')), {text: 'Rules: https://wildlife.ca.gov/Fishing/Ocean', links: ['https://wildlife.ca.gov/Fishing/Ocean']});
   for (const [key, entry] of Object.entries(STRINGS)) for (const l of LANGUAGES) {
     const filled = t(l, key, {target: 'home', link: 'L', code: 'C', decision: 'd', kind: 'k', reason: 'r', slug: 'sea-example'});   // slug: TA-I2's {{link:boat:{slug}}}
-    assert.ok(!/\{\{/.test(resolveLinks(filled, base).text), `${key}.${l}: placeholders resolve`);
+    assert.ok(!/\{\{/.test(resolveLinks(filled, site(base)).text), `${key}.${l}: placeholders resolve`);
     void entry;
   }
 });
@@ -93,16 +94,16 @@ test('links: a long run of spaces and tabs is read once, and spacing results sta
     ['See' + ' '.repeat(4000) + 'you', 'See you'],
     ['a' + ' \t'.repeat(100000) + 'b', 'a b'],
     ['a' + '\t'.repeat(4000) + '.\nb' + ' '.repeat(4000), 'a.\nb'],
-    ['Rules:' + ' '.repeat(4000) + '{{link:rules}}', 'Rules: https://skippercast.com/?s=txt#species-regulations'],
+    ['Rules:' + ' '.repeat(4000) + '{{link:rules}}', 'Rules: https://wildlife.ca.gov/Fishing/Ocean'],
   ];
   for (const [text, expected] of long) {
     const started = performance.now();
-    const resolved = resolveLinks(text, base);
+    const resolved = resolveLinks(text, site(base));
     const elapsed = performance.now() - started;
     assert.equal(resolved.text, expected);
     assert.ok(elapsed < 250, `${text.length} characters took ${elapsed.toFixed(0)} ms`);
   }
-  const port = 'https://skippercast.com/ports/morro-bay?s=txt', rules = 'https://skippercast.com/?s=txt#species-regulations';
+  const port = 'https://skippercast.com/ports/morro-bay?s=txt', rules = 'https://wildlife.ca.gov/Fishing/Ocean';
   const kept = [
     ['A  {{link:port:morro-bay}}  and\tB  {{link:home}} .', `A ${port} and\tB.`, [port]],
     ['Rules \t:  {{  link:rules  }}  \nnext\t\tline  ', `Rules : ${rules}\nnext line`, [rules]],
@@ -110,9 +111,9 @@ test('links: a long run of spaces and tabs is read once, and spacing results sta
     ['Back tomorrow,\tor see\t{{link:port:atlantis}}', 'Back tomorrow', []],
     ['Back tomorrow, or \tsee {{link:home}}', 'Back tomorrow, or see https://skippercast.com/?s=txt', ['https://skippercast.com/?s=txt']],
   ];
-  for (const [text, expected, links] of kept) assert.deepEqual(resolveLinks(text, base), {text: expected, links}, JSON.stringify(text));
+  for (const [text, expected, links] of kept) assert.deepEqual(resolveLinks(text, site(base)), {text: expected, links}, JSON.stringify(text));
   // The one result that changes: "or", a wider gap, "see" now leaves with its dropped link, as "or see" always did (it left ", or" behind).
-  assert.deepEqual(resolveLinks('Back tomorrow, or  see {{link:port:atlantis}}', base), {text: 'Back tomorrow', links: []});
+  assert.deepEqual(resolveLinks('Back tomorrow, or  see {{link:port:atlantis}}', site(base)), {text: 'Back tomorrow', links: []});
 });
 
 // ---- TA-A6: the Spanish pass ------------------------------------------------------------------
