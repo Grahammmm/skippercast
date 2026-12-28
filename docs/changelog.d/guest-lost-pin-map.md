@@ -1,0 +1,1 @@
+- When the chart behind “Drop a pin” does not load, the page now asks for the picture once more. If it still fails, it says that the map is unavailable, with “Try again” and “All places”, instead of returning to the list without a word.

@@ -352,7 +352,7 @@ test('a slow first visit tries the port list and guide three times before giving
   assert.deepEqual(await run(2), {result: 'guide', limits: [15000, 30000, 45000], line: 'Slow connection. Still trying…'});
   assert.equal((await run(3)).result, 'timeout');
   assert.deepEqual((await run(9, false)).limits, [15000], 'offline is not slow');
-  assert.ok(app.includes('"The connection is too slow or keeps dropping. Try again in a moment." : "Reconnect to load your saved places."'));
+  assert.match(app, /navigator\.onLine \? "The connection is too slow or keeps dropping\. Try again in a moment\." : coast \? "Reconnect to open this stretch of coast\." : "Reconnect to load your saved places\."/);
 });
 
 /** A Trip context for Morro Bay, with or without a saved forecast. */

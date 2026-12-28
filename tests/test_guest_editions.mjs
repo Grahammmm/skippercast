@@ -149,16 +149,19 @@ test('the pinned #260 release adds only a lazy public log, with both files avail
   }
   assert.ok(body.includes(`new URL('./${css[0]}',import.meta.url)`));
   const firstReaders={map:'map.56d8b2bbcf3115b5.js',sharing:'sharing.77739cbdda45c7d3.js'};
+  // Edition 242 published these two with the second log. Every reader since keeps it.
+  const secondReaders={map:'map.aaaaeb2f646e2978.js',sharing:'sharing.08ca1e5d5658d95f.js'};
   for(const [name,first] of Object.entries(firstReaders)) {
     const readers=edition.staticFiles.filter(f=>f.startsWith(name+'.') && f.endsWith('.js'));
-    const start=readers.indexOf(first);
+    const start=readers.indexOf(first), second=readers.indexOf(secondReaders[name]);
     assert.ok(start>0,first);
+    assert.ok(second>start,secondReaders[name]);
     for(const [index,reader] of readers.entries()) {
       const text=await read(join(root,reader));
       if(index<start) assert.doesNotMatch(text,/import\(["']\.\/trip-log\./,reader);
       else {
         const imports=[...text.matchAll(/import\(["']\.\/(trip-log\.[a-f0-9]{16}\.js)["']\)/g)].map(m=>m[1]);
-        assert.deepEqual([...new Set(imports)],[reader===file(name)?log:firstLog],reader);
+        assert.deepEqual([...new Set(imports)],[index<second?firstLog:log],reader);
         assert.doesNotMatch(text,/['"]\.\/(?:position|member|dock)\.js/,reader);
       }
     }
