@@ -1190,6 +1190,14 @@ def test_sixth_review_sibling_the_listener_deletes_nothing_itself(listed):
     assert json.loads(by_hand_path.read_text())["radios"] == [NEW_MMSI, 366999777]
 
 
+def test_a_listed_radio_number_is_not_written_down_again(listed):
+    store, by_hand_path = AisStore(listed / "CA" / "ais"), listed / "CA" / erase.BY_HAND
+    store.write([fix(A)], [fix(A, 1)], [static(A, call_sign=A["cs"])])
+    assert not list(store.read_positions(0, T0 * 2)) and not by_hand_path.exists(), "the erased boat's own radio is refused, and its number is in no file"
+    store.write([], [], [static(A), static(A, NEW_MMSI)])
+    assert json.loads(by_hand_path.read_text())["radios"] == [NEW_MMSI], "only a number that is not listed waits for a person"
+
+
 def test_a_watched_namesake_is_another_boat(listed):
     store = AisStore(listed / "CA" / "ais")
     write_json(store.root / "watch.json", {"schema_version": 1, "region": "CA", "generated_at": AT, "watched": [366999888]})
