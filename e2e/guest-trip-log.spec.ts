@@ -19,8 +19,16 @@ const logModule = async (scope: string) => {
 };
 
 test('the guest map log records, reopens offline, exports and deletes on this device only', async ({page, context, site}) => {
-  const assets = (await guestEdition()).staticFiles.filter(name => /^trip-log\.[a-f0-9]{16}\.(js|css)$/.test(name));
-  expect(assets).toHaveLength(2);
+  const files = (await guestEdition()).staticFiles;
+  const scripts = files.filter(name => /^trip-log\.[a-f0-9]{16}\.js$/.test(name));
+  const styles = files.filter(name => /^trip-log\.[a-f0-9]{16}\.css$/.test(name));
+  // The original reader stays available for earlier charts. The current
+  // chart has a new day import and caches its own reader with the stylesheet.
+  expect(scripts).toHaveLength(2);
+  expect(scripts[0]).toBe('trip-log.04072b6fa812b1c9.js');
+  expect(scripts[1]).not.toBe(scripts[0]);
+  expect(styles).toHaveLength(1);
+  const assets = [scripts[1]!, styles[0]!];
   const paths: string[] = [];
   context.on('request', request => paths.push(request.url() + ' ' + (request.postData() ?? '')));
   const chart = `${site.scope}?place=morro-bay&lang=en&view=map`;
