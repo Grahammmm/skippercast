@@ -258,7 +258,8 @@ class AisStore:
         given = (list(positions), list(discovery), list(statics))
         if not listed:
             return given
-        statics = [s for s in given[2] if isinstance(s, AisStatic)]
+        # A listed number is refused below as it is. Nobody has to decide about it, so it is not written down again.
+        statics = [s for s in given[2] if isinstance(s, AisStatic) and not listed.refuses(mmsi=str(s.mmsi))]
         signed = {s.mmsi for s in statics if s.mmsi not in self._barred and listed.refuses(cs=s.call_sign)}
         by_hand = home.parent / do_not_collect.BY_HAND
         if self._namesakes is None:
