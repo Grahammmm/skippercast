@@ -2,7 +2,7 @@
 // Plays two safety failures through on the real staging address, by its real timer (docs/staging.md, "The watched-trip proof"):
 //   node scripts/staging/watched.mjs <address> <commit> <mark>    the proof, on that commit only; <mark>: a new random UUID
 //   node scripts/staging/watched.mjs <address> clear <mark>       takes away what the run with that mark has left when it was cut off
-// Also shown on the way: the link of a message, opened signed out (K-14). It takes up to four hours, because a member has 45 minutes to hear of a warning.
+// Also shown on the way: the link of a message, opened signed out (K-14). It takes up to four and a half hours, because a member has 45 minutes to hear of a warning.
 // Everything here is made up: four people, three trips, letters that go into staging's own database, one gale warning and one bar report.
 // Needs WRANGLER, wrangler.staging.json and the test account's key: only a job on staging's own branches has them.
 import {execFileSync} from 'node:child_process';
@@ -27,6 +27,8 @@ const minutes = ms => Math.round(ms / MINUTE);
 export const ACCOUNT_TABLES = {subscriptions: 'owner', comfort_feedback: 'owner', catch_log: 'owner', saved_spots: 'owner', email_links: 'user_id', account_email: 'user_id', passkeys: 'user_id', sessions: 'user_id', auth_challenges: 'user_id', users: 'id'};
 /** No run is older: its job ends after five hours. */
 const LONGEST = 6 * HOUR;
+/** A trip check writes with the time at which it began, and Cloudflare ends a queue run after 15 minutes: https://developers.cloudflare.com/queues/platform/limits/ */
+const CHECKS_DONE = 16 * MINUTE;
 /**
  * A run writes its random mark into staging_proof before it makes anything, and everything it makes carries the mark. This takes away all that the runs have made
  * whose row there fits `which` (SQL), also when they were cut off, and nothing of anybody else's. It can be done twice. A stop that somebody else's trip has failed
@@ -105,7 +107,9 @@ export async function watched({site, commit, run, fetcher = fetch, sql, now = Da
     // Tests need a time after the last failure, and never one ahead.
     await wait(MINUTE);
     const at = new Date(now() - 1000).toISOString();
-    // Somebody else's trip may have failed under it since. Then the stop is his too, and stays. A failure after this look is newer than the tests, and the app refuses the restart.
+    // Somebody else's trip may have failed under it since. Then the stop is his too, and stays. Every check that began before the tests' time has written by now, and what
+    // a later one finds is newer than the tests, so the app refuses the restart.
+    await wait(CHECKS_DONE);
     if ((await sql(`SELECT ${FOUND} FROM safety_stop s WHERE s.id=${quote(stop.id)}`))[0]?.found !== stop.found) fail('something else failed while the stop stood, so it stays');
     if ((await safety('/tests', {arrived: Object.fromEntries(TESTS.map(t => [t, at]))})).status !== 200) fail('the staged tests can\'t be written down');
     const again = await safety('/restart', {id: stop.id, cause: `Made up: the ${which} failure of the staging proof.`});

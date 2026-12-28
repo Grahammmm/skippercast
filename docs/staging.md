@@ -51,7 +51,7 @@ To read this without a deploy, push the staging commit to the branch `staging-re
 
 ### The watched-trip proof
 
-`scripts/staging/watched.mjs` plays two safety failures through on the deployed version, by its real timer. To start it, push the deployed commit to a third branch: `git push origin <commit>:refs/heads/staging-watch`. It deploys nothing, stops when another commit is running, and takes up to four hours. A push to `staging` waits until it is over.
+`scripts/staging/watched.mjs` plays two safety failures through on the deployed version, by its real timer. To start it, push the deployed commit to a third branch: `git push origin <commit>:refs/heads/staging-watch`. It deploys nothing, stops when another commit is running, and takes up to four and a half hours. A push to `staging` waits until it is over.
 
 1. Three made-up people save trips and get their first letter. The link in one is opened by somebody who isn't signed in: the numbers first, the result only after the terms are ticked.
 2. A made-up gale warning, and a member who launches in it and can't be reached. The calls must stop, for that member's trip and that reason. Another member's page and letter must take the call back within an hour of the launch. An admin can't start again before the staged tests are written down.
