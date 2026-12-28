@@ -68,8 +68,8 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: python3 scripts/ci_select.py
   # Required check (branch protection requires the `survey-science` context).
-  # Unless the run is cancelled, it reports and requires the selector, both
-  # `check` legs, `survey-tests` and every selected browser shard to pass.
+  # Unless the run is cancelled, it reports and requires the selector, every
+  # `check` leg, `survey-tests` and every selected browser shard to pass.
   # Missing/failed/cancelled prerequisites remain non-success in an active run.
   survey-science:
     # A skipped draft must not publish the required context. GitHub may leave a
@@ -388,6 +388,7 @@ jobs:
           retention-days: 30
   check:
     needs: changes
+    name: check (${{ matrix.shard == 'main' && matrix.python || format('node {0}', matrix.shard) }})
     # A broken selector runs conservative tests, but cannot pass the final gate.
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
     runs-on: ubuntu-latest
@@ -398,6 +399,14 @@ jobs:
         # Pull requests test the same Pythons as main, so a version-specific break
         # cannot first appear after merge (G decision 2026-10-31 18:20).
         python: ["3.11", "3.13"]
+        # Keep both original checks. Only the broad 3.13 Node suite fans out,
+        # inside the same required matrix. Missing selector output runs all files.
+        shard: ${{ fromJSON(needs.changes.outputs.web == 'false' && '["main"]' || '["main","early","fleet","plan","trip"]') }}
+        exclude:
+          - {python: "3.11", shard: early}
+          - {python: "3.11", shard: fleet}
+          - {python: "3.11", shard: plan}
+          - {python: "3.11", shard: trip}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -417,12 +426,14 @@ jobs:
             exit 2
           fi
           python tools/check_public_tree.py
-      - name: Package installs and imports outside the checkout
-        run: |
-          python -m pip install -e .
-          cd /tmp && python -c "import skippercast, skippercast.platform.contracts; print(skippercast.__version__)"
+      - name: Install package
+        run: python -m pip install -e .
+      - name: Package imports outside the checkout
+        if: &regular-check matrix.shard == 'main'
+        run: cd /tmp && python -c "import skippercast, skippercast.platform.contracts; print(skippercast.__version__)"
       # e2e's reviewed-source hash pins are also guarded here, in the fast tier.
       - name: e2e reviewed-source pin guard
+        if: *regular-check
         run: python scripts/check_e2e_pins.py
       - name: Install test tools
         run: python -m pip install -r requirements-test.txt
@@ -455,10 +466,12 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
       - name: Rebuild regional contracts
+        if: *regular-check
         env:
           PYTHONPATH: src
         run: python -m skippercast.platform.build
       - name: Committed contracts match their sources
+        if: *regular-check
         run: |
           if ! git diff --quiet; then
             echo "::error::Generated files differ from the commit. Edit the source (regions/, catalog/, src/) and rerun 'python -m skippercast.platform.build' instead of editing dist/ by hand."
@@ -466,6 +479,7 @@ jobs:
             exit 1
           fi
       - name: Documentation and publication checks
+        if: *regular-check
         run: python scripts/check_repository.py
       # SC-CI-5: a Python test line ADDED by this change must not read the wall clock without a frozen
       # clock, listen on a fixed port, or assert a Python version without a sys.version_info guard
@@ -473,7 +487,7 @@ jobs:
       # only added lines fail. HEAD^1 is the base of the synthetic PR/merge-queue commit (fetch-depth 2).
       # Push, nightly and dispatch runs count the existing hits only and cannot fail. One Python leg is enough.
       - name: Deterministic-test lint (new lines fail; existing hits are warnings)
-        if: matrix.python == '3.13'
+        if: matrix.python == '3.13' && matrix.shard == 'main'
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ] || [ "$GITHUB_EVENT_NAME" = merge_group ]; then
             python scripts/check_test_determinism.py --base HEAD^1
@@ -481,6 +495,7 @@ jobs:
             python scripts/check_test_determinism.py
           fi
       - name: Lint Python (syntax errors and undefined names)
+        if: *regular-check
         run: |
           python -m pip install ruff==0.17.8
           ruff check src
@@ -490,6 +505,7 @@ jobs:
       # Offline and dependency-free: every table in db/schema.ts must be named in the
       # owner-only D1 restore runbook's inventory, count query and clear list.
       - name: D1 restore runbook coverage
+        if: matrix.shard == 'main'
         run: node scripts/check_d1_restore.mjs
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
@@ -500,38 +516,36 @@ jobs:
       - name: Install locked web dependencies
         run: pnpm install --frozen-lockfile
       - name: Type-check the Worker (tsc --noEmit, strict)
+        if: *regular-check
         run: pnpm typecheck
+      - name: Build before budget and Node checks
+        if: matrix.python == '3.13'
+        run: pnpm build
       # Size budget (SC-PERF-BUDGET-1): file sizes only, no network, no timing. Raising a budget
       # needs a written reason in scripts/perf-budget.json (docs/operations/perf-budget.md).
       # From 97% of a budget the check warns but passes; the budget-drift bot (budget-drift.yml)
       # checks main every six hours and proposes raises, so a feature PR with headroom does not have to (SC-CI-2).
       - name: Size budget (first-load files and brief data)
-        if: matrix.python == '3.13'
+        if: matrix.python == '3.13' && matrix.shard == 'main'
         run: |
-          pnpm build
           python scripts/check_perf_budget.py
           # Fails only if a hand edit changed a budget number without its history entry (SC-CI-2).
           python scripts/budget_drift.py --check
       - name: Forecast handling and GPX checks
         if: matrix.python == '3.13' && needs.changes.outputs.web != 'false'
-        run: |
-          # Keep the explicitly pinned contrast gate below, but run it only once.
-          files=()
-          for path in tests/test_*.mjs; do
-            if [ "$path" != tests/test_contrast_ci_adoption.mjs ]; then files+=("$path"); fi
-          done
-          node --test "${files[@]}"
+        run: python scripts/ci_node.py "${{ matrix.shard }}"
       # Some Python is only started by Node tests, directly or in a shell script. Those tests run on this Python too.
       - name: Node tests that start Python
         if: matrix.python == '3.11' && needs.changes.outputs.web != 'false'
         run: node --test $(grep -lE "python3?['\"]|bash'" tests/test_*.mjs)
       - name: Design token contrast (WCAG 4.5:1, light and dark)
         run: node --test tests/test_contrast_ci_adoption.mjs
-        if: matrix.python == '3.13' && needs.changes.outputs.web != 'false'
+        if: matrix.python == '3.13' && matrix.shard == 'main' && needs.changes.outputs.web != 'false'
       # Guide 5.8: no two "not" sentences in a row, and no GFS/ECMWF/MLLW/datum
       # outside a disclosure. Existing copy is in scripts/copy-lint-baseline.json,
       # which may only shrink relative to the base branch.
       - name: Copy lint (baseline only shrinks)
+        if: *regular-check
         # Compare with what this change started from: the PR's base commit, or
         # the branch's previous tip on push. Never the current tip of main, which
         # may have shrunk the baseline since this branch was cut.
@@ -549,6 +563,7 @@ jobs:
       # Design § 5: web/ reads colour and type from web/tokens.css; the baseline
       # (scripts/token-lint-baseline.json) may only shrink relative to the base.
       - name: Token lint (baseline only shrinks)
+        if: *regular-check
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: |
@@ -558,12 +573,16 @@ jobs:
             node scripts/check_tokens.mjs
           fi
       - name: Website assets and data consistency
+        if: *regular-check
         run: python scripts/check_web.py
       - name: Build Worker and public assets
+        if: *regular-check
         run: pnpm build
       - name: Every published script, style and page is fingerprinted and resolves
+        if: *regular-check
         run: node scripts/check_client.mjs
       - name: No named boat beside a date, area, fare or count, in the repository or the built site
+        if: *regular-check
         run: python scripts/check_boat_records.py --site dist/client
       - name: Production dependencies have no high or critical advisories
         # SC-09: a pull request that changes the package manifest, lock or workspace file is
@@ -571,7 +590,7 @@ jobs:
         # advisory would fail them for reasons unrelated to the change; main pushes, nightly
         # and dispatch always audit. HEAD^1 is the PR base (fetch-depth 2). If the diff
         # cannot be read, the audit runs.
-        if: matrix.python == '3.13'
+        if: matrix.python == '3.13' && matrix.shard == 'main'
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ] \
             && git diff --quiet HEAD^1 HEAD -- package.json pnpm-lock.yaml pnpm-workspace.yaml; then
