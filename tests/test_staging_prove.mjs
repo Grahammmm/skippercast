@@ -30,7 +30,7 @@ function sites(odd = {}) {
 
 test('a trip saved on staging is looked for on both sites, and the made-up person is deleted', async () => {
   const world = sites();
-  assert.match(await trip(SITE, world.fetcher, Date.parse('2026-12-24T07:30:00Z')), /The live site doesn't know that person/);
+  assert.match(await trip(SITE, world.fetcher, Date.parse('2026-12-24T07:30:00Z')), /The live site doesn't take that person's sign-in/);
   assert.deepEqual(world.names(), ['POST /api/auth/register/options', 'POST /api/auth/register/verify', 'GET /api/terms', 'POST /api/terms', 'POST /api/trips', 'GET /api/trips', 'live GET /api/trips', 'DELETE /api/privacy', 'GET /api/session']);
   const at = name => world.asked.find(a => a.name === name);
   assert.equal(JSON.parse(at('POST /api/trips').body).date, '2026-12-24', 'half past eleven at night on the 23rd, Pacific: tomorrow is the 24th');

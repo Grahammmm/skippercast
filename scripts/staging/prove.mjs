@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Proves on the real staging address what no test on our own computers can (docs/staging.md):
-//   node scripts/staging/prove.mjs trip <address>         a trip saved on staging is there and not on the live site
+//   node scripts/staging/prove.mjs trip <address>         a trip saved on staging is there, and the live site doesn't take that sign-in
 //   node scripts/staging/prove.mjs plant <address> <file> writes the live forecast with a made-up run into <file>
 //   node scripts/staging/prove.mjs feed <address> test <file>  staging shows that very run, and the live site doesn't
 //   node scripts/staging/prove.mjs feed <address> live    staging shows the live site's run again
@@ -52,7 +52,7 @@ export async function trip(site, fetcher = fetch, now = Date.now()) {
     if (gone.status !== 200 || !gone.json?.deleted) fail(`the made-up person isn't deleted (${gone.status})`);
   }
   if ((await ask('/api/session')).json?.signedIn !== false) fail('the deleted person is still signed in');
-  return "A person made with a passkey saved a trip on staging and saw it there. The live site doesn't know that person. Both are deleted again.";
+  return "A person made with a passkey saved a trip on staging and saw it there. The live site doesn't take that person's sign-in. Both are deleted again.";
 }
 
 // If-Match goes past the live site's edge cache to what is stored (server/feeds.ts `positive`). Staging is asked the

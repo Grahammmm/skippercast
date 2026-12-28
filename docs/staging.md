@@ -44,7 +44,7 @@ These steps need the test account and its keys.
 
 After the read-back every run proves the two things only a real account can show (`scripts/staging/prove.mjs`):
 
-- **A trip saved on staging never appears on the live site.** It makes a person with a passkey on staging, saves a trip, finds it there, and asks the live site for that person's trips: the answer must be 401. Then it deletes the person. The two sites have different databases in different accounts, and a passkey made on one address doesn't work on the other.
+- **Somebody who signed in on staging isn't signed in on the live site.** It makes a person with a passkey on staging, accepts the terms, saves a trip, finds it there, and asks the live site for that person's trips: the answer must be 401. Then it deletes the person. That the trip isn't in the live database is not shown by this answer. It follows from the account: `account.mjs` stops in any other than the approved one, which holds no live database, and `plan.mjs` binds one database, by the id found there.
 - **Staging reads the live forecast but can't publish to it.** It puts the live forecast with a made-up `run_id` and the switch `staging/test-feeds-on` in the staging bucket, waits until staging shows it, and checks that skippercast.com doesn't. Then it deletes both and waits for the live forecast.
 
 To read this without a deploy, push the staging commit to the branch `staging-read`. Its job only reads: it prints the same lines and the minutes whose 99th percentile is over 10 ms. Cloudflare doesn't give the longest call. It also prints the Coast Guard's Morro Bay report three times: as weather.gov has it now, as staging stored it, and what the made-up trip `staging-trip-1` says of it. Staging's time there is the one its timer was due. A read that failed leaves the older time. The timer tries to read the file before it queues its checks, so when that time and the latest recorded check's slot and end are all in one quarter hour, the read was too. A check without news stores no new assessment, so that one can be older; the line says from which report it is.
@@ -75,7 +75,7 @@ Push to `staging`. Nothing else deploys it: not a pull request, not `main`, not 
 
 **Which version is running:** open `/deploy.json` on the staging address. It answers `{"service":"SkipperCast test copy","staging":true,"commit":"...","test_feeds":false}`.
 
-**Going back:** push the earlier content again (see "Taking a branch out"), or pick the earlier version in the test account's dashboard. The database isn't rolled back.
+**Going back:** push the earlier content again (see "Taking a branch out"), or pick the earlier version in the test account's dashboard. Not one from before the second database (December 27, 2026). The database isn't rolled back.
 
 ## Several branches together
 
@@ -97,9 +97,9 @@ The `-s ours` line keeps the new mix exactly as built and only records the old o
 - **K-02, K-03 and K-04.** K-03 and K-04 each contain K-02 already, so K-02 isn't merged by itself. Tried on December 22, these files conflicted: `tests/test_alert_policy.mjs` (K-04 with `main`: keep both sides), then `server/trips.ts`, `release/rebuild-a/guest.json` and two files in `drizzle/meta/` (K-03 with K-04).
 - **`release/rebuild-a/guest.json`** pins the exact site build, so every mix needs its own. Run `pnpm build`. It stops, because the pins are old. Then put the new values in the file and build again: `jq -r .build dist/client/precache.json` for `build`, and `(cd dist/client && sha256sum sw.js _headers precache.json data/home-ports.json regions/index.json)` for `base`.
 - **Two database changes with the same number.** K-03 and K-04 both start at `0025`. Keep both `.sql` files. In `drizzle/meta/_journal.json` keep both entries, K-04's as `idx` 25 and K-03's as 26. For `drizzle/meta/0025_snapshot.json` take either side: it is only used to write new changes.
-- **When a change gets a new number later,** the staging database has already run it under the old name and would run it again and stop. Delete the staging database (below) and deploy; it is made again, empty, with the made-up people.
+- **When a change gets a new number later,** the staging database has already run it under the old name and would run it again and stop. Give staging a new database: another name for `DATABASE` in `scripts/staging/plan.mjs`, the same in the workflow, reviewed. The next deploy makes it, empty, with the made-up people, and leaves the old one alone. That was done on December 27, 2026: `skippercast-staging` is the first one. **Keep it until the second one has proved itself**, and never deploy a commit from before that day: it would run its steps on the first one.
 
-**Taking a branch out:** build the mix again without it, with the same commands. If that branch changed the database, delete the staging database too.
+**Taking a branch out:** build the mix again without it, with the same commands. If that branch changed the database, staging needs a new one, as above.
 
 ## Made-up people
 
@@ -118,7 +118,7 @@ In the test account's dashboard, by the person who owns it:
 
 1. **Workers & Pages**, `skippercast-staging`, **Settings**, **Delete**. The address and the timer go with it.
 2. **Queues**: delete `skippercast-trip-checks-staging` and `skippercast-trip-checks-dlq-staging`.
-3. **D1**: delete `skippercast-staging-2`, and `skippercast-staging` if it is still there: the first database, no longer used since the changes got new numbers.
+3. **D1**: delete `skippercast-staging-2` and `skippercast-staging`. Only here, when all of staging goes.
 4. **R2**: empty `skippercast-feeds-staging`, then delete it.
 5. To stop it coming back, delete the branch: `git push origin --delete staging`. The owner can also remove the six `BP_TEST_` secrets.
 

@@ -96,7 +96,7 @@ jobs:
         env:
           SITE: ${{ steps.account.outputs.site }}
         run: bash scripts/staging/read_back.sh "$SITE" "$GITHUB_SHA"
-      - name: Prove that a trip saved here never reaches the live site
+      - name: Prove that a trip can be saved here, and that the live site doesn't take the sign-in
         env:
           SITE: ${{ steps.account.outputs.site }}
         run: node scripts/staging/prove.mjs trip "$SITE"
