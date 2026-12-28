@@ -142,6 +142,7 @@ test('failed snapshots stay explicit gaps without fabricated original clocks',as
   const response=await serveCoastPage(request(),options(data));assert.equal(response.status,503);const html=await response.text();assert.match(html,/unavailable|could not be read/);assert.doesNotMatch(html,/Report assembled/);
  }
 });
+test('the cost answer links the sign-in that it offers',async()=>{const body=await (await serveCoastPage(request('/about'),options())).text();assert.match(body,/<a href="\/map#account">sign in<\/a> to save information/);});
 test('GET/HEAD routes are bounded and missing template fails closed; existing privacy is not replaced',async()=>{
  const head=await serveCoastPage(request('/report',{method:'HEAD'}),options());assert.equal(head.status,200);assert.equal(await head.text(),'');assert.equal(head.headers.get('Cache-Control'),'no-store');
  const post=await serveCoastPage(request('/report',{method:'POST'}),options());assert.equal(post.status,405);assert.equal(post.headers.get('Allow'),'GET, HEAD');
