@@ -747,7 +747,7 @@ test('reported dates distinguish traps from health closures, decisions from seas
   assert.match(calendar,/March and April.*no recreational ocean salmon opening date was confirmed/);
   assert.match(calendar,/January 31.*2026 steelhead.*March 17.*lobster.*April 30.*May 31.*July 3 and September 4.*July 31.*white sturgeon/i);
   assert.doesNotMatch(calendar,/Derby|tournaments|contest register/i);
-  assert.match(text(content),/Dana Wharf.*qualifying teams.*Dana Landing.*June 12 to June 13.*Inland permits only.*does not confirm public entry/);
+  assert.match(text(content),/Dana Wharf.*qualification rules.*Dana Landing.*June 12 to June 13.*Inland permits only.*does not confirm public entry/);
   assert.deepEqual([...content.matchAll(/<time datetime="2027-([0-9-]+)">/g)].map(m => m[1]),
     ['01-16','02-20','03-27','04-24','05-15','06-12','06-13']);
   assert.match(text(content),/Eckley.*water at the pier.*Point Pinole.*Trail.*Cullinan.*nonmotorized.*Candlestick.*Seal Beach.*La Jolla Shores.*ecological reserve.*J Street Marina/);
