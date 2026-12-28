@@ -68,6 +68,31 @@ test.describe('guest app and the switch of Chat', () => {
     expect(files(site)).toEqual([]);
   });
 
+  test('an answer that never comes, then an error: each next return asks again, until Chat opens', async ({page, site}) => {
+    let release = () => {};
+    const held = new Promise<void>(done => { release = done; });
+    site.hold = address => address === STATUS ? held : undefined;
+    await page.goto(site.scope + TRIP);
+    await expect(trip(page)).toBeVisible();
+    await expect.poll(() => asked(site)).toBe(1);
+    await back(page, 1); // Still waiting for the first answer.
+    const gaveUp = page.waitForEvent('requestfailed', request => request.url().endsWith(STATUS));
+    await page.getByRole('navigation', {name: 'Main'}).getByRole('button', {name: 'Port', exact: true}).click();
+    await expect(page).toHaveURL(/view=port/);
+    expect(asked(site)).toBe(1);
+    await gaveUp;
+    release();
+    let errors = 0;
+    await page.route('**' + STATUS, route => { errors++; return route.fulfill({status: 503}); });
+    await back(page, 2);
+    await expect.poll(() => errors).toBe(1);
+    await expect(tab(page)).toHaveCount(0);
+    await page.unroute('**' + STATUS);
+    await turnOn(page);
+    await back(page, 3);
+    await expect(tab(page)).toBeVisible();
+  });
+
   test('on: Chat answers about the open trip', async ({page, site}) => {
     const given = await turnOn(page);
     await page.goto(site.scope + TRIP);
