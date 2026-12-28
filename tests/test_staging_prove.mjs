@@ -3,6 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {LIVE_SITE} from '../server/staging.ts';
 import {address, feed, plant, trip} from '../scripts/staging/prove.mjs';
+import {SWITCHES} from '../scripts/staging/plan.mjs';
+import {clock} from './helpers/trip-clock.mjs';
 
 const SITE = 'https://skippercast-staging.made-up-test.workers.dev';
 
@@ -18,6 +20,7 @@ function sites(odd = {}) {
     if (path === '/api/auth/register/options') return Response.json({challenge: 'bWFkZS11cA', rp: {id: new URL(SITE).host}, user: {id: 'dXNlcg'}});
     if (path === '/api/auth/register/verify') { signedIn = true; return Response.json({signedIn}, {status: 201, headers: {'Set-Cookie': '__Host-made=up; Path=/; Secure'}}); }
     if (path === '/api/session') return Response.json({signedIn});
+    if (path === '/api/terms') return method === 'POST' ? Response.json({accepted: true}, {status: 201}) : Response.json({accepted: false, version: 'v1'});
     if (path === '/api/privacy') { signedIn = false; trips.length = 0; return Response.json({deleted: true}); }
     if (method === 'POST') { trips.push({id: 'trip-1', ...JSON.parse(body)}); return Response.json({id: 'trip-1'}, {status: 201}); }
     return Response.json({trips});
@@ -28,7 +31,7 @@ function sites(odd = {}) {
 test('a trip saved on staging is looked for on both sites, and the made-up person is deleted', async () => {
   const world = sites();
   assert.match(await trip(SITE, world.fetcher, Date.parse('2026-12-24T07:30:00Z')), /The live site doesn't know that person/);
-  assert.deepEqual(world.names(), ['POST /api/auth/register/options', 'POST /api/auth/register/verify', 'POST /api/trips', 'GET /api/trips', 'live GET /api/trips', 'DELETE /api/privacy', 'GET /api/session']);
+  assert.deepEqual(world.names(), ['POST /api/auth/register/options', 'POST /api/auth/register/verify', 'GET /api/terms', 'POST /api/terms', 'POST /api/trips', 'GET /api/trips', 'live GET /api/trips', 'DELETE /api/privacy', 'GET /api/session']);
   const at = name => world.asked.find(a => a.name === name);
   assert.equal(JSON.parse(at('POST /api/trips').body).date, '2026-12-24', 'half past eleven at night on the 23rd, Pacific: tomorrow is the 24th');
   assert.equal(at('live GET /api/trips').headers.Cookie, '__Host-made=up'); assert.equal(at('POST /api/trips').headers.Origin, SITE);
@@ -42,6 +45,8 @@ test('no proof without the trip on staging, or when the live site knows the pers
     [{'live GET /api/trips': answer({error: 'trip-1'}, 401)}, /the live site answered 401/],
     [{'GET /api/trips': answer({trips: []})}, /isn't on staging/],
     [{'POST /api/trips': answer({error: 'no'}, 400)}, /isn't saved \(400\)/],
+    [{'GET /api/terms': answer({error: 'Not found'}, 404)}, /the terms aren't asked \(404\)/],
+    [{'POST /api/terms': answer({}, 409)}, /the terms aren't accepted \(409\)/],
   ]) {
     const world = sites(odd);
     await assert.rejects(trip(SITE, world.fetcher), says); assert.ok(world.names().includes('DELETE /api/privacy'));
@@ -87,4 +92,15 @@ test('afterward staging must show the live run again, from the live site', async
 test('it runs against the staging address only', () => {
   assert.equal(address(SITE), SITE);
   for (const other of [LIVE_SITE, undefined, `${SITE}/x`, 'https://skippercast.g4651.workers.dev', 'http://skippercast-staging.a.workers.dev']) assert.throws(() => address(other), /not the staging address/);
+});
+
+test("the trip proof holds on the real app with staging's switches, and stops where they are off", async t => {
+  const {app} = await import('../server/app.ts'), now = Date.parse('2027-01-05T10:00:00-08:00'), s = clock(t, now);
+  Object.assign(s.env, {IDENTITY_PROVIDER: 'skippercast', EXTRA_ORIGINS: SITE, SESSION_SIGNING_KEY: 'made-up-'.repeat(8), LINK_SIGNING_KEY: 'made-up-'.repeat(8), PHONE_HASH_KEY: 'made-up-'.repeat(8)});
+  const fetcher = async (url, init) => url.startsWith(SITE) ? app.fetch(new Request(url, init), s.env, {waitUntil() {}, passThroughOnException() {}}) : Response.json({error: 'Sign in'}, {status: 401});
+  delete s.env.TERMS_STAND_IN;
+  await assert.rejects(trip(SITE, fetcher, now), /the terms aren't asked \(404\)/);
+  Object.assign(s.env, SWITCHES);
+  assert.match(await trip(SITE, fetcher, now), /Both are deleted again/);
+  assert.equal(s.sql.prepare("SELECT COUNT(*) AS n FROM users WHERE display_name='Staging Proof'").get().n, 0);
 });

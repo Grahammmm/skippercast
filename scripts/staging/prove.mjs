@@ -35,15 +35,20 @@ export async function trip(site, fetcher = fetch, now = Date.now()) {
   cookie = signed.cookies[0]?.split(';')[0] ?? '';
   if (signed.status !== 201 || !cookie) fail(`the passkey isn't accepted (${signed.status})`);
   try {
+    // The terms are on here, and not on the live site: the tick comes first, as in the app.
+    const terms = await ask('/api/terms');
+    if (!terms.json?.version) fail(`the terms aren't asked (${terms.status})`);
+    const ticked = await ask('/api/terms', 'POST', {version: terms.json.version, lang: 'en'});
+    if (ticked.status !== 201) fail(`the terms aren't accepted (${ticked.status})`);
     const date = new Date(now + 16 * 3600_000).toISOString().slice(0, 10);   // tomorrow, on a Pacific day
-    const saved = await ask('/api/trips', 'POST', {region: 'morro-bay', point: 'central', species: 'reef', date, start_hour: 7, end_hour: 13, wind_limit: 15, gust_limit: 20, sea_limit: 6});
+    const saved = await ask('/api/trips', 'POST', {region: 'morro-bay', point: 'central', species: 'reef', date, start_hour: 7, end_hour: 13, wind_limit: 15, gust_limit: 20, sea_limit: 6, carries: 'first'});
     const id = saved.json?.id;
     if (saved.status !== 201 || !id) fail(`the trip isn't saved (${saved.status})`);
     if (!(await ask('/api/trips')).json?.trips?.some(t => t.id === id)) fail("the saved trip isn't on staging");
     const live = await ask('/api/trips', 'GET', undefined, LIVE_SITE);
     if (live.status !== 401 || live.text.includes(id)) fail(`the live site answered ${live.status} to staging's person, not 401`);
   } finally {
-    const gone = await ask('/api/privacy', 'DELETE');
+    const gone = await ask('/api/privacy', 'DELETE', {confirmed: true});
     if (gone.status !== 200 || !gone.json?.deleted) fail(`the made-up person isn't deleted (${gone.status})`);
   }
   if ((await ask('/api/session')).json?.signedIn !== false) fail('the deleted person is still signed in');

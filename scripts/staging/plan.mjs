@@ -13,7 +13,10 @@ import {deployConfig} from '../wrangler_config.mjs';
 import {STAGING_BINDINGS, STAGING_SECRETS, STAGING_VARS} from '../../server/staging.ts';
 
 export const WORKER = 'skippercast-staging';
-export const DATABASE = 'skippercast-staging';
+/** The second one. The first, `skippercast-staging`, ran steps under numbers they no longer have, so it can't take today's; it stays as it was. */
+export const DATABASE = 'skippercast-staging-2';
+/** What the live site has switched off and staging tries: the stand-in terms, with the trip page and the records behind them, and the free limits. Nobody real reads either here. */
+export const SWITCHES = Object.freeze({TERMS_STAND_IN: 'true', TRIP_LIMITS_FROM: '2026-12-27T00:00-08:00'});
 export const BUCKET = 'skippercast-feeds-staging';
 export const QUEUES = Object.freeze(['skippercast-trip-checks-staging', 'skippercast-trip-checks-dlq-staging']);
 /** R2 reads a day before the Worker degrades (server/cost-ceiling.ts): at most 3.1 of the 10 million free ones a month. */
@@ -74,6 +77,7 @@ export function guard(config, databaseId) {
   only('binding', [config.assets?.binding, ...(config.ratelimits ?? []).map(r => r.name)], STAGING_BINDINGS);
   if (!isDeepStrictEqual(config.triggers, {crons: ['*/15 * * * *']})) refuse('the only timer is every 15 minutes');
   only('variable', Object.keys(config.vars ?? {}), STAGING_VARS);
+  for (const [name, value] of Object.entries(SWITCHES)) if (config.vars[name] !== value) refuse(`the switch ${name} must be ${value}`);
   if (config.vars.BOAT_LOOKUP_ENABLED !== 'false') refuse('the paid boat lookup stays off');
   if (config.vars.COST_CEILING_R2_READS_PER_DAY !== READS_A_DAY) refuse(`R2 reads stop at ${READS_A_DAY} a day`);
   if (!/^[0-9a-f]{40}$/.test(config.vars.STAGING_COMMIT ?? '')) refuse('the commit is not a full one');
@@ -93,7 +97,7 @@ export function stagingConfig(commit, databaseId, text = read('wrangler.jsonc'))
     queue.queue += '-staging';
     if (queue.dead_letter_queue) queue.dead_letter_queue += '-staging';
   }
-  config.vars = {...config.vars, BOAT_LOOKUP_ENABLED: 'false', COST_CEILING_R2_READS_PER_DAY: READS_A_DAY, STAGING_COMMIT: commit};
+  config.vars = {...config.vars, ...SWITCHES, BOAT_LOOKUP_ENABLED: 'false', COST_CEILING_R2_READS_PER_DAY: READS_A_DAY, STAGING_COMMIT: commit};
   return guard(config, databaseId);
 }
 

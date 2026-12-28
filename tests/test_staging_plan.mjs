@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {ADVISOR_SECRETS, TRIP_QUEUES, deployConfig} from '../scripts/wrangler_config.mjs';
-import {BUCKET, DATABASE, PRODUCTION, PRODUCTION_SETTINGS, QUEUES, WORKER, guard, guardEnvironment, guardSecrets, stagingConfig, stagingSecrets} from '../scripts/staging/plan.mjs';
+import {BUCKET, DATABASE, PRODUCTION, PRODUCTION_SETTINGS, QUEUES, SWITCHES, WORKER, guard, guardEnvironment, guardSecrets, stagingConfig, stagingSecrets} from '../scripts/staging/plan.mjs';
 import {APPROVED, approve, clock, computing, counter, entrance, fingerprint, usage, api, inspect, prepare} from '../scripts/staging/account.mjs';
 import {STAGING_SECRETS} from '../server/staging.ts';
 
@@ -16,10 +16,16 @@ const refused = (change, why) => { const config = plan(); change(config); assert
 test('the staging plan holds exactly the expected names', () => {
   const config = plan();
   assert.deepEqual([config.name, config.d1_databases.map(d => d.database_name), config.r2_buckets.map(b => b.bucket_name), config.queues.producers.map(q => q.queue), config.queues.consumers.map(q => q.queue)],
-    ['skippercast-staging', ['skippercast-staging'], ['skippercast-feeds-staging'], ['skippercast-trip-checks-staging'], ['skippercast-trip-checks-staging', 'skippercast-trip-checks-dlq-staging']]);
+    ['skippercast-staging', ['skippercast-staging-2'], ['skippercast-feeds-staging'], ['skippercast-trip-checks-staging'], ['skippercast-trip-checks-staging', 'skippercast-trip-checks-dlq-staging']]);
   assert.deepEqual(config.triggers.crons, ['*/15 * * * *']);
   assert.deepEqual([config.workers_dev, config.preview_urls, config.routes, config.account_id], [true, false, undefined, undefined]);
-  assert.deepEqual(Object.keys(config.vars).sort(), ['BOAT_LOOKUP_ENABLED', 'BOAT_LOOKUP_GLOBAL_DAILY_LIMIT', 'COST_CEILING_R2_READS_PER_DAY', 'IDENTITY_PROVIDER', 'STAGING_COMMIT']);
+  assert.deepEqual(Object.keys(config.vars).sort(), ['BOAT_LOOKUP_ENABLED', 'BOAT_LOOKUP_GLOBAL_DAILY_LIMIT', 'COST_CEILING_R2_READS_PER_DAY', 'IDENTITY_PROVIDER', 'STAGING_COMMIT', 'TERMS_STAND_IN', 'TRIP_LIMITS_FROM']);
+});
+test('refused: the first staging database, and a switch with another value', () => {
+  refused(c => { c.d1_databases[0].database_name = 'skippercast-staging'; }, /names production's|the only database is skippercast-staging-2/);
+  for (const name of ['TERMS_STAND_IN', 'TRIP_LIMITS_FROM']) for (const value of [undefined, 'other']) refused(c => { c.vars[name] = value; }, new RegExp(`the switch ${name} must be`));
+  const workflow = readFileSync(new URL('../.github/workflows/deploy-staging.yml', import.meta.url), 'utf8');
+  assert.deepEqual([...workflow.matchAll(/ d1 (?:migrations apply|execute) (\S+)/g)].map(m => m[1]), Array(3).fill(DATABASE));
 });
 
 test("making the staging plan leaves production's plan as it was", () => {
@@ -50,7 +56,8 @@ for (const pattern of PRODUCTION.domains) test(`refused: the production domain $
 });
 test("refused: the live account's workers.dev address", () => refused(c => { c.vars.STAGING_COMMIT = 'https://skippercast.g4651.workers.dev'; }, /production's address/));
 for (const name of PRODUCTION_SETTINGS) test(`refused: the production setting ${name}`, () => {
-  refused(c => { c.vars[name] = 'x'; }, new RegExp(`variable ${name} is not one staging may have`));
+  // Staging has a switch of its own under one of these names, with one value only.
+  refused(c => { c.vars[name] = 'x'; }, new RegExp(name in SWITCHES ? `the switch ${name} must be` : `variable ${name} is not one staging may have`));
   assert.throws(() => guardSecrets([name]), new RegExp(`secret ${name} is not`));
   // Wrangler reads the test key under these two names; the workflow test holds their source to BP_TEST_.
   if (!['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID'].includes(name)) assert.throws(() => guardEnvironment({[name]: 'x'}), new RegExp(`production's ${name}`));

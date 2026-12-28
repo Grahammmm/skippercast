@@ -119,7 +119,8 @@ test('a live feed answers ranges, revalidation, a missing file and an outage the
 test('the production code sees no sending key, even one typed into the dashboard', () => {
   const added = Object.fromEntries([...PRODUCTION_SETTINGS, 'GITHUB_TOKEN', 'ADVISOR_MEDIA', 'ADVISOR_QUEUE', 'ANALYTICS', 'SOMETHING_NEW'].map(name => [name, 'x']));
   const env = stagingEnv({...added, DB: 'db', TRIP_QUEUE: 'queue', IDENTITY_PROVIDER: 'skippercast', SESSION_SIGNING_KEY: 'k'}, HERE);
-  assert.deepEqual(env, {DB: 'db', TRIP_QUEUE: 'queue', IDENTITY_PROVIDER: 'skippercast', SESSION_SIGNING_KEY: 'k', EXTRA_ORIGINS: HERE});
+  // TRIP_LIMITS_FROM is a date, no key; the plan holds it to staging's own value.
+  assert.deepEqual(env, {DB: 'db', TRIP_QUEUE: 'queue', IDENTITY_PROVIDER: 'skippercast', TRIP_LIMITS_FROM: 'x', SESSION_SIGNING_KEY: 'k', EXTRA_ORIGINS: HERE});
 });
 
 function site(answer) {

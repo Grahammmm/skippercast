@@ -14,7 +14,7 @@ export const LIVE_SITE = 'https://skippercast.com';
 export const VERSION_PATH = '/deploy.json';
 export const STAGING_BINDINGS = Object.freeze(['ASSETS', 'DB', 'FEEDS', 'TRIP_QUEUE', 'PUBLIC_LIMITER', 'FEED_LIMITER'] as const);
 export const STAGING_VARS = Object.freeze(['IDENTITY_PROVIDER', 'BOAT_LOOKUP_ENABLED', 'BOAT_LOOKUP_GLOBAL_DAILY_LIMIT',
-  'COST_CEILING_R2_READS_PER_DAY', 'STAGING_COMMIT'] as const);
+  'COST_CEILING_R2_READS_PER_DAY', 'STAGING_COMMIT', 'TERMS_STAND_IN', 'TRIP_LIMITS_FROM'] as const);
 /** The Worker's own keys, stored in the repository as BP_TEST_<name>. */
 export const STAGING_SECRETS = Object.freeze(['PHONE_HASH_KEY', 'LINK_SIGNING_KEY', 'SESSION_SIGNING_KEY', 'TEST_CALLER_KEY'] as const);
 

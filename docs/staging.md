@@ -8,13 +8,14 @@ A second SkipperCast for testing, on a separate, free Cloudflare account that ho
 | --- | --- | --- |
 | Cloudflare account | The live one | The test one |
 | Worker | `skippercast` | `skippercast-staging` |
-| Database (D1) | `skippercast` | `skippercast-staging` |
+| Database (D1) | `skippercast` | `skippercast-staging-2` |
 | Bucket (R2) | `skippercast-feeds` | `skippercast-feeds-staging` |
 | Queues | `skippercast-trip-checks`, `skippercast-trip-checks-dlq` | the same names with `-staging` |
 | Timer | Every 15 minutes | Every 15 minutes |
 | Address | skippercast.com | One workers.dev address, no domain |
 | Forecasts | Its own bucket | Read from skippercast.com over https |
 | Sends messages | Web push | Nothing |
+| Terms, trip page, free limits | Off | On, with the stand-in terms (`SWITCHES` in `scripts/staging/plan.mjs`) |
 | Deployed by | A merge to `main` | A push to the branch `staging` |
 
 ## How it works
@@ -117,7 +118,7 @@ In the test account's dashboard, by the person who owns it:
 
 1. **Workers & Pages**, `skippercast-staging`, **Settings**, **Delete**. The address and the timer go with it.
 2. **Queues**: delete `skippercast-trip-checks-staging` and `skippercast-trip-checks-dlq-staging`.
-3. **D1**: delete `skippercast-staging`.
+3. **D1**: delete `skippercast-staging-2`, and `skippercast-staging` if it is still there: the first database, no longer used since the changes got new numbers.
 4. **R2**: empty `skippercast-feeds-staging`, then delete it.
 5. To stop it coming back, delete the branch: `git push origin --delete staging`. The owner can also remove the six `BP_TEST_` secrets.
 

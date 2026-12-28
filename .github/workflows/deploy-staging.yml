@@ -89,9 +89,9 @@ jobs:
           keys="$RUNNER_TEMP/staging-keys.json"
           trap 'rm -f -- "$keys"' EXIT
           node scripts/staging/plan.mjs secrets "$keys"
-          "$WRANGLER" d1 migrations apply skippercast-staging --remote --config wrangler.staging.json
+          "$WRANGLER" d1 migrations apply skippercast-staging-2 --remote --config wrangler.staging.json
           "$WRANGLER" deploy --config wrangler.staging.json --secrets-file "$keys" --message "staging $GITHUB_SHA run $GITHUB_RUN_ID"
-          "$WRANGLER" d1 execute skippercast-staging --remote --yes --config wrangler.staging.json --file scripts/staging/seed.sql
+          "$WRANGLER" d1 execute skippercast-staging-2 --remote --yes --config wrangler.staging.json --file scripts/staging/seed.sql
       - name: Read the staging address back until it answers with this commit
         env:
           SITE: ${{ steps.account.outputs.site }}
@@ -136,7 +136,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.BP_TEST_CLOUDFLARE_ACCOUNT_ID }}
         run: |
           node scripts/staging/account.mjs computing
-          "$WRANGLER" d1 execute skippercast-staging --remote --yes --config wrangler.staging.json --command "SELECT * FROM staging_clock"
+          "$WRANGLER" d1 execute skippercast-staging-2 --remote --yes --config wrangler.staging.json --command "SELECT * FROM staging_clock"
 
   # Says how the clock test stands and how long the calls compute, while the code under test stays as it is.
   read:
