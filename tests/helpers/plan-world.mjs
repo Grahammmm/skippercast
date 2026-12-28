@@ -20,8 +20,8 @@ export const SALE = {opens: '2027-02-20T09:00-08:00', seats: 3, tell_at: 2, full
 export const OWN = {region: 'morro-bay', travel_mode: 'boat', point: 'central', species: 'reef', start_hour: 6, end_hour: 13, launch_point: 'morro-bay-public-launch', boat_length_ft: 18, morning_hour: 4, wind_limit: 12, gust_limit: 18, sea_limit: 6, chop_limit: null};
 export const saved = r => { assert.equal(r.status, 201, r.text); return r.json.id; };
 
-/** `undecided`: the sources nobody has decided on stay as they are, so nothing is on sale. Every other test sells as if that were done. */
-export async function planWorld(t, start, {sale = SALE, limits = FROM, keys = true, undecided = false} = {}) {
+/** `mornings`: every morning's check is green and Graham has tapped, so that alone never stops a sale. `undecided`: the sources nobody has decided on stay as they are, so nothing is on sale. Every other test sells as if that were done. */
+export async function planWorld(t, start, {sale = SALE, limits = FROM, keys = true, undecided = false, mornings = true} = {}) {
   const s = clock(t, start), before = {...plugs}, bank = await fakeStripe(start), worker = withSessions({fetch: (request, env) => app.fetch(request, env)}), inner = globalThis.fetch;
   // Every call to Stripe, reads too.
   s.asked = []; /** Customers whose reads Stripe never answers. */ s.deafTo = new Set();
@@ -34,8 +34,11 @@ export async function planWorld(t, start, {sale = SALE, limits = FROM, keys = tr
   s.told = []; s.mail = [];
   Object.assign(plugs, {waitMs: 20, tellGraham: async (env, what) => { s.told.push(what.words); }});
   s.sender = {async send(env, message) { s.mail.push({at: s.now, ...message}); return {status: 'accepted', id: 'made-up-' + s.mail.length}; }};
-  const set = s.set; s.set = now => { set(now); bank.at(now); };
-  const tick = s.tick; s.tick = (now = s.now) => { bank.at(now); return tick(now); };
+  const day = new Intl.DateTimeFormat('en-CA', {timeZone: 'America/Los_Angeles'}), green = now => { if (!mornings) return; const time = new Date(now).toISOString();
+    s.sql.prepare("INSERT INTO truth_checks(day,finished_at,answered,total,green,opened_at,opened_by) VALUES(?,?,100,100,1,?,'made-up') ON CONFLICT(day) DO NOTHING").run(day.format(now), time, time); };
+  const set = s.set; s.set = now => { set(now); bank.at(now); green(now); };
+  const tick = s.tick; s.tick = (now = s.now) => { bank.at(now); green(now); return tick(now); };
+  green(start);
   s.bank = bank;
   s.person = (owner, created = '2027-02-15T12:00:00.000Z') => { s.sql.prepare('INSERT INTO users(id,created_at) VALUES(?,?)').run(owner, created); return owner; };
   s.call = async (owner, method, path, body, headers = {}) => {
@@ -76,6 +79,10 @@ export async function planWorld(t, start, {sale = SALE, limits = FROM, keys = tr
     s.env.DB.prepare = query => { const q = prepare(query); for (const how of ['first', 'all', 'run']) { const real = q[how]; q[how] = async function (...a) { const out = await real.apply(this, a); await then(query); return out; }; } return q; };
     s.env.DB.batch = async list => { const out = await batch(list); for (const q of list) await then(q.query); return out; };
     return () => { Object.assign(s.env.DB, {prepare, batch}); return !armed; }; };
+  /** The run that makes this statement next is held up right before it, with its values bound, until `what` is done. */
+  s.heldBefore = (pattern, what) => { const {prepare} = s.env.DB; let armed = true;
+    s.env.DB.prepare = query => { const q = prepare(query), {run} = q; if (pattern.test(query)) q.run = async function (...a) { if (armed) { armed = false; await what(); } return run.apply(this, a); }; return q; };
+    return () => { s.env.DB.prepare = prepare; return !armed; }; };
   /** A copy of the whole database as it is now. The function puts it back, as a restore does: everything since is gone, and Stripe keeps what it has. */
   s.copy = () => { const tables = s.sql.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map(r => r.name), rows = tables.map(name => s.sql.prepare(`SELECT * FROM ${name}`).all()), since = s.now;
     return () => { s.sql.exec('PRAGMA foreign_keys=OFF'); tables.forEach((name, i) => { s.sql.exec(`DELETE FROM ${name}`); for (const row of rows[i]) s.sql.prepare(`INSERT INTO ${name}(${Object.keys(row)}) VALUES(${Object.keys(row).map(() => '?')})`).run(...Object.values(row)); }); s.sql.exec('PRAGMA foreign_keys=ON'); return since; }; };

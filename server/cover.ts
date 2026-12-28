@@ -11,7 +11,7 @@ import {regionById,regions} from './config.ts';
 import {db} from './http.ts';
 import {tripEnd} from './trip-page.ts';
 import {plugs} from './trip-plugs.ts';
-import {coverageOf,EXEMPT_BEFORE,EXEMPT_UNTIL,PACIFIC} from './coverage.ts';
+import {coverageOf,DB_NOW,EXEMPT_BEFORE,EXEMPT_UNTIL,HAS_COVER,PACIFIC} from './coverage.ts';
 import type {Break,Ended} from './coverage.ts';
 import type {TripMember} from './trip-plugs.ts';
 import type {Env} from './env.ts';
@@ -151,6 +151,19 @@ export async function begin(env:Env,person:Person,trip:TripRow,now:number):Promi
 }
 
 // ---- the save ---------------------------------------------------------------------------
+/**
+ * SQL: the trips that count towards the limit of watched trips, without those that go for the new one. Where somebody has the schedule of trip-members.ts, a trip is watched until it is over:
+ * its evening message is not the last one. The free alerts end with that one. `today`: in the zone of the new trip.
+ */
+export function takesPlace(person:Person,owner:string,today:string,going:string[]):{sql:string;values:(string|number)[]}{
+  if(person.from===null&&!person.paid)return {sql:'owner=? AND enabled=1 AND final_delivered_at IS NULL AND date>=?',values:[owner,today]};
+  // A night trip of yesterday may still be out. Which ones are over is known by their plans, not by the day (Person.over).
+  const over=JSON.stringify(person.over.trips.map(([id])=>id));
+  return {sql:'owner=? AND enabled=1 AND date>=? AND id NOT IN (SELECT value FROM json_each(?)) AND id NOT IN (SELECT value FROM json_each(?))',
+    values:[owner,person.from===null?today:person.over.since,over,JSON.stringify(going)]};
+}
+/** What must hold in the statement that inserts a member's trip: he still is one. A refund may have come in since he was looked up, or his last day may be over: the time is the one of the write. */
+export const stillCovers=(owner:string):{sql:string;values:(string|number)[]}|null=>plugs.memberOf?null:{sql:HAS_COVER('?','NULL',DB_NOW),values:[owner]};
 /** What must hold in the statement that inserts the trip, and its values. `knows`: he was told that it carries warnings only. `replace`: trips that go for it. */
 export function mayBeSaved(person:Person,owner:string,knows:boolean,replace:string[]):{sql:string;values:(string|number)[]}{
   return {sql:`(?=1 AND ${MAY_HAVE_IT} OR ?=1 AND NOT EXISTS (SELECT 1 FROM trips w WHERE ${WARNINGS_ONLY('w')} AND ${AHEAD('w')} AND w.id NOT IN (SELECT value FROM json_each(?))))`,

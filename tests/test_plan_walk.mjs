@@ -4,7 +4,9 @@
 //   A payment covers from the moment we hear of it, by the event, by the hourly look, or by whatever else Stripe says about it. Hearing it twice changes nothing.
 //   Heard of only after the last day, it covered until then. The look doesn't go back to a page that Stripe has confirmed closed: nobody can pay there, and only an event could say so.
 //   Cover ends with the button, unless a bank has the money, with a full refund in Stripe's dashboard, on the last day, and for as long as a bank has the money. Only the bank's word for us brings it back.
-//   The place is his while he is covered, and while the bank has not decided. After that it is free.
+//   The place is his while he is covered, and while the bank has not decided. After that it is free, but not at once when his cover ran out by itself: a message
+//   that we missed on the last evening is found the day after, and gives him more days. So it stays his for one day more,
+//   also while the bank has not decided. A refund, or the bank's no, frees it at once.
 //   Never more than the price goes back, and all of it when he pressed the button or got no place.
 //   Each time his cover ends, the trip ahead gets one message, and no other time.
 import assert from 'node:assert/strict';
@@ -32,7 +34,8 @@ function rule(m, step) {
   if (step === 'won' || step === 'lost') m.bank = step;
   if (step === 'end') m.over = true;
   m.covered = m.heard && !m.late && !m.back && (!m.bank || m.bank === 'won') && !m.over;
-  m.place = !m.gone && !m.heard || m.covered || m.heard && !m.late && m.bank === 'open' && !m.back && !m.over;
+  m.place = !m.gone && !m.heard || m.covered || m.heard && !m.late && m.bank === 'open' && !m.back && !m.over
+    || m.over && m.heard && !m.late && !m.back && m.bank !== 'lost';
   if (m.was && !m.covered) m.ends++;
   m.was = m.covered;
 }
@@ -135,7 +138,8 @@ function yearRule(m, what, kind, now) {
   if (what === 'missed') { if (m.next?.is === 'declined' && m.goes) m.later = ['reminder']; if (m.next?.is === 'paid') m.next.end = DAYS[m.next.end]; else if (now < m.end || m.next?.is === 'open') m.end = DAYS[m.end]; }
   const first = !m.bank && (now < m.end || m.next?.is === 'open'), second = m.next?.is === 'paid' && now >= m.next.begins, was = m.covered;
   m.covered = first || second; m.last = m.next?.is === 'paid' && (second || first) ? m.next.end : first && now < m.end ? m.end : null; if (was && !m.covered) m.ends++;
-  m.place = now < m.end || m.next?.is === 'open' || m.next?.is === 'paid';
+  // The day more after the last one, as above.
+  m.place = now < m.end + DAY || m.next?.is === 'open' || m.next?.is === 'paid';
 }
 async function walkYears(t, kind, events) {
   const s = await planWorld(t, BOUGHT, {sale: {...SALE, plans: [ANNUAL]}}), m = yearly(), label = []; s.renewals(); s.person('ann'); s.address('ann'); await s.buys('ann'); const first = s.order('ann').id;

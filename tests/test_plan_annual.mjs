@@ -66,7 +66,7 @@ test('4 and 5. the charge is made once, three days before the last day; the new 
   assert.equal(charges(s).length, 1); assert.equal(s.ends('ann').length, 0);
   // The year after: the same again, and after that one he has cancelled.
   await s.tick(at('2029-03-03', 9)); await s.tick(at('2029-04-02', 9, 0, SUMMER)); assert.equal(charges(s).length, 2); assert.equal(await last(s), '2030-04-05'); assert.equal(reminders(s).length, 2);
-  await s.call('ann', 'POST', '/plan/cancel', new URLSearchParams({})); await s.tick(at('2030-03-03', 9)); await s.tick(at('2030-04-02', 9, 0, SUMMER)); await s.tick(at('2030-04-06', 0, 0, SUMMER)); assert.equal(charges(s).length, 2); assert.equal(await last(s), undefined); assert.equal(s.places(), 0);
+  await s.call('ann', 'POST', '/plan/cancel', new URLSearchParams({})); await s.tick(at('2030-03-03', 9)); await s.tick(at('2030-04-02', 9, 0, SUMMER)); await s.tick(at('2030-04-06', 0, 0, SUMMER)); assert.equal(charges(s).length, 2); assert.equal(await last(s), undefined); assert.equal(s.places(), 1, 'a message missed on the last evening could still bring days'); await s.tick(at('2030-04-07', 0, 0, SUMMER)); assert.equal(s.places(), 0);
 });
 
 test('4. declined: he is told at once with a link to buy again, one more try the next morning, and then none', async t => {
@@ -75,7 +75,7 @@ test('4. declined: he is told at once with a link to buy again, one more try the
     assert.match(s.mail[0].body, /^Your card was declined for the \$88\.50 of your next year\. We try once more on April 3, 2028 or soon after, as long as you're covered, and then not again\. .* through April 5, 2028\.[^]*https:\/\/skippercast\.com\/plan\/again$/); assert.equal(charges(s).length, 1); assert.match((await s.call('ann', 'GET', '/plan?lang=en')).text, /declined for your next year\. We try once more on April 3, 2028 or soon after, as long as you(&#39;|')re covered\./);
     for (const now of [CHARGE + HOUR, CHARGE + 12 * HOUR, SECOND - 15 * MINUTE]) { await s.tick(now); assert.equal(charges(s).length, 1); } assert.equal(await last(s), '2028-04-05');
     await s.tick(SECOND); assert.equal(charges(s).length, 2); assert.match(s.mail.at(-1).body, /^Your card was declined, so your plan doesn't renew\. .*don't try again.* through April 5, 2028\./); assert.equal((await cover(s)).covered.renews, false);
-    await s.tick(SECOND + 24 * HOUR); assert.equal(charges(s).length, 2); assert.equal(s.places(), 1); await s.tick(END); assert.equal((await cover(s)).ended.at, END); assert.equal(s.places(), 0); assert.equal(s.mail.length, 2);
+    await s.tick(SECOND + 24 * HOUR); assert.equal(charges(s).length, 2); assert.equal(s.places(), 1); await s.tick(END); assert.equal((await cover(s)).ended.at, END); assert.equal(s.places(), 1, 'a message missed on the last evening could still bring days'); await s.tick(END + 24 * HOUR); assert.equal(s.places(), 0); assert.equal(s.mail.length, 2);
     const again = await s.call('ann', 'GET', '/plan/again?lang=en'); assert.equal(again.status, 200); assert.match(again.text, /Save your next trip first/); await s.trip('ann', '2028-04-20'); assert.match((await s.call('ann', 'GET', '/plan/again?lang=en')).to, /^\/offer\?trip=/);
   });
   await t.test('once: the second try takes it', async t => { const s = await world(t); await through(s, CHARGE - MINUTE); s.bank.next('declined'); await s.tick(CHARGE); await s.tick(SECOND); assert.equal(await last(s), '2029-04-05'); assert.deepEqual(stages(s), ['receipt', 'reminder', 'declined:again', 'renewed']); });
@@ -193,7 +193,7 @@ test('6. limited like the sign-in link: three letters for an address, ten asks f
 test('6. he cancels while the charge is under way and it succeeds: refunded in full at once, and cover to the old last day', async t => {
   const s = await world(t); await through(s, CHARGE - MINUTE); s.mail.length = 0; s.bank.meanwhile(async () => { assert.equal(await cancelRenewal(s.env, root(s).id, s.now), true); }); s.set(CHARGE); await settlePlans(s.env, CHARGE); await s.tick(CHARGE + 30 * MINUTE);
   assert.equal(charges(s).length, 1); assert.deepEqual(s.back(), [PRICE]); assert.equal(years(s)[0].refused, 'renewal over'); assert.equal(await last(s), '2028-04-05'); assert.equal(s.places(), 1); assert.ok(s.mail.some(m => /You cancelled the renewal/.test(m.body))); assert.ok(s.mail.some(m => /We send your \$88\.50 back in full\. It was for another year/.test(m.body)));
-  await s.tick(END); assert.equal((await cover(s)).ended.at, END); assert.equal(s.places(), 0); assert.deepEqual(s.back(), [PRICE]);
+  await s.tick(END); assert.equal((await cover(s)).ended.at, END); assert.equal(s.places(), 1, 'a message missed on the last evening could still bring days'); await s.tick(END + 24 * HOUR); assert.equal(s.places(), 0); assert.deepEqual(s.back(), [PRICE]);
 });
 test('6. nobody knows yet whether it was charged when he cancels, and it is found to be paid', async t => { const s = await world(t); await through(s, CHARGE - MINUTE); s.bank.next('taken, no answer'); await s.tick(CHARGE); await s.call('ann', 'POST', '/plan/cancel', new URLSearchParams({})); assert.match(s.notes('ann').at(-1).words, /already with Stripe\..* all of it back to your card\./); await s.tick(CHARGE + HOUR); assert.deepEqual(s.back(), [PRICE]); assert.equal(await last(s), '2028-04-05'); });
 
@@ -203,7 +203,7 @@ test('7. each payment has its own 30 days for the full price, and a refunded yea
   await t.test('before the new year has begun', async t => {
     const s = await world(t); await through(s, CHARGE); const [year] = years(s); await press(s, root(s).id); assert.deepEqual(s.back(), [], 'the first payment is too old'); assert.match((await s.call('ann', 'GET', '/plan/refund?lang=en&order=' + year.id)).text, /stay covered through April 5, 2028/);
     await Promise.all([press(s, year.id), press(s, year.id)]); assert.deepEqual(s.back(), [PRICE]); assert.deepEqual([await last(s), (await cover(s)).covered.renews], ['2028-04-05', false]); assert.match(s.notes('ann').at(-1).words, /for the next year goes back.* through April 5, 2028\.$/); assert.equal(s.places(), 1); assert.equal(s.ends('ann').length, 0);
-    await s.tick(END); assert.equal((await cover(s)).ended.at, END); assert.equal(s.places(), 0); await s.tick(at('2029-04-02', 9, 0, SUMMER)); assert.equal(charges(s).length, 1);
+    await s.tick(END); assert.equal((await cover(s)).ended.at, END); assert.equal(s.places(), 1, 'a message missed on the last evening could still bring days'); await s.tick(END + 24 * HOUR); assert.equal(s.places(), 0); await s.tick(at('2029-04-02', 9, 0, SUMMER)); assert.equal(charges(s).length, 1);
   });
   await t.test('after it has begun: at once, until the 30th day', async t => {
     for (const [now, back] of [[at('2028-05-02', 23, 59, SUMMER), [PRICE]], [at('2028-05-03', 0, 0, SUMMER), []]]) await t.test(String(back.length), async t => { const s = await world(t); await through(s, CHARGE); await s.tick(END); s.set(now); await press(s, years(s)[0].id); assert.deepEqual(s.back(), back); assert.equal(Boolean((await cover(s)).covered), !back.length); assert.equal(s.places(), Number(!back.length)); });
@@ -245,7 +245,7 @@ test('1. He sends the form in English and in Spanish at the same moment: only th
   const send = lang => s.call('ann', 'POST', `/plan/pay?lang=${lang}`, new URLSearchParams({trip, plan: 'annual', seen: seen[lang], agree: 'yes', new: 'yes', renew: 'yes'}));
   // The Spanish one has found no open page yet when the English one makes its own.
   let first; const free = s.heldAfter(/^SELECT o\.\*,\(SELECT c\.words/, async () => { first = await send('en'); }), second = await send('es'); assert.ok(free());
-  assert.match(first.text, /checkout\.stripe\.test/); assert.doesNotMatch(second.text, /checkout\.stripe\.test/); assert.match(second.text, /No se cobró nada/);
+  assert.match(first.text, /checkout\.stripe\.test/); assert.doesNotMatch(second.text, /checkout\.stripe\.test/); assert.match(second.text, /Lo enviaste dos veces/); assert.match(second.text, /No se cobró nada/); assert.doesNotMatch(second.text, /Stripe/);
   const pages = s.bank.all('checkout.session'), agreed = s.sql.prepare('SELECT words FROM plan_consent').all(); assert.deepEqual([pages.length, agreed.length], [1, 1]); assert.ok(agreed[0].words.includes('[x] ' + pages[0].custom_text.submit.message));
 });
 for (const [name, other] of [['in the other language', {renew: 'yes'}], ['without the box', {}]]) test(`1. He sends the form, and once more ${name} before the first page is made: one page takes money, and it has an order`, async t => {
@@ -254,7 +254,7 @@ for (const [name, other] of [['in the other language', {renew: 'yes'}], ['withou
   const send = (lang, more) => s.call('ann', 'POST', `/plan/pay?lang=${lang}`, new URLSearchParams({trip, plan: 'annual', seen: seen[lang], agree: 'yes', new: 'yes', ...more})), url = r => /href="(https:\/\/checkout\.stripe\.test\/[^"]+)"/.exec(r.text)?.[1];
   // The first one has its order and no page yet.
   let second; const free = s.heldAfter(/^INSERT INTO plan_consent/, async () => { second = await send('es', other); }), first = await send('en', {renew: 'yes'}); assert.ok(free());
-  assert.equal(url(first), undefined); assert.match(first.text, /Nothing was charged/); assert.ok(url(second)); assert.deepEqual(s.bank.all('checkout.session').map(p => p.status).sort(), ['expired', 'open']);
+  assert.equal(url(first), undefined); assert.match(first.text, /You sent this twice/); assert.match(first.text, /Nothing was charged/); assert.doesNotMatch(first.text, /reach Stripe/); assert.ok(url(second)); assert.deepEqual(s.bank.all('checkout.session').map(p => p.status).sort(), ['expired', 'open']);
   await s.hook(s.bank.finishPage(url(second))); assert.ok((await cover(s)).covered); assert.equal(s.places(), 1); assert.deepEqual(s.back(), []); assert.ok(!s.told.some(w => /an order we don't know/.test(w)));
 });
 // Stripe allows 1,200 characters beside its button: https://docs.stripe.com/api/checkout/sessions/create (custom_text.submit.message).

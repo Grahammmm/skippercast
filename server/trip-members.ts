@@ -10,7 +10,7 @@
 // A push tried again carries the same tag, so the phone shows it once.
 // For its first minute a row that is `sending` belongs to the check that wrote it: no other one decides anything for that trip (leave), and after it
 // that check hands nothing over any more. So an older message never follows a newer one.
-import {assess,hoursAhead,inputsOf,keepForPage,pushConfigured,sendPush,tripSpan} from './trips.ts';
+import {assess,hoursAhead,inputsOf,keepForPage,phoneGone,pushConfigured,sendPush,tripSpan} from './trips.ts';
 import type {FeedCache,TripOutcome} from './trips.ts';
 import {advisoryWindow,dateInZone,finite,localHour,saidResult,tripTimes,withheld} from './alert-policy.ts';
 import type {Assessment,SeenHour} from './alert-policy.ts';
@@ -77,8 +77,8 @@ const SENDING_MS=60000;
 
 /** What a plug-in point throws stays there: it can carry a number, an address or a token, and errors are logged. */
 async function asked<T>(ask:()=>T|Promise<T>,what:string):Promise<T>{try{return await ask();}catch{throw Error(what);}}
-/** Who he is for the schedule. Null: the free alerts are his. It throws when that can't be found out. */
-export const membership=async(env:Env,owner:string,now:number):Promise<TripMember|null>=>memberFrom(env,owner,await personOf(env,owner,now),now);
+/** The schedule still has something to say to him: he is on it, or his cover has ended (watchOf). It throws when that can't be found out. */
+export async function mayBeOwed(env:Env,owner:string,now:number):Promise<boolean>{const person=await personOf(env,owner,now);return person.ended!==null||await memberFrom(env,owner,person,now)!==null;}
 
 /** Without a sender the free alerts still apply, but a member's safety checks must run. */
 export async function memberWatch(env:Env,owner:string,trips:TripRow[],now:number,feeds:FeedCache):Promise<Watch|null>{
@@ -285,11 +285,14 @@ async function send(env:Env,to:Recipient,{trip,link,messages,found,now,still:[st
     const says=due.found?{...due.found,saved_at:found!.saved_at}:found;
     return {due,says,promise:promising(due.kind,says),n,id:await hash(due.key+':'+n),tag:await hash(due.key),channels};
   }));
-  const began=Date.now(),claimed=await db(env).batch([
+  const phones=()=>db(env).prepare('SELECT * FROM subscriptions WHERE owner=?').bind(owner);
+  const began=Date.now(),claimed=await db(env).batch<unknown>([
     ...owed.map(o=>db(env).prepare('INSERT OR IGNORE INTO trip_remedy(id,owner,trip_id,remedy,created_at) SELECT ?,?,?,?,? WHERE '+unseen+' AND '+still).bind(o.id,owner,trip,o.remedy,new Date(now).toISOString(),trip,rows.length,...values)),
     ...tries.map(({due,says,promise,n,id,channels},i)=>db(env).prepare('INSERT OR IGNORE INTO trip_message(id,owner,trip_id,key,try,kind,at,push,email,text,segments,found,sending) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,? WHERE '+unseen+' AND '+still+(promise?' AND '+NO_STOP:''))
       .bind(id,owner,trip,due.key,n,due.kind,now,channels.push??null,channels.email??null,channels.text??null,due.message.segments,JSON.stringify(says),due.channels.length?began:null,trip,rows.length+i,...values)),
-    ...tries.some(t=>t.promise)?[standing(env)]:[]]);
+    // A phone that he has switched off or registered anew by now: only the ones of this moment are called.
+    phones(),...tries.some(t=>t.promise)?[standing(env)]:[]]);
+  to.subscriptions=claimed[owed.length+tries.length]!.results as SubscriptionRow[];
   const stop=tries.some((t,i)=>t.promise&&!claimed[owed.length+i]!.meta.changes)?claimed.at(-1)!.results[0] as Stop|undefined:undefined;
   let any=false,open=false,ours=false,late=false;
   for(const [i,{due,says,id,tag,channels}] of tries.entries()){
@@ -305,15 +308,15 @@ async function send(env:Env,to:Recipient,{trip,link,messages,found,now,still:[st
       await db(env).batch([db(env).prepare('UPDATE trip_message SET push=NULL,email=NULL,text=NULL,sending=NULL WHERE id=? AND sending=?').bind(id,began),toldNow(env,'?',trip)]);
       continue;
     }
-    const {full,text}=due.message,expired:string[]=[],mail={owner,ref:id,subject:TITLE},out:Partial<Record<Channel,Said>>={};
+    const {full,text}=due.message,expired:SubscriptionRow[]=[],mail={owner,ref:id,subject:TITLE},out:Partial<Record<Channel,Said>>={};
     await Promise.all(due.channels.map(async c=>{out[c]=c==='push'?await pushTo(env,to.subscriptions,full,tag,link,expired):await say(env,c==='email'?emailOf(env):plugs.text,{...mail,body:c==='email'?full:text});}));
     // A receipt can be here before the answer: what it said stays, and from here on only what the row says counts.
-    const [,read]=await db(env).batch<Record<Channel,Outcome|null>>([db(env).prepare("UPDATE trip_message SET push=CASE WHEN push='open' THEN ? ELSE push END,email=CASE WHEN email='open' THEN ? ELSE email END,text=CASE WHEN text='open' THEN ? ELSE text END,email_id=COALESCE(email_id,?),text_id=COALESCE(text_id,?),sending=NULL WHERE id=?")
+    const answered=await db(env).batch<unknown>([db(env).prepare("UPDATE trip_message SET push=CASE WHEN push='open' THEN ? ELSE push END,email=CASE WHEN email='open' THEN ? ELSE email END,text=CASE WHEN text='open' THEN ? ELSE text END,email_id=COALESCE(email_id,?),text_id=COALESCE(text_id,?),sending=NULL WHERE id=?")
       .bind(out.push?.status??null,out.email?.status??null,out.text?.status??null,out.email?.id??null,out.text?.id??null,id),
-      db(env).prepare('SELECT push,email,text FROM trip_message WHERE id=?').bind(id),toldNow(env,'?',trip),...told?[told()]:[],...expired.map(phone=>db(env).prepare('DELETE FROM subscriptions WHERE id=?').bind(phone))]);
-    to.subscriptions=to.subscriptions.filter(s=>!expired.includes(s.id));
+      db(env).prepare('SELECT push,email,text FROM trip_message WHERE id=?').bind(id),toldNow(env,'?',trip),...told?[told()]:[],...expired.map(phone=>phoneGone(env,phone)),phones()]);
+    to.subscriptions=answered.at(-1)!.results as SubscriptionRow[];
     // Gone with his account.
-    const stands=read!.results[0];if(!stands)continue;
+    const stands=answered[1]!.results[0] as Record<Channel,Outcome|null>|undefined;if(!stands)continue;
     row.channels=channelsOf(stands);row.sending=null;
     const {push:pushed,email:mailed,text:texted}=row.channels,arrived=[pushed,mailed,texted].some(went);any||=arrived;open||=!arrived;
     // Email and push take over within 10 minutes: the timer alone is too slow.
@@ -333,10 +336,10 @@ const checkAgain=(env:Env,owner:string,now:number,delaySeconds=0)=>checkSoon(env
 const PUSH_MAX=3000;
 export interface Said {status:'accepted'|'failed'|'open';id?:string}
 /** To every phone of his: one that took it is enough. */
-export async function pushTo(env:Env,subscriptions:SubscriptionRow[],full:string,tag:string,link:string,expired:string[]=[]):Promise<Said>{
+export async function pushTo(env:Env,subscriptions:SubscriptionRow[],full:string,tag:string,link:string,expired:SubscriptionRow[]=[]):Promise<Said>{
   // A tap opens the trip's page (dist/sw.js takes no other address), or the app when it has none.
   const url=/\/t\/[\w-]+$/.exec(link)?.[0]??'/#forecast';
-  const answers=await Promise.all(subscriptions.map(async s=>{const {status}=await sendPush(env,s,{title:TITLE,body:full.slice(0,PUSH_MAX),eventId:tag,url});if(status==='expired')expired.push(s.id);return status;}));
+  const answers=await Promise.all(subscriptions.map(async s=>{const {status}=await sendPush(env,s,{title:TITLE,body:full.slice(0,PUSH_MAX),eventId:tag,url});if(status==='expired')expired.push(s);return status;}));
   return {status:answers.includes('accepted')?'accepted':answers.includes('uncertain')?'open':'failed'};
 }
 /** A provider's id has a letter in it: a number or an address that a sender returns by mistake is not kept. */
