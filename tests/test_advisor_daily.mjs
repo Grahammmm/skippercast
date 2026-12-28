@@ -33,6 +33,8 @@ const DATE = '2026-09-28';
 const iso = ms => new Date(ms).toISOString();
 const quiet = async fn => { const saved = {log: console.log, warn: console.warn, error: console.error}, lines = []; console.log = console.warn = console.error = (...a) => lines.push(a.join(' ')); try { return {value: await fn(), lines}; } finally { Object.assign(console, saved); } };
 const LINK = 'https://skippercast.com/ports/morro-bay?s=txt';
+/** A stored row as a reader gets it while every page is open: it is saved with its link as the placeholder. */
+const shown = row => ({...row, text_en: row.text_en.replace('{{link:port:morro-bay}}', LINK), text_es: row.text_es.replace('{{link:port:morro-bay}}', LINK)});
 
 // The intelligence fixture holds three evening hours of 28 Sep; moved to 07:00-09:00 local so the
 // 06:00-14:00 fishing window has numbers (wind 15-19 kt NW, seas 7 ft, rough).
@@ -189,11 +191,27 @@ dbTest('skipper reports: one forced-tool call returns both languages; stored wit
     assert.ok(!text.includes('Example Boat Two'));
     assert.doesNotMatch(text, /%/);
   }
-  const row = stored(sql);
+  const row = shown(stored(sql));
   assert.deepEqual([row.text_en, row.text_es, row.inputs_hash], [a.text_en, a.text_es, await currentInputsHash(env, 'morro-bay', DATE, {feeds: feeds()}, NOW)]);
   // Asked again (either language): the stored row, no model call.
   const again = await dailyAnswer(env, 'morro-bay', DATE, 'es', {feeds: feeds(), fetcher: noModel, clock: () => NOW});
   assert.deepEqual([again.source, again.text], ['cache', a.text_es]);
+});
+
+// AGE-6621: the switches of the pages can change during the day, and a stored answer is read until the next one.
+dbTest('the link of a stored answer follows the pages that are open when it is read, also while the feeds are down', async () => {
+  const {sql, env} = setup();
+  twoReports(sql);
+  const texting = {...env, ADVISOR_WEB_INVITE: 'preview-invite-code-0001', ADVISOR_TEXTING_OPEN: 'true'}, launch = {...texting, PUBLIC_PAGES_ENABLED: 'true'};
+  const {value: made} = await quiet(() => dailyAnswer(launch, 'morro-bay', DATE, 'en', {feeds: feeds(), fetcher: fakeApi([fixture('generate-skipper-reports')]).fetcher, clock: () => NOW}));
+  assert.ok(made.text_en.endsWith(LINK) && made.text_es.endsWith(LINK));
+  const before = stored(sql), map = 'https://skippercast.com/?region=morro-bay&s=txt';
+  for (const [now, link] of [[texting, map], [launch, LINK], [env, LINK]]) for (const fail of [null, 'both']) {
+    const read = await dailyAnswer(now, 'morro-bay', DATE, 'en', {feeds: feeds({fail}), fetcher: noModel, clock: () => NOW});
+    assert.equal(read.source, 'cache');
+    for (const said of [read.text_en, read.text_es]) assert.ok(said.endsWith(link) && said.length <= DAILY_MAX, said);
+  }
+  assert.deepEqual(stored(sql), before);
 });
 
 dbTest('no skipper reports: the answer says so and falls back to the landing\'s label, attributed; a model answer without the label is not stored', async () => {
@@ -459,7 +477,7 @@ dbTest('pre-router: a plain "what\'s biting" with a stored answer makes no model
   twoReports(sql);
   const row = contact(sql);
   await quiet(() => dailyAnswer(env, 'morro-bay', DATE, 'en', {feeds: feeds(), fetcher: fakeApi([fixture('generate-skipper-reports')]).fetcher, clock: () => NOW}));
-  const answer = stored(sql);
+  const answer = shown(stored(sql));
   const first = await turn(env, row(), inbound(sql, "What's biting?"), {fetcher: noModel});
   assert.equal(first.intent, 'reports.daily.cache');
   assert.deepEqual(texts(first), [answer.text_en, t('en', 'ask_home_port')]);
