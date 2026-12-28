@@ -32,10 +32,10 @@ def index(text):
 
 def test_only_a_push_to_the_staging_branch_starts_it():
     # YAML reads the bare key `on` as True.
-    assert WORKFLOW[True] == {'push': {'branches': ['staging', 'staging-read', 'staging-watch']}}
+    assert WORKFLOW[True] == {'push': {'branches': ['staging', 'staging-read', 'staging-watch', 'staging-erase']}}
     assert JOB['if'] == ("github.event_name == 'push' && github.repository == 'Grahammmm/skippercast' "
                          "&& github.ref == 'refs/heads/staging'")
-    assert list(WORKFLOW['jobs']) == ['deploy', 'read', 'watch']
+    assert list(WORKFLOW['jobs']) == ['deploy', 'read', 'watch', 'erase']
 
 
 def test_the_read_job_changes_nothing_and_holds_only_the_two_keys_it_needs():
@@ -48,7 +48,7 @@ def test_the_read_job_changes_nothing_and_holds_only_the_two_keys_it_needs():
     assert set(re.findall(r'secrets\.(\w+)', str(job))) == {'BP_TEST_CLOUDFLARE_API_TOKEN', 'BP_TEST_CLOUDFLARE_ACCOUNT_ID'}
     # Waiting behind a deploy, a read would take the place of the next one.
     # The proof shares the deploy's queue: no version changes under it.
-    assert WORKFLOW['concurrency'] == {'group': "deploy-${{ github.ref_name == 'staging-watch' && 'staging' || github.ref_name }}", 'cancel-in-progress': False}
+    assert WORKFLOW['concurrency'] == {'group': "deploy-${{ (github.ref_name == 'staging-watch' || github.ref_name == 'staging-erase') && 'staging' || github.ref_name }}", 'cancel-in-progress': False}
 
 
 def test_the_watch_job_deploys_nothing_and_plays_only_on_the_commit_that_is_there():
@@ -69,6 +69,27 @@ def test_the_watch_job_deploys_nothing_and_plays_only_on_the_commit_that_is_ther
     assert steps[order[-2]]['id'] == 'play'
     assert [step.get('if') for step in steps if 'if' in step] == ["always() && steps.play.outcome != 'skipped' && steps.play.outcome != ''"] and 'if' in steps[-1]
     assert set(re.findall(r'secrets\.(\w+)', str(job))) == {'BP_TEST_CLOUDFLARE_API_TOKEN', 'BP_TEST_CLOUDFLARE_ACCOUNT_ID'}
+
+
+def test_the_erase_job_deploys_nothing_and_each_key_is_only_where_it_is_needed():
+    job, steps, watch = WORKFLOW['jobs']['erase'], WORKFLOW['jobs']['erase']['steps'], WORKFLOW['jobs']['watch']['steps']
+    assert job['if'] == JOB['if'].replace('refs/heads/staging', 'refs/heads/staging-erase')
+    assert 'env' not in job and 'permissions' not in job and 'WRANGLER' not in str(job)
+    # Checkout, Node, pnpm, the install, the version check and the mark are the watch job's own steps.
+    for text in ('actions/checkout', 'actions/setup-node', 'pnpm/action-setup', 'pnpm install', 'read_back.sh', 'random/uuid'):
+        mine, theirs = ([step for step in some if text in step.get('run', '') + step.get('uses', '')] for some in (steps, watch))
+        assert len(mine) == 1 and mine == theirs, text
+    runs = [step.get('run', step.get('uses', '')) for step in steps]
+    order = [next(i for i, run in enumerate(runs) if text in run) for text in ('pnpm install', 'pip install', 'account.mjs address', 'read_back.sh', 'random/uuid', 'erase.mjs "$SITE" "$GITHUB_SHA" "$MARK"', 'erase.mjs "$SITE" clear "$MARK"')]
+    assert order == sorted(order) and order[-1] == len(steps) - 1
+    assert runs[order[2]].splitlines() == ['node scripts/staging/account.mjs address', 'node scripts/staging/account.mjs usage']
+    cloudflare = {'BP_TEST_CLOUDFLARE_API_TOKEN', 'BP_TEST_CLOUDFLARE_ACCOUNT_ID'}
+    held = {i: set(re.findall(r'secrets\.(\w+)', str(step))) for i, step in enumerate(steps) if 'secrets.' in str(step)}
+    assert held == {order[2]: cloudflare, order[-2]: cloudflare | {'BP_TEST_TEST_CALLER_KEY'}, order[-1]: cloudflare}
+    assert steps[order[-2]]['id'] == 'play' and all(steps[i]['env']['MARK'] == '${{ steps.mark.outputs.run }}' for i in order[-2:])
+    assert [step.get('if') for step in steps if 'if' in step] == ["always() && steps.play.outcome != 'skipped' && steps.play.outcome != ''"] and 'if' in steps[-1]
+    # Never GitHub's own identity: the app would take that one for our computer's.
+    assert 'id-token' not in TEXT
 
 
 def test_it_reads_the_test_keys_and_no_other_setting():

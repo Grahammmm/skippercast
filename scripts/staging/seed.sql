@@ -21,6 +21,8 @@ CREATE TABLE IF NOT EXISTS staging_deaf(address TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS staging_outside(url TEXT PRIMARY KEY,type TEXT NOT NULL,body TEXT NOT NULL,until INTEGER NOT NULL,run TEXT NOT NULL);
 -- The marks of the proofs whose people and rows are still there (scripts/staging/watched.mjs).
 CREATE TABLE IF NOT EXISTS staging_proof(run TEXT PRIMARY KEY,at INTEGER NOT NULL);
+-- The marks of the erase proofs whose boats and rows are still there (scripts/staging/erase.mjs). A table of its own: the two proofs clear different things.
+CREATE TABLE IF NOT EXISTS staging_erase(run TEXT PRIMARY KEY,at INTEGER NOT NULL);
 -- The clock test: one person with one trip, saved once and never moved by a later deploy. It is checked every quarter
 -- hour from 72 hours before its start, and server/staging.ts writes each check down.
 CREATE TABLE IF NOT EXISTS staging_checks(owner TEXT NOT NULL,slot TEXT NOT NULL,at TEXT NOT NULL,PRIMARY KEY(owner,slot));

@@ -5,17 +5,21 @@
 //     key added by hand in the dashboard is never seen: staging can't send anything to anyone;
 //   - it reads the live public feeds over https (GET, no credentials). Staging's own bucket counts only while
 //     TEST_FEEDS is in it: so R2 is read about once a minute, and every other forecast is surely the live one;
+//   - a private bucket of its own, bound as the live site's ADVISOR_MEDIA: an erase keeps the copy of its list there (fleet/erase.ts). The advisor stays off;
+//   - three paths of its own for the job that plays our computer in the erase proof (staging-door.ts);
 //   - every page says it is a test copy, every answer tells search engines to stay away, and VERSION_PATH
 //     answers with the commit that is running.
 import type {Env} from './env.ts';
+import {door, DOOR} from './staging-door.ts';
+import type {Handlers} from './staging-door.ts';
 import {MAIL_SETTINGS, outside} from './staging-outside.ts';
 
 /** The live site: read over https only, never bound. */
 export const LIVE_SITE = 'https://skippercast.com';
 export const VERSION_PATH = '/deploy.json';
-export const STAGING_BINDINGS = Object.freeze(['ASSETS', 'DB', 'FEEDS', 'TRIP_QUEUE', 'PUBLIC_LIMITER', 'FEED_LIMITER'] as const);
+export const STAGING_BINDINGS = Object.freeze(['ASSETS', 'DB', 'FEEDS', 'ADVISOR_MEDIA', 'TRIP_QUEUE', 'PUBLIC_LIMITER', 'FEED_LIMITER'] as const);
 export const STAGING_VARS = Object.freeze(['IDENTITY_PROVIDER', 'BOAT_LOOKUP_ENABLED', 'BOAT_LOOKUP_GLOBAL_DAILY_LIMIT',
-  'COST_CEILING_R2_READS_PER_DAY', 'STAGING_COMMIT', 'TERMS_STAND_IN', 'TRIP_LIMITS_FROM', 'FLEET_ENABLED'] as const);
+  'COST_CEILING_R2_READS_PER_DAY', 'STAGING_COMMIT', 'TERMS_STAND_IN', 'TRIP_LIMITS_FROM', 'FLEET_ENABLED', 'PUBLIC_PAGES_ENABLED'] as const);
 /** The Worker's own keys, stored in the repository as BP_TEST_<name>. */
 export const STAGING_SECRETS = Object.freeze(['PHONE_HASH_KEY', 'LINK_SIGNING_KEY', 'SESSION_SIGNING_KEY', 'TEST_CALLER_KEY'] as const);
 
@@ -173,7 +177,7 @@ async function watchedQueue(production: ProductionWorker, batch: MessageBatch<ne
     .bind(new Date().toISOString(), JSON.stringify(rows)).run().catch(() => console.error('A trip check was not counted'));
 }
 
-export function stagingWorker(production: ProductionWorker, fetcher?: Fetcher_) {
+export function stagingWorker(production: ProductionWorker, fetcher?: Fetcher_, jobs?: Handlers) {
   const live = fetcher ?? ((url: string, init: RequestInit) => fetch(url, init));
   let database: D1Database | null = null;   // there is one, the same for every run
   return {
@@ -185,6 +189,7 @@ export function stagingWorker(production: ProductionWorker, fetcher?: Fetcher_) 
       const own = (body: string, type: string) => marked(new Response(request.method === 'HEAD' ? null : body, {headers: {'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'}}), request.method, url.origin);
       if (read && url.pathname === VERSION_PATH) return own(JSON.stringify({service: 'SkipperCast test copy', staging: true, commit: env.STAGING_COMMIT ?? null, test_feeds: env.FEEDS ? await testFeeds(env.FEEDS) : false}) + '\n', 'application/json');
       if (read && url.pathname === '/robots.txt') return own('User-agent: *\nDisallow: /\n', 'text/plain; charset=utf-8');
+      if (url.pathname.startsWith(DOOR)) return marked(await door(request, stagingEnv(env, url.origin, fetcher), env.TEST_CALLER_KEY, jobs), request.method, url.origin);
       // Map tiles are large files read in pieces: passed straight through from the live site.
       const tile = url.pathname.slice('/feeds/'.length);
       if (read && url.pathname.startsWith('/feeds/tiles/') && PUBLIC_FEED.test(tile)) {

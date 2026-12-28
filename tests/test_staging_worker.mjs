@@ -118,10 +118,10 @@ test('a live feed answers ranges, revalidation, a missing file and an outage the
 });
 
 test('the production code sees no sending key, even one typed into the dashboard', () => {
-  const added = Object.fromEntries([...PRODUCTION_SETTINGS, 'GITHUB_TOKEN', 'ADVISOR_MEDIA', 'ADVISOR_QUEUE', 'ANALYTICS', 'SOMETHING_NEW'].map(name => [name, 'x']));
+  const added = Object.fromEntries([...PRODUCTION_SETTINGS, 'GITHUB_TOKEN', 'ADVISOR_QUEUE', 'ANALYTICS', 'SOMETHING_NEW'].map(name => [name, 'x']));
   const env = stagingEnv({...added, DB: 'db', TRIP_QUEUE: 'queue', IDENTITY_PROVIDER: 'skippercast', SESSION_SIGNING_KEY: 'k'}, HERE);
-  // TRIP_LIMITS_FROM is a date and FLEET_ENABLED a switch, no keys; the plan holds both to staging's own values.
-  assert.deepEqual(env, {DB: 'db', TRIP_QUEUE: 'queue', IDENTITY_PROVIDER: 'skippercast', TRIP_LIMITS_FROM: 'x', FLEET_ENABLED: 'x', SESSION_SIGNING_KEY: 'k', EXTRA_ORIGINS: HERE, ...MAIL_SETTINGS});
+  // TRIP_LIMITS_FROM is a date, FLEET_ENABLED and PUBLIC_PAGES_ENABLED are switches, no keys; the plan holds both to staging's own values.
+  assert.deepEqual(env, {DB: 'db', TRIP_QUEUE: 'queue', IDENTITY_PROVIDER: 'skippercast', TRIP_LIMITS_FROM: 'x', FLEET_ENABLED: 'x', PUBLIC_PAGES_ENABLED: 'x', SESSION_SIGNING_KEY: 'k', EXTRA_ORIGINS: HERE, ...MAIL_SETTINGS});
 });
 
 function site(answer) {

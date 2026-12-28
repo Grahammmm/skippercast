@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The staging account (docs/staging.md): checks that the test key opens the test account and nothing else, then
-// makes staging's database, bucket and queues if they are missing. All checks come before the first write.
+// makes staging's database, two buckets and queues if they are missing. All checks come before the first write.
 //   node scripts/staging/account.mjs usage          stops when R2 is at half of its free month
 //   node scripts/staging/account.mjs prepare        prints the database id (and writes id= to GITHUB_OUTPUT)
 //   node scripts/staging/account.mjs computing      prints how long the Worker's calls compute
@@ -12,7 +12,7 @@
 import {createHash} from 'node:crypto';
 import {appendFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
-import {BUCKET, DATABASE, PRODUCTION, QUEUES, READS_A_DAY, Refused, WORKER, guardEnvironment, guardSecrets} from './plan.mjs';
+import {BUCKET, DATABASE, PRIVATE_BUCKET, PRODUCTION, QUEUES, READS_A_DAY, Refused, WORKER, guardEnvironment, guardSecrets} from './plan.mjs';
 
 const refuse = text => { throw new Refused(`Staging refused: ${text}`); };
 
@@ -110,7 +110,7 @@ export async function entrance(call, fetcher = fetch, clock = () => new Date()) 
 }
 const sizes = value => Object.entries(value ?? {}).flatMap(([key, inner]) => typeof inner === 'object' ? sizes(inner) : /^(?:payload|metadata)Size$/.test(key) && Number.isFinite(inner) ? [inner] : []);
 const sum = list => list.reduce((a, b) => a + b, 0);
-/** One sentence about this month's use of R2. Throws at half of anything free, and when the storage can't be read. */
+/** One sentence about this month's use of R2, all buckets of the account together. Throws at half of anything free, and when the storage can't be read. */
 export async function usage(call, count, now = new Date()) {
   const stored = await call('read how much R2 stores', '/accounts/{account}/r2/metrics'), standard = sizes(stored?.standard);
   if (!standard.length) refuse("R2 doesn't say how much it stores");
@@ -140,7 +140,7 @@ export async function inspect(call) {
   // A key typed into the dashboard stays through every deploy, so it is looked for each time.
   if (workers.includes(WORKER)) guardSecrets((await call('list the staging Worker\'s keys', `/accounts/{account}/workers/scripts/${WORKER}/secrets`)).map(s => s.name));
   const holds = {Workers: workers.length, domains: zones ? 0 : 'this key may not look', databases: databases.length, buckets: buckets.length, queues: queues.length};
-  return {subdomain, holds, database: databases.find(d => d.name === DATABASE)?.uuid, bucket: buckets.includes(BUCKET), queues: QUEUES.filter(q => queues.includes(q))};
+  return {subdomain, holds, database: databases.find(d => d.name === DATABASE)?.uuid, buckets: [BUCKET, PRIVATE_BUCKET].filter(b => buckets.includes(b)), queues: QUEUES.filter(q => queues.includes(q))};
 }
 
 /** Makes what is missing, after every check has passed. Returns the database id. */
@@ -148,7 +148,7 @@ export async function prepare(call, log = console.log) {
   const found = await inspect(call);
   let id = found.database;
   if (!id) { id = (await call('make the database', '/accounts/{account}/d1/database', {method: 'POST', body: {name: DATABASE}})).uuid; log(`Made the database ${DATABASE}`); }
-  if (!found.bucket) { await call('make the bucket', '/accounts/{account}/r2/buckets', {method: 'POST', body: {name: BUCKET}}); log(`Made the bucket ${BUCKET}`); }
+  for (const name of [BUCKET, PRIVATE_BUCKET]) if (!found.buckets.includes(name)) { await call('make a bucket', '/accounts/{account}/r2/buckets', {method: 'POST', body: {name}}); log(`Made the bucket ${name}`); }
   for (const queue_name of QUEUES) if (!found.queues.includes(queue_name)) { await call('make a queue', '/accounts/{account}/queues', {method: 'POST', body: {queue_name}}); log(`Made the queue ${queue_name}`); }
   return id;
 }

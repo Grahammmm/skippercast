@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {ADVISOR_SECRETS, TRIP_QUEUES, deployConfig} from '../scripts/wrangler_config.mjs';
-import {BUCKET, DATABASE, PRODUCTION, PRODUCTION_SETTINGS, QUEUES, SWITCHES, WORKER, guard, guardEnvironment, guardSecrets, stagingConfig, stagingSecrets} from '../scripts/staging/plan.mjs';
+import {BUCKET, DATABASE, PRIVATE_BUCKET, PRODUCTION, PRODUCTION_SETTINGS, QUEUES, SWITCHES, WORKER, guard, guardEnvironment, guardSecrets, stagingConfig, stagingSecrets} from '../scripts/staging/plan.mjs';
 import {APPROVED, approve, clock, computing, counter, entrance, fingerprint, usage, api, inspect, prepare} from '../scripts/staging/account.mjs';
 import {STAGING_SECRETS} from '../server/staging.ts';
 
@@ -16,14 +16,14 @@ const refused = (change, why) => { const config = plan(); change(config); assert
 test('the staging plan holds exactly the expected names', () => {
   const config = plan();
   assert.deepEqual([config.name, config.d1_databases.map(d => d.database_name), config.r2_buckets.map(b => b.bucket_name), config.queues.producers.map(q => q.queue), config.queues.consumers.map(q => q.queue)],
-    ['skippercast-staging', ['skippercast-staging-2'], ['skippercast-feeds-staging'], ['skippercast-trip-checks-staging'], ['skippercast-trip-checks-staging', 'skippercast-trip-checks-dlq-staging']]);
+    ['skippercast-staging', ['skippercast-staging-2'], ['skippercast-feeds-staging', 'skippercast-private-staging'], ['skippercast-trip-checks-staging'], ['skippercast-trip-checks-staging', 'skippercast-trip-checks-dlq-staging']]);
   assert.deepEqual(config.triggers.crons, ['*/15 * * * *']);
   assert.deepEqual([config.workers_dev, config.preview_urls, config.routes, config.account_id], [true, false, undefined, undefined]);
-  assert.deepEqual(Object.keys(config.vars).sort(), ['BOAT_LOOKUP_ENABLED', 'BOAT_LOOKUP_GLOBAL_DAILY_LIMIT', 'COST_CEILING_R2_READS_PER_DAY', 'FLEET_ENABLED', 'IDENTITY_PROVIDER', 'STAGING_COMMIT', 'TERMS_STAND_IN', 'TRIP_LIMITS_FROM']);
+  assert.deepEqual(Object.keys(config.vars).sort(), ['BOAT_LOOKUP_ENABLED', 'BOAT_LOOKUP_GLOBAL_DAILY_LIMIT', 'COST_CEILING_R2_READS_PER_DAY', 'FLEET_ENABLED', 'IDENTITY_PROVIDER', 'PUBLIC_PAGES_ENABLED', 'STAGING_COMMIT', 'TERMS_STAND_IN', 'TRIP_LIMITS_FROM']);
 });
 test('refused: the first staging database, and a switch with another value', () => {
   refused(c => { c.d1_databases[0].database_name = 'skippercast-staging'; }, /names production's|the only database is skippercast-staging-2/);
-  for (const name of ['TERMS_STAND_IN', 'TRIP_LIMITS_FROM', 'FLEET_ENABLED']) for (const value of [undefined, 'other']) refused(c => { c.vars[name] = value; }, new RegExp(`the switch ${name} must be`));
+  for (const name of Object.keys(SWITCHES)) for (const value of [undefined, 'other']) refused(c => { c.vars[name] = value; }, new RegExp(`the switch ${name} must be`));
   const workflow = readFileSync(new URL('../.github/workflows/deploy-staging.yml', import.meta.url), 'utf8');
   assert.deepEqual([...workflow.matchAll(/ d1 (?:migrations apply|execute) (\S+)/g)].map(m => m[1]), Array(3).fill(DATABASE));
 });
@@ -81,7 +81,8 @@ test('refused: a binding nobody listed', () => {
     refused(c => { c[key] = [{binding: 'NEW'}]; }, new RegExp(`setting ${key} is not one staging may have`));
   refused(c => { c.ratelimits.push({name: 'NEW', namespace_id: '9', simple: {limit: 1, period: 60}}); }, /binding NEW/);
   refused(c => { c.d1_databases.push({...c.d1_databases[0], binding: 'NEW'}); }, /only database/);
-  refused(c => { c.r2_buckets.push({binding: 'NEW', bucket_name: 'new-staging'}); }, /only bucket/);
+  refused(c => { c.r2_buckets.push({binding: 'NEW', bucket_name: 'new-staging'}); }, /only buckets/);
+  refused(c => { c.r2_buckets.pop(); }, /only buckets/); refused(c => { c.r2_buckets[1].binding = 'FEEDS'; }, /only buckets/); refused(c => { c.r2_buckets.reverse(); }, /only buckets/);
   refused(c => { c.queues.producers.push({queue: 'new-staging', binding: 'NEW'}); }, /only queue/);
   refused(c => { c.queues.consumers.push({queue: 'new-staging'}); }, /only queues/);
   refused(c => { c.vars.NEW = '1'; }, /variable NEW/);
@@ -128,13 +129,15 @@ function account(holds = {}) {
 }
 const quiet = () => {};
 
-test('an empty test account gets one database, one bucket and two queues, and a second run makes nothing', async () => {
+test('an empty test account gets one database, two buckets and two queues, and a second run makes nothing', async () => {
   const empty = account();
   assert.equal(await prepare(empty.call, quiet), ID);
-  assert.deepEqual(empty.writes, [['/d1/database', DATABASE], ['/r2/buckets', BUCKET], ...QUEUES.map(name => ['/queues', name])]);
-  const full = account({workers: [WORKER, 'agency-staging'], databases: [DATABASE], buckets: [BUCKET], queues: [...QUEUES], secrets: [...STAGING_SECRETS]});
+  assert.deepEqual(empty.writes, [['/d1/database', DATABASE], ['/r2/buckets', BUCKET], ['/r2/buckets', PRIVATE_BUCKET], ...QUEUES.map(name => ['/queues', name])]);
+  const full = account({workers: [WORKER, 'agency-staging'], databases: [DATABASE], buckets: [BUCKET, PRIVATE_BUCKET], queues: [...QUEUES], secrets: [...STAGING_SECRETS]});
   assert.equal(await prepare(full.call, quiet), ID);
   assert.deepEqual(full.writes, []);
+  // Staging as it was before the second bucket.
+  const older = account({databases: [DATABASE], buckets: [BUCKET], queues: [...QUEUES]}); await prepare(older.call, quiet); assert.deepEqual(older.writes, [['/r2/buckets', PRIVATE_BUCKET]]);
 });
 
 for (const [what, holds, why] of [
