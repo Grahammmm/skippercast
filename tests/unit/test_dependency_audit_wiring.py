@@ -16,7 +16,7 @@ from tests._support import ROOT
 STEP_NAME = "Production dependencies have no high or critical advisories"
 AUDIT_ARGS = "audit --prod --audit-level high"
 # The step's whole `if:`: one matrix leg, with no event filter (the script selects PRs).
-STEP_CONDITION = "matrix.python == '3.13'"  # determinism-ok: ci.yml matrix key text, not the running interpreter
+STEP_CONDITION = "matrix.python == '3.13' && matrix.shard == 'main'"  # determinism-ok: ci.yml matrix key text
 
 
 def _audit_step():

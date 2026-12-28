@@ -1,6 +1,7 @@
 """The survey-science roll-up gate: diagnostic CLI output versus the evidence() oracle."""
 import io
 import itertools
+import json
 import os
 from pathlib import Path
 import re
@@ -10,7 +11,7 @@ import unittest
 
 import yaml
 
-from scripts import ci_select
+from scripts import ci_node, ci_select
 from tests._support import ROOT
 
 EVENTS = ('pull_request', 'push', 'schedule', 'merge_group', 'workflow_dispatch')
@@ -207,14 +208,43 @@ class WorkflowWiringTest(unittest.TestCase):
         contexts = [jobs[key].get('name', key) for key in (
             'changes', 'e2e', 'e2e-2', 'e2e-3', 'e2e-4',
         )]
-        matrix = jobs['check']['strategy']['matrix']
-        self.assertEqual(set(matrix), {'python'})
-        contexts.extend(jobs['check'].get('name', f'check ({version})') for version in matrix['python'])
+        check = jobs['check']
+        matrix = check['strategy']['matrix']
+        self.assertEqual(set(matrix), {'python', 'shard', 'exclude'})
+        self.assertEqual(check['name'],
+                         "check (${{ matrix.shard == 'main' && matrix.python || format('node {0}', matrix.shard) }})")
+        shards = ('main', 'early', 'fleet', 'plan', 'trip')
+        self.assertCountEqual(ci_node.SHARDS, shards)
+        expanded = json.dumps(shards, separators=(',', ':'))
+        self.assertEqual(matrix['shard'], "${{ fromJSON(needs.changes.outputs.web == 'false' "
+                         "&& '[\"main\"]' || '" + expanded + "') }}")
+        excluded = [{'python': '3.11', 'shard': shard} for shard in shards if shard != 'main']
+        self.assertCountEqual(matrix['exclude'], excluded)
+        contexts.extend(f'check ({version})' for version in matrix['python'])
         contexts.append(dco_jobs['sign-off'].get('name', 'sign-off'))
         self.assertCountEqual(contexts, [
             'check (3.11)', 'check (3.13)', 'changes',
             'e2e (1)', 'e2e (2)', 'e2e (3)', 'e2e (4)', 'sign-off',
         ])
+
+        # Every selected 3.13 file runs once, including the separate contrast gate.
+        self.assertFalse(check['strategy']['fail-fast'])
+        steps = {step.get('name'): step for step in check['steps']}
+        broad = steps['Forecast handling and GPX checks']
+        node_leg = "matrix.python == '3.13'"  # determinism-ok: workflow text, independent of the interpreter
+        web = "needs.changes.outputs.web != 'false'"
+        self.assertEqual(broad['if'], f"{node_leg} && {web}")
+        self.assertEqual(broad['run'], 'python scripts/ci_node.py "${{ matrix.shard }}"')
+        contrast = steps['Design token contrast (WCAG 4.5:1, light and dark)']
+        self.assertEqual(contrast['if'], f"{node_leg} && matrix.shard == 'main' && {web}")
+        self.assertEqual(contrast['run'], 'node --test tests/test_contrast_ci_adoption.mjs')
+        directory = ROOT / 'tests'
+        files = [directory / 'test_contrast_ci_adoption.mjs']
+        for shard in shards:
+            batch = ci_node.files_for(shard, directory)
+            self.assertTrue(batch, shard)
+            files.extend(batch)
+        self.assertCountEqual(files, directory.glob('test_*.mjs'))
 
     def test_workflow_requires_a_successful_full_result_even_on_no_survey_prs(self):
         # Replay the real roll-up step: the legacy CLI alone accepts an intentional

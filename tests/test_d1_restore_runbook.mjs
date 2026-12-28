@@ -109,7 +109,8 @@ test('runbook_covers_every_schema_table', () => {
   const start = named[0];
   const end = lines.findIndex((l, i) => i > start && /^( {6}- |  \S)/.test(l));
   const step = lines.slice(start, end);
-  assert.deepEqual(step, ['      - name: D1 restore runbook coverage', '        run: node scripts/check_d1_restore.mjs'], 'no `if:` gate, nothing else in the step');
+  assert.deepEqual(step, ['      - name: D1 restore runbook coverage', "        if: matrix.shard == 'main'",
+    '        run: node scripts/check_d1_restore.mjs'], 'both regular Python legs, no event or path gate');
   const previous = lines.slice(0, start).reverse().filter(l => !/^\s*#/.test(l));
   assert.deepEqual(previous.slice(0, 3), ['          node-version: "22"', '        with:', previous[2]]);
   assert.match(previous[2], /^ {6}- uses: actions\/setup-node@[0-9a-f]{40} /, 'directly after Node setup');
