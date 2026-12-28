@@ -1,0 +1,1 @@
+- Fishing rules check: when the state's site answers with a stand-in page, the daily check reads that page once more before it reports the check as incomplete.
