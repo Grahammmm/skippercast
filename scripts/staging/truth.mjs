@@ -102,17 +102,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     guardEnvironment(process.env);
     const [, , given, what, run] = process.argv, site = address(given), {CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token} = process.env;
     if (!isMark(run) || !['run', 'clear'].includes(what)) fail('say run or clear, and the mark of the run');
+    // The build puts these two there; the rule for sales reads neither. Loaded before anything is asked, so a failure here has touched nothing.
+    globalThis.REGIONS ??= {}; globalThis.DEPLOYMENT ??= {};
+    const {salesFrom} = await import('../../server/truth-check.ts');
     const timed = (url, init) => fetch(url, {...init, signal: AbortSignal.timeout(30_000)}), call = api(account, token, timed);
     await approve(account, call, counter(account, token, timed));
     const {database: id, buckets} = await inspect(call);
     if (!id || !buckets.includes(BUCKET)) fail("staging's database or its bucket isn't there");
     const world = {sql: database(call, id), feeds: storage(account, token, BUCKET, timed)};
     if (what === 'clear') { await clear(world, run); console.log('Nothing of this proof is left.'); }
-    else {
-      globalThis.REGIONS ??= {};   // the build puts the regions there; the rule for sales reads none
-      const {salesFrom} = await import('../../server/truth-check.ts');
-      await forced({...world, site, run, salesFrom});
-    }
+    else await forced({...world, site, run, salesFrom});
   } catch (error) {
     // The address is hidden in the public job log, and an unexpected error could repeat it.
     console.error(`::error::${error instanceof Unproven || error instanceof Refused ? error.message : `Staging's truth check stopped: unexpected ${error.name}`}`);

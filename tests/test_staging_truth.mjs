@@ -1,7 +1,9 @@
 // scripts/staging/truth.mjs: the forced red morning on the real app by the simulated clock, what makes it fail, and the clean-up after a run that was cut off.
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import {fileURLToPath} from 'node:url';
 import {clock, HOUR, MINUTE, TICK} from './helpers/trip-clock.mjs';
 import {clear, forced, RULES, SPECIES} from '../scripts/staging/truth.mjs';
 import {SWITCHES} from '../scripts/staging/plan.mjs';
@@ -46,6 +48,11 @@ test('the whole proof: green, forced red by the timer, not selling, green again,
   assert.match(lines, /No answer at all: Halibut\./);
   assert.match(world.lines.at(-2), /GREEN AGAIN with the live rules: green, 140 of 140 answered, finished 05:30/); assert.match(world.lines.at(-1), /Nothing of this run is left/);
   assert.deepEqual([world.whole(), world.store.size], [before, 0], 'the tap too');
+});
+
+test('the command loads all it needs outside the build, before it asks anybody', () => {
+  const {status, stderr} = spawnSync(process.execPath, [fileURLToPath(new URL('../scripts/staging/truth.mjs', import.meta.url)), 'https://skippercast-staging.made-up-test.workers.dev', 'run', RUN], {env: {PATH: process.env.PATH}, encoding: 'utf8'});
+  assert.equal(status, 1); assert.match(stderr, /::error::Staging refused: the test account id or its token is missing/);
 });
 
 test('it can end after 5:30, and starts not before 5 am or late at night', async t => {

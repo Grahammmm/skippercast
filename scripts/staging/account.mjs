@@ -68,13 +68,13 @@ export async function computing(account, token, fetcher = fetch, now = Date.now(
   const ask = graph(account, token, fetcher), variables = {since: new Date(now - 86_400_000).toISOString(), name: WORKER}, types = '$since:Time!,$name:string!', filter = 'filter:{datetime_geq:$since,scriptName:$name}';
   const ms = us => Number.isFinite(us) ? `${(us / 1000).toFixed(1)} ms` : 'unknown';
   const all = (await ask(types, `workersInvocationsAdaptive(limit:100,${filter}){sum{requests}quantiles{cpuTimeP50 cpuTimeP99}dimensions{status}}`, variables))?.workersInvocationsAdaptive;
-  const timer = (await ask(types, `workersInvocationsScheduled(limit:200,${filter}){status cpuTimeUs}`, variables))?.workersInvocationsScheduled;
+  const timer = (await ask(types, `workersInvocationsScheduled(limit:200,${filter}){status cpuTimeUs datetime}`, variables))?.workersInvocationsScheduled;
   const lines = [all ? `Computing, all calls of the last day: ${all.map(r => `${r.dimensions?.status}: ${r.sum?.requests}, half under ${ms(r.quantiles?.cpuTimeP50)}, 99 of 100 under ${ms(r.quantiles?.cpuTimeP99)}`).join('; ') || 'none counted yet'}` : 'Computing: this key may not read the calls'];
   // Cloudflare says neither the address nor the longest call, but the minute tells a deploy's own steps from the rest.
   const slow = (await ask(types, `workersInvocationsAdaptive(limit:2000,${filter}){sum{requests}quantiles{cpuTimeP50 cpuTimeP99}dimensions{datetimeMinute}}`, variables))?.workersInvocationsAdaptive?.filter(r => r.dimensions?.datetimeMinute && r.quantiles?.cpuTimeP99 > 10_000).sort((a, b) => b.quantiles.cpuTimeP99 - a.quantiles.cpuTimeP99);
   if (slow?.length) lines.push(`Minutes whose 99th percentile is over 10 ms: ${slow.length} (a slower call in another minute doesn't show). The highest (UTC): ${slow.slice(0, 12).map(r => `${r.dimensions.datetimeMinute.slice(5, 16).replace('T', ' ')} ${r.sum?.requests} calls, half under ${ms(r.quantiles.cpuTimeP50)}, 99 of 100 under ${ms(r.quantiles.cpuTimeP99)}`).join('; ')}`);
   const times = timer?.map(r => r.cpuTimeUs).filter(Number.isFinite).sort((a, b) => a - b);
-  lines.push(timer && !timer.length ? "The timer: Cloudflare's statistics hold no run. They can miss them: last_claimed below says when it last ran" : timer ? `The timer: ${timer.length} runs, ${timer.filter(r => r.status !== 'success').length} not successful${times.length ? `, middle ${ms(times[times.length >> 1])}, longest ${ms(times.at(-1))}` : ''}` : 'The timer: this key may not read its runs');
+  lines.push(timer && !timer.length ? "The timer: Cloudflare's statistics hold no run. They can miss them: last_claimed below says when it last ran" : timer ? `The timer: ${timer.length} runs, ${timer.filter(r => r.status !== 'success').length} not successful${timer.some(r => r.status !== 'success') ? ` (${timer.filter(r => r.status !== 'success').map(r => `${r.datetime} ${r.status}`).join(', ')})` : ''}${times.length ? `, middle ${ms(times[times.length >> 1])}, longest ${ms(times.at(-1))}` : ''}` : 'The timer: this key may not read its runs');
   return lines.join('\n');
 }
 /** How the clock test stands. It only reads, and only this one view. */
@@ -83,7 +83,12 @@ export async function clock(call) {
   if (!database) refuse('there is no staging database yet');
   const row = (await call('read the clock test', `/accounts/{account}/d1/database/${database}/query`, {method: 'POST', body: {sql: 'SELECT * FROM staging_clock'}}))?.[0]?.results?.[0];
   if (!row) refuse('the clock test has no row');
-  return `The clock test: ${['over', 'checked', 'first_missing', 'starts', 'last_claimed'].map(key => `${key} ${row[key] ?? 'none'}`).join(', ')}`;
+  const line = `The clock test: ${['over', 'checked', 'first_missing', 'starts', 'last_claimed'].map(key => `${key} ${row[key] ?? 'none'}`).join(', ')}`;
+  if (row.over === row.checked || !row.starts) return line;
+  // Which quarter hours are not counted, and when their check ended after all.
+  const ended = new Map((await call('read the counted checks', `/accounts/{account}/d1/database/${database}/query`, {method: 'POST', body: {sql: "SELECT slot,at FROM staging_checks WHERE owner='staging-clock' ORDER BY slot DESC LIMIT 400"}}))?.[0]?.results?.map(r => [Date.parse(r.slot), r.at]));
+  const begin = Date.parse(row.starts.replace(' ', 'T') + 'Z'), slots = Array.from({length: row.over}, (_, i) => begin + i * 900_000).filter(at => !(Date.parse(ended.get(at)) < at + 900_000));
+  return `${line}\nNot in time: ${slots.map(at => `${new Date(at).toISOString()} (${ended.has(at) ? `ended ${ended.get(at)}` : 'no check'})`).join(', ')}`;
 }
 /** The last three daily truth checks, as staging's own timer stored them: made-up trips only. It only reads. */
 export async function truth(call) {
