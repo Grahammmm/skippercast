@@ -15,11 +15,12 @@
 // blocking browser origins.
 import {spawn, spawnSync} from 'node:child_process';
 import {existsSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
-import {resolve} from 'node:path';
+import {delimiter, resolve} from 'node:path';
+import {browserWrangler} from './wrangler-cli.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const port = process.env.E2E_PORT || '8787';
-const WRANGLER = ['--yes', 'wrangler@4.173.1'];   // same version as scripts/deploy-tools/package.json
+const WRANGLER = 'wrangler@4.173.1';   // same version as scripts/deploy-tools/package.json
 const config = resolve(root, 'wrangler.e2e.local.jsonc');
 const state = resolve(root, '.wrangler/e2e-state');
 
@@ -28,10 +29,11 @@ const run = (cmd, args) => { const r = spawnSync(cmd, args, {cwd: root, stdio: '
 run(process.execPath, ['scripts/wrangler_config.mjs', '00000000-0000-0000-0000-000000000000', 'skippercast-feeds', config]);
 rmSync(state, {recursive: true, force: true});   // every run starts with empty D1, R2 and caches
 rmSync(resolve(root, '.wrangler/e2e-sql.json'), {force: true});   // and without the last run's SQL endpoint (e2e/worker.mjs)
-run('npx', [...WRANGLER, 'd1', 'migrations', 'apply', 'DB', '--local', '--config', config, '--persist-to', state]);
+const {cli: [cmd, ...prefix], worker: [launch, ...args], bin} = browserWrangler({root, state, pin: WRANGLER, ci: process.env.CI, run});
+run(cmd, [...prefix, 'd1', 'migrations', 'apply', 'DB', '--local', '--config', config, '--persist-to', state]);
 // TA-W1: browser-test fixtures (e2e/seed/*.sql, in name order), loaded before the Worker starts so no spec writes to D1 under a running test.
 for (const file of readdirSync(resolve(root, 'e2e/seed')).filter(name => name.endsWith('.sql')).sort())
-  run('npx', [...WRANGLER, 'd1', 'execute', 'DB', '--local', '--config', config, '--persist-to', state, '--file', resolve(root, 'e2e/seed', file)]);
+  run(cmd, [...prefix, 'd1', 'execute', 'DB', '--local', '--config', config, '--persist-to', state, '--file', resolve(root, 'e2e/seed', file)]);
 // SC2184-13: the Worker reads published feeds from R2 only, and before that change it read the Morro Bay daily feed
 // live from GitHub. The local FEEDS bucket gets the same feed before the Worker starts: the contract-checked
 // daily-feed fixture (tests/contract/test_schemas.py) with the published feed's regulations block, recorded in
@@ -47,16 +49,20 @@ regulations.checked_at = seedTime;
 for (const check of Object.values(regulations.checks)) if (check.data_retrieved_at) check.data_retrieved_at = seedTime;
 const seedFile = resolve(root, '.wrangler/e2e-feed-daily.json');
 writeFileSync(seedFile, JSON.stringify({...daily, regulations}));
-run('npx', [...WRANGLER, 'r2', 'object', 'put', 'skippercast-feeds/data/regions/morro-bay/latest.json', '--local', '--config', config,
+run(cmd, [...prefix, 'r2', 'object', 'put', 'skippercast-feeds/data/regions/morro-bay/latest.json', '--local', '--config', config,
   '--persist-to', state, '--file', seedFile, '--content-type', 'application/json']);
 // #571, #579: the Worker runs in e2e/worker.mjs (Wrangler's programmatic API, under the same pin), which also serves the
 // test-only SQL endpoint e2e/d1.ts uses, so no second workerd ever opens this state while the Worker runs.
-const server = spawn('npx', ['--yes', '--package', WRANGLER[1], '--', process.execPath, resolve(root, 'e2e/worker.mjs'), config, state, port,
+const env = {...process.env, WRANGLER_SEND_METRICS: 'false'};
+if (bin) env.PATH = bin + delimiter + process.env.PATH;
+const server = spawn(launch, [...args, resolve(root, 'e2e/worker.mjs'), config, state, port,
   `EXTRA_ORIGINS:http://localhost:${port}`,
   // TA-C3: the Text Advisor is on for the browser tests only (e2e/advisor-chat.spec.ts); deployed it stays off until the owner enables it.
   'TEXT_ADVISOR_ENABLED:true',
   // CF-31: the charter fleet's admin is on for the browser tests only (e2e/fleet-admin.spec.ts); deployed it stays off until the owner enables it.
-  'FLEET_ENABLED:true'],
-{cwd: root, stdio: 'inherit', env: {...process.env, WRANGLER_SEND_METRICS: 'false'}});
+  'FLEET_ENABLED:true',
+  // K-09: the stand-in terms are asked here as the final ones will be; deployed nobody is asked before those are in (server/terms.ts).
+  'TERMS_STAND_IN:true'],
+{cwd: root, stdio: 'inherit', env});
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => server.kill(signal));
 server.on('exit', code => process.exit(code ?? 0));

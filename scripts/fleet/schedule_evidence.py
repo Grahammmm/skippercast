@@ -34,6 +34,7 @@ from skippercast.fleet.adapters.landing_pages import (
     _Page, fleet_entries, local_date, local_time, offering_name_norm, parse_html,
 )  # noqa: E402
 from skippercast.fleet.adapters.teck_reports import teck_client  # noqa: E402
+from skippercast.fleet import do_not_collect  # noqa: E402
 
 PARSER_VERSION = "fleet-schedule-evidence-v1"
 AIS_IDENTITY_PARSER_VERSION = "fleet-ais-identity-evidence-v2"
@@ -292,7 +293,7 @@ def init_sources(conn: sqlite3.Connection, region: FleetRegion) -> None:
 
 
 def refresh_index(conn: sqlite3.Connection, region: FleetRegion, binding, page_session: CachedPageSession,
-                  run_dir: Path, now: str) -> tuple[int, int]:
+                  run_dir: Path, now: str, listed: do_not_collect.DoNotCollect) -> tuple[int, int]:
     landing = next((x for x in region.landings if x.id == binding.params.get("landing")), None)
     ctx = SimpleNamespace(region=region, net=page_session, run_dir=run_dir, clock=lambda: now)
     page = _Page(binding, ctx, landing)
@@ -313,6 +314,7 @@ def refresh_index(conn: sqlite3.Connection, region: FleetRegion, binding, page_s
                              (now, binding.id))
             return 0, 0
         raise
+    cards = [c for c in cards if not listed.refuses(names=[c["name"]]) and not listed.mentions(c["link"])]
     page_sha = hashlib.sha256(page_session.last_body.get(final_url, b"")).hexdigest()
     with conn:
         conn.execute("UPDATE source_pages SET listed_currently=0 WHERE source_id=?", (binding.id,))
@@ -531,6 +533,12 @@ def read_port_presence(state_path: Path, mmsi: int, port_id: str | None, day: st
         return "ais-port-summary-unavailable"
 
 
+def raw_day_files(fleet_var: Path, region: str, day: str) -> list[Path]:
+    """The raw files of one UTC day: the listener's aisstream store and its separate Open Waters store."""
+    root = fleet_var / region / "ais"
+    return [path for path in (root / "raw" / f"{day}.sqlite", root / "open-waters" / "raw" / f"{day}.sqlite") if path.is_file()]
+
+
 def raw_window_summary(fleet_var: Path, region: str, mmsi: int, start: datetime, end: datetime,
                        date_start: datetime, date_end: datetime) -> dict:
     """Summarize readable matching receipt times, never vessel absence or trip proof.
@@ -539,8 +547,9 @@ def raw_window_summary(fleet_var: Path, region: str, mmsi: int, start: datetime,
     inclusive one-day padding in UTC. Missing
     buffer/future days remain partial, rather than being called readable empty.
     Coordinates, identities, raw bodies and database error text are not retained.
+    While two feeds run side by side a report heard by both is two receipts, one per store.
     """
-    raw_dir = fleet_var / region / "ais" / "raw"
+    root = fleet_var / region / "ais"
     first_day = min(start, date_start).astimezone(timezone.utc).date() - timedelta(days=1)
     last_day = max(end, date_end).astimezone(timezone.utc).date() + timedelta(days=1)
     expected_days = [(first_day + timedelta(days=i)).isoformat()
@@ -548,27 +557,28 @@ def raw_window_summary(fleet_var: Path, region: str, mmsi: int, start: datetime,
     by_table: dict[str, int] = {"positions": 0, "discovery": 0}
     observations: dict[str, list[tuple[int, int]]] = {"positions": [], "discovery": []}
     readable_days, missing_days, unreadable_days = [], [], []
-    store_available = raw_dir.is_dir()
+    store_available = (root / "raw").is_dir() or (root / "open-waters" / "raw").is_dir()
     for day in expected_days:
-        path = raw_dir / f"{day}.sqlite"
-        if not path.is_file():
+        paths = raw_day_files(fleet_var, region, day)
+        if not paths:
             missing_days.append(day)
             continue
-        # Commit a day's observations only when both tables were read completely.
+        # Commit a day's observations only when both tables of every store were read completely.
         # A later table/query error cannot leave a misleading partial day count.
         day_observations = {"positions": [], "discovery": []}
         try:
-            conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2)
-            try:
-                for table in ("positions", "discovery"):
-                    for ts_ms, received_ms in conn.execute(
-                        f"SELECT ts,received_at FROM {table} WHERE mmsi=? AND ts>=? AND ts<? ORDER BY received_at",
-                        (mmsi, int(start.timestamp()*1000), int(end.timestamp()*1000))):
-                        received_ms, ts_ms = int(received_ms), int(ts_ms)
-                        _millis_stamp(received_ms)  # invalid receipt dates hold this day
-                        day_observations[table].append((received_ms, ts_ms))
-            finally:
-                conn.close()
+            for path in paths:
+                conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2)
+                try:
+                    for table in ("positions", "discovery"):
+                        for ts_ms, received_ms in conn.execute(
+                            f"SELECT ts,received_at FROM {table} WHERE mmsi=? AND ts>=? AND ts<? ORDER BY received_at",
+                            (mmsi, int(start.timestamp()*1000), int(end.timestamp()*1000))):
+                            received_ms, ts_ms = int(received_ms), int(ts_ms)
+                            _millis_stamp(received_ms)  # invalid receipt dates hold this day
+                            day_observations[table].append((received_ms, ts_ms))
+                finally:
+                    conn.close()
         except (sqlite3.Error, ValueError, TypeError, OverflowError, OSError):
             unreadable_days.append(day)
             continue
@@ -617,15 +627,12 @@ def read_identity_observations(fleet_var: Path, region: str, mmsi: int, start: d
     each field is paired with the source and time of the row that holds it. An unreadable
     or missing day contributes nothing: no pairing is better than a wrong one.
     """
-    raw_dir = fleet_var / region / "ais" / "raw"
     start_ms, end_ms = int(start.timestamp() * 1000), int(end.timestamp() * 1000)
     first_day = start.astimezone(timezone.utc).date()
     last_day = end.astimezone(timezone.utc).date()
     observations: set[tuple[str, str, str, str]] = set()
-    for offset in range((last_day - first_day).days + 1):
-        path = raw_dir / f"{(first_day + timedelta(days=offset)).isoformat()}.sqlite"
-        if not path.is_file():
-            continue
+    days = [(first_day + timedelta(days=offset)).isoformat() for offset in range((last_day - first_day).days + 1)]
+    for path in (path for day in days for path in raw_day_files(fleet_var, region, day)):
         try:
             conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2)
             try:
@@ -678,6 +685,7 @@ def store_ais_identity_evidence(conn: sqlite3.Connection, trip_id: str, revision
 
 def assess_ais(conn: sqlite3.Connection, state_path: Path, fleet_var: Path, region: FleetRegion,
                now: datetime) -> tuple[int, int]:
+    listed = do_not_collect.load(region.id, fleet_var)
     today = now.astimezone(ZoneInfo(region.timezone)).date()
     cutoff = stamp(now - timedelta(hours=12))
     latest = conn.execute("""SELECT o.* FROM schedule_current c JOIN schedule_observations o
@@ -695,6 +703,7 @@ def assess_ais(conn: sqlite3.Connection, state_path: Path, fleet_var: Path, regi
         look = timedelta(hours=AIS_STATIC_LOOKAROUND_HOURS)
         candidates, source_status = read_static_candidates(state_path, trip["boat_name"], start-look, end+look)
         evidences = []
+        candidates = [c for c in candidates if not listed.refuses(mmsi=str(c["mmsi"]))]
         for candidate in candidates:
             candidate["reception"] = raw_window_summary(fleet_var, region.id, candidate["mmsi"], start, end,
                                                          day_start, day_end)
@@ -759,6 +768,7 @@ def collect_run(region: FleetRegion, db_path: Path, fleet_var: Path, max_pages: 
             fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return {"status": "skipped-locked", "pages_reviewed": 0}
+        listed = do_not_collect.load(region.id, fleet_var)   # no list, no collecting
         old_alarm = signal.signal(signal.SIGALRM, lambda _signum, _frame: (_ for _ in ()).throw(TimeoutError("collector deadline reached")))
         try:
             signal.setitimer(signal.ITIMER_REAL, deadline_seconds)
@@ -792,7 +802,7 @@ def collect_run(region: FleetRegion, db_path: Path, fleet_var: Path, max_pages: 
                     continue
                 index_attempts += 1
                 try:
-                    indexes, _ = refresh_index(conn, region, binding, pages, db_path.parent, stamp(now))
+                    indexes, _ = refresh_index(conn, region, binding, pages, db_path.parent, stamp(now), listed)
                     index_count += indexes
                 except (OSError, ValueError, TimeoutError) as error:
                     with conn:
@@ -805,7 +815,7 @@ def collect_run(region: FleetRegion, db_path: Path, fleet_var: Path, max_pages: 
                 if pages.pages_reviewed >= max_pages or monotonic_time.monotonic() >= deadline:
                     break
                 binding = by_id.get(row["source_id"])
-                if binding is None:
+                if binding is None or listed.refuses(names=[row["boat_name"]]):
                     continue
                 landing = next((x for x in region.landings if x.id == binding.params.get("landing")), None)
                 ctx_page = SimpleNamespace(region=region, net=pages, run_dir=db_path.parent, clock=lambda: stamp())
@@ -845,7 +855,7 @@ def collect_run(region: FleetRegion, db_path: Path, fleet_var: Path, max_pages: 
                     if explicit:
                         projection["schedule_status"] = explicit
                         projection["cancellation_evidence"] = explicit if explicit == "explicitly-cancelled" else None
-                        projection["substitute_vessel"] = substitute
+                        projection["substitute_vessel"] = None if listed.refuses(names=[substitute]) else substitute
                         projection["content_sha256"] = digest(canonical({key: value for key, value in projection.items()
                                                                           if key != "retrieved_at"}))
                     changed, _revision = record_observation(conn, projection)

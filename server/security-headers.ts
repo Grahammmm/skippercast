@@ -60,6 +60,12 @@ export function secure(response: Response): Response {
   return out;
 }
 
+/** `response`, already secured, on a page whose plain form is sent back to this site (K-26). Everywhere else no form may be sent. */
+export function withOwnForm(response: Response): Response {
+  response.headers.set('Content-Security-Policy', CSP.replace("form-action 'none'", "form-action 'self'"));
+  return response;
+}
+
 /**
  * AGE-3645: the conditions widget (server/widget.ts) is the one document other sites may frame. In exchange its policy
  * allows nothing else: no script, connection, image, font or form, and only the widget's own inline sheet, by hash.
@@ -73,6 +79,16 @@ export function embeddable(response: Response, policy: string): Response {
   out.headers.delete('X-Frame-Options');
   out.headers.set('Permissions-Policy', 'geolocation=(), camera=(), microphone=(), payment=(), usb=()');
   return out;
+}
+
+/**
+ * The trip page (routes/trip-page.ts): its forms post to this site and nowhere else, and its address, which is the key to it, is sent
+ * to nobody as a referrer. `response` is already secured.
+ */
+export const SEALED_CSP = CSP.replace("form-action 'none'", "form-action 'self'");
+export function seal(response: Response): void {
+  response.headers.set('Content-Security-Policy', SEALED_CSP);
+  response.headers.set('Referrer-Policy', 'no-referrer');
 }
 
 /** Cloudflare static-assets `_headers` file applying the same headers to every asset. */

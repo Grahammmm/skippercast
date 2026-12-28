@@ -40,6 +40,16 @@ function set(i, models, keys, hour, value, t = trip) {
 const WIND = ['gfs_global', 'ecmwf_ifs025'], ATMOS = ['wind_speed_10m', 'wind_gusts_10m'];
 const say = (a, kind = 'initial', t = trip) => alertMessage(t, region, a, kind);
 
+test('a limit left blank is always named, never read as kept, and with none there is no "within"', () => {
+  assert.equal(check(trip).status, 'within limits'); assert.equal(check(trip).not_judged, undefined);
+  for (const key of ['wind', 'gust', 'sea']) for (const nothing of [null, undefined]) {
+    const t = {...trip, [key + '_limit']: nothing}; assert.deepEqual(check(t).not_judged, [key]); assert.match(say(check(t), 'initial', t), /not judged: no limit set/, key);
+    const storm = intelligence(); for (const model of WIND) set(storm, model, ATMOS, 9, 40); for (const model of WAVE) set(storm, model, 'wave_height', 9, 20);
+    assert.equal(check(t, storm).status, 'above limits', key);
+  }
+  const none = {...trip, wind_limit: null, gust_limit: null, sea_limit: null}; assert.equal(check(none).status, 'numbers only'); assert.doesNotMatch(say(check(none), 'initial', none), /within (your )?limits/i);
+});
+
 test('one_model_fills_the_gap_of_the_other', () => {
   assert.deepEqual([check(trip).status, 'notes' in check(trip)], ['within limits', false], 'ECMWF never has a visibility');
   for (const [model, other] of [WIND, [...WIND].reverse()]) {

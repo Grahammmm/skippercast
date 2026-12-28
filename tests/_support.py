@@ -56,6 +56,17 @@ REQUIRE_GIS = 'SKIPPERCAST_REQUIRE_GIS'
 ALLOW_NETWORK = 'SKIPPERCAST_NETWORK'
 
 
+def fake_shots_browser(node_modules, browsers, revision='1259'):
+    """What run_region's shots preflight reads: playwright-core's pinned revision and that revision installed."""
+    (node_modules / 'playwright-core').mkdir(parents=True)
+    rows = f'{{"browsers": [{{"name": "chromium-headless-shell", "revision": "{revision}"}}]}}'
+    (node_modules / 'playwright-core' / 'browsers.json').write_text(rows)
+    installed = browsers / f'chromium_headless_shell-{revision}'
+    installed.mkdir(parents=True)
+    (installed / 'INSTALLATION_COMPLETE').touch()
+    return str(browsers)
+
+
 def missing_gis_packages():
     return [name for name in GIS_PACKAGES if importlib.util.find_spec(name) is None]
 

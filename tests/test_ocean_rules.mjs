@@ -178,9 +178,9 @@ test('the Dungeness health closure ends at Cape Mendocino from December 14, and 
   assert.deepEqual([cape.source_url, cape.retrieved, cape.content_hash], [release.url, release.retrieved, release.sha256]);
   assert.ok(cape.retrieved >= cape.effective_from, 'read on or after the day it took effect');
   // An ordinary lookup with every watched source current.
-  const day = '2026-12-22', now = {version: 1, sources: Object.fromEntries(Object.entries(db.sources).map(([key, s]) => [key, {state: 'current', checked: day, sha256: s.sha256}]))};
+  const day = '2026-12-26', now = {version: 1, sources: Object.fromEntries(Object.entries(db.sources).map(([key, s]) => [key, {state: 'current', checked: day, sha256: s.sha256}]))};
   const ask = (area, state = now) => query({species: 'dungeness', area, date: day}, state, day), seen = ask('northern').places.find(r => r.id === 'crab-health-cape');
-  assert.deepEqual([seen.status, seen.label, seen.source_url], ['checked', 'Rules checked 2026-12-22 · official source', release.url]);
+  assert.deepEqual([seen.status, seen.label, seen.source_url], ['checked', `Rules checked ${day} · official source`, release.url]);
   assert.match(seen.value, /take and possession prohibited/);
   assert.match(seen.area, /to Cape Mendocino \(40°10′ N\)$/);
   assert.ok(!ask('mendocino').places.some(r => /^crab-health/.test(r.id)));
@@ -196,7 +196,8 @@ test('the Dungeness health closure ends at Cape Mendocino from December 14, and 
 test('the December 14 crab notice goes through the rules watch: withheld until reviewed, shown once reviewed, withheld when edited', () => {
   // Hashes the watch itself wrote, not entries made from this catalog. The fixture says how it was run.
   const {day, reviewed_source, watch: saw} = JSON.parse(readFileSync(new URL('fixtures/advisor/ocean-rules-watch-crab.json', import.meta.url)));
-  const reviewed = structuredClone(db); Object.assign(reviewed.sources.crabOpening, reviewed_source);
+  const reviewed = structuredClone(db);
+  Object.assign(reviewed.sources.crabOpening, reviewed_source, {retrieved: day});
   const ask = (catalog, state) => {
     const found = lookupRules(catalog, state, {species: 'dungeness', area: 'northern', date: day, mode: 'boat'}, day);
     return {...found, cards: [...found.rows, ...found.places], cape: found.places.find(r => r.id === 'crab-health-cape')};
@@ -219,6 +220,24 @@ test('the December 14 crab notice goes through the rules watch: withheld until r
   assert.match(cape.value, /take and possession prohibited/);
   assert.match(cape.area, /to Cape Mendocino \(40°10′ N\)$/);
   assert.match(rows.find(r => r.id === 'crab-northern-2026').value, /^Ten Dungeness crab/);
+});
+
+test('AGE-7736: the trip reader accepts the reviewed crab notice but withholds a later edit', () => {
+  const day = '2026-12-26';
+  const sha256 = '8c46031a1ee5f5fabcd22bff25fe3afbe5a8102511d7b94383facc705a96b165';
+  const current = structuredClone(watch);
+  for (const entry of Object.values(current.sources)) entry.checked = day;
+  // Supply the frozen review pin independently of the production catalog.
+  current.sources.crabOpening.sha256 = sha256;
+  const cape = state => query({species: 'dungeness', area: 'northern', date: day}, state, day)
+    .places.find(row => row.id === 'crab-health-cape');
+  const accepted = cape(current);
+  assert.equal(accepted.status, 'checked');
+  assert.match(accepted.value, /take and possession prohibited/);
+  const citation = accepted.citations[0];
+  assert.deepEqual([citation.key, citation.retrieved, citation.reviewed_work], ['crabOpening', day, 'AGE-7736']);
+  current.sources.crabOpening.state = 'changed';
+  assert.deepEqual([cape(current).status, cape(current).value], ['changed - check', null]);
 });
 
 test('the 2027 bonito size is 24 inches fork length, all year and in every area', () => {

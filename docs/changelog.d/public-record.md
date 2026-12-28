@@ -1,0 +1,1 @@
+- A public record at `/record`: every evening's call for four boats, checked against two NOAA buoys the next afternoon, with how often a call was wrong.

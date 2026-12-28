@@ -40,7 +40,7 @@ as approximate too.
 from importlib.util import module_from_spec, spec_from_file_location
 from io import BytesIO
 import json
-from math import ceil, cos, floor, isfinite, radians
+from math import ceil, cos, floor, fsum, isfinite, radians
 from pathlib import Path
 import re
 from typing import Collection, Iterable, cast
@@ -49,6 +49,7 @@ from zipfile import ZipFile
 import numpy as np
 import shapely
 from pyproj import CRS, Transformer
+from pyproj.exceptions import ProjError
 from shapely.errors import GEOSException
 from shapely.geometry import GeometryCollection, LineString, MultiLineString, MultiPolygon, Point, Polygon, box, mapping, shape
 
@@ -60,6 +61,8 @@ _QUAD_SEGS = 8
 _FRAME_GRID = 100_000
 _FRAME_SEGMENT_DEG = 0.005
 _OUTPUT_GRID = 0.000001
+_EAST_CONTACT_LIMIT = 8
+_EAST_REFUSAL = 'ocean still reaches the east frame after connectivity cuts'
 
 # Reviewed north-B builder (scratch/sc-map-goal/north-b-inputs/water/build_water.py:67,
 # sha256 5b17edd6b5e48d8617d754dd8af157cefef4cf8e864026a6fb909ad8ac338a00). Its rule is
@@ -159,6 +162,39 @@ def _buffer(geometry, radius):
     return geometry.buffer(radius, quad_segs=_QUAD_SEGS)
 
 
+def _east_refusal(details):
+    return f'{_EAST_REFUSAL}: {receipts.canonical(details).decode()}'
+
+
+def _east_contact(kept, east):
+    """Measure only the refused, projected edge; merge adjacent chords, not gaps."""
+    contact = kept.intersection(east)
+    intervals = list(_line_parts(shapely.line_merge(contact)))
+    points = [part for part in shapely.get_parts(contact) if isinstance(part, Point) and not part.is_empty]
+    spans = []
+    for part in intervals:
+        ends = sorted((east.project(Point(xy)), xy) for xy in (part.coords[0], part.coords[-1]))
+        spans.append((ends[0], ends[1], part.length, 'interval'))
+    for point in points:
+        end = (east.project(point), point.coords[0])
+        spans.append((end, end, 0.0, 'point'))
+
+    inverse = Transformer.from_crs(3310, 4326, always_xy=True)
+
+    def lon_lat(end):
+        return [round(v, 6) for v in inverse.transform(*end[1], errcheck=True)]
+
+    return {
+        'length_crs': 'EPSG:3310',
+        'contact_length_m': round(fsum(part.length for part in intervals), 1),
+        'contacts': [
+            {'kind': kind, 'from_lon_lat': lon_lat(start), 'to_lon_lat': lon_lat(end), 'length_m': round(length, 1)}
+            for start, end, length, kind in sorted(spans)[:_EAST_CONTACT_LIMIT]
+        ],
+        'omitted_contacts': max(0, len(spans) - _EAST_CONTACT_LIMIT),
+    }
+
+
 def _cut_east(ocean, frame, east, seed, lines, close_m, connect_m):
     if not ocean.intersects(east):
         return ocean, [], []
@@ -172,7 +208,15 @@ def _cut_east(ocean, frame, east, seed, lines, close_m, connect_m):
     cut_union = shapely.union_all(cut_pieces)
     kept, detached = _west_part(ocean.difference(cut_union), seed)
     if kept.intersects(east):
-        raise ValueError("ocean still reaches the east frame after connectivity cuts")
+        try:
+            details = _east_contact(kept, east)
+        except (GEOSException, ProjError):
+            # A diagnostic failure must not change the hold or echo library errors.
+            details = {'contact_details': 'unavailable'}
+        # ocean_polygon callers get a plain ValueError; the stage reads the measured contact from it.
+        error = ValueError(_east_refusal(details))
+        setattr(error, 'east_contact', details)
+        raise error from None
     arcs = shapely.line_merge(kept.boundary.intersection(cut_union.buffer(0.5)))
     return kept, cut_pieces + detached, list(_line_parts(arcs))
 
@@ -882,8 +926,10 @@ def build(ctx, out_dir):
         raise receipts.ReceiptError('region config id differs from the requested region')
     bounds = config['bounds']
     frame = _frame_bounds(bounds)
+    connect = frame
     pad = None
-    if ctx.args.shoreline_bulk is not None:
+    bulk = ctx.args.shoreline_bulk is not None
+    if bulk:
         if frame_pad_path(ctx).is_file():
             raise receipts.Held(f'{FRAME_PAD} applies only to --shoreline-manifest')
         admit, substitutes, sources_sha, extra = _sources(ctx, region_id)
@@ -928,7 +974,17 @@ def build(ctx, out_dir):
                                       closures=[(row['id'], row['line']) for row in closures], islands=islands,
                                       open_east_below=open_east, open_frame=island_frame, connect_pad_km=pad)
     except ValueError as exc:  # For example no west-connected ocean, or an east leak after the cuts.
-        raise receipts.Held(str(exc)) from None
+        contact = getattr(exc, 'east_contact', None)
+        if contact is None:
+            raise receipts.Held(str(exc)) from None
+        # The same held receipt already pins the region and shoreline inputs by role and SHA-256.
+        _, south, east, north = connect
+        raise receipts.Held(_east_refusal({
+            **contact, 'frame_wgs84': frame, 'connect_frame_wgs84': connect,
+            'checked_east_lon_lat': [[east, south if open_east is None else open_east], [east, north]],
+            'shoreline_proxy': 'NOAA CUSP bulk archives' if bulk else 'NOAA CUSP manifest tiles',
+            'bathymetry_vertical_datum': 'unknown',
+        })) from None
     names = {row['id']: row['name'] for row in closures}
     for row in report.get('approximate_closures', []):
         row['name'] = names[row['id']]

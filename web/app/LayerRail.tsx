@@ -9,11 +9,9 @@
 // In Terrain 2D and 3D an entry none of whose layers draws there (layers.ts
 // drawsIn) reads "Chart only" and is disabled, so it never toggles a hidden
 // layer (FE-20); Currents draws in both, and Seafloor holds the terrain's options (FE-80).
-// Charter fleet (FE-21): the public charter grounds draw while it is on; its
-// option adds v1's commercial AIS 2024 cells, off by default as in v1. For an
-// admin whose session v1's `fleetAccess` admits (both fleet flags on, FE-24) it
-// also offers the three activity layers, off by default as in v1; for anyone
-// else they are absent, not disabled.
+// Spots carries the `fleet` id. For an admin whose session v1's `fleetAccess`
+// admits (both fleet flags on, FE-24) it also offers the three activity layers,
+// off by default as in v1; for anyone else they are absent, not disabled.
 // FE-80: in Terrain 2D and 3D the Seafloor entry holds the renderer's own options
 // (FE-79's host chrome): seabed relief, water and its opacity, depth contours,
 // source coverage, and reefs and species pins, which the entry's toggle also
@@ -36,7 +34,6 @@ import {Icon} from '../ui/icons.tsx';
 import {Rail, RailItem} from '../ui/Rail.tsx';
 import {aerialOffer, flownText, type AerialBase} from '../map/aerial.ts';
 import {chartFailed, ENC_MIN_ZOOM} from '../map/chart.ts';
-import {aisOn, aisState} from '../map/commercial-ais.ts';
 import {CURRENT_SOURCES, currentsState} from '../map/currents.ts';
 import {ACTIVITY, ACTIVITY_ENTRY, activityAccess, activityOn, toggleActivity} from '../map/fleet.ts';
 import {chartOnly, depthLinesOn, drawsIn, layerCopy, menuList, railNoteCopies, railNotes, spotsOn, withDepthLines, withSpots} from '../map/layers.ts';
@@ -81,33 +78,21 @@ export function CurrentSource() {
 /** WCAG 2.5.8: a rail checkbox is a 24 px target (the 16 px box is drawn inside it, as FleetAdmin's checkboxes do). */
 const CHECK_TARGET = {minWidth: '24px', minHeight: '24px'};
 
-/** The Charter fleet entry's option (FE-21): v1's commercial AIS layer, off by default. */
-function AisOption() {
-  return (
-    <label class="app-rail-option">
-      <input type="checkbox" style={CHECK_TARGET} checked={aisOn.value} onChange={event => { aisOn.value = (event.currentTarget as HTMLInputElement).checked; }} />
-      {layerCopy('commercial-ais', language.value).label}
-    </label>
-  );
-}
-
 /**
- * The Charter fleet entry's options: commercial AIS where the region has it (FE-21) and, once v1's access check has
- * answered for this viewer, the admin activity layers (FE-24). Their box takes no width of its own (app.css), so
- * wrapped options never widen the rail.
+ * The Spots entry's options: once v1's access check has answered for this viewer, the admin activity layers (FE-24).
+ * Their box takes no width of its own (app.css), so wrapped options never widen the rail.
  */
 function FleetOptions() {
-  const ais = aisState.value.offered, admin = activityAccess.value, on = activityOn.value, lang = language.value;
-  if (!ais && !admin) return null;
+  const on = activityOn.value, lang = language.value;
+  if (!activityAccess.value) return null;
   return (
     <div class="app-rail-options">
-      {ais ? <AisOption /> : null}
-      {admin ? ACTIVITY.map(name => (
+      {ACTIVITY.map(name => (
         <label key={name} class="app-rail-option">
           <input type="checkbox" style={CHECK_TARGET} checked={on.includes(name)} onChange={event => toggleActivity(name, (event.currentTarget as HTMLInputElement).checked)} />
           {t('rail.admin', lang, {label: layerCopy(ACTIVITY_ENTRY[name], lang).label})}
         </label>
-      )) : null}
+      ))}
     </div>
   );
 }
@@ -317,7 +302,7 @@ export function LayerRail() {
   const entry = (id: string) => {
     const e = entries.find(x => x.id === id);
     if (!e) return null;
-    const here = drawsIn(e.id, shown), label = MENU_LABEL[id] ?? e.label;
+    const here = id === 'fleet' || drawsIn(e.id, shown), label = MENU_LABEL[id] ?? e.label;
     // Gap 3: on the Chart, a region with no seafloor publication shows Seafloor type off and not published, never pressed.
     const unpublished = id === 'seafloor' && shown === 'chart' && seafloorUnpublished.value;
     // A publication held for screening review draws nothing either: off and held, never pressed.

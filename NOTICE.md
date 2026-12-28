@@ -46,19 +46,13 @@ The browser base map is © [OpenStreetMap contributors](https://www.openstreetma
 
 The v2 chart coastline under `dist/regions/<id>/shoreline.geojson` is the NOAA National Geodetic Survey Continually Updated Shoreline Product (CUSP), imported by `scripts/shoreline/import_cusp.py` from catalog/shoreline/. Only NOAA-created features are kept (U.S. government public domain); each keeps its source date, horizontal accuracy and citation. They are historical mean-high-water lines quantised to NOAA's zoom-12 tiles, not a current or legal shoreline. The map is geographic context, not a nautical chart. Open-Meteo forecast data retain the attribution and terms above.
 
-## Published charter-ground facts
-
-The separate charter-report layer attributes concise dated trip facts to SoCalFishReports and the reporting boats/landings, with original links in `dist/data/charter-grounds.json`. Reports are not independently observed catches. Raw pages, articles, photos and audio are not redistributed. The publisher retains rights in its material. Search outlines are new geographic interpretations using the already credited USGS surveys and dated CDFW/restricted-area screens; they are not reported tracks or the withheld DS1091 ground layer. See `docs/charter-grounds.md`.
-
 ## Daily public evidence
 
 The daily pipeline and evidence panel use separately attributed provider facts. MUR sea-temperature data were provided by JPL under support by NASA MEaSUREs; source metadata permits free use and redistribution. Aqua MODIS chlorophyll is NASA GSFC Ocean Biology Processing Group data under NASA's data policy. NOAA IOOS/HFRNet provides surface radar currents through NOAA CoastWatch ERDDAP; its dataset metadata permits free use and redistribution. Native units, source dates, metadata links and missing cells are retained; compact regional sampling and confidence notes are SkipperCast processing. No provider endorsement is implied.
 
 NDBC, NWS and NOAA CO-OPS supply observational, advisory and tide facts. Open-Meteo supplies access to explicitly named NOAA/ECMWF model data under CC BY 4.0 and its noncommercial API access terms. Public landing catch facts link back to SoCalFishReports; articles, images and raw report pages are not redistributed. CDFW and harbor-page checks publish source links and content hashes, not copied page content or automatic legal advice. See [the daily evidence research](docs/bite-evidence.md) for exact datasets, use limits and collection behavior. The personal-use project license does not relicense these underlying data.
 
-## Historical commercial fishing effort
-
-`dist/data/commercial-ais-effort.geojson` and its companion metadata derive from © Global Fishing Watch. 2025. [Global AIS-based Apparent Fishing Effort Dataset v3.0](https://doi.org/10.5281/zenodo.14982712), licensed separately under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). SkipperCast extracted regional July/September 2024 records, selected repeat-day cells and excluded MPAs. Non-commercial source-data terms remain in force; the SkipperCast personal-use license does not relicense this dataset. Source classifications are provisional, coverage is incomplete, and apparent effort is not verified catch or charter identity.
+## Federal groundfish conservation areas
 
 `dist/data/noaa-federal-areas.json` derives from the [NOAA Fisheries West Coast Groundfish Conservation Area GIS service](https://maps.fisheries.noaa.gov/server/rest/services/WCR_SFD_GCA/NOAA_Fisheries_West_Coast_Region_Groundfish_Conservation_Area_service/MapServer). SkipperCast retains the service and layer URLs, response digests, retrieval time and links to controlling 50 CFR text. NOAA describes the GIS boundaries as approximate; legal text and current notices govern.
 

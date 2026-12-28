@@ -4,7 +4,7 @@
   "shore_directory": "https://wildlife.ca.gov/Fishing/Ocean/Beach-Fishing#freefishing",
   "protected_directory": "https://wildlife.ca.gov/Conservation/Marine/MPAs/",
   "protected_credit": "California Department of Fish and Wildlife. Regional examples from the MPA directory and the ds582 map layers. Check exact boundaries and all local rules.",
-  "ground_basis": "Rounded nautical miles for the nearer and farther sectors from just outside the breakwater (2026-12-09), matched by area and forecast point to public-grounds.json and best-bet-grounds.json. No positions or route guidance.",
+  "ground_basis": "Rounded nautical miles from just outside the breakwater to the nearer and farther parts of the public outline in dist/data/charter-grounds.json (2026-12-23), matched by area and forecast point to public-grounds.json and best-bet-grounds.json. No positions or route guidance.",
   "ports": {
     "crescent-city": {
       "launch": {"name": "Crescent City Harbor", "kind": "ramp", "url": "https://dbw.parks.ca.gov/BoatingFacilities/f/5"},
@@ -55,7 +55,7 @@
       "launch": {"name": "Pillar Point Harbor", "kind": "ramp", "url": "https://www.smharbor.com/pillar-point-harbor"},
       "parking": {"kind": "launch-fee", "url": "https://www.smharbor.com/files/05f9be7f2/2026.27%2BPPH%2BRates%2Band%2BFees.pdf#page=4"},
       "shore": {"name": "Pillar Point Harbor Fishing Pier", "kind": "pier"},
-      "kayak": {"name": "Perch Beach", "kind": "launch", "url": "https://dbw.parks.ca.gov/pages/28702/files/Pillar%20Point%20Harbor%20BLF%20Feasibility%20Report%20Final%20Draft%206.21.2023%20Remediated.pdf#page=5"},
+      "kayak": {"name": "Perch Beach", "kind": "launch", "url": "https://documents.coastal.ca.gov/reports/2013/6/F9b-6-2013.pdf#page=8"},
       "entrance": {"caution": "reef", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C06_WEB.pdf#page=15"},
       "protected": {"name": "Montara & Pillar Point", "page": "Montara-Pillar-Point"},
       "beach": {"name": "Half Moon Bay State Beach", "url": "https://www.parks.ca.gov/?page_id=531", "notice": "work"}
@@ -95,7 +95,7 @@
       "kayak": {"name": "Olde Port Beach", "kind": "launch", "url": "https://www.portsanluis.com/2202/Boating-and-Watersports"},
       "entrance": {"caution": "south", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C06_WEB.pdf#page=4"},
       "protected": {"name": "Point Buchon", "page": "Point-Buchon"},
-      "ground": {"name": "Diablo coast", "miles": [3,6]},
+      "ground": {"name": "Diablo coast", "miles": [4,6]},
       "beach": {"name": "Pismo State Beach", "url": "https://parks.ca.gov/?page_id=30470"}
     },
     "santa-barbara": {

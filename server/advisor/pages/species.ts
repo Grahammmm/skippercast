@@ -29,6 +29,7 @@ import {ruleReviewDate, type PageDeps} from './data.ts';
 import {agreesWithRules, questionsBlock, questionsFor} from './questions.ts';
 import {fishingSeason, MONTH_REVIEWED, MONTH_SOURCE} from './fishing-season.ts';
 import {seasonStatus} from './season-status.ts';
+import {watchedChanges} from '../admin/rules.ts';
 import {FISHING_COPY} from '../../../web/advisor/fishing-copy.ts';
 import type {PageCopy, PageLanguage} from '../../../web/advisor/copy.ts';
 import type {Env} from '../../env.ts';
@@ -269,7 +270,7 @@ export async function speciesPage(env: Env, key: string, language: PageLanguage,
   const applicable = release ? rules.filter(r => !r.group && r.row.bag_limit === 0) : rules;
   const card = rulesCard(applicable, copy, language, today, now, reminder);
   // The survey behind the monthly score has no boat catches of the guide fish. A mixed-fish score would contradict their months.
-  const open = seasonStatus(key, today, language);
+  const open = seasonStatus(key, today, language, await watchedChanges(db));
   const season = release || guide ? null : fishingSeason(today, key), rating = FISHING_COPY[language];
   const strategy = release ? null : strategyFor(key, settings.regionDefault);
   const how = (strategy?.how ?? []).map(pageSafe).filter((s): s is string => Boolean(s)).slice(0, 3);

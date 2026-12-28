@@ -575,7 +575,17 @@ def model_loader(model, points=None):
         data = data if isinstance(data, list) else [data]
         if len(data) != len(points):
             raise ValueError("Forecast point count changed")
-        for p in data:
+        # Match the guest feed's 0.35° per-axis bound: the sea sampler may report a
+        # nearby grid cell, and two requests can legitimately resolve to the same cell.
+        for index, (p, (_, lat, lon)) in enumerate(zip(data, points), start=1):
+            if not isinstance(p, dict):
+                raise ValueError(f"Forecast point {index} is not an object")
+            for axis, requested, limit in (("latitude", lat, 90), ("longitude", lon, 180)):
+                actual = p.get(axis)
+                if not isinstance(actual, (int, float)) or isinstance(actual, bool) or not -limit <= actual <= limit:
+                    raise ValueError(f"Forecast point {index} {axis} missing or invalid")
+                if not requested - 0.35 <= actual <= requested + 0.35:
+                    raise ValueError(f"Forecast point {index} {axis} too far from request")
             units, hourly = p.get("hourly_units", {}), p.get("hourly", {})
             times = hourly.get("time", [])
             if units.get("time") != "unixtime" or p.get("utc_offset_seconds") != 0 or not times or len(set(times)) != len(times):
@@ -873,6 +883,7 @@ def collect(now, previous=None, days=30, region_id="morro-bay"):
     with ThreadPoolExecutor(max_workers=2) as pool:
         for result in pool.map(run, report_jobs):
             sources[result["id"]] = result
+    _without_listed_boats(sources)
     reports = [r for s in sources.values() if s["kind"] == "charter-reports" and s.get("data")
                for r in s["data"]["reports"]]
     snapshot = {"schema_version": 1, "generated_at": stamp(now), "completed_at": stamp(),
@@ -916,6 +927,22 @@ def collect(now, previous=None, days=30, region_id="morro-bay"):
             snapshot["health"]["status"] = "degraded"
     validate(snapshot)
     return snapshot
+
+
+def _without_listed_boats(sources):
+    """Take the boats whose owners had them erased out of every report day, new or replayed. Without the list no day is kept."""
+    days = [s for s in sources.values() if s["kind"] == "charter-reports" and s.get("data")]
+    if not days:
+        return
+    from ..fleet import do_not_collect
+    try:
+        listed = do_not_collect.load_any()
+    except do_not_collect.DoNotCollectError:
+        for source_row in days:
+            source_row.update(status="failed", data=None, issue="no do-not-collect list")
+        return
+    for source_row in days:
+        source_row["data"] = {**source_row["data"], "reports": [r for r in source_row["data"]["reports"] if not listed.refuses(names=[r["boat"]])]}
 
 
 def validate(snapshot):

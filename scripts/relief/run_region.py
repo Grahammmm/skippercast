@@ -395,6 +395,7 @@ class Config:
     clock: object = field(default=lambda: datetime.now(timezone.utc))
     spacing_check: object = field(default=unpinned_spacing)
     node_modules: Path = Path(__file__).resolve().parents[2] / 'node_modules'  # this checkout's, as shots resolves it
+    browsers_path: str = field(default_factory=lambda: os.environ.get('PLAYWRIGHT_BROWSERS_PATH', ''))
     fine_night: tuple | None = None  # (CPU pressure threshold, exclusive end epoch) from the local queue only
 
 
@@ -444,8 +445,30 @@ def stage_prefix(cfg):
 SHOTS_PACKAGES = ('@playwright/test', 'esbuild')  # what scripts/relief/qa_shots.mjs imports itself
 
 
-def shots_runtime_problem(cfg):
-    """Why this checkout cannot run the shots stage, or None.
+def shots_browser_problem(cfg):
+    """Why the headless Chromium that qa_shots.mjs launches is not there, or None.
+
+    Its revision is the one the checkout's installed playwright-core pins, so a package update needs a new
+    download even when an older browser is present.
+    """
+    test = (cfg.node_modules / '@playwright/test').resolve()
+    core = (test.parents[1] / 'playwright').resolve().parent / 'playwright-core'  # pnpm and flat layouts
+    try:
+        rows = json.loads((core / 'browsers.json').read_text(encoding='utf-8'))['browsers']
+        revision = next(row['revision'] for row in rows if row['name'] == 'chromium-headless-shell')
+    except (OSError, ValueError, KeyError, TypeError, StopIteration):
+        return f'shots-runtime: cannot read the Chromium revision from {core / "browsers.json"}'
+    chosen = cfg.browsers_path
+    cache = Path(os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache') / 'ms-playwright'
+    browsers = core / '.local-browsers' if chosen == '0' else Path(chosen) if chosen else cache
+    if (browsers / f'chromium_headless_shell-{revision}' / 'INSTALLATION_COMPLETE').is_file():
+        return None
+    return (f'shots-runtime: the headless Chromium revision {revision} is not installed in {browsers}; run '
+            f"'{cfg.node_modules / '.bin/playwright'} install chromium', then rerun")
+
+
+def shots_runtime_problem(cfg, browser=True):
+    """Why this checkout cannot run the shots stage, or None; browser=False judges only the node packages.
 
     A fresh producer worktree has no node_modules, and an older one can lack a package added since or
     still hold the version before an update. Without this check a run spends hours in tiles and contours
@@ -482,7 +505,7 @@ def shots_runtime_problem(cfg):
             other.append(f'{name} {installed.get("version")} where package.json pins {pin}')
     wrong = ([f'no {", ".join(missing)}'] if missing else []) + other
     if not wrong:
-        return None
+        return shots_browser_problem(cfg) if browser else None
     return (f'shots-runtime: {cfg.node_modules} has {"; ".join(wrong)} (a fresh worktree does not inherit '
             "the main clone's packages); link a matching-lock donor's with "
             f"'{PROVISION_COMMAND} --donor <checkout>', then rerun")

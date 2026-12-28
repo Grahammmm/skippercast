@@ -188,6 +188,22 @@ export async function applyStart(db: D1Database, contactId: string, messageId: s
   throw Error('texts kept arriving while START was saved');   // the queue delivers the START again
 }
 
+/**
+ * What somebody under 18 sent, erased (AGE-6621), for the batch that ends the turn of `messageId`; nothing for anybody else. The rows stay,
+ * for the daily limit. A text not handled yet keeps its words, they may be a call for help, and its own turn erases them. While they are
+ * stopped, so does another one that may be a STOP with no saved intent, also one whose turn failed: a late START still has to read it
+ * (applyStart). retention.ts erases what is left.
+ * No photo is fetched before a YES, so a media row holds only the provider's reference.
+ */
+export function eraseMinor(db: D1Database, contactId: string, messageId: string): D1PreparedStatement[] {
+  const minor = 'EXISTS (SELECT 1 FROM advisor_contacts c WHERE c.id=contact_id AND c.terms_minor_at IS NOT NULL)';
+  return [
+    db.prepare(`UPDATE advisor_messages SET body=NULL,media_json=NULL WHERE contact_id=? AND direction='in' AND status NOT IN ('queued','processing')
+      AND (id=? OR COALESCE(intent,'stopped')<>'stopped' OR EXISTS (SELECT 1 FROM advisor_contacts c WHERE c.id=contact_id AND c.status='active')) AND ${minor}`).bind(contactId, messageId),
+    db.prepare(`DELETE FROM advisor_media WHERE contact_id=? AND r2_key='' AND message_id IN (SELECT id FROM advisor_messages WHERE contact_id=? AND media_json IS NULL) AND ${minor}`).bind(contactId, contactId),
+  ];
+}
+
 /** The deterministic advisor_reviews id: sha256(kind:ref_id:reason)[:32] (02 § advisor_reviews). */
 export const reviewId = async (kind: string, refId: string, reason: string): Promise<string> => (await sha256(`${kind}:${refId}:${reason}`)).slice(0, 32);
 
@@ -284,7 +300,7 @@ export async function forgetContact(db: D1Database, bucket: R2Bucket | undefined
   // Last, and only when the delete above left the row: the opt-out record of a stopped number. Read in the batch, so a STOP
   // that landed after the caller read the contact still counts.
   statements.push(db.prepare(`UPDATE advisor_contacts SET id=?,web_session=NULL,ig_sid=NULL,channel='sms',role='angler',boat_id=NULL,display_name=NULL,
-    language='en',home_port=NULL,targets_json=NULL,source=NULL,source_post_id=NULL,fishing_mode=NULL,messages_today=0,messages_day=NULL,last_error_notice_at=NULL,last_seen_at=?,created_at=?,updated_at=?
+    language='en',home_port=NULL,targets_json=NULL,source=NULL,source_post_id=NULL,fishing_mode=NULL,terms_agreed_at=NULL,terms_message_id=NULL,terms_minor_at=NULL,messages_today=0,messages_day=NULL,last_error_notice_at=NULL,last_seen_at=?,created_at=?,updated_at=?
     WHERE id=?`).bind(randomId(), at, at, at, id));
   const changes = await eraseBatch(db, id, statements);
   const n = (i: number) => changes[i] ?? 0;

@@ -1,0 +1,1 @@
+- Text Advisor (preview): a question about one harbor gets the marine alerts of that harbor's waters. A gale off Santa Barbara no longer leads the answer for San Diego. Harbor bar alerts stay in.

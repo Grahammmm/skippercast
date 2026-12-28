@@ -215,7 +215,7 @@ test('keyboard reaches every control', async ({page, pageErrors, v2, isMobile}) 
   await v2.open('app', {...AREA, area: 'estero'});   // SC1722-15: the Area picker is drawn only for an area link
   const wanted = isMobile
     ? ['button[aria-label="Layers"]', '[aria-label="Profile"] button:last-child', '.ui-sheet-handle', 'input[aria-label="Hour"]', '.ui-tile:last-child summary', 'label:has-text("Target") select', 'label:has-text("Area") select', '.app-tabs a[data-view="reports"]']
-    : ['nav[aria-label="Views"] a[data-view="fleet"]', '[aria-label="Profile"] button:last-child', 'label:has-text("Target") select', 'label:has-text("Area") select',
+    : ['nav[aria-label="Views"] a[data-view="reports"]', '[aria-label="Profile"] button:last-child', 'label:has-text("Target") select', 'label:has-text("Area") select',
       '.ui-rail-item:last-child .ui-rail-toggle', 'input[aria-label="Hour"]', 'button[aria-label="Play"]'];
   const reached = new Set<string>();
   // #616 added the verdict basis and the Details summary to the brief column, before the rail in tab order.

@@ -24,13 +24,14 @@ import {regionConfig} from '../data/regions.ts';
 import {dailyFeed, intelligenceFeed, feedReader} from '../data/feeds.ts';
 import type {FeedReader} from '../data/feeds.ts';
 import {publishedReports} from '../data/records.ts';
+import {closedBoats} from '../../fleet/closed.ts';
 import {coversLanding, isFreshDailyFeed, reportEvidence, targetSpecies} from './confidence.ts';
 import type {Confidence, LandingReport} from './confidence.ts';
 import {advisoriesFrom, advisoryCheckTime, regionZones, windowConditions, windowEpochs, withForecastClock, WINDOW} from './conditions.ts';
 import {forecastClock} from './forecast-clock.ts';
 import type {DayConditions} from './conditions.ts';
-import {lookupRules} from './rules.ts';
-import {expired, limitRow} from './fishid.ts';
+import {boatSeasonGap, closedWindow, lookupGateRules} from './rules.ts';
+import {seasonDay} from './season-day.ts';
 import {addDays, daysBetween, localDate, PACIFIC} from './time.ts';
 import {sha256} from '../ids.ts';
 import {t} from '../strings.ts';
@@ -62,7 +63,8 @@ export function portForQuestion(text: string | null | undefined, contact: Pick<A
 export interface DailySkipperReport {id: string; version: number; date: string; boat: string; verified: boolean; trip_type: string | null; anglers: number | null;
   counts: {label: string; species_key: string; kept: number | null; released: number | null}[]}
 export interface DailyLanding {target: string; species: string[]; confidence: Confidence; trips: number; boats: number; days: number}
-export interface DailyRule {species_key: string; open: boolean | null; stale: boolean}
+/** `limited`: closed that day from a boat only, or for part of the fish or one kind of gear. Then `open` is null and `stale` true. */
+export interface DailyRule {species_key: string; open: boolean | null; stale: boolean; limited?: 'boat' | 'part'}
 export interface DailyInputs {
   port: string; port_name: string; region: string; date: string;
   /** Whether each regional feed loaded: a failed read must not replace a good stored answer with a poorer one (dailyAnswer). */
@@ -92,14 +94,7 @@ function counts(json: string): DailySkipperReport['counts'] {
   } catch { return []; }
 }
 
-/** Is a season open on `date`? null when the row has no window (year-round). MM-DD or ISO bounds. */
-export function seasonOpen(rule: {season_open: string | null; season_close: string | null; bag_limit: number | null}, date: string): boolean | null {
-  if (rule.bag_limit === 0) return false; // no take, whatever dates the row carries
-  if (!rule.season_open || !rule.season_close) return null;
-  const md = (s: string) => s.length === 10 ? s : `${date.slice(0, 4)}-${s}`;
-  const open = md(rule.season_open), close = md(rule.season_close);
-  return open <= close ? date >= open && date <= close : date >= open || date <= close;
-}
+export {seasonOpen} from './season-day.ts';
 
 export interface DailyDeps {feeds?: (url: string) => Promise<unknown>; fetcher?: (url: string, init: RequestInit) => Promise<Response>; clock?: () => number}
 
@@ -127,10 +122,10 @@ export async function dailyInputs(env: Env, port: string, date: string, deps: Da
     const portFeed = {...daily, reports: (daily.reports as LandingReport[]).filter(r => names.has(String(r.port ?? '').toLowerCase()))};
     const targets = [...new Set(region.species.filter(s => s !== 'dungeness'))];
     const ev = targets.map(target => ({target, ...reportEvidence(portFeed, target, now, null, region.timezone)}));
-    const seen = new Map<string, LandingReport>();
+    const seen = new Map<string, LandingReport>(), closed = await closedBoats(db);   // K-26: what such a boat caught counts, its name is not told
     for (const e of ev) for (const r of e.reports) if (r.id && !seen.has(r.id)) seen.set(r.id, r);
     landing = {available: true, ...(!isFreshDailyFeed(daily, now) ? {stale: true} : {}),
-      reports: [...seen.values()].sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(a.id).localeCompare(String(b.id))).slice(0, 6)
+      reports: [...seen.values()].filter(r => !closed.is(String(r.boat ?? ''), port)).sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(a.id).localeCompare(String(b.id))).slice(0, 6)
         .map(r => ({id: String(r.id), date: String(r.date), boat: String(r.boat ?? ''), catches: (r.catches ?? []).filter(c => (c.count ?? 0) > 0).slice(0, 6)
           .map(c => ({label: String((c as {label?: string}).label ?? c.species ?? ''), count: c.count ?? 0}))})),
       activity: ev.filter(e => e.reports.length).map(e => ({target: e.target, species: targetSpecies(e.target), confidence: e.confidence, trips: e.reports.length, boats: e.boats, days: e.days}))};
@@ -150,10 +145,11 @@ export async function dailyInputs(env: Env, port: string, date: string, deps: Da
 
   const rules: DailyRule[] = [];
   for (const key of region ? [...new Set(region.species.filter(s => s !== 'dungeness').flatMap(targetSpecies))] : []) {
-    // AGE-915: the species' own row for the day; a sub-rule row (the Southern white seabass spring limit) only inside its
-    // window, in either table order, else the row it limits (limitRow). A dated row that ended before the day is stale (expired).
-    const row = limitRow((await lookupRules(db, {region: regionId, speciesKey: key, now})).filter(r => r.applies_as === 'species'), [date]);
-    if (row) rules.push({species_key: key, open: seasonOpen(row, date), stale: row.stale || expired(row, date)});
+    // AGE-915: read as the trip plan reads it (seasonDay), so a closure on a rockfish row reaches the day's answer. A closure
+    // for boats only, or for one kind of gear, is neither open nor closed: `limited`, and always to double-check.
+    const all = await lookupGateRules(db, {region: regionId, speciesKey: key, now});
+    const day = all.some(r => r.applies_as === 'species') ? seasonDay(all, date) : null;
+    if (day) rules.push({species_key: key, open: day.value === 'limited' ? null : day.value, stale: day.stale || day.value === 'limited', ...(day.value === 'limited' ? {limited: closedWindow(day.own)?.boat || boatSeasonGap(all, day.own) ? 'boat' as const : 'part' as const} : {})});
   }
   return {port, port_name: portName(port) ?? port, region: regionId, date, feeds: {daily: Boolean(daily), intelligence: Boolean(intel)}, skipper_reports: skipper, landing, conditions, rules};
 }
@@ -333,7 +329,7 @@ export async function dailyAnswer(env: Env, port: string, date: string, language
   const key = `${port}:${date}`;
   const inputs = await dailyInputs(env, port, date, deps, now);
   const hash = await hashInputs(inputs);
-  const row = await db.prepare('SELECT text_en,text_es,inputs_hash,generated_at FROM advisor_daily_answers WHERE key=?').bind(key).first<{text_en: string; text_es: string; inputs_hash: string; generated_at: string}>();
+  const row = await savedAnswer(db, port, date);
   // Stored or model-written words stand, but they never decide whether to say that the alerts were not checked or that the forecast is old.
   // Said at every read, so an outage is told even when the stored answer is from before it. A stored answer read while the forecast
   // feed is down may hold wind and seas of any age (its row can also be a late write from older inputs), so that is said too.
@@ -364,6 +360,12 @@ export async function dailyAnswer(env: Env, port: string, date: string, language
     .bind(key, en, es, hash, at).run();
   advisorLog('info', 'advisor_daily_generated', {port, source: made ? 'model' : 'composed', reports: inputs.skipper_reports.length});
   return {port, date, text: language === 'es' ? es : en, text_en: en, text_es: es, inputs_hash: hash, generated_at: at, source: made ? 'model' : 'composed'};
+}
+
+/** The saved answer; none when it names a boat of its port that was hidden or removed since. */
+async function savedAnswer(db: D1Database, port: string, date: string): Promise<{text_en: string; text_es: string; inputs_hash: string; generated_at: string} | null> {
+  const row = await db.prepare('SELECT text_en,text_es,inputs_hash,generated_at FROM advisor_daily_answers WHERE key=?').bind(`${port}:${date}`).first<{text_en: string; text_es: string; inputs_hash: string; generated_at: string}>();
+  return row && !(await closedBoats(db)).named(`${row.text_en} ${row.text_es}`, row.generated_at, {port}) ? row : null;
 }
 
 /** The ports whose answers the 05:30 slot pre-generates: every catalog/home-ports.json port of a region with status 'active'. */
@@ -445,5 +447,6 @@ export const DAILY_FLOWS: readonly Flow[] = [{name: 'daily', run: dailyFlow}];
 /** The day's stored answer for a port, if one exists (the situation brief; no regeneration). */
 export async function storedDaily(db: D1Database, port: string, now: number): Promise<{text_en: string; text_es: string} | null> {
   const tz = regionConfig(portRegion(port))?.timezone ?? PACIFIC;
-  return db.prepare('SELECT text_en,text_es FROM advisor_daily_answers WHERE key=?').bind(`${port}:${localDate(now, tz)}`).first<{text_en: string; text_es: string}>();
+  const row = await savedAnswer(db, port, localDate(now, tz));
+  return row && {text_en: row.text_en, text_es: row.text_es};
 }

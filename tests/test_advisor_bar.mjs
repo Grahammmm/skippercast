@@ -175,9 +175,10 @@ test('bar_unknown_is_not_clearance: missing inputs make the bar unjudged and nam
   const tenFt = check({intel: feed({by: onlyAt([at(DATE, 9)], {wave_height: 10, wam: 10, wave_period: 14})}), daily: null});
   assert.equal(tenFt.judged, false);
   assert.equal(tenFt.hazardous_at, '2026-09-28T16:00:00.000Z');
-  // The tide bracket may sit in the adjacent days.
-  const next = check({intel: feed(HAZARD_9AM), daily: daily({predictions: [tide('2026-09-27T20:00:00Z', 'H'), tide('2026-09-29T02:00:00Z', 'L')]})});
+  // The tide bracket may sit in the adjacent days, up to 18 h apart; a 30 h pair has lost turns.
+  const next = check({intel: feed(HAZARD_9AM), daily: daily({predictions: [tide('2026-09-28T08:00:00Z', 'H'), tide('2026-09-29T02:00:00Z', 'L')]})});
   assert.equal(next.judged, true);
+  unjudged('30 h bracket', check({intel: hazard, daily: daily({predictions: [tide('2026-09-27T20:00:00Z', 'H'), tide('2026-09-29T02:00:00Z', 'L')]})}), 'tide phase');
   // Input is not mutated or reordered.
   const events = [...TIDES].reverse(), d = daily({predictions: events}), before = JSON.stringify(d);
   check({intel: hazard, daily: d});

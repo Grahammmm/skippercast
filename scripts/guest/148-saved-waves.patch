@@ -1,0 +1,73 @@
+--- a/conditions.js
++++ b/conditions.js
+@@ -3,3 +3,3 @@
+ import {html,decimal,mi,inches,icon,row,external,tr,hazard} from './ui.js';
+-import {fresh,shortDay,clock,ashoreNotice,inSentence} from './day.js';
++import {fresh,shortDay,clock,ashoreNotice,inSentence,nowSec} from './day.js';
+ import {parkingNote} from './highlights.js';
+@@ -62,3 +62,4 @@
+ export function nearLaunch(place,start,now){
+-  const grid=coastalPoint(pending.get(place.region)?.data,place,now);
++  const known=pending.get(place.region);
++  const grid=coastalPoint(known?.saved?null:known?.data,place,now);
+   const wave=nearHour(grid,start,now);
+@@ -67,2 +68,42 @@
+
++// The last answer also stays on this device, for a page that opens without a signal.
++// It holds the model's public readings for all four points, whichever place was open.
++const copyKey='rebuild-a-waves-v1';
++const copied=['schema_version','region_id','source_id','generated_at','sources','id','kind','outcome','issuedAt','nearshore','name','lat','lon',
++  'sourceId','fetchedAt','hours','at','waveFt','periodS','directionDeg','qualityFlag','secondaryFlag'];
++// Null is no copy or a damaged one. Undefined means that it could not be read.
++function savedCopy(){
++  let text;
++  try{text=localStorage.getItem(copyKey);}catch{return undefined;}
++  try{return JSON.parse(text);}catch{return null;}
++}
++function keep(data){
++  const copy=savedCopy(),at=stamp(data?.generated_at),now=nowSec(),held=stamp(copy?.generated_at);
++  // A late reply can be older than the copy, so one that cannot be read stays. A copy from the future is not a reading.
++  if(copy===undefined || !(at<=now) || held>at && held<=now || data.schema_version!==1 || data.region_id!=='morro-bay' || data.source_id!=='cdip-mop' ||
++    !Array.isArray(data.sources) || !Array.isArray(data.nearshore))return;
++  const known=row=>[...Object.values(stations),pismo,cayucos].some(([id])=>row?.id===id || row?.id==='cdip-'+id);
++  const text=JSON.stringify({...data,sources:data.sources.filter(known),nearshore:data.nearshore.filter(known)},copied);
++  try{
++    // If the new copy does not fit, the one it replaces must not come back.
++    localStorage.removeItem(copyKey);
++    if(text.length<=64000)localStorage.setItem(copyKey,text);
++  }catch{ /* This page still has the reading. */ }
++}
++// Only for an offline page that has no answer of its own, and with the same time limits.
++// Back online the copy goes, so the feed is asked again and nothing saved counts as current.
++function recall({place,now,offline,held}){
++  const prior=pending.get(place.region);
++  if(!offline){
++    if(prior?.saved)pending.delete(place.region);
++    return;
++  }
++  if(held || !station(place) || prior && (prior.saved || !prior.done || prior.data!==undefined))return;
++  const copy=savedCopy();
++  const data=fresh(stamp(copy?.generated_at),now,12) && Array.isArray(copy.nearshore)?
++    {...copy,nearshore:copy.nearshore.filter(p=>fresh(stamp(p?.issuedAt),now,18) && fresh(stamp(p.fetchedAt),now,12))}:null;
++  pending.set(place.region,{at:0,data,done:true,saved:true,listeners:new Set(),request:Promise.resolve()});
++}
++
++// Null is an answer without readings. Undefined means that no answer arrived.
+ function readNearshore(){
+@@ -71,3 +112,3 @@
+   }).then(res=>res.status===200 && res.headers.get('content-type')?.startsWith('application/json')?res.json():null)
+-    .catch(()=>null);
++    .catch(()=>undefined);
+ }
+@@ -86,3 +127,3 @@
+   }
+-  const entry={at:now,data:null,done:false,listeners:new Set([ready]),request:Promise.resolve()};
++  const entry={at:now,data:undefined,done:false,listeners:new Set([ready]),request:Promise.resolve()};
+   pending.set(place.region,entry);
+@@ -90,2 +131,3 @@
+     entry.done=true;
++    keep(data);
+     if(entry!==pending.get(place.region))return;
+@@ -172 +214,2 @@
+ function coast(ctx,state,length){
++  recall(ctx);

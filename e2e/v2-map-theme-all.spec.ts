@@ -5,7 +5,6 @@
 // DEFERRED in this checkpoint (web/map/ unless otherwise specified):
 // - Bottom relief (bottom-relief.ts): no authenticated synthetic raster and tile index wired here yet.
 // - Survey detail (survey-detail.ts, web/app/MapStage.tsx): the app does not supply the verified sidecar to attachBottomRelief.
-// - Public charter/AIS (charter-grounds.ts, commercial-ais.ts): no synthetic regional asset and ready protected-area screen established yet.
 // - Reach/route (reach.ts, planning-route.ts): no synthetic reach response and generated route journey wired yet.
 // - Study previews (preview-layers.ts, preview/): no synthetic admitted preview receipt wired yet.
 // - Current particles (currents.ts, flow.ts): the Chart style snapshot cannot see the separate canvas paint.

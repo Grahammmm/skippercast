@@ -1,0 +1,1 @@
+- Add eight readable California fishing-rule pages with dated official sources and a link to the planner. The rules keep their bag and area notes, and Chinook salmon closures appear under the salmon zones.

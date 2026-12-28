@@ -85,6 +85,8 @@ EXTRA_HOSTS = frozenset({
     # Daily and live collectors (pipeline/collect.py, live.py, ocean.py, wave_ensemble.py)
     "api.weather.gov", "api.tidesandcurrents.noaa.gov", "www.ndbc.noaa.gov",
     "services2.arcgis.com", "www.socalfishreports.com", "www.ecfr.gov",
+    # Fishing-rules triage: one search of published federal groundfish rules a day (scripts/rules_triage.py)
+    "www.federalregister.gov",
     "opendap.co-ops.nos.noaa.gov", "nomads.ncep.noaa.gov", "aa.usno.navy.mil", "tgftp.nws.noaa.gov", "thredds.cdip.ucsd.edu",
     "waterservices.usgs.gov", "www.ncei.noaa.gov", "erddap.sccoos.org", "ifcb.caloos.org",
     # SkipperCast's own published forecast tiles and API (forecast/local.py)
@@ -386,6 +388,7 @@ class HTTPCache:
     def __init__(self, directory: Path | str):
         self.directory = Path(directory)
         self._lock = threading.Lock()
+        self.refuse: Callable[[bytes], bool] | None = None  # a body it refuses is never kept (fleet/do_not_collect.py)
 
     def _paths(self, url: str) -> tuple[Path, Path]:
         key = hashlib.sha256(url.encode()).hexdigest()
@@ -435,7 +438,7 @@ class HTTPCache:
         return body if hashlib.sha256(body).hexdigest() == meta.get("sha256") else None
 
     def store(self, url: str, body: bytes, headers: Headers) -> None:
-        if no_store(headers):  # response forbids storage: drop any older entry too
+        if no_store(headers) or (self.refuse and self.refuse(body)):  # must not be stored: drop any older entry too
             with self._lock:
                 self.forget(url)
             return

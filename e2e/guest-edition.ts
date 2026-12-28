@@ -9,7 +9,7 @@ import {createServer} from 'node:http';
 import type {AddressInfo} from 'node:net';
 import {extname, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import type {Page} from '@playwright/test';
+import {expect, type Page} from '@playwright/test';
 import {draftBoats} from '../scripts/guest-boats.mjs';
 
 const dist = join(import.meta.dirname, '..', 'dist');
@@ -22,6 +22,21 @@ export interface GuestEdition {scope: string; staticFiles: string[]; directory: 
 export async function guestEdition(): Promise<GuestEdition & {html: string}> {
   const source = await readFile(join(dist, 'server/edition.mjs'), 'utf8');
   return JSON.parse(source.slice('export default '.length).trim().slice(0, -1));
+}
+
+// Local development serves the old homepage at /. Check the built site's
+// redirect for the actual copied URL before following it in the fixture.
+// A redirect with no fragment keeps the one from the original link.
+export async function sharedGuestURL(link: URL): Promise<string> {
+  const edition = await guestEdition();
+  expect(link.pathname).toBe('/');
+  const {frontDoor} = await import(pathToFileURL(join(dist, 'server/worker/front-door.mjs')).href);
+  const home = frontDoor({fetch() { throw Error('The shared link fell through to the older app'); }}, edition, 'candidate');
+  const redirect = await home.fetch(new Request('https://skippercast.com' + link.pathname + link.search, {headers: {Accept: 'text/html'}}));
+  expect(redirect.status).toBe(302);
+  const target = redirect.headers.get('Location');
+  expect(target).toBe(edition.scope + link.search);
+  return new URL(target + link.hash, link.origin).href;
 }
 
 /** The 33 boats whose profiles are withheld until each owner approves in writing (AGE-5688). */
@@ -103,11 +118,17 @@ export async function serveBoatRouting(page: Page): Promise<void> {
   });
 }
 
-export interface GuestOrigin {origin: string; scope: string; requests: string[]; down: boolean; hold: ((address: string) => Promise<void> | undefined) | null; close(): Promise<void>}
+/** The app file of the next release (`next` below). */
+export const NEXT_APP = `app.${'0'.repeat(16)}.js`;
+export interface GuestOrigin {origin: string; scope: string; requests: string[]; down: boolean; warning: string | null; locks: boolean; hold: ((address: string) => Promise<void> | undefined) | null; lose: ((address: string) => boolean) | null; worker: ((source: string) => string) | null; forecast: ((pack: any) => object) | null; launch: ((page: string) => string) | null; daily?: (url: URL) => Response; next: boolean; close(): Promise<void>}
 
 /**
  * The site's own front door on a loopback port, for the home address and the guest service worker, which routes cannot
- * serve. Forecasts are synthetic: a light, steady week from now. Set `down` to refuse everything; `hold` delays an address.
+ * serve. Forecasts are synthetic: a light, steady week from now. Set `down` to refuse everything; `hold` delays an address
+ * and `lose` drops its connection. `worker` changes the service worker's source, to serve one from another release.
+ * `launch` does the same for the launch page.
+ * With `next` it is the next release: a page and a worker that name the same app `NEXT_APP`.
+ * `forecast` changes the forecast of a region. A `warning` is in every zone, checked half a minute later. Without `locks` the worker runs as in a browser without Web Locks.
  */
 export async function guestOrigin(): Promise<GuestOrigin> {
   const edition = await guestEdition(), {scope} = edition, site = 'https://skippercast.com';
@@ -123,23 +144,30 @@ export async function guestOrigin(): Promise<GuestOrigin> {
   }};
   const regions = new Map(edition.directory.areas.map(area => [scope + 'data/' + area.region + '.json', area]));
   const saved = Math.floor(Date.now() / 1000) - 60, first = Math.floor(saved / 3600) * 3600;
-  const point = {windAt: saved, seaAt: saved, hours: Array.from({length: 192}, (_, i) => [first + i * 3600, 4, 6, 90, 2, 10, 2, 9, 15000])};
-  const state: GuestOrigin = {origin: '', scope, requests: [], down: false, hold: null,
+  const point = {windAt: saved, seaAt: saved, second: {windAt: saved, seaAt: saved, missing: []}, hours: Array.from({length: 192}, (_, i) => [first + i * 3600, 4, 6, 90, 2, 10, 2, 9, 15000])};
+  const app = edition.staticFiles.findLast(file => /^app\.\w{16}\.js$/.test(file))!;
+  const state: GuestOrigin = {origin: '', scope, requests: [], down: false, warning: null, locks: true, hold: null, lose: null, worker: null, launch: null, next: false, forecast: null,
     close: () => new Promise(done => { server.close(() => done()); server.closeAllConnections(); })};
   const server = createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', site), address = url.pathname + url.search;
     state.requests.push(address);
+    if (state.next) url.pathname = url.pathname.replace(NEXT_APP, app);
     await state.hold?.(address);
-    if (state.down) { response.destroy(); return; }
+    if (state.down || state.lose?.(address)) { response.destroy(); return; }
     const area = regions.get(url.pathname);
     const headers = new Headers(Object.entries(request.headers).filter(([name]) => ['accept', 'sec-fetch-mode'].includes(name)) as [string, string][]);
-    const answer: Response = area ? Response.json({id: area.region, saved, points: Object.fromEntries([area, ...edition.directory.ports].filter(p => p.region === area.region).map(p => [p.point, point])),
-      buoys: [], zones: area.zones.map(zone => ({zone, checked: saved, events: []})), shore: [], tides: {}}, {headers: {'Cache-Control': 'no-store'}})
+    const built: Response = url.pathname === '/api/daily' && state.daily ? state.daily(url) : area ? Response.json({id: area.region, saved, points: Object.fromEntries([area, ...edition.directory.ports].filter(p => p.region === area.region).map(p => [p.point, point])),
+      buoys: [], zones: area.zones.map(zone => state.warning ? {zone, checked: saved + 30, events: [{name: state.warning, from: saved, until: saved + 86400, expires: saved + 86400}]} : {zone, checked: saved, events: []}), shore: [], tides: {}}, {headers: {'Cache-Control': 'no-store'}})
       : await door.fetch(new Request(url, {method: request.method, headers}), {ASSETS});
+    const answer = area && state.forecast ? Response.json(state.forecast(await built.json()), {headers: {'Cache-Control': 'no-store'}}) : built;
     // Loopback has no HTTPS, and WebKit would upgrade its own files to it.
     const policy = answer.headers.get('Content-Security-Policy')?.replace('; upgrade-insecure-requests', '');
     response.writeHead(answer.status, {...Object.fromEntries(answer.headers), ...policy && {'content-security-policy': policy}});
-    response.end(Buffer.from(await answer.arrayBuffer()));
+    if (!state.locks && url.pathname === scope + 'sw.js') response.write("Object.defineProperty(self.navigator, 'locks', {value: undefined});\n");
+    const body = Buffer.from(await answer.arrayBuffer()), page = answer.headers.get('Content-Type')?.startsWith('text/html');
+    const change = url.pathname === scope + 'sw.js' ? state.worker : url.pathname === scope ? state.launch : null;
+    if (state.next && (page || url.pathname === scope + 'sw.js')) response.end(body.toString().replaceAll(app, NEXT_APP).replace(/(const name = prefix \+ ')\w{16}/, '$1' + '0'.repeat(16)));
+    else response.end(change ? change(body.toString()) : body);
   });
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
   state.origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;

@@ -30,7 +30,7 @@
 // Erasable syntax only: Node tests import this file by type stripping.
 import {chargedCosts, FORECAST_AGE, LONG_PERIOD_SWELL, rateComfort, REFERENCE_BOAT, verdictFor, type BoatFactors, type ComfortRating, type FeedHour, type Verdict} from '../score.ts';
 import {sample} from '../map/forecast-grid.ts';
-import type {ConditionsForecast, ModelRun} from '../conditions.ts';
+import {forecastRunUsable, type ConditionsForecast, type ModelRun} from '../conditions.ts';
 import type {Profile} from '../profile.ts';
 import {KAYAK} from '../../packages/coast/src/kayak.ts';
 import {SHORE} from '../../packages/coast/src/shore-conditions.ts';
@@ -56,8 +56,6 @@ export const WINDOW_END_HOUR = 12;
 export const DEFAULT_START_HOUR = 6;
 /** A model run older than this holds the verdict at Marginal (the Wind and Swell tiles' stale limit). */
 export const RUN_STALE_MS = FORECAST_AGE.holdHours * HOUR;
-/** A model run older than this is not used at all (v1's usable rule, dist/morning-outlook.js). */
-export const RUN_MAX_MS = FORECAST_AGE.dropHours * HOUR;
 /** The line packages/coast daily.ts adds to `missing` when the marine alert check is not fresh. */
 export const ALERT_CHECK_MISSING = 'Current marine alert check unavailable';
 /** K-23: the line it adds for a trip from the beach when the land zones were not checked. It never reads as no notice. */
@@ -120,8 +118,6 @@ export function windowHours(candidates: readonly number[], date: string, tz: str
   return {hours: on.length ? filled(on, on.at(-1)!) : on, label: on.length ? label(on, clockText(on.at(-1)! + HOUR, tz)) : null, covered: onDate.length > 0, ...(on.length ? {bounds: [on[0]!, on.at(-1)! + HOUR] as const} : {})};
 }
 
-const usable = (run: ModelRun | undefined, now: Date): run is ModelRun => !!run && finite(run.issued) && now.getTime() - run.issued * 1000 <= RUN_MAX_MS && run.issued * 1000 - now.getTime() <= HOUR;
-
 /**
  * The hours these timestamps span, ascending, with the ones missing between them. Listing one model's hours alone hid rough water when it
  * skipped an hour another model had, and an hour in none was not counted as missing. A jump of over a week is a broken timestamp, not a gap.
@@ -138,7 +134,7 @@ function everyHour(listed: readonly number[]): number[] {
 
 /** The feed's hourly epochs (ms) and one FeedHour reader over its usable runs; runs with no issue time or over 36 h old read as missing. */
 export function feedReader(f: ConditionsForecast, now: Date): {times: number[]; read: (ms: number) => FeedHour; oldestMs: number | null} {
-  const runs = Object.fromEntries(['gfs_global', 'ncep_gfswave016', 'ecmwf_ifs025', 'ecmwf_wam'].map(id => [id, f.models[id]]).filter(([, run]) => usable(run as ModelRun | undefined, now)) as [string, ModelRun][]);
+  const runs = Object.fromEntries(['gfs_global', 'ncep_gfswave016', 'ecmwf_ifs025', 'ecmwf_wam'].map(id => [id, f.models[id]]).filter(([, run]) => forecastRunUsable(run as ModelRun | undefined, now)) as [string, ModelRun][]);
   const listed = (data: unknown): number[] => { const times = (data as {hourly?: {time?: unknown}} | undefined)?.hourly?.time; return Array.isArray(times) ? times.filter(finite).map(t => t * 1000).filter(ms => Number.isFinite(new Date(ms).getTime())) : []; };
   // Any wind model opens the list; then every model that read() scores adds its hours, so none can end the morning early for the others.
   const windy = [runs.gfs_global, runs.ecmwf_ifs025].some(run => listed(run?.data).length > 0);

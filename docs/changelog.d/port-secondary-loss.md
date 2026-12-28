@@ -1,0 +1,1 @@
+- Port fishing scores no longer rise when a fresh second forecast loses a wind, gust or wave reading, or when the sky code is unreadable.

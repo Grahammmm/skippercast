@@ -1,0 +1,16 @@
+--- a/conditions.js
++++ b/conditions.js
+@@ -144,1 +144,1 @@
+-  return {rain:amounts.reduce((sum,v)=>sum+v,0),hours:amounts.length,stir,saved:offline && saved};
++  return {rain:amounts.reduce((sum,v)=>sum+v,0),hours:amounts.length,stir,rainRun:offline && amounts.length?point.windAt:null};
+@@ -160,1 +160,1 @@
+-    (lead.saved?tr('Saved forecast')+' · '+stampPT(lead.saved)+'. ':'')+tr('Port rain model · {0} in across {1} of 72 hours before departure.',amount,lead.hours):
++    (lead.rainRun?tr('Saved forecast · model run {0}',stampPT(lead.rainRun))+'. ':'')+tr('Port rain model · {0} in across {1} of 72 hours before departure.',amount,lead.hours):
+@@ -193,1 +193,1 @@
+-    // A saved copy keeps its rain and says when it was saved. Waves before departure need a connection.
++    // Rain belongs to the wind run, even when the snapshot was saved later.
+--- a/spanish.js
++++ b/spanish.js
+@@ -526,1 +526,2 @@
+   "Saved forecast": "Pronóstico guardado",
++  "Saved forecast · model run {0}": "Pronóstico guardado · modelo del {0}",

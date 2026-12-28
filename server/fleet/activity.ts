@@ -37,6 +37,7 @@ import {sha256} from '../advisor/ids.ts';
 import type {Env} from '../env.ts';
 import {FLEET_ENUMS, MAX_PARAMS, REGION, RUN_ID} from './registry.ts';
 import {aisClaim, classifiedAisClaim, reportClaim, type Claim, type LingerEvidence} from './evidence-ladder.ts';
+import {loadList} from './do-not-collect.ts';
 import {advisorPairs, advisorPrune, landingPairs, landingPrune, landingRows, SWEEP_DAYS} from './pairing.ts';
 
 export const MAX_ACTIVITY_BYTES = 1024 * 1024;
@@ -199,10 +200,10 @@ async function applyActivity(db: D1Database, raw: Record<string, unknown>): Prom
   const {region, source, replace, trips: t, segments: s, events: e, aggregates, processed, ...extra} = raw;
   if (Object.keys(extra).length) throw new Invalid(`unknown field: ${Object.keys(extra)[0]}`);
   if (typeof region !== 'string' || !REGION.test(region)) throw new Invalid('invalid region');
-  const windows = list(replace, 'windows', LIMITS.windows).map((w, i) => check(WINDOW, w, `replace[${i}]`));
-  const trips = list(t, 'trips', LIMITS.trips).map((r, i) => check(TRIP, r, `trips[${i}]`));
-  const segments = list(s, 'segments', LIMITS.segments).map((r, i) => check(SEGMENT, r, `segments[${i}]`));
-  const events = list(e, 'events', LIMITS.events).map((r, i) => check(EVENT, r, `events[${i}]`));
+  let windows = list(replace, 'windows', LIMITS.windows).map((w, i) => check(WINDOW, w, `replace[${i}]`));
+  let trips = list(t, 'trips', LIMITS.trips).map((r, i) => check(TRIP, r, `trips[${i}]`));
+  let segments = list(s, 'segments', LIMITS.segments).map((r, i) => check(SEGMENT, r, `segments[${i}]`));
+  let events = list(e, 'events', LIMITS.events).map((r, i) => check(EVENT, r, `events[${i}]`));
   if (!windows.length && (trips.length || segments.length || events.length)) throw new Invalid('trips, segments and events need replace windows');
   if (windows.length && !ENUMS.source!.includes(source as string)) throw new Invalid('invalid source');
   if (!windows.length && aggregates === undefined && processed === undefined) throw new Invalid('nothing to do');
@@ -232,6 +233,19 @@ async function applyActivity(db: D1Database, raw: Record<string, unknown>): Prom
     if (ev.id !== await id32(ev.trip_id!, ev.started_at!, ev.kind!) || eventIds.has(ev.id as string)) throw new Invalid(`events[${i}]: id is not sha256(trip_id|started_at|kind) or repeats`);
     eventIds.add(ev.id as string);
   }
+
+  // A boat on the do-not-collect list: its windows, trips and their children are dropped, never stored. After the checks above, so a
+  // malformed request is refused before any database read.
+  const barred = await loadList(db), before = windows.length + trips.length;
+  if (!barred.empty) {
+    const mmsis = new Set<unknown>(), gone = new Set<unknown>();
+    for (const r of [...windows, ...trips]) if (await barred.refuses({mmsi: r.mmsi as string, vessel: r.vessel_id as string | null | undefined})) mmsis.add(r.mmsi);
+    for (const trip of trips) if (mmsis.has(trip.mmsi)) gone.add(trip.id);
+    windows = windows.filter(w => !mmsis.has(w.mmsi)); trips = trips.filter(trip => !gone.has(trip.id));
+    segments = segments.filter(r => !gone.has(r.trip_id)); events = events.filter(r => !gone.has(r.trip_id));
+  }
+  const refused = before - windows.length - trips.length;
+
   const vessels = [...new Set(trips.map(r => r.vessel_id as string))], known = new Set<string>();
   for (let i = 0; i < vessels.length; i += MAX_PARAMS - 1) {
     const part = vessels.slice(i, i + MAX_PARAMS - 1);
@@ -294,7 +308,7 @@ async function applyActivity(db: D1Database, raw: Record<string, unknown>): Prom
   const results = statements.length ? await db.batch(statements) : [];
   const changes: Record<string, number> = {};
   results.forEach((r, i) => { changes[kinds[i]!] = (changes[kinds[i]!] ?? 0) + Number(r.meta?.changes ?? 0); });
-  return {status: 200, body: {ok: true, windows: windows.length, changes, ...(feeds ? {feeds} : {})}};
+  return {status: 200, body: {ok: true, windows: windows.length, changes, ...(feeds ? {feeds} : {}), ...(refused ? {refused} : {})}};
 }
 
 /** POST /api/fleet/jobs/heartbeat. */

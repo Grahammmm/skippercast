@@ -1,0 +1,1 @@
+- Explain how the species research map outlines possible soft-bottom habitat and how its public ratings differ from a private whole-trip check.

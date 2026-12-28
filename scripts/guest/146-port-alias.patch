@@ -1,0 +1,49 @@
+--- a/picker.js
++++ b/picker.js
+@@ -25,6 +25,8 @@
+     ${p.notice?' · '+tr(p.notice.tag):p.caution==='park'?' · '+tr('Closed'):['notice','ventura','west','hearst'].includes(p.caution)?' · '+tr('Closure notice'):
+       p.caution==='water'?' · '+tr('Water warning'):p.caution==='listed'?' · '+tr('Listed closed'):p.id==='c1432'?' · '+tr('Tamarack lot closed'):!p.region?' · '+tr('Outside coverage'):''}</small></span>
+   ${icon('next',17)}</a>`;
++// The other place in a port's own name, as in Pillar Point · Half Moon Bay.
++const second=p=>p.name.slice(nice(p).length).replace(/^ [·/] /,'');
+ let entry,findCoast,closeNames,unavailable=false;
+ export function searchDirectory(ctx,box,ready=()=>{}) {
+   const draw=()=>{
+@@ -81,9 +83,11 @@
+   const waiting=guestOnly && !find && !unavailable && !!q && !group;
+   const partial=guestOnly && unavailable && !!q && !group;
+   const hits=(q && !group && find && find(q,offered)) || [];
+-  const port=q && hits.length && places.ports.find(p=>nice(p).toLowerCase()===q);
++  // By boat or charter a port also leads for the whole second place in its name.
++  const lead=name=>places.ports.find(p=>name(p).toLowerCase()===q);
++  const port=q && hits.length && (lead(nice) || ['Boat','Charter'].includes(ctx.mode) && lead(second));
+   const first=port?html`<button class="row port-button" data-do="choose:${port.id}">
+-    <span class="symbol">${icon('port')}</span><span><strong>${nice(port)}</strong><small>${tr('Port')} · ${tr(ctx.mode)}</small></span>${icon('next',17)}</button>`:'';
++    <span class="symbol">${icon('port')}</span><span><strong>${nice(port)}</strong><small>${tr('Port')}${nice(port).toLowerCase()!==q && ' · '+second(port)} · ${tr(ctx.mode)}</small></span>${icon('next',17)}</button>`:'';
+   const close=(q && !items.length && !hits.length &&
+     closeNames?.(q,[...places.ports.map(p=>({...p,name:nice(p)})),...places.areas],offered)) || [];
+   return html`${!q && filters}<div class="directory-head">
+@@ -101,8 +105,7 @@
+       const port=places.ports.includes(p);
+       const near=q && !matches(p.name) && access(p);
+       const name=port?nice(p):p.name;
+-      const alias=p.name.slice(name.length).replace(/^ [·/] /,'');
+-      const detail=[alias,p.station].find(matches) || (matches(p.group)?tr(p.group+' coast'):
++      const detail=[second(p),p.station].find(matches) || (matches(p.group)?tr(p.group+' coast'):
+         places.areas.find(area=>area.region===p.region)?.name);
+       return html`<button data-do="choose:${p.id}" class="port-button">
+         ${thumbnail(p)}<span><b>${name}
+@@ -169,8 +172,12 @@
+   nameStyle(ctx);
+   const action='setMode:'+ctx.mode;
+   if(ctx.search.trim()){
++    const button=()=>root.querySelector('[data-do="'+action+'"]'),top=button()?.getBoundingClientRect().top;
+     searchDirectory(ctx,root.querySelector('#directory'));
+-    root.querySelector('[data-do="'+action+'"]')?.focus({preventScroll:true});
++    button()?.focus({preventScroll:true});
++    // A port can join or leave the results above. Keep the pressed button in place.
++    const moved=button()?.getBoundingClientRect().top-top;
++    if(moved)window.scrollBy(0,moved);
+   }else root.querySelectorAll('.depart button').forEach(b=>b.setAttribute('aria-pressed',String(b.getAttribute('data-do')===action)));
+ }
+ // From the home address a trip opens as a page of its own, so Back loads the list

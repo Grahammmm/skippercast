@@ -1,0 +1,1 @@
+- Where a finer survey only draws straight lines between its own distant points, later map releases keep the USGS southern-California depth there. Released maps are unchanged until rebuilt.

@@ -30,7 +30,7 @@ function database(trips) {
   const sql = new DatabaseSync(':memory:'), journal = read('../drizzle/meta/_journal.json');
   for (const {tag} of [...journal.entries].sort((a, b) => a.idx - b.idx)) sql.exec(readFileSync(new URL(`../drizzle/${tag}.sql`, import.meta.url), 'utf8'));
   const adapter = {prepare(query) { let args = []; const statement = sql.prepare(query); return {bind(...a) { args = a; return this; }, async first() { return statement.get(...args) || null; },
-    async all() { return {results: statement.all(...args)}; }, async run() { const info = statement.run(...args); return {meta: {changes: Number(info.changes)}}; }}; },
+    async all() { return {results: statement.all(...args)}; }, async run() { if (/^SELECT/.test(query)) return {results: statement.all(...args), meta: {changes: 0}}; const info = statement.run(...args); return {meta: {changes: Number(info.changes)}}; }}; },
   async batch(queries) { sql.exec('BEGIN'); try { const result = []; for (const q of queries) result.push(await q.run()); sql.exec('COMMIT'); return result; } catch (e) { sql.exec('ROLLBACK'); throw e; } }};
   for (const [id, point] of trips) sql.prepare('INSERT INTO trips(id,owner,region,point,species,date,start_hour,end_hour,wind_limit,gust_limit,sea_limit,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
     .run(id, 'alice', 'morro-bay', point, 'reef', DATE, 7, 13, 8, 12, 3, new Date(NOW).toISOString());
@@ -42,7 +42,7 @@ async function run(answers, {trips = [['trip-1', 'north']], owner = false} = {})
   const {sql, adapter} = database(trips), original = globalThis.fetch;
   globalThis.fetch = async url => {
     const u = new URL(String(url));
-    if (u.hostname === 'api.weather.gov') { const body = answers[u.searchParams.get('zone')]; return body === undefined ? Response.json({}, {status: 503}) : Response.json(body); }
+    if (u.hostname === 'api.weather.gov') { const body = answers[u.searchParams.get('zone')]; return body === undefined ? Response.json({}, {status: 503}) : Response.json({type: 'FeatureCollection', ...body}, {headers: {'Content-Type': 'application/geo+json', Date: new Date().toUTCString()}}); }
     return String(url) === REGION.intelligence_feed ? Response.json(INTEL) : Response.json({}, {status: 503});
   };
   useBucket({FEEDS: feedBucket()});   // published feeds come only from R2

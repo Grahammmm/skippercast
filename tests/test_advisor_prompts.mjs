@@ -15,6 +15,7 @@ globalThis.DEPLOYMENT = json('../deployments/production.json');
 globalThis.SHELLS = {'/': '/index.0123456789.html'};
 globalThis.BUILD_ID = 'build-test';
 
+const {emergency} = await import('../server/advisor/safety.ts');
 const {systemPrompt, REQUIRED_PHRASES, REFUSAL_EN, ABUSE_EN, LANGUAGE_NAMES, TEXT_LINK_RULE, STOP_RULE, PREVIEW_RULES} = await import('../server/advisor/prompts/system.ts');
 const {EXAMPLES, examplesFor} = await import('../server/advisor/prompts/examples.ts');
 const {t} = await import('../server/advisor/strings.ts');
@@ -26,7 +27,8 @@ test('the system prompt contains every required phrase from 04, in both language
     const prompt = systemPrompt(language);
     for (const phrase of REQUIRED_PHRASES) assert.ok(prompt.includes(phrase), `${language}: ${phrase}`);
     assert.ok(prompt.includes(`Reply in ${LANGUAGE_NAMES[language]}.`), language);
-    assert.ok(!prompt.includes('{{language}}'));
+    assert.ok(!/\{\{(?:language|emergency)\}\}/.test(prompt));
+    assert.ok(prompt.includes(`Start with: "${emergency[language]}"`), `${language}: the 911 text in its own language`);
   }
   assert.ok(REQUIRED_PHRASES.length >= 25);
 });

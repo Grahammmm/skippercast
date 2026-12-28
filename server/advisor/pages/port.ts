@@ -10,6 +10,8 @@ import aliases from '../../../catalog/advisor/port-aliases.json' with {type: 'js
 import {getTimes} from 'suncalc';
 
 import {seasonOpen} from '../answers/reports.ts';
+import {publicPagesSettings} from '../../pages-settings.ts';
+import {feedReader} from '../data/feeds.ts';
 import {portWeather} from './port-weather.ts';
 import {marineForecastURL, portPlan} from './port-plan.ts';
 import {portRatings} from './port-ratings.ts';
@@ -40,11 +42,43 @@ const COASTS = coasts.regions as {id: string; name: string; packages: string[]; 
 
 /** The ports a page exists for: catalog ports whose region manifest is built (draft regions are not). */
 export const portExists = (id: string): boolean => PORT_IDS.has(id) && Boolean(regionConfig(portRegion(id)));
-/** Ports of active regions (the sitemap's list). */
+/** Ports of active regions. */
 export const activePortIds = (): string[] => ports.ports.filter(p => regionConfig(p.region)?.status === 'active').map(p => p.id);
 
+// The ports whose pages passed the page check and the fact check (AGE-8471). A map region that turns active releases its
+// map, not its port pages: a port joins this list only when its own page has passed.
+const LAUNCH_PORTS = new Set(['morro-bay', 'port-san-luis', 'monterey', 'santa-cruz', 'pillar-point', 'bodega-bay']);
+export const launchablePort = (id: string): boolean =>
+  LAUNCH_PORTS.has(id) && ['active', 'preview'].includes(regionConfig(portRegion(id))?.status ?? '');
+
+// This forecast point lies west of Point Santa Cruz, outside the bay. The map's name for it is part of a pinned map
+// release (release/rebuild-a checks home-ports.json by hash), so the page corrects it here until that release is rebuilt.
+const POINT_NAMES: Record<string, string> = {'Santa Cruz outer bay': 'Santa Cruz outer coast'};
+
+const hasFreshForecast = (weather: Awaited<ReturnType<typeof portWeather>>): boolean =>
+  weather.modelState === 'fresh' && weather.blocks.some(block => block.day);
+
+/** Use the same point, local date and forecast rule as the page, not just the region status. */
+export async function indexablePortIds(deps: PageDeps): Promise<string[]> {
+  const now = (deps.clock ?? Date.now)(), read = feedReader(deps), feedsByUrl = new Map<string, ReturnType<typeof read>>();
+  function feeds(url: string) {
+    const pending = feedsByUrl.get(url) ?? read(url);
+    feedsByUrl.set(url, pending);
+    return pending;
+  }
+  const candidates = ports.ports.filter(port => launchablePort(port.id));
+  const checked = await Promise.all(candidates.map(async ({id, region: regionId}) => {
+    const region = regionConfig(regionId)!;
+    // The station fallback supplies water display, not forecast eligibility.
+    // Omit that feed role, not its URL: daily or intelligence may share it.
+    const weather = await portWeather({...region, conditions_feed: undefined}, id, localDate(now, region.timezone), now, {feeds});
+    return hasFreshForecast(weather) ? id : null;
+  }));
+  return checked.filter(id => id !== null);
+}
+
 /** The three nearest other ports (straight-line, by catalog match point) so every port page is linked from its neighbours. */
-export function nearbyPorts(id: string, count = 3): {id: string; name: string}[] {
+export function nearbyPorts(id: string, count = 3, launched = false): {id: string; name: string}[] {
   const here = ports.ports.find(p => p.id === id);
   if (!here) return [];
   const km = (a: number[], b: number[]) => {
@@ -52,8 +86,7 @@ export function nearbyPorts(id: string, count = 3): {id: string; name: string}[]
     const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[0]! * rad) * Math.cos(b[0]! * rad) * Math.sin(dLon / 2) ** 2;
     return 12742 * Math.asin(Math.sqrt(h));
   };
-  const active = new Set(activePortIds());
-  return ports.ports.filter(p => p.id !== id && active.has(p.id))
+  return ports.ports.filter(p => p.id !== id && (launched ? launchablePort(p.id) : regionConfig(p.region)?.status === 'active'))
     .map(p => ({id: p.id, name: p.name, d: km(here.match, p.match)})).sort((a, b) => a.d - b.d || a.id.localeCompare(b.id))
     .slice(0, count).map(({id: other, name}) => ({id: other, name}));
 }
@@ -119,7 +152,7 @@ async function recentSpecies(db: D1Database, port: string, date: string, languag
 const VERDICT = {nice: 'go', bumpy: 'maybe', rough: 'skip', unknown: 'unknown'} as const;
 const dayVerdict = (ride: keyof typeof VERDICT, visibilityAt?: number) =>
   ride === 'nice' && visibilityAt !== undefined ? 'maybe' : VERDICT[ride];
-const rangeLabel = (range: [number, number] | undefined | null) =>
+export const rangeLabel = (range: [number, number] | undefined | null) =>
   range && range[0] >= 0 ? range[0] === range[1] ? String(range[0]) : range.join('–') : null;
 
 function advisoryLead(weather: Awaited<ReturnType<typeof portWeather>>, t: PageCopy['portAdvisory'], list: Intl.ListFormat, earlier: boolean) {
@@ -161,7 +194,8 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
   const {blocks, warnings, feels, low, water, next, airF, airAt, coming, stations} = weather;
   const lang = language === 'es' ? '?lang=es' : '';
   const port = ports.ports.find(p => p.id === id)!;
-  const nearby = nearbyPorts(id);
+  const switchedOn = publicPagesSettings(env).enabled;
+  const nearby = nearbyPorts(id, 3, switchedOn);
   const faq = questionsBlock(questionsFor('ports', id, date), language);
   const advisor = 'enabled' in settings && settings.enabled === true;
   const locale = language === 'es' ? 'es-US' : 'en-US', timeZone = region.timezone;
@@ -204,7 +238,7 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
   const missing = verdict === 'unknown' && !blocks.some(b => b.day) && weather.modelState !== 'held';
   const forecastUrl = marineForecastURL(weather.forecastZone);
   const hasHours = blocks.some(b => b.ride !== 'unknown');
-  const highlights = portHighlights(id, language);
+  const highlights = portHighlights(id, language, advisor);
   const hasLaterDays = coming.some(d => d.ride !== 'unknown');
   const replaceToday = verdict === 'go' || verdict === 'maybe' ||
     (verdict === 'unknown' && weather.modelState === 'held');
@@ -240,22 +274,41 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
   // Low tide, daylight and the source clocks can change between forecast hours.
   const until = Math.min(nextPageHour(now), now + PORT_MAX_AGE * 1000, weather.validUntil, low?.at ?? Infinity,
     plan?.windowStart ?? Infinity, sunset && +sunset > now ? +sunset : Infinity);
+  const leadDays = switchedOn && launchablePort(id) && weather.modelState === 'fresh' && hasLaterDays && until > now;
+  const calendar = new Intl.DateTimeFormat(locale, {weekday: 'short', month: 'short', day: 'numeric', timeZone});
+  const nextDays = html`<section data-port-forecast class="adv-card" aria-labelledby="next-days-title">
+<h2 id="next-days-title">${copy.nextDaysHeading}</h2>
+${leadDays && weather.modelAge !== null ? html`<p class="adv-note">${copy.modelAge(weather.modelAge)}</p>` : ''}
+${feels !== 'unknown' || hasLaterDays ? html`<ul class="adv-port-days">${days.map(d => {
+    const label = leadDays ? calendar.format(new Date(`${d.date}T20:00:00Z`)) : dayLabel(d.date);
+    const when = html`<time datetime="${d.date}">${label}</time>`;
+    return html`<li class="adv-verdict-${d.verdict}">${leadDays && d.date !== date && d.verdict !== 'unknown'
+      ? html`<a data-port-day-map href="${`${mapUrl}&day=${d.date}`}"><span class="adv-visually-hidden">${copy.openPortMap(name)} · </span>${when}</a>` : when}<strong>${d.verdict === 'unknown' ? copy.portRide.unknown : copy.portVerdict[d.verdict]}</strong></li>`;
+  })}</ul>` : ''}
+<p>${betterNote}</p>
+</section>`;
 
   const body = html`<header class="adv-title">
 <h1>${title}</h1>
 <p class="adv-note"><time datetime="${date}">${date}</time> · ${time.format(now)} · ${plan?.scope}</p>
+${region.status === 'preview' ? html`<p class="adv-note">${language === 'es'
+  ? 'Región en vista previa: el mapa y la cobertura local son preliminares y pueden estar incompletos.'
+  : 'Preview region: the map and local coverage are preliminary and may be incomplete.'}</p>` : ''}
 </header>
 <section class="adv-card adv-today adv-verdict-${verdict}" aria-labelledby="today-title">
 <h2 id="today-title">${copy.todayHeading}</h2>
-<p><strong class="adv-port-verdict">${missing ? copy.noForecast : copy.portVerdict[verdict]}</strong> ${reason}</p>
+<p data-port-outlook><strong class="adv-port-verdict">${missing ? copy.noForecast : copy.portVerdict[verdict]}</strong> ${reason}</p>
+${switchedOn ? html`<p class="adv-note" data-port-answer-source><a href="${forecastUrl}">NOAA / NWS</a> · <time datetime="${date}">${date}</time></p>
+<p><a class="adv-button" href="${mapUrl}" data-port-map>${copy.openPortMap(name)}</a></p>` : ''}
 <p hidden data-port-expired="${replaceToday ? 'replace' : 'keep'}" role="status"><strong class="${replaceToday ? 'adv-port-verdict' : ''}">${replaceToday ? tripCopy.expired : tripCopy.expiredTimes}</strong> <a href="/ports/${id}?lang=${language}">${tripCopy.recheck}</a><br>${scores.month}</p>
 </section>
+${leadDays ? nextDays : ''}
 <p class="adv-watch-result" hidden data-watch-result data-until="${until}" data-reload="${tripCopy.watchRefresh}">${outlook}</p>
 ${highlights?.strip}
 <div data-port-forecast class="adv-outlook-block">
 ${plan?.run}
 ${scores.ratings}
-<dl class="adv-port-facts">${facts.map((value, i) => html`<div><dt>${copy.portFactNames[i]}${i === 2 ? airLabel : ''}</dt><dd>${value ?? '–'}${i === 5 && seasLine ? html`<br>${seasLine}` : ''}</dd></div>`)}</dl>
+<dl class="adv-port-facts">${facts.map((value, i) => html`<div><dt>${copy.portFactNames[i]}${i === 2 ? airLabel : ''}</dt><dd>${value ?? '–'}${i === 1 && weather.tideHole ? html`<br>${copy.tideHole}` : ''}${i === 5 && seasLine ? html`<br>${seasLine}` : ''}</dd></div>`)}</dl>
 <p class="adv-note adv-window">${window && next?.day ? copy.rideBasis(window) : copy.noWindow}</p>
 <div class="adv-card adv-trip">
 <div><strong>${copy.tripIdeaHeading}</strong>${verdict === 'skip' ? '' : plan?.mode}</div>
@@ -275,7 +328,7 @@ ${hasHours ? html`<div data-port-forecast><ul class="adv-port-hours">${blocks.ma
     const dim = b.visibilityAt !== undefined && b.ride === 'nice';
     return html`<li class="adv-port-${dim ? 'bumpy' : b.ride}"><span>${hour.format(b.from)}</span><strong>${dim ? copy.portVerdict.maybe : copy.portRide[b.ride]}</strong></li>`;
   })}</ul></div>` : ''}
-<p>${copy.portRegion(region.name ?? regionId)}${weather.pointName ? ` · ${weather.pointName}` : ''}. ${copy.forecastNote}</p>
+<p>${copy.portRegion(region.name ?? regionId)}${weather.pointName ? ` · ${POINT_NAMES[weather.pointName] ?? weather.pointName}` : ''}. ${copy.forecastNote}</p>
 ${weather.modelAge !== null ? html`<p data-port-forecast>${copy.modelAge(weather.modelAge)}</p>` : ''}
 ${weather.modelState === 'held' ? html`<p data-port-forecast>${copy.forecastHeld}</p>` : ''}
 ${weather.thunder ? html`<p>${copy.portThunder} · NOAA GFS · ${date}</p>` : ''}
@@ -287,7 +340,7 @@ ${window && next?.day ? html`<p>${copy.portFactNames[4]} · ${copy.portFactNames
 ${stations?.nearshore_buoy ? html`<p>${copy.portFactNames[3]} · <a href="${ndbcStationURL(stations.nearshore_buoy)}">NOAA ${stations.nearshore_buoy} · ${stations.nearshore_buoy_name}</a>
 · ${water ? stamp(water.at) : copy.readingMissing}</p>` : ''}
 ${stations?.tide ? html`<p>${copy.portFactNames[1]} · <a href="${tidePredictionURL(stations.tide)}">NOAA ${stations.tide} · ${stations.tide_name}</a>
-· ${low ? html`${stamp(low.at)} (${copy.reviewed} ${stamp(low.retrieved)})` : copy.readingMissing}</p>` : ''}
+· ${low ? html`${stamp(low.at)} (${copy.reviewed} ${stamp(low.retrieved)})` : copy.readingMissing}${weather.tideHole ? html` ${copy.tideHole}` : ''}</p>` : ''}
 <p>${copy.comfortNote}</p>
 ${weather.limited ? html`<p>${copy.limitedRide}</p>` : ''}
 <p><a href="https://www.weather.gov/marine/">${copy.marineForecast}</a>${weather.zones.map(zone => html` · <a href="${marineForecastURL(zone)}">${zone}</a>`)}
@@ -300,11 +353,7 @@ ${weather.barAt !== undefined && (warnings.length || weather.thunder || plan?.la
 ${plan?.evidence}
 ${highlights?.evidence}
 </details>
-<section data-port-forecast class="adv-card" aria-labelledby="next-days-title">
-<h2 id="next-days-title">${copy.nextDaysHeading}</h2>
-${feels !== 'unknown' || hasLaterDays ? html`<ul class="adv-port-days">${days.map(d => html`<li class="adv-verdict-${d.verdict}"><time datetime="${d.date}">${dayLabel(d.date)}</time><strong>${d.verdict === 'unknown' ? copy.portRide.unknown : copy.portVerdict[d.verdict]}</strong></li>`)}</ul>` : ''}
-<p>${betterNote}</p>
-</section>
+${leadDays ? '' : nextDays}
 ${partnerCards(partnerReports(id, date, deps.partners))}
 ${plan?.spots}
 <section class="adv-card" aria-labelledby="seasons-title">
@@ -313,7 +362,7 @@ ${scores.caption}
 <ul data-rule-recheck="${copy.ruleState.unknown}" class="adv-seasons">${keys.map((key, i) => {
   const state = states[i]!, label = copy.ruleState[state];
   const age = state === 'open' ? catches.find(c => c.key === key)?.age : undefined;
-  return html`<li><a href="/species/${key}${lang}#rules">${PAGES[key]!.names[language]}${reviewOnly ? html`<span class="adv-visually-hidden"> ${label}</span>` : ''}</a> ${anySeason ? html`<span class="adv-state adv-state-${state}">${label}</span>` : ''}${scores.byFish(key, state === 'closed', age)}</li>`;
+  return html`<li>${advisor ? html`<a href="/species/${key}${lang}#rules">${PAGES[key]!.names[language]}${reviewOnly ? html`<span class="adv-visually-hidden"> ${label}</span>` : ''}</a>` : PAGES[key]!.names[language]} ${anySeason ? html`<span class="adv-state adv-state-${state}">${label}</span>` : ''}${scores.byFish(key, state === 'closed', age)}</li>`;
 })}</ul>
 <p class="adv-note">${reviewOnly ? html`<strong>${copy.ruleState.review}</strong> · ` : ''}${anySeason ? copy.seasonsNote : copy.noSeasons} <a href="https://wildlife.ca.gov/OceanSportfishMap">CDFW</a></p>
 </section>
@@ -327,7 +376,7 @@ ${nearby.length ? html`<nav class="adv-card" aria-labelledby="nearby-ports-title
 <section class="adv-card" aria-labelledby="plan-title">
 <h2 id="plan-title">${copy.portPlanHeading}</h2>
 ${!plan ? html`<p>${copy.portPlanNote}</p>` : ''}
-<p><a class="adv-button" href="${mapUrl}" data-port-map>${copy.openPortMap(name)}</a></p>
+${switchedOn ? '' : html`<p><a class="adv-button" href="${mapUrl}" data-port-map>${copy.openPortMap(name)}</a></p>`}
 <p>${advisor ? html`<a class="adv-button" href="/chat.html${lang}">${copy.askFriend}</a>` : copy.askFriendOff}</p>
 <div data-port-watch="${id}" hidden data-on="${tripCopy.watchOn}" data-off="${tripCopy.watchOff}" data-error="${tripCopy.watchError}">
 <label class="adv-watch"><input type="checkbox" autocomplete="off" aria-describedby="watch-help">${tripCopy.watch(name)}</label>
@@ -335,10 +384,11 @@ ${!plan ? html`<p>${copy.portPlanNote}</p>` : ''}
 <p class="adv-note" role="status"></p>
 </div>
 </section>`;
-  const noindex = region.status !== 'active' || weather.modelState !== 'fresh' || !blocks.some(block => block.day);
+  const indexable = (switchedOn ? launchablePort(id) : region.status === 'active') && hasFreshForecast(weather);
+  const noindex = !switchedOn || !indexable;
   const page = layout({language, kind: 'port', path: `/ports/${id}`, title: brandTitle(title), description: copy.portDescription(name, !!rideDetail),
     crumbs: [{name: copy.ports, path: '/ports'}, {name, path: `/ports/${id}`}], region: regionId,
     questions: faq.questions, about: {type: 'Place', name, region: region.name ?? regionId, geo: port.match as [number, number]},
     ctaMessage: copy.portCtaMessage(name), noindex, advisor, body}, settings);
-  return {body: page, expiresAt: noindex ? 0 : until};
+  return {body: page, expiresAt: indexable ? until : 0};
 }

@@ -51,7 +51,7 @@ test('every fish on a poster has its servings for both groups, and names the pla
 });
 
 test('the page shows it with its sources in both languages; a fish no poster names shows no such card', {skip: sqliteUnavailable || false}, async () => {
-  const {sql, db} = advisorDatabase(), env = {PUBLIC_PAGES_ENABLED: 'true', DB: db, ASSETS: {fetch: async () => new Response('site', {status: 299})}};
+  const {sql, db} = advisorDatabase(), env = {TEXT_ADVISOR_ENABLED: 'true', DB: db, ASSETS: {fetch: async () => new Response('site', {status: 299})}};
   const page = async path => (await worker.fetch(new Request('https://skippercast.com' + path), env)).text();
   try {
     for (const [key, {en, posters: cited}] of Object.entries(species)) for (const lang of ['', '?lang=es']) {

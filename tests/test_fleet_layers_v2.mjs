@@ -14,9 +14,8 @@ import {session} from '../web/account.ts';
 import {build} from 'esbuild';
 import {rendererPlugins} from './helpers/esbuild-url.mjs';
 import * as v1 from '../dist/fleet-activity.js';
-import {ACTIVITY_LAYERS} from '../web/map/charter-grounds.ts';
 import {
-  ACTIVITY, FLEET_EVENTS, FLEET_HEAT, FLEET_SOURCE, FLEET_TRACKS, FLEET_TRACKS_DASHED, activityAccess, activityCollections, activityMark,
+  ACTIVITY, ACTIVITY_LAYERS, FLEET_EVENTS, FLEET_HEAT, FLEET_SOURCE, FLEET_TRACKS, FLEET_TRACKS_DASHED, activityAccess, activityCollections, activityMark,
   activityOn, activityOverlay, activityStatus, createFleetActivity, toggleActivity, viewBBox,
 } from '../web/map/fleet.ts';
 import {layerEntry} from '../web/map/layers.ts';

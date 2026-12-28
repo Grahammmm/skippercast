@@ -70,6 +70,35 @@ test('linked unresearched target shows the region reason and rules without a sea
   await v2.a11y('unresearched-target-plan');
 });
 
+test('AGE-9362: the December SF boat plans link to the official conflict source at phone width', async ({page, v2}) => {
+  await page.clock.setFixedTime(new Date('2026-12-26T20:05:32Z'));
+  for (const region of ['bodega-point-reyes', 'point-arena-bodega', 'point-reyes-pigeon']) {
+    for (const [lang, label, reason] of [['en', 'Check rules', /California and federal guidance differ/], ['es', 'Revisa las reglas', /California y las federales difieren/]] as const) {
+      await v2.open('app', {region, profile: 'boat', target: 'reef', view: 'plan', lang}, 'phone');
+      const rules = page.locator('.app-plan-rules');
+      await expect(rules).toBeVisible();
+      await expect(rules.locator('.app-mark-regs-badge')).toHaveText(label);
+      await expect(rules).toContainText(reason);
+      await expect(rules.getByRole('link')).toHaveAttribute('href', 'https://www.govinfo.gov/content/pkg/FR-2026-06-23/pdf/2026-12566.pdf');
+      await expect(rules).not.toContainText(/\b(?:Open|All depths|Verified|Abierto|Todas las profundidades|Verificado)\b/);
+    }
+  }
+});
+
+test('AGE-9362: January boat calendar shows a separate cabezon and kelp greenling notice at phone width', async ({page, v2}) => {
+  await page.clock.setFixedTime(new Date('2027-01-01T20:00:00Z'));
+  for (const [lang, month, label, reason] of [['en', 'Jan', 'Check rules', /cabezon and kelp greenling/], ['es', 'ene', 'Revisa las reglas', /cabezón y la linga de algas/]] as const) {
+    await v2.open('app', {region: 'bodega-point-reyes', profile: 'boat', target: 'reef', view: 'conditions', lang}, 'phone');
+    const january = page.locator('.app-season li').first();
+    await expect(january).toBeVisible();
+    await expect(january.locator('span').first()).toHaveText(month);
+    const review = january.locator('.app-season-review');
+    await expect(review.getByText(label, {exact: true})).toBeVisible();
+    await expect(review).toContainText(reason);
+    await expect(review.getByRole('link')).toHaveAttribute('href', 'https://fgc.ca.gov/Regulations/2027-New-and-Proposed');
+  }
+});
+
 test('Shore hides reef marks and lists surfperch first on the Chart and in the terrain; Spear keeps marks within 60 ft', async ({page, pageErrors, v2}) => {
   await v2.open('app', {region: 'morro-bay', presentation: 'chart', target: 'lingcod', view: VIEW});
   const chart = page.locator('.app-chart');

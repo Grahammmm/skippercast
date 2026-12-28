@@ -1,0 +1,1 @@
+- "Since your last look" on Trip now compares only fishing scores for the chosen style. For shore, dive and charter trips it could use a score from before that rating had loaded, so it named changes nobody had seen and missed real ones.

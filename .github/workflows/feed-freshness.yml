@@ -6,7 +6,7 @@ name: Live feed freshness
 # each once it recovers. A stale feed or a full outage of a critical source kind
 # fails the run; a partial outage stays advisory. A fishing-rules alarm delivery
 # failure also fails the run. Limits: catalog/feed-health.json. The site's cron
-# (server/watchdog.ts) and the live-conditions alarm-clock dispatch this hourly; the schedule is the fallback.
+# (server/watchdog.ts) dispatches this hourly; the schedule is the fallback.
 on:
   schedule:
     - cron: "52 * * * *"
@@ -79,6 +79,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python scripts/request_daily_refresh.py
+      # Same reason: the evening call has to be written near 6 pm. A second start finds nothing due.
+      - name: Ask for the public record in its hours
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$(TZ=America/Los_Angeles date +%H)" in
+            15|16|18|19|20) gh workflow run public-record.yml --ref main ;;
+          esac
       # The issue steps never fail the job themselves, so a stale feed cannot skip the
       # degraded-source refresh; the last step decides the job's result.
       # One open issue whose body tracks the current report, so a long source outage

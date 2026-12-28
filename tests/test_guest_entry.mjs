@@ -189,8 +189,71 @@ test('only guest documents request no-transform while redirects and scripts keep
       }
     }
     assert.equal((await read('sw.js')).headers.get('cache-control'), 'no-store');
-    assert.equal((await read('app.js')).headers.get('cache-control'), 'public, max-age=31536000, immutable');
+    assert.equal((await read('app.js')).headers.get('cache-control'), 'no-cache');
   }
+});
+
+test('a browser keeps only a file named by its hash and checks any other for a newer copy',async()=>{
+  const kept=['app.0123456789abcdef.js','style.0123456789abcdef.css','boats/day-0123456789abcdef.js'];
+  const checked=['app.js','data/places.json','maps/morro-bay.webp','art/mark.svg','cast-eye.webmanifest',
+    'app.0123456789abcde.js','art/0123456789abcdef.webp'];
+  // As Cloudflare answers for a static file. Compression makes a tag weak.
+  const env={ASSETS:{async fetch(req){
+    const headers={'Content-Type':'text/plain',ETag:'"now"'};
+    return ['"now"','W/"now"'].includes(req.headers.get('If-None-Match'))
+      ? new Response(null,{status:304,headers}) : new Response('new bytes',{headers});
+  }}};
+  for(const entry of ['bridge','candidate']){
+    const worker=frontDoor({},{...edition,staticFiles:[...kept,...checked]},entry);
+    const read=(key,tag)=>worker.fetch(new Request(origin+scope+key,{headers:tag?{'If-None-Match':tag}:{}}),env,{});
+    for(const key of kept)
+      assert.equal((await read(key)).headers.get('cache-control'),'public, max-age=31536000, immutable',key);
+    for(const key of checked){
+      for(const old of [undefined,'"before"']){
+        const page=await read(key,old);
+        assert.equal(page.status,200);
+        assert.equal(page.headers.get('cache-control'),'no-cache',key);
+        assert.equal(page.headers.get('etag'),'"now"');
+        assert.equal(await page.text(),'new bytes');
+      }
+      for(const tag of ['"now"','W/"now"']){
+        const same=await read(key,tag);
+        assert.equal(same.status,304,key);
+        assert.equal(same.headers.get('cache-control'),'no-cache');
+        assert.equal(await same.text(),'');
+      }
+    }
+  }
+});
+
+test('an open guest tab sees changed unversioned bytes after release and undo', async () => {
+  const key = 'data/places.json';
+  const versions = ['first', 'second', 'first'];
+  const entries = ['bridge', 'candidate', 'bridge'];
+  let cached;
+  const bodies = [], statuses = [];
+  for (const [i, version] of versions.entries()) {
+    const etag = `"${version}"`;
+    const worker = frontDoor({}, {...edition, staticFiles: [key]}, entries[i]);
+    const env = {ASSETS: {async fetch(req) {
+      const unchanged = req.headers.get('If-None-Match') === etag;
+      return new Response(unchanged ? null : version, {status: unchanged ? 304 : 200, headers: {ETag: etag}});
+    }}};
+    // The same tab keeps its cached bytes across cutovers. Model a fresh
+    // immutable response as a cache hit and revalidate mutable responses.
+    const read = async () => {
+      if (cached?.immutable) return 'cache';
+      const headers = cached?.tag ? {'If-None-Match': cached.tag} : {};
+      const response = await worker.fetch(new Request(origin + scope + key, {headers}), env, {});
+      if (response.status === 200) cached = {body: await response.text(), tag: response.headers.get('ETag'),
+        immutable: response.headers.get('Cache-Control')?.includes('immutable')};
+      return response.status;
+    };
+    statuses.push(await read(), await read());
+    bodies.push(cached?.body);
+  }
+  assert.deepEqual(bodies, versions);
+  assert.deepEqual(statuses, [200, 304, 200, 304, 200, 304]);
 });
 
 test('the guest client withholds the three-hour rating on an overlap, outage, gap or stale copy', async () => {

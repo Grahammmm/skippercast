@@ -9,7 +9,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
+import {advisorDatabase, sqliteUnavailable, sayYes} from './_advisor_d1.mjs';
 import {planningWeather} from './_port_weather.mjs';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
@@ -78,6 +78,7 @@ function seed() {
   boat('b-evil', 'script-boat', EVIL, 'verified');
   boat('b-gray', 'gray-example', 'Gray Example', 'pending');
   boat('b-gone', 'gone-boat', 'Gone Boat', 'rejected');
+  for (const id of ['b-sea', 'b-evil', 'b-gray', 'b-gone']) sayYes(sql, id);
   const report = (id, boatId, date, counts, verified, version = 1, port = 'morro-bay') => sql.prepare(`INSERT INTO advisor_reports(id,boat_id,region,port,report_date,trip_type,anglers,counts_json,source,status,verified,version,published_at,created_at,updated_at)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, boatId, 'morro-bay', port, date, 'full-day', 22, JSON.stringify(counts), 'text', 'published', verified, version, at, at, at);
   report('r1', 'b-sea', '2026-09-27', [{label: 'vermilion', species_key: 'rockfish', kept: 45, released: null}, {label: 'lingcod', species_key: 'lingcod', kept: 12, released: 2}], 1, 2);
@@ -156,13 +157,15 @@ dbTest('one rule read per port preserves group, own, expired and missing season 
 
 dbTest('Fishing counts a missing reading against the day while Comfort requires local, current inputs', async () => {
   const {db, sql} = seed();
-  const {sources, air, wave, deps} = planningWeather(NOW);
-  const page = async () => (await portPage({DB: db}, 'morro-bay', 'en', {publicBase: ORIGIN, number: null}, deps)).body;
-  const scores = async () => [...(await page()).split('class="adv-port-ratings">')[1].split('</dl>')[0].replaceAll(/<div [^>]* hidden>.*?<\/div>/g, '').matchAll(/<dd>(\d+|–)<small>\/10<\/small>/g)].map(m => m[1]);
+  const {sources, air, wave, intel, deps} = planningWeather(NOW);
+  const page = async () => (await portPage({DB: db, PUBLIC_PAGES_ENABLED: 'true'}, 'morro-bay', 'en', {publicBase: ORIGIN, number: null, enabled: true}, deps)).body;
+  const scores = async () => [...(await page()).split('class="adv-port-ratings">')[1].split('</dl>')[0].replaceAll(/<div [^>]* hidden>.*?<\/div>/g, '').matchAll(/<dd>(\d+|–)<small>\/10<\/small>/g)].map(m => m[1]).reverse();
+  const reasons = async () => [...(await page()).matchAll(/<p [^>]*data-score-reason="[^>]*>[^]*?<\/p>/g)]
+    .filter(m => !m[0].split('>')[0].includes(' hidden')).map(m => visible(m[0]).trim());
   const facts = async () => visible((await page()).split('class="adv-port-facts">')[1].split('</dl>')[0]);
   const watch = async () => (await page()).match(/<p [^>]*hidden data-watch-result[^>]*>([^<]*)<\/p>/)?.[1];
   assert.match(await watch(), /Mon · 2026-09-28/);
-  const expiry = async at => Number((await portPage({DB: db}, 'morro-bay', 'en', {publicBase: ORIGIN, number: null},
+  const expiry = async at => Number((await portPage({DB: db, PUBLIC_PAGES_ENABLED: 'true'}, 'morro-bay', 'en', {publicBase: ORIGIN, number: null},
     {...deps, clock: () => at})).body.match(/data-until="(\d+)"/)?.[1]);
   assert.equal(await expiry(NOW), NOW + 300000, 'the first paint at noon must not immediately expire');
   assert.equal(await expiry(NOW + 60000), NOW + 360000);
@@ -178,6 +181,10 @@ dbTest('Fishing counts a missing reading against the day while Comfort requires 
   assert.match(visible(await page()), /No combined seas reading/);
   Object.assign(wave.hourly, calm);
   assert.deepEqual(await scores(), ['6', '10']);
+  assert.match((await reasons())[0], /^Comfort: At 12 PM, with 1 ft seas every 10 seconds and 4 kt winds gusting to 6 kt[^,]*, the ride should feel calm\.$/);
+  assert.match((await reasons())[1], /^Fishing: The seasonal starting score for lingcod is .*recent verified reports\.$/);
+  assert.match(await page(), /href="#score-basis">How scores work<\/a>/);
+  assert.match(await page(), /<details class="adv-card adv-evidence">/);
   const fishBadge = async key => (await page()).split('href="/species/' + key + '#rules">')[1].split('</li>')[0];
   assert.match(await fishBadge('lingcod'), /data-trip-for="all boat[^"]*">6\/10/);
   assert.match(await fishBadge('salmon'), /\/10 · Mixed fish/);
@@ -189,7 +196,7 @@ dbTest('Fishing counts a missing reading against the day while Comfort requires 
   assert.ok(traces.slice(0, 4).flat().every(n => n !== '' && Number(n) >= 0 && Number(n) <= 10));
   assert.deepEqual(traces[4].slice(5, 8), ['', '10', '10'], 'comfort starts at the first forecast hour');
   const cursor = async offset => {
-    const {body} = await portPage({DB: db}, 'morro-bay', 'en', {publicBase: ORIGIN, number: null},
+    const {body} = await portPage({DB: db, PUBLIC_PAGES_ENABLED: 'true'}, 'morro-bay', 'en', {publicBase: ORIGIN, number: null},
       {...deps, clock: () => NOW + offset * 60000});
     return body.match(/type="range" hidden min="0" max="11" value="(\d+)"/)?.[1];
   };
@@ -202,6 +209,8 @@ dbTest('Fishing counts a missing reading against the day while Comfort requires 
   assert.equal(await slots('days'), 4);
   air.hourly.weather_code[1] = 97;
   assert.deepEqual(await scores(), ['1', '1']);
+  assert.match((await reasons())[0], /Thunderstorms limit comfort/);
+  assert.match((await reasons())[1], /limited to 1\/10 because of thunderstorms/);
   assert.doesNotMatch((await page()).split('class="adv-seasons">')[1].split('</ul>')[0], /(?:[2-9]|10)\/10/);
   assert.match(visible(await page()), /Skip Thunderstorms.*Take another look on Tuesday/);
   assert.match(await watch(), /Tue · 2026-09-29/);
@@ -209,6 +218,7 @@ dbTest('Fishing counts a missing reading against the day while Comfort requires 
   air.hourly.precipitation[1] = 2;
   air.hourly.temperature_2m[1] = 45;
   assert.deepEqual(await scores(), ['6', '8'], 'the rougher of the two hours is wet and cold');
+  assert.match((await reasons())[0], /1 PM, rain and 45 °F air will make the ride less comfortable/);
   sql.prepare("UPDATE advisor_rules SET bag_limit=0 WHERE species_key='lingcod'").run();
   assert.deepEqual(await scores(), ['6', '8'], 'a closed season uses the mixed calendar instead of the reported fish');
   assert.match(await fishBadge('lingcod'), /Closed.*<span data-port-forecast>0\/10</);
@@ -221,10 +231,12 @@ dbTest('Fishing counts a missing reading against the day while Comfort requires 
   assert.doesNotMatch(await page(), /Skippers reported Rockfish/);
   air.hourly_units.temperature_2m = '°C';
   assert.deepEqual(await scores(), ['4', '–']);
+  assert.match((await reasons())[0], /No comfort score without a usable forecast for both hours/);
   assert.match(await facts(), /Air – Buoy water 59 °F/, 'a mismatched air unit cannot relabel the forecast');
   air.hourly_units.temperature_2m = '°F';
   wave.hourly.swell_wave_period[1] = null;
   assert.deepEqual(await scores(), ['2', '–'], 'a missing swell period counts as a long swell');
+  assert.match((await reasons())[1], /missing readings/);
   assert.equal((await series())[4][7], '', 'a gap in comfort stays empty');
   assert.equal(await slots('hours'), 6, 'keep a partial timeline with the missing slot marked');
   assert.match(await facts(), /Wind 4 kt Swell –/, 'the two-hour summary requires the second sample');
@@ -240,9 +252,49 @@ dbTest('Fishing counts a missing reading against the day while Comfort requires 
   wave.hourly.wind_wave_height[1] = 0.3;
   sources['alerts-PZZ670'].checked_at = iso(NOW - 48 * 3600000);
   assert.deepEqual(await scores(), ['4', '–']);
+  assert.match((await reasons())[0], /No comfort score until marine alerts can be checked/);
+  const month = visible(await page()).match(/(\d+)\/10 · Seasonal reference/);
+  assert.ok(month && Number(month[1]) <= 4, `the seasonal reference keeps the limit for unchecked alerts: ${month?.[0]}`);
   assert.match(visible(await page()), /Should I go\? Can’t tell yet/);
   assert.match(await watch(), /No clear Go day/);
+  // Never combine the higher ECMWF height with NOAA's period or swell bearing.
+  sources['alerts-PZZ670'].checked_at = iso(NOW);
+  air.hourly.precipitation[1] = 0;
+  air.hourly.temperature_2m[1] = 66;
+  const point = intel.forecast.requested_points.findIndex(([id]) => id === 'central');
+  const wam = intel.forecast.models.ecmwf_wam.data[point].hourly;
+  wam.wave_height[1] = 11;
+  assert.match((await reasons())[0], /^Comfort: At 1 PM, with 11 ft seas, the ride should feel rough\.$/);
+  wam.wave_height[1] = 1;
+  wave.hourly.wave_height[1] = 11;
+  assert.match((await reasons())[0], /11 ft seas every 10 seconds, the ride should feel rough/);
+  wave.hourly.wave_height[1] = 1;
+  wave.hourly.swell_wave_height[0] = wave.hourly.swell_wave_height[1] = 3;
+  wave.hourly.swell_wave_period[0] = wave.hourly.swell_wave_period[1] = 17;
+  assert.match((await reasons())[0], /3 ft swell from the west every 17 seconds, the ride should feel choppy/);
   sql.close();
+});
+
+dbTest('public port Comfort pairs gusts with the displayed wind in English and Spanish', async t => {
+  const {db, sql} = seed();
+  t.after(() => sql.close());
+  const {intel, deps} = planningWeather(NOW);
+  const point = intel.forecast.requested_points.findIndex(([id]) => id === 'central');
+  const second = intel.forecast.models.ecmwf_ifs025.data[point].hourly;
+  for (const [wind, gust] of [[14, null], [14, 9], [14, 18], [4, 6]]) {
+    second.wind_speed_10m.fill(wind);
+    second.wind_gusts_10m.fill(gust);
+    for (const lang of ['en', 'es']) {
+      const {body} = await portPage({DB: db, PUBLIC_PAGES_ENABLED: 'true'}, 'morro-bay', lang, {publicBase: ORIGIN, number: null}, deps);
+      const reason = visible(body.match(/<p [^>]*data-score-reason="comfort">[^]*?<\/p>/)?.[0] ?? '');
+      const invalid = gust === null || gust < wind;
+      const windCopy = lang === 'en' ? `${wind} kt winds` : `viento de ${wind} kt`;
+      const gustCopy = lang === 'en' ? 'gusting to' : 'con ráfagas de';
+      assert.ok(reason.includes(invalid ? windCopy : `${windCopy} ${gustCopy} ${gust} kt`), reason);
+      if (invalid) assert.ok(!reason.includes(gustCopy), reason);
+      assert.equal(reason.includes(lang === 'en' ? 'Missing readings limit the estimate.' : 'La falta de datos limita la estimación.'), invalid, reason);
+    }
+  }
 });
 
 dbTest('a flagged bar hour withholds the boat idea without claiming an official closure', async t => {
@@ -265,7 +317,7 @@ dbTest('a flagged bar hour withholds the boat idea without claiming an official 
     }
   }
   const page = async (lang = 'en', port = 'morro-bay') =>
-    (await portPage({DB: db}, port, lang, {publicBase: ORIGIN, number: null}, deps)).body;
+    (await portPage({DB: db, PUBLIC_PAGES_ENABLED: 'true'}, port, lang, {publicBase: ORIGIN, number: null}, deps)).body;
   for (const lang of ['en', 'es']) {
     const body = await page(lang);
     const lead = body.split('id="today-title"')[1].split('</section>')[0];
@@ -288,6 +340,7 @@ dbTest('a flagged bar hour withholds the boat idea without claiming an official 
   sources['alerts-PZZ645'].data.alerts = [{event: 'Gale Warning'}];
   const warned = await page();
   assert.match(warned, /adv-port-verdict">Skip<\/strong> Today’s forecast includes a gale warning along the coast/);
+  assert.match(warned, /data-score-reason="comfort"><strong>Comfort:<\/strong> A gale warning limits comfort/);
   assert.match(warned, /entrance could be dangerous around 3 PM/);
 });
 
@@ -295,7 +348,7 @@ dbTest('when local feeds fail the sources still lead to this harbor’s stations
   const {db, sql} = seed(), deps = {clock: () => NOW, feeds: async () => null};
   try {
     for (const language of ['en', 'es']) {
-      const {body: page} = await portPage({DB: db}, 'dana-point', language, {publicBase: ORIGIN, number: null}, deps);
+      const {body: page} = await portPage({DB: db, PUBLIC_PAGES_ENABLED: 'true'}, 'dana-point', language, {publicBase: ORIGIN, number: null}, deps);
       assert.ok(page.includes('https://marine.weather.gov/MapClick.php?zoneid=PZZ655'));
       const alerts = page.split('id="before-title"')[1].split('</section>')[0];
       assert.match(alerts, /zoneid=PZZ655">(Coast|Costa)</);
@@ -316,7 +369,7 @@ dbTest('when local feeds fail the sources still lead to this harbor’s stations
 dbTest('the boat plan pairs a daylight window with an open habitat match and never leads past a warning', async () => {
   const {db, sql} = seed();
   const {deps, air} = planningWeather(NOW);
-  const page = async () => (await portPage({DB: db}, 'morro-bay', 'en', {publicBase: ORIGIN, number: null}, deps)).body;
+  const page = async () => (await portPage({DB: db, PUBLIC_PAGES_ENABLED: 'true'}, 'morro-bay', 'en', {publicBase: ORIGIN, number: null}, deps)).body;
   const idea = async () => visible((await page()).split('class="adv-card adv-trip">')[1].split('<section')[0]);
   assert.match(await idea(), /Morro Bay coast, about 1–5 nautical miles from the harbor mouth.*Lingcod.*2:00 PM–4:00 PM.*Check the bar/);
   assert.doesNotMatch(await idea(), /Rockfish|vermilion|Sea Example|full-day/);
@@ -409,7 +462,7 @@ dbTest('missing and mixed forecasts get different answers, with warnings first i
   air.hourly.wind_speed_10m[2] = 14;
   air.hourly.wind_gusts_10m[2] = 17;
   for (const language of ['en', 'es']) {
-    const lead = async feeds => (await portPage({DB: db}, 'morro-bay', language, {publicBase: ORIGIN, number: null}, {...deps, feeds})).body
+    const lead = async feeds => (await portPage({DB: db, PUBLIC_PAGES_ENABLED: 'true'}, 'morro-bay', language, {publicBase: ORIGIN, number: null}, {...deps, feeds})).body
       .split('id="today-title"')[1].split('</section>')[0];
     const empty = await lead(async () => null);
     assert.match(empty, language === 'en' ? /No forecast available/ : /Sin pronóstico disponible/);
@@ -420,7 +473,7 @@ dbTest('missing and mixed forecasts get different answers, with warnings first i
     assert.match(mixed, language === 'en' ? />Maybe</ : />Tal vez</);
     assert.ok(mixed.includes('hidden data-port-expired') && mixed.includes(`href="/ports/morro-bay?lang=${language}"`));
     sources['alerts-PZZ670'].data.alerts = [{event: 'Gale Warning', onset: iso(NOW), ends: iso(NOW + 3600000)}];
-    const {body} = await portPage({DB: db}, 'morro-bay', language, {publicBase: ORIGIN, number: null}, deps);
+    const {body} = await portPage({DB: db, PUBLIC_PAGES_ENABLED: 'true'}, 'morro-bay', language, {publicBase: ORIGIN, number: null}, deps);
     const alerts = body.split('id="before-title"')[1].split('</section>')[0];
     assert.match(alerts, language === 'en' ? /zoneid=PZZ670">Offshore</ : /zoneid=PZZ670">Mar adentro</);
     assert.match(alerts, /zoneid=PZZ645/);
@@ -437,7 +490,7 @@ dbTest('missing and mixed forecasts get different answers, with warnings first i
     const coast = sources['alerts-PZZ645'].data;
     const offshore = sources['alerts-PZZ670'].data;
     coast.alerts = [...offshore.alerts];
-    const both = (await portPage({DB: db}, 'morro-bay', language, {publicBase: ORIGIN, number: null}, deps)).body;
+    const both = (await portPage({DB: db, PUBLIC_PAGES_ENABLED: 'true'}, 'morro-bay', language, {publicBase: ORIGIN, number: null}, deps)).body;
     const reason = both.split('id="today-title"')[1].split('</section>')[0];
     assert.ok(reason.includes(language === 'en' ? 'a gale warning along the coast and offshore' :
       'un aviso de galerna en la costa y mar adentro'));
@@ -480,7 +533,7 @@ dbTest('a fourth reported fish can be the first one with a current open season',
   sql.prepare("UPDATE advisor_reports SET counts_json=? WHERE id='r1'").run(
     JSON.stringify(['rockfish', 'salmon', 'halibut'].map(key => ({species_key: key, label: key, kept: 1}))));
   for (const language of ['en', 'es']) {
-    const {body: page} = await portPage({DB: db}, 'morro-bay', language, {publicBase: ORIGIN, number: null}, deps);
+    const {body: page} = await portPage({DB: db, PUBLIC_PAGES_ENABLED: 'true'}, 'morro-bay', language, {publicBase: ORIGIN, number: null}, deps);
     const caught = page.split('class="adv-port-catches">')[1].split('</div>')[0];
     assert.doesNotMatch(caught, /Lingcod/);
     assert.match(page, language === 'en' ? /Recent verified reports helped/ : /Los reportes recientes verificados sumaron puntos/);
@@ -544,64 +597,21 @@ dbTest('the port page renders conditions and seasons, but reports only species f
   assert.deepEqual(portSpeciesKeys('morro-bay'), ['lingcod', 'rockfish', 'halibut', 'salmon', 'dungeness', 'albacore', 'bluefin']);
 });
 
-dbTest('hardening: a pending boat page shows only its name, port, the unverified badge and the note; no booking link, phone, Instagram, landing, reports or photos until verified', async () => {
+dbTest('a boat page takes nothing from the advisor boat: a pending or rejected one has none, a verified one shows its registry vessel; names render inert', async () => {
   noCache();
-  const {sql, db} = seed();
-  sql.prepare("UPDATE advisor_boats SET booking_url='https://phish.example/login',phone_public='+18055550177',instagram='fake_boat_handle',landing='Sketchy Landing' WHERE id='b-gray'").run();
-  sql.prepare(`INSERT INTO advisor_media(id,contact_id,boat_id,kind,mime,bytes,r2_key,sha256,exif_stripped,publish_state,credit,created_at) VALUES('m-wolf','c9','b-gray','image','image/jpeg',100,'advisor/media/c9/m-wolf.jpg','z',1,'approved','Gray Example',?)`).run(iso(NOW - 86400000));
-  const response = await get('/boats/gray-example', {...ON, DB: db});
-  assert.equal(response.status, 200);
-  const page = await response.text(), text = visible(page);
-  for (const hidden of ['phish.example', 'tel:', '555-0177', 'fake_boat_handle', 'instagram.com', 'Sketchy Landing', 'm-wolf', 'lings', 'Booking page'])
-    assert.ok(!page.includes(hidden) && !text.includes(hidden), `${hidden} is not on a pending boat's page`);
-  assert.match(page, /<h1>Gray Example<\/h1>/);
-  assert.match(page, /<a href="\/ports\/morro-bay">Morro Bay/);
-  assert.match(page, /<span class="adv-badge adv-badge-pending">Not verified yet<\/span>/);
-  assert.match(text, /This boat hasn't been confirmed yet\./);
-  assert.match(page, /<meta name="robots" content="noindex">/);
-  assert.ok(!/og:image/.test(page) || !page.includes('/media/m-wolf'), 'no photo as the share image either');
-  const es = await (await get('/boats/gray-example?lang=es', {...ON, DB: db})).text();
-  assert.match(visible(es), /Este barco aún no ha sido confirmado\./);
-  assert.ok(!es.includes('phish.example'));
-  // Never in the sitemap while pending.
-  const sitemap = await (await get('/sitemap-advisor.xml', {...ON, DB: db})).text();
-  assert.ok(sitemap.includes('/boats/sea-example') && !sitemap.includes('/boats/gray-example'));
-  // Once verified, the details show.
-  sql.prepare("UPDATE advisor_boats SET status='verified',verified_at=? WHERE id='b-gray'").run(iso(NOW));
-  const verified = await (await get('/boats/gray-example', {...ON, DB: db})).text();
-  assert.match(verified, /<a href="https:\/\/phish.example\/login" rel="noopener nofollow">Booking page<\/a>/);
-  assert.match(verified, /fake_boat_handle/);
-});
-
-dbTest('the boat page: verified badge, 30 days of reports, approved photos credited, booking, phone and Instagram; pending is unverified and noindex; rejected is 404', async () => {
-  noCache();
-  const {db} = seed();
-  const sea = await (await get('/boats/sea-example', {...ON, DB: db})).text(), text = visible(sea);
-  assert.match(text, /Sea Example Gull's Landing, Morro Bay/);
-  assert.match(sea, /<span class="adv-badge adv-badge-verified">Verified boat<\/span>/);
+  const {sql, db} = seed(), on = {...ON, FLEET_ENABLED: 'true', DB: db};
+  sql.prepare('UPDATE fleet_vessels SET name=? WHERE id=?').run(EVIL, 'yes-b-evil');
+  const sea = await (await get('/boats/sea-example', on)).text(), text = visible(sea);
+  assert.match(sea, /<h1>Example b-sea<\/h1>/);
   assert.ok(!sea.includes('name="robots"'), 'a verified boat is indexable');
-  assert.match(text, /Sun, Sep 27 edited Full day 22 45 vermilion, 12 lingcod \(2 released\)/);
-  assert.ok(!text.includes('99 lingcod'), 'reports older than 30 days are left out');
-  assert.match(sea, /<img src="\/media\/m-ok.jpg" alt="Photo from Sea Example" loading="lazy"><figcaption>Photo: Sea Example<\/figcaption>/);
-  assert.ok(!sea.includes('m-private'), 'a private photo is never shown');
-  assert.match(sea, /<a href="https:\/\/example.com\/book" rel="noopener nofollow">Booking page<\/a>/);
-  assert.match(sea, /<a href="tel:\+18055550188">Call \(805\) 555-0188<\/a>/);
-  assert.match(sea, /<a href="https:\/\/www.instagram.com\/seaexample_fishing\/" rel="noopener nofollow">Instagram: @seaexample_fishing<\/a>/);
-  assert.match(sea, /data-advisor-page="boat" data-region="morro-bay"/);
-
-  const evil = await (await get('/boats/script-boat', {...ON, DB: db})).text();
+  assert.match(sea, /data-advisor-page="boat" data-region="CA"/);
+  for (const gone of ['Verified boat', 'vermilion', 'm-ok', 'm-private', 'example.com/book', 'instagram.com', 'Gull']) assert.ok(!sea.includes(gone) && !text.includes(gone), gone);
+  const evil = await (await get('/boats/script-boat', on)).text();
   assert.ok(!evil.includes(EVIL) && !evil.includes('<script>alert'), 'the <script> name renders inert');
   assert.match(evil, /<h1>&lt;script&gt;alert\(&quot;boat&quot;\)&lt;\/script&gt;<\/h1>/);
-  assert.match(evil, /<title>&lt;script&gt;alert\(&quot;boat&quot;\)&lt;\/script&gt;: fish reports · SkipperCast<\/title>/);
   assert.ok(evil.includes('"name":"\\u003cscript\\u003ealert(\\"boat\\")\\u003c/script\\u003e"'), 'JSON-LD escapes it too');
-
-  const wolf = await (await get('/boats/gray-example', {...ON, DB: db})).text();
-  assert.match(wolf, /<span class="adv-badge adv-badge-pending">Not verified yet<\/span>/);
-  assert.match(wolf, /<meta name="robots" content="noindex">/);
-  assert.ok(!/lings/.test(visible(wolf)), 'hardening: a pending boat shows no reports until verified');
-
-  for (const path of ['/boats/gone-boat', '/boats/no-such-boat', '/boats/Bad_Slug!', '/ports/atlantis', '/species/unicorn']) {
-    const response = await get(path, {...ON, DB: db});
+  for (const path of ['/boats/gray-example', '/boats/gone-boat', '/boats/no-such-boat', '/boats/Bad_Slug!', '/ports/atlantis', '/species/unicorn']) {
+    const response = await get(path, on);
     assert.equal(response.status, 404, path);
     assert.equal(response.headers.get('Cache-Control'), 'no-store', path);
     const body = await response.text();
@@ -616,7 +626,7 @@ dbTest('species previews only mention catches that readers can see, with a local
   try {
     for (const lang of ['en', 'es']) {
       const preview = async key => {
-        const body = await (await get(`/species/${key}?lang=${lang}`, {PUBLIC_PAGES_ENABLED: 'true', DB: db})).text();
+        const body = await (await get(`/species/${key}?lang=${lang}`, {PUBLIC_PAGES_ENABLED: 'true', TEXT_ADVISOR_ENABLED: 'true', DB: db})).text();
         const title = body.match(/<title>([^<]+)<\/title>/)[1];
         const desc = body.match(/<meta name="description" content="([^"]+)"/)[1];
         const ld = JSON.parse(body.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)[1]).find(o => o['@type'] === 'WebPage');
@@ -654,7 +664,7 @@ dbTest('species showing zero take, a future rules review or only excluded catch 
   try {
     sql.exec(`UPDATE advisor_rules SET reviewed_at='2027-02-14', bag_limit=0 WHERE species_key='lingcod';
       UPDATE advisor_reports SET source='external' WHERE report_date>='2026-09-26'`);
-    const read = async () => (await get('/species/lingcod', {PUBLIC_PAGES_ENABLED: 'true', DB: db})).text();
+    const read = async () => (await get('/species/lingcod', {PUBLIC_PAGES_ENABLED: 'true', TEXT_ADVISOR_ENABLED: 'true', DB: db})).text();
     const page = await read();
     assert.match(visible(page), /Lingcod Under review/);
     assert.match(visible(page), /Season No take/);
@@ -669,7 +679,7 @@ dbTest('species showing zero take, a future rules review or only excluded catch 
 
 dbTest('a species rule under review keeps its source but cannot suggest a date or limit', async t => {
   noCache();
-  const {db, sql} = seed(), env = {PUBLIC_PAGES_ENABLED: 'true', DB: db};
+  const {db, sql} = seed(), env = {PUBLIC_PAGES_ENABLED: 'true', TEXT_ADVISOR_ENABLED: 'true', DB: db};
   t.after(() => sql.close());
   const read = async lang => (await (await get('/species/lingcod?lang=' + lang, env)).text())
     .split('id="rules"')[1].split('</section>')[0];
@@ -697,7 +707,7 @@ dbTest('a species rule under review keeps its source but cannot suggest a date o
 
 dbTest('an unconfirmed rule with both dates missing explains the gap without suggesting a limit', async t => {
   noCache();
-  const {db, sql} = seed(), env = {PUBLIC_PAGES_ENABLED: 'true', DB: db};
+  const {db, sql} = seed(), env = {PUBLIC_PAGES_ENABLED: 'true', TEXT_ADVISOR_ENABLED: 'true', DB: db};
   t.after(() => sql.close());
   sql.exec(`UPDATE advisor_rules SET season_open=NULL, season_close=NULL, reviewed_at='2026-06-01',
     size_min_in=71, gear_notes='Unverified gear' WHERE id='rule-ling'`);
@@ -834,7 +844,7 @@ dbTest('catch summaries read the port and date window and skip damaged records',
     {label: 'halibut', species_key: 'halibut', kept: 1},
   ]));
   assert.deepEqual(await recent(), [{port: 'morro-bay', key: 'lingcod', exact: 'lingcod', age: 1}]);
-  const page = (await portPage({DB: db}, 'morro-bay', 'en', {publicBase: ORIGIN, number: null}, planningWeather(NOW).deps)).body;
+  const page = (await portPage({DB: db, PUBLIC_PAGES_ENABLED: 'true'}, 'morro-bay', 'en', {publicBase: ORIGIN, number: null}, planningWeather(NOW).deps)).body;
   assert.match(page, /Skippers reported Lingcod/);
   assert.match(page, /<dt>Fishing<\/dt><dd>6<small>\/10<\/small>/);
   assert.doesNotMatch(visible(page), /2345|yelloweye|unused/);
@@ -850,13 +860,13 @@ dbTest('protected releases cannot turn into a group catch, a fishing score or a 
     assert.ok(lines.every(c => c.species_key === 'rockfish'), 'intake files them under their parent');
     lines.push({species_key: 'yelloweye', label: 'unrecognized', released: 1});
     sql.prepare("UPDATE advisor_reports SET counts_json=? WHERE verified=1").run(JSON.stringify(lines));
-    const page = async () => (await portPage({DB: db}, 'morro-bay', 'en', {publicBase: ORIGIN, number: null}, deps)).body;
+    const page = async () => (await portPage({DB: db, PUBLIC_PAGES_ENABLED: 'true'}, 'morro-bay', 'en', {publicBase: ORIGIN, number: null}, deps)).body;
     const content = await page();
     assert.match(content, /No recent verified catches/);
     assert.doesNotMatch(visible(content), /Recent verified reports helped/, 'a protected release cannot earn a report bonus');
     sql.prepare("UPDATE advisor_reports SET counts_json='[]' WHERE verified=1").run();
     assert.equal(await page(), content, 'the complete private view matches the no-report case');
-    const group = async () => (await get('/species/rockfish', {DB: db, PUBLIC_PAGES_ENABLED: 'true'})).text();
+    const group = async () => (await get('/species/rockfish', {DB: db, TEXT_ADVISOR_ENABLED: 'true'})).text();
     assert.doesNotMatch(await group(), /href="\/ports\/morro-bay"/);
     sql.prepare("UPDATE advisor_reports SET counts_json=? WHERE id='r2'").run(
       JSON.stringify([{species_key: 'rockfish', label: 'colorados', released: 2}]));
@@ -869,7 +879,7 @@ dbTest('the port and species pages use the publication and correction available 
   noCache();
   const {sql, db} = seed();
   t.after(() => sql.close());
-  const env = {DB: db, PUBLIC_PAGES_ENABLED: 'true'};
+  const env = {DB: db, PUBLIC_PAGES_ENABLED: 'true', TEXT_ADVISOR_ENABLED: 'true'};
   const change = sql.prepare("UPDATE advisor_reports SET published_at=?,updated_at=? WHERE id='r1'");
   const earlier = iso(NOW - 1), later = iso(NOW + 1), at = iso(NOW);
   for (const [published, edited, eligible] of [
@@ -901,7 +911,7 @@ dbTest('empty newer reports cannot hide older local catches', async () => {
       boat.run('b'+i, 'test-'+i);
       report.run('copy'+i, 'b'+i);
     }
-    const {body: page} = await portPage({DB: db}, 'morro-bay', 'en', {publicBase: ORIGIN, number: null}, deps);
+    const {body: page} = await portPage({DB: db, PUBLIC_PAGES_ENABLED: 'true'}, 'morro-bay', 'en', {publicBase: ORIGIN, number: null}, deps);
     assert.match(page, /Skippers reported Rockfish and Lingcod/);
   } finally { sql.close(); }
 });
@@ -930,7 +940,7 @@ dbTest('release reminders replace conflicting group limits, fishing methods and 
   sql.prepare("UPDATE advisor_reports SET counts_json=? WHERE id='r1'").run(
     JSON.stringify(reports.map(key => ({species_key: key, label: key, kept: null, released: 1}))));
   const page = async (key, lang = 'en') => {
-    const response = await get(`/species/${key}?lang=${lang}`, {PUBLIC_PAGES_ENABLED: 'true', DB: db});
+    const response = await get(`/species/${key}?lang=${lang}`, {PUBLIC_PAGES_ENABLED: 'true', TEXT_ADVISOR_ENABLED: 'true', DB: db});
     assert.equal(response.status, 200);
     return response.text();
   };
@@ -1009,9 +1019,6 @@ dbTest('Spanish by ?lang=es or Accept-Language, with its own cache entry', async
     assert.match(species, /cabeza y boca enormes con dientes grandes y filosos/);
     assert.match(species, /Talla mínima 22 pulg/);
     assert.match(species, /Las notas de pesca están en inglés\./);
-    const boat = visible(await (await get('/boats/sea-example?lang=es', {...ON, DB: db})).text());
-    assert.match(boat, /Barco verificado/);
-    assert.match(boat, /dom 27 de sep editado Día completo 22 45 vermilion, 12 lingcod \(2 liberados\)/);
   } finally { noCache(); }
 });
 
@@ -1019,19 +1026,19 @@ dbTest('the cache key carries the build, the pages version and the language; a b
   const store = fakeCache();
   try {
     const {sql, db} = seed();
-    const url = new URL(`${ORIGIN}/boats/sea-example?s=txt&utm=x`);
-    assert.equal(pageCacheKey(url, 'en', '0').url, `${ORIGIN}/boats/sea-example?lang=en&sc-build=0123456789%3A0`);
-    assert.equal(pageCacheKey(url, 'es', '7').url, `${ORIGIN}/boats/sea-example?lang=es&sc-build=0123456789%3A7`);
-    const first = await get('/boats/sea-example?s=txt', {...ON, DB: db});
+    const url = new URL(`${ORIGIN}/ports/morro-bay?s=txt&utm=x`);
+    assert.equal(pageCacheKey(url, 'en', '0').url, `${ORIGIN}/ports/morro-bay?lang=en&sc-build=0123456789%3A0`);
+    assert.equal(pageCacheKey(url, 'es', '7').url, `${ORIGIN}/ports/morro-bay?lang=es&sc-build=0123456789%3A7`);
+    const first = await get('/ports/morro-bay?s=txt', {...ON, DB: db});
     assert.equal(first.headers.get('X-SC-Cache'), 'miss');
-    const again = await get('/boats/sea-example?s=ig', {...ON, DB: db});
+    const again = await get('/ports/morro-bay?s=ig', {...ON, DB: db});
     assert.equal(again.headers.get('X-SC-Cache'), 'hit', 'the source parameter is not part of the key');
-    sql.prepare("UPDATE advisor_boats SET name='Sea Example II' WHERE id='b-sea'").run();
-    assert.match(await (await get('/boats/sea-example', {...ON, DB: db})).text(), /<h1>Sea Example<\/h1>/, 'cached until the version moves');
+    sql.prepare("UPDATE advisor_reports SET counts_json='[]'").run();
+    assert.match(await (await get('/ports/morro-bay', {...ON, DB: db})).text(), /Skippers reported/, 'cached until the version moves');
     await bumpPagesVersion(db, NOW);
-    const fresh = await get('/boats/sea-example', {...ON, DB: db});
+    const fresh = await get('/ports/morro-bay', {...ON, DB: db});
     assert.equal(fresh.headers.get('X-SC-Cache'), 'miss');
-    assert.match(await fresh.text(), /<h1>Sea Example II<\/h1>/);
+    assert.doesNotMatch(await fresh.text(), /Skippers reported/);
     assert.ok([...store.keys()].some(k => k.includes('sc-build=0123456789%3A1%3A')), 'stored under the new version');
     const missing = await get('/boats/nope', {...ON, DB: db});
     assert.equal(missing.status, 404);
@@ -1042,9 +1049,9 @@ dbTest('the cache key carries the build, the pages version and the language; a b
 dbTest('no page says a percentage or "hotspot": every species page, the ports and the boats', async () => {
   noCache();
   const {db} = seed();
-  const paths = [...SPECIES_PAGE_KEYS.map(k => `/species/${k}`), '/ports/morro-bay', '/ports/port-san-luis', '/boats/sea-example', '/boats/gray-example'];
+  const paths = [...SPECIES_PAGE_KEYS.map(k => `/species/${k}`), '/ports/morro-bay', '/ports/port-san-luis', '/boats/sea-example'];
   for (const path of paths) for (const q of ['', '?lang=es']) {
-    const response = await get(path + q, {...ON, DB: db});
+    const response = await get(path + q, {...ON, FLEET_ENABLED: 'true', DB: db});
     assert.equal(response.status, 200, path + q);
     const text = visible(await response.text());
     assert.doesNotMatch(text, /%/, `${path}${q} has a percentage`);
@@ -1059,26 +1066,27 @@ dbTest('no page says a percentage or "hotspot": every species page, the ports an
   }
 });
 
-dbTest('the sitemap lists active ports, every species and verified boats only; robots.txt names it while the advisor is on', async () => {
+dbTest('the advisor-only sitemap lists every advisor species and verified boats but no port details; robots.txt names it while the advisor is on', async () => {
   noCache();
   const {db} = seed();
-  const response = await get('/sitemap-advisor.xml', {...ON, DB: db});
+  const response = await get('/sitemap-advisor.xml', {...ON, FLEET_ENABLED: 'true', DB: db});
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('Content-Type'), 'application/xml; charset=utf-8');
-  assert.equal(response.headers.get('Cache-Control'), 'public, max-age=3600');
+  assert.equal(response.headers.get('Cache-Control'), 'no-store', 'with the boats in it nobody keeps it (K-26)');
   const xml = await response.text();
   const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1].replace(ORIGIN, ''));
-  assert.deepEqual(locs.filter(l => l.startsWith('/ports/')), ['/ports/morro-bay', '/ports/port-san-luis'], 'active regions only');
+  assert.deepEqual(locs.filter(l => l.startsWith('/ports/')), [], 'the port indexing switch is off');
   assert.equal(locs.filter(l => l.startsWith('/species/')).length, SPECIES_PAGE_KEYS.length + 1, 'and what is in season');
-  assert.deepEqual(locs.filter(l => l.startsWith('/boats/')), ['/boats/script-boat', '/boats/sea-example'], 'verified boats only');
-  assert.match(xml, /<loc>https:\/\/skippercast.com\/boats\/sea-example<\/loc>\n    <lastmod>2026-09-27<\/lastmod>/);
+  assert.deepEqual(locs.filter(l => l.startsWith('/boats/')), ['/boats/script-boat', '/boats/sea-example', '/boats/yes-b-gone', '/boats/yes-b-gray'], 'verified boats at their own address, others at the registry\'s');
+  assert.match(xml, /<loc>https:\/\/skippercast.com\/boats\/sea-example<\/loc>\n    <lastmod>2026-09-01<\/lastmod>/);
   assert.match(xml, /hreflang="es" href="https:\/\/skippercast.com\/species\/lingcod\?lang=es"/);
 
   const robots = await get('/robots.txt', {...ON, DB: db});
   assert.equal(robots.status, 200);
   assert.equal(await robots.text(), 'User-agent: *\nAllow: /\n\nSitemap: https://skippercast.com/sitemap.xml\nSitemap: https://skippercast.com/sitemap-advisor.xml\n');
   assert.equal((await get('/robots.txt', {DB: db})).status, 299, 'dark: robots.txt is the static site\'s, as before');
-  for (const path of ['/sitemap-advisor.xml', '/ports/morro-bay', '/species/lingcod', '/boats/sea-example']) assert.equal((await get(path, {DB: db})).status, 404, `${path} is gated`);
+  // AGE-3645: dark, the eight species answer pages (server/species-answers.ts, /species/lingcod among them) answer instead; any other species stays gated.
+  for (const path of ['/sitemap-advisor.xml', '/ports/morro-bay', '/species/vermilion', '/boats/sea-example']) assert.equal((await get(path, {DB: db})).status, 404, `${path} is gated`);
   assert.equal((await get('/ports/morro-bay', ON)).status, 503, 'no D1');
 });
 
@@ -1105,16 +1113,18 @@ dbTest('ADVISOR_TEXTING_OPEN: pages offer the number with the consent line, neve
   noCache();
   const {db} = seed();
   const {flagsVersion} = await import('../server/routes/advisor.ts');
-  const held = {...ON, DB: db, ADVISOR_WEB_INVITE: 'preview-invite-code-0001'}, open = {...held, ADVISOR_TEXTING_OPEN: 'true'};
+  const held = {...ON, FLEET_ENABLED: 'true', DB: db, ADVISOR_WEB_INVITE: 'preview-invite-code-0001'}, open = {...held, ADVISOR_TEXTING_OPEN: 'true'};
   assert.equal((await get('/boats/sea-example', held)).status, 404);
   const response = await get('/boats/sea-example', open), page = await response.text();
-  assert.equal(response.status, 200); assert.match(page, /Verified boat/);
+  assert.equal(response.status, 200); assert.match(page, /<h1>Example b-sea/);
   const pub = {...open, PUBLIC_PAGES_ENABLED: 'true'};
   // The port page has its own switch: no link to a 404.
   assert.ok(!page.includes('href="/ports/')); assert.equal((await get('/ports/morro-bay', open)).status, 404);
   assert.match(await (await get('/boats/sea-example', pub)).text(), /href="\/ports\/morro-bay"/);
-  for (const [path, env] of [['/boats/sea-example', open], ['/ports/morro-bay', pub], ['/species/lingcod', pub], ['/species/lingcod?lang=es', pub]]) {
-    const html = await (await get(path, env)).text(), es = path.endsWith('lang=es');
+  // K-26: the boat links to the port, but only the port offers the advisor.
+  assert.doesNotMatch(page, /adv-cta|advisor-chat|sms:|\/chat\.html/);
+  for (const path of ['/ports/morro-bay', '/ports/morro-bay?lang=es']) {
+    const html = await (await get(path, pub)).text(), es = path.endsWith('lang=es');
     assert.match(html, /<a class="adv-button" href="sms:\+\d{11}\?&amp;body=[^"]+" data-advisor-cta>/, path);
     assert.match(html, /src="\/qr\/text.svg"/, path);
     assert.match(html, es ? /La frecuencia de mensajes varía\. Pueden aplicarse tarifas de mensajes y datos\. Responde STOP para darte de baja, AYUDA para ayuda\./
@@ -1124,8 +1134,8 @@ dbTest('ADVISOR_TEXTING_OPEN: pages offer the number with the consent line, neve
   }
   // Held, open with no number set, or replies off: no button, because nobody would answer.
   const silent = {...pub, ADVISOR_REPLIES_ENABLED: 'false'};
-  for (const env of [{...pub, ADVISOR_TEXTING_OPEN: ''}, {...pub, ADVISOR_NUMBER: ''}, silent]) assert.ok(!(await (await get('/species/lingcod', env)).text()).includes('adv-cta'));
-  assert.ok((await (await get('/boats/sea-example', {...ON, DB: db})).text()).includes('advisor-chat'), 'control: the open chat is offered');
+  for (const env of [{...pub, ADVISOR_TEXTING_OPEN: ''}, {...pub, ADVISOR_NUMBER: ''}, silent]) assert.ok(!(await (await get('/ports/morro-bay', env)).text()).includes('adv-cta'));
+  assert.ok((await (await get('/ports/morro-bay', {...ON, DB: db})).text()).includes('advisor-chat'), 'control: the open chat is offered');
   const fleet = {FLEET_ENABLED: 'true'};
   assert.equal(new Set([held, open, silent, pub, {...ON, DB: db}].map(env => flagsVersion({...env, ...fleet}, 'v'))).size, 5, 'a flipped switch never serves the other page from the cache');
 });
@@ -1134,8 +1144,8 @@ dbTest('ADVISOR_TEXTING_OPEN: pages offer the number with the consent line, neve
 dbTest('without a number, or with replies off, every page offers the web chat and no way to text', async () => {
   noCache();
   const {db} = seed();
-  for (const env of [{TEXT_ADVISOR_ENABLED: 'true', DB: db}, {...ON, ADVISOR_REPLIES_ENABLED: 'false', DB: db}])
-    for (const path of ['/species/lingcod', '/species/in-season', '/species', '/ports', '/ports/morro-bay', '/boats/sea-example']) {
+  for (const env of [{TEXT_ADVISOR_ENABLED: 'true', FLEET_ENABLED: 'true', DB: db}, {...ON, ADVISOR_REPLIES_ENABLED: 'false', FLEET_ENABLED: 'true', DB: db}])
+    for (const path of ['/species/lingcod', '/species/in-season', '/species', '/ports', '/ports/morro-bay']) {
       const response = await get(path, env), page = await response.text();
       assert.equal(response.status, 200, path);
       assert.match(page, /<a class="adv-button" href="\/chat.html" data-advisor-cta>Ask SkipperCast<\/a>/, path);
@@ -1150,7 +1160,15 @@ dbTest('a changed number or replies switch shows on the next visit, whichever wa
   try {
     const {db} = seed(), chat = {...ON, DB: db};
     const beside = {...chat, ADVISOR_WEB_INVITE: 'preview-invite-code-0001', ADVISOR_TEXTING_OPEN: 'true', PUBLIC_PAGES_ENABLED: 'true'};
-    for (const open of [chat, beside]) for (const path of ['/species/lingcod', '/species', '/ports/morro-bay', '/boats/sea-example']) {
+    // Boat pages must never enter the edge cache, even across number and reply changes.
+    for (const open of [chat, beside]) for (const env of [open, {...open, ADVISOR_NUMBER: other}, {...open, ADVISOR_REPLIES_ENABLED: 'false'}]) {
+      const boat = await get('/boats/sea-example', {...env, FLEET_ENABLED: 'true'});
+      assert.equal(boat.status, 200);
+      assert.equal(boat.headers.get('Cache-Control'), 'no-store');
+      assert.doesNotMatch(await boat.text(), /adv-cta|advisor-chat|sms:|\/chat\.html/);
+      assert.equal(store.size, 0);
+    }
+    for (const open of [chat, beside]) for (const path of [...open === chat ? ['/species/lingcod', '/species'] : [], '/ports/morro-bay', '/ports/morro-bay?lang=es']) {
       const visit = async env => {
         const response = await get(path, env), [, number = null] = /href="sms:(\+\d+)/.exec(await response.text()) ?? [];
         return [number, response.headers.get('X-SC-Cache'), response.headers.get('Cache-Control') === 'no-cache'];

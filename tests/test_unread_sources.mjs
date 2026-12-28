@@ -61,7 +61,7 @@ test('hot or frozen buoy water and a 196 ft tide are not readings', async () => 
   assert.equal((await portWeather(globalThis.REGIONS['morro-bay'], 'morro-bay', '2026-12-22', NOW, w.deps)).low, null);
 });
 
-test('the widget names the next tides only when no turn is missing, and keeps a real 17 hour wait', async () => {
+test('the widget names the next tides only when no turn is missing, and keeps a listed NOAA fade', async () => {
   assert.match(await row(world(), 'Next tides'), /^High 9:00 AM .*Low 3:00 PM/);
   // One lost turn, an unreadable one, and a lost pair.
   for (const [name, change] of [['lost high', p => p.splice(1, 1)], ['unreadable', p => { p[1] = {time: 'noon', type: 'Q'}; }], ['lost pair', p => p.splice(1, 2, ...[])]]) {
@@ -69,9 +69,13 @@ test('the widget names the next tides only when no turn is missing, and keeps a 
     if (name === 'lost pair') w.sources.tides.data.predictions[1].time = iso(NOW + 14.8 * HOUR);
     assert.equal(await row(w, 'Next tides'), null, name);
   }
-  // Southern stations skip a weak pair at neaps: 17.3 h is the longest NOAA lists for 2027.
-  const neap = world(({sources}) => { sources.tides.data.predictions = [[-10, 'L', 0.6], [7.3, 'H', 4.4], [14, 'L', 1]].map(([h, type, height_ft]) => ({time: iso(NOW + h * HOUR), type, height_ft})); });
-  assert.match(await row(neap, 'Next tides'), /^High 2:18 PM/);
+  // Use the recorded NOAA turns for Port San Luis; a long interval alone is not a listed fade.
+  const {turns: recorded} = read('./fixtures/noaa-tide-gaps.json').weeks.find(w =>
+    w.station === '9412110' && w.turns.some(([s]) => s === 1770664140));
+  const start = recorded.findIndex(([s]) => s === 1770664140);
+  const neap = planningWeather(recorded[start][0] * 1000 - HOUR);
+  neap.sources.tides.data.predictions = recorded.slice(start, start + 2).map(([s, type, height_ft]) => ({time: iso(s * 1000), type, height_ft}));
+  assert.match(await row(neap, 'Next tides'), /^Low 11:09 AM .*High Tue 3:59 AM/);
 });
 
 test('a notice that names no event leaves the zone unchecked, and a readable gale beside it still shows', async () => {

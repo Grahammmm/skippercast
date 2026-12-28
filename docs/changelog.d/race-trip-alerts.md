@@ -1,0 +1,1 @@
+- Saved-trip checks respect stopped notifications and deleted trips, keep refreshed devices registered, and avoid repeating a warning when checks overlap.

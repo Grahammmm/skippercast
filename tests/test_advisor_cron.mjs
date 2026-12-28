@@ -173,3 +173,13 @@ dbTest('P2: during the private preview (ADVISOR_WEB_INVITE set) the cron runs no
   assert.equal(await advisorCron({...ON, DB: next.db, ADVISOR_WEB_INVITE: 'fixture-invite', ADVISOR_TEXTING_OPEN: 'true'}, now, {slots}), 'ok');
   assert.equal(ran, 2);
 });
+
+dbTest('public pages without the advisor still run the daily rules watch, and nothing else', async () => {
+  const {sql, db} = advisorDatabase(), now = Date.parse('2026-12-22T15:00:00Z');
+  const feeds = async url => { if (/latest\.json$/.test(url)) return read('./fixtures/feeds/daily-latest.json'); throw Error(`no fixture for ${url}`); };
+  const state = () => sql.prepare("SELECT key FROM job_state ORDER BY key").all().map(r => r.key);
+  assert.equal(await advisorCron({DB: db}, now, {daily: {feeds}}), 'disabled');
+  assert.deepEqual(state(), [], 'pages off: nothing runs');
+  assert.equal(await advisorCron({DB: db, PUBLIC_PAGES_ENABLED: 'true'}, now, {daily: {feeds}}), 'disabled');
+  assert.deepEqual(state(), ['advisor.rules.last_watch', `${SLOT_PREFIX}rules-watch`]);
+});

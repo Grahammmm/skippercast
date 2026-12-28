@@ -1,0 +1,1 @@
+- While an official page behind a fish's rules waits for our review, because its text changed or it is on hold, the season calendar on the Conditions view shows no open or closed months and links the official page.

@@ -16,7 +16,7 @@ assert.equal(REGIONS['morro-bay'].timezone,ZONE);
 function database(){
   const sql=new DatabaseSync(':memory:'),journal=read('../drizzle/meta/_journal.json');
   for(const {tag} of [...journal.entries].sort((a,b)=>a.idx-b.idx))sql.exec(readFileSync(new URL(`../drizzle/${tag}.sql`,import.meta.url),'utf8'));
-  const adapter={prepare(query){let args=[];const statement=sql.prepare(query);return {bind(...a){args=a;return this;},async first(){return statement.get(...args)||null;},async all(){return {results:statement.all(...args)};},async run(){const info=statement.run(...args);return {meta:{changes:Number(info.changes)}};}};},async batch(queries){sql.exec('BEGIN');try{const result=[];for(const q of queries)result.push(await q.run());sql.exec('COMMIT');return result;}catch(e){sql.exec('ROLLBACK');throw e;}}};
+  const adapter={prepare(query){let args=[];const statement=sql.prepare(query);return {bind(...a){args=a;return this;},async first(){return statement.get(...args)||null;},async all(){return {results:statement.all(...args)};},async run(){if (/^SELECT/.test(query)) return {results: statement.all(...args), meta: {changes: 0}}; const info=statement.run(...args);return {meta:{changes:Number(info.changes)}};}};},async batch(queries){sql.exec('BEGIN');try{const result=[];for(const q of queries)result.push(await q.run());sql.exec('COMMIT');return result;}catch(e){sql.exec('ROLLBACK');throw e;}}};
   return {sql,adapter};
 }
 // Trip day 2026-11-12 (PST, UTC-8).
@@ -59,9 +59,9 @@ test('a trip saved two days before with no final gets one missed-final on its da
 
 test('a same-day trip gets initial then update, never missed-final, and is skipped without a fetch the next day',()=>scenario(async({sql,check,kinds,fetches})=>{
   const first=await check(MORNING);assert.equal(first.changes,1);assert.equal(first.in_app,1);assert.deepEqual(kinds(),['initial']);
-  // A changed assessment later the same day is an ordinary update.
+  // Out on the water: a check that worked before and fails now is an update.
   const previous=JSON.parse(sql.prepare('SELECT last_assessment FROM trips').get().last_assessment);
-  sql.prepare('UPDATE trips SET last_assessment=?').run(JSON.stringify({...previous,status:'above limits',checked_at:'2026-11-12T18:00:00.000Z'}));
+  sql.prepare('UPDATE trips SET last_assessment=?').run(JSON.stringify({...previous,status:'above limits',call:{...previous.call,blocks:[]},checked_at:'2026-11-12T18:00:00.000Z'}));
   const later=await check(NOON);assert.equal(later.changes,1);assert.deepEqual(kinds(),['initial','update']);
   const before=fetches();
   const next=await check(NEXT_DAY);

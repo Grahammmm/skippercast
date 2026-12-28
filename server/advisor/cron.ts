@@ -27,6 +27,7 @@
 // TA-S5: the morning Stories (07:00) are a slot too.
 // TA-S7: post insights at 03:00 (a slot), and Stories' insights hourly while they are up (every tick, throttled).
 import {advisorSettings} from './settings.ts';
+import {publicPagesSettings} from '../pages-settings.ts';
 import {advisorPublicOn, advisorTextingOn} from './gate.ts';
 import {advisorLog} from './log.ts';
 import {PACIFIC} from './answers/time.ts';
@@ -225,6 +226,11 @@ export async function advisorCron(env: Env, now: number = Date.now(), deps: Cron
     // TA-P1: data already stored keeps its retention periods while the advisor is switched off. The
     // bucket binding (ENABLE_ADVISOR) is the sign the advisor was deployed; without it nothing runs.
     if (env.DB && env.ADVISOR_MEDIA) await runSlot(env, RETENTION_SLOT.name, RETENTION_SLOT.time, (e, n) => RETENTION_SLOT.run(e, n, deps), now).catch(() => 'failed');
+    // The public pages show without the advisor, and still need the daily watch: a changed page must not leave "open" standing.
+    if (env.DB && publicPagesSettings(env).enabled) {
+      const watch = SLOTS.find(s => s.name === 'rules-watch')!;
+      await runSlot(env, watch.name, watch.time, (e, n) => watch.run(e, n, deps), now).catch(() => 'failed');
+    }
     return 'disabled';
   }
   if (!env.DB) return 'no-db';

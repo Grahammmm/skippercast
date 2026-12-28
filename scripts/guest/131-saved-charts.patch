@@ -1,0 +1,29 @@
+--- a/app.js
++++ b/app.js
+@@ -222,4 +222,26 @@
+ }
+
++// A new page can lose its signal while an earlier worker still answers for it.
++// Its own chart is then out of reach, but the one that worker keeps opens. Only
++// this app's worker can give it, so look in the files of its releases alone (the
++// names are in sw.js), oldest first: activation removes the stores before it.
++// Each chart names the ui module that made its templates.
++async function loadChart(){
++  try{return (await Promise.all([import('./spots.js'),import('./map.js')]))[1];}
++  catch(error){
++    const {href,pathname}=new URL('.',import.meta.url),release='sc-rebuild-'+pathname+'-';
++    if(navigator.serviceWorker?.controller?.scriptURL===href+'sw.js')
++      for(const name of await caches.keys().catch(()=>[]))
++        if(name.startsWith(release) && /^[0-9a-f]{16}$/.test(name.slice(release.length)))try{
++          const store=await caches.open(name);
++          const {url}=(await store.keys()).find(({url})=>url.startsWith(href) && /^map(\.[0-9a-f]{16})?\.js$/.test(url.slice(href.length)));
++          const [ui]=(await (await store.match(url)).text()).match(/ui(\.[0-9a-f]{16})?\.js/);
++          const chart=await import(url);
++          await (await import('./ui.js')).useChartTemplates(ui);
++          return chart;
++        }catch{ /* No whole chart here, or a later release that waits. */ }
++    throw error;
++  }
++}
+ // Start the planner alongside the directory and any linked forecast. The page
+ // of the port list does not name its parts, so ask for all of them together.

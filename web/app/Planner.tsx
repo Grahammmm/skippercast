@@ -13,11 +13,13 @@ import {USER_WAYPOINT_CATEGORIES} from '../../dist/trip-export.js';
 import type {Filters, LayerKey, Planner as Model, Preset, ProtectedHit, Target, TripSpecies} from '../planner.ts';
 import {ALERT_STORAGE_NOTE, PORTS_FAILED_NOTE, sharedConfidence, type AlertLegsFn} from '../planner.ts';
 import {AREA_NOTE} from '../planner-alerts.ts';
+import {openBriefAlerts} from '../brief-alerts.ts';
 import {readableDate, readableDates} from '../dates.ts';
 import {EnglishDetail} from './EnglishDetail.tsx';
 import {tripLegs} from '../trip-legs.ts';
 import {clockText, DEFAULT_TIMING, MAX_FISH_MIN, parseTiming, tripTimes} from '../trip-times.ts';
 import {tripStopForecast} from '../trip-forecast.ts';
+import {forecastPointName} from '../conditions.ts';
 import {currentBrief, ensureRegionalForecast, regionalForecast, savedForecast, shownRegion} from '../brief/Brief.tsx';
 import {savedBoat} from '../../dist/boat-handling.js';
 import {BOAT_MAX, OVERDUE_MAX, seedFloatPlan, type FloatField, type FloatReason} from '../float-plan.ts';
@@ -111,11 +113,18 @@ function AlertSave({m, legs, open}: {m: Model; legs: AlertLegsFn; open: boolean}
   const lang = language.value, plan = open ? m.alertPreview(legs) : null, status = m.alertStatus.value;
   if (!plan) return null;
   const p = plan.ok ? plan.preview : null, done = plan.ok && m.alertIsSaved(plan.body);
+  /** K-11: the form says what the trip carries, and starts from this one. Closed again, it gives the focus back to Save. */
+  const toForm = (body: Record<string, unknown>) => () => {
+    const save = document.querySelector<HTMLButtonElement>('#planner-save-alert');
+    if (!save) return;
+    openBriefAlerts({region: m.region.id, profile: profile.peek()!, date: String(body.date), start: NaN, end: NaN, port: null, target: String(body.species), ownLimits: null, planned: body}, save);
+    m.alertTaken();
+  };
   return (
     <section class="export-card" id="planner-alert" aria-label={t('planner.alert.aria', lang)}>
       <h3>{t('planner.alert.aria', lang)}</h3>
       {p ? <>
-        <p class="export-note" id="planner-alert-preview">{`${readableDate(p.date, lang, m.region.timezone)} · ${p.area} · ${p.target} · ${p.hours} · ${t('planner.alert.limits', lang, {wind: p.limits.wind, gust: p.limits.gust, sea: p.limits.sea})} · ${plannerText(p.boat, lang)} · ${t(p.stops === 1 ? 'planner.alert.stop' : 'planner.alert.stops', lang, {n: p.stops})}, ${t(p.legs === 1 ? 'planner.alert.leg' : 'planner.alert.legs', lang, {n: p.legs})}`}</p>
+        <p class="export-note" id="planner-alert-preview">{`${readableDate(p.date, lang, m.region.timezone)} · ${p.area} · ${p.target} · ${p.hours} · ${p.limits ? `${t('planner.alert.limits', lang, {wind: p.limits.wind, gust: p.limits.gust, sea: p.limits.sea})} · ${plannerText(p.boat, lang)}` : t('planner.alert.noLimits', lang)} · ${t(p.stops === 1 ? 'planner.alert.stop' : 'planner.alert.stops', lang, {n: p.stops})}, ${t(p.legs === 1 ? 'planner.alert.leg' : 'planner.alert.legs', lang, {n: p.legs})}`}</p>
         <ol aria-label={t('planner.alert.legsAria', lang)} id="planner-alert-legs">{p.legList.map((l, i) => <li key={i}>{`${l.from} → ${l.to} · ${nmText(l.nm, lang)} nm${l.basis === 'straight' ? t('planner.leg.straight', lang) : ''}${t('planner.leg.min', lang, {n: l.minutes})}${l.screen ? legLine(l.screen as Parameters<typeof plannerVerdict>[0], lang) : t('planner.alert.notChecked', lang)}`}</li>)}</ol>
         {p.legList.some(l => l.basis === 'straight') ? <p class="export-note" id="planner-alert-legs-note">{t('planner.leg.straightCaveat', lang)}{t('planner.leg.common', lang)}</p> : null}
         {p.groupNote ? <p class="export-note">{plannerText(p.groupNote, lang)}</p> : null}
@@ -123,6 +132,7 @@ function AlertSave({m, legs, open}: {m: Model; legs: AlertLegsFn; open: boolean}
         <button type="button" id="planner-save-alert" disabled={m.alertBusy.value || done} onClick={() => void m.saveAlert(legs)}>{t('planner.alert.save', lang)}</button>
       </> : <p class="export-note" id="planner-alert-preview">{plan.ok ? '' : plannerText(plan.message, lang)}</p>}
       <p role="status" id="planner-alert-status">{plannerText(status, lang)}</p>
+      {plan.ok && m.alertForm.value === JSON.stringify(plan.body) ? <button type="button" id="planner-alert-form" onClick={toForm(plan.body)}>{t('planner.alert.form', lang)}</button> : null}
     </section>
   );
 }
@@ -222,7 +232,7 @@ export function Planner({model: m, open, now}: {model: Model; open: boolean; now
   const arrival = times?.state === 'ready' && ready ? tripStopForecast({forecast: feed, region: m.region.id, now: (now ?? Date.now)(), zone, language: lang, times,
     stops: stops.map(s => ({id: s.id, lat: s.latitude, lon: s.longitude})), ownLimits: hasOwnLimits(profile.value) ? limitsFor(profile.value) : null}) : null;
   const arrivalNote = !ready ? null : arrival
-    ? <p class="export-note" id="export-forecast-basis">{t('planner.forecast.basis', lang, {point: arrival.point})}{savedForecast.value ? ` ${t('planner.forecast.saved', lang)}` : ''}</p>
+    ? <p class="export-note" id="export-forecast-basis">{t('planner.forecast.basis', lang, {point: forecastPointName(info, m.region.id, arrival.point)})}{savedForecast.value ? ` ${t('planner.forecast.saved', lang)}` : ''}</p>
     : <p class="export-note" id="export-forecast-status" role="status">{t(read?.status === 'failed' || read?.status === 'done' ? 'planner.forecast.failed' : 'planner.forecast.loading', lang)}</p>;
   useEffect(() => { if (waits) void loadLandWaterLines(m.region.id); }, [waits, m]);
   const minutes = (n: number | null): string => n === null ? '' : t('planner.leg.min', lang, {n});

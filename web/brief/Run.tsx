@@ -24,7 +24,7 @@ import {loadProtectedScreen, protectedScreen, type ProtectedScreen} from '../tri
 import {currentRanking, listedBoatPicks} from './WhereToLook.tsx';
 import type {Brief} from './types.ts';
 import {PROFILE_TABLE} from '../profile.ts';
-import {loadRegs, regsData, regulationState, ruleLabel, ruleReason, ruleSummary, openingAt} from '../regs.ts';
+import {loadRegs, regsData, regulationState, ruleLabel, ruleReason, ruleSummary, openingAt, type RuleState} from '../regs.ts';
 import {fishingHours, type FishingHours} from './fishing-hours.ts';
 import {entranceWindow} from '../../packages/coast/src/entrance-window.ts';
 import {EntranceCurrent} from './EntranceCurrent.tsx';
@@ -161,7 +161,7 @@ export function RunLine({brief, ranking, now}: {brief: Brief | null; ranking?: R
   const [open, setOpen] = useState(false);
   const rules = regionInfo.value?.rules;
   useEffect(() => { if (rules) void loadRegs(rules); }, [rules?.id]);
-  const boat = !!brief && profile.value === 'boat' && brief.profile === 'boat', id = region.value;
+  const mode = profile.value, boat = !!brief && mode === 'boat' && brief.profile === 'boat', id = region.value;
   // The list's own picks and memoised routes: this line never starts a route search.
   const r = boat ? ranking ?? currentRanking(now.getTime(), ROUTE_BUDGET) : null, lw = landWater.value;
   const listed = r ? listedBoatPicks(r, lw, id) : [], place = runPlace(listed, selection.value, habitat.value);
@@ -186,13 +186,15 @@ export function RunLine({brief, ranking, now}: {brief: Brief | null; ranking?: R
   const date = active ? new Intl.DateTimeFormat('en-CA', {timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit'}).format(new Date(state.window.start)) : '';
   const opensAt = rules ? openingAt(data, target, rules, date) : null;
   // Read at the opening (not before it) so a timed opener clips rather than closing the whole day.
-  const rule = rules ? regulationState(data, target, rules, now.getTime(), date, opensAt) : {status: 'unknown', label: t('rules.status.unknown', lang), reason: t('run.rules.unavailable', lang), today: date, issues: []};
+  const rule: RuleState = rules ? regulationState(data, target, rules, now.getTime(), date, opensAt, mode) : {status: 'unknown', label: t('rules.status.unknown', lang), reason: t('run.rules.unavailable', lang), today: date, issues: []};
   const summary = rules ? ruleSummary(data, target, rule, rules, lang) : null;
   const result = active ? fishingHours(state, {wantedMin: wantedHours.value === null ? null : wantedHours.value * 60, sunrise: brief.sunrise, sunset: brief.sunset, rule: {...rule, opensAt, label: target === 'reef' ? 'Lingcod & rockfish' : rule.profile?.name ?? target}}) : null;
-  const verdict = result?.kind === 'closed' && lang === 'es'
+  const review = active && rule.publicReview;
+  const verdict = review ? <>{summary?.label ?? ruleLabel(rule, lang)}: <RuleReason reason={ruleReason(rule, lang)} lang={lang} /></>
+    : result?.kind === 'closed' && lang === 'es'
     ? <>{fishingWords({...result, reason: ''}, tz, brief.sunset, opensAt, lang)}<span lang="en">{result.reason}</span></>
     : result ? fishingWords(result, tz, brief.sunset, opensAt, lang) : '';
-  if (state.kind === 'ok' && result && result.kind !== 'no-wanted') text.lead = t('run.lead.wanted', lang, {name: state.place.name});
+  if (state.kind === 'ok' && (review || (result && result.kind !== 'no-wanted'))) text.lead = t('run.lead.wanted', lang, {name: state.place.name});
   // Nothing to time: range removed every place the ranking found; or places are listed with no distance (no harbor position).
   if (state.kind === 'no-place' && r.picks.length) text.lead = listed.length ? t('run.lead.noHarbor', lang)
     : r.reach != null ? t('run.lead.noRange', lang) : text.lead;
@@ -205,7 +207,7 @@ export function RunLine({brief, ranking, now}: {brief: Brief | null; ranking?: R
       <EntranceCurrent brief={brief} tz={tz} now={now} />
       <p class="app-run-lead"><span class="ui-eyebrow">{t('run.fishing', lang)}</span> {lead}</p>
       {text.times ? <p class="app-run-times ui-mono">{text.times}{brief.sunrise && brief.sunset ? t('run.daylight', lang, {start: clock(brief.sunrise, tz, lang), end: clock(brief.sunset, tz, lang)}) : ''}</p> : null}
-      {verdict ? <p class="app-run-hours" data-kind={result!.kind}>{note ? <>{said(note, lang)}{t('run.bar.check', lang)}</> : ''}{verdict}{' '}
+      {verdict ? <p class="app-run-hours" data-kind={review ? 'check-rules' : result?.kind}>{note ? <>{said(note, lang)}{t('run.bar.check', lang)}</> : ''}{verdict}{' '}
         {['scheduled', 'restricted'].includes(rule.status) ? <>{summary?.label ?? ruleLabel(rule, lang)}: <RuleReason reason={ruleReason(rule, lang)} lang={lang} marked={false} /> </> : ''}
         {summary ? <a href={summary.link}>{summary.linkLabel}</a> : null}</p> : null}
       {note ? <p class="app-run-note">{said(note, lang)}.</p> : null}

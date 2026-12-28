@@ -114,14 +114,12 @@ test('acceptance 2: the page shows no publisher prose or photos', async () => {
     discussions: {status: 'current', checkedQueries: 3, totalQueries: 4, generatedAt: iso(3_600_000),
       candidates: [{url: 'https://forum.example/t/1', title: 'Fixture thread title', source: 'Fixture forum', published_at: iso(86_400_000), summary: 'PUBLISHER PROSE', image: 'https://img.example/b.jpg'}]},
     watch: {coast: 'Central', checked: true, items: [{name: 'Yellowtail', located: false, links: []}]},
-    charters: {audit: '2026-09-21', more: 0, rows: [{label: 'Fixture Rock', ground: 'Fixture Rock', trips: 3, boats: 2, latest: '2026-09-17', sources: []}]},
   };
   const html = render(h(ReportsBody, {data, catches: null}));
   assert.doesNotMatch(html, /PUBLISHER PROSE|img\.example|<img|<picture/);
-  for (const text of ['Recent fishing evidence', 'Recent discussions', 'Seasonal watch', 'Where local charters report fishing', 'Fixture thread title', 'Fixture Rock'])
+  for (const text of ['Recent fishing evidence', 'Recent discussions', 'Seasonal watch', 'Fixture thread title'])
     assert.ok(html.includes(text), text);
   assert.match(html, /not a forecast of your catch/);
-  assert.match(html, /Report counts are not catch rates or a popularity ranking\./);
   assert.match(html, /href="\/feed\.xml"/, 'links the coast report feed');
   assert.doesNotMatch(html, /hotspot|probabilit|guarantee/i);
   const catchHTML = (await load()).coastMarkup('catchSheet', [{report: report(NINE), county: (await load()).slo, now: NOW}]);
@@ -136,22 +134,13 @@ test('acceptance 3: reachable from the landing nav, the masthead and the mobile 
   const tabs = render(h(ViewNav, {icons: true, href: 'https://s.test/map?region=morro-bay'}));
   assert.match(tabs, /data-view="reports"><svg[^>]*data-icon="chart"/);
   assert.doesNotMatch(tabs, /data-view="fleet"/);
-  assert.match(render(h(Masthead, {href: 'https://s.test/map?region=morro-bay'})), /data-view="fleet">Fleet</);
+  assert.doesNotMatch(render(h(Masthead, {href: 'https://s.test/map?region=morro-bay'})), /data-view="fleet"/, 'K-17: a visitor has nothing to see in Fleet');
   assert.match(render(h(Masthead, {href: 'https://s.test/map?region=morro-bay'})), /href="https:\/\/s\.test\/map\?region=morro-bay&amp;view=reports" data-view="reports">Reports</);
   assert.match(render(h(ReportsLink, {})), /view=reports" class="app-reports-link">Reports</);
 });
 
-test('charters and the seasonal watch keep v1\'s rules', async () => {
-  const {chartersFrom, watchFrom, CHARTER_LIMIT} = await load();
-  const ground = (label, latest, species = ['lingcod'], precision = 'Named landmark vicinity') =>
-    ({label, reported_ground: label, precision, reports: [{date: latest, boat: 'B1', species}, {date: '2026-09-01', boat: 'B2', species}]});
-  const grounds = [ground('Older', '2026-09-10'), ground('Newer', '2026-09-20'), ground('Broad', '2026-09-25', ['lingcod'], 'Broad regional name'), ground('Halibut only', '2026-09-26', ['halibut']),
-    ...Array.from({length: CHARTER_LIMIT}, (_, i) => ground(`Extra ${i}`, '2026-08-01'))];
-  const c = chartersFrom({audit_date: '2026-09-21', grounds}, 'reef');
-  assert.deepEqual(c.rows.slice(0, 2).map(r => [r.label, r.trips, r.boats, r.latest]), [['Newer', 2, 2, '2026-09-20'], ['Older', 2, 2, '2026-09-10']], 'newest first; broad names and other species left out');
-  assert.equal(c.rows.length, CHARTER_LIMIT);
-  assert.equal(c.more, 2);
-  assert.equal(chartersFrom(null, 'reef'), null);
+test('the seasonal watch keeps v1\'s rules', async () => {
+  const {watchFrom} = await load();
   const catalog = {regions: [], target_names: {yellowtail: 'Yellowtail', dorado: 'Dorado'}};
   const coast = {id: 'central', name: 'Central', watch: ['yellowtail', 'dorado']};
   const status = (completed) => ({completed_at: completed, regions: {central: {watch: [
@@ -170,40 +159,13 @@ test('loadReports: each failed source leaves only its own section unavailable', 
   globalThis.fetch = async () => { throw new Error('offline'); };
   try {
     const fetchFn = async (url) => String(url).includes('/feeds/data/regions/morro-bay/') ? new Response(JSON.stringify(evidenceFeed())) : new Response('no', {status: 503});
-    const data = await loadReports({region: 'morro-bay', species: 'reef', charters: 'data/charter-grounds.json', now: NOW.getTime()}, fetchFn);
+    const data = await loadReports({region: 'morro-bay', species: 'reef', now: NOW.getTime()}, fetchFn);
     assert.equal(data.discussions.status, 'unavailable');
     assert.equal(data.evidence.trips, 2);
     assert.equal(data.watch, null);
-    assert.equal(data.charters, null);
     assert.match(render(h(DiscussionsSection, {discussions: data.discussions})), /Recent discussion search is unavailable/);
     assert.match(render(h(EvidenceSection, {evidence: null})), /No catch score is assumed/);
   } finally { globalThis.fetch = original; }
-});
-
-// Attribution goes through the public mapping, not hand-injected renderer fields.
-test('charter source links retain matched public trips, safe URLs and escaped labels', async () => {
-  const {chartersFrom, ChartersSection, render, h} = await load();
-  const valid = {date: '2026-09-17', boat: '<b>Fixture & boat</b>', species: ['lingcod'], source_url: 'https://reports.example/trip?a=1&b=2'};
-  const invalid = [undefined, 'not a URL', 'http://reports.example/trip', 'javascript:alert(1)', 'https://user:secret@reports.example/trip'];
-  const reports = [valid, ...invalid.map((source_url, i) => ({date: '2026-09-16', boat: `Other ${i}`, species: ['lingcod'], source_url, boat_source_url: 'https://boats.example/not-a-trip'})),
-    {date: '2026-09-20', boat: 'Non-target boat', species: ['halibut'], source_url: 'https://reports.example/non-target'}];
-  const ground = {label: '<img src=x> & Reef', reported_ground: '<script>ground</script>', precision: 'Named landmark vicinity', reports};
-  const data = chartersFrom({audit_date: '2026-09-21', grounds: [ground, {...ground, label: 'Broad', precision: 'Broad regional name'}]}, 'reef');
-  assert.equal(data.rows.length, 1);
-  const row = data.rows[0];
-  assert.deepEqual([row.trips, row.boats, row.latest], [6, 6, '2026-09-17']);
-  assert.deepEqual(row.sources, [{date: valid.date, boat: valid.boat, url: valid.source_url}]);
-  const html = render(h(ChartersSection, {charters: data}));
-  assert.match(html, /6 reported trips · 6 boats · latest report Sep 17, 2026/);
-  assert.match(html, /href="https:\/\/reports.example\/trip\?a=1&amp;b=2" target="_blank" rel="noopener noreferrer">Sep 17, 2026 · &lt;b>Fixture &amp; boat&lt;\/b><\/a>/);
-  assert.match(html, /&lt;img src=x> &amp; Reef/);
-  assert.match(html, /&lt;script>ground&lt;\/script>/);
-  assert.doesNotMatch(html, /<img|<script|Non-target|non-target|boats.example|javascript:|user:secret/);
-  const absent = chartersFrom({audit_date: '2026-09-21', grounds: [{...ground, reports: reports.slice(1, 6)}]}, 'reef');
-  assert.deepEqual(absent.rows[0].sources, []);
-  const absentHTML = render(h(ChartersSection, {charters: absent}));
-  assert.doesNotMatch(absentHTML, /<a|Source reports:/);
-  assert.match(absentHTML, /5 reported trips · 5 boats · latest report Sep 16, 2026/);
 });
 
 test('SC-FEED-DEGRADE-1: a feed whose charter section is not available shows "Not available", never zero trips', async () => {

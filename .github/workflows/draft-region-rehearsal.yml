@@ -51,7 +51,7 @@ jobs:
           python scripts/refresh_regions.py daily \
             --output "var/draft-rehearsal/${REGION_ID}" \
             --only-region "${REGION_ID}" --include-drafts
-      # Legal and source health (outside data) is reported by the scheduled ops
+      # Legal and source health (outside data) is reported by the manual ops
       # workflow draft-region-health.yml, not by this code check (G1).
       - name: Upload unpublished evidence and health
         if: always()

@@ -1,0 +1,1 @@
+- When a Charter trip has no Ride comfort score only because the second forecast is over 18 hours old, or because readings from the two forecasts are incomplete for those hours, the score's explanation now says which. The score stays unavailable, and the reminder that this doesn't mean calm water stays beside it.

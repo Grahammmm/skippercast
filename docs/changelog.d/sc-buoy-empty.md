@@ -1,0 +1,1 @@
+- Data status marks regional buoy collections that are missing, empty, or unreadable as “Cannot be read,” even when the file was published recently.

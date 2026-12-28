@@ -22,7 +22,7 @@ const sentUA = init => init?.headers?.['User-Agent'];
 
 test('an api.weather.gov read sends exactly the NWS User-Agent and Accept headers', async () => {
   assert.ok(Object.isFrozen(NWS_HEADERS));
-  await withFetch(() => Response.json({features: [{properties: {event: 'Small Craft Advisory'}}]}), async calls => {
+  await withFetch(() => Response.json({type: 'FeatureCollection', features: [{properties: {event: 'Small Craft Advisory'}}]}, {headers: {'Content-Type': 'application/geo+json', Date: new Date().toUTCString()}}), async calls => {
     const value = await readFeed(ALERTS);
     assert.equal(value.features[0].properties.event, 'Small Craft Advisory');
     assert.equal(calls.length, 1);
@@ -74,7 +74,7 @@ function database() {
   const sql = new DatabaseSync(':memory:'), journal = read('../drizzle/meta/_journal.json');
   for (const {tag} of [...journal.entries].sort((a, b) => a.idx - b.idx)) sql.exec(readFileSync(new URL(`../drizzle/${tag}.sql`, import.meta.url), 'utf8'));
   const adapter = {prepare(query) { let args = []; const statement = sql.prepare(query); return {bind(...a) { args = a; return this; }, async first() { return statement.get(...args) || null; },
-    async all() { return {results: statement.all(...args)}; }, async run() { const info = statement.run(...args); return {meta: {changes: Number(info.changes)}}; }}; },
+    async all() { return {results: statement.all(...args)}; }, async run() { if (/^SELECT/.test(query)) return {results: statement.all(...args), meta: {changes: 0}}; const info = statement.run(...args); return {meta: {changes: Number(info.changes)}}; }}; },
   async batch(queries) { sql.exec('BEGIN'); try { const result = []; for (const q of queries) result.push(await q.run()); sql.exec('COMMIT'); return result; } catch (e) { sql.exec('ROLLBACK'); throw e; } }};
   const date = new Intl.DateTimeFormat('en-CA', {timeZone: 'America/Los_Angeles'}).format(new Date(Date.now() + 2 * 86400000));
   sql.prepare('INSERT INTO trips(id,owner,region,point,species,date,start_hour,end_hour,wind_limit,gust_limit,sea_limit,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
@@ -101,7 +101,7 @@ async function tripIssues(nws) {
 }
 
 test('with the User-Agent the trip check reads NWS advisories; a 403 regardless still fails closed', async () => {
-  const requireUA = (url, init) => sentUA(init) === UA ? Response.json({features: []}) : new Response('{"title":"Forbidden"}', {status: 403});
+  const requireUA = (url, init) => sentUA(init) === UA ? Response.json({type: 'FeatureCollection', features: []}, {headers: {'Content-Type': 'application/geo+json', Date: new Date().toUTCString()}}) : new Response('{"title":"Forbidden"}', {status: 403});
   const issues = await tripIssues(requireUA);
   assert.equal(issues.includes('Marine advisories unavailable'), false, issues.join('; '));
   const refused = await tripIssues(() => new Response('{"title":"Forbidden"}', {status: 403}));

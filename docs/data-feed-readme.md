@@ -9,6 +9,9 @@ This branch contains automatically collected public facts. Application source an
 - `survey-discovery.json`, `survey-products.json`: NOAA survey leads and original product links. They are a native-review queue, not approved fishing locations.
 - `noaa-federal-areas.json`: NOAA's dated West Coast groundfish-area GIS geometry and source receipts. It includes Groundfish Exclusion Areas, Cowcod Conservation Areas and individual Yelloweye Rockfish Conservation Areas. The GIS is approximate; the linked 50 CFR text governs exact boundaries and applicability. A retained snapshot preserves its original retrieval time and is not current clearance.
 - `recent-intel.json`, `source-access.json`, `coastal/` and `regions/<id>/`: the recent-discussion candidate feed, per-source access results, statewide coastal browse data and each region's daily files.
+- `public-record/`: every evening call for four boats and what the buoys read the next morning, one file a day that is never changed. A copy of the branch [`public-record`](https://github.com/Grahammmm/skippercast/commits/public-record), which keeps its history. Its fields and rules: [the public record](https://github.com/Grahammmm/skippercast/blob/main/docs/public-record.md).
+
+- `regions/<id>/latest-trips.json`: the season rules, source checks and tides of `latest.json`, for the saved-trip checks. `of` lists the digests by which the `latest.json` it was made of is published (its SHA-256, its MD5 and the ETag the site gives it); `sum` is the SHA-256 of the rest of the file as compact JSON.
 
 Research inventories (NOAA BAG download checks, ENC hazard snapshots, USGS map-block, CSMP and DOI metadata audits) are no longer published here.
 

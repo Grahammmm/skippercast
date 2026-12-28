@@ -1,0 +1,1 @@
+- A saved trip at Humboldt Bay also reads the weather service's own alerts for the bar and the bay. A trip from shore does not.

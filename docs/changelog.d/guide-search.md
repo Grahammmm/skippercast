@@ -1,0 +1,1 @@
+- Planning a trip from a species guide now finds piers, beaches and towns by name, not only ports. The place opens with that fish and your fishing style, and going back returns to the same list. Coastal pages now also say when rockfish, lingcod, cabezon and greenlings are closed to boats.

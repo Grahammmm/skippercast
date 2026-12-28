@@ -17,7 +17,7 @@ const {hash}=await import('../server/http.ts');
 function database(){
   const sql=new DatabaseSync(':memory:'),journal=read('../drizzle/meta/_journal.json');
   for(const {tag} of [...journal.entries].sort((a,b)=>a.idx-b.idx))sql.exec(readFileSync(new URL(`../drizzle/${tag}.sql`,import.meta.url),'utf8'));
-  const adapter={prepare(query){let args=[];const statement=sql.prepare(query);return {bind(...a){args=a;return this;},async first(){return statement.get(...args)||null;},async all(){return {results:statement.all(...args)};},async run(){const info=statement.run(...args);return {meta:{changes:Number(info.changes)}};}};},async batch(queries){sql.exec('BEGIN');try{const result=[];for(const q of queries)result.push(await q.run());sql.exec('COMMIT');return result;}catch(e){sql.exec('ROLLBACK');throw e;}}};
+  const adapter={prepare(query){let args=[];const statement=sql.prepare(query);return {bind(...a){args=a;return this;},async first(){return statement.get(...args)||null;},async all(){return {results:statement.all(...args)};},async run(){if(/^SELECT/.test(query))return {results:statement.all(...args),meta:{changes:0}};const info=statement.run(...args);return {meta:{changes:Number(info.changes)}};}};},async batch(queries){sql.exec('BEGIN');try{const result=[];for(const q of queries)result.push(await q.run());sql.exec('COMMIT');return result;}catch(e){sql.exec('ROLLBACK');throw e;}}};
   return {sql,adapter};
 }
 const b64url=bytes=>Buffer.from(bytes).toString('base64url');
@@ -54,6 +54,8 @@ function intelligence(nowMs,swell={},blind=[],chopless=[]){
 async function scenario(run,{owners=['alice']}={}){
   const {sql,adapter}=database(),original=globalThis.fetch,env={DB:adapter,...await vapid()};
   const state={swell:{},blind:[],chopless:[],push:201,now:T0,fetched:[],pushes:0};
+  // The Coast Guard's file was read and restricts nothing: a report never read would hold the trip (tests/test_trip_clock_bar.mjs).
+  sql.prepare('INSERT INTO bar_reports(bar,report,restriction,missing,read_at) VALUES(?,?,NULL,0,?)').run('morro-bay',JSON.stringify({at:T0,status:'No Restrictions',restrictions:null}),new Date(T0).toISOString());
   for(const owner of owners){
     sql.prepare('INSERT INTO trips(id,owner,region,point,species,date,start_hour,end_hour,wind_limit,gust_limit,sea_limit,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run('trip-'+owner,owner,'morro-bay','north','reef',DAY,7,13,30,40,20,'2026-11-10T20:00:00.000Z');
     const k=await pushKeys();
@@ -63,7 +65,7 @@ async function scenario(run,{owners=['alice']}={}){
     const u=String(url);state.fetched.push(u);
     if(u===region.intelligence_feed)return Response.json(intelligence(state.now,state.swell,state.blind,state.chopless));
     if(u===region.daily_feed)return Response.json({regulations:rules,sources:{tides:{status:'ok',data:{predictions:TIDES}}}});
-    if(u.startsWith('https://api.weather.gov/alerts/active?zone='))return Response.json({features:[]});
+    if(u.startsWith('https://api.weather.gov/alerts/active?zone='))return Response.json({type:'FeatureCollection',features:[]},{headers:{'Content-Type':'application/geo+json',Date:new Date().toUTCString()}});
     if(u.startsWith(PUSH)){state.pushes++;return new Response(null,{status:state.push});}
     throw Error('unexpected network request '+u);
   };
@@ -103,7 +105,7 @@ test('long_period_check_trip_events: appearance, repeat, change and clearance se
   assert.equal('hazards' in stored(),false,'the persisted assessment drops the note');
   advance();assert.equal((await check()).changes,0,'cleared stays quiet');
   assert.equal(events().length,5);assert.equal(new Set(events().map(e=>e.id)).size,5);
-  assert.ok(state.fetched.every(u=>u===region.intelligence_feed||u===region.daily_feed||u.startsWith('https://api.weather.gov/alerts/active?zone=')||u.startsWith(PUSH)));
+  assert.ok(state.fetched.every(u=>[region.intelligence_feed,region.daily_feed].some(whole=>u===whole||u===whole.replace('.json','-trips.json'))||u.startsWith('https://api.weather.gov/alerts/active?zone=')||u.startsWith(PUSH)));
 }));
 
 test('long_period_check_trip_events: a pending previous assessment gives distinct keys to distinct notes and reuses the key for the same input',()=>scenario(async({check,advance,events,stored,state,sql})=>{

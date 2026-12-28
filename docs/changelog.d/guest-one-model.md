@@ -1,0 +1,1 @@
+- The guest app no longer gives a boat or charter day a full fishing score when the European (ECMWF) forecast is missing for those hours. The score then stops at 4 and says "Limited data".

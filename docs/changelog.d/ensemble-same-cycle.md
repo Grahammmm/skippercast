@@ -1,0 +1,1 @@
+- Rebuild unreadable cached wind forecasts even when the forecast cycle and points still match. If collection fails, keep the previous files and report the failure.

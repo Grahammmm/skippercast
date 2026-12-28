@@ -2,12 +2,10 @@
 // advisor), list only pages that answer 200, and each indexable port and species page carries one
 // WebPage JSON-LD node whose strings are the ones the page shows. Offline: node:sqlite D1, committed
 // feed fixtures.
-import {PLACE_PATHS} from '../server/places.ts';
-import {WEEKLY_PATHS} from '../server/weekly-report.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
+import {advisorDatabase, sqliteUnavailable, sayYes, WRITTEN_YES} from './_advisor_d1.mjs';
 import ports from '../catalog/home-ports.json' with {type: 'json'};
 import speciesPages from '../catalog/advisor/species-pages.json' with {type: 'json'};
 
@@ -22,6 +20,7 @@ const {pagesDeps, flagsVersion} = await import('../server/routes/advisor.ts');
 const {layout, html, raw, brandTitle, leadDescription, TITLE_MAX, DESCRIPTION_MAX} = await import('../server/advisor/pages/render.ts');
 const {sitemapXml, robotsTxt} = await import('../server/advisor/pages/sitemap.ts');
 const {SPECIES_PAGE_KEYS} = await import('../server/advisor/pages/species.ts');
+const {PLACE_PATHS, PLACES_UPDATED} = await import('../server/places.ts');
 
 const dbTest = (name, fn) => test(name, {skip: sqliteUnavailable || false}, fn);
 const now = Date.parse('2026-09-28T19:00:00Z');
@@ -54,16 +53,19 @@ function seed() {
   const {sql, db} = advisorDatabase();
   const boat = (id, slug, status) => sql.prepare(`INSERT INTO advisor_boats(id,slug,name,port,region,status,verified_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)`).run(id, slug, slug, 'morro-bay', 'morro-bay', status, status === 'verified' ? T0 : null, T0, T0);
   boat('b1', 'sea-example', 'verified'); boat('b2', 'gray-example', 'pending');
+  for (const id of ['b1', 'b2']) sayYes(sql, id);
   sql.prepare(`INSERT INTO advisor_reports(id,boat_id,region,port,report_date,trip_type,anglers,counts_json,source,status,verified,version,published_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .run('r1', 'b1', 'morro-bay', 'morro-bay', '2026-09-27', 'full-day', 5, '[]', 'count-text', 'published', 1, 1, T0, T0, T0);
-  const operator = (id, consent) => sql.prepare(`INSERT INTO fleet_operators(id,region,slug,name,consent_status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)`).run(id, 'morro-bay', id, id, consent, T0, T0);
+  const operator = (id, consent) => sql.prepare(`INSERT INTO fleet_operators(id,region,slug,name,consent_status,consent_scope_json,consent_recorded_by,consent_recorded_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)`).run(id, 'morro-bay', id, id, consent, WRITTEN_YES, 'admin-example', T0, T0, T0);
   operator('op-yes', 'content-sharing'); operator('op-no', 'unknown');
-  const vessel = (id, op) => sql.prepare(`INSERT INTO fleet_vessels(id,region,slug,name,name_norm,operator_id,port_id,status,profile_status,first_seen_at,last_seen_at,created_at,updated_at) VALUES(?,?,?,?,?,?,'morro-bay','active','listed',?,?,?,?)`).run(id, 'morro-bay', id, id, id.toUpperCase(), op, T0, T0, T0, T0);
+  const vessel = (id, op) => sql.prepare(`INSERT INTO fleet_vessels(id,region,slug,name,name_norm,operator_id,page_yes_operator_id,port_id,status,profile_status,first_seen_at,last_seen_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'morro-bay','active','listed',?,?,?,?)`).run(id, 'morro-bay', id, id, id.toUpperCase(), op, op, T0, T0, T0, T0);
   vessel('fleet-yes', 'op-yes'); vessel('fleet-no', 'op-no');
   return {sql, db};
 }
 const withDb = fn => async () => { const {sql, db} = seed(); try { await fn(db); } finally { sql.close(); delete globalThis.caches; } };
 const activePorts = ports.ports.filter(p => Object.hasOwn(globalThis.REGIONS, p.region) && globalThis.REGIONS[p.region].status === 'active').map(p => `/ports/${p.id}`);
+// The captured fixture has full hours only at Morro Bay.
+const freshPorts = ['/ports/morro-bay'];
 
 dbTest('flag matrix: sitemap and robots.txt answer under advisor or public pages, else fall through; typos are off', withDb(async db => {
   const robots = robotsTxt(ORIGIN);
@@ -79,35 +81,47 @@ dbTest('flag matrix: sitemap and robots.txt answer under advisor or public pages
   assert.equal((await get('/sitemap-advisor.xml', {FLEET_ENABLED: 'true', DB: db})).status, 404, 'the fleet alone does not open the sitemap');
 }));
 
-dbTest('entries: ports of active regions and species always; boats only while the advisor is on; fleet vessels only while the fleet is on; a lastmod only on boats and the pages with a dated season status', withDb(async db => {
+dbTest('entries: fresh ports, gated places, species and vessels, with matching lastmod and language alternates', withDb(async db => {
   const text = async env => await (await get('/sitemap-advisor.xml', {...env, DB: db})).text();
+  const placeLocs = paths => paths.filter(path => /^\/places(?:\/|$)/.test(path));
   const pagesOnly = await text(PUB), list = locs(pagesOnly).map(l => l.replace(ORIGIN, ''));
   assert.ok(activePorts.length >= 2 && activePorts.length < ports.ports.length, 'a draft-region port is excluded');
-  assert.deepEqual(list.filter(l => l.startsWith('/ports/')), activePorts);
+  assert.deepEqual(list.filter(l => l.startsWith('/ports/')), freshPorts);
   assert.ok(!list.some(l => l.includes('fort-bragg') || /ports\/(?:san-diego|crescent-city)/.test(l)), 'preview and draft regions absent');
-  assert.equal(list.filter(l => l.startsWith('/species/')).length, SPECIES_PAGE_KEYS.length + 1);
+  assert.equal(list.filter(l => l.startsWith('/species/')).length, 0);
   assert.equal(list.filter(l => l.startsWith('/boats/')).length, 0, 'advisor off: no advisor boats (they would 404)');
+  assert.deepEqual(placeLocs(list), PLACE_PATHS);
+  assert.deepEqual(placeLocs(locs(await text(ADV)).map(l => l.replace(ORIGIN, ''))), [], 'advisor alone does not list places');
   const withAdvisor = await text({...PUB, ...ADV}), adv = locs(withAdvisor).map(l => l.replace(ORIGIN, ''));
-  assert.deepEqual(adv.filter(l => l.startsWith('/boats/')), ['/boats/sea-example'], 'verified boats only');
-  assert.match(withAdvisor, /boats\/sea-example<\/loc>\n    <lastmod>2026-09-27<\/lastmod>/);
-  assert.deepEqual((await text({...PUB, FLEET_ENABLED: 'true'})).match(/boats\/[a-z-]+<\/loc>/g), ['boats/fleet-yes</loc>'], 'consenting vessel only, and no advisor boat');
+  assert.equal(adv.filter(l => l.startsWith('/species/')).length, SPECIES_PAGE_KEYS.length + 1);
+  assert.deepEqual(adv.filter(l => l.startsWith('/boats/')), [], 'the advisor alone has no boat pages');
+  assert.deepEqual((await text({...PUB, FLEET_ENABLED: 'true'})).match(/boats\/[a-z0-9-]+<\/loc>/g), ['boats/fleet-yes</loc>', 'boats/yes-b1</loc>', 'boats/yes-b2</loc>'], 'vessels with a yes only, and no advisor boat');
   const everything = await text({...PUB, ...ADV, FLEET_ENABLED: 'true'}), all = locs(everything);
+  assert.deepEqual(all.filter(l => l.startsWith(ORIGIN + '/boats/')).map(l => l.slice(ORIGIN.length)), ['/boats/fleet-yes', '/boats/sea-example', '/boats/yes-b2'], 'only verified links replace registry addresses');
+  assert.match(everything, /boats\/sea-example<\/loc>\n    <lastmod>2026-09-01<\/lastmod>/, 'registry update, not the date of a trip');
   assert.equal(new Set(all).size, all.length, 'every loc is unique');
   assert.ok(all.every(l => l.startsWith('https://')) && all.length < 50000);
-  const english = PLACE_PATHS.length + WEEKLY_PATHS.length; // place pages and the weekly report are English only
-  assert.equal(all.length, activePorts.length + SPECIES_PAGE_KEYS.length + 5 + english);
-  const both = all.length - english;
+  const places = placeLocs(all.map(l => l.replace(ORIGIN, '')));
+  assert.deepEqual(places, PLACE_PATHS);
+  assert.equal(all.length, freshPorts.length + SPECIES_PAGE_KEYS.length + 6 + PLACE_PATHS.length);
+  const both = all.length - places.length;
   assert.equal((everything.match(/hreflang="en"/g) || []).length, both); assert.equal((everything.match(/hreflang="es" href="[^"]+\?lang=es"/g) || []).length, both);
-  for (const block of everything.split('<url>').slice(1)) if (/\/(?:ports|species)\//.test(block))
-    assert.equal(block.includes('<lastmod>'), /\/species\/(?:in-season|rockfish|dungeness|salmon|lobster)</.test(block), block);
+  for (const block of everything.split('<url>').slice(1)) {
+    if (placeLocs(locs(block).map(l => l.replace(ORIGIN, ''))).length) {
+      assert.ok(block.includes(`<lastmod>${PLACES_UPDATED}</lastmod>`), block);
+      assert.doesNotMatch(block, /hreflang=/);
+    } else if (/\/(?:ports|species)\//.test(block)) {
+      assert.equal(block.includes('<lastmod>'), /\/species\/(?:in-season|rockfish|dungeness|salmon|lobster)</.test(block), block);
+    }
+  }
 }));
 
 test('xml safety: a name or slug with & < " is escaped in loc and href', async () => {
   const slug = 'a&b<c"d', fake = {prepare: () => ({all: async () => ({results: [{slug, lastmod: '2026-01-01'}]})})};
-  const xml = await sitemapXml(fake, ORIGIN, {advisor: true});
+  const xml = await sitemapXml(fake, ORIGIN, {fleet: true, advisor: true});
   assert.ok(xml.includes('/boats/a&amp;b&lt;c&quot;d</loc>') && xml.includes('href="https://skippercast.com/boats/a&amp;b&lt;c&quot;d?lang=es"'));
   assert.ok(!xml.includes('a&b') && !xml.includes('<c"d'));
-  assert.ok(!(await sitemapXml(fake, ORIGIN, {advisor: false})).includes('/boats/'), 'advisor false never queries boats');
+  assert.ok(!(await sitemapXml(fake, ORIGIN, {fleet: false})).includes('/boats/'), 'fleet false never queries boats');
 });
 
 dbTest('cache: the public-pages flag changes the key, existing flag states keep theirs, a cached 200 is not served after the flag goes off', withDb(async db => {
@@ -117,7 +131,11 @@ dbTest('cache: the public-pages flag changes the key, existing flag states keep 
   const store = new Map();
   globalThis.caches = {default: {async match(k) { return store.get(k.url)?.clone(); }, async put(k, v) { store.set(k.url, v.clone()); }}};
   assert.equal((await get('/sitemap-advisor.xml', {DB: db})).status, 404);
-  assert.equal((await get('/sitemap-advisor.xml', {...PUB, DB: db})).status, 200); assert.equal(store.size, 1);
+  const on = await get('/sitemap-advisor.xml', {...PUB, DB: db});
+  assert.equal(on.status, 200); assert.equal(on.headers.get('Cache-Control'), 'no-store');
+  assert.equal(store.size, 0, 'forecast-dependent sitemap is not stored');
+  assert.equal((await get('/sitemap-advisor.xml', {...ADV, DB: db})).status, 200);
+  assert.equal(store.size, 1, 'advisor-only sitemap can still be cached');
   assert.equal((await get('/sitemap-advisor.xml', {DB: db})).status, 404, 'off again: the cached 200 is not served');
   assert.equal((await get('/sitemap-advisor.xml', {...PUB, DB: db})).status, 200);
 }));
@@ -158,16 +176,16 @@ test('layout: geo only for finite in-range coordinates, the page node never reac
 
 dbTest('species page: Thing with the other language\'s name; a missing name is omitted, never empty; a synonym redirects without a node', withDb(async db => {
   for (const q of ['', '?lang=es']) {
-    const same = scripts(await (await get('/species/lingcod' + q, {...PUB, DB: db})).text())[0].find(n => n['@type'] === 'WebPage');
+    const same = scripts(await (await get('/species/lingcod' + q, {...ADV, ...PUB, DB: db})).text())[0].find(n => n['@type'] === 'WebPage');
     assert.equal(same.about.name, 'Lingcod'); assert.ok(!('alternateName' in same.about), 'Lingcod is Lingcod in both languages: no alternate');
-    const page = await (await get('/species/halibut' + q, {...PUB, DB: db})).text(), web = scripts(page)[0].find(n => n['@type'] === 'WebPage'), bits = pageBits(page);
+    const page = await (await get('/species/halibut' + q, {...ADV, ...PUB, DB: db})).text(), web = scripts(page)[0].find(n => n['@type'] === 'WebPage'), bits = pageBits(page);
     assert.equal(web.about['@type'], 'Thing'); assert.equal(web.url, bits.canonical); assert.equal(web.inLanguage, bits.lang); assert.equal(web.name, bits.title);
     assert.ok(visible(page).includes(web.about.name)); assert.ok(web.about.alternateName);
     assert.ok(![...allTypes(scripts(page)[0])].some(t => ['Review', 'AggregateRating', 'FAQPage', 'HowTo', 'Event', 'Product', 'Offer', 'Dataset'].includes(t)));
   }
-  const es = scripts(await (await get('/species/rockfish?lang=es', {...PUB, DB: db})).text())[0].find(n => n['@type'] === 'WebPage'), en = scripts(await (await get('/species/rockfish', {...PUB, DB: db})).text())[0].find(n => n['@type'] === 'WebPage');
+  const es = scripts(await (await get('/species/rockfish?lang=es', {...ADV, ...PUB, DB: db})).text())[0].find(n => n['@type'] === 'WebPage'), en = scripts(await (await get('/species/rockfish', {...ADV, ...PUB, DB: db})).text())[0].find(n => n['@type'] === 'WebPage');
   assert.equal(es.about.alternateName, en.about.name); assert.equal(en.about.alternateName, es.about.name); assert.notEqual(en.about.name, es.about.name);
-  const moved = await get('/species/california-halibut', {...PUB, DB: db});
+  const moved = await get('/species/california-halibut', {...ADV, ...PUB, DB: db});
   assert.equal(moved.status, 301); assert.equal(await moved.text(), '');
   const none = layout({language: 'es', kind: 'species', path: '/species/x', title: 'T', description: 'D', crumbs: [], body: html``, about: {type: 'Thing', name: 'N', alternateName: ''}}, {publicBase: ORIGIN, number: null});
   assert.ok(!('alternateName' in scripts(none)[0].find(n => n['@type'] === 'WebPage').about), 'an empty alternateName is omitted');
@@ -186,7 +204,8 @@ dbTest('noindex pages carry no WebPage node: a port with no conditions, an unver
   assert.match(boat, /name="robots" content="noindex"/); assert.ok(!types(boat).includes('WebPage'));
   const missing = await get('/ports/atlantis', {...PUB, DB: db});
   assert.equal(missing.status, 404); assert.ok(!types(await missing.text()).includes('WebPage'));
-  const sea = await (await get('/boats/sea-example', {...ADV, DB: db})).text();
+  const sea = await (await get('/boats/sea-example', {...ADV, FLEET_ENABLED: 'true', DB: db})).text();
+  assert.match(sea, /<h1>Example b1</);
   assert.deepEqual(types(sea).sort(), ['BreadcrumbList', 'ListItem', 'Organization'], 'a verified boat page is unchanged: no WebPage');
 }));
 
@@ -205,11 +224,11 @@ const alternates = page => [...page.matchAll(/<link rel="alternate" hreflang="([
 
 dbTest('hreflang: port and species pages name the bare address as x-default in both languages; boat and missing pages are unchanged', withDb(async db => {
   for (const path of ['/ports/morro-bay', '/species/halibut', '/species/yelloweye']) for (const q of ['', '?lang=es']) {
-    const page = await (await get(path + q, {...PUB, DB: db})).text();
+    const page = await (await get(path + q, {...ADV, ...PUB, DB: db})).text();
     assert.deepEqual(Object.fromEntries(alternates(page)), {en: ORIGIN + path, es: `${ORIGIN}${path}?lang=es`, 'x-default': ORIGIN + path}, path + q);
     assert.equal(alternates(page).length, 3, path + q);
   }
-  const boat = await (await get('/boats/sea-example', {...ADV, DB: db})).text();
+  const boat = await (await get('/boats/sea-example', {...ADV, FLEET_ENABLED: 'true', DB: db})).text();
   assert.deepEqual(alternates(boat).map(a => a[0]).sort(), ['en', 'es'], 'the live boat page keeps its two alternates');
   assert.ok(!boat.includes('x-default'));
   const fleet = await (await get('/boats/fleet-yes', {FLEET_ENABLED: 'true', DB: db})).text();
@@ -232,7 +251,7 @@ dbTest('sitemap: x-default on every port and species entry and on no boat entry'
     }
     else assert.ok(!block.includes('x-default'), loc);
   }
-  assert.equal((xml.match(/hreflang="x-default"/g) || []).length, activePorts.length + SPECIES_PAGE_KEYS.length + 3);
+  assert.equal((xml.match(/hreflang="x-default"/g) || []).length, freshPorts.length + SPECIES_PAGE_KEYS.length + 3);
 }));
 
 test('brandTitle: the brand stays while the title fits a search result and is dropped past it, never cut', () => {
@@ -262,7 +281,7 @@ test('leadDescription: the first sentence plus the pointer; a long sentence is c
 dbTest('search descriptions: each species leads with its own guide sentence, keeps the CDFW pointer, and stays within the limit; release pages keep their reminder', withDb(async db => {
   const seen = new Set();
   for (const key of SPECIES_PAGE_KEYS) for (const q of ['', '?lang=es']) {
-    const page = await (await get(`/species/${key}${q}`, {...PUB, DB: db})).text(), {title, description} = pageBits(page);
+    const page = await (await get(`/species/${key}${q}`, {...ADV, ...PUB, DB: db})).text(), {title, description} = pageBits(page);
     assert.ok(title.length <= TITLE_MAX, `${key}${q} title: ${title}`);
     assert.ok(!seen.has(description), `${key}${q} repeats a description`); seen.add(description);
     assert.doesNotMatch(description, /\(\S[^)]*\([^)]*\)\)/, `${key}${q}: no nested parentheses`);
@@ -278,7 +297,7 @@ dbTest('search descriptions: each species leads with its own guide sentence, kee
 dbTest('recent reports keep their port links without displacing guide facts in the search head', async () => {
   const {sql, db} = seed();
   const counts = JSON.stringify([{label: 'Pacific bluefin tuna', species_key: 'bluefin', kept: 42}]);
-  const env = {...PUB, DB: db}, path = '/species/bluefin';
+  const env = {...ADV, DB: db}, path = '/species/bluefin';
   try {
     // A verified older report must not turn into a recent catch just because its row is still published.
     sql.prepare(`UPDATE advisor_reports SET source='text', counts_json=?, report_date='2026-08-01',
@@ -310,10 +329,10 @@ dbTest('a guide with no description in one language falls back to the plain line
   const entry = speciesPages.species.albacore, saved = entry.description.es;
   entry.description.es = '';
   try {
-    const es = pageBits(await (await get('/species/albacore?lang=es', {...PUB, DB: db})).text()), en = pageBits(await (await get('/species/albacore', {...PUB, DB: db})).text());
+    const es = pageBits(await (await get('/species/albacore?lang=es', {...ADV, ...PUB, DB: db})).text()), en = pageBits(await (await get('/species/albacore', {...ADV, ...PUB, DB: db})).text());
     assert.equal(es.description, 'Cómo identificar esta especie: Albacora. Consulta las reglas de tu zona en el mapa del CDFW.');
     assert.doesNotMatch(es.description, /reglas vigentes|capturas recientes|undefined|null/);
     assert.match(en.description, /^Albacore are /); assert.match(en.description, /Find local fishing rules on the CDFW map\.$/);
   } finally { entry.description.es = saved; }
-  assert.match(pageBits(await (await get('/species/albacore?lang=es', {...PUB, DB: db})).text()).description, /^La albacora /, 'restored');
+  assert.match(pageBits(await (await get('/species/albacore?lang=es', {...ADV, ...PUB, DB: db})).text()).description, /^La albacora /, 'restored');
 }));

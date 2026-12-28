@@ -26,10 +26,10 @@ const PILOT = {ADVISOR_BETA_REGIONS: 'morro-bay', ADVISOR_BETA_LANGS: 'en'};
 
 // What main answers HELP and AYUDA with (the same for every region).
 const HELP = {
-  en: {actions: [{type: 'send_text', text: 'SkipperCast here. Ask me about conditions, rules or recent catches, or send a fish photo for an ID. Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.'},
-    {type: 'send_text', text: 'SkipperCast fishing texts: conditions, rules, catch reports, fish IDs. Msg frequency varies. Msg & data rates may apply. Reply STOP to opt out, FORGET ME to erase your data. Help: skippercast.com'}], intent: 'help'},
-  es: {actions: [{type: 'send_text', text: 'Aquí SkipperCast. Pregúntame por condiciones, reglas o capturas recientes, o mándame la foto de un pez para identificarlo. La frecuencia de mensajes varía. Pueden aplicarse tarifas de mensajes y datos. Responde AYUDA para ayuda, STOP para darte de baja.'},
-    {type: 'send_text', text: 'SkipperCast, mensajes de pesca: condiciones, reglas, capturas e identificación de peces. La frecuencia de mensajes varía. Pueden aplicarse tarifas de mensajes y datos. Responde STOP para darte de baja u OLVÍDAME para borrar tus datos. Ayuda: skippercast.com'}], intent: 'help'},
+  en: {actions: [{type: 'send_text', text: 'SkipperCast here. Ask me about conditions, rules or recent catches, or send a fish photo for an ID. Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.', key: 'welcome', perContact: true},
+    {type: 'send_text', text: 'SkipperCast fishing texts: conditions, rules, catch reports, fish IDs. In danger? Call 911. Msg frequency varies. Msg & data rates may apply. Reply STOP to opt out, FORGET ME to erase your data. Help: skippercast.com'}], intent: 'help'},
+  es: {actions: [{type: 'send_text', text: 'Aquí SkipperCast. Pregúntame por condiciones, reglas o capturas recientes, o mándame la foto de un pez para identificarlo. La frecuencia de mensajes varía. Pueden aplicarse tarifas de mensajes y datos. Responde AYUDA para ayuda, STOP para darte de baja.', key: 'welcome', perContact: true},
+    {type: 'send_text', text: 'SkipperCast, mensajes de pesca: condiciones, reglas, capturas e identificación de peces. ¿En peligro? Llama al 911. La frecuencia de mensajes varía. Pueden aplicarse tarifas de mensajes y datos. Responde STOP para darte de baja u OLVÍDAME para borrar tus datos. Ayuda: skippercast.com'}], intent: 'help'},
 };
 const DARK = {actions: [], intent: 'out_of_scope'};
 

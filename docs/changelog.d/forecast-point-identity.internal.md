@@ -1,0 +1,1 @@
+- Reject regional wind and wave samples whose returned grid coordinates do not match their requested point within the forecast tolerance.

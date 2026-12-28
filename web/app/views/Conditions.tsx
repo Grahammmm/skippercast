@@ -15,7 +15,7 @@ import {daylightText} from '../../conditions-daylight.ts';
 import {Segmented} from '../../ui/Chip.tsx';
 import {currentBrief, ensureRegionalForecast, ForecastFailure, regionalForecast, regionalForecastState, verdictEpoch} from '../../brief/Brief.tsx';
 import {coastBinding, coastData, coastReport} from '../../coast-data.ts';
-import {coastRows, conditionsRows, conditionsSpan, FAMILIES, forecastRows, readingsAt, sourceClocks, type Family, type ForecastFailureReason} from '../../conditions.ts';
+import {coastRows, conditionsRows, conditionsSpan, FAMILIES, forecastPointName, forecastRows, readingsAt, sourceClocks, type Family, type ForecastFailureReason} from '../../conditions.ts';
 import {CDFW_REGULATIONS} from '../../map/habitat.ts';
 import {disagreements, sentence} from '../../model-disagreement.ts';
 import disagreeStyles from './model-disagreement.css?url';
@@ -132,7 +132,7 @@ export function Conditions({now = new Date()}: {now?: Date} = {}) {
   const report = coastReport.value?.data ?? null, binding = coastBinding.value;
   const span = conditionsSpan(now);
   const local = report && binding ? coastRows(report, binding.areaId, now) : {rows: [], site: null};
-  const rows = displayRows(copy.rows(conditionsRows(forecastRows(forecast, family, span.start), local.rows)), choice);
+  const rows = displayRows(copy.rows(conditionsRows(forecastRows(forecast, family, span.start, now), local.rows)), choice);
   const brief = currentBrief(now), failure = forecastFailure();
   const clocks = sourceClocks(forecast, family, report && binding ? report : null, local.site);
   const notes = PROFILE_TABLE[profile.value], disagree = forecast ? disagreements(forecast, now, tz) : [];
@@ -153,7 +153,7 @@ export function Conditions({now = new Date()}: {now?: Date} = {}) {
         <CoastMarkup renderer="chart" args={[rows, span.start, span.end, selected, tz, {windows: [...brief?.windows ?? []], ...copy.chart ? {copy: copy.chart} : {}}]}
           onCursor={at => selectHour(now, tz, Date.parse(at))} />
       </div>
-      <p class="app-conditions-caption">{t(local.rows.length ? 'conditions.caption.local' : 'conditions.caption.nolocal', lang, {model: FAMILIES[family].label, point: forecast?.point.id ?? '—'})}</p>
+      <p class="app-conditions-caption">{t(local.rows.length ? 'conditions.caption.local' : 'conditions.caption.nolocal', lang, {model: FAMILIES[family].label, point: forecast ? forecastPointName(regionInfo.value, forecast.region, forecast.point.id) : '—'})}</p>
       <HourlyTable forecast={forecast} tide={local.rows.find(r => r.label === 'Tide') ?? null} at={state.at} tz={tz} now={now} />
       <h3 class="ui-eyebrow">{t('conditions.clocks', lang)}</h3>
       <ul class="app-conditions-clocks">
@@ -176,7 +176,7 @@ export function Conditions({now = new Date()}: {now?: Date} = {}) {
         <li>{targetRules(now).available ? <TargetRules now={now} /> : <><TargetRules now={now} /><a href={CDFW_REGULATIONS} target="_blank" rel="noopener">{t('conditions.cdfw', lang)}</a></>}</li>
         <li><PlanLink /></li>
       </ul>
-      {rulesRegion ? <SeasonStrip data={rules} species={species.value ?? notes.defaultTarget} region={rulesRegion} year={Number(new Intl.DateTimeFormat('en-US', {timeZone: tz, year: 'numeric'}).format(now))} /> : null}
+      {rulesRegion ? <SeasonStrip data={rules} species={species.value ?? notes.defaultTarget} region={rulesRegion} year={Number(new Intl.DateTimeFormat('en-US', {timeZone: tz, year: 'numeric'}).format(now))} profile={profile.value} /> : null}
       <h3 class="ui-eyebrow">{t('conditions.current', lang)}</h3>
       <div class="app-conditions-current"><CurrentSource /><p class="app-empty">{t('conditions.currentNote', lang)}</p></div>
     </section>

@@ -1,0 +1,1 @@
+- Show the loading screen while the trip styles download on a slow connection.

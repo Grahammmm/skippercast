@@ -1,0 +1,1 @@
+- Text Advisor (preview): a text that may mean someone is in danger now gets the 911 and Coast Guard advice first, before any answer. The replies sent when there is no answer say to call 911 too.

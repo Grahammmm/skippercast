@@ -30,6 +30,7 @@ from typing import Any, Callable
 from urllib.robotparser import RobotFileParser
 
 from ... import http
+from .. import do_not_collect
 from ..runs import fleet_var
 from . import counts, depth, match, zones
 
@@ -137,6 +138,7 @@ def run_counts(args: argparse.Namespace, get: Callable[[str], http.Response],
         return {"status": "refused", "reason": "robots.txt disallows the count pages"}
     registry = match.load_registry(json.loads(Path(args.registry).read_text(encoding="utf-8")))
     region_port = region_port or region_port_lookup(args.region)
+    listed = do_not_collect.load(args.region)
     results = counts.collect(dates, get, can_fetch)
     stem = f"{dates[0]}_{dates[-1]}"
     out = _private_dir(Path(args.out) if args.out else fleet_var() / args.region / "grounds" / "counts")
@@ -146,6 +148,7 @@ def run_counts(args: argparse.Namespace, get: Callable[[str], http.Response],
     reused = match.reused_names([row for result in results for row in result.rows] + others, region_port)
     rows = [row for result in results for row in result.rows if row.state in (None, args.region)]
     out_of_region = sum(len(result.rows) for result in results) - len(rows)
+    rows = [row for row in rows if not listed.refuses(names=[row.boat_name, row.boat])]
     pairs = [(row, match.match(row, registry, region_port=region_port, reused=reused)) for row in rows]
     wanted = sorted({row.boat_slug for row, found in pairs if found.reason == "no-boat-length" and row.boat_slug})
     lengths, pages = boat_lengths(wanted, get, can_fetch, out / "boat-pages.json", today or date.today())
@@ -203,7 +206,7 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
     store = base / "counts" / "boat-pages.json"
     pages = json.loads(store.read_text(encoding="utf-8")) if store.is_file() else {}
     lengths = {slug: page["length_ft"] for slug, page in pages.items() if page.get("length_ft") is not None}
-    stored = read_rows(files)
+    stored = do_not_collect.screen(args.region, read_rows(files))
     ranges = (zones.parse_ranges(json.loads(Path(args.reach_table).read_text(encoding="utf-8")))
               if args.reach_table else zones.TRIP_RANGE_NM)
     rules = depth.parse_rules(json.loads(Path(args.depth_rules).read_text(encoding="utf-8")), args.group)
@@ -226,6 +229,9 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
     bbox = (min(lons) - dlon, min(lats) - dlat, max(lons) + dlon, max(lats) + dlat)
     features, layer = zones.fetch_blocks(get, layer_url or _catalog_access_url(args.crfs_source), bbox)
     blocks, block_skips = zones.parse_blocks(features)
+    water = zones.parse_water(json.loads(Path(args.water_distances).read_text(encoding="utf-8")), {t.port: ports[t.port] for t in trips},
+                              source=args.crfs_source, layer_edit=layer.get("data_last_edit"),
+                              reach_nm=max(t.reach_nm for t in trips))
     area_features, area_layer = zones.fetch_areas(get, areas_url or _catalog_access_url(args.protected_source), bbox)
     areas = zones.parse_areas(area_features)
     blocks, wholly_protected = zones.screen_blocks(blocks, areas)
@@ -241,7 +247,7 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
         bands, lost = zones.fleet_bands(season_trips, args.min_boats, args.min_owners)
         dropped[season] = sum(len(b.trips) for b in lost)
         found, c = zones.build_zones(blocks, bands, ports, season=season, group=args.group,
-                                     min_boats=args.min_boats, min_owners=args.min_owners, decay_nm=args.decay_nm)
+                                     min_boats=args.min_boats, min_owners=args.min_owners, decay_nm=args.decay_nm, water=water)
         shown += found
         counts.update({f"{season}:{k}": v for k, v in c.items()})
     for z in shown:
@@ -267,6 +273,7 @@ def run_zones(args: argparse.Namespace, get: Callable[[str], http.Response], reg
               "trip_range_source": "private table" if args.reach_table else "assumed", "track_data": "none",
               "order": "survey_rank only: survey samples x catch per angler, tested at ports with tracked boats",
               "boat_identity": match.CONFIDENCE, "crfs_source": args.crfs_source, "crfs_layer": layer.get("name"),
+              "distance": "over water: the straight line plus the detour around land",
               "protected_source": args.protected_source, "protected_rule": "every mapped area counts as closed",
               "depth_rule": {"source": rules.source, "fathoms": rules.fathoms, "south_of": rules.south_of,
                              "reviewed": [str(rules.first), str(rules.last)],
@@ -307,6 +314,7 @@ def main(argv: list[str] | None = None) -> int:
     z.add_argument("--crfs-source", required=True, help="catalog source id of the CRFS catch-per-angler grid")
     z.add_argument("--protected-source", required=True, help="catalog source id of the marine protected area layer")
     z.add_argument("--depth-rules", required=True, help="reviewed depth limits by date (regions/<id>/grounds-depth.json)")
+    z.add_argument("--water-distances", required=True, help="private JSON of the distances over water (scripts/build_grounds_water.py)")
     z.add_argument("--registry", required=True, help="registry ingest snapshot JSON (private); every row is matched to it")
     z.add_argument("--counts", nargs="*", help="counts JSONL files (default <out>/counts/counts-*.jsonl)")
     z.add_argument("--out", help="private grounds directory (default <FLEET_VAR>/<region>/grounds)")
@@ -320,6 +328,7 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--min-boats and --min-owners are at least 3 (HOLDS H8)")
         base = Path(args.out) if args.out else fleet_var() / args.region / "grounds"
         session = http.Session(cache=_private_dir(base / "http-cache"))
+        do_not_collect.guard(session.cache, args.region)
         summary = run_zones(args, session.get)
         print(json.dumps(summary, indent=2, sort_keys=True))
         return 0 if summary.get("status") == "ok" else 1
@@ -327,6 +336,7 @@ def main(argv: list[str] | None = None) -> int:
     cache = _private_dir(base / "http-cache")
     session = http.Session(extra_hosts=[counts.HOST], min_interval={counts.HOST: max(args.interval, 2.0)},
                            cache=cache)
+    do_not_collect.guard(session.cache, args.region)
     summary = run_counts(args, session.get)
     print(json.dumps(summary, indent=2, sort_keys=True))
     return 0 if summary.get("status") == "ok" else 1

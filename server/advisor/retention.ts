@@ -1,7 +1,8 @@
 // The Text Advisor's weekly retention prune (docs/plans/text-advisor/02-data-model.md
 // § Retention and deletion), the `retention` slot in cron.ts: Sunday 09:00 UTC.
 //
-//   message bodies       advisor_messages.body nulled 180 days after created_at; the row stays for counts
+//   message bodies       advisor_messages.body nulled 180 days after created_at; the row stays for counts.
+//                        Of somebody who said they are under 18 what is left after a day (contacts.ts eraseMinor)
 //   media originals      90 days after created_at, the R2 original and its derived files are deleted
 //                        unless the media is referenced: a published report's media_id, a post in an
 //                        approved, scheduled, publishing, posted or partial state (media_json), or the
@@ -93,10 +94,14 @@ async function chunked(max: number, chunk: number, statement: (limit: number) =>
   return {changed, more: true};
 }
 
-/** Message bodies older than 180 days: nulled. */
+/** Message bodies older than 180 days: nulled. And what somebody under 18 sent, when no later turn erased it (contacts.ts eraseMinor). */
 async function pruneBodies(db: D1Database, now: number, max: number, chunk: number) {
   const cutoff = iso(now - RETENTION_DAYS.bodies * DAY);
-  return chunked(max, chunk, limit => db.prepare('UPDATE advisor_messages SET body=NULL WHERE id IN (SELECT id FROM advisor_messages WHERE body IS NOT NULL AND created_at<? LIMIT ?)').bind(cutoff, limit));
+  const old = await chunked(max, chunk, limit => db.prepare('UPDATE advisor_messages SET body=NULL WHERE id IN (SELECT id FROM advisor_messages WHERE body IS NOT NULL AND created_at<? LIMIT ?)').bind(cutoff, limit));
+  const minors = await chunked(max - old.changed, chunk, limit => db.prepare(`UPDATE advisor_messages SET body=NULL,media_json=NULL WHERE id IN (SELECT m.id FROM advisor_contacts c JOIN advisor_messages m ON m.contact_id=c.id
+    WHERE c.terms_minor_at IS NOT NULL AND m.direction='in' AND (m.body IS NOT NULL OR m.media_json IS NOT NULL) AND m.created_at<? LIMIT ?)`).bind(iso(now - DAY), limit));
+  await db.prepare("DELETE FROM advisor_media WHERE r2_key='' AND contact_id IN (SELECT id FROM advisor_contacts WHERE terms_minor_at IS NOT NULL) AND message_id IN (SELECT id FROM advisor_messages WHERE media_json IS NULL)").run();
+  return {changed: old.changed + minors.changed, more: old.more || minors.more};
 }
 
 /** Media older than 90 days that nothing published or approved references: the R2 original and derived files, then the row's key. */

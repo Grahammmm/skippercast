@@ -16,7 +16,7 @@
 //   8. the share picture carries the day's warnings: the unchecked-alerts line, and an active Gale Warning.
 // Assertions name what a person sees (roles and visible words), not layout, so restyling does not break them.
 import {test, expect} from './fixtures.ts';
-import {GUEST_START, serveBoatRouting, serveDraftBoats, serveGuest, sideScroll, withheldBoats} from './guest-edition.ts';
+import {GUEST_START, serveBoatRouting, serveDraftBoats, serveGuest, sharedGuestURL, sideScroll, withheldBoats} from './guest-edition.ts';
 import type {GuestBulletins} from './guest-edition.ts';
 
 const SIZES: Record<string, {width: number; height: number}> = {phone: {width: 390, height: 844}, laptop: {width: 1440, height: 900}};
@@ -24,6 +24,7 @@ const DAY = '2026-12-18';
 
 test.describe('guest AAA journeys', () => {
   let scope = '';
+
   test.beforeEach(async ({page}, info) => {
     const size = SIZES[info.project.name];
     test.skip(!size, 'Phone and desktop widths only');
@@ -195,7 +196,12 @@ test.describe('guest AAA journeys', () => {
     await expect(sheet).toContainText('Anyone with the link can see these choices.');
     await sheet.getByRole('button', {name: 'Copy link'}).click();
     await expect(sheet.getByText('Link copied')).toBeVisible();
-    other = await friend((await handed())[0]!.url!);
+    const tripLink = new URL((await handed())[0]!.url!);
+    expect(tripLink.origin).toBe(new URL(page.url()).origin);
+    expect(tripLink.searchParams.get('place')).toBe('port-san-luis');
+    expect(tripLink.searchParams.get('card')).toBe(`Charter.${DAY}.10.dungeness`);
+    expect(tripLink.hash).toBe('#seeDay:trip:' + outing);
+    other = await friend(await sharedGuestURL(tripLink));
     await expect(other).toHaveURL(new RegExp('place=port-san-luis.*#seeDay:trip:' + outing + '$'));
     await expect(other.getByRole('heading', {level: 1, name: 'Ask the landing'})).toBeVisible();
     await expect(other.getByText(/^Dec 18 · Charter · /)).toBeVisible();
@@ -394,7 +400,7 @@ test.describe('guest AAA journeys', () => {
     await page.goto(scope + `boats/endeavor#adults=3&rods=1&from=morro-bay%3ACharter%3A${DAY}%3A7%3Areef-fish`);
     const estimate = page.getByRole('region', {name: 'Trip estimate'});
     await expect(estimate.getByRole('heading', {name: 'Estimate for 3 adults'})).toBeVisible();
-    await estimate.getByText('Edit seats & gear').click();
+    await estimate.getByRole('spinbutton', {name: /^Quote in USD/}).fill('300');
     await expect(page.getByRole('spinbutton', {name: 'Adults'})).toHaveValue('3');
     await expect(page.getByRole('checkbox', {name: /^Rod & reel/})).toBeChecked();
     await expect(page.getByRole('combobox', {name: 'Rod rentals'})).toHaveValue('1');
@@ -422,7 +428,12 @@ test.describe('guest AAA journeys', () => {
     await sheet.getByRole('button', {name: 'Copy link'}).click();
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('plan=v1-');
     const link = new URL(await page.evaluate(() => navigator.clipboard.readText()));
-    const open = async () => { await page.goto('about:blank'); await page.goto(link.pathname + link.search + link.hash); };
+    expect(link.origin).toBe(new URL(page.url()).origin);
+    expect(link.hash).toBe(`#seeDay:map:Boat:${DAY}:10:reef-fish`);
+    const open = async () => {
+      await page.goto('about:blank');
+      await page.goto(await sharedGuestURL(link));
+    };
     const recheck = page.getByRole('dialog', {name: 'Recheck the stops'});
     const main = page.getByRole('main'), route = main.getByText(order, {exact: true});
 

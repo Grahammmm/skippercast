@@ -3,6 +3,9 @@
 ``fleet-ais.yml`` runs it every 30 minutes on the data runner, next to the
 listener's raw store. A scheduled run, in order:
 
+0. **do-not-collect** (``fleet.erase``): fetch the list of erased boats, clear them
+   from the box while an erase is open, and post its receipts. Without the list the
+   run stops: nothing is derived, stored or sent.
 1. **heartbeat**: hourly counters for the last hours (``fleet_ais_hours``:
    rows stored per UTC hour, watched rows, distinct MMSIs, longest silence,
    and the listener's reconnects and drops since the previous run) and the
@@ -81,6 +84,7 @@ from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
 from ... import __version__
+from .. import do_not_collect
 from ..config import FleetConfigError, load_region
 from ..sinks import worker_base
 from . import aggregate
@@ -110,10 +114,16 @@ SOURCE_PRECEDENCE = ("aisstream", "open-waters", "datalastic", "marinecadastre")
 STORES: dict[str, Callable[[Path], AisStore]] = {"aisstream": AisStore, "open-waters": OpenWatersFeed,
                                                  "marinecadastre": lambda root: AisStore(Path(root) / "backfill")}
 HOOKS = ("refresh_watch", "match")
+
 HEARTBEAT_FIELDS = ("source", "written_at", "started_at", "last_message_at", "connected", "paused", "messages_per_min",
                     "watched_messages_per_min", "vessels", "reconnects", "queue_depth", "watch_size", "git_sha")
 
 log = logging.getLogger("skippercast.fleet.ais.process")
+
+
+def primary_source(region) -> str:
+    """The feed the region's trips come from: its ``ais.source`` (aisstream if that source has no store here)."""
+    return region.ais.source if region.ais.source in STORES else "aisstream"
 
 
 # ---------------------------------------------------------------- the Worker
@@ -122,7 +132,7 @@ class WorkerError(RuntimeError):
     pass
 
 
-_JOB_ENDPOINTS = frozenset({"activity", "heartbeat", "labels", "snapshot", "watch"})
+_JOB_ENDPOINTS = frozenset({"activity", "do-not-collect", "erasures", "heartbeat", "labels", "snapshot", "watch"})
 
 
 def _label_refusal(error: HTTPError) -> str:
@@ -207,7 +217,8 @@ class Worker:
         return self.request("GET", path, params=params)
 
     def post(self, path: str, body: Mapping) -> dict:
-        return self.request("POST", path, body=body)
+        """Send ``body`` without any boat on the do-not-collect list."""
+        return self.request("POST", path, body=do_not_collect.screen_body(path, body))
 
 
 # ---------------------------------------------------------------- state
@@ -491,6 +502,12 @@ def registry_refs(vessels: Iterable[Mapping]) -> dict[int, VesselRef]:
     return {m: ref for m, ref in found.items() if ref is not None}
 
 
+def collectable(region_id: str, targets: Mapping[int, VesselRef]) -> dict[int, VesselRef]:
+    """``targets`` without a boat on the do-not-collect list."""
+    listed = do_not_collect.load(region_id)
+    return {m: ref for m, ref in targets.items() if not listed.refuses(mmsi=str(m), vessel=ref.vessel_id)}
+
+
 def registry_targets(worker: Worker, region_id: str) -> dict[int, VesselRef]:
     """Registry vessels with an MMSI; an MMSI on two vessels is left out."""
     return registry_refs(_registry_vessels(worker, region_id))
@@ -504,15 +521,33 @@ def historical_targets(worker: Worker, region_id: str) -> dict[int, VesselRef]:
     if module is not None:
         for mmsi, ref in module.historical_targets(worker, region_id, vessels).items():
             targets.setdefault(mmsi, ref)   # the registry remains authoritative
-    return targets
+    return collectable(region_id, targets)
+
+
+def trip_feed_clock(beat: Mapping, source: str) -> dict:
+    """``last_message_at``, ``connected`` and ``paused`` of the feed that trips come from, never of another one.
+
+    The listener's own clock is the newest message of any feed. A listener that does not name ``source`` (a config it has not
+    been restarted with, an old file, a broken document) says nothing about it: no message time, so the health check is stale."""
+    feeds = beat.get("sources")
+    if "sources" not in beat:
+        if beat.get("source") == source:   # one feed: the document is about it
+            return {}
+    elif isinstance(feeds, dict) and isinstance(feeds.get(source), dict):
+        return {"last_message_at": feeds[source].get("last_message_at"), "connected": feeds[source].get("connected") is True}
+    log.warning("heartbeat.json has no clock for the region's trip feed %s", source)
+    return {"last_message_at": None, "connected": False, "paused": False}   # another feed's pause excuses nothing
 
 
 def push_heartbeat(ctx: Context) -> dict:
-    now, state = ctx.now_ms, ctx.state
+    """The region's one shared health record. It is about the configured trip feed whatever ``--source`` this run reads,
+    so a manual run beside the scheduled one writes the same clock and hour counts, in either order."""
+    now, state, primary = ctx.now_ms, ctx.state, primary_source(ctx.region)
+    store = ctx.store if ctx.source == primary else STORES[primary](ctx.root)
     current = now // HOUR * HOUR
     first = max(state.get("hours_done", 0), current - HOURS_BACK * HOUR)
     for hour in range(first, current + HOUR, HOUR):
-        state.set_hour(hour, hour_counts(ctx.store, hour, now))
+        state.set_hour(hour, hour_counts(store, hour, now))
     beat = None
     try:
         beat = json.loads((ctx.root / "heartbeat.json").read_text(encoding="utf-8"))
@@ -531,6 +566,7 @@ def push_heartbeat(ctx: Context) -> dict:
             delta = (reconnects, dropped)
         state.add_listener_counts(current, *delta)
         state.put("listener", {"started_at": beat.get("started_at"), "reconnects": reconnects, "dropped": dropped})
+        beat = {**beat, **trip_feed_clock(beat, primary)}
         sent = {k: beat[k] for k in HEARTBEAT_FIELDS if beat.get(k) is not None}
         sent["dropped"] = dropped
     ctx.worker.post("heartbeat", {"region": ctx.region.id, "heartbeat": sent, "hours": state.hours(first),
@@ -700,7 +736,7 @@ def run(region, worker: Worker, *, root: Path | None = None, now_ms: int | None 
     run that starts before the aisstream cutoff and reaches retention after it keeps history; a
     fixed ``now_ms`` without a ``clock`` holds that time throughout."""
     if source is None:
-        source = region.ais.source if region.ais.source in STORES else "aisstream"
+        source = primary_source(region)
     if source not in STORES:
         raise ValueError(f"no raw store for source {source!r} yet")
     if clock is None:
@@ -724,6 +760,7 @@ def run(region, worker: Worker, *, root: Path | None = None, now_ms: int | None 
         if window is None and "match" in table:
             for mmsi, ref in (table["match"](ctx) or {}).items():
                 targets.setdefault(mmsi, ref)   # AIS never overrides the registry's MMSI (CF-46 acceptance 3)
+        targets = collectable(region.id, targets)
         if mmsis is not None:
             wanted = set(mmsis)
             if window is not None and wanted - targets.keys():
@@ -747,7 +784,7 @@ def run(region, worker: Worker, *, root: Path | None = None, now_ms: int | None 
             if not paused():   # live retention can take long enough to cross the cutoff
                 from .backfill import retention as backfill_retention   # lazy: backfill imports this module
                 counts["backfill_retention"] = backfill_retention(root, region, now, stop=paused)
-        if window is None:
+        if window is None and source == primary_source(region):   # another feed's run is not the scheduled processor
             worker.post("activity", {"region": region.id, "processed": {"run_id": ctx.run_id, "counts": counts}})
         state.log_run(ctx.run_id, ctx.computed_at, iso_utc(round(time.time() * 1000)), counts)
         return counts
@@ -781,9 +818,13 @@ def main(argv=None) -> int:
             zone = ZoneInfo(region.timezone)
             window = tuple(round(datetime.combine(d, dtime(0), zone).timestamp() * 1000)
                            for d in (args.start, args.end + timedelta(days=1)))
-        counts = run(region, Worker(worker_base()), source=args.source, window=window, mmsis=args.mmsi,
-                     allow_prune=args.allow_prune)
-    except (FleetConfigError, WorkerError, ValueError) as error:
+        worker = Worker(worker_base())
+        from ..erase import run as erase_run   # lazy: it reads this module
+        erased = erase_run(args.region, worker)   # the do-not-collect list first, and what an erase asks of this box
+        counts = run(region, worker, source=args.source, window=window, mmsis=args.mmsi, allow_prune=args.allow_prune)
+        if erased:
+            counts["erase"] = erased
+    except (FleetConfigError, WorkerError, ValueError) as error:   # no do-not-collect list is a ValueError
         print(f"fleet ais process: {error}", file=sys.stderr)
         return 2
     print(json.dumps(counts, sort_keys=True))

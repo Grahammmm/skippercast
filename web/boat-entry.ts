@@ -72,8 +72,8 @@ function saveLength(value: string, storage: StoreStorage | null): boolean {
     saved = stored as {boat: Record<string, unknown>};
   }
   const next = saved
-    ? {...saved, boat: {...saved.boat, loa_ft: loa, ...(autoName(saved.boat.name) ? {name} : {})}}
-    : {schema_version: 1, boat: normalize({name, loa_ft: loa}), query: '', preset: null, saved_at: new Date().toISOString(), lookup: null};
+    ? {...saved, length_from: 'typed', boat: {...saved.boat, loa_ft: loa, ...(autoName(saved.boat.name) ? {name} : {})}}
+    : {schema_version: 1, boat: normalize({name, loa_ft: loa}), length_from: 'typed', query: '', preset: null, saved_at: new Date().toISOString(), lookup: null};
   storage.setItem(BOAT_KEY, JSON.stringify(next));
   return true;
 }

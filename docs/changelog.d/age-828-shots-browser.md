@@ -1,0 +1,1 @@
+- A map build now also refuses before it starts when the headless Chromium its installed Playwright pins has not been downloaded, instead of failing at the screenshot step hours later.

@@ -37,6 +37,16 @@ test('the welcome carries the 10DLC promise once; HELP is the runbook wording, w
   assert.equal(welcome.split('Msg & data rates may apply. Reply HELP for help, STOP to opt out.').length, 2);
   assert.match(welcome, /^SkipperCast here\./);
   const runbook = readFileSync(new URL('../docs/operations/runbooks/advisor-port-to-twilio.md', import.meta.url), 'utf8');
+  // Until somebody agrees, the ask takes the welcome's place (AGE-6621): the same promise, 18+, the terms and 911. The campaign quotes it.
+  const ask = t('en', 'terms_ask');
+  assert.ok(ask.endsWith('Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.'));
+  assert.equal(ask, /\n1\. > (.+)\n/.exec(runbook)[1]);
+  // Twilio's campaign guide wants the terms and the privacy policy linked in the text itself (help article 11847054539547).
+  for (const l of LANGUAGES) assert.match(t(l, 'terms_ask'), /skippercast\.com\/privacy\.html/, l);
+  for (const key of ['terms_ask', 'terms_remind']) {
+    assert.match(t('en', key), /reply YES\b.*\b18 or older and agree to our terms: skippercast\.com\/terms\.html .*\bSTOP\b/i, key);
+    for (const l of LANGUAGES) assert.match(t(l, key), /911/, 'before the YES no AI reads a call for help');
+  }
   assert.equal(t('en', 'help'), /### HELP and STOP wording[\s\S]*?\n> (.+)\n/.exec(runbook)[1]);
   assert.equal(t('en', 'stop_done'), "SkipperCast: you're unsubscribed and won't get more texts. Reply START to resubscribe. In an emergency, call 911.");
   assert.match(t('es', 'stop_done'), /^SkipperCast: te diste de baja/);
@@ -46,6 +56,7 @@ test('the welcome carries the 10DLC promise once; HELP is the runbook wording, w
 test('HELP names SkipperCast, STOP and a contact; the STOP reply says how to return; every opt-out line reads the same', () => {
   for (const l of LANGUAGES) {
     assert.match(t(l, 'help'), /^SkipperCast\b.*\bSTOP\b.*skippercast\.com$/, l);
+    assert.match(t(l, 'help'), /911/, 'somebody in trouble may text the one word "help"');
     assert.match(t(l, 'stop_done'), /\bSTART\b/, l);
   }
   const optOut = Object.entries(STRINGS).filter(([, entry]) => entry.en.includes('STOP to opt out'));
@@ -273,7 +284,7 @@ test('the compliance texts cost no more SMS segments than before AGE-6621', () =
     const [one, many] = GSM.test(text) ? [160, 153] : [70, 67];
     return text.length <= one ? 1 : Math.ceil(text.length / many);
   };
-  const most = {help: [2, 4], welcome: [2, 4], stop_done: [1, 1], forget_ask: [1, 2]};
+  const most = {help: [2, 5], welcome: [2, 4], terms_ask: [2, 6], terms_remind: [1, 3], terms_minor: [1, 3], stop_done: [1, 1], forget_ask: [1, 2]};
   for (const [key, limits] of Object.entries(most)) LANGUAGES.forEach((l, i) => assert.ok(segments(t(l, key)) <= limits[i], `${key}.${l}: ${segments(t(l, key))} segments`));
   // A limit or an apology still fits one text with "Reply STOP to end all texts." after it.
   for (const key of ['capped', 'global_cap', 'tool_loop', 'not_understood', 'warming_up', 'apology']) {

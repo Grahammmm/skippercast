@@ -1,0 +1,932 @@
+--- a/app.js
++++ b/app.js
+@@ -344,3 +344,3 @@
+ }
+-async function changePin(forget){
++async function changePin(forget,rules){
+   if(c.member || !c.place || !c.r)return;
+@@ -366,3 +366,6 @@
+       if(forget)message('Removed from this device.');
+-      else void keep().then(()=>kept?.begin());
++      else {
++        void keep().then(()=>kept?.begin());
++        if(rules)show('saveTrip',false,true);
++      }
+     });
+@@ -413,20 +416,1 @@
+-let sharing=c,sending,shareId;
+-// A clipboard prompt can outlive the sheet that requested it.
+-async function sendLink(key,request){
+-  const status=dialog.querySelector('#share-status');
+-  if(!dialog.open || !status)return;
+-  // Native sharing requires the original tap. Leave any pending copy intact.
+-  if(sending && key==='sharePlan' && typeof navigator.share==='function'){
+-    status.textContent=tr('Finish the previous share first.');
+-    return;
+-  }
+-  shareId=request;
+-  const active=()=>shareId===request && dialog.open && status.isConnected;
+-  if(sending){
+-    status.textContent=tr('Waiting to copy…');
+-    await sending;
+-    if(!active())return;
+-  }
+-  sending=c.sharing?.send(key,sharing,dialog,readPin,current,panel=>{if(active())show(panel);});
+-  try{await sending;}finally{sending=null;}
+-}
++let sharing=c;
+@@ -433,2 +417,2 @@
+-function show(key,keepDate=false) {
++function show(key,keepDate=false,rules=false) {
+   if(c.closeUp && !['spot','saveTrip','tripLink'].includes(key))c.closeUp=c.turn=undefined;
+@@ -442,3 +426,3 @@
+       c.sharing=mod;
+-      if(asked===trip())show(key,keepDate);
++      if(asked===trip())show(key,keepDate,rules);
+     }).catch(()=>{if(asked===trip())message('Reconnect to share this trip.');});
+@@ -454,3 +438,3 @@
+     dialog.innerHTML=String(panel(key,sharing));
+-    if(save)c.sharing?.mount(dialog,sharing);
++    if(save)c.sharing?.mount(dialog,sharing,rules);
+   };
+@@ -1260,3 +1244,3 @@
+     case 'sharePlan': case 'copyPlan': case 'copyPin':
+-      if(guestOnly)void sendLink(key,request);
++      if(guestOnly)void c.sharing?.sendLink(key,request,()=>sharing,dialog,readPin,current,show);
+       return;
+@@ -1308,3 +1292,3 @@
+     case 'syncTrip': closePanel(); void linked.change('save',c); return;
+-    case 'pinTrip': case 'forgetPin': void changePin(key==='forgetPin'); return;
++    case 'pinTrip': case 'pinRules': case 'forgetPin': void changePin(key==='forgetPin',key==='pinRules'); return;
+     case 'openPin':
+@@ -1447,2 +1431,3 @@
+   const open=activePanel;
++  if(changed)c.sharing?.remember();
+   if (dateKey(before)!==dateKey(c.now)) refreshTrip();
+--- a/sharing.js
++++ b/sharing.js
+@@ -127,2 +127,23 @@
++let sending,shareId;
++// A clipboard prompt can outlive the sheet that requested it.
++export async function sendLink(key,request,selection,dialog,readPin,current,show){
++  const status=dialog.querySelector('#share-status');
++  if(!dialog.open || !status)return;
++  // Native sharing requires the original tap. Leave any pending copy intact.
++  if(sending && key==='sharePlan' && typeof navigator.share==='function'){
++    status.textContent=tr('Finish the previous share first.');
++    return;
++  }
++  shareId=request;
++  const active=()=>shareId===request && dialog.open && status.isConnected;
++  if(sending){
++    status.textContent=tr('Waiting to copy…');
++    await sending;
++    if(!active())return;
++  }
++  sending=send(key,selection(),dialog,readPin,current,panel=>{if(active())show(panel);});
++  try{await sending;}finally{sending=null;}
++}
++
+ export function send(action,ctx,dialog,readPin,current,show){
+   const saved=action==='copyPin',selection=saved?ctx.pin:ctx;
+@@ -190,3 +211,12 @@
+     c.regionReady===false?c.fix || 'Couldn’t finish the offline copy. Try again.':wait;
++  // A render calls show() just before replacing the Trip page.
++  // Wait for its own node. The rules code is optional, even offline.
++  let last,ready;
+   function show(told){
++    if(c.pin && c.view==='trip')void import('./trip-pack.js').then(mod=>{
++      const node=document.querySelector('.since-look');
++      if(!node || !c.pin || (node===last && ready===c.regionReady))return;
++      last=node;ready=c.regionReady;
++      return mod.flag(node,c);
++    }).catch(()=>{});
+     // An answer from before this save, here or in another tab, was about the map
+@@ -340,3 +370,9 @@
+   const label=ctx.closeUp?'spot':plan?'boat plan':ctx.view==='port'?'port':ctx.view==='map'?'map':'trip';
+-  return sheet('Share this '+label,html`
++  const pack=html`<section data-pack></section>`,kept=pin && html`<div class="card inset">
++      <strong>${tr(pin.start<now?'Past trip':'Saved on this device')}</strong>
++      ${!saved && tripSummary(pin.name,pin.start,pin.slot,pin.mode,ctx.guide.species.find(s=>s.id===pin.target))}
++      ${!saved && pin.start>=now && html`${row('openPin','clock','Open saved trip')}
++        ${row('copyPin','link',tr('Copy saved {0} trip',hourLabel(pin.slot)))}`}
++      <button class="link" data-do="forgetPin">${tr('Forget saved trip')}</button></div>`;
++  return sheet(saved && !ctx.closeUp && !plan && !spanish()?'Share and offline rules':'Share this '+label,html`
+     ${tripSummary(nice(ctx.place),r.start,ctx.slot,ctx.mode,r.card,plan?.back)}
+@@ -351,2 +387,3 @@
+     </div>
++    ${saved && html`${pack}${kept}`}
+     ${!ended && html`<details class="picture" data-picture>
+@@ -364,8 +401,3 @@
+     <p class="caption">${(plan || ctx.closeUp || focus(ctx)) && tr('Saving on this device keeps just the departure.')+' '}${tr('Anyone with the link can see these choices. Check for updates before leaving.')}</p>
+-    ${pin && html`<div class="card inset">
+-      <strong>${tr(pin.start<now?'Past trip':'Saved on this device')}</strong>
+-      ${!saved && tripSummary(pin.name,pin.start,pin.slot,pin.mode,ctx.guide.species.find(s=>s.id===pin.target))}
+-      ${!saved && pin.start>=now && html`${row('openPin','clock','Open saved trip')}
+-        ${row('copyPin','link',tr('Copy saved {0} trip',hourLabel(pin.slot)))}`}
+-      <button class="link" data-do="forgetPin">${tr('Forget saved trip')}</button></div>`}
++    ${!saved && html`${kept}${pack}`}
+     ${row('places','pin','Plan my own trip')}
+@@ -374,3 +406,22 @@
+
+-export function mount(dialog,ctx){
++// A weather refresh closes and reopens the sheet in the same turn.
++// Do not carry a position into a later manual open.
++let reader,keep;
++export function remember(){
++  keep=reader?.readPosition();
++  if(keep)queueMicrotask(()=>{keep=undefined;});
++}
++export function mount(dialog,ctx,download=false){
++  const prior=keep;
++  const rulesBox=dialog.querySelector('[data-pack]');
++  if(rulesBox)void import('./trip-pack.js').then(mod=>{
++    if(!dialog.open || !rulesBox.isConnected)return;
++    reader=mod;
++    return mod.mount(rulesBox,ctx,download,prior);
++  }).catch(async()=>{
++    const held=(await globalThis.caches?.keys().catch(()=>[]))?.some(s=>s.startsWith('sc-trip-rules-'));
++    if(!rulesBox.isConnected)return;
++    if(held)rulesBox.textContent=tr('Reconnect to open this trip’s offline rules.');
++    else if(ctx.pin?.start>=ctx.now)rulesBox.textContent=tr('Offline rules aren’t saved. Reconnect to save them.');
++  });
+   // A draft with a marine alert has a local picture, never a share or route.
+--- a/trip-pack.js
++++ b/trip-pack.js
+@@ -1 +1,775 @@
+-
++// The rules and protected water a saved trip needs without a signal. Loaded
++// only after Share opens or when this device already keeps a trip.
++//
++// Freshness limits, source checks and stamped copies follow the public
++// planner's offline-core.js, offline-pack.js and legal-pack.js at bb66763d.
++// Nothing here clears a trip. It reports what is on the device and its dates.
++import {html,tr,spanish,icon,external,row,hazard,guestOnly} from './ui.js';
++import {fishingStyle} from './places.js';
++import {nowSec,shortDay,clock,format,dateKey,dayStamp,shift,fresh,checkZones,bulletinPriority,windowLabel} from './day.js';
++
++// Outside every cache name that either worker or the public planner deletes.
++export const prefix='sc-trip-rules-v1:';
++const record='/__sc-trip-rules.json',stamped='X-SC-Saved-At';
++const hours=3600,current=36*hours;
++// The Trip page's own limits: a forecast, a marine alert check, a tide table.
++const lasts={forecast:18*hours,alerts:6*hours,tides:36*hours};
++const parts={rules:'regulations',areas:'mpa-boundaries'},limits={rules:2e5,areas:8e5};
++export const source=(region,id)=>'/api/daily?region='+region+'&part='+parts[id];
++
++// Kilobytes of rules and boundaries as the daily service sent them to an
++// anonymous reader on Dec 23, 2026, from tools/trip-pack-sizes.mjs. Files
++// change between samples, so a quote adds 5% and rounds up. A region without a
++// sample quotes the limits that download() enforces.
++const sizes={'crescent-city':[35,34],'trinidad-klamath':[35,13],'humboldt-bay-cape-mendocino':[35,45],'shelter-cove-north-mendocino':[34,186],
++  'fort-bragg-point-arena':[33,78],'point-arena-bodega':[37,245],'bodega-point-reyes':[36,414],'point-reyes-pigeon':[37,619],
++  'santa-cruz-monterey-bay':[43,241],'monterey-point-sur':[43,237],'big-sur-coast':[42,93],'south-big-sur-san-simeon':[43,40],
++  'morro-bay':[42,279],'cambria-san-simeon':[43,279],'point-arguello-conception':[42,65],'santa-barbara-channel':[61,408],
++  'channel-islands-north':[61,434],'santa-monica-palos-verdes':[61,41],'san-pedro-orange-county':[61,162],
++  'outer-islands-borderland':[61,148],'san-diego':[61,115]};
++// With the chart's own boundary file on the device, only the rules download.
++export function quote(region,charted=false){
++  const kb=sizes[region];
++  return kb?tr('About {0} KB',Math.ceil((kb[0]+(charted?0:kb[1]))*1.05/10)*10):tr(charted?'Up to 200 KB':'Up to 1 MB');
++}
++const kilobytes=n=>Math.max(1,Math.round(n/1000))+' KB';
++
++/** @returns {number|null} */
++const time=text=>{const t=typeof text==='string'?Date.parse(text)/1000:NaN;return t>0?t:null;};
++// A time this file states: UTC seconds. Text, zero and an impossible date are unknown.
++/** @returns {t is number} */
++const known=t=>Number.isFinite(t) && t>0 && t<1e11;
++const when=t=>tr('{0} at {1} PT',shortDay(t),clock(t));
++const ago=(t,now)=>{
++  const h=Math.floor((now-t)/3600);
++  return h<1?tr('under an hour ago'):h<48?tr(h===1?'1 hour ago':'{0} hours ago',h):tr('{0} days ago',Math.floor(h/24));
++};
++const saved=t=>known(t)?tr('Saved {0}',when(t)):tr('No saved time in this file.');
++const dated=day=>format(dayStamp(day),{month:'short',day:'numeric',year:'numeric'});
++const isDay=day=>/^20\d\d-\d\d-\d\d$/.test(day??'');
++export const key=t=>t?[t.place,t.mode,t.target,t.day,t.slot].join(':'):'';
++
++// The saved departure with everything a check needs. No account, no position.
++export function about({places,guide},pin){
++  const place=pin && [...places?.ports??[],...places?.areas??[]].find(p=>p.id===pin.place);
++  if(!place)return;
++  const {place:id,mode,target,day,slot,start,name}=pin,[w,s,e,n]=place.bounds??[];
++  const ids=target==='reef-fish'?['rockfish','lingcod','cabezon']:[target];
++  return {place:id,mode,target,day,slot,start,name,region:place.region,zones:places.areas?.find(a=>a.region===place.region)?.zones??[],point:place.point,at:place.center??[(w+e)/2,(s+n)/2],
++    fish:ids.map(f=>[f,guide?.species.find(c=>c.id===f)?.name.split(' (')[0]??f])};
++}
++
++const covers=(box,[x,y])=>x>box?.[0] && y>box[1] && x<box[2] && y<box[3];
++// Pages outside this region were never requested. They neither pass nor fail.
++const pagesOf=rules=>Object.values(rules.checks??{}).filter(p=>p?.status!=='out-of-scope' && p?.status!=='not-requested');
++// A set of pages is only as current as its oldest check.
++function checkedAt(rules){
++  const times=pagesOf(rules).map(p=>time(p?.data_retrieved_at??p?.checked_at));
++  return times.length && times.every(Boolean)?Math.min(...times.map(Number)):null;
++}
++// A file for another coast, or half a file, is no file.
++function readRules(data,{region}){
++  const r=data?.regulations;
++  if(data?.schema_version===1 && data.region_id===region && data.part===parts.rules && r?.species &&
++    !Array.isArray(r.species) && Object.values(r.species).length && Object.values(r.species).every(s=>typeof s?.name==='string'))
++    return r;
++}
++function readDaily(data,{region,at}){
++  const s=data?.sources?.[parts.areas],g=s?.data?.geojson;
++  if(data?.schema_version!==1 || data.region_id!==region || data.part!==parts.areas || s?.status!=='ok' ||
++    g?.type!=='FeatureCollection' || g.exceededTransferLimit || !g.features?.length ||
++    !g.features.every(f=>/^(Multi)?Polygon$/.test(f?.geometry?.type) && typeof f.properties?.NAME==='string'))return;
++  // Some regions once named a file queried for Morro Bay. The query says which
++  // water was asked for. Refuse it unless that includes this trip's harbor.
++  if(covers(new URL(s.url).searchParams.get('geometry')?.split(',').map(Number),at))
++    return {names:g.features.map(({properties:p})=>[p.FULLNAME||p.NAME,p.CCR]),checked:time(s.data_retrieved_at)};
++}
++// The chart's own boundary file, when this edition has one. The location card
++// reads the same file, so the two never describe different water.
++
++// Only the chart builder’s checked exclusion lines count. The source label
++// alone survives a partial cache entry. Keep names, coordinates, bounds and
++// check date together, independent of the order of areas in the file.
++// At bb66763d (dist/regions/southern-california/groundfish-exclusions.geojson)
++// only outer-islands-borderland intersects these lines. A replacement needs
++// a fresh comparison against the chart inputs before it can count as saved.
++async function hasClosures({id,bounds,checked,sources,areas}){
++  if(!Array.isArray(sources) || !sources.includes('NOAA groundfish exclusion areas'))return false;
++  try{
++    const lines=areas.filter(a=>a.name.endsWith(' Groundfish Exclusion Area'))
++      .map(({name,shape})=>JSON.stringify([name,shape])).sort();
++    const bytes=new TextEncoder().encode(JSON.stringify([id,bounds,checked,lines]));
++    const hash=await crypto.subtle.digest('SHA-256',bytes);
++    return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('')===
++      '1539e25e9b5406313466ff2cbd90de8d1571ea816144b3b5e1b717f4faad10f8';
++  }catch{return false;}
++}
++function readCharted(data,{region,at}){
++  if(data?.version===1 && data.id===region && Array.isArray(data.areas) && data.areas.length && data.areas.every(a=>typeof a?.name==='string') && isDay(data.checked) && covers(data.bounds,at))
++    return {names:data.areas.map(a=>[a.name]),checked:dayStamp(data.checked),charted:true};
++}
++function read(id,data,trip){
++  try{return id==='rules'?readRules(data,trip):readDaily(data,trip);}catch{return;}
++}
++
++async function latest(){
++  const names=(await caches.keys()).filter(n=>n.startsWith(prefix));
++  for(const name of names.reverse()){
++    const cache=await caches.open(name);
++    const meta=await (await cache.match(record))?.json().catch(()=>null);
++    if(meta?.version===1)return {cache,meta};
++  }
++}
++// The names are fixed by the installed edition. Ask that worker which
++// files survived. Older workers ignore this request without downloading.
++function savedFiles(region,areasOnly=false,waiting=null) {
++  const controller=waiting || navigator.serviceWorker?.controller,base=new URL('./',import.meta.url);
++  const app=document.querySelector('script[type="module"][src*="/app."]');
++  if (!controller || new URL(controller.scriptURL).pathname!==base.pathname+'sw.js' ||
++      !app?.src.startsWith(base.href)) return;
++  return new Promise(resolve=>{
++    const channel=new MessageChannel(),port=channel.port1;
++    const done=data=>{clearTimeout(timer);port.close();resolve(data);};
++    const timer=setTimeout(()=>done(null),waiting?10000:5000);
++    port.onmessage=e=>done(e.data);
++    port.onmessageerror=()=>done(null);
++    try{
++      controller.postMessage({offlineTrip:region,areasOnly,keepRules:!!waiting,entry:'/'+app.src.slice(base.href.length),
++        reader:'/'+import.meta.url.slice(base.href.length)},[channel.port2]);
++    }catch{done(null);}
++  });
++}
++
++const charts=async trip=>!!trip && !!readCharted((await savedFiles(trip.region,true))?.charted?.data,trip);
++
++/** Read what is on this device now, including anything the browser has evicted since. */
++export async function inspect(trip,now=nowSec()){
++  const held=await latest();
++  if(!held)return null;
++  const {cache,meta}=held;
++  if(!trip || trip.region!==meta.trip.region)return {meta,other:!!trip,parts:[]};
++  const part=async id=>{
++    const response=await cache.match(source(trip.region,id));
++    const data=response && read(id,await response.json().catch(()=>null),trip);
++    return data && {...data,saved:time(response.headers.get(stamped)),kept:meta.kept.includes(id)};
++  };
++  const [rules,daily,files]=await Promise.all([part('rules'),part('areas'),savedFiles(trip.region)]);
++  const charted=files?.charted;
++  const own=charted && readCharted(charted.data,trip),areas=own?{...own,saved:charted.saved,federal:await hasClosures(charted.data)}:daily;
++  const {weather,app,map,coastFull}=files||{};
++  return {meta,rules,areas,forecast:weather?.id===trip.region && known(weather.saved)?weather.saved:null,
++    parts:assess({rules,areas,weather,app,map,coastFull},trip,now)};
++}
++
++// The rules file also carries reviewed notes on some protected areas.
++const notesOf=rules=>(Array.isArray(rules?.area_notices)?rules.area_notices:[]).filter(n=>typeof n?.name==='string' && typeof n.note==='string');
++
++// What is wrong with a part, worst first. gap: the published file never had it,
++// so an update helps only after a newer one is published.
++const rank=['missing','old','nodate','gap','check','undated'];
++const status={missing:'Missing',old:'Needs new check now',later:'Needs new check before you leave',nodate:'No check date',gap:'Missing',check:'Check with CDFW',undated:'No effective date',ok:'On this device'};
++
++// A clock set wrong must not look current.
++function aged(t,now,limit=current,slack=300){
++  if(!known(t))return ['nodate',tr('No check date in this file.')];
++  if(t>now+slack)return ['old',tr('Dated {0}, ahead of this device’s clock.',when(t))];
++  return now-t>limit && ['old',tr('Last checked {0}, {1}. This app’s limit is {2} hours.',when(t),ago(t,now),limit/hours)];
++}
++
++// A reading of another kind, a backup estimate or a later hour never fills a gap.
++const reading=v=>Number.isFinite(v) && v>=0;
++const complete=r=>[1,2,4,5,6,7].every(n=>reading(r[n])) && r[5]>0 && r[7]>0;
++const turn=t=>known(t?.[0]) && ['H','L'].includes(t[1]) && Number.isFinite(t[2]);
++/** The forecast and tides for exactly the three hours from departure. Every
++*  reading and time must be there. What the file leaves out is named, never assumed. */
++function forecastPart(weather,trip,now){
++  const {saved:at,tides}=weather,point=weather.points?.[trip.point],all=(Array.isArray(point?.hours)?point.hours:[]).filter(r=>known(r?.[0]));
++  const span=windowLabel(trip.slot),day=shortDay(trip.start),rows=all.filter(r=>r[0]>=trip.start && r[0]<trip.start+3*hours);
++  const steady=rows.length===3 && rows.every((r,i)=>r[0]===trip.start+i*hours && complete(r)),whole=steady && rows.every(r=>reading(r[8]));
++  const old=aged(at,now,lasts.forecast,0),runs=[point?.windAt,point?.seaAt];
++  // A turn with no readable time could belong to this day.
++  const turns=(Array.isArray(tides?.turns)?tides.turns:[]).filter(t=>!known(t?.[0]) || dateKey(t[0])===trip.day);
++  const ends=[at+lasts.forecast,...runs.filter(known).map(t=>t+lasts.forecast),...known(tides?.checked)?[tides.checked+lasts.tides]:[]];
++  return {notes:[old,
++    !steady && ['gap',tr(rows.length?'Some wind and sea readings are missing for {0} on {1}.':'No wind and sea readings for {0} on {1}.',span,day),tr(rows.length?'some forecast hours':'forecast for this trip'),tr('Hours missing')],
++    steady && !whole && ['gap',tr('Some wind, sea or visibility readings are missing for {0} on {1}.',span,day),tr('visibility'),tr('Visibility missing')],
++    rows.length>0 && !runs.every(known) && ['nodate',tr('No wind or wave model time in this file.')],
++    !old && runs.some(t=>known(t) && !fresh(t,now,18)) && ['old',tr('The wind and wave models behind this copy are out of date.')],
++    !turns.every(turn)?['gap',tr('Some tide times or heights are missing for {0}.',day),tr('tide times')]:
++      !turns.length && ['gap',tr('No tide times for {0}.',day),tr('tide times')],
++    turns.length>0 && (!known(tides.checked)?['nodate',tr('No check date for the tide times in this file.'),tr('tide times')]:
++      !old && !fresh(tides.checked,now,36) && ['old',tr('Tide times need a new check.'),tr('tide times')])],
++    facts:[whole && tr('Forecast runs through {0}',shortDay(Math.max(...all.filter(r=>complete(r) && reading(r[8])).map(r=>r[0])))),saved(at)],
++    expires:known(at)?Math.min(...ends):null};
++}
++// Coastal flood and surf alerts cover land zones, in a list of their own. Trips
++// from the beach need both lists. Trips by boat need only the marine one.
++const ashore=mode=>mode==='Shore' || mode==='Spearfishing';
++// The Trip page's check expects whole records. Hand it a broken one as unknown,
++// so it answers "not checked" and the saved rules still open.
++const zoneRows=list=>(Array.isArray(list)?list:[]).map(z=>({...z,events:Array.isArray(z?.events)?z.events.map(e=>typeof e?.name==='string'?e:{}):null}));
++/** One list of zones. Each row is read alone, so a repeated one can't hide a
++*  warning. whole: the list has each zone it needs, once. */
++function zoneCheck(rows,whole,trip,now){
++  const read=rows.map(z=>checkZones(/** @type {any} */({zones:[z.zone]}),/** @type {any} */({zones:[z]}),trip.start,now));
++  const times=rows.map(z=>z.checked),dated=times.length>0 && times.every(known),first=Math.min(...times);
++  // An alert can run out before the danger it describes ends. From then on
++  // this copy can't say what replaced it.
++  const ends=[first+lasts.alerts,...rows.flatMap(z=>z.events??[]).filter(e=>known(e.expires) && e.expires<e.until && e.until>trip.start).map(e=>e.expires-1)];
++  return {checked:whole && read.every(r=>r.checked),warnings:read.flatMap(r=>r.warnings),first,
++    late:dated && (aged(Math.max(...times),now,lasts.alerts,0) || aged(first,now,lasts.alerts,0)),expires:dated?Math.min(...ends):null};
++}
++/** Alerts: every zone the Trip page needs, once each, checked in time. */
++function alertPart(weather,trip,now,coastFull=false){
++  const beach=ashore(trip.mode),list=zoneRows(weather.zones),land=beach?zoneRows(weather.shore):[];
++  const zones=trip.zones??[],found=zones.map(code=>list.filter(z=>z.zone===code)),absent=found.filter(z=>!z.length).length;
++  const sea=zoneCheck(found.flat(),zones.length>0 && found.every(z=>z.length===1),trip,now);
++  // Trip knows the coastal zones for this region. Check the full list
++  // there, retaining warnings from every readable row of a partial file.
++  const whole=beach && checkZones({zones},{id:trip.region,zones:list,shore:land},trip.start,now,3,trip.mode).landChecked===true;
++  // A recent check of two zones is still recent if a third is missing.
++  // Keep that gap separate from any expired checks in the two we have.
++  const coast=zoneCheck(land,land.length>0,trip,now);
++  const marine='marine alerts',coastal='coastal alerts';
++  const old=(late,title,name)=>['old',late?beach?title+': '+late[1]:late[1]:tr('{0} weren’t confirmed.',title),tr(name)];
++  const warnings=[...sea.warnings,...coast.warnings].sort(bulletinPriority),ends=[sea.expires,coast.expires].filter(known);
++  return {notes:[
++    !zones.length && ['gap',tr('No marine zone is listed for this trip.'),tr(marine)],
++    absent>0 && ['gap',tr('{0} of {1} marine zones have no alert check.',absent,zones.length),tr(marine)],
++    !sea.checked && (sea.late || !absent && zones.length>0) && old(sea.late,tr('Marine alerts'),marine),
++    beach && !land.length && ['gap',tr('No coastal alert check in this file.'),tr(coastal)],
++    land.length>0 && !coastFull && ['gap',tr('Some coastal zones are missing or do not match this region.'),tr(coastal)],
++    land.length>0 && (!coast.checked || coastFull && !whole) && old(coast.late,tr('Coastal alerts'),coastal)],
++    facts:[sea.checked && tr(beach?'Marine alerts checked {0}, {1}':'Checked {0}, {1}',when(sea.first),ago(sea.first,now)),
++      coastFull && whole && coast.checked && tr('Listed coastal zones checked {0}, {1}',when(coast.first),ago(coast.first,now)),
++      warnings.length>0 && tr('On file for {0}: {1}',windowLabel(trip.slot),[...new Set(warnings.map(w=>hazard(w.name)))].join(', '))],
++    // Whichever list runs out first decides when to look again.
++    expires:ends.length?Math.min(...ends):null};
++}
++
++/** Turn the saved files into dated rows. A note is [kind, words, its name in
++ *  the summary, its label beside the title]. Being on the device never settles a note. */
++export function assess({rules,areas,weather,app,map,coastFull},trip,now){
++  const rows=[],day=shortDay(trip.start);
++  // expires: when an update could no longer be put off. Null if one can't help.
++  /** @type {(id:string,title:string,name:string,notes:any[],facts?:any[],checked?:number|null,expires?:number|null)=>void} */
++  const add=(id,title,name,notes,facts=[],checked=null,expires=null)=>{
++    const found=notes.filter(Boolean).sort((a,b)=>rank.indexOf(a[0])-rank.indexOf(b[0])),[state='ok',,,label=tr(status[state])]=found[0]??[];
++    rows.push({id,title,name,state,checked,expires,label,flags:found.map(([kind,,own])=>[kind,own??name]),notes:found.map(n=>n[1]),facts:facts.filter(Boolean)});
++  };
++  const absent=['missing',tr('Not on this device.')];
++  const earlier=p=>p.kept && ['old',tr('The last update didn’t bring a newer copy. This is the earlier one.')];
++
++  if(!rules)add('rules','Fishing rules','fishing rules',[absent]);
++  else{
++    const {valid_from:from,valid_through:to}=rules,known=isDay(from) && isDay(to);
++    const pages=pagesOf(rules),checked=checkedAt(rules),late=aged(checked,now),reviewed=time(rules.reviewed_at);
++    const failed=pages.filter(p=>p?.source_status!=='ok').length,changed=pages.filter(p=>p?.source_status==='ok' && p.status!=='unchanged').length;
++    const cards=trip.fish.map(([id])=>rules.species[id]).filter(Boolean),without=trip.fish.filter(([id])=>!rules.species[id]).map(([,name])=>name);
++    const within=w=>trip.day>=w.start && trip.day<=w.end,names=list=>list.map(c=>c.name).join(', ');
++    const closed=cards.filter(c=>!c.windows?.some(within)),unsure=cards.filter(c=>c.windows?.some(w=>within(w) && w.requires_opening_review));
++    add('rules','Fishing rules','fishing rules',[
++      earlier(rules),late,
++      without.length>0 && ['gap',tr(cards.length?'This file has no separate {0} rule. Check CDFW.':'This file has no {0} rule. Check CDFW.',without.join(', ')),
++        without.map(name=>tr('{0} rule',name)).join(', '),tr('{0} missing',without.join(', '))],
++      !known && ['undated',tr('No effective dates in this copy.')],
++      !reviewed && ['check',tr('No review date in this copy.')],
++      known && (trip.day<from || trip.day>to) && ['check',tr('These rules don’t cover {0}.',dated(trip.day))],
++      failed>0 && ['check',tr('{0} of {1} official pages couldn’t be checked.',failed,pages.length)],
++      changed>0 && ['check',tr('{0} of {1} official pages changed since the review.',changed,pages.length)],
++      closed.length>0 && ['check',tr('{0}: {1} isn’t in the saved season dates.',names(closed),day)],
++      unsure.length>0 && ['check',tr('{0}: this file says the season opening still needs review.',names(unsure))],
++      // The reviewed cards say they describe rod and reel from a boat.
++      !['Boat','Charter'].includes(trip.mode) && ['check',tr('Written for boat fishing. Shore and dive rules can differ.')]
++    ],[
++      checked && !late && tr('Sources checked {0}, {1}',shortDay(checked),ago(checked,now)),
++      known && tr('In effect {0} to {1}',dated(from),dated(to)),
++      reviewed && tr('Reviewed {0}',shortDay(reviewed)),
++      saved(rules.saved)
++    ],checked,checked && checked+current);
++  }
++
++  if(!areas)add('areas','Protected areas','protected areas',[absent]);
++  else{
++    // The chart's file changes only with an edition. Show its age, but an
++    // update here can't renew it.
++    const {checked,charted}=areas,late=aged(checked,now),n=areas.names.length,some=notesOf(rules).length>0;
++    add('areas','Protected areas','protected areas',[
++      earlier(areas),!charted && late,
++      ['gap',tr(n===1?'1 area by name. This file doesn’t say what it prohibits.':'{0} areas by name. This file doesn’t say what each one prohibits.',n),tr(some?'some area restrictions':'area restrictions'),tr('Names only')],
++      ['undated',tr('No effective date in this file.')]
++    ],[
++      checked && (charted || !late) && tr('Boundaries checked {0}, {1}',shortDay(checked),ago(checked,now)),
++      some && tr('The rules file has notes on some areas. Read them below.'),
++      charted && !areas.saved?tr('Saved with the chart, time not recorded'):saved(areas.saved)
++    ],checked,charted || !checked?null:checked+current);
++  }
++  add('closures','Groundfish closure lines','closure lines',
++    [!areas?.federal && ['gap',tr(areas?.charted?'Could not confirm these lines. Check NOAA for current closures.':'This download doesn’t include them. Check NOAA for current closures.')]],[areas?.federal && tr('Included with protected areas.')]);
++
++  // One file, two answers. Alerts need a new check three times as often.
++  const beach=ashore(trip.mode);
++  for(const [id,title,name,part] of /** @type {const} */([['forecast','Forecast and tides','forecast',forecastPart],
++    ['alerts',beach?'Marine and coastal alerts':'Marine alerts',beach?'marine and coastal alerts':'marine alerts',alertPart]])){
++    const {notes,facts,expires}=weather?.id===trip.region?part(weather,trip,now,coastFull):{notes:[absent],facts:[],expires:null};
++    add(id,title,name,notes,facts,null,expires);
++  }
++  add('chart','Chart and app','chart',[!map && ['missing',tr('The chart isn’t fully saved. Use Retry save on the Trip page.')],
++    !app && ['missing',tr('Reopen this trip while connected to finish saving the app.'),'app files']],map && app?[tr('Not for navigation.'),saved(map.saved)]:[]);
++  return rows;
++}
++export const open=rows=>rows.filter(p=>p.state!=='ok');
++/** Each problem once with everything it applies to, worst first. What still
++*  counts today but won't at departure follows what is too old already.
++* @param {any[]} rows @param {{names:string}|null|false|undefined} [renew] @returns {[string,string][]} */
++export function summary(rows,renew){
++  const lists=new Map(rank.flatMap(kind=>kind==='old'?[kind,'later']:[kind]).map(kind=>[status[kind],new Set()]));
++  for(const {flags} of rows)for(const [kind,name] of flags)lists.get(status[kind])?.add(name);
++  if(renew && renew.names)lists.get(status.later)?.add(renew.names);
++  return [...lists].filter(([,names])=>names.size).map(([label,names])=>[tr(label),[...names].join(', ')]);
++}
++const oldest=rows=>Math.min(...rows.map(p=>p.checked).filter(Boolean));
++// The sources are checked once a day, before dawn. A copy saved early in the
++// week is current today and stale at the dock. Name those parts now, while
++// there is a signal. Parts already missing or old are listed as such.
++// Rules can be renewed the day before. An alert check can't last that long.
++// The button below renews the rules and areas. The forecast and alerts belong
++// to the trip, which checks them when it opens. Never let one stand for both.
++export function renewal(rows,trip,now){
++  if(dateKey(now)>trip.day)return null;
++  const eve=shift(trip.day,-1),from=trip.start-lasts.alerts,ahead=trip.start>now;
++  const stale=p=>['missing','old','nodate'].includes(p.state),later=rows.filter(p=>ahead && p.expires && p.expires<trip.start && !stale(p));
++  // A missing rules part has its own button. A later forecast can fill a gap.
++  const due=rows.filter(p=>later.includes(p) || (parts[p.id]?stale(p) && p.state!=='missing':lasts[p.id] && (stale(p) || p.state==='gap')));
++  const rules=due.filter(p=>parts[p.id]),live=due.filter(p=>!parts[p.id]);
++  if(!due.length)return null;
++  const both=(list,words)=>list.length>1?tr(words):list[0].name,soon=[],then=[];
++  if(rules.length){
++    const what=both(rules,'rules and areas');
++    if(eve>dateKey(now))then.push(tr(rules.some(stale)?'Update {0} now and on {1}.':'Update {0} on {1}.',what,shortDay(dayStamp(eve))));
++    else soon.push(tr('update {0}',what));
++  }
++  if(live.length){
++    const what=both(live,'forecast and alerts');
++    if(from>now)then.push(tr(live.some(stale)?'Recheck {0} now and after {1}.':'Recheck {0} after {1}.',what,when(from)));
++    else soon.push(tr('reopen this trip to recheck {0}',what));
++  }
++  return {names:later.map(p=>p.name).join(', '),
++    advice:[soon.length>0 && tr(ahead?'Before you leave, with a signal: {0}.':'With a signal: {0}.',soon.join(tr(', then '))),...then].filter(Boolean).join(' ')};
++}
++/** One line for the Trip page: what needs a new check and how to get it, what
++*  is missing or changed, then how old. A phone's tab bar can cover the end.
++* @param {any[]} rows @param {ReturnType<typeof renewal>} renew */
++export function headline(rows,renew=null){
++  const first=oldest(rows),all=summary(rows,renew),timed=[status.old,status.later].map(label=>tr(label));
++  const checks=all.filter(([label])=>timed.includes(label)),rest=all.filter(([label])=>!timed.includes(label)),worse=rest.filter(([label])=>label!==tr(status.undated));
++  const line=([label,names])=>label+': '+names+'.';
++  return [...checks.map(line),renew?.advice,...(worse.length?worse:rest).map(line),
++    Number.isFinite(first) && tr('Checked {0}',shortDay(first))+'.'].filter(Boolean).join(' ');
++}
++
++async function download(id,trip){
++  const response=await fetch(source(trip.region,id),{cache:'no-cache',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(20000)});
++  // A worker can answer from an older save. Never give that a new date.
++  if(!response.ok || response.headers.has('X-SC-Offline') || response.headers.has('X-SC-Saved'))throw Error('unavailable');
++  const body=await response.arrayBuffer();
++  const data=body.byteLength<=limits[id] && read(id,JSON.parse(new TextDecoder().decode(body)),trip);
++  if(!data)throw Error('unusable');
++  return {body,checked:publishedAt(id,data)};
++}
++const publishedAt=(id,data)=>id==='rules'?checkedAt(data):data.checked;
++
++// app.js keeps the saved departure under this name and changes it only while
++// holding a lock of the same name. The guest build renames both there.
++export const planKey=(guestOnly?'rebuild-a-':'sc-')+'guest-plan-v1';
++// The departure this browser has now, whichever tab wrote it. A page can still
++// show an earlier one. Older styles read as they do on the Trip page.
++function savedPlan(){
++  let text;
++  try{text=localStorage.getItem(planKey);}catch{throw Error('storage');}
++  try{
++    const {mode,...plan}=JSON.parse(text??'');
++    return {...plan,mode:fishingStyle(mode)};
++  }catch{return;}
++}
++
++/** Replace the pack in one step. A newer publication replaces the copy here. A
++ *  part that fails, or answers with an older one, keeps that copy and its date.
++ *  If nothing newer arrives, or the saved trip is now another one, the pack on
++ *  the device stays exactly as it was. */
++export async function save(trip,pinned,now=nowSec){
++  if(!navigator.locks)throw Error('storage');
++  return navigator.locks.request(prefix,{ifAvailable:true},async lock=>{
++    if(!lock)throw Error('busy');
++    /** @type {Awaited<ReturnType<typeof latest>>} */
++    const held=await latest().catch(()=>{throw Error('storage');});
++    const ids=await charts(trip)?['rules']:['rules','areas'],got={};
++    const prior=async id=>{
++      const copy=held && held.meta.trip.region===trip.region?await held.cache.match(source(trip.region,id)):undefined;
++      const data=copy && read(id,await copy.clone().json().catch(()=>null),trip);
++      return data && {copy,checked:publishedAt(id,data)};
++    };
++    const earlier={};
++    await Promise.all(ids.map(async id=>{
++      got[id]=await download(id,trip).catch(()=>null);
++      const old=earlier[id]=await prior(id).catch(()=>undefined),fresh=got[id]?.checked;
++      // Ignore a copy dated ahead of this clock, or it would block every update.
++      if(fresh && old?.checked && fresh<old.checked && old.checked<=now()+300)got[id]=null;
++    }));
++    const same=()=>key(pinned())===key(trip) && key(savedPlan())===key(trip);
++    if(!same())throw Error('changed');
++    if(!ids.some(id=>got[id]))throw Error('unavailable');
++    const name=prefix+trip.region+':'+Date.now()+'-'+crypto.randomUUID(),kept=[],missing=[];
++    let bytes=0;
++    try{
++      const cache=await caches.open(name);
++      for(const id of ids){
++        const path=source(trip.region,id);
++        let copy=got[id] && new Response(got[id].body,{headers:{'Content-Type':'application/json',[stamped]:new Date(now()*1000).toISOString()}});
++        if(!copy && earlier[id]){copy=earlier[id].copy;kept.push(id);}
++        if(!copy){missing.push(id);continue;}
++        bytes+=(await copy.clone().arrayBuffer()).byteLength;
++        await cache.put(path,copy);
++      }
++      // Every change to the saved trip needs this lock too. Take it only now,
++      // for a few local steps, so a slow download never holds up an edit. An
++      // edit made before this wins. One tried during it is refused, not lost.
++      // Always inside the pack's own lock. changePin takes only this one and
++      // neither side waits for it, so they can't hold each other up.
++      return await navigator.locks.request(planKey,{ifAvailable:true},async free=>{
++        if(!free)throw Error('busy');
++        if(!same())throw Error('changed');
++        // Readers ignore a cache without this record, so an interrupted save
++        // never looks finished.
++        const {region,zones,place,mode,target,day,slot,start,name:label,point,at,fish}=trip;
++        const meta={version:1,trip:{region,zones,place,mode,target,day,slot,start,name:label,point,at,fish},saved:now(),bytes,kept,missing};
++        await cache.put(record,Response.json(meta));
++        if(!await caches.has(name) || !await cache.match(record))throw Error('storage');
++        for(const old of await caches.keys())if(old.startsWith(prefix) && old!==name)await caches.delete(old).catch(()=>{});
++        return meta;
++      });
++    }catch(error){
++      await caches.delete(name).catch(()=>{});
++      throw error instanceof Error && ['changed','busy'].includes(error.message)?error:Error('storage');
++    }
++  });
++}
++
++/** Delete only this module's caches. The trip, forecast and chart stay. */
++export async function remove(){
++  const own=async()=>(await caches.keys()).filter(n=>n.startsWith(prefix));
++  await navigator.locks.request(prefix,{ifAvailable:true},async lock=>{
++    if(!lock)throw Error('busy');
++    for(const name of await own())await caches.delete(name);
++    if((await own()).length)throw Error('storage');
++  });
++}
++
++// The app owns the forecast. Its worker keeps whichever bulletin is newer and
++// marks an answer that came from this device instead of the network.
++const refresh=region=>fetch(new URL('data/'+region+'.json',import.meta.url),{cache:'no-cache',credentials:'omit',signal:AbortSignal.timeout(12000)})
++  .then(r=>r.ok && !r.headers.has('X-SC-Saved')).catch(()=>false);
++// It has its own date. Never let a rules update, or a failed one, speak for it.
++const refreshed=(live,at)=>live && at?tr('The forecast refreshed separately, saved {0}.',when(at)):
++  at?tr('The forecast didn’t refresh. That copy was saved {0}.',when(at)):tr('The forecast isn’t saved.');
++// The page can open before its worker takes over. Fetch this reader once more
++// through the worker so it opens with no signal.
++async function keepReader(region){
++  const sw=navigator.serviceWorker;
++  if(!sw)return;
++  await Promise.race([new Promise(done=>{
++    if(sw.controller)done(true);
++    else sw.addEventListener('controllerchange',()=>done(true),{once:true});
++  }),new Promise(done=>setTimeout(done,6000))]);
++  if(sw.controller)await fetch(import.meta.url,{credentials:'omit'}).catch(()=>{});
++  // A new worker may have finished installing before we saved the first pack.
++  // Ask it for the version that it will serve when this tab closes.
++  const reg=await sw.getRegistration(new URL('./',import.meta.url).href).catch(()=>null);
++  if(!reg)return false;
++  const next=reg.waiting || reg.installing;
++  return !next || (await savedFiles(region,false,next))===true;
++}
++
++const problems={busy:'Another save is still running. Try again in a moment.',changed:'The saved trip changed, so nothing was replaced. Try again for this trip.',
++  storage:'Couldn’t write to this device’s storage. Nothing was replaced.',
++  unavailable:'Couldn’t get newer rules, so none were replaced. Try again when connected.'};
++// With no earlier copy, "nothing was replaced" would suggest there is one.
++const unsaved={busy:problems.busy,changed:'The saved trip changed, so no rules were saved. Try again for this trip.',
++  storage:'Couldn’t write to this device’s storage. Offline rules aren’t saved.',
++  unavailable:'Couldn’t download the rules. They aren’t saved. Try again when connected.'};
++async function failure(error){
++  const held=await latest().catch(()=>undefined),words=held?problems:unsaved,text=tr(words[error?.message]??words.unavailable);
++  return held && error?.message!=='busy'?text+' '+tr('Still here: {0} rules, last saved {1}.',held.meta.trip.name,when(held.meta.saved)):text;
++}
++
++// Where to look up what a file lacks.
++const cdfw=()=>external('https://wildlife.ca.gov/Fishing/Ocean','CDFW ocean rules');
++const noaa=()=>external('https://www.fisheries.noaa.gov/west-coast/sustainable-fisheries/west-coast-groundfish-closed-areas','NOAA groundfish closures');
++const official={rules:cdfw,closures:noaa,areas:()=>external('https://wildlife.ca.gov/Conservation/Marine/MPAs','CDFW protected areas')};
++
++// A phone, not a check mark: the file is here. Nothing more is confirmed.
++const rowsView=rows=>html`<div class="card">${[...open(rows).sort((a,b)=>rank.indexOf(a.state)-rank.indexOf(b.state)),...rows.filter(p=>p.state==='ok')].map(p=>html`<div class="row" data-part="${p.id}" data-state="${p.state}">
++  <span class="symbol">${icon(p.state==='ok'?'phone':'warning')}</span>
++  <span><strong>${tr(p.title)} · ${p.label}</strong>${p.notes.map(n=>html`<small data-note>${n}</small>`)}${p.facts.map(f=>html`<small>${f}</small>`)}${p.state!=='ok' && official[p.id]?.()}</span></div>`)}</div>`;
++// The answer at a glance: what is absent, what is old, and how old.
++function glance(rows,trip,now,renew){
++  const lists=summary(rows,renew),day=shortDay(trip.start),first=oldest(rows);
++  const has=(...kinds)=>rows.some(p=>p.flags.some(([kind])=>kinds.includes(kind)));
++  const title=has('missing','gap')?'Not complete for {0}':has('old','nodate')?'Needs new check for {0}':lists.length?'Check before {0}':'On this device for {0}';
++  return html`<div class="${lists.length?'score-cap':'current-fish'}" data-pack-summary><span><strong>${tr(title,day)}</strong>
++    ${lists.map(([label,names])=>html`<br><strong>${label}:</strong> ${names}`)}
++    ${Number.isFinite(first) && html`<br>${tr('Oldest source check: {0}, {1}',shortDay(first),ago(first,now))}`}
++    ${renew && html`<br>${renew.advice}`}
++    ${(renew || has('old')) && html`<br>${tr(rows.some(p=>p.id==='areas' && p.expires)?'Checks last up to 36 hours (rules, areas), 18 (forecast) or 6 (alerts). Effective dates are separate.':
++      'Checks last up to 36 hours (rules), 18 (forecast) or 6 (alerts). Effective dates are separate.')}`}</span></div>`;
++}
++// The trip and its rules are saved separately. Never let one vouch for the other.
++function stateView(pin,held,found,busy){
++  const missing=id=>found?.parts.some(p=>p.id===id && p.state==='missing'),{rules:r,areas:a}=found??{};
++  const rules=busy?tr('saving…'):!held?tr('not saved'):!found || found.other?tr('not saved for this trip'):missing('rules')?tr('not on this device'):
++    missing('areas')?tr('fishing rules saved, protected areas missing'):r?.kept || a?.kept?
++      tr(r.kept?'protected areas saved {0}. Fishing rules are the earlier copy, {1}':'fishing rules saved {0}. Protected areas are the earlier copy, {1}',when(r.kept?a.saved:r.saved),when(r.kept?r.saved:a.saved)):tr('saved {0}',when(held.meta.saved));
++  return html`<strong>${tr('Rules:')} ${rules}</strong><br>${tr('Trip:')} ${pin?tr('saved')+' · '+pin.name+', '+shortDay(pin.start):tr('not saved')}`;
++}
++
++// The saved words of the review, never a summary of what is allowed. Every
++// lingcod card ends one line with a verdict on the planner's own tackle. This
++// visitor may carry something else, so leave that sentence out.
++const words=text=>text.replace(/\s*Your [^.]* fits that limit\./,'');
++function rulesView(rules,areas,trip){
++  // These dates belong to the whole file. One species can close sooner.
++  const span=isDay(rules?.valid_from) && isDay(rules.valid_through)?tr('File in effect {0} to {1}. A season can end sooner.',dated(rules.valid_from),dated(rules.valid_through)):tr('No effective dates in this copy.');
++  return html`<div class="credits">${rules && trip.fish.map(([id,name])=>[rules.species[id],name]).map(([c,name])=>!c?html`<p><strong>${tr('{0}: no saved rule.',name)}</strong> ${tr('Check CDFW.')}</p>`:html`<details><summary>${tr('{0}: saved rule',c.name)}</summary>
++      <p class="caption">${span}${rules.saved && ' '+tr('Saved {0}.',when(rules.saved))}</p>
++      <p><strong>${tr('Season')}</strong> ${c.season}</p><p><strong>${tr('Limit')}</strong> ${c.bag}</p><p><strong>${tr('Size')}</strong> ${c.size}</p>
++      ${c.windows?.filter(w=>w.restriction && trip.day>=w.start && trip.day<=w.end).map(w=>html`<p>${w.restriction}</p>`)}
++      ${c.details?.map(d=>html`<p>${words(d)}</p>`)}</details>`)}
++    ${rules?.common_notes?.length>0 && html`<details><summary>${tr('General rules')}</summary>${rules.common_notes.map(n=>html`<p>${n}</p>`)}</details>`}
++    ${notesOf(rules).length>0 && html`<details><summary>${tr('Notes on some protected areas')}</summary>
++      <p>${tr('These come from the public SkipperCast planner, which they call “this app”. They don’t cover every area. They aren’t permission to fish. Check CDFW for each one.')}</p>${notesOf(rules).map(n=>html`<p><strong>${n.name}</strong><br>${n.note}</p>`)}</details>`}
++    ${areas && html`<details><summary>${tr('Protected areas: names only')}</summary>
++      <p>${tr('This file has names and code sections. It doesn’t say what each area prohibits.')}</p>${areas.names.map(([name,code])=>html`<p><strong>${name}</strong>${code && html`<br>${code}`}</p>`)}</details>`}</div>`;
++}
++
++// A refresh can replace the whole sheet, or just its saved sections.
++// Keep only the reading position. Always render the current data first.
++const positions=new WeakMap();
++export function readPosition(box=view?.box){
++  if(!box?.closest('dialog[open]'))return;
++  const file=positions.get(box);
++  // Going online repaints once, then the new forecast can arrive before the
++  // first file read is done. Pass the same bookmark on until the first draw.
++  if(!file)return box===view?.box ? view.pending?.() : undefined;
++  const sections=[];
++  for(const d of box.querySelectorAll('details')){
++    const focus=d.querySelector('summary')===document.activeElement;
++    if(!d.open && !focus)continue;
++    const {top,bottom}=d.getBoundingClientRect();
++    sections.push({open:d.open,text:d.textContent,top,visible:bottom>0 && top<innerHeight,focus});
++  }
++  if(sections.length)return {file,sections};
++}
++function resume(box,prior){
++  if(!prior || prior.file!==positions.get(box))return false;
++  let anchor,focused;
++  for(const item of prior.sections){
++    const part=Array.from(box.querySelectorAll('details')).find(d=>d.textContent===item.text);
++    if(!part)continue;
++    part.open=item.open;
++    if(item.focus)focused=part.querySelector('summary');
++    if(item.visible && (!anchor || item.focus))anchor={part,top:item.top};
++  }
++  const dialog=box.closest('dialog[open]');
++  if(!dialog || prior.moved)return false;
++  if(focused)focused.focus({preventScroll:true});
++  if(anchor)dialog.scrollTop+=anchor.part.getBoundingClientRect().top-anchor.top;
++  return !!focused;
++}
++
++/** @type {{box:HTMLElement,ctx:any,state?:string,said?:string,pending?:()=>any}|undefined} */
++let view;
++/** @type {{key:string}|undefined} */
++let job;
++let jump=false,listening=false;
++const caution=mode=>html`<p class="caption">${tr(ashore(mode)?'For planning. This copy can’t tell you what is open or legal today. Check with CDFW and recheck marine and coastal alerts before you leave.':
++  'For planning. This copy can’t tell you what is open or legal today. Check with CDFW and recheck marine alerts before you leave.')}</p>
++  <p>${cdfw()} ${noaa()}</p>`;
++
++// Keep a last word or "PT" from wrapping alone.
++const unorphan=node=>node.style.setProperty('text-wrap','pretty');
++const amber=mark=>{Object.assign(mark.style,{background:'#ffebc9',color:'#573808'});};
++async function draw(said){
++  const own=view;
++  if(!own || !own.box.isConnected || !own.box.closest('dialog[open]'))return;
++  if(said!==undefined)own.said=said;
++  const {box,ctx}=own,now=nowSec(),pin=about(ctx,ctx.pin);
++  const held=await latest(),trip=pin??held?.meta.trip;
++  const found=await inspect(trip,now),stored=held && found && !found.other;
++  const charted=await charts(trip);
++  // Another sheet or trip may have replaced this one while the cache was read.
++  if(own!==view || !box.isConnected || !box.closest('dialog[open]') || key(pin)!==key(about(ctx,ctx.pin)))return;
++  if(!held && (!pin || pin.start<now)){box.replaceChildren();return;}
++  const busy=!!job && job.key===key(pin),rows=found?.parts??[];
++  const upcoming=pin && (pin.start>=now || stored && pin.day>=dateKey(now)),due=rows.some(p=>['missing','old','nodate'].includes(p.state));
++  const offline=!navigator.onLine;
++  const act=upcoming && html`<button data-pack-save class="${!offline && (!stored || due)?'primary':'copy-plan'}" aria-disabled="${String(busy)}">${icon(stored?'refresh':'book',18)}
++    ${busy?tr('Saving rules…'):stored?tr(rows.some(p=>p.state==='missing' && parts[p.id])?'Download the missing part':'Update offline rules'):tr('Save offline rules')+' · '+quote(pin.region,charted)}</button>`;
++  const prior=readPosition(box);
++  own.pending=undefined;
++  positions.set(box,stored?[key(pin),key(trip),held.meta.saved].join('/'):null);
++  const focus=document.activeElement;
++  const keep=box.contains(focus) && ['[data-pack-save]','[data-pack-remove]'].find(name=>focus?.matches(name));
++  box.style.marginTop='16px';
++  unorphan(box);
++  // These labels have no Spanish yet. Say so to a screen reader.
++  if(spanish())box.lang='en';
++  // Screen readers announce only a region that was already on the page.
++  if(!box.querySelector('[data-pack-status]')){
++    box.innerHTML=String(html`<h3>${tr('Offline rules')}</h3><p role="status" data-pack-state></p><div data-pack-top></div>
++      <p role="status" class="caption" data-pack-status></p><div data-pack-rest></div><div data-pack-reading></div><div data-pack-end></div>`);
++    own.state=undefined;
++    own.reading=undefined;
++  }
++  const put=(name,content)=>{const node=box.querySelector(name);if(node)node.innerHTML=String(content);return node;};
++  const state=String(stateView(pin,held,found,busy));
++  if(state!==own.state)put('[data-pack-state]',own.state=state);
++  box.querySelector('[data-pack-state]')?.classList.toggle('score-cap',!stored);
++  // What is wrong, the button for it and its result stay together. Details follow.
++  put('[data-pack-top]',html`
++    ${!stored && html`<p>${held && found?.other?tr('The rules on this device are for {0}, not this trip.',held.meta.trip.name):
++      tr('Keep the published fishing rules and protected areas for this trip here, to read with no signal. You’ll see each part’s dates, what’s missing and when to update.')}</p>`}
++    ${stored && html`${!pin && html`<p>${trip.name}</p>`}${glance(rows,trip,now,upcoming && renewal(rows,trip,now))}`}
++    ${act && html`<div class="plan-actions" data-pack-act>${act}</div>`}
++    ${act && offline && html`<p class="caption" data-pack-offline>${tr(stored?'You’re offline. Reconnect, then tap Update.':'You’re offline. Reconnect, then tap Save.')}</p>`}`);
++  const result=box.querySelector('[data-pack-status]');
++  if(result instanceof HTMLElement){
++    result.textContent=own.said??'';
++    result.style.marginBlock=own.said?'':'0';
++  }
++  put('[data-pack-rest]',stored?html`<p>${tr('Saved doesn’t mean complete, and it isn’t permission to fish.')}</p>${rowsView(rows)}`:'');
++  // A status or forecast refresh must not replace the rule the guest is reading.
++  const reading=stored?String(rulesView(found.rules,found.areas,trip)):'';
++  if(reading!==own.reading)put('[data-pack-reading]',own.reading=reading);
++  put('[data-pack-end]',html`${stored && caution(trip.mode)}
++    ${held && html`<button class="link" data-pack-remove aria-disabled="${String(busy)}">${tr('Remove offline rules')} · ${kilobytes(held.meta.bytes)}</button>`}`);
++  const tap=(name,fn)=>{const b=box.querySelector(name);if(b instanceof HTMLButtonElement)b.onclick=fn;};
++  tap('[data-pack-save]',()=>void start());
++  tap('[data-pack-remove]',()=>void clear());
++  const actions=box.querySelector('[data-pack-act]');
++  if(actions instanceof HTMLElement)actions.style.marginTop='12px';
++  for(const link of box.querySelectorAll('.external'))if(link instanceof HTMLElement)link.style.minHeight='44px';
++  // These rows only report. Drop the sheet's button highlight from them.
++  for(const node of box.querySelectorAll('[data-part]'))if(node instanceof HTMLElement){
++    node.style.background='none';
++    const mark=node.querySelector('.symbol');
++    if(node.dataset.state!=='ok' && mark instanceof HTMLElement)amber(mark);
++  }
++  // Restore the section across a sheet change, or the action that was replaced.
++  const next=keep && box.querySelector(keep);
++  if(!resume(box,prior) && next instanceof HTMLElement)next.focus({preventScroll:true});
++}
++async function start(){
++  const ctx=view?.ctx,trip=ctx && about(ctx,ctx.pin);
++  if(!trip || job?.key===key(trip))return;
++  if(job)return draw(tr(problems.busy));
++  const own=job={key:key(trip)};
++  let said='';
++  void draw(tr('Saving rules…')).catch(()=>{});
++  try{
++    const meta=await save(trip,()=>ctx.pin);
++    const [live,ready]=await Promise.all([refresh(trip.region),keepReader(trip.region)]);
++    const {missing,kept}=meta,names=ids=>ids.map(id=>tr(id==='rules'?'fishing rules':'protected areas')).join(', ');
++    const got=names(Object.keys(parts).filter(id=>!missing.includes(id) && !kept.includes(id)));
++    said=missing.length?tr('Saved: {0}. Not saved: {1}. Try again.',got,names(missing)):kept.length?tr('Updated: {0}. No newer copy of {1}, so the earlier one stays.',got,names(kept)):
++      tr('Offline rules saved. {0} on this device.',kilobytes(meta.bytes));
++    const now=await inspect(trip).catch(()=>null),lists=new Map(summary(now?.parts??[]));
++    if(!ready)said+=' '+tr('Reopen this trip online after the app updates to finish saving the offline reader.');
++    if(!live)said+=' '+refreshed(live,now?.forecast);
++    for(const [label,words] of [[status.missing,'Still missing: {0}.'],[status.old,'Still needs a new check: {0}.']])
++      if(lists.has(tr(label)))said+=' '+tr(words,lists.get(tr(label)));
++  }catch(error){
++    said=await failure(error);
++    // The forecast can still refresh when the rules can't.
++    if(error instanceof Error && error.message==='unavailable' && await latest().catch(()=>undefined)){
++      const live=await refresh(trip.region);
++      said+=' '+refreshed(live,(await inspect(trip).catch(()=>null))?.forecast);
++    }
++  }
++  if(job===own)job=undefined;
++  await draw(said);
++  const focus=document.activeElement;
++  if(view?.box.closest('dialog[open]') && (focus===document.body || focus?.matches('[data-pack-save]')))reveal(view.box);
++  if(shown?.node.isConnected)void flag(shown.node,shown.ctx).catch(()=>{});
++}
++async function clear(){
++  if(job)return;
++  let said=tr('Offline rules removed. Your trip, forecast and chart are still here.');
++  try{await remove();}catch(error){said=tr(error instanceof Error && error.message==='busy'?problems.busy:'Couldn’t remove the offline rules. Try again.');}
++  await draw(said);
++  if(shown?.node.isConnected)void flag(shown.node,shown.ctx).catch(()=>{});
++}
++
++// The longer answer can push its own result out of a phone's sheet.
++function reveal(box){
++  const last=box.querySelector('[data-pack-status]'),sheet=box.closest('dialog');
++  if(!last || !sheet)return;
++  const edge=sheet.getBoundingClientRect(),top=box.getBoundingClientRect().top,{bottom}=last.getBoundingClientRect();
++  if(top>=edge.top+74 && bottom<=Math.min(edge.bottom,innerHeight))return;
++  box.style.scrollMarginTop='74px';
++  box.scrollIntoView({block:'start'});
++}
++
++export function mount(box,ctx,download=false,prior=undefined){
++  if(!globalThis.caches || !ctx.places)return;
++  const save=box.closest('dialog')?.querySelector('[data-do="pinTrip"]');
++  // Offer rules alongside the normal save. Only an explicit tap downloads them.
++  if(save && navigator.locks && navigator.onLine && ctx.place && !save.parentElement?.querySelector('[data-do="pinRules"]')){
++    const button=document.createElement('button');
++    button.dataset.do='pinRules';
++    button.className='copy-plan';
++    button.lang='en';
++    button.textContent=(ctx.pin?'Replace trip and save offline rules':'Save trip with offline rules')+' · '+quote(ctx.place.region);
++    const note=save.getAttribute('aria-describedby');
++    if(note)button.setAttribute('aria-describedby',note);
++    save.after(button);
++  }
++  // A guest who moved on while the file loaded keeps the new focus and scroll.
++  const active=document.activeElement,sheet=box.closest('dialog'),top=sheet?.scrollTop;
++  view={box,ctx,pending:download || !prior?undefined:()=>
++    active===document.activeElement && top===sheet?.scrollTop?prior:{...prior,moved:true}};
++  if(!listening){
++    listening=true;
++    for(const name of ['online','offline'])window.addEventListener(name,()=>{if(view?.box.isConnected && view.box.closest('dialog[open]'))void draw().catch(()=>{});});
++  }
++  const from=jump || download;
++  jump=false;
++  return (download?start():draw()).then(()=>{
++    // Opened from the Trip page's rules line. Clear the sheet's fixed title.
++    if(from && box.isConnected && box.closest('dialog[open]')){box.style.scrollMarginTop='74px';box.scrollIntoView({block:'start'});}
++  }).catch(()=>{if(box.isConnected)box.textContent=tr('Couldn’t read this device’s offline rules.');});
++}
++
++/** @type {{node:Element,ctx:any,line?:Element|null}|undefined} */
++let shown;
++/** One line on the Trip page: an offer for a saved trip, or what needs a check. */
++export async function flag(node,ctx){
++  /** @type {NonNullable<typeof shown>} */
++  const own={node,ctx,line:shown?.node===node?shown?.line:null};
++  shown=own;
++  const pin=globalThis.caches && about(ctx,ctx.pin);
++  if(!pin)return;
++  const now=nowSec(),found=await inspect(pin,now).catch(()=>null),stored=found && !found.other;
++  const charted=!stored && await charts(pin),where=pin.place===ctx.place?.id?'':pin.name+' · ';
++  if(own!==shown || !node.isConnected || key(pin)!==key(about(ctx,ctx.pin)) || !stored && pin.start<now)return;
++  // Ahead of "Since your last look", which can push this under a phone's tab bar.
++  own.line??=node.insertAdjacentElement('beforebegin',Object.assign(document.createElement('div'),{className:'card'}));
++  if(!(own.line instanceof HTMLElement))return;
++  own.line.style.marginBottom='12px';
++  unorphan(own.line);
++  const renew=stored && renewal(found.parts,pin,now),gaps=!!stored && (!!renew || open(found.parts).length>0);
++  const kept=stored && !found.parts.some(p=>parts[p.id] && p.state==='missing');
++  own.line.innerHTML=String(row('saveTrip',gaps?'warning':'book','Offline rules',where+(stored?(kept?tr('Saved.')+' ':'')+headline(found.parts,renew||null):tr('Not saved. Save for {0}',shortDay(pin.start))+' · '+quote(pin.region,charted))));
++  const mark=own.line.querySelector('.symbol');
++  if(gaps && mark)amber(mark);
++  own.line.querySelector('button')?.addEventListener('click',()=>{jump=true;});
++}

@@ -106,9 +106,36 @@ test('a reading is dropped when it is too old, and its last day still counts if 
 
 test('the day turns at midnight Pacific time', () => {
   const at = iso => text(inSeasonPage('en', {publicBase: origin, number: null}, () => Date.parse(iso)));
-  const boats = page => page.match(/What is open in the Central area\?(.*?)What is open in the Southern/)[1].match(/greenlings and lingcod, by boat (Open|Closed) today/)[1];
+  const boats = page => page.match(/What is open in the Central area\?(.*?)What is open in the Southern/)[1].match(/(?:greenlings and lingcod|Rockfish and lingcod), by boat (Open|Closed) today/)[1];
   assert.equal(boats(at('2027-01-01T07:59:59Z')), 'Open');
   assert.equal(boats(at('2027-01-01T08:00:00Z')), 'Closed');
+});
+
+test('AGE-9362: the rockfish answer keeps its geographic row labels across the January rollover', () => {
+  const expected = SEASONS.rows.filter(r => r.fish === 'rockfish').map(r => r.where);
+  for (const lang of ['en', 'es']) for (const date of ['2026-12-31', '2027-01-01']) {
+    const {top} = seasonStatus('rockfish', date, lang);
+    const labels = [...String(top).matchAll(/<li><strong lang="[^"]+">([^<]+)<\/strong>/g)].map(([, label]) => text(label));
+    assert.deepEqual(labels, expected, `${lang} ${date}: each answer row keeps its area`);
+  }
+});
+
+test('AGE-9362: January advisor calendar does not attribute the winter boat closure to cabezon and kelp greenling', () => {
+  const at = iso => () => Date.parse(iso);
+  for (const [lang, label, reason] of [['en', 'Check rules', /cabezon and kelp greenling/], ['es', 'Revisa las reglas', /cabezón y la linga de algas/]]) {
+    const page = inSeasonPage(lang, {}, at('2027-01-01T08:00:00Z'));
+    const stateLink = 'https://fgc.ca.gov/Regulations/2027-New-and-Proposed';
+    for (const id of AREAS) {
+      const card = page.match(new RegExp(`<h2 id="${id}"[\\s\\S]*?</section>`))[0];
+      const notice = [...card.matchAll(/<li><strong class="adv-state adv-state-unknown">([\s\S]*?)<\/li>/g)];
+      assert.equal(notice.length, 1, id);
+      assert.ok(notice[0][1].startsWith(label), id);
+      assert.match(notice[0][1], reason, id);
+      assert.ok(notice[0][1].includes(`href="${stateLink}"`), id);
+      assert.doesNotMatch(card, /(?:cabezon|greenlings)[^<]*, by boat<\/strong>/i);
+    }
+    assert.ok(!inSeasonPage(lang, {}, at('2027-01-01T07:59:59Z')).includes(stateLink));
+  }
 });
 
 test('what is in season lists every area, open first, and its short answer comes from the same rows', () => {
@@ -124,7 +151,7 @@ test('what is in season lists every area, open first, and its short answer comes
 });
 
 test('the pages answer first, link to each other, and stay behind the public pages switch', {skip: sqliteUnavailable || false}, async () => {
-  const {sql, db} = advisorDatabase(), env = {PUBLIC_PAGES_ENABLED: 'true', DB: db}, before = pagesDeps.clock;
+  const {sql, db} = advisorDatabase(), env = {TEXT_ADVISOR_ENABLED: 'true', DB: db}, before = pagesDeps.clock;
   pagesDeps.clock = () => Date.parse('2026-12-22T20:00:00Z');
   const get = (path, vars) => worker.fetch(new Request(origin + path), {ASSETS: {fetch: async () => new Response('site', {status: 299})}, ...vars});
   try {
@@ -156,4 +183,40 @@ test('a change dated January 1, 2027 is said as past from that day', () => {
     assert.match(current(r.spans, '2026-12-31').text, /changes on January 1, 2027/, r.label);
     assert.match(current(r.spans, '2027-01-01').text, /changed on January 1, 2027/, r.label);
   }
+});
+
+// K-15: a page the rules watch found changed takes its readings with it, days before anyone reads it again.
+const GROUNDFISH = 'https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary';
+const MOVED = 'An official page changed after we read it. Check CDFW before you go.';
+
+test('a changed page leaves no "open" standing on the readings that cite it, and no others', () => {
+  const today = '2026-12-22', spans = SEASONS.answers.rockfish.spans;
+  assert.ok(current(spans, today, undefined, ['https://example.org/other']), 'another page changes nothing');
+  assert.equal(current(spans, today, undefined, [GROUNDFISH]), null);
+  const cited = [{from: today, through: null, read: today, text: 'x', sources: ['https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985&inline=#page=52']}];
+  assert.equal(current(cited, today, undefined, ['https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985']), null, 'the same document');
+  const words = text(seasonStatus('rockfish', today, 'en', [GROUNDFISH]).top);
+  assert.ok(words.includes(MOVED), words);
+  assert.ok(!words.includes(STALE));
+  const clock = () => Date.parse(today + 'T20:00:00Z'), settings = {publicBase: origin, number: null};
+  const page = inSeasonPage('en', settings, clock, [GROUNDFISH]);
+  for (const row of SEASONS.rows) {
+    const span = current(row.spans, today);
+    if (span?.sources.includes(GROUNDFISH)) assert.ok(!text(page).includes(span.text), row.label);
+    else if (span) assert.ok(text(page).includes(text(span.text)), `${row.label} keeps its reading`);
+  }
+});
+
+test('the public pages read the watch findings', {skip: sqliteUnavailable || false}, async () => {
+  const {sql, db} = advisorDatabase(), env = {TEXT_ADVISOR_ENABLED: 'true', DB: db}, before = pagesDeps.clock;
+  pagesDeps.clock = () => Date.parse('2026-12-22T20:00:00Z');
+  sql.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?)')
+    .run('advisor.rules.last_watch', JSON.stringify({changed_urls: [GROUNDFISH]}), '2026-12-22T14:15:00Z');
+  try {
+    for (const path of ['/species/in-season', '/species/rockfish']) {
+      const response = await worker.fetch(new Request(origin + path), {ASSETS: {fetch: async () => new Response('site', {status: 299})}, ...env});
+      assert.equal(response.status, 200, path);
+      assert.ok(text(await response.text()).includes(MOVED), path);
+    }
+  } finally { pagesDeps.clock = before; sql.close?.(); }
 });

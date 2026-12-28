@@ -37,8 +37,8 @@ const TEXT_SOURCE = /^[a-z0-9_-]{1,16}$/;
 
 /**
  * The site path (with ?s=<source> and any fragment) for one placeholder body ("port:morro-bay"), or null when it is unknown or invalid.
- * TA-S6 adds `text:<source>` (the /text deep link, `/text?s=<source>`: "continue by text" in an Instagram DM is `text:igdm`),
- * `chat` (the web chat, which takes photos) and `boats:<port>` (the port page's boats section).
+ * TA-S6 adds `text:<source>` (the /text deep link, `/text?s=<source>`: "continue by text" in an Instagram DM is `text:igdm`)
+ * and `chat` (the web chat, which takes photos).
  */
 export function linkPath(spec: string, source: string = SOURCE): string | null {
   const [kind, value, ...rest] = spec.toLowerCase().split(':');
@@ -47,7 +47,6 @@ export function linkPath(spec: string, source: string = SOURCE): string | null {
   switch (kind) {
     case 'home': return value === undefined ? `/${q}` : null;
     case 'port': return value && PORT_IDS.has(value) ? `/ports/${value}${q}` : null;
-    case 'boats': return value && PORT_IDS.has(value) ? `/ports/${value}${q}#boats-title` : null;
     case 'text': return value && TEXT_SOURCE.test(value) ? `/text?s=${value}` : null;
     case 'chat': return value === undefined ? `/chat.html${q}` : null;
     case 'species': { const key = value && canonicalSpecies(value); return key && ALL_SPECIES_KEYS.has(key) ? `/species/${key}${q}` : null; }

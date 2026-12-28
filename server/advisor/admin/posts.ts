@@ -44,6 +44,7 @@ import {publish} from '../social/publish.ts';
 import {adminGraphicUrl, graphicHold, graphicKeys, graphicName, usesGraphic} from '../social/graphics.ts';
 import {graphicState} from '../media.ts';
 import type {PublishDeps, PublishOutcome} from '../social/publish.ts';
+import {BARRED, barredPosts} from '../../fleet/erase.ts';
 // TA-S7: the posted post's numbers and the chats it started.
 import {postStats} from '../social/insights.ts';
 import type {Env} from '../../env.ts';
@@ -320,6 +321,7 @@ export async function postNow(env: Env, id: string, now: number, deps: PublishDe
   if (post.status !== 'approved') return {status: 'conflict', error: `the post is ${post.status}`};
   const blocked = cannotPublish(env);
   if (blocked) return {status: 'conflict', error: blocked};
+  if ((await barredPosts(db)).includes(id)) return {status: 'conflict', error: BARRED};   // before anything is written to it
   await db.prepare("UPDATE advisor_posts SET scheduled_for=NULL,updated_at=? WHERE id=? AND status='approved'").bind(new Date(now).toISOString(), id).run();
   return afterPublish(env, id, await publish(env, id, {pollTries: 1, ...deps}));
 }

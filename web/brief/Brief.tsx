@@ -608,7 +608,7 @@ export function briefFrom({info, feed, forecast = null, coast, profile: p, hour:
     const county = coast ? counties[coast.report.countyId] : undefined;
     if (coast && county) return buildCoastBrief({report: coast.report, county, areaId: coast.areaId, profile: p, date, now, at: pivot, reports: feed.reports ?? [], port: feed.landing_names ?? [], daily: feed, limits, land});
     const [lat, lon] = info.center;
-    return buildRegionalBrief({daily: withAlertZones(feed, info.marineZones), forecast: forecast?.region === info.id ? briefForecast(forecast) : null, place: {id: info.id, name: info.name, lat, lon, timezone: info.timezone}, profile: p, date, now, at: pivot, limits, land});
+    return buildRegionalBrief({daily: withAlertZones(feed, info.marineZones), forecast: forecast?.region === info.id ? briefForecast(forecast, 'gfs', info) : null, place: {id: info.id, name: info.name, lat, lon, timezone: info.timezone}, profile: p, date, now, at: pivot, limits, land});
   } catch { return null; }
 }
 
@@ -819,8 +819,8 @@ export function LeadRules({date, now}: {date: string; now: Date}) {
   useEffect(() => { if (rules) void loadRegs(rules); }, [rules?.id]);
   if (!rules) return null;
   const loaded = regsData.value, data = loaded?.region === rules.id ? loaded.data : null;
-  const target = species.value ?? PROFILE_TABLE[profile.value].defaultTarget;
-  const state = regulationState(data, target, rules, now.getTime(), date, null), s = ruleSummary(data, target, state, rules, lang);
+  const mode = profile.value, target = species.value ?? PROFILE_TABLE[mode].defaultTarget;
+  const state = regulationState(data, target, rules, now.getTime(), date, null, mode), s = ruleSummary(data, target, state, rules, lang);
   const name = rulesTargetName(target, state.profile?.name, lang), reason = ruleReason(state, lang);
   return (
     <p class="app-verdict-rules" data-status={s.status}>

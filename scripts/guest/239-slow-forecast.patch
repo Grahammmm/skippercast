@@ -1,0 +1,94 @@
+--- a/app.js
++++ b/app.js
+@@ -41,2 +41,7 @@
+ const slowText='Slow connection. Still trying…';
++// Stops with the visit too, where a browser can join two signals.
++const within=(ms,stop)=>{
++  const limit=AbortSignal.timeout(ms);
++  return stop && AbortSignal.any?.([stop,limit]) || limit;
++};
+ function slow(){
+@@ -50,4 +55,3 @@
+     for(let n=1;;n++){
+-      const limit=AbortSignal.timeout(n*15000);
+-      try{return await load(path,undefined,(stop && AbortSignal.any?.([stop,limit])) ?? limit);}
++      try{return await load(path,undefined,within(n*15000,stop));}
+       catch(error){
+@@ -99,3 +103,3 @@
+ /** @type {AbortController | undefined} */
+-let placing;
++let placing, behind;
+ // Recompute visible matches until leaving consumes the daily notice.
+@@ -800,7 +804,6 @@
+ }
+-async function recovery(place,signal=AbortSignal.timeout(9000)){
+-  if(!guestOnly || signal.aborted || !navigator.onLine)return null;
+-  const end=AbortSignal.timeout(9000);
++async function recovery(place,signal){
++  if(!guestOnly || signal?.aborted || !navigator.onLine)return null;
+   const back=await load('/rebuild-a/9ba2424af790d98fda2a/data/backup/'+place.region+'.json',undefined,
+-    AbortSignal.any?.([signal,end])??end,true).catch(()=>null);
++    within(9000,signal),true).catch(()=>null);
+   const area=c.places?.areas.find(a=>a.region===place.region);
+@@ -829,5 +832,5 @@
+   const serial=++generation;
+-  c.guide?.loading?.abort();
++  behind?.abort(); // What the last page still waited for.
+   endChoice();
+-  const choice=placing=new AbortController();
++  const choice=behind=placing=new AbortController();
+   closePanel();
+@@ -854,5 +857,3 @@
+   // Keep the directory usable even before the service worker takes over.
+-  const timeout=AbortSignal.timeout(12000);
+-  const signal=AbortSignal.any?.([choice.signal,timeout]) ?? timeout;
+-  let cached=false;
++  let copied=false;
+   // Start only requested map modules alongside the forecast.
+@@ -867,5 +868,8 @@
+   });
+-  const forecast=load(regionURL(place.region),()=>{cached=true;},signal)
++  const arrival=load(regionURL(place.region),()=>{copied=true;},within(12000,choice.signal))
+     .catch(()=>recovery(place,choice.signal));
+   held.clear(); // Never answer a later choice or check with these.
++  // After six seconds open without the forecast. It may still come: the check below waits for it.
++  const forecast=Promise.race([arrival,Promise.all([guideRead,planner,new Promise(done=>setTimeout(done,6000))])
++    .then(([known])=>known?undefined:arrival)]);
+   const data=await Promise.all([early?null:guideRead,forecast,planner])
+@@ -873,3 +877,4 @@
+   // The answer may have waited here while another tab took in a newer one.
+-  const {pack,late}=await settle(place.region,data?.[1]);
++  // Without one, keep what this page already has of the region, as a saved copy.
++  const {pack,late}=await settle(place.region,data?.[1] ?? (c.pack?.id===place.region?c.pack:null));
+   // Use a guide already here. Without weather, wait for the guide as before.
+@@ -877,6 +882,6 @@
+   if (choice.signal.aborted) return;
+-  endChoice(data && !data[0] && serial===generation?choice:null);
++  endChoice(data && serial===generation?choice:null);
+   if (!data || serial!==generation) return;
+   let [guide,answer]=data;
+-  cached||=late || pack?.saved!==answer?.saved; // Newer weather from a saved copy waits for the live check.
++  const cached=copied || late || pack?.saved!==answer?.saved; // Newer weather from a saved copy waits for the live check.
+   if(!guide && forSpecies)return message('Couldn’t check the guide. Reconnect and choose the port again.');
+@@ -949,6 +954,9 @@
+   if(forSpecies && forSpecies===c.target)rememberFish(c.target);
+-  storeRegion(place.region);
++  // The charts of the offline copy must not slow down a forecast on its way.
++  const waits=answer===undefined && navigator.onLine,turn=saveId;
++  if(!waits)storeRegion(place.region);
+   // A saved copy while connected stays unrated until a live check matches it.
+   // A first visit whose forecast timed out gets another try here too.
+-  if((cached || !pack) && navigator.onLine)void reconnect();
++  if((cached || !pack) && navigator.onLine)void reconnect('',waits && arrival.then(p=>!copied && p?.id===place.region && p))
++    .then(()=>{if(turn===saveId && c.place===place)storeRegion(place.region);});
+ }
+@@ -1465,3 +1473,3 @@
+ const checkDue=()=>!document.hidden && nowSec()-checkedAt>=(c.cached?300:1800);
+-async function reconnect(action='') {
++async function reconnect(action='',first) {
+   const place=c.place;
+@@ -1479,3 +1487,3 @@
+   let last;
+-  let pack=await freshForecast(place.region,null,saved=>load(regionURL(place.region),saved,undefined,true).then(p=>last=p),active);
++  let pack=await first || await freshForecast(place.region,null,saved=>load(regionURL(place.region),saved,undefined,true).then(p=>last=p),active);
+   // A saved answer proves nothing is current, but it can hold a later warning.

@@ -1,8 +1,9 @@
 // Kept in the lazy alerts body: the brief need not load the form or the planner's alert code.
-import {dateRange, profileTripDefaults, validAlertDate, type AlertFields, type RegionAlerts} from '../alerts.ts';
+import {dateRange, validAlertDate, type RegionAlerts} from '../alerts.ts';
 import type {BriefAlertSeed} from '../brief-alerts.ts';
 import type {StringId} from '../i18n.ts';
 import {nearestArea} from '../planner-alerts.ts';
+import {isOvernight, waters, type DraftField} from '../trip-form.ts';
 
 const HOUR = 3600000, DAY = 24 * HOUR;
 
@@ -28,18 +29,27 @@ function windowHours(seed: BriefAlertSeed, timeZone: string): [number, number] |
   return repeated(start, a) || repeated(end, b) ? null : [from, until];
 }
 
-/** Project against the region and clock the sheet actually loaded. Missing fields remain honest blanks. */
+/** The planner's trip as the form has it: everything it asks that the planner knows. The ramp and the boat's length stay open; the limits are those he saved as his own. */
+export function plannedPrefill(planned: Record<string, unknown>, profile: BriefAlertSeed['profile'], region: RegionAlerts) {
+  const known = waters(region).some(p => p.id === planned.point), fields: Partial<Record<DraftField, string | number>> = {travel_mode: profile === 'spear' ? 'dive' : profile, point: known ? String(planned.point) : '', start_hour: Number(planned.start_hour), end_hour: Number(planned.end_hour)};
+  for (const key of ['wind_limit', 'gust_limit', 'sea_limit'] as const) if (typeof planned[key] === 'number') fields[key] = planned[key];
+  return {date: String(planned.date), fields, notes: (known ? [] : ['alerts.prefill.area']) as StringId[]};
+}
+/** What the form can't show of it goes along with its request: the stops, legs and targets, with the hours that stand in the form. */
+export function withPlan<T extends object>(trip: T & {species?: unknown; start_hour?: unknown; end_hour?: unknown; travel_mode?: unknown}, planned: Record<string, unknown> | null) {
+  if (!planned) return trip;
+  const start = Number(trip.start_hour), end = Number(trip.end_hour), night = isOvernight({travel_mode: String(trip.travel_mode), start_hour: start, end_hour: end}), clock = (hour: number) => `${String(hour).padStart(2, '0')}:00`;
+  return {...trip, targets: [trip.species], plan: {...planned.plan as object, window: night ? {depart: null, return_by: null, hours: []} : {depart: clock(start), return_by: clock(end), hours: Array.from({length: end - start}, (_, i) => start + i)}}};
+}
+
+/** Project against the region and clock the sheet actually loaded. Missing fields remain honest blanks, and limits always do: they are the skipper's to type. */
 export function briefAlertPrefill(seed: BriefAlertSeed, region: RegionAlerts, now = Date.now()) {
   const date = validAlertDate(seed.date, dateRange(region.timezone, now)) ? seed.date : '';
   const hours = windowHours(seed, region.timezone);
-  const forecast_points = region.forecast_points.flatMap(p =>
+  const forecast_points = waters(region).flatMap(p =>
     typeof p?.latitude === 'number' && typeof p.longitude === 'number' ? [{...p, latitude: p.latitude, longitude: p.longitude}] : []);
   const point = (seed.port ? nearestArea({...region, forecast_points}, seed.port)?.id : null) ?? '';
-  const fields: AlertFields = {point, start_hour: hours?.[0] ?? '', end_hour: hours?.[1] ?? ''};
-  if (seed.ownLimits) {
-    const {wind, gust, sea} = profileTripDefaults(seed.ownLimits);
-    Object.assign(fields, {wind_limit: wind, gust_limit: gust, sea_limit: sea});
-  }
+  const fields: Partial<Record<DraftField, string | number>> = {travel_mode: seed.profile === 'spear' ? 'dive' : seed.profile, point, start_hour: hours?.[0] ?? '', end_hour: hours?.[1] ?? ''};
   const notes: StringId[] = [];
   if (!date) notes.push('alerts.problem.date');
   if (!point) notes.push('alerts.prefill.area');

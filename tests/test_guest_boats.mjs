@@ -10,6 +10,7 @@ import {addChartNames} from '../scripts/guest-chart-names.mjs';
 import {addGuestEditions,applyGuestDiff,guestEditionOrder} from '../scripts/guest-editions.mjs';
 import {addGuestBrand} from '../scripts/guest-brand.mjs';
 import {addGuestBoats,draftBoats} from '../scripts/guest-boats.mjs';
+import {packLaunch} from '../scripts/guest-worker.mjs';
 
 const kit=new URL('../release/rebuild-a/',import.meta.url);
 const drafts=new URL('../scripts/guest-boats/',import.meta.url);
@@ -140,6 +141,7 @@ test('the guest edition publishes local charter help and no named boat until its
     }
   });
   await addGuestBoats(dist);
+  await packLaunch(dist);
   const edition=await current(),{ports}=edition.directory;
   const keys=edition.staticFiles.filter(s=>s.startsWith('boats/'));
   const pages=['boats/all',...ports.map(p=>'boats/near-'+p.id)];
@@ -254,7 +256,6 @@ test('the guest edition publishes local charter help and no named boat until its
       assert.ok(!edition.staticFiles.includes('boats/'+id));
       assert.ok(html.includes(script) && draft.has('boats/'+script),id);
       assert.ok(draft.has('boats/'+id+'-boat.webp') && draft.has('boats/'+id+'-mini.webp'),id);
-      // A copied example can be for a different sailing and group.
       assert.match(html,/class="quote"[^>]*data-ready hidden/);
       assert.match(html,/data-pending[\s\S]*reload with JavaScript enabled/);
       assert.doesNotMatch(html,/Estimate for 2 adults|hours on the water|mailto:|tel:|<form/);
@@ -265,12 +266,10 @@ test('the guest edition publishes local charter help and no named boat until its
       assert.ok(html.indexOf('class="render"')<html.indexOf('class="scene"'));
     }
     assert.match(profile('endeavor'),/id="party"[^>]*max="40"/);
-    assert.match(profile('endeavor'),/data-duration="600" data-cents="14532"/);
     assert.match(profile('sunny-day'),/id="party"[^>]*max="4"/);
-    assert.match(profile('sunny-day'),/id="ride"/);
     assert.match(profile('bent-rod'),/id="unit"/);
-    assert.doesNotMatch(profile('bent-rod'),/id="ride"/);
-    assert.ok(String(draft.get('boats/near-port-san-luis').bytes).includes('data-examples="[[19,420,360,9342],[18,420,480,11418]]"'));
+    // K-17: no draft carries a dated fare.
+    for(const [key,{bytes}] of draft)if(!key.includes('.'))assert.doesNotMatch(String(bytes),/data-cents|data-examples|data-day=|per adult|Dec \d/,key);
     // Each earlier calculator can still be rebuilt from its reviewed diff.
     const source={'day.js':await read(new URL('day.js',drafts))};
     for(const id of ['345ce6fda7ae989d','f2b16d5b2b91958d','d8f19c48aa8d888b','61e98c835b7bfaef','7fd35ca06e4a8318','c0e1dfc66245583c','6521150abbcbbcc3','f875782734a3d9db']){
@@ -278,5 +277,18 @@ test('the guest edition publishes local charter help and no named boat until its
       assert.equal(hash(source['day.js']),id);
       assert.ok(!keys.includes('boats/day-'+id+'.js'),id);
     }
+  });
+  await t.test('a browser keeps a published file for a year only if its name holds its hash',async()=>{
+    const worker=frontDoor({},edition,'candidate');
+    let kept=0;
+    for(const key of edition.staticFiles.filter(k=>k.includes('.'))){
+      const file=await worker.fetch(new Request(origin+scope+key),{ASSETS:{fetch:()=>new Response()}},{});
+      if(key.startsWith('highlights.'))assert.equal(file.headers.get('Cache-Control'),'no-cache',key);
+      if(file.headers.get('Cache-Control')==='no-cache')continue;
+      kept++;
+      const digest=createHash('sha256').update(await readFile(join(root,key))).digest('hex').slice(0,16);
+      assert.ok(key.endsWith(digest+(key.endsWith('.js')?'.js':'.css')),key);
+    }
+    assert.equal(kept,edition.staticFiles.filter(k=>!k.startsWith('highlights.') && /[.-][a-f0-9]{16}\.(?:js|css)$/.test(k)).length);
   });
 });

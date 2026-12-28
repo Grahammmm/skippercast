@@ -1,0 +1,1 @@
+- Text answers in January: a giant sea bass photo keeps saying no take, leopard shark and other fish open all year no longer read as closed, and the daily answer knows rockfish and lingcod are closed from a boat.

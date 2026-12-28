@@ -6,7 +6,7 @@ import {transform} from 'esbuild';
 export async function printEntry(text, served) {
   // One name stays: the starter looks for the planner's files after it (tests/test_guest_weak_signal.mjs).
   const {code} = await transform(text.replace('const planner=', 'export const planner='),
-    {target: 'es2022', charset: 'utf8', legalComments: 'inline', minifyWhitespace: true, minifyIdentifiers: true});
+    {target: 'es2022', charset: 'utf8', legalComments: 'inline', minifyWhitespace: true, minifyIdentifiers: true, minifySyntax: true});
   assert.ok(code === served, 'the served entry is not this text with short names');
   return (await transform(text, {format: 'esm', target: 'es2022', charset: 'utf8'})).code;
 }

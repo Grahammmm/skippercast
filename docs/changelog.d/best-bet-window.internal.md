@@ -1,0 +1,1 @@
+- Best bets now honor explicit note-only closure dates without treating the remaining days as an open season.

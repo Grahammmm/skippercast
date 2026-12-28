@@ -1,0 +1,1 @@
+- When two forecast builds publish at the same time, the slower one no longer replaces the newer forecast on the site.

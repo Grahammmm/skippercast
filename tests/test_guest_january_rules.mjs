@@ -56,6 +56,29 @@ test('boat rockfish pages say the 2027 winter closure and never "this December"'
   assert.match(text('species/vermilion'), /From January 1, 2027, the federal limit is two in every area beyond 3 nautical miles\. We have not confirmed a new state limit for 2027/);
 });
 
+test('the groundfish season answers distinguish shore, divers and boat waters', () => {
+  for (const fish of ['lingcod', 'rockfish', 'cabezon', 'kelp-greenling']) {
+    const season = answers(`species/${fish}`).find(([question]) => /from shore, diving or a boat\?/.test(question));
+    assert.ok(season, `${fish}: season answer`);
+    const [, words] = season;
+    assert.match(words, /Shore and spear fishing are open year-round where allowed/, fish);
+    assert.match(words, /Shore anglers can’t use watercraft to help catch, transport or hold fish/, fish);
+    assert.match(words, /During boat closures, divers can’t have fishing gear other than spearfishing gear aboard/, fish);
+
+    assert.match(words, /April 1/);
+    if (fish === 'cabezon' || fish === 'kelp-greenling') {
+      assert.match(words, /closed in state waters January 1 through March 31, 2027/);
+      assert.match(words, /Beyond 3 nautical miles, the federal rule opens .* year-round starting January 1, 2027/);
+    } else {
+      assert.match(words, /Boat fishing.*is closed January 1 through March 31, 2027/);
+    }
+  }
+});
+
+test('the Dungeness guide names Eureka and Humboldt Bay inside the health closure', () => {
+  assert.match(text('species/dungeness'), /Reading Rock protected areas to Cape Mendocino, including Humboldt Bay by Eureka/);
+});
+
 // Duet #669. The port answers name December and the 2026 season. Bug caught: read in January, they said a fish was open to boats.
 // Groundfish as above; sheephead: 14 CCR 28.26(a), closed to boats January 1 through the last day in February. Both read on 2026-12-22.
 const answers = page => [...readFileSync(new URL(`${edition}/${page}.html`, root), 'utf8').matchAll(/<summary\b[^>]*>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/g)]

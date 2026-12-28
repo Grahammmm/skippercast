@@ -1,6 +1,6 @@
 // Text Advisor admin (TA-W2; docs/plans/text-advisor/08-website.md § Admin):
 // requireAdmin's 404 for everyone but an admin on every admin route (and for
-// everyone while the advisor is off), is_admin on /api/session, the shell, the
+// everyone while the advisor is off, but for the page), is_admin on /api/session, the shell, the
 // queue's list and per-kind detail, each decision's rows and texts through a
 // recording channel, idempotent repeats, the admin-only media bytes route, the
 // health shape and the queue's keyboard shortcuts. Offline: real migrations in
@@ -100,7 +100,7 @@ const reviewOf = (sql, id) => sql.prepare('SELECT * FROM advisor_reviews WHERE i
 
 // ---- the gate ----------------------------------------------------------------------------
 
-dbTest('every admin route is a 404 for a signed-in non-admin, for anyone while the advisor is off, and needs a session and Origin', async () => {
+dbTest('every admin route is a 404 for a signed-in non-admin, all but the page for anyone while the advisor is off, and needs a session and Origin', async () => {
   const {sql, env, real} = setup();
   addContact(sql, {id: 'c1'});
   addMedia(sql, {id: 'p1'});
@@ -119,7 +119,8 @@ dbTest('every admin route is a 404 for a signed-in non-admin, for anyone while t
     assert.equal(response.status, path.startsWith('/api/') ? 401 : 404, `${method} ${path} signed out: the private gate's 401 or the page 404`);
   }
   const off = {...env, TEXT_ADVISOR_ENABLED: 'false'};
-  for (const [method, path] of routes) assert.equal((await hit(method, path, ADMIN, off)).status, 404, `${method} ${path} while the advisor is off`);
+  // The page opens for an admin all the same: the incident holds are on it (K-10).
+  for (const [method, path] of routes) assert.equal((await hit(method, path, ADMIN, off)).status, {'/admin': 302, '/admin.html': 200}[path] ?? 404, `${method} ${path} while the advisor is off`);
   // The admin passes; a POST without an allowed Origin does not.
   assert.equal((await post(real, env, `/api/admin/reviews/${review}`, ADMIN, {decision: 'approve'}, {Origin: 'https://attacker.test'})).status, 400);
   assert.equal(reviewOf(sql, review).status, 'open', 'a rejected Origin changes nothing');
@@ -342,7 +343,7 @@ dbTest('skipper: verify sets verified, verified_at and verified_by and texts the
   const boat = sql.prepare("SELECT status,verified_at,verified_by FROM advisor_boats WHERE id='b1'").get();
   assert.deepEqual([boat.status, boat.verified_by], ['verified', ADMIN]);
   assert.ok(boat.verified_at);
-  assert.deepEqual(ch.sent.map(m => [m.to, m.text]), [['ENC-c1', 'Sea Example is verified. Your page: skippercast.com/boats/sea-example']]);
+  assert.deepEqual(ch.sent.map(m => [m.to, m.text]), [['ENC-c1', 'Sea Example is verified.']]);   // K-26: he has no page before his written yes
   const out = sql.prepare("SELECT * FROM advisor_messages WHERE direction='out' AND contact_id='c1'").get();
   assert.deepEqual([out.status, out.created_by, out.in_reply_to, out.id], ['sent', ADMIN, v, await outboundId(v, 'admin.skipper')]);
   assert.equal((await (await decide(v, {decision: 'approve'})).json()).repeated, true);

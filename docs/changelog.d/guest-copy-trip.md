@@ -1,0 +1,1 @@
+- A copied Trip can show its forecast without waiting for the sharing tool, even when the end of the link is missing.

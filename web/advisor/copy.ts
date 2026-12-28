@@ -105,7 +105,19 @@ export const ADMIN_COPY = {
   pageTitle: 'SkipperCast admin',
   brand: 'SkipperCast admin',
   navLabel: 'Admin views',
-  views: {queue: 'Queue', skippers: 'Skippers', rules: 'Rules', posts: 'Posts', funnel: 'Funnel', health: 'Health'},
+  privatePages: 'Private pages',
+  views: {queue: 'Queue', skippers: 'Skippers', rules: 'Rules', posts: 'Posts', funnel: 'Funnel', health: 'Health', holds: 'Incident holds'},
+  holds: {
+    intro: 'While a hold stands, no record of that trip or account is deleted: not by the cleanup, and not when the person deletes the trip or the account.',
+    kind: 'Hold', trip: 'A trip', account: 'An account',
+    what: 'Trip id or link of the trip page (once the account is closed, the trip id); or account id or email address',
+    reason: 'Reason', reasonHelp: 'Write a case number and no name: the reason stays after an account is closed.',
+    place: 'Set the hold', set: 'The hold is set.', none: 'No holds.',
+    onTrip: (id: string): string => `Trip ${id}`, onAccount: (id: string): string => `Account ${id}`, onClosed: 'An account that has closed since',
+    setBy: (reason: string, by: string, at: string): string => `Set by ${by}, ${at}: ${reason}`,
+    liftedBy: (reason: string, by: string, at: string): string => `Lifted by ${by}, ${at}: ${reason}`,
+    liftReason: 'Reason for lifting it', lift: 'Lift the hold', lifted: 'The hold is lifted.', notFound: 'There is no such trip, account or open hold.',
+  },
   loading: 'Loading…',
   loadFailed: 'Could not load this view. Reload to try again.',
   signedOut: 'Sign in with an admin account to use this page.',
@@ -493,7 +505,7 @@ export interface PageCopy {
   };
   noForecast: string; checkForecast: string;
   modelAge: (hours: number) => string;
-  ratings: readonly string[]; portFactNames: readonly string[]; portFactNote: string; readingMissing: string;
+  ratings: readonly string[]; portFactNames: readonly string[]; portFactNote: string; tideHole: string; readingMissing: string;
   uncheckedAlerts: string; comfortNote: string; fishingNote: string; biteHint: (names: string) => string;
   rideBasis: (hours: string) => string; limitedRide: string; afterHours: string;
   bumpierBy: (time: string) => string; noWindow: string;
@@ -523,17 +535,22 @@ export interface PageCopy {
   releaseTitle: (name: string) => string; releaseReminder: string; releaseSource: string;
   methodReviews: (gear: string, search: string) => string;
   sourcesHeading: string;
-  boatTitle: (boat: string) => string; boatDescription: (boat: string, port: string) => string;
-  verified: string; unverified: string; unverifiedNote: string; landing: (landing: string, port: string) => string;
-  boatReportsHeading: string; boatReportsNone: string; photosHeading: string; photoAlt: (boat: string) => string; photoCredit: (credit: string) => string;
-  bookHeading: string; bookingLink: string; call: (phone: string) => string; instagram: (handle: string) => string;
+  landing: (landing: string, port: string) => string;
+  boatReportsHeading: string;
+  bookHeading: string; bookingLink: string; call: (phone: string) => string;
   // CF-33: the charter fleet registry on the boat page (charter-fleet design § 13).
   fleetTitle: (boat: string) => string; fleetDescription: (boat: string, port: string) => string;
-  fleetAboutHeading: string; vesselClasses: Record<string, string>; lengthFt: (n: string) => string; passengersMax: (n: number) => string; builtIn: (year: number) => string;
-  fleetTripsHeading: string; fleetTrips: Record<string, string>; hours: (n: string) => string; departs: (time: string) => string;
-  priceListed: (price: string, basis: string | null, host: string, date: string) => string; listedOn: (host: string, date: string) => string;
-  websiteLink: string; photoLinksHeading: string; googleRating: (rating: string) => string; googleReviews: (n: number) => string;
-  fleetSourcesNote: string; sourceChecked: (host: string, date: string) => string; sourceUpdated: (date: string) => string; questionsHeading: string;
+  fleetAboutHeading: string; lengthFt: (n: string) => string; passengersMax: (n: number) => string;
+
+  websiteLink: string;
+  // K-26: the boat page's numbers and warnings, the draft, and "fix or remove".
+  numbersHeading: (port: string) => string; numbersNote: string; gustName: string; seasName: string;
+  warningsHeading: string; warningsNone: string; warningsChecked: (time: string) => string; warningEnds: (time: string) => string;
+  draftNote: string; fixLink: string;
+  fix: Record<'question' | 'fixLabel' | 'fixHelp' | 'removeLabel' | 'removeHelp' | 'what' | 'reach' | 'erase' | 'privacy' | 'send' | 'enough' | 'gone' | 'fixSent' | 'removeSent' | 'draftRemoveSent', string>
+    & {title: (boat: string) => string; back: (boat: string) => string; faults: Record<'kind' | 'what' | 'long', string>};
+
+  sourceChecked: (host: string, date: string) => string; sourceUpdated: (date: string) => string; questionsHeading: string;
 }
 
 const PAGES_EN: PageCopy = {
@@ -595,6 +612,7 @@ const PAGES_EN: PageCopy = {
   rideBasis: hours => `Wind, swell and comfort · ${hours} · midsize boat`,
   limitedRide: 'The comfort estimate is limited. We’re missing a wind chop reading or a fresh second forecast. The highest we’ll show is 6.',
   readingMissing: 'No current reading here. Check the station.',
+  tideHole: 'Some tide times may be missing. Check the station.',
   afterHours: 'Today’s daytime forecast has ended. Check the next few days.',
   bumpierBy: time => `Expect a bumpier ride by ${time}.`,
   noWindow: 'Boat outlook only. Check the entrance, beach or pier locally.',
@@ -603,7 +621,7 @@ const PAGES_EN: PageCopy = {
   portFactNote: 'All times are local. SunCalc estimates sunrise at the port. Low tide is a prediction at the station. A buoy can be miles away. Check the entrance separately. A dash means we can’t give a reading or rating.',
   uncheckedAlerts: 'We couldn’t confirm a recent alert check.',
   comfortNote: 'Comfort starts with the rougher hour for a midsize boat, using wind, gusts and waves. Rain and air outside 50–80 °F each cost a point. Long swell or limited data cap the result at 6. A marine warning or thunderstorm caps it at 1.',
-  fishingNote: 'A guide based on the season, tides, light and conditions. No catch is guaranteed.',
+  fishingNote: 'A guide based on the season, tides, light and conditions. The score does not predict what you will catch.',
   tripIdeaHeading: 'Your trip idea',
   tripSkip: day => day ? `Not today. Take another look on ${day}.` : 'Not today. Check again when the forecast updates.',
   portThunder: 'Thunderstorms could reach the water today.',
@@ -699,40 +717,40 @@ const PAGES_EN: PageCopy = {
   where: 'Where',
   when: 'When',
   sourcesHeading: 'Sources',
-  boatTitle: boat => `${boat}: fish reports`,
-  boatDescription: (boat, port) => `Fish counts and photos from ${boat} out of ${port}, as the boat reports them to SkipperCast.`,
-  verified: 'Verified boat',
-  unverified: 'Not verified yet',
-  unverifiedNote: "This boat hasn't been confirmed yet. Its reports, photos and booking details show here once the SkipperCast team confirms it.",
   landing: (landing, port) => `${landing}, ${port}`,
   boatReportsHeading: 'Reports, last 30 days',
-  boatReportsNone: 'No reports in the last 30 days.',
-  photosHeading: 'Photos',
-  photoAlt: boat => `Photo from ${boat}`,
-  photoCredit: credit => `Photo: ${credit}`,
   bookHeading: 'Book a trip',
   bookingLink: 'Booking page',
   call: phone => `Call ${phone}`,
-  instagram: handle => `Instagram: @${handle}`,
   fleetTitle: boat => `${boat}: charter fishing boat`,
-  fleetDescription: (boat, port) => `${boat}, a charter fishing boat out of ${port}: trips, prices as listed and how to book.`,
+  fleetDescription: (boat, port) => `${boat}, a charter fishing boat out of ${port}: the boat, the forecast numbers for its port and how to book.`,
   fleetAboutHeading: 'About the boat',
-  vesselClasses: {'six-pack': 'Six-pack charter (up to 6 anglers)', 'inspected-party': 'Party boat', 'long-range': 'Long-range boat'},
   lengthFt: n => `${n} ft long`,
   passengersMax: n => `Up to ${n} passengers`,
-  builtIn: year => `Built in ${year}`,
-  fleetTripsHeading: 'Trips',
-  fleetTrips: {'half-day': 'Half day', 'three-quarter-day': 'Three-quarter day', 'full-day': 'Full day', overnight: 'Overnight', 'multi-day': 'Multi-day',
-    'private-charter': 'Private charter', other: 'Trip'},
-  hours: n => `${n} h`,
-  departs: time => `departs ${time}`,
-  priceListed: (price, basis, host, date) => `${price}${basis === 'per-person' ? ' per person' : basis === 'private' ? ' for the boat' : ''}, as listed on ${host} on ${date}`,
-  listedOn: (host, date) => `As listed on ${host} on ${date}`,
   websiteLink: 'Boat website',
-  photoLinksHeading: 'Photos from the boat',
-  googleRating: rating => `${rating} out of 5`,
-  googleReviews: n => (n === 1 ? '1 review' : `${n} reviews`),
-  fleetSourcesNote: 'Details as published by the boat, its landing and public records. Confirm trips and prices with the boat before you book.',
+  numbersHeading: port => `Forecast numbers for ${port}`,
+  numbersNote: 'From NOAA models, the nearest buoy and the tide tables. Conditions on the water can differ.',
+  gustName: 'Gusts', seasName: 'Combined seas',
+  warningsHeading: 'Official warnings',
+  warningsNone: 'No marine warning or advisory was posted at the last check.',
+  warningsChecked: time => `Checked ${time}.`, warningEnds: time => `ends ${time}`,
+  draftNote: 'Draft. Not published: only SkipperCast can open this page.',
+  fixLink: 'Fix or remove this page',
+  fix: {
+    title: boat => `Fix or remove: ${boat}`, question: 'What should we do?',
+    fixLabel: 'Fix something', fixHelp: 'Tell us what is wrong. We answer within 24 hours.',
+    removeLabel: 'Remove this page', removeHelp: 'It comes down as soon as you send this.',
+    what: 'What should change? (needed for a fix)', reach: 'Phone or email, if you want an answer (you can leave this empty)',
+    erase: "Removing takes the page down. It doesn't erase what we have stored about the boat; that is a separate request. To ask for it, write “erase everything” in the box and leave a phone number or email. We check that the boat is yours, then erase it.",
+    privacy: 'Only our team reads this. We delete it 90 days after we have dealt with it.',
+    send: 'Send', back: boat => `Back to ${boat}`,
+    enough: 'We have five requests from this connection today, so this one was not saved. The earlier ones are being answered. Please try again tomorrow.',
+    fixSent: 'Thank you. We will deal with this within 24 hours.',
+    removeSent: 'Your page is down. It stays down unless we put it back by hand. The boat is still in our records.',
+    draftRemoveSent: 'Noted. This page stays unpublished. The boat is still in our records.',
+    gone: 'If you just asked us to remove it, it is down.',
+    faults: {kind: 'Choose “Fix something” or “Remove this page”.', what: 'Tell us what should change.', long: 'That text is too long. Please shorten it.'},
+  },
   sourceChecked: (host, date) => `${host}, checked ${date}`, sourceUpdated: date => `source updated ${date}`, questionsHeading: 'Common questions',
 };
 
@@ -795,6 +813,7 @@ const PAGES_ES: PageCopy = {
   rideBasis: hours => `Viento, oleaje y comodidad · ${hours} · lancha mediana`,
   limitedRide: 'La comodidad es una estimación limitada. Faltan datos del oleaje local o un segundo pronóstico reciente. El máximo es 6.',
   readingMissing: 'No hay datos actuales aquí. Consulta la estación.',
+  tideHole: 'Pueden faltar horas de marea. Consulta la estación.',
   afterHours: 'Ya terminó el pronóstico diurno de hoy. Mira los próximos días.',
   bumpierBy: time => `Se espera más movimiento para las ${time}.`,
   noWindow: 'Solo para embarcaciones. Confirma cómo están la entrada, la playa o el muelle.',
@@ -803,7 +822,7 @@ const PAGES_ES: PageCopy = {
   portFactNote: 'Horas locales. SunCalc calcula el amanecer en el puerto. La bajamar es una predicción para la estación. La boya puede estar lejos. Revisa la entrada por separado. Un guion indica que falta una lectura o puntuación.',
   uncheckedAlerts: 'Falta una revisión reciente de avisos.',
   comfortNote: 'Comodidad toma la peor hora para una lancha mediana según el viento, las ráfagas y el oleaje. La lluvia y el aire fuera de 50–80 °F restan un punto cada uno. El oleaje largo o los datos limitados dejan un máximo de 6. Con aviso marino o tormenta eléctrica, el máximo es 1.',
-  fishingNote: 'Una guía según la temporada, las mareas, la luz y las condiciones. No garantiza capturas.',
+  fishingNote: 'Una guía según la temporada, las mareas, la luz y las condiciones. La puntuación no predice lo que pescarás.',
   tripIdeaHeading: 'Idea para tu salida',
   tripSkip: day => day ? `Hoy no. Vuelve a revisar el ${day}.` : 'Hoy no. Revisa el próximo pronóstico.',
   portThunder: 'Podría haber tormentas eléctricas en el mar hoy.',
@@ -901,40 +920,40 @@ const PAGES_ES: PageCopy = {
   where: 'Dónde',
   when: 'Cuándo',
   sourcesHeading: 'Fuentes',
-  boatTitle: boat => `${boat}: reportes de pesca`,
-  boatDescription: (boat, port) => `Conteos y fotos de ${boat}, de ${port}, tal como el barco los reporta a SkipperCast.`,
-  verified: 'Barco verificado',
-  unverified: 'Aún sin verificar',
-  unverifiedNote: 'Este barco aún no ha sido confirmado. Sus reportes, fotos y datos de reserva aparecen aquí cuando el equipo de SkipperCast lo confirme.',
   landing: (landing, port) => `${landing}, ${port}`,
   boatReportsHeading: 'Reportes, últimos 30 días',
-  boatReportsNone: 'Sin reportes en los últimos 30 días.',
-  photosHeading: 'Fotos',
-  photoAlt: boat => `Foto de ${boat}`,
-  photoCredit: credit => `Foto: ${credit}`,
   bookHeading: 'Reserva un viaje',
   bookingLink: 'Página de reservas',
   call: phone => `Llama al ${phone}`,
-  instagram: handle => `Instagram: @${handle}`,
   fleetTitle: boat => `${boat}: barco chárter de pesca`,
-  fleetDescription: (boat, port) => `${boat}, barco chárter de pesca de ${port}: viajes, precios publicados y cómo reservar.`,
+  fleetDescription: (boat, port) => `${boat}, barco chárter de pesca de ${port}: el barco, los datos del pronóstico de su puerto y cómo reservar.`,
   fleetAboutHeading: 'Sobre el barco',
-  vesselClasses: {'six-pack': 'Chárter de seis pasajeros', 'inspected-party': 'Barco de grupo', 'long-range': 'Barco de largo alcance'},
   lengthFt: n => `${n} pies de eslora`,
   passengersMax: n => `Hasta ${n} pasajeros`,
-  builtIn: year => `Construido en ${year}`,
-  fleetTripsHeading: 'Viajes',
-  fleetTrips: {'half-day': 'Medio día', 'three-quarter-day': 'Tres cuartos de día', 'full-day': 'Día completo', overnight: 'Toda la noche', 'multi-day': 'Varios días',
-    'private-charter': 'Chárter privado', other: 'Viaje'},
-  hours: n => `${n} h`,
-  departs: time => `sale a las ${time}`,
-  priceListed: (price, basis, host, date) => `${price}${basis === 'per-person' ? ' por persona' : basis === 'private' ? ' por el barco' : ''}, según ${host} el ${date}`,
-  listedOn: (host, date) => `Según ${host} el ${date}`,
   websiteLink: 'Sitio web del barco',
-  photoLinksHeading: 'Fotos del barco',
-  googleRating: rating => `${rating} de 5`,
-  googleReviews: n => (n === 1 ? '1 reseña' : `${n} reseñas`),
-  fleetSourcesNote: 'Datos tal como los publican el barco, su muelle y los registros públicos. Confirma viajes y precios con el barco antes de reservar.',
+  numbersHeading: port => `Datos del pronóstico para ${port}`,
+  numbersNote: 'De los modelos de NOAA, la boya más cercana y las tablas de mareas. En el agua puede ser distinto.',
+  gustName: 'Rachas', seasName: 'Mar combinado',
+  warningsHeading: 'Avisos oficiales',
+  warningsNone: 'No había avisos marinos en la última revisión.',
+  warningsChecked: time => `Revisado: ${time}.`, warningEnds: time => `termina ${time}`,
+  draftNote: 'Borrador. Sin publicar: solo SkipperCast puede abrir esta página.',
+  fixLink: 'Corregir o quitar esta página',
+  fix: {
+    title: boat => `Corregir o quitar: ${boat}`, question: '¿Qué hacemos?',
+    fixLabel: 'Corregir algo', fixHelp: 'Dinos qué está mal. Respondemos en 24 horas.',
+    removeLabel: 'Quitar esta página', removeHelp: 'Se quita en cuanto envíes esto.',
+    what: '¿Qué hay que cambiar? (necesario para corregir)', reach: 'Teléfono o correo, si quieres respuesta (puedes dejarlo vacío)',
+    erase: 'Quitar la página no borra lo que tenemos guardado sobre el barco; eso se pide aparte. Para pedirlo, escribe “borrar todo” en el cuadro y deja un teléfono o correo. Revisamos que el barco sea tuyo y lo borramos.',
+    privacy: 'Solo lo lee nuestro equipo. Lo borramos 90 días después de atenderlo.',
+    send: 'Enviar', back: boat => `Volver a ${boat}`,
+    enough: 'Hoy ya recibimos cinco solicitudes desde esta conexión, así que esta no se guardó. Estamos atendiendo las anteriores. Inténtalo mañana.',
+    fixSent: 'Gracias. Lo atenderemos en 24 horas.',
+    removeSent: 'Tu página ya no está publicada. Solo vuelve si nosotros la ponemos a mano. El barco sigue en nuestros registros.',
+    draftRemoveSent: 'Anotado. Esta página queda sin publicar. El barco sigue en nuestros registros.',
+    gone: 'Si nos acabas de pedir que la quitemos, ya no está publicada.',
+    faults: {kind: 'Elige “Corregir algo” o “Quitar esta página”.', what: 'Dinos qué hay que cambiar.', long: 'Ese texto es demasiado largo. Acórtalo, por favor.'},
+  },
   sourceChecked: (host, date) => `${host}, revisado el ${date}`, sourceUpdated: date => `fuente actualizada el ${date}`, questionsHeading: 'Preguntas frecuentes',
 };
 

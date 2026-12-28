@@ -187,6 +187,8 @@ jobs:
           cp docs/data-feed-readme.md var/published/README.md
           # Keep both publication destinations behind the same fail-closed check.
           python scripts/withhold_catch.py var/published
+          # The trip checks' small copy of each regional feed, made of the bytes published here. Without it they read the whole feed.
+          node scripts/trip_feeds.mjs var/published || echo "::warning title=Small trip forecast::not written; trips are checked from the whole files"
           python scripts/data_branch_census.py var/published
           # One parentless commit, force-pushed with a lease: the branch never grows history.
           bash scripts/publish_branch_snapshot.sh data var/published 'Refresh public fishing evidence'

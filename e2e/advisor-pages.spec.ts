@@ -16,18 +16,22 @@ test('the port page shows aggregate species and seasons without trip details, wi
   await expect(page.getByRole('heading', {name: 'Should I go?'})).toBeVisible();
   // This run has no Worker-side forecast. Avoid repeating ten empty labels.
   await expect(page.locator('.adv-port-hours, .adv-port-days')).toHaveCount(0);
+  await expect(page.locator('[data-port-day-map]')).toHaveCount(0);
   await expect(page.locator('.adv-port-lines')).toContainText('Too little information to rate the ride by hour');
   await expect(page.getByRole('region', {name: 'Next few days'})).toContainText('reliable outlook');
   const reports = page.locator('.adv-port-catches');
   await expect(reports).toContainText('Skippers reported Rockfish and Lingcod on recent trips out of Morro Bay');
   await expect(reports).not.toContainText(/45 vermilion|12 lingcod|2 released|Another boat/i);
-  await expect(page.locator('main')).not.toContainText(/Rita G|Sea Wolf/);
-  await expect(page.locator('a[href="/boats/e2e-rita-g"]')).toHaveCount(0);
+  await expect(page.locator('main')).not.toContainText(/Sea Example|Other Example/);
+  await expect(page.locator('a[href="/boats/e2e-example"]')).toHaveCount(0);
   await expect(page.getByRole('link', {name: 'Ask Fishing Friend'})).toHaveAttribute('href', '/chat.html');
   const ratings = page.locator('.adv-port-ratings div:visible');
   await expect(ratings).toHaveCount(2);
-  await expect(ratings.first()).toHaveText(/Fishing\d+\/10/);
-  await expect(ratings.last()).toHaveText(/Comfort–\/10/);
+  await expect(ratings.first()).toHaveText(/Comfort–\/10/);
+  await expect(ratings.last()).toHaveText(/Fishing\d+\/10/);
+  const reasons = page.locator('[data-score-reason]:visible');
+  await expect(reasons).toHaveText([/^Comfort: No comfort score/, /^Fishing: .+missing (?:or older )?readings/]);
+  await expect(page.locator('#score-basis')).toBeHidden();
   await expect(page.locator('[data-chart] [data-points]:visible')).toHaveCount(1);
   const hour = page.getByRole('slider', {name: 'Check an hour'});
   await hour.press('Home');
@@ -36,7 +40,7 @@ test('the port page shows aggregate species and seasons without trip details, wi
   await expect(hour).toHaveAttribute('aria-valuetext', /7 AM,/);
   await hour.press('End');
   await expect(hour).toHaveAttribute('aria-valuetext', /5 PM,/);
-  await page.getByRole('link', {name: 'What went into the fishing outlook?'}).click();
+  await page.getByRole('link', {name: 'How scores work'}).press('Enter');
   await expect(page.locator('#score-basis')).toBeVisible();
   await expect(page.locator('#score-basis')).toContainText('RecFIN CTE001');
   await expect(page.getByRole('link', {name: 'NWS marine forecast and alerts'})).toBeVisible();
@@ -54,7 +58,8 @@ test('the port page shows aggregate species and seasons without trip details, wi
   await page.evaluate(() => localStorage.setItem('skippercast-next-how-v1', 'pier'));
   await page.reload();
   await expect(ratings).toHaveCount(2);
-  await expect(ratings.first()).toHaveAttribute('data-trip-for', 'pier');
+  await expect(ratings.last()).toHaveAttribute('data-trip-for', 'pier');
+  await expect(reasons.last()).toHaveAttribute('data-trip-for', 'pier');
   await expect(page.locator('.adv-spot-score:visible')).toContainText('Area estimate');
   await expect(seasons.locator('li > [data-trip-for]:visible')).toHaveCount(7);
   await expect(seasons.locator('li > [data-trip-for]:visible').first()).toHaveAttribute('data-trip-for', /pier/);
@@ -183,6 +188,9 @@ test('an open or restored tab retires all favorable weather even without a saved
   // At five knots, reaching the far end and returning can use both hours.
   await page.addInitScript(() => localStorage.setItem('skippercast-cruise-v1', '{"knots":5}'));
   await page.goto('/ports/morro-bay');
+  const next = page.locator('.adv-today + [aria-labelledby="next-days-title"]');
+  await expect(next).toBeInViewport();
+  await expect(next.locator('[data-port-day-map]').first()).toHaveAttribute('href', morroMap + '&day=2026-09-29');
   await expect(page.locator('[data-port-watch] input')).not.toBeChecked();
   await expect(page.locator('.adv-port-verdict:visible')).toHaveText('Go');
   await expect(page.locator('.adv-port-lines')).toContainText('Wind and waves look manageable');
@@ -193,6 +201,8 @@ test('an open or restored tab retires all favorable weather even without a saved
   await expect(page.locator('[data-run-slow]')).toBeVisible();
   const forecast = page.locator('.adv-port-ratings, .adv-port-facts, .adv-trip, [aria-labelledby="water-title"], .adv-mini, [aria-labelledby="next-days-title"]').filter({visible: true});
   await expect(forecast).toHaveCount(6);
+  await page.locator('[data-trip-choice] select').selectOption('kayak');
+  await expect(next.locator('[data-port-day-map]').first()).toHaveAttribute('href', new URL(morroMap + '&day=2026-09-29&profile=kayak', page.url()).href);
   const end = Number(await page.locator('[data-watch-result]').getAttribute('data-until'));
   await page.clock.fastForward(end - now + 1);
   for (const restored of [false, true]) {
@@ -267,7 +277,7 @@ test('the species page shows the cues, the rules card and recent catches', async
   const recent = page.getByRole('region', {name: 'Recent catches, last 14 days'});
   await expect(recent.getByRole('link', {name: 'Morro Bay'})).toHaveAttribute('href', '/ports/morro-bay');
   await expect(recent.getByRole('table')).toHaveCount(0);
-  await expect(recent).not.toContainText(/Rita G|Sea Wolf|Kept|Released|Boats/);
+  await expect(recent).not.toContainText(/Sea Example|Other Example|Kept|Released|Boats/);
   await checkA11y(page, 'advisor-species', info.project.name);
 
   await page.goto('/species/rockfish?lang=es');
@@ -291,19 +301,15 @@ test('the species page shows the cues, the rules card and recent catches', async
   expect(pageErrors).toEqual([]);
 });
 
-test('the boat page shows the verified badge, the reports and the booking link; a pending boat says so', async ({page, pageErrors}, info) => {
-  expect((await page.goto('/boats/e2e-rita-g'))?.status()).toBe(200);
-  await expect(page.locator('h1')).toHaveText('Rita G');
-  await expect(page.getByText('Verified boat')).toBeVisible();
-  await expect(page.getByRole('region', {name: 'Reports, last 30 days'})).toContainText('edited');
-  await expect(page.getByRole('link', {name: 'Booking page'})).toHaveAttribute('href', 'https://example.com/book');
+test('the boat page shows the registry boat with counted links, for a verified boat only', async ({page, pageErrors}, info) => {
+  expect((await page.goto('/boats/e2e-example'))?.status()).toBe(200);
+  await expect(page.locator('h1')).toHaveText('Sea Example');
+  await expect(page.getByRole('region', {name: 'Official warnings'})).toBeVisible();
+  // Nothing he or a customer texted us: no reports, no link of his own.
+  for (const gone of ['Verified boat', 'vermilion', 'Virg']) await expect(page.getByText(gone)).toHaveCount(0);
+  await expect(page.locator('a[href^="https://example.com"]')).toHaveCount(0);
   await checkA11y(page, 'advisor-boat', info.project.name);
-
-  await page.goto('/boats/e2e-sea-wolf');
-  await expect(page.getByText('Not verified yet')).toBeVisible();
-  await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex');
-  const missing = await page.goto('/boats/no-such-boat');
-  expect(missing?.status()).toBe(404);
+  for (const path of ['/boats/e2e-other-example', '/boats/no-such-boat']) expect((await page.goto(path))?.status(), path).toBe(404);
   expect(pageErrors).toEqual([]);
 });
 
@@ -336,20 +342,24 @@ test('the v2 masthead links to the web chat while the advisor is on', async ({pa
   expect(pageErrors).toEqual([]);
 });
 
-test('the sitemap lists the port and species pages; the pages\' JSON-LD WebPage names its own canonical, and only on indexable pages', async ({page, request}) => {
+test('with the port switch off the sitemap lists the species pages and no port; the pages\' JSON-LD WebPage names its own canonical, and only on indexable pages', async ({page, request}) => {
   const sitemap = await request.get('/sitemap-advisor.xml');
   expect(sitemap.status()).toBe(200);
   const xml = await sitemap.text();
-  for (const path of ['/ports/morro-bay', '/species/lingcod']) expect(xml).toContain(`<loc>https://skippercast.com${path}</loc>`);
+  expect(xml).toContain('<loc>https://skippercast.com/species/lingcod</loc>');
+  // This run has PUBLIC_PAGES_ENABLED off. tests/test_page_guard.mjs checks that the six launch ports are listed when it is on.
+  expect(xml).not.toContain('https://skippercast.com/ports/');
   const robots = await request.get('/robots.txt');
   expect(robots.status()).toBe(200);
   expect((await robots.text()).split('\n')).toEqual(expect.arrayContaining([
     'Sitemap: https://skippercast.com/sitemap.xml', 'Sitemap: https://skippercast.com/sitemap-advisor.xml',
   ]));
-  for (const path of ['/ports/morro-bay', '/species/lingcod']) {   // the port page is noindex when this run has no forecast feed
+  for (const path of ['/ports/morro-bay', '/species/lingcod']) {   // the port page is noindex while its switch is off
     await page.goto(path);
     const web = JSON.parse(await page.locator('script[type="application/ld+json"]').first().textContent() ?? '[]').find((n: {'@type': string}) => n['@type'] === 'WebPage');
-    if (await page.locator('meta[name="robots"][content="noindex"]').count()) { expect(web).toBeUndefined(); continue; }
+    const noindex = await page.locator('meta[name="robots"][content="noindex"]').count();
+    expect(noindex, path).toBe(path.startsWith('/ports/') ? 1 : 0);
+    if (noindex) { expect(web).toBeUndefined(); continue; }
     expect(web.url).toBe(await page.locator('link[rel="canonical"]').getAttribute('href'));
     expect(web.name).toBe(await page.title());
   }

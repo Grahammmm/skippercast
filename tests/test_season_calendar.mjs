@@ -9,6 +9,7 @@ import {build} from 'esbuild';
 import {rendererPlugins} from './helpers/esbuild-url.mjs';
 import {seasonYear} from '../web/season.ts';
 import {speciesPage} from '../web/regs.ts';
+import {prepareCatalogue} from '../web/i18n-catalogue.ts';
 const root = new URL('..', import.meta.url).pathname;
 const region = JSON.parse(readFileSync(new URL('./fixtures/regulations/fe61-v1.json', import.meta.url))).region;
 const committed = JSON.parse(readFileSync(new URL('../dist/data/regulations.json', import.meta.url)));
@@ -20,6 +21,28 @@ function data(year = 2026) {
   return d;
 }
 const month = (d, m, species = 'lingcod', year = 2026) => seasonYear(d, species, region, year).months[m - 1];
+test('AGE-9362: January boat calendar flags cabezon and kelp greenling separately from the reef closure', async () => {
+  const d = sfData();
+  await prepareCatalogue('es');
+  for (const [lang, label, reason] of [['en', 'Check rules', /cabezon and kelp greenling/], ['es', 'Revisa las reglas', /cabezón y la linga de algas/]]) {
+    const {months} = seasonYear(d, 'reef', sf, 2027, lang, 'boat'), [jan] = months;
+    assert.equal(jan.state, seasonYear(d, 'reef', sf, 2027, lang).months[0].state, 'rockfish and lingcod keep their existing state');
+    assert.deepEqual(jan.relatedReview?.species, ['cabezon', 'kelp-greenling']);
+    assert.equal(jan.relatedReview.label, label);
+    assert.match(jan.relatedReview.reason, reason);
+    assert.match(jan.relatedReview.link, /2027-New-and-Proposed/);
+    for (const id of jan.relatedReview.species) {
+      assert.equal(d.species[id], undefined, 'the notice works without a registry profile for the fish');
+      const fish = seasonYear(d, id, sf, 2027, lang, 'boat').months[0];
+      assert.equal(fish.state, 'check');
+      assert.equal(fish.label, label);
+    }
+  }
+  assert.equal(seasonYear(d, 'reef', sf, 2027, 'en', 'boat').months[3].relatedReview, undefined);
+  assert.equal(seasonYear(null, 'reef', sf, 2027, 'en', 'kayak').months[0].relatedReview.label, 'Check rules');
+  assert.equal(seasonYear(d, 'reef', sf, 2027, 'en', 'shore').months[0].relatedReview, undefined);
+  assert.equal(seasonYear(d, 'reef', sf, 2026, 'en', 'boat').months[11].state, 'check', 'December does not repeat the old opening');
+});
 test('committed dates never extrapolate earlier months or next year; December 31 is included', () => {
   const s = seasonYear(committed, 'lingcod', region, 2026);
   assert.equal(s.months.length, 12);
@@ -94,6 +117,28 @@ test('mixed reviewed states with unreviewed days are mixed, not a fabricated clo
     assert.ok(seasonYear(d, 'lingcod', region, 2026).months.every(m => m.state === 'not-reviewed'));
   }
 });
+test('a cited page whose text is no longer the reviewed one leaves no month open or closed, also when it could not be read since', () => {
+  const d = data(), [page] = d.species.lingcod.source_ids, was = structuredClone(d.checks[page]), year = (species = 'lingcod') => seasonYear(d, species, region, 2026);
+  assert.equal(was.status, 'unchanged'); assert.equal(year().waiting, false); assert.ok(year().months.every(m => m.state === 'open'));
+  for (const check of [{status: 'changed', content_sha256: 'a'.repeat(64)}, {status: 'unavailable', source_status: 'error', content_sha256: 'a'.repeat(64)}]) {
+    d.checks[page] = {...was, ...check};
+    for (const species of ['lingcod', 'reef']) { assert.equal(year(species).waiting, true); assert.ok(year(species).months.every(m => m.state === 'not-reviewed')); }
+  }
+  // On hold: no approved text. Read since, or not at all, or left out of the check.
+  const approved = d.sources[page].approved_content_sha256; d.sources[page].approved_content_sha256 = null;
+  for (const check of [{...was, status: 'unreviewed'}, {...was, status: 'unavailable', content_sha256: null}, undefined]) {
+    d.checks[page] = check; assert.equal(year().waiting, true); assert.ok(year().months.every(m => m.state === 'not-reviewed'));
+  }
+  d.sources[page].approved_content_sha256 = approved;
+  // Read before and the same, never read, or not asked for in this region: the reviewed dates stay, as before.
+  for (const check of [{...was, status: 'unavailable'}, {...was, status: 'unavailable', content_sha256: null}, {status: 'out-of-scope', content_sha256: null}, undefined]) {
+    d.checks[page] = check; assert.equal(year().waiting, false); assert.ok(year().months.every(m => m.state === 'open'));
+  }
+  // A page that this fish doesn't rest on.
+  d.checks[page] = was; const other = Object.keys(d.sources).find(id => !d.species.lingcod.source_ids.includes(id) && !d.species.rockfish.source_ids.includes(id));
+  d.checks[other] = {...d.checks[other], status: 'changed'}; assert.equal(year('reef').waiting, false);
+  d.sources[other].approved_content_sha256 = null; assert.equal(year('reef').waiting, false);
+});
 test('invalid registry, inherited or missing target, and invalid year fail closed', () => {
   for (const edit of [d => { delete d.checks; }, d => { d.valid_from = '2026-02-30'; }, d => { d.species.lingcod.windows[0].start = 'invalid'; }]) {
     const d = data(); edit(d); assert.equal(seasonYear(d, 'lingcod', region, 2026), null);
@@ -142,6 +187,9 @@ test('strip has twelve word-labelled cells, safe link and no promises; Condition
     assert.equal((html.match(/<span>Open<\/span>/g) ?? []).length, 12);
     assert.match(html, /From the reviewed rules \(revision/); assert.match(html, /Not legal advice/);
     assert.doesNotMatch(html, /\b(?:best|hot|bite|guarantee)/i);
+    const moved = structuredClone(d); moved.checks[moved.species.lingcod.source_ids[0]].status = 'changed'; const held = render({data: moved});
+    assert.match(held, /An official page behind these rules is waiting for our review, so we show no season here\. Check the official page\. <a href="https:\/\/wildlife\.ca\.gov/); assert.doesNotMatch(held, /<span>(?:Open|Closed)|revision/);
+    assert.equal((held.match(/data-state="not-reviewed"/g) ?? []).length, 12);
     assert.equal(render({data: null}), ''); assert.equal(render({species: 'constructor'}), '');
     d.sources[d.species.lingcod.source_ids[0]].url = 'https://example.com/untrusted';
     assert.doesNotMatch(render({}), /href="https:\/\/example.com/);
