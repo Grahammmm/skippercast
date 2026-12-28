@@ -155,10 +155,8 @@ export async function dailyInputs(env: Env, port: string, date: string, deps: Da
   return {port, port_name: portName(port) ?? port, region: regionId, date, feeds: {daily: Boolean(daily), intelligence: Boolean(intel)}, skipper_reports: skipper, landing, conditions, rules};
 }
 
-/** How a row is written, so one in an older form is made again. 2: the link is saved as its placeholder (AGE-6621). */
-const ROW_FORMAT = 2;
-/** sha256 over the inputs (02 § advisor_daily_answers: report ids, conditions snapshot and rules used) and the row's format. */
-export const hashInputs = async (inputs: DailyInputs): Promise<string> => sha256(JSON.stringify([ROW_FORMAT, inputs]));
+/** sha256 over the inputs (02 § advisor_daily_answers: report ids, conditions snapshot and rules used). */
+export const hashInputs = async (inputs: DailyInputs): Promise<string> => sha256(JSON.stringify(inputs));
 /** 06: the current inputs hash for a port and date. */
 export async function currentInputsHash(env: Env, port: string, date: string, deps: DailyDeps = {}, now: number = Date.now()): Promise<string> {
   return hashInputs(await dailyInputs(env, port, date, deps, now));
@@ -249,9 +247,12 @@ export function composeDaily(inputs: DailyInputs, language: Language): string {
 
 // ---- generation ------------------------------------------------------------------------------
 
+/** An address written out. A day's answer carries its link as the placeholder only: a page can close before the text is read (AGE-6621). */
+const ADDRESS = /https?:\/\/|\bskippercast\.com/i;
+
 /**
  * A generated text that is safe to store: no markdown, no percentage, no odds
- * word, no rule number, no follow offer, ends with the link. `labels`: with no
+ * word, no rule number, no follow offer, no address, ends with the link. `labels`: with no
  * skipper report the answer rests on the landing's reports, so it must carry
  * one of their ladder labels (06: "fall back to the landing-report confidence
  * label with its source named").
@@ -263,7 +264,7 @@ export function acceptable(text: unknown, link: string, labels: readonly string[
   if (!s || /%|\bpercent|\bprobab|\bchance|\bodds\b|por ciento|probabilidad/i.test(s)) return null;
   // 06: in v1 the answer stops at the conditions; the follow offer (FR-3) is Next.
   if (/\btext you when\b|\blet you know when\b|\bwant me to\b|te (?:aviso|escribo|mando)|quieres que/i.test(s)) return null;
-  if (s.split(/(?<=[.!?])\s+/).some(statesRuleNumber)) return null;
+  if (ADDRESS.test(s) || s.split(/(?<=[.!?])\s+/).some(statesRuleNumber)) return null;
   if (!s.includes(link)) s = `${s} ${link}`;
   return s;
 }
@@ -368,10 +369,10 @@ export async function dailyAnswer(env: Env, port: string, date: string, language
   return {port, date, text: language === 'es' ? es : en, text_en: en, text_es: es, inputs_hash: hash, generated_at: at, source: made ? 'model' : 'composed'};
 }
 
-/** The saved answer; none when it names a boat of its port that was hidden or removed since. */
+/** The saved answer; none when it has an address written out, or names a boat of its port that was hidden or removed since. */
 async function savedAnswer(db: D1Database, port: string, date: string): Promise<{text_en: string; text_es: string; inputs_hash: string; generated_at: string} | null> {
   const row = await db.prepare('SELECT text_en,text_es,inputs_hash,generated_at FROM advisor_daily_answers WHERE key=?').bind(`${port}:${date}`).first<{text_en: string; text_es: string; inputs_hash: string; generated_at: string}>();
-  return row && !(await closedBoats(db)).named(`${row.text_en} ${row.text_es}`, row.generated_at, {port}) ? row : null;
+  return row && !ADDRESS.test(`${row.text_en} ${row.text_es}`) && !(await closedBoats(db)).named(`${row.text_en} ${row.text_es}`, row.generated_at, {port}) ? row : null;
 }
 
 /** The ports whose answers the 05:30 slot pre-generates: every catalog/home-ports.json port of a region with status 'active'. */

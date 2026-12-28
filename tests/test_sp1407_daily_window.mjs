@@ -86,7 +86,7 @@ if (process.env.SP1407_SUITE !== 'baseline') {
     const actual = await inputs(env);
     assert.deepEqual(actual.skipper_reports.map(r => r.id), ['a','b','c','d','e','f','g','h']);
     const h1 = await daily.currentInputsHash(env, 'morro-bay', F.answer_date, deps, NOW);
-    assert.equal(h1, createHash('sha256').update(JSON.stringify([2, actual])).digest('hex'), 'the row format, then every input');
+    assert.equal(h1, createHash('sha256').update(JSON.stringify(actual)).digest('hex'));
     assert.equal(await daily.currentInputsHash(env, 'morro-bay', F.answer_date, deps, NOW), h1);
     report(sql, 'old', '2026-10-22');
     report(sql, 'future', '2026-10-26');
