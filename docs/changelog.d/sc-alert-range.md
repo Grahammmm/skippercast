@@ -1,0 +1,1 @@
+- Conditions keeps marine warnings visible and shows only the start when the published end is at or before it.

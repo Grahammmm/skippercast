@@ -1,6 +1,6 @@
 // SC2252-07: when a marine alert under Conditions → Before you go starts and ends, in the region zone.
-// Display only: the alert's published clocks are read, never rewritten, clipped or guessed. Each end is
-// judged on its own, so a readable start survives an unreadable end and the other way round.
+// Display only: the alert's published clocks are read, never rewritten, clipped or guessed. A readable
+// clock survives an unreadable one; if both are readable but out of order or equal, show only the start.
 import {t, type Language} from './i18n.ts';
 import {localTime} from './view-copy.ts';
 
@@ -24,8 +24,8 @@ export function alertInstant(value: string | null | undefined): Date | null {
 export function alertTimeSpan(effective: string | null, expires: string | null, tz: string, lang: Language): string | null {
   const start = alertInstant(effective), end = alertInstant(expires);
   const text = (at: Date) => localTime(at, tz, lang, FORMAT);
-  if (start && end) return t('conditions.alert.range', lang, {start: text(start), end: text(end)});
-  if (end) return t('conditions.alert.until', lang, {end: text(end)});
+  if (start && end && end.getTime() > start.getTime()) return t('conditions.alert.range', lang, {start: text(start), end: text(end)});
   if (start) return t('conditions.alert.from', lang, {start: text(start)});
+  if (end) return t('conditions.alert.until', lang, {end: text(end)});
   return null;
 }

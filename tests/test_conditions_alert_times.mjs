@@ -199,3 +199,24 @@ test('SCB2222-02: the span reads onset to ends; a later onset is not listed; no 
   assert.equal(text(rows[0].rest), ' · until Fri, Oct 9, 3:00 AM PDT' + 'Bad');
   assert.equal(text(rows[1].rest), ' · until Fri, Oct 9, 3:00 AM PDT' + 'Num');
 });
+
+test('AGE-9226: Conditions keeps the linked warning but hides a contradictory end in English and Spanish', () => {
+  const warning = {id: 'gale', event: 'Gale Warning', headline: 'Marine gale warning', effective: '2026-10-08T20:00:00Z', onset: '2026-10-08T17:00:00-07:00'};
+  for (const [reason, clocks] of [
+    ['message expires before onset', {expires: '2026-10-08T23:00:00Z'}],
+    ['explicit end wins over a later message expiry', {expires: '2026-10-09T03:00:00Z', ends: '2026-10-08T22:00:00Z'}],
+    ['explicit end equals onset at a different offset', {expires: '2026-10-09T03:00:00Z', ends: '2026-10-09T00:00:00Z'}],
+  ]) {
+    setAlerts([{...warning, ...clocks}]);
+    for (const lang of ['en', 'es']) {
+      const context = `${reason} (${lang})`;
+      const rows = items(render(NOW, lang));
+      assert.deepEqual(rows.map(row => row.event), ['Gale Warning'], context);
+      const [row] = rows;
+      assert.ok(row.describedby && row.anchor.includes(` aria-describedby="${row.describedby}"`), context);
+      assert.ok(row.rest.endsWith(`<span id="${row.describedby}" class="app-visually-hidden">Marine gale warning</span>`), context);
+      const timing = row.rest.split('<span')[0];
+      assert.match(timing, lang === 'en' ? /^ · from Thu, Oct 8, 5:00 PM PDT$/ : /^ · desde .*\b17:00 PDT$/, context);
+    }
+  }
+});
