@@ -61,7 +61,7 @@ To read this without a deploy, push the staging commit to the branch `staging-re
 
 **Messages that go nowhere.** Everything the app asks of the outside goes through `server/staging-outside.ts`. Only reads leave. A letter that the app hands to Postmark is written into `staging_letters` and goes no further; an address that isn't at example.com is refused, so nobody can sign in by email there. A row in `staging_outside` can stand in for the NWS warnings or the Coast Guard's file until its time is over.
 
-Don't start it while somebody is testing: for that time all of staging sees the made-up warning, and the calls stop for everybody there. Everything a run makes carries its random mark, and the last step takes away what has one, also after a cancelled run. The next run does it again before it starts. Nobody else's trip, stop or warning is touched: while one of those stops or warnings stands, the proof doesn't start.
+Don't start it while somebody is testing: for that time all of staging sees the made-up warning, and the calls stop for everybody there. Everything a run makes carries its random mark, and the last step takes away what has that mark, also after a cancelled run: the people and trips, the stops, checks and staged tests on the admin's safety page, and the stored bar report, which the next timer run reads anew from the Coast Guard. If GitHub's machine itself is lost, the next proof does it, six hours later at the earliest. Nobody else's trip or warning is touched. While another proof, a stop or somebody's made-up warning stands, a proof doesn't start.
 
 ### The last step of a deploy
 

@@ -56,12 +56,13 @@ def test_the_watch_job_deploys_nothing_and_plays_only_on_the_commit_that_is_ther
     assert job['if'] == JOB['if'].replace('refs/heads/staging', 'refs/heads/staging-watch')
     assert job['env'] == JOB['env'] and 'permissions' not in job
     assert '"$WRANGLER"' not in str([step.get('run') for step in steps])
-    # The same steps as the deploy's, with the same guards; only the last two are its own.
+    # The same steps as the deploy's, with the same guards; only the last three are its own.
     for text in ('actions/checkout', 'actions/setup-node', 'pnpm/action-setup', 'pnpm install', 'deploy-tools/install.sh', 'account.mjs prepare', 'plan.mjs check', 'read_back.sh'):
         mine = [step for step in steps if text in step.get('run', '') + step.get('uses', '')]
         assert len(mine) == 1 and {**mine[0], 'name': ''} == {**STEPS[index(text)], 'name': ''}, text
     runs = [step.get('run', step.get('uses', '')) for step in steps]
-    order = [next(i for i, run in enumerate(runs) if text in run) for text in ('pnpm install', 'account.mjs prepare', 'plan.mjs check', 'read_back.sh', 'watched.mjs "$SITE" "$GITHUB_SHA"', 'watched.mjs "$SITE" clear')]
+    order = [next(i for i, run in enumerate(runs) if text in run) for text in ('pnpm install', 'account.mjs prepare', 'plan.mjs check', 'read_back.sh', 'random/uuid', 'watched.mjs "$SITE" "$GITHUB_SHA" "$MARK"', 'watched.mjs "$SITE" clear "$MARK"')]
+    assert steps[order[-3]]['id'] == 'mark' and all(steps[i]['env']['MARK'] == '${{ steps.mark.outputs.run }}' for i in order[-2:])
     assert order == sorted(order) and order[-1] == len(steps) - 1
     assert [i for i, step in enumerate(steps) if 'secrets.' in str(step)] == [order[1], *order[-2:]]
     # Also after a cancelled run, and never when an earlier check stopped the job.

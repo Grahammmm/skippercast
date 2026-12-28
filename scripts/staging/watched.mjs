@@ -1,12 +1,11 @@
 #!/usr/bin/env node
 // Plays two safety failures through on the real staging address, by its real timer (docs/staging.md, "The watched-trip proof"):
-//   node scripts/staging/watched.mjs <address> <commit>    the proof, on that commit only
-//   node scripts/staging/watched.mjs <address> clear       takes away what a run that was cut off has left
+//   node scripts/staging/watched.mjs <address> <commit> <mark>    the proof, on that commit only; <mark>: a new random UUID
+//   node scripts/staging/watched.mjs <address> clear <mark>       takes away what the run with that mark has left when it was cut off
 // Also shown on the way: the link of a message, opened signed out (K-14). It takes up to four hours, because a member has 45 minutes to hear of a warning.
 // Everything here is made up: four people, three trips, letters that go into staging's own database, one gale warning and one bar report.
 // Needs WRANGLER, wrangler.staging.json and the test account's key: only a job on staging's own branches has them.
 import {execFileSync} from 'node:child_process';
-import {randomUUID} from 'node:crypto';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {pathToFileURL} from 'node:url';
 import {DATABASE, OUT} from './plan.mjs';
@@ -24,25 +23,36 @@ const local = at => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-C
 const clockOf = at => new Intl.DateTimeFormat('en-US', {timeZone: ZONE, weekday: 'short', hour: 'numeric', minute: '2-digit'}).format(at);
 const minutes = ms => Math.round(ms / MINUTE);
 
-// A run writes its random mark into staging_proof before it makes anything, and everything it makes carries the mark. So this finds all of it, also after a run that was
-// cut off, and nothing of anybody else's. No LIKE: D1 refuses a pattern of more than 50 bytes.
-const PEOPLE = "SELECT u.id FROM users u JOIN staging_proof p ON instr(u.display_name,'Staging ')=1 AND substr(u.display_name,-37)=' '||p.run", TRIPS = `SELECT id FROM trips WHERE owner IN (${PEOPLE})`;
-const MAILS = table => `address IN (SELECT m.address FROM ${table} m JOIN staging_proof p ON substr(m.address,-49)='-'||p.run||'@example.com')`;
 /** GOES_WITH_ACCOUNT of server/records.ts, which plain Node can't load. A test holds them together. `users` is the last one. */
 export const ACCOUNT_TABLES = {subscriptions: 'owner', comfort_feedback: 'owner', catch_log: 'owner', saved_spots: 'owner', email_links: 'user_id', account_email: 'user_id', passkeys: 'user_id', sessions: 'user_id', auth_challenges: 'user_id', users: 'id'};
-/** Takes away all that proofs have made. It can be done twice. A stop that somebody else's trip has failed under too stays. */
-export const CLEAR = [
-  `UPDATE safety_stop SET open=NULL,cause='The staging proof ended.',restarted_at=at WHERE open='stopped' AND trip_id IN (${TRIPS}) AND NOT EXISTS (SELECT 1 FROM safety_check c WHERE c.stop_id=safety_stop.id AND c.trip_id NOT IN (${TRIPS}))`,
-  'DELETE FROM staging_outside WHERE run IN (SELECT run FROM staging_proof)',
-  `DELETE FROM staging_deaf WHERE ${MAILS('staging_deaf')}`, `DELETE FROM staging_letters WHERE ${MAILS('staging_letters')}`,
-  `DELETE FROM delivery_receipts WHERE event_id IN (SELECT id FROM alert_events WHERE owner IN (${PEOPLE}))`,
-  ...['alert_events', 'trip_message', 'free_trip', 'trips'].map(table => `DELETE FROM ${table} WHERE owner IN (${PEOPLE})`),
-  ...Object.entries(ACCOUNT_TABLES).map(([table, column]) => `DELETE FROM ${table} WHERE ${column} IN (${PEOPLE})`),
-  'DELETE FROM staging_proof WHERE 1=1'].join(';\n');
+/** No run is older: its job ends after five hours. */
+const LONGEST = 6 * HOUR;
+/**
+ * A run writes its random mark into staging_proof before it makes anything, and everything it makes carries the mark. This takes away all that the runs have made
+ * whose row there fits `which` (SQL), also when they were cut off, and nothing of anybody else's. It can be done twice. A stop that somebody else's trip has failed
+ * under too stays. No LIKE: D1 refuses a pattern of more than 50 bytes.
+ */
+export function clear(which) {
+  const runs = `(SELECT run FROM staging_proof WHERE ${which})`, people = `SELECT id FROM users WHERE instr(display_name,'Staging ')=1 AND substr(display_name,-36) IN ${runs}`, trips = `SELECT id FROM trips WHERE owner IN (${people})`;
+  const alone = `trip_id IN (${trips}) AND NOT EXISTS (SELECT 1 FROM safety_check c WHERE c.stop_id=safety_stop.id AND c.trip_id NOT IN (${trips}))`;
+  const mails = `substr(address,-12)='@example.com' AND substr(address,-48,36) IN ${runs}`;
+  return [`UPDATE safety_stop SET open=NULL,cause='The staging proof ended.',restarted_at=at WHERE open='stopped' AND ${alone}`,
+    // On staging this evidence is made up. The job's log keeps what was seen.
+    `DELETE FROM safety_stop WHERE open IS NULL AND ${alone}`, `DELETE FROM safety_check WHERE trip_id IN (${trips})`, `DELETE FROM safety_test WHERE set_by IN (${people})`,
+    // The made-up bar report is newer than the Coast Guard's and would outlast it. The next timer run reads the real one.
+    `DELETE FROM bar_reports WHERE EXISTS ${runs}`,
+    `DELETE FROM staging_outside WHERE run IN ${runs}`, `DELETE FROM staging_deaf WHERE ${mails}`, `DELETE FROM staging_letters WHERE ${mails}`,
+    `DELETE FROM delivery_receipts WHERE event_id IN (SELECT id FROM alert_events WHERE owner IN (${people}))`,
+    ...['alert_events', 'trip_message', 'free_trip', 'trips'].map(table => `DELETE FROM ${table} WHERE owner IN (${people})`),
+    ...Object.entries(ACCOUNT_TABLES).map(([table, column]) => `DELETE FROM ${table} WHERE ${column} IN (${people})`),
+    `DELETE FROM staging_proof WHERE ${which}`].join(';\n');
+}
+export const isMark = mark => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(mark ?? '');
 
 /** `sql(text, again)`: runs it on staging's database and gives the rows; `again`: it may be repeated. `now` and `wait`: the clock, which the test simulates. */
-export async function watched({site, commit, fetcher = fetch, sql, now = Date.now, wait = sleep, log = console.log}) {
-  const run = randomUUID(), people = {}, mail = name => `${name}-${run}@example.com`;
+export async function watched({site, commit, run, fetcher = fetch, sql, now = Date.now, wait = sleep, log = console.log}) {
+  if (!isMark(run)) fail('a run needs a mark of its own');
+  const people = {}, mail = name => `${name}-${run}@example.com`;
   const until = async (what, look, end) => { for (;;) { const found = await look(); if (found) return found; if (now() >= end) fail(`${what}: not by ${clockOf(end)}`); await wait(MINUTE); } };
   /** Of one member, or without a name of all of this run. */
   const letters = (name, after = 0) => sql(`SELECT at,address,subject,body FROM staging_letters WHERE ${name ? 'address' : 'substr(address,-49)'}=${quote(mail(name ?? ''))} AND at>=${after} ORDER BY at,rowid`);
@@ -73,10 +83,11 @@ export async function watched({site, commit, fetcher = fetch, sql, now = Date.no
     return said;
   }, end);
 
+  const FOUND = "(SELECT group_concat(c.trip_id||' '||c.which) FROM safety_check c WHERE c.stop_id=s.id AND c.state='failed') AS found";
   /** One failure, from the stop to the restart. `failed`: the moment from which the hour counts. `reason`: what the stop has to say it saw. */
   async function stopped(which, name, failed, reason, link, cookie) {
     const end = failed + HOUR, trip = people[name].trip, after = () => `${minutes(now() - failed)} minutes after the failure`;
-    const stop = await until(`the stop after the ${which} failure`, async () => (await sql("SELECT s.id,s.at,s.seen,s.trip_id,(SELECT group_concat(c.trip_id||' '||c.which) FROM safety_check c WHERE c.stop_id=s.id AND c.state='failed') AS found FROM safety_stop s WHERE s.open IS NOT NULL"))[0], end);
+    const stop = await until(`the stop after the ${which} failure`, async () => (await sql(`SELECT s.id,s.at,s.seen,s.trip_id,${FOUND} FROM safety_stop s WHERE s.open IS NOT NULL`))[0], end);
     if (stop.trip_id !== trip || stop.found !== `${trip} ${which}` || !reason.test(stop.seen)) fail(`a stop stands, but not for this run's ${which} failure alone: ${stop.seen}`);
     if (stop.at < failed) fail(`the stop came at ${clockOf(stop.at)}, before the failure at ${clockOf(failed)}`);
     log(`${clockOf(stop.at)}  STOP, ${which}, ${minutes(stop.at - failed)} minutes after the failure: ${stop.seen}`);
@@ -86,8 +97,7 @@ export async function watched({site, commit, fetcher = fetch, sql, now = Date.no
     log(`${clockOf(now())}  The page of another member's trip shows no call and says that any earlier one is withdrawn, ${after()}.`);
     const back = await until('the letter that takes the call back', async () => (await letters('witness', stop.at)).find(l => /withdrawn/i.test(l.body)), end);
     if (back.at > end) fail('the letter came after more than an hour');
-    if ((await letters(null, stop.at)).some(l => CALL.test(l.body))) fail('a letter with a call went out after the stop');
-    log(`${clockOf(back.at)}  The other member's letter takes it back, ${minutes(back.at - failed)} minutes after the failure. No letter since the stop holds a call.`);
+    log(`${clockOf(back.at)}  The other member's letter takes it back, ${minutes(back.at - failed)} minutes after the failure.`);
 
     const safety = async (path, body) => people.boss.ask('/api/admin/safety' + path, 'POST', body);
     const early = await safety('/restart', {id: stop.id, cause: 'Made up: tried before the tests.'});
@@ -98,15 +108,21 @@ export async function watched({site, commit, fetcher = fetch, sql, now = Date.no
     if ((await safety('/tests', {arrived: Object.fromEntries(TESTS.map(t => [t, at]))})).status !== 200) fail('the staged tests can\'t be written down');
     const again = await safety('/restart', {id: stop.id, cause: `Made up: the ${which} failure of the staging proof.`});
     if (again.status !== 200 || (await sql('SELECT id FROM safety_stop WHERE open IS NOT NULL'))[0]) fail(`no restart (${again.status} ${again.json?.error ?? ''})`);
+    // The whole time that it stood: nothing else failed under it, and no letter held a call.
+    const [over] = await sql(`SELECT s.restarted_at AS until,${FOUND} FROM safety_stop s WHERE s.id=${quote(stop.id)}`);
+    if (!over?.until || over.found !== stop.found) fail('something else failed while the stop stood');
+    if ((await letters(null, stop.at)).some(l => l.at <= over.until && CALL.test(l.body))) fail('a letter with a call went out while the stop stood');
     await sameVersion();
+    log(`${clockOf(now())}  Until the restart nothing else had failed, and no letter held a call.`);
     log(`${clockOf(now())}  A restart was refused without the tests. With them it started again. (Their times are made up: no real phone was used.)`);
   }
 
   let failure = null;
   try {
     await sameVersion();
-    await sql(CLEAR, true);
-    if ((await sql('SELECT id FROM safety_stop WHERE open IS NOT NULL'))[0]) fail('a stop stands already, and it isn\'t a proof\'s');
+    await sql(clear(`at<${now() - LONGEST}`), true);
+    if ((await sql('SELECT run FROM staging_proof'))[0]) fail('another proof is under way, or one was cut off less than six hours ago');
+    if ((await sql('SELECT id FROM safety_stop WHERE open IS NOT NULL'))[0]) fail('a stop stands already');
     if ((await sql(`SELECT url FROM staging_outside WHERE until>${now()}`))[0]) fail('somebody else\'s made-up warning stands');
     await sql(`INSERT INTO staging_proof(run,at) VALUES(${quote(run)},${now()})`);
     await warnings([]); await bar('No Restrictions', 'NONE');
@@ -154,8 +170,8 @@ export async function watched({site, commit, fetcher = fetch, sql, now = Date.no
     await stopped('restriction', 'harbor', from + IN_TIME, /Coast Guard restricted the Morro Bay entrance/, link, cookie);
     log('Each failure stopped the calls and withdrew them within an hour of it, and each time it started again. Nothing is on sale on staging, so the closed sale itself is shown by the tests only.');
   } catch (error) { failure = error; }
-  // A failure of the clean-up doesn't hide the first one. The next run, or `clear`, does it again.
-  try { await sql(CLEAR, true); } catch (error) { log('What this run made up could not be taken away.'); failure ??= error; }
+  // A failure of the clean-up doesn't hide the first one. The job's last step does it again.
+  try { await sql(clear(`run=${quote(run)}`), true); } catch (error) { log('What this run made up could not be taken away.'); failure ??= error; }
   if (failure) throw failure;
 }
 
@@ -171,11 +187,11 @@ function wranglerSql() {
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    const [, , given, what = ''] = process.argv, site = address(given), sql = wranglerSql();
+    const [, , given, what = '', run] = process.argv, site = address(given), sql = wranglerSql();
     if (!process.env.WRANGLER) fail('WRANGLER is missing');
-    if (what === 'clear') { await sql(CLEAR, true); console.log('Nothing of a proof is left.'); }
-    else if (/^[0-9a-f]{40}$/.test(what)) await watched({site, commit: what, sql});
-    else fail('say which commit, or clear');
+    if (what === 'clear' && isMark(run)) { await sql(clear(`run=${quote(run)}`), true); console.log('Nothing of this proof is left.'); }
+    else if (/^[0-9a-f]{40}$/.test(what)) await watched({site, commit: what, run, sql});
+    else fail('say which commit, or clear, and the mark of the run');
   } catch (error) {
     // The address is hidden in the public job log, and an unexpected error could repeat it.
     console.error(`::error::${error instanceof Unproven ? error.message : `Staging's watched trips stopped: unexpected ${error.name}`}`);
