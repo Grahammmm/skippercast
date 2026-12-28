@@ -77,8 +77,8 @@ export function entranceCurrentView({brief, forecast, region, tz, now, lang = 'e
   const times = bar.hours.map(h => Date.parse(h.at)).filter(finite);
   const title = t('entrance.title', lang, {name: bar.entrance.name}), foot = t('entrance.foot', lang);
   const tideTile = brief.tiles.find(x => x.id === 'tide'), swellTile = brief.tiles.find(x => x.id === 'swell');
-  // The timing reads the reviewed reference station (brief.entranceTide), never the station a visitor picked for the tide tile.
-  // A brief built without it (older test fixtures) falls back to the day's events and the tide tile, as before.
+  // Timing and turns read the reviewed reference station, not the station a visitor picked for the tide tile.
+  // Older briefs without a reference fall back to the day's events and the tide tile.
   const ref = brief.entranceTide ?? {events: brief.tideEvents, fresh: tideTile?.state === 'fresh', source: tideTile?.source ?? 'No source'};
   const station = ref.source && ref.source !== 'No source' ? ref.source : t('entrance.station', lang);
   const basis = t('entrance.basis', lang, {station, min: CURRENT.slackMin});
@@ -89,7 +89,7 @@ export function entranceCurrentView({brief, forecast, region, tz, now, lang = 'e
   }
   const nowMs = now.getTime(), isNow = nowMs >= start && nowMs < end, at = isNow ? nowMs : start;
   const barHour = bar.hours.find(h => { const x = Date.parse(h.at); return at >= x && at < x + HOUR; }) ?? null;
-  const tideFresh = tideTile?.state === 'fresh', swellFresh = swellTile?.state === 'fresh';   // tideFresh gates the day's turns list only
+  const swellFresh = swellTile?.state === 'fresh';
   const read = offshoreRead(forecast, region, at, nowMs);
   const offshore: OffshoreFlow = offshoreFlow(read.sample, bar.entrance, read.gap ?? 'none');
   const reading = entranceReading({at, entrance: bar.entrance, tideEvents: ref.events, tideFresh: ref.fresh, swellFresh, barHour, offshore});
@@ -99,7 +99,7 @@ export function entranceCurrentView({brief, forecast, region, tz, now, lang = 'e
   const timing = lead + (tm.state === 'unknown' ? t(tm.reason === 'stale-tide' ? 'entrance.staleTide' : 'entrance.noTide', lang)
     : t(tm.phase === 'slack' ? `entrance.slack.${tm.turnsTo}` as const : tm.phase === 'ebb' ? 'entrance.ebb' : 'entrance.flood', lang,
       {turn: clock(tm.turnAt), from: clock(tm.slackFrom), until: clock(tm.slackUntil)}));
-  const list = tideFresh ? entranceTurns(brief.tideEvents, start, end).map(e => t(e.type === 'H' ? 'entrance.turn.H' : 'entrance.turn.L', lang, {time: clock(e.at)})) : [];
+  const list = ref.fresh ? entranceTurns(ref.events, start, end).map(e => t(e.type === 'H' ? 'entrance.turn.H' : 'entrance.turn.L', lang, {time: clock(e.at)})) : [];
   const turns = list.length ? t('entrance.turns', lang, {list: list.join('; ')}) : '';
 
   const swellHeight = reading.swellFt === null ? '' : heightUnit === 'm' ? (reading.swellFt * M_PER_FT).toFixed(1).replace('.', lang === 'es' ? ',' : '.') : num(reading.swellFt, lang, 1);
