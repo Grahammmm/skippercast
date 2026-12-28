@@ -81,14 +81,21 @@
 +    <button class="why ${hazard?'warn':''}" data-do="warnings">${icon(hazard?'warning':'info',19)}<span>${notice.draft && html`<strong>${tr('Draft only.')} </strong>`}${hours?notice.reason:readings(r,ctx.mode)}${barReminder(ctx)}</span>${icon('next',15)}</button>
      ${hours && html`<div class="hero-top"><strong>${tr('Departure window')}</strong><span>${windowLabel(r.slot)} PT</span></div>
        ${(r.title==='Low visibility' || r.title==='Above comfort limits' || r.warnings.some(e=>e.from>notice.returnAt)) &&
-@@ -432,5 +434,5 @@
+@@ -427,4 +429,6 @@
+ export function port(ctx) {
+   const boats=charterExamples(ctx), notice=marine(ctx);
++  const bar=barReminder(ctx);
++  const summary=html`${shortDay(notice.start)} · ${notice.tripHours && notice.tripHours+' PT · '}${windowSummary(notice,ctx.now,notice.tripHours || notice.warnings.length?notice.reason:notice.title)}`;
+   return html`<section class="port-lead">${postcard('ivory-'+ctx.place.id,true,false)}<h1>${ctx.place.name}</h1>
+     <p>${tr(ctx.place.group+' Coast')} · California</p><div class="port-links">
+@@ -432,5 +436,5 @@
        ${(boats || ctx.guide.access[ctx.place.id]) && html`<button class="jump" data-do="charters">${tr('Boats')} ${icon('down',14)}</button>`}</div></section>
      <div class="stack port-stack">
 -    <button class="notice" data-do="warnings">${shortDay(notice.start)} · ${notice.tripHours && notice.tripHours+' PT · '}${windowSummary(notice,ctx.now,notice.tripHours || notice.warnings.length?notice.reason:notice.title)} ${icon('next',15)}</button>
-+    <button class="notice" data-do="warnings"><span>${shortDay(notice.start)} · ${notice.tripHours && notice.tripHours+' PT · '}${windowSummary(notice,ctx.now,notice.tripHours || notice.warnings.length?notice.reason:notice.title)}${barReminder(ctx)}</span> ${icon('next',15)}</button>
++    <button class="notice" data-do="warnings">${bar?html`<span>${summary}${bar}</span>`:summary} ${icon('next',15)}</button>
      ${forecastReference(ctx)}${!ctx.guide.missing && highlights(ctx)}${access(ctx)}${boats}${!ctx.guide.access[ctx.place.id] && catchNote(ctx)}
      ${ctx.places.ports.some(p=>p.id===ctx.place.id) && html`<a class="port-questions card" href="/rebuild-a/9ba2424af790d98fda2a/ports/${ctx.place.id}#questions">
-@@ -552,12 +554,19 @@
+@@ -552,12 +556,19 @@
    const other=listed.filter(e=>!selected.some(a=>a.zone===e.zone && a.from===e.from &&
      a.until===e.until && a.expires===e.expires && a.name===e.name));
 +  const beach=e=>/^CAZ\d{3}$/.test(e.zone) && html`

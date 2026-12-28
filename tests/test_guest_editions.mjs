@@ -151,7 +151,7 @@ test('the pinned #260 release adds only a lazy public log, with both files avail
   }
   assert.ok(body.includes(`new URL('./${css[0]}',import.meta.url)`));
   const firstReaders={map:'map.56d8b2bbcf3115b5.js',sharing:'sharing.77739cbdda45c7d3.js'};
-  const thirdReaders={map:'map.fa67fb6e5f19b395.js',sharing:'sharing.23a4dae132c37545.js'};
+  const thirdReaders={map:'map.ff22898bb97085aa.js',sharing:'sharing.69c8b5dce1f88ea6.js'};
   const seaReaders={map:'map.aaaaeb2f646e2978.js',sharing:'sharing.08ca1e5d5658d95f.js'};
   for(const [name,first] of Object.entries(firstReaders)) {
     const readers=edition.staticFiles.filter(f=>f.startsWith(name+'.') && f.endsWith('.js'));
