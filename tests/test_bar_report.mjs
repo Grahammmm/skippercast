@@ -47,7 +47,7 @@ test('the December 21 report still blocks a 26 ft boat on December 22 and a trip
 });
 
 test('a 30 ft report blocks 26 ft, 30 ft and unknown boats, not 32 ft; closed and unreadable wording block every boat', () => {
-  for (const words of [both('30FT'), both('30'), 'Recreational:30FT', '30FT', '30', both('30 FT REC/UPV'), both('30 FEET IN LENGTH OR LESS WEST OF BUOY 10.')]) {
+  for (const words of [both('30FT'), both('30'), 'Recreational:30FT', '30FT', '30', '30-FOOT', both('30 FT REC/UPV'), both('30 FEET IN LENGTH OR LESS WEST OF BUOY 10.')]) {
     const state = after([xml('Restricted', words), NOW]);
     for (const [feet, answer] of [[26, HELD], [30, HELD], [null, HELD], [undefined, HELD], [30.5, WITHIN], [32, WITHIN]]) assert.deepEqual(called(state, {boat_length_ft: feet}), answer, `${words}: ${feet} ft`);
     assert.deepEqual(line(state, 32), ['restricted', false, 'Coast Guard 2pm restricts boats 30 ft or less at Morro Bay (yours 32).']);
@@ -56,7 +56,7 @@ test('a 30 ft report blocks 26 ft, 30 ft and unknown boats, not 32 ft; closed an
   }
   const UNREADABLE = " RESTRICTS boats at Morro Bay. We can't read which, so we count yours.", ALL = ' RESTRICTS all recreational boats at Morro Bay.', CLOSED = ' reports Morro Bay CLOSED.';
   for (const [status, words, text] of [['Closed', both('ALL'), CLOSED], ['Bar Closed', '', CLOSED], ['Restricted', both('closed'), CLOSED], ['Restricted', both('ALL.'), ALL], ['Restricted', both('ALL 30FT'), ALL],
-    ...['SEE NOTICE', '20-30 FT', '30 FT AND UP', 'OVER 30 FT', '8-10FT SWELLS', '8FT', '3O FT', 'UNK', 'RECREATIONAL VESSELS SHALL NOT TRANSIT THE BAR', ''].map(w => ['Restricted', both(w), UNREADABLE]), ['Restricted', '', UNREADABLE]]) {
+    ...['SEE NOTICE', '20-30 FT', '30 FT AND UP', 'OVER 30 FT', '&gt;30 FT', '30+ FT', '30.30 FT', '8-10FT SWELLS', '8FT', '3O FT', 'UNK', 'RECREATIONAL VESSELS SHALL NOT TRANSIT THE BAR', ''].map(w => ['Restricted', both(w), UNREADABLE]), ['Restricted', '', UNREADABLE]]) {
     const state = after([xml(status, words), NOW]), name = status + ': ' + words;
     assert.deepEqual(called(state, {boat_length_ft: 120}), HELD, name);
     for (const feet of [26, 32, null]) assert.equal(line(state, feet)[1], true, name);
@@ -158,6 +158,33 @@ test('an older report never replaces a newer one, whichever way it points', () =
   assert.deepEqual(called(after([REAL, NOW], [REAL.replace(OURS, ''), NOW], [lifted, NOW])), HELD, 'also after a file without our entry');
   assert.deepEqual(called(after([held, NOW], [xml(...UNMANNED), NOW], [xml(...NONE, '12/21/2026 13:00:00'), NOW])), HELD, 'also behind an unmanned one');
   assert.equal(after([REAL, NOW], [lifted, NOW + HOUR]).readAt, NOW + HOUR, 'the file did come');
+});
+
+test('conflicting reports at the same second keep the stricter restriction, in one file or across reads', () => {
+  const none = entry(...NONE), short = entry('Restricted', '26'), long = entry('Restricted', '36'), closed = entry('Closed', 'ALL');
+  const file = (...entries) => REAL.replace(OURS, entries.join(''));
+  for (const [a, b, limit] of [[none, closed, null], [short, closed, null], [short, long, 36], [none, long, 36]]) {
+    for (const [first, second] of [[a, b], [b, a]]) {
+      for (const state of [after([file(first, second), NOW]), after([file(first), NOW], [file(second), NOW + HOUR])]) {
+        assert.deepEqual(called(state, {boat_length_ft: 32}), HELD);
+        assert.deepEqual(called(state, {boat_length_ft: 40}), limit === null ? HELD : WITHIN);
+      }
+    }
+  }
+});
+
+test('a partial or contradictory Morro Bay entry cannot release a restriction or refresh the last successful read', () => {
+  const newer = xml(...NONE, '12/21/2026 17:00:00');
+  const damaged = change => newer.replace(OURS, change);
+  for (const broken of [newer.slice(0, newer.lastIndexOf('<restrictions>')), damaged(b => b.replace('</restrictions>', '')),
+    damaged(b => b.replace('</status>', '</status><status>Closed</status>')), damaged(b => b.replace('</restrictions>', '</restrictions><restrictions>ALL</restrictions>'))]) {
+    const state = after([REAL, NOW], [broken, NOW + HOUR]);
+    assert.equal(state.readAt, NOW);
+    assert.deepEqual(called(state, {boat_length_ft: 32}), HELD);
+    assert.deepEqual(called(nextBarState(state, readBars(newer, NOW + 2 * HOUR), NOW + 2 * HOUR)), WITHIN);
+  }
+  const older = {...after([REAL, NOW]), report: null};
+  assert.deepEqual(called(nextBarState(older, readBars(xml(...NONE), NOW), NOW)), HELD, 'the restriction has its own time even if the last report is missing');
 });
 
 test('a newer restriction takes the place of the old: a length the boat meets lifts it for that boat', () => {

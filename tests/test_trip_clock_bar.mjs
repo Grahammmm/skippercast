@@ -73,6 +73,27 @@ test('a restriction that does not name the boat is no news; one that does is, al
   });
 });
 
+test('a saved trip stays held until a later report lifts the restriction', async t => {
+  const start = at('2027-02-10T09:00:00-08:00'), s = clock(t, start), issued = start + MINUTE;
+  s.trip('pat', '2027-02-12', 7, 13, {travel_mode: 'boat', launch_point: 'morro-bay-public-launch', boat_length_ft: 32});
+  await s.tick();
+  assert.equal(s.stored('pat').call.result, 'within');
+  s.bar = bars(issued, 'Restricted', both('36 FT'));
+  await s.tick(start + TICK);
+  assert.deepEqual(s.stored('pat').call.blocks, ['coast-guard']);
+  for (const report of [bars(issued, ...NONE), bars(issued, 'Restricted', both('26 FT')), bars(issued + 1000, 'Unknown', 'UNK')]) {
+    s.bar = report;
+    await s.tick(s.now + TICK);
+    assert.equal(s.stored('pat').call.result, null);
+    assert.equal(s.stored('pat').entrance.report.at, issued);
+    assert.equal(s.said('pat').length, 2);
+  }
+  s.bar = bars(s.now, ...NONE);
+  await s.tick(s.now + TICK);
+  assert.equal(s.stored('pat').call.result, 'within');
+  assert.deepEqual(s.said('pat').map(e => e.kind), ['initial', 'retraction', 'update']);
+});
+
 test('the file fails for 23 hours and for 24, and comes back', async t => {
   // The day-before message is at 6 pm on Thursday. Each time the file was last read, or is there again, and what that message may say.
   const thursday = at('2027-02-11T18:00:00-08:00');

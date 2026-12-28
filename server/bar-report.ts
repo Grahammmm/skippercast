@@ -30,20 +30,32 @@ function pacificTime(text:string|null):number|null{
  * entry ends where the next begins, so a broken neighbour never costs us ours. A time more than an hour ahead can't be right: kept, it would outrank every later report.
  */
 export function readBars(xml:string,now:number):BarRead|null{
-  const entries=xml.split('<barstatus>').slice(1).map(b=>b.split('</barstatus>')[0]!);
+  const entries=xml.split('<barstatus>').slice(1);
   if(!xml.includes('<barXML>')||!entries.length)return null;
-  const ours=entries.filter(b=>/^morro bay\b/i.test(field(b,'name')??''));
-  if(!ours.length&&!xml.includes('</barXML>'))return null;
-  const reports=ours.flatMap((b):BarReport[]=>{const at=pacificTime(field(b,'time')),status=field(b,'status');return at===null||at>now+HOUR||!status?[]:[{at,status,restrictions:field(b,'restrictions')||null}];});
-  return {report:reports.sort((a,b)=>b.at-a.at)[0]??null};
+  let report:BarReport|null=null,found=false;
+  for(const entry of entries){
+    const [block,tail]=entry.split('</barstatus>',2);
+    if(!block||!/^morro bay\b/i.test(field(block,'name')??''))continue;
+    found=true;
+    // A cut-off entry can end just after "No Restrictions", before the lengths that contradict it.
+    if(tail===undefined||['time','status','restrictions'].some(tag=>block.indexOf('<'+tag+'>')!==block.lastIndexOf('<'+tag+'>')))continue;
+    const at=pacificTime(field(block,'time')),status=field(block,'status'),restrictions=field(block,'restrictions');
+    if(at===null||at>now+HOUR||!status||(restrictions===null&&/<\/?restrictions\b/.test(block)))continue;
+    const next={at,status,restrictions:restrictions||null};
+    if(!report||supersedes(next,report))report=next;
+  }
+  return found||xml.includes('</barXML>')?{report}:null;
 }
 
 /** Words that go with a length. Any other word, or a second number, and it can't be read as one. */
 const LENGTH_WORDS=new Set('ft foot feet in length or less and under than below shorter smaller rec recreational upv upvs vessel vessels boat boats'.split(' '));
 /** "30", "30FT", "36 FOOT.", "26 FT REC/UPV", "36 FEET IN LENGTH OR LESS WEST OF BUOY 10": feet. Null: "ALL", "closed", or nothing that reads as a length. */
 function lengthIn(words:string):number|null{
-  const tokens=words.toLowerCase().replace(/\b(?:north|south|east|west)\s+of\s+buoy\s+\w+/g,'').match(/\d+|[a-z]+/g)??[],feet=tokens.find(t=>/^\d/.test(t))??'';
-  return /^[1-9]\d{1,2}$/.test(feet)&&tokens.every(t=>t===feet||LENGTH_WORDS.has(t))?Number(feet):null;
+  const text=words.toLowerCase().replace(/\b(?:north|south|east|west)\s+of\s+buoy\s+\w+/g,'').replace(/(\d)-(?=ft|foot|feet)/g,'$1 ');
+  // Dropping an operator such as ">" or "+" could reverse which boats the restriction covers.
+  if(/[^a-z0-9 .,'()/]/.test(text))return null;
+  const [feet='',another]=text.match(/\d+/g)??[];
+  return !another&&/^[1-9]\d{1,2}$/.test(feet)&&(text.match(/[a-z]+/g)??[]).every(t=>LENGTH_WORDS.has(t))?Number(feet):null;
 }
 /** The part for recreational boats: "Recreational:36 FOOT. / Uninspected Passenger Vessels:30 FOOT." is 36 for us. */
 const ourWords=(r:BarReport)=>(r.restrictions??'').replace(/^\s*recreational[a-z ]*:/i,'').split(/\/?\s*uninspected[a-z ]*:/i)[0]!.trim();
@@ -59,6 +71,18 @@ export function says(r:BarReport):Says{
   return blank&&/^no restrictions?\.?$/.test(status)?'lifts':'nothing';
 }
 
+/** Only a later report can relax a restriction. Resolve ties the same way in one file and across successive reads. */
+function supersedes(next:BarReport,current:BarReport):boolean{
+  if(next.at!==current.at)return next.at>current.at;
+  const extent=(r:BarReport)=>{
+    const said=says(r);
+    if(said==='lifts')return -1;
+    if(said==='nothing')return 0;
+    return said.feet??Infinity;
+  };
+  return extent(next)>extent(current);
+}
+
 /**
  * The state after one read. Null read: the file could not be fetched, and everything stays. A file without an entry of ours that can be read
  * moves no clock either: a renamed or dropped entry must not leave the entrance unchecked for good. An older report than the one held changes nothing.
@@ -67,7 +91,8 @@ export function nextBarState(state:BarState|null,read:BarRead|null,now:number):B
   if(!read)return state;
   const held={report:state?.report??null,restriction:state?.restriction??null},{report}=read;
   if(!report)return state&&{...state,missing:true};
-  if(held.report&&report.at<held.report.at)return {...held,missing:false,readAt:now};
+  const current=held.report??held.restriction;
+  if(current&&!supersedes(report,current))return {...held,missing:false,readAt:now};
   const said=says(report);
   return {report,restriction:said==='lifts'?null:said==='nothing'?held.restriction:report,missing:false,readAt:now};
 }

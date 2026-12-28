@@ -1,0 +1,1 @@
+- Saved trips from Morro Bay keep the stricter entrance restriction when two Coast Guard reports have the same time. A partial report cannot lift it. If a length restriction is unclear, the trip check counts it for every boat.
