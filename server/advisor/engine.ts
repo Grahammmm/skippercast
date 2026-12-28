@@ -141,7 +141,7 @@ const NO_WELCOME = "'stop','stopped','blocked','out_of_scope','forget.ask','expo
 
 /** A text action with every {{link:...}} placeholder resolved (at most one link). */
 function textAction(settings: AdvisorSettings, text: string): Action {
-  return {type: 'send_text', text: resolveLinks(text, settings.publicBase).text};
+  return {type: 'send_text', text: resolveLinks(text, settings).text};
 }
 
 // ---- Stage 0 helpers ---------------------------------------------------------------
@@ -440,7 +440,7 @@ async function textNudge(input: EngineInput, result: EngineResult): Promise<Engi
     AND status<>'failed' AND in_reply_to IS NOT NULL AND in_reply_to<>?`).bind(contact.id, message.id).first<{n: number}>();
   if (((row?.n ?? 0) + 1) % TEXT_NUDGE_EVERY !== 0) return result;
   const language = chooseLanguage(contact.language, detectLanguage(String(message.body ?? '')), null).reply;
-  const line = resolveLinks(t(language, 'igdm_continue'), settings.publicBase).text;
+  const line = resolveLinks(t(language, 'igdm_continue'), settings).text;
   const actions = [...result.actions];
   const action = actions[last] as Extract<Action, {type: 'send_text'}>;
   actions[last] = {...action, text: `${action.text}\n\n${line}`};
@@ -766,7 +766,7 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
     reply = `${turn.advisory.line} ${reply}`;
     advisorLog('warn', 'advisor_advisory_backstop', {intent, events: turn.advisory.events.length});
   }
-  const whole = reply, resolved = resolveLinks(await openBoatLinks(env, reply, db), settings.publicBase);   // K-26: no link to a boat without a page
+  const whole = reply, resolved = resolveLinks(await openBoatLinks(env, reply, db), settings);   // K-26: no link to a boat without a page
   reply = LIST_INTENTS.has(intent) ? resolved.text : capReply(resolved.text, resolved.links);
   if ([REFUSAL_EN, ABUSE_EN, ...both('refusal'), ...both('abuse_stop')].some(line => reply.startsWith(line))) intent = 'refused';
   // TA-S6: a comment's answer is one public reply; only reviews and the stored language go with it.

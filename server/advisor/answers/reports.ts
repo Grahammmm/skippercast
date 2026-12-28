@@ -18,7 +18,7 @@
 // capped at 480 characters with its link. Never a probability. A feed that
 // fails to load never replaces today's stored answer.
 import {homePorts as ports} from '../data/catalog.ts';
-import {portName, portRegion, resolveLinks} from '../links.ts';
+import {PLACEHOLDER, portName, portRegion, resolveLinks} from '../links.ts';
 import {resolvePort, landingNames, exactPort, fold} from './resolve.ts';
 import {regionConfig} from '../data/regions.ts';
 import {dailyFeed, intelligenceFeed, feedReader} from '../data/feeds.ts';
@@ -247,9 +247,12 @@ export function composeDaily(inputs: DailyInputs, language: Language): string {
 
 // ---- generation ------------------------------------------------------------------------------
 
+/** An address written out. A day's answer carries its link as the placeholder only: a page can close before the text is read (AGE-6621). */
+const ADDRESS = /https?:\/\/|\bskippercast\.com/i;
+
 /**
  * A generated text that is safe to store: no markdown, no percentage, no odds
- * word, no rule number, no follow offer, ends with the link. `labels`: with no
+ * word, no rule number, no follow offer, no address, ends with the link. `labels`: with no
  * skipper report the answer rests on the landing's reports, so it must carry
  * one of their ladder labels (06: "fall back to the landing-report confidence
  * label with its source named").
@@ -261,7 +264,7 @@ export function acceptable(text: unknown, link: string, labels: readonly string[
   if (!s || /%|\bpercent|\bprobab|\bchance|\bodds\b|por ciento|probabilidad/i.test(s)) return null;
   // 06: in v1 the answer stops at the conditions; the follow offer (FR-3) is Next.
   if (/\btext you when\b|\blet you know when\b|\bwant me to\b|te (?:aviso|escribo|mando)|quieres que/i.test(s)) return null;
-  if (s.split(/(?<=[.!?])\s+/).some(statesRuleNumber)) return null;
+  if (ADDRESS.test(s) || s.split(/(?<=[.!?])\s+/).some(statesRuleNumber)) return null;
   if (!s.includes(link)) s = `${s} ${link}`;
   return s;
 }
@@ -305,7 +308,7 @@ async function generate(env: Env, settings: AdvisorSettings, inputs: DailyInputs
   }
 }
 
-const capped = (text: string, base: string): string => { const r = resolveLinks(text, base); return capReply(r.text, r.links, DAILY_MAX); };
+const capped = (text: string, settings: AdvisorSettings): string => { const r = resolveLinks(text, settings); return capReply(r.text, r.links, DAILY_MAX); };
 
 export interface DailyAnswer {port: string; date: string; text: string; text_en: string; text_es: string; inputs_hash: string; generated_at: string; source: 'cache' | 'model' | 'composed'}
 
@@ -313,7 +316,8 @@ export interface DailyAnswer {port: string; date: string; text: string; text_en:
  * 06 dailyAnswer: the stored answer for `<port>:<date>` when its inputs_hash
  * is current; otherwise regenerated (one model call when there is something to
  * summarise, else the composed fallback) and both languages written with the
- * hash. Texts are stored with their link resolved, at most 480 characters.
+ * hash. Texts are stored at most 480 characters, with their link as its
+ * placeholder: it is resolved at every read, for the pages open then (AGE-6621).
  */
 export interface DailyOptions {
   /**
@@ -343,30 +347,32 @@ export async function dailyAnswer(env: Env, port: string, date: string, language
     return capReply([...required, rest].join(' '), text.match(/https?:\/\/\S+|\{\{link:[^}]+\}\}/g) ?? [], DAILY_MAX);
   };
   if (row && canUseDailyCache(inputs, row.inputs_hash, hash)) {
-    const en = told(row.text_en, 'en', true), es = told(row.text_es, 'es', true);
+    const en = told(capped(row.text_en, settings), 'en', true), es = told(capped(row.text_es, settings), 'es', true);
     return {port, date, text: language === 'es' ? es : en, text_en: en, text_es: es, inputs_hash: row.inputs_hash, generated_at: row.generated_at, source: 'cache'};
   }
 
   const link = `{{link:port:${port}}}`;
   // Compose from the surviving evidence, without sending retained catch facts to the model or storing a partial answer.
   if (options.generate === false || mixedDailyFeeds(inputs) || staleLandingFeed(inputs)) {
-    const en = told(capped(composeDaily(inputs, 'en'), settings.publicBase), 'en'), es = told(capped(composeDaily(inputs, 'es'), settings.publicBase), 'es');
+    const en = told(capped(composeDaily(inputs, 'en'), settings), 'en'), es = told(capped(composeDaily(inputs, 'es'), settings), 'es');
     return {port, date, text: language === 'es' ? es : en, text_en: en, text_es: es, inputs_hash: hash, generated_at: new Date(now).toISOString(), source: 'composed'};
   }
   const nothing = !inputs.skipper_reports.length && !inputs.landing.activity.some(a => a.trips > 0);
   const made = nothing ? null : await generate(env, settings, inputs, link, deps);
-  const en = told(capped(made?.en ?? composeDaily(inputs, 'en'), settings.publicBase), 'en'), es = told(capped(made?.es ?? composeDaily(inputs, 'es'), settings.publicBase), 'es');
+  const unresolved = (text: string): string => capReply(text, text.match(PLACEHOLDER) ?? [], DAILY_MAX);
+  const savedEn = told(unresolved(made?.en ?? composeDaily(inputs, 'en')), 'en'), savedEs = told(unresolved(made?.es ?? composeDaily(inputs, 'es')), 'es');
+  const en = capped(savedEn, settings), es = capped(savedEs, settings);
   const at = new Date(now).toISOString();
   await db.prepare('INSERT INTO advisor_daily_answers(key,text_en,text_es,inputs_hash,generated_at) VALUES(?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET text_en=excluded.text_en,text_es=excluded.text_es,inputs_hash=excluded.inputs_hash,generated_at=excluded.generated_at')
-    .bind(key, en, es, hash, at).run();
+    .bind(key, savedEn, savedEs, hash, at).run();
   advisorLog('info', 'advisor_daily_generated', {port, source: made ? 'model' : 'composed', reports: inputs.skipper_reports.length});
   return {port, date, text: language === 'es' ? es : en, text_en: en, text_es: es, inputs_hash: hash, generated_at: at, source: made ? 'model' : 'composed'};
 }
 
-/** The saved answer; none when it names a boat of its port that was hidden or removed since. */
+/** The saved answer; none when it has an address written out, or names a boat of its port that was hidden or removed since. */
 async function savedAnswer(db: D1Database, port: string, date: string): Promise<{text_en: string; text_es: string; inputs_hash: string; generated_at: string} | null> {
   const row = await db.prepare('SELECT text_en,text_es,inputs_hash,generated_at FROM advisor_daily_answers WHERE key=?').bind(`${port}:${date}`).first<{text_en: string; text_es: string; inputs_hash: string; generated_at: string}>();
-  return row && !(await closedBoats(db)).named(`${row.text_en} ${row.text_es}`, row.generated_at, {port}) ? row : null;
+  return row && !ADDRESS.test(`${row.text_en} ${row.text_es}`) && !(await closedBoats(db)).named(`${row.text_en} ${row.text_es}`, row.generated_at, {port}) ? row : null;
 }
 
 /** The ports whose answers the 05:30 slot pre-generates: every catalog/home-ports.json port of a region with status 'active'. */

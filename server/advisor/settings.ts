@@ -5,12 +5,13 @@
 // repository variable never takes the Worker down or switches a feature on.
 import type {Env} from '../env.ts';
 import type {AdvisorChannel, AdvisorSettings, VisionProviderName} from './types.ts';
+import {publicPagesSettings} from '../pages-settings.ts';
 
 export type AdvisorVars = Pick<Env, 'TEXT_ADVISOR_ENABLED' | 'ADVISOR_REPLIES_ENABLED' | 'ADVISOR_NUMBER' | 'ADVISOR_CHANNEL' |
   'BLUEBUBBLES_PRIVATE_API' | 'ADVISOR_ADMIN_CONTACT_ID' | 'ADVISOR_INBOX_PUBLIC_REPLIES' | 'ADVISOR_MODEL' | 'ADVISOR_VISION_MODEL' |
   'ADVISOR_VISION_PROVIDERS' | 'ADVISOR_DAILY_MESSAGES_PER_CONTACT' | 'ADVISOR_DAILY_LLM_PER_CONTACT' | 'ADVISOR_GLOBAL_DAILY_LLM' |
   'ADVISOR_GLOBAL_DAILY_VISION' | 'ADVISOR_DAILY_LLM_PER_IP' | 'ADVISOR_GLOBAL_DAILY_LLM_WEB' | 'ADVISOR_GLOBAL_DAILY_COLD' | 'ADVISOR_COLD_INVITES' | 'ADVISOR_TEXTING_OPEN' | 'ADVISOR_PUBLIC_BASE' | 'ADVISOR_REGION_DEFAULT' | 'ADVISOR_AUTO_PUBLISH_AFTER' |
-  'ADVISOR_SOCIAL_ENABLED' | 'ADVISOR_INBOX_ENABLED' | 'ADVISOR_WEB_INVITE' | 'ADVISOR_BEST_BETS' | 'ADVISOR_HOWD_IT_GO'>;
+  'ADVISOR_SOCIAL_ENABLED' | 'ADVISOR_INBOX_ENABLED' | 'ADVISOR_WEB_INVITE' | 'ADVISOR_BEST_BETS' | 'ADVISOR_HOWD_IT_GO' | 'PUBLIC_PAGES_ENABLED'>;
 
 // Defaults, one place (01 runtime-vars table).
 export const ADVISOR_DEFAULTS: Readonly<AdvisorSettings> = Object.freeze({
@@ -18,7 +19,7 @@ export const ADVISOR_DEFAULTS: Readonly<AdvisorSettings> = Object.freeze({
   adminContactId: null, inboxPublicReplies: false, model: 'claude-sonnet-5', visionModel: 'claude-sonnet-5',
   visionProviders: Object.freeze(['hermes', 'claude']) as VisionProviderName[],
   dailyMessagesPerContact: 40, dailyLlmPerContact: 30, globalDailyLlm: 2000, globalDailyVision: 400, dailyLlmPerIp: 30, globalDailyLlmWeb: 400, globalDailyCold: 50, coldInvites: false, textingOpen: false,
-  publicBase: 'https://skippercast.com', regionDefault: 'morro-bay', autoPublishAfter: 5,
+  publicBase: 'https://skippercast.com', openPages: 'all', regionDefault: 'morro-bay', autoPublishAfter: 5,
   socialEnabled: false, inboxEnabled: false, bestBets: false, howdItGo: false,
 });
 
@@ -82,6 +83,8 @@ export function advisorSettings(env: AdvisorVars = {}): AdvisorSettings {
     coldInvites: flag(env.ADVISOR_COLD_INVITES, d.coldInvites),
     textingOpen: flag(env.ADVISOR_TEXTING_OPEN, d.textingOpen),
     publicBase: publicBase(env.ADVISOR_PUBLIC_BASE),
+    // As the routes decide it (gate.ts pagesGate and speciesPagesGate, routes/species-answers.ts).
+    openPages: !preview ? 'all' : publicPagesSettings(env).enabled ? 'launch' : 'species',
     regionDefault: matching(env.ADVISOR_REGION_DEFAULT, SLUG) ?? d.regionDefault,
     autoPublishAfter: count(env.ADVISOR_AUTO_PUBLISH_AFTER, d.autoPublishAfter),
     socialEnabled: !preview && flag(env.ADVISOR_SOCIAL_ENABLED, d.socialEnabled),

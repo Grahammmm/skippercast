@@ -80,7 +80,7 @@ export async function knownCredit(db: D1Database, contactId: string): Promise<st
 }
 
 const say = (settings: AdvisorSettings, language: Language, key: StringKey, vars: Record<string, string | number> = {}): Action =>
-  ({type: 'send_text', text: resolveLinks(t(language, key, vars), settings.publicBase).text});
+  ({type: 'send_text', text: resolveLinks(t(language, key, vars), settings).text});
 const offeredState = (mediaId: string, now: number, idOffered = false): Action =>
   ({type: 'share_state', state: {step: 'offered', media_id: mediaId, asked_at: new Date(now).toISOString(), ...(idOffered ? {id_offered: true} : {})}});
 
@@ -119,7 +119,7 @@ async function idActions(f: FlowContext, row: MediaRow): Promise<{actions: Actio
     if (result.error === 'too_large') return {actions: [await uploadAction(f, 'media_too_large')], intent: 'fishid.upload_link'};
     return {actions: [say(f.settings, f.language, 'fishid_unavailable')], intent: 'fishid.unavailable'};
   }
-  const resolved = resolveLinks(result.answer.text, f.settings.publicBase);
+  const resolved = resolveLinks(result.answer.text, f.settings);
   const actions: Action[] = [{type: 'send_text', text: capReply(resolved.text, resolved.links)}];
   if (f.settings.socialEnabled && offerShare(result.answer, f.contact.role)) actions.push(say(f.settings, f.language, 'fishid_offer'), offeredState(row.id, f.now));
   return {actions, intent: `fishid.${result.answer.band}`};

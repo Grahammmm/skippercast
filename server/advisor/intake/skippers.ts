@@ -233,7 +233,7 @@ export function nextStep(draft: FlowState['draft']): RegisterStep | null {
 // ---- texts ---------------------------------------------------------------------------------
 
 const say = (settings: AdvisorSettings, language: Language, key: StringKey, vars: Record<string, string | number> = {}): Action =>
-  ({type: 'send_text', text: resolveLinks(t(language, key, vars), settings.publicBase).text});
+  ({type: 'send_text', text: resolveLinks(t(language, key, vars), settings).text});
 const portList = (ids: readonly string[]): string => ids.map((id, i) => `${i + 1}) ${portName(id) ?? id}`).join(', ');
 
 /** The question for a step, with the numbered list for a port that did not match. */
@@ -326,7 +326,7 @@ export async function startRegistration(args: {db: D1Database; settings: Advisor
   if (!next) return {actions: await completeRegistration({...args, draft}), intent: 'skipper.register.done'};
   const ask = t(args.language, QUESTION[next]);
   const text = args.intro === false ? ask : `${t(args.language, 'register_intro')} ${ask}`;
-  return {actions: [{type: 'send_text', text: resolveLinks(text, args.settings.publicBase).text},
+  return {actions: [{type: 'send_text', text: resolveLinks(text, args.settings).text},
     {type: 'flow_set', state: {flow: 'register', step: next, draft, asked_at: new Date(args.now).toISOString()}}], intent: 'skipper.register.start'};
 }
 

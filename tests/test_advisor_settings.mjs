@@ -8,7 +8,7 @@ const DEFAULTS = {
   enabled: false, repliesEnabled: true, number: null, channel: 'bluebubbles', privateApi: false,
   adminContactId: null, inboxPublicReplies: false, model: 'claude-sonnet-5', visionModel: 'claude-sonnet-5',
   visionProviders: ['hermes', 'claude'], dailyMessagesPerContact: 40, dailyLlmPerContact: 30, globalDailyLlm: 2000,
-  globalDailyVision: 400, dailyLlmPerIp: 30, globalDailyLlmWeb: 400, globalDailyCold: 50, coldInvites: false, textingOpen: false, publicBase: 'https://skippercast.com', regionDefault: 'morro-bay', autoPublishAfter: 5,
+  globalDailyVision: 400, dailyLlmPerIp: 30, globalDailyLlmWeb: 400, globalDailyCold: 50, coldInvites: false, textingOpen: false, publicBase: 'https://skippercast.com', openPages: 'all', regionDefault: 'morro-bay', autoPublishAfter: 5,
   socialEnabled: false, inboxEnabled: false, bestBets: false, howdItGo: false,
 };
 
@@ -31,7 +31,7 @@ test('every var overrides its setting', () => {
     enabled: true, repliesEnabled: false, number: '+18055550123', channel: 'twilio', privateApi: true,
     adminContactId: 'c_0123abcd', inboxPublicReplies: true, model: 'claude-opus-5-5', visionModel: 'claude-haiku-5@2026',
     visionProviders: ['claude'], dailyMessagesPerContact: 10, dailyLlmPerContact: 0, globalDailyLlm: 50, globalDailyVision: 7, dailyLlmPerIp: 9, globalDailyLlmWeb: 9, globalDailyCold: 9, coldInvites: true, textingOpen: true,
-    publicBase: 'https://staging.skippercast.com', regionDefault: 'port-san-luis', autoPublishAfter: 3,
+    publicBase: 'https://staging.skippercast.com', openPages: 'all', regionDefault: 'port-san-luis', autoPublishAfter: 3,
     socialEnabled: true, inboxEnabled: true, bestBets: true, howdItGo: true,
   });
 });

@@ -33,6 +33,8 @@ const DATE = '2026-09-28';
 const iso = ms => new Date(ms).toISOString();
 const quiet = async fn => { const saved = {log: console.log, warn: console.warn, error: console.error}, lines = []; console.log = console.warn = console.error = (...a) => lines.push(a.join(' ')); try { return {value: await fn(), lines}; } finally { Object.assign(console, saved); } };
 const LINK = 'https://skippercast.com/ports/morro-bay?s=txt';
+/** A stored row as a reader gets it while every page is open: it is saved with its link as the placeholder. */
+const shown = row => ({...row, text_en: row.text_en.replace('{{link:port:morro-bay}}', LINK), text_es: row.text_es.replace('{{link:port:morro-bay}}', LINK)});
 
 // The intelligence fixture holds three evening hours of 28 Sep; moved to 07:00-09:00 local so the
 // 06:00-14:00 fishing window has numbers (wind 15-19 kt NW, seas 7 ft, rough).
@@ -189,11 +191,44 @@ dbTest('skipper reports: one forced-tool call returns both languages; stored wit
     assert.ok(!text.includes('Example Boat Two'));
     assert.doesNotMatch(text, /%/);
   }
-  const row = stored(sql);
+  const row = shown(stored(sql));
   assert.deepEqual([row.text_en, row.text_es, row.inputs_hash], [a.text_en, a.text_es, await currentInputsHash(env, 'morro-bay', DATE, {feeds: feeds()}, NOW)]);
   // Asked again (either language): the stored row, no model call.
   const again = await dailyAnswer(env, 'morro-bay', DATE, 'es', {feeds: feeds(), fetcher: noModel, clock: () => NOW});
   assert.deepEqual([again.source, again.text], ['cache', a.text_es]);
+});
+
+// AGE-6621: the switches of the pages can change during the day, and a stored answer is read until the next one.
+dbTest('the link of a stored answer follows the pages that are open when it is read, also while the feeds are down', async () => {
+  const {sql, db, env} = setup();
+  twoReports(sql);
+  const texting = {...env, ADVISOR_WEB_INVITE: 'preview-invite-code-0001', ADVISOR_TEXTING_OPEN: 'true'}, launch = {...texting, PUBLIC_PAGES_ENABLED: 'true'};
+  const {value: made} = await quiet(() => dailyAnswer(launch, 'morro-bay', DATE, 'en', {feeds: feeds(), fetcher: fakeApi([fixture('generate-skipper-reports')]).fetcher, clock: () => NOW}));
+  assert.ok(made.text_en.endsWith(LINK) && made.text_es.endsWith(LINK));
+  const before = stored(sql), map = 'https://skippercast.com/?region=morro-bay&s=txt';
+  for (const [now, link] of [[texting, map], [launch, LINK], [env, LINK]]) for (const fail of [null, 'both']) {
+    const read = await dailyAnswer(now, 'morro-bay', DATE, 'en', {feeds: feeds({fail}), fetcher: noModel, clock: () => NOW});
+    assert.equal(read.source, 'cache');
+    for (const said of [read.text_en, read.text_es]) assert.ok(said.endsWith(link) && said.length <= DAILY_MAX, said);
+  }
+  assert.deepEqual(stored(sql), before);
+  // An address written out would outlive its page. A row with one, in either language, counts as none for the reader and for the model's brief.
+  const down = {feeds: feeds({fail: 'both'}), fetcher: noModel, clock: () => NOW};
+  for (const lang of ['text_en', 'text_es']) {
+    sql.prepare(`UPDATE advisor_daily_answers SET text_en=?,text_es=?,${lang}=?`).run(before.text_en, before.text_es, shown(before)[lang]);
+    assert.equal(await daily.storedDaily(db, 'morro-bay', NOW), null, lang);
+    const read = await dailyAnswer(texting, 'morro-bay', DATE, 'en', down, {generate: false});
+    assert.equal(read.source, 'composed'); assert.ok(!`${read.text_en} ${read.text_es}`.includes('/ports/'), lang);
+  }
+  // Nor is one taken from the model: the facts are composed instead.
+  for (const address of [LINK, 'skippercast.com/ports/morro-bay']) {
+    const {en, es} = fixture('generate-skipper-reports').body.content[0].input, put = said => said.replace('{{link:port:morro-bay}}', address);
+    assert.notEqual(put(en), en);
+    const {value: typed} = await quiet(() => dailyAnswer(launch, 'morro-bay', DATE, 'en', {feeds: feeds(), fetcher: fakeApi([withTexts('generate-skipper-reports', put(en), put(es))]).fetcher, clock: () => NOW}));
+    assert.equal(typed.source, 'composed');
+    assert.doesNotMatch(`${stored(sql).text_en} ${stored(sql).text_es}`, /skippercast\.com|https?:/);
+    sql.prepare('DELETE FROM advisor_daily_answers').run();
+  }
 });
 
 dbTest('no skipper reports: the answer says so and falls back to the landing\'s label, attributed; a model answer without the label is not stored', async () => {
@@ -286,7 +321,7 @@ dbTest('one failed feed composes without replacing the stored answer; total outa
   assert.deepEqual([kept.source, kept.text], ['cache', `${UNREAD_EN} ${good.text_en.replace(' Full picture:', '')}`], 'capped at 480, with its link');
   assert.ok(kept.text_es.startsWith(UNREAD_ES), kept.text_es);
   // Two writers can finish in reverse order: a row from an older forecast may replace the newer one. The outage answer is safe over that row too.
-  sql.prepare('UPDATE advisor_daily_answers SET text_en=?,text_es=?,inputs_hash=?,generated_at=?').run(good.text_en.replace(/^/, 'Older. '), good.text_es.replace(/^/, 'Antes. '), 'older', iso(NOW - 20 * 3600000));
+  sql.prepare('UPDATE advisor_daily_answers SET text_en=?,text_es=?,inputs_hash=?,generated_at=?').run(before.text_en.replace(/^/, 'Older. '), before.text_es.replace(/^/, 'Antes. '), 'older', iso(NOW - 20 * 3600000));
   const late = await dailyAnswer(env, 'morro-bay', DATE, 'en', {feeds: feeds({fail: 'both'}), fetcher: noModel, clock: () => NOW});
   assert.ok(late.source === 'cache' && late.text_en.startsWith(`${UNREAD_EN} Older.`) && late.text_es.startsWith(`${UNREAD_ES} Antes.`), late.text_en);
   sql.prepare('UPDATE advisor_daily_answers SET text_en=?,text_es=?,inputs_hash=?,generated_at=?').run(before.text_en, before.text_es, before.inputs_hash, before.generated_at);
@@ -324,7 +359,7 @@ dbTest('two warnings at once: one already late in a long answer is not cut when 
   assert.equal(made.source, 'model');
   check(made, 'model');
   // A slower writer with older words lands last: the stored row is told again at read time.
-  sql.prepare('UPDATE advisor_daily_answers SET text_en=?,text_es=?').run(long('en').replace('{{link:port:morro-bay}}', LINK), long('es').replace('{{link:port:morro-bay}}', LINK));
+  sql.prepare('UPDATE advisor_daily_answers SET text_en=?,text_es=?').run(long('en'), long('es'));
   const cached = await dailyAnswer(env, 'morro-bay', DATE, 'en', {feeds: broken, fetcher: noModel, clock: () => NOW});
   assert.equal(cached.source, 'cache');
   check(cached, 'late write');
@@ -459,7 +494,7 @@ dbTest('pre-router: a plain "what\'s biting" with a stored answer makes no model
   twoReports(sql);
   const row = contact(sql);
   await quiet(() => dailyAnswer(env, 'morro-bay', DATE, 'en', {feeds: feeds(), fetcher: fakeApi([fixture('generate-skipper-reports')]).fetcher, clock: () => NOW}));
-  const answer = stored(sql);
+  const answer = shown(stored(sql));
   const first = await turn(env, row(), inbound(sql, "What's biting?"), {fetcher: noModel});
   assert.equal(first.intent, 'reports.daily.cache');
   assert.deepEqual(texts(first), [answer.text_en, t('en', 'ask_home_port')]);

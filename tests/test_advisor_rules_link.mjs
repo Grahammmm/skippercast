@@ -1,7 +1,7 @@
 // RF1230-13: get_rules only hands the model a rules placeholder that resolves.
 // A known species key (catalog or extra, synonyms canonicalised) keeps
 // {{link:rules:<key>}}; anything else gets the general {{link:rules}} (the
-// app's regulations card), never a rules:<raw> link that links.ts drops or, with
+// CDFW page), never a rules:<raw> link that links.ts drops or, with
 // a space in it, leaves in the reply as literal braces. Offline: node:sqlite.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -27,7 +27,7 @@ const ctx = db => ({env: {}, contact: {id: 'c1', role: 'angler', home_port: 'mor
 const seeded = () => { const {sql, db} = advisorDatabase(); sql.exec(importer.rulesSql(importer.importRows(T0))); return db; };
 const tool = TOOL_BY_NAME.get('get_rules');
 const run = async (db, species_key) => (await tool.run({species_key}, ctx(db))).result;
-const reply = link => resolveLinks(`Check the current CDFW rules: ${link}`, BASE);
+const reply = link => resolveLinks(`Check the current CDFW rules: ${link}`, {publicBase: BASE, openPages: 'all'});
 
 dbTest('a known species keeps its rules link; case and spaces are normalised', async () => {
   const db = seeded();
@@ -52,7 +52,7 @@ dbTest('an unknown species with a space gets the general rules link, which resol
   assert.equal(out.species_key, 'sea dragon', 'the echoed key is unchanged');
   assert.equal(out.link, '{{link:rules}}');
   const r = reply(out.link);
-  assert.deepEqual(r.links, [`${BASE}/?s=txt#species-regulations`]);
+  assert.deepEqual(r.links, ['https://wildlife.ca.gov/Fishing/Ocean']);
   assert.ok(!r.text.includes('{{'), r.text);
   // The old link would have stayed in the reply as literal braces.
   assert.ok(reply('{{link:rules:sea dragon}}').text.includes('{{'), 'the raw link was unresolvable');

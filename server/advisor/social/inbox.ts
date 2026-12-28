@@ -209,10 +209,10 @@ export function classifyComment(text: string, settings: Pick<AdvisorSettings, 'i
  * guide link (a port or species named in the comment, else the region's first
  * port or the keyword's default species) and the text-us link, visit source `ig`.
  */
-export function keywordReply(match: {keyword: Keyword; language: Language; rest: string}, settings: Pick<AdvisorSettings, 'publicBase' | 'regionDefault'>): string {
+export function keywordReply(match: {keyword: Keyword; language: Language; rest: string}, settings: Pick<AdvisorSettings, 'publicBase' | 'openPages' | 'regionDefault'>): string {
   const port = resolvePort(match.rest, null, settings)?.port ?? '';
   const species = resolveSpecies(match.rest)?.key ?? match.keyword.species_default ?? '';
-  const link = (spec: string): string | null => resolveLinks(`{{link:${spec}}}`, settings.publicBase, 1, KEYWORD_TEXT_SOURCE).links[0] ?? null;
+  const link = (spec: string): string | null => resolveLinks(`{{link:${spec}}}`, settings, 1, KEYWORD_TEXT_SOURCE).links[0] ?? null;
   const guide = link(match.keyword.guide.replace('{port}', port).replace('{species}', species)) ?? link('home')!;
   const text = link(`text:${KEYWORD_TEXT_SOURCE}`)!;
   return t(match.language, match.keyword.string, {guide, text});

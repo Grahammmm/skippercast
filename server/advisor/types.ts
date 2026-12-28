@@ -33,6 +33,7 @@ export interface AdvisorSettings {
   textingOpen: boolean;              // ADVISOR_TEXTING_OPEN: texting runs while ADVISOR_WEB_INVITE keeps the web chat private
   coldInvites: boolean;              // ADVISOR_COLD_INVITES: crew and skipper invites may go to numbers that never texted us
   publicBase: string;               // ADVISOR_PUBLIC_BASE: https origin (and optional path), no trailing slash
+  openPages: OpenPages;             // which port and species pages answer now, so no text links to a closed one (links.ts)
   regionDefault: string;            // ADVISOR_REGION_DEFAULT: region id for contacts with no home port
   autoPublishAfter: number;         // ADVISOR_AUTO_PUBLISH_AFTER: clean reports before auto-publish is offered
   socialEnabled: boolean;           // ADVISOR_SOCIAL_ENABLED: publishing to Meta
@@ -42,6 +43,9 @@ export interface AdvisorSettings {
   /** Slice 6c-1: get_rules adds the region's protected-area notice. No env sets it (tests only) until slice 6c-2's reply path lands. */
   mpaNotice?: boolean;
 }
+
+/** all: the advisor is public. launch: only the launch ports and the eight answer pages (species-answers.ts). species: only those eight. */
+export type OpenPages = 'all' | 'launch' | 'species';
 
 /** The one message shape on ADVISOR_QUEUE: the stored inbound message to process. */
 export interface AdvisorMessage {message_id: string}

@@ -155,9 +155,12 @@ report.
 `links.ts` resolves placeholders to `ADVISOR_PUBLIC_BASE` paths:
 `{{link:port:<id>}}` → `/ports/<id>`, `{{link:species:<key>}}` →
 `/species/<key>`, `{{link:boat:<slug>}}` → `/boats/<slug>`,
-`{{link:rules}}`/`{{link:rules:<species>}}` → `/species/<key>#rules` or
-the regulations page, `{{link:map:<port>}}` → the app with `?region=` set,
-`{{link:home}}` → `/`. Unknown placeholders are dropped. Every link carries
+`{{link:rules:<species>}}` → `/species/<key>#rules`, `{{link:rules}}` →
+CDFW's ocean fishing page, `{{link:map:<port>}}` → the app with `?region=` set,
+`{{link:home}}` → `/`. Unknown placeholders are dropped. While texting runs
+beside the private web chat, most port and species pages are closed
+(`settings.openPages`): a closed port page becomes the map of its region, a
+closed rules page CDFW's, and a closed species page gives no link. Every link to our site carries
 `?s=txt` so the funnel dashboard can attribute site visits to the advisor
 (the existing telemetry reads the `s` parameter into `source`; TA-W1 adds
 that one line in `web/telemetry.ts` if it is not already there).

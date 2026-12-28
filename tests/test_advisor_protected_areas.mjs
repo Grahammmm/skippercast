@@ -109,7 +109,7 @@ test('protected areas: the answer states that area\'s rule, its terms and the ar
   // Its neighbour on the same CDFW page, though neither name holds the other.
   assert.deepEqual(areaAnswer('Blue Cavern Onshore SMCA', TODAY).block.separate_areas, ['Blue Cavern Offshore State Marine Conservation Area']);
   // Every area has a link to a map of its own region, also where no home port is.
-  for (const a of areas) assert.equal(resolveLinks(areaAnswer(label(a), TODAY).block.map_link, 'https://x.test').links[0], `https://x.test/?region=${portRegion(a.region) ?? a.region}&s=txt`, label(a));
+  for (const a of areas) assert.equal(resolveLinks(areaAnswer(label(a), TODAY).block.map_link, {publicBase: 'https://x.test', openPages: 'all'}).links[0], `https://x.test/?region=${portRegion(a.region) ?? a.region}&s=txt`, label(a));
   // A reviewed list still turns to "double-check" once its review date has passed.
   const active = {...AREA_CATALOG, status: 'active'};
   assert.equal(areaAnswer('Cambria SMCA', AREA_CATALOG.review_due, active).block.review_required, false);

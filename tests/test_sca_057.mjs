@@ -43,7 +43,7 @@ for (const mode of ['current', 'warning with forecast down', 'alerts down', 'ina
     const full = inputs([], null);
     const hash = await currentInputsHash(env, port, date, full, now);
     sql.prepare('INSERT INTO advisor_daily_answers(key,text_en,text_es,inputs_hash,generated_at) VALUES(?,?,?,?,?)')
-      .run(`${port}:${date}`, `${cached.en} ${link}`, `${cached.es} ${link}`, hash, new Date(now - 3600000).toISOString());
+      .run(`${port}:${date}`, `${cached.en} {{link:port:${port}}}`, `${cached.es} {{link:port:${port}}}`, hash, new Date(now - 3600000).toISOString());
     const answerRow = () => sql.prepare('SELECT * FROM advisor_daily_answers').get();
     const before = answerRow();
     const deps = mode === 'current' ? full : mode === 'alerts down' ? inputs([], regionFixture.daily_feed) :

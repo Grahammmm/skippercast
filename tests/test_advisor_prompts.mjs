@@ -84,7 +84,7 @@ test('every example reply follows the format rules', () => {
   for (const e of EXAMPLES) for (const turn of e.turns.filter(x => x.from === 'SkipperCast')) {
     assert.ok(!/\*\*|^#|^\s*- /m.test(turn.text), `${e.name}: no markdown`);
     assert.ok(!/https?:\/\//.test(turn.text), `${e.name}: links only as placeholders`);
-    assert.ok(resolveLinks(turn.text, 'https://skippercast.com').links.length <= 1, `${e.name}: one link at most`);
+    assert.ok(resolveLinks(turn.text, {publicBase: 'https://skippercast.com', openPages: 'all'}).links.length <= 1, `${e.name}: one link at most`);
     assert.ok(!/\{\{(?!link:)/.test(turn.text));
     assert.ok(turn.text.length <= 480, `${e.name}: ${turn.text.length} characters`);
     assert.ok((turn.text.match(/\?/g) ?? []).length <= 1, `${e.name}: one question at a time`);
