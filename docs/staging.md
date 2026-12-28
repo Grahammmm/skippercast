@@ -53,6 +53,8 @@ To read this without a deploy, push the staging commit to the branch `staging-re
 
 `scripts/staging/watched.mjs` plays two safety failures through on the deployed version, by its real timer. To start it, push the deployed commit to a third branch: `git push origin <commit>:refs/heads/staging-watch`. It deploys nothing, stops when another commit is running, and takes up to four and a half hours. A push to `staging` waits until it is over.
 
+It brings its own calm sea, because on a rough day nobody is told "within": the live forecast with a fifth of its winds and wave heights, put in staging's bucket with the switch for made-up feeds and renewed every half hour. Its times and model runs stay the live ones.
+
 1. Three made-up people save trips and get their first letter. The link in one is opened by somebody who isn't signed in: the numbers first, the result only after the terms are ticked.
 2. A made-up gale warning, and a member who launches in it and can't be reached. The calls must stop, for that member's trip and that reason. Another member's page and letter must take the call back within an hour of the launch. An admin can't start again before the staged tests are written down.
 3. The same with a made-up Coast Guard restriction. The hour counts from the end of the 45 minutes in which it had to reach him.
@@ -61,7 +63,7 @@ To read this without a deploy, push the staging commit to the branch `staging-re
 
 **Messages that go nowhere.** Everything the app asks of the outside goes through `server/staging-outside.ts`. Only reads leave. A letter that the app hands to Postmark is written into `staging_letters` and goes no further; an address that isn't at example.com is refused, so nobody can sign in by email there. A row in `staging_outside` can stand in for the NWS warnings or the Coast Guard's file until its time is over.
 
-Don't start it while somebody is testing: for that time all of staging sees the made-up warning, and the calls stop for everybody there. Everything a run makes carries its random mark, and the last step takes away what has that mark, also after a cancelled run: the people and trips, the stops, checks and staged tests on the admin's safety page, and the stored bar report, which the next timer run reads anew from the Coast Guard. If GitHub's machine itself is lost, the next proof does it, six hours later at the earliest. Nobody else's trip or warning is touched. While another proof, a stop or somebody's made-up warning stands, a proof doesn't start.
+Don't start it while somebody is testing: for that time all of staging sees the calm sea and the made-up warning, and the calls stop for everybody there. Everything a run makes carries its random mark, and the last step takes away what has that mark, also after a cancelled run: the people and trips, the stops, checks and staged tests on the admin's safety page, the calm sea and its switch, and the stored bar report, which the next timer run reads anew from the Coast Guard. If GitHub's machine itself is lost, the next proof does it, six hours later at the earliest. Nobody else's trip or warning is touched. While another proof, a stop, or somebody's made-up warning or feed stands, a proof doesn't start.
 
 ### The last step of a deploy
 

@@ -3,12 +3,18 @@
 //   node scripts/staging/watched.mjs <address> <commit> <mark>    the proof, on that commit only; <mark>: a new random UUID
 //   node scripts/staging/watched.mjs <address> clear <mark>       takes away what the run with that mark has left when it was cut off
 // Also shown on the way: the link of a message, opened signed out (K-14). It takes up to four and a half hours, because a member has 45 minutes to hear of a warning.
-// Everything here is made up: four people, three trips, letters that go into staging's own database, one gale warning and one bar report.
+// Everything here is made up: four people, three trips, letters that go into staging's own database, one gale warning, one bar report
+// and a calm sea: the live forecast with a fifth of its winds and wave heights, because on a rough day nobody is told "within".
 // Needs WRANGLER, wrangler.staging.json and the test account's key: only a job on staging's own branches has them.
 import {execFileSync} from 'node:child_process';
+import {mkdirSync, mkdtempSync, readFileSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {pathToFileURL} from 'node:url';
-import {DATABASE, OUT} from './plan.mjs';
+import {smallName} from '../../server/trip-feed.ts';
+import {writeTripFeeds} from '../trip_feeds.mjs';
+import {BUCKET, DATABASE, OUT} from './plan.mjs';
 import {address, signUp, Unproven} from './prove.mjs';
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE, IN_TIME = 45 * MINUTE, ZONE = 'America/Los_Angeles';
@@ -49,13 +55,31 @@ export function clear(which) {
     ...Object.entries(ACCOUNT_TABLES).map(([table, column]) => `DELETE FROM ${table} WHERE ${column} IN (${people})`),
     `DELETE FROM staging_proof WHERE ${which}`].join(';\n');
 }
+const UNDER_WAY = 'another proof is under way, or one was cut off less than six hours ago';
+/** Staging's switch for made-up feeds (server/staging.ts TEST_FEEDS), and the files of the calm sea: the whole forecast and the small ones that a trip check reads. */
+const SWITCH = 'staging/test-feeds-on', FOLDER = 'conditions/regions/morro-bay/', WHOLE = 'intelligence.json';
+const POINTS = JSON.parse(readFileSync(new URL('../../regions/morro-bay/region.json', import.meta.url), 'utf8')).forecast_points.map(p => p.id);
+const CALM_FILES = [...POINTS.map(id => smallName(WHOLE, id)), smallName(WHOLE), WHOLE];
+/** Only winds and wave heights change. Its times and model runs stay the live ones. */
+export function calm(forecast) {
+  for (const model of Object.values(forecast.forecast.models)) for (const {hourly} of model.data ?? []) for (const [name, list] of Object.entries(hourly ?? {}))
+    if (/^wind_(?:speed|gusts)_10m$|wave_height$/.test(name)) hourly[name] = list.map(v => typeof v === 'number' ? Math.round(v * 20) / 100 : v);
+  return forecast;
+}
+/** Everything of the runs that fit `which`: the calm sea first, and only when one of them may have put it there. Tells whether there was one. */
+export async function tidy({sql, bucket}, which) {
+  const any = (await sql(`SELECT run FROM staging_proof WHERE ${which}`)).length > 0;
+  if (any) await bucket.drop([SWITCH, ...CALM_FILES.map(name => FOLDER + name)]);
+  await sql(clear(which), true);
+  return any;
+}
 export const isMark = mark => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(mark ?? '');
 
 /** `sql(text, again)`: runs it on staging's database and gives the rows; `again`: it may be repeated. `now` and `wait`: the clock, which the test simulates. */
-export async function watched({site, commit, run, fetcher = fetch, sql, now = Date.now, wait = sleep, log = console.log}) {
+export async function watched({site, commit, run, fetcher = fetch, sql, bucket, now = Date.now, wait = sleep, log = console.log}) {
   if (!isMark(run)) fail('a run needs a mark of its own');
   const people = {}, mail = name => `${name}-${run}@example.com`;
-  const until = async (what, look, end) => { for (;;) { const found = await look(); if (found) return found; if (now() >= end) fail(`${what}: not by ${clockOf(end)}`); await wait(MINUTE); } };
+  const until = async (what, look, end) => { for (;;) { const found = await look(); if (found) return found; if (now() >= end) fail(`${what}: not by ${clockOf(end)}`); await pass(MINUTE); } };
   /** Of one member, or without a name of all of this run. */
   const letters = (name, after = 0) => sql(`SELECT at,address,subject,body FROM staging_letters WHERE ${name ? 'address' : 'substr(address,-49)'}=${quote(mail(name ?? ''))} AND at>=${after} ORDER BY at,rowid`);
   const plant = (url, type, body) => sql(`INSERT INTO staging_outside(url,type,body,until,run) VALUES(${quote(url)},${quote(type)},${quote(body)},${now() + 6 * HOUR},${quote(run)}) ON CONFLICT(url) DO UPDATE SET type=excluded.type,body=excluded.body,until=excluded.until WHERE run=excluded.run`);
@@ -63,7 +87,29 @@ export async function watched({site, commit, run, fetcher = fetch, sql, now = Da
   const bar = (status, words, at = now()) => { const {date, hour, minute} = local(at), [y, m, d] = date.split('-').map(Number); return plant(BAR, 'text/xml', `<barXML><barstatus><name>Morro Bay</name><time>${m}/${d}/${y} ${hour}:${String(minute).padStart(2, '0')}:00</time><status>${status}</status><restrictions>${words}</restrictions><remarks>MADE UP.</remarks></barstatus></barXML>`); };
   const page = async (path, headers = {}, init = {}) => { const r = await fetcher(site + path, {redirect: 'manual', signal: AbortSignal.timeout(20_000), ...init, headers: {'Accept-Language': 'en', ...headers}}); return {status: r.status, text: await r.text(), headers: r.headers}; };
   /** All of it has to be seen on one version. */
-  const sameVersion = async () => { let there = null; try { there = JSON.parse((await page('/deploy.json')).text).commit; } catch { /* no answer is no proof */ } if (there !== commit) fail('another version is running than the one under test'); };
+  const deployed = async () => { try { return JSON.parse((await page('/deploy.json')).text); } catch { return {}; /* no answer is no proof */ } };
+  const sameVersion = async () => { const there = await deployed(); if (there.commit !== commit) fail('another version is running than the one under test'); return there; };
+  let planted = 0;
+  /** The calm sea, made of the live forecast as it is now. */
+  async function plantCalm() {
+    const response = await fetcher(`https://skippercast.com/feeds/${FOLDER}${WHOLE}`, {signal: AbortSignal.timeout(60_000)});
+    if (!response.ok) fail(`the live forecast answered ${response.status}`);
+    const tree = mkdtempSync(join(tmpdir(), 'calm-')), folder = join(tree, 'regions', 'morro-bay');
+    mkdirSync(folder, {recursive: true}); writeFileSync(join(folder, WHOLE), JSON.stringify(calm(await response.json())));
+    const {failed} = writeTripFeeds(tree); if (failed.length) fail('the small forecast files can\'t be made');
+    // The small ones first: each names the whole one it belongs to, and counts only once that is there.
+    for (const name of CALM_FILES) await bucket.put(FOLDER + name, join(folder, name));
+    planted = now();
+  }
+  /**
+   * Waits, and keeps the calm sea as fresh as the live forecast. One that can't be renewed for two hours is too old for the checks.
+   * While the files go up one by one, a check would have to parse the whole forecast, for which the free plan has no time: so only between two timer runs.
+   */
+  async function pass(ms) {
+    await wait(ms);
+    const since = now() % (15 * MINUTE);
+    if (planted && now() - planted >= 25 * MINUTE && since >= 5 * MINUTE && since < 10 * MINUTE) try { await plantCalm(); } catch (error) { if (now() - planted > 2 * HOUR) throw error; }
+  }
   const boat = (extra) => ({region: 'morro-bay', species: 'reef', travel_mode: 'boat', boat_length_ft: 18, wind_limit: 30, gust_limit: 40, sea_limit: 10, chop_limit: null, morning_hour: null, carries: 'first', ...extra});
   const avila = {point: 'avila', launch_point: 'port-san-luis-launch'}, harbor = {point: 'central', launch_point: 'morro-bay-public-launch'};
 
@@ -81,7 +127,7 @@ export async function watched({site, commit, run, fetcher = fetch, sql, now = Da
   }
   const toldWithin = (name, end) => until(`${name}'s message with "within"`, async () => {
     const said = (await letters(name)).at(-1);
-    if (said && !PROMISE.test(said.body)) fail(`${name} was told something else than "within", so today's forecast doesn't allow this proof: ${said.subject}`);
+    if (said && !PROMISE.test(said.body)) fail(`${name} was told something else than "within", although the sea is made calm: ${said.body.split('\n').filter(line => !line.includes('/t/')).join(' ')}`);
     return said;
   }, end);
 
@@ -105,11 +151,11 @@ export async function watched({site, commit, run, fetcher = fetch, sql, now = Da
     const early = await safety('/restart', {id: stop.id, cause: 'Made up: tried before the tests.'});
     if (early.status !== 409) fail(`a restart without the tests answered ${early.status}, not 409`);
     // Tests need a time after the last failure, and never one ahead.
-    await wait(MINUTE);
+    await pass(MINUTE);
     const at = new Date(now() - 1000).toISOString();
     // Somebody else's trip may have failed under it since. Then the stop is his too, and stays. Every check that began before the tests' time has written by now, and what
     // a later one finds is newer than the tests, so the app refuses the restart.
-    await wait(CHECKS_DONE);
+    await pass(CHECKS_DONE);
     if ((await sql(`SELECT ${FOUND} FROM safety_stop s WHERE s.id=${quote(stop.id)}`))[0]?.found !== stop.found) fail('something else failed while the stop stood, so it stays');
     if ((await safety('/tests', {arrived: Object.fromEntries(TESTS.map(t => [t, at]))})).status !== 200) fail('the staged tests can\'t be written down');
     const again = await safety('/restart', {id: stop.id, cause: `Made up: the ${which} failure of the staging proof.`});
@@ -126,13 +172,21 @@ export async function watched({site, commit, run, fetcher = fetch, sql, now = Da
   let failure = null;
   try {
     await sameVersion();
-    await sql(clear(`at<${now() - LONGEST}`), true);
+    // A copy of the Worker may go by the old switch for a minute more.
+    if (await tidy({sql, bucket}, `at<${now() - LONGEST}`)) await wait(2 * MINUTE);
+    if ((await sql('SELECT run FROM staging_proof')).length) fail(UNDER_WAY);
+    if ((await sameVersion()).test_feeds !== false) fail('made-up feeds are switched on already');
     // One statement, so of two proofs that start together one gets in.
     await sql(`INSERT INTO staging_proof(run,at) SELECT ${quote(run)},${now()} WHERE NOT EXISTS (SELECT 1 FROM staging_proof)`);
-    if ((await sql('SELECT run FROM staging_proof'))[0]?.run !== run) fail('another proof is under way, or one was cut off less than six hours ago');
+    if ((await sql('SELECT run FROM staging_proof'))[0]?.run !== run) fail(UNDER_WAY);
     if ((await sql('SELECT id FROM safety_stop WHERE open IS NOT NULL'))[0]) fail('a stop stands already');
     if ((await sql(`SELECT url FROM staging_outside WHERE until>${now()}`))[0]) fail('somebody else\'s made-up warning stands');
     await warnings([]); await bar('No Restrictions', 'NONE');
+    await plantCalm();
+    const on = join(mkdtempSync(join(tmpdir(), 'calm-')), 'on'); writeFileSync(on, run); await bucket.put(SWITCH, on);
+    await until('the calm sea', async () => (await deployed()).test_feeds === true, now() + 5 * MINUTE);
+    // Every copy of the Worker looks at the switch once a minute.
+    await pass(2 * MINUTE);
     // The launch is a full hour away with at least one timer run before it that can say "within".
     const t = now(), launch = Math.ceil((t + 35 * MINUTE) / HOUR) * HOUR, l = local(launch), later = local(t + 60 * HOUR), next = local(t + 40 * HOUR);
     await person('boss'); await sql(`UPDATE users SET role='admin' WHERE id=${quote(people.boss.id)}`);
@@ -178,7 +232,7 @@ export async function watched({site, commit, run, fetcher = fetch, sql, now = Da
     log('Each failure stopped the calls and withdrew them within an hour of it, and each time it started again. Nothing is on sale on staging, so the closed sale itself is shown by the tests only.');
   } catch (error) { failure = error; }
   // A failure of the clean-up doesn't hide the first one. The job's last step does it again.
-  try { await sql(clear(`run=${quote(run)}`), true); } catch (error) { log('What this run made up could not be taken away.'); failure ??= error; }
+  try { await tidy({sql, bucket}, `run=${quote(run)}`); } catch (error) { log('What this run made up could not be taken away.'); failure ??= error; }
   if (failure) throw failure;
 }
 
@@ -192,12 +246,19 @@ function wranglerSql() {
     }
   };
 }
+/** Staging's own feed bucket. Both may be repeated. */
+function wranglerBucket() {
+  const object = async (...args) => {
+    for (let left = 3; ;) try { return void execFileSync(process.env.WRANGLER, ['r2', 'object', ...args, '--remote', '--config', OUT], {stdio: 'ignore', timeout: 120_000}); } catch { if (!--left) fail(`the bucket didn't answer "${args[0]}"`); await sleep(20_000); }
+  };
+  return {put: (key, file) => object('put', `${BUCKET}/${key}`, '--file', file), drop: async keys => { for (const key of keys) await object('delete', `${BUCKET}/${key}`); }};
+}
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    const [, , given, what = '', run] = process.argv, site = address(given), sql = wranglerSql();
+    const [, , given, what = '', run] = process.argv, site = address(given), sql = wranglerSql(), bucket = wranglerBucket();
     if (!process.env.WRANGLER) fail('WRANGLER is missing');
-    if (what === 'clear' && isMark(run)) { await sql(clear(`run=${quote(run)}`), true); console.log('Nothing of this proof is left.'); }
-    else if (/^[0-9a-f]{40}$/.test(what)) await watched({site, commit: what, run, sql});
+    if (what === 'clear' && isMark(run)) { await tidy({sql, bucket}, `run=${quote(run)}`); console.log('Nothing of this proof is left.'); }
+    else if (/^[0-9a-f]{40}$/.test(what)) await watched({site, commit: what, run, sql, bucket});
     else fail('say which commit, or clear, and the mark of the run');
   } catch (error) {
     // The address is hidden in the public job log, and an unexpected error could repeat it.
