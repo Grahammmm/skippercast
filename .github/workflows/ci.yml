@@ -204,7 +204,7 @@ jobs:
     # `wrangler dev` (e2e/serve.mjs), at 390x844 and 1280x800 plus the five wide sizes (E2E_WIDE).
     # Job-level skips consume no runner. Explicit names preserve all four required
     # contexts even on a skip (GitHub evaluates job if before expanding a matrix).
-    # survey-science also requires all eight shard results when web is selected.
+    # survey-science also requires all eight job results when web is selected.
     # A missing/failed selector does not authorize omission; changes and the roll-up
     # still gate the merge. Non-PR runs always retain the full browser suite.
     needs: changes
@@ -263,10 +263,10 @@ jobs:
         env:
           E2E_WIDE: '1'
           E2E_OLD_APP: ${{ needs.changes.outputs.old_app }}
-          # Balance the eight shards by archived browser test time, not by test count.
-          # Playwright still allocates each selected test to exactly one shard.
-          PWTEST_SHARD_WEIGHTS: '84:38:25:60:58:33:34:68'
-        run: pnpm e2e --shard="$SHARD/8"
+          # Size the ranges by per-case time on #5138–5141. Playwright still
+          # allocates each selected test to exactly one shard on every event.
+          PWTEST_SHARD_WEIGHTS: '355:254:132:155:133:182:373:302:164:129:195:295'
+        run: pnpm e2e --shard="$SHARD/12"
       - name: Keep per-test JSON even when the shard fails
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -338,13 +338,19 @@ jobs:
       SHARD: '7'
     steps: *browser-steps
   e2e-8:
-    name: e2e (8)
+    # The four protected check names stay explicit. Both survey-science and
+    # nightly flake accounting already depend on the whole e2e-8 job.
+    name: e2e (8) / shard ${{ matrix.shard }}
     needs: changes
     if: *run-e2e
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [8, 9, 10, 11, 12]
     env:
-      SHARD: '8'
+      SHARD: ${{ matrix.shard }}
     steps: *browser-steps
   e2e-flake-rates:
     # Accounting only, in the existing nightly schedule. No tests are duplicated,
