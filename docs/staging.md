@@ -27,7 +27,7 @@ A second SkipperCast for testing, on a separate, free Cloudflare account that ho
 
 **What R2 may use.** The test account has a card on file, and above R2's free month (10 GB, 1 million writes and lists, 10 million reads) Cloudflare bills it. So before every deploy `account.mjs usage` reads what is stored and stops at 50%. It also stops at 50% of the operations when its key may count them, which needs the right **Account Analytics, read**. Without that right the Worker's own limit holds: 100,000 reads a day, at most 3.1 million a month. Without the switch below, the Worker asks R2 one thing a minute, so it stays far below any of this. Keep test files small and delete them after the test.
 
-**Made-up forecasts.** Put the file in the staging bucket under its own name, such as `conditions/latest.json`, and an object named `staging/test-feeds-on` beside it (any content). Within a minute staging reads that file before the live one, and `/deploy.json` says `"test_feeds":true`. Delete both afterward. While the switch is on, a deploy's read-back stops, because no forecast would prove anything. Every feed answer also says where it came from: its `ETag` starts with `"live-` or `"test-`, also when a cache answers after the switch is off.
+**Made-up forecasts.** Put the file in the staging bucket under its own name, such as `conditions/latest.json`, and an object named `staging/test-feeds-on` beside it (any content but the name of a proof's folder, see below). Within a minute staging reads that file before the live one, and `/deploy.json` says `"test_feeds":true`. Delete both afterward. While the switch is on, a deploy's read-back stops, because no forecast would prove anything. Every feed answer also says where it came from: its `ETag` starts with `"live-` or `"test-`, also when a cache answers after the switch is off.
 
 ## First deploy
 
@@ -53,7 +53,7 @@ To read this without a deploy, push the staging commit to the branch `staging-re
 
 `scripts/staging/watched.mjs` plays two safety failures through on the deployed version, by its real timer. To start it, push the deployed commit to a third branch: `git push origin <commit>:refs/heads/staging-watch`. It deploys nothing, stops when another commit is running, and takes up to four and a half hours. A push to `staging` waits until it is over.
 
-It brings its own calm sea, because on a rough day nobody is told "within": the live forecast with a fifth of its winds and wave heights, put in staging's bucket with the switch for made-up feeds and renewed every half hour. Its times and model runs stay the live ones.
+It brings its own calm sea, because on a rough day nobody is told "within": the live forecast with a fifth of its winds and wave heights, in folders of its own in staging's bucket, with the switch for made-up feeds naming the one in use. Every half hour a new set goes into the other folder, and one write of the switch turns to it. Its times and model runs stay the live ones.
 
 1. Three made-up people save trips and get their first letter. The link in one is opened by somebody who isn't signed in: the numbers first, the result only after the terms are ticked.
 2. A made-up gale warning, and a member who launches in it and can't be reached. The calls must stop, for that member's trip and that reason. Another member's page and letter must take the call back within an hour of the launch. An admin can't start again before the staged tests are written down.

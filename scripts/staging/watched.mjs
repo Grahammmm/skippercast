@@ -38,9 +38,9 @@ const CHECKS_DONE = 16 * MINUTE;
 /**
  * A run writes its random mark into staging_proof before it makes anything, and everything it makes carries the mark. This takes away all that the runs have made
  * whose row there fits `which` (SQL), also when they were cut off, and nothing of anybody else's. It can be done twice. A stop that somebody else's trip has failed
- * under too stays. No LIKE: D1 refuses a pattern of more than 50 bytes.
+ * under too stays. Without `marks` the marks stay, for the part of the clean-up that still needs them. No LIKE: D1 refuses a pattern of more than 50 bytes.
  */
-export function clear(which) {
+export function clear(which, marks = true) {
   const runs = `(SELECT run FROM staging_proof WHERE ${which})`, people = `SELECT id FROM users WHERE instr(display_name,'Staging ')=1 AND substr(display_name,-36) IN ${runs}`, trips = `SELECT id FROM trips WHERE owner IN (${people})`;
   const alone = `trip_id IN (${trips}) AND NOT EXISTS (SELECT 1 FROM safety_check c WHERE c.stop_id=safety_stop.id AND c.trip_id NOT IN (${trips}))`;
   const mails = `substr(address,-12)='@example.com' AND substr(address,-48,36) IN ${runs}`;
@@ -53,25 +53,33 @@ export function clear(which) {
     `DELETE FROM delivery_receipts WHERE event_id IN (SELECT id FROM alert_events WHERE owner IN (${people}))`,
     ...['alert_events', 'trip_message', 'free_trip', 'trips'].map(table => `DELETE FROM ${table} WHERE owner IN (${people})`),
     ...Object.entries(ACCOUNT_TABLES).map(([table, column]) => `DELETE FROM ${table} WHERE ${column} IN (${people})`),
-    `DELETE FROM staging_proof WHERE ${which}`].join(';\n');
+    ...marks ? [`DELETE FROM staging_proof WHERE ${which}`] : []].join(';\n');
 }
-const UNDER_WAY = 'another proof is under way, or one was cut off less than six hours ago';
 /** Staging's switch for made-up feeds (server/staging.ts TEST_FEEDS), and the files of the calm sea: the whole forecast and the small ones that a trip check reads. */
 const SWITCH = 'staging/test-feeds-on', FOLDER = 'conditions/regions/morro-bay/', WHOLE = 'intelligence.json';
 const POINTS = JSON.parse(readFileSync(new URL('../../regions/morro-bay/region.json', import.meta.url), 'utf8')).forecast_points.map(p => p.id);
 const CALM_FILES = [...POINTS.map(id => smallName(WHOLE, id)), smallName(WHOLE), WHOLE];
+/** Each run has two folders of its own: the one in use, and the one that the next forecast goes into. */
+const folderOf = (run, side) => `staging/calm/${run}/${side}/`;
 /** Only winds and wave heights change. Its times and model runs stay the live ones. */
 export function calm(forecast) {
   for (const model of Object.values(forecast.forecast.models)) for (const {hourly} of model.data ?? []) for (const [name, list] of Object.entries(hourly ?? {}))
     if (/^wind_(?:speed|gusts)_10m$|wave_height$/.test(name)) hourly[name] = list.map(v => typeof v === 'number' ? Math.round(v * 20) / 100 : v);
   return forecast;
 }
-/** Everything of the runs that fit `which`: the calm sea first, and only when one of them may have put it there. Tells whether there was one. */
-export async function tidy({sql, bucket}, which) {
-  const any = (await sql(`SELECT run FROM staging_proof WHERE ${which}`)).length > 0;
-  if (any) await bucket.drop([SWITCH, ...CALM_FILES.map(name => FOLDER + name)]);
+/** Everything of the runs that fit `which`: the switch when it names a folder of theirs, those folders, and last the rows. Nobody else's switch or files. */
+export async function tidy({sql, bucket, wait = sleep}, which) {
+  const folders = (await sql(`SELECT run FROM staging_proof WHERE ${which}`)).flatMap(({run}) => [folderOf(run, 'a'), folderOf(run, 'b')]);
+  if (folders.length) {
+    if (folders.includes(await bucket.read(SWITCH))) {
+      await bucket.drop([SWITCH]);
+      // The rows first: a cancelled job has five minutes for all of it. Then a minute in which a copy of the Worker may go by the old switch.
+      await sql(clear(which, false), true);
+      await wait(2 * MINUTE);
+    }
+    await bucket.drop(folders.flatMap(folder => CALM_FILES.map(name => folder + FOLDER + name)));
+  }
   await sql(clear(which), true);
-  return any;
 }
 export const isMark = mark => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(mark ?? '');
 
@@ -88,27 +96,32 @@ export async function watched({site, commit, run, fetcher = fetch, sql, bucket, 
   const page = async (path, headers = {}, init = {}) => { const r = await fetcher(site + path, {redirect: 'manual', signal: AbortSignal.timeout(20_000), ...init, headers: {'Accept-Language': 'en', ...headers}}); return {status: r.status, text: await r.text(), headers: r.headers}; };
   /** All of it has to be seen on one version. */
   const deployed = async () => { try { return JSON.parse((await page('/deploy.json')).text); } catch { return {}; /* no answer is no proof */ } };
-  const sameVersion = async () => { const there = await deployed(); if (there.commit !== commit) fail('another version is running than the one under test'); return there; };
-  let planted = 0;
-  /** The calm sea, made of the live forecast as it is now. */
-  async function plantCalm() {
+  const sameVersion = async () => { if ((await deployed()).commit !== commit) fail('another version is running than the one under test'); };
+  let planted = 0, inUse = null;
+  /** The calm sea, made of the live forecast as it is now, into the folder that no check reads. Gives that folder. */
+  async function fill() {
+    const unused = folderOf(run, inUse === folderOf(run, 'a') ? 'b' : 'a');
     const response = await fetcher(`https://skippercast.com/feeds/${FOLDER}${WHOLE}`, {signal: AbortSignal.timeout(60_000)});
     if (!response.ok) fail(`the live forecast answered ${response.status}`);
     const tree = mkdtempSync(join(tmpdir(), 'calm-')), folder = join(tree, 'regions', 'morro-bay');
     mkdirSync(folder, {recursive: true}); writeFileSync(join(folder, WHOLE), JSON.stringify(calm(await response.json())));
     const {failed} = writeTripFeeds(tree); if (failed.length) fail('the small forecast files can\'t be made');
-    // The small ones first: each names the whole one it belongs to, and counts only once that is there.
-    for (const name of CALM_FILES) await bucket.put(FOLDER + name, join(folder, name));
-    planted = now();
+    for (const name of CALM_FILES) await bucket.put(unused + FOLDER + name, join(folder, name));
+    return unused;
   }
-  /**
-   * Waits, and keeps the calm sea as fresh as the live forecast. One that can't be renewed for two hours is too old for the checks.
-   * While the files go up one by one, a check would have to parse the whole forecast, for which the free plan has no time: so only between two timer runs.
-   */
+  /** The whole set at once, by one write of the switch, and only if the switch is still as this run left it. */
+  async function turnTo(folder) {
+    if (await bucket.read(SWITCH) !== inUse) fail('somebody else\'s made-up feeds are switched on');
+    const on = join(mkdtempSync(join(tmpdir(), 'calm-')), 'on'); writeFileSync(on, folder); await bucket.put(SWITCH, on);
+    inUse = folder; planted = now();
+  }
+  /** Waits, and keeps the calm sea as fresh as the live forecast. One that can't be renewed for two hours is too old for the checks. */
   async function pass(ms) {
     await wait(ms);
-    const since = now() % (15 * MINUTE);
-    if (planted && now() - planted >= 25 * MINUTE && since >= 5 * MINUTE && since < 10 * MINUTE) try { await plantCalm(); } catch (error) { if (now() - planted > 2 * HOUR) throw error; }
+    if (!planted || now() - planted < 25 * MINUTE) return;
+    let folder = null;
+    try { folder = await fill(); } catch (error) { if (now() - planted > 2 * HOUR) throw error; }
+    if (folder) await turnTo(folder);
   }
   const boat = (extra) => ({region: 'morro-bay', species: 'reef', travel_mode: 'boat', boat_length_ft: 18, wind_limit: 30, gust_limit: 40, sea_limit: 10, chop_limit: null, morning_hour: null, carries: 'first', ...extra});
   const avila = {point: 'avila', launch_point: 'port-san-luis-launch'}, harbor = {point: 'central', launch_point: 'morro-bay-public-launch'};
@@ -172,18 +185,14 @@ export async function watched({site, commit, run, fetcher = fetch, sql, bucket, 
   let failure = null;
   try {
     await sameVersion();
-    // A copy of the Worker may go by the old switch for a minute more.
-    if (await tidy({sql, bucket}, `at<${now() - LONGEST}`)) await wait(2 * MINUTE);
-    if ((await sql('SELECT run FROM staging_proof')).length) fail(UNDER_WAY);
-    if ((await sameVersion()).test_feeds !== false) fail('made-up feeds are switched on already');
+    await tidy({sql, bucket, wait}, `at<${now() - LONGEST}`);
     // One statement, so of two proofs that start together one gets in.
     await sql(`INSERT INTO staging_proof(run,at) SELECT ${quote(run)},${now()} WHERE NOT EXISTS (SELECT 1 FROM staging_proof)`);
-    if ((await sql('SELECT run FROM staging_proof'))[0]?.run !== run) fail(UNDER_WAY);
+    if ((await sql('SELECT run FROM staging_proof'))[0]?.run !== run) fail('another proof is under way, or one was cut off less than six hours ago');
     if ((await sql('SELECT id FROM safety_stop WHERE open IS NOT NULL'))[0]) fail('a stop stands already');
     if ((await sql(`SELECT url FROM staging_outside WHERE until>${now()}`))[0]) fail('somebody else\'s made-up warning stands');
     await warnings([]); await bar('No Restrictions', 'NONE');
-    await plantCalm();
-    const on = join(mkdtempSync(join(tmpdir(), 'calm-')), 'on'); writeFileSync(on, run); await bucket.put(SWITCH, on);
+    await turnTo(await fill());
     await until('the calm sea', async () => (await deployed()).test_feeds === true, now() + 5 * MINUTE);
     // Every copy of the Worker looks at the switch once a minute.
     await pass(2 * MINUTE);
@@ -232,7 +241,7 @@ export async function watched({site, commit, run, fetcher = fetch, sql, bucket, 
     log('Each failure stopped the calls and withdrew them within an hour of it, and each time it started again. Nothing is on sale on staging, so the closed sale itself is shown by the tests only.');
   } catch (error) { failure = error; }
   // A failure of the clean-up doesn't hide the first one. The job's last step does it again.
-  try { await tidy({sql, bucket}, `run=${quote(run)}`); } catch (error) { log('What this run made up could not be taken away.'); failure ??= error; }
+  try { await tidy({sql, bucket, wait}, `run=${quote(run)}`); } catch (error) { log('What this run made up could not be taken away.'); failure ??= error; }
   if (failure) throw failure;
 }
 
@@ -246,12 +255,12 @@ function wranglerSql() {
     }
   };
 }
-/** Staging's own feed bucket. Both may be repeated. */
+/** Staging's own feed bucket. All three may be repeated. `read`: null when it isn't there, which is not the same as no answer. */
 function wranglerBucket() {
   const object = async (...args) => {
-    for (let left = 3; ;) try { return void execFileSync(process.env.WRANGLER, ['r2', 'object', ...args, '--remote', '--config', OUT], {stdio: 'ignore', timeout: 120_000}); } catch { if (!--left) fail(`the bucket didn't answer "${args[0]}"`); await sleep(20_000); }
+    for (let left = 3; ;) try { return execFileSync(process.env.WRANGLER, ['r2', 'object', ...args, '--remote', '--config', OUT], {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120_000}); } catch (error) { if (args[0] === 'get' && /The specified key does not exist/.test(error.stderr)) return null; if (!--left) fail(`the bucket didn't answer "${args[0]}"`); await sleep(20_000); }
   };
-  return {put: (key, file) => object('put', `${BUCKET}/${key}`, '--file', file), drop: async keys => { for (const key of keys) await object('delete', `${BUCKET}/${key}`); }};
+  return {read: key => object('get', `${BUCKET}/${key}`, '--pipe'), put: (key, file) => object('put', `${BUCKET}/${key}`, '--file', file), drop: async keys => { for (const key of keys) await object('delete', `${BUCKET}/${key}`); }};
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {

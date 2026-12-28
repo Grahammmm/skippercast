@@ -29,8 +29,8 @@ async function staging(t, start = '2027-01-05T10:07:00-08:00') {
   t.mock.method(globalThis, 'fetch', wrapped);
   let next = Math.ceil(at / TICK) * TICK;
   const world = {s, out, lines: [], site: SITE, commit: COMMIT, version: COMMIT, run: RUN, now: () => s.now, log: line => world.lines.push(line),
-    files, puts: 0, bucket: {put: async (key, file) => { world.puts++; files.set(key, readFileSync(file)); }, drop: async keys => { for (const key of keys) files.delete(key); }},
-    fetcher: async (url, init) => url === SITE + '/deploy.json' ? Response.json({commit: world.version, test_feeds: await testFeeds(own)}) : url.startsWith(LIVE + '/feeds/') ? feed(url) : app.fetch(new Request(url, init), s.env, {waitUntil() {}, passThroughOnException() {}}),
+    files, puts: 0, slow: 0, bucket: {read: async key => files.get(key)?.toString() ?? null, put: async (key, file) => { if (world.slow) { await world.wait(world.slow); if (world.puts % 50 === 40) { world.puts++; throw Error('no answer'); } } world.puts++; files.set(key, readFileSync(file)); }, drop: async keys => { for (const key of keys) files.delete(key); }},
+    fetcher: async (url, init) => url === SITE + '/deploy.json' ? Response.json({commit: world.version, test_feeds: await testFeeds(own) !== null}) : url.startsWith(LIVE + '/feeds/') ? feed(url) : app.fetch(new Request(url, init), s.env, {waitUntil() {}, passThroughOnException() {}}),
     sql: async text => assert.doesNotMatch(text, /\bLIKE\b/, 'D1 refuses a pattern of more than 50 bytes') ?? /^SELECT/.test(text) ? s.sql.prepare(text).all().map(r => ({...r})) : (s.sql.exec(text), []),
     wait: async ms => { const end = s.now + ms; while (next <= end) { await s.tick(next); next += TICK; } s.set(Math.max(end, s.now)); },
     count: from => s.sql.prepare('SELECT COUNT(*) AS n FROM ' + from).get().n,
@@ -45,6 +45,8 @@ const stop = ({s}, trip, id = 'stop-x') => s.sql.prepare("INSERT INTO safety_sto
 for (const start of ['2027-01-05T10:07:00-08:00', '2027-01-05T20:40:00-08:00']) test(`both failures, by the timer, from ${start.slice(11, 16)}`, async t => {
   const world = await staging(t, start), before = world.all();
   world.fallbacks = []; const {tick} = world.s; world.s.tick = async (...a) => { const from = world.s.logs.length; await tick(...a); if (world.files.has(TEST_FEEDS)) world.fallbacks.push(...world.s.logs.slice(from).filter(l => l.includes('trip_feed_fallback') && l.includes('intelligence'))); };
+  // Files go up slowly, over timer runs too, and now and then one fails in the middle of a set.
+  world.slow = 20_000;
   await watched(world);
   const said = world.lines.join('\n'); assert.match(said, /STOP, launch, \d+ minutes/); assert.match(said, /STOP, restriction, \d+ minutes/); assert.match(said, /opened signed out/); assert.equal(said.match(/With them it started again/g).length, 2);
   assert.ok(world.out.every(([method, url]) => method === 'GET' && !url.includes('postmark')), 'only reads leave');
@@ -91,6 +93,8 @@ test('what a cut-off run has left goes by its mark, or six hours later with the 
   await assert.rejects(watched(other), /another proof is under way/); assert.deepEqual(world.all(), left);
   await assert.rejects(watched({...other, commit: 'c'.repeat(40)}), /another version/); assert.deepEqual(world.all(), left);
   assert.ok(world.files.has(TEST_FEEDS));
+  // A clean-up that is cut short has taken the rows away already, and can be done again.
+  await assert.rejects(tidy({...world, wait: async () => { throw cut; }}, `run='${RUN}'`), cut); assert.equal(world.files.has(TEST_FEEDS), false); assert.deepEqual(world.all().filter(([table, n], i) => n !== before[i][1]), [['staging_proof', 1]]);
   for (let twice = 0; twice < 2; twice++) await tidy(world, `run='${RUN}'`);
   assert.deepEqual(world.all(), before); assert.equal(world.files.size, 0);
   assert.equal(world.count(`trips WHERE id='${trip}'`), 1);
@@ -98,14 +102,20 @@ test('what a cut-off run has left goes by its mark, or six hours later with the 
   await world.wait(TICK); await assert.rejects(cutOff(), cut); world.s.set(world.s.now + 6 * 60 * MINUTE);
   sql.prepare('INSERT INTO staging_outside VALUES(?,?,?,?,?)').run('https://api.weather.gov/x', 'x', 'his', world.s.now + 5 * MINUTE, 'his');
   await assert.rejects(watched(other), /somebody else's made-up warning stands/); assert.equal(world.count('staging_proof'), 0); assert.equal(world.count('staging_outside'), 1);
+  sql.exec("DELETE FROM staging_outside WHERE run='his'");
+  await assert.rejects(cutOff(), cut); world.s.set(world.s.now + 6 * 60 * MINUTE);
+  // The abandoned files go, but not what a tester put there and switched on since then.
+  const his = [[TEST_FEEDS, 'his'], ['conditions/regions/morro-bay/intelligence.json', 'his too']]; for (const [key, text] of his) world.files.set(key, Buffer.from(text));
+  await assert.rejects(watched(other), /somebody else's made-up feeds are switched on/); assert.deepEqual([...world.files].map(([key, text]) => [key, text.toString()]), his); world.files.clear();
   stop(world, trip);
   await assert.rejects(watched(other), /a stop stands already/); assert.equal(world.count('safety_stop WHERE open IS NOT NULL'), 1);
 });
 
-test('somebody else\'s made-up feeds keep a proof from starting, and stay', async t => {
-  const world = await staging(t); world.files.set(TEST_FEEDS, Buffer.from('his'));
-  await assert.rejects(watched(world), /made-up feeds are switched on already/);
-  assert.deepEqual([...world.files.keys()], [TEST_FEEDS]); assert.equal(world.count('staging_proof'), 0);
+test('somebody else\'s made-up feeds end a proof, before it or in the middle, and stay', async t => {
+  const world = await staging(t), his = () => world.files.set(TEST_FEEDS, Buffer.from('his')), left = () => { assert.deepEqual([...world.files.keys()], [TEST_FEEDS]); assert.equal(world.count('staging_proof'), 0); };
+  his(); await assert.rejects(watched(world), /somebody else's made-up feeds are switched on/); left();
+  world.files.clear(); const from = world.s.now;
+  await assert.rejects(watched({...world, wait: async ms => { await world.wait(ms); if (world.s.now > from + 20 * MINUTE) his(); }}), /somebody else's made-up feeds are switched on/); left();
 });
 
 test('the calm sea changes winds and wave heights and nothing else', () => {
