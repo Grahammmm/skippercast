@@ -6,6 +6,7 @@
 //   node scripts/staging/account.mjs computing      prints how long the Worker's calls compute
 //   node scripts/staging/account.mjs clock          prints how the clock test stands (staging_clock in seed.sql)
 //   node scripts/staging/account.mjs entrance       prints the Coast Guard's Morro Bay report beside what staging made of it
+//   node scripts/staging/account.mjs truth          prints staging's last three daily truth checks (server/truth-check.ts)
 //   node scripts/staging/account.mjs address        prints staging's address (hidden in a public job log)
 // Reads the account and token from CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN, which the workflow fills
 // from BP_TEST_*. Prints names only.
@@ -83,6 +84,19 @@ export async function clock(call) {
   const row = (await call('read the clock test', `/accounts/{account}/d1/database/${database}/query`, {method: 'POST', body: {sql: 'SELECT * FROM staging_clock'}}))?.[0]?.results?.[0];
   if (!row) refuse('the clock test has no row');
   return `The clock test: ${['over', 'checked', 'first_missing', 'starts', 'last_claimed'].map(key => `${key} ${row[key] ?? 'none'}`).join(', ')}`;
+}
+/** The last three daily truth checks, as staging's own timer stored them: made-up trips only. It only reads. */
+export async function truth(call) {
+  const {database} = await inspect(call);
+  if (!database) refuse('there is no staging database yet');
+  const rows = (await call('read the truth checks', `/accounts/{account}/d1/database/${database}/query`, {method: 'POST', body: {sql: 'SELECT day,finished_at,answered,total,green,misses,ages,message FROM truth_checks ORDER BY day DESC LIMIT 3'}}))?.[0]?.results;
+  if (!rows?.length) refuse('no truth check is stored');
+  return rows.flatMap(row => {
+    const groups = new Map();
+    for (const {species, reason} of JSON.parse(row.misses ?? '[]')) groups.set(`${species}: ${reason}`, (groups.get(`${species}: ${reason}`) ?? 0) + 1);
+    return [`The truth check of ${row.day}: ${row.finished_at ? `${row.green ? 'green' : 'red'}, ${row.answered} of ${row.total} answered, finished ${row.finished_at}, minutes old ${row.ages ?? 'unknown'}` : 'no result'}`,
+      ...[...groups].map(([what, n]) => `  not answered, ${n}: ${what}`), `  its message: ${JSON.stringify(row.message)}`];
+  }).join('\n');
 }
 const BARS = 'https://www.weather.gov/source/pqr/barcams/AllBars.xml', TRIP = 'staging-trip-1';
 const ENTRANCE = `SELECT b.report,b.restriction,b.missing,b.read_at,t.date,t.boat_length_ft,json_extract(t.last_assessment,'$.status') AS status,json_extract(t.last_assessment,'$.call.result') AS result,json_extract(t.last_assessment,'$.call.blocks') AS blocks,json_extract(t.last_assessment,'$.entrance.text') AS entrance,json_extract(t.last_assessment,'$.entrance.report') AS used,json_extract(t.last_assessment,'$.checked_at') AS checked_at,(SELECT slot||', ended '||at FROM staging_checks WHERE owner='staging-clock' ORDER BY slot DESC LIMIT 1) AS counted FROM trips t LEFT JOIN bar_reports b ON b.bar='morro-bay' WHERE t.id='${TRIP}'`;
@@ -163,13 +177,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     else if (command === 'computing') console.log(await computing(...keys));
     else if (command === 'clock') console.log(await clock(call));
     else if (command === 'entrance') console.log(await entrance(call));
+    else if (command === 'truth') console.log(await truth(call));
     else if (command === 'prepare') output(`id=${await prepare(call)}`);
     else if (command === 'address') {
       const {subdomain} = await inspect(call);
       // The repository's job logs are public and staging's address isn't: GitHub hides it from here on.
       if (process.env.GITHUB_ACTIONS === 'true') console.log(`::add-mask::${subdomain}`);
       output(`site=https://${WORKER}.${subdomain}.workers.dev`);
-    } else refuse('use usage, computing, clock, entrance, prepare or address');
+    } else refuse('use usage, computing, clock, entrance, truth, prepare or address');
   } catch (error) {
     // Anything but our own sentence could repeat a value, so only its kind is shown.
     console.error(`::error::${error instanceof Refused ? error.message : `Staging stopped: unexpected ${error.name}`}`);

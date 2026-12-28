@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {ADVISOR_SECRETS, TRIP_QUEUES, deployConfig} from '../scripts/wrangler_config.mjs';
 import {BUCKET, DATABASE, PRIVATE_BUCKET, PRODUCTION, PRODUCTION_SETTINGS, QUEUES, SWITCHES, WORKER, guard, guardEnvironment, guardSecrets, stagingConfig, stagingSecrets} from '../scripts/staging/plan.mjs';
-import {APPROVED, approve, clock, computing, counter, entrance, fingerprint, usage, api, inspect, prepare} from '../scripts/staging/account.mjs';
+import {APPROVED, approve, clock, computing, counter, entrance, fingerprint, truth, usage, api, inspect, prepare} from '../scripts/staging/account.mjs';
 import {STAGING_SECRETS} from '../server/staging.ts';
 
 const COMMIT = 'a'.repeat(40), ID = '12345678-1234-1234-1234-123456789abc', ACCOUNT = 'b'.repeat(32);
@@ -223,6 +223,18 @@ test('the minutes with a 99th percentile over 10 ms are told, worst first', asyn
   assert.equal(lines[1], 'Minutes whose 99th percentile is over 10 ms: 2 (a slower call in another minute doesn\'t show). The highest (UTC): 12-23 08:02 9 calls, half under 4.0 ms, 99 of 100 under 110.9 ms; 12-23 07:46 3 calls, half under 4.0 ms, 99 of 100 under 12.0 ms');
   assert.equal((await told([minute('2026-12-23T08:05:00Z', 9000)])).split('\n').length, 2);
   assert.equal((await told(Array.from({length: 30}, (_, i) => minute(`2026-12-23T09:${10 + i}:00Z`, 20_000)))).split('; ').length, 12);
+});
+
+test('the last truth checks are shown with every reason counted, and a day without a result says so', async () => {
+  const asked = [], day = {day: '2026-12-28', finished_at: '2026-12-28T13:01:02.000Z', answered: 82, total: 84, green: 1, ages: '{"feed":40}', message: 'Tap',
+    misses: JSON.stringify([{point: 'a', day: '2026-12-30', species: 'crab', reason: 'Could not check'}, {point: 'b', day: '2026-12-30', species: 'crab', reason: 'Could not check'}])};
+  const read = results => truth((what, path, options) => { if (options?.method !== 'POST') return account({databases: [DATABASE]}).call(what, path, options); asked.push(options.body.sql); return [{results}]; });
+  assert.deepEqual((await read([day, {day: '2026-12-27', finished_at: null, answered: null, total: null, green: null, misses: null, ages: null, message: 'No result'}])).split('\n'), [
+    'The truth check of 2026-12-28: green, 82 of 84 answered, finished 2026-12-28T13:01:02.000Z, minutes old {"feed":40}', '  not answered, 2: crab: Could not check', '  its message: "Tap"',
+    'The truth check of 2026-12-27: no result', '  its message: "No result"']);
+  assert.match(await read([{...day, green: 0}]), /^The truth check of 2026-12-28: red, 82 of 84/);
+  await assert.rejects(read([]), /no truth check is stored/);
+  assert.ok(asked.every(sql => /^SELECT [^;]+$/.test(sql)));
 });
 
 test('the entrance report is shown as weather.gov has it, as staging stored it, and as the trip used it', async () => {

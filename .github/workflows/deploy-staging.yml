@@ -162,6 +162,7 @@ jobs:
           node scripts/staging/account.mjs clock
           node scripts/staging/account.mjs computing
           node scripts/staging/account.mjs entrance
+          node scripts/staging/account.mjs truth
 
   # Two safety failures by the real timer, with made-up people and warnings (scripts/staging/watched.mjs). The commit has to be the one that is deployed.
   watch:
