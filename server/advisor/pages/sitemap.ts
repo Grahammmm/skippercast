@@ -8,7 +8,7 @@ import {IN_SEASON_PATH, SEASONS} from './season-status.ts';
 import {escapeHtml} from './render.ts';
 import {hasPageSql} from '../../fleet/display.ts';
 import {REPORTS, WEEKLY} from '../../weekly-report.ts';
-import {PLACE_PATHS, PLACES_UPDATED} from '../../places.ts';
+import {PLACE_PATHS, PLACES_INDEX_UPDATED, PLACES_UPDATED} from '../../places.ts';
 
 /** The newest day a season status was read: when those pages last changed. */
 const READ = SEASONS.rows.flatMap(r => r.spans.map(s => s.read)).sort().at(-1)!;
@@ -36,7 +36,7 @@ export async function sitemapEntries(db: D1Database, {fleet = false, advisor = t
   return [
     {path: '/ports', lastmod: null},
     ...portIds.map(id => ({path: `/ports/${id}`, lastmod: null})),
-    ...places ? PLACE_PATHS.map(path => ({path, lastmod: PLACES_UPDATED})) : [],
+    ...places ? PLACE_PATHS.map(path => ({path, lastmod: path === '/places' ? PLACES_INDEX_UPDATED : PLACES_UPDATED})) : [],
     ...species ? [{path: '/species', lastmod: null},
     {path: IN_SEASON_PATH, lastmod: READ},
     ...SPECIES_PAGE_KEYS.map(key => ({path: `/species/${key}`, lastmod: Object.hasOwn(SEASONS.answers, key) ? READ : null}))] : [],

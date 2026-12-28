@@ -5,6 +5,7 @@ import {readFileSync} from 'node:fs';
 import {PLACE_PATHS, fishGuides, placeContent, placeHtml, placePage, placePoint, placesIndex} from '../server/places.ts';
 import {portWeather} from '../server/advisor/pages/port-weather.ts';
 import {planningWeather} from './_port_weather.mjs';
+import planning from '../catalog/place-planning.json' with {type: 'json'};
 
 const json = path => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'));
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -698,6 +699,81 @@ test('the index lists each published place once and no independent closure claim
   const {content} = placesIndex(), words = text(content);
   assert.deepEqual([...content.matchAll(/href="(\/places\/[^"?#]+)"/g)].map(m => m[1]), PLACE_PATHS.slice(1));
   assert.doesNotMatch(words, /\bfree\b|Ventura Pier|Beach House Fish|season.*apply/i);
+});
+
+test('the calendar, events, starting points and access notes stay on the sourced index', () => {
+  const {content,title,description} = placesIndex();
+  assert.ok(title.length <= 60 && description.length <= 155);
+  assert.equal(content.match(/<h1>/g).length,1);
+  assert.ok(text(content.match(/<strong>(.*?)<\/strong>/s)[1]).trim().split(/\s+/).length <= 60);
+  assert.match(content,/Sources checked <time datetime="2026-12-28">Dec 28, 2026<\/time>/);
+  assert.doesNotMatch(content,/href="\/(?:fish\/|chat|admin|tournaments|fishing-calendar)|guaranteed|safe to (?:cross|launch)/i);
+  for (const [id,items,count] of [['fishing-calendar',planning.calendar,10],['tournaments',planning.events,4],
+    ['starting-points',planning.starts,12],['pier-access',planning.notices,7]]) {
+    assert.ok(content.includes(`href="#${id}"`));
+    const section = content.split(`<section id="${id}">`)[1].split('</section>')[0];
+    const blocks = [...section.matchAll(/<(article|details)\b[^>]*>([\s\S]*?)<\/\1>/g)].map(m => m[2]);
+    assert.equal(blocks.length,count,id);
+    assert.equal(items.length,count,id);
+    items.forEach(({title,text:words,sources},i) => {
+      assert.ok(text(blocks[i]).includes(title) && text(blocks[i]).includes(words),title);
+      assert.ok(sources.length > 0,title);
+      for (const {label,url} of sources) {
+        assert.equal(new URL(url).protocol,'https:');
+        assert.ok(text(blocks[i]).includes(label) && blocks[i].includes(`href="${url.replaceAll('&','&amp;')}"`),title);
+      }
+    });
+  }
+});
+
+test('dropping a citation cannot leave its date or an unsupported access claim behind', () => {
+  for (const item of [planning.calendar[2],planning.events[3],planning.starts[7],planning.notices[0]]) {
+    const original = item.sources;
+    try {
+      for (const missing of [undefined,[],[{label:'Official source'}]]) {
+        item.sources = missing;
+        const words = text(placesIndex().content);
+        assert.ok(!words.includes(item.title) && !words.includes(item.text));
+      }
+    } finally { item.sources = original; }
+  }
+});
+
+test('reported dates distinguish traps from health closures, decisions from seasons and permits from entry', () => {
+  const {content} = placesIndex();
+  const calendar = text(content.split('id="fishing-calendar"')[1].split('</section>')[0]);
+  assert.match(calendar,/January 1 .*total length.*fork length.*adipose fin present.*missing.*head immediately/);
+  assert.match(calendar,/January 2 .*8:01 a.m. Pacific.*zones 1–5.*separate health closure.*Reading Rock.*Cape Mendocino/);
+  assert.match(calendar,/March and April.*no recreational ocean salmon opening date was confirmed/);
+  assert.match(calendar,/January 31.*2026 steelhead.*March 17.*lobster.*April 30.*May 31.*July 3 and September 4.*July 31.*white sturgeon/i);
+  assert.doesNotMatch(calendar,/Derby|tournaments|contest register/i);
+  assert.match(text(content),/Dana Wharf.*qualification rules.*Dana Landing.*June 12 to June 13.*Inland permits only.*does not confirm public entry/);
+  assert.deepEqual([...content.matchAll(/<time datetime="2027-([0-9-]+)">/g)].map(m => m[1]),
+    ['01-16','02-20','03-27','04-24','05-15','06-12','06-13']);
+  assert.match(text(content),/Eckley.*water at the pier.*Point Pinole.*Trail.*Cullinan.*nonmotorized.*Candlestick.*Seal Beach.*La Jolla Shores.*ecological reserve.*J Street Marina/);
+});
+
+test('each coastal start keeps the station, regional weather and public planner destinations distinct', () => {
+  const {content} = placesIndex(), publicPorts = json('catalog/home-ports.json').ports;
+  const cards = [...content.matchAll(/<details[^>]*>([\s\S]*?)<\/details>/g)].map(m => m[1]);
+  const ids = ['9419059','9416841','9413616','9412553','9412110','9411399','9411065','9410840','9410738','9410079','9410092','9410196'];
+  assert.deepEqual(planning.starts.map(s => s.tide.id), ids);
+  assert.match(text(content),/permission before crossing private property.*orientation only.*slack water/);
+  assert.ok(content.includes('https://tidesandcurrents.noaa.gov/faq.html'));
+  planning.starts.forEach(({region,service,tide,zones},i) => {
+    const card = cards[i];
+    assert.ok(card.includes(`noaatidepredictions.html?id=${ids[i]}`) && text(card).includes(tide.name));
+    if (tide.scope) assert.ok(text(card).includes(tide.scope));
+    if (tide.reference) assert.ok(text(card).includes(`Reference station ${tide.reference}`));
+    assert.ok(card.includes(`/?place=area-${region}&amp;view=map`));
+    if (service) assert.ok(publicPorts.some(p => p.id === service) && card.includes(`/?place=${service}&amp;view=port`));
+    else assert.doesNotMatch(card,/view=port/);
+    assert.ok(zones.length > 0);
+    for (const zone of zones) assert.ok(card.includes(`NWS PZZ${zone}`) && card.includes(planning.zones[zone].url.replaceAll('&','&amp;')));
+  });
+  assert.match(text(cards[5]),/day use had reopened.*separate Gaviota Pier closure/);
+  assert.match(text(cards[8]),/does not establish trailer access/);
+  assert.match(text(cards[10]),/Catalina Harbor side only.*Isthmus Cove/);
 });
 
 test('Harford Pier separates the public-pier license exception from district casting rules', () => {

@@ -1,0 +1,1 @@
+- The place picker now links to the 2027 fishing calendar, tournament dates, coastal starting points and pier access notices. Each entry points to the agency or organizer for updates.
