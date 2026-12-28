@@ -394,7 +394,7 @@ jobs:
           retention-days: 30
   check:
     needs: changes
-    name: check (${{ matrix.shard == 'main' && matrix.python || format('node {0}', matrix.shard) }})
+    name: check (${{ matrix.shard == 'main' && matrix.python || matrix.label || format('node {0}', matrix.shard) }})
     # A broken selector runs conservative tests, but cannot pass the final gate.
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
     runs-on: ubuntu-latest
@@ -405,14 +405,17 @@ jobs:
         # Pull requests test the same Pythons as main, so a version-specific break
         # cannot first appear after merge (G decision 2026-10-31 18:20).
         python: ["3.11", "3.13"]
-        # Keep both original checks. Only the broad 3.13 Node suite fans out,
-        # inside the same required matrix. Missing selector output runs all files.
+        # Keep both original checks. Missing selector output runs all Node files.
         shard: ${{ fromJSON(needs.changes.outputs.web == 'false' && '["main"]' || '["main","early","fleet","plan","trip"]') }}
         exclude:
           - {python: "3.11", shard: early}
           - {python: "3.11", shard: fleet}
           - {python: "3.11", shard: plan}
           - {python: "3.11", shard: trip}
+        # Build and scan the site alongside the 3.11 tests on every selection.
+        # Both results are required by the existing check matrix.
+        include:
+          - {python: "3.11", shard: site, label: "3.11 site"}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -423,7 +426,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: Public tree metadata scan
-        if: matrix.python == '3.11'
+        if: matrix.python == '3.11' && matrix.shard == 'main'
         run: |
           # Rule H derives identity from commit metadata, not the CI runner.
           # Only this matrix leg needs full ancestry; don't fetch historical blobs.
@@ -447,7 +450,7 @@ jobs:
       # its manifest. This shallow checkout lacks it, so fetch it once here, before the parallel
       # workers start. The step fails the job if the commit cannot be supplied; the tests never skip.
       - name: Frozen retirement-manifest history
-        if: matrix.python == '3.11' && needs.changes.outputs.core != 'false'
+        if: &run-core matrix.python == '3.11' && matrix.shard == 'main' && needs.changes.outputs.core != 'false'
         run: |
           sha=$(python3 -c "import json; print(json.load(open('docs/engineering/subsystem-retirement.manifest.json'))['source_commit'])")
           git cat-file -e "$sha^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$sha"
@@ -455,16 +458,16 @@ jobs:
       # No survey/GIS packages here: the gis/ test directories run in survey-science,
       # which also runs these tests on 3.13, with the packages installed.
       - name: Python tests without GIS packages
-        if: matrix.python == '3.11' && needs.changes.outputs.core != 'false'
+        if: *run-core
         run: python -m pytest -m "not gis" -n 4 --dist load --durations=15 --junitxml="$RUNNER_TEMP/pytest-core.xml"
       - name: Test summary
-        if: always() && matrix.python == '3.11' && needs.changes.outputs.core != 'false'
+        if: &report-core always() && matrix.python == '3.11' && matrix.shard == 'main' && needs.changes.outputs.core != 'false'
         run: |
           junit="$RUNNER_TEMP/pytest-core.xml"
           if [ ! -f "$junit" ]; then echo "::error::pytest wrote no JUnit report"; exit 1; fi
           python scripts/pytest_report.py "$junit" --title "Python ${{ matrix.python }}, no GIS packages" --strict-skips --no-gis >> "$GITHUB_STEP_SUMMARY"
       - name: Upload JUnit results
-        if: always() && matrix.python == '3.11' && needs.changes.outputs.core != 'false'
+        if: *report-core
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pytest-core-${{ matrix.python }}
@@ -542,7 +545,7 @@ jobs:
         run: python scripts/ci_node.py "${{ matrix.shard }}"
       # Some Python is only started by Node tests, directly or in a shell script. Those tests run on this Python too.
       - name: Node tests that start Python
-        if: matrix.python == '3.11' && needs.changes.outputs.web != 'false'
+        if: matrix.python == '3.11' && matrix.shard == 'main' && needs.changes.outputs.web != 'false'
         run: node --test $(grep -lE "python3?['\"]|bash'" tests/test_*.mjs)
       - name: Design token contrast (WCAG 4.5:1, light and dark)
         run: node --test tests/test_contrast_ci_adoption.mjs
@@ -579,16 +582,16 @@ jobs:
             node scripts/check_tokens.mjs
           fi
       - name: Website assets and data consistency
-        if: *regular-check
+        if: &check-site matrix.shard == 'site' || (matrix.python == '3.13' && matrix.shard == 'main')
         run: python scripts/check_web.py
       - name: Build Worker and public assets
-        if: *regular-check
+        if: *check-site
         run: pnpm build
       - name: Every published script, style and page is fingerprinted and resolves
-        if: *regular-check
+        if: *check-site
         run: node scripts/check_client.mjs
       - name: No named boat beside a date, area, fare or count, in the repository or the built site
-        if: *regular-check
+        if: *check-site
         run: python scripts/check_boat_records.py --site dist/client
       - name: Production dependencies have no high or critical advisories
         # SC-09: a pull request that changes the package manifest, lock or workspace file is

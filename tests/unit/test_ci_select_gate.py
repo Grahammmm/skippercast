@@ -210,9 +210,11 @@ class WorkflowWiringTest(unittest.TestCase):
         )]
         check = jobs['check']
         matrix = check['strategy']['matrix']
-        self.assertEqual(set(matrix), {'python', 'shard', 'exclude'})
-        self.assertEqual(check['name'],
-                         "check (${{ matrix.shard == 'main' && matrix.python || format('node {0}', matrix.shard) }})")
+        self.assertEqual(set(matrix), {'python', 'shard', 'exclude', 'include'})
+        self.assertEqual(check['name'], "check (${{ matrix.shard == 'main' && matrix.python || "
+                         "matrix.label || format('node {0}', matrix.shard) }})")
+        site = {'python': '3.11', 'shard': 'site', 'label': '3.11 site'}
+        self.assertEqual(matrix['include'], [site])
         shards = ('main', 'early', 'fleet', 'plan', 'trip')
         self.assertCountEqual(ci_node.SHARDS, shards)
         expanded = json.dumps(shards, separators=(',', ':'))
@@ -233,6 +235,20 @@ class WorkflowWiringTest(unittest.TestCase):
         broad = steps['Forecast handling and GPX checks']
         node_leg = "matrix.python == '3.13'"  # determinism-ok: workflow text, independent of the interpreter
         web = "needs.changes.outputs.web != 'false'"
+        # The extra site job never duplicates the Python or Node suites.
+        core_leg = "matrix.python == '3.11' && matrix.shard == 'main'"  # determinism-ok: workflow text
+        core = f"{core_leg} && needs.changes.outputs.core != 'false'"
+        self.assertEqual(steps['Public tree metadata scan']['if'], core_leg)
+        self.assertEqual(steps['Frozen retirement-manifest history']['if'], core)
+        self.assertEqual(steps['Python tests without GIS packages']['if'], core)
+        for name in ('Test summary', 'Upload JUnit results'):
+            self.assertEqual(steps[name]['if'], f'always() && {core}')
+        self.assertEqual(steps['Node tests that start Python']['if'], f'{core_leg} && {web}')
+        site_commands = ['python scripts/check_web.py', 'pnpm build', 'node scripts/check_client.mjs',
+                         'python scripts/check_boat_records.py --site dist/client']
+        site_guard = f"matrix.shard == 'site' || ({node_leg} && matrix.shard == 'main')"
+        self.assertEqual([step['run'] for step in check['steps'] if step.get('if') == site_guard], site_commands)
+
         self.assertEqual(broad['if'], f"{node_leg} && {web}")
         self.assertEqual(broad['run'], 'python scripts/ci_node.py "${{ matrix.shard }}"')
         contrast = steps['Design token contrast (WCAG 4.5:1, light and dark)']
