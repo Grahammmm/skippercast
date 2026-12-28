@@ -26,9 +26,10 @@ const wall = new Intl.DateTimeFormat('en-CA', {timeZone: 'America/Los_Angeles', 
 const pacific = at => { const [day, time] = wall.format(at).split(', '); return {day, time}; };
 const NAMED = `No answer at all: ${SPECIES[0].toUpperCase()}${SPECIES.slice(1)}.`;
 
-/** What a run of this proof wrote into the switch: its mark, and today's own result as it was. Null: somebody else's, or none. */
+/** What a run of this proof wrote into the switch: its mark, and today's own result as it was. Null: somebody else's, or none. A bucket that can't be read throws. */
 async function marked(feeds) {
-  try { const mark = JSON.parse(await feeds.get(TEST_FEEDS)); return isMark(mark?.run) && mark.truth?.day ? mark : null; } catch { return null; }
+  const text = await feeds.get(TEST_FEEDS);
+  try { const mark = JSON.parse(text); return isMark(mark?.run) && mark.truth?.day ? mark : null; } catch { return null; }
 }
 /**
  * Takes away what a run has made, also when it was cut off, and nothing else: its rules, then its result, the switch with the mark last. Without `run`: what any run

@@ -93,6 +93,9 @@ test('what a cut-off run has left goes by its mark, and the day\'s own result is
     const world = await staging(t), before = world.whole(), stop = () => { if (there(world)) throw cut; }, guarded = f => async (...a) => { stop(); const out = await f(...a); stop(); return out; };
     await assert.rejects(forced({...world, sql: guarded(world.sql), fetcher: guarded(world.fetcher), wait: guarded(world.wait), feeds: Object.fromEntries(Object.entries(world.feeds).map(([k, f]) => [k, guarded(f)]))}), cut);
     assert.ok(world.store.size); await clear(world, OTHER); assert.ok(world.store.size, 'not by another mark');
+    // A bucket that can't be read isn't an empty one.
+    const left = [world.whole(), world.store.size], deaf = {...world.feeds, get: async () => { throw Error('storage answered 500'); }};
+    await assert.rejects(clear({...world, feeds: deaf}, RUN), /answered 500/); await assert.rejects(forced({...world, feeds: deaf, run: OTHER}), /answered 500/); assert.deepEqual([world.whole(), world.store.size], left);
     // Nobody cleaned up: the next one does it before it begins. Or by its mark, and twice is no harm.
     if (when === 'red') { await forced({...world, run: OTHER}); assert.match(world.lines.join(' '), /was cut off\. What it had left is taken away/); }
     else { assert.equal(await clear(world, RUN), true); assert.equal(await clear(world, RUN), false); }
