@@ -21,6 +21,8 @@ const PAGE = 'https://skippercast.test/map';
 // The pack saved its answers 5 h ago; an older saved brief on the device is from 9 h ago; the device reads them now.
 const PACK = Date.now() - 5 * HOUR, PACK_ISO = new Date(PACK).toISOString();
 const OLDER = Date.now() - 9 * HOUR;
+const IMPOSSIBLE_DAY = '2026-11-31T12:00:00.000Z';
+const LEAP_DAY = '2024-02-29T12:00:00.000Z';
 
 let bundle, n = 0;
 async function load() {
@@ -92,12 +94,17 @@ const clock = (m, at, lang = 'en') => new Intl.DateTimeFormat(m.localeOf(lang), 
 
 test('saved_header_bad_is_not_fresh: a missing header is a network answer; an unusable one is invalid; epoch zero is an ancient saved time', async () => {
   const {responseProvenance} = await load();
-  const at = value => responseProvenance(new Headers(value === undefined ? {} : {'X-SC-Offline': value}), Date.now());
+  const now = Date.parse('2026-12-01T12:15:00.000Z');
+  const at = value => responseProvenance(new Headers(value === undefined ? {} : {'X-SC-Offline': value}), now);
   assert.ok(isDeepStrictEqual(at(undefined), {kind: 'network'}));
-  assert.ok(isDeepStrictEqual(at(PACK_ISO), {kind: 'saved', at: PACK}));
+  assert.deepEqual(at('2026-12-01T12:00:00.000Z'), {kind: 'saved', at: now - 15 * 60_000});
   assert.ok(isDeepStrictEqual(at('1970-01-01T00:00:00.000Z'), {kind: 'saved', at: 0}), 'the worker\'s epoch fallback is an old saved time, not now and not absence');
-  for (const bad of ['', '   ', 'yesterday', 'NaN', new Date(Date.now() + 11 * 60_000).toISOString()]) assert.ok(isDeepStrictEqual(at(bad), {kind: 'invalid'}), JSON.stringify(bad));
-  assert.equal(at(new Date(Date.now() + 5 * 60_000).toISOString()).kind, 'saved', 'a few minutes of clock skew is allowed');
+  assert.deepEqual(at(LEAP_DAY), {kind: 'saved', at: Date.UTC(2024, 1, 29, 12)});
+  for (const bad of ['', '   ', 'yesterday', 'NaN', IMPOSSIBLE_DAY, '2025-02-29T12:00:00.000Z',
+    '2026-11-30T24:00:00.000Z', '2026-11-30T12:00:00.000', '2026-11-30', '2026-12-01T12:25:00.001Z']) {
+    assert.deepEqual(at(bad), {kind: 'invalid'}, JSON.stringify(bad));
+  }
+  assert.deepEqual(at('2026-12-01T12:25:00.000Z'), {kind: 'saved', at: now + 10 * 60_000}, 'ten minutes of clock skew is allowed');
 });
 
 test('saved_header_bad_is_not_fresh: the forecast loader carries the header time on a loaded answer and fails an unusable header', async () => {
@@ -107,7 +114,7 @@ test('saved_header_bad_is_not_fresh: the forecast loader carries the header time
   assert.equal(pack.state, 'loaded');
   assert.equal(pack.savedAt, PACK);
   assert.equal((await read(forecastFetch())).savedAt, null, 'a network answer has no saved time');
-  for (const bad of ['', 'garbage']) assert.ok(isDeepStrictEqual(await read(forecastFetch(bad)), {state: 'failed', reason: 'invalid'}), `header ${JSON.stringify(bad)} is never a network-like answer`);
+  for (const bad of ['', 'garbage', IMPOSSIBLE_DAY]) assert.deepEqual(await read(forecastFetch(bad)), {state: 'failed', reason: 'invalid'}, `header ${JSON.stringify(bad)} is never a network-like answer`);
   assert.ok(isDeepStrictEqual(await read(forecastFetch(PACK_ISO, forecastFeed('morro-bay'))), {state: 'failed', reason: 'invalid'}), 'another region\'s feed stays invalid, saved or not');
 });
 
@@ -162,6 +169,15 @@ test('daily_part_whole_and_conditions_provenance: a rejected part\'s header neve
   await m.loadDailyFeed(ID, s.fetch);
   assert.ok(s.paths.some(p => p.startsWith('/feeds/data/')), 'the whole feed was read instead');
   assert.equal(m.savedBrief.value, null, 'no false saved notice');
+});
+
+test('daily part with an impossible save time falls back to the whole feed and uses its valid leap-day save time', async () => {
+  const m = await load();
+  const s = server({part: IMPOSSIBLE_DAY, whole: LEAP_DAY});
+  const feed = await m.loadDailyFeed(ID, s.fetch);
+  assert.equal(feed?.region_id, ID);
+  assert.ok(s.paths.some(p => p.startsWith('/feeds/data/')), 'the bad part was rejected and the whole feed was read');
+  assert.deepEqual(m.savedBrief.value, {at: Date.UTC(2024, 1, 29, 12), state: 'offline'});
 });
 
 test('daily_part_whole_and_conditions_provenance: a pack whole feed, a pack buoy feed beside a network daily, and a buoy-only read are each held as saved', async () => {

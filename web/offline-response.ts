@@ -16,6 +16,8 @@ export function responseProvenance(headers: Pick<Headers, 'get'>, now: number): 
   const raw = headers.get(OFFLINE_HEADER);
   if (raw === null) return {kind: 'network'};
   const text = raw.trim();
-  const at = text === '' ? NaN : Date.parse(text);
-  return Number.isFinite(at) && at - now <= FUTURE_MS ? {kind: 'saved', at} : {kind: 'invalid'};
+  const at = Date.parse(text);
+  // The pack writes toISOString(). Require that exact round trip: Date.parse alone fills in missing fields and rolls over impossible days.
+  return Number.isFinite(at) && new Date(at).toISOString() === text && at - now <= FUTURE_MS
+    ? {kind: 'saved', at} : {kind: 'invalid'};
 }
