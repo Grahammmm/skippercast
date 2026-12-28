@@ -30,12 +30,6 @@ function page(title,body,assets,image,returnTo,label,about='See the boat, plan t
     <main>${body}</main><div role="status" id="status"></div></body></html>`;
 }
 
-// Upper bounds from the listed boat operators (Dec 17, 2026).
-// An individual trip can take fewer. Do not infer available seats.
-const limits={endeavor:40,avenger:49,'bent-rod':6,'black-pearl':25,
-  'city-of-long-beach':80,'flying-fish':25,patriot:39,'patriot-newport':76,
-  'rita-g':25,starfire:25,'sunny-day':4};
-
 const pricedGear=b=>b.booking==='https://morrobaylanding.fishingreservations.net/sales/';
 function estimate(b,withGear){
   return html`<div data-pending>
@@ -51,13 +45,11 @@ function estimate(b,withGear){
     <p class="small" id="split" hidden></p>
     <p class="small">Listed trips vary. Confirm seats, fees and changes with the operator.</p>
     <details id="edit" open><summary>Enter a quote</summary>
-    ${b.id==='bent-rod' && html`<label class="entry">Length
-      <select id="program"><option value="6">6 or 8 hours</option><option value="5">10 hours</option><option value="4">12 hours</option></select></label>`}
     <div class="seats"><label for="party">Adults</label>
       <div><button aria-label="One fewer adult" id="less">−</button>
-        <input id="party" type="number" min="1" max="${limits[b.id]||99}" step="1" value="2" inputmode="numeric">
+        <input id="party" type="number" min="1" max="99" step="1" value="2" inputmode="numeric">
         <button aria-label="One more adult" id="more">+</button></div></div>
-    <p id="group-note" class="small">${limits[b.id]?'Estimate limit · '+limits[b.id]+' adults. ':''}Confirm your group size with the operator.</p>
+    <p id="group-note" class="small">Confirm your group size with the operator.</p>
     ${withGear && html`<div class="extras" role="group" aria-label="Rental gear">
       <label><input id="rod" type="checkbox"> Rod &amp; reel <b>+$15 each</b></label>
       <label class="entry" hidden>Rod rentals<select id="rods"></select></label>
@@ -99,7 +91,6 @@ function profile(b,assets){
       <img class="render" src="${hero}" alt="Illustration of ${b.name}" width="1000" height="500" fetchpriority="high">
       <div class="inset"><p class="eyebrow">${b.place} · ${b.desk}</p>
         <h1>${b.name}</h1>
-        <p>${b.id==='bent-rod'?'6–12 hours · Private charter':b.trips[0]}</p>
         ${estimate(b,withGear)}
       </div>
     </section>
@@ -110,10 +101,7 @@ function profile(b,assets){
     <section class="inset info">
       <h2>Before you book</h2>
       <details><summary>Trip options</summary>
-      ${b.id==='endeavor' && html`<p>The landing lists a galley and a capacity of 40. Ask about food and the passenger limit on your trip.</p>`}
-      ${b.id==='avenger' && html`<p>The landing lists a 65 ft boat with a capacity of 49. Ask about the limit for your trip.</p>`}
-      <ul>${b.trips.map(t=>html`<li>${t}</li>`)}</ul>
-      <p>Options change with the season. Checked ${b.checked}.</p>${external(b.boatSource,'About '+b.name)}</details>
+      <p>Options change with the season. Ask the operator for current trips and passenger limits.</p>${external(b.boatSource,'About '+b.name)}</details>
       <details><summary>Boarding and access</summary>
         <p>Use only the questions that matter to your group.</p>
         <div id="questions" role="group" aria-label="Boarding and access questions">${[
@@ -247,8 +235,7 @@ function collection(boats,p,assets,targets){
       data-targets="${targets.get(b.port)}" href="/boats/${b.id}">
       <img alt="" loading="lazy" src="/boats/${b.id}-mini.webp" width="240" height="120">
       <div><h2>${b.name}</h2><p>${b.place} · ${b.desk}</p>
-      <small>${b.trips[0]}</small>
-      <small hidden data-max="${limits[b.id]||99}" data-gear="${pricedGear(b)?1:0}"></small></div>
+      <small hidden data-max="99" data-gear="${pricedGear(b)?1:0}"></small></div>
       ${icon('next',18)}</a>`)}</div></div>`,assets,list+boats[0].id+'-boat.webp',p?back(p.id):'/?view=places',p?p.name:'Choose port');
 }
 
