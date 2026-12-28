@@ -1,0 +1,1 @@
+- Internal: the guest page now asks whether SkipperCast Chat is on. Chat stays off, so visitors see no change.
