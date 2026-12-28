@@ -105,6 +105,8 @@ export async function watched({site, commit, run, fetcher = fetch, sql, now = Da
     // Tests need a time after the last failure, and never one ahead.
     await wait(MINUTE);
     const at = new Date(now() - 1000).toISOString();
+    // Somebody else's trip may have failed under it since. Then the stop is his too, and stays. A failure after this look is newer than the tests, and the app refuses the restart.
+    if ((await sql(`SELECT ${FOUND} FROM safety_stop s WHERE s.id=${quote(stop.id)}`))[0]?.found !== stop.found) fail('something else failed while the stop stood, so it stays');
     if ((await safety('/tests', {arrived: Object.fromEntries(TESTS.map(t => [t, at]))})).status !== 200) fail('the staged tests can\'t be written down');
     const again = await safety('/restart', {id: stop.id, cause: `Made up: the ${which} failure of the staging proof.`});
     if (again.status !== 200 || (await sql('SELECT id FROM safety_stop WHERE open IS NOT NULL'))[0]) fail(`no restart (${again.status} ${again.json?.error ?? ''})`);
@@ -121,10 +123,11 @@ export async function watched({site, commit, run, fetcher = fetch, sql, now = Da
   try {
     await sameVersion();
     await sql(clear(`at<${now() - LONGEST}`), true);
-    if ((await sql('SELECT run FROM staging_proof'))[0]) fail('another proof is under way, or one was cut off less than six hours ago');
+    // One statement, so of two proofs that start together one gets in.
+    await sql(`INSERT INTO staging_proof(run,at) SELECT ${quote(run)},${now()} WHERE NOT EXISTS (SELECT 1 FROM staging_proof)`);
+    if ((await sql('SELECT run FROM staging_proof'))[0]?.run !== run) fail('another proof is under way, or one was cut off less than six hours ago');
     if ((await sql('SELECT id FROM safety_stop WHERE open IS NOT NULL'))[0]) fail('a stop stands already');
     if ((await sql(`SELECT url FROM staging_outside WHERE until>${now()}`))[0]) fail('somebody else\'s made-up warning stands');
-    await sql(`INSERT INTO staging_proof(run,at) VALUES(${quote(run)},${now()})`);
     await warnings([]); await bar('No Restrictions', 'NONE');
     // The launch is a full hour away with at least one timer run before it that can say "within".
     const t = now(), launch = Math.ceil((t + 35 * MINUTE) / HOUR) * HOUR, l = local(launch), later = local(t + 60 * HOUR), next = local(t + 40 * HOUR);
