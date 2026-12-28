@@ -348,7 +348,7 @@ function longPeriodHour(hours: readonly Hour[], tz: string): string | null {
   for (const hour of [...hours].sort((a, b) => a.time - b.time)) {
     const evidence = longPeriodEvidence(hour);
     if (evidence === 'separate') return `separate sea height and long-period readings at ${clock(hour.time * 1000, tz)}`;
-    if (evidence) return `long-period swell (${Number(evidence.height.toFixed(1))} ft at ${Math.round(evidence.period)} s) at ${clock(hour.time * 1000, tz)}`;
+    if (evidence) return `${evidence.model} long-period ${evidence.swell ? 'swell' : 'seas'} (${Number(evidence.height.toFixed(1))} ft at ${Math.round(evidence.period)} s) at ${clock(hour.time * 1000, tz)}`;
   }
   return null;
 }

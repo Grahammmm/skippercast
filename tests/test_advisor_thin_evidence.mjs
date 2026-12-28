@@ -31,7 +31,7 @@ const HOURS = Array.from({length: 24 * 7}, (_, i) => Date.parse('2026-09-26T00:0
 const at = (date, h, behind = 7) => Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10), h + behind) / 1000;
 const only = (hours, values, date = DATE) => t => hours.some(h => at(date, h) === t) ? values : {};
 const LP = {wave_height: 2.6, wam: 2.6, wave_period: 16};
-const LP_9AM = 'long-period swell (2.6 ft at 16 s) at 9 am';
+const LP_9AM = 'NOAA long-period seas (2.6 ft at 16 s) at 9 am';
 const NO_ALERTS = 'the marine alert check is unavailable';
 const HELD = 'comfort_held';
 

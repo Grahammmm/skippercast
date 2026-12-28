@@ -44,7 +44,7 @@ function comfortReason(weather: Weather, language: PageLanguage, hour: Intl.Date
   if (hold === 'longSwell') {
     const pair = longPeriodEvidence(h);
     if (pair && pair !== 'separate') {
-      const label = pair.height === h.swell && pair.period === h.swell_period ?
+      const label = pair.swell ?
         t.swell(n(pair.height)) + direction(h.swell_from) : t.seas(n(pair.height));
       main.unshift(label + period(pair.period));
     }

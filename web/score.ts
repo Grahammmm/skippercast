@@ -303,10 +303,11 @@ export interface FeedHour {
  * the existing precaution on separate high seas and long periods in this
  * hour, but never describe those readings as a single wave. */
 export function longPeriodEvidence(h: FeedHour) {
-  const pairs = [[h.sea, h.sea_period], [h.other_sea, h.other_sea_period], [h.swell, h.swell_period]] as const;
+  const pairs = [[h.sea, h.sea_period, 'NOAA', false], [h.other_sea, h.other_sea_period, 'ECMWF', false],
+    [h.swell, h.swell_period, 'NOAA', true]] as const;
   const limit = LONG_PERIOD_SWELL;
-  for (const [height, period] of pairs) {
-    if (isNum(height) && height >= limit.height && isNum(period) && period >= limit.period) return {height, period};
+  for (const [height, period, model, swell] of pairs) {
+    if (isNum(height) && height >= limit.height && isNum(period) && period >= limit.period) return {height, period, model, swell};
   }
   return [h.sea, h.other_sea].some(v => isNum(v) && v >= limit.height) &&
     pairs.some(([,v]) => isNum(v) && v >= limit.period) ? 'separate' : null;

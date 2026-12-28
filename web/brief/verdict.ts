@@ -193,7 +193,7 @@ export function longPeriodHour(rows: readonly {ms: number; hour: FeedHour}[], tz
   for (const {ms, hour} of [...rows].sort((a, b) => a.ms - b.ms)) {
     const evidence = longPeriodEvidence(hour);
     if (evidence === 'separate') return c.separatePeriod(c.clock(ms, tz));
-    if (evidence) return c.longPeriod(evidence.height, evidence.period, c.clock(ms, tz));
+    if (evidence) return c.longPeriod(evidence, c.clock(ms, tz));
   }
   return null;
 }

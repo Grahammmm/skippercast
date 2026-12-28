@@ -609,7 +609,7 @@ test('get_conditions: a window hour in the long-period swell rule says bumpy and
   const calm = (await TOOL_BY_NAME.get('get_conditions').run(evening, dataCtx({feeds: feedsFrom(quietEveningDaily(), calmEvening())}))).result;
   assert.deepEqual([calm.days[0].comfort, calm.days[0].comfort_held], ['comfortable', undefined], 'the calm evening is comfortable');
   const held = (await TOOL_BY_NAME.get('get_conditions').run(evening, dataCtx({feeds: feedsFrom(quietEveningDaily(), calmEvening({wave_height: 2.6, wave_period: 16}))}))).result;
-  assert.deepEqual([held.days[0].comfort, held.days[0].comfort_held], ['bumpy', 'long-period swell (2.6 ft at 16 s) at 6 pm']);
+  assert.deepEqual([held.days[0].comfort, held.days[0].comfort_held], ['bumpy', 'NOAA long-period seas (2.6 ft at 16 s) at 6 pm']);
   assert.equal(held.lead_with_advisory, false, 'no advisory in this swell-only scenario');
   assert.doesNotMatch(JSON.stringify(held), /\d\s*%/);
 });
@@ -621,7 +621,7 @@ dbTest('get_conditions with a species carries the same bumpy word and hour in th
   const calm = await plan(input, {db, feeds: feedsFrom(quietEveningDaily(), calmEvening())});
   assert.deepEqual([calm.days[0].comfort, calm.days[0].comfort_held], ['comfortable', undefined]);
   const held = await plan(input, {db, feeds: feedsFrom(quietEveningDaily(), calmEvening({wave_height: 2.6, wave_period: 16}))});
-  assert.deepEqual([held.days[0].comfort, held.days[0].comfort_held], ['bumpy', 'long-period swell (2.6 ft at 16 s) at 6 pm']);
+  assert.deepEqual([held.days[0].comfort, held.days[0].comfort_held], ['bumpy', 'NOAA long-period seas (2.6 ft at 16 s) at 6 pm']);
   assert.ok(held.planning, 'the planning brief is still there');
 });
 

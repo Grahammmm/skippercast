@@ -61,9 +61,9 @@ test('the rule is the shared one, and the calm baseline stays Comfortable with n
 
 test('2.5 ft at 15 s exactly, and 2.6 ft at 16 s, hold Comfortable at Bumpy and name the local hour; the score is unchanged', () => {
   const exact = day({by: only([10], {wave_height: 2.5, wam: 2.5, wave_period: 15})});
-  assert.deepEqual([exact.comfort, exact.comfort_held], ['bumpy', 'long-period swell (2.5 ft at 15 s) at 10 am']);
+  assert.deepEqual([exact.comfort, exact.comfort_held], ['bumpy', 'NOAA long-period seas (2.5 ft at 15 s) at 10 am']);
   const single = day({by: only([9], LP)});
-  assert.deepEqual([single.comfort, single.comfort_held, single.available, single.comfort_for], ['bumpy', 'long-period swell (2.6 ft at 16 s) at 9 am', true, 'a mid-size center console']);
+  assert.deepEqual([single.comfort, single.comfort_held, single.available, single.comfort_for], ['bumpy', 'NOAA long-period seas (2.6 ft at 16 s) at 9 am', true, 'a mid-size center console']);
   // The hold is a word, not a score penalty: the hour itself still rates comfortable.
   const hour = readHour(feed({by: only([9], LP)}), POINT_INDEX, at(DATE, 9));
   assert.ok(rateHour(hour) >= THRESHOLDS.go, `score ${rateHour(hour)}`);
@@ -97,8 +97,8 @@ test('just below either threshold nothing is held, including an unrounded 14.9 s
 test('keep conservative holds but name a pair only when one model and wave type reported it', () => {
   assert.equal(day({by: only([8], {wave_height: 2, wam: 2.7, wave_period: 15})}).comfort_held, 'separate sea height and long-period readings at 8 am');
   assert.equal(day({by: only([11], {wave_height: 2.8, wam: 2.8, wave_period: 9, swell_wave_period: 17})}).comfort_held, 'separate sea height and long-period readings at 11 am');
-  assert.equal(day({by: only([8], {wave_height: 2.5, wam: 2.5, wave_period: 15.4, swell_wave_period: 16.6})}).comfort_held, 'long-period swell (2.5 ft at 15 s) at 8 am');
-  assert.equal(day({by: only([8], {wave_height: 2, wam: 2.7, wave_period: 10, wam_period: 17})}).comfort_held, 'long-period swell (2.7 ft at 17 s) at 8 am');
+  assert.equal(day({by: only([8], {wave_height: 2.5, wam: 2.5, wave_period: 15.4, swell_wave_period: 16.6})}).comfort_held, 'NOAA long-period seas (2.5 ft at 15 s) at 8 am');
+  assert.equal(day({by: only([8], {wave_height: 2, wam: 2.7, wave_period: 10, wam_period: 17})}).comfort_held, 'ECMWF long-period seas (2.7 ft at 17 s) at 8 am');
   // A wrong unit, a missing series or a non-finite value is not a measurement.
   assert.equal(day({over: {wave_period: 16, wave_height: 2.6, wam: 2.6}, units: {wave_period: 'min', swell_wave_period: 'min'}}).comfort_held, undefined, 'period in minutes');
   assert.equal(day({over: {wave_period: NaN, swell_wave_period: null, wave_height: 2.6, wam: 2.6}}).comfort_held, undefined, 'no usable period');
@@ -121,27 +121,27 @@ test('an unrated hour cannot hold another hour for long-period swell; it holds t
 
 test('the earliest hit wins whatever the timestamp order; only the asked date and window count; custom windows are inclusive', () => {
   const two = {by: t => t === at(DATE, 12) ? {wave_height: 3, wam: 3, wave_period: 18} : t === at(DATE, 9) ? LP : {}};
-  for (const reverse of [false, true]) assert.equal(day({...two, reverse}).comfort_held, 'long-period swell (2.6 ft at 16 s) at 9 am', `reverse ${reverse}`);
-  assert.equal(day({by: only([12], LP)}).comfort_held, 'long-period swell (2.6 ft at 16 s) at noon');
+  for (const reverse of [false, true]) assert.equal(day({...two, reverse}).comfort_held, 'NOAA long-period seas (2.6 ft at 16 s) at 9 am', `reverse ${reverse}`);
+  assert.equal(day({by: only([12], LP)}).comfort_held, 'NOAA long-period seas (2.6 ft at 16 s) at noon');
   // Outside the 06:00-14:00 window, or on another date, is ignored.
   for (const hour of [5, 15, 20]) assert.equal(day({by: only([hour], LP)}).comfort, 'comfortable', `${hour}:00 is outside the window`);
   assert.equal(day({by: only([9], LP, '2026-09-29')}).comfort, 'comfortable', 'another date');
-  assert.equal(day({by: only([9], LP, '2026-09-29')}, {date: '2026-09-29'}).comfort_held, 'long-period swell (2.6 ft at 16 s) at 9 am');
+  assert.equal(day({by: only([9], LP, '2026-09-29')}, {date: '2026-09-29'}).comfort_held, 'NOAA long-period seas (2.6 ft at 16 s) at 9 am');
   // Inclusive start and end of the default and a custom window.
-  assert.equal(day({by: only([6], LP)}).comfort_held, 'long-period swell (2.6 ft at 16 s) at 6 am');
-  assert.equal(day({by: only([14], LP)}).comfort_held, 'long-period swell (2.6 ft at 16 s) at 2 pm');
+  assert.equal(day({by: only([6], LP)}).comfort_held, 'NOAA long-period seas (2.6 ft at 16 s) at 6 am');
+  assert.equal(day({by: only([14], LP)}).comfort_held, 'NOAA long-period seas (2.6 ft at 16 s) at 2 pm');
   const evening = {start: 17, end: 19};
-  assert.equal(day({by: only([19], LP)}, {window: evening}).comfort_held, 'long-period swell (2.6 ft at 16 s) at 7 pm');
+  assert.equal(day({by: only([19], LP)}, {window: evening}).comfort_held, 'NOAA long-period seas (2.6 ft at 16 s) at 7 pm');
   assert.equal(day({by: only([9], LP)}, {window: evening}).comfort, 'comfortable', 'the 9 am hour is outside an evening window');
 });
 
 test('the region time zone names the hour: standard time after the fall-back, and another zone', () => {
   const fall = '2026-11-01';   // PST from 2 am: 9 am local is 17:00 UTC
   const november = Array.from({length: 24 * 4}, (_, i) => Date.parse('2026-10-31T00:00:00Z') / 1000 + i * 3600);
-  assert.equal(day({times: november, by: only([9], LP, fall, 8)}, {date: fall}).comfort_held, 'long-period swell (2.6 ft at 16 s) at 9 am');
+  assert.equal(day({times: november, by: only([9], LP, fall, 8)}, {date: fall}).comfort_held, 'NOAA long-period seas (2.6 ft at 16 s) at 9 am');
   const honolulu = {...REGION, timezone: 'Pacific/Honolulu'};   // UTC-10, no daylight saving
-  assert.equal(day({by: only([9], LP, DATE, 10)}, {region: honolulu}).comfort_held, 'long-period swell (2.6 ft at 16 s) at 9 am');
-  assert.equal(day({by: only([12], LP, DATE, 10)}, {region: honolulu}).comfort_held, 'long-period swell (2.6 ft at 16 s) at noon');
+  assert.equal(day({by: only([9], LP, DATE, 10)}, {region: honolulu}).comfort_held, 'NOAA long-period seas (2.6 ft at 16 s) at 9 am');
+  assert.equal(day({by: only([12], LP, DATE, 10)}, {region: honolulu}).comfort_held, 'NOAA long-period seas (2.6 ft at 16 s) at noon');
 });
 
 test('an already Bumpy, Rough or unavailable day is unchanged and gains no swell explanation', () => {
@@ -179,7 +179,7 @@ test('boat factors: the reference boat and a looser or stricter caller boat use 
 test('the forecast clock: fresh Bumpy and reason, held Unknown with its exact age reason, unusable unavailable; a Rough day never turns calmer', () => {
   const run = (ageH, opts = {}) => { const f = feed({by: only([9], LP), ageH, ...opts}); return withForecastClock(windowConditions(f, REGION, POINT, DATE), forecastClock(f, NOW)); };
   const fresh = run(4);
-  assert.deepEqual([fresh.comfort, fresh.comfort_held], ['bumpy', 'long-period swell (2.6 ft at 16 s) at 9 am']);
+  assert.deepEqual([fresh.comfort, fresh.comfort_held], ['bumpy', 'NOAA long-period seas (2.6 ft at 16 s) at 9 am']);
   const held = run(20);
   assert.deepEqual([held.available, held.comfort, held.comfort_held, held.seas_ft !== null], [true, 'unknown', 'forecast run is 20 h old', true]);
   const gone = run(40);
@@ -240,8 +240,8 @@ test('get_conditions without species exposes the Bumpy word and the hour; a two-
   const issued = {...intel, forecast: {...intel.forecast, models: Object.fromEntries(Object.entries(intel.forecast.models).map(([id, m]) => [id, {...m, meta: {last_run_initialisation_time: when / 1000 - 4 * 3600}}]))}};
   const out = (await TOOL_BY_NAME.get('get_conditions').run({port: 'morro-bay', date: 'this weekend'}, ctx(issued, {now: when}))).result;
   assert.deepEqual(out.dates, [sat, sun]);
-  assert.deepEqual(out.days.map(d => [d.date, d.comfort, d.comfort_held]), [[sat, 'comfortable', undefined], [sun, 'bumpy', 'long-period swell (2.6 ft at 16 s) at 9 am']]);
+  assert.deepEqual(out.days.map(d => [d.date, d.comfort, d.comfort_held]), [[sat, 'comfortable', undefined], [sun, 'bumpy', 'NOAA long-period seas (2.6 ft at 16 s) at 9 am']]);
   assert.doesNotMatch(JSON.stringify(out), /\d\s*%/);
   const one = (await TOOL_BY_NAME.get('get_conditions').run({port: 'morro-bay', date: sun}, ctx(issued, {now: when}))).result;
-  assert.deepEqual([one.days[0].comfort, one.days[0].comfort_held], ['bumpy', 'long-period swell (2.6 ft at 16 s) at 9 am']);
+  assert.deepEqual([one.days[0].comfort, one.days[0].comfort_held], ['bumpy', 'NOAA long-period seas (2.6 ft at 16 s) at 9 am']);
 });

@@ -162,7 +162,8 @@ export function verdictCopy(lang: Language = 'en', u: Units = units.value) {
     alertMissing: (): string => say('alertMissing'),
     bar: (at: string): string => say('bar', {at}),
     separatePeriod: (at: string) => say('separatePeriod', {at}),
-    longPeriod: (height: number, period: number, at: string): string => say('longPeriod', {height: ft1(height), period: n(r0(period)), at}),
+    longPeriod: (pair: {height: number; period: number; model: string; swell: boolean}, at: string): string =>
+      say(pair.swell ? 'longPeriodSwell' : 'longPeriod', {model: pair.model, height: ft1(pair.height), period: n(r0(pair.period)), at}),
     /** A profile's limit sentence: its reasons joined, then "through" the window's end or "at" the worst hour. */
     profileLimit: (reason: string, kind: 'through' | 'at', when: string): string => say(kind === 'through' ? 'profileThrough' : 'profileAt', {reason, [kind === 'through' ? 'until' : 'at']: when}),
   };

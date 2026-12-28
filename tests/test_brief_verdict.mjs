@@ -293,8 +293,8 @@ test('SC1222-05 long-period held reason uses the explicit height unit', () => {
   const f = forecast({over: {wave_height: 3, wam: 3, wave_period: 16, swell_wave_period: 16}});
   const metres = boatVerdict(brief(), f, NOW, TZ, undefined, 'en', U('kt', 'm'));
   assert.equal(metres.limit, 'Wind to 6 kt and seas to 1 m through noon.');
-  assert.equal(metres.held, 'Held at Marginal: long-period swell (0.9 m at 16 s) at 8 am.');
-  assert.equal(boatVerdict(brief(), f, NOW, TZ, undefined, 'en', U('kt', 'ft')).held, 'Held at Marginal: long-period swell (3 ft at 16 s) at 8 am.');
+  assert.equal(metres.held, 'Held at Marginal: NOAA long-period seas (0.9 m at 16 s) at 8 am.');
+  assert.equal(boatVerdict(brief(), f, NOW, TZ, undefined, 'en', U('kt', 'ft')).held, 'Held at Marginal: NOAA long-period seas (3 ft at 16 s) at 8 am.');
 });
 test('SC1222-05 chop in metres, and the decisions are the same for every unit choice', () => {
   const f = forecast({over: {wind_wave_height: 2.2, wind_wave_period: 3, ...{wind_speed_10m: 12, ecmwf_wind: 12, wind_gusts_10m: 15, ecmwf_gust: 15}}});
