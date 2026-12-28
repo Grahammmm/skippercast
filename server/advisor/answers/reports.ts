@@ -155,8 +155,10 @@ export async function dailyInputs(env: Env, port: string, date: string, deps: Da
   return {port, port_name: portName(port) ?? port, region: regionId, date, feeds: {daily: Boolean(daily), intelligence: Boolean(intel)}, skipper_reports: skipper, landing, conditions, rules};
 }
 
-/** sha256 over the inputs (02 § advisor_daily_answers: report ids, conditions snapshot and rules used). */
-export const hashInputs = async (inputs: DailyInputs): Promise<string> => sha256(JSON.stringify(inputs));
+/** How a row is written, so one in an older form is made again. 2: the link is saved as its placeholder (AGE-6621). */
+const ROW_FORMAT = 2;
+/** sha256 over the inputs (02 § advisor_daily_answers: report ids, conditions snapshot and rules used) and the row's format. */
+export const hashInputs = async (inputs: DailyInputs): Promise<string> => sha256(JSON.stringify([ROW_FORMAT, inputs]));
 /** 06: the current inputs hash for a port and date. */
 export async function currentInputsHash(env: Env, port: string, date: string, deps: DailyDeps = {}, now: number = Date.now()): Promise<string> {
   return hashInputs(await dailyInputs(env, port, date, deps, now));

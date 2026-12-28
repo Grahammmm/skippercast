@@ -10,6 +10,7 @@
 // generation responses in tests/fixtures/advisor/daily/.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
 
@@ -212,6 +213,12 @@ dbTest('the link of a stored answer follows the pages that are open when it is r
     for (const said of [read.text_en, read.text_es]) assert.ok(said.endsWith(link) && said.length <= DAILY_MAX, said);
   }
   assert.deepEqual(stored(sql), before);
+  // A row from before, with the address itself in its text and the inputs alone in its hash, is made again.
+  const old = shown(before), inputs = await dailyInputs(texting, 'morro-bay', DATE, {feeds: feeds()}, NOW);
+  sql.prepare('UPDATE advisor_daily_answers SET text_en=?,text_es=?,inputs_hash=?').run(old.text_en, old.text_es, createHash('sha256').update(JSON.stringify(inputs)).digest('hex'));
+  const {value: remade} = await quiet(() => dailyAnswer(texting, 'morro-bay', DATE, 'en', {feeds: feeds(), fetcher: fakeApi([fixture('generate-skipper-reports')]).fetcher, clock: () => NOW}));
+  assert.ok(remade.source === 'model' && remade.text_en.endsWith(map) && remade.text_es.endsWith(map), remade.text_en);
+  assert.deepEqual([stored(sql).text_en, stored(sql).inputs_hash], [before.text_en, before.inputs_hash]);
 });
 
 dbTest('no skipper reports: the answer says so and falls back to the landing\'s label, attributed; a model answer without the label is not stored', async () => {
