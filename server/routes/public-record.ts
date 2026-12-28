@@ -1,5 +1,5 @@
 // K-16: /record, the public record of every evening call (server/public-record-page.ts). It answers 404 until the job in
-// .github/workflows/public-record.yml has published a first call, so the repository variable that starts the job opens the page.
+// .github/workflows/public-record.yml has published a first call, so the first morning in that job opens the page.
 import {Hono} from 'hono';
 import {deployment} from '../config.ts';
 import {RAW, readFeed} from '../feeds.ts';

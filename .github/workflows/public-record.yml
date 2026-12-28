@@ -2,8 +2,8 @@ name: Public record of evening calls
 
 # K-16: each evening the call for four boats, each afternoon what the buoys read (docs/public-record.md).
 # Saves each file on the branch public-record, which keeps its history, and publishes a copy as
-# data/public-record/. The branch public-record-seen marks what was read back from GitHub. Off until the repository variable PUBLIC_RECORD_FROM holds the first morning, as
-# 2027-01-22: its call is written the evening before. Empty the variable to stop.
+# data/public-record/. The branch public-record-seen marks what was read back from GitHub. FROM below is the first morning:
+# its call is written the evening before. It never changes once a call is saved. To stop, take out the schedules here and the step in feed-freshness.yml.
 # Times are Pacific, so nothing moves when the clocks change. GitHub starts schedules late, so the
 # hourly freshness check also starts this run (feed-freshness.yml). A run with nothing due only checks the copy.
 on:
@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   record:
-    if: github.ref == 'refs/heads/main' && vars.PUBLIC_RECORD_FROM != ''
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -37,7 +37,7 @@ jobs:
       - name: Write what is due and save it
         id: save
         env:
-          FROM: ${{ vars.PUBLIC_RECORD_FROM }}
+          FROM: "2026-12-28"
         run: node scripts/publish_public_record.mjs save --from "$FROM"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         if: steps.save.outputs.calls != '0'
