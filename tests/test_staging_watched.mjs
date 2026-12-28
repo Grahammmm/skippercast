@@ -18,6 +18,8 @@ async function staging(t, start = '2027-01-05T10:07:00-08:00') {
   Object.assign(s.env, SWITCHES, MAIL_SETTINGS, {IDENTITY_PROVIDER: 'skippercast', EXTRA_ORIGINS: SITE, SESSION_SIGNING_KEY: 'made-up-'.repeat(8), LINK_SIGNING_KEY: 'made-up-'.repeat(8), PHONE_HASH_KEY: 'made-up-'.repeat(8)});
   for (const name of ['VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY']) delete s.env[name];
   useBucket(s.env);
+  // A rough day, as the first real run had it: above every limit that a member may set.
+  s.sea = () => 21; s.wind = () => 50;
   const real = globalThis.fetch, wrapped = outside(() => s.env.DB, async (input, init) => { out.push([init?.method ?? 'GET', String(input.url ?? input)]); return real(input, init); });
   t.mock.method(globalThis, 'fetch', wrapped);
   let next = Math.ceil(at / TICK) * TICK;
