@@ -203,10 +203,15 @@ export function resolveHome(ports: readonly Port[], storage: HomeStorage | null 
   try { storage?.setItem(HOME_PLACE_KEY, JSON.stringify(legacy)); if (!mode) storage?.setItem(STORAGE_KEYS.profile, legacy.mode); } catch { /* The visit still opens the home. */ }
   return {native: current(legacy)};
 }
-/** Where a home opens: the port's app, the /coast place's app (the address's own profile wins), or the landing. */
+/** Open the saved home first. Without one only an explicit chart or alert link skips the landing. */
 export function homeURL(href: string, home: Home | null): string {
-  // The front page knows nothing of the alerts. The open coast does, so a tap on an alert stays in the map.
-  if (!home) return new URL(href).hash === '#alerts' ? exploreURL(href) : landingURL(href);
+  if (!home) {
+    const {hash} = new URL(href);
+    // Public information pages promise a chart. Open the same regional
+    // picker as “Drop a pin” without choosing or saving a port.
+    if (hash === '#return-map') return new URL('/#coast:map:morro-bay', href).href;
+    return hash === '#alerts' ? exploreURL(href) : landingURL(href);
+  }
   if ('port' in home) return portURL(href, home.port);
   return appURL(href, {place: home.native.place, profile: new URL(href).searchParams.has('profile') ? undefined : home.native.mode});
 }
