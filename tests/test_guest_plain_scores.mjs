@@ -318,11 +318,11 @@ test('a Charter trip kept from a score only by the second forecast says so, with
     assert.equal(comfort(older), `${OLD} ${landing}`, key);
   }
   const both = s => { s.windAt = s.seaAt = now - 18 * HOUR - 1; }, hole = s => { s.missing = [start + HOUR]; };
-  const named = {
+  const cases = {
     'both runs old': [both, OLD], 'under way': [both, OLD, {now: start + HOUR}], 'no second forecast': [s => { s.windAt = s.seaAt = null; s.missing = [0, 1, 2].map(i => start + i * HOUR); }, PART],
     'no second seas': [s => { s.seaAt = null; }, PART], 'one hour of three': [hole, PART], 'an old run with a gap': [s => { both(s); hole(s); }, PART],
   };
-  for (const [name, [change, said, options]] of Object.entries(named)) {
+  for (const [name, [change, said, options]] of Object.entries(cases)) {
     const ctx = charter(change, options), shown = top(ctx);
     assert.equal(ctx.r.comfortScore, null, name);
     assert.equal(comfort(ctx), `${said} ${landing}`, name);
@@ -337,7 +337,8 @@ test('a Charter trip kept from a score only by the second forecast says so, with
     'a run time still to come': {change: second(s => { s.windAt = now + 60; })}, 'an unreadable list': {change: second(s => { s.missing = null; })},
     'an advisory without its check': {alerts: [SCA], checked: null}, 'an expired advisory': {alerts: [SCA], change: zones(z => { z[0].events[0].expires = now - HOUR; })},
   };
-  const texts = await Promise.all(files('reasons').map(f => readFile(join(root, f), 'utf8'))), was = await open(files('reasons')[texts.findIndex(code => code.includes(OLD)) - 1]);
+  const texts = await Promise.all(files('reasons').map(f => readFile(join(root, f), 'utf8'))), prior = texts.findIndex(code => code.includes(OLD)) - 1;
+  const was = await open(files('reasons')[prior]), oldUi = await open(named(texts[prior], 'ui'));
   const same = (ctx, name) => { assert.equal(String(comfort(ctx)), String(was.comfortWhy(ctx.r, ctx)), name); assert.doesNotMatch(text(comfort(ctx)), /second forecast|both forecasts/, name); };
   for (const [name, options] of Object.entries(other)) { const ctx = charter(both, options); assert.equal(ctx.r.comfortScore, null, name); same(ctx, name); }
   for (const [name, hours] of [['a missing main hour', [{}, null, {}]], ['no main seas', all({seas: null, period: null})]]) same(charter(both, {}, hours), name);
@@ -353,11 +354,14 @@ test('a Charter trip kept from a score only by the second forecast says so, with
   const ctx = charter(both);
   assert.equal(was.comfortWhy(ctx.r, ctx), landing);
   try {
+    // Each edition keeps its language choice in the UI module it imports.
+    oldUi.useSpanish(spanish);
     ui.useSpanish(spanish);
     const es = {...ctx, r: day.outlook(ctx)};
     assert.equal(comfort(es), was.comfortWhy(es.r, es));
+    assert.match(comfort(es), /^Que no haya calificación de comodidad/);
     assert.doesNotMatch(comfort(es), /forecast/);
-  } finally { ui.useSpanish(undefined); }
+  } finally { ui.useSpanish(undefined); oldUi.useSpanish(undefined); }
 });
 
 test('the same reasons explain a spot, a port highlight and a boat plan over the limits', async () => {

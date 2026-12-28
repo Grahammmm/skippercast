@@ -4,7 +4,7 @@
 // The built page's own modules run on invented answers. No network.
 import test, {after, before} from 'node:test';
 import assert from 'node:assert/strict';
-import {cp, mkdir, mkdtemp, readFile, rm} from 'node:fs/promises';
+import {cp, mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {runInNewContext} from 'node:vm';
 import {tmpdir} from 'node:os';
 import {extname, join} from 'node:path';
@@ -265,11 +265,17 @@ const advisory = {name: 'Coastal Flood Advisory', from: now - 3600, until: now +
 test('Dive comfort does not rise when only the check of a named notice lapses', async () => {
   // The module before this rule comes from the same build. It gave 3/10 for every lapse below.
   const rates = files.filter(f => /^conditions\.[0-9a-f]+\.js$/.test(f)), texts = await Promise.all(rates.map(f => readFile(join(root, f), 'utf8')));
-  const since = texts.findIndex(text => text.includes('bulletin?1:check?3:7')), open = at => import(pathToFileURL(join(root, rates.at(at))));
+  const since = texts.findIndex(text => text.includes('bulletin?1:check?3:7'));
+  assert.ok(since > 0);
+  // Compare the older scoring and card code in today's page. Only its rendering
+  // imports must share the page's Fragment class or cards are escaped as text.
+  const baseline = join(root, 'conditions-before-check.mjs');
+  await writeFile(baseline, texts[since - 1].replace(/\.\/(ui|highlights)\.[0-9a-f]{16}\.js/g, (_, id) => './' + file(id)), {flag: 'wx'});
+  const versions = await Promise.all([load('conditions'), import(pathToFileURL(baseline))]);
   for (const id of ['morro-bay', 'santa-cruz']) {
     const place = directory.ports.find(p => p.id === id), codes = landZones.get(place.region), seas = areaOf(place).zones;
     const answer = (events, land = now - 600, sea = land, first = land) => packOf(place, codes.map((code, i) => row(code, i ? [] : events, i ? land : first)), seas.map(zone => row(zone, [], sea)));
-    const [show, was] = await Promise.all([open(-1), open(since - 1)].map(async rate => diver(id, await rate)));
+    const [show, was] = await Promise.all(versions.map(rate => diver(id, rate)));
     const fresh = show(answer([advisory]));
     assert.deepEqual([fresh.r.comfortScore, fresh.r.checked, fresh.r.warnings[0].stale], [1, true, false]);
     const old = now - 7 * 3600, lapses = {

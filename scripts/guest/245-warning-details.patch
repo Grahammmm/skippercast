@@ -98,16 +98,16 @@
 @@ -552,12 +556,19 @@
    const other=listed.filter(e=>!selected.some(a=>a.zone===e.zone && a.from===e.from &&
      a.until===e.until && a.expires===e.expires && a.name===e.name));
-+  const beach=e=>/^CAZ\d{3}$/.test(e.zone) && html`
++  const beach=e=>/^CAZ\d{3}$/.test(e.zone) && html`<br>
 +    ${e.surf && html`<span lang="en">NWS · ${e.surf}</span><br>`}
 +    ${/^[A-Z]{3}$/.test(e.office) && external('https://www.weather.gov/wwamap/wwatxtget.php?cwa='+e.office+'&wwa='+encodeURIComponent(e.name),'NWS beach bulletin')}
-+    ${external('https://forecast.weather.gov/MapClick.php?zoneid='+e.zone,'Current coastal alerts')}<br>`;
++    ${external('https://forecast.weather.gov/MapClick.php?zoneid='+e.zone,'Current coastal alerts')}`;
    const entry=e=>html`<div class="zone"><strong>${e.zone}</strong><p><strong>${hazard(e.name)}</strong>${hazard(e.name)!==e.name && html` <span lang="en">(${e.name})</span>`}<br>
-+    ${beach(e)}
      ${tr('Listed event from {0}',stamp(e.from))} <span>${tr('to {0}.',stamp(e.until))}</span><br>
 -    ${e.expires<=ctx.now?html`<strong>${tr('Bulletin expired {0}.',stamp(e.expires))}</strong> ${tr('Recheck.')}`:tr('Bulletin expires {0}.',stamp(e.expires))}</p></div>`;
 +    ${e.expires<=ctx.now?html`<strong>${tr('Bulletin expired {0}.',stamp(e.expires))}</strong> ${tr('Recheck.')}`:tr('Bulletin expires {0}.',stamp(e.expires))}
-+    ${!zones.find(z=>z.zone===e.zone)?.checked && html`<br>${fresh(e.lastSeen,ctx.now,Infinity)?tr('Last seen {0}',stamp(e.lastSeen)):tr('Last check unknown')}`}</p></div>`;
++    ${!zones.find(z=>z.zone===e.zone)?.checked && html`<br>${fresh(e.lastSeen,ctx.now,Infinity)?tr('Last seen {0}',stamp(e.lastSeen)):tr('Last check unknown')}`}
++    ${beach(e)}</p></div>`;
    return html`<h3>${ctx.area.name}</h3><p>${shortDay(r.start)} · ${r.tripHours || windowLabel(r.slot)} PT${phase && html` · <strong>${tr(phase)}</strong>`}</p>
 -    <p class="${r.draft?'score-cap':''}">${r.draft && html`<strong>${tr('Draft only.')} </strong>`}${r.reason}</p>
 +    <p class="${r.draft?'score-cap':''}">${r.draft && html`<strong>${tr('Draft only.')} </strong>`}${r.reason}${barReminder(ctx)}</p>
