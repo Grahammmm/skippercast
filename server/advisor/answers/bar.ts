@@ -100,7 +100,7 @@ export function advisorBarCheck(input: BarInput): BarCheck | null {
 }
 
 const clockText = (ms: number, tz: string): string => { const h = localParts(ms, tz).hour; return h === 12 ? 'noon' : h === 0 ? 'midnight' : `${h % 12} ${h < 12 ? 'am' : 'pm'}`; };
-const LONG_PERIOD = 'long-period swell';
+const LONG_PERIOD = /^(?:(?:NOAA |ECMWF )?long-period (?:swell|seas)|separate sea height and long-period readings)\b/;
 
 /**
  * The day as the bar allows (web/brief/verdict.ts): an available Comfortable day with a hazardous bar hour reads Bumpy and
@@ -111,6 +111,6 @@ export function withBarHold(day: DayConditions, check: BarCheck | null | undefin
   if (!check?.hazardous_at || !day.available) return day;
   const held = day.comfort_held, reason = `the bar estimate reads hazardous at ${clockText(Date.parse(check.hazardous_at), tz)}`;
   if (day.comfort === COMFORT_WORD.go) return {...day, comfort: COMFORT_WORD.marginal, comfort_held: reason};
-  if (day.comfort === COMFORT_WORD.marginal && held && (held.startsWith(LONG_PERIOD) || UNRATED_HOURS.test(held) || held.startsWith(ALERT_CHECK_UNAVAILABLE)) && !held.includes(reason)) return {...day, comfort_held: `${held}; ${reason}`};
+  if (day.comfort === COMFORT_WORD.marginal && held && (LONG_PERIOD.test(held) || UNRATED_HOURS.test(held) || held.startsWith(ALERT_CHECK_UNAVAILABLE)) && !held.includes(reason)) return {...day, comfort_held: `${held}; ${reason}`};
   return day;
 }

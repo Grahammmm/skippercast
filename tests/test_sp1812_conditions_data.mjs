@@ -60,7 +60,7 @@ test('A2 null, invalid units and missing arrays cannot make timestamps usable', 
           if (kind === 'outside window') d.hourly[key] = [null, null, 5];
         }
         if (kind === 'invalid time unit') d.hourly_units.time = 'iso8601';
-        if (kind === 'outside window') d.hourly.time.push(Date.parse('2026-09-28T22:00:00Z') / 1000);
+        if (kind === 'outside window') d.hourly.time.push(Date.parse('2026-09-28T23:00:00Z') / 1000);
       }
       empty(run(f), /no usable forecast/i);
     });
@@ -90,10 +90,17 @@ test('A4 a single wind sample preserves partial availability and missing sea', (
   assert.equal(day.models_agree, null);
 });
 
+test('a gust at the opening timestamp is from outside this window', () => {
+  const f = noMeasurements();
+  put(f, 'gfs_global', 'wind_gusts_10m', 'kn', [25, null]);
+  put(f, 'ecmwf_ifs025', 'wind_gusts_10m', 'kn', [30, null]);
+  empty(run(f), /no usable forecast/i);
+});
+
 test('A5 secondary-model-only samples preserve availability without inventing primary wind', async t => {
   for (const [model, key, unit, value] of [['ecmwf_ifs025', 'wind_speed_10m', 'kn', 5], ['ecmwf_ifs025', 'wind_gusts_10m', 'kn', 8], ['ecmwf_wam', 'wave_height', 'ft', 2]]) {
     await t.test(key, () => {
-      const f = noMeasurements(); f.forecast.models.gfs_global.error = 'synthetic stale primary'; put(f, model, key, unit, [value, null]);
+      const f = noMeasurements(); f.forecast.models.gfs_global.error = 'synthetic stale primary'; put(f, model, key, unit, key === 'wind_gusts_10m' ? [null, value] : [value, null]);
       const day = run(f);
       assert.equal(day.available, true);
       assert.equal(day.wind_kt, null);
@@ -140,7 +147,7 @@ test('all fifteen readHour measurement fields count, including zero, but time al
     ['ecmwf_ifs025', 'wind_speed_10m', 'kn'], ['ecmwf_ifs025', 'wind_gusts_10m', 'kn'], ['ecmwf_wam', 'wave_height', 'ft']
   ];
   for (const [model, key, unit] of rows) await t.test(`${model}.${key}`, () => {
-    const f = noMeasurements(); put(f, model, key, unit, [key === 'wave_period' ? 8 : 0, null]);
+    const f = noMeasurements(); put(f, model, key, unit, key === 'wind_gusts_10m' ? [null, 0] : [key === 'wave_period' ? 8 : 0, null]);
     assert.equal(run(f).available, true, key);
     f.forecast.models[model].data[0].hourly_units[key] = 'invalid';
     empty(run(f), /no usable forecast/i);

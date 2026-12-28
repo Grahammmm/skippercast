@@ -11,7 +11,8 @@ import {bySeriousness} from '../../../packages/coast/src/alert-order.ts';
 import {addDays, daysBetween, localParts, PACIFIC, realDate} from './time.ts';
 import {fold} from './resolve.ts';
 import {verdictFor, COMFORT_WORD, BOAT_PHRASE} from './comfort.ts';
-import {LONG_PERIOD_SWELL, MODEL_GAP, rateComfort, REFERENCE_BOAT, type BoatFactors, type FeedHour} from '../../../web/score.ts';
+import {forecastStamp} from '../../../web/forecast-time.ts';
+import {longPeriodEvidence, MODEL_GAP, periodAtHeight, rateComfort, REFERENCE_BOAT, type BoatFactors, type FeedHour} from '../../../web/score.ts';
 import type {Verdict} from './comfort.ts';
 import {heldReason, SECOND_STALE, type ForecastClock} from './forecast-clock.ts';
 import type {Region} from '../../types.ts';
@@ -167,8 +168,10 @@ export interface Hour extends FeedHour {time: number}
 /** One hour at one forecast point: GFS wind and GFS-Wave partitions, with ECMWF wind and WAM seas as the second opinion. */
 export function readHour(feed: Feed, point: number, time: number): Hour {
   const m = feed?.forecast?.models ?? {};
-  const at = (id: string, key: string, unit: string) => m[id]?.error ? null : forecastSample(m[id]?.data?.[point], key, time, unit, finite(m[id]?.meta?.data_end_time) ? m[id].meta.data_end_time : null);
+  const at = (id: string, key: string, unit: string) => m[id]?.error ? null : forecastSample(m[id]?.data?.[point], key, forecastStamp(key, time), unit, finite(m[id]?.meta?.data_end_time) ? m[id].meta.data_end_time : null);
+  // Keep out-of-range distinct from absent before validating the NOAA pair.
   const period = at('ncep_gfswave016', 'wave_period', 's');
+  const otherPeriod = at('ecmwf_wam', 'wave_period', 's');
   const valid = period === null || (period > 0 && period <= 60);
   return {
     time, wind: at('gfs_global', 'wind_speed_10m', 'kn'), gust: at('gfs_global', 'wind_gusts_10m', 'kn'), wind_from: at('gfs_global', 'wind_direction_10m', '°'),
@@ -177,6 +180,7 @@ export function readHour(feed: Feed, point: number, time: number): Hour {
     swell: at('ncep_gfswave016', 'swell_wave_height', 'ft'), swell_period: at('ncep_gfswave016', 'swell_wave_period', 's'), swell_from: at('ncep_gfswave016', 'swell_wave_direction', '°'),
     secondary: at('ncep_gfswave016', 'secondary_swell_wave_height', 'ft'), secondary_from: at('ncep_gfswave016', 'secondary_swell_wave_direction', '°'),
     other_wind: at('ecmwf_ifs025', 'wind_speed_10m', 'kn'), other_gust: at('ecmwf_ifs025', 'wind_gusts_10m', 'kn'), other_sea: at('ecmwf_wam', 'wave_height', 'ft'),
+    other_sea_period: otherPeriod !== null && otherPeriod > 0 && otherPeriod <= 60 ? otherPeriod : null,
   };
 }
 
@@ -220,12 +224,10 @@ export function requestBoat(input: unknown): BoatFactors | null {
 
 const COMPASS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
 export const compass = (deg: number | null): string | null => finite(deg) ? COMPASS[Math.round((((deg % 360) + 360) % 360) / 22.5) % 16]! : null;
-/** Circular mean of bearings. */
-function meanBearing(values: (number | null)[]): number | null {
-  const v = values.filter(finite);
-  if (!v.length) return null;
-  const x = v.reduce((s, d) => s + Math.cos(d * Math.PI / 180), 0), y = v.reduce((s, d) => s + Math.sin(d * Math.PI / 180), 0);
-  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+/** A single compass word must apply to every value in the displayed range. */
+function commonDirection(values: (number | null)[]): string | null {
+  const first = compass(values[0] ?? null);
+  return first && values.every(v => compass(v) === first) ? first : null;
 }
 const round = (n: number | null, step = 1): number | null => finite(n) ? Math.round(n / step) * step : null;
 /** `upper: 'up'` rounds the maximum up to a whole foot (1e-9 absorbs float noise), so a printed maximum is never below the value the window rule used; the minimum still rounds to nearest and never exceeds it. */
@@ -316,20 +318,26 @@ function rateWindow(region: Region, date: string, window: Window, boat: BoatFact
   const rows = hours.map(hour => ({hour, score: rateClockedHour(hour, stale, boat ?? REFERENCE_BOAT)}));
   const rated = rows.map(r => r.score).filter(finite);
   const verdict: Verdict = rated.length ? verdictFor({conditions: Math.min(...rated)}) : 'unknown';
-  // SC1952-05: the brief's long-period swell hold (verdict.ts longPeriodHour): a Comfortable day with a rated hour in the rule says Bumpy and names the hour.
-  const swell = verdict === 'go' ? longPeriodHour(rows.filter(r => finite(r.score)).map(r => r.hour), region.timezone) : null;
-  // SC0237-01: the brief's thin-evidence holds (verdict.ts unrated hours, unavailable alert check), in a fixed order after the long-period reason; none for a raw Bumpy/Rough/Unknown word.
   const unrated = rows.length - rated.length;
-  const holds = verdict === 'go' && !advisories.length ? [swell, unrated > 0 ? `${unrated} of ${rows.length} hours have no forecast` : null, advisoriesChecked ? null : ALERT_CHECK_UNAVAILABLE].filter((r): r is string => r !== null) : [];
+  // A lost hour can also remove the preceding hour's end gust. Keep the
+  // missing-hour explanation if that gap alone capped otherwise calm data.
+  const explain = verdict === 'go' || (unrated > 0 && verdict === 'marginal' && rows.every(({hour, score}) =>
+    score === null || verdictFor({conditions: score}) === 'go' ||
+    (hour.gust === null && hour.other_gust === null &&
+      verdictFor({conditions: rateComfort(hour, boat ?? REFERENCE_BOAT)?.uncapped ?? null}) === 'go')));
+  const swell = explain ? longPeriodHour(rows.filter(r => finite(r.score)).map(r => r.hour), region.timezone) : null;
+  const holds = explain && !advisories.length ? [swell, unrated > 0 ? `${unrated} of ${rows.length} hours have no forecast` : null, advisoriesChecked ? null : ALERT_CHECK_UNAVAILABLE].filter((r): r is string => r !== null) : [];
   const agree = hours.filter(modelsPaired);
   return {...base, available: true,
-    wind_kt: range(hours.map(h => h.wind)), wind_from: compass(meanBearing(hours.map(h => h.wind_from))),
+    wind_kt: range(hours.map(h => h.wind)), wind_from: commonDirection(hours.filter(h => finite(h.wind)).map(h => h.wind_from)),
     gusts_kt: round(Math.max(...hours.map(h => h.gust).filter(finite), -Infinity)) ?? null,
     // Checker RETURN 2 at 26d88f8d: a stale-WAM-only sea rejected for scoring is not shown as a current height either; one that scored Rough stays (a warning).
     seas_ft: range(rows.map(({hour: h, score}) => staleSea(h, stale) && score === null ? -Infinity : Math.max(h.sea ?? -Infinity, h.other_sea ?? -Infinity))
       .map(v => v === -Infinity ? null : v), 1, 'up'),
-    sea_period_s: round(median(hours.map(h => h.sea_period))),
-    swell_ft: range(hours.map(h => h.swell)), swell_period_s: round(median(hours.map(h => h.swell_period))), swell_from: compass(meanBearing(hours.map(h => h.swell_from))),
+    // A single period next to a range is valid only if it covers each shown sea.
+    sea_period_s: commonPeriod(hours.map(h => periodAtHeight(h, Math.max(h.sea ?? -Infinity, h.other_sea ?? -Infinity)))),
+    swell_ft: range(hours.map(h => h.swell)), swell_period_s: round(Math.max(...hours.filter(h => finite(h.swell)).map(h => h.swell_period).filter(finite), -Infinity)),
+    swell_from: commonDirection(hours.filter(h => finite(h.swell)).map(h => h.swell_from)),
     comfort: advisories.length ? COMFORT_WORD['no-go'] : holds.length ? COMFORT_WORD.marginal : COMFORT_WORD[verdict],
     ...(holds.length ? {comfort_held: holds.join('; ')} : {}),
     models_agree: agree.length ? agree.every(h => Math.abs(h.wind! - h.other_wind!) <= MODEL_GAP.wind && Math.abs(h.sea! - h.other_sea!) <= MODEL_GAP.sea) : null,
@@ -337,21 +345,18 @@ function rateWindow(region: Region, date: string, window: Window, boat: BoatFact
   };
 }
 const clock = (ms: number, tz: string): string => { const h = localParts(ms, tz).hour; return h === 12 ? 'noon' : h === 0 ? 'midnight' : `${h % 12} ${h < 12 ? 'am' : 'pm'}`; };
-/**
- * The earliest hour in the long-period swell rule (score.ts LONG_PERIOD_SWELL: the rougher model's seas at the height or more, with the GFS-Wave sea or swell period
- * at the period or more, both from the same hour), named as web/brief/verdict.ts longPeriodHour names it; null when none. The physical threshold is not scaled by any boat.
- */
+/** Match the public brief. No boat scaling and no pair across models or hours. */
 function longPeriodHour(hours: readonly Hour[], tz: string): string | null {
   for (const hour of [...hours].sort((a, b) => a.time - b.time)) {
-    const heights = [hour.sea, hour.other_sea].filter(finite), periods = [hour.sea_period, hour.swell_period].filter(finite).filter(p => p >= LONG_PERIOD_SWELL.period);
-    const h = heights.length ? Math.max(...heights) : NaN;
-    if (h >= LONG_PERIOD_SWELL.height && periods.length) return `long-period swell (${Number(h.toFixed(1))} ft at ${Math.round(Math.max(...periods))} s) at ${clock(hour.time * 1000, tz)}`;
+    const evidence = longPeriodEvidence(hour);
+    if (evidence === 'separate') return `separate sea height and long-period readings at ${clock(hour.time * 1000, tz)}`;
+    if (evidence) return `${evidence.model} long-period ${evidence.swell ? 'swell' : 'seas'} (${Number(evidence.height.toFixed(1))} ft at ${Math.round(evidence.period)} s) at ${clock(hour.time * 1000, tz)}`;
   }
   return null;
 }
-function median(values: (number | null)[]): number | null {
-  const v = values.filter(finite).sort((a, b) => a - b);
-  return v.length ? v[Math.floor(v.length / 2)]! : null;
+function commonPeriod(values: (number | null)[]): number | null {
+  const first = values[0];
+  return finite(first) && values.every(v => v === first) ? round(first) : null;
 }
 
 // ---- advisories --------------------------------------------------------------------------

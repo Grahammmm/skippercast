@@ -79,8 +79,16 @@ test('each verdict maps to the disclosed score bands over the worst hour', () =>
   assert.equal(calm.limit, 'Wind to 6 kt and seas to 2.5 ft through noon.');
 });
 
+test('the brief discloses independent wind and gust peaks in either language', async () => {
+  const {prepareCatalogue} = await import('../web/i18n-catalogue.ts');
+  await prepareCatalogue('es');
+  const f = forecast({over: {wind_speed_10m: 19, wind_gusts_10m: 21, ecmwf_wind: 17, ecmwf_gust: 28}});
+  assert.match(boatVerdict(brief(), f, NOW, TZ).limit, /19 kt wind, peak gust 28 kt from another model/i);
+  assert.match(boatVerdict(brief(), f, NOW, TZ, undefined, 'es').limit, /ráfaga máxima de 28 kt de otro modelo/i);
+});
+
 test('the limit sentence names the worst input at its hour', () => {
-  const windy = boatVerdict(brief(), forecast({at: t => t === hourAt(10) ? {wind_speed_10m: 20, ecmwf_wind: 19, wind_gusts_10m: 26, ecmwf_gust: 25} : {}}), NOW, TZ);
+  const windy = boatVerdict(brief(), forecast({at: t => t === hourAt(10) ? {wind_speed_10m: 20, ecmwf_wind: 19} : t === hourAt(11) ? {wind_gusts_10m: 26, ecmwf_gust: 25} : {}}), NOW, TZ);
   assert.equal(windy.verdict, 'marginal');
   assert.match(windy.limit, /^20 kt wind gusting 26 at 10 am\.$/);
   const seas = boatVerdict(brief(), forecast({over: {wave_height: 7.4, wam: 7, wave_period: 8, swell_wave_height: 6.5}}), NOW, TZ);
@@ -264,7 +272,7 @@ test('the real kayak grader in the afternoon: the hour straddling sunset is left
 const U = (wind, height) => ({temp: 'F', wind, height});
 const calmSeas = ft => ({wave_height: ft, wam: ft, swell_wave_height: ft / 2});
 test('SC1222-05 km/h and mph wind: the tiles\' rounding; the default stays in kt', () => {
-  const f = forecast({at: t => t === hourAt(10) ? {wind_speed_10m: 22, ecmwf_wind: 22, wind_gusts_10m: 30, ecmwf_gust: 30} : {}});
+  const f = forecast({at: t => t === hourAt(10) ? {wind_speed_10m: 22, ecmwf_wind: 22} : t === hourAt(11) ? {wind_gusts_10m: 30, ecmwf_gust: 30} : {}});
   const say = u => boatVerdict(brief(), f, NOW, TZ, undefined, 'en', u).limit;
   assert.equal(say(undefined), '22 kt wind gusting 30 at 10 am.');
   assert.equal(say(U('kt', 'ft')), '22 kt wind gusting 30 at 10 am.');
@@ -285,8 +293,8 @@ test('SC1222-05 long-period held reason uses the explicit height unit', () => {
   const f = forecast({over: {wave_height: 3, wam: 3, wave_period: 16, swell_wave_period: 16}});
   const metres = boatVerdict(brief(), f, NOW, TZ, undefined, 'en', U('kt', 'm'));
   assert.equal(metres.limit, 'Wind to 6 kt and seas to 1 m through noon.');
-  assert.equal(metres.held, 'Held at Marginal: long-period swell (0.9 m at 16 s) at 8 am.');
-  assert.equal(boatVerdict(brief(), f, NOW, TZ, undefined, 'en', U('kt', 'ft')).held, 'Held at Marginal: long-period swell (3 ft at 16 s) at 8 am.');
+  assert.equal(metres.held, 'Held at Marginal: NOAA long-period seas (0.9 m at 16 s) at 8 am.');
+  assert.equal(boatVerdict(brief(), f, NOW, TZ, undefined, 'en', U('kt', 'ft')).held, 'Held at Marginal: NOAA long-period seas (3 ft at 16 s) at 8 am.');
 });
 test('SC1222-05 chop in metres, and the decisions are the same for every unit choice', () => {
   const f = forecast({over: {wind_wave_height: 2.2, wind_wave_period: 3, ...{wind_speed_10m: 12, ecmwf_wind: 12, wind_gusts_10m: 15, ecmwf_gust: 15}}});

@@ -509,6 +509,7 @@ export interface PageCopy {
   uncheckedAlerts: string; comfortNote: string; fishingNote: string; biteHint: (names: string) => string;
   rideBasis: (hours: string) => string; limitedRide: string; afterHours: string;
   bumpierBy: (time: string) => string; noWindow: string;
+  swellRange: (height: string, seconds: number) => string;
   rideDetail: (window: string, wind: string, swell: string, period: number, seas: string | null) => string;
   combinedSeas: (feet: string | null) => string; combinedSeasBasis: string;
   tripIdeaHeading: string; tripSkip: (day: string | null | undefined) => string; tripUnknown: string;
@@ -600,7 +601,8 @@ const PAGES_EN: PageCopy = {
   bitingHeading: 'What’s likely biting',
   bitingUnknown: 'Too little recent information to say.',
   biteHint: names => `${names} would be worth checking first.`,
-  rideDetail: (window, wind, swell, period, seas) => `${window} brings ${wind} ${wind === '1' ? 'knot' : 'knots'} of wind and ${swell} ${swell === '1' ? 'foot' : 'feet'} of swell, ${period} ${period === 1 ? 'second' : 'seconds'} apart. ${seas ? `Combined seas, with wind waves: ${seas} ft.` : 'No combined seas reading.'}`,
+  swellRange: (height, seconds) => `${height} ft · longest period ${seconds} s`,
+  rideDetail: (window, wind, swell, period, seas) => `${window} brings ${wind} ${wind === '1' ? 'knot' : 'knots'} of wind and ${swell} ${swell === '1' ? 'foot' : 'feet'} of swell. Longest swell period ${period} s. ${seas ? `Combined seas, with wind waves: ${seas} ft.` : 'No combined seas reading.'}`,
   combinedSeas: feet => feet ? `Combined seas ${feet} ft` : 'Combined seas –', combinedSeasBasis: 'Combined seas: swell and wind waves together, the higher of two models',
   askFriend: 'Ask Fishing Friend',
   askFriendOff: 'Ask Fishing Friend · not open yet',
@@ -660,7 +662,7 @@ const PAGES_EN: PageCopy = {
   },
   portRide: {nice: 'Nice', bumpy: 'Bumpy', rough: 'Rough', unknown: 'Unknown'},
   portFeel: {nice: 'Wind and waves look manageable for a midsize boat.', bumpy: 'Wind and waves could make for a bumpy ride.', rough: 'Expect a rough ride in a midsize boat.', unknown: 'We can’t confirm a comfortable window. Check conditions before leaving.'},
-  portVerdict: {go: 'Go', maybe: 'Maybe', skip: 'Skip', unknown: 'Can’t tell yet'},
+  portVerdict: {go: 'Calmer at this point', maybe: 'Maybe', skip: 'Skip', unknown: 'Can’t tell yet'},
   reportsHeading: 'Skipper reports, last 14 days',
   reportsNone: 'No recent verified catches to share.',
   recentCatch: (species, port) => `Skippers reported ${species} on recent trips out of ${port}.`,
@@ -729,7 +731,7 @@ const PAGES_EN: PageCopy = {
   passengersMax: n => `Up to ${n} passengers`,
   websiteLink: 'Boat website',
   numbersHeading: port => `Forecast numbers for ${port}`,
-  numbersNote: 'From NOAA models, the nearest buoy and the tide tables. Conditions on the water can differ.',
+  numbersNote: 'NOAA wind and swell. Peak gusts and combined seas use the higher of two forecasts and may come from different hours. Check the entrance and the return separately.',
   gustName: 'Gusts', seasName: 'Combined seas',
   warningsHeading: 'Official warnings',
   warningsNone: 'No marine warning or advisory was posted at the last check.',
@@ -801,7 +803,8 @@ const PAGES_ES: PageCopy = {
   bitingHeading: 'Qué puede estar picando',
   bitingUnknown: 'Falta información reciente para saberlo.',
   biteHint: names => `Primero averiguaría por ${names}.`,
-  rideDetail: (window, wind, swell, period, seas) => `Se esperan vientos de ${wind} ${wind === '1' ? 'nudo' : 'nudos'} y olas de ${swell} ${swell === '1' ? 'pie' : 'pies'} cada ${period} ${period === 1 ? 'segundo' : 'segundos'} (${window} h). ${seas ? `Mar combinado: ${seas} ft.` : 'Sin datos de mar combinado.'}`,
+  swellRange: (height, seconds) => `${height} ft · período más largo ${seconds} s`,
+  rideDetail: (window, wind, swell, period, seas) => `Se esperan vientos de ${wind} ${wind === '1' ? 'nudo' : 'nudos'} y mar de fondo de ${swell} ${swell === '1' ? 'pie' : 'pies'} (${window} h). Período más largo del mar de fondo ${period} s. ${seas ? `Mar combinado: ${seas} ft.` : 'Sin datos de mar combinado.'}`,
   combinedSeas: feet => `Mar combinado ${feet ? `${feet} ft` : '–'}`, combinedSeasBasis: 'Mar combinado: el mayor de dos modelos',
   askFriend: 'Pregúntale a Fishing Friend',
   askFriendOff: 'Fishing Friend · aún no está disponible',
@@ -863,7 +866,7 @@ const PAGES_ES: PageCopy = {
   },
   portRide: {nice: 'Cómodo', bumpy: 'Movido', rough: 'Duro', unknown: 'Sin datos'},
   portFeel: {nice: 'El viento y el oleaje parecen manejables para una lancha mediana. Revisa la rampa antes de salir.', bumpy: 'Con ese viento y oleaje, el viaje podría ser movido.', rough: 'Espera un viaje duro en una lancha mediana.', unknown: 'No podemos confirmar un horario cómodo. Revisa las condiciones antes de salir.'},
-  portVerdict: {go: 'Adelante', maybe: 'Tal vez', skip: 'Mejor no', unknown: 'No está claro'},
+  portVerdict: {go: 'Más tranquilo en este punto', maybe: 'Tal vez', skip: 'Mejor no', unknown: 'No está claro'},
   reportsHeading: 'Reportes de capitanes, últimos 14 días',
   reportsNone: 'No hay capturas recientes verificadas para compartir.',
   recentCatch: (species, port) => `Capitanes reportaron ${species} en salidas recientes desde ${port}.`,
@@ -932,7 +935,7 @@ const PAGES_ES: PageCopy = {
   passengersMax: n => `Hasta ${n} pasajeros`,
   websiteLink: 'Sitio web del barco',
   numbersHeading: port => `Datos del pronóstico para ${port}`,
-  numbersNote: 'De los modelos de NOAA, la boya más cercana y las tablas de mareas. En el agua puede ser distinto.',
+  numbersNote: 'Viento y mar de fondo de NOAA. Las ráfagas máximas y el mar combinado usan el mayor valor de dos pronósticos y pueden ser de horas distintas. Verifica la entrada y el regreso por separado.',
   gustName: 'Rachas', seasName: 'Mar combinado',
   warningsHeading: 'Avisos oficiales',
   warningsNone: 'No había avisos marinos en la última revisión.',

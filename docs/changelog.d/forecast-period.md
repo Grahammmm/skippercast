@@ -1,0 +1,1 @@
+- Trip, Port and Hourly now show the shortest available NOAA or ECMWF sea period alongside peak wind and seas. The readings can come from different models or hours. The planner checks long-period limits using each model’s own height and period.

@@ -296,7 +296,34 @@ export interface FeedHour {
   swell: number | null; swell_period: number | null; swell_from: number | null;
   secondary: number | null; secondary_from: number | null;
   other_wind: number | null; other_sea: number | null; other_gust: number | null;
+  other_sea_period?: number | null;
 }
+
+/** Prefer a real height and period from the same model and wave type. Keep
+ * the existing precaution on separate high seas and long periods in this
+ * hour, but never describe those readings as a single wave. */
+export function longPeriodEvidence(h: FeedHour) {
+  const pairs = [[h.sea, h.sea_period, 'NOAA', false], [h.other_sea, h.other_sea_period, 'ECMWF', false],
+    [h.swell, h.swell_period, 'NOAA', true]] as const;
+  const limit = LONG_PERIOD_SWELL;
+  for (const [height, period, model, swell] of pairs) {
+    if (isNum(height) && height >= limit.height && isNum(period) && period >= limit.period) return {height, period, model, swell};
+  }
+  return [h.sea, h.other_sea].some(v => isNum(v) && v >= limit.height) &&
+    pairs.some(([,v]) => isNum(v) && v >= limit.period) ? 'separate' : null;
+}
+
+/** The guide's nine-column sample names the higher model's own period.
+ * At a tie use the shorter valid period. No other height fills a gap. */
+export function periodAtHeight(h: FeedHour, height: number | null): number | null {
+  if (!isNum(height)) return null;
+  const values = [h.sea === height ? h.sea_period : null, h.other_sea === height ? h.other_sea_period : null]
+    .filter((v): v is number => isNum(v) && v > 0);
+  return values.length ? Math.min(...values) : null;
+}
+
+export const splitWind = (h: FeedHour, r: ComfortRating) => r.gust !== null &&
+  !(r.wind === h.wind && r.gust === h.gust || r.wind === h.other_wind && r.gust === h.other_gust);
 
 /** A feed hour's comfort rating, with what it charged so a caller can name the limit. */
 export interface ComfortRating {

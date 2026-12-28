@@ -219,7 +219,7 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
   const facts = [sunrise && Number.isFinite(+sunrise) ? clock.format(sunrise) : null,
     low ? factTime(low.at) : null,
     airF === null ? null : `${airF} °F`, water ? `${water.value} °F` : null,
-    wind ? `${wind} kt` : null, swell && period && period > 0 ? `${swell} ft @ ${period}s` : null];
+    wind ? `${wind} kt` : null, swell && period && period > 0 ? copy.swellRange(swell, period) : null];
   // Beside the swell in the same size: 0 ft of swell can sit under 10 ft of combined seas. A gap is named, never left out.
   const seasLine = next?.day ? copy.combinedSeas(seas) : null;
   const airLabel = airF === null ? '' : ` · ${factTime(airAt)}`;

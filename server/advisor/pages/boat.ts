@@ -90,7 +90,7 @@ async function waterSections(port: string, language: PageLanguage, now: number, 
   const [, lowName, airName, waterName, windName, swellName] = copy.portFactNames as [string, string, string, string, string, string];
   const facts = ([
     [windName, wind && `${wind} kt`], [copy.gustName, wind && gusts.length && gusts.every(g => typeof g === 'number') ? `${Math.round(Math.max(...gusts as number[]))} kt` : null],
-    [swellName, swell && period && period > 0 ? `${swell} ft @ ${period}s` : null], [copy.seasName, seas && `${seas} ft`],
+    [swellName, swell && period && period > 0 ? copy.swellRange(swell, period) : null], [copy.seasName, seas && `${seas} ft`],
     [airName, weather.airF === null ? null : `${weather.airF} °F`], [waterName, weather.water ? `${weather.water.value} °F` : null],
     [lowName, weather.low && !weather.tideHole ? time.format(weather.low.at) : null],
   ] as [string, string | null][]).filter((f): f is [string, string] => Boolean(f[1]));
@@ -100,6 +100,7 @@ ${wind && next ? html`<p><time datetime="${date}">${longDate(date, language)}</t
 ${facts.length ? html`<dl class="adv-numbers">${facts.map(([label, value]) => html`<div><dt>${label}</dt><dd>${value}</dd></div>`)}</dl>` : ''}
 ${weather.modelState === 'held' && weather.modelAge !== null ? html`<p class="adv-note">${copy.modelAge(weather.modelAge)}</p>` : ''}
 <p class="adv-note">${copy.numbersNote}</p>
+<details><summary>${copy.sourcesHeading}</summary><p>${copy.gustName} · NOAA GFS / ECMWF IFS<br>${copy.seasName} · NOAA GFS-Wave / ECMWF WAM</p></details>
 </section>
 <section class="adv-card" aria-labelledby="warnings-title">
 <h2 id="warnings-title">${copy.warningsHeading}</h2>

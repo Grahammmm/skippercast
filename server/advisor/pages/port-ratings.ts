@@ -1,7 +1,7 @@
 import {FISHING_COPY} from '../../../web/advisor/fishing-copy.ts';
 import {PORT_PLAN_COPY} from '../../../web/advisor/port-plan-copy.ts';
 import {PORT_SCORE_COPY} from '../../../web/advisor/port-score-copy.ts';
-import {chargedCosts, THRESHOLDS} from '../../../web/score.ts';
+import {chargedCosts, longPeriodEvidence, periodAtHeight, splitWind, THRESHOLDS} from '../../../web/score.ts';
 import {copyFor, html} from './render.ts';
 import {fishingSeason, MONTH_REVIEWED, MONTH_SOURCE} from './fishing-season.ts';
 import {FISHING_MODES, fishingOutlook} from './fishing-score.ts';
@@ -30,19 +30,24 @@ function comfortReason(weather: Weather, language: PageLanguage, hour: Intl.Date
   const n = fmt.format;
   const period = (v: number | null) => v === null ? '' : t.period(n(v));
   const direction = (v: number | null) => v === null ? '' : t.from(t.directions[Math.round(v / 45) % 8]!);
-  // NOAA alone supplies the period. Don't attach it to a higher ECMWF height.
-  const seas = t.seas(n(r.sea)) + (r.sea === h.sea ? period(h.sea_period) : '');
+  // Use only the period reported with this height.
+  const seas = t.seas(n(r.sea)) + period(periodAtHeight(h, r.sea));
   // A gust valid for the lighter model can still be below the displayed wind.
   const gust = r.gust !== null && r.gust >= r.wind ? n(r.gust) : null;
-  const wind = t.wind(n(r.wind), gust) +
+  const wind = t.wind(n(r.wind), gust, splitWind(h, r)) +
     (r.wind === h.wind && (r.gust === null || r.gust === h.gust) ? direction(h.wind_from) : '');
   const costs = chargedCosts(r.costs);
   const factors: [number, string][] = [[costs.seas, seas], [costs.wind, wind],
     [costs.chop + costs.short, r.chop === null ? '' : t.chop(n(r.chop)) + period(h.chop_period)],
     [costs.crossing, t.crossing], [Number(wet), t.rain], [Number(temp !== null), temp === null ? '' : t.temp(n(temp))]];
   const main = factors.sort((a, b) => b[0] - a[0]).filter(([cost, text]) => cost > 0 && text).slice(0, 2).map(([, text]) => text);
-  if (hold === 'longSwell' && h.swell !== null) {
-    main.unshift(t.swell(n(h.swell)) + direction(h.swell_from) + period(h.swell_period));
+  if (hold === 'longSwell') {
+    const pair = longPeriodEvidence(h);
+    if (pair && pair !== 'separate') {
+      const label = pair.swell ?
+        t.swell(n(pair.height)) + direction(h.swell_from) : t.seas(n(pair.height));
+      main.unshift(label + period(pair.period));
+    }
   }
   const at = hour.format(basis.at);
   if (!hold && main.length && Object.values(costs).every(cost => cost === 0)) return t.weather(at, list.format(main));

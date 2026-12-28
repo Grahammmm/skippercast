@@ -51,6 +51,10 @@ test('Morro Bay tiles read the report: forecast wind, buoy water, MLLW tide, all
   assert.equal(tile(brief, 'wind').value, Number(first.windKnots.toFixed(1)));
   assert.equal(tile(brief, 'swell').value, Number(first.waveFt.toFixed(1)));
   assert.match(tile(brief, 'swell').detail, /offshore forecast/);
+  const daily = buildDaily(report, slo, area, 'boat', date, now);
+  const gap = briefFromDaily({...daily, hours: daily.hours.map(h => ({...h, wavePeriodS: null, swellPeriodS: 19}))},
+    'coast-report', {report, county: slo, area, profile: 'boat', now});
+  assert.doesNotMatch(tile(gap, 'swell').detail, /19 s/);
   assert.equal(tile(brief, 'water').value, 57.6);
   assert.match(tile(brief, 'tide').detail, /MLLW/);
   for (const t of brief.tiles) assert.equal(t.state, 'fresh', t.id);

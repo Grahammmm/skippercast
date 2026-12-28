@@ -66,7 +66,7 @@ const model = variables => ({issued: Date.parse(at) / 1000 - 3600, data: {
   hourly_units: {time: 'unixtime', ...Object.fromEntries(Object.entries(variables).map(([k, [, , unit]]) => [k, unit]))},
 }});
 const forecast = {region: info.id, point: {id: 'fixture'}, retrieved: now.getTime(), models: {
-  gfs_global: model({wind_speed_10m: [12.4, 10, 'kn'], wind_gusts_10m: [16.5, 12, 'kn'], temperature_2m: [50, 41, '°F'], cloud_cover: [34.5, 5, '%']}),
+  gfs_global: model({wind_speed_10m: [12.4, 10, 'kn'], wind_gusts_10m: [12, 16.5, 'kn'], temperature_2m: [50, 41, '°F'], cloud_cover: [34.5, 5, '%']}),
   ncep_gfswave016: model({wave_height: [5, 6, 'ft'], wave_period: [12, 12, 's']}),
 }};
 const report = {sources: [], tides: tide.points.map(({at, value}) => ({at, heightFt: value})), nearshore: [{

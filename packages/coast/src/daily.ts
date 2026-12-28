@@ -345,14 +345,21 @@ function barSummary(bar:BarDay,station:string,tz:string):string[] {
  return parts;
 }
 /** The shore deck: what sets the surf, the long-period caution, tide phase, wind side and the calmest daylight hour. */
+function periodRange(rows:readonly {heightFt:number|null;periodS:number|null}[],secs:string|null):string {
+ if(!secs)return '';
+ const first=rows[0];
+ const one=first&&rows.every(row=>row.heightFt===first.heightFt&&row.periodS===first.periodS);
+ return one?` at ${secs}`:`, periods ${secs}`;
+}
 function shoreSummary(shore:ShoreDay,siteName:string|null,tz:string,tideEvents:TideEvent[]):string[] {
  const parts:string[]=[];
  const scale=(values:(number|null)[])=>{const v=values.filter(finite);return v.length?{min:Math.min(...v),max:Math.max(...v)}:{min:null,max:null};};
  const judged=shore.hours.filter(hour=>hour.surf.basis!==null);
  const feet=textRange(scale(judged.map(hour=>hour.surf.heightFt)),'ft'),secs=textRange(scale(judged.map(hour=>hour.surf.periodS)),'s');
- if(shore.surf&&feet)parts.push(shore.basis==='nearshore'&&siteName?`Surf from the ${siteName} nearshore model: ${feet}${secs?` at ${secs}`:''}.`
-  :shore.basis==='mixed'&&siteName?`Surf from the ${siteName} nearshore model and, where it does not cover the hour, an offshore estimate: ${feet}${secs?` at ${secs}`:''}.`
-  :`Surf is an offshore estimate: ${feet} offshore seas${secs?` at ${secs}`:''}. Sheltered beaches can see less and exposed beaches more.`);
+ const periods=periodRange(judged.map(hour=>hour.surf),secs);
+ if(shore.surf&&feet)parts.push(shore.basis==='nearshore'&&siteName?`Surf from the ${siteName} nearshore model: ${feet}${periods}.`
+  :shore.basis==='mixed'&&siteName?`Surf from the ${siteName} nearshore model and, where it does not cover the hour, an offshore estimate: ${feet}${periods}.`
+  :`Surf is an offshore estimate: ${feet} offshore seas${periods}. Sheltered beaches can see less and exposed beaches more.`);
  if(shore.sneakerPeriodS!==null)parts.push(`Long-period swell (${shore.sneakerPeriodS} s) raises the risk of sneaker waves: sets can run far up the beach without warning. Stay off low rocks and keep the ocean in view.`);
  const highs=tideEvents.filter(event=>event.type==='H');
  if(highs.length)parts.push(`The rising tide and the two hours around high often fish better from the beach (an angler rule of thumb, not a guarantee): high at ${highs.map(event=>clockText(event.at,tz)).join(' and ')}.`);
@@ -386,7 +393,7 @@ function spearSummary(spear:SpearDay,siteName:string|null,tz:string):string[] {
  const heights=spear.hours.filter(hour=>hour.surge.basis!==null);
  const scale=(values:(number|null)[])=>{const v=values.filter(finite);return v.length?{min:Math.min(...v),max:Math.max(...v)}:{min:null,max:null};};
  const feet=textRange(scale(heights.map(hour=>hour.surge.heightFt)),'ft'),secs=textRange(scale(heights.map(hour=>hour.surge.periodS)),'s');
- if(spear.surge&&feet)parts.push(`Surge from ${spear.basis==='nearshore'&&siteName?`the ${siteName} nearshore model`:spear.basis==='mixed'&&siteName?`the ${siteName} nearshore model and offshore swell`:'offshore swell, so sheltered coves may be calmer'}: ${feet}${secs?` at ${secs}`:''}.`);
+ if(spear.surge&&feet)parts.push(`Surge from ${spear.basis==='nearshore'&&siteName?`the ${siteName} nearshore model`:spear.basis==='mixed'&&siteName?`the ${siteName} nearshore model and offshore swell`:'offshore swell, so sheltered coves may be calmer'}: ${feet}${periodRange(heights.map(hour=>hour.surge),secs)}.`);
  const k=spear.clarity;
  if(k.band==='Unknown')parts.push(`Clarity unknown: ${k.missing.length?`needs ${k.missing.join(' and ')}`:'no inputs'}.`);
  else parts.push(`Clarity is an estimate, not a measurement: ${lower(k.band)}${k.drivers.length?` (${k.drivers.join('; ')})`:''}.`);

@@ -506,11 +506,11 @@ test('conditions: the window parser reads wind, gusts, seas, swell and comfort f
   const max = (model, key, unit) => Math.max(...times.map(t => samplePoint(m[model].data[point], key, t, unit)));
   const min = (model, key, unit) => Math.min(...times.map(t => samplePoint(m[model].data[point], key, t, unit)));
   assert.deepEqual(day.wind_kt, [Math.round(min('gfs_global', 'wind_speed_10m', 'kn')), Math.round(max('gfs_global', 'wind_speed_10m', 'kn'))]);
-  assert.equal(day.gusts_kt, Math.round(max('gfs_global', 'wind_gusts_10m', 'kn')));
+  assert.equal(day.gusts_kt, Math.round(Math.max(...times.map(t => samplePoint(m.gfs_global.data[point], 'wind_gusts_10m', t + 3600, 'kn')).filter(Number.isFinite))));
   const seas = times.map(t => Math.max(samplePoint(m.ncep_gfswave016.data[point], 'wave_height', t, 'ft'), samplePoint(m.ecmwf_wam.data[point], 'wave_height', t, 'ft')));
   assert.deepEqual(day.seas_ft, [Math.round(Math.min(...seas)), Math.ceil(Math.max(...seas) - 1e-9)]); // SC1938-12: the printed maximum rounds up
   assert.deepEqual(day.swell_ft, [Math.round(min('ncep_gfswave016', 'swell_wave_height', 'ft')), Math.round(max('ncep_gfswave016', 'swell_wave_height', 'ft'))]);
-  assert.equal(day.swell_period_s, Math.round(samplePoint(m.ncep_gfswave016.data[point], 'swell_wave_period', times[1], 's')));
+  assert.equal(day.swell_period_s, Math.round(max('ncep_gfswave016', 'swell_wave_period', 's')));
   assert.equal(day.wind_from, conditions.compass(samplePoint(m.gfs_global.data[point], 'wind_direction_10m', times[1], '°')));
   assert.deepEqual([day.wind_kt, day.seas_ft, day.wind_from, day.swell_from], [[15, 19], [7, 7], 'NW', 'S'], 'the values themselves');
   // Comfort: the rubric on the roughest hour, for the reference boat.
@@ -523,6 +523,21 @@ test('conditions: the window parser reads wind, gusts, seas, swell and comfort f
   assert.match(none.reason, /does not cover/);
   assert.equal(conditions.windowConditions({...INTEL(), region_id: 'elsewhere'}, region, 'central', '2026-09-28', {start: 17, end: 19}).available, false);
   assert.equal(conditions.windowConditions(INTEL(), region, 'nowhere', '2026-09-28', {start: 17, end: 19}).available, false);
+});
+
+test('conditions: a window cannot invent one bearing or period for changing readings', () => {
+  const region = REGIONS['morro-bay'], intel = INTEL(), m = intel.forecast.models;
+  const point = region.forecast_points.findIndex(p => p.id === 'central');
+  const read = () => conditions.windowConditions(intel, region, 'central', '2026-09-28', {start: 17, end: 19});
+  const air = m.gfs_global.data[point].hourly, sea = m.ncep_gfswave016.data[point].hourly;
+  air.wind_direction_10m = [0, 90, 0];
+  sea.swell_wave_direction = [90, 270, 90];
+  const day = read();
+  assert.deepEqual([day.wind_from, day.swell_from, day.sea_period_s], [null, null, null]);
+  air.wind_direction_10m = [359, 1, 2];
+  sea.swell_wave_direction = [90, null, 90];
+  assert.equal(read().wind_from, 'N');
+  assert.equal(read().swell_from, null);
 });
 
 test('conditions: advisories come from the daily feed alerts for the region zones and only when they overlap the window', () => {
@@ -570,6 +585,11 @@ function calmEvening(over = {}) {
   for (const m of Object.values(intel.forecast.models)) {
     const h = m.data[1].hourly;
     for (const k of Object.keys(calm)) if (k in h) h[k] = [calm[k], over[k] ?? calm[k], calm[k]];
+    // The 7 pm gust is stamped at 8 pm, outside the selected window.
+    if (h.wind_gusts_10m) {
+      h.time.push(h.time.at(-1) + 3600);
+      h.wind_gusts_10m.push(calm.wind_gusts_10m);
+    }
   }
   return intel;
 }
@@ -589,7 +609,7 @@ test('get_conditions: a window hour in the long-period swell rule says bumpy and
   const calm = (await TOOL_BY_NAME.get('get_conditions').run(evening, dataCtx({feeds: feedsFrom(quietEveningDaily(), calmEvening())}))).result;
   assert.deepEqual([calm.days[0].comfort, calm.days[0].comfort_held], ['comfortable', undefined], 'the calm evening is comfortable');
   const held = (await TOOL_BY_NAME.get('get_conditions').run(evening, dataCtx({feeds: feedsFrom(quietEveningDaily(), calmEvening({wave_height: 2.6, wave_period: 16}))}))).result;
-  assert.deepEqual([held.days[0].comfort, held.days[0].comfort_held], ['bumpy', 'long-period swell (2.6 ft at 16 s) at 6 pm']);
+  assert.deepEqual([held.days[0].comfort, held.days[0].comfort_held], ['bumpy', 'NOAA long-period seas (2.6 ft at 16 s) at 6 pm']);
   assert.equal(held.lead_with_advisory, false, 'no advisory in this swell-only scenario');
   assert.doesNotMatch(JSON.stringify(held), /\d\s*%/);
 });
@@ -601,7 +621,7 @@ dbTest('get_conditions with a species carries the same bumpy word and hour in th
   const calm = await plan(input, {db, feeds: feedsFrom(quietEveningDaily(), calmEvening())});
   assert.deepEqual([calm.days[0].comfort, calm.days[0].comfort_held], ['comfortable', undefined]);
   const held = await plan(input, {db, feeds: feedsFrom(quietEveningDaily(), calmEvening({wave_height: 2.6, wave_period: 16}))});
-  assert.deepEqual([held.days[0].comfort, held.days[0].comfort_held], ['bumpy', 'long-period swell (2.6 ft at 16 s) at 6 pm']);
+  assert.deepEqual([held.days[0].comfort, held.days[0].comfort_held], ['bumpy', 'NOAA long-period seas (2.6 ft at 16 s) at 6 pm']);
   assert.ok(held.planning, 'the planning brief is still there');
 });
 
@@ -802,7 +822,9 @@ function alertFeed(onset, ends) {
   Object.assign(alert, {sent: onset, effective: onset, onset, expires: ends, ends});
   return daily;
 }
-const plan = (input, over = {}) => TOOL_BY_NAME.get('get_conditions').run(input, {...dataCtx(over), ...(over.language ? {language: over.language} : {})}).then(r => r.result);
+function plan(input, over = {}) {
+  return TOOL_BY_NAME.get('get_conditions').run(input, {...dataCtx(over), ...(over.language ? {language: over.language} : {})}).then(r => r.result);
+}
 
 dbTest('planning brief: advisory first, then the season, the recent reports, one ladder phrase and the closer; no percentage', async () => {
   const {sql, db} = advisorDatabase();

@@ -170,14 +170,14 @@ dbTest('Fishing counts a missing reading against the day while Comfort requires 
   assert.equal(await expiry(NOW), NOW + 300000, 'the first paint at noon must not immediately expire');
   assert.equal(await expiry(NOW + 60000), NOW + 360000);
   assert.equal(await expiry(NOW + 3599000), NOW + 3600000);
-  assert.match(await facts(), /Next low tide 2:00 PM Air · 12:00 PM 66 °F Buoy water 59 °F Wind 4 kt Swell 1 ft @ 10s Combined seas 1 ft/);
-  assert.match(visible(await page()), /4 knots of wind and 1 foot of swell, 10 seconds apart/);
+  assert.match(await facts(), /Next low tide 2:00 PM Air · 12:00 PM 66 °F Buoy water 59 °F Wind 4 kt Swell 1 ft · longest period 10 s Combined seas 1 ft/);
+  assert.match(visible(await page()), /4 knots of wind and 1 foot of swell\. Longest swell period 10 s/);
   const calm = {...wave.hourly};
   Object.assign(wave.hourly, {wave_height: calm.wave_height.map(() => 10.6), swell_wave_height: calm.swell_wave_height.map(() => 0.2), swell_wave_period: calm.swell_wave_period.map(() => 13)});
-  assert.match(await facts(), /Swell 0 ft @ 13s Combined seas 11 ft/);
-  assert.match(visible(await page()), /0 feet of swell, 13 seconds apart\. Combined seas, with wind waves: 11 ft\./);
+  assert.match(await facts(), /Swell 0 ft · longest period 13 s Combined seas 11 ft/);
+  assert.match(visible(await page()), /0 feet of swell\. Longest swell period 13 s\. Combined seas, with wind waves: 11 ft\./);
   wave.hourly.wave_height = calm.wave_height.map(() => null);
-  assert.match(await facts(), /Swell 0 ft @ 13s Combined seas –/);
+  assert.match(await facts(), /Swell 0 ft · longest period 13 s Combined seas –/);
   assert.match(visible(await page()), /No combined seas reading/);
   Object.assign(wave.hourly, calm);
   assert.deepEqual(await scores(), ['6', '10']);
@@ -202,7 +202,7 @@ dbTest('Fishing counts a missing reading against the day while Comfort requires 
   };
   assert.deepEqual(await Promise.all([-420, 0, 77, 420].map(cursor)), ['0', '6', '7', '11'],
     'start on the current hour, clamped to the first or last chart hour');
-  assert.match(visible(await page()), /Should I go\? Go/);
+  assert.match(visible(await page()), /Should I go\? Calmer at this point/);
   assert.match(await page(), /hidden data-port-expired[^>]*>.*href="\/ports\/morro-bay\?lang=en"/);
   const slots = async chart => (await page()).split(`<ul class="adv-port-${chart}">`)[1]?.split('</ul>')[0].match(/<li /g)?.length;
   assert.equal(await slots('hours'), 6);
@@ -243,9 +243,9 @@ dbTest('Fishing counts a missing reading against the day while Comfort requires 
   assert.match(await page(), /<title>Morro Bay fishing guide · SkipperCast<\/title>/);
   assert.doesNotMatch(await page(), /<meta property="og:description" content="[^"]*wind and swell/i);
   wave.hourly.swell_wave_period[1] = 10;
-  air.hourly.wind_gusts_10m[0] = null;
+  air.hourly.wind_gusts_10m[1] = null;
   assert.deepEqual(await scores(), ['1', '–'], 'a missing gust counts as a strong one, whatever the second model says, and cannot fill Comfort');
-  air.hourly.wind_gusts_10m[0] = 6;
+  air.hourly.wind_gusts_10m[1] = 6;
   wave.hourly.wind_wave_height[1] = null;
   assert.deepEqual(await scores(), ['4', '4'], 'the limited 6.9 ceiling still pays the wet and cold penalties');
   assert.match(visible(await page()), /comfort estimate is limited/);
@@ -256,7 +256,7 @@ dbTest('Fishing counts a missing reading against the day while Comfort requires 
   const month = visible(await page()).match(/(\d+)\/10 · Seasonal reference/);
   assert.ok(month && Number(month[1]) <= 4, `the seasonal reference keeps the limit for unchecked alerts: ${month?.[0]}`);
   assert.match(visible(await page()), /Should I go\? Can’t tell yet/);
-  assert.match(await watch(), /No clear Go day/);
+  assert.match(await watch(), /No calmer day/);
   // Never combine the higher ECMWF height with NOAA's period or swell bearing.
   sources['alerts-PZZ670'].checked_at = iso(NOW);
   air.hourly.precipitation[1] = 0;
@@ -264,7 +264,11 @@ dbTest('Fishing counts a missing reading against the day while Comfort requires 
   const point = intel.forecast.requested_points.findIndex(([id]) => id === 'central');
   const wam = intel.forecast.models.ecmwf_wam.data[point].hourly;
   wam.wave_height[1] = 11;
+  wam.wave_period[1] = 8;
+  assert.match((await reasons())[0], /^Comfort: At 1 PM, with 11 ft seas every 8 seconds, the ride should feel rough\.$/);
+  wam.wave_period[1] = null;
   assert.match((await reasons())[0], /^Comfort: At 1 PM, with 11 ft seas, the ride should feel rough\.$/);
+  wam.wave_period[1] = 10;
   wam.wave_height[1] = 1;
   wave.hourly.wave_height[1] = 11;
   assert.match((await reasons())[0], /11 ft seas every 10 seconds, the ride should feel rough/);
@@ -460,7 +464,7 @@ dbTest('missing and mixed forecasts get different answers, with warnings first i
   t.after(() => sql.close());
   const {air, sources, deps} = planningWeather(NOW);
   air.hourly.wind_speed_10m[2] = 14;
-  air.hourly.wind_gusts_10m[2] = 17;
+  air.hourly.wind_gusts_10m[3] = 17;
   for (const language of ['en', 'es']) {
     const lead = async feeds => (await portPage({DB: db, PUBLIC_PAGES_ENABLED: 'true'}, 'morro-bay', language, {publicBase: ORIGIN, number: null}, {...deps, feeds})).body
       .split('id="today-title"')[1].split('</section>')[0];

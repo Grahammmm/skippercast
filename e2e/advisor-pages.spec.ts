@@ -155,8 +155,8 @@ test('a good-day watch is opt-in, reversible and local to one port and this brow
   await watch.check();
   expect(await preference()).toBe('1');
   await expect(result).toBeVisible();
-  await expect(result).toContainText('No clear Go day');
-  await expect(status).toContainText('No clear Go day');
+  await expect(result).toContainText('No calmer day');
+  await expect(status).toContainText('No calmer day');
   await page.clock.runFor(1001);
   await expect(result).toContainText('Refresh to check');
   await expect(status).toContainText('Refresh to check');
@@ -192,7 +192,7 @@ test('an open or restored tab retires all favorable weather even without a saved
   await expect(next).toBeInViewport();
   await expect(next.locator('[data-port-day-map]').first()).toHaveAttribute('href', morroMap + '&day=2026-09-29');
   await expect(page.locator('[data-port-watch] input')).not.toBeChecked();
-  await expect(page.locator('.adv-port-verdict:visible')).toHaveText('Go');
+  await expect(page.locator('.adv-port-verdict:visible')).toHaveText('Calmer at this point');
   await expect(page.locator('.adv-port-lines')).toContainText('Wind and waves look manageable');
   await expect(page.locator('.adv-mini')).toHaveText('Nice');
   const run = page.locator('[data-port-run]');

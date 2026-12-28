@@ -42,10 +42,10 @@ test('the rule is read from score.ts, and the calm baseline is Comfortable with 
 test('one hour of 2.6 ft at 16 s holds a Comfortable window at Marginal and names the hour', () => {
   const v = boat({at: only([9], {wave_height: 2.6, wam: 2.6, wave_period: 16})});
   assert.equal(v.verdict, 'marginal');
-  assert.equal(v.held, 'Held at Marginal: long-period swell (2.6 ft at 16 s) at 9 am.');
+  assert.equal(v.held, 'Held at Marginal: NOAA long-period seas (2.6 ft at 16 s) at 9 am.');
   assert.ok(v.score >= THRESHOLDS.go, 'the comfort score itself is unchanged; only the hold applies');
   // The thresholds are inclusive: exactly 2.5 ft at 15 s qualifies.
-  assert.match(boat({at: only([10], {wave_period: 15})}).held, /long-period swell \(2\.5 ft at 15 s\) at 10 am/);
+  assert.match(boat({at: only([10], {wave_period: 15})}).held, /NOAA long-period seas \(2\.5 ft at 15 s\) at 10 am/);
 });
 
 test('below either threshold, or outside the window, nothing is held', () => {
@@ -59,11 +59,12 @@ test('below either threshold, or outside the window, nothing is held', () => {
   assert.deepEqual([late.verdict, late.held], ['comfortable', null]);
 });
 
-test('the rougher model counts: WAM height with the GFS-Wave period; the swell period alone also qualifies', () => {
-  assert.match(boat({at: only([8], {wave_height: 2, wam: 2.7, wave_period: 15})}).held, /long-period swell \(2\.7 ft at 15 s\) at 8 am/);
-  assert.match(boat({at: only([11], {wave_height: 2.8, wam: 2.8, wave_period: 9, swell_wave_period: 17})}).held, /long-period swell \(2\.8 ft at 17 s\) at 11 am/);
-  // Both periods qualify: the larger is named, rounded to whole seconds.
-  assert.match(boat({at: only([8], {wave_period: 15.4, swell_wave_period: 16.6})}).held, /\(2\.5 ft at 17 s\)/);
+test('a mixed precaution cannot describe a wave and a genuine pair names its source', () => {
+  assert.equal(boat({at: only([8], {wave_height: 2, wam: 2.7, wave_period: 15})}).held, 'Held at Marginal: separate sea height and long-period readings at 8 am.');
+  assert.equal(boat({at: only([11], {wave_height: 2.8, wam: 2.8, wave_period: 9, swell_wave_period: 17})}).held, 'Held at Marginal: separate sea height and long-period readings at 11 am.');
+  // The larger period belongs to the smaller swell, not the combined sea.
+  assert.match(boat({at: only([8], {wave_period: 15.4, swell_wave_period: 16.6})}).held, /NOAA long-period seas \(2\.5 ft at 15 s\)/);
+  assert.match(boat({at: only([8], {wave_period: 9, swell_wave_height: 2.6, swell_wave_period: 16.6})}).held, /NOAA long-period swell \(2\.6 ft at 17 s\)/);
 });
 
 test('a day already Marginal or Rough, or under an alert, is unchanged and gains no held line', () => {
@@ -80,13 +81,13 @@ test('a day already Marginal or Rough, or under an alert, is unchanged and gains
 
 test('the earliest qualifying hour is named, after the other reasons in their order', () => {
   const two = only([10, 9], {wave_height: 2.6, wam: 2.6, wave_period: 16});
-  assert.equal(boat({at: two}).held, 'Held at Marginal: long-period swell (2.6 ft at 16 s) at 9 am.');
+  assert.equal(boat({at: two}).held, 'Held at Marginal: NOAA long-period seas (2.6 ft at 16 s) at 9 am.');
   const all = boat({at: two, runAgeH: 20}, {missing: [ALERT_CHECK_MISSING], bar: {hazardous: [{at: '2026-10-13T18:00:00Z'}]}});
-  assert.equal(all.held, 'Held at Marginal: the forecast run is 20 h old; the marine alert check is unavailable; the bar estimate reads hazardous at 11 am; long-period swell (2.6 ft at 16 s) at 9 am.');
-  assert.match(boat({at: two, drop: ['ecmwf_ifs025']}).held, /^Held at Marginal: forecast detail is partial; long-period swell \(2\.6 ft at 16 s\) at 9 am\.$/);
+  assert.equal(all.held, 'Held at Marginal: the forecast run is 20 h old; the marine alert check is unavailable; the bar estimate reads hazardous at 11 am; NOAA long-period seas (2.6 ft at 16 s) at 9 am.');
+  assert.match(boat({at: two, drop: ['ecmwf_ifs025']}).held, /^Held at Marginal: forecast detail is partial; NOAA long-period seas \(2\.6 ft at 16 s\) at 9 am\.$/);
   // Rows given out of order still name the earliest.
   const hour = {sea: 3, other_sea: null, sea_period: 16, swell_period: null};
-  assert.equal(longPeriodHour([{ms: hourAt(11) * 1000, hour}, {ms: hourAt(8) * 1000, hour}], TZ), 'long-period swell (3 ft at 16 s) at 8 am');
+  assert.equal(longPeriodHour([{ms: hourAt(11) * 1000, hour}, {ms: hourAt(8) * 1000, hour}], TZ), 'NOAA long-period seas (3 ft at 16 s) at 8 am');
 });
 
 test('null or NaN heights and periods never qualify, and an unrated hour is not named', () => {

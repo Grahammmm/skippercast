@@ -25,6 +25,7 @@ import type {Point, Series} from '../packages/coast/src/charts/series.ts';
 import type {ForecastHour, Report} from '../packages/coast/src/types.ts';
 import type {RegionInfo} from './app/region-info.ts';
 import type {RegionalForecast} from './brief/types.ts';
+import {forecastStamp} from './forecast-time.ts';
 import {sample} from './map/forecast-grid.ts';
 import {responseProvenance} from './offline-response.ts';
 import {freshNearshore} from './map/nearshore-model.js';
@@ -137,7 +138,7 @@ export function briefForecast(f: ConditionsForecast | null, family: Family = 'gf
   if (!f || !dateOk(f.retrieved) || !wind || !wave || issued.length < 2) return null;
   const times = (wind.data as {hourly?: {time?: unknown}} | null)?.hourly?.time;
   if (!Array.isArray(times)) return null;
-  const at = (run: ModelRun, variable: string, unit: string, epoch: number) => sample(run.data, variable, epoch, unit, run.end ? {data_end_time: run.end} : null);
+  const at = (run: ModelRun, variable: string, unit: string, epoch: number) => sample(run.data, variable, forecastStamp(variable, epoch), unit, run.end ? {data_end_time: run.end} : null);
   // Only hours a Date can hold are rows: a finite epoch past the Date range is skipped alone, never throwing away its neighbours.
   const representable = (epoch: unknown): epoch is number => finite(epoch) && Number.isFinite(new Date(epoch * 1000).getTime());
   const hours: ForecastHour[] = times.filter(representable).map(epoch => {
@@ -169,7 +170,7 @@ const spanHours = (start: string): number[] => Array.from({length: SPAN_HOURS + 
 /** One hourly row from `run`; `pick` turns the hour's samples into the value or null. */
 function modelRow(label: string, unit: string, color: string, hours: readonly number[], run: ModelRun | undefined, pick: (at: (variable: string, unit: string) => number | null) => number | null, range: {min?: number; max?: number} = {}): Series {
   const meta = run?.end ? {data_end_time: run.end} : null;
-  const points: Point[] = hours.map(epoch => ({at: new Date(epoch * 1000).toISOString(), value: run ? pick((v, u) => sample(run.data, v, epoch, u, meta)) : null}));
+  const points: Point[] = hours.map(epoch => ({at: new Date(epoch * 1000).toISOString(), value: run ? pick((v, u) => sample(run.data, v, forecastStamp(v, epoch), u, meta)) : null}));
   return {label, unit, color, points, ...range};
 }
 

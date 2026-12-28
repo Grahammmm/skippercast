@@ -41,9 +41,9 @@ const units = {wind_speed_10m: 'kn', wind_gusts_10m: 'kn', wind_direction_10m: '
   wave_height: 'ft', wave_period: 's', wave_direction: '°', swell_wave_height: 'ft', swell_wave_period: 's'};
 const NOAA = {gfs_global: {wind_speed_10m: 4, wind_gusts_10m: 6, wind_direction_10m: 90, visibility: 9000, precipitation: 0},
   ncep_gfswave016: {wave_height: 2.3, wave_period: 10, wave_direction: 270, swell_wave_height: 2, swell_wave_period: 9}};
-const CALM = {ecmwf_ifs025: {wind_speed_10m: 3, wind_gusts_10m: 5}, ecmwf_wam: {wave_height: 2}};
+const CALM = {ecmwf_ifs025: {wind_speed_10m: 3, wind_gusts_10m: 5}, ecmwf_wam: {wave_height: 2, wave_period: 12}};
 // Santa Barbara, December 26, 7 to 10 am: 2.3 ft in the NOAA model and 6.6 ft in ECMWF.
-const ROUGH = {...CALM, ecmwf_wam: {wave_height: 6.6}};
+const ROUGH = {...CALM, ecmwf_wam: {wave_height: 6.6, wave_period: 12}};
 /** A regional feed: one value per field and model, every hour. `edit(models)` changes it; `age` sets a model's run age in hours. */
 function feed(second = CALM, edit = () => {}, age = {}, home = place) {
   const models = {};
@@ -93,6 +93,101 @@ test('the higher model is taken hour by hour for wind, gusts and seas, in either
   assert.deepEqual(packOf(feed({...CALM, ecmwf_ifs025: {wind_speed_10m: 18, wind_gusts_10m: 24}})).points[place.point].coast.find(r => r[0] === start), [start, 18, 24, 0]);
 });
 
+const seaRun = (height, period, otherHeight, otherPeriod, home = place) => feed(CALM, models => {
+  for (const [id, h, p] of [['ncep_gfswave016', height, period], ['ecmwf_wam', otherHeight, otherPeriod]]) {
+    const {hourly} = models[id].data[0];
+    hourly.wave_height.fill(h);
+    hourly.wave_period.fill(p);
+  }
+}, {}, home);
+
+test('Morro Bay on December 28 and every regional card name the extremes beside the readings', () => {
+  for (const home of [directory.ports.find(p => p.id === 'morro-bay'), ...directory.areas]) {
+    const ctx = visit(seaRun(8.14, 14.73, 9.26, 10.42, home), 'Boat', [], {}, home);
+    assert.deepEqual(ctx.r.rows[0].slice(4, 8), [9.26, 10.42, 2, 9], home.id);
+    for (const page of [views.trip(ctx), views.port({...ctx, view: 'port'}), views.panel('hours', ctx)]) {
+      const copy = text(page);
+      assert.match(copy, /9\.3.*10\.4/, home.id);
+      assert.match(copy, /NOAA.*ECMWF.*shortest/i, home.id);
+      assert.doesNotMatch(copy, /9\.3.*14\.7|Swell and period are NOAA only/);
+    }
+  }
+});
+
+test('an already open 241 Trip and Port retain both long-sea decisions on a new pack', async () => {
+  // Import the exact modules used by app.0136f9fdc071c868.js, including its fishing score.
+  const retained = name => import(pathToFileURL(join(root, name)));
+  const old = await retained('day.963f4819f2aefbfa.js'), pages = await retained('views.f5887cdf309e97ab.js');
+  const open = forecast => {
+    const ctx = visit(forecast);
+    return {...ctx, r: old.outlook(ctx)};
+  };
+  const reference = open(seaRun(3, 9, 2, 9)).r;
+  for (const values of [[3, 16, 2, 9], [2, 9, 3, 16], [3, null, 3, 16], [3, 16, 2, null]]) {
+    const forecast = seaRun(...values), older = open(forecast), latest = visit(forecast);
+    assert.doesNotMatch(text(pages.trip(older)), /Period 16 s/);
+    assert.doesNotMatch(text(pages.port({...older, view: 'port'})), /Period 16 s/);
+    assert.doesNotMatch(text(pages.panel('hours', older)), /3 16 2 9/);
+    assert.equal(older.r.comfortScore, null, 'the retained reader cannot rate this hour');
+    assert.ok(!older.r.estimate && !older.r.metrics && !older.r.comfort, 'no fallback to a higher score');
+    assert.deepEqual(older.r.rows[0].slice(4, 8), [null, null, 2, 9]);
+    assert.match(text(pages.panel('hours', older)), /— — 2 9/);
+    assert.ok(older.r.fishing.score < reference.fishing.score);
+    assert.ok(older.r.fishing.score <= latest.r.fishing.score);
+    assert.equal(old.matches(older.r, {target: older.target, wind: 10, wave: 3, comfort: 1, fishing: 0}, 'Boat'), false);
+    assert.doesNotMatch(text(pages.trip(older)), /Calmer at this point/);
+    assert.doesNotMatch(text(pages.port({...older, view: 'port'})), /Calmer at this point/);
+    if (values.includes(null)) {
+      assert.equal(latest.r.metrics, null);
+      assert.equal(latest.r.estimate?.score, 2);
+    } else assert.deepEqual([latest.r.metrics.period, latest.r.comfortScore], [9, 2]);
+    assert.equal(older.r.point.hours.find(h => h[0] === start).length, 9);
+  }
+  const equal = open(seaRun(3, 16, 2, 16)).r;
+  assert.deepEqual([equal.metrics.period, equal.comfortScore], [16, 2]);
+  const withBackup = seaRun(3, 16, 2, 9);
+  at(withBackup.models, 'gfs_global', 'wind_speed_10m', 8, null);
+  const held = open(withBackup).r;
+  assert.ok(held.point.backup?.length, 'a separate wind gap activated the backup');
+  assert.ok(!held.backup && !held.estimate && !held.comfortScore, 'no fallback around the long-sea check');
+  const morro = open(seaRun(8.14, 14.73, 9.26, 10.42));
+  for (const page of [pages.trip(morro), pages.port({...morro, view: 'port'})])
+    assert.match(text(page), /Seas 9\.3 ft Period 10\.4 s/);
+});
+
+test('separate peaks never create a long-period limit or hide either real model pair on Trip or a leg', async () => {
+  for (const [a, b, c, d, over] of [[3, 16, 2, 9, true], [2, 9, 3, 16, true], [3, 9, 2, 16, false], [2, 16, 3, 9, false]]) {
+    const forecast = seaRun(a, b, c, d), ctx = visit(forecast), {r} = ctx;
+    assert.deepEqual([r.metrics.wave, r.metrics.period, r.comfortScore], [3, 9, over ? 2 : 5]);
+    assert.equal(day.matches(r, {target: ctx.target, wind: 10, wave: 3, comfort: 1, fishing: 0}, 'Boat'), !over);
+    if (over) assert.ok(why.comfortWhy(r, ctx).includes('seas of 3 ft every 16 seconds (' + (b === 16 ? 'NOAA' : 'ECMWF') + ')'));
+    const leg = (await routeWeather(forecast)).field(place.xy, start);
+    assert.deepEqual([leg.sea, leg.period, leg.over, leg.alone], [3, 9, over, false]);
+  }
+  const split = seaRun(2, 12, 2, 12);
+  at(split.models, 'ecmwf_wam', 'wave_height', 0, 3);
+  at(split.models, 'ncep_gfswave016', 'wave_period', 1, 16);
+  at(split.models, 'ecmwf_wam', 'wave_period', 2, 7);
+  const {r} = visit(split);
+  assert.deepEqual([r.metrics.wave, r.metrics.period, r.comfortScore], [3, 7, 5]);
+  assert.deepEqual(r.rows.map(h => h[5]), [12, 12, 7]);
+});
+
+test('a higher wave with an unknown period cannot borrow another forecast’s period', async () => {
+  for (const bad of [0, null, 61, '8']) {
+    const forecast = seaRun(2, 12, 2.4, bad), {r} = visit(forecast);
+    assert.equal(r.rows[0][5], null);
+    assert.equal(r.comfortScore, null);
+    assert.equal((await routeWeather(forecast)).field(place.xy, start), null);
+  }
+  const older = visit(feed(CALM));
+  delete older.r.point.second.seas;
+  for (const page of [views.trip(older), views.panel('hours', older)]) {
+    assert.match(text(page), /NOAA period only/);
+    assert.doesNotMatch(text(page), /shortest period/);
+  }
+});
+
 test('an hour that one model misses is unknown, never calm', () => {
   const drop = (id, field) => feed(CALM, m => at(m, id, field, 1, null));
   for (const [id, field] of [['ecmwf_wam', 'wave_height'], ['ecmwf_ifs025', 'wind_speed_10m'], ['ncep_gfswave016', 'wave_height'], ['gfs_global', 'wind_speed_10m']]) {
@@ -128,7 +223,7 @@ test('a missing or unusable ECMWF gust is a gap, never a calm hour', () => {
   }
   assert.equal(visit(gust(2, 5)).r.comfortScore, 10, 'an hour outside the trip does not matter');
   // A rough day stays rough on one model.
-  assert.equal(visit(feed({...CALM, ecmwf_wam: {wave_height: 6.6}}, m => at(m, 'ecmwf_ifs025', 'wind_gusts_10m', 1, null))).r.comfortScore, 2);
+  assert.equal(visit(feed(ROUGH, m => at(m, 'ecmwf_ifs025', 'wind_gusts_10m', 1, null))).r.comfortScore, 2);
 });
 
 test('Charter names an old or incomplete comparison as the regional reader sends it', () => {

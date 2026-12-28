@@ -32,7 +32,7 @@ const UNITS = {wind_speed_10m: 'kn', wind_gusts_10m: 'kn', wind_direction_10m: '
 function forecast({over = {}, at = () => ({}), drop = [], runAgeH = 4} = {}) {
   const v = epoch => ({...BASE, ...over, ...at(epoch)});
   const series = keys => ({utc_offset_seconds: 0, hourly_units: {time: 'unixtime', ...Object.fromEntries(keys.map(([k]) => [k, UNITS[k]]))},
-    hourly: {time: TIMES, ...Object.fromEntries(keys.map(([k, src]) => [k, TIMES.map(t0 => v(t0)[src ?? k])]))}});
+    hourly: {time: TIMES, ...Object.fromEntries(keys.map(([k, src]) => [k, TIMES.map(t0 => v(k === 'wind_gusts_10m' ? t0 - 3600 : t0)[src ?? k])]))}});
   const run = (id, keys) => ({id, issued: NOW.getTime() / 1000 - runAgeH * 3600, end: TIMES.at(-1), data: series(keys)});
   const models = {
     gfs_global: run('gfs_global', [['wind_speed_10m'], ['wind_gusts_10m'], ['wind_direction_10m']]),
@@ -105,7 +105,7 @@ test('verdict_es_all_holds_and_missing_alert: each hold, the missing alert check
     ['stale run', brief(), forecast({runAgeH: 20}), 'Se mantiene en Marginal: la corrida del pronóstico tiene 20 h de antigüedad.'],
     ['alert check missing', brief({missing: [ALERT_CHECK_MISSING]}), forecast(), 'Se mantiene en Marginal: la revisión de avisos marinos no está disponible.'],
     ['hazardous bar', brief({bar: {hazardous: [{at: '2026-10-13T16:00:00Z'}]}}), forecast(), 'Se mantiene en Marginal: la estimación de la barra indica condiciones peligrosas a las 9.'],
-    ['long-period swell', brief(), forecast({over: {wave_height: 5, wam: 5, wave_period: 16, swell_wave_period: 16}}), 'Se mantiene en Marginal: mar de fondo de período largo (5 ft a 16 s) a las 8.'],
+    ['long-period swell', brief(), forecast({over: {wave_height: 5, wam: 5, wave_period: 16, swell_wave_period: 16}}), 'Se mantiene en Marginal: NOAA · mar combinado de período largo (5 ft a 16 s) a las 8.'],
   ];
   for (const [name, b, f, want] of cases) {
     const v = held(b, f);
@@ -118,8 +118,8 @@ test('verdict_es_all_holds_and_missing_alert: each hold, the missing alert check
   // all six together, in the original order, joined as before
   const all = held(brief({missing: [ALERT_CHECK_MISSING], bar: {hazardous: [{at: '2026-10-13T16:00:00Z'}]}}),
     forecast({drop: ['ecmwf_ifs025', 'ecmwf_wam'], runAgeH: 20, over: {wave_height: 5, wam: 5, wave_period: 16, swell_wave_period: 16}, at: t0 => t0 === hourAt(10) ? {wind_speed_10m: null, ecmwf_wind: null} : {}}));
-  assert.equal(all.en.held, 'Held at Marginal: forecast detail is partial; 1 of 4 hours have no forecast; the forecast run is 20 h old; the marine alert check is unavailable; the bar estimate reads hazardous at 9 am; long-period swell (5 ft at 16 s) at 8 am.');
-  assert.equal(all.es.held, 'Se mantiene en Marginal: el detalle del pronóstico es parcial; 1 de 4 horas no tienen pronóstico; la corrida del pronóstico tiene 20 h de antigüedad; la revisión de avisos marinos no está disponible; la estimación de la barra indica condiciones peligrosas a las 9; mar de fondo de período largo (5 ft a 16 s) a las 8.');
+  assert.equal(all.en.held, 'Held at Marginal: forecast detail is partial; 1 of 4 hours have no forecast; the forecast run is 20 h old; the marine alert check is unavailable; the bar estimate reads hazardous at 9 am; NOAA long-period seas (5 ft at 16 s) at 8 am.');
+  assert.equal(all.es.held, 'Se mantiene en Marginal: el detalle del pronóstico es parcial; 1 de 4 horas no tienen pronóstico; la corrida del pronóstico tiene 20 h de antigüedad; la revisión de avisos marinos no está disponible; la estimación de la barra indica condiciones peligrosas a las 9; NOAA · mar combinado de período largo (5 ft a 16 s) a las 8.');
   // on a day that is already Marginal or Rough a missing alert check is still named, and nothing is held
   const marginal = held(brief({missing: [ALERT_CHECK_MISSING]}), forecast({over: windy(16, 22)}));
   assert.deepEqual([marginal.es.verdict, marginal.es.held, marginal.es.limit], ['marginal', null, 'Viento de 16 kt con ráfagas de 22 a las 8. No hay una revisión actual de avisos marinos.']);
@@ -172,8 +172,8 @@ test('verdict_es_unknown_and_time_edges: no forecast, a day beyond it, no daylig
   assert.equal(c('es')('2026-11-02T00:00:00Z', 'America/New_York'), '19'); assert.doesNotMatch(c('es')('2026-11-02T00:00:00Z', 'America/New_York'), /pm|am/);
   // the long-period hour helper keeps its English default and a Spanish form
   const rows = [{ms: hourAt(8) * 1000, hour: {sea: 5, other_sea: null, sea_period: 16, swell_period: null}}];
-  assert.equal(longPeriodHour(rows, TZ), 'long-period swell (5 ft at 16 s) at 8 am');
-  assert.equal(longPeriodHour(rows, TZ, 'es'), 'mar de fondo de período largo (5 ft a 16 s) a las 8');
+  assert.equal(longPeriodHour(rows, TZ), 'NOAA long-period seas (5 ft at 16 s) at 8 am');
+  assert.equal(longPeriodHour(rows, TZ, 'es'), 'NOAA · mar combinado de período largo (5 ft a 16 s) a las 8');
   assert.equal(briefVerdict(null, forecast(), NOW, TZ, undefined, 'es'), null);
 });
 

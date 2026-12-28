@@ -474,7 +474,11 @@ test('can I go: a go is tied to its area and hours and to the departure coast, b
   assert.deepEqual(callsFor(roughAt('avila'), 'small_boat')[DATE], {date: DATE, call: 'go', why: ['Morro Bay coast: comfortable 06:00-18:00']});
   assert.deepEqual(callsFor(roughAt('avila'), 'small_boat', 'avila')[DATE], {date: DATE, call: 'no-go', why: [ROUGH_DEPARTURE]});
   // Only the hours both coasts are open: Morro Bay Rough in the morning, Avila Rough in the afternoon.
-  const split = build({by: (p, t) => (p === 'central' && [6, 7, 8].some(h => at(DATE, h) === t)) || (p === 'avila' && [12, 13, 14].some(h => at(DATE, h) === t)) ? ROUGH : {}});
+  const rough = (p, t) => (p === 'central' && [6, 7, 8].some(h => at(DATE, h) === t)) || (p === 'avila' && [12, 13, 14].some(h => at(DATE, h) === t));
+  const split = build({by: (p, t) => {
+    const gust = rough(p, t - 3600) ? 38 : 9;
+    return {...(rough(p, t) ? ROUGH : {}), wind_gusts_10m: gust, ecmwf_gust: gust};
+  }});
   assert.deepEqual(callsFor(split, 'small_boat')[DATE].why, ['Diablo coast: comfortable 09:00-12:00, 15:00-18:00',
     'Morro Bay coast: comfortable 09:00-18:00']);
   // A kayak leaving a Rough coast is a no-go; a charter's sea reading is its port's.

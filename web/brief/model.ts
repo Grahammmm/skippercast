@@ -106,7 +106,7 @@ export function briefFromDaily(daily: DailyBrief, basis: BriefBasis, context: Br
 
   let swell: BriefTile;
   if (profileSemantics(profile).swellTile === 'offshore') {
-    const period = hour?.wavePeriodS ?? hour?.swellPeriodS ?? null;
+    const period = hour?.wavePeriodS ?? null;
     const kayakSeas = kayakHour && kayakHour.seas.band !== 'Unknown'
       ? ` · ${kayakHour.seas.band.toLowerCase()} seas${kayakHour.seas.chop ? ' · short-period chop' : ''}${kayakHour.launchCaution ? ` · surf at the launch${kayakHour.launch.basis === 'offshore' ? ' (offshore estimate)' : ''}` : ''}` : '';
     swell = tile('swell', 'Swell', hour?.waveFt ?? null, 'ft', (finite(period) ? `${periodSecondsText(period)} s · offshore forecast` : 'offshore forecast') + kayakSeas, forecastSource, issued, TILE_LIMIT_MS.swell, now, false,

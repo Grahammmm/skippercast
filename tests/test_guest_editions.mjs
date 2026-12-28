@@ -132,10 +132,16 @@ test('the pinned #260 release adds only a lazy public log, with both files avail
   assert.throws(()=>applyTripLog(sources,patch,merge),/Guest source does not match/);
   assert.deepEqual(sources,{'map.js':'wrong','sharing.js':'wrong'});
   const log=file('trip-log'), css=edition.staticFiles.filter(name=>/^trip-log\.[a-f0-9]{16}\.css$/.test(name));
-  assert.equal(edition.staticFiles.filter(name=>/^trip-log\.[a-f0-9]{16}\.js$/.test(name)).length,1);
+  // Edition 242 changes day and its dependent spots module. Older charts
+  // still require their original imports. No other log code may change.
+  const firstLog='trip-log.04072b6fa812b1c9.js';
+  assert.notEqual(log,firstLog);
+  assert.deepEqual(edition.staticFiles.filter(name=>/^trip-log\.[a-f0-9]{16}\.js$/.test(name)),[firstLog,log]);
   assert.equal(css.length,1);
   const shell=edition.sw.match(/^const shell = \[[^\]]*\];/m)[0];
   const body=await read(join(root,log));
+  const originalLog=await read(join(root,firstLog));
+  assert.equal(body,originalLog.replace('day.963f4819f2aefbfa.js',file('day')).replace('spots.faf5bf8f91873a8b.js',file('spots')));
   assert.equal(css[0],`trip-log.${createHash('sha256').update(await read(join(root,css[0]))).digest('hex').slice(0,16)}.css`);
   for(const name of [log,css[0]]) {
     assert.ok(shell.includes(`'/${name}'`),name);
@@ -145,13 +151,14 @@ test('the pinned #260 release adds only a lazy public log, with both files avail
   const firstReaders={map:'map.56d8b2bbcf3115b5.js',sharing:'sharing.77739cbdda45c7d3.js'};
   for(const [name,first] of Object.entries(firstReaders)) {
     const readers=edition.staticFiles.filter(f=>f.startsWith(name+'.') && f.endsWith('.js'));
-    const start=readers.indexOf(first), importLog=new RegExp(`import\\(["']\\./${log.replaceAll('.','\\.')}["']\\)`);
+    const start=readers.indexOf(first);
     assert.ok(start>0,first);
     for(const [index,reader] of readers.entries()) {
       const text=await read(join(root,reader));
       if(index<start) assert.doesNotMatch(text,/import\(["']\.\/trip-log\./,reader);
       else {
-        assert.match(text,importLog,reader);
+        const imports=[...text.matchAll(/import\(["']\.\/(trip-log\.[a-f0-9]{16}\.js)["']\)/g)].map(m=>m[1]);
+        assert.deepEqual([...new Set(imports)],[reader===file(name)?log:firstLog],reader);
         assert.doesNotMatch(text,/['"]\.\/(?:position|member|dock)\.js/,reader);
       }
     }

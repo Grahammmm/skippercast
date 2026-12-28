@@ -9,11 +9,12 @@ import {build} from 'esbuild';
 import {rendererPlugins} from './helpers/esbuild-url.mjs';
 import {boatVerdict, profileVerdict} from '../web/brief/verdict.ts';
 export const TZ = 'America/Los_Angeles', NOW = new Date('2026-10-13T12:00:00Z');
-const TIMES = Array.from({length: 4}, (_, i) => Date.parse('2026-10-13T15:00:00Z') / 1000 + i * 3600);
+// The noon sample supplies the gust for the final 11 am hour.
+const TIMES = Array.from({length: 5}, (_, i) => Date.parse('2026-10-13T15:00:00Z') / 1000 + i * 3600);
 export const brief = (over = {}) => ({profile: 'boat', date: '2026-10-13', sunrise: '2026-10-13T14:10:00Z', sunset: null, alerts: [], missing: [], bar: null, ...over});
 export function forecast({wind = 6, other = wind, sea = 2.5, wam = sea, age = 4, drop = [], partial = false} = {}) {
   const series = values => ({utc_offset_seconds: 0, hourly_units: {time: 'unixtime', ...Object.fromEntries(Object.keys(values).map(k => [k, k.includes('period') ? 's' : k.includes('direction') ? '°' : k.includes('height') ? 'ft' : 'kn']))},
-    hourly: {time: TIMES, ...Object.fromEntries(Object.entries(values).map(([k, v]) => [k, Array.isArray(v) ? v : TIMES.map(() => v)]))}});
+    hourly: {time: TIMES, ...Object.fromEntries(Object.entries(values).map(([k, v]) => [k, Array.isArray(v) ? [...v, v.at(-1)] : TIMES.map(() => v)]))}});
   const run = data => ({issued: NOW.getTime() / 1000 - age * 3600, end: TIMES.at(-1), data: series(data)});
   const models = {gfs_global: run({wind_speed_10m: wind, wind_gusts_10m: wind + 3, wind_direction_10m: 315}),
     ncep_gfswave016: run({wave_height: sea, wave_period: 11, wind_wave_height: 0.3, wind_wave_period: 4, swell_wave_height: 2, swell_wave_period: 11, swell_wave_direction: 300, secondary_swell_wave_height: 0.5, secondary_swell_wave_direction: 200}),
@@ -121,6 +122,7 @@ test('Brief view templates, disclosure, missing/expired/stale suppression and re
 });
 
 import {createHash} from 'node:crypto';
+// AGE-10166: pair-specific period evidence and end-stamped gusts. All 50 agreement goldens above are unchanged.
 // Re-pinned for BF-stale-never-calmer: RUN_STALE_MS/RUN_MAX_MS read score.ts FORECAST_AGE (same 18 h/36 h) and a run over 1 h ahead is unusable.
 // Re-pinned for SC1938-12: seas wording rounds the printed maximum up (up1).
 // BF-spanish-app: expose epoch window bounds for locale display; the 50 rating goldens above stay unchanged.
@@ -176,5 +178,5 @@ test('verdict source outside agreement additions is unchanged', async () => {
     assert.equal(source.match(added)?.length, 1, String(added)); source = source.replace(added, () => before);
   }
   const stripped = source.replace(/, agreement: (?:staleAgreement \? null : agreement|null)/g, '').split('\n').filter(line => !/agreement|Agreement/.test(line)).join('\n');
-  assert.equal(createHash('sha256').update(stripped).digest('hex'), 'f7e95b3fec90ff2f6e603f5e33305536270e12ebf48ef9e18c6005301147a196');
+  assert.equal(createHash('sha256').update(stripped).digest('hex'), '01b770320d47db1aeb2b75b89396a39a437c0dbc1d65f62326c3fab563549f17');
 });

@@ -84,7 +84,7 @@ const policy = intel => assessTrip(TRIP, REGION, intel, RULES, [], P_NOW);
 
 // ---- text advisor (tests/fixtures/feeds/intelligence.json, re-timed to the morning window) ----
 const A_NOW = Date.parse('2026-09-28T12:00:00Z'), A_DATE = '2026-09-28';   // 5 am in Morro Bay
-const A_TIMES = Array.from({length: 9}, (_, i) => Date.parse('2026-09-28T13:00:00Z') / 1000 + i * 3600);   // 6 am-2 pm
+const A_TIMES = Array.from({length: 10}, (_, i) => Date.parse('2026-09-28T13:00:00Z') / 1000 + i * 3600);   // 6 am-2 pm plus the 3 pm end gust
 const CALM = {wind_speed_10m: 5, wind_gusts_10m: 7, wind_direction_10m: 315, wave_height: 2, wave_period: 11, wind_wave_height: 0.3, wind_wave_period: 4,
   swell_wave_height: 1.9, swell_wave_period: 11, swell_wave_direction: 290, secondary_swell_wave_height: 0.3, secondary_swell_wave_direction: 200};
 const A_ROUGH = {...CALM, wind_speed_10m: 28, wind_gusts_10m: 36, wave_height: 10, wind_wave_height: 6, wind_wave_period: 5};

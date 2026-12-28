@@ -31,7 +31,7 @@ const HOURS = Array.from({length: 24 * 7}, (_, i) => Date.parse('2026-09-26T00:0
 const at = (date, h, behind = 7) => Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10), h + behind) / 1000;
 const only = (hours, values, date = DATE) => t => hours.some(h => at(date, h) === t) ? values : {};
 const LP = {wave_height: 2.6, wam: 2.6, wave_period: 16};
-const LP_9AM = 'long-period swell (2.6 ft at 16 s) at 9 am';
+const LP_9AM = 'NOAA long-period seas (2.6 ft at 16 s) at 9 am';
 const NO_ALERTS = 'the marine alert check is unavailable';
 const HELD = 'comfort_held';
 
@@ -95,10 +95,11 @@ test('thin_unrated_window: listed hours with no forecast hold a Comfortable day 
 test('thin_unrated_window: gaps outside the window or the date hold nothing; the model end counts, equal to it is still read', () => {
   for (const hour of [5, 15, 20]) assert.equal(HELD in direct(feed({by: only([hour], NO_WIND)})), false, `${hour}:00 is outside the window`);
   assert.equal(HELD in direct(feed({by: only([9], NO_WIND, '2026-09-29')})), false, 'another date');
-  // data_end_time at 10 am: 11 am to 2 pm read unknown (4 hours); at 2 pm: every hour is still read.
+  // The last hour still needs its end gust, dated one hour later.
   assert.equal(direct(feed({end: at(DATE, 10)}))[HELD], '4 of 9 hours have no forecast');
   const equalToEnd = direct(feed({end: at(DATE, 14)}));
-  assert.deepEqual([equalToEnd.comfort, HELD in equalToEnd], ['comfortable', false]);
+  assert.deepEqual([equalToEnd.comfort, HELD in equalToEnd], ['bumpy', false]);
+  assert.equal(direct(feed({end: at(DATE, 15)})).comfort, 'comfortable');
   assert.equal(direct(feed({end: at(DATE, 14) - 1}))[HELD], '1 of 9 hours have no forecast');
 });
 

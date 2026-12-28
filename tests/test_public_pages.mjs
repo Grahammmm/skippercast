@@ -217,7 +217,7 @@ test('an active warning after the last chart block still leads, even with the fo
     assert.match(page, /2026-09-28.*8:15 PM PDT/);
     pagesDeps.clock = () => Date.parse('2026-09-29T04:15:00Z');
     const expired = await read();
-    assert.doesNotMatch(expired, /Gale Warning|adv-port-verdict">(?:Go|Skip)</);
+    assert.doesNotMatch(expired, /Gale Warning|adv-port-verdict">(?:Calmer at this point|Skip)</);
   } finally { pagesDeps.clock = () => now; pagesDeps.feeds = fresh; sql.close(); }
 });
 
@@ -235,7 +235,7 @@ test('conditions present cache; feed failure and expired run are noindex and nev
       const empty = await get('/ports/morro-bay', env), html = await empty.text();
       assert.equal(empty.status, 200); assert.equal(empty.headers.get('cache-control'), 'no-store');
       assert.match(html, /name="robots" content="noindex"/); assert.match(html, /adv-port-unknown/);
-      assert.doesNotMatch(html, /class="adv-port-verdict">Go</);
+      assert.doesNotMatch(html, /class="adv-port-verdict">Calmer at this point</);
       assert.equal(empty.headers.get('x-sc-cache'), 'miss'); assert.equal(cache.size, 0);
     }
     pagesDeps.feeds = async url => /intelligence/.test(url) ? {...intel, forecast: {models: {}}} : daily;
@@ -254,7 +254,7 @@ test('a fog forecast rules out Go, the boat run and a good-day reminder for that
       const read = async () => (await get('/ports/morro-bay?lang=' + lang, env)).text();
       const notice = page => page.match(/data-watch-result[^>]*>([^<]+)/)[1];
       const lead = page => page.match(/adv-port-verdict">([\s\S]+?)<\/p>/)[1];
-      const today = lang === 'en' ? /^Go</ : /^Adelante</;
+      const today = lang === 'en' ? /^Calmer at this point</ : /^Más tranquilo en este punto</;
       const caution = lang === 'en' ? /^Maybe<.*hard to see/ : /^Tal vez<.*poca visibilidad/;
       for (const [code, meters] of [[45, 16000], [48, 16000], [48, null], [0, 0], [0, 450], [0, 2999]]) {
         cache.clear();
@@ -322,7 +322,7 @@ test('a marine fog advisory overrides clear models and a storm watch excludes th
       assert.ok(before.includes(`data-until="${at + 30000}"`));
       pagesDeps.clock = () => at + 30001;
       const after = await read();
-      assert.match(after, /adv-port-verdict">(Go|Adelante)</);
+      assert.match(after, /adv-port-verdict">(Calmer at this point|Más tranquilo en este punto)</);
       assert.match(after, /data-port-run/);
       assert.match(after, /data-watch-result[^>]*>[^<]*2026-09-28/);
     }
@@ -346,7 +346,7 @@ test('an expired bulletin without an event end never clears a trip or a reminder
       assert.ok(before.includes(`data-until="${at}"`));
       pagesDeps.clock = () => at;
       const expired = await read();
-      assert.doesNotMatch(expired, /adv-port-verdict">(Go|Adelante)<|data-port-run|data-run-idea|data-watch-result[^>]*>[^<]*2026-/);
+      assert.doesNotMatch(expired, /adv-port-verdict">(Calmer at this point|Más tranquilo en este punto)<|data-port-run|data-run-idea|data-watch-result[^>]*>[^<]*2026-/);
       const lead = expired.split('id="today-title"')[1].split('</section>')[0];
       const prior = lang === 'en' ? 'An earlier bulletin reported a gale warning along the coast' :
         'Un boletín anterior indicó un aviso de galerna en la costa';
@@ -370,7 +370,7 @@ test('an expired bulletin without an event end never clears a trip or a reminder
       zone.data.alerts = [];
       const fresh = await read();
       assert.doesNotMatch(fresh, /Gale Warning|earlier bulletin|boletín anterior|Bulletin expired|El boletín venció/);
-      assert.match(fresh, /adv-port-verdict">(Go|Adelante)</);
+      assert.match(fresh, /adv-port-verdict">(Calmer at this point|Más tranquilo en este punto)</);
       assert.match(fresh, /data-port-run/);
       assert.match(fresh, /data-watch-result[^>]*>[^<]*2026-09-28/);
     }
@@ -412,8 +412,8 @@ test('a cached Go, watch or station value never survives its source cutoff', asy
       assert.ok(after === await (await read()).text(), field);
       if (field === 'night') assert.match(after, /adv-port-verdict">Skip</);
       if (['alerts', 'primary', 'second'].includes(field)) {
-        assert.match(before, /adv-port-verdict">Go</);
-        assert.doesNotMatch(after, /adv-port-verdict">Go</);
+        assert.match(before, /adv-port-verdict">Calmer at this point</);
+        assert.doesNotMatch(after, /adv-port-verdict">Calmer at this point</);
       }
     }
   } finally { pagesDeps.clock = () => now; pagesDeps.feeds = fresh; delete globalThis.caches; sql.close(); }
@@ -522,7 +522,7 @@ test('a calm winter ride can still be too late for a daylight trip', async () =>
   try {
     pagesDeps.clock = () => last - 1000;
     const start = await get('/ports/morro-bay', env);
-    assert.match(await start.text(), /adv-port-verdict">Go</);
+    assert.match(await start.text(), /adv-port-verdict">Calmer at this point</);
     assert.equal(start.headers.get('expires'), new Date(last).toUTCString());
     pagesDeps.clock = () => last;
     const late = await (await get('/ports/morro-bay', env)).text();
@@ -533,14 +533,14 @@ test('a calm winter ride can still be too late for a daylight trip', async () =>
     assert.match(week ?? '', /^\s*<section [^>]*aria-labelledby="next-days-title">/);
     assert.match(week ?? '', /port=morro-bay&amp;view=35.3667%2C-120.868%2C12&amp;day=2026-12-12/);
     assert.match(week ?? '', /<time datetime="2026-12-12">Sat, Dec 12<\/time>/);
-    assert.match(late, /Next Go day for a midsize boat · Sat · 2026-12-12/);
+    assert.match(late, /Next calmer day for a midsize boat · Sat · 2026-12-12/);
     assert.match(late, /Not today. Take another look on Saturday/);
     assert.equal((late.match(/data-trip-choice/g) ?? []).length, 1);
     assert.doesNotMatch(late, /Morro Bay coast, about|better bet for a smoother ride/);
     // No smooth window to display, but the final bumpy one still expires.
     fakeCache();
     air.hourly.wind_speed_10m.fill(14, 2, 4);
-    air.hourly.wind_gusts_10m.fill(16, 2, 4);
+    air.hourly.wind_gusts_10m.fill(16, 3, 5);
     pagesDeps.clock = () => last - 1000;
     const edge = await get('/ports/morro-bay', env);
     assert.match(await edge.text(), /adv-port-verdict">Maybe</);

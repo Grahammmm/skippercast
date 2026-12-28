@@ -28,7 +28,8 @@
 // safety clearance.
 //
 // Erasable syntax only: Node tests import this file by type stripping.
-import {chargedCosts, FORECAST_AGE, LONG_PERIOD_SWELL, rateComfort, REFERENCE_BOAT, verdictFor, type BoatFactors, type ComfortRating, type FeedHour, type Verdict} from '../score.ts';
+import {chargedCosts, FORECAST_AGE, longPeriodEvidence, rateComfort, REFERENCE_BOAT, verdictFor, type BoatFactors, type ComfortRating, type FeedHour, type Verdict} from '../score.ts';
+import {forecastStamp} from '../forecast-time.ts';
 import {sample} from '../map/forecast-grid.ts';
 import {forecastRunUsable, type ConditionsForecast, type ModelRun} from '../conditions.ts';
 import type {Profile} from '../profile.ts';
@@ -142,7 +143,7 @@ export function feedReader(f: ConditionsForecast, now: Date): {times: number[]; 
   const issued = Object.values(runs).map(run => run.issued as number);
   const at = (id: string, key: string, unit: string, epoch: number) => {
     const run = runs[id];
-    return run ? sample(run.data, key, epoch, unit, run.end ? {data_end_time: run.end} : null) : null;
+    return run ? sample(run.data, key, forecastStamp(key, epoch), unit, run.end ? {data_end_time: run.end} : null) : null;
   };
   const read = (ms: number): FeedHour => {
     const e = ms / 1000, period = at('ncep_gfswave016', 'wave_period', 's', e), valid = period === null || period > 0;
@@ -153,6 +154,7 @@ export function feedReader(f: ConditionsForecast, now: Date): {times: number[]; 
       swell: at('ncep_gfswave016', 'swell_wave_height', 'ft', e), swell_period: at('ncep_gfswave016', 'swell_wave_period', 's', e), swell_from: at('ncep_gfswave016', 'swell_wave_direction', '°', e),
       secondary: at('ncep_gfswave016', 'secondary_swell_wave_height', 'ft', e), secondary_from: at('ncep_gfswave016', 'secondary_swell_wave_direction', '°', e),
       other_wind: at('ecmwf_ifs025', 'wind_speed_10m', 'kn', e), other_gust: at('ecmwf_ifs025', 'wind_gusts_10m', 'kn', e), other_sea: at('ecmwf_wam', 'wave_height', 'ft', e),
+      other_sea_period: at('ecmwf_wam', 'wave_period', 's', e),
     };
   };
   return {times, read, oldestMs: issued.length ? now.getTime() - Math.min(...issued) * 1000 : null};
@@ -189,9 +191,9 @@ function barHazard(brief: Brief, hours: readonly number[], tz: string, c: Verdic
 export function longPeriodHour(rows: readonly {ms: number; hour: FeedHour}[], tz: string, lang: Language = 'en', u?: Units): string | null {
   const c = verdictCopy(lang, u);
   for (const {ms, hour} of [...rows].sort((a, b) => a.ms - b.ms)) {
-    const heights = [hour.sea, hour.other_sea].filter(finite), periods = [hour.sea_period, hour.swell_period].filter(finite).filter(p => p >= LONG_PERIOD_SWELL.period);
-    const h = heights.length ? Math.max(...heights) : NaN;
-    if (h >= LONG_PERIOD_SWELL.height && periods.length) return c.longPeriod(h, Math.max(...periods), c.clock(ms, tz));
+    const evidence = longPeriodEvidence(hour);
+    if (evidence === 'separate') return c.separatePeriod(c.clock(ms, tz));
+    if (evidence) return c.longPeriod(evidence, c.clock(ms, tz));
   }
   return null;
 }

@@ -208,6 +208,12 @@ test('bar_hold_never_calms: Comfortable becomes Bumpy with the local hour; every
   assert.equal(both.comfort, 'bumpy');
   assert.equal(both.comfort_held, 'long-period swell (2.6 ft at 16 s) at 7 am; the bar estimate reads hazardous at 9 am');
   assert.equal(withBarHold(both, hit('2026-09-28T16:00:00Z'), tz), both, 'no duplicate text');
+  for (const warning of ['separate sea height and long-period readings at 7 am', 'ECMWF long-period seas (3 ft at 17 s) at 7 am', 'NOAA long-period swell (3 ft at 15 s) at 7 am']) {
+    const forecast = day({comfort: 'bumpy', comfort_held: warning});
+    const combined = withBarHold(forecast, hit('2026-09-28T16:00:00Z'), tz);
+    assert.equal(combined.comfort_held, warning + '; the bar estimate reads hazardous at 9 am');
+    assert.equal(withBarHold(combined, hit('2026-09-28T16:00:00Z'), tz), combined);
+  }
   // Through tripConditions: the caller boat reads Comfortable without the bar and Bumpy with it; a partly unknown bar alone never invents a hazard.
   const calm = feed({over: {wave_height: 2, wam: 2, wave_period: 10}});
   const sea = {...HAZ, wave_height: 6, wam: 6};

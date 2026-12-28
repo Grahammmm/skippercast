@@ -43,7 +43,7 @@ const GFS = 'gfs_global', WAVE = 'ncep_gfswave016', IFS = 'ecmwf_ifs025', WAM = 
 const fields = {
   [GFS]: {wind_speed_10m: ['kn', 4], wind_gusts_10m: ['kn', 6], wind_direction_10m: ['°', 90], visibility: ['m', 20000]},
   [WAVE]: {wave_height: ['ft', 2.3], wave_period: ['s', 10], swell_wave_height: ['ft', 2], swell_wave_period: ['s', 9]},
-  [IFS]: {wind_speed_10m: ['kn', 6], wind_gusts_10m: ['kn', 8]}, [WAM]: {wave_height: ['ft', 2.4]}};
+  [IFS]: {wind_speed_10m: ['kn', 6], wind_gusts_10m: ['kn', 8]}, [WAM]: {wave_height: ['ft', 2.4], wave_period: ['s', 10]}};
 const home = directory.ports.find(p => p.id === 'santa-barbara');
 const text = html => String(html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 

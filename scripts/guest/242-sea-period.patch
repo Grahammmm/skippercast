@@ -1,0 +1,168 @@
+--- a/catalog/fishing-score.js
++++ b/catalog/fishing-score.js
+@@ -119,3 +119,3 @@
+   if (valid(height)) cost += ramp(height, mode.height) * fishing_weights_default.seaPoints;
+-  if (!mode.surf && row && [4, 6].some((i) => (row[i] ?? 0) >= fishing_weights_default.longSwell[0] && (row[i + 1] ?? 0) >= fishing_weights_default.longSwell[1])) cost += fishing_weights_default.longSwellPoints;
++  if (!mode.surf && row && (row.longSea || [4, 6].some((i) => (row[i] ?? 0) >= fishing_weights_default.longSwell[0] && (row[i + 1] ?? 0) >= fishing_weights_default.longSwell[1]))) cost += fishing_weights_default.longSwellPoints;
+   const fog = valid(visibility) ? fishing_weights_default.visibilityM.findIndex((limit) => visibility < limit) : -1;
+--- a/day.js
++++ b/day.js
+@@ -208,2 +208,9 @@
+ }
++// Keep long-period tests on an actual pair from one model in this hour.
++// Older files have only the displayed columns.
++export function longSea(pairs){
++  if(!Array.isArray(pairs))return;
++  for(const i of [0,2])if(valid(pairs[i]) && pairs[i]>=2.5 && valid(pairs[i+1]) && pairs[i+1]>=15)
++    return [pairs[i],pairs[i+1],i?'ECMWF':'NOAA'];
++}
+ export function boatLimits(rows){
+@@ -211,3 +218,3 @@
+   const rough=rows.some(r=>[1,2,4,6].some((i,n)=>valid(r[i]) && r[i]>[10,15,4,4][n]));
+-  const swell=rows.some(r=>[4,6].some(i=>valid(r[i]) && r[i]>=2.5 && valid(r[i+1]) && r[i+1]>=15));
++  const swell=rows.some(r=>r.longSea || [4,6].some(i=>valid(r[i]) && r[i]>=2.5 && valid(r[i+1]) && r[i+1]>=15));
+   return {lowVisibility,rough,swell,over:lowVisibility || rough || swell};
+@@ -219,5 +226,11 @@
+ // Without exactly one row to read, the gust is missing. The saved rows stay as they are.
+-export const tripRows=(hours,start,duration=1,back)=>hours.filter(r=>r[0]>=start && r[0]<start+duration*3600).map(([t,wind,,...rest])=>{
++export const tripRows=(hours,start,duration=1,back,seas)=>hours.filter(r=>r[0]>=start && r[0]<start+duration*3600).map(([t,wind,,...rest])=>{
+   const ends=hours.filter(r=>r[0]===(t===back?t:t+3600));
+-  return [t,wind,ends.length===1?ends[0][2]:null,...rest];
++  const row=[t,wind,ends.length===1?ends[0][2]:null,...rest];
++  const raw=seas?.[t],pair=longSea(raw);
++  // Only this reader can show a short period and keep the long-wave hold.
++  if(raw?.length===6)[row[4],row[5]]=raw.slice(4);
++  if(seas && !raw)row[5]=null;
++  if(pair)row.longSea=pair;
++  return row;
+ });
+@@ -233,3 +246,3 @@
+   const verified = checked && !warnings.some(w => w.stale);
+-  const rows = tripRows(point?.hours || [],start,duration,back);
++  const rows = tripRows(point?.hours || [],start,duration,back,point?.second?.seas);
+   const whole = rows.length === duration && rows.every((r,i) => r[0] === start + i*3600);
+@@ -410,3 +423,3 @@
+   if(!last)return {state,style,fish:rate(reference,state,style)};
+-  const from={...state,recent:true,rows:tripRows(last.hours,t,1,context.back)};
++  const from={...state,recent:true,rows:tripRows(last.hours,t,1,context.back,last.pack.points[context.place.point]?.second?.seas)};
+   const surf=reference.surf?.issued<=reference.now?{...reference.surf,issued:reference.now}:reference.surf;
+--- a/reasons.js
++++ b/reasons.js
+@@ -23,5 +23,4 @@
+
+-// The readings past a limit. A height or gust can be the ECMWF one, but its
+-// period and direction are NOAA's. Unless only NOAA was read, say whose they
+-// are and for which hour, and never join them to the height itself.
++// NOAA directions go with NOAA periods only. Report a long-period limit
++// using the pair that actually crossed it, even when the display is shorter.
+ function past({rows,point,estimate:e},[wind,gust,sea,swell],boat) {
+@@ -29,3 +28,3 @@
+   const over=(i,limit,most)=>{const h=top(all,i,most);return h && h[i]>limit?h:undefined;};
+-  const long=i=>boat?top(rows.filter(h=>h[i]>=2.5 && h[i+1]>=15),i):undefined;
++  const long=i=>boat?top(rows.filter(h=>i===4 && h.longSea || h[i]>=2.5 && h[i+1]>=15),i):undefined;
+   const at=(key,h,about)=>about && tr(key,hourLabel(hour(h[0])))+about;
+@@ -35,6 +34,11 @@
+   if(h){
+-    const about=(i===4?heading(point?.waveFrom?.find(p=>p[0]===h[0])?.[1]):'')+apart(h[i+1]);
++    const pair=i===4 && h.longSea && h[i]<=sea && h.longSea;
++    const seconds=i===4 && point?.second?.seas?point.second.seas[h[0]]?.[1]:h[i+1];
++    const about=(i===4?heading(point?.waveFrom?.find(p=>p[0]===h[0])?.[1]):'')+apart(seconds);
+     const same=i===6 || !point?.second?.seaAt;
+-    parts.push(tr(i===4?'seas of {0} ft':'swell of {0} ft',decimal(h[i]))+(same?about:''));
+-    if(!same)note=at('At {0}, NOAA forecasts waves',h,about);
++    if(pair)parts.push(tr('seas of {0} ft',decimal(pair[0]))+apart(pair[1])+' ('+pair[2]+')');
++    else {
++      parts.push(tr(i===4?'seas of {0} ft':'swell of {0} ft',decimal(h[i]))+(same?about:''));
++      if(!same)note=at('At {0}, NOAA forecasts waves',h,about);
++    }
+   }
+@@ -173,3 +177,3 @@
+   const windy=d?d.windCost:rows.some(h=>Math.max(h[1]||0,(h[2]||0)*weights.gustFactor)>m.wind[0]);
+-  const seas=!d && !m.surf && rows.some(h=>Math.max(h[4]||0,h[6]||0)>m.height[0] || [4,6].some(i=>h[i]>=ft && h[i+1]>=seconds));
++  const seas=!d && !m.surf && rows.some(h=>Math.max(h[4]||0,h[6]||0)>m.height[0] || h.longSea || [4,6].some(i=>h[i]>=ft && h[i+1]>=seconds));
+   const causes=[seas && 'Seas',d?.waves && (d.feet>=(mode==='Shore'?3:2) || !windy && !d.rainCost) && 'Waves',windy && 'Wind',d?.rainCost && 'Rain',
+--- a/spanish.js
++++ b/spanish.js
+@@ -232,3 +232,5 @@
+   "See the backup forecast for this window. The chart uses the main forecast only.": "Consulta el pronóstico alternativo para este horario. La gráfica solo muestra el principal.",
+-  "Peak wind and seas · shortest period": "Viento y oleaje máximos · periodo más corto",
++  "NOAA / ECMWF · Peak wind and seas · shortest period available. Models and hours may differ.": "NOAA / ECMWF · Viento y oleaje máximos · período más corto disponible. Pueden ser de distintos modelos u horas.",
++  "Peak wind and seas · NOAA period only. Models and hours may differ.": "Viento y oleaje máximos · período solo de NOAA. Pueden ser de distintos modelos u horas.",
++  "Saved peaks · period source unknown": "Máximos guardados · origen del periodo desconocido",
+   "Peak swell {0} ft · up to {1} s": "Mar de fondo máximo de {0} ft · hasta {1} s",
+--- a/transit.js
++++ b/transit.js
+@@ -2,3 +2,3 @@
+ // All scores are relative planning costs, never predictions of vessel motion.
+-import {boatLimits,fresh} from './day.js';
++import {boatLimits,fresh,longSea} from './day.js';
+ import {bytes,currentFrames,decode} from './current.js';
+@@ -48,5 +48,6 @@
+ function raise(cells,model,fields,points,start,saved,now){
++  const wind=fields[0]===windFields[0];
+   const data=model?.data?.length===points.length?model.data:[],until=model?.meta?.last_run_initialisation_time+18*hour;
+   // A gust below the wind of its hour is not a usable reading.
+-  const usable=row=>row.every(valid) && !(row[1]<row[0]);
++  const usable=row=>row.every(valid) && (wind?row[1]>=row[0]:row[1]>0);
+   for(const [i,{rows}] of cells.entries()){
+@@ -59,5 +60,13 @@
+       const t=row[0],next=rows[j+1];
+-      if(fields.length>1)row[2]=next?.[0]===t+hour?next[2]:null;
+-      const first=row.slice(1,fields.length+1),other=read.map((hours,k)=>hours.get(k?t+hour:t)??null);
++      if(wind)row[2]=next?.[0]===t+hour?next[2]:null;
++      const first=row.slice(1,3),other=read.map((hours,k)=>hours.get(wind && k?t+hour:t)??null);
+       row.alone=!(until>now) || !usable(other) || !usable(first);
++      if(!wind){
++        row.longSea=!!longSea([...first,...other]);
++        if(first[0]!==null && other[0]!==null){
++          row[1]=Math.max(first[0],other[0]);
++          row[2]=first[1]>0 && other[1]>0?Math.min(first[1],other[1]):null;
++        }
++        continue;
++      }
+       // A gust counts without the wind of its hour, but not below it.
+@@ -78,3 +87,3 @@
+       raise(wind.cells,feed.models.ecmwf_ifs025,windFields.slice(0,2),points,start,saved,now),
+-      raise(sea.cells,feed.models.ecmwf_wam,seaFields.slice(0,1),points,start,saved,now));
++      raise(sea.cells,feed.models.ecmwf_wam,seaFields.slice(0,2),points,start,saved,now));
+     return expires>now?{region,wind,sea,expires}:null;
+@@ -145,3 +154,3 @@
+   if(!data)return null;
+-  const model=source=>source.cells.map(c=>({...c,hours:new Map(c.rows.map(row=>[row[0],Object.assign(row.slice(1),{alone:row.alone})]))}));
++  const model=source=>source.cells.map(c=>({...c,hours:new Map(c.rows.map(row=>[row[0],Object.assign(row.slice(1),{alone:row.alone,longSea:row.longSea})]))}));
+   const air=model(data.wind),water=model(data.sea);
+@@ -160,3 +169,3 @@
+     return {wind,gust,windFrom,sea,period,waveFrom,swell,swellPeriod,swellFrom,
+-      east:knots(2),north:knots(3),alone:w.alone || s.alone,over:limits.lowVisibility||limits.rough||limits.swell};
++      east:knots(2),north:knots(3),alone:w.alone || s.alone,over:limits.over || !!s.longSea};
+   };
+--- a/views.js
++++ b/views.js
+@@ -125,2 +125,7 @@
+ }
++function extremes(r){
++  return html`<p class="caption">${tr(r.previous?'Saved peaks · period source unknown':
++    r.point?.second?.seas?'NOAA / ECMWF · Peak wind and seas · shortest period available. Models and hours may differ.':
++    'Peak wind and seas · NOAA period only. Models and hours may differ.')}</p>`;
++}
+ export function metrics(r) {
+@@ -129,3 +134,3 @@
+       html`<div><small>${icon(i,15)}${tr(k)}</small><strong>${decimal(n)} <em>${u}</em></strong></div>`)}
+-  </div>`;
++  </div>${r.metrics && extremes(r)}`;
+ }
+@@ -219,4 +224,3 @@
+     ${standIn(ctx) ? html`<p>${tr('See the backup forecast for this window. The chart uses the main forecast only.')}</p>` : r.metrics ? html`${metrics(r)}
+-      <p class="caption">${tr('Peak wind and seas · shortest period')}</p>
+-      <p class="caption">${tr('Peak swell {0} ft · up to {1} s',decimal(r.metrics.swell),decimal(r.metrics.swellPeriod))}</p>`:
++      <p class="caption">NOAA · ${tr('Peak swell {0} ft · up to {1} s',decimal(r.metrics.swell),decimal(r.metrics.swellPeriod))}</p>`:
+       html`<p>${tr(r.rows.length?'Incomplete forecast checks. See Hourly for available readings.':'No complete wind and sea readings for these hours.')}
+@@ -570,3 +574,3 @@
+     <p lang="en">ECMWF wind ${r.point?.second?.windAt?stamp(r.point.second.windAt):'unavailable'} and waves ${r.point?.second?.seaAt?stamp(r.point.second.seaAt):'unavailable'}.
+-      Wind, gusts and seas show the higher of the NOAA and ECMWF readings each hour. Swell and period are NOAA only.
++      Wind, gusts and seas show the higher of the NOAA and ECMWF readings each hour. Only NOAA supplies swell and directions.
+       Without a current ECMWF reading we do not call a window calmer.</p>
+@@ -772,2 +776,3 @@
+         ${tr('For reference only. These readings don’t count toward either score.')}</p>`}
++      ${extremes(r)}
+       <div class="hourly-table" tabindex="0" role="region" aria-label="${tr('Hourly readings in Pacific time. Scroll for other hours and scores.')}">

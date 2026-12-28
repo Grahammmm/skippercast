@@ -35,7 +35,7 @@ const HOUR = 3600, PEAK = 37.2, GUST = 'wind_gusts_10m', GFS = 'gfs_global', IFS
 const place = directory.ports.find(p => p.id === 'monterey'), area = directory.areas.find(a => a.region === place.region);
 const DATE = '2026-12-26', start = Date.parse(DATE + 'T07:00:00-08:00') / 1000, now = start - 12 * HOUR;
 const CALM = {[GFS]: {wind_speed_10m: ['kn', 5.2], [GUST]: ['kn', 8.2], wind_direction_10m: ['°', 240], visibility: ['m', 21000], precipitation: ['mm', 0]}, [IFS]: {wind_speed_10m: ['kn', 5], [GUST]: ['kn', 8]},
-  [WAVE]: {wave_height: ['ft', 2], wave_period: ['s', 12], wave_direction: ['°', 260], swell_wave_height: ['ft', 1.2], swell_wave_period: ['s', 13]}, [WAM]: {wave_height: ['ft', 1.8]}};
+  [WAVE]: {wave_height: ['ft', 2], wave_period: ['s', 12], wave_direction: ['°', 260], swell_wave_height: ['ft', 1.2], swell_wave_period: ['s', 13]}, [WAM]: {wave_height: ['ft', 1.8], wave_period: ['s', 12]}};
 /** The saved file as the release builds it. `edit(put, models)` changes a reading: put(model, field, hour from the start, value). */
 function packOf(edit = () => {}, from = start) {
   const issue = now - 4 * HOUR, time = Array.from({length: 60}, (_, i) => from + (i - 24) * HOUR), models = {};
@@ -86,7 +86,9 @@ test('one hour, midnight and both clock changes keep the same rule', () => {
     const from = Date.parse(iso) / 1000, clock = Math.min(now, from - 12 * HOUR);
     for (const [at, gust] of [[0, 8.2], [duration, PEAK], [duration + 1, 8.2]]) {
       // The rule does not depend on the date, so one built file moves to each.
-      const shift = from - start, pack = changed(p => { p.hours = p.hours.map(h => h.with(0, h[0] + shift)); p.windAt = p.seaAt = p.second.windAt = p.second.seaAt = clock - HOUR; }, packOf(put => put(GFS, GUST, at, PEAK)));
+      const shift = from - start, pack = changed(p => { p.hours = p.hours.map(h => h.with(0, h[0] + shift));
+        p.second.seas = Object.fromEntries(Object.entries(p.second.seas).map(([t, v]) => [+t + shift, v]));
+        p.windAt = p.seaAt = p.second.windAt = p.second.seaAt = clock - HOUR; }, packOf(put => put(GFS, GUST, at, PEAK)));
       pack.saved = clock; for (const z of pack.zones) z.checked = clock;
       const r = day.assess({area, place, pack, mode: 'Boat', now: clock}, from, duration);
       assert.deepEqual([r.metrics.gust, r.comfortScore], [gust, gust === PEAK ? 2 : 10], [iso, duration, at].join(' '));
