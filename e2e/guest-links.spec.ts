@@ -1,5 +1,5 @@
 // AGE-5688 (Duet task Grahammmm/duet-hermes#424): three things a guest's link must do, on the built edition with no
-// network: a region map opens on the whole region, an unknown place says so, and retired trip examples stay retired.
+// network: a region map has a usable opening, an unknown place says so, and retired trip examples stay retired.
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {test, expect} from './fixtures.ts';
@@ -25,6 +25,44 @@ test.describe('guest links', () => {
     const span = await chart.getAttribute('data-span');
     await page.locator('[data-do="zoom:reset"]').click();
     await expect(chart).toHaveAttribute('data-span', span!);
+  });
+
+  for (const id of ['channel-islands-north','cambria-san-simeon','santa-barbara-channel']) {
+    test(`the wide ${id} chart opens legibly and can still fit the region`,async ({page},info)=>{
+      const {frame}=JSON.parse(await readFile(join(import.meta.dirname,'..','dist/client',scope,'maps',id+'.json'),'utf8'));
+      await page.goto(scope+'?place=area-'+id+'&view=map');
+      const chart=page.locator('#chart');
+      await expect(chart).toHaveAttribute('data-span',/^\d+$/);
+      const opening=Number(await chart.getAttribute('data-span'));
+      await page.locator('[data-do="zoom:reset"]').click();
+      await expect(chart).toHaveAttribute('data-focus',[frame[2]/2,frame[3]/2].map(n=>n.toFixed(2)).join(','));
+      const full=Number(await chart.getAttribute('data-span'));
+      if(info.project.name==='phone')expect(opening).toBeLessThan(full/2);
+      else expect(opening).toEqual(full);
+    });
+  }
+
+  test('the reef map key explains the gold letter separately from orange rock and covers depth gaps',async ({page})=>{
+    await page.goto(scope+'?place=morro-bay&view=map');
+    await expect(page.locator('#spots [data-do="pin:A"]')).toBeVisible();
+    await page.locator('#map-info').click();
+    const key=page.locator('.sheet-content');
+    await expect(key).toContainText('Gold marks');
+    await expect(key).toContainText('first stop');
+    await expect(key).toContainText('Dark teal');
+    await expect(key).toContainText('Darker blue');
+    await expect(key).toContainText('Stripes');
+    await expect(key).toContainText('historical restrictions');
+  });
+
+  test('the Spanish map key describes the water without boat letters for shore trips',async ({page})=>{
+    await page.goto(scope+'?place=morro-bay&view=map&lang=es#seeDay:map:Shore:2026-12-19:7:surfperch');
+    await expect(page.locator('#chart')).toHaveAttribute('data-span',/^\d+$/);
+    await page.locator('#map-info').click();
+    const key=page.locator('.sheet-content');
+    await expect(key).toContainText('El azul claro');
+    await expect(key).toContainText('sin ajuste por marea');
+    await expect(key).not.toContainText('A, B');
   });
 
   test('a port map still opens at the port', async ({page}) => {

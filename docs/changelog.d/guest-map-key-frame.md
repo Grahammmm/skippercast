@@ -1,0 +1,1 @@
+- On phones, wide regional charts open closer to the coast. The map key explains the letter colors, depth shading and missing data.
