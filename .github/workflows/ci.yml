@@ -136,10 +136,19 @@ jobs:
           python3 scripts/ci_select.py --gate
   survey-tests:
     needs: changes
+    name: survey-tests (${{ matrix.part }})
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
     runs-on: ubuntu-latest
+    # Both jobs collect the same full suite with all dependencies. The existing
+    # gis marker and its complement partition it, including future tests.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {part: gis, marks: gis}
+          - {part: other, marks: "not gis"}
     env:
-      REPORT: pytest-survey
+      REPORT: pytest-survey-${{ matrix.part }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Full-tier tests validate the same frozen inventory as the core job.
@@ -160,9 +169,11 @@ jobs:
       - name: Install the package with the advisor extra, pinned native survey tools, ocean decoders and test tools
         run: python -m pip install -e ".[advisor]" -r requirements-survey.txt -r requirements-ocean.txt -r requirements-publish.txt -r requirements-test.txt
       - name: Rebuild and validate species search footprints
+        if: &verify-search matrix.part == 'gis'
         # Geometry tests already belong to the selected GIS suite below.
         run: python scripts/build_search_plans.py
       - name: Committed search plans match their sources
+        if: *verify-search
         run: |
           if ! git diff --quiet; then
             echo "::error::Rebuilt search plans differ from the commit. Run 'python scripts/build_search_plans.py' and commit the result; do not edit dist/ by hand."
@@ -180,12 +191,13 @@ jobs:
       - name: Full Python suite (every layer, GIS required)
         env:
           SKIPPERCAST_REQUIRE_GIS: "1"
+          MARKS: ${{ matrix.marks }}
         # JUnit goes outside the checkout, so no report file can end up in a repository scan.
-        run: python -m pytest -n 4 --dist load --durations=15 --junitxml="$RUNNER_TEMP/$REPORT.xml"
+        run: python -m pytest -m "$MARKS" -n 4 --dist load --durations=15 --junitxml="$RUNNER_TEMP/$REPORT.xml"
       - name: Test summary; fail on any skip outside the private-cache allowlist
         if: always()
         env:
-          TITLE: Python, full suite (survey-science)
+          TITLE: Python survey (${{ matrix.marks }})
         run: |
           junit="$RUNNER_TEMP/$REPORT.xml"
           if [ ! -f "$junit" ]; then echo "::error::pytest wrote no JUnit report"; exit 1; fi

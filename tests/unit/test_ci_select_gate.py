@@ -148,6 +148,25 @@ class WorkflowWiringTest(unittest.TestCase):
             self.assertEqual(jobs[job_id]['steps'], jobs['e2e']['steps'])
         self.assertTrue(self.workflow['jobs']['survey-science']['if'].startswith('${{ !cancelled() && '))
         self.assertIn('TESTS: ${{ needs.survey-tests.result }}', self.job)
+        survey = jobs['survey-tests']
+        self.assertEqual(survey['strategy'], {'fail-fast': False, 'matrix': {'include': [
+            {'part': 'gis', 'marks': 'gis'}, {'part': 'other', 'marks': 'not gis'},
+        ]}})
+        self.assertFalse(survey.get('continue-on-error'))
+        self.assertEqual(survey['env']['REPORT'], 'pytest-survey-${{ matrix.part }}')
+        steps = survey['steps']
+        self.assertFalse(any(s.get('continue-on-error') for s in steps))
+        suite, = (s for s in steps if 'python -m pytest ' in s.get('run', ''))
+        self.assertNotIn('if', suite)
+        self.assertEqual(suite['env'], {'SKIPPERCAST_REQUIRE_GIS': '1', 'MARKS': '${{ matrix.marks }}'})
+        self.assertIn('python -m pytest -m "$MARKS" -n 4 --dist load ', suite['run'])
+        summary, = (s for s in steps if 'scripts/pytest_report.py' in s.get('run', ''))
+        self.assertEqual(summary['if'], 'always()')
+        self.assertIn('--strict-skips', summary['run'])
+        self.assertNotIn('--no-gis', summary['run'])
+        self.assertEqual([s['name'] for s in steps if s.get('if') == "matrix.part == 'gis'"], [
+            'Rebuild and validate species search footprints', 'Committed search plans match their sources',
+        ])
         self.assertRegex(self.command, re.compile(r'^python3 scripts/ci_select\.py --gate$', re.M))
         self.assertNotIn('Core suite and GIS layer passed', self.job)
 
