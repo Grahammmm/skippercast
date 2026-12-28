@@ -38,6 +38,7 @@ editions.push('240-chat-ask.patch');
 editions.push('241-calendar-access.patch');
 editions.push('242-sea-period.patch');
 editions.push('244-lost-pin-map.patch');
+editions.push('245-warning-details.patch');
 export const guestEditionOrder = Object.freeze(editions);
 // These were published before 124-lovers-point took its place ahead of them. Tabs opened
 // then ask for modules without its text, so these editions are also built without it.
@@ -547,6 +548,8 @@ export async function addGuestEditions(dist) {
   const start = earlier.edition.staticFiles.length;
   for (const delta of beforeLoversPoint) await publish(delta, earlier);
   edition.staticFiles.splice(start, 0, ...earlier.edition.staticFiles.slice(start).filter(name => !edition.staticFiles.includes(name)));
+  // The full fish descriptions now load with score details. Keep them in the offline shell.
+  edition.html = replace(edition.html, '<link rel="modulepreload" href="' + edition.scope + 'catalog/art.js">\n', '');
   // Let guest pages pass queued thumbnails. Full-size images, charts and
   // the separate forecast request keep their default priority.
   edition.sw = replace(edition.sw, "fetch(scoped(path), {cache:", String.raw`fetch(scoped(path), {

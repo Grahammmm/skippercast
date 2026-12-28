@@ -83,6 +83,26 @@ function valid(body,now) {
     typeof body.sources==='object' && (stamp(body.generated_at)??Infinity)<=now;
 }
 
+// NWS can send the same description for an advisory and a later warning.
+// Keep the words for this product only. Never guess a range or copy a URL.
+function beachDetails({event,parameters,description}) {
+  if(!/^(High Surf (Advisory|Warning|Watch)|Beach Hazards Statement)$/.test(event))return;
+  const code=parameters?.VTEC?.[0];
+  const office=typeof code==='string' && /^\/O\.[A-Z]{3}\.K([A-Z]{3})\./.exec(code)?.[1];
+  const details=office?{office}:{};
+  if(typeof description!=='string' || description.length>16000)return details;
+  const sections=[...description.matchAll(/^[ \t]*\*[ \t]*WHAT\.\.\.([^*]+)/gim)];
+  if(sections.length!==1)return details;
+  const what=sections[0][1].trim().replace(/\s+/g,' ');
+  if(/[<>\x00-\x1f]/.test(what))return details;
+  const start='For the '+event+', ';
+  const matches=what.split(/(?=For the [A-Z -]+ (?:Advisory|Warning|Watch|Statement),)/i)
+    .filter(part=>part.startsWith(start));
+  const surf=matches.length===1?matches[0].slice(start.length).trim():what;
+  if(!surf || surf.length>500 || /\b(?:Advisory|Warning|Watch|Statement)\b/i.test(surf))return details;
+  return {...details,surf};
+}
+
 // One fixed request for all 25 public marine zones and one for the coastal land
 // zones, so either can fail alone. Never poll separately per visitor or port.
 function bulletins(list,request,clock,skip=undefined) {
@@ -112,7 +132,13 @@ function bulletins(list,request,clock,skip=undefined) {
       const checked_at=new Date(at*1000).toISOString();
       const one=(zone,alerts)=>advisories({id:'alerts-'+zone,status:'ok',kind:'advisory',checked_at,data:{alerts}},zone,now);
       const result=new Map(zones.map(zone=>{
-        const rows=(byZone.get(zone)||[]).map(p=>one(zone,[p]));
+        const rows=(byZone.get(zone)||[]).map(p=>{
+          const row=one(zone,[p]);
+          // A partial feed can still supply a real notice. Its own date
+          // survives a later failed read without certifying the whole zone.
+          for(const e of row.events)Object.assign(e,{lastSeen:at},zone.startsWith('CAZ') && beachDetails(p));
+          return row;
+        });
         return [zone,{...one(zone,[]),...unread || rows.some(r=>!r.checked)?{checked:null}:{},events:rows.flatMap(r=>r.events)}];
       }));
       // Keep valid warnings from a partial feed, never take an all-clear from it.
@@ -233,6 +259,9 @@ export function regionalReads({areas,ports},request=fetch,clock=()=>Math.floor(D
     const text=Object.values(pack.points).every(p=>covered(p,now))?undefined:
       coastal(area.zones[0],request,clock,deadline);
     pack.zones=await Promise.all(pack.zones.map(z=>{
+      // The daily copy has its own observation time, even when a live
+      // request fails. Keep it on that event only, never as a zone check.
+      if(z.checked)for(const e of z.events)e.lastSeen=z.checked;
       const current=bulletin(z.zone);
       const earlier=previous?.zones?.find(old=>old.zone===z.zone);
       const partial=current?.events.length?preserveWarnings(current,z,now):{...z,checked:null};
