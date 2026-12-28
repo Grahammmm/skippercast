@@ -154,7 +154,8 @@ export async function sendPush(env:Env,s:SubscriptionRow,data:{title:string;body
   }catch{return {status:'uncertain',httpStatus:null};}
 }
 /** The push service said that this phone is gone. One that was switched on again since then has other keys, and stays. */
-export const dropPhone=(env:Env,s:SubscriptionRow)=>db(env).prepare('DELETE FROM subscriptions WHERE '+SAME_PHONE).bind(...phoneOf(s)).run();
+export const phoneGone=(env:Env,s:SubscriptionRow):D1PreparedStatement=>db(env).prepare('DELETE FROM subscriptions WHERE '+SAME_PHONE).bind(...phoneOf(s));
+export const dropPhone=(env:Env,s:SubscriptionRow)=>phoneGone(env,s).run();
 /** A receipt is sent again only when push failed with 429 or 5xx and fewer than 3 attempts were used. */
 export function retryable(status:string,httpStatus:number|null,attempt:number):boolean{
   return status==='failed'&&(httpStatus===429||httpStatus!==null&&httpStatus>=500&&httpStatus<=599)&&attempt<3;

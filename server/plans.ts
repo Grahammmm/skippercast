@@ -13,7 +13,7 @@
 // What Graham has to know or do is a row too, sent to plugs.tellGraham until it was taken.
 import {afterRestore,ROOM_FOR_ONE,STRIPE_FOR_ONE,everyHour,everyMinute,expirePage,giveBackPlace,look,payPage,placesUsed,refund,takeEvent} from './billing/billing.ts';
 import type {Billing,News} from './billing/billing.ts';
-import {callStripe} from './billing/stripe.ts';
+import {callStripe,mayWrite} from './billing/stripe.ts';
 import {noteEnds} from './cover-end.ts';
 import {limitsFrom,waysFor} from './cover.ts';
 import {COVERED_BY_OTHER,coverageOf,dayEnd,dayOf,DISPUTED,EXEMPT_BEFORE,EXEMPT_UNTIL,FINAL,HALTED,HAS_COVER,lastDayOf,LOST,PACIFIC,PAYS,REFUNDED,STATE,unusedCents} from './coverage.ts';
@@ -33,6 +33,8 @@ import type {Outgoing} from './trip-plugs.ts';
 import {nextDay} from '../web/trip-form.ts';
 import type {Env} from './env.ts';
 import type {SubscriptionRow} from './types.ts';
+import {safetyStop} from './trip-safety.ts';
+import {maySell} from './truth-check.ts';
 
 export const PLAN_PATH='/plan';
 /** Only tests change it: where their made-up Stripe listens. */
@@ -61,11 +63,14 @@ export async function takesKey(billing:Billing):Promise<boolean>{
 }
 const logged=(event:string)=>{console.error(JSON.stringify({event}));};
 const stopSaid=async(env:Env):Promise<boolean>=>await db(env).prepare('SELECT 1 AS x FROM plan_stop').first()!==null;
+/** No sale just now: we have said that the service ends, "within" is stopped (trip-safety.ts), or there is no green morning with Graham's tap (truth-check.ts). What can't be read says so too. Ask right before each use. */
+const halted=async(env:Env,now:number):Promise<boolean>=>await stopSaid(env)||await safetyStop(env)!==null||!await maySell(env,now);
 
 /** What is on sale now, or null: every reason not to sell is here. */
 export async function onSale(env:Env,now:number):Promise<Sale|null>{
   const sale=saleTerms(env),billing=billingOf(env);
-  if(!sale||now<sale.opens||Object.keys(UNDECIDED).length||limitsFrom(env,now)===null||!billing||!await takesKey(billing)||await stopSaid(env))return null;
+  if(!sale||now<sale.opens||Object.keys(UNDECIDED).length||limitsFrom(env,now)===null||!billing||!await takesKey(billing))return null;
+  if(await halted(env,now))return null;
   const today=dayOf(now),plans=sale.plans.filter(p=>SOLD.has(p.plan)&&p.from<=today&&(p.until===null||today<=p.until));
   return plans.length?{...sale,plans}:null;
 }
@@ -76,16 +81,25 @@ export async function planConsent(env:Env,now:number):Promise<{path:string;seats
   const sale=await onSale(env,now);
   return sale&&{path:PLAN_PATH+'/join',seats:()=>hasPlace(env,sale,now)};
 }
-/** Places held too long, or of a plan that is over by now, are free: nobody is told that it is full because the timer hasn't been yet. */
+/**
+ * Places held too long, or of a plan that is over by now, are free: nobody is told that it is full because the timer hasn't been yet.
+ * Only what frees a place: the plans that are over, then the old pages one by one until a place is free. This is somebody's own request. Refunds that wait, and the rest of the old pages, are the timer's.
+ */
 async function hasPlace(env:Env,{seats}:Sale,now:number):Promise<boolean>{
-  const run=counting(env,16,24),billing=billingOf(env)!,free=async()=>{const {held,taken}=await placesUsed(billing);return held+taken<seats;};
+  const run=counting(env,8,20),billing=billingOf(env)!,free=async()=>{const {held,taken}=await placesUsed(billing);return held+taken<seats;};
   if(await free())return true;
-  try{const mine={...billingOf(run.env)!,room:run.room};await everyMinute(mine,now);await freePlaces(run.env,mine,null,now,run.room);}catch{logged('plan_places_not_freed');}
+  try{
+    const mine={...billingOf(run.env)!,room:()=>false};
+    await freePlaces(run.env,mine,null,now,run.room);
+    if(await free())return true;
+    const {results}=await db(run.env).prepare("SELECT order_id FROM billing_item WHERE kind='pay' AND state IN ('asking','open') AND hold_until<=? ORDER BY hold_until DESC LIMIT 2").bind(now).all<{order_id:string}>();
+    for(const {order_id} of results){if(!run.room())break;await expirePage(mine,order_id,now);if(await free())return true;}
+  }catch{logged('plan_places_not_freed');}
   return free();
 }
 
 // ---- buying ---------------------------------------------------------------------------
-export type Bought={state:'open';url:string;until:number}|{state:'full'|'later'|'not on sale'|'not for you'}|{state:'look';order:string};
+export type Bought={state:'open';url:string;until:number}|{state:'full'|'later'|'sent twice'|'not on sale'|'not for you'}|{state:'look';order:string};
 // A tab can resume after any pause between consent and payPage. Until billing has a row,
 // reuse the order id for the same terms; only forget() can release it for different terms.
 const ALIVE=(o:string)=>`${o}.paid_at IS NULL AND ${o}.prior IS NULL AND (EXISTS (SELECT 1 FROM billing_item i WHERE i.order_id=${o}.id AND i.state IN ('asking','open','pending','paid')) OR NOT EXISTS (SELECT 1 FROM billing_item i WHERE i.order_id=${o}.id))`;
@@ -100,11 +114,12 @@ export interface Consent {version:string;words:string;language:'en'|'es';/** The
   /** K-18: the code of the link he first came by; null while nothing is counted. */ source?:string|null}
 /**
  * Holds a place for 30 minutes and opens Stripe's page. An account has one page at a time: the same plan again leads to the same page, another plan closes it first.
+ * `sent twice`: another tab of his was faster, with other words. Its page is the one that counts.
  * `later`: Stripe can't be reached. The order stays, so the next try goes on with it and nothing is charged twice.
  */
 export async function buy(env:Env,origin:string,account:string,plan:Plan,sale:Sale,{version,words,language,renew,source=null}:Consent,now:number):Promise<Bought>{
   const module=billingOf(env);if(!module||!SOLD.has(plan.plan))return {state:'not on sale'};
-  // The module sends every refund that waits, whoever it is for, each time it is called and has room. Not beside somebody's own page: that is the timer's, and only `hasPlace` below does a little of it, where every place is held.
+  // The module sends every refund that waits, whoever it is for, each time it is called and has room. Not beside somebody's own page: that is the timer's.
   // Making and closing a page needs no room. The news of a first page that was paid does, and is told by /plan/done, where he is sent then.
   const billing:Billing={...module,room:()=>false};
   const d=db(env),price=cents(plan),day=typeof plan.ends==='string'?plan.ends:null,months=plan.plan==='annual'?plan.ends as number:null,days=typeof plan.ends==='number'&&months===null?plan.ends:null,renews=Number(months!==null&&renew!==null);
@@ -128,15 +143,17 @@ export async function buy(env:Env,origin:string,account:string,plan:Plan,sale:Sa
       .bind(crypto.randomUUID(),version,words,language,ISO(now),account,plan.plan,price,renews,words)]);
   const order=made!.meta.changes?{id}:await alive();
   if(!order)return {state:'not for you'};
-  if(!made!.meta.changes&&!same(order as Order&{agreed:string|null}))return {state:'later'};
+  if(!made!.meta.changes&&!same(order as Order&{agreed:string|null}))return {state:'sent twice'};
   const open=()=>payPage(billing,{order:order.id,currency:CURRENCY,methods:['card'],amount:price,name:MESSAGES[language].product[plan.plan],places:sale.seats,
     // With it Stripe's page shows the line of the box again and saves the card, and `charge` finds it for this order once it is paid. An order keeps its `renews`, so its page never changes between the two.
     ...renews?{permission:renew!}:{}},now);
-  let page=await open();
-  if(page.state==='full'&&await hasPlace(env,sale,now))page=await open();
+  // Whether a place can be made free was looked at a moment ago, for the offer that led here (planConsent). Not a second time: that is too many calls for one request.
+  const page=await open();
   // Another tab with other words may have taken this order for one that never got a page (forget), just before it had one. Whoever paid there would have no plan. From here on nothing removes it.
-  if(page.state!=='full'&&!await d.prepare('SELECT 1 AS x FROM plan_order WHERE id=?').bind(order.id).first()){await expirePage(billing,order.id,now);return {state:'later'};}
+  if(page.state!=='full'&&!await d.prepare('SELECT 1 AS x FROM plan_order WHERE id=?').bind(order.id).first()){await expirePage(billing,order.id,now);return {state:'sent twice'};}
   if(page.state==='open'&&page.url){
+    // Sales may have stopped since this request began. If Stripe doesn't answer now, the timer closes the page (closeOpen); he never sees where it is.
+    if(await halted(env,Date.now())){await expirePage(billing,order.id,now).catch(()=>logged('plan_page_not_closed'));return {state:'not on sale'};}
     const {hold_until}=(await d.prepare('SELECT hold_until FROM billing_item WHERE id=?').bind(page.row!).first<{hold_until:number}>())!;
     return {state:'open',url:page.url,until:hold_until};
   }
@@ -356,7 +373,7 @@ export async function settlePlans(env:Env,now:number,account:string|null=null,le
   await part('renewal',()=>renewPlans(env,billing&&{...billing,happened:news=>happened(env,news,false)},account,now,room));
   // Whatever ended a renewal, and only once that is written down (renewPlans).
   await part('call_off',()=>callOffYears(env,account,now));
-  if(billing){await part('refund',()=>payBack(env,billing,account,now,room));await part('places',()=>freePlaces(env,billing,account,now,room));}
+  if(billing){await part('refund',()=>payBack(env,billing,account,now,room));await part('places',()=>freePlaces(env,billing,account,now,room));if(account===null)await part('kept',()=>keepPlaces(env,billing,now));}
   await part('ends',()=>noteEnds(env,now,account,room));
   await part('messages',async()=>{await writeMessages(env,account,now);await tellSeats(env,now);await sendMessages(env,account,now,room);});
   return more;
@@ -380,9 +397,13 @@ async function giveDays(env:Env,account:string|null,now:number):Promise<boolean>
 }
 /** Days that he bought are left after this one. The ones we gave him are no part of the price. */
 const boughtAfter=(o:Order,day:string)=>lastDayOf(o,o.paid_at!)>day;
-/** We have said that the service ends: Stripe's pages that are still open are closed. One that is paid all the same is refused, and refunded in full. */
+/**
+ * Stripe's pages that are still open are closed when we have said that the service ends, and while sales are halted. One that is paid all the same after the first is refused, and refunded in full.
+ * Who paid before his page was closed by the second has bought: his plan is like that of anybody who paid a minute before the stop.
+ */
 async function closeOpen(env:Env,billing:Billing,now:number,room:Room):Promise<void>{
-  const {results}=await db(env).prepare("SELECT order_id FROM billing_item WHERE kind='pay' AND state IN ('asking','open') AND EXISTS (SELECT 1 FROM plan_stop) LIMIT 50").all<{order_id:string}>();
+  const {results}=await db(env).prepare("SELECT order_id,EXISTS (SELECT 1 FROM plan_stop) AS ends FROM billing_item WHERE kind='pay' AND state IN ('asking','open') LIMIT 50").all<{order_id:string;ends:number}>();
+  if(!results.length||!results[0]!.ends&&!await halted(env,now))return;
   for(const {order_id} of results){if(!room())return;await expirePage(billing,order_id,now).catch(()=>logged('plan_page_not_closed'));}
 }
 /** The end of the service has come: what each plan that still covered gets back. A chargeback that is open waits for the bank; if we win it, he gets his days then. */
@@ -401,10 +422,21 @@ async function payBack(env:Env,billing:Billing,account:string|null,now:number,ro
       AND NOT EXISTS (SELECT 1 FROM billing_refund r WHERE r.id=CASE WHEN ${all} THEN 'all-' ELSE 'part-' END||o.id) LIMIT 50`).bind(account).all<{id:string;refund_cents:number|null;whole:number;row:string;rest:number}>();
   for(const {id,refund_cents,whole,row,rest} of results)if(rest>0){if(!room())return;await refund(billing,whole?{refund:'all-'+id,row}:{refund:'part-'+id,row,amount:Math.min(rest,refund_cents!)},now);}
 }
-/** The place of a plan goes with the order it began with, through all its years, and is free once none of them covers or can cover any more. */
+/**
+ * The place of a plan goes with the order it began with, through all its years, and is free once none of them covers or can cover any more.
+ * A plan that ran out can still get days: a message that we missed on its last evening is found by a later run of the timer (giveDays). So its place waits for a day after the end, and for as long as
+ * such days are owed. Sold sooner, one place would have two members. One that was refunded, ended or lost to a bank gets no more days, and is free at once.
+ * Days that are found still later are his all the same: then his place counts as taken again (keepPlaces), and nobody new gets one until there is room for both.
+ */
+const FREE_AGAIN=`o.paid_at IS NOT NULL AND ${FINAL('o')}
+    AND NOT EXISTS (SELECT 1 FROM plan_order n WHERE n.first_order=o.id AND n.refused IS NULL AND CASE WHEN n.paid_at IS NULL THEN n.ended_at IS NULL AND n.open_until>? ELSE ${FINAL('n')} IS NOT 1 END)
+    AND NOT EXISTS (SELECT 1 FROM trip_remedy r WHERE r.owner=o.account AND r.remedy='renewal 30 days later' AND r.done_at IS NULL)`;
+const freeAgain=(now:number)=>[now,now-DAY,now,now,now,now-DAY,now];
+/** Every place that was released and whose plan isn't over. The module's own count then holds. */
+const keepPlaces=(env:Env,billing:Billing,now:number)=>db(env).prepare(`UPDATE billing_item SET given_back=0 WHERE kind='pay' AND state='paid' AND given_back=1 AND ${mayWrite(billing)}
+  AND EXISTS (SELECT 1 FROM plan_order o WHERE o.id=billing_item.order_id AND o.paid_at IS NOT NULL AND (${FREE_AGAIN}) IS NOT 1)`).bind(...freeAgain(now)).run();
 async function freePlaces(env:Env,billing:Billing,account:string|null,now:number,room:Room):Promise<void>{
-  const {results}=await db(env).prepare(`SELECT i.id FROM billing_item i JOIN plan_order o ON o.id=i.order_id WHERE ${OF} AND i.kind='pay' AND i.state='paid' AND i.given_back=0 AND o.paid_at IS NOT NULL AND ${FINAL('o')}
-    AND NOT EXISTS (SELECT 1 FROM plan_order n WHERE n.first_order=o.id AND n.refused IS NULL AND CASE WHEN n.paid_at IS NULL THEN n.ended_at IS NULL AND n.open_until>? ELSE ${FINAL('n')} IS NOT 1 END) LIMIT 100`).bind(account,now,now,now,now,now,now,now).all<{id:string}>();
+  const {results}=await db(env).prepare(`SELECT i.id FROM billing_item i JOIN plan_order o ON o.id=i.order_id WHERE ${OF} AND i.kind='pay' AND i.state='paid' AND i.given_back=0 AND ${FREE_AGAIN} LIMIT 100`).bind(account,...freeAgain(now)).all<{id:string}>();
   for(const {id} of results){if(!room())return;await giveBackPlace(billing,id);}
 }
 

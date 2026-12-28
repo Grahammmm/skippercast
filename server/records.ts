@@ -48,6 +48,8 @@ export const TRIP_RECORDS:readonly TripRecord[]=[
 ];
 /** They stay in their own table under the closed account's random id; `closed` is the day it closed. Not the time: that could lead back to the person. */
 export const ACCOUNT_RECORDS:readonly {table:string;account:string;closed:string}[]=[{table:'terms_acceptance',account:'account',closed:'closed_at'}];
+/** What goes four years after its account closed. What a buyer agreed to gets its random id in closePlans (plans.ts), with the order, so it isn't in the list above. */
+const GO_AFTER_FOUR=[...ACCOUNT_RECORDS,{table:'plan_consent',account:'account',closed:'closed_at'}];
 /** Table to its column with the account's id. Gone at once when the account is deleted. */
 export const GOES_WITH_ACCOUNT:Readonly<Record<string,string>>={subscriptions:'owner',comfort_feedback:'owner',catch_log:'owner',saved_spots:'owner',
   email_links:'user_id',account_email:'user_id',passkeys:'user_id',sessions:'user_id',auth_challenges:'user_id',users:'id'};
@@ -220,10 +222,10 @@ export function pruneRecords(d:D1Database,now:number):Statement[]{
     // An earlier attempt at a message stays as long as its trip is in the list.
     d.prepare(`DELETE FROM kept_records WHERE keep_until<? AND NOT ${HELD('kept_records.trip_id','kept_records.account')} AND NOT EXISTS (SELECT 1 FROM trips t WHERE t.id=kept_records.trip_id)`).bind(today),
     // Proof about a closed account also waits for a hold on one of its trips.
-    ...ACCOUNT_RECORDS.map(r=>d.prepare(`DELETE FROM ${r.table} WHERE ${r.closed}<? AND NOT EXISTS (SELECT 1 FROM incident_holds h WHERE h.lifted_at IS NULL AND (h.account=${r.table}.${r.account} OR h.trip_id IN (SELECT k.trip_id FROM kept_records k WHERE k.account=${r.table}.${r.account})))`).bind(four.toISOString().slice(0,10))),
+    ...GO_AFTER_FOUR.map(r=>d.prepare(`DELETE FROM ${r.table} WHERE ${r.closed}<? AND NOT EXISTS (SELECT 1 FROM incident_holds h WHERE h.lifted_at IS NULL AND (h.account=${r.table}.${r.account} OR h.trip_id IN (SELECT k.trip_id FROM kept_records k WHERE k.account=${r.table}.${r.account})))`).bind(four.toISOString().slice(0,10))),
     // A lifted hold goes with the last thing it was about.
     d.prepare('DELETE FROM incident_holds WHERE lifted_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM trips WHERE id=trip_id) AND NOT EXISTS (SELECT 1 FROM kept_records k WHERE k.trip_id=incident_holds.trip_id OR k.account=incident_holds.account)'
-      +ACCOUNT_RECORDS.map(r=>` AND NOT EXISTS (SELECT 1 FROM ${r.table} WHERE ${r.table}.${r.account}=incident_holds.account)`).join('')+' AND NOT EXISTS (SELECT 1 FROM users WHERE users.id=incident_holds.account)'),
+      +GO_AFTER_FOUR.map(r=>` AND NOT EXISTS (SELECT 1 FROM ${r.table} WHERE ${r.table}.${r.account}=incident_holds.account)`).join('')+' AND NOT EXISTS (SELECT 1 FROM users WHERE users.id=incident_holds.account)'),
   ];
 }
 

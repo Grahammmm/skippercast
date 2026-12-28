@@ -2,9 +2,9 @@
 import {Hono} from 'hono';
 import {earlyForecasts, warningsIn, validateTrip, validateTripPlan, watchChanged, PLAN_LIMITS, CLOSE_FINAL} from '../trips.ts';
 import {stoppedRecord, tripEnd, type Condition} from '../trip-page.ts';
-import {claimFirst, coverOf, coverOfNew, endsBefore, lastCovered, mayBeSaved, mayComeAhead, personShown, scheduled, warningsAtMost, type Cover} from '../cover.ts';
+import {claimFirst, coverOf, coverOfNew, endsBefore, lastCovered, mayBeSaved, mayComeAhead, personShown, scheduled, stillCovers, takesPlace, warningsAtMost, type Cover} from '../cover.ts';
 import {offerCard} from '../offer.ts';
-import {beforeChange, membership, toldNow} from '../trip-members.ts';
+import {beforeChange, mayBeOwed, toldNow} from '../trip-members.ts';
 import {CALL_WITHDRAWN, dateInZone, planWindow, saidResult, withheld, type Assessment} from '../alert-policy.ts';
 import {safetyStop} from '../trip-safety.ts';
 import {shortDate} from '../advisor/pages/render.ts';
@@ -63,8 +63,8 @@ trips.get('/api/trips', async c => {
 /** Any trip that is judged, in a region that is watched: the app asks for no other (web/app/TripAlerts.tsx). */
 const OWN_BOAT = {region: 'morro-bay', travel_mode: 'boat', wind_limit: 1, gust_limit: null, sea_limit: null};
 const warnings = (stored: string | null): string | null => { try { return stored && JSON.stringify(warningsIn(JSON.parse(stored))); } catch { return null; } };
-// A member may still be owed the stop notice. A failed lookup must not discard it.
-const keepPendingStop = (env: AppEnv['Bindings'], owner: string, now: number) => membership(env, owner, now).then(Boolean, () => true);
+// A member may still be owed the stop notice, and so may somebody whose cover has ended since. A failed lookup must not discard it.
+const keepPendingStop = (env: AppEnv['Bindings'], owner: string, now: number) => mayBeOwed(env, owner, now).catch(() => true);
 /** Everything of a trip that goes, and the record that its watch was stopped. */
 async function removal(env: AppEnv['Bindings'], owner: string, id: string, now: number, when: Condition): Promise<D1PreparedStatement[]> {
   const d = db(env);
@@ -88,16 +88,22 @@ trips.post('/api/trips', async c => {
   const person = await personShown(env, owner, now), cover: Cover = coverOfNew(person, t), limited = cover === 'first free trip' || cover === 'free', ends = endsBefore(person, t);
   if (ends && !(input.carries === 'ends' && input.last_day === ends)) return json({error: `Your cover ends on ${ends}, before this trip is over. Reload SkipperCast and save it again.`, carries: 'ends', last_day: ends}, 409);
   if (cover === 'first free trip' && input.carries !== 'first') return json({error: 'This would be your free watched trip. Reload SkipperCast and save it again.', carries: 'first'}, 409);
-  const going = cover === 'free' ? person.ahead.filter(one => replace.includes(one)) : [], may = limited ? mayBeSaved(person, owner, input.carries === 'warnings', going) : null;
+  const going = cover === 'free' ? person.ahead.filter(one => replace.includes(one)) : [], may = limited ? mayBeSaved(person, owner, input.carries === 'warnings', going) : cover === 'member' ? stillCovers(owner, Date.now()) : null, room = takesPlace(person, owner, dateInZone(now, regions[t.region]!.timezone), going);
   // Check inside the insert: a watch may have been checked since the list was read.
   const ask = going.length && input.confirmed !== true ? `EXISTS (SELECT 1 FROM trips t WHERE t.owner=? AND t.id IN (SELECT value FROM json_each(?)) AND ${STAYS('t')})` : null;
   if (may && ask) {
     may.sql += ` AND NOT ${ask}`;
     may.values.push(owner, JSON.stringify(going));
   }
-  const insert = db(env).prepare(`INSERT INTO trips(id,owner,region,point,species,date,start_hour,end_hour,wind_limit,gust_limit,sea_limit,enabled,created_at,boat_name,boat_sea,boat_wind,boat_chop_period,launch_point,targets,plan,status,updated_at,travel_mode,chop_limit,boat_length_ft,morning_hour,terms_version) SELECT ?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?,?,?,?,?,?,n.version FROM (SELECT (SELECT a.version FROM terms_acceptance a WHERE a.account=? AND a.version=?) AS version) n WHERE (n.version IS NOT NULL OR ?=0) AND ${CURRENT_OWNER} AND (SELECT COUNT(*) FROM trips WHERE owner=? AND enabled=1 AND final_delivered_at IS NULL AND date>=?) < ?` + (may ? ' AND ' + may.sql : '')).bind(id, owner, t.region, t.point, t.species, t.date, t.start_hour, t.end_hour, t.wind_limit, t.gust_limit, t.sea_limit, at, t.boat?.name ?? null, t.boat?.sea ?? null, t.boat?.wind ?? null, t.boat?.chop_period ?? null, t.launch_point, JSON.stringify(t.targets), t.plan ? JSON.stringify(t.plan) : null, t.status, at, t.travel_mode, t.chop_limit, t.boat_length_ft, t.morning_hour, owner, TRIP_TERMS.version, Number(termsOn(env)), owner, owner, dateInZone(Date.now(), regions[t.region]!.timezone), ACTIVE_TRIP_LIMIT + going.length, ...may?.values ?? []);
+  const insert = db(env).prepare(`INSERT INTO trips(id,owner,region,point,species,date,start_hour,end_hour,wind_limit,gust_limit,sea_limit,enabled,created_at,boat_name,boat_sea,boat_wind,boat_chop_period,launch_point,targets,plan,status,updated_at,travel_mode,chop_limit,boat_length_ft,morning_hour,terms_version) SELECT ?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?,?,?,?,?,?,n.version FROM (SELECT (SELECT a.version FROM terms_acceptance a WHERE a.account=? AND a.version=?) AS version) n WHERE (n.version IS NOT NULL OR ?=0) AND ${CURRENT_OWNER} AND (SELECT COUNT(*) FROM trips WHERE ${room.sql}) < ?` + (may ? ' AND ' + may.sql : '')).bind(id, owner, t.region, t.point, t.species, t.date, t.start_hour, t.end_hour, t.wind_limit, t.gust_limit, t.sea_limit, at, t.boat?.name ?? null, t.boat?.sea ?? null, t.boat?.wind ?? null, t.boat?.chop_period ?? null, t.launch_point, JSON.stringify(t.targets), t.plan ? JSON.stringify(t.plan) : null, t.status, at, t.travel_mode, t.chop_limit, t.boat_length_ft, t.morning_hour, owner, TRIP_TERMS.version, Number(termsOn(env)), owner, ...room.values, ACTIVE_TRIP_LIMIT, ...may?.values ?? []);
   const full = () => json({error: `Limit of ${ACTIVE_TRIP_LIMIT} active trips`}, 409);
-  if (!limited) return (await insert.run()).meta.changes ? json({id, ...(person.from === null ? {} : {cover})}, 201) : await closedAccount(c) ?? full();
+  if (!limited) {
+    if ((await insert.run()).meta.changes) return json({id, ...(person.from === null ? {} : {cover})}, 201);
+    const gone = await closedAccount(c);
+    if (gone) return gone;
+    // His cover ended while he saved, by a refund for example: he is told so, and not that his trips are too many.
+    return may && coverOfNew(await personShown(env, owner, Date.now()), t) !== cover ? json({error: 'Your cover has changed. Reload SkipperCast and save it again.'}, 409) : full();
+  }
   // The trips that make room go only if the new one is in: one transaction.
   const isIn: Condition = {sql: 'EXISTS (SELECT 1 FROM trips WHERE id=? AND owner=?)', values: [id, owner]};
   const saved = await db(env).batch([insert, ...claimFirst(env, person, owner, id, now), ...(await Promise.all(going.map(one => removal(env, owner, one, now, isIn)))).flat()]);

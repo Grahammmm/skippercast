@@ -154,6 +154,8 @@ planPages.post('/plan/pay',guarded(async c=>{
   if(got.state==='look')return new Response(null,{status:303,headers:{Location:'/plan/done'+query(c,{order:got.order}),'Cache-Control':'private, no-store'}});
   if(got.state==='full')return fullPage(c);
   if(got.state==='later')return plain(c,copy.later,copy.laterText,'',503);
+  if(got.state==='sent twice')return plain(c,copy.twice,copy.twiceText,'',409);
+  if(got.state==='not on sale'){const none=OFFER_COPY[languageOf(c)];return plain(c,none.none,none.noneText,'',404);}
   return plain(c,copy.notForYou,copy.notForYouText,html`<p><a href="/plan${query(c)}">${copy.manage}</a></p>`,409);
 }));
 
@@ -184,7 +186,7 @@ function receipts(c:C,all:Mine):Html{
   return html`<p>${covered?copy.covered(covered.last):copy.noPlan}${days>0?' '+copy.given(days):''}</p>${his&&endsOn===covered!.last?html`<p><strong>${copy.ends(endsOn,bought>endsOn)}</strong></p>`:''}${renewal(c,all)}
 ${orders.map(o=>html`<section class="gap"><h2>${copy.receipt}: ${copy.name[o.plan]}</h2>
 <p>${o.plan==='annual'?copy.paidYear(money(o.price,c),long(o.paid_at!))+'.':`${copy.paid(money(o.price,c),long(o.paid_at!))}. ${copy.never}`}</p>${o.refunded?html`<p>${copy.returned(money(o.refunded,c))}</p>`:''}${o.disputed?html`<p>${copy.disputed}</p>`:''}
-${o.refundable?html`<p><a class="button" href="/plan/refund${query(c,{order:o.id})}">${copy.refundLink(money(o.price-(o.ended_why==='service ended'?o.refunded:0),c))}</a></p><p class="small">${copy.refundUntil(o.refund_until)}</p>`:!o.refunded&&!o.refused&&!o.disputed&&!o.refund_all_at?html`<p class="small">${copy.refundLate}</p>`:''}
+${o.refundable?html`<p><a class="button" href="/plan/refund${query(c,{order:o.id})}">${copy.refundLink(money(o.price-o.refunded,c))}</a></p><p class="small">${copy.refundUntil(o.refund_until)}</p>`:!o.refunded&&!o.refused&&!o.disputed&&!o.refund_all_at?html`<p class="small">${copy.refundLate}</p>`:''}
 <p class="small">${copy.number}: ${o.id}</p></section>`)}
 ${notes.length?html`<h2>${copy.notes}</h2><ul>${notes.map(n=>html`<li>${new Intl.DateTimeFormat(OFFER_COPY[languageOf(c)].locale,{dateStyle:'medium',timeZone:PACIFIC}).format(n.at)}: ${n.words}</li>`)}</ul>`:''}`;
 }

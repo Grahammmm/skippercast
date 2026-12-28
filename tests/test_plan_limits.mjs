@@ -102,7 +102,10 @@ test('Stripe says that somebody paid while twelve refunds wait: that call has en
 
 test('somebody buys while twenty-five refunds of others wait: his request does only his own, and the timer sends each once', async t => {
   const who = many(25), s = await world(t, who); s.bank.next(...who.map(() => 'lost, no answer')); for (const one of who) await s.refund(one); s.sql.exec("UPDATE billing_refund SET state='waiting'");
-  s.person('new'); const trip = await s.trip('new', THU); s.asked.length = 0; const free = s.stopAfter(50), {url, text} = await s.pay('new', trip); assert.equal(free(), false, '50 database calls are enough for both pages'); assert.ok(url, text);
+  s.person('new'); const trip = await s.trip('new', THU); s.asked.length = 0; 
+  // Each request has its own 50.
+  let free = s.stopAfter(50); const page = await s.join('new', trip), seen = /name="seen" value="([0-9a-f]+)"/.exec(page.text)[1]; assert.equal(free(), false, 'the page before the payment');
+  free = s.stopAfter(50); const r = await s.call('new', 'POST', '/plan/pay?lang=en', new URLSearchParams({trip, plan: 'founding', seen, agree: 'yes', new: 'yes'})); assert.equal(free(), false, 'the payment'); assert.match(r.text, /checkout\.stripe\.test/);
   assert.deepEqual(s.asked, ['POST /v1/checkout/sessions']); assert.deepEqual(states(s), [{state: 'waiting', n: 25}]);
   for (let i = 1; i <= 4; i++) await s.tick(at(MON, 10, 15 * i)); assert.deepEqual(states(s), [{state: 'done', n: 25}]); assert.equal(s.back().length, 25);
 });
@@ -216,4 +219,25 @@ test('after a restore: of two calls that read at the same time, the later one do
 test('a restore that is not read to its end within an hour: Graham hears of it once', async t => {
   const s = await restoring(t, 1), hangs = () => s.told.filter(w => /put back over an hour ago/.test(w)).length; s.set(s.now + MINUTE); s.putBack(); await s.step({notes: []});
   for (const minute of [15, 30, 45, 60]) await s.tick(at(MON, 10, minute)); assert.equal(hangs(), 0); for (const minute of [75, 90, 150]) await s.tick(at(MON, 10, minute)); assert.equal(hangs(), 1);
+});
+
+// Every place is held, and other people's refunds wait. The one who asks pays for none of them with his own request.
+async function fullSale(t, {refunds, old}) {
+  const who = Array.from({length: 7}, (_, i) => 'm' + i), sale = {...SALE, seats: 7 + old + 1, tell_at: 7 + old + 1}, s = await planWorld(t, at('2027-04-05', 10), {sale}), day = '2027-04-08';
+  for (const one of who) { s.person(one); await s.member(one, day); }
+  for (let i = 0; i < old; i++) { s.person('h' + i); assert.ok((await s.pay('h' + i, await s.trip('h' + i, day))).url); }
+  const back = who.slice(0, refunds); s.bank.next(...back.map(() => 'lost, no answer')); for (const one of back) await s.refund(one); s.sql.exec("UPDATE billing_refund SET state='waiting'");
+  s.person('new'); const trip = await s.trip('new', day), seen = /name="seen" value="([0-9a-f]+)"/.exec((await s.join('new', trip)).text)[1];
+  const press = async () => { const free = s.stopAfter(50), r = await s.call('new', 'POST', '/plan/pay?lang=en', new URLSearchParams({trip, plan: 'founding', seen, agree: 'yes', new: 'yes'})); assert.equal(free(), false, '50 database calls are enough'); return r; };
+  return {s, press, seats: n => { s.env.TRIP_OFFER = JSON.stringify({...sale, seats: n, tell_at: n}); }, waiting: () => s.sql.prepare("SELECT COUNT(*) AS n FROM billing_refund WHERE state='waiting'").get().n};
+}
+for (const refunds of [0, 1, 3, 6]) test(`a full sale, ${refunds} refunds of others wait: "Full for now" within one request's calls, and the refunds stay the timer's`, async t => {
+  const {s, press, seats, waiting} = await fullSale(t, {refunds, old: 1}); seats(8 - refunds);
+  assert.match((await press()).text, /Full for now/); assert.equal(waiting(), refunds);
+  await s.tick(s.now + MINUTE); await s.tick(s.now + MINUTE); if (refunds) assert.ok(waiting() < refunds, 'the timer sends them');
+});
+for (const refunds of [0, 3]) for (const old of [1, 3]) test(`a full sale, ${old} pages whose time is up, ${refunds} refunds wait: he gets the place, and only as many pages close as it takes`, async t => {
+  const {s, press, seats, waiting} = await fullSale(t, {refunds, old}); seats(7 + old - refunds); s.set(s.now + 31 * MINUTE);
+  assert.match((await press()).text, /Your place is held/); assert.equal(waiting(), refunds);
+  assert.equal(s.bank.all('checkout.session').filter(p => p.status === 'expired').length, 1);
 });
