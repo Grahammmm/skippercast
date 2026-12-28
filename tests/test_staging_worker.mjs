@@ -22,7 +22,7 @@ function world(files = {}, live = {}) {
     async get(key, options) {
       asked.push(key); if (!store.has(key)) return null;
       const text = store.get(key), about = {key, httpEtag: '"own"', etag: 'own', size: text.length, customMetadata: {}, writeHttpMetadata() {}};
-      return options?.onlyIf?.get('If-None-Match') === '"own"' ? about : {...about, body: new Response(text).body, text: async () => text, json: async () => JSON.parse(text)};
+      return options?.onlyIf?.get('If-None-Match') === '"own"' ? about : {...about, body: new Response(text).body, json: async () => JSON.parse(text)};
     },
     async head(key) { asked.push(key); return store.has(key) ? {key, httpEtag: '"own"', etag: 'own', size: store.get(key).length, writeHttpMetadata() {}} : null; },
     async put(key, value) { writes.push(['put', key]); store.set(key, value); },
@@ -58,14 +58,10 @@ test("a made-up feed in staging's own bucket counts only while the switch is on,
   assert.deepEqual(asked, [TEST_FEEDS]); assert.equal((await feeds.head('conditions/latest.json')).size, 17);
   now += 59_000; assert.equal(await run(), 'live'); assert.equal(asked.length, 1);
   await own.put(TEST_FEEDS, 'on'); assert.equal(await run(), 'live');
-  now += 1_000; assert.equal(await run(), 'planted'); assert.equal(await testFeeds(own), '');
-  // The switch can name a proof's folder: then only what lies there counts, and any other name is no folder.
-  const folder = `staging/calm/${'1'.repeat(8)}-2222-3333-4444-${'5'.repeat(12)}/a/`; await own.put(folder + 'conditions/latest.json', '{"run_id":"calm"}');
-  await own.put(TEST_FEEDS, folder); now += 60_000; assert.equal(await run(), 'calm'); await own.delete(folder + 'conditions/latest.json'); assert.equal(await run(), 'live');
-  await own.put(TEST_FEEDS, 'staging/calm/../'); now += 60_000; assert.equal(await run(), 'planted');
-  await own.delete(TEST_FEEDS); now += 60_000; assert.equal(await run(), 'live'); assert.equal(await testFeeds(own), null);
+  now += 1_000; assert.equal(await run(), 'planted'); assert.equal(await testFeeds(own), true);
+  await own.delete(TEST_FEEDS); now += 60_000; assert.equal(await run(), 'live'); assert.equal(await testFeeds(own), false);
   // R2 doesn't answer: off, and the live feed is read.
-  own.get = async () => { throw Error('down'); }; now += 60_000; assert.equal(await run(), 'live');
+  own.head = async () => { throw Error('down'); }; now += 60_000; assert.equal(await run(), 'live');
   const before = writes.length;
   for (const name of ['put', 'delete', 'list', 'createMultipartUpload', 'resumeMultipartUpload']) await assert.rejects(async () => feeds[name]('conditions/latest.json', 'x'), /may not/, name);
   assert.equal(writes.length, before); assert.ok(reads.every(r => ['GET', 'HEAD'].includes(r.method)));
@@ -90,7 +86,7 @@ test('each forecast answer says itself where it came from, also from the edge ca
   const old = stagingFeeds(own, fetcher), other = stagingFeeds({...own}, fetcher);
   assert.deepEqual(await ask(old), [200, '"test-own"']); assert.equal(kept.size, 1, 'the made-up answer is in the edge cache');
   await own.delete(TEST_FEEDS); now += 30_000;
-  assert.equal(await testFeeds({...own}), null);
+  assert.equal(await testFeeds({...own}), false);
   assert.deepEqual(await ask(other), [200, '"test-own"'], 'from the cache: still marked as made-up');
   kept.clear();
   assert.deepEqual(await ask(old), [200, '"test-own"'], 'an instance that still thinks the switch is on');

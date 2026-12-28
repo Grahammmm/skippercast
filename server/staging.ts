@@ -82,14 +82,12 @@ async function liveObject(key: string, method: 'GET' | 'HEAD', options: R2GetOpt
 /** The switch for made-up feeds: while an object with this name is in staging's bucket, a file there is read before the live one. */
 export const TEST_FEEDS = 'staging/test-feeds-on';
 const SWITCH_MS = 60_000;
-/** A proof keeps its files in folders of its own (scripts/staging/watched.mjs), and the switch says which: so a whole set changes with one write. */
-const FOLDER = /^staging\/calm\/[0-9a-f-]{36}\/[ab]\/$/;
-const seen = new WeakMap<object, {at: number; on: Promise<string | null>}>();
-/** What stands before a made-up file's name, mostly nothing; null: the switch is off. Looked at once a minute for each bucket and Worker instance. When R2 doesn't answer, it is off. */
-export function testFeeds(own: Bucket, now = Date.now()): Promise<string | null> {
+const seen = new WeakMap<object, {at: number; on: Promise<boolean>}>();
+/** Whether the switch is on: looked at once a minute for each bucket and Worker instance. When R2 doesn't answer, it is off. */
+export function testFeeds(own: Bucket, now = Date.now()): Promise<boolean> {
   const last = seen.get(own);
   if (last && now - last.at < SWITCH_MS && now >= last.at) return last.on;
-  const on = own.get(TEST_FEEDS).then(async found => found && (FOLDER.exec(await found.text())?.[0] ?? '')).catch(() => null);
+  const on = own.head(TEST_FEEDS).then(Boolean, () => false);
   seen.set(own, {at: now, on});
   return on;
 }
@@ -97,8 +95,8 @@ export function testFeeds(own: Bucket, now = Date.now()): Promise<string | null>
 /** What the app sees as its bucket: the live public feeds, or made-up ones while the switch is on. The app itself writes and lists nothing in R2. */
 export function stagingFeeds(own: Bucket, fetcher: Fetcher_ = (url, init) => fetch(url, init)): Bucket {
   return new Proxy(own, {get(target, name) {
-    if (name === 'get') return async (key: string, options?: R2GetOptions) => { const on = await testFeeds(target); return (on === null ? null : await testObject(target, on + key, options)) ?? liveObject(key, 'GET', options, fetcher); };
-    if (name === 'head') return async (key: string) => { const on = await testFeeds(target); return (on === null ? null : testMarked(await target.head(on + key))) ?? liveObject(key, 'HEAD', undefined, fetcher); };
+    if (name === 'get') return async (key: string, options?: R2GetOptions) => (await testFeeds(target) ? await testObject(target, key, options) : null) ?? liveObject(key, 'GET', options, fetcher);
+    if (name === 'head') return async (key: string) => (await testFeeds(target) ? testMarked(await target.head(key)) : null) ?? liveObject(key, 'HEAD', undefined, fetcher);
     if (typeof name === 'string' && ['put', 'delete', 'list', 'createMultipartUpload', 'resumeMultipartUpload'].includes(name)) return async () => { throw Error(`Staging's app may not ${name} in R2`); };
     return Reflect.get(target, name, target);
   }});
@@ -185,7 +183,7 @@ export function stagingWorker(production: ProductionWorker, fetcher?: Fetcher_) 
       database = env.DB ?? null;
       const url = new URL(request.url), read = request.method === 'GET' || request.method === 'HEAD';
       const own = (body: string, type: string) => marked(new Response(request.method === 'HEAD' ? null : body, {headers: {'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'}}), request.method, url.origin);
-      if (read && url.pathname === VERSION_PATH) return own(JSON.stringify({service: 'SkipperCast test copy', staging: true, commit: env.STAGING_COMMIT ?? null, test_feeds: env.FEEDS ? await testFeeds(env.FEEDS) !== null : false}) + '\n', 'application/json');
+      if (read && url.pathname === VERSION_PATH) return own(JSON.stringify({service: 'SkipperCast test copy', staging: true, commit: env.STAGING_COMMIT ?? null, test_feeds: env.FEEDS ? await testFeeds(env.FEEDS) : false}) + '\n', 'application/json');
       if (read && url.pathname === '/robots.txt') return own('User-agent: *\nDisallow: /\n', 'text/plain; charset=utf-8');
       // Map tiles are large files read in pieces: passed straight through from the live site.
       const tile = url.pathname.slice('/feeds/'.length);
