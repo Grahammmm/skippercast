@@ -44,7 +44,7 @@ function feed({over = {}, by = () => ({}), units = {}, ageH = 4, reverse = false
     gfs_global: model([['wind_speed_10m'], ['wind_gusts_10m'], ['wind_direction_10m']]),
     ncep_gfswave016: model(wave),
     ecmwf_ifs025: model([['wind_speed_10m', 'ecmwf_wind'], ['wind_gusts_10m', 'ecmwf_gust']]),
-    ecmwf_wam: model([['wave_height', 'wam']]),
+    ecmwf_wam: model([['wave_height', 'wam'], ['wave_period', 'wam_period']]),
   }}};
 }
 /** Overrides applied only at the given local hours of DATE. */
@@ -69,7 +69,9 @@ test('2.5 ft at 15 s exactly, and 2.6 ft at 16 s, hold Comfortable at Bumpy and 
   assert.ok(rateHour(hour) >= THRESHOLDS.go, `score ${rateHour(hour)}`);
   // Readings are the ordinary ones.
   const plain = day({});
-  assert.deepEqual([single.wind_kt, single.gusts_kt, single.sea_period_s, single.models_agree], [plain.wind_kt, plain.gusts_kt, plain.sea_period_s, plain.models_agree]);
+  assert.deepEqual([single.wind_kt, single.gusts_kt, single.models_agree], [plain.wind_kt, plain.gusts_kt, plain.models_agree]);
+  assert.equal(single.sea_period_s, null, 'one period cannot describe both the 10 and 16 s hours');
+  assert.equal(plain.sea_period_s, 10);
 });
 
 test('a boating advisory overrides the long-period Bumpy hold and keeps Rough when the run is held', () => {
@@ -92,10 +94,11 @@ test('just below either threshold nothing is held, including an unrounded 14.9 s
   }
 });
 
-test('the rougher model height counts; the swell period alone qualifies; the larger period is named; measurements must be valid', () => {
-  assert.equal(day({by: only([8], {wave_height: 2, wam: 2.7, wave_period: 15})}).comfort_held, 'long-period swell (2.7 ft at 15 s) at 8 am');
-  assert.equal(day({by: only([11], {wave_height: 2.8, wam: 2.8, wave_period: 9, swell_wave_period: 17})}).comfort_held, 'long-period swell (2.8 ft at 17 s) at 11 am');
-  assert.match(day({by: only([8], {wave_height: 2.5, wam: 2.5, wave_period: 15.4, swell_wave_period: 16.6})}).comfort_held, /\(2\.5 ft at 17 s\)/);
+test('keep conservative holds but name a pair only when one model and wave type reported it', () => {
+  assert.equal(day({by: only([8], {wave_height: 2, wam: 2.7, wave_period: 15})}).comfort_held, 'separate sea height and long-period readings at 8 am');
+  assert.equal(day({by: only([11], {wave_height: 2.8, wam: 2.8, wave_period: 9, swell_wave_period: 17})}).comfort_held, 'separate sea height and long-period readings at 11 am');
+  assert.equal(day({by: only([8], {wave_height: 2.5, wam: 2.5, wave_period: 15.4, swell_wave_period: 16.6})}).comfort_held, 'long-period swell (2.5 ft at 15 s) at 8 am');
+  assert.equal(day({by: only([8], {wave_height: 2, wam: 2.7, wave_period: 10, wam_period: 17})}).comfort_held, 'long-period swell (2.7 ft at 17 s) at 8 am');
   // A wrong unit, a missing series or a non-finite value is not a measurement.
   assert.equal(day({over: {wave_period: 16, wave_height: 2.6, wam: 2.6}, units: {wave_period: 'min', swell_wave_period: 'min'}}).comfort_held, undefined, 'period in minutes');
   assert.equal(day({over: {wave_period: NaN, swell_wave_period: null, wave_height: 2.6, wam: 2.6}}).comfort_held, undefined, 'no usable period');
@@ -109,7 +112,7 @@ test('seas and period in different hours do not combine', () => {
 });
 test('an unrated hour cannot hold another hour for long-period swell; it holds the day for its own missing forecast (SC0237-01)', () => {
   // 7 am has the long swell but no wind at all, so the hour is not rated (the brief excludes unrated rows too).
-  const noWind = feed({by: only([7], {...LP, wind_speed_10m: null, wind_gusts_10m: null, ecmwf_wind: null, ecmwf_gust: null})});
+  const noWind = feed({by: only([7], {...LP, wind_speed_10m: null, ecmwf_wind: null})});
   assert.equal(rateHour(readHour(noWind, POINT_INDEX, at(DATE, 7))), null, 'the fixture hour is unrated');
   const d = windowConditions(noWind, REGION, POINT, DATE);
   assert.deepEqual([d.comfort, d.comfort_held], ['bumpy', '1 of 9 hours have no forecast']);

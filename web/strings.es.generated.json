@@ -275,6 +275,8 @@
 "verdict.alertMissing":"la revisión de avisos marinos no está disponible",
 "verdict.landMissing":"no se revisaron los avisos de oleaje y playa",
 "verdict.bar":"la estimación de la barra indica condiciones peligrosas a las {at}",
+"verdict.separatePeriod":"lecturas separadas de altura y periodo largo a las {at}",
+"verdict.separateGust":", ráfaga máxima de {gust} {windUnit} de otro modelo",
 "verdict.longPeriod":"mar de fondo de período largo ({height} {heightUnit} a {period} s) a las {at}",
 "verdict.profileThrough":"{reason} hasta las {until}.",
 "verdict.profileAt":"{reason} a las {at}.",

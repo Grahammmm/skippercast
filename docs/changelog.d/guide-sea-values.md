@@ -1,0 +1,1 @@
+- Port guides and forecast charts check peak gusts in the hour they cover. The guides keep each sea height with its own model’s period, identify separate peaks and distinguish a long swell from separate high seas and long-period readings.

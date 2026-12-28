@@ -59,6 +59,9 @@ test('gusts below the sustained wind and seas without a positive period stay bla
   const f = parseConditionsForecast(feed({hole: [3], holeVariable: 'wave_period'}), 'morro-bay', [35.34, -120.965]);
   const rows = forecastRows(f, 'gfs', span.start, now);
   assert.deepEqual(rows.map(r => r.label), ['Wind', 'Gusts', 'Offshore seas', 'Air', 'Cloud']);
+  const missing = parseConditionsForecast(feed({hole: [3], holeVariable: 'wind_gusts_10m'}), 'morro-bay', [35.34, -120.965]);
+  const gusts = forecastRows(missing, 'gfs', span.start, now)[1];
+  assert.deepEqual(gusts.points.slice(1, 4).map(p => p.value), [12, null, 12]);
   assert.equal(rows[2].points[3].value, null);
   assert.equal(rows[2].points[4].value, 4.2);
   const ecmwf = forecastRows(f, 'ecmwf', span.start, now);

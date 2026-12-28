@@ -32,6 +32,7 @@
 // Erasable syntax only: tests/test_mark_forecast.mjs imports it by type stripping.
 import {FAMILIES, MODEL_NAMES, type ConditionsForecast, type Family} from '../conditions.ts';
 import {compass} from '../landing/readings.ts';
+import {forecastStamp} from '../forecast-time.ts';
 import {sample} from '../map/forecast-grid.ts';
 import {forecastTime} from '../map/frames.ts';
 import {localeOf, t, type Language} from '../i18n.ts';
@@ -200,7 +201,7 @@ const gapRow = (label: MarkReading['label'], model: string, grid: string, gap: s
 
 /** What a model's sample reads at epoch seconds `t`: the row's text and the numbers behind it, or null when a needed value is missing. */
 function modelValue(label: 'Wind' | 'Seas', series: unknown, sec: number, end: number | null, lang: Language, u: Units): {text: string; sampled: NonNullable<MarkReading['sampled']>} | null {
-  const meta = end === null ? null : {data_end_time: end}, at = (v: string, unit: string) => sample(series, v, sec, unit, meta);
+  const meta = end === null ? null : {data_end_time: end}, at = (v: string, unit: string) => sample(series, v, forecastStamp(v, sec), unit, meta);
   if (label === 'Wind') {
     const speed = at('wind_speed_10m', 'kn'), from = at('wind_direction_10m', '°'), gust = at('wind_gusts_10m', 'kn');
     if (speed === null) return null;

@@ -8,7 +8,7 @@
 //
 // Erasable syntax only: Node tests import this file by type stripping.
 import {localeOf, num, t, type Language, type StringId} from '../i18n.ts';
-import type {ComfortRating, FeedHour} from '../score.ts';
+import {type ComfortRating, type FeedHour, periodAtHeight, splitWind} from '../score.ts';
 import {M_PER_FT, WIND_SPEED} from '../units.ts';
 import {units, type Units} from '../unit-choice.ts';
 import {zonedHour} from '../../packages/coast/src/date-format.ts';
@@ -75,9 +75,11 @@ export function verdictCopy(lang: Language = 'en', u: Units = units.value) {
 
   /** One charge of the worst hour: "22 kt wind gusting 30", "2.5 ft seas at 11 s", wind chop or a crossing swell. */
   const phrase = (kind: Charge, r: ComfortRating, h: FeedHour): string => {
-    if (kind === 'wind') return say('wind', {wind: wind(r.wind)}) + (r.gust !== null && r.gust >= r.wind + 3 ? say('gust', {gust: wind(r.gust)}) : '');
-    // The period is GFS-Wave's; name it only when its height is the one shown (WAM's period is not in the feed).
-    if (kind === 'seas') return say('seas', {sea: seasMax(r.sea)}) + (finite(h.sea_period) && finite(h.sea) && h.sea >= r.sea ? say('period', {period: n(r0(h.sea_period))}) : '');
+    if (kind === 'wind') return say('wind', {wind: wind(r.wind)}) + (r.gust !== null && r.gust >= r.wind + 3 ? say(splitWind(h, r) ? 'separateGust' : 'gust', {gust: wind(r.gust)}) : '');
+    if (kind === 'seas') {
+      const seconds = periodAtHeight(h, r.sea);
+      return say('seas', {sea: seasMax(r.sea)}) + (finite(seconds) ? say('period', {period: n(r0(seconds))}) : '');
+    }
     if (kind === 'chop') return say(r.costs.short > 0 ? 'steepChop' : 'chop', {chop: ft1(r.chop ?? 0)});
     const from = compass(h.secondary_from);
     return say('cross', {swell: ft1(h.secondary ?? 0)}) + (from ? say('from', {direction: from}) : '');
@@ -159,6 +161,7 @@ export function verdictCopy(lang: Language = 'en', u: Units = units.value) {
     stale: (hours: number): string => say('stale', {hours}),
     alertMissing: (): string => say('alertMissing'),
     bar: (at: string): string => say('bar', {at}),
+    separatePeriod: (at: string) => say('separatePeriod', {at}),
     longPeriod: (height: number, period: number, at: string): string => say('longPeriod', {height: ft1(height), period: n(r0(period)), at}),
     /** A profile's limit sentence: its reasons joined, then "through" the window's end or "at" the worst hour. */
     profileLimit: (reason: string, kind: 'through' | 'at', when: string): string => say(kind === 'through' ? 'profileThrough' : 'profileAt', {reason, [kind === 'through' ? 'until' : 'at']: when}),

@@ -14,6 +14,27 @@ const NOW = Date.parse('2026-09-28T19:00:00Z');
 const iso = ms => new Date(ms).toISOString();
 const current = deps => portWeather(REGIONS['morro-bay'], 'morro-bay', '2026-09-28', NOW, deps);
 
+test('the guide keeps Morro Bay hours and model periods apart, including the end gust', async () => {
+  const {intel, deps, wave, air} = planningWeather(NOW);
+  const i = intel.forecast.requested_points.findIndex(([id]) => id === 'central');
+  const other = intel.forecast.models.ecmwf_wam.data[i];
+  other.hourly_units.wave_period = 's';
+  wave.hourly.wave_height[0] = 8.14;
+  wave.hourly.wave_period[0] = 14.73;
+  other.hourly.wave_height[0] = 9.26;
+  other.hourly.wave_period[0] = 10.42;
+  air.hourly.wind_gusts_10m[1] = 22;
+  const first = async () => (await current(deps)).hourly.find(h => h.at === NOW);
+  const h = await first();
+  assert.deepEqual([h.sample[4], h.sample[5], h.sample[2]], [9.26, 10.42, 22]);
+  wave.hourly.wave_period[0] = 17;
+  assert.equal((await first()).longSea, true, 'keep the NOAA hold even when ECMWF is higher');
+  wave.hourly.wave_height[0] = 1;
+  assert.equal((await first()).longSea, false, 'a small long-period component is not the higher sea');
+  other.hourly.wave_period[0] = null;
+  assert.equal((await first()).sample[5], null);
+});
+
 test('an alert that starts after the last block is handed on as later, not dropped', async () => {
   const {sources, deps} = planningWeather(NOW), hour = 3600000; // noon Pacific; the outlook ends at 6 pm
   sources['alerts-PZZ645'].data.alerts = [{event: 'Gale Warning', onset: iso(NOW + 8 * hour), ends: iso(NOW + 20 * hour), expires: iso(NOW + 12 * hour)}];

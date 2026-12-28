@@ -82,10 +82,11 @@ test('edge 3: a stale or missing ECMWF run makes scores limited (marked *), neve
 
 test('edge 4: a wave period of 0 blanks the seas; a gust below the wind blanks the gust', () => {
   // Hour 30 is 2026-06-15T13:00Z, 6 am local on the test day.
-  const f = forecast(NORMAL, {edit: (k, i) => i === 30 && k === 'wave_period' ? 0 : i === 31 && k === 'wind_gusts_10m' ? 6 : undefined});
+  const f = forecast(NORMAL, {edit: (k, i) => i === 30 && k === 'wave_period' ? 0 : i === 32 && k === 'wind_gusts_10m' ? 6 : undefined});
   const rows = hourlyTable(f, null, '2026-06-15', TZ, nowAt(NORMAL)).rows;
   assert.equal(rows[6].seas, null);
   assert.equal(hourlyCells(rows[6])[2], '—');
+  assert.equal(rows[6].gust, 12, 'the peak stamped 7 am belongs to 6–7 am');
   assert.equal(rows[7].gust, null);
   assert.equal(hourlyCells(rows[7])[1], '—');
   assert.equal(rows[8].seas, 4.2);

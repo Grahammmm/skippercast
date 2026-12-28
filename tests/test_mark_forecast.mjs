@@ -135,6 +135,10 @@ test('acceptance 2-3: model rows read the regional point with model and grid; th
   // Every model row is the regional point's (central, index 1) own series; the cell each series reports is never used.
   assert.deepEqual([gfsWind.model, gfsWind.grid, gfsWind.point, gfsWind.cell, gfsWind.value], ['NOAA GFS', MODEL_GRIDS.gfs_global, 'central', null, '11 kt from WNW 301° · gusts 17 kt']);
   assert.equal(gfsWind.validAt, AT);
+  const changed = morroFeed(), hourly = changed.models.gfs_global.data[1].hourly;
+  hourly.wind_gusts_10m[hourly.time.indexOf(AT / 1000 + 3600)] = 29;
+  const next = markForecast(parsed(changed), 'morro-bay', MARK, AT, NOW, TZ);
+  assert.equal(next.families[0].rows[0].sampled.gustKn, 29);
   assert.deepEqual([gfsSeas.model, gfsSeas.grid, gfsSeas.point, gfsSeas.value], ['NOAA GFS-Wave', '0.16°', 'central', '2.1 ft · 11 s from WNW 290°']);
   assert.deepEqual([ifsWind.model, ifsWind.grid, ifsWind.point, ifsWind.cell, ifsWind.value], ['ECMWF IFS', '0.25°', 'central', null, '21 kt from WNW 301° · gusts 27 kt']);
   assert.deepEqual([wamSeas.model, wamSeas.point, wamSeas.value], ['ECMWF WAM', 'central', '5.1 ft · 11 s from WNW 290°']);

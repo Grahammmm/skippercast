@@ -26,7 +26,7 @@ test('every place page meets the page standard', () => {
     assert.equal(content.match(/<h1>/g).length, 1);
     assert.equal(content.match(/class="button"/g).length, 1, 'one action');
     assert.ok(content.match(/href="\/places/g).length >= 5, 'internal links');
-    assert.match(content, /5–8 kt/); assert.match(content, /4 ft at 12 s/);
+    assert.match(content, /5–8 kt/); assert.match(content, /4 ft · longest period 12 s/);
     assert.doesNotMatch(text(content), /\bfree\b|guarantee|safe to (?:cross|go|launch)|all.clear|hotspot|you will catch/i, id);
     // The structured answers are the visible ones.
     for (const block of schema.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/g)) for (const item of JSON.parse(block[1]).mainEntity ?? []) {
@@ -43,8 +43,8 @@ test('every place page meets the page standard', () => {
 test('combined seas stand beside the swell, and a missing height says so', () => {
   const page = placePage('montara-state-beach'), row = day => text(placeContent(page, {...weather, remaining: [{...weather.remaining[0], day}]}, origin).content);
   const rough = {wind_kt: [15, 18], swell_ft: [0, 0], swell_period_s: 13, seas_ft: [10, 11]};
-  assert.match(row(rough), /Combined seas Main swell .*15–18 kt 10–11 ft 0 ft at 13 s/);
-  assert.match(row({...rough, seas_ft: null}), /15–18 kt not available 0 ft at 13 s/);
+  assert.match(row(rough), /Combined seas Main swell .*15–18 kt 10–11 ft 0 ft · longest period 13 s/);
+  assert.match(row({...rough, seas_ft: null}), /15–18 kt not available 0 ft · longest period 13 s/);
   assert.match(row({...rough, wind_kt: null, swell_ft: null, swell_period_s: null}), /not available 10–11 ft not available/);
   const stale = text(placeContent(page, {...weather, modelState: 'held', remaining: [{...weather.remaining[0], day: rough}]}, origin).content);
   assert.match(stale, /No current forecast could be read/); assert.doesNotMatch(stale, /10–11 ft/);

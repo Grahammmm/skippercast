@@ -18,7 +18,7 @@ export interface FishingInput {
   surf?: {issued: number; feet: Record<number, Sample>};
 }
 export interface Conditions {
-  recent: boolean; rows?: readonly Hour[]; checked: boolean;
+  recent: boolean; rows?: readonly Hour[]; checked: boolean; longSeaAt?: number | undefined;
   warnings: readonly {name: string}[];
 }
 
@@ -74,8 +74,8 @@ function conditionCost(input: FishingInput, state: Conditions, t: number) {
   const peak = Math.max(valid(wind) ? wind : 0, valid(gust) ? gust * w.gustFactor : 0);
   const windCost = ramp(peak, mode.wind) * w.windPoints;
   const seaCost = valid(height) ? ramp(height, mode.height) * w.seaPoints : 0;
-  const longSwell = !mode.surf && row && [4, 6].some(i => (row[i] ?? 0) >= w.longSwell[0]! &&
-    (row[i + 1] ?? 0) >= w.longSwell[1]!);
+  const longSwell = !mode.surf && row && (state.longSeaAt === t || [4, 6].some(i => (row[i] ?? 0) >= w.longSwell[0]! &&
+    (row[i + 1] ?? 0) >= w.longSwell[1]!));
   let cost = windCost + seaCost;
   if (longSwell) cost += w.longSwellPoints;
   const fog = valid(visibility) ? w.visibilityM.findIndex(limit => visibility < limit) : -1;

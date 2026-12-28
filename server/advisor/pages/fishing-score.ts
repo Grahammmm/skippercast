@@ -47,7 +47,7 @@ export function fishingOutlook(ctx: Context, mode: Mode, target?: Target) {
     weather.hourly.some(h => h.at >= b.from && h.at <= b.to && (h.unread.wind || h.unread.height || h.unread.period)));
   const hours = weather.hourly.map(h => {
     const result = fishingHour(input, {recent: weather.modelState === 'fresh', checked: weather.checked,
-      warnings, rows: [h.sample]}, h.at / 1000);
+      warnings, rows: [h.sample], longSeaAt: h.longSea ? h.at / 1000 : undefined}, h.at / 1000);
     // No local surf forecast exists for shore and pier, so nothing went missing there.
     const {unread} = h, gap = (unread.wind ? weights.windPoints : 0) + (result.visibility ? 0 : weights.visibilityPoints[0]!) +
       (shore ? 0 : (unread.height ? weights.seaPoints : 0) + (unread.height || unread.period ? weights.longSwellPoints : 0));

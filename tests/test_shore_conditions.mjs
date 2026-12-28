@@ -158,6 +158,16 @@ test('shoreHours and shoreDay: daylight roll-up, best hour, missing direction an
   assert.equal(shoreDay([], null, null).best, null);
 });
 
+test('day summary separates the surf height and period ranges when the peaks differ', () => {
+  const water = report({site: true});
+  for (const [i, row] of water.nearshore[0].hours.entries()) {
+    row.waveFt = i % 2 ? 2 : 4;
+    row.periodS = i % 2 ? 12 : 9;
+  }
+  const daily = buildDaily(water, slo, area, 'shore', date, now);
+  assert.match(daily.summary, /Morro Strand nearshore model: 2–4 ft, periods 9–12 s/);
+});
+
 test('buildDaily shore with a fresh nearshore model: surf windows, verdict headline, tide and wind deck', () => {
   const daily = buildDaily(report({site: true, wave: 4.5}), slo, area, 'shore', date, now);
   assert.ok(daily.shore);

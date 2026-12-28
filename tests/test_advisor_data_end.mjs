@@ -25,8 +25,9 @@ const some = (h, fields) => fields.every(k => Number.isFinite(h[k]));
 
 test('the hour exactly at data_end_time is still read, the web rule (equal to the end is read)', () => {
   const f = endAt(feed(), [...WIND, ...WAVE], T1);
-  assert.deepEqual(readHour(f, POINT, T1), readHour(feed(), POINT, T1));
-  assert.ok(some(readHour(f, POINT, T1), ['wind', 'gust', 'sea', 'swell', 'other_wind', 'other_sea']));
+  assert.deepEqual(readHour(f, POINT, T1), {...readHour(feed(), POINT, T1), gust: null, other_gust: null});
+  assert.ok(some(readHour(f, POINT, T0), ['gust', 'other_gust']));
+  assert.ok(some(readHour(f, POINT, T1), ['wind', 'sea', 'swell', 'other_wind', 'other_sea']));
 });
 
 test('one step after the end every field of that model reads null', () => {
@@ -37,13 +38,14 @@ test('one step after the end every field of that model reads null', () => {
   // and each model is cut on its own end: only ECMWF wind ended, the rest still read at T2.
   const one = readHour(endAt(feed(), ['ecmwf_ifs025'], T1), POINT, T2);
   assert.ok(nulls(one, ['other_wind', 'other_gust']));
-  assert.ok(some(one, ['wind', 'gust', 'sea', 'swell', 'other_sea']));
+  assert.ok(some(one, ['wind', 'sea', 'swell', 'other_sea']));
 });
 
 test('wave model ended, wind model not: seas null, wind kept, never the full-rubric score', () => {
   const h = readHour(endAt(feed(), WAVE, T1), POINT, T2);
   assert.ok(nulls(h, ['sea', 'chop', 'swell', 'other_sea', 'sea_period']));
-  assert.ok(some(h, ['wind', 'gust', 'other_wind']));
+  assert.ok(some(h, ['wind', 'other_wind']));
+  assert.equal(h.gust, null, 'no later stamp for this last hour');
   assert.equal(rateHour(h), null, 'no seas at all: no score');
   // Only the GFS-Wave ended: ECMWF WAM seas remain, so the hour is rated, but by the limited rubric (capped).
   const lim = readHour(endAt(feed(), ['ncep_gfswave016'], T1), POINT, T2);
@@ -53,7 +55,8 @@ test('wave model ended, wind model not: seas null, wind kept, never the full-rub
   assert.equal(rating.limited, true);
   assert.equal(rateHour(lim), rating.score);
   assert.equal(rateHour(readHour(feed(), POINT, T2)) !== null, true);
-  assert.equal(rateComfort(readHour(feed(), POINT, T2)).limited, false, 'the unchanged fixture hour is the full rubric');
+  assert.equal(rateComfort(readHour(feed(), POINT, T2)).limited, true, 'the final gust is missing');
+  assert.equal(rateComfort(readHour(feed(), POINT, T1)).limited, false, 'the previous hour has its gust');
 });
 
 test('every model ended before the window: the day is unavailable with no usable measurements', () => {

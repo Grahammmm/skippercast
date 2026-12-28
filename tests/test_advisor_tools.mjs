@@ -506,11 +506,11 @@ test('conditions: the window parser reads wind, gusts, seas, swell and comfort f
   const max = (model, key, unit) => Math.max(...times.map(t => samplePoint(m[model].data[point], key, t, unit)));
   const min = (model, key, unit) => Math.min(...times.map(t => samplePoint(m[model].data[point], key, t, unit)));
   assert.deepEqual(day.wind_kt, [Math.round(min('gfs_global', 'wind_speed_10m', 'kn')), Math.round(max('gfs_global', 'wind_speed_10m', 'kn'))]);
-  assert.equal(day.gusts_kt, Math.round(max('gfs_global', 'wind_gusts_10m', 'kn')));
+  assert.equal(day.gusts_kt, Math.round(Math.max(...times.map(t => samplePoint(m.gfs_global.data[point], 'wind_gusts_10m', t + 3600, 'kn')).filter(Number.isFinite))));
   const seas = times.map(t => Math.max(samplePoint(m.ncep_gfswave016.data[point], 'wave_height', t, 'ft'), samplePoint(m.ecmwf_wam.data[point], 'wave_height', t, 'ft')));
   assert.deepEqual(day.seas_ft, [Math.round(Math.min(...seas)), Math.ceil(Math.max(...seas) - 1e-9)]); // SC1938-12: the printed maximum rounds up
   assert.deepEqual(day.swell_ft, [Math.round(min('ncep_gfswave016', 'swell_wave_height', 'ft')), Math.round(max('ncep_gfswave016', 'swell_wave_height', 'ft'))]);
-  assert.equal(day.swell_period_s, Math.round(samplePoint(m.ncep_gfswave016.data[point], 'swell_wave_period', times[1], 's')));
+  assert.equal(day.swell_period_s, Math.round(max('ncep_gfswave016', 'swell_wave_period', 's')));
   assert.equal(day.wind_from, conditions.compass(samplePoint(m.gfs_global.data[point], 'wind_direction_10m', times[1], '°')));
   assert.deepEqual([day.wind_kt, day.seas_ft, day.wind_from, day.swell_from], [[15, 19], [7, 7], 'NW', 'S'], 'the values themselves');
   // Comfort: the rubric on the roughest hour, for the reference boat.
@@ -570,6 +570,11 @@ function calmEvening(over = {}) {
   for (const m of Object.values(intel.forecast.models)) {
     const h = m.data[1].hourly;
     for (const k of Object.keys(calm)) if (k in h) h[k] = [calm[k], over[k] ?? calm[k], calm[k]];
+    // The 7 pm gust is stamped at 8 pm, outside the selected window.
+    if (h.wind_gusts_10m) {
+      h.time.push(h.time.at(-1) + 3600);
+      h.wind_gusts_10m.push(calm.wind_gusts_10m);
+    }
   }
   return intel;
 }
@@ -802,7 +807,9 @@ function alertFeed(onset, ends) {
   Object.assign(alert, {sent: onset, effective: onset, onset, expires: ends, ends});
   return daily;
 }
-const plan = (input, over = {}) => TOOL_BY_NAME.get('get_conditions').run(input, {...dataCtx(over), ...(over.language ? {language: over.language} : {})}).then(r => r.result);
+function plan(input, over = {}) {
+  return TOOL_BY_NAME.get('get_conditions').run(input, {...dataCtx(over), ...(over.language ? {language: over.language} : {})}).then(r => r.result);
+}
 
 dbTest('planning brief: advisory first, then the season, the recent reports, one ladder phrase and the closer; no percentage', async () => {
   const {sql, db} = advisorDatabase();

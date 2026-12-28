@@ -11,7 +11,7 @@ import {tideRegionFor} from '../data/regions.ts';
 import {addDays} from '../answers/time.ts';
 import {portForecastPoint} from '../links.ts';
 import {readingState, sourceStation, stationClock, STATION_OBSERVATION_STALE_HOURS, STATION_PREDICTION_STALE_HOURS} from '../../../web/station-label.ts';
-import {rateComfort, THRESHOLDS, LONG_PERIOD_SWELL} from '../../../web/score.ts';
+import {longPeriodEvidence, periodAtHeight, rateComfort, THRESHOLDS} from '../../../web/score.ts';
 import {weights} from '../../../web/fishing-score.ts';
 import type {ExternalJSON, ForecastPoint, Region, RegionStations} from '../../types.ts';
 import {tideHole} from './tide-gap.ts';
@@ -273,7 +273,8 @@ export async function portWeather(region: Region, port: string, date: string, no
     const at = block.from + i * HOUR;
     const row = block.hours[i], h = row?.h;
     const rating = h && rateComfort(h);
-    const long = !!h && (h.swell ?? 0) >= LONG_PERIOD_SWELL.height && (h.swell_period ?? 0) >= LONG_PERIOD_SWELL.period;
+    const evidence = h && longPeriodEvidence(h);
+    const long = !!evidence && evidence !== 'separate';
     const limited = !!rating?.limited || clock.stale.length > 0;
     const hold: 'alert' | 'thunder' | 'longSwell' | 'oldForecast' | 'bumpyWindow' | null =
       warnings.length ? 'alert' : thunder || row?.thunder ? 'thunder' : long ? 'longSwell' :
@@ -288,10 +289,11 @@ export async function portWeather(region: Region, port: string, date: string, no
       hold: beforeCap > cap ? hold : rating.score < rating.uncapped ? 'missingReadings' as const : null} : null;
     // With no seas, or no wind, there is no ride rating. The higher of the two models still counts for the other one.
     const most = (...values: (number | null | undefined)[]) => values.reduce<number | null>((a, v) => typeof v === 'number' && (a === null || v > a) ? v : a, null);
+    const sea = rating?.sea ?? most(h?.sea, h?.other_sea);
     const sample = [at / 1000, rating?.wind ?? most(h?.wind, h?.other_wind), rating?.gust ?? most(h?.gust, h?.other_gust),
-      h?.wind_from ?? null, rating?.sea ?? most(h?.sea, h?.other_sea), h?.sea_period ?? null,
+      h && h.wind === (rating?.wind ?? most(h.wind, h.other_wind)) ? h.wind_from : null, sea, h ? periodAtHeight(h, sea) : null,
       h?.swell ?? null, h?.swell_period ?? null, row?.visibility ?? null] as const;
-    return {basis, hour: {at, comfort: value, limited, sample,
+    return {basis, hour: {at, comfort: value, limited, sample, longSea: long,
       unread: row?.unread ?? {wind: true, height: true, period: true, sky: true}, fog: row?.fog ?? false,
       rough: block.ride === 'rough', thunder: row?.thunder ?? false}};
   }));
