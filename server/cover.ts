@@ -11,7 +11,7 @@ import {regionById,regions} from './config.ts';
 import {db} from './http.ts';
 import {tripEnd} from './trip-page.ts';
 import {plugs} from './trip-plugs.ts';
-import {coverageOf,EXEMPT_BEFORE,EXEMPT_UNTIL,HAS_COVER,PACIFIC} from './coverage.ts';
+import {coverageOf,DB_NOW,EXEMPT_BEFORE,EXEMPT_UNTIL,HAS_COVER,PACIFIC} from './coverage.ts';
 import type {Break,Ended} from './coverage.ts';
 import type {TripMember} from './trip-plugs.ts';
 import type {Env} from './env.ts';
@@ -162,8 +162,8 @@ export function takesPlace(person:Person,owner:string,today:string,going:string[
   return {sql:'owner=? AND enabled=1 AND date>=? AND id NOT IN (SELECT value FROM json_each(?)) AND id NOT IN (SELECT value FROM json_each(?))',
     values:[owner,person.from===null?today:person.over.since,over,JSON.stringify(going)]};
 }
-/** What must hold in the statement that inserts a member's trip: he still is one. A refund may have come in since he was looked up. */
-export const stillCovers=(owner:string,now:number):{sql:string;values:(string|number)[]}|null=>plugs.memberOf?null:{sql:HAS_COVER('?'),values:[owner,now]};
+/** What must hold in the statement that inserts a member's trip: he still is one. A refund may have come in since he was looked up, or his last day may be over: the time is the one of the write. */
+export const stillCovers=(owner:string):{sql:string;values:(string|number)[]}|null=>plugs.memberOf?null:{sql:HAS_COVER('?','NULL',DB_NOW),values:[owner]};
 /** What must hold in the statement that inserts the trip, and its values. `knows`: he was told that it carries warnings only. `replace`: trips that go for it. */
 export function mayBeSaved(person:Person,owner:string,knows:boolean,replace:string[]):{sql:string;values:(string|number)[]}{
   return {sql:`(?=1 AND ${MAY_HAVE_IT} OR ?=1 AND NOT EXISTS (SELECT 1 FROM trips w WHERE ${WARNINGS_ONLY('w')} AND ${AHEAD('w')} AND w.id NOT IN (SELECT value FROM json_each(?))))`,

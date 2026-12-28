@@ -5,6 +5,7 @@ import {at, MINUTE, planWorld, SALE, saved} from './helpers/plan-world.mjs';
 
 const {coverageOf} = await import('../server/coverage.ts');
 const {stopWatching} = await import('../server/trip-page.ts');
+const {settlePlans} = await import('../server/plans.ts');
 const START = at('2027-03-01', 10), summer = (date, h, m = 0) => at(date, h, m, '-07:00'), NUMBERS = {wind_limit: null, gust_limit: null, sea_limit: null};
 const covered = async (s, who) => Boolean((await coverageOf(s.env, who, s.now)).covered);
 const count = (s, from) => s.sql.prepare('SELECT COUNT(*) AS n FROM ' + from).get().n;
@@ -44,11 +45,15 @@ test('a trip that is replaced makes room for one trip and no more', async t => {
   assert.equal(count(s, 'trips WHERE enabled=1'), 20);
   assert.equal((await s.save('ann', '2027-03-05', {carries: 'warnings', replace: [old], confirmed: true})).status, 201); assert.equal(count(s, 'trips WHERE enabled=1'), 20);
 });
-test('a refund that comes in while he saves a trip: nothing is saved as watched, and he is told to look again', async t => {
-  const s = await planWorld(t, START); s.person('ann'); await s.member('ann', '2027-03-04'); const before = count(s, 'trips'); let open = true;
-  const {prepare} = s.env.DB; s.env.DB.prepare = query => { const q = prepare(query); if (open && /^INSERT INTO trips\(/.test(query)) { const {run} = q; q.run = async function (...a) { open = false; await s.refund('ann'); return run.apply(this, a); }; } return q; };
-  const r = await s.save('ann', '2027-03-06'); s.env.DB.prepare = prepare; assert.equal(open, false);
+const JUNE = ['2027-06-02', {carries: 'ends', last_day: '2027-05-30'}];
+for (const [name, during, last, trip] of [['a refund comes in', s => s.refund('ann'), false, ['2027-03-06']], ['his cover runs out', s => s.set(s.order('ann').covers_until), true, JUNE]]) test(`${name} while he saves a trip: nothing is saved as watched, and he is told to look again`, async t => {
+  const s = await planWorld(t, START); s.person('ann'); await s.member('ann', '2027-03-04', 'pass'); if (last) s.set(s.order('ann').covers_until - 1); const before = count(s, 'trips');
+  const held = s.heldBefore(/^INSERT INTO trips\(/, () => during(s)), r = await s.save('ann', ...trip); assert.ok(held());
   assert.equal(r.status, 409); assert.match(r.json.error, /Your cover has changed/); assert.equal(count(s, 'trips'), before);
+});
+test('in the last moment of his cover he can still save a trip', async t => {
+  const s = await planWorld(t, START); s.person('ann'); await s.member('ann', '2027-03-04', 'pass'); s.set(s.order('ann').covers_until - 1);
+  const r = await s.save('ann', ...JUNE); assert.deepEqual([r.status, r.json.cover], [201, 'member']);
 });
 test('she stops the watch on her last evening and removes the trip after midnight, while the limits are not set: she still hears that it stopped', async t => {
   const {s, trip, end} = await lastEvening(t); s.set(end - MINUTE); await stopWatching(s.env, s.sql.prepare('SELECT * FROM trips WHERE id=?').get(trip), s.now);
@@ -69,6 +74,16 @@ test('days that are found after her place was sold are hers all the same, and no
   await s.tick(end + 25 * 60 * MINUTE + 15 * MINUTE); assert.deepEqual([await covered(s, 'ann'), await covered(s, 'pat'), s.places()], [true, true, 2]);
   await s.refund('pat'); await s.tick(end + 26 * 60 * MINUTE); assert.equal(s.places(), 1); assert.match((await s.pay('kim', await s.trip('kim', day), 'annual')).text, /Full for now/);
   s.set(s.order('ann').covers_until + 25 * 60 * MINUTE); await s.tick(s.now); assert.equal(s.places(), 0, 'and it is free again a day after her new end');
+});
+// Whoever gives her place back is held up right before that write. Meanwhile the timer finds the days that she is owed.
+for (const [name, first] of [['a buyer', s => s.trip('pat', '2027-06-05').then(trip => s.pay('pat', trip, 'annual'))], ['the timer', s => settlePlans(s.env, s.now)]]) test(`${name} is about to give her place back when her days are found: she keeps it, and it is not sold`, async t => {
+  const {s, end} = await lastEvening(t); await s.trip('pat', '2027-06-05'); s.set(end + 25 * 60 * MINUTE);
+  const held = s.heldBefore(/^UPDATE billing_item SET given_back ?= ?1/, async () => {
+    s.sql.prepare("INSERT INTO trip_remedy(id,owner,trip_id,remedy,created_at) VALUES('late','ann','made-up','renewal 30 days later',?)").run(new Date(s.now).toISOString());
+    await settlePlans(s.env, s.now); assert.ok(await covered(s, 'ann'));
+  });
+  await first(s); assert.ok(held()); assert.equal(s.places(), 1);
+  assert.match((await s.pay('pat', await s.trip('pat', '2027-06-05'), 'annual')).text, /Full for now/); assert.deepEqual([await covered(s, 'ann'), await covered(s, 'pat')], [true, false]);
 });
 
 // The phones of a message to a member, as they are when it goes.

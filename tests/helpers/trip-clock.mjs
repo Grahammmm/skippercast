@@ -40,6 +40,8 @@ export function clock(t, start) {
   t.mock.timers.enable({apis: ['Date'], now: start});
   const sql = new DatabaseSync(':memory:'), queued = [], delays = [], logs = [];
   for (const migration of MIGRATIONS) sql.exec(migration);
+  // The database's own clock is the same one.
+  sql.function('unixepoch', {varargs: true}, (...a) => { if (a.join() !== 'subsec') throw Error('unixepoch: only the time now'); return Date.now() / 1000; });
   // One batch at a time, whole, as D1 runs them.
   let last = Promise.resolve(), used = null;   // `used`: D1 queries of the Worker run that is going on
   const call = () => { if (used !== null && ++used > D1_QUERIES) throw Error('Too many API requests by single Worker invocation'); };

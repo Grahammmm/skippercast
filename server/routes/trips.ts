@@ -88,7 +88,7 @@ trips.post('/api/trips', async c => {
   const person = await personShown(env, owner, now), cover: Cover = coverOfNew(person, t), limited = cover === 'first free trip' || cover === 'free', ends = endsBefore(person, t);
   if (ends && !(input.carries === 'ends' && input.last_day === ends)) return json({error: `Your cover ends on ${ends}, before this trip is over. Reload SkipperCast and save it again.`, carries: 'ends', last_day: ends}, 409);
   if (cover === 'first free trip' && input.carries !== 'first') return json({error: 'This would be your free watched trip. Reload SkipperCast and save it again.', carries: 'first'}, 409);
-  const going = cover === 'free' ? person.ahead.filter(one => replace.includes(one)) : [], may = limited ? mayBeSaved(person, owner, input.carries === 'warnings', going) : cover === 'member' ? stillCovers(owner, Date.now()) : null, room = takesPlace(person, owner, dateInZone(now, regions[t.region]!.timezone), going);
+  const going = cover === 'free' ? person.ahead.filter(one => replace.includes(one)) : [], may = limited ? mayBeSaved(person, owner, input.carries === 'warnings', going) : cover === 'member' ? stillCovers(owner) : null, room = takesPlace(person, owner, dateInZone(now, regions[t.region]!.timezone), going);
   // Check inside the insert: a watch may have been checked since the list was read.
   const ask = going.length && input.confirmed !== true ? `EXISTS (SELECT 1 FROM trips t WHERE t.owner=? AND t.id IN (SELECT value FROM json_each(?)) AND ${STAYS('t')})` : null;
   if (may && ask) {

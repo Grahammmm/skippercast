@@ -11,7 +11,7 @@
 //   the button         `refundAll`: the row says so once, access ends with it, and the refund id is made of the order, so two taps are one refund
 //   we end the service `stopService`: sales stop at once; at the end every plan that still covers gets its unused days back
 // What Graham has to know or do is a row too, sent to plugs.tellGraham until it was taken.
-import {afterRestore,ROOM_FOR_ONE,STRIPE_FOR_ONE,everyHour,everyMinute,expirePage,giveBackPlace,look,payPage,placesUsed,refund,takeEvent} from './billing/billing.ts';
+import {afterRestore,ROOM_FOR_ONE,STRIPE_FOR_ONE,everyHour,everyMinute,expirePage,look,payPage,placesUsed,refund,takeEvent} from './billing/billing.ts';
 import type {Billing,News} from './billing/billing.ts';
 import {callStripe,mayWrite} from './billing/stripe.ts';
 import {noteEnds} from './cover-end.ts';
@@ -90,7 +90,7 @@ async function hasPlace(env:Env,{seats}:Sale,now:number):Promise<boolean>{
   if(await free())return true;
   try{
     const mine={...billingOf(run.env)!,room:()=>false};
-    await freePlaces(run.env,mine,null,now,run.room);
+    await freePlaces(run.env,mine,null,now);
     if(await free())return true;
     const {results}=await db(run.env).prepare("SELECT order_id FROM billing_item WHERE kind='pay' AND state IN ('asking','open') AND hold_until<=? ORDER BY hold_until DESC LIMIT 2").bind(now).all<{order_id:string}>();
     for(const {order_id} of results){if(!run.room())break;await expirePage(mine,order_id,now);if(await free())return true;}
@@ -373,7 +373,7 @@ export async function settlePlans(env:Env,now:number,account:string|null=null,le
   await part('renewal',()=>renewPlans(env,billing&&{...billing,happened:news=>happened(env,news,false)},account,now,room));
   // Whatever ended a renewal, and only once that is written down (renewPlans).
   await part('call_off',()=>callOffYears(env,account,now));
-  if(billing){await part('refund',()=>payBack(env,billing,account,now,room));await part('places',()=>freePlaces(env,billing,account,now,room));if(account===null)await part('kept',()=>keepPlaces(env,billing,now));}
+  if(billing){await part('refund',()=>payBack(env,billing,account,now,room));await part('places',()=>freePlaces(env,billing,account,now));if(account===null)await part('kept',()=>keepPlaces(env,billing,now));}
   await part('ends',()=>noteEnds(env,now,account,room));
   await part('messages',async()=>{await writeMessages(env,account,now);await tellSeats(env,now);await sendMessages(env,account,now,room);});
   return more;
@@ -435,10 +435,9 @@ const freeAgain=(now:number)=>[now,now-DAY,now,now,now,now-DAY,now];
 /** Every place that was released and whose plan isn't over. The module's own count then holds. */
 const keepPlaces=(env:Env,billing:Billing,now:number)=>db(env).prepare(`UPDATE billing_item SET given_back=0 WHERE kind='pay' AND state='paid' AND given_back=1 AND ${mayWrite(billing)}
   AND EXISTS (SELECT 1 FROM plan_order o WHERE o.id=billing_item.order_id AND o.paid_at IS NOT NULL AND (${FREE_AGAIN}) IS NOT 1)`).bind(...freeAgain(now)).run();
-async function freePlaces(env:Env,billing:Billing,account:string|null,now:number,room:Room):Promise<void>{
-  const {results}=await db(env).prepare(`SELECT i.id FROM billing_item i JOIN plan_order o ON o.id=i.order_id WHERE ${OF} AND i.kind='pay' AND i.state='paid' AND i.given_back=0 AND ${FREE_AGAIN} LIMIT 100`).bind(account,...freeAgain(now)).all<{id:string}>();
-  for(const {id} of results){if(!room())return;await giveBackPlace(billing,id);}
-}
+/** Decided in the write itself: days that are found for a plan while this runs keep its place. The module's giveBackPlace takes a row as it is told, so it isn't used. */
+const freePlaces=(env:Env,billing:Billing,account:string|null,now:number)=>db(env).prepare(`UPDATE billing_item SET given_back=1 WHERE kind='pay' AND state='paid' AND given_back=0 AND ${mayWrite(billing)}
+  AND EXISTS (SELECT 1 FROM plan_order o WHERE o.id=billing_item.order_id AND ${OF} AND ${FREE_AGAIN})`).bind(account,...freeAgain(now)).run();
 
 // ---- messages about a plan --------------------------------------------------------------
 /** `only`: SQL, what the words rest on, with its values. It may have changed since they were put together; then nothing is written, and the next run looks again. */

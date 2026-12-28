@@ -79,6 +79,10 @@ export async function planWorld(t, start, {sale = SALE, limits = FROM, keys = tr
     s.env.DB.prepare = query => { const q = prepare(query); for (const how of ['first', 'all', 'run']) { const real = q[how]; q[how] = async function (...a) { const out = await real.apply(this, a); await then(query); return out; }; } return q; };
     s.env.DB.batch = async list => { const out = await batch(list); for (const q of list) await then(q.query); return out; };
     return () => { Object.assign(s.env.DB, {prepare, batch}); return !armed; }; };
+  /** The run that makes this statement next is held up right before it, with its values bound, until `what` is done. */
+  s.heldBefore = (pattern, what) => { const {prepare} = s.env.DB; let armed = true;
+    s.env.DB.prepare = query => { const q = prepare(query), {run} = q; if (pattern.test(query)) q.run = async function (...a) { if (armed) { armed = false; await what(); } return run.apply(this, a); }; return q; };
+    return () => { s.env.DB.prepare = prepare; return !armed; }; };
   /** A copy of the whole database as it is now. The function puts it back, as a restore does: everything since is gone, and Stripe keeps what it has. */
   s.copy = () => { const tables = s.sql.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map(r => r.name), rows = tables.map(name => s.sql.prepare(`SELECT * FROM ${name}`).all()), since = s.now;
     return () => { s.sql.exec('PRAGMA foreign_keys=OFF'); tables.forEach((name, i) => { s.sql.exec(`DELETE FROM ${name}`); for (const row of rows[i]) s.sql.prepare(`INSERT INTO ${name}(${Object.keys(row)}) VALUES(${Object.keys(row).map(() => '?')})`).run(...Object.values(row)); }); s.sql.exec('PRAGMA foreign_keys=ON'); return since; }; };
