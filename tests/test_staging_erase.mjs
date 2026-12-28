@@ -100,6 +100,7 @@ const contents = {'a name left in a table of somebody else': [/still in the tabl
   'a photo in the bucket': [/still in the private bucket/, planting(w => w.kept.put(`advisor/derived/media-${m.a.n}/late.webp`, 'x'))],
   'an object that names it': [/still in the private bucket/, planting(w => w.kept.put(`advisor/exports/crew-${m.mark}/x.json`, {boat: m.a.name}))],
   'an object of any name that names it': [/still in the private bucket/, planting(w => w.kept.put('advisor/exports/his.json', {note: `Aboard ${m.a.name}`}))],
+  'an object with its id in the name only': [/still in the private bucket/, planting(w => w.kept.put(`advisor/exports/his-${m.a.id}.webp`, 'x'))],
   'its page': [/still in its page/, answers(`/boats/${m.a.slug}`, () => new Response('A page'))],
   'the site map': [/still in the site map/, answers('/sitemap-advisor.xml', async r => new Response((await r.text()).replace('</urlset>', `<loc>https://skippercast.com/boats/${m.a.slug}</loc></urlset>`)))],
 };
@@ -138,7 +139,7 @@ for (const [name, [says, change]] of Object.entries(broken)) test(`no proof: ${n
     const out = await box(home, what); cpSync(home, filled, {recursive: true}); full = true; return out;
   };
   await assert.rejects(erased({...world, ...change(world)}), says);
-  world.s.sql.exec("DELETE FROM staging_letters; DELETE FROM users WHERE id='his'"); world.objects.kept.delete('advisor/exports/his.json');   // the test's own
+  world.s.sql.exec("DELETE FROM staging_letters; DELETE FROM users WHERE id='his'"); for (const name of ['advisor/exports/his.json', `advisor/exports/his-${m.a.id}.webp`]) world.objects.kept.delete(name);   // the test's own
   assert.deepEqual(world.all(), before, 'it tidies up all the same');
 });
 
@@ -146,6 +147,7 @@ test('a boat of somebody else with one of its names or numbers: it stops, and to
   const key = createHash('sha256').update(`do-not-collect|vessel|${m.a.id}`).digest('hex');
   for (const [place, plant] of Object.entries({
     'fleet_vessels': w => { for (const [table, row] of [...m.rows.of('staging-person-1'), ...m.rows.a, ...m.rows.b]) w.s.sql.prepare(`INSERT INTO ${table}(${Object.keys(row)}) VALUES(${Object.keys(row).map(() => '?')})`).run(...Object.values(row)); },
+    'fleet_operators': w => { const [[table, row]] = m.rows.of(''); w.s.sql.prepare(`INSERT INTO ${table}(${Object.keys(row)}) VALUES(${Object.keys(row).map(() => '?')})`).run(...Object.values({...row, name: 'His', slug: 'his'})); },
     'the do-not-collect list': w => w.s.sql.prepare("INSERT INTO fleet_do_not_collect(key,kind,subject,confirmed) VALUES(?,'vessel','his',1)").run(key),
     'the do-not-collect list has': w => w.kept.put(LIST_COPY, {schema_version: 1, keys: {[key]: ['vessel', 'his', true]}}),
   })) await t.test(place, async t => {

@@ -133,7 +133,8 @@ export async function erased({site, commit, run, key, sql, feeds, kept, box, fet
     for (const old of await sql(`SELECT run FROM staging_erase WHERE at<${now() - LONGEST}`)) await clear({sql, feeds, kept, wait}, old.run);
     const began = now(), m = made(run, began), {a, b} = m;
     // Before the mark is written: a clean-up goes by the mark, and would take away the rows of a tester's boat that has one of these names or numbers.
-    const had = await naming(sql, [...says(a), ...says(b)]), ids = [a, b].map(vesselKey), copied = JSON.parse(await kept.get(LIST_COPY) ?? '{"keys":{}}').keys;
+    const had = await naming(sql, [...says(a), ...says(b)]), ids = [a, b].map(vesselKey), copied = JSON.parse(await kept.get(LIST_COPY) ?? '{"keys":{}}').keys, own = [...m.rows.a, ...m.rows.b, ...m.rows.of('')];
+    (await sql(own.map(r => `SELECT count(*) AS n FROM ${which(r)}`))).forEach(([{n}], i) => { if (n && !had.includes(own[i][0])) had.push(own[i][0]); });
     if ((await sql(`SELECT key FROM fleet_do_not_collect WHERE key IN (${ids.map(quote)})`)).length || ids.some(id => copied[id])) had.push('the do-not-collect list');
     if (had.length) fail(`${had.join(', ')} has one of the names or numbers of this run already`);
     // One statement, so of two proofs that start together one gets in.
@@ -171,7 +172,7 @@ export async function erased({site, commit, run, key, sql, feeds, kept, box, fet
       const all = await kept.list(''), theirs = {};
       for (const name of all) {
         const text = await kept.get(name) ?? '';
-        if (name.includes(`-${a.n}`) || says(a).some(w => text.toLowerCase().includes(w))) at.push('the private bucket');
+        if (name.includes(`-${a.n}`) || says(a).some(w => `${name} ${text}`.toLowerCase().includes(w))) at.push('the private bucket');
         if (name.includes(`-${b.n}`)) theirs[name] = text;
       }
       const stored = await feeds.get(m.feed) ?? '', shown = await page('/feeds/' + m.feed), its = await page(`/boats/${a.slug}`), other = await page(`/boats/${b.slug}`), map = await page('/sitemap-advisor.xml');
