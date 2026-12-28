@@ -55,6 +55,10 @@ export function made(run, began) {
 }
 /** What says that it is this boat, in small letters. */
 const says = x => [x.id, x.doc, x.reg, x.hin, x.cs, x.mmsi, x.boat, x.trip, ...x.words].map(w => w.toLowerCase());
+/** How the do-not-collect list knows the boat (server/fleet/do-not-collect.ts). */
+const vesselKey = x => sha(`do-not-collect|vessel|${x.id}`);
+/** A file's path without the ids in it. */
+const plain = file => file.replaceAll(/[\w-]*[0-9a-f]{32}/g, '(id)');
 /** The first column of each planted row finds it again (tests/fixtures/fleet-boats.mjs). */
 const which = ([table, row]) => { const [key, value] = Object.entries(row)[0]; return `${table} WHERE ${key}=${quote(value)}`; };
 const insert = ([table, row]) => `INSERT INTO ${table}(${Object.keys(row).join(',')}) VALUES(${Object.values(row).map(quote).join(',')})`;
@@ -83,7 +87,7 @@ async function naming(sql, words) {
 export async function clear({sql, feeds, kept, wait = sleep}, run) {
   const [began] = await sql(`SELECT at FROM staging_erase WHERE run=${quote(run)}`);
   if (!began) return;
-  const m = made(run, began.at), person = `SELECT id FROM users WHERE display_name=${quote(m.person)}`, people = new Set(), subjects = new Set(), vessel = sha(`do-not-collect|vessel|${m.a.id}`);
+  const m = made(run, began.at), person = `SELECT id FROM users WHERE display_name=${quote(m.person)}`, people = new Set(), subjects = new Set(), vessel = vesselKey(m.a);
   const mine = list => `(${[...list].map(quote).join(',') || 'NULL'})`, listed = async () => JSON.parse(await kept.get(LIST_COPY) ?? '{"keys":{}}');
   const ofRun = (keys = {}) => Object.keys(keys).filter(key => subjects.has(keys[key][1]));
   for (let left, tries = 5; ;) {
@@ -128,12 +132,14 @@ export async function erased({site, commit, run, key, sql, feeds, kept, box, fet
     await sameVersion();
     for (const old of await sql(`SELECT run FROM staging_erase WHERE at<${now() - LONGEST}`)) await clear({sql, feeds, kept, wait}, old.run);
     const began = now(), m = made(run, began), {a, b} = m;
+    // Before the mark is written: a clean-up goes by the mark, and would take away the rows of a tester's boat that has one of these names or numbers.
+    const had = await naming(sql, [...says(a), ...says(b)]), ids = [a, b].map(vesselKey), copied = JSON.parse(await kept.get(LIST_COPY) ?? '{"keys":{}}').keys;
+    if ((await sql(`SELECT key FROM fleet_do_not_collect WHERE key IN (${ids.map(quote)})`)).length || ids.some(id => copied[id])) had.push('the do-not-collect list');
+    if (had.length) fail(`${had.join(', ')} has one of the names or numbers of this run already`);
     // One statement, so of two proofs that start together one gets in.
     await sql(`INSERT INTO staging_erase(run,at) SELECT ${quote(run)},${began} WHERE NOT EXISTS (SELECT 1 FROM staging_erase)`);
     if ((await sql('SELECT run FROM staging_erase'))[0]?.run !== run) fail('another proof is under way, or one was cut off less than three hours ago');
     if (await feeds.get(TEST_FEEDS) !== null) fail("somebody else's made-up feeds are switched on");
-    const had = await naming(sql, [...says(a), ...says(b)]);
-    if (had.length) fail(`${had.join(', ')} has one of the names or numbers of this run already`);
 
     // The admin, the two boats everywhere, and the same attempt to store A that is made again at the end.
     const admin = await signUp(site, m.person, fetcher), [who] = await sql(`SELECT id FROM users WHERE display_name=${quote(m.person)}`);
@@ -164,23 +170,23 @@ export async function erased({site, commit, run, key, sql, feeds, kept, box, fet
       at.push(...mine.filter(([table, found]) => found.some(r => table !== 'advisor_contacts' || r.boat_id !== null)).map(([table]) => `the table ${table}`));
       const all = await kept.list(''), theirs = {};
       for (const name of all) {
-        const text = name.includes(m.mark) || name === LIST_COPY ? await kept.get(name) ?? '' : '';
+        const text = await kept.get(name) ?? '';
         if (name.includes(`-${a.n}`) || says(a).some(w => text.toLowerCase().includes(w))) at.push('the private bucket');
         if (name.includes(`-${b.n}`)) theirs[name] = text;
       }
       const stored = await feeds.get(m.feed) ?? '', shown = await page('/feeds/' + m.feed), its = await page(`/boats/${a.slug}`), other = await page(`/boats/${b.slug}`), map = await page('/sitemap-advisor.xml');
       if (![200, 404].includes(shown.status) || map.status !== 200) fail(`the feed answers ${shown.status} and the site map ${map.status}, so nothing can be read there`);
-      const has = (text, x) => says(x).some(w => text.toLowerCase().includes(w));
+      const has = (text, x) => says(x).some(w => text.toLowerCase().includes(w)), entries = text => { try { return JSON.parse(text).reports.filter(r => has(JSON.stringify(r), b)); } catch { return []; } };
       if (has(stored, a)) at.push('the stored feed');
       if (has(shown.text, a)) at.push('the feed');
       if (its.status !== 404 || has(its.text.replaceAll(a.slug, ''), a)) at.push('its page');
       if (has(map.text, a)) at.push('the site map');
       if (files.radios.includes(Number(a.mmsi))) at.push(LISTED);
-      at.push(...Object.keys(files.a).map(f => `the file ${f.replaceAll(/[\w-]*[0-9a-f]{32}/g, '(id)')}`));
-      return {a: [...new Set(at)], b: {rows: await planted(m.rows.b), objects: theirs, files: files.b, stored: has(stored, b), feed: has(shown.text, b), page: other.status === 200 && other.text.includes(b.name), map: map.text.includes(`/boats/${b.slug}<`),
+      at.push(...Object.keys(files.a).map(f => `the file ${plain(f)}`));
+      return {a: [...new Set(at)], b: {rows: await planted(m.rows.b), objects: theirs, files: files.b, stored: entries(stored), feed: entries(shown.text), page: other.status === 200 && other.text.includes(b.name), map: map.text.includes(`/boats/${b.slug}<`),
         operator: (await planted(m.rows.of(who.id).slice(0, 1)))[0][1].length}};
     }
-    const unchanged = (was, is) => { for (const part of Object.keys(was)) if (!isDeepStrictEqual(is[part], was[part])) { const table = part === 'rows' ? was.rows.find((r, i) => !isDeepStrictEqual(r, is.rows[i]))[0] : ''; fail(`the other boat isn't as it was: ${table ? `the table ${table}` : `its ${part}`}`); } };
+    const unchanged = (was, is) => { for (const part of Object.keys(was)) if (!isDeepStrictEqual(is[part], was[part])) { const table = part === 'rows' ? was.rows.find((r, i) => !isDeepStrictEqual(r, is.rows[i]))[0] : ''; const file = part === 'files' ? Object.keys({...was.files, ...is.files}).find(f => was.files[f] !== is.files[f]) : ''; fail(`the other boat isn't as it was: ${table ? `the table ${table}` : `its ${part}`}${file && ` (${plain(file)})`}`); } };
 
     // A proof that starts empty proves nothing.
     const STORES = {'the radio files': 'fleet/CA/ais/raw/', 'the archive': 'archive/CA/', 'the boat search': 'fleet/CA/runs/', 'the private map': 'fleet/CA/grounds/', 'the schedules': 'fleet/CA/schedule-evidence/', 'the papers': 'fleet/osint/paper-', 'the copy of the feeds': `feeds/${m.feed}`};

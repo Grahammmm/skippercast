@@ -4,7 +4,7 @@
 clears, lists and refuses is the real one (``skippercast.fleet``). Prints one JSON line: counts and paths inside the folder, never an address or a key.
 
     fill   fetch the list, then write both boats into every kind of file the collectors keep, two papers and a feed file
-    look   which files say each boat, and how often; and the radio numbers on the person's list, by themselves
+    look   which files say the first boat, and how often; what each file says of the second, as a hash; and the radio numbers on the person's list, by themselves
     clear  the real erase run: fetch the list and the open jobs, clear, post the receipts
     list   what that run left to a person, and whether it still says the boat
     papers a person's look through the pictures and PDFs: those of the erased boat go
@@ -13,6 +13,7 @@ clears, lists and refuses is the real one (``skippercast.fleet``). Prints one JS
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -64,7 +65,7 @@ def main(home: Path, what: str) -> object:
         files.write_json(home / "feeds" / FEED / f"{a['mark']}.json", {"reports": [{"boat": x["name"], "id": x["slug"]} for x in boats]})
         return {"feed": f"{FEED}/{a['mark']}.json"}
     if what == "look":
-        return {"a": says(home, a), "b": {p: n for p, n in says(home, b).items() if not p.endswith((".sqlite", ".sqlite3"))} | rows(home, b),
+        return {"a": says(home, a), "b": records(home, b),
                 "radios": sorted(do_not_collect.by_hand(var / "CA" / erase.BY_HAND))}
     if what == "clear":
         return erase.run("CA", door(), var=var, settle=0)   # no radio listener writes here, so there is none to wait for
@@ -85,10 +86,30 @@ def main(home: Path, what: str) -> object:
     raise ValueError("no such step")
 
 
-def rows(home: Path, boat: dict) -> dict[str, int]:
-    """The rows of each SQLite file that say the boat: its free pages may change, its rows may not."""
-    return {str(Path(p).relative_to(home)): n for p, text in files.contents(home, raw=False).items() if p.endswith((".sqlite", ".sqlite3"))
-            and (n := sum(text.count(w) for w in files.words(boat)))}
+def records(home: Path, boat: dict) -> dict[str, str]:
+    """A hash of all that each file says of the boat: the whole file when its name says it, else each row, line, or entry of a JSON file, with everything in it.
+    What stands beside those may change: the other boat goes, and with it free pages, commas and places in a list."""
+    words, out = [*files.words(boat), files.sheet(boat)["trip_id"], id32(boat["slug"])], {}
+
+    def said(value: object) -> bool:
+        return any(w in json.dumps(value) for w in words)
+
+    def entries(value: object) -> list:
+        if isinstance(value, list):
+            return [e for v in value for e in (entries(v) if isinstance(v, (dict, list)) else [v] if said(v) else [])]
+        if any(said(v) for v in value.values() if not isinstance(v, (dict, list))):
+            return [value]
+        return [e for k, v in value.items() for e in ([{k: v}] if said(k) else entries(v) if isinstance(v, (dict, list)) else [])]
+
+    for path, text in files.contents(home, raw=False).items():
+        name = str(Path(path).relative_to(home))
+        if name == "boats.json":
+            continue
+        its = [text] if any(w in name for w in words) else [json.dumps(e, sort_keys=True) for e in entries([json.loads(line) for line in text.splitlines()] if name.endswith(".jsonl") else json.loads(text))] \
+            if name.endswith((".json", ".jsonl")) else [line for line in text.splitlines() if any(w in line for w in words)]
+        if its:
+            out[name] = hashlib.sha256("\n".join(sorted(its)).encode()).hexdigest()
+    return out
 
 
 if __name__ == "__main__":

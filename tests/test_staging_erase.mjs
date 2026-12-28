@@ -2,7 +2,8 @@
 // real process, what makes it fail, and the clean-up after a run that was cut off.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {cpSync, mkdtempSync, readdirSync, readFileSync, rmSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -87,15 +88,18 @@ const m = made(RUN, START), gone = w => w.s.sql.prepare('SELECT count(*) AS n FR
 const answers = (path, change) => w => ({fetcher: async (url, init) => { const r = await w.fetcher(url, init); return gone(w) && url.endsWith(path) ? change(r, w) : r; }});
 const planting = put => w => ({fetcher: async (url, init) => { const r = await w.fetcher(url, init); if (url.endsWith('/erase') && init?.method === 'POST') await put(w); return r; }});
 const boxing = change => w => ({box: async (home, what) => change(what, await w.box(home, what), w)});
+/** After our computer has cleared its files, one of them changes. */
+const changing = (file, change) => w => ({box: async (home, what) => { const out = await w.box(home, what); if (what === 'clear') { const path = join(home, file), doc = JSON.parse(readFileSync(path, 'utf8')); change(doc); writeFileSync(path, JSON.stringify(doc)); } return out; }});
 const contents = {'a name left in a table of somebody else': [/still in the table staging_letters/, planting(w => w.s.sql.prepare('INSERT INTO staging_letters VALUES(?,?,?,?,?)').run('l', 1, 'x@example.com', 's', `Aboard ${m.a.name}`))],
   'its number left in one column': [/still in the table users/, planting(w => w.s.sql.prepare('INSERT INTO users(id,display_name,created_at) VALUES(?,?,?)').run('his', `radio ${m.a.mmsi}`, 'x'))],
   'a row of the boat that says none of its words': [/still in the table fleet_link_clicks/, w => ({sql: async (text, again) => { const out = await w.sql(text, again); if (gone(w) && Array.isArray(text)) text.forEach((q, i) => { if (q.startsWith(`SELECT * FROM fleet_link_clicks WHERE vessel_id='${m.a.id}'`)) out[i] = [{count: 3}]; }); return out; }})],
   'the list for a person, before anybody tried again': [/still in our computer's list for a person/, boxing((what, out, w) => what === 'look' && gone(w) ? {...out, radios: [Number(m.a.mmsi)]} : out)],
   'one file': [/still in the file fleet\/CA\/reports\/late\.md/, boxing((what, out, w) => what === 'look' && gone(w) ? {...out, a: {...out.a, 'fleet/CA/reports/late.md': 1}} : out)],
   'the feed in storage': [/still in the stored feed/, w => ({feeds: {...w.feeds, get: async key => gone(w) && key === m.feed ? JSON.stringify({reports: [m.a, m.b].map(x => ({boat: x.name, id: x.slug}))}) : w.feeds.get(key)}})],
-  'the feed that is served': [/still in the feed$/, answers(m.feed, () => Response.json([m.a.name, m.b.name]))],
+  'the feed that is served': [/still in the feed$/, answers(m.feed, () => Response.json({reports: [m.a, m.b].map(x => ({boat: x.name, id: x.slug}))}))],
   'a photo in the bucket': [/still in the private bucket/, planting(w => w.kept.put(`advisor/derived/media-${m.a.n}/late.webp`, 'x'))],
   'an object that names it': [/still in the private bucket/, planting(w => w.kept.put(`advisor/exports/crew-${m.mark}/x.json`, {boat: m.a.name}))],
+  'an object of any name that names it': [/still in the private bucket/, planting(w => w.kept.put('advisor/exports/his.json', {note: `Aboard ${m.a.name}`}))],
   'its page': [/still in its page/, answers(`/boats/${m.a.slug}`, () => new Response('A page'))],
   'the site map': [/still in the site map/, answers('/sitemap-advisor.xml', async r => new Response((await r.text()).replace('</urlset>', `<loc>https://skippercast.com/boats/${m.a.slug}</loc></urlset>`)))],
 };
@@ -110,6 +114,10 @@ const broken = {...Object.fromEntries(Object.entries(contents).map(([name, [says
   'a row of the other boat is changed': [/the other boat isn't as it was: the table fleet_vessels/, planting(w => w.s.sql.prepare("UPDATE fleet_vessels SET website=NULL WHERE id=?").run(m.b.id))],
   'a photo of the other boat is gone': [/the other boat isn't as it was: its objects/, planting(w => w.kept.remove(Object.keys(m.objects.b)[0]))],
   'a file of the other boat is changed': [/the other boat isn't as it was: its files/, boxing((what, out, w) => what === 'look' && gone(w) ? {...out, b: {...out.b, 'fleet/CA/ais/watch.json': 0}} : out)],
+  // The words for the boat are all still there, as often as before.
+  'a row of the other boat in a file says something else': [/the other boat isn't as it was: its files/, changing('fleet/CA/confirmations/worker.json', doc => { doc.entries.find(e => e.vessel_id === m.b.id).method = 'x'; })],
+  'an entry of the other boat in a file under its number says something else': [/the other boat isn't as it was: its files/, changing('fleet/CA/grounds/water-distances.json', doc => { doc[`${m.b.slug}-sh`] = 13; })],
+  'the other boat says something else in the feed': [/the other boat isn't as it was: its feed/, answers(m.feed, async r => { const doc = await r.json(); doc.reports.find(x => x.boat === m.b.name).count = 9; return Response.json(doc); })],
   'the other boat has no page any more': [/the other boat isn't as it was: its page/, answers(`/boats/${m.b.slug}`, () => new Response('', {status: 404}))],
   'the Worker takes it back': [/the Worker takes the erased boat back/, answers('/staging/jobs/registry', () => Response.json({ok: true, changed: 1}))],
   'the collector takes it back': [/the collector takes the erased boat back/, boxing((what, out, w) => what === 'back' && gone(w) ? {kept: [m.a.id, m.b.id]} : out)],
@@ -130,8 +138,21 @@ for (const [name, [says, change]] of Object.entries(broken)) test(`no proof: ${n
     const out = await box(home, what); cpSync(home, filled, {recursive: true}); full = true; return out;
   };
   await assert.rejects(erased({...world, ...change(world)}), says);
-  world.s.sql.exec("DELETE FROM staging_letters; DELETE FROM users WHERE id='his'");   // the test's own
+  world.s.sql.exec("DELETE FROM staging_letters; DELETE FROM users WHERE id='his'"); world.objects.kept.delete('advisor/exports/his.json');   // the test's own
   assert.deepEqual(world.all(), before, 'it tidies up all the same');
+});
+
+test('a boat of somebody else with one of its names or numbers: it stops, and touches nothing', async t => {
+  const key = createHash('sha256').update(`do-not-collect|vessel|${m.a.id}`).digest('hex');
+  for (const [place, plant] of Object.entries({
+    'fleet_vessels': w => { for (const [table, row] of [...m.rows.of('staging-person-1'), ...m.rows.a, ...m.rows.b]) w.s.sql.prepare(`INSERT INTO ${table}(${Object.keys(row)}) VALUES(${Object.keys(row).map(() => '?')})`).run(...Object.values(row)); },
+    'the do-not-collect list': w => w.s.sql.prepare("INSERT INTO fleet_do_not_collect(key,kind,subject,confirmed) VALUES(?,'vessel','his',1)").run(key),
+    'the do-not-collect list has': w => w.kept.put(LIST_COPY, {schema_version: 1, keys: {[key]: ['vessel', 'his', true]}}),
+  })) await t.test(place, async t => {
+    const world = await staging(t); await plant(world); const before = world.all();
+    await assert.rejects(erased(world), error => error.message.includes(place) && /has one of the names or numbers of this run already/.test(error.message));
+    assert.deepEqual(world.all(), before); await clear(world, RUN); assert.deepEqual(world.all(), before, 'and the last step of the job finds no mark');
+  });
 });
 
 test('one read that fails is asked again', {skip}, async t => {
