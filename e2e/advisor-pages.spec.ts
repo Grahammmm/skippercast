@@ -155,8 +155,8 @@ test('a good-day watch is opt-in, reversible and local to one port and this brow
   await watch.check();
   expect(await preference()).toBe('1');
   await expect(result).toBeVisible();
-  await expect(result).toContainText('No clear Go day');
-  await expect(status).toContainText('No clear Go day');
+  await expect(result).toContainText('No calmer day');
+  await expect(status).toContainText('No calmer day');
   await page.clock.runFor(1001);
   await expect(result).toContainText('Refresh to check');
   await expect(status).toContainText('Refresh to check');

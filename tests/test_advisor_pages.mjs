@@ -202,7 +202,7 @@ dbTest('Fishing counts a missing reading against the day while Comfort requires 
   };
   assert.deepEqual(await Promise.all([-420, 0, 77, 420].map(cursor)), ['0', '6', '7', '11'],
     'start on the current hour, clamped to the first or last chart hour');
-  assert.match(visible(await page()), /Should I go\? Go/);
+  assert.match(visible(await page()), /Should I go\? Calmer at this point/);
   assert.match(await page(), /hidden data-port-expired[^>]*>.*href="\/ports\/morro-bay\?lang=en"/);
   const slots = async chart => (await page()).split(`<ul class="adv-port-${chart}">`)[1]?.split('</ul>')[0].match(/<li /g)?.length;
   assert.equal(await slots('hours'), 6);
@@ -256,7 +256,7 @@ dbTest('Fishing counts a missing reading against the day while Comfort requires 
   const month = visible(await page()).match(/(\d+)\/10 · Seasonal reference/);
   assert.ok(month && Number(month[1]) <= 4, `the seasonal reference keeps the limit for unchecked alerts: ${month?.[0]}`);
   assert.match(visible(await page()), /Should I go\? Can’t tell yet/);
-  assert.match(await watch(), /No clear Go day/);
+  assert.match(await watch(), /No calmer day/);
   // Never combine the higher ECMWF height with NOAA's period or swell bearing.
   sources['alerts-PZZ670'].checked_at = iso(NOW);
   air.hourly.precipitation[1] = 0;
@@ -464,7 +464,7 @@ dbTest('missing and mixed forecasts get different answers, with warnings first i
   t.after(() => sql.close());
   const {air, sources, deps} = planningWeather(NOW);
   air.hourly.wind_speed_10m[2] = 14;
-  air.hourly.wind_gusts_10m[2] = 17;
+  air.hourly.wind_gusts_10m[3] = 17;
   for (const language of ['en', 'es']) {
     const lead = async feeds => (await portPage({DB: db, PUBLIC_PAGES_ENABLED: 'true'}, 'morro-bay', language, {publicBase: ORIGIN, number: null}, {...deps, feeds})).body
       .split('id="today-title"')[1].split('</section>')[0];

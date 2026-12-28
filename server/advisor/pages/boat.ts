@@ -100,6 +100,7 @@ ${wind && next ? html`<p><time datetime="${date}">${longDate(date, language)}</t
 ${facts.length ? html`<dl class="adv-numbers">${facts.map(([label, value]) => html`<div><dt>${label}</dt><dd>${value}</dd></div>`)}</dl>` : ''}
 ${weather.modelState === 'held' && weather.modelAge !== null ? html`<p class="adv-note">${copy.modelAge(weather.modelAge)}</p>` : ''}
 <p class="adv-note">${copy.numbersNote}</p>
+<details><summary>${copy.sourcesHeading}</summary><p>${copy.gustName} · NOAA GFS / ECMWF IFS<br>${copy.seasName} · NOAA GFS-Wave / ECMWF WAM</p></details>
 </section>
 <section class="adv-card" aria-labelledby="warnings-title">
 <h2 id="warnings-title">${copy.warningsHeading}</h2>
