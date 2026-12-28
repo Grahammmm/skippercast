@@ -108,6 +108,8 @@ test('caption_live_switch_and_visibility: real pickers and en–es–en keep cha
     await expect(caption).toHaveText(lang === 'es' ? 'Período dominante de ola, sec' : 'Dominant wave period, sec');
     await expect(svg).toHaveAttribute('aria-label', lang === 'es' ? 'Período dominante de ola, últimos 14 días, sec. Las observaciones faltantes quedan como huecos.' : 'Dominant wave period, previous 14 days, sec. Missing observations remain gaps.');
     expect(params(page.url())).toEqual(keys);
+    // Coming back mounts the chart again, and its stylesheets load again: until then the caption has the page's font size.
+    await expect.poll(() => view.locator('.app-coast-markup').evaluate(el => { const links = [...el.shadowRoot!.querySelectorAll<HTMLLinkElement>('link')]; return links.length === 2 && links.every(l => !!l.sheet); })).toBe(true);
     await caption.scrollIntoViewIfNeeded();
     await expect(caption).toBeInViewport();
     const placement = await caption.evaluate(el => {
