@@ -3,7 +3,8 @@
 //   node scripts/staging/truth.mjs <address> run <mark>      the proof; <mark>: a new random UUID
 //   node scripts/staging/truth.mjs <address> clear <mark>    takes away what the run with that mark has left when it was cut off
 // It needs a green result of today. It takes one species out of staging's own copy of the season rules, takes today's result away, and the next quarter hour
-// has to say red and name the species. Then the live rules come back, and the timer has to find them green again. 20 to 50 minutes, between 5 am and 10 pm Pacific.
+// has to say red and name the species. Then the live rules come back, the timer has to find them green again, and today's own result is put back. 20 to 50 minutes, between 5 am and 10 pm Pacific.
+import {isDeepStrictEqual} from 'node:util';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {pathToFileURL} from 'node:url';
 import {TEST_FEEDS} from '../../server/staging.ts';
@@ -17,23 +18,29 @@ const MINUTE = 60_000;
 /** The whole file of the region's season rules, as the Worker finds it in its bucket. */
 export const RULES = 'data/regions/morro-bay/latest.json';
 export const SPECIES = 'halibut';
-/** The app looks at the switch once a minute, and a timer run that began before is over by then. */
+/** The app looks at the switch once a minute. A timer run that takes longer makes the proof fail; the clean-up does not rest on it. */
 const SETTLED = 2 * MINUTE;
 const fail = text => { throw new Unproven(`Staging's truth check: ${text}`); };
-const quote = value => `'${String(value).replaceAll("'", "''")}'`;
+const quote = value => value === null ? 'NULL' : typeof value === 'number' ? String(value) : `'${String(value).replaceAll("'", "''")}'`;
 const wall = new Intl.DateTimeFormat('en-CA', {timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
 const pacific = at => { const [day, time] = wall.format(at).split(', '); return {day, time}; };
 const NAMED = `No answer at all: ${SPECIES[0].toUpperCase()}${SPECIES.slice(1)}.`;
 
-/** Takes away what the run with this mark has made, also when it was cut off, and nothing else: its rules, then its red result, the switch with the mark last. */
-export async function clear({sql, feeds, wait = sleep}, run) {
-  let mark = null; try { mark = JSON.parse(await feeds.get(TEST_FEEDS)); } catch { /* not ours */ }
-  if (mark?.run !== run) return;
+/** What a run of this proof wrote into the switch: its mark, and today's own result as it was. Null: somebody else's, or none. */
+async function marked(feeds) {
+  try { const mark = JSON.parse(await feeds.get(TEST_FEEDS)); return isMark(mark?.run) && mark.truth?.day ? mark : null; } catch { return null; }
+}
+/**
+ * Takes away what a run has made, also when it was cut off, and nothing else: its rules, then its result, the switch with the mark last. Without `run`: what any run
+ * has left. The day's own result comes back as it was, a tap too. A timer run that is still going on can't change it: the app never writes over a finished result.
+ */
+export async function clear({sql, feeds}, run) {
+  const mark = await marked(feeds);
+  if (!mark || (run && mark.run !== run)) return false;
   await feeds.remove(RULES);   // without a file of its own staging reads the live one, also while the switch is on
-  await wait(SETTLED);
-  // Only a red one that names our species and came while the switch was on. The timer makes a new one.
-  await sql(`DELETE FROM truth_checks WHERE green=0 AND day=${quote(mark.day)} AND finished_at>${quote(mark.at)} AND instr(message,${quote(NAMED)})>0`, true);
+  await sql(`INSERT OR REPLACE INTO truth_checks(${Object.keys(mark.truth).join(',')}) VALUES(${Object.values(mark.truth).map(quote).join(',')})`, true);
   await feeds.remove(TEST_FEEDS);
+  return true;
 }
 
 /** `sql`, `feeds`: staging's database and bucket (scripts/staging/erase.mjs). `salesFrom`: the app's own. `now` and `wait`: the clock, which the test simulates. */
@@ -45,6 +52,8 @@ export async function forced({site, run, sql, feeds, salesFrom, fetcher = fetch,
   const today = async () => (await sql(`SELECT * FROM truth_checks WHERE day=${quote(day)} AND finished_at IS NOT NULL`))[0];
   const until = async (what, look, minutes) => { for (const end = now() + minutes * MINUTE; ;) { const found = await look(); if (found) return found; if (now() >= end) fail(`${what}: not within ${minutes} minutes`); await wait(MINUTE); } };
   const says = r => `${r.green ? 'green' : 'red'}, ${r.answered} of ${r.total} answered, finished ${pacific(Date.parse(r.finished_at)).time}`;
+  // The jobs of this proof wait for each other, so what is left here is of one that was cut off.
+  if (await clear({sql, feeds})) log('A run before this one was cut off. What it had left is taken away.');
   const green = await until("today's result", today, 20);
   if (!green.green) fail(`today's own result is red (${green.answered} of ${green.total}), so a red one would prove nothing`);
   if (await feeds.get(TEST_FEEDS) !== null || await feeds.get(RULES) !== null) fail("somebody else's made-up feeds are there");
@@ -54,7 +63,7 @@ export async function forced({site, run, sql, feeds, salesFrom, fetcher = fetch,
     const rules = await read('/feeds/' + RULES);
     if (!rules?.regulations?.species?.[SPECIES]) fail(`the live rules have no ${SPECIES}`);
     delete rules.regulations.species[SPECIES];
-    await feeds.put(TEST_FEEDS, {run, day, at: new Date(now()).toISOString()});
+    await feeds.put(TEST_FEEDS, {run, truth: green});
     await feeds.put(RULES, rules);
     await until('staging reads the rules without the species', async () => { const served = await read('/feeds/' + RULES); return served?.regulations?.species && !served.regulations.species[SPECIES]; }, 10);
     await wait(SETTLED);
@@ -71,15 +80,20 @@ export async function forced({site, run, sql, feeds, salesFrom, fetcher = fetch,
     if (stopped.open || stopped.start) fail('the red result would sell, or a tap could start it');
     log(`${pacific(now()).time}  FORCED RED by staging's timer: ${says(red)}. Not selling, and a tap can't start it: ${stopped.why}`);
     log(`          Its message: ${JSON.stringify(red.message)}`);
+    await feeds.remove(RULES);
+    await wait(SETTLED);
+    await sql(`DELETE FROM truth_checks WHERE day=${quote(day)} AND finished_at=${quote(red.finished_at)}`, true);
+    const again = await until('a result with the live rules', today, 35);
+    // After 6 am the check asks from tomorrow on, so the number of trips can be another one.
+    if (!again.green) fail(`with the live rules again the check says ${says(again)}`);
+    if (await version() !== commit) fail('another version was put there in between');
+    log(`${pacific(now()).time}  GREEN AGAIN with the live rules: ${says(again)}.`);
   } catch (error) { failure = error; }
   // A failure of the clean-up doesn't hide the first one. The job's last step does it again.
-  try { await clear({sql, feeds, wait}, run); } catch (error) { log('What this run made up could not be taken away.'); failure ??= error; }
+  try { await clear({sql, feeds}, run); } catch (error) { log('What this run made up could not be taken away.'); failure ??= error; }
   if (failure) throw failure;
-  const again = await until('the green result with the live rules', today, 35);
-  // After 6 am the check asks from tomorrow on, so the number of trips can be another one.
-  if (!again.green) fail(`with the live rules again the check says ${says(again)}`);
-  if (await version() !== commit) fail('another version was put there in between');
-  log(`${pacific(now()).time}  GREEN AGAIN with the live rules: ${says(again)}. Nothing of this run is left.`);
+  if (!isDeepStrictEqual(await today(), green)) fail("today's own result isn't as it was");
+  log(`${pacific(now()).time}  Nothing of this run is left, and today's own result is back as it was.`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

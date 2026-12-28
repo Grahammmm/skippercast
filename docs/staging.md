@@ -164,9 +164,9 @@ The `-s ours` line keeps the new mix exactly as built and only records the old o
 
 1. Today's own result must be green.
 2. Halibut goes out of staging's copy of the season rules, and today's result is taken away. The next quarter hour must say red, name halibut, and not sell. That last part is the app's own rule, asked with a made-up tap that is written nowhere, because nothing is on sale on staging.
-3. The live rules come back, the red result goes, and the timer must find a green result again.
+3. The live rules come back, the red result goes, and the timer must find a green result again. Then today's own result is put back as it was.
 
-While it runs, halibut trips on staging can't be answered, so run it when nobody tests. After 5:30 the day's result counts as late, as on any day.
+While it runs, halibut trips on staging can't be answered, so run it when nobody tests. Was its machine lost before it could clean up? Run the job again: it first takes away what the last one left.
 
 ## Deleting it all
 
