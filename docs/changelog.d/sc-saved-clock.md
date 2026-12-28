@@ -1,0 +1,1 @@
+- Offline forecasts no longer show a made-up save time when the downloaded copy has an impossible or incomplete timestamp.
