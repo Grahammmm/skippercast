@@ -37,6 +37,7 @@ editions.push('239-slow-forecast.patch');
 editions.push('240-chat-ask.patch');
 editions.push('241-calendar-access.patch');
 editions.push('242-sea-period.patch');
+editions.push('244-lost-pin-map.patch');
 export const guestEditionOrder = Object.freeze(editions);
 // These were published before 124-lovers-point took its place ahead of them. Tabs opened
 // then ask for modules without its text, so these editions are also built without it.

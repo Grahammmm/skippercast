@@ -1,0 +1,78 @@
+--- a/app.js
++++ b/app.js
+@@ -98,3 +98,3 @@
+ let tapped, stopMap, zoom, timer, activePanel, generation=0, connection=0, actionId=0;
+-let switchedHabitat=false,coastLost=false;
++let switchedHabitat=false;
+ // The last unsuccessful manual check belongs to the open place, even
+@@ -772,3 +772,5 @@
+   endChoice();
+-  root.innerHTML=String(html`<main class="splash"><h1>${tr('Coast unavailable')}</h1><p>${tr(navigator.onLine?'The connection is too slow or keeps dropping. Try again in a moment.':'Reconnect to load your saved places.')}</p><button class="primary" data-do="reload">${tr('Try again')}</button></main>`);
++  // A coastal page or its chart was lost. Stay at its address, with a way back to the list.
++  const coast=c.view==='places' && location.hash.match(/^#coast:(map)?/);
++  root.innerHTML=String(html`<main class="splash"><h1>${tr(coast?.[1]?'Map unavailable':'Coast unavailable')}</h1><p>${tr(navigator.onLine?'The connection is too slow or keeps dropping. Try again in a moment.':coast?'Reconnect to open this stretch of coast.':'Reconnect to load your saved places.')}</p><button class="primary" data-do="reload">${tr('Try again')}</button>${coast && html`<a class="guide-link" href="${path()}">${tr('All places')}</a>`}</main>`);
+ }
+@@ -1036,8 +1038,3 @@
+       }catch{
+-        if(active()){
+-          if(coastLost && navigator.onLine)return location.reload(); // As on the map.
+-          coastLost=true;
+-          render(true);message('Reconnect to open this stretch of coast.');
+-        }
+-        return;
++        if(active())fail();
+       }
+@@ -1323,13 +1320,2 @@
+       navigate(value==='map'?'map':value==='port'?'port':'trip',guestOnly && fromAddress); return;
+-    case 'openDay': {
+-      const place=findPlace(value);
+-      const rule=place && watches[watchKey(place,mode)];
+-      if (!place || !rule || !validRule(rule)) return;
+-      c.mode=mode; c.target=rule.target; c.mapGroup='';
+-      choose(place,'trip').then(()=>{
+-        if (c.place!==place || c.mode!==mode) return;
+-        reopenDay(day,hour(Number(start))); render(true);
+-      }).catch(fail);
+-      return;
+-    }
+     case 'day': c.day=value; keepAddress();refreshTrip(); if(wasPanel==='window') show('window',true); return;
+--- a/coast.js
++++ b/coast.js
+@@ -417,3 +417,3 @@
+       const map=readPinMap(location.hash);
+-      if(!map)throw Error('Invalid map link');
++      if(!map)return location.replace('#seeDay:');
+       return openPinMap(root,places,load,active,credits,map);
+@@ -424,3 +424,3 @@
+   const trip=readTrip(location.hash,nowSec(),pin);
+-  if(!trip)throw Error('Invalid coast link');
++  if(!trip)return location.replace('#seeDay:');
+   trip.replaced=carried?.replaced;
+--- a/coast-map.js
++++ b/coast-map.js
+@@ -293,10 +293,14 @@
+   const selected=places.areas.find(p=>p.region===id);
+-  if(!selected)throw Error('Unknown map');
++  if(!selected)return location.replace('#seeDay:');
+   const initial=origin?.startsWith('pin-')?await resolvePin(origin,places,load):lookup(origin);
+   if(!active())return;
+-  if(origin!==undefined && initial?.region!==id)throw Error('Unknown place');
++  if(origin!==undefined && initial?.region!==id)return location.replace('#seeDay:');
+   const focus=id==='outer-islands-borderland'?lookup('two-harbors'):null;
+-  const image=new Image();
+-  image.src='/rebuild-a/9ba2424af790d98fda2a/maps/'+id+'.webp';
+-  const [m,{shelf}]=await Promise.all([chart(id,load),import('./shelf.js'),image.decode()]);
++  const picture=()=>{
++    const image=new Image();
++    image.src='/rebuild-a/9ba2424af790d98fda2a/maps/'+id+'.webp';
++    return image.decode().then(()=>image);
++  };
++  // Weak signal can drop one file. Ask for the picture once more.
++  const [m,{shelf},image]=await Promise.all([chart(id,load),import('./shelf.js'),picture().catch(picture)]);
+   if(!active())return;
+--- a/spanish.js
++++ b/spanish.js
+@@ -966,2 +966,3 @@
+   "Reconnect to share this trip.": "Vuelve a conectarte para compartir esta salida.",
++  "Map unavailable": "Mapa no disponible",
+   "Map unavailable. Reconnect to open the overview.": "Mapa no disponible. Vuelve a conectarte para abrir la vista general.",
