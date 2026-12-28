@@ -1,0 +1,1 @@
+- The harbor entrance estimate lists turns from the same reference station as its timing. Choosing another tide station still changes the separate tide display, but does not fill in entrance turns when reference predictions are stale or missing.
