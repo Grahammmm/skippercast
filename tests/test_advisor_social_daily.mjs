@@ -120,7 +120,7 @@ dbTest('the daily post: yesterday\'s verified reports of the region -> one draft
   assert.equal(lines[0], "What's biting out of Morro Bay & Avila, Sun Sep 27:");
   assert.equal(lines[1], 'Sea Example: 45 vermilion, 12 lingcod for 22 anglers.');
   assert.equal(lines[2], 'Test Boat: 30 vermilion, 3 lingcod.');
-  assert.match(lines[3], /^SMALL CRAFT ADVISORY posted for today\. Conditions: seas 7 ft at 17 s, wind 15-19 kt from the NW, rough/, 'today\'s advisory and conditions line');
+  assert.match(lines[3], /^SMALL CRAFT ADVISORY posted for today\. Conditions: seas 7 ft, wind 15-19 kt from the NW, rough/, 'today\'s advisory and conditions line');
   assert.match(lines[4], /^Landing reports, last 7 days: (Insufficient|Low|Moderate)\.$/, 'the ladder word');
   assert.equal(lines[5], "Text SkipperCast for today's report: (805) 555-0100");
   assert.match(row.caption, /\n\n#skippercast #fishreport #morrobay .*#vermilion.*#lingcod/);

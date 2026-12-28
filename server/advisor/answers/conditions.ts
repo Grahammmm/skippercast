@@ -222,12 +222,10 @@ export function requestBoat(input: unknown): BoatFactors | null {
 
 const COMPASS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
 export const compass = (deg: number | null): string | null => finite(deg) ? COMPASS[Math.round((((deg % 360) + 360) % 360) / 22.5) % 16]! : null;
-/** Circular mean of bearings. */
-function meanBearing(values: (number | null)[]): number | null {
-  const v = values.filter(finite);
-  if (!v.length) return null;
-  const x = v.reduce((s, d) => s + Math.cos(d * Math.PI / 180), 0), y = v.reduce((s, d) => s + Math.sin(d * Math.PI / 180), 0);
-  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+/** A single compass word must apply to every value in the displayed range. */
+function commonDirection(values: (number | null)[]): string | null {
+  const first = compass(values[0] ?? null);
+  return first && values.every(v => compass(v) === first) ? first : null;
 }
 const round = (n: number | null, step = 1): number | null => finite(n) ? Math.round(n / step) * step : null;
 /** `upper: 'up'` rounds the maximum up to a whole foot (1e-9 absorbs float noise), so a printed maximum is never below the value the window rule used; the minimum still rounds to nearest and never exceeds it. */
@@ -329,14 +327,15 @@ function rateWindow(region: Region, date: string, window: Window, boat: BoatFact
   const holds = explain && !advisories.length ? [swell, unrated > 0 ? `${unrated} of ${rows.length} hours have no forecast` : null, advisoriesChecked ? null : ALERT_CHECK_UNAVAILABLE].filter((r): r is string => r !== null) : [];
   const agree = hours.filter(modelsPaired);
   return {...base, available: true,
-    wind_kt: range(hours.map(h => h.wind)), wind_from: compass(meanBearing(hours.map(h => h.wind_from))),
+    wind_kt: range(hours.map(h => h.wind)), wind_from: commonDirection(hours.filter(h => finite(h.wind)).map(h => h.wind_from)),
     gusts_kt: round(Math.max(...hours.map(h => h.gust).filter(finite), -Infinity)) ?? null,
     // Checker RETURN 2 at 26d88f8d: a stale-WAM-only sea rejected for scoring is not shown as a current height either; one that scored Rough stays (a warning).
     seas_ft: range(rows.map(({hour: h, score}) => staleSea(h, stale) && score === null ? -Infinity : Math.max(h.sea ?? -Infinity, h.other_sea ?? -Infinity))
       .map(v => v === -Infinity ? null : v), 1, 'up'),
     // A single period next to a range is valid only if it covers each shown sea.
     sea_period_s: commonPeriod(hours.map(h => periodAtHeight(h, Math.max(h.sea ?? -Infinity, h.other_sea ?? -Infinity)))),
-    swell_ft: range(hours.map(h => h.swell)), swell_period_s: round(Math.max(...hours.map(h => h.swell_period).filter(finite), -Infinity)), swell_from: compass(meanBearing(hours.map(h => h.swell_from))),
+    swell_ft: range(hours.map(h => h.swell)), swell_period_s: round(Math.max(...hours.filter(h => finite(h.swell)).map(h => h.swell_period).filter(finite), -Infinity)),
+    swell_from: commonDirection(hours.filter(h => finite(h.swell)).map(h => h.swell_from)),
     comfort: advisories.length ? COMFORT_WORD['no-go'] : holds.length ? COMFORT_WORD.marginal : COMFORT_WORD[verdict],
     ...(holds.length ? {comfort_held: holds.join('; ')} : {}),
     models_agree: agree.length ? agree.every(h => Math.abs(h.wind! - h.other_wind!) <= MODEL_GAP.wind && Math.abs(h.sea! - h.other_sea!) <= MODEL_GAP.sea) : null,

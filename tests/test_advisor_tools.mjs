@@ -525,6 +525,21 @@ test('conditions: the window parser reads wind, gusts, seas, swell and comfort f
   assert.equal(conditions.windowConditions(INTEL(), region, 'nowhere', '2026-09-28', {start: 17, end: 19}).available, false);
 });
 
+test('conditions: a window cannot invent one bearing or period for changing readings', () => {
+  const region = REGIONS['morro-bay'], intel = INTEL(), m = intel.forecast.models;
+  const point = region.forecast_points.findIndex(p => p.id === 'central');
+  const read = () => conditions.windowConditions(intel, region, 'central', '2026-09-28', {start: 17, end: 19});
+  const air = m.gfs_global.data[point].hourly, sea = m.ncep_gfswave016.data[point].hourly;
+  air.wind_direction_10m = [0, 90, 0];
+  sea.swell_wave_direction = [90, 270, 90];
+  const day = read();
+  assert.deepEqual([day.wind_from, day.swell_from, day.sea_period_s], [null, null, null]);
+  air.wind_direction_10m = [359, 1, 2];
+  sea.swell_wave_direction = [90, null, 90];
+  assert.equal(read().wind_from, 'N');
+  assert.equal(read().swell_from, null);
+});
+
 test('conditions: advisories come from the daily feed alerts for the region zones and only when they overlap the window', () => {
   const zones = conditions.regionZones(REGIONS['morro-bay']);
   assert.deepEqual(zones, ['PZZ645', 'PZZ670']);

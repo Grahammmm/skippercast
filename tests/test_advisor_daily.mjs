@@ -35,7 +35,7 @@ const quiet = async fn => { const saved = {log: console.log, warn: console.warn,
 const LINK = 'https://skippercast.com/ports/morro-bay?s=txt';
 
 // The intelligence fixture holds three evening hours of 28 Sep; moved to 07:00-09:00 local so the
-// 06:00-14:00 fishing window has numbers (wind 15-19 kt NW, seas 7 ft at 17 s, rough).
+// 06:00-14:00 fishing window has numbers (wind 15-19 kt NW, seas 7 ft, rough).
 function intelInWindow() {
   const intel = read('./fixtures/feeds/intelligence.json');
   const delta = Date.parse('2026-09-28T14:00:00Z') / 1000 - intel.forecast.models.gfs_global.data[0].hourly.time[0];
@@ -178,7 +178,7 @@ dbTest('skipper reports: one forced-tool call returns both languages; stored wit
   const prompt = req.messages[0].content;
   assert.ok(!prompt.includes('Example Boat Two'), 'the unverified boat\'s name never reaches the model');
   assert.ok(prompt.includes('"boat":"a boat"') && prompt.includes('"boat":"Example Boat One"'));
-  assert.ok(prompt.includes('SMALL CRAFT ADVISORY posted for today. Conditions: seas 7 ft at 17 s, wind 15-19 kt from the NW, rough for a mid-size center console.'), 'the conditions sentence is given, not left to the model');
+  assert.ok(prompt.includes('SMALL CRAFT ADVISORY posted for today. Conditions: seas 7 ft, wind 15-19 kt from the NW, rough for a mid-size center console.'), 'the conditions sentence is given, not left to the model');
   assert.equal(a.source, 'model');
   assert.equal(a.text, a.text_en);
   assert.ok(a.text_en.startsWith('Morro Bay, Mon Sep 28: SMALL CRAFT ADVISORY posted for today. Example Boat One reported Sun'));
@@ -220,8 +220,8 @@ dbTest('nothing at all: "No reports from the last three days for {port} yet." an
   const {sql, env} = setup();
   const {value: a} = await quiet(() => dailyAnswer(env, 'morro-bay', DATE, 'en', {feeds: feeds({drop: true}), fetcher: noModel, clock: () => NOW}));
   assert.equal(a.source, 'composed');
-  assert.equal(a.text_en, 'SMALL CRAFT ADVISORY posted for today. No reports from the last three days for Morro Bay yet. Conditions: seas 7 ft at 17 s, wind 15-19 kt from the NW, rough for a mid-size center console.');
-  assert.equal(a.text_es, 'SMALL CRAFT ADVISORY (aviso del NWS) para hoy. Todavía no hay reportes de los últimos tres días para Morro Bay. Condiciones: mar de 7 pies a 17 s, viento de 15-19 nudos del NW, duro para una lancha mediana de consola central.');
+  assert.equal(a.text_en, 'SMALL CRAFT ADVISORY posted for today. No reports from the last three days for Morro Bay yet. Conditions: seas 7 ft, wind 15-19 kt from the NW, rough for a mid-size center console.');
+  assert.equal(a.text_es, 'SMALL CRAFT ADVISORY (aviso del NWS) para hoy. Todavía no hay reportes de los últimos tres días para Morro Bay. Condiciones: mar de 7 pies, viento de 15-19 nudos del NW, duro para una lancha mediana de consola central.');
   for (const text of [a.text_en, a.text_es]) assert.doesNotMatch(text, /text you|want me|te aviso|\?/i, 'the FR-3 follow offer is Next');
   assert.ok(stored(sql), 'stored like any answer');
 });
@@ -265,8 +265,8 @@ dbTest('the model failing (HTTP 500), no API key, or the global LLM cap: the com
     twoReports(sql);
     const {value} = await quiet(() => dailyAnswer(e, 'morro-bay', DATE, 'en', {feeds: feeds(), fetcher: api?.fetcher ?? noModel, clock: () => NOW}));
     assert.equal(value.source, 'composed', name);
-    assert.equal(value.text_en, `Morro Bay, Mon Sep 28: SMALL CRAFT ADVISORY posted for today. Example Boat One reported yesterday: 40 vermilion, 8 lingcod. Another boat reported Sat: 40 vermilion, 8 lingcod. Conditions: seas 7 ft at 17 s, wind 15-19 kt from the NW, rough for a mid-size center console. Full picture: ${LINK}`);
-    assert.equal(value.text_es, `Morro Bay, lun 28 sept: SMALL CRAFT ADVISORY (aviso del NWS) para hoy. Example Boat One reportó ayer: 40 vermilion, 8 lingcod. Otro barco reportó el sáb: 40 vermilion, 8 lingcod. Condiciones: mar de 7 pies a 17 s, viento de 15-19 nudos del NW, duro para una lancha mediana de consola central. Todo el detalle: ${LINK}`);
+    assert.equal(value.text_en, `Morro Bay, Mon Sep 28: SMALL CRAFT ADVISORY posted for today. Example Boat One reported yesterday: 40 vermilion, 8 lingcod. Another boat reported Sat: 40 vermilion, 8 lingcod. Conditions: seas 7 ft, wind 15-19 kt from the NW, rough for a mid-size center console. Full picture: ${LINK}`);
+    assert.equal(value.text_es, `Morro Bay, lun 28 sept: SMALL CRAFT ADVISORY (aviso del NWS) para hoy. Example Boat One reportó ayer: 40 vermilion, 8 lingcod. Otro barco reportó el sáb: 40 vermilion, 8 lingcod. Condiciones: mar de 7 pies, viento de 15-19 nudos del NW, duro para una lancha mediana de consola central. Todo el detalle: ${LINK}`);
   }
 });
 
