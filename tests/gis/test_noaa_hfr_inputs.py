@@ -6,6 +6,7 @@ import unittest
 
 from scipy.io import netcdf_file
 
+from skippercast import http
 from skippercast.pipeline.noaa_hfr import fetch, latest_time, read_subset
 
 WHEN = datetime(2026, 9, 24, 22, tzinfo=timezone.utc)
@@ -15,7 +16,7 @@ METADATA_XML = ('<gridDataset><axis name="lat"><values resolution="0.05394"/></a
                 '<values resolution="0.06246"/></axis><TimeSpan><end>{end}</end></TimeSpan></gridDataset>')
 
 
-def subset(depth=(1.4,), epoch=None):
+def subset(depth=(1.4,), epoch=None, sites=(2, 1)):
     stream = BytesIO()
     with netcdf_file(stream, mode="w") as nc:
         for name, size in (("time", 1), ("lat", 1), ("lon", 2)):
@@ -38,7 +39,7 @@ def subset(depth=(1.4,), epoch=None):
             var[:] = [[[value, value]]]
         n = nc.createVariable("number_of_sites", "b", ("time", "lat", "lon"))
         n.units = "count"
-        n[:] = [[[2, 1]]]
+        n[:] = [[list(sites)]]
         nc.createVariable("hdop", "f", ("time", "lat", "lon"))[:] = [[[.2, .5]]]
         nc.flush()
         return stream.getvalue()
@@ -139,6 +140,38 @@ class DepthTests(unittest.TestCase):
         self.assertEqual(data["native_resolution_degrees"], RESOLUTION)
         tuple_bounds = {"latitude": (34.95, 35.05), "longitude": (-121, -120.9)}
         self.assertEqual(fetch(Client(body=subset()), tuple_bounds)["total_cells"], 2)
+
+
+class NewestHourEmptyTests(unittest.TestCase):
+    """NOAA lists an hour before the radars have filled it (2026-12-28 02:00Z: empty at 03:26Z, filled at 03:48Z)."""
+
+    NEWEST, EMPTY = 1790287200, (0, 0)
+
+    def read(self, *bodies):
+        client, bodies = Client(), list(bodies)
+
+        def get(url, as_binary=False):
+            client.calls.append(url)
+            if not as_binary:
+                return client.metadata
+            body = bodies.pop(0)
+            if isinstance(body, Exception):
+                raise body
+            return body
+        client.get = get
+        return fetch(client, BOUNDS), client.calls
+
+    def test_the_hour_before_is_read_and_keeps_its_own_time(self):
+        data, calls = self.read(subset(sites=self.EMPTY), subset(epoch=self.NEWEST - 3600))
+        self.assertEqual((data["sample_at"], data["valid_cells"]), ("2026-09-24T21:00:00Z", 1))
+        self.assertIn("time=2026-09-24T21%3A00%3A00Z", data["query_url"])
+        self.assertEqual(len(calls), 3)
+
+    def test_without_a_usable_hour_before_the_newest_stays_empty(self):
+        for before in (subset(epoch=self.NEWEST - 3600, sites=self.EMPTY), subset(), http.SourceError("no answer")):
+            data, calls = self.read(subset(sites=self.EMPTY), before)
+            self.assertEqual((data["sample_at"], data["valid_cells"]), ("2026-09-24T22:00:00Z", 0))
+            self.assertEqual(len(calls), 3)
 
 
 class EpochTests(unittest.TestCase):

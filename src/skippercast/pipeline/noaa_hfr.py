@@ -1,6 +1,6 @@
 """Official NOAA NDBC HFRNet West Coast 6 km surface-current subset."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
 import math
 from urllib.parse import urlencode
@@ -8,6 +8,8 @@ from xml.etree import ElementTree
 
 import numpy as np
 from scipy.io import netcdf_file
+
+from .. import http
 
 
 def _numeric_values(variable):
@@ -137,8 +139,21 @@ def read_subset(body, bounds, expected_time, resolution):
 
 
 def fetch(client, bounds):
+    """The newest hour; the hour before it when NOAA lists the newest one before it holds any reading."""
     _bounds(bounds)
     when, resolution = latest_time(client)
+    result = _hour(client, bounds, when, resolution)
+    if not result["valid_cells"]:
+        try:
+            earlier = _hour(client, bounds, when - timedelta(hours=1), resolution)
+        except (ValueError, http.SourceError):
+            return result  # no usable hour before it: the newest one stays, reported as missing
+        if earlier["valid_cells"]:
+            return earlier
+    return result
+
+
+def _hour(client, bounds, when, resolution):
     west, east = bounds["longitude"]
     south, north = bounds["latitude"]
     query = urlencode({"var": ["u", "v", "number_of_sites", "hdop"],
