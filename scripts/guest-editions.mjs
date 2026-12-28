@@ -36,6 +36,7 @@ editions.push(livePosition.file);
 editions.push('239-slow-forecast.patch');
 editions.push('240-chat-ask.patch');
 editions.push('241-calendar-access.patch');
+editions.push('242-sea-period.patch');
 export const guestEditionOrder = Object.freeze(editions);
 // These were published before 124-lovers-point took its place ahead of them. Tabs opened
 // then ask for modules without its text, so these editions are also built without it.
@@ -467,6 +468,9 @@ export async function addGuestEditions(dist) {
       if (delta >= '064-' && id === 'app') body = compactEntry(body);
       if (delta >= '051-' && id === 'ui') body = chartTemplates(body);
       if (id === 'day' && editions.indexOf(delta) >= editions.indexOf('132-coastal-list.patch')) body = coastalList(body);
+      // Drop template indentation, keeping newlines and all older modules intact.
+      if (id === 'views' && editions.indexOf(delta) >= editions.indexOf('242-sea-period.patch'))
+        body = body.replace(/\n +/g, '\n');
       for (const [dep, name] of Object.entries(names)) {
         body = body.replaceAll("'./" + dep + ".js'", "'./" + name + "'");
         // Files in catalog/ name each other without the folder.

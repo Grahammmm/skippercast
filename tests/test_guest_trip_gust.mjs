@@ -35,7 +35,7 @@ const HOUR = 3600, PEAK = 37.2, GUST = 'wind_gusts_10m', GFS = 'gfs_global', IFS
 const place = directory.ports.find(p => p.id === 'monterey'), area = directory.areas.find(a => a.region === place.region);
 const DATE = '2026-12-26', start = Date.parse(DATE + 'T07:00:00-08:00') / 1000, now = start - 12 * HOUR;
 const CALM = {[GFS]: {wind_speed_10m: ['kn', 5.2], [GUST]: ['kn', 8.2], wind_direction_10m: ['°', 240], visibility: ['m', 21000], precipitation: ['mm', 0]}, [IFS]: {wind_speed_10m: ['kn', 5], [GUST]: ['kn', 8]},
-  [WAVE]: {wave_height: ['ft', 2], wave_period: ['s', 12], wave_direction: ['°', 260], swell_wave_height: ['ft', 1.2], swell_wave_period: ['s', 13]}, [WAM]: {wave_height: ['ft', 1.8]}};
+  [WAVE]: {wave_height: ['ft', 2], wave_period: ['s', 12], wave_direction: ['°', 260], swell_wave_height: ['ft', 1.2], swell_wave_period: ['s', 13]}, [WAM]: {wave_height: ['ft', 1.8], wave_period: ['s', 12]}};
 /** The saved file as the release builds it. `edit(put, models)` changes a reading: put(model, field, hour from the start, value). */
 function packOf(edit = () => {}, from = start) {
   const issue = now - 4 * HOUR, time = Array.from({length: 60}, (_, i) => from + (i - 24) * HOUR), models = {};
