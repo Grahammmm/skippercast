@@ -1,0 +1,1 @@
+- The chart leaves a gap where a secondary swell reading exceeds 125 feet or 60 seconds, instead of drawing that reading.

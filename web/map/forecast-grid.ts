@@ -48,7 +48,8 @@ export interface WaveForecast {
 }
 
 /** More than this is a broken feed, not weather. The guest app's own limits (release/rebuild-a/server/tools/feeds.mjs). */
-const MOST: Readonly<Record<string, number>> = {wind_speed_10m: 200, wind_gusts_10m: 250, wave_height: 125, wind_wave_height: 125, swell_wave_height: 125, wave_period: 60, wind_wave_period: 60, swell_wave_period: 60, temperature_2m: 140};
+const MAX_WAVE_HEIGHT = 125, MAX_WAVE_PERIOD = 60;
+const MOST: Readonly<Record<string, number>> = {wind_speed_10m: 200, wind_gusts_10m: 250, wave_height: MAX_WAVE_HEIGHT, wind_wave_height: MAX_WAVE_HEIGHT, swell_wave_height: MAX_WAVE_HEIGHT, wave_period: MAX_WAVE_PERIOD, wind_wave_period: MAX_WAVE_PERIOD, swell_wave_period: MAX_WAVE_PERIOD, temperature_2m: 140};
 /** v1's `sample` (dist/marine-data.js): one unit-checked value at exactly `epoch` (seconds), or null. */
 export function sample(data: unknown, variable: string, epoch: number, unit: string, meta?: {data_end_time?: number} | null): number | null {
   const d = data as Series | null | undefined, times = d?.hourly?.time, values = d?.hourly?.[variable];
@@ -98,6 +99,8 @@ export function swellPoints(f: WaveForecast, epoch: number, partition: SwellPart
     const at = (v: readonly [string, string]): number | null => sample(f.model!.data[p.index], v[0], epoch, v[1], meta);
     const height = at(vars.height), period = at(vars.period), from = at(vars.from);
     if (height === null || period === null || from === null) continue;
+    // The shared sample reader's existing contract stays unchanged for non-chart callers.
+    if (partition === 'secondary' && (height > MAX_WAVE_HEIGHT || period > MAX_WAVE_PERIOD)) continue;
     const r = from * Math.PI / 180;
     out.push({lon: p.lon, lat: p.lat, values: [height, period, Math.sin(r), Math.cos(r)]});
   }
