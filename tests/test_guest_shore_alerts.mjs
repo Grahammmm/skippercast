@@ -43,10 +43,70 @@ test('a land warning reaches Monterey with the hazard end, not the bulletin expi
   const pack = await read(source)('monterey-point-sur');
   assert.equal(source.urls.length, 2);
   assert.deepEqual(pack.shore, [{zone: 'CAZ530', name: 'Southern Monterey Bay and Big Sur Coast', checked: now,
-    events: [{name: 'Coastal Flood Warning', from, until, expires: Date.parse(flood.expires) / 1000}]}]);
+    events: [{name: 'Coastal Flood Warning', from, until, expires: Date.parse(flood.expires) / 1000, lastSeen: now}]}]);
   // The marine list keeps its own zones, so a boat trip reads what it read before.
   assert.deepEqual(pack.zones.map(z => z.zone), ['PZZ565', 'PZZ576', 'PZZ535']);
   assert.ok(pack.zones.every(z => z.checked === now && !z.events.length));
+});
+
+test('mixed surf bulletins keep the matching WHAT, NWS office and original observation time when saved', async () => {
+  const parameters = {VTEC: ['/O.EXT.KLOX.SU.W.0006.261230T1100Z-270102T2200Z/']};
+  const description = '* WHAT...For the High Surf Advisory, breaking waves of 10\nto 16 feet. For the High Surf\n' +
+    'Warning, breaking waves of 15 to 22 feet with dangerous rip currents. For the Coastal Flood Advisory, minor flooding.\n\n* WHERE...Test beaches.';
+  const warning = {...flood, parameters, event: 'High Surf Warning', description};
+  const advisory = {...warning, event: 'High Surf Advisory'};
+  let clock = now;
+  const source = upstream(() => clock === now ? ok([warning, advisory]) : new Response(null, {status: 503}));
+  const visit = read(source, () => clock);
+  const [zone] = (await visit('monterey-point-sur')).shore;
+  assert.equal(zone.events[0].surf, 'breaking waves of 15 to 22 feet with dangerous rip currents.');
+  assert.equal(zone.events[1].surf, 'breaking waves of 10 to 16 feet.');
+  assert.equal(zone.events[0].office, 'LOX');
+  clock += 120;
+  const [saved] = (await visit('monterey-point-sur')).shore;
+  assert.equal(saved.checked, null);
+  assert.deepEqual(saved.events, zone.events);
+  assert.equal(saved.events[0].lastSeen, now);
+  assert.equal(source.urls.length, 4, 'no new upstream requests');
+});
+
+test('a failed live check keeps the later observation of each matching daily notice', async () => {
+  const zone='PZZ565', id='monterey-point-sur', key='alerts-'+zone;
+  const gale={...flood, event:'Gale Warning',geocode:{UGC:[zone]}};
+  const craft={...gale,event:'Small Craft Advisory'};
+  for (const offset of [-1800, 60]) {
+    let clock=now;
+    const visit=regionalReads(edition.directory,async req=>{
+      if(req.url.includes('/api/daily?'))return Response.json({
+        region_id:id, schema_version:1, part:'brief', generated_at:iso(clock),
+        sources:{[key]:{id:key,status:'ok',kind:'advisory',checked_at:iso(now+offset),data:{alerts:[gale,craft]}}}
+      });
+      if(clock===now && req.url.startsWith('https://api.weather.gov/alerts/active?zone=PZZ'))return ok([gale]);
+      return new Response(null,{status:503});
+    },()=>clock);
+    const first=(await visit(id)).zones[0];
+    assert.equal(first.checked,now);
+    clock+=120;
+    const saved=(await visit(id)).zones[0];
+    assert.equal(saved.checked,null);
+    assert.deepEqual(saved.events.map(e=>[e.name,e.lastSeen]),
+      [['Gale Warning',now+Math.max(0,offset)],['Small Craft Advisory',now+offset]]);
+    assert.equal(first.events[0].lastSeen,now,'the previous copy was not mutated');
+  }
+});
+
+test('missing or unsafe optional surf details never remove, relabel or downgrade a warning', async () => {
+  const event = 'High Surf Warning';
+  const rows = [null, {}, '* WHAT...For the High Surf Advisory, waves of 4 feet.',
+    '* WHAT...For the High Surf Warning, 15 feet. For the High Surf Warning, 7 feet.',
+    '* WHAT...4 feet.\n* WHAT...15 feet.', '* WHAT...<b>untrusted</b>', '* WHAT...' + 'a'.repeat(1200), '* WHEN...Later.'].map(description =>
+    ({...flood, event, description, parameters:{VTEC:['https://invalid.example/wrong']}}));
+  const [zone] = (await read(upstream(() => ok(rows)))('monterey-point-sur')).shore;
+  assert.equal(zone.checked, now);
+  assert.equal(zone.events.length, rows.length);
+  for (const e of zone.events) {
+    assert.deepEqual([e.name, e.from, e.until, e.surf, e.office], [event, from, until, undefined, undefined]);
+  }
 });
 
 test('a failed or malformed land check leaves the land zones unchecked and the marine check intact', async () => {
@@ -241,7 +301,7 @@ test('a shared picture shows a warning known only from a partly unreadable feed,
 
 test('the backup lists the land zones as unchecked, whatever the alert feed would say', async t => {
   const calls = t.mock.method(globalThis, 'fetch', upstream(() => ok([flood])).request);
-  const checked_at = iso(now), alert = {event: 'Gale Warning', onset: iso(now), ends: iso(now + 3600), expires: iso(now + 3600)};
+  const checked_at = iso(now - 1800), alert = {event: 'Gale Warning', onset: iso(now), ends: iso(now + 3600), expires: iso(now + 3600)};
   t.mock.method(Date, 'now', () => now * 1000);
   const legacy = {fetch: async req => new URL(req.url).pathname !== '/api/daily' ? new Response(null, {status: 503}) :
     Response.json({schema_version: 1, part: 'brief', region_id: 'monterey-point-sur', generated_at: checked_at, sources: {
@@ -252,6 +312,7 @@ test('the backup lists the land zones as unchecked, whatever the alert feed woul
   assert.equal(back.recovery, true);
   assert.deepEqual(back.shore.map(z => [z.zone, z.checked]), [['CAZ530', null]]);
   assert.ok(back.zones.every(z => z.checked === null));
+  assert.equal(back.zones.find(z => z.zone === 'PZZ565').events[0].lastSeen, now - 1800);
   assert.equal(calls.mock.callCount(), 0);
 });
 

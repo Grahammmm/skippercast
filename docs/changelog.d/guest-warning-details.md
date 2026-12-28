@@ -1,0 +1,1 @@
+- Trip shows harbor bar reminders, beach warnings with surf details when available, and when to recheck saved bulletins.

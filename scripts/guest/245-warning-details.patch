@@ -1,0 +1,119 @@
+--- a/day.js
++++ b/day.js
+@@ -148,7 +148,12 @@
+       if(!old || zone.checked && a>b)return zone;
+       if(old.checked && a && a<b)return old;
+-      const lost=old.events.filter(e=>e.until>now && !zone.events.some(o=>['name','from','until','expires'].every(k=>o[k]===e[k])));
++      const events=[...zone.events];
++      for(const e of old.events)if(e.until>now){
++        const i=events.findIndex(o=>['name','from','until','expires'].every(k=>o[k]===e[k]));
++        if(i<0)events.push(e);
++        else if(time(e.lastSeen)>time(events[i].lastSeen))events[i]=e;
++      }
+       const seen=Math.max(a,b);
+-      return !lost.length && zone.checked && a>=b?zone:{...zone,checked:null,...seen && {seen},events:[...zone.events,...lost]};
++      return events.length===zone.events.length && zone.checked && a>=b?zone:{...zone,checked:null,...seen && {seen},events};
+     });
+   }
+--- a/highlights.js
++++ b/highlights.js
+@@ -70,5 +70,6 @@
+   if (!card) return null;
+   const r=outlook({...ctx,target:id}), months=peakMonths(ctx.place,id);
+-  return html`<div class="species-hero">${fishArt(card.id,true)}</div><p class="caption">${nice(ctx.place)} · ${tr(ctx.mode)} · ${shortDay(r.start)} · ${windowLabel(r.slot)} PT</p>
++  const alt=ctx.why?.studio?.[card.id==='reef-fish'?'rockfish':card.id] || fishName(card);
++  return html`<div class="species-hero">${fishArt(card.id,true,alt)}</div><p class="caption">${nice(ctx.place)} · ${tr(ctx.mode)} · ${shortDay(r.start)} · ${windowLabel(r.slot)} PT</p>
+     <div class="outlook-top"><h3>${tr('Fishing outlook')}</h3><b>${r.fishing.score}/10</b></div>
+     ${notice}
+--- a/reasons.js
++++ b/reasons.js
+@@ -5,4 +5,5 @@
+ import {format,fresh,hour,hourLabel,inSentence,ashoreNotice,lowMiles} from './day.js';
+ import {weights} from './catalog/fishing-v1.js';
++export {studio} from './catalog/art.js';
+
+ const valid=v=>Number.isFinite(v) && v>=0;
+--- a/spanish.js
++++ b/spanish.js
+@@ -258,4 +258,9 @@
+   "Checked {0}": "Consultado el {0}",
+   "Saved bulletin · recheck": "Boletín guardado · vuelve a consultar",
++  "Last seen {0}": "Visto por última vez el {0}",
++  "Last check unknown": "Última consulta desconocida",
++  "NWS beach bulletin": "Boletín de playa del NWS",
++  "Current coastal alerts": "Alertas costeras vigentes",
++  "When the bulletin expires, check for an update. The event times show when the hazard is expected. The hazard may continue longer.": "Cuando venza el boletín, busca una actualización. Las horas del evento indican cuándo se prevé el peligro. El peligro puede continuar más tiempo.",
+   "Check unavailable": "No se pudo verificar",
+   "Other times & regional notices ({0})": "Otros horarios y alertas regionales ({0})",
+--- a/ui.js
++++ b/ui.js
+@@ -1,3 +1,4 @@
+-import {studio} from './catalog/art.js';
++// The thumbnails are decorative. Spotlight gets the full descriptions with its score details.
++const illustrated='albacore barracuda black blue bluefin bocaccio bonito bronzespotted cabezon canary chilipepper copper corbina cowcod dorado dungeness gopher halibut kelp-bass kelp-greenling lingcod lobster pacific-halibut quillback rockfish salmon sand-bass sheephead spotted-bass striped-bass surfperch vermilion white-seabass whitefish yelloweye yellowfin yellowtail'.split(' ');
+
+ // Only static template literals, SVG paths below and other tagged fragments may contribute markup.
+@@ -127,8 +128,8 @@
+     height="${thumb?72:288}" alt="" decoding="async" loading="${thumb?'lazy':'eager'}" fetchpriority="${thumb?'low':'auto'}">${badge && html`<span class="art-tag">${tr('Illustration')}</span>`}`;
+ }
+-export function fishArt(id,large=false) {
++export function fishArt(id,large=false,alt='') {
+   if(id==='reef-fish')id='rockfish';
+-  if(id && Object.hasOwn(studio,id))return html`<img class="fish-art" src="/rebuild-a/9ba2424af790d98fda2a/art/fish/${large?'studio':'mini'}/${id}.webp"
+-    width="${large?640:160}" height="${large?360:90}" alt="${studio[id]}" ${!large && html`aria-hidden="true"`}
++  if(illustrated.includes(id))return html`<img class="fish-art" src="/rebuild-a/9ba2424af790d98fda2a/art/fish/${large?'studio':'mini'}/${id}.webp"
++    width="${large?640:160}" height="${large?360:90}" alt="${alt}" ${!large && html`aria-hidden="true"`}
+     loading="lazy" decoding="async">`;
+   return id ? html`<img class="fish-art" src="/rebuild-a/9ba2424af790d98fda2a/art/fish/${id}.svg" width="88" height="40" alt="" loading="lazy" decoding="async">`:'';
+--- a/views.js
++++ b/views.js
+@@ -156,4 +156,6 @@
+   return text && html`<p class="${style}">${tr(text)}</p>`;
+ }
++const barReminder=ctx=>ctx.mode==='Boat' && ctx.guide?.access?.[ctx.place?.id]?.entrance?.caution==='bar' &&
++  html` <strong>${tr('Check the harbor bar before crossing.')}</strong>`;
+ function decision(ctx,notice) {
+   const {r}=ctx, hours=notice.tripHours;
+@@ -169,5 +171,5 @@
+     <h1>${tr(title)}</h1>
+     ${winterClosure(ctx.target,ctx.day,ctx.mode) && html`<p class="data-warning"><strong>${tr(closed)}</strong></p>`}
+-    <button class="why ${hazard?'warn':''}" data-do="warnings">${icon(hazard?'warning':'info',19)}<span>${notice.draft && html`<strong>${tr('Draft only.')} </strong>`}${hours?notice.reason:readings(r,ctx.mode)}</span>${icon('next',15)}</button>
++    <button class="why ${hazard?'warn':''}" data-do="warnings">${icon(hazard?'warning':'info',19)}<span>${notice.draft && html`<strong>${tr('Draft only.')} </strong>`}${hours?notice.reason:readings(r,ctx.mode)}${barReminder(ctx)}</span>${icon('next',15)}</button>
+     ${hours && html`<div class="hero-top"><strong>${tr('Departure window')}</strong><span>${windowLabel(r.slot)} PT</span></div>
+       ${(r.title==='Low visibility' || r.title==='Above comfort limits' || r.warnings.some(e=>e.from>notice.returnAt)) &&
+@@ -427,4 +429,6 @@
+ export function port(ctx) {
+   const boats=charterExamples(ctx), notice=marine(ctx);
++  const bar=barReminder(ctx);
++  const summary=html`${shortDay(notice.start)} · ${notice.tripHours && notice.tripHours+' PT · '}${windowSummary(notice,ctx.now,notice.tripHours || notice.warnings.length?notice.reason:notice.title)}`;
+   return html`<section class="port-lead">${postcard('ivory-'+ctx.place.id,true,false)}<h1>${ctx.place.name}</h1>
+     <p>${tr(ctx.place.group+' Coast')} · California</p><div class="port-links">
+@@ -432,5 +436,5 @@
+       ${(boats || ctx.guide.access[ctx.place.id]) && html`<button class="jump" data-do="charters">${tr('Boats')} ${icon('down',14)}</button>`}</div></section>
+     <div class="stack port-stack">
+-    <button class="notice" data-do="warnings">${shortDay(notice.start)} · ${notice.tripHours && notice.tripHours+' PT · '}${windowSummary(notice,ctx.now,notice.tripHours || notice.warnings.length?notice.reason:notice.title)} ${icon('next',15)}</button>
++    <button class="notice" data-do="warnings">${bar?html`<span>${summary}${bar}</span>`:summary} ${icon('next',15)}</button>
+     ${forecastReference(ctx)}${!ctx.guide.missing && highlights(ctx)}${access(ctx)}${boats}${!ctx.guide.access[ctx.place.id] && catchNote(ctx)}
+     ${ctx.places.ports.some(p=>p.id===ctx.place.id) && html`<a class="port-questions card" href="/rebuild-a/9ba2424af790d98fda2a/ports/${ctx.place.id}#questions">
+@@ -552,12 +556,19 @@
+   const other=listed.filter(e=>!selected.some(a=>a.zone===e.zone && a.from===e.from &&
+     a.until===e.until && a.expires===e.expires && a.name===e.name));
++  const beach=e=>/^CAZ\d{3}$/.test(e.zone) && html`<br>
++    ${e.surf && html`<span lang="en">NWS · ${e.surf}</span><br>`}
++    ${/^[A-Z]{3}$/.test(e.office) && external('https://www.weather.gov/wwamap/wwatxtget.php?cwa='+e.office+'&wwa='+encodeURIComponent(e.name),'NWS beach bulletin')}
++    ${external('https://forecast.weather.gov/MapClick.php?zoneid='+e.zone,'Current coastal alerts')}`;
+   const entry=e=>html`<div class="zone"><strong>${e.zone}</strong><p><strong>${hazard(e.name)}</strong>${hazard(e.name)!==e.name && html` <span lang="en">(${e.name})</span>`}<br>
+     ${tr('Listed event from {0}',stamp(e.from))} <span>${tr('to {0}.',stamp(e.until))}</span><br>
+-    ${e.expires<=ctx.now?html`<strong>${tr('Bulletin expired {0}.',stamp(e.expires))}</strong> ${tr('Recheck.')}`:tr('Bulletin expires {0}.',stamp(e.expires))}</p></div>`;
++    ${e.expires<=ctx.now?html`<strong>${tr('Bulletin expired {0}.',stamp(e.expires))}</strong> ${tr('Recheck.')}`:tr('Bulletin expires {0}.',stamp(e.expires))}
++    ${!zones.find(z=>z.zone===e.zone)?.checked && html`<br>${fresh(e.lastSeen,ctx.now,Infinity)?tr('Last seen {0}',stamp(e.lastSeen)):tr('Last check unknown')}`}
++    ${beach(e)}</p></div>`;
+   return html`<h3>${ctx.area.name}</h3><p>${shortDay(r.start)} · ${r.tripHours || windowLabel(r.slot)} PT${phase && html` · <strong>${tr(phase)}</strong>`}</p>
+-    <p class="${r.draft?'score-cap':''}">${r.draft && html`<strong>${tr('Draft only.')} </strong>`}${r.reason}</p>
++    <p class="${r.draft?'score-cap':''}">${r.draft && html`<strong>${tr('Draft only.')} </strong>`}${r.reason}${barReminder(ctx)}</p>
+     ${r.tripHours && html`<p>${tr('Route gaps can mark land or restricted water. Check each leg.')}</p>`}
+     ${r.tripHours && row('window','clock','Change departure')}
+     <div class="marine-check">${tr('Current marine forecast')}${zoneLinks(ctx.area)}</div>
++    ${listed.length>0 && html`<p>${tr('When the bulletin expires, check for an update. The event times show when the hazard is expected. The hazard may continue longer.')}</p>`}
+     ${!r.checked && html`<p><strong>${tr('Marine bulletins need a fresh check.')}</strong></p>`}
+     <h3>${tr('During this trip')}</h3>
