@@ -156,6 +156,60 @@ def test_fast_failures_other_runs_and_the_live_cycle_keep_asking(clock):
     assert slow.asked[40:] == [('wildlife.ca.gov', 25, 2)]
 
 
+class RulesSite:
+    """The rules site: gives a stand-in page (HTTP 200) for its first ``bad`` reads, then the real one; or fails."""
+    cache = None
+
+    def __init__(self, bad, status=200):
+        self.bad, self.status, self.asked = bad, status, []
+
+    def get(self, url, **_options):
+        self.asked.append(url)
+        if self.status != 200:
+            receipt = http.Receipt(url=url, status=self.status)
+            receipt.history.append({'attempt': 1, 'started_at': '2026-12-21T20:00:00Z', 'status': self.status, 'error_class': 'ForbiddenError'})
+            error = http.SourceError('HTTP 403')
+            error.receipt = receipt
+            raise error
+        page = b'Please try again' if len(self.asked) <= self.bad else b'<main>Bag limit: two lingcod</main>'
+        return http.Response(url, url, 200, http.Headers(), page, http.Receipt(url=url, status=200))
+
+
+@pytest.mark.parametrize('site, minutes, reads, status', [
+    (RulesSite(0), 0, 1, 'ok'),
+    (RulesSite(1), 0, 2, 'ok'),               # the stand-in had gone by the end of the region
+    (RulesSite(9), 0, 2, 'retained'),         # still there: one more read, never a third; the warning stays
+    (RulesSite(1), 12, 1, 'retained'),        # too late in the run
+    (RulesSite(0, status=403), 0, 1, 'retained'),  # refused, not a stand-in
+])
+def test_a_rule_page_that_came_back_as_a_stand_in_is_read_once_more_at_the_end(monkeypatch, clock, site, minutes, reads, status):
+    from skippercast.pipeline import regulations
+    job, = regulations.watch_jobs({'cdfw-rules': {'name': 'CDFW rules', 'url': RULES, 'keywords': ['lingcod']}})
+    real, order, original = collect.source, [], collect.settings
+
+    def fake(ident, name, kind, url, max_age, loader, now, previous=None, client_factory=None):
+        order.append(ident)
+        if ident == job[0]:
+            return real(ident, name, kind, url, max_age, loader, now, previous, client_factory=lambda at: collect.Client(at, session=site))
+        return {'id': ident, 'name': name, 'kind': kind, 'url': url, 'checked_at': '2026-12-21T20:00:00Z', 'max_age_hours': max_age,
+                'status': 'failed', 'data': None, 'requests': []}
+    monkeypatch.setattr(collect, 'source', fake)
+    monkeypatch.setattr(collect, 'watch_jobs', lambda watches: [job])
+    monkeypatch.setattr(collect, 'grid_loader', lambda *args, **kwargs: None)
+    monkeypatch.setattr(collect, 'settings', lambda region: {**original(region), 'report_ports': {}})
+    old = {'status': 'ok', 'kind': 'page-watch', 'data': {'content_sha256': 'old'}, 'last_success_at': '2026-12-20T17:27:00Z', 'data_retrieved_at': '2026-12-20T17:27:00Z'}
+    monkeypatch.setattr(collect, 'previous_for_region', lambda previous, region: {'sources': {job[0]: old}})
+    collect.begin_run(NOW)
+    clock['t'] = minutes * 60.0
+    row = collect.collect(NOW, previous={}, days=1)['sources'][job[0]]
+    assert (len(site.asked), len(row['requests']), row['status']) == (reads, reads, status)
+    if reads == 2:
+        assert order[-1] == job[0]  # after every other source
+    if status == 'retained':
+        assert (row['data'], row['last_success_at']) == (old['data'], old['last_success_at'])  # never restamped
+        assert row['issue']
+
+
 def test_slow_answers_stop_the_optional_sources_twelve_minutes_into_a_run(clock):
     provider, river = Provider(clock, seconds=100), 'https://waterservices.usgs.gov/iv'
     collect.begin_run(NOW)

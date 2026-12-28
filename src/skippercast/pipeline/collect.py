@@ -503,6 +503,22 @@ def budgeted(read, ident, kind, now):
     return result
 
 
+def second_look(row, read, now):
+    """The row of a watched page, read once more when the site answered (HTTP 200) with something else than that page.
+
+    On 2026-12-26 wildlife.ca.gov gave one identical stand-in page for all 12 rule pages of a region within a second,
+    and that region's rules read "unavailable" until the next run. A read that fails is not repeated here (the client
+    already tried twice), nor is any page late in a run. Both reads stay in ``requests``; only a page that passes every
+    check replaces the row, so a second stand-in leaves the last good copy and the warning."""
+    asked, limits = row.get("requests") or [], _RUNS.get(now)
+    if (row["kind"] != "page-watch" or row["status"] not in ("failed", "retained")
+            or not asked or asked[-1].get("http_status") != 200
+            or limits and _clock() - limits.began >= OPTIONAL_RUN_SECONDS):
+        return row
+    again = read()
+    return {**(again if again["status"] == "ok" else row), "requests": asked + again["requests"]}
+
+
 def legacy_chlorophyll_access_hold(_client):
     # CoastWatch excludes /thredds/ in robots.txt. Keep the scheduled feed
     # visibly degraded until a documented, permitted source is qualified.
@@ -883,6 +899,12 @@ def collect(now, previous=None, days=30, region_id="morro-bay"):
     with ThreadPoolExecutor(max_workers=2) as pool:
         for result in pool.map(run, report_jobs):
             sources[result["id"]] = result
+    # Last, so that a site's bad moment has passed.
+    for job in jobs:
+        row = second_look(sources[job[0]], lambda j=job: run(j), now)
+        if row is not sources[job[0]]:
+            sources[job[0]] = row
+            print(f"{job[0]}: {row['status']} (second read)", flush=True)
     _without_listed_boats(sources)
     reports = [r for s in sources.values() if s["kind"] == "charter-reports" and s.get("data")
                for r in s["data"]["reports"]]
