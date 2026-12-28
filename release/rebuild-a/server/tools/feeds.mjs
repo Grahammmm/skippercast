@@ -132,8 +132,9 @@ function models(feed, place, now) {
   const waveFrom=sea && Array.from(sea.values).flatMap(([t,values])=>
     values[0]!==null && values[4]!==null?[[t,values[4]]]:[]);
   const times = new Set([...(wind?.values.keys() || []), ...(sea?.values.keys() || [])]);
-  // Keep the two original pairs by UTC hour for long-period limits. The nine
-  // public columns are separate extremes, never a modelled height/period pair.
+  // Keep both pairs by UTC hour. Current readers take their own shortest
+  // period and check each pair for long waves. Already open tabs can only
+  // check the nine-column row, including for fishing and watch decisions.
   const missing=[],seas={};
   const hours = Array.from(times).sort((a, b) => a - b).map(t => {
     const [speed,gust,direction,visibility]=wind?.values.get(t) || [null,null,null,null];
@@ -142,9 +143,14 @@ function models(feed, place, now) {
     const shortest=height===null || !period ? null : water===null ? period :
       seconds ? Math.min(period,seconds) : null;
     seas[t]=[height,period,water,seconds];
+    // Preserve the old NOAA long-period threshold, including its precaution
+    // on a higher WAM sea. Also cover a genuine long WAM pair. Keep a gap
+    // for missing NOAA height and never shift the swell columns.
+    const legacy=height===null ? null : period>=15 ? period :
+      water>=2.5 && seconds>=15 ? seconds : shortest;
     // A usable gust also proves its wind. Each model needs one, as on the port pages.
     if([gustOf([speed,gust]),gustOf(air),water,shortest].includes(null))missing.push(t);
-    return [t,higher(speed,air?.[0]),higher(gust,gustOf(air)),direction,higher(height,water),shortest,swell,spacing,visibility];
+    return [t,higher(speed,air?.[0]),higher(gust,gustOf(air)),direction,higher(height,water),legacy,swell,spacing,visibility];
   });
   // Precipitation and peak gust at the *end* cover the preceding hour.
   // https://open-meteo.com/en/docs (hourly variable definitions)

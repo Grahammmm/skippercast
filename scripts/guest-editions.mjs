@@ -469,7 +469,7 @@ export async function addGuestEditions(dist) {
       if (delta >= '051-' && id === 'ui') body = chartTemplates(body);
       if (id === 'day' && editions.indexOf(delta) >= editions.indexOf('132-coastal-list.patch')) body = coastalList(body);
       // Drop template indentation, keeping newlines and all older modules intact.
-      if (id === 'views' && editions.indexOf(delta) >= editions.indexOf('242-sea-period.patch'))
+      if ((id === 'views' || id === 'day') && editions.indexOf(delta) >= editions.indexOf('242-sea-period.patch'))
         body = body.replace(/\n +/g, '\n');
       for (const [dep, name] of Object.entries(names)) {
         body = body.replaceAll("'./" + dep + ".js'", "'./" + name + "'");

@@ -22,23 +22,25 @@
 -  const swell=rows.some(r=>[4,6].some(i=>valid(r[i]) && r[i]>=2.5 && valid(r[i+1]) && r[i+1]>=15));
 +  const swell=rows.some(r=>r.longSea || [4,6].some(i=>valid(r[i]) && r[i]>=2.5 && valid(r[i+1]) && r[i+1]>=15));
    return {lowVisibility,rough,swell,over:lowVisibility || rough || swell};
-@@ -219,5 +226,8 @@
+@@ -219,5 +226,10 @@
  // Without exactly one row to read, the gust is missing. The saved rows stay as they are.
 -export const tripRows=(hours,start,duration=1,back)=>hours.filter(r=>r[0]>=start && r[0]<start+duration*3600).map(([t,wind,,...rest])=>{
 +export const tripRows=(hours,start,duration=1,back,seas)=>hours.filter(r=>r[0]>=start && r[0]<start+duration*3600).map(([t,wind,,...rest])=>{
    const ends=hours.filter(r=>r[0]===(t===back?t:t+3600));
 -  return [t,wind,ends.length===1?ends[0][2]:null,...rest];
 +  const row=[t,wind,ends.length===1?ends[0][2]:null,...rest];
-+  const pair=longSea(seas?.[t]);
++  const raw=seas?.[t],pair=longSea(raw);
++  // Never read the compatibility period as the shortest in a new pack.
++  if(seas)row[5]=raw?.[0]==null?null:(raw[2]===null?raw[1]:Math.min(raw[1],raw[3]))||null;
 +  if(pair)row.longSea=pair;
 +  return row;
  });
-@@ -233,3 +243,3 @@
+@@ -233,3 +245,3 @@
    const verified = checked && !warnings.some(w => w.stale);
 -  const rows = tripRows(point?.hours || [],start,duration,back);
 +  const rows = tripRows(point?.hours || [],start,duration,back,point?.second?.seas);
    const whole = rows.length === duration && rows.every((r,i) => r[0] === start + i*3600);
-@@ -410,3 +420,3 @@
+@@ -410,3 +422,3 @@
    if(!last)return {state,style,fish:rate(reference,state,style)};
 -  const from={...state,recent:true,rows:tripRows(last.hours,t,1,context.back)};
 +  const from={...state,recent:true,rows:tripRows(last.hours,t,1,context.back,last.pack.points[context.place.point]?.second?.seas)};

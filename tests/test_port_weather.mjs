@@ -33,6 +33,13 @@ test('the guide keeps Morro Bay hours and model periods apart, including the end
   assert.equal((await first()).longSea, false, 'a small long-period component is not the higher sea');
   other.hourly.wave_period[0] = null;
   assert.equal((await first()).sample[5], null);
+  wave.hourly.wave_height[0] = 9.26;
+  wave.hourly.wave_period[0] = 10.42;
+  other.hourly.wave_height[0] = 8.14;
+  other.hourly.wave_period[0] = 14.73;
+  assert.deepEqual((await first()).sample.slice(4, 6), [9.26, 10.42]);
+  wave.hourly.wave_period[0] = null;
+  assert.deepEqual((await first()).sample.slice(4, 6), [9.26, null]);
 });
 
 test('an alert that starts after the last block is handed on as later, not dropped', async () => {

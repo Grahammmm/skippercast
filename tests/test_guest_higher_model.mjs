@@ -114,6 +114,28 @@ test('Morro Bay on December 28 and every regional card name the extremes beside 
   }
 });
 
+test('an already open 241 Trip and Port retain both long-sea decisions on a new pack', async () => {
+  // Import the exact modules used by app.0136f9fdc071c868.js, including its fishing score.
+  const retained = name => import(pathToFileURL(join(root, name)));
+  const old = await retained('day.963f4819f2aefbfa.js'), pages = await retained('views.f5887cdf309e97ab.js');
+  const open = forecast => {
+    const ctx = visit(forecast);
+    return {...ctx, r: old.outlook(ctx)};
+  };
+  const reference = open(seaRun(3, 9, 2, 9)).r;
+  for (const values of [[3, 16, 2, 9], [2, 9, 3, 16]]) {
+    const forecast = seaRun(...values), older = open(forecast), latest = visit(forecast);
+    assert.equal(older.r.comfortScore, 2, 'the retained reader still charges long seas');
+    assert.ok(older.r.fishing.score < reference.fishing.score);
+    assert.equal(older.r.fishing.score, latest.r.fishing.score);
+    assert.equal(old.matches(older.r, {target: older.target, wind: 10, wave: 3, comfort: 1, fishing: 0}, 'Boat'), false);
+    assert.doesNotMatch(text(pages.trip(older)), /Calmer at this point/);
+    assert.doesNotMatch(text(pages.port({...older, view: 'port'})), /Calmer at this point/);
+    assert.deepEqual([latest.r.metrics.period, latest.r.comfortScore], [9, 2]);
+    assert.equal(older.r.point.hours.find(h => h[0] === start).length, 9);
+  }
+});
+
 test('separate peaks never create a long-period limit or hide either real model pair on Trip or a leg', async () => {
   for (const [a, b, c, d, over] of [[3, 16, 2, 9, true], [2, 9, 3, 16, true], [3, 9, 2, 16, false], [2, 16, 3, 9, false]]) {
     const forecast = seaRun(a, b, c, d), ctx = visit(forecast), {r} = ctx;
