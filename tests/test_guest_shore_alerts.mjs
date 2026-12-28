@@ -70,6 +70,31 @@ test('mixed surf bulletins keep the matching WHAT, NWS office and original obser
   assert.equal(source.urls.length, 4, 'no new upstream requests');
 });
 
+test('a failed live check keeps the later observation of each matching daily notice', async () => {
+  const zone='PZZ565', id='monterey-point-sur', key='alerts-'+zone;
+  const gale={...flood, event:'Gale Warning',geocode:{UGC:[zone]}};
+  const craft={...gale,event:'Small Craft Advisory'};
+  for (const offset of [-1800, 60]) {
+    let clock=now;
+    const visit=regionalReads(edition.directory,async req=>{
+      if(req.url.includes('/api/daily?'))return Response.json({
+        region_id:id, schema_version:1, part:'brief', generated_at:iso(clock),
+        sources:{[key]:{id:key,status:'ok',kind:'advisory',checked_at:iso(now+offset),data:{alerts:[gale,craft]}}}
+      });
+      if(clock===now && req.url.startsWith('https://api.weather.gov/alerts/active?zone=PZZ'))return ok([gale]);
+      return new Response(null,{status:503});
+    },()=>clock);
+    const first=(await visit(id)).zones[0];
+    assert.equal(first.checked,now);
+    clock+=120;
+    const saved=(await visit(id)).zones[0];
+    assert.equal(saved.checked,null);
+    assert.deepEqual(saved.events.map(e=>[e.name,e.lastSeen]),
+      [['Gale Warning',now+Math.max(0,offset)],['Small Craft Advisory',now+offset]]);
+    assert.equal(first.events[0].lastSeen,now,'the previous copy was not mutated');
+  }
+});
+
 test('missing or unsafe optional surf details never remove, relabel or downgrade a warning', async () => {
   const event = 'High Surf Warning';
   const rows = [null, {}, '* WHAT...For the High Surf Advisory, waves of 4 feet.',

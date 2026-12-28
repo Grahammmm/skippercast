@@ -225,9 +225,16 @@ function observations(body,id,now) {
 // A daily audit or previous observation can supply a warning but never a current all-clear.
 export function preserveWarnings(zone,earlier,now,_active=undefined,_daily=undefined){
   if(zone.checked)return zone;
-  const active=earlier?.zone===zone.zone?earlier.events.filter(e=>e.until>now &&
-    !zone.events.some(a=>a.name===e.name && a.from===e.from && a.until===e.until)):[];
-  return {...zone,checked:null,events:[...zone.events,...active]};
+  // A daily fallback may repeat an older copy of a notice we saw live.
+  // Keep the more recently observed copy, never its time on another event.
+  const seen=e=>Number.isFinite(e.lastSeen) && e.lastSeen>0 && e.lastSeen<=now?e.lastSeen:0;
+  const events=[...zone.events];
+  if(earlier?.zone===zone.zone)for(const e of earlier.events)if(e.until>now){
+    const i=events.findIndex(a=>a.name===e.name && a.from===e.from && a.until===e.until);
+    if(i<0)events.push(e);
+    else if(seen(e)>seen(events[i]))events[i]=e;
+  }
+  return {...zone,checked:null,events};
 }
 
 // Create per preview server or per Worker request. Never share a pending edge request across visitors.

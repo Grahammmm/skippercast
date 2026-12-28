@@ -1,3 +1,20 @@
+--- a/day.js
++++ b/day.js
+@@ -148,7 +148,12 @@
+       if(!old || zone.checked && a>b)return zone;
+       if(old.checked && a && a<b)return old;
+-      const lost=old.events.filter(e=>e.until>now && !zone.events.some(o=>['name','from','until','expires'].every(k=>o[k]===e[k])));
++      const events=[...zone.events];
++      for(const e of old.events)if(e.until>now){
++        const i=events.findIndex(o=>['name','from','until','expires'].every(k=>o[k]===e[k]));
++        if(i<0)events.push(e);
++        else if(time(e.lastSeen)>time(events[i].lastSeen))events[i]=e;
++      }
+       const seen=Math.max(a,b);
+-      return !lost.length && zone.checked && a>=b?zone:{...zone,checked:null,...seen && {seen},events:[...zone.events,...lost]};
++      return events.length===zone.events.length && zone.checked && a>=b?zone:{...zone,checked:null,...seen && {seen},events};
+     });
+   }
 --- a/highlights.js
 +++ b/highlights.js
 @@ -70,5 +70,6 @@
