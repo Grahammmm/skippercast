@@ -1,0 +1,77 @@
+--- a/app.js
++++ b/app.js
+@@ -106,3 +106,2 @@
+ const notices={visible:new Set(),delivered:/** @type {string[]} */([])};
+-let noticeRun=0;
+ document.addEventListener('click',e=>{
+@@ -230,2 +229,16 @@
+ }
++// Ask if Chat is on after loading, and on a return 15 minutes later. After an
++// error or twelve seconds without an answer, the next return asks again.
++let nextAsk=0;
++async function askChat(){
++  if(document.hidden || Date.now()<nextAsk)return;
++  nextAsk=Infinity;
++  const on=await fetch('/rebuild-a/chat/status',{signal:within(12000)}).catch(()=>null);
++  const start=on?.headers.get('X-Chat-Start');
++  if(!start){nextAsk=on?.ok?Date.now()+900000:0;return;}
++  await planner;
++  import(new URL(start,import.meta.url)).then(chat=>chat.load({root,state:c,handle,current}))
++    .catch(()=>{nextAsk=0;setTimeout(askChat,60000);});
++}
++window.addEventListener('load',askChat);
+ 
+@@ -621,9 +634,2 @@
+   if(incoming && path()!==incoming.path)incoming=undefined;
+-  if(!guestOnly && (c.view==='chat' || c.view==='alerts') && !localViews){
+-    import('./dock.js').then(mod=>{
+-      localViews=mod;
+-      if(page===generation)render(reset);
+-    }).catch(()=>{if(page===generation)navigate('trip',true);});
+-    return;
+-  }
+   if(styleView())loadStyle();
+@@ -753,14 +759,4 @@
+   dock?.refresh();
+-  if (['trip','alerts'].includes(c.view)) void checkNotifications(page);
+ }
+ 
+-async function checkNotifications(page) {
+-  const run=++noticeRun;
+-  const box=document.getElementById('notices');
+-  if(guestOnly || !box || !c.member || !c.guide || !c.places || document.hidden || !navigator.onLine)return;
+-  const active=()=>run===noticeRun && page===generation && !!c.member && !document.hidden && navigator.onLine && box.isConnected;
+-  const mod=localViews??=await import('./dock.js').catch(()=>null);
+-  if(mod && active())await mod.checkWatches(c,watches,notices,box,active,findPlace,
+-    (region,onCache)=>load(regionURL(region),onCache,undefined,true));
+-}
+ function endChoice(done) {
+@@ -1449,6 +1445,2 @@
+   } else if (changed || c.view==='alerts' && !dialog.open && !root.querySelector('input:focus')) render();
+-  else if (c.view==='trip') {
+-    document.getElementById('notices')?.replaceChildren();
+-    void checkNotifications(generation);
+-  }
+   // A refresh must not switch a forecast-only copy back to a full plan.
+@@ -1529,3 +1521,3 @@
+ window.addEventListener('offline',()=>{connection++;c.cached=true;update();});
+-document.addEventListener('visibilitychange',()=>{if (!document.hidden) {update();void reconnect(!c.cached && checkDue()?'quiet':'');}});
++document.addEventListener('visibilitychange',()=>{if (!document.hidden) {update();void reconnect(!c.cached && checkDue()?'quiet':'');void askChat();}});
+ setInterval(()=>{update();if(checkDue())void reconnect('quiet');},60000);
+--- a/coast.js
++++ b/coast.js
+@@ -518,2 +518,14 @@
+     plan.innerHTML=lastView=view;
++    // Chat reads this trip, its choices and its dated regional forecast from
++    // here, so it never reinterprets a kayak as a motorboat.
++    const snapshot={...trip,target:result.target};
++    Object.assign(plan,{chat:{trip:snapshot,places,pack,offline,read:changes=>{
++      const saved=offline || !navigator.onLine || reading!==last;
++      const candidate=forecast(places,{...snapshot,...changes},response?.pack || pack,nowSec(),saved);
++      // Only the planner evaluates the launch, wind, dive survey and return.
++      // A different proposed window has no such verdict yet.
++      return {...candidate,showScore:!saved && !result.hideScore && plan.isConnected &&
++        !!plan.querySelector('.coast-score') && candidate.state.start===result.state.start &&
++        candidate.target===result.target && snapshot.setup===trip.setup};
++    }}});
+     // The launch form updates in place. Use its current settings and the
