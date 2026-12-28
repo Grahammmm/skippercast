@@ -27,7 +27,7 @@ import {publishedReports} from '../data/records.ts';
 import {closedBoats} from '../../fleet/closed.ts';
 import {coversLanding, isFreshDailyFeed, reportEvidence, targetSpecies} from './confidence.ts';
 import type {Confidence, LandingReport} from './confidence.ts';
-import {advisoriesFrom, advisoryCheckTime, regionZones, windowConditions, windowEpochs, withForecastClock, WINDOW} from './conditions.ts';
+import {advisoriesFrom, advisoryCheckTime, pointZones, windowConditions, windowEpochs, withForecastClock, WINDOW} from './conditions.ts';
 import {forecastClock} from './forecast-clock.ts';
 import type {DayConditions} from './conditions.ts';
 import {boatSeasonGap, closedWindow, lookupGateRules} from './rules.ts';
@@ -134,10 +134,11 @@ export async function dailyInputs(env: Env, port: string, date: string, deps: Da
   let conditions: DailyInputs['conditions'] = {available: false, advisories: [], day: null};
   if (region) {
     const [from, to] = windowEpochs(date, region.timezone, WINDOW);
-    const zones = regionZones(region), found = daily ? advisoriesFrom(daily, zones, from, to) : [];
+    const pointId = FORECAST_POINT.get(port) ?? region.forecast_points[0]?.id ?? '';
+    const zones = pointZones(region, pointId), found = daily ? advisoriesFrom(daily, zones, from, to) : [];
     const advisories = found.map(a => a.event), checked = advisoryCheckTime(daily?.sources, zones) !== null;
     const clock = intel ? forecastClock(intel, now) : null;
-    const day = intel && clock ? withForecastClock(windowConditions(intel, region, FORECAST_POINT.get(port) ?? region.forecast_points[0]?.id ?? '', date, WINDOW, null, found, checked, clock.stale), clock) : null;
+    const day = intel && clock ? withForecastClock(windowConditions(intel, region, pointId, date, WINDOW, null, found, checked, clock.stale), clock) : null;
     conditions = {available: Boolean(day?.available), advisories: [...new Set(advisories)], ...(checked || advisories.length ? {} : {alerts_unchecked: true as const}),
       ...(day?.available && clock?.state === 'held' ? {forecast_old: true as const} : {}),
       day: day?.available ? {wind_kt: day.wind_kt, wind_from: day.wind_from, seas_ft: day.seas_ft, sea_period_s: day.sea_period_s, comfort: day.comfort, ...(day.comfort_held ? {comfort_held: day.comfort_held} : {})} : null};
