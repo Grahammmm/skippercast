@@ -11,6 +11,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {pathToFileURL} from 'node:url';
 import {deployConfig} from '../wrangler_config.mjs';
 import {STAGING_BINDINGS, STAGING_SECRETS, STAGING_VARS} from '../../server/staging.ts';
+import {isStagingOrigin} from '../../server/staging-outside.ts';
 
 export const WORKER = 'skippercast-staging';
 /** The second one. The first, `skippercast-staging`, ran steps under numbers they no longer have, so it can't take today's; it stays as it was. */
@@ -78,7 +79,8 @@ export function guard(config, databaseId) {
   if (!isDeepStrictEqual((queues.consumers ?? []).map(q => q.queue), QUEUES) || queues.consumers.some(q => q.dead_letter_queue !== undefined && q.dead_letter_queue !== QUEUES[1])) refuse(`the only queues staging reads are ${QUEUES.join(' and ')}`);
   only('binding', [config.assets?.binding, ...(config.ratelimits ?? []).map(r => r.name)], STAGING_BINDINGS);
   if (!isDeepStrictEqual(config.triggers, {crons: ['*/15 * * * *']})) refuse('the only timer is every 15 minutes');
-  only('variable', Object.keys(config.vars ?? {}), STAGING_VARS);
+  only('variable', Object.keys(config.vars ?? {}), [...STAGING_VARS, 'STAGING_ORIGIN']);
+  if ('STAGING_ORIGIN' in config.vars && !isStagingOrigin(config.vars.STAGING_ORIGIN)) refuse('the trip link origin must be the staging Worker address');
   for (const [name, value] of Object.entries(SWITCHES)) if (config.vars[name] !== value) refuse(`the switch ${name} must be ${value}`);
   if (config.vars.BOAT_LOOKUP_ENABLED !== 'false') refuse('the paid boat lookup stays off');
   if (config.vars.COST_CEILING_R2_READS_PER_DAY !== READS_A_DAY) refuse(`R2 reads stop at ${READS_A_DAY} a day`);
@@ -86,7 +88,7 @@ export function guard(config, databaseId) {
   return config;
 }
 
-export function stagingConfig(commit, databaseId, text = read('wrangler.jsonc')) {
+export function stagingConfig(commit, databaseId, text = read('wrangler.jsonc'), origin) {
   const config = deployConfig(text, databaseId, BUCKET, '', {queues: true});
   delete config.$schema;
   config.name = WORKER;
@@ -102,6 +104,7 @@ export function stagingConfig(commit, databaseId, text = read('wrangler.jsonc'))
     if (queue.dead_letter_queue) queue.dead_letter_queue += '-staging';
   }
   config.vars = {...config.vars, ...SWITCHES, BOAT_LOOKUP_ENABLED: 'false', COST_CEILING_R2_READS_PER_DAY: READS_A_DAY, STAGING_COMMIT: commit};
+  if (origin !== undefined) config.vars.STAGING_ORIGIN = origin;
   return guard(config, databaseId);
 }
 
@@ -122,12 +125,14 @@ export function stagingSecrets(environ) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [command, first, second, file = OUT] = process.argv.slice(2);
+  const origin = process.env.STAGING_ORIGIN;
   try {
     guardEnvironment(process.env);
-    if (command === 'plan') writeFileSync(file, JSON.stringify(stagingConfig(first, second), null, 2) + '\n');
+    if (command === 'plan') writeFileSync(file, JSON.stringify(stagingConfig(first, second, undefined, origin), null, 2) + '\n');
     if (command === 'plan' || command === 'check') {
       const config = guard(JSON.parse(readFileSync(file, 'utf8')), second);
       if (config.vars.STAGING_COMMIT !== first) refuse('the config is for another commit');
+      if (config.vars.STAGING_ORIGIN !== origin) refuse('the config is for another staging address');
       console.log(`Staging config ${file} is staging's only: ${WORKER}, ${DATABASE}, ${BUCKET}, ${PRIVATE_BUCKET}, ${QUEUES.join(', ')}`);
     } else if (command === 'secrets' && first) writeFileSync(first, JSON.stringify(stagingSecrets(process.env)), {mode: 0o600});
     else refuse('use plan, check or secrets');

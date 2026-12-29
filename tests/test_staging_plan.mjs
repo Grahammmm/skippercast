@@ -28,6 +28,13 @@ test('refused: the first staging database, and a switch with another value', () 
   assert.deepEqual([...workflow.matchAll(/ d1 (?:migrations apply|execute) (\S+)/g)].map(m => m[1]), Array(3).fill(DATABASE));
 });
 
+test('the trip link origin is a staging Worker address from the deployment', () => {
+  const site = 'https://skippercast-staging.made-up-test.workers.dev';
+  assert.equal(stagingConfig(COMMIT, ID, text, site).vars.STAGING_ORIGIN, site);
+  for (const url of ['https://skippercast.com', 'https://skippercast-staging.g4651.workers.dev', site + '/t/test', 'http://skippercast-staging.made-up-test.workers.dev'])
+    assert.throws(() => stagingConfig(COMMIT, ID, text, url), /production's address|staging Worker address/);
+});
+
 test("making the staging plan leaves production's plan as it was", () => {
   const options = {queues: true, analytics: true, advisor: true}, production = () => JSON.stringify(deployConfig(text, ID, 'skippercast-feeds', 'skippercast.com', options));
   const before = production(), queues = JSON.stringify(TRIP_QUEUES);

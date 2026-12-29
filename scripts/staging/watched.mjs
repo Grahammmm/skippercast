@@ -61,7 +61,7 @@ export async function watched({site, commit, run, fetcher = fetch, sql, now = Da
   const plant = (url, type, body) => sql(`INSERT INTO staging_outside(url,type,body,until,run) VALUES(${quote(url)},${quote(type)},${quote(body)},${now() + 6 * HOUR},${quote(run)}) ON CONFLICT(url) DO UPDATE SET type=excluded.type,body=excluded.body,until=excluded.until WHERE run=excluded.run`);
   const warnings = features => plant(NWS, 'application/geo+json', JSON.stringify({type: 'FeatureCollection', updated: new Date(now()).toISOString(), features}));
   const bar = (status, words, at = now()) => { const {date, hour, minute} = local(at), [y, m, d] = date.split('-').map(Number); return plant(BAR, 'text/xml', `<barXML><barstatus><name>Morro Bay</name><time>${m}/${d}/${y} ${hour}:${String(minute).padStart(2, '0')}:00</time><status>${status}</status><restrictions>${words}</restrictions><remarks>MADE UP.</remarks></barstatus></barXML>`); };
-  const page = async (path, headers = {}, init = {}) => { const r = await fetcher(site + path, {redirect: 'manual', signal: AbortSignal.timeout(20_000), ...init, headers: {'Accept-Language': 'en', ...headers}}); return {status: r.status, text: await r.text(), headers: r.headers}; };
+  const page = async (path, headers = {}, init = {}) => { const r = await fetcher(new URL(path, site).href, {redirect: 'manual', signal: AbortSignal.timeout(20_000), ...init, headers: {'Accept-Language': 'en', ...headers}}); return {status: r.status, text: await r.text(), headers: r.headers}; };
   /** All of it has to be seen on one version. */
   const sameVersion = async () => { let there = null; try { there = JSON.parse((await page('/deploy.json')).text).commit; } catch { /* no answer is no proof */ } if (there !== commit) fail('another version is running than the one under test'); };
   const boat = (extra) => ({region: 'morro-bay', species: 'reef', travel_mode: 'boat', boat_length_ft: 18, wind_limit: 30, gust_limit: 40, sea_limit: 10, chop_limit: null, morning_hour: null, carries: 'first', ...extra});
@@ -150,7 +150,8 @@ export async function watched({site, commit, run, fetcher = fetch, sql, now = Da
     log(`${clockOf(now())}  Three members have their first letter, two of them "within". The letters are in staging's own database.`);
 
     // K-14: the link of that message, by somebody who isn't signed in.
-    const link = /skippercast\.com(\/t\/[\w-]+)/.exec(first.body)?.[1] ?? fail('the message has no link');
+    const link = first.body.split(/\s+/).find(word => word.startsWith(site) && /^\/t\/[A-Za-z0-9_-]{16}$/.test(word.slice(site.length)))
+      ?? fail('the message has no direct staging trip link');
     const closed = await page(link);
     if (closed.status !== 200 || CALL.test(closed.text)) fail(`the page answers ${closed.status}, or shows the result before the terms are ticked`);
     if (!/noindex/.test(closed.headers.get('X-Robots-Tag') ?? '') || closed.text.includes(run)) fail('the page names the member, or can be found by a search');
