@@ -101,7 +101,8 @@ test('the rendered lingcod rows distinguish its limit from the combined rockfish
 
 test('groundfish keep their Southern inshore boundary and restrict the fall boat closure to that mode', async () => {
   for (const slug of ['lingcod', 'rockfish']) {
-    const rows = renderedRows(await (await get(`/species/${slug}`)).text());
+    const page = await (await get(`/species/${slug}`)).text();
+    const rows = renderedRows(page);
     const inshore = rows.filter(row => /<td>Jul 1 to Sep 30 \(2026 only\)<\/td>/.test(row));
     assert.equal(inshore.length, 1, slug);
     assert.match(inshore[0], /Southern Groundfish Management Area/);
@@ -109,6 +110,7 @@ test('groundfish keep their Southern inshore boundary and restrict the fall boat
     assert.equal(rows.filter(row => /Inshore only:/.test(row)).length, 1, `${slug}: only the row with a depth limit`);
     assert.ok(rows.some(row => row.includes('boat closure for nearshore rockfish, cabezon and greenlings exempts shore anglers and divers')), slug);
     assert.doesNotMatch(rows.join(''), /closed to boats inside 3 nm only|pending at OAL/, slug);
+    assert.match(page, /In California state waters, the published January 1 through March 31 boat closure .* recurs annually.*winter provisions have no sunset year.*check current California season, depth and area rules/, slug);
   }
 });
 
@@ -155,6 +157,9 @@ test('guide measurements name the correct length and effective date', async () =
   const yellowtail = await (await get('/species/yellowtail')).text();
   assert.match(yellowtail, /24 inches fork length, with the exception shown/);
   assert.doesNotMatch(yellowtail, /bow-and-arrow permitted|How to search \(general guidance\)/);
+  const striped = await (await get('/species/striped-bass')).text();
+  assert.match(striped, /angling, spearfishing or bow and arrow\. Snagging, sinkers over four pounds and powered gurdies or winches are prohibited/);
+  assert.doesNotMatch(striped, /Gear: 27\.85\(c\)/);
 });
 
 test('the planner button opens the map with a fish and region only when both are mapped', () => {
