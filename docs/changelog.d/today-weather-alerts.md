@@ -1,0 +1,1 @@
+- Show current coastal and marine alerts independently of departure time, match named beach and harbor alerts to their local zones, and link to the Weather Service when the alert check is incomplete.

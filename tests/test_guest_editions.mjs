@@ -2140,6 +2140,80 @@ test('Boat shows a bar check beside the departure warning only at the three mark
   }
 });
 
+test('current surf and small craft notices stay visible on an elapsed Today trip',async()=>{
+  const {trip}=await load('views'), {outlook,windowStart}=await load('day');
+  const [places,guide]=await Promise.all(['places','guide'].map(data));
+  const day='2026-12-28',slot=7,now=windowStart(day,18);
+  for(const [id,zone,name,onset,land] of [
+    ['san-diego','CAZ043','High Surf Advisory',12,['CAZ043']],
+    ['morro-bay','CAZ340','High Surf Advisory',12,['CAZ340']],
+    ['port-san-luis','CAZ340','High Surf Advisory',12,['CAZ340']],
+    ['humboldt-bay','PZZ450','Small Craft Advisory',14,['CAZ103','CAZ104']],
+    ['noyo-harbor','PZZ455','Small Craft Advisory',14,['CAZ109']],
+    ['crescent-city','PZZ450','Small Craft Advisory',14,['CAZ101']],
+    ['bodega-bay','PZZ540','Small Craft Advisory',14,['CAZ505']],
+  ]){
+    const place=places.ports.find(p=>p.id===id),area=places.areas.find(a=>a.region===place.region);
+    const event={name,from:windowStart(day,onset),until:now+32400,expires:now+14400};
+    const row=code=>({zone:code,checked:now,events:code===zone?[event]:[]});
+    const pack={id:area.region,saved:now,points:{},zones:area.zones.map(row),shore:land.map(row)};
+    const ctx={place,places,area,pack,guide,mode:'Boat',day,slot,now,target:'reef-fish'};
+    const r=outlook(ctx);
+    assert.equal(r.warnings.length,0,id);
+    const shown=String(trip({...ctx,r})).match(/data-current-alerts[^>]*>([\s\S]*?)<\/p>/)?.[1];
+    assert.match(shown,new RegExp(name+'[\\s\\S]*National Weather Service'),id);
+    assert.doesNotMatch(shown,/Warnings may be incomplete/,id);
+  }
+});
+
+test('named forecasts use the destination zones for notices even when a nearby point serves the forecast',async()=>{
+  const {forecast}=await load('coast'), {lookup}=await load('coast-names'), {windowStart}=await load('day');
+  const places=await data('places'),day='2026-12-29',slot=7,start=windowStart(day,slot),now=start-13*3600;
+  const notice=(name,from=now,until=start+3*3600)=>({name,from,until,expires:start});
+  for(const [id,marine,unrelated,land,expected] of [
+    ['g229920','PZZ545',null,'CAZ006','Small Craft Advisory'],
+    ['g1659184','PZZ535','PZZ560','CAZ530','Small Craft Advisory'],
+    ['g1661163','PZZ650','PZZ673','CAZ354',null],
+  ]){
+    const spot=lookup(id),area=places.areas.find(a=>a.region===spot.region);
+    const pack={id:area.region,saved:now,points:{},zones:area.zones.map(zone=>({zone,checked:now,
+      events:zone===marine?[expected?notice(expected):notice('Marine Weather Statement',now,start-3600)]:
+        zone===unrelated?[notice(id==='g1661163'?'Small Craft Advisory':'Gale Warning')]:[]})),
+    shore:[{zone:land,checked:now,events:[notice('High Surf Advisory',start-3600)]}]};
+    const result=forecast(places,{spot,mode:'Boat',day,slot},pack,now,false);
+    assert.deepEqual(result.state.warnings.map(w=>[w.zone,w.name]),expected?[[marine,expected]]:[],id);
+    assert.match(String(result.alerts),/Coastal alerts during this trip.*High Surf Advisory/s);
+    assert.doesNotMatch(String(result.alerts),/Gale Warning/);
+    if(!expected){
+      assert.match(String(result.alerts),/Marine Weather Statement.*National Weather Service/s);
+      assert.doesNotMatch(String(result.alerts),/Small Craft Advisory/);
+    }
+  }
+});
+
+test('missing, stale and unreadable alert checks show an NWS link and retain readable notices',async()=>{
+  const {trip}=await load('views'),{outlook}=await load('day'),now=1798510080;
+  const [places,guide]=await Promise.all(['places','guide'].map(data));
+  const place=places.ports.find(p=>p.id==='san-diego'),area=places.areas.find(a=>a.region===place.region);
+  const clear={zone:'PZZ740',checked:now,events:[]};
+  const other={...clear,zone:'PZZ745'};
+  const surf={zone:'CAZ043',checked:now,events:[{name:'High Surf Advisory',from:now,until:now+7200,expires:now+3600}]};
+  const show=(zones,shore,offline=false,id=area.region)=>{
+    const ctx={now,area,place,places,guide,offline,mode:'Boat',day:'2026-12-28',slot:7,target:'reef-fish',pack:{id,zones:[...zones,other],shore}};
+    return String(trip({...ctx,r:outlook(ctx)})).match(/<p class="strip" data-current-alerts>[\s\S]*?<\/p>/)?.[0] ?? '';
+  };
+  for(const text of [show([],[]),show([clear],undefined),show([clear],[surf],true),show([clear],[surf],false,'morro-bay'),
+    show([{...clear,checked:now-601}],[surf]),show([clear],[{...surf,events:[...surf.events,{name:'bad'}]}]),
+    show([clear],[{...surf,events:[]},surf])]){
+    assert.match(text,/Warnings may be incomplete/);
+    assert.match(text,/href="https:\/\/www\.weather\.gov\/marine\/"/);
+    assert.doesNotMatch(text,/No.*alert/);
+  }
+  assert.match(show([clear],[{...surf,events:[...surf.events,{name:'bad'}]}]),/High Surf Advisory/);
+  assert.match(show([clear],[surf]),/High Surf Advisory/);
+  assert.doesNotMatch(show([clear],[{...surf,events:[]}]),/data-current-alerts/);
+});
+
 test('changing language keeps the hours, zone and official name of a marine warning and a copied trip',async()=>{
   const {hazard,tr,useSpanish}=await load('ui');
   const {warnings,planPath}=await load('views');
