@@ -14,8 +14,9 @@ window.addEventListener('pageshow',clear);
 window.addEventListener('pagehide',clear);
 action.onchange=()=>{pass.value='';result.textContent='';};
 const money=n=>'$'+(n/1000000).toFixed(6).replace(/0{1,4}$/,'');
-function totals({day,actions,limited,challenges,ai}){
+function totals({day,actions,limited,challenges,ai,reader}){
   const lines=[day+' UTC','Rules actions '+actions+' · Limit hits '+limited,'Challenges '+challenges];
+  if(reader)lines.push('Danger reader checks '+reader.checks+' · No answer '+reader.unanswered+' · Free amount used up '+reader.stopped);
   const month=ai.monthCapMicros?'Month '+ai.month+' '+money(ai.monthMicros)+' of '+money(ai.monthCapMicros):
     'No AI budget approved for '+ai.month+'. AI stays off.';
   if(ai.messages || ai.limited || ai.capped)lines.push('AI messages '+ai.messages+' · Photos '+ai.photos,

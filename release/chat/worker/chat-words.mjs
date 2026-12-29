@@ -1,0 +1,42 @@
+// Everyday fishing talk, and words that tell of trouble.
+export const ordinary=new Set((
+  // Asking.
+  'a about advice after also am an and any anybody anyone anything are as ask at be best better between big bigger biggest but by can cheap check compare could did difference do does ' +
+  'around before bring drop far get getting go got gonna here last leave number run running take there yall else enough ever every explain favorite few find for forecast from give good great have hello hey hi how hows i id idea if in info information instead into is it its ' +
+  'kind know learn less like list little lol long longer look looking lot many may matter me mean might more most much my near nearby nearest need new next nice no of ok okay old on one ones only ' +
+  'or our pick please pls plan planning recommend right rn same say says should show small smaller so some somewhere sort start suggest suggestions tell than thank thanks that thats the these thing things think this those ' +
+  'tip tips to too top try two type u use used using usually versus vs want was way we well were what whats when whens where wheres which who why will with without wondering work works worth would yes yet you your ' +
+  // Time.
+  'afternoon april august christmas date dawn day days december early february first friday hour hours hr hrs january july june later lately march midday midweek min mins minute minutes monday month months morning ' +
+  'now nowadays november october saturday season seasons second seconds sec secs september soon spring summer night evening dusk nighttime sunday sunrise sunset sunup thursday time times today tomorrow tonight tuesday wednesday week weekend weekends weeks winter year years am pm noon ' +
+  // Weather and water.
+  'air breeze breezy calm chop choppy clear clearer cloudy cold colder conditions cooler current currents depth deep deeper deepest degrees direction ebb fathoms feet foot ft flat flood foggy forecasts gust gusts gusty ' +
+  'height heights high higher incoming interval kt kts knots knot low lower marine max mph murky outgoing outlook outside peak period periods rain rainy rough score scores sea seas shallow slack sunny surf swell swells temp temperature temps ' +
+  'tide tides tidal viz visibility warm warmer warning warnings water wave waves weather wind winds windy report reports reading readings current moon ' +
+  // Places.
+  'access area areas bay beach beaches bottom bridge california channel city coast coastal cove creek dock estuary fishery habitat harbor inlet inside island islands jetty kelp landing launch launches launching local ' +
+  'lot marina marinas mud mudflats northern ocean offshore inshore nearshore onshore north south east west southern park parking pier piers place places point port ramp ramps reef reefs restroom restrooms river rocks rocky lake sand sandy shop shops shore shoreline slough spot spots state structure town wharf ' +
+  // Going and gear.
+  'anchovies anchovy angler anglers bait baits bag bags barbless beginner beginners bigger boat boats bobber braid bucket buy camera carolina cast caster casting catch catching charter charters class clam clams color colors cost costs crab crabbing crabs cut dive dives dropper ' +
+  'easy fee fees fish fished fishes fishin fishing flies fluoro fluorocarbon fly freediving gear grub guide halfday hook hooks hoop hoops jig jigging jigs kayak kayaking kayaks lb lbs leader leaders legal license limit limits lb live liveaboard loop lure lures mono ' +
+  'mussel mussels net nets nightcrawlers open opens closed closes opener opening order outfit party permit plastic plastics pole poles pound pounds price prices reel reels regulation regulations regs rent rental rentals rig rigged rigging rigs rod rods rule rules sandcrab sandcrabs setup shrimp sinker sinkers size sizes snell snelled sonar spear spearfish spearfishing speargun spinner spinnerbait spoon spoons ' +
+  'spreader squid strips swimbait swimbaits swivel tackle target targeting technique test trip trips troll trolling validation wader waders weight weights wetsuit wetsuits worm worms allowed keep eat ' +
+  // Fish.
+  'albacore barracuda barred bass bat biting bite bites black bluefin blue bocaccio bonito brown cabezon calico chinook coho copper corbina croaker croakers dab dabs dorado dungeness eel eels flatfish flatties flounder greenling grouper gopher groundfish grunion halibut herring jacksmelt jack kelpfish king lingcod lingcods lings ling leopard lobster lobsters mackerel ' +
+  'opah opaleye perch pink quillback ray rays red rock rockfish rockfishes salmon sanddab sanddabs sardine sardines sculpin seabass shark sharks sheephead silver smelt sole spider spot spotfin spotted squids stingray stingrays starry steelhead striped striper stripers sturgeon surfperch surfperches thresher topsmelt trout tuna vermilion vermilions walleye white whitefish wahoo yellowfin yellowtail yelloweye'
+).split(' '));
+// People, bodies, boat parts and what happens to them.
+export const trouble=new RegExp('^(?:' +
+  // Who. "He" and "us" tell a story. "I", "we" and "you" also ask.
+  'he|hes|hell|him|his|she|shes|her|us|weve|were|im|ive|theyre|my(?:self)|(?:some|no|every)(?:body|one)s?|(?:boy|girl)?friends?|bud(?:dy|dies|dys)|partners?|mates?|sons?|daughters?|kids?|child(?:ren)?|babys?|girls?|boys?|wifes?|husbands?|dads?|moms?|fathers?|mothers?|brothers?|sisters?|grand\\w+|nana|uncles?|aunts?|cousins?|guys?|dudes?|m[ae]n|wom[ae]n|persons?|crew|deckhands?|captains?|skippers?|swimmers?|divers?|surfers?|kayakers?|passengers?|' +
+  // Bodies and how they are.
+  'heads?|faces?|chests?|legs?|arms?|hands?|fingers?|toes?|knees?|waist|necks?|throats?|lips|tongue|eyes?|hearts?|ankles?|wrists?|shoulders?|skin|stomach|belly|ribs?|bod(?:y|ies)|pulse|voice|breath\\w*|blood\\w*|bleed\\w*|hurt\\w*|pains?|painful|sick|dizz\\w+|numb\\w*|shiver\\w*|shak(?:es|ing|y)|wheez\\w+|swell(?:ing|ed)|swollen|chok\\w+|unconscious|unresponsive|seizures?|stroke|stung|bit|bitten|burn\\w*|tired|exhaust\\w*|panic\\w*|scared|alone|awake|wake|limp|pale|gr[ae]y|hypotherm\\w+|drown\\w*|faint\\w*|pass(?:ed|ing)|collaps\\w+|slump\\w*|' +
+  // What happened or is happening.
+  'gone|went|came|coming|fell|fall(?:en|ing)?|took|taken|takin\\w*|hits?|hitting|stuck|trap(?:ped|s)|lost|losing|loose|adrift|drift(?:ed|ing|in)|sink(?:s|ing|in)?|sank|sunk|under\\w*|down|over|overboard|overdue|overturned|through|thru|onto|away|against|towards?|across|behind|upside|sideways|holds?|holding|held|hang(?:s|ing)|hung|pull\\w*|push\\w*|drag(?:ged|ging)|wash(?:ed|es|ing)|sweep\\w*|swept|knock\\w*|slam\\w*|smash\\w*|crash\\w*|roll(?:ed|ing|s)|flip(?:ped|ping|s)?|tipp(?:ed|ing)|tilt\\w*|lean(?:s|ing)|list(?:ing)|spin(?:s|ning)|spun|fill(?:s|ed|ing|in)|full|flooding|flooded|pour\\w*|leak\\w*|crack(?:ed|ing)|broken?|breaking|snapp?ed|split|rip(?:ped)|torn|tore|died|dying|dead|dies|quit|stopp\\w*|stop|stall\\w*|jammed|cut|blown|blew|blowing|rising|rose|surfaced?|climb\\w*|reach\\w*|grab\\w*|swim\\w*|swam|swallow\\w*|float(?:s|ed)|mov(?:es?|ed|ing)|sit(?:s|ting)|stand(?:s|ing)|lying|laying|wrapp\\w*|tangled|pinned|wedged|caught|capsiz\\w*|aground|strand\\w*|miss(?:ed|ing)|disappear\\w*|happen\\w*|suddenly|' +
+  // What does not work.
+  'cant|cannot|wont|isnt|arent|hasnt|havent|didnt|doesnt|dont|wasnt|not|never|nothing|keeps|still|anymore|wrong|weird|' +
+  // Calling, fire and the boat itself.
+  'help\\w*|call(?:ed|ing|s)?|send(?:ing)?|sos|mayday|emergency|rescue\\w*|guards?|radio\\w*|flares?|yell\\w*|scream\\w*|shout\\w*|wav(?:ed|ing)|answer(?:s|ed|ing)?|respon\\w+|hurry|fast|faster|quick(?:ly)?|closer|theres|something\\w*|fires?|smok(?:e|ing)|flames?|sparks?|explo\\w+|' +
+  'engines?|motors?|outboard|throttle|steering|rudder|prop|props|propeller|bilge|hull|cabin|cockpit|stern|transom|console|hatch|rail|mast|boom|horn|ship|seats?|wheel|knife)$');
+// One of these alone is also everyday talk: "is the tide still coming in".
+export const mild=/^(?:im|ive|my|friends?|kids?|captains?|crew|divers?|kayakers?|surfers?|swim(?:ming)?|coming|came|took|taken|falling|fall|over|under|through|down|away|across|behind|sideways|holds?|holding|roll(?:s|ing)?|lost|losing|full|cut|broken?|breaking|stop|stopping|surface|float(?:s|ed)?|moves?|moving|sit(?:s|ting)?|stand(?:s|ing)?|caught|miss(?:ed|ing)?|snapp?(?:ed|ing)?|dont|doesnt|cant|wont|isnt|not|never|still|keeps|call|send|help|fast|faster|quick(?:ly)?|closer|something|radio\w*|theres|motors?|engines?|seats?|rail|knife|sinking|sinks?|pull(?:ing)?|rip|rose|rising|hands?|heads?|dead)$/;

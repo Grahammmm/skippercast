@@ -18,7 +18,7 @@ export function coastalRating({state,showScore,hideScore},offline){
 
 // The date reader knows English. Without this, "mañana" would show the
 // readings for the selected day.
-const days=[[/pasado ma[ñn]ana/g,'day after tomorrow'],[/(por|en|de) la ma[ñn]ana/g,'morning'],[/ma[ñn]ana/g,'tomorrow'],[/\bhoy\b/g,'today'],[/\bahora\b/g,'now'],
+const days=[[/\b(days?|weeks?|months?) from (today|tomorrow|tmrw|this \w+|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b/g,'$1 from now'],[/\b(rn|currently|at the moment|atm)\b/g,'right now'],[/\b(tmrw?|tmw|tomm?orr?ow)\b/g,'tomorrow'],[/pasado ma[ñn]ana/g,'day after tomorrow'],[/(por|en|de) la ma[ñn]ana/g,'morning'],[/ma[ñn]ana/g,'tomorrow'],[/\bhoy\b/g,'today'],[/\bahora\b/g,'now'],
   [/(por|en|de) la tarde/g,'afternoon'],[/(esta|por la|en la|de) noche/g,'tonight'],[/fin de semana/g,'weekend'],
   [/\bdomingo\b/g,'sunday'],[/\blunes\b/g,'monday'],[/\bmartes\b/g,'tuesday'],[/\bmi[ée]rcoles\b/g,'wednesday'],
   [/\bjueves\b/g,'thursday'],[/\bviernes\b/g,'friday'],[/\bs[áa]bado\b/g,'saturday']];
@@ -28,10 +28,16 @@ export const englishDays=text=>days.reduce((s,[from,to])=>s.replace(from,to),tex
 // window. After a refusal that would show the wrong readings, or a window
 // that is already over. Return nothing, so Chat asks for a time instead.
 const number='(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)';
-const unlisted=[/\b(soon|later|early|first (thing|light)|dawn|sunrise|sunup|midday|lunch|sunset|dusk|night|dark|christmas|new years?)\b/,
+// "Ten days out" and "last summer" are times too.
+const distant=/\b\w+ (days?|weeks?|months?) (out|away|ahead|from now|later)\b|\blast (week|weekend|month|year|season|spring|summer|fall|winter|night|time|\w+day)\b/;
+export const relative=/\b(day after that|same time|that (day|morning|afternoon|time)|(tides?|winds?|swells?|waves?|it|like|there|look) then)\b/;
+const unlisted=[relative,distant,/\b(soon|later|early|first (thing|light)|dawn|sunrise|sunup|midday|lunch|sunset|dusk|night|dark|christmas|new years?)\b/,/\bafter (work|school|lunch|dinner|hours)\b|\bday \d+\b/,
   /\bin (\w+ ){1,4}(minutes?|hours?|days?|weeks?|months?)\b/,/\b(in|this|next) (month|year|season|spring|summer|fall|winter)\b/,
   /\b(january|february|april|june|july|august|september|october|november|december)\b(?! \d)|\b(in|until|by|\d+) (march|may)\b/,
   new RegExp('\\b(?:at|around|by) '+number+'\\b|\\b'+number+' ?(?:[ap]\\.?m|o.?clock)\\b')];
+const counted=/\bin (\w+ ){1,4}(days?|weeks?|months?|years?)\b|\b(this|next|every) (month|year)\b/;
+// Another day altogether. Tides cover the whole day, so only this needs a note.
+export const farOff=text=>[relative,distant,counted].some(rule=>rule.test(text));
 export function askedWindow(text,choice,now){
   if(!choice || unlisted.some(rule=>rule.test(text)))return;
   const ahead=({day,slot})=>windowStart(day,slot)+3*3600>now;
@@ -47,21 +53,54 @@ const common=new Set('area beach cape central channel city coast county cove for
 export function otherPlace(text,{place,places}){
   const words=p=>[p.id,p.name,p.region,p.point].join(' ').toLowerCase().split(/[^a-z]+/).filter(w=>w.length>3 && !common.has(w));
   const all=[...places.ports,...places.areas],same=p=>p.region===place.region && p.point===place.point;
-  const here=new Set([place,...all.filter(same)].flatMap(words)),asked=new Set(text.toLowerCase().split(/[^a-z]+/));
+  // A full name first: "Monterey, not Santa Cruz" is about Monterey, although
+  // both ports share Monterey Bay.
+  const flat=s=>s.toLowerCase().replace(/[^a-z]+/g,' ').trim(),titles=p=>p.name.split(/ · | \/ /).map(flat);
+  const said=' '+flat(text)+' ',own=[place,...all.filter(same)].flatMap(titles);
+  const named=places.ports.find(p=>p.id!==place.id && !same(p) && titles(p).some(n=>said.replaceAll(' '+n+' bay ',place.region.includes(n+'-bay')?' ':' '+n+' bay ').includes(' '+n+' ') && !own.some(o=>o.includes(n))));
+  if(named)return named;
+  const here=new Set([place,...all.filter(same)].flatMap(words)),asked=new Set(text.toLowerCase().replace(/\b(la|de|en) arena\b/g,' ').split(/[^a-z]+/));
   return all.find(p=>words(p).some(w=>asked.has(w) && !here.has(w)));
 }
 
+// An answer for another time or place has to say so first. Otherwise
+// "wind after work" gets tomorrow morning, and Portland gets Monterey.
+const states=/\b(alaska|arizona|baja|canada|ensenada|florida|hawaii|maine|mexico|nevada|new york|oregon|texas|washington|seattle|portland|miami|lakes?|reservoir|fresno|bakersfield|sacramento|stockton|modesto|redding|visalia|merced|palm springs|riverside|san bernardino|las vegas|reno|tahoe|yosemite)\b/i;
+export function placeNote(text,ctx,known){
+  const here=ctx.place.name.split(' · ')[0],away=!states.test(text) && otherPlace(text,ctx);
+  if(away)return 'You asked about '+away.name+'. I only have '+here+' open. Switch in Places first.';
+  // Port San Luis and Olde Port Beach have the same readings. Say so.
+  const flat=s=>' '+s.toLowerCase().replace(/[^a-z]+/g,' ').trim()+' ',twin=ctx.places.ports.filter(p=>p.id!==ctx.place.id && p.region===ctx.place.region && p.point===ctx.place.point).flatMap(p=>p.name.split(' · ')).find(n=>flat(text).includes(flat(n)) && !flat(ctx.place.name).includes(flat(n)));
+  if(twin)return twin+' and '+here+' share one forecast point.';
+  // A capital marks a name. In a forecast question so does an unknown word
+  // after "in" or "near".
+  const water=/\b(winds?|windy|swells?|tides?|waves?|surf|forecast|weather|ramps?|fishing)\b/i.test(text);
+  const named=[...text.matchAll(/\b(?:in|at|near|around|off|for|to) ((?:[A-Z][\p{L}'’]+ ?)+)/gu),...water?text.matchAll(/\b(?:in|at|near|off) (?!(?:the|a|an|my|our|your|plain|home|off|on|out|over|from|two|three|four|five|six|seven|eight|nine|ten|twelve|few|\d+)\b)([\p{L}'’]+(?: [\p{L}'’]+)?)/giu):[]].map(m=>m[1].trim());
+  // "The wind for our Astoria charter" has no "in" or "near".
+  if(water)for(const [,n] of text.matchAll(/[\p{Ll},] ((?:[A-Z]\p{Ll}{2,} ?)+)/gu))if(!/\b(small|craft|advisory|gale|warning|watch|coast|guard|pacific|california|fishing|friend|chat|skippercast)\b/i.test(n))named.push(n.trim());
+  if(!states.test(text) && !named.some(n=>!known(n)))return '';
+  return 'I may not have the place you asked about. This is for '+here+'.';
+}
+export function timeNote(asked,choice,shown,selected){
+  if(!asked)return 'I can’t show the time you asked about. This is for '+shown+'.';
+  if(!choice.dated && !choice.timed && selected)return 'This is for your selected trip, '+shown+', not the time we last talked about.';
+  return '';
+}
+// "Check the advisory before leaving" and "a poor time until you check"
+// sound like a yes once that is done.
+export const noGo=text=>text.replace(/ (?:before (?:leaving|traveling|going(?: to the shore| out)?)|until you check for updates)\b/g,'');
+
 // A go or no-go question gets a refusal first, then the dated readings to
-// judge it by. Leave out the scores. A high one would read as permission.
+// judge it by. Leave out the scores. A high one would read as permission, and
+// so does the planner's advice, "confirm the sailing with your captain".
 export function departure(refusal,{place,mode},r){
   const {wind,gust,wave}=r.metrics??{};
-  // Most reasons already name the alert. A kayak launch reason doesn't.
-  const alerts=[...new Set((r.warnings??[]).map(w=>w.name))],names=alerts.filter(name=>!r.reason.includes(name)).join(' · ');
+  const alerts=[...new Set((r.warnings??[]).map(w=>w.name))].join(' · ');
   const current=r.recent && !r.chatHidden && [wind,gust,wave].every(Number.isFinite);
   return [refusal,[place+' only',mode,shortDay(r.start),hourLabel(r.slot)+' PT'].join(' · '),
-    (names?names+'. ':!alerts.length && !r.checked?'Check marine alerts. ':'')+r.reason,
-    current?'Peak wind '+Math.ceil(wind)+' kt, gusts '+Math.ceil(gust)+' kt, seas up to '+wave.toFixed(1)+' ft at one forecast point.':
-      'No current wind and sea reading for this window.'].join('\n');
+    alerts?alerts+'. A poor time to head out.':!r.checked && 'Check marine alerts.',
+    current?'Peak wind '+Math.ceil(wind)+' kt, gusts '+Math.ceil(gust)+' kt, seas up to '+wave.toFixed(1)+' ft at one forecast point. That doesn’t show breaking waves or the harbor entrance.':
+      'No current wind and sea reading for this window.'].filter(Boolean).join('\n');
 }
 
 export function resolveOption(prompt,text){

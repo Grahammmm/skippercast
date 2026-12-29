@@ -44,7 +44,7 @@ export function render({kind,text,forecast}){
     ${r && html`<div class="buddy-station">
       <strong>Selected trip only<br>${r.station} · ${time(r.start)}</strong>
       ${r.warnings.length>0 && html`<b>${r.warnings.join(' · ')}</b>`}
-      ${!r.alertsChecked && html`<b>Current warnings unconfirmed. Check before leaving.</b>`}
+      ${!r.alertsChecked && html`<b>Current warnings unconfirmed. Check the marine forecast.</b>`}
       <span>${readings?'Wind up to '+readings.windKnots+' kt · Gusts '+readings.gustKnots+' kt · Seas '+readings.seasFeet+' ft':
         'No current readings for this window.'}</span>
       <span>Wind issued ${time(r.windIssued)}<br>Seas issued ${time(r.seasIssued)}</span>
