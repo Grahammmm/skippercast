@@ -187,7 +187,7 @@ export function answerPage(slug: string, regions: Readonly<Record<string, Region
   const statewide = ['white-seabass', 'calico-bass', 'yellowtail'].includes(slug);
   const covered = fish.target ? Object.values(regions).filter(r => r.species?.includes(fish.target!)).sort((a, b) => (a.name ?? a.id).localeCompare(b.name ?? b.id)) : [];
   const home = covered.find(r => r.status === 'active') ?? covered[0];
-  const planner = fish.target && home ? `/?region=${encodeURIComponent(home.id)}&target=${encodeURIComponent(fish.target)}` : '/map';
+  const planner = fish.target && home ? `/?region=${encodeURIComponent(home.id)}&target=${encodeURIComponent(fish.target)}` : '/map#return-map';
   const coveredRegions = new Set(covered.map(r => r.id));
   const relatedPorts = publicPorts.filter(port => coveredRegions.has(port.region));
   // Fallback links are general port conditions, not evidence of species presence.

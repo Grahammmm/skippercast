@@ -1,0 +1,1 @@
+- Fish guides without a mapped target now open the general chart on a first visit and still use your saved home if you have one.
