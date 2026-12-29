@@ -175,7 +175,7 @@ test('a dropping link fetches the app one file at a time, says it is slow and re
   assert.ok(edition.sw.includes(`'/${file('slow-start')}'`), 'saved with the app');
   // A page that arrived just before a release still asks for the starter it names, byte for byte.
   const starters = edition.staticFiles.filter(f => f.startsWith('slow-start.'));
-  assert.deepEqual(starters, ['slow-start.7fee980d46b0b7e7.js', 'slow-start.8738f4bd9e84a486.js', 'slow-start.1b35aaf10e3abd80.js', 'slow-start.a9ca1a8fb9c7b55c.js', file('slow-start')]);
+  assert.deepEqual(starters, ['slow-start.7fee980d46b0b7e7.js', 'slow-start.8738f4bd9e84a486.js', 'slow-start.1b35aaf10e3abd80.js', 'slow-start.a9ca1a8fb9c7b55c.js', 'slow-start.2ec8f5bb1c3e870e.js', file('slow-start')]);
   for (const f of starters) assert.equal(createHash('sha256').update(await readFile(join(root, f))).digest('hex').slice(0, 16), f.split('.')[1]);
   const ok = {ok: true, status: 200, text: async () => ''};
   const page = origin + scope;
