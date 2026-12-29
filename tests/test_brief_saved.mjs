@@ -19,7 +19,7 @@ async function load() {
   if (!href) {
     const out = join(await mkdtemp(join(tmpdir(), 'brief-saved-')), 'brief.mjs');
     await build({
-      stdin: {resolveDir: ROOT, loader: 'ts', contents: `export * from './web/brief/Brief.tsx'; export * from './web/brief/saved-brief.ts'; export {regionInfo} from './web/app/region-info.ts'; export {region} from './web/state.ts'; export {parseConditionsForecast} from './web/conditions.ts';`},
+      stdin: {resolveDir: ROOT, loader: 'ts', contents: `export * from './web/brief/Brief.tsx'; export * from './web/brief/saved-brief.ts'; export {createRegionReader, regionInfo} from './web/app/region-info.ts'; export {region} from './web/state.ts'; export {parseConditionsForecast} from './web/conditions.ts';`},
       bundle: true, format: 'esm', platform: 'node', outfile: out, write: true, logLevel: 'silent', jsx: 'automatic', jsxImportSource: 'preact',
       plugins: rendererPlugins,
     });
@@ -119,36 +119,52 @@ test('storage unavailable: no store, a throwing store and a full store change no
   assert.equal(m.showSavedBrief(ID), false);
 });
 
-const INFO = {id: ID, name: 'Monterey to Point Sur', center: [36.5, -121.95], timezone: 'America/Los_Angeles', marineZones: ['PZZ565', 'PZZ576']};
+const INFO = {id: ID, name: 'Monterey to Point Sur', center: [36.5, -121.95], timezone: 'America/Los_Angeles', marineZones: ['PZZ565', 'PZZ576', 'PZZ535']};
+const UNKNOWN_ZONES = [
+  ['legacy', undefined], ['empty', []], ['mixed types', ['PZZ535', null]],
+  ['blank', ['PZZ535', '']], ['whitespace', ['PZZ535', ' ']],
+  ['invalid ID', ['PZZ535', 'not-a-zone']], ['non-array', 'PZZ535'],
+];
 
-test('an entry saved before the marine zones were kept waits for region.json, then names the unchecked zone', async () => {
-  const first = await load(), store = memory();
-  first.enableSavedBrief(store);
-  first.regionInfo.value = INFO;
-  // The fresh feed checks PZZ565 alone and has nothing to report for it.
-  await first.loadDailyFeed(ID, async path => {
-    const answer = await feedServer()(path);
-    if (!String(path).startsWith('/feeds/data/')) return answer;
-    const feed = await answer.json(), check = Object.values(feed.sources).find(s => s?.kind === 'advisory');
-    for (const [key, s] of Object.entries(feed.sources)) if (s?.kind === 'advisory') delete feed.sources[key];
-    feed.sources['alerts-PZZ565'] = {...check, id: 'alerts-PZZ565', status: 'ok', checked_at: new Date().toISOString(), data: {alerts: []}};
-    return new Response(JSON.stringify(feed), {status: 200});
+test('unknown saved zones keep the original data and wait for live metadata before naming unchecked zones', async t => {
+  for (const [label, marineZones] of UNKNOWN_ZONES) await t.test(label, async () => {
+    const m = await load(), store = memory(), now = new Date();
+    const daily = {at: now.getTime() - HOUR, data: montereyDaily}; // only PZZ535 was checked
+    const forecast = {at: daily.at + HOUR / 2, data: m.parseConditionsForecast(liveForecastFeed(), ID, INFO.center)};
+    store.setItem(m.SAVED_BRIEF_KEY, JSON.stringify({v: 1, region: ID, region_info: {...INFO, marineZones}, daily, forecast}));
+    m.enableSavedBrief(store);
+    assert.equal(m.showSavedBrief(ID, now.getTime()), true);
+    assert.equal(m.savedRegion.value, null);
+    assert.deepEqual(m.dailyFeed.value, daily.data);
+    assert.ok(m.regionalForecast.value);
+    assert.equal(m.savedBrief.value.at, daily.at);
+    assert.equal(m.currentBrief(now), null);
+    const waiting = m.verdictPresentation(now);
+    assert.equal(waiting.state, 'pending');
+    assert.equal(waiting.verdict, null);
+
+    const readRegion = m.createRegionReader(async () => Response.json({id: ID, name: INFO.name, map: {center: INFO.center},
+      timezone: INFO.timezone, marine_zones: {coastal: 'PZZ565', offshore: 'PZZ576', bay: 'PZZ535'}}));
+    m.regionInfo.value = await readRegion(ID);
+    m.noteRegionInfo(ID);
+    const brief = m.currentBrief(now);
+    assert.ok(brief.missing.includes('Current marine alert check unavailable'));
+    for (const zone of ['PZZ565', 'PZZ576']) assert.ok(brief.gaps.some(g => g.text.includes(zone)), `missing ${zone}`);
+    assert.equal(m.savedBrief.value.at, daily.at);
   });
-  const old = JSON.parse(store.m.get(first.SAVED_BRIEF_KEY));
-  delete old.region_info.marineZones;                      // as the version before this one wrote it
-  const run = {hourly_units: {time: 'unixtime'}, hourly: {time: []}};
-  old.forecast = {at: old.daily.at, data: {region: ID, retrieved: old.daily.at, point: null, models: {gfs_global: {meta: {}, data: [run]}}}};
-  store.setItem(first.SAVED_BRIEF_KEY, JSON.stringify(old));
-  const m = await load();
-  m.enableSavedBrief(store);
-  assert.equal(m.showSavedBrief(ID), true);
-  assert.equal(m.savedRegion.value, null);
-  assert.equal(m.currentBrief(new Date()), null, 'no brief is built while the zones are unknown');
-  assert.notEqual(m.verdictPresentation(new Date()).state, 'saved', 'nor is a saved verdict');
-  m.regionInfo.value = INFO; m.noteRegionInfo(ID);
-  const brief = m.currentBrief(new Date());
-  assert.ok(brief.missing.includes('Current marine alert check unavailable'));
-  assert.ok(brief.gaps.some(g => g.text.includes('PZZ576')));
+});
+
+test('writing unknown marine zones omits region metadata and preserves both saved clocks', async () => {
+  const m = await load(), store = memory(), now = Date.now();
+  const daily = {at: now - HOUR, data: montereyDaily};
+  const forecast = {at: now - HOUR / 2, data: m.parseConditionsForecast(liveForecastFeed(), ID, INFO.center)};
+  for (const [label, marineZones] of [...UNKNOWN_ZONES, ['sparse array', ['PZZ535', , 'PZZ576']]]) {
+    assert.equal(m.writeSaved(store, ID, daily, forecast, {...INFO, marineZones}), true, label);
+    const saved = JSON.parse(store.m.get(m.SAVED_BRIEF_KEY));
+    assert.equal(saved.region_info, undefined, label);
+    assert.deepEqual(saved.daily, daily, label);
+    assert.deepEqual(saved.forecast, {at: forecast.at, data: m.displayedForecast(forecast.data)}, label);
+  }
 });
 
 test('fresh page, region.json never read: the saved brief renders from the saved region metadata', async () => {
