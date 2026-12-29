@@ -23,8 +23,8 @@ const local = at => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-C
 const clockOf = at => new Intl.DateTimeFormat('en-US', {timeZone: ZONE, weekday: 'short', hour: 'numeric', minute: '2-digit'}).format(at);
 const minutes = ms => Math.round(ms / MINUTE);
 
-/** GOES_WITH_ACCOUNT of server/records.ts, which plain Node can't load. A test holds them together. `users` is the last one. */
-export const ACCOUNT_TABLES = {subscriptions: 'owner', comfort_feedback: 'owner', catch_log: 'owner', saved_spots: 'owner', email_links: 'user_id', account_email: 'user_id', passkeys: 'user_id', sessions: 'user_id', auth_challenges: 'user_id', users: 'id'};
+/** Account rows the staging proofs may create. They never use the personal fishing log or saved places. Keep users last. */
+export const ACCOUNT_TABLES = {subscriptions: 'owner', comfort_feedback: 'owner', email_links: 'user_id', account_email: 'user_id', passkeys: 'user_id', sessions: 'user_id', auth_challenges: 'user_id', users: 'id'};
 /** No run is older: its job ends after five hours. */
 const LONGEST = 6 * HOUR;
 /** A trip check writes with the time at which it began, and Cloudflare ends a queue run after 15 minutes: https://developers.cloudflare.com/queues/platform/limits/ */

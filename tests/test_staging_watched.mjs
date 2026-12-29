@@ -99,11 +99,13 @@ test('what a cut-off run has left goes by its mark, or six hours later with the 
   await assert.rejects(watched(other), /a stop stands already/); assert.equal(world.count('safety_stop WHERE open IS NOT NULL'), 1);
 });
 
-test('it starts in plain Node as in its job, and knows every table that goes with an account', async () => {
+test('it starts in plain Node and limits cleanup to the staging proof’s account data', async () => {
   const start = (...args) => { const env = {...process.env}; delete env.WRANGLER; const done = spawnSync(process.execPath, [fileURLToPath(new URL('../scripts/staging/watched.mjs', import.meta.url)), ...args], {encoding: 'utf8', env}); return [done.status, done.stderr.split('\n').find(l => l.startsWith('::error::'))]; };
   for (const what of [COMMIT, 'clear']) assert.deepEqual(start(SITE, what, RUN), [1, "::error::Staging's watched trips: WRANGLER is missing"]);
   const {GOES_WITH_ACCOUNT} = await import('../server/records.ts');
-  assert.deepEqual(Object.entries(ACCOUNT_TABLES), Object.entries(GOES_WITH_ACCOUNT));
+  const personal = new Set(['catch_log', 'saved_spots']);
+  assert.deepEqual(Object.entries(ACCOUNT_TABLES), Object.entries(GOES_WITH_ACCOUNT).filter(([table]) => !personal.has(table)));
+  for (const table of personal) assert.ok(!clear('0').includes(table));
 });
 
 test('nothing but a read leaves staging, and a letter goes to example.com only', async t => {
