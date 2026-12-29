@@ -92,7 +92,13 @@ export function startBuddy(api){
   let open=false,draft=null,thread=[],key='',entry='',screen,tab,aiMode='off',image,share;
   const guard=api.guard??chatGuard();
   let present=false,seen=false,serial=0,pending=false,offered,talked,waiting;
-  const cancel=()=>{serial++;pending=false;image=share=undefined;screen?.removeAttribute('aria-busy');};
+  // Ends a wait for the server. A photo stays attached, also one that the
+  // browser is still preparing. Only `cancel` gives it up. The offer to share
+  // an earlier photo ends here: it would stand below a call for help, and its
+  // form must not be sent twice.
+  let photos=0;
+  const halt=()=>{serial++;pending=false;share=undefined;screen?.removeAttribute('aria-busy');};
+  const cancel=()=>{halt();photos++;image=undefined;};
   const add=(who,text,answer)=>{thread=[...thread.slice(-15),{who,text,answer}];};
   const say=text=>add('reply',noGo(text));
   // The call for help without an answer below it.
@@ -217,7 +223,7 @@ export function startBuddy(api){
           placeholder="${image?'Optional fish question':ai?'Ask AI about this trip':ask?.options?'Type or choose a reply':'Ask about '+nice(c.place)}" value="${entry}">
           <button type="submit" aria-label="${image?'Identify fish':'Ask'}">${image?'Identify fish':icon('next',22)}</button></div>
         <b>In danger? Call 911 or VHF channel 16.</b><br>
-        <small>${ai?'OpenAI may keep and train on what you send. AI can be wrong. No safety or navigation advice.':
+        <small>${ai?'OpenAI may keep and train on what you send. '+(told?'Cloudflare’s AI also checks each message for danger. ':'')+'AI can be wrong. No safety or navigation advice.':
           told?'Built-in answers · Cloudflare’s AI checks each message for danger. We don’t save it · No safety or navigation advice':
           'Rules only · No messages saved or sent · No safety or navigation advice'} ·
           ${api.guard && !ai?'A device cookie limits spam · ':''}
@@ -229,8 +235,12 @@ export function startBuddy(api){
       const selected=file.files[0];
       file.value='';
       if(!selected || pending)return;
-      const result=await run(async()=>({image:await api.ai.prepare(selected)}));
-      if(!result)return;
+      const turn=photos;let kept;
+      const result=await run(async()=>({image:kept=await api.ai.prepare(selected)}));
+      if(!result){
+        if(kept && turn===photos && aiMode==='on' && !image){image=kept;if(open && !pending)panel();}
+        return;
+      }
       image=result.image;
       if(!image)say('Try a clear JPEG, PNG or WebP under 12 MB. Nothing was sent.');
       panel();
@@ -248,20 +258,21 @@ export function startBuddy(api){
       const question=image && !submitted.trim()?'What fish is this?':cleanQuestion(submitted,maximum);
       const urgent=api.urgent?.(submitted,names()) || api.urgent?.(question,names());
       if(urgent || !api.urgent && (emergency.test(submitted) || emergency.test(question))){
-        cancel();entry='';draft=null;say(urgent || 'I can’t call for help. Contact local emergency services or the Coast Guard immediately. Call 911 or use VHF channel 16 on the water.');
+        halt();entry='';draft=null;say(urgent || 'I can’t call for help. Contact local emergency services or the Coast Guard immediately. Call 911 or use VHF channel 16 on the water.');
         panel();return;
       }
       // A message Chat doesn't clearly understand gets the call for help
       // above any answer, a limit or a failed connection.
       const picked=resolveOption(ask,question);
-      const flagged=picked?null:api.danger?.(submitted,names());
+      // A photo sent without words has nothing to weigh.
+      const weigh=odds=>picked || !submitted.trim()?null:api.danger?.(submitted,names(),odds);
+      const flagged=weigh();
       // One message at a time, and the next stays in the box. But a message
       // that may mean danger never waits behind an earlier question. It gets
       // the line at once, and a photo stays attached for another try.
       if(pending){
         if(!flagged || waiting?.submitted===submitted)return;
-        const kept=[image,share];
-        cancel();[image,share]=kept;
+        halt();
         entry='';draft=null;warn({question,line:flagged});
         panel(true);return;
       }
@@ -272,12 +283,12 @@ export function startBuddy(api){
         if(!result)return;
         odds=result.danger;
       }
-      const line=picked?null:api.danger?.(submitted,names(),odds);
+      const line=weigh(odds);
       // The reader may have added it. A redraw from here on must keep it.
       if(waiting)waiting.line=line;
       const lead=line?line+'\n':'';
       // Somebody in trouble must not be asked "Which day?" below the call.
-      if(lead)draft=null;
+      if(lead)draft=share=null;
       const alarm=!!lead && api.alarming(submitted),es=Number(!!api.spanish?.(submitted));
       const call=lead?'':'\n'+inTrouble[es],aid=picked || asksPlainly(question)?'':call;
       // Removing a tag or pasted comment can silently change the question.
@@ -306,7 +317,7 @@ export function startBuddy(api){
         const verified=!submitted.trim() && !!screen.querySelector('[name=eligible]:checked');
         const result=await run(()=>api.ai.ask(c,question,attached,verified));
         if(!result)return;
-        image=undefined;
+        if(image===attached)image=undefined;
         share=result.share;
         if(input.value===submitted)entry='';
         if(result.answer){
@@ -528,9 +539,11 @@ export function startBuddy(api){
     // A redraw ends the wait for the server. An ordinary question stays in
     // the box, but nobody in danger may lose the call for help that way.
     const lost=pending && open && waiting?.line?waiting:null;
-    if(pending)cancel();
+    const unseen=pending && open && !!image;
+    if(pending)halt();
     if(scope!==key){key=scope;reset();}
     if(lost && c){if(entry===lost.submitted)entry='';warn(lost);}
+    else if(unseen && image)say('I didn’t finish looking at your photo. It’s still attached, so you can try again.');
     tab=document.createElement('button');
     tab.type='button';tab.innerHTML=String(html`${icon('chat',23)}Chat`);
     tab.setAttribute('aria-current','false');tab.id='buddy-tab';nav.append(tab);

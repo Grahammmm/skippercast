@@ -1,5 +1,5 @@
 {
-  "commit": "0c18dca1a10076f1a692cea07e1bd89665ad0b91",
+  "commit": "0404791eea8352eb92e047cdd5ae66b308e9ddc1",
   "files": {
     "store.json": "6ac1e2ee0742b4cbced84165e8fb4504465a741a3e2ce0224f7b3e0e0cea8fbb",
     "worker/chat-budget.mjs": "5ff2efc70b658c4075193f7058c5a613b6d12ef456f133494a42409a8dfbb075",
@@ -14,7 +14,7 @@
     "public/friend.js": "380ec4352533c58853c1036c3287a152af21d8abde54c581dd56b8bb8d70839e",
     "tools/buddy/answers.js": "e0fb038c737ee387fd4ee66f765992d5a656323b29f5a4e592e96e3dfa2a5de6",
     "tools/buddy/buddy.css": "78160325de2119e19a0042f87f36309889d94da0a6b29cdee116c1addb41ede0",
-    "tools/buddy/buddy.js": "dad078c9e587ba0e1350920d005072832a06736489d33eca77ba90253c83edc8",
+    "tools/buddy/buddy.js": "5be037b4ec012f3a91ebbbc58c25ccd4e365951241cb208f9f15d2b5d40d291e",
     "tools/buddy/catch.js": "efcb60f2ea1196191a00b1aaa1ddd44a77ddbca2923f27de0acaecc63ca34cec",
     "tools/buddy/files.mjs": "cabfa419516815e17380ad92e932fc1e07d242efad3fef22714fedc1d2c3381d",
     "tools/buddy/guard.js": "2082d4236401523ff5b1eb8b0d3ba338b590360f83c286553cbd9d94ce6d0cf2",
