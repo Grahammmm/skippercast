@@ -9,7 +9,7 @@ import {watchInstall} from '../install-app.ts';
 import {render} from 'preact';
 import {effect} from '@preact/signals';
 import {initReadyLanguage} from '../i18n.ts';
-import {configureStore, coast, loadCoordinateFormat, profile, region, species, startURLSync} from '../state.ts';
+import {configureStore, coast, hour, loadCoordinateFormat, profile, region, species, startURLSync} from '../state.ts';
 import {savedHomeURL} from '../ports.ts';
 import {followStoredLimits, loadCruise, loadLimits} from '../limits.ts';
 import {loadLaunch, loadReach, loadSpear} from '../reach.ts';
@@ -94,8 +94,8 @@ async function start(): Promise<void> {
   // Swell and Water temp layers ask for (web/app/MapStage.tsx), so the client requests it once.
   bindBriefReport(() => { const info = regionInfo.value; return info?.id === region.value ? regionPlace(info, profile.value, species.value ?? '') : null; });
   bindLandAlerts();   // K-23: surf, beach and coastal flood notices for Kayak, Shore and Spear
-  // Reuse the displayed brief's original source clocks. Connectivity and cache access
+  // Reuse the hour-based brief's original source clocks, not a port link's day alone. Connectivity and cache access
   // never re-date a reading, and a switched-out region cannot supply the masthead age.
-  bindStartupFreshness(() => regionInfo.value?.id === region.value ? currentBrief(new Date())?.tiles ?? [] : []);
+  bindStartupFreshness(() => regionInfo.value?.id === region.value ? currentBrief(new Date(), hour.value)?.tiles ?? [] : []);
 }
 void start();
