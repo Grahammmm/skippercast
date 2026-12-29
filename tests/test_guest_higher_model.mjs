@@ -294,7 +294,7 @@ test('the shore rows name the hours whose wind or next gust was not compared', (
   // Peak gusts at the end of an hour cover that hour. test_guest_editions.mjs checks what Shore comfort does with the list.
   const gaps = edit => packOf(feed(CALM, edit)).points[place.point].second.coast.filter(t => t >= start && t < start + 4 * HOUR).map(t => (t - start) / HOUR);
   assert.deepEqual(gaps(), []);
-  assert.deepEqual(gaps(m => at(m, 'ecmwf_ifs025', 'wind_speed_10m', 1, null)), [0, 1]);
+  assert.deepEqual(gaps(m => at(m, 'ecmwf_ifs025', 'wind_speed_10m', 1, null)), [1], 'wind at 1 cannot invalidate the gust of hour 0');
   assert.deepEqual(gaps(m => at(m, 'ecmwf_ifs025', 'wind_gusts_10m', 2, null)), [1]);
   assert.deepEqual(gaps(m => at(m, 'ecmwf_ifs025', 'wind_gusts_10m', 2, 2)), [1], 'a gust below its own wind');
   assert.deepEqual(gaps(m => at(m, 'gfs_global', GUST, 2, 2)), [1], 'a NOAA gust below its own wind');
@@ -403,10 +403,31 @@ test('the most serious alert leads, in one readable sentence', async () => {
   assert.deepEqual(names.toReversed().map(name => ({name})).sort(day.worstFirst).map(e => e.name), site);
 });
 
+test('the saved forecast needs exactly one gust at the end of the last hour', async () => {
+  const {assess} = await load('trip-pack'), weather = packOf(feed());
+  const trip = {start, day: date, slot, mode: 'Boat', region: place.region, point: place.point, zones: area.zones};
+  const hours = weather.points[place.point].hours, last = hours.find(h => h[0] === start + 3 * HOUR);
+  const gaps = () => assess({weather}, trip, now).find(r => r.id === 'forecast').notes.some(s => /wind and sea/.test(s));
+  const hidden = packOf(seaRun(3, 16, 2, 9));
+  const notes = pack => assess({weather: pack}, trip, now).find(r => r.id === 'forecast').notes;
+  assert.equal(notes(hidden).some(s => /wind and sea/.test(s)), false, 'the current saved trip reads both periods');
+  assert.ok(notes(packOf(seaRun(3, 16, 2, null))).some(s => /wind and sea/.test(s)));
+  hours.find(h => h[0] === start)[2] = null;
+  assert.equal(gaps(), false);
+  hours.push(last);
+  assert.equal(gaps(), true);
+  hours.pop();
+  last[2] = null;
+  assert.equal(gaps(), true);
+});
+
 test('the share picture leads with the most serious alert and the higher seas', () => {
   const input = decodeCard(new URL(`https://skippercast.com/?place=santa-barbara&card=Boat.${date}.${slot}.reef-fish`), directory);
   const pack = visit(feed(ROUGH)).pack;
   assert.match(cardOutlook(input, pack, now).note, /Seas to 6\.6 ft/);
+  const last = pack.points[place.point].hours.find(r => r[0] === start + 3 * HOUR);
+  last[2] = null;
+  assert.doesNotMatch(cardOutlook(input, pack, now).note, /Seas to/);
   const alert = (name, from) => ({name, from, until: start + 9 * HOUR, expires: start + 9 * HOUR});
   pack.zones[0].events = [alert('Small Craft Advisory', start - 5 * HOUR), alert('Gale Warning', start + HOUR)];
   assert.match(cardOutlook(input, pack, now).note, /^Gale Warning · Small Craft Advisory/);
@@ -479,6 +500,24 @@ async function routeWeather(forecast, [lon, lat] = place.xy, region = place.regi
   const data = await readWeather(region, [lon - .06, lat - .06, lon + .06, lat + .06], start, now, get);
   return {field: weatherField(data), expires: data?.expires};
 }
+
+test('a leg cannot take wind at one point and seas at another', async () => {
+  const forecast = feed(CALM), [x, y] = place.xy;
+  forecast.requested_points.push(['beside', y, x + .09]);
+  for (const model of Object.values(forecast.models)) {
+    const cell = model.data[0];
+    model.data.push({...structuredClone(cell), longitude: x + .09});
+  }
+  // A coastal grid can return the same wind point and a different sea point.
+  for (const id of ['ncep_gfswave016', 'ecmwf_wam']) {
+    const cells = forecast.models[id].data;
+    cells[0].longitude = x - .08;
+    cells[0].hourly.wave_height[0] = 8;
+    cells[1].longitude = x + .01;
+  }
+  const {field} = await routeWeather(forecast);
+  assert.equal(field(place.xy, start), null);
+});
 
 test('a boat route reads the higher model on every leg', async () => {
   const sample = async (second, edit, age) => (await routeWeather(feed(second, edit, age))).field?.(place.xy, start);

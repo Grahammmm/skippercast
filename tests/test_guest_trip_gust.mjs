@@ -117,6 +117,19 @@ test('a last gust that is missing, or that only one model has, is never a calm t
   }
 });
 
+test('wind at the return cannot erase the peak gust of the preceding hour', () => {
+  for (const model of [GFS, IFS]) for (const after of [null, 25]) {
+    const pack = packOf(put => {
+      put(model, GUST, 3, 18);
+      put(model, 'wind_speed_10m', 3, after);
+    });
+    const {r, hours} = look(pack);
+    assert.deepEqual([r.metrics.gust, r.comfortScore, hours[2].row[2]], [18, 2, 18]);
+    assert.equal(pointOf(pack).coast.find(h => h[0] === start + 2 * HOUR)[2], 18);
+    assert.equal(look(pack, 'Shore').r.style.gust, 18);
+  }
+});
+
 test('the row after the trip is read for its gust alone', () => {
   // Its own wind, sea, fog or missing wave do not belong to the trip.
   const later = {wind: put => { put(GFS, 'wind_speed_10m', 3, 7.9); put(IFS, 'wind_speed_10m', 3, 7.9); }, seas: put => put(WAM, 'wave_height', 3, 9.4), fog: put => put(GFS, 'visibility', 3, 300),
@@ -195,6 +208,9 @@ test('a boat plan counts the return itself, and the gusts up to it but none afte
   // Away from a return, the hour from 2 to 3 pm keeps its gust.
   const at = tripHours(look(reading(15, GUST, PEAK)));
   assert.deepEqual([at({}, start + 7 * HOUR).over, at({}, start + 7 * HOUR, start + 7 * HOUR).over], [true, false]);
+  const returnPeak = packOf(put => { put(IFS, GUST, 14 - 7, PEAK); put(GFS, 'wind_speed_10m', 14 - 7, 30); });
+  assert.equal(plan(returnPeak, 14).held.route.rough.returnGust, true);
+  assert.equal(plan(returnPeak, 13).held.route.rough, null);
 });
 
 test('a kayak trip counts the return itself, and the gusts up to it but none after it', async () => {

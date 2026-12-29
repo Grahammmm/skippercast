@@ -1,0 +1,1 @@
+- Trip, shore, shared and saved forecasts check the gust for the hour it covers. Boat routes leave a reading blank when wind and seas come from different requested points, and coastal views explain when peaks can occur at different hours.
