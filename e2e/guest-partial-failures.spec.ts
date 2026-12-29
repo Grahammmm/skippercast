@@ -5,7 +5,7 @@ import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import type {Page, Route} from '@playwright/test';
 import {test, expect} from './fixtures.ts';
-import {guestEdition, serveGuest, sideScroll} from './guest-edition.ts';
+import {GUEST_START, guestEdition, guestOrigin, serveGuest, sideScroll, type GuestOrigin} from './guest-edition.ts';
 
 const TRIP = '?place=morro-bay&view=trip', PORT = '?place=morro-bay&view=port', MAP = '?place=morro-bay&view=map';
 const lost = (route: Route) => route.fulfill({status: 503, body: 'error'});
@@ -417,4 +417,124 @@ test.describe('guest app with one file slow or lost', () => {
     await expect(pill).toHaveText('Offline');
     await expect(page.getByRole('main')).toContainText('No saved forecast here.');
   });
+});
+
+const santaCruz = (lang: string, date: string) =>
+  `?place=santa-cruz&view=trip&lang=${lang}#seeDay:trip:Charter:${date}:7:reef-fish`;
+const spotAction = (page: Page, action: string) => page.locator(`[data-do="${action}"]:visible`).first();
+const decision = (page: Page) => page.locator('.decision').first();
+const savedCopy = /Saved copy\.|Copia guardada\./;
+async function openSpotB(page: Page, heading: string) {
+  await spotAction(page, 'view:map').click();
+  await spotAction(page, 'pin:B').click();
+  const sheet = page.locator('dialog[open]');
+  await expect(sheet.getByRole('heading', {name: heading, exact: true})).toBeVisible();
+  return sheet;
+}
+
+const copy = {
+  en: {empty: 'No forecast · season guide', check: 'Marine bulletins need a fresh check.', spot: 'Spot B', backup: 'Backup forecast'},
+  es: {empty: 'Sin pronóstico · guía de temporada', check: 'Vuelve a consultar los boletines marinos.', spot: 'Punto B', backup: 'Pronóstico alternativo'},
+};
+
+for (const [lang, words] of Object.entries(copy)) {
+  test(`Santa Cruz Spot B distinguishes a missing first forecast from backup and reconnect (${lang})`, async ({page}, info) => {
+    if (info.project.name === 'laptop') await page.setViewportSize({width: 1440, height: 900});
+    const scope = await serveGuest(page), {directory} = await guestEdition();
+    const {region} = directory.ports.find(p => p.id === 'santa-cruz')!;
+    const {zones} = directory.areas.find(a => a.region === region)!;
+    const hour = 3600, saved = GUEST_START - hour;
+    const point = {seaAt: saved, windAt: saved, second: {seaAt: saved, windAt: saved, missing: []},
+      hours: Array.from({length: 12}, (_, i) => [GUEST_START + i * hour, 4, 6, 90, 2, 10, 2, 9, 9000])};
+    const pack = {id: region, saved, points: Object.fromEntries([...directory.ports, ...directory.areas]
+      .filter(p => p.region === region).map(p => [p.point, point])), buoys: [], tides: {}, shore: [],
+      zones: zones.map(zone => ({zone, checked: saved, events: []}))};
+    const primary = `**/data/${region}.json`, backup = `**/data/backup/${region}.json`;
+    let phase: 'missing' | 'backup' | 'current' = 'missing';
+    await page.route(primary, route => phase === 'current' ? route.fulfill({json: pack}) : route.abort('failed'));
+    const recovery = {...pack, recovery: true, zones: pack.zones.map(zone => ({...zone, checked: null}))};
+    await page.route(backup, route => phase === 'backup' ? route.fulfill({json: recovery}) : route.abort('failed'));
+    const failed = Promise.all([page.waitForEvent('requestfailed', req => req.url().endsWith(`/data/${region}.json`)),
+      page.waitForEvent('requestfailed', req => req.url().endsWith(`/data/backup/${region}.json`))]);
+    await page.goto(scope + santaCruz(lang, '2026-12-18'));
+    await failed;
+    await expect(decision(page)).toContainText(words.empty);
+    await expect(decision(page)).not.toContainText(savedCopy);
+    const empty = await openSpotB(page, words.spot);
+    await expect(empty).not.toContainText(savedCopy);
+    await expect(empty).toContainText(words.empty);
+    await expect(empty).toContainText(words.check);
+    await spotAction(page, 'mapTrip').click();
+    await expect(decision(page)).toContainText(words.empty);
+
+    phase = 'backup';
+    await page.reload();
+    await expect(decision(page)).toContainText(words.backup);
+    const time = page.locator('.trip-head .snapshot .stamp time').first();
+    await expect(time).toBeVisible();
+    const originalTime = await time.innerText();
+    const fallback = await openSpotB(page, words.spot);
+    await expect(fallback).not.toContainText(savedCopy);
+    await expect(fallback).not.toContainText(words.empty);
+    await spotAction(page, 'mapTrip').click();
+
+    phase = 'current';
+    const restored = page.waitForResponse(r => r.url().endsWith(`/data/${region}.json`) && r.ok());
+    await page.reload();
+    await restored;
+    await expect(time).toHaveText(originalTime);
+    await expect(decision(page)).not.toContainText(words.backup);
+    await expect(decision(page)).not.toContainText(words.empty);
+    const current = await openSpotB(page, words.spot);
+    await expect(current).not.toContainText(savedCopy);
+    await expect(current).not.toContainText(words.empty);
+    await expect(current).not.toContainText(words.check);
+  });
+}
+
+const offlineTest = test.extend<{site: GuestOrigin}>({
+  site: async ({}, use) => { const site = await guestOrigin(); try { await use(site); } finally { await site.close(); } },
+  baseURL: async ({site}, use) => { await use(site.origin); },
+});
+
+offlineTest.describe('Santa Cruz Spot B with a downloaded forecast', () => {
+  offlineTest.use({serviceWorkers: 'allow'});
+  for (const [lang, words] of Object.entries(copy)) {
+    for (const advisory of [false, true]) {
+      offlineTest(`Santa Cruz Spot B keeps a real offline forecast ${advisory ? 'with' : 'without'} an advisory (${lang})`, async ({page, context, site}, info) => {
+        if (info.project.name === 'laptop') await page.setViewportSize({width: 1440, height: 900});
+        const now = Date.now(), day = new Intl.DateTimeFormat('en-CA', {timeZone: 'America/Los_Angeles'}).format(now + 36 * 3600_000);
+        await page.clock.setFixedTime(new Date(now));
+        const address = site.scope + santaCruz(lang, day);
+        if (advisory) {
+          site.warning = 'Small Craft Advisory';
+          // The fictional bulletin covers the whole selected morning, even when it starts two days away.
+          site.forecast = pack => ({...pack, zones: pack.zones.map(({zone, checked}: {zone: string; checked: number}) => ({
+            zone, checked, events: [{name: site.warning, from: pack.saved, until: pack.saved + 72 * 3600, expires: pack.saved + 72 * 3600}],
+          }))});
+        }
+        await page.goto(address);
+        const forecast = page.locator('.trip-head .snapshot').first();
+        await expect(forecast).toHaveAttribute('data-saved', 'true');
+        const warning = lang === 'en' ? 'Small Craft Advisory' : 'Advertencia para embarcaciones pequeñas';
+        const active = await openSpotB(page, words.spot);
+        if (advisory) await expect(active).toContainText(warning);
+        await expect(active).not.toContainText(savedCopy);
+        await spotAction(page, 'mapTrip').click();
+        const time = forecast.locator('.stamp time');
+        await expect(time).toBeVisible();
+        const originalTime = await time.innerText();
+        await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated');
+        site.down = true;
+        await context.setOffline(true);
+        const response = await page.goto(address);
+        expect(response?.fromServiceWorker()).toBe(true);
+        await expect(time).toHaveText(originalTime);
+        if (advisory) await expect(decision(page)).toContainText(warning);
+        const offline = await openSpotB(page, words.spot);
+        await expect(offline).toContainText(advisory ? warning : savedCopy);
+        await expect(offline).not.toContainText(words.empty);
+      });
+    }
+  }
 });
