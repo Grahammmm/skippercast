@@ -120,6 +120,34 @@ def test_hours_that_only_one_of_the_two_has_are_counted_as_missing():
     assert gap(short) == "12 of the next 72 h have no forecast at point"
 
 
+@pytest.mark.parametrize("backup", [False, True])
+def test_trip_seas_hidden_from_old_tabs_are_still_current(backup):
+    t = START + 19 * HOUR
+    # Long NOAA period and shorter ECMWF period, with both original pairs
+    # and the displayed extremes in the current reader's exact-hour record.
+    seas = [11.12, 15.28, 12.28, 12.95, 12.28, 12.95]
+    forecast = pack("morro-bay", second={"seaAt": CLOCK - 15 * HOUR, "seas": {str(t): seas}})
+    point = forecast["points"]["point"]
+    next(row for row in point["hours"] if row[0] == t)[4:6] = [None, None]
+    if backup:
+        point["backup"] = [series("wind", "NOAA GFS", 9),
+                           series("seas", "NOAA GFS-Wave", 9, (h for h in range(178) if h != 19))]
+    assert gap(forecast) == ""
+    assert "oldest run 15.0 h old" in check({"morro-bay": forecast})[1]
+
+    missing = "1 of the next 72 h have no forecast at point"
+    for raw in (seas[:4], [*seas[:5], None], [None, *seas[1:]]):
+        point["second"]["seas"] = {str(t): raw}
+        assert gap(forecast) == missing
+    point["second"]["seas"] = {str(t + HOUR): seas}
+    assert gap(forecast) == missing
+    point["second"] = {"seaAt": CLOCK - 25 * HOUR, "seas": {str(t): seas}}
+    assert gap(forecast) == missing
+    point["second"]["seaAt"] = CLOCK - 15 * HOUR
+    point["seaAt"] = CLOCK - 19 * HOUR
+    assert gap(forecast) == (missing if backup else "no current forecast at point, the app has nothing")
+
+
 def test_one_empty_point_of_two_is_reported_beside_a_good_one():
     two = pack("san-diego")
     two["points"]["la-jolla"] = {"windAt": None, "seaAt": None, "hours": []}
