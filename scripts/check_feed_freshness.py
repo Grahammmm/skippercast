@@ -521,11 +521,41 @@ def check_intelligence(base, now, fetch=fetch_json, events=None):
 APP_FEED = "app forecast and tides"  # the one alert for every region; its issue is found by this name
 
 
+def app_split_seas(point, wanted, clock):
+    """Exact-hour seas that Trip restores while keeping the separate long-wave warning."""
+    second = point.get("second") or {}
+    seas = second.get("seas")
+    if not isinstance(seas, dict):
+        return set(), []
+    ages = []
+    for model, issued in (("NOAA", point.get("seaAt")), ("ECMWF", second.get("seaAt"))):
+        if type(issued) is not int or not 0 < issued <= clock:
+            return set(), []
+        age = (clock - issued) / 3600
+        if age > FORECASTS["app"]["max_run_age_hours"][model]:
+            return set(), []
+        ages.append(age)
+    restored = set()
+    for row in point.get("hours", []):
+        t = row[0]
+        if t not in wanted or row[4:6] != [None, None]:
+            continue
+        values = seas.get(str(t))
+        if not isinstance(values, list) or len(values) != 6:
+            continue
+        if all(type(v) in (int, float) and lo <= v <= hi
+               for v, (lo, hi) in zip(values, [(0, 125), (0, 60)] * 3)):
+            noaa_height, noaa_period, ecmwf_height, ecmwf_period, height, period = values
+            if height == max(noaa_height, ecmwf_height) and 0 < period == min(noaa_period, ecmwf_period):
+                restored.add(t)
+    return restored, ages if restored else []
+
+
 def app_forecast(point, wanted, clock):
     """(hours among `wanted` that pair wind with seas at one forecast point, ages in hours of the runs behind them).
 
-    The app's own rule (skippercast-next tools/feeds.mjs, currentPairs): `backup` lists every series it may use; without it
-    only the two main runs count. A run past the app's limit counts for nothing, so an old pack cannot look current.
+    The named backup runs or the main rows supply the regular readings. Trip can also read the seas deliberately
+    hidden from older tabs. A run past the app's limit counts for nothing.
     """
     series = point.get("backup") or [
         {"key": key, "name": "NOAA", "issued": point.get(run), "values": [[row[0], row[column]] for row in point["hours"]]}
@@ -539,6 +569,9 @@ def app_forecast(point, wanted, clock):
         if used and 0 <= age <= FORECASTS["app"]["max_run_age_hours"][row["name"].split()[0]]:
             hours[row["key"]] |= used
             ages.append(age)
+    seas, split_ages = app_split_seas(point, (wanted & hours["wind"]) - hours["seas"], clock)
+    hours["seas"] |= seas
+    ages.extend(split_ages)
     return hours["wind"] & hours["seas"], ages
 
 
