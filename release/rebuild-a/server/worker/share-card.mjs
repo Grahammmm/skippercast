@@ -91,17 +91,34 @@ export function guestDocument(html,url,directory,base=site+url.pathname,files=[]
       'Compara horarios de pesca en California, consulta el pronóstico marino y explora el fondo del mar.');
 }
 
-export function shareHTML(url,edition){
+// The text alternative and the picture use the same public, read-only
+// warning selection. A failed cache read still needs the recheck advice.
+async function pictureOutlook(trip,now,snapshot){
+  const data=await snapshot(trip).catch(()=>null);
+  try{return outlook(trip,data?.weather,now,data?.verified);}
+  catch{
+    // A malformed weather row must not take down the page or hide a separate bulletin.
+    try{return outlook(trip,undefined,now,data?.verified);}
+    catch{return outlook(trip,undefined,now);}
+  }
+}
+
+export async function shareHTML(url,edition,now,snapshot){
   const trip=decodeCard(url,edition.directory);
   if(!trip)return edition.html;
-  const {title,description}=details(trip);
+  const {title,description,place}=details(trip);
   const {html,scope}=edition;
   const path=site+scope,src=path+'share.png'+url.search;
   // Preview readers identify the card by the public link, across editions and query order.
   const permalink=new URL(site);
   permalink.search=url.search;
   permalink.searchParams.sort();
-  const card={title,description,image:src,'image:alt':description};
+  let alt=description;
+  if(trip.view==='trip'){
+    const {note,current}=await pictureOutlook(trip,now,snapshot);
+    alt=[place,description,note.replaceAll('\n',' '),current?.join(' ')].filter(Boolean).join(' · ');
+  }
+  const card={title,description,image:src,'image:alt':alt};
   const og={type:'website',site_name:'SkipperCast',locale:trip.es?'es_US':'en_US',url:permalink.href,...card,
     'image:type':'image/png','image:width':'1200','image:height':'630'};
   const tags=(key,values)=>Object.entries(values).map(([name,value])=>
@@ -122,11 +139,11 @@ export async function renderPicture(url,edition,assets,now,snapshot){
   const trip=decodeCard(url,edition.directory);
   if(!trip)return;
   const image=site+edition.scope+'art/cards/'+trip.place.id+'.png';
-  const [header,data]=await Promise.all([
+  const [header,summary]=await Promise.all([
     assets.fetch(new Request(image,{credentials:'omit',redirect:'manual'})),
-    snapshot(trip).catch(()=>null)
+    pictureOutlook(trip,now,snapshot)
   ]);
   if(header.status!==200)throw Error('Missing card art');
   const art=new Uint8Array(await header.arrayBuffer());
-  return drawCard(art,{...details(trip),...outlook(trip,data?.weather,now,data?.verified)});
+  return drawCard(art,{...details(trip),...summary});
 }

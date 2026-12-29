@@ -1,0 +1,1 @@
+- A shared Trip picture now includes its trip and current advisories in the English and Spanish text alternatives.
