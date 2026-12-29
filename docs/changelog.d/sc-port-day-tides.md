@@ -1,0 +1,1 @@
+- When you open a later forecast date from a port page, the map brief and Conditions show the tide turns for that local day. Choosing an hour still takes precedence.

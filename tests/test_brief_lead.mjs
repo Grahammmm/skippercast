@@ -10,7 +10,7 @@ import {testDirectory} from './helpers/test-directory.mjs';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
-import {rendererPlugins} from './helpers/esbuild-url.mjs';
+import {preparedRendererPlugins} from './helpers/esbuild-url.mjs';
 import montereyDaily from './fixtures/brief/monterey-daily.json' with {type: 'json'};
 
 const ROOT = new URL('..', import.meta.url).pathname;
@@ -29,9 +29,12 @@ async function load() {
       export {parseConditionsForecast} from './web/conditions.ts';
       export {Brief} from './web/app/Desktop.tsx';
       export {SheetBrief} from './web/app/Mobile.tsx';
+      export {Conditions} from './web/app/views/Conditions.tsx';
+      export {windowText} from './web/app/CommandBar.tsx';
       export {regionInfo} from './web/app/App.tsx';
       export {regsData} from './web/regs.ts';
-      export {hour, day, species, profile} from './web/state.ts';
+      export {hour, day, region, species, profile} from './web/state.ts';
+      export {language} from './web/i18n.ts';
       import {render} from 'preact-render-to-string';
       import {admitBriefFixture} from './tests/helpers/settled-brief.ts';
       export {admitBriefFixture};
@@ -39,7 +42,7 @@ async function load() {
       export {render};
       export {h} from 'preact';`},
     bundle: true, format: 'esm', platform: 'node', outfile: out, write: true, logLevel: 'silent', jsx: 'automatic', jsxImportSource: 'preact',
-    plugins: rendererPlugins,
+    plugins: preparedRendererPlugins,
   });
   mod = await import(pathToFileURL(out).href);
   return mod;
@@ -120,6 +123,55 @@ test('SC-LAUNCH-3: the mobile sheet heads its lead with the lead\'s own day, at 
       assert.equal(eyebrows(html).filter(([t]) => t.startsWith('Today')).length, 1, `${detent}: no second dock heading`);
     }
   } finally { m.regionInfo.value = null; m.dailyFeed.value = null; m.regionalForecast.value = null; m.hour.value = null; m.day.value = null; }
+});
+
+test('AGE-10574: a port date gives the same tide list as choosing noon on that day', async () => {
+  const m = await load();
+  const now = new Date('2026-10-08T21:00:00Z'); // 2 pm PDT, deliberately not noon
+  const today = '2026-10-08', later = '2026-10-09', noon = '2026-10-09T19:00Z';
+  const previousRegion = m.region.value, previousLanguage = m.language.value;
+  m.region.value = INFO.id; m.regionInfo.value = INFO; m.dailyFeed.value = montereyDaily;
+  const views = [[m.SheetBrief, 'app-spark-events'], [m.Conditions, 'app-conditions-tides'], [m.Brief, 'app-spark-events']];
+  const render = View => m.renderFixture(m.h(View, {now}));
+  const list = (html, name) => html.match(new RegExp(`<ul class="${name}">(.*?)</ul>`, 's'))?.[1];
+  try {
+    const current = m.currentBrief(now, null), selected = m.currentBrief(now, noon);
+    assert.equal(current.date, today);
+    assert.equal(selected.date, later);
+    // The last turn is after UTC midnight but is still on the chosen local day.
+    assert.equal(selected.tideEvents.at(-1)?.at, '2026-10-10T02:46:00Z');
+    for (const fallback of [null, today, 'not-a-date', '2026-10-32', '2026-10-30']) {
+      m.day.value = fallback; m.hour.value = null;
+      assert.deepEqual(m.currentBrief(now), current, `dock fallback: ${fallback}`);
+    }
+    m.day.value = later;
+    m.hour.value = '2026-10-08T20:00Z';
+    assert.equal(m.currentBrief(now).date, today);
+    assert.equal(m.currentBrief(now, noon).date, later);
+    m.hour.value = noon;
+    assert.deepEqual(m.currentBrief(now, null), current, 'explicit null overrides both dock signals');
+    m.hour.value = null;
+    assert.equal(m.currentBrief(now).date, later);
+    assert.deepEqual(m.currentBrief(now).tideEvents, selected.tideEvents, 'the port day keeps every turn');
+
+    for (const lang of ['en', 'es']) {
+      m.language.value = lang;
+      for (const [View, name] of views) {
+        m.hour.value = noon;
+        const expected = list(render(View), name);
+        assert.equal(expected?.match(/<li>/g)?.length, selected.tideEvents.length, `${View.name} ${lang}: all noon turns render`);
+        assert.match(expected, lang === 'en' ? /High|Low/ : /Pleamar|Bajamar/);
+        m.hour.value = null;
+        const fromPort = render(View);
+        assert.equal(list(fromPort, name), expected, `${View.name} ${lang}: port date and noon have identical lists`);
+        if (View === m.SheetBrief) assert.ok(fromPort.includes(`<span class="ui-eyebrow">${m.windowText(now, TZ, lang)}</span>`));
+        if (View === m.Brief) assert.ok(fromPort.includes(`<span class="ui-eyebrow">${lang === 'en' ? selected.label : 'Mañana'}</span>`));
+      }
+    }
+  } finally {
+    m.region.value = previousRegion; m.language.value = previousLanguage;
+    m.regionInfo.value = null; m.dailyFeed.value = null; m.hour.value = null; m.day.value = null;
+  }
 });
 
 /** The frozen FE-61 registry with fresh synthetic source checks, as tests/test_regs_wrapper.mjs builds it. */

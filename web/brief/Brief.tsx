@@ -612,15 +612,24 @@ export function briefFrom({info, feed, forecast = null, coast, profile: p, hour:
   } catch { return null; }
 }
 
-/** The brief the shell shows now, read from the signals so a component re-renders when they change. `at` defaults to the dock's hour. */
-export function currentBrief(now: Date, at: string | null = hour.value): BriefModel | null {
+/** The dock's brief unless `at` is supplied explicitly (null means now). */
+export function currentBrief(now: Date, at?: string | null): BriefModel | null {
+  const info = shownRegion();
+  if (at === undefined) {
+    at = hour.value;
+    const named = day.value;
+    if (info && named && parseHour(at) === null) {
+      const picked = dockTime(named, at, now, info.timezone);
+      if (picked.day !== picked.today) at = hourParam(picked.at / 1000);
+    }
+  }
   const report = coastReport.value, binding = coastBinding.value;
-  const brief = briefFrom({info: shownRegion(), feed: dailyFeed.value, forecast: regionalForecast.value, coast: report && binding ? {report: report.data, areaId: binding.areaId} : null, profile: profile.value, hour: at, land: landReading(shownRegion()?.id),
+  const brief = briefFrom({info, feed: dailyFeed.value, forecast: regionalForecast.value, coast: report && binding ? {report: report.data, areaId: binding.areaId} : null, profile: profile.value, hour: at, land: landReading(info?.id),
     limits: hasOwnLimits(profile.value) ? limitsFor(profile.value) : null}, now);
   const chosen = tideSelection.choice.value, config = tideSelection.region.value;
-  if (!brief || !chosen || !config || config.id !== shownRegion()?.id || chosen === config.station) return brief;
+  if (!brief || !chosen || !config || config.id !== info?.id || chosen === config.station) return brief;
   const station = tideSelection.stations.value.find(s => s.id === chosen) ?? {id: chosen, name: chosen};
-  return withTideSelection(brief, station, tideSelection.reading.value, shownRegion()!.timezone, now, at);
+  return withTideSelection(brief, station, tideSelection.reading.value, info.timezone, now, at);
 }
 
 /**
