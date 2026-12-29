@@ -24,7 +24,7 @@ import {currentBrief, ensureRegionalForecast, regionalForecast, savedForecast, s
 import {savedBoat} from '../../dist/boat-handling.js';
 import {BOAT_MAX, OVERDUE_MAX, seedFloatPlan, type FloatField, type FloatReason} from '../float-plan.ts';
 import {regionInfo} from './region-info.ts';
-import {profile} from '../state.ts';
+import {hour, profile} from '../state.ts';
 import {protectedScreen} from '../trip.ts';
 import {cruiseSpeed, hasOwnLimits, limitsFor} from '../limits.ts';
 import {landWater, loadLandWaterLines, type LandWaterState} from '../land-water.ts';
@@ -175,9 +175,10 @@ export function Planner({model: m, open, now}: {model: Model; open: boolean; now
 
   useEffect(() => { if (!open) return; m.setSavedSpotsOpen(true); return () => m.setSavedSpotsOpen(false); }, [open, m]);
 
-  // SC1407-14: the float plan exists only while the dialog shows (`open`), seeded once from the saved boat and the brief on screen; closing for any reason wipes it.
+  // SC1407-14: the float plan exists only while the dialog shows (`open`); closing wipes it.
+  // Seed from the saved boat and hour-based brief, independent of a port link's day alone.
   const planDate = m.draft.value.date || m.today;
-  const floatSeed = (date: string) => seedFloatPlan({boat: savedBoat()?.boat, brief: currentBrief(new Date()), shown: shownRegion(), region: m.region, date});
+  const floatSeed = (date: string) => seedFloatPlan({boat: savedBoat()?.boat, brief: currentBrief(new Date(), hour.value), shown: shownRegion(), region: m.region, date});
   useEffect(() => { if (!open) return; m.setFloatPlanOpen(true, floatSeed(m.draft.peek().date || m.today)); return () => m.setFloatPlanOpen(false); }, [open, m]);
   useEffect(() => { if (open) m.reseedFloatBackBy(floatSeed(planDate).fields.backBy); }, [open, planDate, m]);
 
