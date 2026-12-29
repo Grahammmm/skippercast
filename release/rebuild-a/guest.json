@@ -414,7 +414,7 @@
     "client/rebuild-a/9ba2424af790d98fda2a/art/coasts/small/santa-cruz.webp": "64b6e7a9d03ece757a35437a7bd90eab2e3aa4b3bf51cf446fe1b51378c829f1",
     "client/rebuild-a/9ba2424af790d98fda2a/art/coasts/small/shelter-cove.webp": "e092dfdc796b76a71b5bcfe8290a8ab588fe12c67c3e40715d7558c74a03ec98",
     "client/rebuild-a/9ba2424af790d98fda2a/art/coasts/small/ventura.webp": "36788a8cf4caaff16fd8aabf5c0df8c12950abf859802d837a426c9b9d06d620",
-    "server/worker/share-card.mjs": "fc4c60c41a7e575ee28b5b115aabf42b98b38abdc3521d85cfc0e0d76fdc5af2",
+    "server/worker/share-card.mjs": "1946da0bf5cc5875b43c4f3bb28ebcee2633d08ded34666f4b44230f1fdaca40",
     "server/worker/card-info.mjs": "d4696e0f35a3acc57893fdc0f516f6288040b8bb5261e5006db9c2d6159f8f89",
     "server/worker/card-data.mjs": "7f9515b6aa13b34b101874a4e49b61f42e11ff338847411c9d6cbeac98a16417",
     "server/worker/card-layout.mjs": "d87537ccfd4889c0580ca5792feaf515bf8050fb0369045a9b98b45d77bf8579",

@@ -97,8 +97,12 @@ export function shareHTML(url,edition){
   const {title,description}=details(trip);
   const {html,scope}=edition;
   const path=site+scope,src=path+'share.png'+url.search;
+  // Preview readers identify the card by the public link, across editions and query order.
+  const permalink=new URL(site);
+  permalink.search=url.search;
+  permalink.searchParams.sort();
   const card={title,description,image:src,'image:alt':description};
-  const og={type:'website',site_name:'SkipperCast',locale:trip.es?'es_US':'en_US',url:path+url.search,...card,
+  const og={type:'website',site_name:'SkipperCast',locale:trip.es?'es_US':'en_US',url:permalink.href,...card,
     'image:type':'image/png','image:width':'1200','image:height':'630'};
   const tags=(key,values)=>Object.entries(values).map(([name,value])=>
     '<meta '+(key==='og'?'property':'name')+'="'+key+':'+name+'" content="'+attr(value)+'">').join('\n');
