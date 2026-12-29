@@ -1,0 +1,45 @@
+--- a/itinerary.js
++++ b/itinerary.js
+@@ -287,5 +287,7 @@
+   const alerts=checkZones(area,matching,r.start,ctx.now,plan.back-slot+1/3600);
+   const expired=!!plan.route?.expires && plan.route.expires<=ctx.now;
+-  const checked=alerts.checked && !ctx.offline && !ctx.cached && !expired;
++  // An expired routing forecast does not itself mean the marine check failed.
++  const alertsMissing=!alerts.checked || !!(ctx.offline || ctx.cached);
++  const checked=!alertsMissing && !expired;
+   const returnAt=r.start+(plan.back-slot)*3600;
+   const events=alerts.warnings.sort(boatOrder);
+@@ -302,7 +304,8 @@
+     (own || !backup) && tr(own==='Recheck'?'Some checks are missing. Refresh the plan.':
+       own?'Conditions exceed the reference boat’s limits. Compare another day.':'Includes your return.');
+-  const reason=[why,backup && !(checked && !alert && backupKnown(r,plan.route)) && backupText()].filter(Boolean).join(' · ');
++  const reason=[why,alertsMissing && tr('Warnings may be incomplete.'),
++    backup && !(checked && !alert && backupKnown(r,plan.route)) && backupText()].filter(Boolean).join(' · ');
+   const tripHours=hourLabel(slot)+'–'+hourLabel(plan.back);
+-  return {...alerts,start:r.start,checked,draft,reason,returnAt,expired,basis:routeBasis(plan.route),
++  return {...alerts,start:r.start,checked,alertsMissing,draft,reason,returnAt,expired,basis:routeBasis(plan.route),
+     hazard:alert && hazard([...events].sort(worstFirst)[0]?.name || extra[0]),approach:approach(place.id),
+     crossings:crossings(plan.route),
+@@ -589,4 +592,5 @@
+   const content=html`<div class="boat-editor">
+     <h3>${shortDay(r.start)} · <span data-day-period></span> PT · ${fishName(r.card)}</h3>
++    ${!r.checked && html`<p class="score-cap"><strong>${tr('Warnings may be incomplete.')}</strong> ${tr('Marine bulletins need a fresh check.')}</p>`}
+     <div class="run-fields">
+       ${field('Launch','launch',ramps.map(p=>[p.id,p.name]),old?.ramp.id || ramps[0].id)}
+--- a/views.js
++++ b/views.js
+@@ -481,5 +481,6 @@
+   const phase=windowPhase(r,ctx.now);
+   const hours=r.tripHours || windowLabel(ctx.slot).replace(' am – 10 am','–10 am').replace(' pm – 4 pm','–4 pm').replace(' – ','–');
+-  const warning=(r.tripHours?r.draft==='Marine alert'||!r.checked:r.warnings.length>0) && icon('warning',15);
++  const missing=ctx.mode==='Boat' && (r.alertsMissing ?? !r.checked);
++  const warning=(missing || r.warnings.length || r.hazard || r.tripHours && !r.checked) && icon('warning',15);
+   const action=r.tripHours?'warnings':'window';
+   // Let the rendered hours name the button, even when a narrow layout abbreviates them.
+@@ -489,5 +490,5 @@
+     html`<span class="departure"><span>${shortDay(r.start)}</span> <span data-map-period>${hours}</span></span>`;
+   const face=html`${!phase&&warning}${r.draft?html`<span>${when}<strong>${tr('Draft ·')} ${r.hazard||tr(r.draft)}</strong></span>`:when}
+-    ${warning && html`<span class="sr">${tr('Check marine notice')}</span>`}${icon('down',14)}`;
++    ${warning && html`<span class="sr">${tr(missing?'Warnings may be incomplete.':'Check marine notice')}</span>`}${icon('down',14)}`;
+   if(button){
+     button.innerHTML=String(face);

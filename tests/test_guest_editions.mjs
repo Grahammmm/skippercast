@@ -2095,10 +2095,10 @@ test('a backup puts the unexpired warning first in both languages and retains bo
   zones[1].events=[];
   const boat={...c,mode:'Boat',r:{start},itinerary:{back:12}};
   const notice=boatNotice(boat);
-  assert.equal(notice.reason,'Small Craft Advisory');
+  assert.equal(notice.reason,'Small Craft Advisory · Warnings may be incomplete.');
   assert.equal(notice.checked,false);
   assert.equal(notice.warnings.length,2);
-  assert.equal(boatNotice({...boat,now:now+1}).reason,'Small Craft Advisory (Recheck)');
+  assert.equal(boatNotice({...boat,now:now+1}).reason,'Small Craft Advisory (Recheck) · Warnings may be incomplete.');
 });
 
 test('beach warnings link to their own bulletin and distinguish the hazard from an old message',async()=>{
@@ -3330,6 +3330,49 @@ test('both date strips compare the chosen hours and mark a missing day before a 
       assert.equal(attrs.includes('data-limited'),i===2);
       assert.equal(attrs.includes('Limited data'),i===2);
     }
+  }
+});
+
+// A rough route used to hide a failed alert check behind a generic reminder.
+test('a missing marine check follows the boat from the editor to the draft and back', async () => {
+  const [{mapClock,trip,port},{outlook,windowStart},{designer,boatNotice,itineraryKey}]=
+    await Promise.all(['views','day','itinerary'].map(id=>load(id)));
+  const [places,guide]=await Promise.all(['places','guide'].map(data));
+  const place=places.ports.find(p=>p.id==='morro-bay'),area=places.areas.find(a=>a.region===place.region);
+  const day='2099-12-29',slot=7,start=windowStart(day,slot),now=start-3600;
+  const event={name:'Gale Warning',from:start+9*3600,until:start+12*3600,expires:start+13*3600};
+  const missing='Warnings may be incomplete.';
+  for(const checked of [null,now-21601,now,null]){
+    const zones=area.zones.map((zone,i)=>({zone,checked:i?now:checked,events:i?[event]:[]}));
+    const ctx={place,places,area,guide,day,slot,mode:'Boat',target:'reef-fish',heat:true,view:'map',now,
+      pack:{id:place.region,saved:now,zones,points:{},buoys:[]}};
+    ctx.r=outlook(ctx);
+    const check=html=>assert.equal(String(html).includes(missing),checked!==now);
+    const plain=String(mapClock(ctx));
+    check(plain);
+    assert.match(plain,/data-do="window"/);
+    check(designer(ctx,[],[0,0]).content);
+    ctx.itinerary={key:itineraryKey(ctx),notice:boatNotice,back:17,shown:true,route:{complete:false,over:true}};
+    const draft=String(mapClock(ctx));
+    check(draft);
+    assert.match(draft,/data-do="warnings".*Draft · Gale Warning/s);
+    for(const reason of [boatNotice(ctx).reason,String(trip({...ctx,view:'trip'})).match(/<button class="why[^]*?<\/button>/)[0],
+        String(port({...ctx,view:'port'})).match(/<button class="notice"[^]*?<\/button>/)[0]]){
+      check(reason);
+      assert.match(reason,/Gale Warning.*Conditions exceed the reference boat/s);
+    }
+    zones.forEach(z=>z.events=[]);
+    const rough=String(mapClock(ctx));
+    check(rough);
+    assert.match(rough,/Draft · Rough ride/);
+    assert.equal(boatNotice(ctx).checked,checked===now);
+    ctx.itinerary.route.expires=now;
+    assert.equal(boatNotice(ctx).checked,false);
+    check(mapClock(ctx));
+    check(boatNotice(ctx).reason);
+    assert.match(boatNotice(ctx).reason,/Routing forecast expired/);
+    ctx.offline=true;
+    assert.match(String(mapClock(ctx)),/Warnings may be incomplete/);
   }
 });
 

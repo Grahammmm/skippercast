@@ -699,7 +699,7 @@ test('a boat plan keeps the backup warning of its departure, as a comparison wit
   const zones = change => ({...withPoint(ctx, rough).pack, zones: ctx.pack.zones.map(z => ({...z, ...change}))});
   for (const [name, c, draft, first] of [
     ['an alert', trip(rough, {pack: zones({events: [gale]})}), 'Marine alert', 'Gale Warning'],
-    ['no bulletin check', trip(rough, {pack: zones({checked: null})}), 'Recheck', 'Some checks are missing. Refresh the plan.'],
+    ['no bulletin check', trip(rough, {pack: zones({checked: null})}), 'Recheck', 'Some checks are missing. Refresh the plan. · Warnings may be incomplete.'],
     ['a rough main forecast', trip({...rough, hours: listed(ctx).hours.map(h => h[0] === leave + 4 * HOUR ? h.with(4, 6.6) : h)}), 'Rough ride', 'Conditions exceed the reference boat’s limits.']]) {
     const got = await open(c);
     assert.deepEqual([got.draft, got.reason], [draft, first + ' · ' + ROUGHER], name);
