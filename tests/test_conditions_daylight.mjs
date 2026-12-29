@@ -124,9 +124,9 @@ test('dock_day_not_lead_or_now', () => {
   setFeed();
   const today = line();
   assert.equal(today, 'Sunrise 7:08 am · sunset 6:40 pm PDT');
-  // A day-only link to Saturday with no hour: the line is Saturday's, while currentBrief(now) stays on today.
+  // A day-only link to Saturday with no hour: the shared brief and the daylight line both follow Saturday.
   v.day.value = '2026-10-10';
-  assert.equal(v.currentBrief(NOW).date, '2026-10-08');
+  assert.equal(v.currentBrief(NOW).date, '2026-10-10');
   assert.equal(line(), 'Sunrise 7:10 am · sunset 6:37 pm PDT');
   // An explicit hour wins over a conflicting day.
   v.hour.value = '2026-10-09T19:00Z';
