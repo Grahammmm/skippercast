@@ -1,0 +1,74 @@
+--- a/highlights.js
++++ b/highlights.js
+@@ -54,4 +54,5 @@
+       local ? html`<p>${tr('About')} <b>${round(local.estimate)} ${tr('cabezon')}</b> ${tr('caught on the {0}, including releases, in {1}.',coastFor(local.district),local.year)}</p>
+         <small>${tr('All fishing styles · no port fleet count')}</small>` : html`<p>${tr('No annual estimate for this port.')}</p>`}
++    ${interactive && html`<p class="caption">${tr('Recent local catch reports are unavailable here.')}</p>`}
+     <div class="peak-label">${tr(annual?'Top tracked species':'Species to explore')} · ${tr('peak months on the {0}',coastFor(districtFor(place)))}</div>
+     <div class="species-tiles">${leaders(ctx).map(card=>{
+--- a/spanish.js
++++ b/spanish.js
+@@ -1255,6 +1255,8 @@
+   "Predictions above mean lower low water.": "Alturas previstas sobre el promedio de las bajamares más bajas de cada día.",
+   "No reference tide data.": "No hay datos de marea de referencia.",
+-  "kt · Waves": "kt · Olas",
+-  "ft · Water": "ft · Agua",
++  "Measured at the buoys. The trip forecast is separate.": "Estas mediciones son de las boyas. El pronóstico para la salida se muestra aparte.",
++  "Waves {0} ft · {1}": "Olas de {0} pies · {1}",
++  "No recent wave height.": "Sin datos recientes de altura de las olas.",
++  "Recent local catch reports are unavailable here.": "Aquí no hay informes recientes de capturas locales.",
+   "No recent buoy observation.": "Sin observaciones recientes de la boya.",
+   "Saved observations are out of date.": "Las observaciones guardadas están desactualizadas.",
+@@ -1750,5 +1752,5 @@
+   "peak months on the {0}": "meses de mayor actividad en la {0}",
+   "Survey estimates for the {0}, 2021–25. Check openings and local rules.": "Estimaciones de la encuesta para la {0}, 2021–25. Revisa las fechas de apertura y las normas locales.",
+-  "SkipperCast helps you plan a fishing trip on the California coast. It brings forecasts, tides, catch reports and fishing rules for each port into one place.": "SkipperCast te ayuda a planear una salida de pesca en la costa de California. Reúne en un solo lugar los pronósticos, las mareas, los reportes de captura y las normas de pesca de cada puerto.",
++  "SkipperCast helps you plan a fishing trip on the California coast. It brings forecasts, tides, catch history and fishing rules for each port into one place.": "SkipperCast te ayuda a planear una salida de pesca en la costa de California. Reúne en un solo lugar los pronósticos, las mareas, el historial de capturas y las normas de pesca de cada puerto.",
+   "Help:": "Ayuda:",
+   "how the scores work": "cómo funcionan las puntuaciones",
+--- a/views.js
++++ b/views.js
+@@ -241,4 +241,18 @@
+     <p class="caption">${ref.name} · ${tr('Station')} ${ref.station}</p>${tideLink(ctx,ref)}`;
+ }
++function buoyReadings({r,pack,now}){
++  const rows=r.buoys?.filter(b=>fresh(b.time,now,2));
++  if(!rows?.length)return html`<p>${tr('No recent buoy observation.')} ${pack?.buoys?.length?tr('Saved observations are out of date.'):''}</p>`;
++  return html`<p class="caption">${tr('Measured at the buoys. The trip forecast is separate.')}</p>
++    ${rows.map(b=>{
++      const wave=b.previousWave;
++      const readings=[b.fahrenheit!=null && tr('Water {0}',decimal(b.fahrenheit)+' °F'),
++        b.knots!=null && tr('Wind')+' '+decimal(b.knots)+' kt',
++        b.feet!=null && tr('Waves')+' '+decimal(b.feet)+' ft'].filter(Boolean);
++      return html`<p>NDBC ${b.station}${b.name && ' · '+b.name}<br>${stamp(b.time)}<br>${readings.join(' · ')}
++        ${b.feet==null && html`<br>${fresh(wave?.time,now,2) && wave.time<b.time && Number.isFinite(wave.feet) && wave.feet>=0 && wave.feet<=131.2
++          ?tr('Waves {0} ft · {1}',decimal(wave.feet),stamp(wave.time)):tr('No recent wave height.')}`}</p>`;
++    })}`;
++}
+ export function tides(ctx) {
+   const {r} = ctx,ref=tideReference(ctx);
+@@ -248,5 +262,6 @@
+       <div class="turns">${r.turns.map(([t,kind,v])=>html`<div><small>${tr(kind==='H'?'High':'Low')}</small><strong>${v.toFixed(1)} ft</strong><small>${clock(t)}</small></div>`)}</div>
+       ${r.tideMissing && html`<p>${tr('Missing tide times for some hours')}.</p>${tideLink(ctx,ref)}`}
+-      <p class="caption">${tr('Zero is MLLW, the average of each day’s lower low tide. Heights don’t predict current.')}</p>` : missingTide(ctx,'No current tide prediction for this day.')}</section>`;
++      <p class="caption">${tr('Zero is MLLW, the average of each day’s lower low tide. Heights don’t predict current.')}</p>` : missingTide(ctx,'No current tide prediction for this day.')}
++    <h3>${tr('Buoy observations')}</h3>${buoyReadings(ctx)}</section>`;
+ }
+ function season(card,own=false){
+@@ -262,4 +277,5 @@
+   const note = r.history;
+   return html`<section class="card inset catch" id="catch"><div class="section-line"><h2>${tr('What’s been caught?')}</h2>${icon('fish')}</div>
++    <p class="caption">${tr('Recent local catch reports are unavailable here.')}</p>
+     ${note ? html`<p>${note.group} · ${tr('{0} top tracked species',note.year)}<br>${note.reported.slice(0,3).map(id=>fishName(guide.species.find(s=>s.id===id))).join(', ')}</p>
+       <p class="caption">${tr('Charter fleet · kept catch. Effort varies.')}</p>
+@@ -591,8 +607,8 @@
+     ${ctx.pack?.tides && ref ? html`<p>${ctx.pack.tides.name} · ${ctx.pack.tides.station} · ${stamp(ctx.pack.tides.checked)}. ${!fresh(ctx.pack.tides.checked,ctx.now,36) && html`<strong>${tr('Tide predictions out of date.')}</strong>`} ${tr('Predictions above mean lower low water.')}</p>
+       ${tideLink(ctx,ref)}` : missingTide(ctx,tr('No reference tide data.'))}
+-    ${r.buoys.length ? r.buoys.map(b=>html`<p>NDBC ${b.station} · ${stamp(b.time)}<br>${tr('Wind')} ${decimal(b.knots)} ${tr('kt · Waves')} ${decimal(b.feet)} ${tr('ft · Water')} ${decimal(b.fahrenheit)} °F</p>`) : html`<p>${tr('No recent buoy observation.')} ${ctx.pack?.buoys?.length?tr('Saved observations are out of date.'):''}</p>`}
++    ${buoyReadings(ctx)}
+     ${external('https://www.ndbc.noaa.gov/','Buoy observations')}
+     `;
+-  return html`${guestOnly && html`<p class="about-lead">${tr('SkipperCast helps you plan a fishing trip on the California coast. It brings forecasts, tides, catch reports and fishing rules for each port into one place.')}</p>
++  return html`${guestOnly && html`<p class="about-lead">${tr('SkipperCast helps you plan a fishing trip on the California coast. It brings forecasts, tides, catch history and fishing rules for each port into one place.')}</p>
+     <p>${tr('Help:')} <a href="/rebuild-a/9ba2424af790d98fda2a/how-we-score">${tr('how the scores work')}</a> · ${external('https://wildlife.ca.gov/Fishing/Ocean',tr('current CDFW rules'))}</p>`}
+     <h3>${ctx.area.name}</h3><p>${tr('All times are Pacific.')} ${ctx.pack ? tr(r.forecastGap?'Last check ':ctx.offline?'Saved ':forecastIssue(ctx)?'Last check ':'Forecast ·')+' '+stamp(ctx.pack.saved)+'.' : tr('No saved data.')}</p>

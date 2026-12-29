@@ -1753,6 +1753,82 @@ test('the first offshore view keeps A on screen without hiding B, C or the home 
   assert.deepEqual(zoneOpening(picks,port,frame,view),view);
 });
 
+test('buoy observations keep their own clocks in Trip and credits for a different forecast day',async()=>{
+  const {regionalReads}=await import('../release/rebuild-a/server/worker/regions.mjs');
+  const {tides,panel}=await load('views'),{outlook}=await load('day');
+  const [places,guide]=await Promise.all(['places','guide'].map(data));
+  const place=places.ports.find(p=>p.id==='morro-bay'),area=places.areas.find(a=>a.region===place.region);
+  const at=Date.parse('2026-12-28T22:00:00Z')/1000, now=at+600;
+  const iso=t=>new Date(t*1000).toISOString(), wave=(offset,WVHT)=>({time:iso(at+offset),WVHT});
+  const readPack=async (rows,units='m',today=null,sample={})=>{
+    const src={id:'offshore',name:'Cape San Martin offshore',status:'ok',kind:'observation',checked_at:iso(now),
+      data:{station:'46028',sample_at:iso(at),units:{WVHT:units,WSPD:'m/s',WTMP:'degC'},
+        observations:[{...wave(0,today),WSPD:6,WTMP:19.2,...sample},...rows]}};
+    return regionalReads(edition.directory,async req=>req.url.endsWith('/conditions/regions/morro-bay/latest.json')
+      ?Response.json({schema_version:1,region_id:area.region,generated_at:iso(now),sources:{offshore:src}})
+      :new Response(null,{status:503}),()=>now)(area.region);
+  };
+  const render=(pack,clock=now)=>{
+    const c={places,guide,place,area,pack,mode:'Boat',target:'reef-fish',now:clock,day:'2027-01-02',slot:13};
+    const ctx={...c,r:outlook(c)};
+    return [String(tides(ctx)),String(panel('sources',ctx))];
+  };
+  const rows=[wave(-1800,1),wave(120,8),null,wave(-600,3.5),wave(-900,4)];
+  for(const order of [rows,rows.toReversed()]){
+    const pack=await readPack(order);
+    const b=pack.buoys[0];
+    assert.deepEqual([b.time,b.feet,b.knots,b.fahrenheit],[at,null,12,67],'old clients never date the earlier wave at 2 pm');
+    for(const text of render(pack)){
+      assert.match(text,/NDBC 46028/);
+      assert.match(text,/Cape San Martin offshore/);
+      assert.match(text,/Dec 28 at 2:00 pm PT/);
+      assert.match(text,/Water 67 °F/);
+      assert.match(text,/Waves 11\.5 ft · Dec 28 at 1:50 pm PT/);
+      assert.match(text,/trip forecast is separate/i);
+    }
+    for(const text of render(pack,at-600+7200))assert.match(text,/Waves 11\.5 ft/);
+    for(const text of render(pack,at-600+7201)){
+      assert.match(text,/No recent wave height/);
+      assert.doesNotMatch(text,/11\.5 ft/);
+      assert.match(text,/Water 67 °F/);
+    }
+    for(const text of render(pack,at+7201)){
+      assert.match(text,/Saved observations are out of date/);
+      assert.doesNotMatch(text,/11\.5 ft|Water 67 °F/);
+    }
+  }
+  for(const args of [[rows,'ft'],[[null,wave(1,9),wave(-30,41),wave(-60,-1),wave(-75,'3'),wave(-7201,1)]]]){
+    for(const text of render(await readPack(...args)))assert.match(text,/No recent wave height/);
+  }
+  for(const text of render(await readPack(rows,'m',0))){
+    assert.match(text,/Waves 0 ft/);
+    assert.doesNotMatch(text,/1:50 pm|No recent wave height/);
+  }
+  for(const text of render(await readPack(rows,'m',2.7,{DPD:null}))){
+    assert.match(text,/Waves 8\.9 ft/);
+    assert.doesNotMatch(text,/1:50 pm|No recent wave height/);
+  }
+  const only=await readPack(rows,'m',null,{WSPD:null,WTMP:null});
+  assert.equal(only.buoys[0].time,at-600);
+  for(const text of render(only)){
+    assert.match(text,/1:50 pm PT/);
+    assert.match(text,/Waves 11\.5 ft/);
+    assert.doesNotMatch(text,/2:00 pm PT/);
+  }
+});
+
+test('Trip and Port separate annual fleet history from recent catches',async()=>{
+  const {catchNote}=await load('views'),{highlights}=await load('highlights');
+  const [places,guide]=await Promise.all(['places','guide'].map(data));
+  const place=places.ports.find(p=>p.id==='morro-bay'),history=guide.history[place.id];
+  const ctx={place,guide,r:{history},mode:'Boat',day:'2027-01-02',slot:13,target:'reef-fish'};
+  for(const text of [String(catchNote(ctx)),String(highlights(ctx))]){
+    assert.ok(text.includes(String(history.year)));
+    assert.ok(text.includes(history.url));
+    assert.match(text,/Recent local catch reports are unavailable here/);
+  }
+});
+
 test('About preserves linked credits and the nearby official rules follow the selected port',async()=>{
   assert.ok(file('about'),'deliver the About information with the guest site');
   const guest=join(dist,'about-test');
