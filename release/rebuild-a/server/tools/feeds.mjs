@@ -135,6 +135,7 @@ function models(feed, place, now) {
   // Source direction only. Do not shift the columns older clients read.
   const waveFrom=sea && Array.from(sea.values).flatMap(([t,values])=>
     values[0]!==null && values[4]!==null?[[t,values[4]]]:[]);
+  const windStart = wind?.values.keys().next().value;
   const times = new Set([...(wind?.values.keys() || []), ...(sea?.values.keys() || [])]);
   // Already-open tabs use the same column for the shortest period and
   // the long-wave limit. They cannot express both when these disagree.
@@ -156,8 +157,9 @@ function models(feed, place, now) {
       seas[t].push(combined,shortest);
     }
     // A gust before the NOAA coverage starts must not gain an ECMWF
-    // comparison just because that run happens to start earlier.
-    const otherGust=wind?.values.get(t-3600)?.[0]!=null?gustAt(otherWind,t):null;
+    // comparison just because that run happens to start earlier. Inside
+    // coverage, keep known peaks even when the NOAA interval has a gap.
+    const otherGust=t>windStart?gustAt(otherWind,t):null;
     // Older readers use this list for both the start row and the end gust.
     if([speed,air?.[0]??null,gustAt(wind,t),otherGust,water,shortest].includes(null))missing.push(t);
     return [t,higher(speed,air?.[0]),higher(gust,otherGust),direction,hide?null:combined,hide?null:shortest,swell,spacing,visibility];

@@ -11,7 +11,7 @@
     "server/edition.mjs": "c658346553ce9c9397459930fad9f65ce04aaa0a1e1bee72af37dfec2be8a5cb",
     "server/worker/front-door.mjs": "d633f0797ebd49b08394c546a3c252db8087f728cae03db454322da612c73d13",
     "server/worker/regions.mjs": "a9f505e418e80baddded7e7bdd94c04f9d1ab7e66783829930ea0d083b9fad77",
-    "server/tools/feeds.mjs": "1e7e73e9f16000b3d077df3aa4748fa3b0e1db7b1613ae5af635e2de124336ed",
+    "server/tools/feeds.mjs": "fa3573fad4cdec02ef80afe0f60c51401ee4e59b1590ef0da46ee0ee3219f092",
     "client/rebuild-a/9ba2424af790d98fda2a/app.js": "cb40a8ce4aedcddd5f01d560d26874bbc5c775a2b0a321f1d69838683fb71173",
     "client/rebuild-a/9ba2424af790d98fda2a/app.webmanifest": "ac988c03955cbd46a79b3565b5639bba0b952acbefc694927ceb5ab625da8835",
     "client/rebuild-a/9ba2424af790d98fda2a/connect.js": "a1f91a2dd31b23ad4d1735103f9ac24bd1508d13a45b9fc40ecd26fb03bb03f0",

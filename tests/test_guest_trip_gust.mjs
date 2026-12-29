@@ -130,6 +130,18 @@ test('wind at the return cannot erase the peak gust of the preceding hour', () =
   }
 });
 
+test('an interior NOAA wind gap keeps the known rough ECMWF return gust', () => {
+  const pack = packOf(put => {
+    put(GFS, 'wind_speed_10m', 2, null);
+    put(IFS, GUST, 3, PEAK);
+  });
+  const end = start + 3 * HOUR, point = pointOf(pack);
+  assert.equal(point.hours.find(row => row[0] === end)[2], PEAK);
+  assert.ok(point.second.missing.includes(end));
+  const {r, hours} = look(pack);
+  assert.deepEqual([r.title, r.comfortScore, hours[2].row[2]], ['Above comfort limits', null, PEAK]);
+});
+
 test('the row after the trip is read for its gust alone', () => {
   // Its own wind, sea, fog or missing wave do not belong to the trip.
   const later = {wind: put => { put(GFS, 'wind_speed_10m', 3, 7.9); put(IFS, 'wind_speed_10m', 3, 7.9); }, seas: put => put(WAM, 'wave_height', 3, 9.4), fog: put => put(GFS, 'visibility', 3, 300),
