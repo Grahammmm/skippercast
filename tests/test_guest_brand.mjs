@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {cp, mkdir, mkdtemp, readFile, rm} from 'node:fs/promises';
+import {cp, mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {pathToFileURL} from 'node:url';
@@ -47,6 +47,12 @@ test('guest branding keeps install identity, noindex, saved guides and original 
       /\/art\/(mark\.svg|icon-192\.png|icon-512\.png|mask-512\.png)$/.test(path)
   });
   const oldManifest = await read(join(root,'app.webmanifest'));
+  // Copying text into a quoted attribute must not break out of it or
+  // encode an existing entity a second time.
+  const sample = join(root,'species/white-seabass.html');
+  await writeFile(sample, (await read(sample))
+    .replace('<title>', '<title>"Sample" &amp; ')
+    .replace('<summary><h3>', '<summary><h3>What does "A &amp; B" mean? '));
   await addGuestBrand(dist);
   const edition = (await import(pathToFileURL(entry))).default;
   assert.deepEqual(edition.staticFiles.slice(0,original.staticFiles.length),original.staticFiles);
@@ -94,14 +100,30 @@ test('guest branding keeps install identity, noindex, saved guides and original 
     assert.deepEqual(bytes,await web(main.icons[i].src.slice(1)));
     if (icon.type==='image/png') dimensions(bytes,Number(icon.sizes.split('x')[0]));
   }
+  const descriptions = new Set();
   for (const path of original.staticFiles.filter(key=>!key.includes('.'))) {
     const html = await read(join(root,path+'.html'));
     assert.ok(html.includes('art/cast-eye-reverse.svg'),path);
     assert.ok(html.includes('https://skippercast.com/skippercast-preview.jpg'),path);
     assert.ok(html.includes('noindex'),path);
+    const tags = key => [...html.matchAll(new RegExp('<meta property="og:' + key + '" content="([^"]+)">','g'))].map(m=>m[1]);
+    if (/^(ports|species)\//.test(path)) {
+      const title = html.match(/<title>([^<]+)<\/title>/)[1];
+      const text = html.match(/<meta name="description" content="([^"]+)"/)?.[1] ?? html.match(/<summary><h3>([^<]+)<\/h3>/)[1];
+      assert.deepEqual(tags('title'),[title.replaceAll('"','&quot;')],path);
+      assert.deepEqual(tags('description'),[text.replaceAll('"','&quot;')],path);
+      assert.ok(!descriptions.has(text),path);
+      descriptions.add(text);
+    } else {
+      assert.deepEqual(tags('title'),[],path);
+      assert.deepEqual(tags('description'),[],path);
+    }
     assert.doesNotMatch(html,/art\/mark\.svg/);
     // The rules page has no date, area or species choice, so no link offers one.
     assert.doesNotMatch(html,/date and area|rules\?species/);
     if (path.startsWith('species/')) assert.match(html,new RegExp('href="'+scope+'rules">Official rules <svg'),path);
   }
+  const quoted = await read(sample);
+  assert.match(quoted,/property="og:title" content="&quot;Sample&quot; &amp; White seabass/);
+  assert.match(quoted,/property="og:description" content="What does &quot;A &amp; B&quot; mean\?/);
 });
