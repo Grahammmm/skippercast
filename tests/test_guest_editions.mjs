@@ -3409,6 +3409,13 @@ test('a shown boat day separates its point peaks from the departure estimate', a
     assert.match(screen,/Departure window · 7 am – 10 am PT Estimated comfort .*Peak wind 8\.6 kt · Seas up to 11\.6 ft/);
   }
   assert.equal(JSON.stringify(full.r),before,'display must not re-rate the departure');
+  // A shorter plan must leave separate departure hazards on Trip, including alerts after the return.
+  const short=selection(hours,9);
+  for(const [title,warnings,show] of [['Low visibility',[],true],['Above comfort limits',[],true],
+    ['Marine alert',[{from:start+2*3600+1}],true],['Marine alert',[{from:start+2*3600}],false]]){
+    const r={...short.r,title,warnings,reason:'Departure caution'};
+    assert.equal(text(trip({...short,r})).includes(r.reason),show,title);
+  }
   for(const rows of [hours.filter((_,i)=>i!==4),hours.toSpliced(5,1,hours[4]),hours.with(5,hours[5].with(1,null))]){
     for(const screen of screens(selection(rows,17))){
       assert.match(screen,/7 am–5 pm PT Some hours or readings are missing\./);

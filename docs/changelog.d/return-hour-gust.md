@@ -1,0 +1,1 @@
+- When a boat plan shows the gust up to your return time, it also points out higher gusts forecast for the following hour.
