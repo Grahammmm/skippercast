@@ -22,12 +22,15 @@ test('the guest map log records, reopens offline, exports and deletes on this de
   const files = (await guestEdition()).staticFiles;
   const scripts = files.filter(name => /^trip-log\.[a-f0-9]{16}\.js$/.test(name));
   const styles = files.filter(name => /^trip-log\.[a-f0-9]{16}\.css$/.test(name));
-  // Earlier charts retain both readers. This chart's UI and day imports changed.
-  expect(scripts).toHaveLength(3);
-  expect(scripts.slice(0,2)).toEqual(['trip-log.04072b6fa812b1c9.js','trip-log.8db5470fdc74ecaf.js']);
-  expect(new Set(scripts).size).toBe(3);
+  // Earlier charts retain their pinned readers. The current chart uses the latest reader.
+  expect(scripts.slice(0,-1)).toEqual([
+    'trip-log.04072b6fa812b1c9.js',
+    'trip-log.8db5470fdc74ecaf.js',
+    'trip-log.6881e6715562ce1c.js',
+  ]);
+  expect(new Set(scripts).size).toBe(scripts.length);
   expect(styles).toHaveLength(1);
-  const assets = [scripts[2]!, styles[0]!];
+  const assets = [scripts.at(-1)!, styles[0]!];
   const paths: string[] = [];
   context.on('request', request => paths.push(request.url() + ' ' + (request.postData() ?? '')));
   const chart = `${site.scope}?place=morro-bay&lang=en&view=map`;
