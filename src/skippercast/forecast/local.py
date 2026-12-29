@@ -5,6 +5,7 @@ Node, so pipeline samples and app responses can never disagree. Tiles come from
 a local directory (`SKIPPERCAST_FORECAST_ROOT`, set by the live job after it
 builds them) or from the public forecast feed the Worker serves.
 """
+from datetime import datetime
 import json
 import math
 import os
@@ -37,6 +38,41 @@ def meta_url(model):
 def local_root():
     root = os.environ.get('SKIPPERCAST_FORECAST_ROOT')
     return Path(root) if root and Path(root, 'index.json').is_file() else None
+
+
+def last_answer(model, now, published=None):
+    """(ISO time, saved): when the provider of these tiles last answered, and whether the build could only keep them, so that
+    they are neither new nor confirmed in the last hour. `published`: that time for tiles read from the site (see `meta`).
+    A local index from before it held the time counts from the start of the model run."""
+    root = local_root()
+    row = json.loads((root / 'index.json').read_text()).get('models', {}).get(model) if root else {'status': 'ok', 'input_at': published}
+    row = row if isinstance(row, dict) else {}
+    asked = row.get('input_at')
+    if root and not isinstance(asked, str):
+        asked = json.loads((root / model / 'manifest.json').read_text())['cycle_iso']
+    age = now.timestamp() - datetime.fromisoformat(asked.replace('Z', '+00:00')).timestamp()
+    return asked, row.get('status') != 'ok' or age > 3600
+
+
+def _published_answer(client, model, manifest):
+    """Use the index clock only when it describes the manifest that was read."""
+    try:
+        row = client.get(f'{FEED}/index.json', True)['models'][model]
+        if row['cycle'] == manifest['cycle_iso'] and row['built_at'] == manifest['built_at']:
+            asked = row['input_at']
+            if datetime.fromisoformat(asked.replace('Z', '+00:00')).tzinfo is not None:
+                return asked
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return manifest['cycle_iso']
+
+
+def confirmed_since(since):
+    """{model: input_at} of the local tiles whose provider gave or confirmed the newest run at or after `since`."""
+    root = local_root()
+    models = json.loads((root / 'index.json').read_text())['models'] if root else {}
+    return {model: row['input_at'] for model, row in models.items()
+            if row.get('status') == 'ok' and datetime.fromisoformat(row['input_at']) >= since}
 
 
 def _stage(client, models, points, root, *, expected_cycle=None):
@@ -111,12 +147,13 @@ def sample(model, params, client=None, *, expected_cycle=None):
 
 
 def meta(model, client=None):
-    """Open-Meteo-shaped meta.json for one model."""
-    root = local_root()
+    """Open-Meteo-shaped meta.json for one model; for tiles of the site with `input_at`, when their provider last answered."""
+    root, published = local_root(), {}
     if root:
         manifest = json.loads((root / model / 'manifest.json').read_text())
     elif client is not None:
         manifest = client.get(f'{FEED}/{model}/manifest.json', True)
+        published = {'input_at': _published_answer(client, model, manifest)}
     else:
         raise ValueError('No local forecast tiles and no client to fetch published ones')
-    return {**manifest['meta'], 'provider': manifest['provider'], 'cycle_iso': manifest['cycle_iso']}
+    return {**manifest['meta'], 'provider': manifest['provider'], 'cycle_iso': manifest['cycle_iso'], **published}

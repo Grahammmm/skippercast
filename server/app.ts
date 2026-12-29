@@ -32,6 +32,7 @@ import {telemetry} from './routes/telemetry.ts';
 import {visits} from './routes/visits.ts';
 import {scorecard} from './routes/scorecard.ts';
 import {jobs} from './routes/jobs.ts';
+import {feedHosts} from './routes/feed-hosts.ts';
 import {advisorPublic} from './routes/advisor.ts';
 import {fleetRouter} from './routes/fleet.ts';
 import {auth} from './routes/auth.ts';
@@ -90,6 +91,8 @@ app.route('/', portNews);
 app.route('/', planPages);
 app.route('/', telemetry);
 app.route('/', jobs);
+// The computers that build the forecast feeds; 404 until one has a key (server/feed-host-auth.ts).
+app.route('/', feedHosts);
 // Text Advisor: webhooks, pages, media; 404 per request unless TEXT_ADVISOR_ENABLED=true (server/advisor/gate.ts).
 // AGE-8471: weekly reports remain unmounted.
 app.route('/', advisorPublic);

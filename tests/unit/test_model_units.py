@@ -65,6 +65,7 @@ def test_model_loader_reads_served_generation(monkeypatch, staged_cycle, tile_cy
     }
     replies = iter([
         (f"{base}/manifest.json", metadata),
+        ("https://skippercast.com/feeds/forecasts/index.json", {"models": {}}),
         (f"{base}/manifest.json", {**metadata, "cycle": staged_cycle}),
         (f"{base}/tiles/35_-121.json", {"cycle": tile_cycle} if tile_cycle is not None else {}),
     ])

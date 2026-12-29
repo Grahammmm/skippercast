@@ -58,7 +58,7 @@ export function smallForecast(whole:ExternalJSON,of:string[],digest:(text:string
     points.set(id,hours);
   }
   const sources=whole.sources,used=Object.keys(HOURS).map(model=>'model-'+model);
-  return {points,head:sealed({version:TRIP_FEED_VERSION,of,...pick(whole,STAMPS),sources:each(pick(sources,used),source=>pick(source,['status'])),
+  return {points,head:sealed({version:TRIP_FEED_VERSION,of,...pick(whole,STAMPS),sources:each(pick(sources,used),source=>pick(source,['status','input_at'])),
     forecast:{requested_points:asked,models:each(models,model=>within(pick(model,['error','meta']),'meta',meta=>pick(meta,['last_run_initialisation_time','data_end_time'])))},parts},digest)};
 }
 

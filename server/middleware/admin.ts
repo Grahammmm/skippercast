@@ -2,9 +2,8 @@
 // 01 § security notes; TA-W2): a passkey session and users.role='admin'. Runs
 // after requireUser on /api/admin/* (which already checked the session, the
 // Origin of every mutation and the request budget); the admin page routes call
-// adminUser directly. Anyone else, and everyone while both TEXT_ADVISOR_ENABLED
-// and FLEET_ENABLED are off, gets the same 404 as a path that does not exist, so
-// the admin's existence is never confirmed to a non-admin. The incident holds (K-10) are no part of either
+// adminUser directly. Non-admins always get the same 404 as a path that does
+// not exist. The incident holds (K-10) are no part of any
 // feature: they and the page they are on open for an admin whatever the flags say. Each feature's admin
 // routes keep their own flag check (routes/admin.ts, routes/fleet.ts). The role
 // is set only by scripts/advisor/grant-admin.mjs.
@@ -12,6 +11,7 @@ import type {Context, MiddlewareHandler} from 'hono';
 import {json} from '../http.ts';
 import {advisorSettings} from '../advisor/settings.ts';
 import {fleetSettings} from '../fleet/settings.ts';
+import {hostNames} from '../feed-host-auth.ts';
 import type {AppEnv} from '../env.ts';
 
 /** True when users.id `id` has the admin role. */
@@ -28,7 +28,7 @@ export async function adminSignedIn(c: Context<AppEnv>): Promise<string | null> 
 
 /** The shell and incident holds don't require either feature. Always check the admin role. */
 export async function adminUser(c: Context<AppEnv>, holds = false): Promise<string | null> {
-  if (!holds && !advisorSettings(c.env).enabled && !fleetSettings(c.env).enabled) return null;
+  if (!holds && !advisorSettings(c.env).enabled && !fleetSettings(c.env).enabled && !hostNames(c.env).length) return null;
   return adminSignedIn(c);
 }
 

@@ -2,7 +2,8 @@
 import {app} from './app.ts';
 import {useBucket} from './feeds.ts';
 import {scheduleWeekend} from './weekend.ts';
-import {watchdog, liveFeed, startHourlyCheck} from './watchdog.ts';
+import {watchdog, feedAgeMinutes, liveFeed, startHourlyCheck} from './watchdog.ts';
+import {feedHostTimer} from './feed-lease.ts';
 import {scheduleTripChecks, schedulePlans, scheduleEmail, consumeTripChecks, consumeDeadLetters, TRIP_DLQ} from './trip-queue.ts';
 import type {TripCheckMessage} from './trip-queue.ts';
 import {scheduledPrune} from './trips.ts';
@@ -22,7 +23,7 @@ export {scheduleTripChecks, consumeTripChecks, consumeDeadLetters} from './trip-
 export {canonicalRedirect} from './middleware/canonical.ts';
 export {app};
 
-// Cron (every 15 minutes): restart a stalled live refresh, start the hourly feed check, apply retention and,
+// Cron (every 15 minutes): watch the live feed and the computers that build it, start the hourly feed check, apply retention and,
 // when the trip queue is bound, queue the trip checks of this quarter hour,
 // run the Text Advisor's hooks (a no-op unless TEXT_ADVISOR_ENABLED) and see what became of the emails (a no-op while email is off).
 // One `cron` analytics point per run records what each part did.
@@ -36,20 +37,21 @@ async function scheduled(controller: ScheduledController, env: Env, ctx: Executi
   ctx.waitUntil(Promise.all([plans, checks]));
   const erase = await eraseCron(env, started).then(() => true).catch(failed('fleet erase'));   // server/fleet/erase.ts: before the rest, so no post or text names an erased boat after a restore
   const run = Promise.all([
-    watchdog(env, started, feed).catch(failed('watchdog')),
+    watchdog(started, feed).catch(failed('watchdog')),
     scheduledPrune(env),
     checks,
     erase || !env.ADVISOR_MEDIA ? advisorCron(env, started).catch(() => 'error' as const) : 'unchecked' as const,
     startHourlyCheck(env, controller?.scheduledTime).catch(failed('hourly feed check')),
     resumeUnchecked(env, {channelFor, handler: engineHandler}, !!erase, started).catch(failed('waiting texts')),
-  ]).then(async ([dog, prune, trips, advisor, hourly, texts]) => {
+    feed.then(live => feedHostTimer(env, started - feedAgeMinutes(live, started) * 60000, started)).catch(failed('forecast computers')),
+  ]).then(async ([dog, prune, trips, advisor, hourly, texts, hosts]) => {
     // After the bar report was read. Not one query where the weekend letter has no setting (server/weekend.ts).
     const weekend = await scheduleWeekend(env, started).then(() => true, () => { console.error('Cron weekend letter failed'); return false; });
     // Queue recovery last so even the inline fallback runs after the trip checks are queued.
     const email = await scheduleEmail(env, started).then(() => true, () => { console.error('Cron email failed'); return false; });
-    recordCron(env, {cron: controller?.cron || '', watchdog: dog?.action ?? 'error', trips: trips?.action ?? 'error', prune, advisor, ms: Date.now() - started,
+    recordCron(env, {cron: controller?.cron || '', watchdog: dog && hosts ? hosts : 'error', trips: trips?.action ?? 'error', prune, advisor, ms: Date.now() - started,
       owners: trips?.owners, feed_age_minutes: dog?.age_minutes});
-    if (!dog || prune === 'failed' || !trips || trips.action === 'enqueue-failed' || advisor === 'error' || !hourly || !texts || !erase || !email || !weekend) {
+    if (!dog || prune === 'failed' || !trips || trips.action === 'enqueue-failed' || advisor === 'error' || !hourly || !texts || !erase || !email || !weekend || !hosts) {
       throw Error('cron run failed');
     }
   });

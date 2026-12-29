@@ -27,10 +27,12 @@ export const FLEET_DETAILS = {
 /** Views of the site itself, shown whichever feature opened the admin. */
 export const SITE_VIEWS = ['safety', 'sales'] as const;   // K-20, K-06
 
+/** The computers that build the forecasts: shown while one of them has a key. */
+export type FeedView = 'feed-hosts';
 export type FleetView = typeof FLEET_VIEWS[number];
 export type FleetDetail = keyof typeof FLEET_DETAILS;
 export type SiteView = typeof SITE_VIEWS[number];
-type NavView = AdminView | FleetView | SiteView;
+type NavView = AdminView | FleetView | SiteView | FeedView;
 export type RouteView = NavView | 'contact' | FleetDetail;
 export interface Route {view: RouteView; arg: string}
 const REGION = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?$/;   // a regions/<id> directory name, as the server checks it
@@ -46,6 +48,7 @@ export function routeOf(hash: string): Route {
     const jurisdiction = new URLSearchParams(query).get('jurisdiction') ?? '';
     return {view: 'rules', arg: /^[a-z][a-z-]{1,60}$/.test(jurisdiction) ? jurisdiction : ''};
   }
+  if (path === 'feed-hosts') return {view: path, arg: ''};
   if (isFleetView(path)) {
     const region = new URLSearchParams(query).get('region') ?? '';
     return {view: path, arg: REGION.test(region) ? region : ''};
@@ -69,13 +72,13 @@ export function navOf(view: RouteView): NavView {
   return detailOf(view)?.nav ?? view as NavView;
 }
 
-/** The features the admin app shows views for: advisor (the Health API answers) and fleet (the fleet API answers); with both off, holds (the incident holds' API answers). */
-export interface AdminFlags {advisor: boolean; fleet: boolean; holds?: boolean}
+/** Each view is shown only when its capability is confirmed. */
+export interface AdminFlags {advisor: boolean; fleet: boolean; holds?: boolean; feed?: boolean}
 
 /** The nav entries the flags allow: the advisor's views, then the fleet's, then the site's own. */
 export const visibleViews = (flags: AdminFlags): NavView[] =>
   [...(flags.advisor ? VIEWS : []), ...(flags.fleet ? FLEET_VIEWS : []), ...(flags.advisor || flags.fleet ? SITE_VIEWS : []),
-    ...(!flags.advisor && (flags.fleet || flags.holds) ? ['holds' as const] : [])];
+    ...(!flags.advisor && (flags.fleet || flags.holds) ? ['holds' as const] : []), ...(flags.feed ? ['feed-hosts' as const] : [])];
 
 /** The route to render: the hash's own when its feature is on, else the first view the flags allow, or null when none is. */
 export function shownRoute(route: Route, flags: AdminFlags): Route | null {

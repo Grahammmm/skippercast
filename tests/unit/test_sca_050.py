@@ -130,11 +130,18 @@ class ForecastGenerationTest(unittest.TestCase):
 
     def test_an_older_cycle_never_replaces_the_published_one(self):
         # The first host is down and the second does not have the newest run yet. The manual workflow can force a rebuild.
+        # It is no answer about the published run either: the tiles keep the time their provider last gave one.
         self.latest.return_value = CYCLE - timedelta(hours=12)
+        answered = '2026-01-01T00:30:00Z'
+        original = json.loads(self.manifest.read_text())
+        (self.previous / 'index.json').write_text(json.dumps({'models': {MODEL: {
+            'input_at': answered, 'cycle': original['cycle_iso'], 'built_at': original['built_at'],
+        }}}))
         for force in (False, True):
             with self.subTest(force=force):
                 row, _ = self._build(self.output, force)
-                self.assertEqual((row['status'], row['state'], row['cycle']), ('ok', 'current', '2026-01-01T00:00:00Z'))
+                self.assertEqual((row['status'], row['kept_previous'], row['input_at']), ('failed', True, answered))
+                self.assertIn('only the older run', row['issue'])
                 self.fetch.assert_not_called()
                 self._assert_previous_copied()
 
@@ -151,7 +158,10 @@ class ForecastGenerationTest(unittest.TestCase):
         self.fetch.side_effect = RuntimeError('synthetic upstream error')
         row, source = self._build(self.output)
         self.fetch.assert_called_once()
-        self.assertEqual(row, {'status': 'failed', 'issue': 'synthetic upstream error', 'kept_previous': True})
+        saved = json.loads(self.manifest.read_text())
+        previous_answer = json.loads((self.previous / 'index.json').read_text())['models'][MODEL]['input_at']
+        self.assertEqual(row, {'status': 'failed', 'issue': 'synthetic upstream error', 'kept_previous': True,
+                               'input_at': previous_answer, 'cycle': saved['cycle_iso'], 'built_at': saved['built_at']})
         self.assertEqual(source.args, (MODEL, 'failed'))
         self.assertTrue(source.kwargs['kept_previous'])
         self._assert_previous_copied()

@@ -350,7 +350,10 @@ def build_one(model, output, previous, force, log):
     if prior is not None and prior['cycle'] <= time.time():
         found = int(cycle.timestamp())
         # Never replace a newer published run, forced or not: while one host is down, the other may lack the newest run.
-        if found < prior['cycle'] or (found == prior['cycle'] and not force):
+        # An older run is no confirmation either: build() keeps the tiles and the time their provider last answered.
+        if found < prior['cycle']:
+            raise RuntimeError(f"provider lists only the older run {stamp(cycle)}; keeping {prior['cycle_iso']}")
+        if found == prior['cycle'] and not force:
             _copy_previous(source, target)
             log(f"{model.id}: {prior['cycle_iso']} already built; reusing")
             return prior, 'current'
@@ -375,22 +378,37 @@ def _copy_previous(source, target):
         shutil.copytree(source, target)
 
 
+def last_answers(previous):
+    """Rows with a provider clock from the previous build's index."""
+    try:
+        models = json.loads((previous / 'index.json').read_text(encoding='utf-8'))['models']
+        return {model: row for model, row in models.items() if isinstance(row.get('input_at'), str)}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
 def build(output, previous=None, models=None, force=False, log=log_err, run=None):
-    """Build every model; `run` (a skippercast.runs.RunManifest) receives one source row per model."""
+    """Build every model; `run` (a skippercast.runs.RunManifest) receives one source row per model.
+
+    `input_at` in the index is when the provider was last asked and answered: the time before it was asked now, for a new run
+    and for one confirmed as the newest, and the old time for tiles that were only kept. Tiles from before this rule get the
+    start of their run, the only time that is certainly not too late. The trip checks stop using a model three hours after it.
+    """
     output.mkdir(parents=True, exist_ok=True)
-    status = {}
+    status, answers = {}, last_answers(previous) if previous is not None else {}
     for model_id in models or MODELS:
         model = MODELS[model_id]
-        started = time.monotonic()
+        started, asked = time.monotonic(), stamp()
         try:
             manifest, state = build_one(model, output, previous, force, log)
             status[model_id] = {'status': 'ok', 'state': state, 'cycle': manifest['cycle_iso'],
-                                'built_at': manifest['built_at'], 'tiles': len(manifest['tiles'])}
+                                'built_at': manifest['built_at'], 'tiles': len(manifest['tiles']), 'input_at': asked}
         except Exception as error:  # keep a verified previous generation; report the failed attempt
             log(f'{model_id}: FAILED: {error}')
             kept = False
             source = previous / model_id if previous is not None else None
-            if source is not None and _verified_previous(source, model_id) is not None:
+            saved = _verified_previous(source, model_id) if source is not None else None
+            if saved is not None:
                 _copy_previous(source, output / model_id)
                 kept = True
             else:
@@ -398,6 +416,11 @@ def build(output, previous=None, models=None, force=False, log=log_err, run=None
                 if target.exists():
                     shutil.rmtree(target)
             status[model_id] = {'status': 'failed', 'issue': str(error)[:300], 'kept_previous': kept}
+            if saved is not None:
+                prior = answers.get(model_id, {})
+                cycle, built = saved['cycle_iso'], saved['built_at']
+                input_at = prior['input_at'] if prior.get('cycle') == cycle and prior.get('built_at') == built else cycle
+                status[model_id].update(cycle=cycle, built_at=built, input_at=input_at)
             if run is not None:
                 run.source(model_id, 'failed', error_class=type(error).__name__, kept_previous=kept,
                            duration_ms=round((time.monotonic() - started) * 1000), detail=str(error))

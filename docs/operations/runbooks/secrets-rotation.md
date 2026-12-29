@@ -8,10 +8,11 @@
 
 | Secret | Stored in | Used by | Grants |
 | --- | --- | --- | --- |
-| `CLOUDFLARE_API_TOKEN` | GitHub Actions secret | `deploy-cloudflare.yml`, `live-conditions.yml`, `daily-data.yml`, `forecast-tiles.yml`, `seafloor.yml` (via `scripts/cloudflare_deploy.sh`, `scripts/publish_r2.py`, `src/skippercast/seafloor/publish.py`) | Workers, D1 and R2 edit on the account; its id and SHA-256 are also the R2 S3 key pair |
+| `CLOUDFLARE_API_TOKEN` | GitHub Actions secret | `deploy-cloudflare.yml`, `daily-data.yml`, `seafloor.yml` (via `scripts/cloudflare_deploy.sh`, `scripts/publish_r2.py`, `src/skippercast/seafloor/publish.py`) | Workers, D1 and R2 edit on the account; its id and SHA-256 are also the R2 S3 key pair |
 | `CLOUDFLARE_ACCOUNT_ID` | GitHub Actions secret | same | Not a credential; an identifier |
 | `ANTHROPIC_API_KEY` | GitHub Actions secret → Worker secret (uploaded by `cloudflare_deploy.sh`) | `server/boat-lookup.ts` via `/api/boat/lookup` | Spends Anthropic credit |
 | `WATCHDOG_GITHUB_TOKEN` | GitHub Actions secret → Worker secret `GITHUB_TOKEN` | `server/watchdog.ts` | Fine-grained token: Actions read and write on this repository only |
+| `FEED_HOST_KEY_<NAME>` | Worker secret, and `FEED_HOST_KEY` in the settings file of that computer | `server/feed-host-auth.ts`, `src/skippercast/feed_host.py` | One for each computer that builds the live feeds: it can report, and make a release live while it holds the lease. Change both places; until they agree the computer counts as silent and the other one builds |
 | `VAPID_PRIVATE_KEY` / `VAPID_PUBLIC_KEY` | `secrets/vapid.json` in the private backup bucket (`cloudflare_deploy.sh` generates it on the first deploy and reads it back on every later one), or GitHub Actions secrets of the same names, which take precedence → Worker secrets | `server/trips.ts` `deliver()`; `/api/session` returns the public key | Signs Web Push messages to subscribed devices |
 | `EXTRA_ORIGINS` | GitHub Actions variable → Worker secret | `server/http.ts` `requireOrigin` (origins from `server/middleware/context.ts`) | Not a credential; adds allowed origins |
 
@@ -57,7 +58,7 @@ export CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=...   # the token being in
 1. Cloudflare dashboard → **My Profile → API Tokens → Create Token** → template **Edit Cloudflare Workers**; add **Account · D1 · Edit** and **Account · Workers R2 Storage · Edit**; restrict to the SkipperCast account ([Cloudflare setup](../../cloudflare.md)).
 2. Check it: `curl -fsS -H "Authorization: Bearer <new token>" https://api.cloudflare.com/client/v4/user/tokens/verify` → `"status":"active"`.
 3. Install: `gh secret set CLOUDFLARE_API_TOKEN`.
-4. Verify every consumer: `gh workflow run deploy-cloudflare.yml --ref main` (deploy) and `gh workflow run live-conditions.yml --ref main` (R2 publish); both must be green and the live run must log `R2 skippercast-feeds/conditions: ... uploaded`.
+4. Verify every consumer: `gh workflow run deploy-cloudflare.yml --ref main` (deploy) and `gh workflow run daily-data.yml --ref main` (R2 publish); both must be green. The computers that build the live feeds have their own token in their settings file: after a change, restart them and look for `R2 skippercast-feeds/conditions: snapshot ... is live` in their log ([how](forecast-computers.md#detect)).
 5. Revoke the old token in the dashboard (**API Tokens → ... → Delete**).
 
 Until step 3, R2 publication fails; on `main` that is a warning and GitHub branches stay current, but the site keeps serving the older R2 copy (it never reads feeds from GitHub; see [R2 outage](r2-outage.md) for catching up R2).

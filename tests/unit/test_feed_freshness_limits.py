@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from scripts.check_feed_freshness import FEED, main
+from scripts.check_feed_freshness import main
 
 NOW = datetime(2026, 9, 27, 20, 0, tzinfo=timezone.utc)
 BASE = "https://site.example"
@@ -63,7 +63,7 @@ class AgeLimitFlagTests(unittest.TestCase):
                 self.fetched = []
                 code, _ = self.exit_code(["--live-only", "--max-age-hours", value])
                 self.assertEqual(code, 0)
-                self.assertEqual(self.fetched, [f"{BASE}/feeds/conditions/latest.json", FEED])
+                self.assertEqual(self.fetched, [f"{BASE}/feeds/conditions/latest.json"])
 
     def test_limits_reach_the_full_run_unchanged(self):
         with patch("scripts.check_feed_freshness.run_all", return_value=(0, "ok")) as run_all, \
@@ -80,7 +80,7 @@ class AgeLimitFlagTests(unittest.TestCase):
             self.assertIsNone(run_all.call_args.kwargs["data_max_age_hours"])
         with patch("scripts.check_feed_freshness.run", return_value=(True, "ok")) as run:
             self.assertEqual(self.exit_code(["--live-only"])[0], 0)
-            self.assertEqual(run.call_args.args[3], timedelta(hours=3))  # catalog/feed-health.json live max_age_hours
+            self.assertEqual(run.call_args.args[2], timedelta(hours=3))  # catalog/feed-health.json live max_age_hours
 
 
 if __name__ == "__main__":

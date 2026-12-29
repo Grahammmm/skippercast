@@ -1,19 +1,15 @@
 #!/usr/bin/env bash
-# Build SkipperCast forecast tiles when a newer NOAA/ECMWF cycle is out, and
-# publish them to the `forecasts` branch as a single commit (no history growth).
+# Build SkipperCast forecast tiles when a newer NOAA/ECMWF cycle is out, and publish them.
 # Safe to run every cycle: unchanged models are reused in seconds.
+#   --tiles: without the wind ensemble, which takes as long as the tiles; its live files stay (scripts/trips_first.sh)
 set -euo pipefail
 export PYTHONPATH=src
 out=var/forecasts
 pub=var/forecasts-published
 mkdir -p var
 
-# Reloaded only when another job (the manual Forecast tiles workflow) published.
-bash scripts/publish_branch_snapshot.sh --load forecasts "$pub"
-# --load refuses a changed folder, so "$pub" now holds only what is published. What this run adds and does not publish
-# (a new index.json without a new run, tiles whose push failed) is undone here, or every later cycle would be refused.
-# Set only after --load: work that was in the folder before this run is never touched.
-trap 'git -C "$pub" reset -q --hard; git -C "$pub" clean -q -fd' EXIT
+# "$pub" now holds the live tiles, whoever built them, and nothing else.
+python scripts/load_release.py forecasts "$pub"
 
 # FORCE=1 rebuilds every model even when its newest cycle is already published.
 python -m skippercast.forecast.build --output "$out" --previous "$pub" ${FORCE:+--force} > var/forecast-build.json
@@ -27,6 +23,10 @@ for model, state in index['models'].items():
         print(f"{model}: {state['state']} {state['cycle']}")
 PY
 
+ensemble=()
+if [ "${1:-}" = --tiles ]; then
+  ensemble=(--exclude /ncep_gefs025/)
+else
 # GEFS wind-ensemble members at the regions' forecast points (no tiles). A failure
 # keeps the previous build and must not stop the tiles from publishing.
 if ! python -m skippercast.forecast.ensemble --output "$out" --previous "$pub" ${FORCE:+--force} > var/forecast-ensemble.json; then
@@ -44,17 +44,17 @@ for model, state in report.items():
     else:
         print(f"{model}: {state['state']} {state['cycle']}")
 PY
-
-rsync -a --delete --exclude .git "$out"/ "$pub"/
-cp docs/forecast-data.md "$pub"/README.md
-git -C "$pub" add -A
-# index.json changes every run; publish only when tiles or manifests changed.
-if git -C "$pub" diff --cached --name-only | grep -qv -e '^index.json$' -e '^README.md$'; then
-  bash scripts/publish_branch_snapshot.sh forecasts "$pub" "SkipperCast forecast tiles $(date -u +%Y-%m-%dT%H:%MZ)"
-  echo "Published new forecast tiles."
-else
-  echo "Forecast tiles unchanged."
 fi
-# Sync R2 every run, not only when tiles changed, so a new or emptied bucket fills
-# on the next run. The sync is hash-indexed, so unchanged files are not re-uploaded.
-bash scripts/publish_branch_r2.sh "$pub" forecasts
+
+rsync -a --delete "${ensemble[@]}" "$out"/ "$pub"/
+cp docs/forecast-data.md "$pub"/README.md
+# Every time, also without a new run: index.json says when each provider last answered, and the next build, here or on
+# the other computer, goes on from that. Unchanged tiles are not uploaded again.
+status=0
+python scripts/publish_r2.py "$pub" forecasts || status=$?
+if [ "$status" = 3 ]; then
+  # Refused: the live tiles are newer than these, or this computer lost the lease. This build goes on with the live ones.
+  python scripts/load_release.py forecasts "$pub"
+  rsync -a --delete "$pub"/ "$out"/
+fi
+exit "$status"

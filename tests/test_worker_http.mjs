@@ -63,21 +63,23 @@ function windTile(start) {
 test('/api/om answers an Open-Meteo-style query through worker.fetch from the published tiles', async () => {
   const original = globalThis.fetch, requested = [];
   const start = Math.floor(Date.now() / 3600000) * 3600;
-  globalThis.fetch = async (url, options) => {
-    requested.push(url.replace(DEPLOYMENT.forecast_feed, ''));
-    if (url.endsWith('/manifest.json')) return Response.json({model: 'gfs_global', tiles: ['35_-121'], meta: {last_run_initialisation_time: start, data_end_time: start + 3600}});
-    if (url.endsWith('/tiles/35_-121.json')) return Response.json(windTile(start));
-    return new Response('missing', {status: 404});
-  };
+  globalThis.fetch = async () => { throw new Error('The forecast API must read the bound feed store'); };
+  const bucket = {async get(key) {
+    if (key === 'forecasts/.r2-current.json') return null;
+    requested.push(key);
+    if (key.endsWith('/manifest.json')) return {json: async () => ({model: 'gfs_global', tiles: ['35_-121'], meta: {last_run_initialisation_time: start, data_end_time: start + 3600}})};
+    if (key.endsWith('/tiles/35_-121.json')) return {json: async () => windTile(start)};
+    return null;
+  }};
   try {
-    const response = await worker.fetch(request('/api/om/v1/forecast?latitude=35.1&longitude=-120.9&models=gfs_global&hourly=wind_speed_10m,wind_gusts_10m&wind_speed_unit=kn&timezone=UTC&timeformat=unixtime&forecast_days=1'), {FEEDS: feedBucket()});
+    const response = await worker.fetch(request('/api/om/v1/forecast?latitude=35.1&longitude=-120.9&models=gfs_global&hourly=wind_speed_10m,wind_gusts_10m&wind_speed_unit=kn&timezone=UTC&timeformat=unixtime&forecast_days=1'), {FEEDS: bucket});
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('Cache-Control'), 'public, max-age=300, s-maxage=300');
     const data = await response.json();
     assert.equal(data.hourly_units.wind_speed_10m, 'kn');
     const now = data.hourly.time.indexOf(start);
     assert.ok(now >= 0);assert.equal(data.hourly.wind_speed_10m[now], 9.7);assert.equal(data.hourly.wind_gusts_10m[now], 15.6);
-    assert.deepEqual(requested, ['/gfs_global/manifest.json', '/gfs_global/tiles/35_-121.json']);
+    assert.deepEqual(requested, ['forecasts/gfs_global/manifest.json', 'forecasts/gfs_global/tiles/35_-121.json']);
     const bad = await worker.fetch(request('/api/om/v1/forecast?latitude=north&longitude=-120.9'), {FEEDS: feedBucket()});
     assert.equal(bad.status, 400);assert.equal((await bad.json()).error, true);
     assert.equal((await worker.fetch(request('/api/om/data/not_a_model/static/meta.json'), {FEEDS: feedBucket()})).status, 400);

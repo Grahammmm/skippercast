@@ -1,2 +1,2 @@
-# Forecast tiles on Ubuntu x86-64, CPython 3.13. See data-common.lock for refresh steps.
+# The live feeds and forecast tiles, on Linux x86-64, CPython 3.13 (deployments/feed-host/install.sh). See data-common.lock for refresh steps.
 -r data-common.lock

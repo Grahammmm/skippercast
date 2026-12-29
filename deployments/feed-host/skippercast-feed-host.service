@@ -1,0 +1,23 @@
+# The forecast build of one computer. deployments/feed-host/install.sh fills in the paths.
+[Unit]
+Description=SkipperCast forecast build
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+WorkingDirectory=@CHECKOUT@
+EnvironmentFile=@SETTINGS@
+Environment=PYTHONPATH=src
+Environment=PATH=@VENV@/bin:@NODE@:/usr/local/bin:/usr/bin:/bin
+ExecStart=@VENV@/bin/python -m skippercast.feed_host
+Restart=always
+RestartSec=30
+# A stop also ends a running build. Nothing of it is live yet, or all of it is.
+KillMode=control-group
+TimeoutStopSec=90
+MemoryMax=4G
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

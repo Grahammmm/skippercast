@@ -93,10 +93,12 @@ export function advisoryWindow(trip:AlertTrip,zone:string,times=tripTimes(trip,z
 export const feedTimeOk=(intelligence:ExternalJSON,now:number):boolean=>{const t=Date.parse(intelligence?.completed_at);return finite(t)&&now-t<=3*3600000&&t<=now+3600000;};
 /** The time of a model run, Unix seconds: finite, at most 36 h old and at most 1 h ahead. */
 export const runTimeOk=(run:unknown,now:number):boolean=>finite(run)&&now/1000-run<=36*3600&&run<=now/1000+3600;
-/** A forecast model the policy reads: source ok, no error, and its run time in order. */
+/** A forecast model the policy reads: source ok, no error, current provider input and valid model run time. */
 const modelUsable=(intelligence:ExternalJSON,model:string,now:number):boolean=>{
   const m=intelligence?.forecast?.models?.[model],source=intelligence?.sources?.['model-'+model];
-  return source?.status==='ok'&&!m?.error&&runTimeOk(m?.meta?.last_run_initialisation_time,now);
+  // Older packets used the feed's own completion time and carry no model input clock.
+  const asked=source?.input_at===undefined?Date.parse(intelligence?.completed_at):Date.parse(source.input_at);
+  return source?.status==='ok'&&!m?.error&&finite(asked)&&now-asked<=3*3600000&&asked<=now+3600000&&runTimeOk(m?.meta?.last_run_initialisation_time,now);
 };
 /** Saved-trip bar notes, and the first hour the estimate reads hazardous (SC0922-02). The same shared estimate as the brief and the advisor, offshore basis, at the saved forecast point; an estimate, never a status. */
 function tripBarNotes(trip:AlertTrip,region:Region,intelligence:ExternalJSON,daily:ExternalJSON,now:number):{notes:string[];hit:number|null;partial:boolean}{

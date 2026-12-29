@@ -16,7 +16,7 @@ import type {JSX} from 'preact';
 import {useEffect, useState} from 'preact/hooks';
 import {ADMIN_COPY as COPY} from '../advisor/copy.ts';
 import type {AdminView} from '../advisor/copy.ts';
-import {ApiError, getFleetEnabled, getHealth, getHolds, when} from './api.ts';
+import {ApiError, getFeedHosts, getFleetEnabled, getHealth, getHolds, when} from './api.ts';
 import type {Health} from './api.ts';
 import {Queue} from './queue.tsx';
 import {HealthView} from './health.tsx';
@@ -37,6 +37,7 @@ import {FleetAisView} from './fleet-ais.tsx';
 import {FleetLabelsView, FleetTripView, LABELS_LABEL} from './fleet-trip.tsx';   // CF-48
 import {SafetyView, SAFETY_COPY} from './safety.tsx';   // K-20
 import {SalesView, SALES_COPY} from './sales.tsx';   // K-06
+import {FEED_HOSTS_LABEL, FeedHostsView} from './feed-hosts.tsx';
 import {isSiteView, navOf, routeOf, shownRoute, visibleViews} from './route.ts';
 import type {AdminFlags, FleetDetail, FleetView, Route, RouteView, SiteView} from './route.ts';
 
@@ -55,7 +56,7 @@ const FLEET_PAGES: Record<FleetView | FleetDetail, {label: string; render: (arg:
 };
 const fleetPage = (view: RouteView) => (Object.hasOwn(FLEET_PAGES, view) ? FLEET_PAGES[view as FleetView | FleetDetail] : undefined);
 const labelOf = (view: ReturnType<typeof navOf>): string =>
-  view === 'sales' ? SALES_COPY.view :
+  view === 'feed-hosts' ? FEED_HOSTS_LABEL : view === 'sales' ? SALES_COPY.view :
     view === 'safety' ? SAFETY_COPY.view : fleetPage(view)?.label ?? COPY.views[view as AdminView];
 const denied = (e: unknown): boolean => e instanceof ApiError && (e.status === 401 || e.status === 403);
 
@@ -67,6 +68,7 @@ export function App() {
   const [healthFailed, setHealthFailed] = useState(false);
   const [advisor, setAdvisor] = useState<boolean | null>(null);   // null until the first Health answer
   const [fleet, setFleet] = useState<boolean | null>(null);       // null until the fleet API answers
+  const [feed, setFeed] = useState<boolean | null>(null);         // null until the forecast hosts API answers
   const [holds, setHolds] = useState<boolean | null>(null);       // asked only when both are off; null until it answers
   const [signedOut, setSignedOut] = useState(false);
   const [privatePages, setPrivatePages] = useState(false);        // true when they answer
@@ -89,6 +91,7 @@ export function App() {
       setFleet(false);
     });
     fetch(PRIVATE_PAGES).then(r => setPrivatePages(r.ok), () => {});
+    getFeedHosts().then(() => setFeed(true), () => setFeed(false));
     const timer = setInterval(() => void refresh(), HEALTH_EVERY_MS);
     return () => { removeEventListener('hashchange', onHash); clearInterval(timer); };
   }, []);
@@ -98,12 +101,12 @@ export function App() {
     if (off && holds === null) getHolds().then(() => setHolds(true), e => { if (denied(e)) setSignedOut(true); setHolds(false); });
   }, [off]);
 
-  const flags: AdminFlags = {advisor: advisor === true, fleet: fleet === true, holds: off && holds === true};
+  const flags: AdminFlags = {advisor: advisor === true, fleet: fleet === true, holds: off && holds === true, feed: feed === true};
   // Wait for the requested feature, not the unrelated one. A disabled route can fall back
   // to a confirmed feature, but a pending route must not mount its data-fetching view.
-  const requested = route.view === 'holds' ? advisor || fleet || (off ? holds : null) :
+  const requested = route.view === 'feed-hosts' ? feed : route.view === 'holds' ? advisor || fleet || (off ? holds : null) :
     isSiteView(route.view) ? advisor || fleet || (off ? false : null) : fleetPage(route.view) ? fleet : advisor;
-  const noAccess = signedOut || off && holds === false;
+  const noAccess = signedOut || off && holds === false && feed === false;
   const shown = signedOut || requested === null ? null : shownRoute(route, flags);
   const view = shown?.view ?? route.view, nav = navOf(view);
   useEffect(() => { document.title = `${view === 'contact' ? COPY.contactHeading : labelOf(nav)} · ${COPY.pageTitle}`; }, [view, nav]);
@@ -124,6 +127,7 @@ export function App() {
       <main class="admin-main">
         {noAccess ? <p class="admin-error" role="alert">{COPY.signedOut}</p>
           : !shown ? <p>{COPY.loading}</p>
+          : shown.view === 'feed-hosts' ? <FeedHostsView />
           : page ? page.render(shown.arg)
           : shown.view === 'safety' ? <SafetyView />
           : shown.view === 'sales' ? <SalesView />
