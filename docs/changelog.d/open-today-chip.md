@@ -1,0 +1,1 @@
+- Keep the Today chip usable on named coastal forecasts after the last departure and show current alerts with an explanation that today’s departure times have passed.
