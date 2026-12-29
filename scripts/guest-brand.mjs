@@ -21,6 +21,18 @@ function replace(text, from, to) {
   return text.replace(from, () => to);
 }
 
+// Keep the guide's own words. Guides without a description lead with a
+// question. The HTML already encodes ampersands, but text can contain quotes.
+function guidePreview(page, body) {
+  if (!/^(ports|species)\//.test(page)) return '';
+  const title = body.match(/<title>([^<]+)<\/title>/)?.[1];
+  const summary = body.match(/<meta name="description" content="([^"]+)"/)?.[1] ??
+    body.match(/<summary><h3>([^<]+)<\/h3>/)?.[1];
+  if (!title?.trim() || !summary?.trim()) throw Error('Check guest guide preview ' + page);
+  return '<meta property="og:title" content="' + title.replaceAll('"','&quot;') + '">' +
+    '<meta property="og:description" content="' + summary.replaceAll('"','&quot;') + '">';
+}
+
 export async function addGuestBrand(dist) {
   const entry = join(dist,'server/edition.mjs');
   const edition = JSON.parse((await read(entry)).match(/^export default (.*);\n?$/)[1]);
@@ -85,7 +97,7 @@ export async function addGuestBrand(dist) {
     const path = join(root,page + '.html');
     const body = (await read(path)).replaceAll(scope + 'art/coasts/small/', scope + 'art/coasts/small/ivory-');
     const old = '<link rel="icon" href="' + scope + 'art/mark.svg">';
-    const preview = '<meta property="og:image" content="' + site + '/skippercast-preview.jpg">' +
+    const preview = guidePreview(page,body) + '<meta property="og:image" content="' + site + '/skippercast-preview.jpg">' +
       '<meta name="twitter:card" content="summary_large_image">' +
       '<meta name="twitter:image" content="' + site + '/skippercast-preview.jpg">';
     let updated = replace(body,old,links + '\n' + preview);

@@ -1,0 +1,1 @@
+- Shared port and species guides now carry their own title and a description from the guide.
