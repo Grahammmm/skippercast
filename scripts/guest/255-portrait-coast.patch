@@ -6,7 +6,7 @@
 +  let openingPanel=0;
    let previous='';
    ctx.pins=[];
-@@ -718,14 +719,32 @@
+@@ -718,14 +719,43 @@
        if(shore)centerY+=(sheet.offsetHeight+10)/2/scale;
      }
 -    if(!ctx.mapCamera && !place.center && !shore && code==null){
@@ -26,13 +26,24 @@
 +      if(guestOnly && width<height && w>2*h && free>h*fit){
 +        openingPanel=sheet.offsetHeight;
 +        const maxScale=Math.min(fit*4,2**(manifest.max-10));
-+        // Where the forecast point and all restriction outlines fit at
-+        // double the full-region scale, keep them together with a margin.
++        // Frame the forecast point and whole restriction outlines. On
++        // island chains the far ends cannot both fit at double scale.
++        // Keep the full rings that cross the close-up around the point.
 +        let left=anchor[0],right=left,north=anchor[1],south=north;
-+        for(const ring of boundaries?.rings||[])for(let i=0;i<ring.length;i+=2){
-+          left=Math.min(left,ring[i]);right=Math.max(right,ring[i]);
-+          north=Math.min(north,ring[i+1]);south=Math.max(south,ring[i+1]);
++        const radius=width/(2*maxScale);
++        let nearLeft=left,nearRight=right;
++        for(const ring of boundaries?.rings||[]){
++          let west=Infinity,east=-Infinity;
++          for(let i=0;i<ring.length;i+=2){
++            west=Math.min(west,ring[i]);east=Math.max(east,ring[i]);
++            north=Math.min(north,ring[i+1]);south=Math.max(south,ring[i+1]);
++          }
++          left=Math.min(left,west);right=Math.max(right,east);
++          if(east>=anchor[0]-radius && west<=anchor[0]+radius){
++            nearLeft=Math.min(nearLeft,west);nearRight=Math.max(nearRight,east);
++          }
 +        }
++        if((right-left)*fit*2>width*.86){left=nearLeft;right=nearRight;}
 +        const together=right>left ? Math.min(width*.86/(right-left),free/(south-north),maxScale) : 0;
 +        const compact=together>=fit*2;
 +        scale=compact?together:Math.min(free/h,maxScale);

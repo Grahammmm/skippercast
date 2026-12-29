@@ -32,6 +32,31 @@ test.describe('guest links', () => {
     return first!;
   }
 
+  // On the two channel charts the full set of outlines spans more than half the
+  // region. At double scale they cannot all fit. Check every nearby outline,
+  // including any crossing an edge, and require the entire set on Fit region.
+  async function clearance(page: Page,id: string,frame: number[],fit=false) {
+    const {exclusions}=JSON.parse(await readFile(join(import.meta.dirname,'..','dist/client',scope,'maps',id+'.closed.json'),'utf8'));
+    const rings=(exclusions.rings as number[][]).map(ring=>{
+      const xs=ring.filter((_,i)=>i%2===0),ys=ring.filter((_,i)=>i%2===1);
+      return {west:Math.min(...xs),east:Math.max(...xs),south:Math.max(...ys)};
+    });
+    // Six outlines cross the original Santa Barbara close-up and three the northern islands.
+    const count=fit?rings.length:id==='santa-barbara-channel'?6:id==='channel-islands-north'?3:rings.length;
+    expect(count).toBeGreaterThan(0);
+    await expect.poll(()=>page.locator('#chart').evaluate((canvas,{origin,rings,count})=>{
+      const [x,y]=canvas.dataset.focus!.split(',').map(Number);
+      const mpp=40075016.686/524288/Math.cosh(Math.PI*(1-2*(origin+y)/524288));
+      const scale=canvas.clientWidth*mpp/Number(canvas.dataset.span);
+      const south=Math.max(...rings.map(r=>r.south));
+      const bottom=canvas.getBoundingClientRect().top+canvas.clientHeight/2+(south-y)*scale;
+      const half=canvas.clientWidth/2,visible=rings.filter(r=>(r.east-x)*scale>=-half && (r.west-x)*scale<=half);
+      if(visible.length<count)return -Infinity;
+      return Math.min(document.querySelector('#key-panel')!.getBoundingClientRect().top-bottom,
+        ...visible.flatMap(r=>[half+(r.west-x)*scale,half-(r.east-x)*scale]));
+    },{origin:frame[1],rings,count}),{timeout:3000}).toBeGreaterThan(fit?-.1:2); // Fit can touch the source chart edge.
+  }
+
   for (const id of ['san-diego', 'point-reyes-pigeon']) test(`the ${id} region map opens on the whole region`, async ({page}) => {
     const {frame} = JSON.parse(await readFile(join(import.meta.dirname, '..', 'dist/client', scope, 'maps', id + '.json'), 'utf8'));
     await openRegion(page,id);
@@ -50,21 +75,13 @@ test.describe('guest links', () => {
       const chart=page.locator('#chart');
       await expect(chart).toHaveAttribute('data-span',/^\d+$/);
       const opening=Number(await chart.getAttribute('data-span'));
-      const x=Number((await chart.getAttribute('data-focus'))!.split(',')[0]);
+      if(info.project.name==='phone')await clearance(page,id,frame);
       await page.locator('[data-do="zoom:reset"]').click();
       await expect(chart).toHaveAttribute('data-focus',[frame[2]/2,frame[3]/2].map(n=>n.toFixed(2)).join(','));
       const full=Number(await chart.getAttribute('data-span'));
       if(info.project.name==='phone')expect(opening).toBeLessThan(full/2);
       else expect(opening).toEqual(full);
-      if(info.project.name==='phone' && id==='south-big-sur-san-simeon'){
-        // The forecast point alone puts most of the restriction off the right edge.
-        const {exclusions}=JSON.parse(await readFile(join(import.meta.dirname,'..','dist/client',scope,'maps',id+'.closed.json'),'utf8'));
-        const xs=exclusions.rings.flatMap((ring:number[])=>ring.filter((_,i)=>i%2===0));
-        expect(xs.length).toBeGreaterThan(0);
-        const half=frame[2]*opening/full/2;
-        expect(Math.min(...xs)).toBeGreaterThan(x-half);
-        expect(Math.max(...xs)).toBeLessThan(x+half);
-      }
+      if(info.project.name==='phone')await clearance(page,id,frame,true);
     });
   }
 
@@ -72,21 +89,11 @@ test.describe('guest links', () => {
     test.skip(info.project.name!=='phone');
     const id='south-big-sur-san-simeon',root=join(import.meta.dirname,'..','dist/client',scope,'maps');
     const {frame}=JSON.parse(await readFile(join(root,id+'.json'),'utf8'));
-    const {exclusions}=JSON.parse(await readFile(join(root,id+'.closed.json'),'utf8'));
-    const axis=(n:number)=>exclusions.rings.flatMap((ring:number[])=>ring.filter((_,i)=>i%2===n));
-    const endpoints={west:Math.min(...axis(0)),east:Math.max(...axis(0)),south:Math.max(...axis(1))};
     await page.setViewportSize({width:320,height:568});
     const first=await openRegion(page,id);
     const chart=page.locator('#chart');
     await expect(chart).not.toHaveAttribute('data-focus',first);
-    await expect.poll(()=>chart.evaluate((canvas,{origin,west,east,south})=>{
-      const [x,y]=canvas.dataset.focus!.split(',').map(Number);
-      const mpp=40075016.686/524288/Math.cosh(Math.PI*(1-2*(origin+y)/524288));
-      const scale=canvas.clientWidth*mpp/Number(canvas.dataset.span);
-      const bottom=canvas.getBoundingClientRect().top+canvas.clientHeight/2+(south-y)*scale;
-      return Math.min(document.querySelector('#key-panel')!.getBoundingClientRect().top-bottom,
-        canvas.clientWidth/2+(west-x)*scale,canvas.clientWidth/2-(east-x)*scale);
-    },{origin:frame[1],...endpoints}),{timeout:3000}).toBeGreaterThan(2);
+    await clearance(page,id,frame);
     const focus=await chart.getAttribute('data-focus');
     await chart.press('ArrowRight');
     await expect(chart).not.toHaveAttribute('data-focus',focus!);
