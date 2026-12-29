@@ -10,10 +10,10 @@ const dated = (word: string, line = 'NOAA GFS \\+ ECMWF · oldest run 13h old') 
 const STANDS_IN = 'NOAA GFS · 13h old\\s*ECMWF WAM · 13h old';
 interface Feed {list: boolean; gap?: boolean; readings?: number[]; visibility?: (number | null)[]; rain?: number; old?: boolean; noSeaTime?: boolean; single?: boolean; seas?: number; unread?: boolean; warning?: string; down?: boolean; recovery?: boolean; asked: number}
 
-/** Serve San Diego from `feed`, which a test changes between answers. Any address outside the edition is refused. */
-async function serve(page: Page, feed: Feed): Promise<string> {
+/** Serve a synthetic region from `feed`, which a test can change between answers. */
+async function serve(page: Page, feed: Feed, region = 'san-diego'): Promise<string> {
   await page.route('**/*', route => route.fulfill({status: 404}));
-  const scope = await serveGuest(page), {directory} = await guestEdition(), area = directory.areas.find(a => a.region === 'san-diego')!;
+  const scope = await serveGuest(page), {directory} = await guestEdition(), area = directory.areas.find(a => a.region === region)!;
   const pack = (recovery = false) => {
     const {list, gap, old, single, seas = 2, unread, warning} = feed, times = Array.from({length: 12}, (_, i) => GUEST_START + i * HOUR), main = old ? READ - 19 * HOUR : RUN;
     const run = (key: string, name: string, value: number, alternate = false) => ({key, name, issued: RUN, alternate, values: times.map(t => [t, value])});
@@ -24,15 +24,15 @@ async function serve(page: Page, feed: Feed): Promise<string> {
         [t, 4, 6, 90, gap && t === GUEST_START + 4 * HOUR ? null : 2, 10, 2, 9, feed.visibility && i < feed.visibility.length ? feed.visibility[i] : 9000]),
       ...list ? {backup: [run('wind', 'NOAA GFS', 4), run('seas', 'ECMWF WAM', seas, true)]} : {}};
     const events = warning ? [{name: warning, from: READ, until: GUEST_START + 12 * HOUR, expires: GUEST_START + 12 * HOUR}] : [];
-    return {id: 'san-diego', saved: READ, buoys: [], tides: {}, shore: feed.rain != null ? [{zone: 'CAZ043', checked: READ, events: []}] : [],
+    return {id: region, saved: READ, buoys: [], tides: {}, shore: feed.rain != null ? [{zone: 'CAZ043', checked: READ, events: []}] : [],
       zones: area.zones.map(zone => ({zone, checked: unread || recovery ? null : READ, events})), ...recovery ? {recovery} : {},
-      points: Object.fromEntries([area, ...directory.ports.filter(p => p.region === 'san-diego')].map(p => [p.point, point]))};
+      points: Object.fromEntries([area, ...directory.ports.filter(p => p.region === region)].map(p => [p.point, point]))};
   };
-  await page.route('**' + scope + 'data/san-diego.json', route => {
+  await page.route('**' + scope + `data/${region}.json`, route => {
     feed.asked++;
     return feed.down ? route.fulfill({status: 503}) : route.fulfill({json: pack()});
   });
-  await page.route('**' + scope + 'data/backup/san-diego.json', route => feed.recovery ? route.fulfill({json: pack(true)}) : route.fulfill({status: 503}));
+  await page.route('**' + scope + `data/backup/${region}.json`, route => feed.recovery ? route.fulfill({json: pack(true)}) : route.fulfill({status: 503}));
   return scope;
 }
 const trip = (mode: string, lang = 'en') => `?place=san-diego&view=trip&lang=${lang}#seeDay:trip:${mode}:2026-12-18:10:reef-fish`;
@@ -322,3 +322,78 @@ test('Shore still shows inches for three hours of rain and for each hour', async
     await expect(sheet.locator('tr.chosen td:nth-child(3)')).toHaveText(['0.1', '0.1', '0.1']);
   }
 });
+
+// Intersection alone reports headings behind the sticky sheet title as visible.
+const unreadableHeadings = (page: Page, columns?: number[]) => page.locator('dialog[open] .hourly-table thead th').evaluateAll((headers, columns) =>
+  headers.filter((_, i) => !columns || columns.includes(i)).flatMap(th => {
+    const walker = document.createTreeWalker(th, NodeFilter.SHOW_TEXT), hidden: string[] = [];
+    let text: Node | null;
+    while ((text = walker.nextNode())) {
+      if (!text.textContent?.trim()) continue;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      for (const box of range.getClientRects()) {
+        if (![0.25, 0.5, 0.75].every(x => [1, box.height / 2, box.height - 1].every(y =>
+          th.contains(document.elementFromPoint(box.left + box.width * x, box.top + y))))) hidden.push(text.textContent);
+      }
+    }
+    return hidden;
+  }), columns);
+
+for (const lang of ['en', 'es']) {
+  test(`J428: Morro Bay Boat headings stay readable beside the source (${lang})`, async ({page, context}, info) => {
+    const phone = info.project.name === 'phone';
+    await page.setViewportSize({width: phone ? 390 : 1366, height: 844});
+    const scope = await serve(page, {list: false, asked: 0, readings: [9.4, 12.6, 310, 3.7, 12, 2.3, 9, 20000]}, 'morro-bay');
+    await page.goto(scope + trip('Boat', lang).replace('san-diego', 'morro-bay'));
+    const open = page.locator('.readings [data-do=hours]');
+    const dialog = page.getByRole('dialog'), close = dialog.locator('[data-do=dismiss]');
+    const scroll = dialog.locator('.hourly-table'), source = dialog.locator('.snapshot .stamp');
+    const rows = scroll.locator('tbody tr'), chosen = scroll.locator('tr.chosen');
+    const readings = () => chosen.first().locator('td').allInnerTexts();
+    const chosenHour = lang === 'es' ? '10h' : '10am';
+    const reveal = async () => {
+      await source.evaluate(e => e.scrollIntoView({block: 'center', behavior: 'instant'}));
+      await expect(source).toBeInViewport({ratio: 1});
+      await expect(close).toBeInViewport({ratio: 1});
+      await expect.poll(() => unreadableHeadings(page)).toEqual([]);
+    };
+    if (phone) await open.tap();
+    else await open.press('Enter');
+    await expect(rows).toHaveCount(24);
+    await expect(chosen.first().locator('th')).toContainText(chosenHour);
+    const original = (await readings()).slice(0, 3);
+    expect(original.map(value => value.replace(/\s+/g, ' '))).toEqual(['9.4 12.6', '3.7 12', '2.3 9']);
+    await expect(scroll.locator('thead')).toContainText('ft / s');
+    await scroll.evaluate(e => { e.scrollTop = 0; });
+    await expect(rows.first()).toBeInViewport({ratio: 1});
+    await expect.poll(() => unreadableHeadings(page)).toEqual([]);
+    await reveal();
+    await shot(page, info, 'online-source');
+    await scroll.press('End');
+    // The fractional height of the scrollport can leave part of a pixel at the end.
+    await expect(rows.last()).toBeInViewport({ratio: 0.98});
+    await expect.poll(() => unreadableHeadings(page)).toEqual([]);
+
+    await context.setOffline(true);
+    await expect(source).toContainText(lang === 'es' ? 'Guardado' : 'Saved');
+    await reveal();
+    expect((await readings()).slice(0, 3)).toEqual(original);
+    await expect(chosen.first().locator('th')).toContainText(chosenHour);
+    await shot(page, info, 'saved-source');
+    if (phone && lang === 'es') {
+      // Exercise horizontal overflow with larger table text, while keeping the first column pinned.
+      await page.setViewportSize({width: 320, height: 568});
+      await scroll.locator('table').evaluate(table => { (table as HTMLElement).style.fontSize = '24px'; });
+      expect(await scroll.evaluate(e => e.scrollWidth - e.clientWidth)).toBeGreaterThan(0);
+      await scroll.press('ArrowRight');
+      await expect.poll(() => scroll.evaluate(e => e.scrollLeft)).toBeGreaterThan(0);
+      await scroll.evaluate(e => { e.scrollLeft = e.scrollWidth; });
+      await expect.poll(() => unreadableHeadings(page, [0, 5])).toEqual([]);
+      expect(await sideScroll(page)).toBe(false);
+      await shot(page, info, 'horizontal-scroll');
+    }
+    await close.press('Enter');
+    await expect(dialog).toBeHidden();
+  });
+}
