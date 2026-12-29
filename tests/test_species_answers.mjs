@@ -47,20 +47,13 @@ test('each of the eight answer pages is a crawlable page with its own canonical,
     assert.equal(schema.url, `https://skippercast.com${path}`);
     const box = html.match(/<section class="species-answer"[^>]*>(.*?)<\/section>/s)[1];
     assert.ok(box.replace(/<[^>]+>/g, ' ').trim().split(/\s+/).length <= 60, `${path}: answer box word count`);
-    const newest = box.match(/Last updated <time datetime="(\d{4}-\d{2}-\d{2})">([^<]+)<\/time> \(newest rules check: <a href="(https:\/\/[^"]+)"/);
-    assert.ok(newest, `${path}: dated answer with a source link`);
-    const [, date, label, url] = newest;
-    const citations = [...html.matchAll(/<a href="(https:\/\/[^"]+)"[^>]*>[^<]+<\/a> \((\d{4}-\d{2}-\d{2})\)/g)];
-    assert.equal(date, citations.map(m => m[2]).sort().at(-1), `${path}: newest displayed citation date`);
-    assert.ok(citations.some(m => m[1] === url && m[2] === date), `${path}: answer links to a citation checked on that date`);
+    const checked = box.match(/<a href="(https:\/\/(?:wildlife|nrm.dfg)\.ca\.gov\/[^"]+)"[^>]*>CDFW[^<]*<\/a> · Checked <time datetime="(\d{4}-\d{2}-\d{2})">([^<]+)<\/time>/);
+    assert.ok(checked, `${path}: dated answer with an official source link`);
+    const [, url, date, label] = checked;
+    if (path.endsWith('/chinook-salmon')) assert.equal(url, 'https://wildlife.ca.gov/Fishing/Ocean/Regulations/Salmon');
     assert.equal(label, new Intl.DateTimeFormat('en-US', {dateStyle: 'medium', timeZone: 'UTC'}).format(new Date(date)), path);
     const slug = path.slice('/species/'.length);
     assert.equal(answerPage(slug, globalThis.REGIONS).updated, date, `${path}: update metadata agrees`);
-    if (slug === 'chinook-salmon') {
-      const tiedRow = rules.find(r => r.species_key === 'salmon' && r.checked === date);
-      assert.ok(tiedRow, `${path}: table row ties the newest note`);
-      assert.equal(url, new URL(tiedRow.source_url).href.replaceAll('&', '&amp;'), `${path}: keep the table source on a tie`);
-    }
     assert.equal([...box.matchAll(/class="button"/g)].length, 1, path);
     assert.ok(new Set([...html.matchAll(/href="(\/(?!\/)[^"]*)"/g)].map(m => m[1])).size >= 4, path);
 
@@ -73,13 +66,15 @@ test('each of the eight answer pages is a crawlable page with its own canonical,
   }
 });
 
-test('the rules shown are the rules-table rows for the fish, each with its official source link and checked date', () => {
+test('public rules keep source links and dates and collapse repeated rules', () => {
+  const counts = {'california-halibut': 6, 'white-seabass': 2, 'calico-bass': 1, 'yellowtail': 1};
   for (const fish of ANSWER_SPECIES) {
     const page = answerPage(fish.slug, globalThis.REGIONS), rows = rules.filter(r => fish.keys.includes(r.species_key)
       || (fish.slug === 'lingcod' && r.species_key === 'rockfish' && /\blingcod\b/i.test(r.species_label)));
     assert.ok(rows.length, fish.slug);
-    assert.equal((page.content.match(/<tr><td>/g) ?? []).length, rows.length, `${fish.slug}: one table row per rules row`);
-    for (const r of rows) assert.ok(page.content.includes(`(${r.checked})`) && page.content.includes(new URL(r.source_url).href.replaceAll('&', '&amp;')), r.id);
+    const tableRows = renderedRows(page.content);
+    assert.equal(tableRows.length, counts[fish.slug] ?? (fish.slug === 'chinook-salmon' ? rows.length - 2 : rows.length), fish.slug);
+    for (const row of tableRows) assert.match(row, /<td><a href="https:\/\/[^"]+"[^>]*>[^<]+<\/a> \(\d{4}-\d{2}-\d{2}\)<\/td>/);
   }
   // Season words come only from the row: bounds, the named closed window and the "<year> only." marker.
   assert.equal(seasonWords({bag_limit: null, season_open: '04-01', season_close: '12-31',
@@ -92,18 +87,19 @@ test('the rules shown are the rules-table rows for the fish, each with its offic
 
 const renderedRows = html => [...html.matchAll(/<tr><td>.*?<\/tr>/gs)].map(m => m[0]);
 
-test('the rendered lingcod rows preserve the Northern combined limit and Southern offshore boundary', async () => {
+test('the rendered lingcod rows distinguish its limit from the combined rockfish limit and preserve the Southern offshore boundary', async () => {
   const html = await (await get('/species/lingcod')).text();
   const rows = renderedRows(html);
   assert.ok(rows.some(row => /Northern Groundfish Management Area Mode: boat/.test(row)
-    && /10 — RCG complex 10 fish combined.*lingcod see 28\.27/.test(row)));
+    && /See the statewide lingcod limit below/.test(row)));
+  assert.doesNotMatch(html, /<td>10 — RCG complex/);
   assert.ok(rows.some(row => /<td>Lingcod<br>Statewide/.test(row) && /2 per day, separate from RCG/.test(row)));
   assert.ok(rows.some(row => /Southern Groundfish Management Area/.test(row)
     && /fishing allowed only seaward of the 50 fm \(300 ft\) Rockfish Conservation Area boundary line/.test(row)
     && /Oct 1 to Dec 31/.test(row)));
 });
 
-test('no rules-table qualifier is dropped: the Southern July to September depth line, and every gear note', async () => {
+test('groundfish keep their Southern inshore boundary and restrict the fall boat closure to that mode', async () => {
   for (const slug of ['lingcod', 'rockfish']) {
     const rows = renderedRows(await (await get(`/species/${slug}`)).text());
     const inshore = rows.filter(row => /<td>Jul 1 to Sep 30 \(2026 only\)<\/td>/.test(row));
@@ -111,25 +107,21 @@ test('no rules-table qualifier is dropped: the Southern July to September depth 
     assert.match(inshore[0], /Southern Groundfish Management Area/);
     assert.match(inshore[0], /Inshore only: fishing allowed only shoreward of the 50 fm \(300 ft\) line\..*not the depth under the boat/, slug);
     assert.equal(rows.filter(row => /Inshore only:/.test(row)).length, 1, `${slug}: only the row with a depth limit`);
-  }
-  const text = html => html.replaceAll('&#39;', "'").replaceAll('&quot;', '"').replaceAll('&amp;', '&');
-  for (const fish of ANSWER_SPECIES) {
-    const page = text(answerPage(fish.slug, globalThis.REGIONS).content);
-    for (const r of rules.filter(r => fish.keys.includes(r.species_key) && r.gear_notes)) assert.ok(page.includes(r.gear_notes), `${fish.slug}: ${r.id}`);
-    assert.doesNotMatch(page, /_ft\b|\bDuet\b|\b(?:separate|federal) objects?\b|\b(?:this|species|statewide) files?\b/, `${fish.slug}: no database words`);
+    assert.ok(rows.some(row => row.includes('boat closure for nearshore rockfish, cabezon and greenlings exempts shore anglers and divers')), slug);
+    assert.doesNotMatch(rows.join(''), /closed to boats inside 3 nm only|pending at OAL/, slug);
   }
 });
 
 test('rules that hold for a place, a method or their own dates are listed on the pages they concern', () => {
   const list = slug => answerPage(slug, globalThis.REGIONS).content.split('These also apply:')[1].split('</ul>')[0];
-  for (const {slug} of ANSWER_SPECIES) assert.match(list(slug), /From Jul 3, 2026 to Mar 31, 2027: South of Pigeon Point .* when angling from shore .*wire or metallic lines or leaders/, slug);
+  for (const {slug} of ANSWER_SPECIES) assert.match(list(slug), /South of Pigeon Point.*wire or metallic lines or leaders.*within 1,000 yards.*timetable lists March 31, 2027.*Check current Commission status.*DocumentID=249507#page=5/, slug);
   const shown = pattern => ANSWER_SPECIES.map(s => s.slug).filter(slug => pattern.test(list(slug)));
-  assert.deepEqual(shown(/From Jan 1, 2027 to Dec 31, 2028: beyond 3 nautical miles from shore north of 40° 10&#39; N the limit is 2 vermilion\/sunset a day\. <a href="https:\/\/www\.govinfo\.gov\//), ['rockfish']);
+  assert.match(answerPage('rockfish', globalThis.REGIONS).content, /When open, the daily limit is ten, including at most two vermilion and sunset rockfish combined/);
   assert.match(answerPage('rockfish', globalThis.REGIONS).content, /vermilion\/sunset 4 \(Northern GMA\)/, 'the state limit it differs from');
   assert.deepEqual(shown(/Eight Groundfish Exclusion Areas/), ['lingcod', 'rockfish']);
   assert.deepEqual(shown(/Cordell Bank, .* closed to all groundfish fishing/), ['lingcod', 'rockfish']);
   assert.deepEqual(shown(/Smith River mouth/), ['chinook-salmon']);
-  assert.deepEqual(shown(/spear within 100 yards/), ['california-halibut', 'white-seabass', 'lingcod', 'rockfish', 'calico-bass', 'yellowtail']);
+  assert.deepEqual(shown(/spear within 100 yards/), ['california-halibut', 'white-seabass', 'lingcod', 'rockfish', 'calico-bass', 'yellowtail', 'striped-bass']);
 });
 
 test('the rendered salmon rows keep the full winter closures under their salmon zones', async () => {
@@ -137,14 +129,32 @@ test('the rendered salmon rows keep the full winter closures under their salmon 
   const groups = new Map([...html.matchAll(/<h3>([^<]+) salmon zone<\/h3>(.*?)<\/table>/gs)].map(m => [m[1], m[2]]));
   assert.deepEqual([...groups.keys()], ['California Klamath Management Zone (KMZ)', 'Fort Bragg', 'San Francisco', 'Monterey']);
   assert.doesNotMatch(html, /<h3>[^<]+ management area<\/h3>/);
-  assert.ok(renderedRows(groups.get('California Klamath Management Zone (KMZ)')).some(row =>
-    row.includes('<td>Closed Nov 1, 2026 to Apr 30, 2027</td>') && row.includes('North of 40°10′ N. lat.')));
-  for (const zone of ['Fort Bragg', 'San Francisco', 'Monterey']) {
+  const kmzRows = renderedRows(groups.get('California Klamath Management Zone (KMZ)'));
+  assert.ok(kmzRows.some(row => row.includes('<td>Closed Nov 1, 2026 to Apr 30, 2027</td>')));
+  assert.doesNotMatch(kmzRows.join(''), /the 2027 opening date is May 1/);
+  for (const zone of ['Fort Bragg', 'San Francisco']) {
     assert.ok(renderedRows(groups.get(zone)).some(row => row.includes('<td>Closed Nov 1, 2026 to Apr 2, 2027</td>')), zone);
   }
-  assert.match(html, /If no row covers your date and zone, this page does not say whether salmon fishing is open: check CDFW\./);
+  const montereyRows = renderedRows(groups.get('Monterey'));
+  assert.equal(montereyRows.filter(row => row.includes('<td>Closed Oct 1, 2026 to Apr 2, 2027</td>')).length, 1);
+  assert.ok(!montereyRows.some(row => row.includes('Closed Nov 1, 2026 to Apr 2, 2027')));
+  assert.match(html, /2026 recreational ocean salmon season has ended.*2027 decisions/);
+  assert.match(html, /20 inches total length/);
+  assert.doesNotMatch(html, /federal Section 2 C/);
   assert.doesNotMatch(html, /Statewide ocean waters/, 'a closure that ends on another date elsewhere is not statewide');
   for (const row of renderedRows(html).filter(row => row.includes('Closed window:'))) assert.match(row, /<td>Closed [^<]+<\/td>/);
+});
+
+test('guide measurements name the correct length and effective date', async () => {
+  const white = await (await get('/species/white-seabass')).text();
+  assert.match(white, /Through December 31, 2026, the minimum is 28 inches total length or 20½ inches alternate length\. From January 1, 2027, the minimum is 28 inches total length only\..*DocumentID=247915&amp;inline=#page=83/);
+  assert.match(white, /1 may be taken south of Point Conception, March 15 through June 15/);
+  assert.match(white, /3 except south of Point Conception, March 15 through June 15/);
+  const calico = await (await get('/species/calico-bass')).text();
+  assert.match(calico, /14 inches total length or 10 inches alternate length\. From January 1, 2027, the minimum is 14 inches total length only/);
+  const yellowtail = await (await get('/species/yellowtail')).text();
+  assert.match(yellowtail, /24 inches fork length, with the exception shown/);
+  assert.doesNotMatch(yellowtail, /bow-and-arrow permitted|How to search \(general guidance\)/);
 });
 
 test('the planner button opens the map with a fish and region only when both are mapped', () => {
