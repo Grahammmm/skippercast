@@ -1,0 +1,1 @@
+- When neither forecast download works on a first visit, Spot B says there is no forecast instead of calling it a saved copy. It still asks you to recheck marine alerts.

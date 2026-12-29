@@ -1,0 +1,12 @@
+--- a/spot-info.js
++++ b/spot-info.js
+@@ -312,7 +312,8 @@
+   const warning=members.find(m=>m.warnings.length)?.reason;
+   const cards=members.map(m=>ctx.guide.species.find(s=>s.id===m.target));
+   const target=spot.letter?ctx.r.card?.id:cards.length===1?cards[0]?.id:undefined;
+-  const advisory=warning || (ctx.offline?tr('Saved copy. Check marine alerts when you reconnect.'):null);
++  const advisory=warning || (!ctx.pack?tr('No forecast · season guide')+'. '+tr('Marine bulletins need a fresh check.'):
++    ctx.offline?tr('Saved copy. Check marine alerts when you reconnect.'):null);
+   const ref=spot.reference,boat=ctx.mode==='Boat',stop=spot.stop;
+   const local=spot.letter && !stop && boat && rating.context?.place;
+   const health=target==='dungeness' && html`<div class="health-check">
