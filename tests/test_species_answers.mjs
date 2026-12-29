@@ -199,7 +199,7 @@ test('guide measurements name the correct length and effective date', async () =
   assert.doesNotMatch(striped, /Gear: 27\.85\(c\)/);
 });
 
-test('the planner button opens the map with a fish and region only when both are mapped', () => {
+test('the planner button uses the map return unless both a fish and region are mapped', async () => {
   const halibut = answerPage('california-halibut', globalThis.REGIONS);
   assert.match(halibut.content, /<a class="button" href="\/\?region=morro-bay&amp;target=halibut">/);
   const calico = answerPage('calico-bass', globalThis.REGIONS);
@@ -208,11 +208,16 @@ test('the planner button opens the map with a fish and region only when both are
   assert.match(calico.content, /href="\/\?region=[a-z-]+&amp;target=kelp-bass"/);
   assert.doesNotMatch(calico.content, /Morro Bay/, 'no region that does not map the fish');
   // Striped bass has no map target: the page says so and opens the planner without inventing one.
-  const striped = answerPage('striped-bass', globalThis.REGIONS);
-  assert.match(striped.content, /no map target for striped bass yet/);
-  assert.match(striped.content, /<td>All year<\/td>/);
-  assert.match(striped.content, /<a class="button" href="\/map">Open the map planner<\/a>/);
-  assert.match(answerPage('california-halibut', {}).content, /<a class="button" href="\/map">/);
+  const response = await get('/species/striped-bass');
+  assert.equal(response.status, 200);
+  const striped = await response.text();
+  const returnButton = /<a class="button" href="\/map#return-map">Open the map planner<\/a>/;
+  assert.match(striped, /no map target for striped bass yet/);
+  assert.match(striped, /<td>All year<\/td>/);
+  assert.match(striped.match(/<section class="species-answer"[^>]*>(.*?)<\/section>/s)[1], returnButton);
+  const uncataloged = answerPage('california-halibut', {}).content;
+  assert.match(uncataloged, returnButton);
+  assert.match(uncataloged, /no map target for California halibut yet/i);
 });
 
 test('other slugs keep the 404, and with the advisor species pages on /species/* is theirs', async () => {
