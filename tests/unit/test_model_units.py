@@ -31,7 +31,7 @@ def point(model, **override):
 
 def mock_sample(monkeypatch, points, issued=TIMES[0]):
     monkeypatch.setattr(collect.forecast_local, "meta", lambda m, c: {"last_run_initialisation_time": issued})
-    monkeypatch.setattr(collect.forecast_local, "sample", lambda m, params, c: points)
+    monkeypatch.setattr(collect.forecast_local, "sample", lambda m, params, c, *, expected_cycle: points)
 
 
 def run(monkeypatch, model, points, requested_points=POINTS):
@@ -48,6 +48,46 @@ def test_all_units_right_returns_record(monkeypatch, model):
     assert len(record["points"]) == 2 and record["meta"]["last_run_initialisation_time"] == 1790000000
     assert [p["name"] for p in record["requested_points"]] == ["A", "B"]
     assert record["points"] == [point(model), point(model)]  # both nearby requests may share a cell
+
+
+@pytest.mark.parametrize("staged_cycle,tile_cycle,error", [
+    (TIMES[0], TIMES[0], None),
+    (TIMES[1], TIMES[1], "changed during collection"),
+    (TIMES[0], TIMES[0] - 3600, "does not match model cycle"),
+    (TIMES[0], None, "does not match model cycle"),
+])
+def test_model_loader_reads_served_generation(monkeypatch, staged_cycle, tile_cycle, error):
+    model = "gfs_global"
+    base = f"https://skippercast.com/feeds/forecasts/{model}"
+    metadata = {
+        "cycle": TIMES[0], "cycle_iso": "2026-09-21T14:13:20Z", "provider": "NOAA",
+        "meta": {"last_run_initialisation_time": TIMES[0]}, "tiles": ["35_-121"],
+    }
+    replies = iter([
+        (f"{base}/manifest.json", metadata),
+        (f"{base}/manifest.json", {**metadata, "cycle": staged_cycle}),
+        (f"{base}/tiles/35_-121.json", {"cycle": tile_cycle} if tile_cycle is not None else {}),
+    ])
+
+    class Client:
+        def get(self, url, as_json):
+            expected_url, document = next(replies)
+            assert url == expected_url and as_json
+            return document
+
+    def sample_staged(root, kind, query):
+        assert error is None
+        assert (root / model / "tiles" / "35_-121.json").is_file()
+        return [point(model), point(model)]
+
+    monkeypatch.delenv("SKIPPERCAST_FORECAST_ROOT", raising=False)
+    monkeypatch.setattr(collect.forecast_local, "run_sampler", sample_staged)
+    _, load = model_loader(model, POINTS)
+    if error:
+        with pytest.raises(ValueError, match=error):
+            load(Client())
+    else:
+        assert load(Client())["sample_at"] == metadata["cycle_iso"]
 
 
 @pytest.mark.parametrize("model,var,unit", [

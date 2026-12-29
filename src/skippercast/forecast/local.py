@@ -3,7 +3,7 @@
 The pipeline runs the shared JavaScript sampler (`scripts/model_api.mjs`) with
 Node, so pipeline samples and app responses can never disagree. Tiles come from
 a local directory (`SKIPPERCAST_FORECAST_ROOT`, set by the live job after it
-builds them) or, elsewhere, from the published `forecasts` branch.
+builds them) or from the public forecast feed the Worker serves.
 """
 import json
 import math
@@ -16,7 +16,7 @@ from urllib.parse import urlencode
 from ..paths import repo_root
 
 REPO = repo_root()
-FEED = 'https://raw.githubusercontent.com/Grahammmm/skippercast/forecasts'
+FEED = 'https://skippercast.com/feeds/forecasts'
 API = 'https://skippercast.com/api/om'
 MARINE = {'ncep_gfswave016', 'ecmwf_wam'}
 
@@ -39,15 +39,20 @@ def local_root():
     return Path(root) if root and Path(root, 'index.json').is_file() else None
 
 
-def _stage(client, models, points, root):
+def _stage(client, models, points, root, *, expected_cycle=None):
     """Download the manifests and tiles these points need into `root`."""
     for model in models:
         manifest = client.get(f'{FEED}/{model}/manifest.json', True)
+        cycle = manifest.get('cycle')
+        if type(cycle) is not int or (expected_cycle is not None and cycle != expected_cycle):
+            raise ValueError(f'{model}: published forecast changed during collection or has no model cycle')
         (root / model / 'tiles').mkdir(parents=True, exist_ok=True)
         (root / model / 'manifest.json').write_text(json.dumps(manifest))
         for key in sorted({f'{math.floor(lat)}_{math.floor(lon)}' for lat, lon in points}):
             if key in manifest.get('tiles', []):
                 tile = client.get(f'{FEED}/{model}/tiles/{key}.json', True)
+                if type(tile.get('cycle')) is not int or tile['cycle'] != cycle:
+                    raise ValueError(f'{model}: published forecast tile {key} does not match model cycle {cycle}')
                 (root / model / 'tiles' / f'{key}.json').write_text(json.dumps(tile))
 
 
@@ -88,7 +93,7 @@ def _coordinates(label, value):
     return numbers
 
 
-def sample(model, params, client=None):
+def sample(model, params, client=None, *, expected_cycle=None):
     """Open-Meteo-shaped response for one model from SkipperCast tiles."""
     lats, lons = _coordinates('latitude', params['latitude']), _coordinates('longitude', params['longitude'])
     if len(lats) != len(lons):
@@ -101,7 +106,7 @@ def sample(model, params, client=None):
     if client is None:
         raise ValueError('No local forecast tiles and no client to fetch published ones')
     with tempfile.TemporaryDirectory() as staging:
-        _stage(client, [model], points, Path(staging))
+        _stage(client, [model], points, Path(staging), expected_cycle=expected_cycle)
         return run_sampler(Path(staging), kind_of(model), query)
 
 
