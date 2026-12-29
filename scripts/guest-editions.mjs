@@ -43,7 +43,8 @@ editions.push('246-region-map-key.patch');
 editions.push('247-buoy-observations.patch');
 editions.push('248-missing-script.patch');
 editions.push('249-restore-today-warnings.patch');
-editions.push('250-late-starter.patch');
+editions.push('250-open-today-chip.patch');
+editions.push('251-late-starter.patch');
 export const guestEditionOrder = Object.freeze(editions);
 // These were published before 124-lovers-point took its place ahead of them. Tabs opened
 // then ask for modules without its text, so these editions are also built without it.
