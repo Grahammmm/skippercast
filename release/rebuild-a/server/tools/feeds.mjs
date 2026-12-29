@@ -155,7 +155,9 @@ function models(feed, place, now) {
       blocked.add(t);
       seas[t].push(combined,shortest);
     }
-    const otherGust=gustAt(otherWind,t);
+    // A gust before the NOAA coverage starts must not gain an ECMWF
+    // comparison just because that run happens to start earlier.
+    const otherGust=wind?.values.get(t-3600)?.[0]!=null?gustAt(otherWind,t):null;
     // Older readers use this list for both the start row and the end gust.
     if([speed,air?.[0]??null,gustAt(wind,t),otherGust,water,shortest].includes(null))missing.push(t);
     return [t,higher(speed,air?.[0]),higher(gust,otherGust),direction,hide?null:combined,hide?null:shortest,swell,spacing,visibility];

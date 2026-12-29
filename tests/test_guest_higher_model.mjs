@@ -433,6 +433,22 @@ test('the share picture leads with the most serious alert and the higher seas', 
   assert.match(cardOutlook(input, pack, now).note, /^Gale Warning · Small Craft Advisory/);
 });
 
+test('a coastal return uses the arriving point gust, not the next coastal gust', () => {
+  const pack = packOf(feed(CALM)), point = pack.points[place.point], end = start + 3 * HOUR;
+  const arriving = point.hours.find(row => row[0] === end);
+  const next = point.coast.find(row => row[0] === end);
+  const shore = decodeCard(new URL(`https://skippercast.com/?place=santa-barbara&card=Shore.${date}.${slot}.reef-fish`), directory);
+  // The picture decoder currently only accepts Boat plans in public URLs.
+  // Exercise the outlook's return rule directly with both coastal contexts.
+  for (const mode of ['Shore', 'Spearfishing']) {
+    const plan = {...shore, mode, order: 'A'};
+    arriving[2] = 12; next[2] = null;
+    assert.match(cardOutlook(plan, pack, now).note, /^Wind to /, mode);
+    arriving[2] = null; next[2] = 12;
+    assert.doesNotMatch(cardOutlook(plan, pack, now).note, /^Wind to /, mode);
+  }
+});
+
 test('opening a shared trip or route lists every alert, also those its picture had no room for', async () => {
   const alert = name => ({name, from: start, until: start + 9 * HOUR, expires: start + 9 * HOUR});
   const names = ['Small Craft Advisory', 'High Surf Advisory', 'Gale Warning', 'Tsunami Warning', 'Storm Warning', 'Hazardous Seas Warning', 'Beach Hazards Statement',
