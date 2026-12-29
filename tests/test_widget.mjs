@@ -152,6 +152,25 @@ test('the widget reads a renewal for an expired bulletin and retains an unconfir
   assert.match(later, /An earlier bulletin for <strong>Small Craft Advisory<\/strong> expired/);
 });
 
+test('a stalled bulletin read falls back to the known warning and an in-time renewal is displayed', {timeout: 7500}, async () => {
+  const at = hours => new Date(now + hours * HOUR).toISOString();
+  const alert = {event: 'Gale Warning', onset: at(-2), ends: at(4), expires: at(-1)};
+  use(w => { w.sources['alerts-PZZ645'].data.alerts = [alert]; });
+  const daily = widgetDeps.feeds, url645 = 'https://api.weather.gov/alerts/active?zone=PZZ645';
+  const stalled = new Promise(() => {});
+  widgetDeps.feeds = async url => url === url645 ? stalled : daily(url);
+  const fallback = await (await get('/widget/morro-bay')).text();
+  assert.match(fallback, /Gale Warning<\/strong> was in the last bulletin, now expired\. Check for an update/);
+  assert.doesNotMatch(fallback, /No marine alerts listed/);
+
+  const properties = {...alert, status: 'Actual', messageType: 'Update', expires: at(2), geocode: {UGC: ['PZZ645']}};
+  widgetDeps.feeds = async url => url === url645
+    ? new Promise(resolve => setTimeout(resolve, 10, {type: 'FeatureCollection', features: [{properties}]})) : daily(url);
+  const renewed = await (await get('/widget/morro-bay')).text();
+  assert.match(renewed, /Gale Warning<\/strong> in effect or expected/);
+  assert.doesNotMatch(renewed, /now expired/);
+});
+
 test('“none listed” is never said while a later or lapsed alert is known', async () => {
   const at = hours => new Date(now + hours * HOUR).toISOString();
   const page = async alert => { use(w => { w.sources['alerts-PZZ645'].data.alerts = alert ? [alert] : []; }); return (await get('/widget/morro-bay')).text(); };

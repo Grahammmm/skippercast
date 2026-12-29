@@ -133,8 +133,9 @@ function forecast(p: Page, w: Weather | null): string {
   // An alert that starts after the hours in the table still counts: name it with its start, never "no alert".
   const at = new Intl.DateTimeFormat('en-US', {weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Los_Angeles'});
   const later = [...new Set((w?.later ?? []).map(a => `${label(a)}, from ${at.format(a.start)}${typeof a.expiredAt === 'number' ? ' (bulletin now expired; check for an update)' : ''}`))];
+  const expiredLead = lapsed.some(event => alerts.includes(event)) ? 'An earlier bulletin expired' : 'In the last bulletin, now expired';
   const named = [alerts.length ? `Alerts in effect or due: ${alerts.join('; ')}.` : '',
-    lapsed.length ? `In the last bulletin, now expired: ${lapsed.join('; ')}. Check for an update.` : '', later.length ? `Starting later: ${later.join('; ')}.` : ''].filter(Boolean).join(' ');
+    lapsed.length ? `${expiredLead}: ${lapsed.join('; ')}. Check for an update.` : '', later.length ? `Starting later: ${later.join('; ')}.` : ''].filter(Boolean).join(' ');
   const alert = named ? `<p><strong>${esc(named)}</strong>${w!.checked ? '' : ' The alert check is incomplete, so there may be others.'} Read the full text for zones ${esc(w!.zones.join(' and '))} at ${link('https://www.weather.gov/marine/', 'NWS marine forecasts')}.</p>`
     : w?.checked ? `<p>No alert was listed for marine zones ${esc(w.zones.join(' and '))} at the last check.</p>`
     : `<p>Marine alerts could not be checked just now. Read them at ${link('https://www.weather.gov/marine/', 'NWS marine forecasts')}.</p>`;
