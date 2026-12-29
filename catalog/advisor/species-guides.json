@@ -2,6 +2,86 @@
   "schema_version": 1,
   "reviewed_at": "2026-12-22",
   "method": "Public guide pages, GET /species/<key>, for fish the advisor does not name from a photo or link in a text (AGE-3645). They are kept out of species-pages.json so its keys, the photo-ID list and text links stay as they are. `description` is the page's short answer to where and when; `guide` holds where, when and what they eat, for some fish how people catch it (`how`) and how to tell it from similar fish (`apart`), and the state's eating advice (`eat`), `facts` the key facts, `related` the pages to read next. Every statement comes from a page in `sources`, read on `checked`. A fish with no `es` text shows its English text on the Spanish page, marked as English. Empty `cues` mean no official page we read describes the fish. Sizes in `facts` are how big the fish grows, never a legal size. Nothing here states a legal size, limit or season: `rules_key` points at the rows of the rules table (advisor_rules), null when that table has none. `aliases` sends other common names and the research-draft addresses to the one page for that fish.",
+  "answer_pages": {
+    "rules_checked": "2026-12-28",
+    "species": {
+      "california-halibut": {
+        "answer": "California halibut is open year-round where take is allowed. The daily bag and possession limit is two north of the Point Sur line and five south of it.",
+        "notes": [
+          ["North of Point Arena, keep California halibut whole on the boat and when landing it. South of Point Arena, fillets must measure at least 16¾ inches, with the entire skin attached. See §27.65 for cutting and landing details.", "ocean"],
+          ["Check location-specific eating advice for California halibut.", "halibut-advisory"]
+        ]
+      },
+      "white-seabass": {
+        "answer": "White seabass is open year-round where take is allowed. The general daily bag and possession limit is three. You may take only one fish south of Point Conception from March 15 through June 15.",
+        "notes": [
+          ["Through December 31, 2026, the minimum is 28 inches total length or 20½ inches alternate length. From January 1, 2027, the minimum is 28 inches total length only.", "approved-seabass"],
+          ["White seabass fillets on a boat or brought ashore as fillets must be at least 19 inches and retain a one-inch square patch of silver skin.", "ocean"]
+        ]
+      },
+      "lingcod": {
+        "answer": "Lingcod seasons depend on the area and how you fish. In California ocean waters, the minimum is 22 inches total length and the daily bag and possession limit is two.",
+        "notes": [
+          ["Under the 2027 federal rule, the lingcod season in federal waters is closed January through March in all five California areas. Check California take, possession and landing rules separately.", "federal"],
+          ["Check the OEHHA advisory for where you caught your lingcod. In California coastal state waters outside enclosed bays and places with their own advice, lingcod shares the weekly serving allowance with other fish on the advisory. Use the chart for your age group.", "coastal-advisory"]
+        ]
+      },
+      "rockfish": {
+        "answer": "Rockfish seasons depend on the management area and how you fish. Check the season, any depth boundary and the species-specific limits before keeping fish.",
+        "notes": [
+          ["For 2027 federal waters, the Rockfish Complex closes January through March. When open, the daily limit is ten, including at most two vermilion and sunset rockfish combined. Other species sublimits apply. Federal rules have separate provisions for cabezon and kelp greenling. Check California take, possession and landing rules separately.", "federal"],
+          ["California's published 2026 rules prohibit retaining bronzespotted, cowcod, quillback and yelloweye rockfish. Read current CDFW restrictions before retaining any fish under a federal allowance.", "groundfish"],
+          ["Identify the rockfish before choosing a meal. OEHHA distinguishes high- and medium-mercury rockfish, and advice can vary by fishing location and age group.", "coastal-advisory"]
+        ]
+      },
+      "calico-bass": {
+        "answer": "Calico bass, also called kelp bass, shares a combined daily bag and possession limit of five with barred sand bass and spotted sand bass.",
+        "notes": [
+          ["Through December 31, 2026, the minimum is 14 inches total length or 10 inches alternate length. From January 1, 2027, the minimum is 14 inches total length only. Within the combined limit, the four-fish cap on barred sand bass runs until June 1, 2028.", "approved-bass"],
+          ["Kelp bass, barred sand bass and spotted sand bass fillets on a boat or brought ashore as fillets must be at least 7½ inches and retain a one-inch square patch of skin.", "ocean"],
+          ["Check the OEHHA advisory for where you caught your kelp bass. In California coastal state waters outside enclosed bays and places with their own advice, kelp bass shares the weekly serving allowance with other fish on the advisory. Use the chart for your age group.", "coastal-advisory"]
+        ]
+      },
+      "yellowtail": {
+        "answer": "Yellowtail is open year-round where take is allowed. You may take or possess up to ten fish, including up to five under 24 inches fork length.",
+        "notes": [
+          ["For spearfishing and bow and arrow rules, check §§28.90 and 28.95, including the stream-mouth restriction.", "ocean"],
+          ["On a boat or when bringing yellowtail ashore as fillets, each fillet must retain a one-inch square patch of skin. No more than ten fillets may be under 17 inches.", "ocean"]
+        ]
+      },
+      "striped-bass": {
+        "answer": "The ocean striped bass season is open year-round where take is allowed. In San Francisco Bay, the daily bag and possession limit is two fish at least 18 inches total length.",
+        "notes": [
+          ["Within the San Francisco Bay District, check the one-line rule, public-pier exception and night-fishing limits. For Delta and other inland waters, check the separate freshwater regulations.", "bay"],
+          ["The ocean rule allows angling, spearfishing or bow and arrow. Snagging, sinkers over four pounds and powered gurdies or winches are prohibited. North of Point Conception, do not fillet, steak or cut striped bass into chunks aboard a boat or bring them ashore that way.", "striped-rule"],
+          ["OEHHA recommends that women ages 18–49 and children ages 1–17 avoid striped bass from California coastal waters, estuaries and rivers with ocean access. For women 50 and older and men 18 and older, the advice is up to one serving a week within the advisory's combined meal limits.", "migratory-advisory"]
+        ]
+      },
+      "chinook-salmon": {
+        "answer": "California's 2026 recreational ocean salmon season has ended. The winter closure extends into 2027. Check CDFW for the 2027 decisions and dates for your salmon zone.",
+        "notes": [
+          ["In fall 2026, the San Francisco zone opening ran September 1 through October 31 only between 38°02′ N (near Point Reyes) and Pigeon Point. The Monterey zone runs from Pigeon Point to the U.S.–Mexico border. Its fall season ended September 30.", "salmon-2026"],
+          ["Ocean salmon may be taken only by angling when the season is open. Coho retention is prohibited. Keep salmon whole aboard a boat and when bringing it ashore. Read the CDFW gear and possession limits before fishing.", "salmon-2026"],
+          ["The 2026 federal rule between 40°10′ N and Point Conception requires circle hooks with bait when fishing by any means other than trolling. Baitless artificial lures are exempt from the circle-hook requirement. The barbless-hook rule still applies.", "salmon-federal"],
+          ["OEHHA's migratory-fish advisory covers Chinook caught in California coastal waters, estuaries and rivers with ocean access. Use its chart for your age group and count other fish toward the combined meal limit.", "migratory-advisory"]
+        ]
+      }
+    },
+    "sources": {
+      "approved-bass": ["FGC approved §28.30, page 81", "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=247915&inline=#page=81"],
+      "approved-seabass": ["FGC approved §28.35, page 83", "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=247915&inline=#page=83"],
+      "bay": ["CDFW San Francisco Bay regulations", "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/sf-bay"],
+      "coastal-advisory": ["OEHHA coastal fish advisory", "https://oehha.ca.gov/advisories/statewide-advisory-eating-fish-california-coastal-locations-without-site-specific-advice"],
+      "federal": ["NOAA federal groundfish rule, 91 FR 76986", "https://www.govinfo.gov/content/pkg/FR-2026-11-30/html/2026-24262.htm"],
+      "groundfish": ["CDFW groundfish regulations", "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary"],
+      "halibut-advisory": ["OEHHA California halibut advisories", "https://oehha.ca.gov/fish/species/california-halibut"],
+      "migratory-advisory": ["OEHHA advisory for fish that migrate", "https://oehha.ca.gov/fish/advisories/advisory-fish-migrate"],
+      "ocean": ["CDFW ocean fishing regulations", "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/General-Ocean-Fishing-Regs"],
+      "salmon-2026": ["CDFW 2026 Ocean Salmon Sport Regulations", "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=242581&inline"],
+      "salmon-federal": ["NOAA ocean salmon final rule, 91 FR 29092, §C.2.b", "https://www.govinfo.gov/content/pkg/FR-2026-05-19/html/2026-09973.htm"],
+      "striped-rule": ["CDFW 2026 ocean booklet, §§27.65 and 27.85", "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985#page=17"]
+    }
+  },
   "species": {
     "barred-surfperch": {
       "names": {

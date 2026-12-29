@@ -433,7 +433,8 @@ test('the script check finds a page that would ship without its script', {skip: 
 
 // Opt-in release check: run after `pnpm build` with Chromium installed.
 const mobilePaths = process.env.PAGE_GUARD_MOBILE === 'places' ? PLACE_PATHS
-  : process.env.PAGE_GUARD_MOBILE === '1' ? launch.map(id => `/ports/${id}`) : [];
+  : process.env.PAGE_GUARD_MOBILE === 'species' ? ANSWER_PATHS
+    : process.env.PAGE_GUARD_MOBILE === '1' ? launch.map(id => `/ports/${id}`) : [];
 if (mobilePaths.length) test('launch pages meet the mobile LCP budget', async () => {
   const {chromium} = await import('@playwright/test'), {createServer} = await import('node:http');
   const client = join(DIST, 'client'), assets = globalThis.ADVISOR_ASSETS;
