@@ -93,12 +93,15 @@ export function startBuddy(api){
   const guard=api.guard??chatGuard();
   let present=false,seen=false,serial=0,pending=false,offered,talked,waiting;
   // Ends a wait for the server. A photo stays attached, also one that the
-  // browser is still preparing. Only `cancel` gives it up. The offer to share
+  // browser is still preparing. Only `giveUp` drops it. The offer to share
   // an earlier photo ends here: it would stand below a call for help, and its
   // form must not be sent twice.
+  // `photos` goes up with every choice and whenever a photo is given up. Only
+  // the newest choice may still be attached when the browser has prepared it.
   let photos=0;
   const halt=()=>{serial++;pending=false;share=undefined;screen?.removeAttribute('aria-busy');};
-  const cancel=()=>{halt();photos++;image=undefined;};
+  const giveUp=()=>{photos++;image=undefined;};
+  const cancel=()=>{halt();giveUp();};
   const add=(who,text,answer)=>{thread=[...thread.slice(-15),{who,text,answer}];};
   const say=text=>add('reply',noGo(text));
   // The call for help without an answer below it.
@@ -186,7 +189,7 @@ export function startBuddy(api){
     // Send nothing to the reader before the line below the box says so.
     const told=!!api.reader?.on();
     const ai=!ask && aiMode==='on';
-    if(!ai)image=share=undefined;
+    if(!ai){giveUp();share=undefined;}
     const notice=!ask && aiMode==='notice';
     const maximum=ai?500:240;
     const controls=ask?.options?.map((o,i)=>quick('pick:'+i,o.label));
@@ -235,15 +238,16 @@ export function startBuddy(api){
       const selected=file.files[0];
       file.value='';
       if(!selected || pending)return;
-      const turn=photos;let kept;
-      const result=await run(async()=>({image:kept=await api.ai.prepare(selected)}));
-      if(!result){
-        if(kept && turn===photos && aiMode==='on' && !image){image=kept;if(open && !pending)panel();}
-        return;
-      }
-      image=result.image;
-      if(!image)say('Try a clear JPEG, PNG or WebP under 12 MB. Nothing was sent.');
-      panel();
+      giveUp();
+      const turn=photos,last=thread.at(-1);let chosen;
+      const finished=await run(async()=>({chosen:chosen=await api.ai.prepare(selected)}));
+      // An emergency or a redraw doesn't stop the browser. Its photo still
+      // counts, unless the visitor chose another one or gave it up.
+      if(!finished && (turn!==photos || aiMode!=='on'))return;
+      image=chosen;
+      // Not below a call for help that came meanwhile.
+      if(!image && thread.at(-1)===last)say('Try a clear JPEG, PNG or WebP under 12 MB. Nothing was sent.');
+      if(open && !pending)panel();
     };
     const terms=screen.querySelector('[name=terms]');
     if(terms)terms.onchange=()=>{screen.querySelector('[data-buddy=agree]').disabled=!terms.checked;};
