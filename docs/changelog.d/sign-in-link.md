@@ -1,0 +1,1 @@
+- "Sign in" on the About page opens the sign-in, also on a first visit. It led back to the start page before.
