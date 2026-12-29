@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "revision": "2026-12-29-california-southern-age-7408",
-  "reviewed_at": "2026-12-29T20:36:06Z",
+  "reviewed_at": "2026-12-29T20:57:42Z",
   "valid_from": "2026-09-22",
   "valid_through": "2027-03-31",
   "timezone": "America/Los_Angeles",
@@ -18,7 +18,7 @@
         "27.60"
       ],
       "approved_content_sha256": "04b8462a51b83d5e3460e5d803e8ebc9fc35f52b57b34654a9b396be36a7e558",
-      "reviewed_at": "2026-12-29T20:36:06Z",
+      "reviewed_at": "2026-12-29T20:57:42Z",
       "normalization": "text-and-links-v4",
       "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-29)."
     },
@@ -30,7 +30,7 @@
         "trap"
       ],
       "approved_content_sha256": "6fa8d09c6f530755e1b5e887d3e6549671a99d4a0dce57812bb0fc0c5acfd10c",
-      "reviewed_at": "2026-12-29T20:36:06Z",
+      "reviewed_at": "2026-12-29T20:57:42Z",
       "normalization": "text-and-links-v4",
       "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-29)."
     },
@@ -42,7 +42,7 @@
         "crab"
       ],
       "approved_content_sha256": "0f81577501a4157daa7fb9d1cf6503db3bb3202b743f2e37151617bf114ca0b9",
-      "reviewed_at": "2026-12-29T20:36:06Z",
+      "reviewed_at": "2026-12-29T20:57:42Z",
       "normalization": "text-and-links-v4",
       "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-29)."
     },
@@ -54,7 +54,7 @@
         "advisories"
       ],
       "approved_content_sha256": "a41a9ef88bffbe5ed7a91a2e2efdd3b22db97768ef6a69d052a9e6bc85f31a91",
-      "reviewed_at": "2026-12-29T20:36:06Z",
+      "reviewed_at": "2026-12-29T20:57:42Z",
       "normalization": "text-and-links-v4",
       "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-29)."
     },
@@ -66,7 +66,7 @@
         "Tunas"
       ],
       "approved_content_sha256": "d3d91c464dd356fb6d07a1bbda60ae971fe94651828e36e82216cfa4b11c16b9",
-      "reviewed_at": "2026-12-29T20:36:06Z",
+      "reviewed_at": "2026-12-29T20:57:42Z",
       "normalization": "text-and-links-v4",
       "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-29)."
     },
@@ -78,7 +78,7 @@
         "regulations"
       ],
       "approved_content_sha256": "9cff8ec8f1368f26d094dd1aabef12f10d86260b1afc5a4c4d414ada3c728bf2",
-      "reviewed_at": "2026-12-29T20:36:06Z",
+      "reviewed_at": "2026-12-29T20:57:42Z",
       "normalization": "text-and-links-v4",
       "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-29)."
     },
@@ -90,7 +90,7 @@
         "ocean"
       ],
       "approved_content_sha256": "94fb8c5c6627a81b8707ad28932b9b0d028b29e7428ec6e43155e46416ab2d40",
-      "reviewed_at": "2026-12-29T20:36:06Z",
+      "reviewed_at": "2026-12-29T20:57:42Z",
       "normalization": "text-and-links-v4",
       "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-29)."
     },
@@ -102,7 +102,7 @@
         "season"
       ],
       "approved_content_sha256": "4146a7096805516e86fbeb82b3f4b58b291f7261c5daba78e9ad223e61b1f816",
-      "reviewed_at": "2026-12-29T20:36:06Z",
+      "reviewed_at": "2026-12-29T20:57:42Z",
       "normalization": "text-and-links-v4",
       "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-29)."
     },
@@ -114,9 +114,9 @@
         "recreational"
       ],
       "approved_content_sha256": "39fb76482c1b89081c84cd6771bec870a387b66ad732dad1321717b3658a3837",
-      "reviewed_at": "2026-12-29T20:36:06Z",
+      "reviewed_at": "2026-12-29T20:57:42Z",
       "normalization": "text-and-links-v4",
-      "review_note": "Read 2026-12-29 against the approved copy, sentence by sentence: the only change is the Director declarations list, last season’s (2025-2026) replaced by this season’s (DocumentID 247860, 247903, 247966, 249547, 249589, 249612). 249547 (recreational opening Cape Mendocino to Ten Mile, closure remaining Reading Rock to Cape Mendocino) and 249589 (recreational trap prohibition lifts 8:01 a.m. Jan 2, 2027) were read and match the cards. 249612 is commercial only. Meaning unchanged for every rule here."
+      "review_note": "Read 2026-12-29 against the approved copy, word by word: every change is in the Director declarations list (2025-2026 replaced by 2026-2027: DocumentID 247860, 247903, 247966, 249547, 249589, 249612); the words before and after that list are identical. 249547 and 249589 were read and match the cards. Second reader, first answer: \"meaning changed\", to the question whether any card text needs correction; it said the new declarations confirm the cards and listed (1) Southern window ends 2027-03-31, (2) San Francisco window omits July north of the county line and the text omits the bays exclusion, (3) Mendocino window starts December 14, (4) Central card lacks the no-crab-traps-south-of-Point-Arguello limit, (5) charter and shore or pier gear exceptions are not spelled out. Second answer, asked whether the page change altered a rule, with that list shown to it: \"same meaning\", all five already there before. Resolved by the lane as same meaning: the card text is unchanged from the approved copy and none of the five comes from a changed word on the page. Items 4 and 5 stay open as card gaps."
     },
     "rules-southern": {
       "name": "CDFW Southern Region rules",
@@ -127,7 +127,7 @@
         "2026"
       ],
       "approved_content_sha256": "cb73f3d32a1b967bc5ec01208d9bf76b91ca88a904ca63bf484ee7a5d36fd272",
-      "reviewed_at": "2026-12-29T20:36:06Z",
+      "reviewed_at": "2026-12-29T20:57:42Z",
       "normalization": "text-and-links-v4",
       "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-29)."
     },
@@ -139,7 +139,7 @@
         "Exclusion"
       ],
       "approved_content_sha256": "8b94d826c4a5b09f2868a610bead6b68dd11c959da5832541c4d05b685363531",
-      "reviewed_at": "2026-12-29T20:36:06Z",
+      "reviewed_at": "2026-12-29T20:57:42Z",
       "normalization": "text-and-links-v4",
       "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-29)."
     },
@@ -152,7 +152,7 @@
         "report card"
       ],
       "approved_content_sha256": "c29d44cfa2fa8f663e091d180748516140979fb756255ddccdbbb23cae3ee01c",
-      "reviewed_at": "2026-12-29T20:36:06Z",
+      "reviewed_at": "2026-12-29T20:57:42Z",
       "normalization": "text-and-links-v4",
       "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-29)."
     },
@@ -165,7 +165,7 @@
         "January"
       ],
       "approved_content_sha256": "35d9b328aa7f11cc9b2a7ae2a32886dffc54f24e4822e1d71d21dcd107203923",
-      "reviewed_at": "2026-12-29T20:36:06Z",
+      "reviewed_at": "2026-12-29T20:57:42Z",
       "normalization": "text-and-links-v4",
       "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-29)."
     },
@@ -177,7 +177,7 @@
         "protected"
       ],
       "approved_content_sha256": "1900b2fde537ea04d70f45e0891572373bd8bcb3cfaeefa29088b83655a99887",
-      "reviewed_at": "2026-12-29T20:36:06Z",
+      "reviewed_at": "2026-12-29T20:57:42Z",
       "normalization": "text-and-links-v4",
       "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-29)."
     },
@@ -185,7 +185,7 @@
       "name": "CDFW 2026 ocean sport fishing booklet",
       "url": "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985",
       "approved_content_sha256": "d0e1b4867bccc3ea33e16555fc638e61527b3a99148ae46a631173bc3bef90a1",
-      "reviewed_at": "2026-12-29T20:36:06Z",
+      "reviewed_at": "2026-12-29T20:57:42Z",
       "normalization": "pdf-bytes-v1",
       "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-29)."
     },
@@ -194,7 +194,7 @@
       "url": "https://fgc.ca.gov/Regulations/2026-New-and-Proposed",
       "approved_content_sha256": "d52cc0c8eca2c25ce7ed4367fc422bd59adcbf320edcdd5cc0bc6cb81d54c954",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-29T20:36:06Z",
+      "reviewed_at": "2026-12-29T20:57:42Z",
       "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-29)."
     },
     "rules-tuna-federal": {
@@ -202,7 +202,7 @@
       "url": "https://www.ecfr.gov/current/title-50/chapter-VI/part-660/subpart-K/section-660.721",
       "approved_content_sha256": "0799bb1a7b08712821a373e7fefec86f5c8b9898b47b5c76d20b8a206555922b",
       "normalization": "ecfr-section-text-v1",
-      "reviewed_at": "2026-12-29T20:36:06Z",
+      "reviewed_at": "2026-12-29T20:57:42Z",
       "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-29)."
     },
     "rules-salmon-pdf": {
@@ -210,7 +210,7 @@
       "url": "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=242581&inline=",
       "approved_content_sha256": "87f644927fa005c96536346d86c3a018d2eab8e5259b525405615a0877250e03",
       "normalization": "pdf-bytes-v1",
-      "reviewed_at": "2026-12-29T20:36:06Z",
+      "reviewed_at": "2026-12-29T20:57:42Z",
       "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-29)."
     },
     "rules-groundfish-pdf": {
@@ -218,7 +218,7 @@
       "url": "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=185058&inline=",
       "approved_content_sha256": "c21b251f1d5119938de99e0ec30314060faa8b31e302c3f9221bd2034f400942",
       "normalization": "pdf-bytes-v1",
-      "reviewed_at": "2026-12-29T20:36:06Z",
+      "reviewed_at": "2026-12-29T20:57:42Z",
       "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-29)."
     },
     "rules-park": {
@@ -226,7 +226,7 @@
       "url": "https://www.nps.gov/chis/learn/management/lawsandpolicies.htm",
       "approved_content_sha256": "6f7d642c5cb498228843c62454807adc562bd3786e5ec7d287e731d4e30b9331",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-29T20:36:06Z",
+      "reviewed_at": "2026-12-29T20:57:42Z",
       "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-29)."
     },
     "rules-park-compendium": {
@@ -234,7 +234,7 @@
       "url": "https://www.nps.gov/chis/learn/management/upload/CHIS-Superintendent-s-Compendium-12-18-2025.pdf",
       "approved_content_sha256": "3cd2f084dc1d0be866029c5a2511e6c6fcd115d9f9c71617988b042412771acf",
       "normalization": "pdf-bytes-v1",
-      "reviewed_at": "2026-12-29T20:36:06Z",
+      "reviewed_at": "2026-12-29T20:57:42Z",
       "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-29)."
     },
     "rules-san-miguel": {
@@ -242,7 +242,7 @@
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Judith-Rock-San-Miguel-Island",
       "approved_content_sha256": "4a1074969aa4e16f001ceaf7463ff13020104a11a5fe62cb3892f5e18053f5b4",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-29T20:36:06Z",
+      "reviewed_at": "2026-12-29T20:57:42Z",
       "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-29)."
     },
     "rules-catalina-blue": {
@@ -250,7 +250,7 @@
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Blue-Cavern",
       "approved_content_sha256": "d38d5bbe9a38c2f30ff451c67d5aa39eee0a11e799bfc0117fe72dc885f6b1f7",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-29T20:36:06Z",
+      "reviewed_at": "2026-12-29T20:57:42Z",
       "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-29)."
     },
     "rules-catalina-arrow": {
@@ -258,7 +258,7 @@
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Arrow-Point-to-Lion-Head-Point",
       "approved_content_sha256": "c1c5e8ed1315076bf622615e327699677886a7042c6ff4342e2f53c46f3c0b76",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-29T20:36:06Z",
+      "reviewed_at": "2026-12-29T20:57:42Z",
       "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-29)."
     },
     "rules-navy-sci": {
@@ -266,7 +266,7 @@
       "url": "https://www.ecfr.gov/current/title-33/chapter-I/subchapter-P/part-165/subpart-F/section-165.1141",
       "approved_content_sha256": "64084771d461542275d3a271bbe3974585880abaf0c904238fa3c90975a9b3f1",
       "normalization": "ecfr-section-text-v1",
-      "reviewed_at": "2026-12-29T20:36:06Z",
+      "reviewed_at": "2026-12-29T20:57:42Z",
       "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-29)."
     },
     "rules-navy-sci-base": {
@@ -274,7 +274,7 @@
       "url": "https://www.govinfo.gov/content/pkg/CFR-2025-title33-vol2/pdf/CFR-2025-title33-vol2-sec165-1141.pdf",
       "approved_content_sha256": "c171df235112d603c0667e627003d53ff5734c9c4fb0861cde5e3a66e49875dd",
       "normalization": "pdf-bytes-v1",
-      "reviewed_at": "2026-12-29T20:36:06Z",
+      "reviewed_at": "2026-12-29T20:57:42Z",
       "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-29)."
     },
     "rules-navy-sci-amendment": {
@@ -282,7 +282,7 @@
       "url": "https://www.govinfo.gov/content/pkg/FR-2025-11-24/pdf/2025-20727.pdf",
       "approved_content_sha256": "473d6ce760a640e943ab60b9d8392df278cef32659ff137d6f5c86e47b1e1488",
       "normalization": "pdf-bytes-v1",
-      "reviewed_at": "2026-12-29T20:36:06Z",
+      "reviewed_at": "2026-12-29T20:57:42Z",
       "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-29)."
     },
     "rules-navy-sni": {
@@ -290,7 +290,7 @@
       "url": "https://www.ecfr.gov/current/title-33/chapter-II/part-334/section-334.980",
       "approved_content_sha256": "97d1eca415d68fa73cb0eb011ccd58950835dfaeab142b19b84a16bd82f630be",
       "normalization": "ecfr-section-text-v1",
-      "reviewed_at": "2026-12-29T20:36:06Z",
+      "reviewed_at": "2026-12-29T20:57:42Z",
       "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-29)."
     },
     "rules-point-mugu": {
@@ -298,7 +298,7 @@
       "url": "https://www.ecfr.gov/current/title-33/chapter-II/part-334/section-334.1126",
       "approved_content_sha256": "2973977825969c17bf1977e7a5f95bb217621343b5fc49e69fd3b1647552a458",
       "normalization": "ecfr-section-text-v1",
-      "reviewed_at": "2026-12-29T20:36:06Z",
+      "reviewed_at": "2026-12-29T20:57:42Z",
       "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-29)."
     },
     "rules-san-diego-naval": {
@@ -306,7 +306,7 @@
       "url": "https://www.ecfr.gov/current/title-33/chapter-II/part-334/section-334.860",
       "approved_content_sha256": "5feefa0a33e3313a39692b868f2ec4eef2eef767e3720fb7a9eefff32a314ffc",
       "normalization": "ecfr-section-text-v1",
-      "reviewed_at": "2026-12-29T20:36:06Z",
+      "reviewed_at": "2026-12-29T20:57:42Z",
       "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-29)."
     },
     "rules-pendleton": {
@@ -314,7 +314,7 @@
       "url": "https://www.ecfr.gov/current/title-33/chapter-II/part-334/section-334.900",
       "approved_content_sha256": "617fe1fe9ade3a89f97b87adca7a26ae327e23d5795635beba0eda890e574bc3",
       "normalization": "ecfr-section-text-v1",
-      "reviewed_at": "2026-12-29T20:36:06Z",
+      "reviewed_at": "2026-12-29T20:57:42Z",
       "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-29)."
     },
     "rules-fallbrook": {
@@ -322,7 +322,7 @@
       "url": "https://www.ecfr.gov/current/title-33/chapter-II/part-334/section-334.905",
       "approved_content_sha256": "f4037d89810acd5397d53ccbb38c30f85a88907b0a36e4bd9155f444527d34e2",
       "normalization": "ecfr-section-text-v1",
-      "reviewed_at": "2026-12-29T20:36:06Z",
+      "reviewed_at": "2026-12-29T20:57:42Z",
       "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-29)."
     },
     "rules-sci-east": {
@@ -330,7 +330,7 @@
       "url": "https://www.ecfr.gov/current/title-33/chapter-II/part-334/section-334.920",
       "approved_content_sha256": "d9b8de754c6ac9a0acfa18eae33ec4d9a1aa4bbc5de866c519ec91f3108317a3",
       "normalization": "ecfr-section-text-v1",
-      "reviewed_at": "2026-12-29T20:36:06Z",
+      "reviewed_at": "2026-12-29T20:57:42Z",
       "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-29)."
     },
     "rules-sni-anchorage": {
@@ -338,7 +338,7 @@
       "url": "https://www.ecfr.gov/current/title-33/chapter-I/subchapter-I/part-110/subpart-B/section-110.220",
       "approved_content_sha256": "ed34fa57abc9a8a8a69e228a620fde69355c21fc805301ee786c988825ee0707",
       "normalization": "ecfr-section-text-v1",
-      "reviewed_at": "2026-12-29T20:36:06Z",
+      "reviewed_at": "2026-12-29T20:57:42Z",
       "review_note": "Bytes identical to the copy approved on main (AGE-7408, review of 2026-12-29)."
     }
   },
@@ -1350,7 +1350,7 @@
       "source_status": "ok"
     }
   },
-  "checked_at": "2026-12-29T20:36:06Z",
+  "checked_at": "2026-12-29T20:57:42Z",
   "review_required": [],
   "region_id": "southern-california",
   "primary_source_id": "rules-southern",
