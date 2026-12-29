@@ -126,6 +126,11 @@ export function frontDoor(legacy,edition,entry='bridge'){
     if(!path.startsWith(namespace)){
       if(get && url.origin===origin){
         if(primary && (navigation(request) || tripPreview(request,url,directory))){
+          // Only a missing index falls back to the existing guest list.
+          if(request.url===origin+'/species' && allowed.has('species')){
+            const index=await legacy.fetch(request,env,ctx);
+            return index.status===404?redirect(scope+'species'):index;
+          }
           if(path==='/'){
             // Compare the address as it was asked for. With a mark or an empty query it is a second address for this page.
             if(request.url===origin+'/')return homePage(request,edition);

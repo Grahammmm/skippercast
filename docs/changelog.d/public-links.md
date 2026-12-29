@@ -1,0 +1,1 @@
+- The public species address opens the guide list. Map links now show when the map is opening and how to recover if its download fails.

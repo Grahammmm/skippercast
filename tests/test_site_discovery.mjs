@@ -76,6 +76,7 @@ test('a map link still has a way out before the application starts', () => {
   const html = read('app.html');
   const entry = html.match(/<div id="app">\s*<main[^>]*>([\s\S]*?)<\/main>/)?.[1];
   assert.ok(entry);
+  assert.match(entry, /<p id="map-start" role="status">If the map does not appear, .*reload/);
   assert.match(entry, /interactive map needs JavaScript/);
   assert.doesNotMatch(entry, /Loading|<noscript|<script|<form/);
   assert.match(entry, /San Luis Obispo County/);
