@@ -2214,6 +2214,31 @@ test('missing, stale and unreadable alert checks show an NWS link and retain rea
   assert.doesNotMatch(show([clear],[{...surf,events:[]}]),/data-current-alerts/);
 });
 
+test('the port and named place distinguish current, expired and saved bulletins by name',async()=>{
+  const {trip}=await load('views'),{outlook,windowStart}=await load('day');
+  const {forecast}=await load('coast'),{lookup}=await load('coast-names');
+  const [places,guide]=await Promise.all(['places','guide'].map(data));
+  const day='2026-12-29',slot=7,mode='Boat',start=windowStart(day,slot),now=start-13*3600;
+  const event=(name,expires=now+3600,from=now-3600)=>({name,from,expires,until:start+7200});
+  const row=(zone,events=[],checked=now)=>({zone,checked,events});
+  const actual=event('High Surf Advisory'), expired=event('Coastal Flood Advisory',now-60);
+  const future=event('High Surf Warning',now-60,start);
+  const saved=event('Marine Weather Statement');
+  const expectMarkers=text=>{
+    assert.match(text,/High Surf Advisory · Marine Weather Statement \(Saved bulletin\) · Coastal Flood Advisory \(Bulletin expired\)/);
+    assert.match(text,/Warnings may be incomplete/);
+  };
+  const place=places.ports.find(p=>p.id==='san-diego'),area=places.areas.find(a=>a.region===place.region);
+  const pack={id:area.region,saved:now,zones:[row('PZZ740',[saved],null),row('PZZ745')],shore:[row('CAZ043',[actual,expired,future])]};
+  const ctx={place,places,area,guide,pack,mode,day,slot,now,target:'reef-fish'};
+  expectMarkers(String(trip({...ctx,r:outlook(ctx)})).match(/data-current-alerts>[\s\S]*?<\/p>/)[0]);
+  const spot=lookup('g1661163');
+  const named={...pack,id:spot.region,zones:[row('PZZ650',[saved],null)],shore:[row('CAZ354',[actual,expired,future])]};
+  const result=String(forecast(places,{spot,mode,day,slot},named,now,false).alerts);
+  expectMarkers(result);
+  assert.match(result,/Coastal alerts during this trip.*High Surf Warning \(Bulletin expired\).*Check for updates/s);
+});
+
 test('changing language keeps the hours, zone and official name of a marine warning and a copied trip',async()=>{
   const {hazard,tr,useSpanish}=await load('ui');
   const {warnings,planPath}=await load('views');

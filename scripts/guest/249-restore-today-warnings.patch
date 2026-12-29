@@ -5,7 +5,7 @@
  import {brand,icon,tr,hazard,spanish,html,external,decimal,inches,nice,fishName,reef} from './ui.js';
  import {winterClosure} from './source-links.js';
 -import {dateKey,shift,shortDay,weekday,clock,slots,hourLabel,firstWindow,windowStart,windowLabel,nowSec,outlook,keepWarnings,ashore} from './day.js';
-+import {dateKey,shift,shortDay,weekday,clock,slots,hourLabel,firstWindow,windowStart,windowLabel,nowSec,outlook,keepWarnings,ashore,checkZones,currentWeather} from './day.js';
++import {dateKey,shift,shortDay,weekday,clock,slots,hourLabel,firstWindow,windowStart,windowLabel,nowSec,outlook,keepWarnings,ashore,checkZones,currentWeather,alertNames} from './day.js';
  import {coastArt,languageSwitch} from './places.js';
  import * as styleGuide from './conditions.js';
  import {tideReference} from './source-links.js';
@@ -38,12 +38,12 @@
      state.reason='Check breakers at the entry and wind on the way back.';
    }
 -  return {...ref,target,state,options,paddle,hideScore:false,tideRef:tideReference({area,place,pack}),tideName:pack?.tides?.name?.replace(/^NOAA (.+) reference tide predictions$/,(_,station)=>tr('NOAA {0} reference tide predictions',station))};
-+  const upcoming=state.start>now && pack?.id===area.region?checkZones(area,pack,state.start,now,paddle?.duration ?? 3,'Shore',alertScope,1/6)
++  const upcoming=state.start>now && pack?.id===area.region?checkZones(area,pack,state.start,now,paddle?.duration ?? 3,'Shore',alertScope,offline?-1:1/6)
 +    .warnings.filter(e=>e.land && e.from>now):[];
 +  const {names,partial}=currentWeather(context);
-+  const alerts=html`${(names || partial) && html`<p class="strip" data-current-alerts>${names}
++  const alerts=html`${(names || partial) && html`<p class="strip" data-current-alerts>${tr('Alerts now')} · ${names}
 +    ${external('https://www.weather.gov/marine/',partial?'Warnings may be incomplete.':'National Weather Service')}</p>`}${upcoming.length>0 && html`<p class="strip" data-coastal-alerts><span>
-+    <strong>${tr('Coastal alerts during this trip')}</strong> · ${[...new Set(upcoming.map(e=>hazard(e.name)))].join(' · ')}.
++    <strong>${tr('Coastal alerts during this trip')}</strong> · ${alertNames(upcoming,true)}.
 +    ${upcoming.some(e=>e.stale) && external('https://www.weather.gov/','Check for updates.')}</span></p>`}`;
 +  return {...ref,target,state,options,paddle,alerts,hideScore:false,tideRef:tideReference({area,place,pack}),tideName:pack?.tides?.name?.replace(/^NOAA (.+) reference tide predictions$/,(_,station)=>tr('NOAA {0} reference tide predictions',station))};
  }
@@ -97,7 +97,14 @@
  // A backup lacks a fresh check even when a bulletin has time left.
  // Keep the expired rows for the notice and all rating checks.
  // `saved` dates the weather, not the bulletins: two answers with one stamp can
-@@ -175,26 +175,34 @@
+@@ -171,28 +171,41 @@
+ // Several names, joined by ' · ', inside one English sentence.
+ export const inSentence=names=>spanish()?names:names.replace(/ · ([^·]*)$/,' and $1').replaceAll(' · ',', ');
+
++export const alertNames=(warnings,mark)=>[...new Set(warnings.map(e=>hazard(e.name)+
++  (mark && e.stale?' ('+tr(e.expired?'Bulletin expired':'Saved bulletin')+')':'')))].join(' · ');
++
+ // Flood, surf and wind notices for the beach use NWS land zones. A trip
  // from shore needs both lists. A missing land list is never an all-clear.
  export const ashore=mode=>mode==='Shore' || mode==='Spearfishing';
  /** @param {import('../types/model.js').Area} area @param {import('../types/model.js').Pack | null} pack */
@@ -112,40 +119,43 @@
 -    for (const e of events || []) {
 -      if (!readable(e)) { missed(); continue; }
 -      if (e.from < start + duration*3600 && e.until > start) {
+-        const expired=e.expires<=now;
+-        warnings.push({...e, zone:z.zone, land, expired, stale:expired || !fresh(z.checked,now,6)});
+-      }
+-      if (e.expires <= now && e.until > now) missed();
 +export function checkZones(area, pack, start, now, duration=3, mode='', scope, maxAge=6) {
 +  const warnings=[],shore=ashore(mode),codes=scope?.land,marine=scope?.marine??area.zones;
-+  const waters=Array.isArray(pack?.zones)?pack.zones:[];
++  const waters=Array.isArray(pack?.zones)?pack.zones.filter(z=>marine.includes(z?.zone)):[];
 +  const rows=shore && Array.isArray(pack?.shore)?pack.shore.filter(z=>!codes || codes.includes(z?.zone)):[];
 +  let landChecked=covers(rows,pack?.id,codes);
-+  let checked=!!marine.length && (!shore || landChecked);
-+  for (const [zones,land] of [...marine.map(code=>[waters.filter(z=>z?.zone===code),false]),...rows.map(z=>[[z],true])]) {
-+    const missed=()=>{checked=false;if(land)landChecked=false;};
-+    const z=zones[0],events=Array.isArray(z?.events) && z.events,stale=!fresh(z?.checked,now,maxAge);
-+    if(zones.length!==1 || stale || !events)missed();
++  let checked=marine.length>0 && waters.length===marine.length && marine.every(code=>waters.some(z=>z.zone===code));
++  for (const z of [...waters,...rows]) {
++    const land=rows.includes(z),events=Array.isArray(z?.events) && z.events,stale=!fresh(z?.checked,now,maxAge);
++    let complete=!stale && !!events;
 +    for(const e of events || []){
-+      if(!readable(e)){missed();continue;}
-+      if(e.from<start+duration*3600 && e.until>start){
-         const expired=e.expires<=now;
--        warnings.push({...e, zone:z.zone, land, expired, stale:expired || !fresh(z.checked,now,6)});
++      if(!readable(e)){complete=false;continue;}
++      const expired=e.expires<=now;
++      if(expired && e.until>now)complete=false;
++      if(e.from<start+duration*3600 && e.until>start)
 +        warnings.push({...e,zone:z.zone,land,expired,stale:expired || stale});
-       }
--      if (e.expires <= now && e.until > now) missed();
-+      if(e.expires<=now && e.until>now)missed();
++    }
++    if(!complete){
++      if(land)landChecked=false;
++      else checked=false;
      }
    }
-   return {warnings:warnings.sort(worstFirst),checked,landChecked};
- }
-
-+// Current alerts are independent of the hours of a selected trip or a usable forecast.
-+export function currentWeather({area,place,pack,now,offline,alertScope}){
-+  const {warnings,checked}=checkZones(area,matchingPack(area,place,pack),now,now,1/3600,'Shore',alertScope,1/6);
-+  return {names:[...new Set(warnings.map(e=>hazard(e.name)))].join(' · '),partial:offline || !checked};
+-  return {warnings:warnings.sort(worstFirst),checked,landChecked};
++  return {warnings:warnings.sort(worstFirst),checked:checked && (!shore || landChecked),landChecked};
 +}
 +
++// Current alerts are independent of the hours of a selected trip or a usable forecast.
++export function currentWeather({area,place,pack,now,offline,alertScope}){
++  const {warnings,checked}=checkZones(area,matchingPack(area,place,pack),now,now,1/3600,'Shore',alertScope,offline?-1:1/6);
++  return {names:alertNames(warnings,true),partial:!checked};
+ }
+
  /** @returns {v is number} */
- const valid = v => Number.isFinite(v) && v >= 0;
- const peak=(rows,i)=>Math.max(...rows.map(r=>r[i]));
-@@ -241,12 +249,13 @@
+@@ -241,12 +254,13 @@
  });
 
  export const ashoreNotice=warnings=>warnings.some(w=>w.land);
@@ -162,13 +172,25 @@
    const {warnings} = bulletin, checked = !offline && bulletin.checked;
    const verified = checked && !warnings.some(w => w.stale);
    const rows = tripRows(point?.hours || [],start,duration,back,point?.second?.seas);
+@@ -260,7 +274,7 @@
+   let comfort = null, reason, title;
+   if (warnings.length) {
+     title = verified ? 'Marine alert' : 'Recheck the warning';
+-    const list=[...new Set(warnings.map(w => w.name))].map(hazard).join(' · '),names=inSentence(list);
++    const list=alertNames(warnings),names=inSentence(list);
+     reason = !verified ? mode==='Boat' && warnings.some(e=>e.expires>now && e.until>now)?
+       tr('{0} on file — treat this as a poor time to head out until you check for updates.',names):
+       tr('Check for updates on the {0} before leaving.',names) :
 --- a/spanish.js
 +++ b/spanish.js
-@@ -261,6 +261,8 @@
+@@ -261,6 +261,11 @@
    "Last check unknown": "Última consulta desconocida",
    "NWS beach bulletin": "Boletín de playa del NWS",
    "Current coastal alerts": "Alertas costeras vigentes",
 +  "Coastal alerts during this trip": "Alertas costeras durante esta salida",
++  "Alerts now": "Alertas en este momento",
++  "Bulletin expired": "Boletín vencido",
++  "Saved bulletin": "Boletín guardado",
 +  "Warnings may be incomplete.": "Puede que falten alertas.",
    "When the bulletin expires, check for an update. The event times show when the hazard is expected. The hazard may continue longer.": "Cuando venza el boletín, busca una actualización. Las horas del evento indican cuándo se prevé el peligro. El peligro puede continuar más tiempo.",
    "Check unavailable": "No se pudo verificar",
@@ -180,7 +202,7 @@
  import {modes,reef,targetOptions,languageSwitch} from './places.js';
  import { shift, dateKey, shortDay, windowLabel, weekday, hourLabel, dayStamp, fresh, slots,
 -  nowSec, clock, format, outlook, timeline, tripRows, mapChoices, ashore, ashoreNotice } from './day.js';
-+  nowSec, clock, format, outlook, timeline, tripRows, mapChoices, ashore, ashoreNotice, currentWeather } from './day.js';
++  nowSec, clock, format, outlook, timeline, tripRows, mapChoices, ashore, ashoreNotice, currentWeather, alertNames } from './day.js';
  import {ruleText,ruleURL,tideReference,winterClosure,diveTarget} from './source-links.js';
  import {highlights,spotlight,parkingNote} from './highlights.js';
 
@@ -195,3 +217,11 @@
      <button class="skip" data-do="tripActions">${tr('Jump to Change place and Save trip')}</button>
      <button class="skip" data-do="mainTabs">${tr('Jump to main tabs')}</button>
      ${decision(ctx,notice)}${snapshot(ctx,true)}<aside class="since-look" aria-live="polite" hidden></aside></div>
+@@ -467,7 +468,6 @@
+       ${row('sources','info',guestOnly?'About SkipperCast':'Sources & limits')}</div></div>`;
+ }
+
+-const alertNames=alerts=>[...new Set(alerts.map(e=>e.name))].map(hazard).join(' · ');
+ // A shown route keeps its warning hours on Trip and Port. Only a species map can carry a route in its URL.
+ function marine(ctx){
+   const {r,view,mode}=ctx;
