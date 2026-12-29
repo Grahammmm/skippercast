@@ -159,6 +159,14 @@ def test_trip_seas_hidden_from_old_tabs_are_still_current(backup):
     point["second"]["seaAt"] = CLOCK - 24 * HOUR
     assert gap(forecast) == ""
     point["second"]["seaAt"] = CLOCK - 15 * HOUR
+    if backup:
+        # All other hours still have backup coverage, so these expose a
+        # failure to check the NOAA date on the restored hour itself.
+        for issued in (float(CLOCK - 9 * HOUR), 0, CLOCK + 1):
+            point["seaAt"] = issued
+            assert gap(forecast) == missing, issued
+        point["seaAt"] = CLOCK - 18 * HOUR
+        assert gap(forecast) == ""
     point["seaAt"] = CLOCK - 19 * HOUR
     assert gap(forecast) == (missing if backup else "no current forecast at point, the app has nothing")
 
