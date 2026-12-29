@@ -15,6 +15,32 @@ const englishShell = edition.html.replace(/(?:<link rel="modulepreload" [^>]*fet
 const request = (path, mode = 'navigate', accept = 'text/html') =>
   new Request(new URL(path, origin), {headers: {'Sec-Fetch-Mode': mode, Accept: accept}});
 
+test('the bare species address opens the existing guest index for browser visits only', async () => {
+  const legacy = {fetch: async req => new Response(req.url, {status: 404})};
+  const worker = frontDoor(legacy, edition, 'candidate');
+  for (const mode of ['navigate', 'same-origin']) for (const method of ['GET', 'HEAD']) {
+    const response = await worker.fetch(new Request(request('/species', mode), {method}));
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get('location'), scope + 'species');
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.equal(await response.text(), '');
+  }
+  for (const req of [request('/species', 'same-origin', '*/*'), request('/species?fish=lingcod'),
+    request('/species/white-seabass'), request('https://other.example/species'),
+    new Request(request('/species'), {method: 'POST'})]) {
+    assert.equal(await (await worker.fetch(req)).text(), req.url);
+  }
+  const absent = {...edition, staticFiles: edition.staticFiles.filter(name => name !== 'species')};
+  for (const inactive of [frontDoor(legacy, edition, 'bridge'), frontDoor(legacy, absent, 'candidate')]) {
+    assert.equal(await (await inactive.fetch(request('/species'))).text(), origin + '/species');
+  }
+  for (const status of [200, 302, 403, 503]) {
+    const existing = new Response(null, {status});
+    const active = frontDoor({fetch: async () => existing}, edition, 'candidate');
+    assert.equal(await active.fetch(request('/species')), existing, 'only a missing page needs a fallback');
+  }
+});
+
 test('only a primary home navigation switches, and a connected guest launch honors undo', async () => {
   const legacy = {fetch: async req => new Response(req.url)};
   for (const entry of ['bridge', 'candidate', 'bridge']) {
