@@ -34,6 +34,15 @@ test('home links give preview readers the trip picture without moving older maps
     assert.ok(html.includes('property="og:image" content="'+image+'"'));
     assert.ok(html.includes('name="twitter:image" content="'+image+'"'));
     assert.match(html,query===plan?/C → B → A/:/Monterey · Shore trip/);
+    const permanent=new URL(origin+query);
+    permanent.searchParams.sort();
+    const identity='property="og:url" content="'+permanent.href.replaceAll('&','&amp;')+'"';
+    assert.ok(html.includes(identity));
+    const alias=await (await active.fetch(new Request(base+permanent.search,{headers:{Accept:'*/*'}}))).text();
+    assert.ok(alias.includes(identity), 'query order does not create a second card identity');
+    const again=await active.fetch(new Request(permanent,{headers:{Accept:'*/*'}}));
+    assert.equal(again.status,302);
+    assert.equal(again.headers.get('location'),edition.scope+query);
   }
   const any={Accept:'*/*'};
   for(const query of ['', '?view=map','?place=morro-bay','map?region=morro-bay',shore+'&note=example',

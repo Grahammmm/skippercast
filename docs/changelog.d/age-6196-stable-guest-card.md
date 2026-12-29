@@ -1,0 +1,1 @@
+- Shared trip previews use a stable public address for the trip card across site releases.
