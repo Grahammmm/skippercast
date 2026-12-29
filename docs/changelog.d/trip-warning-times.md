@@ -1,0 +1,1 @@
+- Trip shows warnings for the chosen hours first and gives current alerts their own date and time. The National Weather Service link wraps between words at larger text sizes.
