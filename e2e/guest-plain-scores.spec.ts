@@ -6,7 +6,7 @@ import {GUEST_START, serveGuest, sideScroll} from './guest-edition.ts';
 
 const TRIP = '?place=morro-bay&view=trip#seeDay:trip:Boat:2026-12-18:7:reef-fish';
 const COMFORT = 'At 8 am, NOAA forecasts waves from the northwest every 12 seconds. With seas of 6.6 ft and gusts of 18 kt, the ride should feel rough.';
-type Row = [wind: number, gust: number, seas: number];
+type Row = [wind: number, gust: number | null, seas: number];
 const ROUGH: Row[] = [[9, 14, 6.1], [10, 16, 6.6], [11, 18, 6.4]], QUIET: Row[] = [[4, 6, 2], [4, 6, 2], [4, 6, 2]];
 
 /** Serve the edition with these three hours, both zones checked, and `models` read. */
@@ -23,6 +23,33 @@ async function serve(page: Page, rows: Row[], models: 'both' | 'NOAA' = 'both', 
 }
 const sizes = {phone: {width: 390, height: 844}, laptop: {width: 1440, height: 900}} as const;
 test.beforeEach(async ({page}, info) => page.setViewportSize(sizes[info.project.name as keyof typeof sizes] ?? sizes.phone));
+
+test('a noon return labels a stronger following hour without counting it in the boat plan', async ({page}) => {
+  // Increasing seas put the roughest reading at the selected return.
+  const scope = await serve(page, [...QUIET, [9, 14, 3], [10, 22.3, 4], [12, 25.8, 12.1], [12, 18, 13],
+    [12, 18.02, 14], [12, null, 15]], 'both', 'Small Craft Advisory');
+  await page.goto(scope + TRIP.replace(':7:', ':10:'));
+  await page.getByRole('button', {name: /^Plan a boat day/}).click();
+  const dialog = page.getByRole('dialog'), back = dialog.locator('select[name=back]');
+  await back.selectOption('12');
+  const caution = dialog.locator('.score-cap').first();
+  await expect(caution).toContainText('Comparison only. No schedule or sharing. Small Craft Advisory.');
+  await expect(caution).toContainText('gusts of 22.3 kt');
+  await expect(caution).toContainText('hour ending at 12:00 pm PT. Hourly shows the hour starting then. If you run late, gusts could reach 25.8 kt in that hour.');
+  await back.selectOption('13');
+  await expect(caution).toContainText('gusts of 25.8 kt');
+  await expect(caution).toContainText('hour ending at 1:00 pm PT. Hourly shows the hour starting then.');
+  await expect(caution).not.toContainText('If you run late');
+  // A difference too small to display, then no next gust.
+  for (const hour of [14, 15]) {
+    await back.selectOption(String(hour));
+    await expect(caution).toContainText(`hour ending at ${hour - 12}:00 pm PT`);
+    await expect(caution).toContainText('gusts of 18 kt');
+    await expect(caution).not.toContainText('If you run late');
+  }
+  await expect(dialog.locator('[data-share-route]')).toHaveCount(0);
+  expect(await sideScroll(page)).toBe(false);
+});
 
 test('each score opens on its own reason, and the keyboard opens the rules', async ({page, v2}) => {
   const scope = await serve(page, ROUGH);
