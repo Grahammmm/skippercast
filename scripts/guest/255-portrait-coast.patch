@@ -1,0 +1,59 @@
+--- a/map.js
++++ b/map.js
+@@ -209,4 +209,5 @@
+   const panels=[sheet,...document.querySelectorAll('#ocean :is(.map-buttons,.north,.scale,.nav-warning,.area-key)')];
+   let adjusted=!ctx.focusGroup && ctx.mapCamera?.adjusted;
++  let openingPanel=0;
+   let previous='';
+   ctx.pins=[];
+@@ -718,14 +719,43 @@
+       if(shore)centerY+=(sheet.offsetHeight+10)/2/scale;
+     }
+-    if(!ctx.mapCamera && !place.center && !shore && code==null){
++    // The log buttons can arrive after the first paint. Allow just this
++    // opening to fit the taller panel until the visitor moves the chart.
++    const refit=openingPanel && !adjusted && openingPanel!==sheet.offsetHeight;
++    if((!ctx.mapCamera || refit) && !place.center && !shore && code==null){
+       centerX=w/2;centerY=h/2;scale=fit;
+-      // A full panorama can be only 100 px tall on a phone. Keep the
++      // When fitting the width would leave the chart shorter than half
++      // the phone width, use the space above the bottom sheet. Keep the
+       // regional reference in view and leave Fit region at the full extent.
+-      const free=height-sheet.offsetHeight-32;
+-      if(guestOnly && width<height && w>3*h && free>h*fit){
+-        scale=Math.min(free/h,fit*4,2**(manifest.max-10));
++      const free=height-sheet.offsetHeight-48;
++      if(guestOnly && width<height && w>2*h && free>h*fit){
++        openingPanel=sheet.offsetHeight;
++        const maxScale=Math.min(fit*4,2**(manifest.max-10));
++        // Frame the forecast point and whole restriction outlines. On
++        // island chains the far ends cannot both fit at double scale.
++        // Keep the full rings that cross the close-up around the point.
++        let left=anchor[0],right=left,north=anchor[1],south=north;
++        const radius=width/(2*maxScale);
++        let nearLeft=left,nearRight=right;
++        for(const ring of boundaries?.rings||[]){
++          let west=Infinity,east=-Infinity;
++          for(let i=0;i<ring.length;i+=2){
++            west=Math.min(west,ring[i]);east=Math.max(east,ring[i]);
++            north=Math.min(north,ring[i+1]);south=Math.max(south,ring[i+1]);
++          }
++          left=Math.min(left,west);right=Math.max(right,east);
++          if(east>=anchor[0]-radius && west<=anchor[0]+radius){
++            nearLeft=Math.min(nearLeft,west);nearRight=Math.max(nearRight,east);
++          }
++        }
++        if((right-left)*fit*2>width*.86){left=nearLeft;right=nearRight;}
++        const together=right>left ? Math.min(width*.86/(right-left),free/(south-north),maxScale) : 0;
++        const compact=together>=fit*2;
++        scale=compact?together:Math.min(free/h,maxScale);
+         const edge=width/(2*scale);
+-        centerX=clamp(anchor[0],edge,w-edge);
+-        centerY+=sheet.offsetHeight/(2*scale);
++        centerX=clamp(compact?(left+right)/2:anchor[0],edge,w-edge);
++        // On a short screen move only as far as needed to clear the panel.
++        const half=free/(2*scale);
++        if(compact)centerY=clamp(centerY,south-half,north+half);
++        centerY=Math.min(h,centerY+sheet.offsetHeight/(2*scale));
+       }
+     }
