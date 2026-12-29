@@ -126,10 +126,10 @@ function forecast(p: Page, w: Weather | null): string {
   const dated = new Intl.DateTimeFormat('en-US', {weekday: 'long', month: 'short', day: 'numeric', timeZone: 'America/Los_Angeles'});
   const time = new Intl.DateTimeFormat('en-US', {hour: 'numeric', timeZone: 'America/Los_Angeles'});
   const rows = (w?.modelState === 'fresh' ? w.remaining : []).filter(b => b.day?.wind_kt || b.day?.swell_ft || b.day?.seas_ft);
-  // A renewal supersedes an expired bulletin only for the same event in the same zone.
+  // The shared reader has already removed expired copies covered by a renewal.
   const label = (a: {event: string; zone: string}) => `${a.event} (${a.zone})`;
   const events = (lapsed: boolean) => [...new Set((w?.warnings ?? []).filter(a => (typeof a.expiredAt === 'number') === lapsed).map(label))];
-  const alerts = events(false), lapsed = events(true).filter(event => !alerts.includes(event));
+  const alerts = events(false), lapsed = events(true);
   // An alert that starts after the hours in the table still counts: name it with its start, never "no alert".
   const at = new Intl.DateTimeFormat('en-US', {weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Los_Angeles'});
   const later = [...new Set((w?.later ?? []).map(a => `${label(a)}, from ${at.format(a.start)}${typeof a.expiredAt === 'number' ? ' (bulletin now expired; check for an update)' : ''}`))];

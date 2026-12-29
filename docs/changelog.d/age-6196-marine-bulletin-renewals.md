@@ -1,1 +1,1 @@
-- Port guides, place guides and the conditions widget check for a newer marine bulletin when a known hazard is still expected after its earlier bulletin expires.
+- Port guides, place guides and the conditions widget check for renewed and newly issued marine warnings when a known hazard is still expected after its earlier bulletin expires.

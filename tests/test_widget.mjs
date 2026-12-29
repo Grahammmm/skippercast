@@ -116,13 +116,14 @@ test('the widget reads a renewal for an expired bulletin and retains an unconfir
   const at = hours => new Date(now + hours * HOUR).toISOString();
   const advisory = {event: 'Small Craft Advisory', onset: at(-6), ends: at(14), expires: at(-1)};
   const watch = {event: 'Gale Watch', onset: at(14), ends: at(32), expires: at(-1)};
+  const storm = {event: 'Storm Warning', onset: at(20), ends: at(32)};
   use(w => { w.sources['alerts-PZZ645'].data.alerts = [advisory, watch]; });
   const daily = widgetDeps.feeds;
   const url645 = 'https://api.weather.gov/alerts/active?zone=PZZ645';
   const feature = (record, zone = 'PZZ645') => ({properties: {...record, status: 'Actual', messageType: 'Update',
     expires: at(6), geocode: {UGC: [zone]}}});
   const response = features => ({type: 'FeatureCollection', features});
-  const renewed = response([null, feature({...advisory, onset: at(-2)}), feature(watch)]);
+  const renewed = response([null, feature({...advisory, onset: at(-2)}), feature(watch), feature(storm)]);
   const requests = [];
   widgetDeps.feeds = async url => {
     if (!url.startsWith('https://api.weather.gov')) return daily(url);
@@ -133,16 +134,22 @@ test('the widget reads a renewal for an expired bulletin and retains an unconfir
   assert.deepEqual(requests, [url645], 'read once for both notices in the affected zone');
   assert.match(page, /<strong>Small Craft Advisory<\/strong> in effect or expected/);
   assert.match(page, /<strong>Gale Watch<\/strong> from 8:00 PM/);
+  assert.match(page, /<strong>Storm Warning<\/strong> from Tue 2:00 AM/);
   assert.doesNotMatch(page, /expired bulletin|now expired|No marine alerts listed/);
 
   for (const feed of [null, response([]), response([feature(advisory, 'PZZ670')]),
-    response([feature({...advisory, onset: at(2)})]), {...renewed, pagination: {next: 'another page'}}]) {
+    {...renewed, pagination: {next: 'another page'}}]) {
     widgetDeps.feeds = async url => url === url645 ? feed : daily(url);
     const fallback = await (await get('/widget/morro-bay')).text();
     assert.match(fallback, /Small Craft Advisory<\/strong> was in the last bulletin, now expired/);
     assert.match(fallback, /The expired bulletin listed <strong>Gale Watch/);
     assert.doesNotMatch(fallback, /No marine alerts listed/);
   }
+
+  widgetDeps.feeds = async url => url === url645 ? response([feature({...advisory, onset: at(2), ends: at(18)})]) : daily(url);
+  const later = await (await get('/widget/morro-bay')).text();
+  assert.match(later, /<strong>Small Craft Advisory<\/strong> in effect or expected/);
+  assert.match(later, /An earlier bulletin for <strong>Small Craft Advisory<\/strong> expired/);
 });
 
 test('“none listed” is never said while a later or lapsed alert is known', async () => {

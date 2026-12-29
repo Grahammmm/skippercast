@@ -426,9 +426,10 @@ test('guide weather promotes a renewal only in the verified zone, with the new b
   const hour = 3600000, deadline = NOW + 15 * 60000;
   const active = {event: 'Small Craft Advisory', onset: iso(NOW - hour), ends: iso(NOW + 8 * hour), expires: iso(NOW)};
   const later = {event: 'Gale Watch', onset: iso(NOW + 8 * hour), ends: iso(NOW + 22 * hour), expires: iso(NOW)};
+  const storm = {event: 'Storm Warning', onset: iso(NOW + 22 * hour), ends: iso(NOW + 29 * hour)};
   sources['alerts-PZZ645'].data.alerts = [active, later];
   sources['alerts-PZZ670'].data.alerts = [active];
-  const updated = [active, later].map(notice => ({properties: {...notice, status: 'Actual', messageType: 'Update',
+  const updated = [active, later, storm].map(notice => ({properties: {...notice, status: 'Actual', messageType: 'Update',
     expires: iso(deadline), geocode: {UGC: ['PZZ645']}}}));
   const read = async features => current({...deps, feeds: async url => {
     if (url.endsWith('zone=PZZ645')) return {type: 'FeatureCollection', features};
@@ -440,7 +441,8 @@ test('guide weather promotes a renewal only in the verified zone, with the new b
   assert.deepEqual(fresh.warnings.map(w => [w.event, w.zone, w.expiredAt]), [
     ['Small Craft Advisory', 'PZZ645', null], ['Small Craft Advisory', 'PZZ670', NOW],
   ]);
-  assert.deepEqual(fresh.later.map(w => [w.event, w.expiredAt]), [['Gale Watch', null]]);
+  assert.deepEqual(fresh.later.map(w => [w.event, w.expiredAt]), [['Gale Watch', null], ['Storm Warning', null]]);
+  assert.equal(fresh.coming[0].ride, 'rough');
   assert.equal(fresh.validUntil, deadline);
   assert.equal(fresh.checkedAt, null);
   assert.equal(fresh.feels, 'rough');
