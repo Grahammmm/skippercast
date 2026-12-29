@@ -3333,6 +3333,53 @@ test('both date strips compare the chosen hours and mark a missing day before a 
   }
 });
 
+// A planned 7–5 outing used to show only the first three hours as its peak.
+// Compare the public screens to the highlighted intervals, including an end-dated gust.
+test('a shown boat day separates its point peaks from the departure estimate', async () => {
+  const [{trip,port,panel},{outlook,windowStart},{boatNotice,itineraryKey}]=
+    await Promise.all(['views','day','itinerary'].map(id=>load(id)));
+  const [places,guide]=await Promise.all(['places','guide'].map(data));
+  const place=places.ports.find(p=>p.id==='morro-bay'),area=places.areas.find(a=>a.region===place.region);
+  const day='2026-12-29',slot=7,start=windowStart(day,slot),now=start-3600;
+  const hours=Array.from({length:12},(_,i)=>[start+i*3600,i>=10?44:i===9?22.7:8.6,i===0||i===11?51:i===10?31.9:14,220,
+    i>=10?27:i===8?12.6:11.6,12,3,11,9000]);
+  const selection=(rows,back,shown=true)=>{
+    const pack={id:place.region,saved:now,points:{[place.point]:{windAt:now,seaAt:now,hours:rows}},
+      zones:area.zones.map(zone=>({zone,checked:null,events:[]})),buoys:[]};
+    const ctx={place,places,area,guide,day,slot,mode:'Boat',target:'reef-fish',heat:true,view:'trip',now,pack};
+    ctx.r=outlook(ctx);
+    ctx.itinerary={key:itineraryKey(ctx),notice:boatNotice,back,shown,route:{complete:false,over:true}};
+    return ctx;
+  };
+  const text=view=>String(view).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ');
+  const screens=c=>[panel('hours',c),port({...c,view:'port'}),trip(c)].map(text);
+  const full=selection(hours,17),before=JSON.stringify(full.r);
+  assert.equal(full.r.estimate.wind,8.6);
+  for(const screen of screens(full)){
+    assert.match(screen,/Estero Bay · 7 am–5 pm PT Peak wind 22\.7 kt · Seas up to 12\.6 ft · Gusts 31\.9 kt/);
+    assert.match(screen,/Departure window · 7 am – 10 am PT Estimated comfort .*Peak wind 8\.6 kt · Seas up to 11\.6 ft/);
+  }
+  assert.equal(JSON.stringify(full.r),before,'display must not re-rate the departure');
+  for(const rows of [hours.filter((_,i)=>i!==4),hours.toSpliced(5,1,hours[4]),hours.with(5,hours[5].with(1,null))]){
+    for(const screen of screens(selection(rows,17))){
+      assert.match(screen,/7 am–5 pm PT Some hours or readings are missing\./);
+      assert.doesNotMatch(screen,/7 am–5 pm PT Peak wind/);
+    }
+  }
+  for(const screen of screens(selection(hours,9)))assert.match(screen,/7 am–9 am PT Peak wind 8\.6 kt · Seas up to 11\.6 ft · Gusts 14 kt/);
+  for(const screen of screens(selection(hours.slice(0,10),17))){
+    assert.match(screen,/7 am–5 pm PT Some hours or readings are missing\. Peak wind 22\.7 kt · Seas up to 12\.6 ft · Gusts — kt/);
+  }
+  for(const screen of screens(selection(hours.map(row=>row.with(2,0)),17)))assert.match(screen,/7 am–5 pm PT Peak wind 22\.7 kt · Seas up to 12\.6 ft · Gusts 0 kt/);
+  for(const flag of ['offline','cached']){
+    for(const screen of screens({...full,[flag]:true})){
+      assert.match(screen,/7 am–5 pm PT No current forecast/);
+      assert.doesNotMatch(screen,/7 am–5 pm PT Peak wind/);
+    }
+  }
+  for(const screen of screens(selection(hours,17,false)))assert.doesNotMatch(screen,/7 am–5 pm|Peak wind 22\.7/);
+});
+
 // Bug caught: a Friday guest saw the same Saturday button with and without a Small Craft Advisory at the chosen hours.
 test('the week marks notices for each style at that day’s chosen hours', async () => {
   const [{trip,panel},{outlook,windowStart},styleGuide,ui,words] = await Promise.all(['views','day','conditions','ui','spanish'].map(id=>load(id)));

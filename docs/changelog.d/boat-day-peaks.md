@@ -1,0 +1,1 @@
+- Trip, Port and Hourly now show wind, gust and sea peaks for the highlighted boat day and label the separate departure estimate.

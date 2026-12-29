@@ -1,0 +1,116 @@
+--- a/itinerary.js
++++ b/itinerary.js
+@@ -1,5 +1,5 @@
+ import {timeline,assess,clock,checkZones,bulletinPriority,worstFirst,nowSec,shortDay,hourLabel,windowLabel,windowStart,dateKey,boatLimits,fresh} from './day.js';
+ import {daylight} from './outlook.js';
+-import {html,icon,external,fishName,tr,hazard} from './ui.js';
++import {html,icon,external,fishName,tr,hazard,decimal} from './ui.js';
+ import {latitude,shortlist} from './spots.js';
+ import {courseLayout,approach} from './course.js';
+@@ -261,4 +261,21 @@
+ }
+
++// Point readings for the highlighted hours, never a route assessment. The
++// return instant still belongs to the independent checks above. The last
++// highlighted hour already carries the gust ending at the return.
++function plannedForecast(ctx,hours,label,departure){
++  const {place,r,offline}=ctx;
++  const {rows,recent}=assess(ctx,r.start,hours);
++  const current=recent && !offline && !ctx.cached && !r.previous;
++  const whole=current && rows.length===hours &&
++    rows.every((h,i)=>h[0]===r.start+i*3600);
++  const peak=k=>whole && rows.every(h=>valid(h[k]) && h[k]>=0)?Math.max(...rows.map(h=>h[k])):null;
++  const wind=peak(1),sea=peak(4),gust=peak(2);
++  return html`<section class="card inset"><b>${place.station} · ${label} PT</b>
++    <p>${[wind,sea,gust].includes(null) && tr(current?'Some hours or readings are missing.':'No current forecast')}
++      ${whole && html`${tr('Peak wind {0} kt · Seas up to {1} ft',decimal(wind),decimal(sea))} · ${tr('Gusts')} ${decimal(gust)} kt`}</p></section>
++    ${departure && r.estimate && html`<b>${tr('Departure window')} · ${windowLabel(r.slot)} PT</b>`}${departure}`;
++}
++
+ // Use the current pack, including after a bulletin expires on an open map.
+ export function boatNotice(ctx){
+@@ -286,8 +303,9 @@
+       own?'Conditions exceed the reference boat’s limits. Compare another day.':'Includes your return.');
+   const reason=[why,backup && !(checked && !alert && backupKnown(r,plan.route)) && backupText()].filter(Boolean).join(' · ');
++  const tripHours=hourLabel(slot)+'–'+hourLabel(plan.back);
+   return {...alerts,start:r.start,checked,draft,reason,returnAt,expired,basis:routeBasis(plan.route),
+     hazard:alert && hazard([...events].sort(worstFirst)[0]?.name || extra[0]),approach:approach(place.id),
+     crossings:crossings(plan.route),
+-    tripHours:hourLabel(slot)+'–'+hourLabel(plan.back)};
++    tripHours,forecast:departure=>plannedForecast(ctx,plan.back-slot,tripHours,departure)};
+ }
+
+--- a/views.js
++++ b/views.js
+@@ -350,5 +350,9 @@
+     <p>${tr('Some checks are missing. Confirm current marine alerts, the entrance and your return.')}</p>`:'';
+ }
+-export function forecastReference({r,now,offline=false}){
++export function forecastReference(ctx,notice){
++  const departure=departureForecast(ctx);
++  return notice?.forecast?.(departure)??departure;
++}
++function departureForecast({r,now,offline=false}){
+   const c=r.coastal,old=r.previous;
+   if(c){
+@@ -407,5 +411,5 @@
+     ${decision(ctx,notice)}${snapshot(ctx,true)}<aside class="since-look" aria-live="polite" hidden></aside></div>
+     <div class="stack">${guestOnly && ctx.mode==='Boat' && ctx.place.center && html`<div class="card">${row('dayPlan','Boat','Plan a boat day','Choose a launch and return time')}</div>`}
+-    ${ctx.r.style && ctx.styleGuide.card(ctx)}${(!ctx.r.style || ctx.mode==='Charter') && forecastReference(ctx)}${chart(ctx,notice)}${tides(ctx)}${!ctx.r.style || ctx.mode==='Charter'?catchNote(ctx):season(ctx.r.card,true)}${rules(ctx)}
++    ${ctx.r.style && ctx.styleGuide.card(ctx)}${(!ctx.r.style || ctx.mode==='Charter') && forecastReference(ctx,notice)}${chart(ctx,notice)}${tides(ctx)}${!ctx.r.style || ctx.mode==='Charter'?catchNote(ctx):season(ctx.r.card,true)}${rules(ctx)}
+     ${!guestOnly && html`<div class="card">${row('view:chat','chat','Ask Fishing Friend')}</div>`}</div>`;
+ }
+@@ -450,5 +454,5 @@
+     <div class="stack port-stack">
+     <button class="notice" data-do="warnings">${bar?html`<span>${summary}${bar}</span>`:summary} ${icon('next',15)}</button>
+-    ${forecastReference(ctx)}${!ctx.guide.missing && highlights(ctx)}${access(ctx)}${!ctx.guide.access[ctx.place.id] && catchNote(ctx)}
++    ${forecastReference(ctx,notice)}${!ctx.guide.missing && highlights(ctx)}${access(ctx)}${!ctx.guide.access[ctx.place.id] && catchNote(ctx)}
+     ${ctx.places.ports.some(p=>p.id===ctx.place.id) && html`<a class="port-questions card" href="/rebuild-a/9ba2424af790d98fda2a/ports/${ctx.place.id}#questions">
+       ${icon('book',23)}<span>${tr('{0} fishing guide',nice(ctx.place))}<small>${tr('Seasonal questions · Checked Dec 11, 2026')}</small></span>
+@@ -791,5 +795,5 @@
+     case 'hours': {
+       if(r.style && ctx.mode!=='Charter')return sheet('Hourly coast forecast',ctx.styleGuide.hourly(ctx,timeline(ctx),ctx.offline && snapshot(ctx)));
+-      const {label,until}=selectedHours(ctx,marine(ctx));
++      const notice=marine(ctx),{label,until}=selectedHours(ctx,notice);
+       return sheet(r.previous?'Earlier forecast':'Hourly forecast',html`
+       <h3>${place.station}</h3>
+@@ -805,5 +809,5 @@
+           <td>${r.previous?'—':h.comfort ?? '—'}</td><td>${r.previous?'—':h.fishing}</td></tr>`)}</tbody></table></div>
+       <section tabindex="0" aria-label="${tr('Sources & limits')}">
+-        ${snapshot(ctx)}${forecastReference(ctx)}${extremes(r)}
++        ${snapshot(ctx)}${forecastReference(ctx,notice)}${extremes(r)}
+         <p><strong>—</strong> ${tr('Missing reading or no Comfort rating. A zero shows as 0.')}</p>
+         <p>${tr('Pacific time. Wind in knots (1 kt ≈ 1.15 mph). Seas and swell in feet, then seconds between wave crests.')}</p>
+@@ -813,5 +817,5 @@
+     case 'scores': {
+       const fish=fishingDetails(ctx);
+-      const value=r.comfortScore??r.estimate?.score,why=ctx.why,note=text=>why && html`<p data-why>${text(r,ctx)}</p>`;
++      const value=r.comfortScore??r.estimate?.score,why=ctx.why;
+       const comfort=r.style?ctx.styleGuide.explain(ctx):guestOnly && ctx.mode!=='Boat'?html`<p>${r.reason}</p>`:html`<p>${r.reason}</p>${estimateNote(r,false)}
+       <p>${tr('At {0}, our reference boat scores 10 up to 7 kt wind, 11 kt gusts and 2.5 ft seas and swell. Within 10 kt, 15 kt and 4 ft it scores 5.',place.station)}</p>
+@@ -820,7 +824,6 @@
+       const name=tr(r.style?.label || (r.estimate?'Comfort estimate':'Comfort'));
+       return sheet('Reading the scores',html`<h3 class="outlook-top">${name} <b>${value==null?tr(ctx.mode==='Charter'?'Unavailable':'Check again'):value+'/10'}</b></h3>
+-        <p class="caption">${shortDay(r.start)} · ${windowLabel(r.slot)} PT</p>${unfit(ctx)}${note(why?.comfortWhy)}
+-        ${why && (r.comfort || r.estimate) && html`<p class="caption">${r.comfort?r.reason:tr('Some checks are missing. Confirm current marine alerts, the entrance and your return.')}</p>`}
+-        ${fishingTop(ctx)}${note(why?.fishingWhy)}${why?.limits?.(ctx)}
++        <p class="caption">${shortDay(r.start)} · ${windowLabel(r.slot)} PT</p>${unfit(ctx)}${why?.comfortNote(ctx)}
++        ${fishingTop(ctx)}${why?.fishingNote(ctx)}
+         <details class="spot-score" ${!why && html`open`}><summary>${tr('How scores work')}</summary><h3>${name}</h3>${why?.key?.(ctx)}${comfort}${fish}</details>
+         ${row('warnings','warning','Marine bulletins')}${!r.style && row('sources','book',guestOnly?'About SkipperCast':'Sources & limits')}`);
+--- a/reasons.js
++++ b/reasons.js
+@@ -28,4 +28,13 @@
+ export const key=({mode})=>html`<p>${mode==='Boat' && tr('The reference boat is a 23 ft powerboat with a deep-V hull. Your boat may handle these conditions differently.')}
+   ${tr('A score marked ~ has an incomplete forecast or alert check. Choose that date and open the fishing score to see what’s missing.')}</p>`;
++
++// The score sheet already waits for these explanations. Keep their markup
++// here too, outside the scripts needed for the first trip forecast.
++export function comfortNote(ctx){
++  const {r}=ctx;
++  return html`<p data-why>${comfortWhy(r,ctx)}</p>
++    ${(r.comfort || r.estimate) && html`<p class="caption">${r.comfort?r.reason:tr('Some checks are missing. Confirm current marine alerts, the entrance and your return.')}</p>`}`;
++}
++export const fishingNote=ctx=>html`<p data-why>${fishingWhy(ctx.r,ctx)}</p>${limits(ctx)}`;
+
+ // Only explain limits the selected score actually has. A low reading is
