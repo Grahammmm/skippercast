@@ -27,6 +27,7 @@ test('the guest map log records, reopens offline, exports and deletes on this de
     'trip-log.04072b6fa812b1c9.js',
     'trip-log.8db5470fdc74ecaf.js',
     'trip-log.6881e6715562ce1c.js',
+    'trip-log.9ffca61ae6d346f1.js',
   ]);
   expect(new Set(scripts).size).toBe(scripts.length);
   expect(styles).toHaveLength(1);
