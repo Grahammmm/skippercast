@@ -1,0 +1,1 @@
+- South Big Sur to San Simeon now uses more of the map area when you open it on a phone in portrait. Use Fit region to see the entire coast.

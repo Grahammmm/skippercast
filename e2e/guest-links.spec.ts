@@ -27,20 +27,58 @@ test.describe('guest links', () => {
     await expect(chart).toHaveAttribute('data-span', span!);
   });
 
-  for (const id of ['channel-islands-north','cambria-san-simeon','santa-barbara-channel']) {
+  for (const id of ['channel-islands-north','cambria-san-simeon','santa-barbara-channel','south-big-sur-san-simeon']) {
     test(`the wide ${id} chart opens legibly and can still fit the region`,async ({page},info)=>{
       const {frame}=JSON.parse(await readFile(join(import.meta.dirname,'..','dist/client',scope,'maps',id+'.json'),'utf8'));
       await page.goto(scope+'?place=area-'+id+'&view=map');
       const chart=page.locator('#chart');
       await expect(chart).toHaveAttribute('data-span',/^\d+$/);
       const opening=Number(await chart.getAttribute('data-span'));
+      const x=Number((await chart.getAttribute('data-focus'))!.split(',')[0]);
       await page.locator('[data-do="zoom:reset"]').click();
       await expect(chart).toHaveAttribute('data-focus',[frame[2]/2,frame[3]/2].map(n=>n.toFixed(2)).join(','));
       const full=Number(await chart.getAttribute('data-span'));
       if(info.project.name==='phone')expect(opening).toBeLessThan(full/2);
       else expect(opening).toEqual(full);
+      if(info.project.name==='phone' && id==='south-big-sur-san-simeon'){
+        // The forecast point alone puts most of the restriction off the right edge.
+        const {exclusions}=JSON.parse(await readFile(join(import.meta.dirname,'..','dist/client',scope,'maps',id+'.closed.json'),'utf8'));
+        const xs=exclusions.rings.flatMap((ring:number[])=>ring.filter((_,i)=>i%2===0));
+        expect(xs.length).toBeGreaterThan(0);
+        const half=frame[2]*opening/full/2;
+        expect(Math.min(...xs)).toBeGreaterThan(x-half);
+        expect(Math.max(...xs)).toBeLessThan(x+half);
+      }
     });
   }
+
+  test('the South Big Sur closure stays above the late map controls on a short phone',async ({page},info)=>{
+    test.skip(info.project.name!=='phone');
+    const id='south-big-sur-san-simeon',root=join(import.meta.dirname,'..','dist/client',scope,'maps');
+    const {frame}=JSON.parse(await readFile(join(root,id+'.json'),'utf8'));
+    const {exclusions}=JSON.parse(await readFile(join(root,id+'.closed.json'),'utf8'));
+    const south=Math.max(...exclusions.rings.flatMap((ring:number[])=>ring.filter((_,i)=>i%2===1)));
+    await page.setViewportSize({width:320,height:568});
+    await page.goto(scope+'?place=area-'+id+'&view=map');
+    const chart=page.locator('#chart');
+    await expect(page.locator('#key-panel #log-bar')).toBeVisible();
+    await expect.poll(()=>chart.evaluate((canvas,{origin,south})=>{
+      const y=Number(canvas.dataset.focus!.split(',')[1]);
+      const mpp=40075016.686/524288/Math.cosh(Math.PI*(1-2*(origin+y)/524288));
+      const scale=canvas.clientWidth*mpp/Number(canvas.dataset.span);
+      const bottom=canvas.getBoundingClientRect().top+canvas.clientHeight/2+(south-y)*scale;
+      return document.querySelector('#key-panel')!.getBoundingClientRect().top-bottom;
+    },{origin:frame[1],south}),{timeout:3000}).toBeGreaterThan(2);
+    const focus=await chart.getAttribute('data-focus');
+    await chart.press('ArrowRight');
+    await expect(chart).not.toHaveAttribute('data-focus',focus!);
+    const moved=await chart.getAttribute('data-focus');
+    // A late panel resize after the pan must not restore the original camera.
+    await page.locator('#log-bar').evaluate(bar=>bar.style.display='none');
+    await expect(page.locator('#log-bar')).toBeHidden();
+    await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+    await expect(chart).toHaveAttribute('data-focus',moved!);
+  });
 
   test('the reef map key explains the gold letter separately from orange rock and covers depth gaps',async ({page})=>{
     await page.goto(scope+'?place=morro-bay&view=map');
