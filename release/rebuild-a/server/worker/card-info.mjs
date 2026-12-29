@@ -152,7 +152,7 @@ const serious=['Tsunami Warning','Hurricane Force Wind Warning','Special Marine 
 // Another name is shown only as "Marine alert" or "Coastal alert". It may be the worst one, so only a Tsunami Warning leads it.
 const rank=name=>name==='Tsunami Warning'?-2:serious.indexOf(name);
 
-// Break an English alert list between names. Type is 32 px and a full line may shrink to 30 px, never less.
+// Break an alert list between names. Type is 32 px and a full line may shrink to 30 px, never less.
 // A longer list fills up to three lines from the last, which shares its row with skippercast.com.
 const fits=(s,px)=>Array.from(s,c=>metrics[32][c][5]).reduce((a,b)=>a+b,0)*30/32<=px;
 function wrap(parts){
@@ -222,9 +222,9 @@ export function outlook(input,pack,now,verified=pack){
 function tripOutlook(input,pack,now,verified){
   const {area,place,mode,at,duration,es}=input;
   const shore=mode==='Shore',end=at+duration*hour;
-  // A plan promises to check the return hour too. Standard forecast cards
-  // describe just the three hourly intervals starting at the chosen time.
-  const included=t=>input.order?t<=end:t<end;
+  // A Boat warning can begin at the return instant without adding a weather
+  // sample. Only the ordered plan reads the return-hour weather as before.
+  const samples=t=>input.order?t<=end:t<end;
   const unknown={note:es?(shore?'Revisa el viento, el oleaje y el acceso local':'Revisa el tiempo y las alertas marinas'):shore?'Check wind, surf and local access':'Check weather and marine alerts'};
   if(now>=end)return {note:es?'Salida pasada · Elige otra hora':'Past departure · Choose a new time',alert:true};
   if(now>at)return {note:es?'Ya empezó · Revisa las condiciones actuales':'Already started · Check the latest conditions',alert:true};
@@ -236,7 +236,8 @@ function tripOutlook(input,pack,now,verified){
   if(valid(verified))for(const z of [...verified.zones||[],...verified.shore||[]]){
     if(!codes.includes(z.zone))continue;
     for(const e of z.events||[]){
-      if(!(Number.isFinite(e.from) && Number.isFinite(e.until) && included(e.from) && e.until>at && e.from<e.until))continue;
+      const startsInTime=e.from<end || mode==='Boat' && e.from===end;
+      if(!(Number.isFinite(e.from) && Number.isFinite(e.until) && startsInTime && e.until>at && e.from<e.until))continue;
       const live=recent(z.checked,now,6) && z.checked<=verified.saved && Number.isFinite(e.expires) && e.expires>now;
       if(!live){expired=true;continue;}
       // Coastal names belong to trips that read land zones. In Spanish, a name missing from the table above stays general.
@@ -246,7 +247,15 @@ function tripOutlook(input,pack,now,verified){
   }
   if(alerts.length){
     const names=[...new Set(alerts.sort((a,b)=>rank(a.name)-rank(b.name) || a.from-b.from).map(e=>e.name))];
+    // A name already in effect earlier in the trip did not start at return.
+    const named=name=>localName(es,name)+(alerts.find(e=>e.name===name).from===end?(es?' al regreso':' at return'):'');
     if(es){
+      // The return warning and the preceding advisory can need separate rows.
+      if(alerts.some(e=>e.from===end)){
+        const cue=expired?['Revisa las alertas']:names.length===1?['Vuelve a revisar antes de salir']:[];
+        const note=wrap([...names.map(named),...cue]);
+        if(note)return {alert:true,note};
+      }
       const note=names.map(name=>localName(true,name)).join(' · ')+
         (expired?' · Revisa las alertas':names.length===1?' · Vuelve a revisar antes de salir':'');
       return {alert:true,note:note.length>85?shore?'Varias alertas costeras · Revisa todas las horas':'Varias alertas marinas · Revisa todas las horas':note};
@@ -257,7 +266,7 @@ function tripOutlook(input,pack,now,verified){
     for(let n=names.length;n;n--){
       const more=n<names.length?['More alerts']:[];
       for(const cue of cues){
-        const note=wrap([...names.slice(0,n),...more,...cue]);
+        const note=wrap([...names.slice(0,n).map(named),...more,...cue]);
         if(note)return {alert:true,note};
       }
     }
@@ -270,7 +279,7 @@ function tripOutlook(input,pack,now,verified){
   if(!p || !recent(p.windAt,now,18) || p.windAt>pack.saved ||
     !near && (!recent(p.seaAt,now,18) || p.seaAt>pack.saved))return unknown;
   let wind=0,sea=0;
-  for(let t=at;included(t);t+=hour){
+  for(let t=at;samples(t);t+=hour){
     const coast=near && p.coast?.filter(r=>r[0]===t);
     const found=coast?.length?coast:p.hours?.filter(r=>r[0]===t);
     // Coast rows are already aligned. In a point file the gust is dated

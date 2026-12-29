@@ -57,6 +57,7 @@ editions.push('269-depth-retry.patch');
 editions.push('268-hourly-swell.patch');
 editions.push('258-first-forecast.patch');
 editions.push('274-return-gust.patch');
+editions.push('279-boat-return-alert.patch');
 export const guestEditionOrder = Object.freeze(editions);
 // These were published before 124-lovers-point took its place ahead of them. Tabs opened
 // then ask for modules without its text, so these editions are also built without it.
@@ -491,6 +492,9 @@ export async function addGuestEditions(dist) {
       // Drop template indentation, keeping newlines and all older modules intact.
       if ((id === 'views' || id === 'day') && editions.indexOf(delta) >= editions.indexOf('242-sea-period.patch'))
         body = body.replace(/\n +/g, '\n');
+      // Keep structural template whitespace out of new view payloads.
+      if (id === 'views' && delta >= '279-')
+        body = body.replace(/(<\/(?:div|p|section|h[1-4]|ul|li|details)>)\n(?=<)/g, '$1');
       for (const [dep, name] of Object.entries(names)) {
         body = body.replaceAll("'./" + dep + ".js'", "'./" + name + "'");
         // Files in catalog/ name each other without the folder.
@@ -515,6 +519,10 @@ export async function addGuestEditions(dist) {
         body = (await transform(body, {format:'esm',target:'es2022',charset:'utf8',legalComments:'inline',
           minifyWhitespace:true,minifySyntax:id === 'depth',minifyIdentifiers:id === 'depth'})).code;
       }
+      // Compact the alert and forecast modules at the new release boundary.
+      // The second pass can fold expressions once their names are shortened.
+      if (delta >= '279-' && ['day','outlook','highlights'].includes(id))
+        body = (await transform(body, {format:'esm',target:'es2022',minify:true,treeShaking:true,legalComments:'inline'})).code;
       if (isShort(delta) && id === 'app') body = await shortEntry(line.entryText = body, isPacked(delta));
       const name = names[id] = id + '.' + hash(body) + '.js';
       if (id === 'map') templates.set(name, names.ui);

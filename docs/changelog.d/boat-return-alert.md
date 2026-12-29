@@ -1,0 +1,1 @@
+- Boat trips, pictures and link previews now include marine warnings that begin exactly at the planned return time, without adding another hour of weather.

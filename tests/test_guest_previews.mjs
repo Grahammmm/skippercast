@@ -354,6 +354,15 @@ test('a shared Trip has the same dated notices and bar reminder in the picture a
     const expected=await drawCard(art,{...details(trip),...summary});
     assert.equal(await digest(png),await digest(expected));
   };
+  const end=trip.at+trip.duration*3600;
+  for(const z of pack.zones)z.events=[event('Small Craft Advisory'),{name:'Gale Warning',from:end,until:end+3600,expires:end}];
+  for(const [lang,names] of [['en',/Gale Warning at return.*Small Craft Advisory/],['es',/Aviso de galerna al regreso.*Advertencia para embarcaciones pequeñas/]]){
+    const html=await page(query+'&lang='+lang);
+    const alts=[...html.matchAll(/(?:property="og:image:alt"|name="twitter:image:alt") content="([^"]+)"/g)];
+    assert.equal(alts.length,2);
+    for(const [,alt] of alts)assert.match(alt,names);
+  }
+  await checkPicture(outlook(trip,undefined,now,pack));
   // Broken hourly rows must not break the shared page or hide unrelated verified surf.
   for(const z of pack.zones)z.events=[];
   pack.points={[trip.place.point]:{windAt:now,seaAt:now,hours:[null]}};
@@ -523,10 +532,29 @@ test('a shared picture names every alert it has room for, most serious first, an
     assert.equal(read(['Untrusted notice',...names]).note,most);
     const longest=read([expired,'Untrusted notice',...names]);
     assert.equal(longest.note,most.replace('Gale Warning · More alerts','More alerts · Recheck alerts'));
-    // A plan covers its return hour. A forecast card ends before it.
+    // Boat alerts include the return instant, not the next second. Other activities are unchanged.
     const back=read(['Tsunami Warning']).back;
-    const late=read([{name:'Tsunami Warning',from:back,until:back+3600,expires:back}]);
-    assert.equal(late.note,style==='Route'?'Tsunami Warning · Recheck before leaving':style==='Shore'?'Check wind, surf and local access':'Check weather and marine alerts');
+    for(const delta of [-1,0,1]){
+      const late=read([{name:'Gale Warning',from:back+delta,until:back+3600,expires:back}]);
+      const shown=delta<0 || delta===0 && (style==='Boat'||style==='Route');
+      if(shown)assert.deepEqual(late.parts,[delta===0?'Gale Warning at return':'Gale Warning','Recheck before leaving']);
+      else assert.equal(late.note,style==='Shore'?'Check wind, surf and local access':'Check weather and marine alerts');
+    }
+    const {trip,now}=read(['Tsunami Warning']);
+    // An advisory ending at departure belongs under Now, not in the trip warning.
+    const ended=read([{name:'Small Craft Advisory',from:now-1,until:trip.at,expires:back}]);
+    assert.doesNotMatch(ended.note,/Small Craft Advisory/);
+    if(style==='Boat')assert.match(ended.current.join(' '),/Now.*Small Craft Advisory/);
+    if(style==='Boat'||style==='Route'){
+      const gale={name:'Gale Warning',from:back,until:back+3600,expires:back};
+      const exact=read(['Small Craft Advisory',gale]);
+      assert.deepEqual(exact.parts,['Gale Warning at return','Small Craft Advisory']);
+      assert.deepEqual(read(['Small Craft Advisory',gale],'&lang=es').parts,['Aviso de galerna al regreso','Advertencia para embarcaciones pequeñas']);
+      assert.deepEqual(read(['Gale Warning',gale]).parts,['Gale Warning','Recheck before leaving']);
+      assert.match(read([{...gale,expires:now}]).note,/Recheck.*marine alert/);
+      exact.pack.zones[0].checked=now-7*3600;
+      assert.match(outlook(exact.trip,exact.pack,now).note,/Recheck.*marine alert/);
+    }
     // Spanish has no reviewed tsunami name yet, so it keeps its general label and never shows the English one.
     assert.equal(read(['Tsunami Warning','Gale Warning'],'&lang=es').note,(land?'Alerta costera':'Alerta marina')+' · Aviso de galerna');
     const three=read(land?['Coastal Flood Advisory','Coastal Flood Warning','Tsunami Warning']:['Small Craft Advisory','Gale Warning','Tsunami Warning']);

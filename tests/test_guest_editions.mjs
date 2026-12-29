@@ -1889,7 +1889,7 @@ test('select alerts for the chosen hours before showing regional notices or expi
   const {assess}=await load('day');
   const start=1797606000,now=start-3600,area={name:'Morro Bay',zones:['Outer','Inner'],region:'coast'};
   const event={from:start,until:start+1,expires:start+3600,name:'Small Craft Advisory'};
-  const other={name:'Gale Watch',from:start+10800,until:start+14400,expires:start+14400};
+  const other={name:'Gale Watch',from:start+10801,until:start+14400,expires:start+14400};
   const zones=[{zone:'Outer',checked:now,events:[other]},{zone:'Inner',checked:now,events:[event]}];
   const ctx={now,area,mode:'Boat',place:{region:'coast'},pack:{id:'coast',zones}};
   const draw=()=>String(warnings({...ctx,r:{...assess(ctx,start,3),slot:7}}));
@@ -1900,7 +1900,7 @@ test('select alerts for the chosen hours before showing regional notices or expi
   }
   event.until=start;event.from=start-60;
   assert.match(draw(),/No listed alert overlaps/);
-  other.from--;
+  other.from--; // The exact return is selected; one second after is not.
   assert.match(draw(),/During this trip.*Gale Watch.*Other times.*Small Craft Advisory/s);
   other.expires=now;
   assert.match(draw(),/During this trip.*Gale Watch.*Bulletin expired/s);
@@ -2229,6 +2229,41 @@ test('Trip leads with the selected warning and dates the separate notices in eff
     assert.match(strip(),/07:00|7:00/);
     assert.match(strip(),/Alertas en este momento.*23:00/s);
   } finally {useSpanish(undefined);}
+});
+
+test('a Boat warning includes the exact return without changing hourly weather or clearing incomplete checks',async()=>{
+  const {evaluate,assess,windowStart}=await load('day');
+  const day='2026-12-29',slot=13,start=windowStart(day,slot),end=start+10800,now=start-3600;
+  const area={region:'morro-bay',zones:['PZZ645','PZZ670']},place={region:area.region,point:'central'};
+  const point={windAt:now,seaAt:now,second:{windAt:now,seaAt:now,missing:[]},
+    hours:[0,1,2,3].map(i=>[start+i*3600,i===3?30:4,6,90,2,10,2,9,9000])};
+  const endsAtDeparture={name:'Small Craft Advisory',from:now,until:start,expires:end};
+  const gale={name:'Gale Warning',from:end,until:end+3600,expires:end};
+  const zones=area.zones.map(zone=>({zone,checked:now,events:[endsAtDeparture,gale]}));
+  const pack={id:area.region,saved:now,points:{central:point},zones};
+  const ctx={day,slot,now,area,place,mode:'Boat',pack};
+  for(const delta of [-1,0,1]){
+    gale.from=end+delta;
+    const r=evaluate(ctx);
+    assert.deepEqual(r.warnings.map(e=>e.name),delta<=0?['Gale Warning','Gale Warning']:[]);
+    assert.equal(r.comfortScore,delta<=0?1:10);
+    assert.equal(r.reason.includes('Gale Warning from 4:00 pm'),delta===0);
+    assert.equal(r.metrics.wind,4,'return-hour wind is not a trip sample');
+    assert.deepEqual(r.rows.map(row=>row[0]),point.hours.slice(0,3).map(row=>row[0]));
+  }
+  gale.from=end;
+  assert.deepEqual(assess(ctx,end-3600,1).warnings,[],'the preceding hourly assessment stays half-open');
+  assert.deepEqual(evaluate({...ctx,mode:'Charter'}).warnings,[]);
+  for(const incomplete of [[{...zones[0],checked:null},zones[1]],zones.slice(0,1),[]]){
+    const r=evaluate({...ctx,pack:{...pack,zones:incomplete}});
+    assert.equal(r.checked,false);
+    assert.notEqual(r.title,'Calmer at this point');
+    assert.equal(r.comfortScore,null);
+  }
+  gale.expires=now;
+  const expired=evaluate(ctx);
+  assert.equal(expired.title,'Recheck the warning');
+  assert.ok(expired.warnings.every(e=>e.expired));
 });
 
 test('named forecasts use the destination zones for notices even when a nearby point serves the forecast',async()=>{
