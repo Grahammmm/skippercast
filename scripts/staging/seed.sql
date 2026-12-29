@@ -10,11 +10,11 @@ INSERT INTO users(id,created_at,display_name) VALUES
 ON CONFLICT(id) DO UPDATE SET display_name=excluded.display_name;
 -- Dates are Pacific days: UTC less eight hours.
 INSERT INTO trips(id,owner,region,point,species,date,start_hour,end_hour,wind_limit,gust_limit,sea_limit,enabled,created_at,boat_name,boat_sea,boat_wind,boat_chop_period,targets,status) VALUES
-  ('staging-trip-1','staging-person-1','morro-bay','central','reef',date('now','-8 hours','+1 day'),7,13,15,20,6,1,'2026-12-01T16:00:00.000Z','Made-up skiff',1,1,6,'["reef"]','planned'),
+  ('staging-trip-1','staging-person-1','morro-bay','central','reef',date('now','-8 hours','+1 day'),7,13,15,20,6,1,'2026-12-01T16:00:00.000Z',NULL,1,1,6,'["reef"]','planned'),
   ('staging-trip-2','staging-person-1','morro-bay','south','halibut',date('now','-8 hours','+3 days'),6,12,12,18,5,1,'2026-12-01T16:00:00.000Z',NULL,NULL,NULL,NULL,'["halibut"]','planned'),
   ('staging-trip-3','staging-person-2','morro-bay','avila','reef',date('now','-8 hours','+2 days'),8,14,10,15,4,1,'2026-12-01T16:00:00.000Z',NULL,NULL,NULL,NULL,'["reef"]','planned'),
   ('staging-trip-4','staging-person-3','morro-bay','north','reef',date('now','-8 hours','+5 days'),7,15,20,25,8,0,'2026-12-01T16:00:00.000Z',NULL,NULL,NULL,NULL,'["reef"]','draft')
-ON CONFLICT(id) DO UPDATE SET date=excluded.date,enabled=excluded.enabled,status=excluded.status,last_assessment=NULL,final_delivered_at=NULL;
+ON CONFLICT(id) DO UPDATE SET date=excluded.date,enabled=excluded.enabled,status=excluded.status,boat_name=excluded.boat_name,last_assessment=NULL,final_delivered_at=NULL;
 -- What server/staging-outside.ts reads and writes: the letters that went no further, whose letters are refused, and made-up warnings.
 CREATE TABLE IF NOT EXISTS staging_letters(id TEXT PRIMARY KEY,at INTEGER NOT NULL,address TEXT NOT NULL,subject TEXT NOT NULL,body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS staging_deaf(address TEXT PRIMARY KEY);

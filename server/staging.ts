@@ -13,6 +13,7 @@ import type {Env} from './env.ts';
 import {door, DOOR} from './staging-door.ts';
 import type {Handlers} from './staging-door.ts';
 import {MAIL_SETTINGS, outside} from './staging-outside.ts';
+import type {StagingMailBindings} from './staging-outside.ts';
 
 /** The live site: read over https only, never bound. */
 export const LIVE_SITE = 'https://skippercast.com';
@@ -179,12 +180,12 @@ async function watchedQueue(production: ProductionWorker, batch: MessageBatch<ne
 
 export function stagingWorker(production: ProductionWorker, fetcher?: Fetcher_, jobs?: Handlers) {
   const live = fetcher ?? ((url: string, init: RequestInit) => fetch(url, init));
-  let database: D1Database | null = null;   // there is one, the same for every run
+  let bindings: StagingMailBindings | undefined;   // the same bindings for every event of this Worker
   return {
     /** What entry.mjs puts in the place of `fetch`. */
-    outside: (real: Parameters<typeof outside>[1]) => outside(() => database, real),
-    async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-      database = env.DB ?? null;
+    outside: (real: Parameters<typeof outside>[1]) => outside(() => bindings, real),
+    async fetch(request: Request, env: Env & StagingMailBindings, ctx: ExecutionContext): Promise<Response> {
+      bindings = env;
       const url = new URL(request.url), read = request.method === 'GET' || request.method === 'HEAD';
       const own = (body: string, type: string) => marked(new Response(request.method === 'HEAD' ? null : body, {headers: {'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'}}), request.method, url.origin);
       if (read && url.pathname === VERSION_PATH) return own(JSON.stringify({service: 'SkipperCast test copy', staging: true, commit: env.STAGING_COMMIT ?? null, test_feeds: env.FEEDS ? await testFeeds(env.FEEDS) : false}) + '\n', 'application/json');
@@ -198,12 +199,12 @@ export function stagingWorker(production: ProductionWorker, fetcher?: Fetcher_, 
       const asked = read && frontDoor(url.pathname) ? new Request(LIVE_SITE + url.pathname + url.search, request) : request;
       return marked(await production.fetch(asked, stagingEnv(env, url.origin, fetcher), ctx), request.method, url.origin);
     },
-    async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-      database = env.DB ?? null;
+    async scheduled(controller: ScheduledController, env: Env & StagingMailBindings, ctx: ExecutionContext): Promise<void> {
+      bindings = env;
       await production.scheduled(controller, stagingEnv(env, '', fetcher), ctx);
     },
-    async queue(batch: MessageBatch<never>, env: Env): Promise<void> {
-      database = env.DB ?? null;
+    async queue(batch: MessageBatch<never>, env: Env & StagingMailBindings): Promise<void> {
+      bindings = env;
       await watchedQueue(production, batch, stagingEnv(env, '', fetcher));
     },
   };

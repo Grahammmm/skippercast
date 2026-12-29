@@ -77,7 +77,9 @@ jobs:
       - name: Plan again with the real database, and check the file that will be deployed
         env:
           DATABASE_ID: ${{ steps.account.outputs.id }}
+          STAGING_ORIGIN: ${{ steps.account.outputs.site }}
         run: |
+          : "${STAGING_ORIGIN:?No staging address from the test account}"
           node scripts/staging/plan.mjs plan "$GITHUB_SHA" "$DATABASE_ID"
           node scripts/staging/plan.mjs check "$GITHUB_SHA" "$DATABASE_ID"
       - name: Migrate, deploy and add the made-up people
@@ -197,7 +199,9 @@ jobs:
       - name: Name that database in the checked file
         env:
           DATABASE_ID: ${{ steps.account.outputs.id }}
+          STAGING_ORIGIN: ${{ steps.account.outputs.site }}
         run: |
+          : "${STAGING_ORIGIN:?No staging address from the test account}"
           node scripts/staging/plan.mjs plan "$GITHUB_SHA" "$DATABASE_ID"
           node scripts/staging/plan.mjs check "$GITHUB_SHA" "$DATABASE_ID"
       - name: Check that this commit is the one that is deployed

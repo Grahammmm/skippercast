@@ -8,6 +8,7 @@ import {clock, TICK} from './helpers/trip-clock.mjs';
 import {SWITCHES} from '../scripts/staging/plan.mjs';
 import {ACCOUNT_TABLES, clear, watched} from '../scripts/staging/watched.mjs';
 import {MAIL_SETTINGS, outside} from '../server/staging-outside.ts';
+import {stagingWorker} from '../server/staging.ts';
 
 const SITE = 'https://skippercast-staging.made-up-test.workers.dev', MINUTE = 60_000, COMMIT = 'a'.repeat(40), RUN = '11111111-2222-3333-4444-555555555555';
 const seed = readFileSync(new URL('../scripts/staging/seed.sql', import.meta.url), 'utf8');
@@ -20,7 +21,7 @@ async function staging(t, start = '2027-01-05T10:07:00-08:00') {
   useBucket(s.env);
   // A rough day, as the first real run had it: above every limit that a member may set.
   s.sea = () => 21; s.wind = () => 50;
-  const real = globalThis.fetch, wrapped = outside(() => s.env.DB, async (input, init) => { out.push([init?.method ?? 'GET', String(input.url ?? input)]); return real(input, init); });
+  const real = globalThis.fetch, wrapped = outside(() => ({DB: s.env.DB, STAGING_ORIGIN: SITE}), async (input, init) => { out.push([init?.method ?? 'GET', String(input.url ?? input)]); return real(input, init); });
   t.mock.method(globalThis, 'fetch', wrapped);
   let next = Math.ceil(at / TICK) * TICK;
   const world = {s, out, lines: [], site: SITE, commit: COMMIT, version: COMMIT, run: RUN, now: () => s.now, log: line => world.lines.push(line),
@@ -45,6 +46,13 @@ for (const start of ['2027-01-05T10:07:00-08:00', '2027-01-05T20:40:00-08:00']) 
 });
 
 const broken = {
+  'a message that links to production': [/no direct staging trip link/, w => ({
+    sql: async text => (await w.sql(text)).map(row => ({...row, ...(row.body && {body: row.body.replaceAll(SITE + '/t/', 'https://skippercast.com/t/')})})),
+    fetcher: (url, init) => {
+      assert.ok(url.startsWith(SITE + '/'), 'never send a fixture trip id to production');
+      return w.fetcher(url, init);
+    },
+  })],
   'a page that keeps its call': [/still shows a call/, w => ({fetcher: async (url, init) => { const r = await w.fetcher(url, init); return url.includes('/t/') && !init?.method ? new Response((await r.text()).replace(/(Any earlier call on this trip is withdrawn)/, 'CLOSE to your limits from 9am. $1'), r) : r; }})],
   'a page that doesn\'t say it is withdrawn': [/doesn't say that it is withdrawn/, w => ({fetcher: async (url, init) => { const r = await w.fetcher(url, init); return url.includes('/t/') && !init?.method ? new Response((await r.text()).replace(/Any earlier call on this trip is withdrawn/g, ''), r) : r; }})],
   'a letter that never takes the call back': [/the letter that takes the call back: not by Tue 12:00/, w => ({sql: async text => (await w.sql(text)).filter(r => !/withdrawn/i.test(r.body ?? ''))})],
@@ -91,15 +99,17 @@ test('what a cut-off run has left goes by its mark, or six hours later with the 
   await assert.rejects(watched(other), /a stop stands already/); assert.equal(world.count('safety_stop WHERE open IS NOT NULL'), 1);
 });
 
-test('it starts in plain Node as in its job, and knows every table that goes with an account', async () => {
+test('it starts in plain Node and limits cleanup to the staging proof’s account data', async () => {
   const start = (...args) => { const env = {...process.env}; delete env.WRANGLER; const done = spawnSync(process.execPath, [fileURLToPath(new URL('../scripts/staging/watched.mjs', import.meta.url)), ...args], {encoding: 'utf8', env}); return [done.status, done.stderr.split('\n').find(l => l.startsWith('::error::'))]; };
   for (const what of [COMMIT, 'clear']) assert.deepEqual(start(SITE, what, RUN), [1, "::error::Staging's watched trips: WRANGLER is missing"]);
   const {GOES_WITH_ACCOUNT} = await import('../server/records.ts');
-  assert.deepEqual(Object.entries(ACCOUNT_TABLES), Object.entries(GOES_WITH_ACCOUNT));
+  const personal = new Set(['catch_log', 'saved_spots']);
+  assert.deepEqual(Object.entries(ACCOUNT_TABLES), Object.entries(GOES_WITH_ACCOUNT).filter(([table]) => !personal.has(table)));
+  for (const table of personal) assert.ok(!clear('0').includes(table));
 });
 
 test('nothing but a read leaves staging, and a letter goes to example.com only', async t => {
-  const world = await staging(t), left = [], send = outside(() => world.s.env.DB, async (...a) => { left.push(a); return new Response('real'); });
+  const world = await staging(t), left = [], send = outside(() => ({DB: world.s.env.DB}), async (...a) => { left.push(a); return new Response('real'); });
   for (const method of ['POST', 'PUT', 'DELETE', 'PATCH', 'post']) await assert.rejects(send('https://fcm.googleapis.com/x', {method}), /sends nothing out/);
   await assert.rejects(send(new Request('https://api.twilio.com/x', {method: 'POST', body: 'x'})), /sends nothing out/);
   const letter = To => send('https://api.postmarkapp.com/email', {method: 'POST', body: JSON.stringify({To, Subject: 's', TextBody: 'b'})}).then(r => r.status);
@@ -109,5 +119,26 @@ test('nothing but a read leaves staging, and a letter goes to example.com only',
   assert.equal(await (await send('https://skippercast.com/feeds/x')).text(), 'real', 'a row answers for warnings and the bar report only');
   assert.equal(await (await send('https://api.weather.gov/alerts/active?zone=PZZ645')).text(), 'made up');
   world.s.set(world.s.now + 2 * MINUTE); assert.equal(await (await send('https://api.weather.gov/alerts/active?zone=PZZ645')).text(), 'real', 'its time is over');
-  await assert.rejects(outside(() => null, async () => new Response('real'))('https://api.postmarkapp.com/email', {method: 'POST', body: '{}'}), /no database yet/);
+  await assert.rejects(outside(() => undefined, async () => new Response('real'))('https://api.postmarkapp.com/email', {method: 'POST', body: '{}'}), /no database yet/);
+});
+
+test('the timer captures a literal staging trip URL from the configured address', async t => {
+  const {s} = await staging(t);
+  const trip = '/t/abcdefghijklmnop', numbers = 'Forecast for the trip.', credits = 'https://skippercast.com/about';
+  const body = [numbers, 'skippercast.com' + trip, credits].join('\n');
+  const worker = stagingWorker({async scheduled() {
+    const response = await intercept('https://api.postmarkapp.com/email', {
+      method: 'POST', body: JSON.stringify({To: 'crew@example.com', Subject: 'Trip', TextBody: body}),
+    });
+    statuses.push(response.status);
+  }});
+  const intercept = worker.outside(() => assert.fail('a staging letter went outside'));
+  const statuses = [];
+  await worker.scheduled({}, {DB: s.env.DB}, {});
+  await worker.scheduled({}, {DB: s.env.DB, STAGING_ORIGIN: 'https://skippercast.com'}, {});
+  await worker.scheduled({}, {DB: s.env.DB, STAGING_ORIGIN: SITE}, {});
+  assert.deepEqual(statuses, [422, 422, 200]);
+  assert.deepEqual(s.sql.prepare('SELECT body FROM staging_letters').all().map(row => row.body), [
+    [numbers, SITE + trip, credits].join('\n'),
+  ]);
 });
