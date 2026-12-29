@@ -1,0 +1,115 @@
+--- a/views.js
++++ b/views.js
+@@ -10,4 +10,5 @@
+ const zoneLinks = area => area.zones.filter(z=>!['PZZ410','PZZ415'].includes(z)).map(z=>
+   html` ${external('https://forecast.weather.gov/shmrn.php?mz='+z.toLowerCase(),z)}`);
++const marineCheck=area=>html`<div class="marine-check">${tr('Current marine forecast')}${zoneLinks(area)}</div>`;
+ const rulesURL = 'https://wildlife.ca.gov/Fishing/Ocean';
+ const mpa = 'https://wildlife.ca.gov/Conservation/Marine/MPAs/';
+@@ -577,14 +578,14 @@
+     ${/^[A-Z]{3}$/.test(e.office) && external('https://www.weather.gov/wwamap/wwatxtget.php?cwa='+e.office+'&wwa='+encodeURIComponent(e.name),'NWS beach bulletin')}
+     ${external('https://forecast.weather.gov/MapClick.php?zoneid='+e.zone,'Current coastal alerts')}`;
+-  const entry=e=>html`<div class="zone"><strong>${e.zone}</strong><p><strong>${hazard(e.name)}</strong>${hazard(e.name)!==e.name && html` <span lang="en">(${e.name})</span>`}<br>
++  const entry=(e,index,events)=>html`<div class="zone"><strong>${e.zone}</strong><p><strong>${hazard(e.name)}</strong>${hazard(e.name)!==e.name && html` <span lang="en">(${e.name})</span>`}<br>
+     ${tr('Listed event from {0}',stamp(e.from))} <span>${tr('to {0}.',stamp(e.until))}</span><br>
+     ${e.expires<=ctx.now?html`<strong>${tr('Bulletin expired {0}.',stamp(e.expires))}</strong> ${tr('Recheck.')}`:tr('Bulletin expires {0}.',stamp(e.expires))}
+     ${!zones.find(z=>z.zone===e.zone)?.checked && html`<br>${fresh(e.lastSeen,ctx.now,Infinity)?tr('Last seen {0}',stamp(e.lastSeen)):tr('Last check unknown')}`}
+-    ${beach(e)}</p></div>`;
++    ${beach(e)}${ctx.why?.meaning?.(e,events)}</p></div>`;
+   return html`<h3>${ctx.area.name}</h3><p>${shortDay(r.start)} · ${r.tripHours || windowLabel(r.slot)} PT${phase && html` · <strong>${tr(phase)}</strong>`}</p>
+     <p class="${r.draft?'score-cap':''}">${r.draft && html`<strong>${tr('Draft only.')} </strong>`}${r.reason}${barReminder(ctx)}</p>
+     ${r.tripHours && html`<p>${tr('Route gaps can mark land or restricted water. Check each leg.')}</p>`}
+     ${r.tripHours && row('window','clock','Change departure')}
+-    <div class="marine-check">${tr('Current marine forecast')}${zoneLinks(ctx.area)}</div>
++    ${marineCheck(ctx.area)}
+     ${ctx.why?.waters?.(ctx)}
+     ${listed.length>0 && html`<p>${tr('When the bulletin expires, check for an update. The event times show when the hazard is expected. The hazard may continue longer.')}</p>`}
+@@ -663,7 +664,4 @@
+ }
+
+-function hourCells(row){
+-  return [1,4,6].map(i=>html`<td>${decimal(row?.[i])}<br>${decimal(row?.[i+1])}</td>`);
+-}
+
+ export const tripSummary=(name,start,slot,mode,card,back)=>html`<h3>${name} · ${shortDay(start)}</h3>
+@@ -797,7 +795,19 @@
+       if(r.style && ctx.mode!=='Charter')return sheet('Hourly coast forecast',ctx.styleGuide.hourly(ctx,timeline(ctx),ctx.offline && snapshot(ctx)));
+       const notice=marine(ctx),{label,until}=selectedHours(ctx,notice);
++      // Check exactly the rows shown, including a saved table or a planned return.
++      let gap;
++      const rows=timeline(ctx).map(h=>{
++        const chosen=h.t>=r.start && h.t<until;
++        const row=r.previous?tripRows(r.previous.hours,h.t)[0]:h.row;
++        if(chosen && !ashore(ctx.mode) &&
++           !(row?.[6]>=0 && row[7]>0 && [row[6],row[7]].every(Number.isFinite)))gap=true;
++        return html`<tr class="${chosen?'chosen':''}">
++          <th scope="row">${format(h.t,{hour:'numeric',timeZoneName:'short'}).replace(' ','').replace('AM','am').replace('PM','pm')}</th>
++          ${[1,4,6].map(i=>html`<td>${decimal(row?.[i])}<br>${decimal(row?.[i+1])}</td>`)}
++          <td>${r.previous?'—':h.comfort ?? '—'}</td><td>${r.previous?'—':h.fishing}</td></tr>`;
++      });
+       return sheet(r.previous?'Earlier forecast':'Hourly forecast',html`
+       <h3>${place.station}</h3>
+-      <div class="selected-hours">${shortDay(r.start)} · ${label} PT</div>
++      <div class="selected-hours">${shortDay(r.start)} · ${label} PT${gap && ' · '+tr('Missing swell data.')}</div>
+       ${r.backup && html`<p>${tr('The hourly table below shows only the main forecast.')}</p>`}
+       ${r.previous && html`<p><strong>${tr('Forecast update failed.')}</strong> ${tr('Wind and waves saved {0}.',stamp(r.previous.saved))}
+@@ -805,12 +815,9 @@
+       <div class="hourly-table" tabindex="0" role="region" aria-label="${tr('Hourly readings in Pacific time. Scroll for other hours and scores.')}">
+         <table><thead><tr><th scope="col">PT</th><th scope="col">${tr('Wind')}<br>${tr('Gust · kt')}</th><th scope="col">${tr('Sea')}<br>ft / s</th><th scope="col">${tr('Swell')}<br>ft / s</th><th scope="col">${tr('Comfort')}<br>/10</th><th scope="col">${tr('Fishing')}<br>/10</th></tr></thead>
+-        <tbody>${timeline(ctx).map(h=>html`<tr class="${h.t>=r.start && h.t<until?'chosen':''}">
+-          <th scope="row">${format(h.t,{hour:'numeric',timeZoneName:'short'}).replace(' ','').replace('AM','am').replace('PM','pm')}</th>
+-          ${hourCells(r.previous?tripRows(r.previous.hours,h.t)[0]:h.row)}
+-          <td>${r.previous?'—':h.comfort ?? '—'}</td><td>${r.previous?'—':h.fishing}</td></tr>`)}</tbody></table></div>
++        <tbody>${rows}</tbody></table></div>
+       <section tabindex="0" aria-label="${tr('Sources & limits')}">
++        ${gap && marineCheck(ctx.area)}
+         ${snapshot(ctx)}${forecastReference(ctx,notice)}${extremes(r)}
+-        <p><strong>—</strong> ${tr('Missing reading or no Comfort rating. A zero shows as 0.')}</p>
+-        <p>${tr('Pacific time. Wind in knots (1 kt ≈ 1.15 mph). Seas and swell in feet, then seconds between wave crests.')}</p>
++        <p>${tr('— No data or rating. 0 ft is valid. A period must exceed 0 s. 1 kt ≈ 1.15 mph.')}</p>
+         ${row('scores','info','How scores work')}</section>`);
+     }
+--- a/reasons.js
++++ b/reasons.js
+@@ -26,5 +26,17 @@
+ }
+
++// Keep every zone's dates. Define each alert only once in each section.
++export function meaning(event,events){
++  const {name}=event;
++  if(events.find(e=>e.name===name)!==event)return '';
++  const text=name==='Small Craft Advisory'?'Wind or waves can endanger small boats even below gale force.':
++    name==='Gale Warning'?'A gale means sustained winds or frequent gusts of 34–47 kt.':
++    name==='High Surf Advisory'||name==='High Surf Warning'?'Breaking waves near shore can be dangerous.':'';
++  return text && html`<br>${tr(text)}`;
++}
++
++const waveTerms=()=>tr('Seas combine local wind waves and swell. Swell travels beyond the area where the wind made those waves. A gust is a brief burst of stronger wind.');
+ export const key=({mode})=>html`<p>${mode==='Boat' && tr('The reference boat is a 23 ft powerboat with a deep-V hull. Your boat may handle these conditions differently.')}
++  ${(mode==='Boat'||mode==='Charter') && waveTerms()}
+   ${tr('A score marked ~ has an incomplete forecast or alert check. Choose that date and open the fishing score to see what’s missing.')}</p>`;
+
+@@ -325,4 +337,10 @@
+   const watch=()=>{
+     watched?.disconnect();
++    // Keep Day outlook's unit key useful even if this file arrives late.
++    const caption=root.querySelector('.readings > .station')?.previousElementSibling;
++    if(caption?.matches('p.caption:not([data-terms])')){
++      caption.append(' ',waveTerms());
++      caption.dataset.terms='';
++    }
+     const card=root.querySelector('a[href*="/Regulations/Fishing-Map/"]')?.closest('section');
+     if(!card)return;
+--- a/spanish.js
++++ b/spanish.js
+@@ -209,4 +209,10 @@
+   "Offline forecast": "Pronóstico sin conexión",
+   "Current marine forecast": "Pronóstico marino actual",
++  "Missing swell data.": "Faltan datos del mar de fondo.",
++  "— No data or rating. 0 ft is valid. A period must exceed 0 s. 1 kt ≈ 1.15 mph.": "— Sin dato o calificación. 0 pies es válido. El período debe superar 0 s. 1 kt ≈ 1.15 mph.",
++  "Wind or waves can endanger small boats even below gale force.": "El viento o las olas pueden poner en peligro a las embarcaciones pequeñas incluso sin alcanzar la fuerza de una galerna.",
++  "A gale means sustained winds or frequent gusts of 34–47 kt.": "Una galerna implica vientos sostenidos o ráfagas frecuentes de 34 a 47 nudos.",
++  "Breaking waves near shore can be dangerous.": "Las olas que rompen cerca de la costa pueden ser peligrosas.",
++  "Seas combine local wind waves and swell. Swell travels beyond the area where the wind made those waves. A gust is a brief burst of stronger wind.": "El oleaje combina las olas del viento local y el mar de fondo. El mar de fondo viaja más allá de la zona donde el viento generó esas olas. Una ráfaga es un aumento breve de la velocidad del viento.",
+   "No saved forecast here.": "No hay pronóstico guardado para este lugar.",
+   "Retry": "Reintentar",

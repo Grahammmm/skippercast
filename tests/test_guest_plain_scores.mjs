@@ -56,10 +56,62 @@ function trip(hours = [{}, {}, {}], {models = 'both', waves = 300, alerts = [], 
 const comfort = ctx => why.comfortWhy(ctx.r, ctx), fishing = ctx => why.fishingWhy(ctx.r, ctx);
 const all = v => [v, v, v], rough = [{wind: 9, gust: 14, from: 310, seas: 6.1, period: 12}, {wind: 10, gust: 16, from: 310, seas: 6.6, period: 12}, {wind: 11, gust: 18, from: 310, seas: 6.4, period: 11}];
 
+// A missing height or period in the highlighted window used to look like a quiet sea.
+test('Hourly names a swell gap beside the chosen hours and links those waters', async () => {
+  const show = ctx => String(views.panel('hours', ctx));
+  const gap = 'Missing swell data.';
+  const first = trip([{}, {swell: null}, {}]);
+  for (const ctx of [first, trip([null, {}, {}]), trip([{}, {}, {swellPeriod: 0}]), trip(all({swellPeriod: null}), {mode: 'Charter'})]) {
+    const panel = show({...ctx, why: undefined});
+    assert.ok(panel.indexOf(gap) >= 0 && panel.indexOf(gap) < panel.indexOf('class="hourly-table"'));
+    assert.match(panel, /Current marine forecast.*mz=pzz645.*mz=pzz670/s);
+  }
+  // Before the coastal module arrives the default table can still open.
+  // A missing offshore reading must not describe a Shore or dive forecast.
+  for (const mode of ['Shore', 'Spearfishing']) {
+    const pending = trip([{}, {swell: null}, {}], {mode, styleGuide: undefined});
+    const panel = show(pending);
+    assert.ok(!panel.includes(gap));
+    assert.doesNotMatch(panel, /Current marine forecast.*mz=pzz645/s);
+  }
+  // A real zero, a gap after return and the source used for a saved table.
+  const complete = trip(all({swell: 0}));
+  assert.ok(!show(complete).includes(gap));
+  assert.match(show(complete), /0 ft is valid/);
+  assert.match(show(trip(all({swellPeriod: 0}))), /A period must exceed 0 s/);
+  const saved = (ctx, other) => ({...ctx, r: {...ctx.r, previous: {...other.r.point, saved: other.pack.saved}}});
+  assert.ok(!show(saved(first, complete)).includes(gap));
+  assert.ok(show(saved(complete, first)).includes(gap));
+  const {itineraryKey, boatNotice} = await load('itinerary');
+  const plan = {...complete, heat: true};
+  plan.itinerary = {key: itineraryKey(plan), notice: boatNotice, back: 12, shown: true, route: {complete: false}};
+  assert.ok(show(plan).includes(gap));
+  plan.itinerary.back = 9;
+  assert.ok(!show(plan).includes(gap));
+  try {
+    ui.useSpanish(spanish);
+    assert.match(show(first), /Faltan datos del mar de fondo.*Pronóstico marino actual/s);
+    assert.match(show(first), /El período debe superar 0 s/);
+    assert.match(text(views.panel('scores', first)), /El oleaje combina.*Una ráfaga/);
+    assert.match(text(views.panel('warnings', trip(rough, {alerts: ['Gale Warning']}))), /ráfagas frecuentes de 34 a 47 nudos/);
+  } finally { ui.useSpanish(undefined); }
+});
+
 test('the guest explains the entrance, nearby waters and which checks limit the selected fishing score', () => {
   const read = (ctx, key = 'scores') => text(views.panel(key, ctx));
   const ctx = trip(rough, {alerts: ['Small Craft Advisory']});
   const warning = read(ctx, 'warnings');
+  assert.match(warning, /Wind or waves can endanger small boats/);
+  assert.doesNotMatch(warning, /34–47 kt/);
+  const both = trip(rough, {alerts: ['Gale Warning'], change({zones}) {
+    zones[1].events = [...zones[0].events];
+  }});
+  const gale = read(both, 'warnings');
+  assert.match(gale, /PZZ645 Gale Warning.*PZZ670 Gale Warning/);
+  assert.equal(gale.match(/frequent gusts of 34–47 kt/g)?.length, 1);
+  assert.match(read(trip(rough, {alerts: ['High Surf Advisory']}), 'warnings'), /Breaking waves near shore/);
+  assert.match(read(ctx), /Seas combine local wind waves and swell.*A gust is a brief burst/);
+
   assert.match(warning, /harbor bar is shallow water at the entrance where waves can break/);
   assert.match(warning, /Point Piedras Blancas to Point Sal.*PZZ645.*10 nautical miles.*PZZ670.*10 to 60/);
   const other = {...ctx, area: {...ctx.area, zones: ['PZZ450']}};

@@ -1,0 +1,1 @@
+- Hourly flags missing swell readings for the selected trip and links to the local marine forecasts. Day outlook and the score help explain seas, swell and gusts. Marine bulletins explain gale, small craft and high surf alerts.

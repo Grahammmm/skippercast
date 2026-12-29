@@ -54,6 +54,7 @@ editions.push('257-hour-headings.patch');
 editions.push('266-boat-day-peaks.patch');
 editions.push('267-boat-warning-check.patch');
 editions.push('269-depth-retry.patch');
+editions.push('268-hourly-swell.patch');
 export const guestEditionOrder = Object.freeze(editions);
 // These were published before 124-lovers-point took its place ahead of them. Tabs opened
 // then ask for modules without its text, so these editions are also built without it.

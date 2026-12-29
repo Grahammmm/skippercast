@@ -347,6 +347,8 @@ for (const lang of ['en', 'es']) {
     const scope = await serve(page, {list: false, asked: 0, readings: [9.4, 12.6, 310, 3.7, 12, 2.3, 9, 20000]}, 'morro-bay');
     await page.goto(scope + trip('Boat', lang).replace('san-diego', 'morro-bay'));
     const open = page.locator('.readings [data-do=hours]');
+    const waveHelp = page.locator('.readings').getByText(lang === 'es' ? /El oleaje combina.*Una ráfaga/ : /Seas combine.*A gust is/);
+    await expect(waveHelp).toHaveCount(1);
     const dialog = page.getByRole('dialog'), close = dialog.locator('[data-do=dismiss]');
     const scroll = dialog.locator('.hourly-table'), source = dialog.locator('.snapshot .stamp');
     const rows = scroll.locator('tbody tr'), chosen = scroll.locator('tr.chosen');
@@ -395,5 +397,6 @@ for (const lang of ['en', 'es']) {
     }
     await close.press('Enter');
     await expect(dialog).toBeHidden();
+    await expect(waveHelp).toHaveCount(1);
   });
 }
