@@ -233,12 +233,13 @@ function tripOutlook(input,pack,now,verified){
   let expired=false;
   const land=shore || mode==='Spearfishing'?landZones.get(area.region)||[]:[];
   const codes=[...shore?[]:area.zones,...land];
+  const fresh=z=>recent(z.checked,now,6) && z.checked<=verified.saved;
   if(valid(verified))for(const z of [...verified.zones||[],...verified.shore||[]]){
     if(!codes.includes(z.zone))continue;
     for(const e of z.events||[]){
       const startsInTime=e.from<end || mode==='Boat' && e.from===end;
       if(!(Number.isFinite(e.from) && Number.isFinite(e.until) && startsInTime && e.until>at && e.from<e.until))continue;
-      const live=recent(z.checked,now,6) && z.checked<=verified.saved && Number.isFinite(e.expires) && e.expires>now;
+      const live=fresh(z) && Number.isFinite(e.expires) && e.expires>now;
       if(!live){expired=true;continue;}
       // Coastal names belong to trips that read land zones. In Spanish, a name missing from the table above stays general.
       const named=serious.includes(e.name) && (land.length || !/^(Coastal Flood|High Surf|High Wind|Beach Hazards) /.test(e.name)) && (!es || Object.hasOwn(spanish,e.name));
@@ -247,22 +248,26 @@ function tripOutlook(input,pack,now,verified){
   }
   if(alerts.length){
     const names=[...new Set(alerts.sort((a,b)=>rank(a.name)-rank(b.name) || a.from-b.from).map(e=>e.name))];
+    // A zone without a current check can hold another alert, however many names are listed.
+    const rows=[...verified.zones||[],...verified.shore||[]];
+    const partial=codes.some(code=>!rows.some(z=>z.zone===code && fresh(z) && Array.isArray(z.events)));
+    const recheck=expired || partial && names.length>1;
     // A name already in effect earlier in the trip did not start at return.
     const named=name=>localName(es,name)+(alerts.find(e=>e.name===name).from===end?(es?' al regreso':' at return'):'');
     if(es){
       // The return warning and the preceding advisory can need separate rows.
       if(alerts.some(e=>e.from===end)){
-        const cue=expired?['Revisa las alertas']:names.length===1?['Vuelve a revisar antes de salir']:[];
+        const cue=recheck?['Revisa las alertas']:names.length===1?['Vuelve a revisar antes de salir']:[];
         const note=wrap([...names.map(named),...cue]);
         if(note)return {alert:true,note};
       }
       const note=names.map(name=>localName(true,name)).join(' · ')+
-        (expired?' · Revisa las alertas':names.length===1?' · Vuelve a revisar antes de salir':'');
+        (recheck?' · Revisa las alertas':names.length===1?' · Vuelve a revisar antes de salir':'');
       return {alert:true,note:note.length>85?shore?'Varias alertas costeras · Revisa todas las horas':'Varias alertas marinas · Revisa todas las horas':note};
     }
     // No room for every name: keep the most serious and say there are more. The trip lists them all.
-    // An expired bulletin always leaves a recheck cue. It gets shorter before a name gives way, but never goes.
-    const cues=expired?[['Recheck alerts'],['Recheck']]:[names.length===1?['Recheck before leaving']:[]];
+    // An expired bulletin or an incomplete check always leaves a recheck cue. It gets shorter before a name gives way, but never goes.
+    const cues=recheck?[['Recheck alerts'],['Recheck']]:[names.length===1?['Recheck before leaving']:[]];
     for(let n=names.length;n;n--){
       const more=n<names.length?['More alerts']:[];
       for(const cue of cues){

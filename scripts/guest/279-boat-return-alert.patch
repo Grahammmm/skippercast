@@ -13,7 +13,7 @@
  /** @param {import('../types/model.js').Area} area @param {import('../types/model.js').Pack | null} pack */
  export function checkZones(area, pack, start, now, duration=3, mode='', scope, maxAge=6) {
 +  // A Boat return is inclusive; one-hour forecast intervals are not.
-+  const end=start+duration*3600,boat=mode==='Boat' && duration>1;
++  const end=start+duration*3600;
    const warnings=[],shore=ashore(mode),codes=scope?.land,marine=scope?.marine??area.zones;
    const waters=Array.isArray(pack?.zones)?pack.zones.filter(z=>marine.includes(z?.zone)):[];
    const rows=shore && Array.isArray(pack?.shore)?pack.shore.filter(z=>!codes || codes.includes(z?.zone)):[];
@@ -24,8 +24,8 @@
        if(expired && e.until>now)complete=false;
 -      if(e.from<start+duration*3600 && e.until>start)
 -        warnings.push({...e,zone:z.zone,land,expired,stale:expired || stale});
-+      const atReturn=boat && e.from===end;
-+      if(e.until>start && (e.from<end || atReturn))
-+        warnings.push({...e,zone:z.zone,land,expired,stale:expired || stale,atReturn});
++      const atReturn=mode==='Boat' && duration>1 && e.from===end;
++      if((e.from<end || atReturn) && e.until>start)
++        warnings.push({...e,zone:z.zone,land,expired,stale:expired || stale,...atReturn && {atReturn}});
      }
      if(!complete){
