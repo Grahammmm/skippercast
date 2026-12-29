@@ -206,6 +206,17 @@ test('the clock person is written down once a quarter hour, and only when the ch
   assert.deepEqual(await run(all, [{owners: ['staging-clock'], slot: later}], {DB: {prepare: () => ({bind: () => ({run: async () => { throw Error('full'); }})})}}), ['ack']);
 });
 
+test('the seed leaves its synthetic trip unnamed on a fresh or existing database', {skip: sqliteUnavailable || false}, () => {
+  const {sql} = advisorDatabase();
+  const seed = readFileSync(new URL('scripts/staging/seed.sql', root), 'utf8');
+  const label = sql.prepare("SELECT boat_name FROM trips WHERE id='staging-trip-1'");
+  sql.exec(seed);
+  assert.equal(label.get().boat_name, null);
+  sql.prepare("UPDATE trips SET boat_name=? WHERE id='staging-trip-1'").run('Fixture Label');
+  sql.exec(seed);
+  assert.equal(label.get().boat_name, null);
+});
+
 test('the clock test counts against the 288 quarter hours known beforehand', {skip: sqliteUnavailable || false}, () => {
   const {sql} = advisorDatabase(); sql.exec(readFileSync(new URL('scripts/staging/seed.sql', root), 'utf8'));
   const stands = () => ({...sql.prepare('SELECT * FROM staging_clock').get()}), text = ms => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
