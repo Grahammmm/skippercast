@@ -1,0 +1,39 @@
+--- a/map.js
++++ b/map.js
+@@ -718,6 +718,16 @@
+       if(shore)centerY+=(sheet.offsetHeight+10)/2/scale;
+     }
+-    // A region has no harbor. Its forecast point can be miles from any shore.
+-    if(!ctx.mapCamera && !place.center && !shore && code==null){centerX=w/2;centerY=h/2;scale=fit;}
++    if(!ctx.mapCamera && !place.center && !shore && code==null){
++      centerX=w/2;centerY=h/2;scale=fit;
++      // A full panorama can be only 100 px tall on a phone. Keep the
++      // regional reference in view and leave Fit region at the full extent.
++      const free=height-sheet.offsetHeight-32;
++      if(guestOnly && width<height && w>3*h && free>h*fit){
++        scale=Math.min(free/h,fit*4,2**(manifest.max-10));
++        const edge=width/(2*scale);
++        centerX=clamp(anchor[0],edge,w-edge);
++        centerY+=sheet.offsetHeight/(2*scale);
++      }
++    }
+   }
+   let drawnLayout='';
+--- a/spanish.js
++++ b/spanish.js
+@@ -290,4 +290,6 @@
+   "Check marine protected areas": "Consultar áreas marinas protegidas",
+   "Current CDFW rules": "Reglas vigentes del CDFW",
++  "Letters A, B and C mark suggested spots. Gold marks A until you plan a route, then the first stop. Dark teal marks the others.": "Las letras A, B y C indican sitios sugeridos. El dorado señala la A hasta que planificas una ruta y luego indica la primera parada. El verde azulado oscuro señala los demás.",
++  "Light blue shows shallower water. Darker blue means deeper water. The shade stops changing at 900 ft. Stripes mark gaps in depth data. Lines show estimated depths in feet without tide correction.": "El azul claro indica aguas menos profundas. Cuanto más oscuro, mayor es la profundidad. El tono deja de cambiar a los 900 pies. Las rayas indican que faltan datos. Las líneas indican la profundidad estimada en pies sin ajuste por marea.",
+   "Orange shows surveyed rock. Violet outlines suggest possible rock.": "El color naranja indica roca registrada en el estudio. Los contornos violetas indican posible roca.",
+   "Data & credits": "Datos y créditos",
+--- a/views.js
++++ b/views.js
+@@ -836,4 +836,6 @@
+       </div>
+       ${guestOnly ? html`
++        ${['Boat','Charter'].includes(ctx.mode) && ctx.pins?.some(pin=>/^[ABC]$/.test(pin().letter)) && html`<p>${tr('Letters A, B and C mark suggested spots. Gold marks A until you plan a route, then the first stop. Dark teal marks the others.')}</p>`}
++        <p>${tr('Light blue shows shallower water. Darker blue means deeper water. The shade stops changing at 900 ft. Stripes mark gaps in depth data. Lines show estimated depths in feet without tide correction.')}</p>
+         ${ctx.mapData?.bed && html`<p>${tr('Orange shows surveyed rock. Violet outlines suggest possible rock.')}</p>`}
+         ${row('sources','info','Data & credits')}` : html`<div data-about>${tr('Loading map details…')}</div>`}`);

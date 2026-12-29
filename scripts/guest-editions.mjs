@@ -39,6 +39,7 @@ editions.push('241-calendar-access.patch');
 editions.push('242-sea-period.patch');
 editions.push('244-lost-pin-map.patch');
 editions.push('245-warning-details.patch');
+editions.push('246-region-map-key.patch');
 export const guestEditionOrder = Object.freeze(editions);
 // These were published before 124-lovers-point took its place ahead of them. Tabs opened
 // then ask for modules without its text, so these editions are also built without it.
