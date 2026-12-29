@@ -45,6 +45,7 @@
       "yellowtail": {
         "answer": "Yellowtail is open year-round where take is allowed. You may take or possess up to ten fish, including up to five under 24 inches fork length.",
         "notes": [
+          ["For spearfishing and bow and arrow rules, check §§28.90 and 28.95, including the stream-mouth restriction.", "ocean"],
           ["On a boat or when bringing yellowtail ashore as fillets, each fillet must retain a one-inch square patch of skin. No more than ten fillets may be under 17 inches.", "ocean"]
         ]
       },
@@ -61,6 +62,7 @@
         "notes": [
           ["In fall 2026, the San Francisco zone opening ran September 1 through October 31 only between 38°02′ N (near Point Reyes) and Pigeon Point. The Monterey zone runs from Pigeon Point to the U.S.–Mexico border. Its fall season ended September 30.", "salmon-2026"],
           ["Ocean salmon may be taken only by angling when the season is open. Coho retention is prohibited. Keep salmon whole aboard a boat and when bringing it ashore. Read the CDFW gear and possession limits before fishing.", "salmon-2026"],
+          ["The 2026 federal rule between 40°10′ N and Point Conception requires circle hooks with bait when fishing by any means other than trolling. Baitless artificial lures are exempt from the circle-hook requirement. The barbless-hook rule still applies.", "salmon-federal"],
           ["OEHHA's migratory-fish advisory covers Chinook caught in California coastal waters, estuaries and rivers with ocean access. Use its chart for your age group and count other fish toward the combined meal limit.", "migratory-advisory"]
         ]
       }
@@ -76,6 +78,7 @@
       "migratory-advisory": ["OEHHA advisory for fish that migrate", "https://oehha.ca.gov/fish/advisories/advisory-fish-migrate"],
       "ocean": ["CDFW ocean fishing regulations", "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/General-Ocean-Fishing-Regs"],
       "salmon-2026": ["CDFW 2026 Ocean Salmon Sport Regulations", "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=242581&inline"],
+      "salmon-federal": ["NOAA ocean salmon final rule, 91 FR 29092, §C.2.b", "https://www.govinfo.gov/content/pkg/FR-2026-05-19/html/2026-09973.htm"],
       "striped-rule": ["CDFW 2026 ocean booklet, §§27.65 and 27.85", "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985#page=17"]
     }
   },

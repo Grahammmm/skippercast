@@ -117,7 +117,7 @@ function salmonZone(row: Row): string {
 // The table's notes sometimes name its own files and fields. A reader has neither, so say what the note means.
 const TABLE_WORDS: readonly (readonly [RegExp, string])[] = [
   [/ ?\bdepth_limit_ft left null because [^.]*\./g, ''],
-  [/2027 \(Duet QA, read \d{4}-\d{2}-\d{2}\): this Jan 1 - Mar 31 boat closure recurs\./g, '2027 outlook checked December 28, 2026.'],
+  [/2027 \(Duet QA, read (\d{4}-\d{2}-\d{2})\): this Jan 1 - Mar 31 boat closure recurs\./g, '2027 outlook (read $1): the January through March boat closure recurs.'],
   [/\(Duet QA, read (\d{4}-\d{2}-\d{2})\)/g, '(read $1)'],
   [/\(separate objects\)/g, '(see their own rows)'],
   [/\bsee federal object for this area\b/g, 'check the federal rules for this area'],
@@ -125,11 +125,11 @@ const TABLE_WORDS: readonly (readonly [RegExp, string])[] = [
   [/\bBag\/size limits not in this file: see statewide files\b/g, 'Bag and size limits: see the statewide rows'],
   [/CDFW 2026-2027 California Ocean Sport Fishing Regulations booklet/g, 'CDFW 2026 Ocean Sport Fishing Regulations'],
   [/ ?Cabezon and greenlings in 2027: closed to boats inside 3 nm only; the federal rule opens them beyond 3 nm, so check rules there\./g, ''],
-  [/ ?North of 40°10′ N\. lat\. the 2027 opening date is May 1 \(14 CCR 27\.80\(f\)\(1\)\(A\)\)\./g, ''],
+  [/North of 40°10′ N\. lat\. the 2027 opening date is May 1 \(14 CCR 27\.80\(f\)\(1\)\(A\)\)\./g,
+    'The published May 1, 2027 opener north of 40°10′ N and in Humboldt Bay is subject to in-season change (§27.80(f)(1)(A)).'],
   [/Not settled for Oct 1 to Dec 31, 2026: 14 CCR 27\.45 closes nearshore rockfish, cabezon and greenlings in all waters here\. Ask CDFW before keeping one\./g,
-    'The Southern October–December 2026 boat closure for nearshore rockfish, cabezon and greenlings exempts shore anglers and divers under §27.20(b)(1)(C)–(D). Local closures and species restrictions still apply.'],
-  [/ ?Circle hooks not required for artificial lures without bait \(federal Section 2 C\)\./g, ''],
-  [/spearfishing and bow-and-arrow permitted \(not excluded in 28\.90\/28\.95\)/g, 'spearfishing subject to §28.90'],
+    'From October through December 2026, §27.45 closes boat take and possession of nearshore rockfish, cabezon and greenlings in all waters of the Southern management area. CDFW lists shore angling and diving exemptions under §27.20(b)(1)(C)–(D). Check CDFW for local closures and species restrictions before retaining fish.'],
+  [/\(federal Section 2 C\)/g, '(federal §C.2.b)'],
   [/ ?South of Pigeon Point, when angling from shore or within 1,000 yards of the mean high tide line: no wire or metallic lines or leaders, and no hooks over 1\.5 in at the widest inside measurement \(28\.65\(c\), white shark emergency rule eff\. 2026-07-03\)\./g, ''],
   [/Mode: all\./g, ''],
 ];
