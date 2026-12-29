@@ -219,8 +219,22 @@ function buoys(sources, now) {
     const h = d.units?.WVHT === 'm' ? positive(obs.WVHT, 40) : null;
     const w = d.units?.WSPD === 'm/s' ? positive(obs.WSPD, 120) : null;
     const c = d.units?.WTMP === 'degC' && obs.WTMP >= -3 && obs.WTMP < 45 && Number.isFinite(obs.WTMP) ? obs.WTMP : null;
-    return h === null && w === null && c === null ? [] : [{
-      station: d.station, time, feet: h === null ? null : +(h / .3048).toFixed(1),
+    // NDBC sometimes updates wind before its next wave sample. Keep the
+    // earlier height on its own clock, even for cached clients reading feet.
+    const name = typeof src.name === 'string' && /^[\p{L}0-9 .,'()–-]{1,72}$/u.test(src.name) ? src.name : undefined;
+    const feet = n => +(n / .3048).toFixed(1);
+    let previousWave;
+    if (h === null && d.units?.WVHT === 'm' && Array.isArray(d.observations)) {
+      for (const row of d.observations) {
+        const t = stamp(row?.time), height = positive(row?.WVHT, 40);
+        if (height !== null && t && t < time && now - t <= 7200 && (!previousWave || t > previousWave.time))
+          previousWave = {time:t, feet:feet(height)};
+      }
+    }
+    if (h === null && w === null && c === null)
+      return previousWave ? [{station:d.station, name, ...previousWave, knots:null, fahrenheit:null}] : [];
+    return [{
+      station: d.station, name, time, feet: h === null ? null : feet(h), previousWave,
       knots: w === null ? null : Math.round(w * 3600 / 1852), fahrenheit: c === null ? null : Math.round(c * 1.8 + 32),
     }];
   });

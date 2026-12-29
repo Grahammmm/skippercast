@@ -1,0 +1,1 @@
+- Trip now shows measured water conditions with each buoy’s location and time. An earlier wave reading carries its own time. Trip and Port explain when only catch history is available.
