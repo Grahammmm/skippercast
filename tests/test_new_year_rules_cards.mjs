@@ -45,8 +45,9 @@ test('crab traps stay banned through January 1, and the north names its closed s
 });
 
 test('no card prints a size option that ends on December 31 or a limit from the wrong side of Point Sur', () => {
-  for (const [species, size] of [['kelp-bass', /^14 in min total length$/], ['sand-bass', /^14 in min total length$/], ['spotted-bass', /^14 in min total length$/], ['barracuda', /^28 in min total length$/], ['bonito', /^24 in fork length/]])
+  for (const [species, size] of [['kelp-bass', /^14 in minimum total length\.$/], ['sand-bass', /^14 in minimum total length\.$/], ['spotted-bass', /^14 in minimum total length\.$/], ['barracuda', /^28 in minimum total length\.$/], ['bonito', /^24 in fork length/]])
     each(species, r => { for (const day of DAYS) { const [text] = card(r, species, day).limits.size; assert.match(text, size, r.id); assert.doesNotMatch(text, /\blb\b/); } });
-  for (const id of ['monterey-point-sur', 'santa-cruz-monterey-bay']) assert.match(card(regions.find(r => r.id === id), 'halibut', '2027-01-01').limits.bag[0], /south of Point Sur/, id);
+  for (const id of ['monterey-point-sur', 'santa-cruz-monterey-bay']) assert.match(card(regions.find(r => r.id === id), 'halibut', '2027-01-01').limits.bag[0], /5 per person daily south of Point Sur; 5 in possession there\. Except north of Point Sur \(Monterey County\): 2 per person daily and 2 in possession\./, id);
+  assert.match(card(regions.find(r => r.id === 'san-diego'), 'sand-bass', '2027-01-01').limits.bag[0], /5 total kelp, barred sand and spotted sand bass combined, with no more than 4 barred sand bass\. Included in the general 20-finfish aggregate\./);
   each('salmon', r => assert.doesNotMatch(card(r, 'salmon', '2026-12-30').limits.bag.join(' '), /\b2 salmon\b/, r.id));
 });

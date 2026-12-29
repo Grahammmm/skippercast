@@ -1,6 +1,6 @@
 // The mark card's regulations line (FE-54, docs/plans/front-end/dev-plan.md; design § 6, § 9, § 12):
 // web/regs.ts restates dist/regulations.js's state and "rules at a glance" row with the region passed
-// in; these tests pin it to v1's output over frozen FE-61 registry and region inputs with
+// in; these tests pin state and non-limit output over frozen FE-61 registry and region inputs with
 // fresh synthetic source checks, as tests/test_regulations.mjs builds it, plus synthetic edits for an
 // opening time, a latitude band and a depth line), including #396's guard against inherited ids, and
 // render the card's line. web/regs.ts runs by type stripping; the card is bundled with esbuild.
@@ -62,7 +62,11 @@ const fields = s => ({status: s.status, label: s.label, today: s.today, reason: 
 // reviewed checks (outside the rule period, or a latitude-band season with no location) no longer
 // carries `verified`; that date moves to `checked`. Every state field is still v1's. v1's own grid
 // digest was 2a00529fc1145ddaf4d3b74ee98130a4ccb7274b3f579e7301e7eba85a2d2a7b.
-const V1_DIGEST = {grid: 'e48a0a7730896a7b4fae6a4000d565c264a0361778a397889ff72c7e2e4a5cdc', evidence: '9845ca291ad962d581d162241d51f0cd41dcf147405a061ea8fd05806235586b'};
+// AGE-9231 intentionally replaces shortened bag and size; the other fields are pinned from
+// the unchanged implementation at 9c94538f0d5557fcc902410f1711568a81c9d26d.
+// The full limits have a separate registry comparison below.
+const STATE_AND_METADATA = {grid: '141b873a605e0ac4eb46e3d7abe587cdc986fe4546f77c58f14f690fb51d2d33', evidence: '3876e24563aede83b1daf3cf6c0444fd9ddad0fda10e00143e54711eda31c3b6'};
+const metadata = ({bag, size, ...rest}) => rest;
 const digest = rows => createHash('sha256').update(JSON.stringify(rows)).digest('hex');
 
 test('AGE-9362: the December SF boat reef answer does not repeat the state-only opening', async () => {
@@ -135,7 +139,7 @@ test('public rule review slice matches its catalog projection', () => {
   assert.deepEqual(JSON.parse(readFileSync(`${ROOT}web/rule-reviews.generated.json`)), ruleReviews());
 });
 
-test('state and row equal dist/regulations.js for every species, date and trip hour', () => {
+test('state and non-limit summary fields are unchanged for every species, date and trip hour', () => {
   assert.ok(validRegulations(data(), MORRO), 'the frozen registry passes for Morro Bay');
   const dates = ['2026-09-21T18:00:00Z', '2026-09-21T11:00:00Z', '2026-09-21T13:00:00Z', '2026-10-01T06:59:00Z', '2026-10-01T07:00:00Z', '2026-11-07T08:00:00Z', '2027-01-01T08:00:00Z'];
   const rows = [];
@@ -145,13 +149,13 @@ test('state and row equal dist/regulations.js for every species, date and trip h
       for (const id of [...IDS, ...INHERITED]) {
         for (const [tripDate, tripInstant] of [[null, null], ['2026-09-21', null], ['2026-09-21', Date.parse('2026-09-21T11:30:00Z')], ['2026-09-21', Date.parse('2026-09-21T13:00:00Z')], ['2026-12-31', null]]) {
           const mine = regulationState(d, id, MORRO, at, tripDate, tripInstant);
-          rows.push([fields(mine), ruleSummary(d, id, mine, MORRO)]);
+          rows.push([fields(mine), metadata(ruleSummary(d, id, mine, MORRO))]);
         }
       }
     }
   }
   assert.equal(rows.length, 980);
-  assert.equal(digest(rows), V1_DIGEST.grid);
+  assert.equal(digest(rows), STATE_AND_METADATA.grid);
 });
 
 test('stale, changed, unreviewed and out-of-period evidence withholds open exactly as v1 does', () => {
@@ -164,10 +168,10 @@ test('stale, changed, unreviewed and out-of-period evidence withholds open exact
     const d = data(); edit(d);
     for (const id of IDS) {
       const mine = regulationState(d, id, MORRO, NOW);
-      rows.push([fields(mine), ruleSummary(d, id, mine, MORRO)]);
+      rows.push([fields(mine), metadata(ruleSummary(d, id, mine, MORRO))]);
     }
   }
-  assert.equal(digest(rows), V1_DIGEST.evidence);
+  assert.equal(digest(rows), STATE_AND_METADATA.evidence);
 });
 
 test('#396: an inherited or unsupported target never borrows a record; the row links CDFW', () => {
@@ -207,7 +211,7 @@ test('loads the region\'s file, then the daily checks when as recent; another ju
   assert.equal(regsData.value, null, 'a registry naming another jurisdiction never shows');
 });
 
-test('the card\'s line shows v1\'s row: status, bag, size, check date and the official link', async () => {
+test('the card\'s line shows status, bag, size, check date and the official link', async () => {
   const out = join(await mkdtemp(join(tmpdir(), 'regs-')), 'card.mjs');
   await build({
     stdin: {resolveDir: ROOT, loader: 'ts', contents: `
@@ -338,6 +342,27 @@ function instants(full, region) {
   return list;
 }
 const IDS_OF = region => [...new Set([...region.species, ...speciesOf(region)])];
+
+test('AGE-9231: every available target keeps its complete registry bag and size in both languages', async () => {
+  await prepareCatalogue('es');
+  for (const region of committedRegions) {
+    const d = readDist(`regions/${region.id}/regulations-startup.json`);
+    assert.ok(validRegulations(d, region), region.id);
+    for (const id of IDS_OF(region)) {
+      // Keep the stored limits readable even when the dates or source checks are stale.
+      const state = regulationState(d, id, region, Date.parse('2027-01-01T20:00:00Z'), null, null, 'boat');
+      const profiles = id === 'reef' ? [d.species.lingcod, d.species.rockfish] : [d.species[id]];
+      for (const lang of ['en', 'es']) {
+        const row = ruleSummary(d, id, state, region, lang);
+        for (const field of ['bag', 'size']) {
+          const expected = state.publicReview ? [] : profiles.filter(p => p[field].trim())
+            .map(p => id === 'reef' ? `${p.name}: ${p[field]}` : p[field]);
+          assert.deepEqual(row[field], expected, `${region.id}/${id}/${lang}/${field}`);
+        }
+      }
+    }
+  }
+});
 
 test('every committed region: the startup copy gives the whole registry\'s states, rows, check dates, pages and openings at every instant', () => {
   assert.ok(committedRegions.length >= 10, 'the committed regions are read');

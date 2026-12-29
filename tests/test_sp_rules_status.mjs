@@ -18,7 +18,7 @@ import test, {after} from 'node:test';
 const realFetch = globalThis.fetch;
 let fetchCalls = 0;
 globalThis.fetch = async (...args) => { fetchCalls += 1; throw new Error(`network is not available in this test: ${String(args[0])}`); };
-const {CDFW_OCEAN, firstClause, depthLimit, officialURL, regulationState, ruleProfile, ruleSummary, verifiedText} = await import('../web/regs.ts');
+const {CDFW_OCEAN, depthLimit, officialURL, regulationState, ruleProfile, ruleSummary, verifiedText} = await import('../web/regs.ts');
 after(() => { globalThis.fetch = realFetch; });
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/regulations/fe61-v1.json', import.meta.url)));
@@ -49,10 +49,10 @@ const row = (d, species, at = NOW, tripDate = null, tripInstant = null) => {
   const state = regulationState(d, species, MORRO, at, tripDate, tripInstant);
   return {state, summary: ruleSummary(d, species, state, MORRO)};
 };
-/** The registry's own first clauses, named for the combined reef row, exactly as ruleSummary cuts them. */
+/** The complete registry limits, named for the combined reef row. */
 function limits(d, species) {
   const ids = species === 'reef' ? ['lingcod', 'rockfish'] : [species], named = ids.length > 1;
-  const pick = key => ids.map(id => [d.species[id].name, firstClause(d.species[id][key])]).filter(([, t]) => t).map(([n, t]) => named ? `${n}: ${t}` : t);
+  const pick = key => ids.map(id => [d.species[id].name, d.species[id][key]]).filter(([, t]) => t.trim()).map(([n, t]) => named ? `${n}: ${t}` : t);
   return {bag: pick('bag'), size: pick('size')};
 }
 /** The reviewed source's official page the row links (unchanged by this fix). */
@@ -181,8 +181,8 @@ test('A3 unknown keeps the registry limits, withholds depth and is never turned 
   const d = data(), r = row(d, 'reef', NOW, '2027-01-01');
   assert.equal(r.state.status, 'unknown');
   assert.notEqual(r.summary.status, 'open'); assert.notEqual(r.summary.status, 'closed');
-  assert.deepEqual(r.summary.bag, ['Lingcod: 2 per person daily', 'Rockfish / rock cod: 10 total rockfish, cabezon and greenlings…']);
-  assert.deepEqual(r.summary.size, ['Lingcod: 22 in min total length', 'Rockfish / rock cod: No min length for retained rockfish']);
+  assert.deepEqual(r.summary.bag, ['Lingcod: 2 per person daily; 2 in possession. Separate from the 10-fish RCG limit.', 'Rockfish / rock cod: 10 total rockfish, cabezon and greenlings combined per person daily and in possession.']);
+  assert.deepEqual(r.summary.size, ['Lingcod: 22 in minimum total length.', 'Rockfish / rock cod: No minimum length for retained rockfish. Species must be identified.']);
   assert.equal(r.summary.depth, null);
   // A valid closed season is reviewed evidence, not unreviewed evidence: it keeps its badge.
   const closed = row(d, 'dungeness');
