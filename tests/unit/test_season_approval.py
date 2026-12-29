@@ -424,7 +424,8 @@ def test_the_comparison_needs_the_rules_as_last_approved():
 
 
 def test_decisions_made_before_this_are_kept_and_cannot_be_applied():
-    old = [json.loads(p.read_text()) for p in (ROOT / 'jurisdictions/reviews').glob('2026-*.json')]
+    # The two-name rule reached main on 2026-12-26; records dated after that carry the new fields.
+    old = [json.loads(p.read_text()) for p in (ROOT / 'jurisdictions/reviews').glob('2026-*.json') if p.name < '2026-12-27']
     assert len(old) >= 30 and not any('read_by' in choice for d in old for choice in d['sources'].values())
     rules, seen = registry(), packet(CHANGED)
     for record in old:
