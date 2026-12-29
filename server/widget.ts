@@ -122,7 +122,8 @@ export async function widgetData(port: string, deps: PageDeps = {}): Promise<Wid
     ...upcoming.map(a => expired(a)
       ? html`The expired bulletin listed <strong>${a.event}</strong> from ${day(a.start, clock)}. Check for an update. `
       : html`<strong>${a.event}</strong> from ${day(a.start, clock)}. `),
-    lapsed.length ? html`<strong>${brief(lapsed)}</strong> was in the last bulletin, now expired. Check for an update. ` : '',
+    lapsed.some(event => active.includes(event)) ? html`An earlier bulletin for <strong>${brief(lapsed)}</strong> expired. Check for an update. `
+      : lapsed.length ? html`<strong>${brief(lapsed)}</strong> was in the last bulletin, now expired. Check for an update. ` : '',
     !none ? '' : weather.checkedAt ? html`No marine alerts listed at ${day(Date.parse(weather.checkedAt), clock)}. ` : 'Marine alerts could not be checked. ',
   ];
   const quiet = weather.checkedAt !== null && none;

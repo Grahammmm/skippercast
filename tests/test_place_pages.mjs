@@ -111,6 +111,14 @@ test('an alert whose bulletin has expired is named as expired, never as in effec
   assert.doesNotMatch(later, /Alerts in effect or due|No alert was listed/);
 });
 
+test('a place guide distinguishes an earlier bulletin from a shorter current warning for the same zone', async () => {
+  const words = await wordsFor(sources => {
+    sources['alerts-PZZ645'].data.alerts = [expired, {...current, ends: iso(2)}];
+  });
+  assert.match(words, /Alerts in effect or due: Gale Warning \(PZZ645\)\. An earlier bulletin expired: Gale Warning \(PZZ645\)\. Check for an update\./);
+  assert.doesNotMatch(words, /No alert was listed/);
+});
+
 test('no alert is listed only after every zone has a current quiet check', async () => {
   const quiet = await wordsFor(() => {});
   assert.match(quiet, /No alert was listed for marine zones PZZ645 and PZZ670/);

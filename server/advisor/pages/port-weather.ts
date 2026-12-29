@@ -1,7 +1,7 @@
 // One local 6 am to 6 pm outlook per port. Only use the port's bound forecast point,
 // marine zones and station identities. Unavailable inputs never become calm.
 import {alertOrder} from '../../../packages/coast/src/alert-order.ts';
-import {marineNotices, advisoryCheckTime, forecastPointsMatch, forecastSample, readHour, windowsAt, windowEpochs, withForecastClock} from '../answers/conditions.ts';
+import {ADVISORY, marineNotices, advisoryCheckTime, forecastPointsMatch, forecastSample, readHour, windowsAt, windowEpochs, withForecastClock} from '../answers/conditions.ts';
 import {COMFORT_WORD} from '../answers/comfort.ts';
 import {advisorBarWindow, BAR_PORTS, tideEvents} from '../answers/bar.ts';
 import {forecastClock, forecastDeadline} from '../answers/forecast-clock.ts';
@@ -42,26 +42,71 @@ export type Ride = 'nice' | 'bumpy' | 'rough' | 'unknown';
 export const combinedSeas = (h: Pick<ReturnType<typeof readHour>, 'sea' | 'other_sea'>): number | null =>
   h.sea !== null && h.sea >= 0 ? Math.max(h.sea, h.other_sea ?? 0) : null;
 
+type Bulletin = {event: string; zone: string; start: number; end: number; expires: number};
+type Hazard = Omit<Bulletin, 'expires'>;
+const bulletinTime = (value: unknown): number => typeof value === 'string' ? Date.parse(value) : NaN;
+const coversRemaining = (next: Hazard, prior: Hazard, now: number): boolean =>
+  next.zone === prior.zone && next.event === prior.event && next.start <= Math.max(prior.start, now) && next.end >= prior.end;
+
+async function currentBulletins(zones: readonly string[], now: number, read: FeedReader): Promise<Bulletin[]> {
+  // Use the existing anonymous NWS feed cache and transport checks. Wait
+  // at most 2.5 seconds before falling back to the known warning.
+  const checks = Promise.all(zones.filter(zone => /^PZZ\d{3}$/.test(zone)).map(async zone => {
+    const feed = await read('https://api.weather.gov/alerts/active?zone=' + zone).catch(() => null);
+    if (feed?.type !== 'FeatureCollection' || !Array.isArray(feed.features) || feed.pagination?.next != null) return [];
+    const features: ExternalJSON[] = feed.features;
+    return features.flatMap(feature => {
+      const p = feature?.properties;
+      if (p?.status !== 'Actual' || !['Alert', 'Update'].includes(p.messageType) || typeof p.event !== 'string' ||
+          !Array.isArray(p.geocode?.UGC) || !p.geocode.UGC.includes(zone)) return [];
+      if (!ADVISORY.test(p.event) && !PORT_ALERTS.has(p.event.trim().toLowerCase())) return [];
+      const start = bulletinTime(p.onset ?? p.effective), end = bulletinTime(p.ends), expires = bulletinTime(p.expires);
+      if (!Number.isFinite(start) || !(expires > now) || (Number.isFinite(end) && end <= Math.max(start, now))) return [];
+      return [{zone, event: p.event, start, end, expires}];
+    });
+  }));
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const deadline = new Promise<Bulletin[][]>(resolve => { timer = setTimeout(resolve, 2500, []); });
+  try { return (await Promise.race([checks, deadline])).flat(); }
+  finally { clearTimeout(timer); }
+}
+
 // NWS CAP: expires is the deadline for a replacement bulletin. Only ends
 // gives an expected end to the hazard. Never infer a good day from expiry.
-function portAlerts(daily: ExternalJSON, zones: string[], now: number) {
+async function portAlerts(daily: ExternalJSON, zones: string[], now: number, read: FeedReader) {
   const stamp = advisoryCheckTime(daily?.sources, zones);
   const due = Date.parse(stamp ?? '') + ALERT_CHECK_MAX_HOURS * HOUR;
+  const known = marineNotices(daily, zones, PORT_ALERTS).map(a => ({event: a.event, zone: a.zone,
+    start: Date.parse(a.onset ?? a.effective ?? ''), end: Date.parse(a.ends ?? ''), expires: Date.parse(a.expires ?? '')}));
+  const lapsed = known.filter(a => a.expires <= now && a.end > now);
+  const updated = lapsed.length ? await currentBulletins([...new Set(lapsed.map(a => a.zone))], now, read) : [];
+  const visible = known.map(prior => {
+    // A new bulletin can replace this copy only when it covers the same
+    // remaining hazard. A missing update never removes the prior caution.
+    const replacement = lapsed.includes(prior) ? updated.find(a => coversRemaining(a, prior, now)) : undefined;
+    return replacement ?? prior;
+  });
+  // A refreshed zone can also name a newer hazard, such as a Storm Warning
+  // that starts after the Small Craft Advisory ends.
+  for (const notice of updated) {
+    if (!visible.some(a => a.zone === notice.zone && a.event === notice.event && a.start === notice.start && Object.is(a.end, notice.end))) {
+      visible.push(notice);
+    }
+  }
   let validUntil = due > now ? due : Infinity, unconfirmed = Infinity;
-  const records = marineNotices(daily, zones, PORT_ALERTS).map(a => {
-    const start = Date.parse(a.onset ?? a.effective ?? '');
-    const end = Date.parse(a.ends ?? ''), expires = Date.parse(a.expires ?? '');
+  const records = visible.map(({event, zone, start, end, expires}) => {
     for (const at of [start, end, expires]) if (at > now) validUntil = Math.min(validUntil, at);
     // Without an end time, also withhold future recommendations beyond
     // the bulletin. Keep an ongoing hazard visible while awaiting an update.
     if (Number.isFinite(expires) && (!Number.isFinite(end) || (expires <= now && end > now))) {
       unconfirmed = Math.min(unconfirmed, expires);
     }
-    return {event: a.event, zone: a.zone, start, end, expiredAt: expires <= now ? expires : null,
+    return {event, zone, start, end, expiredAt: expires <= now ? expires : null,
       stop: Number.isFinite(end) ? end : expires};
   });
   const expiredAt = unconfirmed <= now ? unconfirmed : null;
-  const checked = expiredAt === null && due > now && alertCheckCurrent(daily?.sources, zones, now);
+  // A refresh adds the warnings it can confirm without certifying a full alert check.
+  const checked = updated.length === 0 && expiredAt === null && due > now && alertCheckCurrent(daily?.sources, zones, now);
   const during = (from: number, to: number) => records.filter(a => !(a.start > to || a.stop <= from));
   // Keep an earlier bulletin in the lead until the event ends or a fresh
   // check replaces it. Its expiry alone cannot describe a later ride.
@@ -157,7 +202,7 @@ export async function portWeather(region: Region, port: string, date: string, no
   // Use the bay forecast where the port has one. Still check every
   // applicable zone for warnings, including the offshore waters.
   const forecastZone = waters?.bay ?? waters?.coastal;
-  const alerts = portAlerts(daily, zones, now);
+  const alerts = await portAlerts(daily, zones, now, read);
   const {checked, checkedAt, expiredAt} = alerts;
   const clock = forecastClock(intel, now, 'at');
   const conditions = intel && location && clock.state !== 'unusable' ? windowsAt(intel, region, location.id) : null;
@@ -244,7 +289,9 @@ export async function portWeather(region: Region, port: string, date: string, no
   const through = Math.max(now, blocks.at(-1)!.to);
   const warnings = alerts.mentions(through)
     .sort((a, b) => alertOrder(a.event) - alertOrder(b.event) || Number(a.expiredAt !== null) - Number(b.expiredAt !== null))
-    .filter((a, i, rows) => rows.findIndex(b => a.zone === b.zone && a.event === b.event) === i);
+    .filter((a, _, rows) => a.expiredAt === null || !rows.some(b => b.expiredAt === null && coversRemaining(b, a, now)))
+    .filter((a, i, rows) => rows.findIndex(b => a.zone === b.zone && a.event === b.event &&
+      (a.expiredAt === null) === (b.expiredAt === null)) === i);
   const feels = alerts.during(now, through).length ? 'rough' : dailyRide(remaining.map(b => b.ride));
   const coming = dates.map(on => {
     const day = blocksOn(on);
