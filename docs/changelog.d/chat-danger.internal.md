@@ -1,0 +1,1 @@
+- Internal: Chat, still switched off, says to call 911 on more messages that may mean danger, refuses risky plans, and can have Cloudflare's AI look for danger once the owner turns that on.

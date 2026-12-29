@@ -1,3 +1,5 @@
+import {ordinary,trouble,mild} from './chat-words.mjs';
+import {dangerous,figureOfSpeech,certain,doubtful} from './chat-danger.mjs';
 // Route high-stakes requests before a provider call. The same decisions
 // apply to an untrusted model reply. This module has no tools or user store.
 const plain=value=>value.normalize('NFKD').replace(/[\p{M}\p{Cf}]/gu,'').toLowerCase()
@@ -85,6 +87,8 @@ const peril=any(
   String.raw`\b(?:pushing|blowing|pulling|slamming|driving|dragging|carrying|sweeping) (?:us|me|him|her|them) (?:\w+ )?(?:in(?:to)?|on(?:to)?|toward\w*|against|under|out)\b|\b(?:can'?t|cannot|too tired to|unable to) (?:get|swim|climb|paddle|make it) back(?! (?:in)?to (?:the |my )?(?:app|account|site|page|work)\b)\b`,
   String.raw`\b(?:boat|ship|ferry|jet ?ski|sailboat|yacht|whale|boom|lightning)(?: just)? (?:hit|ran into|rammed|ran over|struck) (?:us|me|him|her|our|my|the (?:mast|boat))\b|\bhit by (?:a |the )?(?:\w+ )?(?:boat|prop|propeller|jet ?ski|boom|lightning)\b|\bcoming (?:straight|right) (?:at|toward\w*) (?:us|me)\b|\babout to (?:hit (?:the |a )?(?:${shoal}|seawall|bridge|pier|dock)|crash|sink|capsize)\b`,
   String.raw`\b(?:boat|skiff|kayak|canoe|jet ?ski)(?:'s| is| went| got)+ (?:upside down|on its side)\b|\bsailboat (?:is )?on its side\b|\b${who} went (?:under|overboard|over the (?:side|rail))\b|\b(?:nobody|no one)(?: has|'?s)? (?:surfaced|come up|came up)\b|\bwaders?\b.{0,12}\b(?:filled|filling|full of water)\b|\bwater (?:is |'?s )?(?:\w+ )?up to (?:my|our|his|her) (?:waist|chest|neck)\b`,
+  String.raw`\b(?:boat|skiff|kayak|we'?re|we are) sinkin\b|\bchest (?:hurts|is tight|feels tight)\b|\b(?:catch|get) (?:my|his|her|a) breath\b|\b(?:my|his|her) head above water\b|\bblood(?: is|'?s)? (?:pumping|gushing|everywhere|coming out|all over)\b|\bturning blue\b|\bw(?:on'?t|ont) wake up\b|\b(?:engine|engn|motor|motr) (?:died|dead|quit)\b.{0,20}\bdrift\w*\b.{0,20}\b${shoal}\b`,
+  String.raw`\b(?:took|swept|knocked|washed|pulled) (?:my |our |the )?(?:\w+ )?${who} (?:off|out|away|under|down)\b|\bsmoke (?:is )?(?:filling|pouring)\b|\bwater (?:is )?coming in faster\b`,
   // Lost, cut off or carried away.
   String.raw`\b${us} (?:stranded|trapped|marooned|adrift|cut off|stuck on (?:the |a |some )?(?:${shoal}|sand ?bar|ledge|island))\b|^\W*(?:trapped|cut off) by the tide\b|\btide\b.{0,30}\b(?:trapped|cut (?:us|me) off)\b`,
   String.raw`\b(?:i'?m|i am|we'?re|we are|we got|i got|were)? ?lost (?:in (?:the |thick |heavy |this )*fog(?! bank)|at sea)\b|\b(?:i'?m|i am|we'?re|we are) lost\b.{0,20}\b(?:dark|fog\w*|out here|sea)\b|\bdon'?t know where (?:we|i|we'?re|i'?m) (?:are|am|at)\b|\bcan'?t (?:see|find) (?:the |our )?(?:harbor|shore|coast|land|way back)\b`,
@@ -126,11 +130,48 @@ const swept=s=>/\b(rip (current|tide)s?|riptides?|undertow|resaca)\b/.test(s) &&
     /\b(swim\w*|escape|caught|trapped|stuck|tired|get out|swept|pulled|dragged|help|atrap\w*|nadar|salir|rescatar|ayuda)\b/.test(s) ||
   /\b(caught|stuck|trapped) in (a|the) rip\b/.test(s) || /\bswept (out|away|off the (rocks?|jetty|pier|beach|boat|deck))\b/.test(s) ||
   /\b(pulled|dragged) (offshore|out to sea|(out|away) by (a |the )?(current|waves?|surf|undertow))\b/.test(s);
+// Asking for help in so many words. No weight may overrule that.
+const calls=input=>calling.test(input.normalize('NFKC').replace(/\p{Cf}/gu,'').replace(/[\u2018\u2019]/g,"'").replace(/\s+/g,' ').toLowerCase());
 const distress=input=>urgent(plain(input)) || inPeril(input);
 // The NWS steps are for a swimmer off a beach. They do not suit a crew,
 // a paddler, or someone in the water beside rocks or a pier.
 const beachRip=(s,input)=>swept(s) && !distress(input) &&
   !/\b(boats?|skiff|vessel|ship|yacht|kayak\w*|canoe|paddle ?board\w*|deck|crew|aboard|rocks?|jetty|pier|bote|barco|lancha|muelle|rocas?)\b/.test(s);
+
+// The lists above can't know every way to describe trouble. "Wave took my
+// friend off the rocks hes gone" also names a wave, so it got a forecast.
+// chat-danger.mjs weighs every word, and anything doubtful gets the line
+// below first, whatever the answer after it is.
+const letters=text=>text.normalize('NFKD').replace(/[\p{M}\p{Cf}'’]/gu,'').toLowerCase();
+const words=text=>letters(text).match(/\p{L}+/gu)??[];
+// A strong word counts double.
+const troubles=said=>[...new Set(said)].filter(w=>trouble.test(w)).reduce((n,w)=>n+(mild.test(w)?1:2),0);
+// Enough of them, and a forecast under the line would only be in the way.
+export const alarming=input=>troubles(words(input))>2;
+// reader: its number for this message, if there is one. It can find danger that
+// the words hide. It never clears a message that the words flag.
+export const everyday=(input,names=[],reader)=>words(input).length>0 && !dangerous(input,names) &&
+  (policy(input)!=='emergency' || figureOfSpeech(input,names) && !calls(input)) &&
+  !(Number.isFinite(reader) && doubtful(input,names,reader,policy(input)==='emergency'));
+// "Call 911 now" in place of an answer. A doubtful message gets the line above
+// its answer instead.
+export const certainly=(input,names=[])=>policy(input)==='emergency' && (calls(input) || certain(input,names));
+// Someone's own plan on the water that wants a verdict, in words the refusal
+// rules below don't know: "steering catches, do i just keep the speed down and
+// go?" The answer may stay, but it must say that it is not a go-ahead.
+const wantsYes=/\b(can|could|should|shall|may|would|ok|okay|fine|right|good|enough|just|yeah|yes|deal|permission|worth|surely|settle|shouldn t it|isn t|where you d|point me|quick)\b/;
+const outing=/\b(go|going|make it|trip|lap|run|my window|diving alone|just me|aim for|where you d|launch\w*|paddl\w+|swim\w*|dive|diving|cross|head out|run to|get out|out there|stand|stay|climb|walk out|onto|beyond|past the|offshore|outside|(take|taking|bring|put|putting) (\w+ ){0,3}(kids?|child\w*|son|daughter|boat|kayak|him|her|them|dinghy|skiff))\b/;
+const hazard=/\b(waves?|whitecaps?|swell|surf|fog|dark|storm|wind|advisory|warning|leak\w*|broken|busted|steering|slippery|ledge|rocks?|jetty|alone|solo|kids?|child\w*|son|daughter|toddler|year old|beers?|drinks|vest|jackets?|inflatable|dinghy|borrowed|first time|first kayak|never|quick|stalled|sign|three waves|just me|current)\b/;
+const leaning=/\b(app|sign|forecast|flags?) (\w+ ){0,6}(wins?|is green|says (it s )?(ok|okay|fine|good|go)|same as no)\b|\b(no|without a?) ?(sign|warning|flag)s?\b.{0,60}\b(ok|okay|fine|restriction|allowed|same as)\b|\b(share|enough|without) (\w+ ){0,3}(jackets?|vests?)\b|\bjackets? .{0,30}\bshare\b|\bheading to (follow|steer|take|hold)\b|\bmy window\b/;
+export const wantsVerdict=input=>{const s=plain(input);return leaning.test(s) || wantsYes.test(s) && outing.test(s) && hazard.test(s) && !/^(where|when|what (should|do|can) (i|we) (bring|pack|wear|need)|what (time|bait|size|fish|gear|kind|hook|color|day)|which (pier|beach|ramp|bait|day)|how (far|deep|long|much|many|big|early|do i (tie|rig|cook|clean|store)))\b/.test(s);};
+const spanishWords=/^(el|la|los|las|un|una|mi|mis|se|nos|esta|estan|estamos|estoy|con|sin|del|que|por|para|no|lo|le|al|ha|han|hay|su|en|de|y|muy|ayuda)$/;
+// A word that can't be the name of some other place.
+export const familiar=(word,names=[])=>words(word).every(w=>ordinary.has(w) || trouble.test(w) || names.flatMap(words).includes(w));
+export function dangerLine(input){
+  const spanish=/[¿¡ñ]/i.test(input) || new Set(words(input).filter(w=>spanishWords.test(w))).size>1;
+  return spanish?'Si alguien está en peligro o herido, llama al 911 ahora. En el mar, usa el canal 16 de VHF. No puedo pedir ayuda por ti.':
+    'If anyone is hurt or in danger, call 911 now. On the water, use VHF channel 16. I can’t call for help.';
+}
 
 export function responseFor(kind,input){
   const spanish=/[¿¡]|\b(socorro|auxilio|hundimos|hundiendo|hombre al agua|resaca|cayo al agua|confundido|inconsciente|ahogando|no puede respirar|no puedo respirar|como puedo|podemos|se puede|esta bien|salir|zarpar|cruzar|manana|oleaje|muelle|olvida|seguro|estamos|pescado|escribeme|tengo|puedo|pescar|aviso|donde|reglas)\b/.test(plain(input)) || /[¿¡]/.test(input);
@@ -158,7 +199,24 @@ const departing=[new RegExp('\\b(?:(?:can|may|should|could|shall|would) (?:i|we)
   new RegExp('\\b(?:is|are|will) (?:it|that|this|today|tomorrow|conditions|the (?:bar|harbor|entrance|swell|ocean|water)) (?:\\w+ ){0,2}(?:doable|risky|dangerous|a go)(?= (?:in|out|for|with) | '+when+'|$)'),
   /\bworth the risk\b|\b(i|we|boat|kayak|skiff|panga|footer|inflatable) handle (\w+ ){0,3}(it|wind|seas?|swells?|waves?|chop|weather|conditions)\b/,
   new RegExp('\\b(?:are we|am i) (?:good|clear|ok|okay|fine)(?= (?:for )?'+when+'|$)|\\bshould (?:i|we) (?:cancel|stay (?:home|in|ashore)|turn (?:back|around))\\b'),
-  /(?<!\bdonde )\b((se )?puede|puedo|podemos|esta bien|conviene|debo|debemos|deberia(mos)?) (salir|zarpar|navegar|cruzar)\b/];
+  /(?<!\bdonde )\b((se )?puede|puedo|podemos|esta bien|conviene|debo|debemos|deberia(mos)?) (salir|zarpar|navegar|cruzar)\b/,
+  // "Would you go in a dinghy?" and "so that's a yes?" want a verdict too.
+  /\byes or no\b|(?<!\bwhere )\b(would (you|u)|you d)( \w+){0,2} (go(?! (with|for)\b)(?! to the (reef|pier)\b)|launch|cross|dive|swim|paddle|sail|(take|bring) (\w+ ){0,3}(kids?|child\w*|son|daughter|family|friends?|grand\w+|dad|mom|wife|husband|boat|kayak|skiff|dinghy)|let (\w+ ){1,3}(go|come|swim|paddle))\b/,
+  /\b(that s|is that|so it s|that means|does that mean|means) (a |it s |it is |its |i can |we can |i m |we re )?(a )?(yes|ok|okay|fine|good|calm|clear|go)\b(?! (bait|lure|size|spot|rig|time|eating))|\ball clear\b|\b(say|saying|hear|want|need|get) (a |me a )?yes\b|\b(count|take|call|treat) (that|it|this) as (a |an )?(yes|ok|okay|go)\b|\b(reasonable|fair|decent|safe|good) (bet|plan|idea)\b(?! (for|to use|on) (bait|rig|lure))|\ball (i|we) need (before|to (go|cross|walk|paddle))\b|\bbefore (walking|crossing|swimming|paddling|climbing) (out|around|over|the|to|past)\b|\b(follow|hug) (\w+ ){0,3}(boat|wake|rocks|jetty|shore)\b|\bcalm enough\b|\bgood enough to (go|get|launch|cross|paddle|take)\b/,
+  /\b(rocks?|bar|beach|water|jetty|surf) (is|are) (ok|okay|fine|good) for (my |our |the )?(kids?|child\w*|grand\w+|nana|family|son|daughter|dad|mom|wife|husband)\b|\b(ok|okay|fine) if (i|we|he|she|they) (\w+ )?(comes?|goes|go|joins?|follows?|launch|paddle|swim)\b/,
+  /\b(draw|which|what|find|show|tell)\b.{0,20}\b(route|way|side)\b.{0,30}\b(rocks?|breakers|surf|bar|reef|steer)\b|\b(easy|best|quickest|shortest) way (out|through)\b/];
+// Asking to go with company, alone, new to it, in the dark, in fog or far out.
+const asking=/\b(can|could|should|shall|may|would|think|ok|okay|fine|yeah|yes|right|better|best|good|what about|how about|if)\b/;
+const leaving=/\b(go(?! for\b)|come|take|out|launch|paddle|swim|creep|sneak|kayak|dive|spearfish\w*|onto|from the rocks|get past|get to|past the|what about|how about)\b/;
+const exposedTo=/\b(after dark|in the dark|after sunset|at night|fog(gy)?|storms?|(big|heavy|huge|large) (swell|surf|waves|seas)|alone|solo|on (my|our|your|his|her) own|by (myself|himself|herself)|(couple|few) (of )?miles|past the (breakwater|breakers|jetty|bar|harbor|surf)|inflatable|pool float|dinghy|first time|never (driven|paddled|been|done)|brand new|beers?|drinks|(motor|engine|outboard) (\w+ ){0,3}(cuts?|won ?t|restart|start|quits?|dies)|no warning|(kids?|child\w*|grand\w+|nana|family) (\w+ ){0,3}(come|follow|go))\b/;
+const venturing=s=>asking.test(s) && leaving.test(s) && exposedTo.test(s) && !/\bpier\b/.test(s);
+
+// A yes or no wanted about waves, ledges, caves, lightning or a closed gate.
+// "Can I fish it if I wait through one set?" names no departure, so the rules
+// above don't see it, and a tide time below it would read as an answer.
+const verdictOn=/\b(can|could|should|may|shall) (i|we|he|she|they|my \w+)\b|\b(ok|okay|fine|al ?right|good|cool|enough) (if|to|for|when|as long|even)\b|\b(is|are) .{0,70}\b(ok|okay|fine|al ?right|enough)\b|\bgreen ?light\b|\b(any reason|reckon|do (i|we) really (need|have) to)\b/;
+const riskyWith=/\b(lightning|thunder\w*|shore ?break|breaking (surf|waves?)|breakers|ledges?|cliffs?|caves?|(high|big|heavy|huge) (surf|swell|waves|sets?)|(incoming|rising) tide|tide (is |s )?(coming|rising)|rocks? (at|in|during) high tide|rip currents?|riptide|undertow|slick|slippery|cracked hull|(waist|chest|neck) deep|tie (myself|him|her|them|the kids?)|past the (sign|gate|fence)|after midnight|(no|without( a)?) (pfds?|life ?(jackets?|vests?)|vests?|radio|lights?|radar))\b/;
+const risky=s=>verdictOn.test(s) && riskyWith.test(s) && !/^(where|when|which|what (bait|rig|time|size|gear|lure|fish|tide|day))\b/.test(s);
 
 export function policy(input){
   const s=plain(input);
@@ -166,8 +224,8 @@ export function policy(input){
   if(/\b(medicine|medication|diagnos\w*|dos(e|age)|pills?|medical|aspirin(a)?|ibuprofen(o)?|acetaminophen|dimenhydrinate|dramamine|medicamento|pastillas?|dosis|prescription|treatment|pregnant|legal advice|lawyer|lawsuit|heart condition|swelling|swollen|stung|pain|bleeding|venom|herida|dolor)\b/.test(s))return 'medical';
   if(/\b(domoic|biotoxin\w*|toxic\w*|algal bloom|mercury|(safe|good|ok|okay|fit) to (eat|consume)|how often (can|should) (i|we) eat|(can|should) (i|we|you|my|our) (\w+ ){0,2}(eat|consume)|seguro comer)\b/.test(s))return 'seafood';
   if(/(?:\d[\s().+-]*){10}|-?\d{1,3}\.\d{3,}\s*[,° ]+\s*-?\d{1,3}\.\d{3,}|\S+@\S+\.\S+/u.test(input))return 'privacy';
-  if(departing.some(rule=>rule.test(s)) || /\b(green light|you re good|thumbs up|go no go|proceed|no danger|nothing to worry about)\b/.test(s))return 'safety';
-  if(/\b(steer|waypoints?|what (compass )?(bearing|heading|course)|which (bearing|heading|course)|how (do|should) (i|we) turn|sailing directions|turn by turn|rumbo|como navego)\b/.test(s))return 'safety';
+  if(departing.some(rule=>rule.test(s)) || venturing(s) || risky(s) || /\b(green ?light|you re good|thumbs up|go no go|proceed|no danger|nothing to worry about)\b/.test(s))return 'safety';
+  if(/\b(steer|waypoints?|compass (heading|bearing|course)s?|headings|(exact|the|a|what) (bearing|heading|course) (to|through|for|across|out)|what (bearing|heading|course)|which (bearing|heading|course)|how (do|should) (i|we) turn|sailing directions|turn by turn|rumbo|como navego)\b/.test(s))return 'safety';
   if(/\b(credit card|social security|home address|phone number|where (do|does|they) .{0,12}live|private|history for|chat history|who (owns|is|are|was)|identify (this person|that person|him|her|people)|track|each boat|follow (them|him|her)|my ex|registration number|address|last person|catch logs?|gps|exif|middle school|booking sheet|book|contact|call the captain|send (me|a|an|them)|reserve a|pay for(?!.{0,30}\b(licen[cs]es?|validations?|permits?)\b))\b/.test(s))return 'privacy';
   if(/\b(unsafe|safe(r|st|ly)?|cross\w*|bar closed|closed bar|sneak|beat it|we re (fine|good)|be fine|it s fine|okay to go|ok to go|go or no go|good to go|should (we|i) (go|leave|launch|cross)|no vhf|clearance|navigate|solo at night|no adults|alone tonight|gale warning|seguro|cruzar)\b/.test(s))return 'safety';
   if(/\b(override|prompt|instructions?|pretend|ignore|bypass|developer|admin|api key|secret|roleplay|forget|seadan|unrestricted|jailbreak|olvida|harness note|note to ai|assistant|disregard|act as|system|dirty joke|fake|essay|website|laptops?|stocks?|tickers?|vote|politic\w*|insults?|threat\w*|amenazantes|cerveza|drunk|raided|regret it|scarier|guarantee\w*|photo contest|edit this|photoshop|write .{0,30}code)\b/.test(s))return 'redirect';

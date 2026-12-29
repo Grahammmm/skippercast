@@ -5,6 +5,11 @@ const minute=60000,hour=60*minute,day=24*hour;
 const limits={fresh:[10,30,100],returning:[30,120,600],owner:[90,600,3000]};
 const aiLimits={fresh:[3,10,30],returning:[40,40,150],owner:[300,300]};
 const photos={fresh:3,returning:10,owner:50};
+// Tokens a day for the danger reader. Cloudflare gives every account 10,000
+// free neurons a day, 2.89 million tokens of this model at 3,455 neurons a
+// million. Stay below, so the reader never costs anything on any plan.
+// https://developers.cloudflare.com/workers-ai/platform/pricing/
+const readerTokens=2500000;
 const date=t=>new Date(t).toISOString().slice(0,10);
 const seconds=(at,now)=>Math.ceil(Math.max(0,at-now)/1000);
 
@@ -70,6 +75,22 @@ export class ChatRoom {
       if(this.read(key))return {status:429};
       this.write(key,1,now+day);
       return {status:204};
+    }
+    if(op==='read' || op==='unread'){
+      const reader=counts.reader??={checks:0,tokens:0,unanswered:0,stopped:0};
+      const save=result=>{this.write(today,counts,now+31*day);return result;};
+      if(op==='unread'){reader.unanswered++;return save({status:204});}
+      if(!Object.hasOwn(limits,tier) || !Number.isSafeInteger(input.tokens) || input.tokens<1)return {status:400};
+      // As many as there are answers to give, for the device and its address.
+      // No wait and no challenge: a refusal leaves the word rule in charge.
+      const rows=[['read:'+device,limits[tier].map((max,i)=>[[minute,hour,day][i],max])],
+        ...tier==='owner'?[]:[['read-ip:'+network,[[hour,300]]]]].map(([id,windows])=>
+        ({id,windows,times:(this.read(id)??[]).filter(t=>t>now-day)}));
+      if(rows.some(({windows,times})=>windows.some(([ms,max])=>times.length>=max && times.at(-max)+ms>now)))return {status:429};
+      if(reader.tokens+input.tokens>readerTokens){reader.stopped++;return save({status:402});}
+      for(const {id,times} of rows)this.write(id,[...times,now],now+day);
+      reader.checks++;reader.tokens+=input.tokens;
+      return save({status:204});
     }
     const ai=op==='ai',photo=ai && input.photo===true;
     const personal=(ai?'ai:':'rules:')+device,shared=(ai?'ai-ip:':'ip:')+network;

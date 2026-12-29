@@ -7,7 +7,8 @@ import {posix} from 'node:path';
 export const sources={
   'tools/buddy/start.js':'start.js','tools/buddy/site.js':'site.js','tools/buddy/buddy.js':'buddy.js',
   'tools/buddy/buddy.css':'buddy.css','tools/buddy/model.mjs':'model.js','tools/buddy/guard.js':'guard.js',
-  'tools/buddy/answers.js':'answers.js','tools/buddy/catch.js':'catch.js','worker/chat-policy.mjs':'urgent.js',
+  'tools/buddy/answers.js':'answers.js','tools/buddy/catch.js':'catch.js','worker/chat-policy.mjs':'urgent.js','worker/chat-danger.mjs':'danger.js','worker/chat-words.mjs':'words.js',
+  'tools/buddy/topics.js':'topics.js','worker/chat-tips.mjs':'tips.js',
   'worker/chat-jpeg.mjs':'photo.js','worker/chat-permission.mjs':'permission.js','public/friend.js':'questions.js'
 };
 const names={...sources,'tools/buddy/questions.js':'questions.js','tools/buddy/facts.js':'facts.js'};
