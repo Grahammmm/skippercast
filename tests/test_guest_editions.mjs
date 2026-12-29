@@ -2185,6 +2185,46 @@ test('current surf and small craft notices stay visible on an elapsed Today trip
   }
 });
 
+test('Trip leads with the selected warning and dates the separate notices in effect now',async()=>{
+  const {trip}=await load('views'),{outlook,windowStart}=await load('day'),{useSpanish}=await load('ui');
+  const [places,guide]=await Promise.all(['places','guide'].map(data));
+  const place=places.ports.find(p=>p.id==='humboldt-bay'),area=places.areas.find(a=>a.region===place.region);
+  const day='2026-12-29',slot=7,start=windowStart(day,slot),now=start-8*3600,change=start-4*3600;
+  const advisory={name:'Small Craft Advisory',from:now-3600,until:change,expires:change};
+  const storm={name:'Storm Warning',from:change,until:start+4*3600,expires:change};
+  const row=zone=>({zone,checked:now,events:zone==='PZZ450'?[advisory,storm]:[]});
+  const pack={id:area.region,saved:now,points:{},zones:area.zones.map(row),shore:['CAZ103','CAZ104'].map(row)};
+  const c={place,area,places,guide,pack,mode:'Boat',target:'reef-fish',day,slot,now};
+  const strip=(over={})=>{
+    const ctx={...c,...over};
+    return String(trip({...ctx,r:outlook(ctx)})).match(/data-current-alerts>([\s\S]*?)<\/p>/)?.[1] || '';
+  };
+  assert.match(strip(),/During this trip.*Dec 29.*7 am – 10 am PT.*Storm Warning.*Alerts now.*Dec 28 at 11:00 pm PT.*Small Craft Advisory/s);
+  assert.match(strip(),/shmrn\.php\?mz=pzz450/);
+  assert.doesNotMatch(strip(),/mz=pzz41[05]/);
+  assert.match(strip({day:'2027-01-02'}),/Alerts now.*Small Craft Advisory/s);
+  assert.doesNotMatch(strip({day:'2027-01-02'}),/Storm Warning|During this trip/);
+  const events=pack.zones.find(z=>z.zone==='PZZ450').events;
+  const {boatNotice}=await load('itinerary');
+  const itinerary={notice:boatNotice,shown:true,back:13,key:'humboldt-bay:2026-12-29:7:reef-fish',route:{}};
+  const end=start+6*3600;
+  events.push({name:'Gale Watch',from:end,until:end+3600,expires:end});
+  assert.doesNotMatch(strip(),/Gale Watch/);
+  assert.match(strip({view:'trip',heat:true,itinerary}),/7 am–1 pm PT.*Gale Watch.*Alerts now/s);
+  events.pop();
+  events.shift();
+  assert.match(strip(),/Storm Warning/);
+  assert.doesNotMatch(strip(),/Alerts now|Small Craft Advisory/);
+  storm.expires=now;
+  assert.match(strip(),/Storm Warning \(Bulletin expired\).*Warnings may be incomplete/s);
+  try {
+    useSpanish(await load('spanish'));
+    events.push(advisory);
+    assert.match(strip(),/07:00|7:00/);
+    assert.match(strip(),/Alertas en este momento.*23:00/s);
+  } finally {useSpanish(undefined);}
+});
+
 test('named forecasts use the destination zones for notices even when a nearby point serves the forecast',async()=>{
   const {forecast}=await load('coast'), {lookup}=await load('coast-names'), {windowStart}=await load('day');
   const places=await data('places'),day='2026-12-29',slot=7,start=windowStart(day,slot),now=start-13*3600;

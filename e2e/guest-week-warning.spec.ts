@@ -45,6 +45,29 @@ async function fits(page: Page): Promise<void> {
 }
 
 const sizes = [[320, 568], [390, 844], [1280, 800]] as const;
+test('the weather link keeps words together at double text size with several notices', async ({page}) => {
+  await page.setViewportSize({width: 320, height: 650});
+  const scope = await serve(page, {events: [[now - HOUR, now + DAY]], coast: [[now - HOUR, now + HOUR]]});
+  await page.goto(scope + trip('Boat'));
+  const strip = page.locator('[data-current-alerts]');
+  await expect(strip).toContainText('Coastal Flood Advisory');
+  const link = strip.getByRole('link', {name: 'National Weather Service'});
+  await expect(link).toBeVisible();
+  const layout = await link.evaluate(a => {
+    const box = a.closest<HTMLElement>('[data-current-alerts]')!;
+    const sizes = [box, ...box.querySelectorAll<HTMLElement>('*')].map(el => [el, parseFloat(getComputedStyle(el).fontSize)] as const);
+    for (const [el, size] of sizes) el.style.setProperty('font-size', 2 * size + 'px', 'important');
+    const text = a.firstChild!, range = document.createRange();
+    const lines = [...text.textContent!.matchAll(/\S+/g)].map(word => {
+      range.setStart(text, word.index!);
+      range.setEnd(text, word.index! + word[0].length);
+      return range.getClientRects().length;
+    });
+    return {lines, overflow: box.scrollWidth - box.clientWidth};
+  });
+  expect(layout).toEqual({lines: [1, 1, 1], overflow: 0});
+});
+
 for (const mode of ['Charter', 'Boat']) for (const [width, height] of sizes) test(`${mode} at ${width} px: Saturday's notice shows on Friday and stays put`, async ({page}, info) => {
   await page.setViewportSize({width, height});
   const feed: Feed = {events: []}, scope = await serve(page, feed), sat = page.locator('.trip-head [data-do="day:2026-12-19"]');
