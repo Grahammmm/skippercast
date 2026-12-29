@@ -20,7 +20,7 @@
     line.textContent=text;
     line.after(button);
   };
-  const count='rebuild-a-slow-start', key='rebuild-a-missing-file', release=()=>find('[type=module]').src;
+  const count='rebuild-a-slow-start', key=count+2, release=()=>find('[type=module]').src;
   const reloaded=()=>sessionStorage.getItem(key) || '', spent=()=>sessionStorage.getItem(count)>2 || reloaded().includes(release());
   /** The one reload for a missing file. Without a place to note it, there is none. */
   const reloadOnce=()=>{
@@ -102,7 +102,8 @@
   const failed=window.guestReload=async()=>{
     const shown=find('.splash [data-do=reload]');
     try{
-      if(!shown || !navigator.onLine || !/module/.test(window.guestLost) || spent())return;
+      // With data-reopen, reopen() is on it: two at once would open the page before its files are here.
+      if(!shown || find('[data-reopen]') || !navigator.onLine || !/module/.test(window.guestLost) || spent())return;
       await new Promise(done=>setTimeout(done,2000));
       for(const {name} of performance.getEntriesByType('resource'))
         if(/rebuild-a.+\.js$/.test(name))await get(name);
