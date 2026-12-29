@@ -1,0 +1,59 @@
+--- a/style.css
++++ b/style.css
+@@ -354,4 +354,7 @@
+ #main>.snapshot{padding:4px var(--pad) 12px}
+ .strip,.matched{display:flex;align-items:center;gap:8px;padding:10px 12px;background:#ffebc9;color:#573808;font-size:14px;border-radius:13px;margin:10px 0}
++.strip[data-current-alerts]{display:block}
++[data-current-alerts] a{overflow-wrap:normal}
++[data-current-alerts] a+a{white-space:nowrap}
+ #main>.strip{margin-inline:var(--pad)}
+ .matched{background:var(--soft);color:var(--sea);margin:4px auto 12px}
+--- a/views.js
++++ b/views.js
+@@ -396,6 +396,11 @@
+ export function trip(ctx) {
+   const notice=marine(ctx),{names,partial}=currentWeather(ctx);
++  // A current advisory may end before a more serious trip warning begins.
++  const selected=windowPhase(notice,ctx.now)!=='Window ended' && (alertNames(notice.warnings,true) || notice.hazard);
+   return html`<div class="trip-head">${dates(ctx)}${controls(ctx)}
+-    ${(names || partial) && html`<p class="strip" data-current-alerts>${names} ${external(nws,partial?'Warnings may be incomplete.':'National Weather Service')}</p>`}
++    ${(selected || names || partial) && html`<p class="strip" data-current-alerts>
++      ${selected && html`<strong>${tr('During this trip')} · ${shortDay(notice.start)} · ${selectedHours(ctx,notice).label} PT</strong> · ${selected}<br>`}
++      ${names && html`<strong>${tr('Alerts now')} · ${stamp(ctx.now)}</strong> · ${names}<br>`}
++      ${external(nws,partial?'Warnings may be incomplete.':'National Weather Service')}${zoneLinks(ctx.area)}</p>`}
+     <button class="skip" data-do="tripActions">${tr('Jump to Change place and Save trip')}</button>
+     <button class="skip" data-do="mainTabs">${tr('Jump to main tabs')}</button>
+@@ -426,14 +431,4 @@
+       html`<p>${tr('No verified facilities for this region. Choose a named port for access references.')}</p>${row('choosePort','pin','Choose a port')}`}</section>`;
+ }
+-export function charterExamples({guide,place}) {
+-  const boats=guide.examples?.filter(b=>b.port===place.id);
+-  if (!boats?.length) return '';
+-  return html`<section id="boats" class="card inset boat-list">
+-    <div class="section-line"><h2>Charters in this area</h2><small>Private preview</small></div>
+-    ${boats.map(b=>html`<a href="/charters/${b.id}">
+-      <img alt="" loading="lazy" width="112" height="56" src="/illustration/${b.id}-small.webp">
+-      <div><strong>${b.name}</strong><small>${b.description}</small></div>${icon('next',17)}</a>`)}
+-  </section>`;
+-}
+ function portOutlook(ctx){
+   // Wait for the selected style. A complete card would make the fallback
+@@ -445,5 +440,6 @@
+ }
+ export function port(ctx) {
+-  const boats=charterExamples(ctx), notice=marine(ctx);
++  // Public guides use the local directory in highlights, never preview listings.
++  const notice=marine(ctx);
+   const bar=barReminder(ctx);
+   const summary=html`${shortDay(notice.start)} · ${notice.tripHours && notice.tripHours+' PT · '}${windowSummary(notice,ctx.now,notice.tripHours || notice.warnings.length?notice.reason:notice.title)}`;
+@@ -451,8 +447,8 @@
+     <p>${tr(ctx.place.group+' Coast')} · California</p><div class="port-links">
+       ${!ctx.guide.missing && html`<button class="jump" data-do="access" aria-controls="access">${tr('Access')} ${icon('down',15)}</button>`}
+-      ${(boats || ctx.guide.access[ctx.place.id]) && html`<button class="jump" data-do="charters">${tr('Boats')} ${icon('down',14)}</button>`}</div></section>
++      ${ctx.guide.access[ctx.place.id] && html`<button class="jump" data-do="charters">${tr('Boats')} ${icon('down',14)}</button>`}</div></section>
+     <div class="stack port-stack">
+     <button class="notice" data-do="warnings">${bar?html`<span>${summary}${bar}</span>`:summary} ${icon('next',15)}</button>
+-    ${forecastReference(ctx)}${!ctx.guide.missing && highlights(ctx)}${access(ctx)}${boats}${!ctx.guide.access[ctx.place.id] && catchNote(ctx)}
++    ${forecastReference(ctx)}${!ctx.guide.missing && highlights(ctx)}${access(ctx)}${!ctx.guide.access[ctx.place.id] && catchNote(ctx)}
+     ${ctx.places.ports.some(p=>p.id===ctx.place.id) && html`<a class="port-questions card" href="/rebuild-a/9ba2424af790d98fda2a/ports/${ctx.place.id}#questions">
+       ${icon('book',23)}<span>${tr('{0} fishing guide',nice(ctx.place))}<small>${tr('Seasonal questions · Checked Dec 11, 2026')}</small></span>
