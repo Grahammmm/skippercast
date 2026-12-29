@@ -132,10 +132,10 @@ test('the pinned #260 release adds only a lazy public log, with both files avail
   assert.throws(()=>applyTripLog(sources,patch,merge),/Guest source does not match/);
   assert.deepEqual(sources,{'map.js':'wrong','sharing.js':'wrong'});
   const log=file('trip-log'), css=edition.staticFiles.filter(name=>/^trip-log\.[a-f0-9]{16}\.css$/.test(name));
-  // Editions 242 and 245 changed dependencies. Each older reader keeps
+  // Editions 242, 245 and 249 changed dependencies. Each older reader keeps
   // its exact log. Only the dependency addresses may change.
-  const firstLog='trip-log.04072b6fa812b1c9.js', seaLog='trip-log.8db5470fdc74ecaf.js';
-  assert.deepEqual(edition.staticFiles.filter(name=>/^trip-log\.[a-f0-9]{16}\.js$/.test(name)),[firstLog,seaLog,log]);
+  const firstLog='trip-log.04072b6fa812b1c9.js', seaLog='trip-log.8db5470fdc74ecaf.js', warningLog='trip-log.6881e6715562ce1c.js';
+  assert.deepEqual(edition.staticFiles.filter(name=>/^trip-log\.[a-f0-9]{16}\.js$/.test(name)),[firstLog,seaLog,warningLog,log]);
   assert.equal(css.length,1);
   const shell=edition.sw.match(/^const shell = \[[^\]]*\];/m)[0];
   const body=await read(join(root,log));
@@ -143,6 +143,8 @@ test('the pinned #260 release adds only a lazy public log, with both files avail
   const importsFor=(ui,day,spots)=>originalLog.replace('ui.d39d120bd0ccb671.js',ui)
     .replace('day.963f4819f2aefbfa.js',day).replace('spots.faf5bf8f91873a8b.js',spots);
   assert.equal(await read(join(root,seaLog)),importsFor('ui.d39d120bd0ccb671.js','day.60ef29a276aa57ba.js','spots.903f96198a9a0b74.js'));
+  const oldDeps=['ui.48180c48433576ac.js','day.0d8a37a6796258e0.js','spots.4f43e482c7bcffaf.js'];
+  assert.equal(await read(join(root,warningLog)),importsFor(...oldDeps));
   assert.equal(body,importsFor(file('ui'),file('day'),file('spots')));
   assert.equal(css[0],`trip-log.${createHash('sha256').update(await read(join(root,css[0]))).digest('hex').slice(0,16)}.css`);
   for(const name of [log,css[0]]) {
@@ -155,19 +157,36 @@ test('the pinned #260 release adds only a lazy public log, with both files avail
   const seaReaders={map:'map.aaaaeb2f646e2978.js',sharing:'sharing.08ca1e5d5658d95f.js'};
   for(const [name,first] of Object.entries(firstReaders)) {
     const readers=edition.staticFiles.filter(f=>f.startsWith(name+'.') && f.endsWith('.js'));
+    const texts=await Promise.all(readers.map(reader=>read(join(root,reader))));
     const start=readers.indexOf(first);
     assert.ok(start>0,first);
     const sea=readers.indexOf(seaReaders[name]), third=readers.indexOf(thirdReaders[name]);
-    assert.ok(sea>start && third>sea, name);
+    const fourth=texts.findIndex(text=>text.includes('./'+log));
+    assert.ok(sea>start && third>sea && fourth>third, name);
     for(const [index,reader] of readers.entries()) {
-      const text=await read(join(root,reader));
+      const text=texts[index];
       if(index<start) assert.doesNotMatch(text,/import\(["']\.\/trip-log\./,reader);
       else {
         const imports=[...text.matchAll(/import\(["']\.\/(trip-log\.[a-f0-9]{16}\.js)["']\)/g)].map(m=>m[1]);
-        assert.deepEqual([...new Set(imports)],[index<sea?firstLog:index<third?seaLog:log],reader);
+        assert.deepEqual([...new Set(imports)],[index<sea?firstLog:index<third?seaLog:index<fourth?warningLog:log],reader);
         assert.doesNotMatch(text,/['"]\.\/(?:position|member|dock)\.js/,reader);
       }
     }
+  }
+  // A previously opened chart can still use its cached log and pinned imports
+  // after the current worker has taken over, with no connection.
+  const origin='https://skippercast.com', events={};
+  const oldFiles=[warningLog,...oldDeps,css[0]];
+  const saved=new Map(await Promise.all(oldFiles.map(async name=>[scope+name,await read(join(root,name))])));
+  const cache={match:async path=>saved.has(path)?new Response(saved.get(path)):undefined};
+  const self={location:{origin},registration:{scope:origin+scope},addEventListener:(key,fn)=>{events[key]=fn;}};
+  runInNewContext(edition.sw,{self,caches:{...cache,open:async()=>cache},URL,Request,Headers,Response,AbortSignal,
+    fetch:async()=>assert.fail('An archived reader reached the network')});
+  for(const name of oldFiles){
+    let response;
+    events.fetch({request:new Request(origin+scope+name),respondWith:task=>{response=task;}});
+    assert.ok(response,name);
+    assert.equal(await (await response).text(),saved.get(scope+name),name);
   }
   assert.doesNotMatch(body,/\b(?:fetch|sendBeacon|XMLHttpRequest|WebSocket)\s*\(|['"]\.\/(?:position|member|dock)\.js/);
   assert.match(body,/const MOST=500;/);
@@ -2138,6 +2157,105 @@ test('Boat shows a bar check beside the departure warning only at the three mark
     assert.ok(!String(warnings({...ctx,mode:'Shore'})).includes(bar));
     assert.ok(!String(warnings({...ctx,guide:{missing:true}})).includes(bar));
   }
+});
+
+test('current surf and small craft notices stay visible on an elapsed Today trip',async()=>{
+  const {trip}=await load('views'), {outlook,windowStart}=await load('day');
+  const [places,guide]=await Promise.all(['places','guide'].map(data));
+  const day='2026-12-28',slot=7,now=windowStart(day,18);
+  for(const [id,zone,name,onset,land] of [
+    ['san-diego','CAZ043','High Surf Advisory',12,['CAZ043']],
+    ['morro-bay','CAZ340','High Surf Advisory',12,['CAZ340']],
+    ['port-san-luis','CAZ340','High Surf Advisory',12,['CAZ340']],
+    ['humboldt-bay','PZZ450','Small Craft Advisory',14,['CAZ103','CAZ104']],
+    ['noyo-harbor','PZZ455','Small Craft Advisory',14,['CAZ109']],
+    ['crescent-city','PZZ450','Small Craft Advisory',14,['CAZ101']],
+    ['bodega-bay','PZZ540','Small Craft Advisory',14,['CAZ505']],
+  ]){
+    const place=places.ports.find(p=>p.id===id),area=places.areas.find(a=>a.region===place.region);
+    const event={name,from:windowStart(day,onset),until:now+32400,expires:now+14400};
+    const row=code=>({zone:code,checked:now,events:code===zone?[event]:[]});
+    const pack={id:area.region,saved:now,points:{},zones:area.zones.map(row),shore:land.map(row)};
+    const ctx={place,places,area,pack,guide,mode:'Boat',day,slot,now,target:'reef-fish'};
+    const r=outlook(ctx);
+    assert.equal(r.warnings.length,0,id);
+    const shown=String(trip({...ctx,r})).match(/data-current-alerts[^>]*>([\s\S]*?)<\/p>/)?.[1];
+    assert.match(shown,new RegExp(name+'[\\s\\S]*National Weather Service'),id);
+    assert.doesNotMatch(shown,/Warnings may be incomplete/,id);
+  }
+});
+
+test('named forecasts use the destination zones for notices even when a nearby point serves the forecast',async()=>{
+  const {forecast}=await load('coast'), {lookup}=await load('coast-names'), {windowStart}=await load('day');
+  const places=await data('places'),day='2026-12-29',slot=7,start=windowStart(day,slot),now=start-13*3600;
+  const notice=(name,from=now,until=start+3*3600)=>({name,from,until,expires:start});
+  for(const [id,marine,unrelated,land,expected] of [
+    ['g229920','PZZ545',null,'CAZ006','Small Craft Advisory'],
+    ['g1659184','PZZ535','PZZ560','CAZ530','Small Craft Advisory'],
+    ['g1661163','PZZ650','PZZ673','CAZ354',null],
+  ]){
+    const spot=lookup(id),area=places.areas.find(a=>a.region===spot.region);
+    const pack={id:area.region,saved:now,points:{},zones:area.zones.map(zone=>({zone,checked:now,
+      events:zone===marine?[expected?notice(expected):notice('Marine Weather Statement',now,start-3600)]:
+        zone===unrelated?[notice(id==='g1661163'?'Small Craft Advisory':'Gale Warning')]:[]})),
+    shore:[{zone:land,checked:now,events:[notice('High Surf Advisory',start-3600)]}]};
+    const result=forecast(places,{spot,mode:'Boat',day,slot},pack,now,false);
+    assert.deepEqual(result.state.warnings.map(w=>[w.zone,w.name]),expected?[[marine,expected]]:[],id);
+    assert.match(String(result.alerts),/Coastal alerts during this trip.*High Surf Advisory/s);
+    assert.doesNotMatch(String(result.alerts),/Gale Warning/);
+    if(!expected){
+      assert.match(String(result.alerts),/Marine Weather Statement.*National Weather Service/s);
+      assert.doesNotMatch(String(result.alerts),/Small Craft Advisory/);
+    }
+  }
+});
+
+test('missing, stale and unreadable alert checks show an NWS link and retain readable notices',async()=>{
+  const {trip}=await load('views'),{outlook}=await load('day'),now=1798510080;
+  const [places,guide]=await Promise.all(['places','guide'].map(data));
+  const place=places.ports.find(p=>p.id==='san-diego'),area=places.areas.find(a=>a.region===place.region);
+  const clear={zone:'PZZ740',checked:now,events:[]};
+  const other={...clear,zone:'PZZ745'};
+  const surf={zone:'CAZ043',checked:now,events:[{name:'High Surf Advisory',from:now,until:now+7200,expires:now+3600}]};
+  const show=(zones,shore,offline=false,id=area.region)=>{
+    const ctx={now,area,place,places,guide,offline,mode:'Boat',day:'2026-12-28',slot:7,target:'reef-fish',pack:{id,zones:[...zones,other],shore}};
+    return String(trip({...ctx,r:outlook(ctx)})).match(/<p class="strip" data-current-alerts>[\s\S]*?<\/p>/)?.[0] ?? '';
+  };
+  for(const text of [show([],[]),show([clear],undefined),show([clear],[surf],true),show([clear],[surf],false,'morro-bay'),
+    show([{...clear,checked:now-601}],[surf]),show([clear],[{...surf,events:[...surf.events,{name:'bad'}]}]),
+    show([clear],[{...surf,events:[]},surf])]){
+    assert.match(text,/Warnings may be incomplete/);
+    assert.match(text,/href="https:\/\/www\.weather\.gov\/marine\/"/);
+    assert.doesNotMatch(text,/No.*alert/);
+  }
+  assert.match(show([clear],[{...surf,events:[...surf.events,{name:'bad'}]}]),/High Surf Advisory/);
+  assert.match(show([clear],[surf]),/High Surf Advisory/);
+  assert.doesNotMatch(show([clear],[{...surf,events:[]}]),/data-current-alerts/);
+});
+
+test('the port and named place distinguish current, expired and saved bulletins by name',async()=>{
+  const {trip}=await load('views'),{outlook,windowStart}=await load('day');
+  const {forecast}=await load('coast'),{lookup}=await load('coast-names');
+  const [places,guide]=await Promise.all(['places','guide'].map(data));
+  const day='2026-12-29',slot=7,mode='Boat',start=windowStart(day,slot),now=start-13*3600;
+  const event=(name,expires=now+3600,from=now-3600)=>({name,from,expires,until:start+7200});
+  const row=(zone,events=[],checked=now)=>({zone,checked,events});
+  const actual=event('High Surf Advisory'), expired=event('Coastal Flood Advisory',now-60);
+  const future=event('High Surf Warning',now-60,start);
+  const saved=event('Marine Weather Statement');
+  const expectMarkers=text=>{
+    assert.match(text,/High Surf Advisory · Marine Weather Statement \(Saved bulletin\) · Coastal Flood Advisory \(Bulletin expired\)/);
+    assert.match(text,/Warnings may be incomplete/);
+  };
+  const place=places.ports.find(p=>p.id==='san-diego'),area=places.areas.find(a=>a.region===place.region);
+  const pack={id:area.region,saved:now,zones:[row('PZZ740',[saved],null),row('PZZ745')],shore:[row('CAZ043',[actual,expired,future])]};
+  const ctx={place,places,area,guide,pack,mode,day,slot,now,target:'reef-fish'};
+  expectMarkers(String(trip({...ctx,r:outlook(ctx)})).match(/data-current-alerts>[\s\S]*?<\/p>/)[0]);
+  const spot=lookup('g1661163');
+  const named={...pack,id:spot.region,zones:[row('PZZ650',[saved],null)],shore:[row('CAZ354',[actual,expired,future])]};
+  const result=String(forecast(places,{spot,mode,day,slot},named,now,false).alerts);
+  expectMarkers(result);
+  assert.match(result,/Coastal alerts during this trip.*High Surf Warning \(Bulletin expired\).*Check for updates/s);
 });
 
 test('changing language keeps the hours, zone and official name of a marine warning and a copied trip',async()=>{
