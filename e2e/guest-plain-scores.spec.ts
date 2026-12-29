@@ -24,31 +24,36 @@ async function serve(page: Page, rows: Row[], models: 'both' | 'NOAA' = 'both', 
 const sizes = {phone: {width: 390, height: 844}, laptop: {width: 1440, height: 900}} as const;
 test.beforeEach(async ({page}, info) => page.setViewportSize(sizes[info.project.name as keyof typeof sizes] ?? sizes.phone));
 
-test('a noon return labels a stronger following hour without counting it in the boat plan', async ({page}) => {
+test('a noon return labels a stronger following hour without counting it in the boat plan', async ({page}, info) => {
   // Increasing seas put the roughest reading at the selected return.
   const scope = await serve(page, [...QUIET, [9, 14, 3], [10, 22.3, 4], [12, 25.8, 12.1], [12, 18, 13],
     [12, 18.02, 14], [12, null, 15]], 'both', 'Small Craft Advisory');
-  await page.goto(scope + TRIP.replace(':7:', ':10:'));
-  await page.getByRole('button', {name: /^Plan a boat day/}).click();
-  const dialog = page.getByRole('dialog'), back = dialog.locator('select[name=back]');
-  await back.selectOption('12');
-  const caution = dialog.locator('.score-cap').first();
-  await expect(caution).toContainText('Comparison only. No schedule or sharing. Small Craft Advisory.');
-  await expect(caution).toContainText('gusts of 22.3 kt');
-  await expect(caution).toContainText('hour ending at 12:00 pm PT. Hourly shows the hour starting then. If you run late, gusts could reach 25.8 kt in that hour.');
-  await back.selectOption('13');
-  await expect(caution).toContainText('gusts of 25.8 kt');
-  await expect(caution).toContainText('hour ending at 1:00 pm PT. Hourly shows the hour starting then.');
-  await expect(caution).not.toContainText('If you run late');
-  // A difference too small to display, then no next gust.
-  for (const hour of [14, 15]) {
-    await back.selectOption(String(hour));
-    await expect(caution).toContainText(`hour ending at ${hour - 12}:00 pm PT`);
-    await expect(caution).toContainText('gusts of 18 kt');
-    await expect(caution).not.toContainText('If you run late');
+  for (const lang of info.project.name === 'phone' ? ['en', 'es'] : ['en']) {
+    const es = lang === 'es', gust = es ? 'ráfagas de' : 'gusts of';
+    const late = /Si te retrasas|If you run late/;
+    const interval = (hour: number) => es
+      ? `hora que termina a las ${hour}:00 PT. El pronóstico por hora muestra la hora que empieza entonces.`
+      : `hour ending at ${hour === 12 ? 12 : hour - 12}:00 pm PT. Hourly shows the hour starting then.`;
+    await page.goto(scope + TRIP.replace('#', `&lang=${lang}#`).replace(':7:', ':10:'));
+    await page.getByRole('button', {name: es ? /^Planea un día en lancha/ : /^Plan a boat day/}).click();
+    const dialog = page.getByRole('dialog'), back = dialog.locator('select[name=back]');
+    await back.selectOption('12');
+    const caution = dialog.locator('.score-cap').first();
+    await expect(caution).toContainText(es ? 'Solo para comparar. Sin horario ni opción de compartir. Advertencia para embarcaciones pequeñas.'
+      : 'Comparison only. No schedule or sharing. Small Craft Advisory.');
+    await expect(caution).toContainText(`${gust} 22.3 kt`);
+    await expect(caution).toContainText(`${interval(12)} ${es ? 'Si te retrasas, las ráfagas podrían alcanzar los 25.8 kt durante esa hora.'
+      : 'If you run late, gusts could reach 25.8 kt in that hour.'}`);
+    // Lower next gust, a difference too small to display, then no next gust.
+    for (const [hour, speed] of [[13, 25.8], [14, 18], [15, 18]]) {
+      await back.selectOption(String(hour));
+      await expect(caution).toContainText(interval(hour));
+      await expect(caution).toContainText(`${gust} ${speed} kt`);
+      await expect(caution).not.toContainText(late);
+    }
+    await expect(dialog.locator('[data-share-route]')).toHaveCount(0);
+    expect(await sideScroll(page)).toBe(false);
   }
-  await expect(dialog.locator('[data-share-route]')).toHaveCount(0);
-  expect(await sideScroll(page)).toBe(false);
 });
 
 test('each score opens on its own reason, and the keyboard opens the rules', async ({page, v2}) => {
