@@ -173,6 +173,35 @@ test.describe('guest app with one file slow or lost', () => {
     await expect(page.getByRole('heading', {name: 'Coast unavailable'})).toBeVisible({timeout: 20_000});
   });
 
+  for (const failure of ['missing file', 'wrong region', 'both layers']) test(`lost depth contours can be retried on the chart (${failure})`, async ({page}, info) => {
+    const both = failure === 'both layers', es = both && info.project.name === 'phone';
+    const scope = await serveGuest(page), depth = '**/depth/morro-bay.json';
+    const panel = page.locator('#key-panel'), retry = panel.getByRole('button', {name: es ? 'Volver a intentar' : 'Try again', exact: true});
+    const label = es ? 'Profundidad no disponible' : 'Depth unavailable';
+    await page.route(depth, failure === 'wrong region' ? route => route.fulfill({json: {id: 'san-diego'}}) : lost);
+    if (both) await page.route(SURVEY, lost);
+    await page.goto(scope + MAP + (es ? '&lang=es' : ''));
+    await expect(chart(page)).toHaveAttribute('data-contours', 'missing');
+    await expect(panel).toContainText(label);
+    if (both) await expect(panel).toContainText(es ? 'Se ven las zonas cerradas.' : NO_SURVEY);
+    await expect.poll(() => red(page)).toBeGreaterThan(200);
+    await expect(retry).toBeInViewport({ratio: 1});
+    expect(await sideScroll(page)).toBe(false);
+    const before = await page.evaluate(() => [location.href, performance.timeOrigin]);
+    const initial = Number(await chart(page).getAttribute('data-span'));
+    await page.getByRole('button', {name: es ? 'Acercar' : 'Zoom in', exact: true}).click();
+    await expect.poll(async () => Number(await chart(page).getAttribute('data-span'))).toBeLessThan(initial);
+    const span = await chart(page).getAttribute('data-span');
+    await page.unroute(depth);
+    if (both) await page.unroute(SURVEY);
+    await retry.click();
+    await expect(chart(page)).toHaveAttribute('data-contours', /^[1-9]/);
+    await expect(chart(page)).toHaveAttribute('data-span', span!);
+    await expect(retry).toHaveCount(0);
+    await expect(panel).not.toContainText(label);
+    expect(await page.evaluate(() => [location.href, performance.timeOrigin])).toEqual(before);
+  });
+
   test('a lost bottom survey leaves the chart with its closed areas, and offers no spots', async ({page}) => {
     const scope = await serveGuest(page), panel = page.locator('#key-panel');
     await page.goto(scope + MAP);

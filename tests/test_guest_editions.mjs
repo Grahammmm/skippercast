@@ -132,10 +132,12 @@ test('the pinned #260 release adds only a lazy public log, with both files avail
   assert.throws(()=>applyTripLog(sources,patch,merge),/Guest source does not match/);
   assert.deepEqual(sources,{'map.js':'wrong','sharing.js':'wrong'});
   const log=file('trip-log'), css=edition.staticFiles.filter(name=>/^trip-log\.[a-f0-9]{16}\.css$/.test(name));
-  // Editions 242, 245 and 249 changed dependencies. Each older reader keeps
+  // Editions 242, 245, 249 and 269 changed dependencies. Each older reader keeps
   // its exact log. Only the dependency addresses may change.
   const firstLog='trip-log.04072b6fa812b1c9.js', seaLog='trip-log.8db5470fdc74ecaf.js', warningLog='trip-log.6881e6715562ce1c.js';
-  assert.deepEqual(edition.staticFiles.filter(name=>/^trip-log\.[a-f0-9]{16}\.js$/.test(name)),[firstLog,seaLog,warningLog,log]);
+  // Changing depth changes spots, which changes the address in the log.
+  const beforeRetry='trip-log.9ffca61ae6d346f1.js';
+  assert.deepEqual(edition.staticFiles.filter(name=>/^trip-log\.[a-f0-9]{16}\.js$/.test(name)),[firstLog,seaLog,warningLog,beforeRetry,log]);
   assert.equal(css.length,1);
   const shell=edition.sw.match(/^const shell = \[[^\]]*\];/m)[0];
   const body=await read(join(root,log));
@@ -145,6 +147,8 @@ test('the pinned #260 release adds only a lazy public log, with both files avail
   assert.equal(await read(join(root,seaLog)),importsFor('ui.d39d120bd0ccb671.js','day.60ef29a276aa57ba.js','spots.903f96198a9a0b74.js'));
   const oldDeps=['ui.48180c48433576ac.js','day.0d8a37a6796258e0.js','spots.4f43e482c7bcffaf.js'];
   assert.equal(await read(join(root,warningLog)),importsFor(...oldDeps));
+  const beforeDeps=['ui.48180c48433576ac.js','day.e4c0f3885e74e881.js','spots.5debcd8f08147172.js'];
+  assert.equal(await read(join(root,beforeRetry)),importsFor(...beforeDeps));
   assert.equal(body,importsFor(file('ui'),file('day'),file('spots')));
   assert.equal(css[0],`trip-log.${createHash('sha256').update(await read(join(root,css[0]))).digest('hex').slice(0,16)}.css`);
   for(const name of [log,css[0]]) {
@@ -154,6 +158,7 @@ test('the pinned #260 release adds only a lazy public log, with both files avail
   assert.ok(body.includes(`new URL('./${css[0]}',import.meta.url)`));
   const firstReaders={map:'map.56d8b2bbcf3115b5.js',sharing:'sharing.77739cbdda45c7d3.js'};
   const thirdReaders={map:'map.1cc844825db5f457.js',sharing:'sharing.aeef41e0a5c0d853.js'};
+  const fourthReaders={map:'map.2f3db6b21a34efae.js',sharing:'sharing.4f549d2933f6c478.js'};
   const seaReaders={map:'map.aaaaeb2f646e2978.js',sharing:'sharing.08ca1e5d5658d95f.js'};
   for(const [name,first] of Object.entries(firstReaders)) {
     const readers=edition.staticFiles.filter(f=>f.startsWith(name+'.') && f.endsWith('.js'));
@@ -161,14 +166,15 @@ test('the pinned #260 release adds only a lazy public log, with both files avail
     const start=readers.indexOf(first);
     assert.ok(start>0,first);
     const sea=readers.indexOf(seaReaders[name]), third=readers.indexOf(thirdReaders[name]);
-    const fourth=texts.findIndex(text=>text.includes('./'+log));
-    assert.ok(sea>start && third>sea && fourth>third, name);
+    const fourth=readers.indexOf(fourthReaders[name]);
+    const fifth=texts.findIndex(text=>text.includes('./'+log));
+    assert.ok(sea>start && third>sea && fourth>third && fifth>fourth, name);
     for(const [index,reader] of readers.entries()) {
       const text=texts[index];
       if(index<start) assert.doesNotMatch(text,/import\(["']\.\/trip-log\./,reader);
       else {
         const imports=[...text.matchAll(/import\(["']\.\/(trip-log\.[a-f0-9]{16}\.js)["']\)/g)].map(m=>m[1]);
-        assert.deepEqual([...new Set(imports)],[index<sea?firstLog:index<third?seaLog:index<fourth?warningLog:log],reader);
+        assert.deepEqual([...new Set(imports)],[index<sea?firstLog:index<third?seaLog:index<fourth?warningLog:index<fifth?beforeRetry:log],reader);
         assert.doesNotMatch(text,/['"]\.\/(?:position|member|dock)\.js/,reader);
       }
     }
@@ -176,7 +182,7 @@ test('the pinned #260 release adds only a lazy public log, with both files avail
   // A previously opened chart can still use its cached log and pinned imports
   // after the current worker has taken over, with no connection.
   const origin='https://skippercast.com', events={};
-  const oldFiles=[warningLog,...oldDeps,css[0]];
+  const oldFiles=[warningLog,...oldDeps,css[0],beforeRetry,...beforeDeps,'depth.161a609f5acd14c5.js'];
   const saved=new Map(await Promise.all(oldFiles.map(async name=>[scope+name,await read(join(root,name))])));
   const cache={match:async path=>saved.has(path)?new Response(saved.get(path)):undefined};
   const self={location:{origin},registration:{scope:origin+scope},addEventListener:(key,fn)=>{events[key]=fn;}};
