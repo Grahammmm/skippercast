@@ -1,0 +1,1 @@
+- A saved map with missing or damaged marine zone information waits for the region details before showing a boating verdict.
