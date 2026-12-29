@@ -165,7 +165,11 @@ export function frontDoor(legacy,edition,entry='bridge'){
       // The service worker's own cache fill is not a navigation.
       if(!primary && navigation(request))return redirect('/');
       const html=primary?guestDocument(edition.html,url,directory,undefined,staticFiles,edition.tripReader):edition.html;
-      const page=primary && url.searchParams.has('card')?shareHTML(url,{...edition,html}):html;
+      let page=html;
+      if(primary && url.searchParams.has('card')){
+        const now=Math.floor(Date.now()/1000);
+        page=await shareHTML(url,{...edition,html},now,trip=>snapshot(trip,scope,now,globalThis.caches));
+      }
       const headers={'Content-Type':'text/html; charset=utf-8','Cache-Control':documentPolicy};
       // Permit exactly the reviewed bytes, and only on the page that uses them.
       if(primary && edition.tripReader && html.includes('<script data-reads="')){

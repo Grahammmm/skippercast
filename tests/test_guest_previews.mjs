@@ -287,6 +287,87 @@ const pixels=async blob=>{
   return px;
 };
 
+// The PNG warned for both the trip and now. Both text alternatives omitted both warnings.
+test('a shared Trip has the same dated notices and bar reminder in the picture and both text alternatives',async t=>{
+  const {decodeCard,details,outlook}=await import('../release/rebuild-a/server/worker/card-info.mjs');
+  const query='?place=morro-bay&view=trip&card=Boat.2026-12-29.7.reef-fish';
+  const site=worker('candidate'),trip=decodeCard(new URL(base+query),edition.directory),now=trip.at-1800;
+  const event=name=>({name,from:now-60,until:trip.at+3600,expires:trip.at+7200});
+  const zone=(zone,name)=>({zone,checked:now,events:[event(name)]});
+  const pack={id:trip.area.region,saved:now,zones:trip.area.zones.map(z=>zone(z,'Small Craft Advisory')),
+    shore:[zone('CAZ340','High Surf Advisory'),zone('CAZ999','Coastal Flood Warning')]};
+  t.mock.timers.enable({apis:['Date'],now:now*1000});
+  const original=Object.getOwnPropertyDescriptor(globalThis,'caches');
+  t.after(()=>{if(original)Object.defineProperty(globalThis,'caches',original);else delete globalThis.caches;});
+  const reads=[],writes=[];
+  let unavailable=false;
+  globalThis.caches={open:async name=>{
+    reads.push(name);
+    if(unavailable)throw Error('cache unavailable');
+    return {match:async key=>{
+      reads.push(key);
+      if(key===base+'data/'+pack.id+'.json')return Response.json(pack);
+    },put:async key=>writes.push(key)};
+  }};
+  const page=async suffix=>{
+    const result=await site.fetch(new Request(base+suffix),{ASSETS:silent});
+    assert.equal(result.status,200);
+    assert.match(result.headers.get('cache-control'),/no-store/);
+    return result.text();
+  };
+  for(const lang of ['en','es']){
+    const suffix=query+'&lang='+lang,card=decodeCard(new URL(base+suffix),edition.directory);
+    const html=await page(suffix),info=details(card),{note,current}=outlook(card,pack,now);
+    assert.ok(current?.length);
+    assert.ok(html.includes('name="description" content="'+info.description+'"'));
+    for(const match of ['property="og:image:alt"','name="twitter:image:alt"']){
+      const alt=html.split(match+' content="')[1].split('"')[0];
+      assert.ok(alt.includes(note),alt);
+      assert.ok(alt.includes(current.join(' ')),alt);
+      assert.ok(alt.includes(info.detail),alt);
+      assert.doesNotMatch(alt,/CAZ999|Coastal Flood Warning|[\r\n]/);
+      if(lang==='en')assert.match(alt,/Small Craft Advisory.*Now.*High Surf Advisory/);
+    }
+  }
+  assert.ok(reads.includes(base+'data/'+pack.id+'.json'));
+  const baseline=reads.length;
+  for(const invalid of ['?place=morro-bay',query+'&card=second',query+'&note=ignored',plan]){
+    const html=await page(invalid);
+    assert.doesNotMatch(html,/High Surf Advisory|Small Craft Advisory/);
+  }
+  assert.equal(reads.length,baseline,'only a validated Trip should look up alerts');
+  pack.shore[0].checked=now-601;
+  const stale=await page(query);
+  assert.match(stale,/property="og:image:alt" content="[^"]*Small Craft Advisory[^"]*Recheck alerts/);
+  assert.doesNotMatch(stale,/High Surf Advisory/);
+  pack.shore[0].checked=now;
+  pack.zones[0].events=[event('Unlisted "event" <markup>')];
+  const other=await page(query);
+  assert.match(other,/property="og:image:alt" content="[^"]*Marine alert/);
+  assert.doesNotMatch(other,/Unlisted|<markup>/);
+  const {drawCard}=await import('../release/rebuild-a/server/worker/card-layout.mjs');
+  const art=await readFile(new URL('client'+edition.scope+'art/cards/morro-bay.png',kit));
+  const assets={fetch:async()=>new Response(art)};
+  const digest=async blob=>createHash('sha256').update(new Uint8Array(await blob.arrayBuffer())).digest('hex');
+  const checkPicture=async summary=>{
+    const png=await picture(new URL(base+'share.png'+query),edition,assets,globalThis.caches,now);
+    const expected=await drawCard(art,{...details(trip),...summary});
+    assert.equal(await digest(png),await digest(expected));
+  };
+  // Broken hourly rows must not break the shared page or hide unrelated verified surf.
+  for(const z of pack.zones)z.events=[];
+  pack.points={[trip.place.point]:{windAt:now,seaAt:now,hours:[null]}};
+  const damaged=await page(query);
+  assert.match(damaged,/property="og:image:alt" content="[^"]*Check weather and marine alerts[^"]*High Surf Advisory/);
+  await checkPicture(outlook(trip,undefined,now,pack));
+  unavailable=true;
+  await checkPicture(outlook(trip,undefined,now));
+  const fallback=await page(query);
+  assert.match(fallback,/property="og:image:alt" content="[^"]*Check weather and marine alerts/);
+  assert.doesNotMatch(fallback,/High Surf Advisory|Small Craft Advisory/);
+  assert.deepEqual(writes,[]);
+});
+
 test('the trip picture separates current regional notices from the trip decision and keeps the bar check',async()=>{
   const {decodeCard,details,outlook}=await import('../release/rebuild-a/server/worker/card-info.mjs');
   const {drawCard}=await import('../release/rebuild-a/server/worker/card-layout.mjs');
