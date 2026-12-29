@@ -44,6 +44,7 @@ editions.push('247-buoy-observations.patch');
 editions.push('248-missing-script.patch');
 editions.push('249-restore-today-warnings.patch');
 editions.push('250-open-today-chip.patch');
+editions.push('251-late-starter.patch');
 export const guestEditionOrder = Object.freeze(editions);
 // These were published before 124-lovers-point took its place ahead of them. Tabs opened
 // then ask for modules without its text, so these editions are also built without it.
@@ -586,7 +587,7 @@ export async function addGuestEditions(dist) {
   edition.sw = replace(edition.sw, "'/maps/'+id+'.json'", "'/maps/'+id+(charts['/maps/'+id+'-land.json']?'-land':'')+'.json'");
   // The starter stands apart from the app, so it still runs when an app file is lost.
   // A page that arrived just before a release still asks for the one it names, so published starters stay.
-  for (const published of ['slow-start.7fee980d46b0b7e7.js','slow-start.8738f4bd9e84a486.js','slow-start.1b35aaf10e3abd80.js','slow-start.a9ca1a8fb9c7b55c.js']) {
+  for (const published of ['slow-start.7fee980d46b0b7e7.js','slow-start.8738f4bd9e84a486.js','slow-start.1b35aaf10e3abd80.js','slow-start.a9ca1a8fb9c7b55c.js','slow-start.2ec8f5bb1c3e870e.js']) {
     await writeFile(join(root,published), await read(new URL('./guest/' + published, import.meta.url)), {flag:'wx'});
     edition.staticFiles.push(published);
   }

@@ -51,6 +51,22 @@ test.describe('guest app with a script that is missing for a moment', () => {
     onlyMissing(pageErrors);
   });
 
+  for (const [file, search, there] of [['connect', TRIP, '.decision'], ['picker', LIST, '#directory'], ['coast', SPOT, '#water-plan']] as const)
+    test(`a missing ${file}.js: the page also opens by itself when the starter arrives last`, async ({page, site, pageErrors}) => {
+      const seen = await missing(page, file, asked => asked < 6);
+      let arrive = () => {};
+      const late = new Promise<void>(done => { arrive = done; });
+      await page.route('**/slow-start.*.js', async route => { if (seen.loads === 1) await late; await route.fallback(); });
+      await page.goto(site.scope + search, {waitUntil: 'commit'});
+      // The app's own screen is up, or marks the page for the starter, before the starter is there.
+      await expect(again(page).or(page.locator('[data-reopen]')).first()).toBeAttached();
+      expect(seen.loads).toBe(1);
+      arrive();
+      await expect(page.locator(there)).toBeVisible({timeout: 20_000});
+      expect(seen.loads).toBe(2);
+      onlyMissing(pageErrors);
+    });
+
   for (const [file, search] of [['connect', TRIP], ['picker', LIST], ['coast', SPOT]] as const)
     test(`a ${file}.js that stays missing gets one reload, then the message stays`, async ({page, site, pageErrors}) => {
       await ownClock(page);

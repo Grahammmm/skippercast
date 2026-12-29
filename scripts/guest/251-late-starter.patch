@@ -1,0 +1,8 @@
+--- a/app.js
++++ b/app.js
+@@ -775,3 +775,4 @@
+   root.innerHTML=String(html`<main class="splash"><h1>${tr(coast?.[1]?'Map unavailable':'Coast unavailable')}</h1><p>${tr(navigator.onLine?'The connection is too slow or keeps dropping. Try again in a moment.':coast?'Reconnect to open this stretch of coast.':'Reconnect to load your saved places.')}</p><button class="primary" data-do="reload">${tr('Try again')}</button>${coast && html`<a class="guide-link" href="${path()}">${tr('All places')}</a>`}</main>`);
+-  globalThis.guestReload?.(error); // Once, if a script was lost (scripts/guest/slow-start.js).
++  globalThis.guestLost=error; // Kept for a starter that arrives after this.
++  globalThis.guestReload?.(); // Once, if a script was lost (scripts/guest/slow-start.js).
+ }

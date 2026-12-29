@@ -32,8 +32,8 @@ async function weak(page: Page, search: string, id: string, lost: (drops: number
     return route.abort('connectionreset');
   });
   if (slowStarter) await page.route(`**${scope}${await active('slow-start')}`, async route => {
-    await first;
-    await page.waitForTimeout(200);
+    // The worst order: the app's own failure is on screen before the starter is there. Sometimes the list stays up instead.
+    if (seen.loads.length === 1) await first.then(() => page.waitForSelector('[data-reopen] .splash [data-do=reload]', {timeout: 2000})).catch(() => {});
     return route.fallback();
   });
   await page.goto(scope + search);

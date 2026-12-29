@@ -1,0 +1,1 @@
+- On a slow connection, a page that misses a script just after a release now also waits for it and opens by itself when its helper file arrives last.

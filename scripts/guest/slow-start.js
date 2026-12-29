@@ -11,7 +11,6 @@
   const find=tag=>document.querySelector(tag);
   let busy=false, checks=0, retryWait, patience=0;
   const retry=document.createElement('button');
-  retry.type='button';
   retry.textContent=document.documentElement.lang==='es'?'Volver a intentar':'Try again';
   retry.className='primary';
   retry.onclick=()=>retryWait?.();
@@ -21,7 +20,7 @@
     line.textContent=text;
     line.after(button);
   };
-  const count='rebuild-a-slow-start', key='rebuild-a-missing-file', release=()=>find('[type=module]').src;
+  const count='rebuild-a-slow-start', key=count+2, release=()=>find('[type=module]').src;
   const reloaded=()=>sessionStorage.getItem(key) || '', spent=()=>sessionStorage.getItem(count)>2 || reloaded().includes(release());
   /** The one reload for a missing file. Without a place to note it, there is none. */
   const reloadOnce=()=>{
@@ -78,7 +77,7 @@
       // A reload opens what the worker in control holds. The device can also hold stores of another scope, or of a
       // release that still waits. So ask that worker, if it is this app's own, for the page and all it needs. If the
       // signal came back in the meantime, the network may have answered instead: only the latest check counts.
-      if(navigator.serviceWorker.controller.scriptURL===new URL('sw.js',find('[type=module]').src).href &&
+      if(navigator.serviceWorker.controller.scriptURL===new URL('sw.js',release()).href &&
         await walk(new Set([location.href]),read) && check===checks && !navigator.onLine)why===1?location.reload():say(lost,offer);
     }catch{ /* No worker, or no whole copy. */ }
   };
@@ -97,19 +96,22 @@
     return busy;
   };
   window.guestReopen=reopen;
-  /** The app calls this when its failure is on screen. After a lost script the message stays until every script is there,
-   *  then the page opens again, unless the visitor has moved on. WebKit does not say which script it lost, so ask for all. */
-  window.guestReload=async error=>{
+  /** The app keeps the error in guestLost and calls this when its failure is on screen. After a lost script the message
+   *  stays until every script is there, then the page opens again, unless the visitor has moved on. WebKit does not say
+   *  which script it lost, so ask for all. */
+  const failed=window.guestReload=async()=>{
     const shown=find('.splash [data-do=reload]');
     try{
-      if(!shown || !navigator.onLine || !/module/.test(error?.message) || spent())return;
+      // With data-reopen, reopen() is on it: two at once would open the page before its files are here.
+      if(!shown || find('[data-reopen]') || !navigator.onLine || !/module/.test(window.guestLost) || spent())return;
       await new Promise(done=>setTimeout(done,2000));
       for(const {name} of performance.getEntriesByType('resource'))
-        if(name.startsWith(new URL('.',release())) && name.endsWith('.js'))await get(name);
+        if(/rebuild-a.+\.js$/.test(name))await get(name);
       await get(location.href,'no-store');
       if(shown.isConnected)reloadOnce();
     }catch{ /* Nowhere to note the reload. */ }
   };
+  failed(); // The app may have failed before this file arrived.
   setTimeout(()=>find('[data-started]') || window.ononline || say(slow),10000);
   // The app can start and then lose a later module before this file arrives. Its own screen stays up if the reopenings
   // are used up.
