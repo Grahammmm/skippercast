@@ -183,6 +183,50 @@ test('J251: a departure that passes while the list is open is not carried in sil
   await expect(planned(page)).toHaveText('Dec 23 · 1 pm PT · Surfperch');
 });
 
+test('Today opens current alerts after the last named coastal departure', async ({page, site}, info) => {
+  const now=Date.parse('2026-12-29T03:31:23Z')/1000;
+  await page.clock.setFixedTime(new Date(now*1000));
+  for(const [name,id,zone] of [
+    ['Ocean Beach','g229920','PZZ545'],
+    ['Moss Landing','g1659184','PZZ535'],
+    ['Oxnard Beach','g1661163','PZZ650'],
+  ]){
+    site.forecast=pack=>({...pack,saved:now,shore:[],zones:[
+      {zone,checked:now,events:[{name:'Marine Weather Statement',from:now-3600,until:now+7200,expires:now+7200}]},
+    ]});
+    const departure=`#coast:${id}:Boat:2026-12-29:7:reef-fish`;
+    await page.goto(`${site.scope}?view=places&lang=en${departure}`);
+    await expect(page.getByRole('heading',{name,exact:true})).toBeVisible();
+    await expect(page.locator('[data-forecast]')).toBeVisible();
+    const days=page.locator('.coast-picker .days');
+    const today=days.getByRole('button',{name:/Today/}), tomorrow=days.getByRole('button',{name:/Tue/});
+    await expect(today).toBeEnabled();
+    await expect(tomorrow).toHaveAttribute('aria-pressed','true');
+    if(info.project.name==='phone')await today.tap();
+    else { await today.focus(); await page.keyboard.press('Enter'); }
+    await expect(today).toBeFocused();
+    await expect(today).toHaveAttribute('aria-pressed','true');
+    await expect(tomorrow).toHaveAttribute('aria-pressed','false');
+    const summary=page.locator('[data-today-summary]');
+    await expect(summary).toContainText('Today’s departure times have passed.');
+    await expect(summary).toContainText('Marine Weather Statement');
+    await expect(summary.getByRole('link',{name:'Warnings may be incomplete.'})).toHaveAttribute('href','https://www.weather.gov/marine/');
+    await expect(page.locator('[data-forecast]')).toHaveCount(0);
+    await expect(page.getByRole('group',{name:'Starting hour'})).toHaveCount(0);
+    expect(hash(page)).toBe(departure);
+    await tomorrow.click();
+    await expect(tomorrow).toHaveAttribute('aria-pressed','true');
+    await expect(summary).toHaveCount(0);
+    await expect(page.locator('[data-forecast]')).toBeVisible();
+    expect(hash(page)).toBe(departure);
+  }
+  await page.clock.setFixedTime(new Date('2026-12-28T20:00:00Z'));
+  await page.goto(`${site.scope}?view=places&lang=en#coast:g1661163:Boat:2026-12-29:7:reef-fish`);
+  await page.locator('.coast-picker .days').getByRole('button',{name:/Today/}).click();
+  await expect(page.locator('[data-forecast]')).toContainText(/1 pm – 4 pm PT/i);
+  await expect(page.locator('[data-today-summary]')).toHaveCount(0);
+});
+
 /** Ventura Pier opened without a trip: it asks for a style and offers the next departure. */
 async function plain(page: Page) {
   await expect(page.getByRole('heading', {name: 'How are you fishing?'})).toBeVisible();

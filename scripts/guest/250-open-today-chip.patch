@@ -1,0 +1,144 @@
+--- a/coast.js
++++ b/coast.js
+@@ -120,11 +120,12 @@
+   const upcoming=state.start>now && pack?.id===area.region?checkZones(area,pack,state.start,now,paddle?.duration ?? 3,'Shore',alertScope,offline?-1:1/6)
+     .warnings.filter(e=>e.land && e.from>now):[];
+   const {names,partial}=currentWeather(context);
+-  const alerts=html`${(names || partial) && html`<p class="strip" data-current-alerts>${tr('Alerts now')} · ${names}
+-    ${external('https://www.weather.gov/marine/',partial?'Warnings may be incomplete.':'National Weather Service')}</p>`}${upcoming.length>0 && html`<p class="strip" data-coastal-alerts><span>
++  const current=(names || partial) && html`<p class="strip" data-current-alerts>${tr('Alerts now')} · ${names}
++    ${external('https://www.weather.gov/marine/',partial?'Warnings may be incomplete.':'National Weather Service')}</p>`;
++  const alerts=html`${current}${upcoming.length>0 && html`<p class="strip" data-coastal-alerts><span>
+     <strong>${tr('Coastal alerts during this trip')}</strong> · ${alertNames(upcoming,true)}.
+     ${upcoming.some(e=>e.stale) && external('https://www.weather.gov/','Check for updates.')}</span></p>`}`;
+-  return {...ref,target,state,options,paddle,alerts,hideScore:false,tideRef:tideReference({area,place,pack}),tideName:pack?.tides?.name?.replace(/^NOAA (.+) reference tide predictions$/,(_,station)=>tr('NOAA {0} reference tide predictions',station))};
++  return {...ref,target,state,options,paddle,alerts,current,hideScore:false,tideRef:tideReference({area,place,pack}),tideName:pack?.tides?.name?.replace(/^NOAA (.+) reference tide predictions$/,(_,station)=>tr('NOAA {0} reference tide predictions',station))};
+ }
+
+ const link=(p,mode='',day='',slot=0,target='')=>'#coast:'+p.id+(mode?':'+mode:'')+(day?':'+day+':'+slot+(target?':'+target:''):'');
+@@ -299,26 +300,26 @@
+     <small>${tr('Check access and private property. Follow signs and check')} ${external(mpa,'protected waters')} ${tr('at the exact spot.')}</small>
+   </section>`;
+ }
+-function selector(trip,now,result){
++function selector(trip,now,result,reviewToday){
+   const {spot,mode,day,slot}=trip;
+   const {target,options}=result;
+   const end=trip.setup?':'+trip.setup:'';
+   const today=dateKey(now);
+   return html`<div class="coast-picker">
+     <div class="section-line"><a style="display:flex;align-items:center;gap:6px;min-height:44px;margin:-10px 0 -5px" href="${link(spot,'choose:'+mode,day,slot,target)+end}">${symbol(mode)} ${tr(styles.find(a=>a[0]===mode)?.[1])} ${icon('down',16)}</a>
+-      <strong>${shortDay(windowStart(day,slot))} · PT</strong></div>
++      <strong>${shortDay(reviewToday?now:windowStart(day,slot))} · PT</strong></div>
+     <div class="days" aria-label="${tr('Fishing date')}">${Array.from({length:7},(_,i)=>{
+       const date=shift(today,i),t=windowStart(date,slot);
+       const next=slots.find(h=>windowStart(date,h)>=now);
+-      return html`<button data-jump="${link(spot,mode,date,t<now && next?next:slot,target)+end}"
+-        ${!next && html`disabled`} aria-pressed="${String(day===date)}"><b>${i?weekday(t):tr('Today')}</b><span>${date.slice(-2)}</span></button>`;
++      const action=!i && !next?html`data-review-today`:html`data-jump="${link(spot,mode,date,t<now && next?next:slot,target)+end}"`;
++      return html`<button ${action} ${i>0 && !next && html`disabled`} aria-pressed="${String(reviewToday?!i:day===date)}"><b>${i?weekday(t):tr('Today')}</b><span>${date.slice(-2)}</span></button>`;
+     })}</div>
+-    <div class="seg" role="group" aria-label="${tr('Starting hour')}">${slots.map(h=>html`<button data-jump="${link(spot,mode,day,h,target)+end}"
++    ${!reviewToday && html`<div class="seg" role="group" aria-label="${tr('Starting hour')}">${slots.map(h=>html`<button data-jump="${link(spot,mode,day,h,target)+end}"
+       ${windowStart(day,h)<now && html`disabled`} aria-pressed="${String(h===slot)}">${hourLabel(h)}</button>`)}</div>
+     ${trip.changed && html`<p role="status">${tr('That time has passed or is outside this week. Showing the next trip.')}</p>`}
+     ${options.length>0 && html`<details class="goal"><summary>${tr('Target ·')} ${fishName(result.state.card)}</summary>
+       ${options.map(card=>html`<a class="row" href="${link(spot,mode,day,slot,card.id)+end}">${fishName(card)} ${card.id===target && icon('check',17)}</a>`)}</details>`}
+-    ${winterClosure(target,day,mode) && html`<p class="adverse"><strong>${tr('Closed to boats January 1 through March 31: rockfish, lingcod, cabezon and greenlings.')}</strong></p>`}
++    ${winterClosure(target,day,mode) && html`<p class="adverse"><strong>${tr('Closed to boats January 1 through March 31: rockfish, lingcod, cabezon and greenlings.')}</strong></p>`}`}
+   </div>`;
+ }
+ const metric=(label,n,units)=>html`<div><small>${tr(label)}</small><strong>${decimal(n)} <em>${units}</em></strong></div>`;
+@@ -461,9 +462,20 @@
+   document.body.className='picking';
+   root.innerHTML=String(main);
+   const plan=root.querySelector('#water-plan');
++  let reviewDay='';
+   plan.addEventListener('click',e=>{
++    if(e.target.closest('button[data-review-today]')){
++      reviewDay=dateKey(nowSec());
++      paint();
++      return;
++    }
+     const action=e.target.closest('button[data-jump]');
+-    if(action && !action.disabled)location.hash=action.dataset.jump;
++    if(action && !action.disabled){
++      if(reviewDay && action.dataset.jump===location.hash){
++        reviewDay='';
++        paint();
++      }else location.hash=action.dataset.jump;
++    }
+   });
+   window.scrollTo(0,0);
+   if(!area || !mode || trip.choosing)return;
+@@ -501,6 +513,7 @@
+   const paint=()=>{
+     if(!active() || !plan.isConnected)return;
+     const now=nowSec(),offline=!navigator.onLine || !!response && reading!==last;
++    if(reviewDay && reviewDay!==dateKey(now))reviewDay='';
+     if(windowStart(trip.day,trip.slot)<now)Object.assign(trip,firstWindow(now),{changed:true});
+     // Without a forecast these plans still name the notices last known.
+     const pack=response?.pack || {id:known.id,zones:known.zones,shore:known.shore};
+@@ -509,17 +522,19 @@
+     const limited='unconfirmed' in spot && spot.unconfirmed;
+     const services=limited?'':access(trip,result);
+     const entry=approach(spot);
+-    if(mode==='Shore' && !offline)styleGuide.load(result.place,mode,now,paint);
+-    const planned=planner?.render(result,now,offline,pack);
+-    const read=()=>readings(trip,result,offline,!response,entry),cards=read();
+-    scored={read,text:String(cards)};
+-    const view=String(html`${selector(trip,now,result)}${result.alerts}
++    if(!reviewDay && mode==='Shore' && !offline)styleGuide.load(result.place,mode,now,paint);
++    const planned=!reviewDay && planner?.render(result,now,offline,pack);
++    const read=()=>readings(trip,result,offline,!response,entry),cards=reviewDay?'':read();
++    scored=reviewDay?null:{read,text:String(cards)};
++    const review=html`<section class="card inset" data-today-summary><h2>${tr('Today')}</h2>
++      <p>${tr('Today’s departure times have passed.')}</p>${result.current}</section>`;
++    const view=String(html`${selector(trip,now,result,reviewDay)}${reviewDay?review:html`${result.alerts}
+       ${planned}
+       ${booking && services}
+       ${cards}
+       ${entry && mode!=='Shore' && html`<section class="card inset"><h2>${tr('Access')}</h2>${entry}</section>`}
+       ${mode!=='Boat' && !booking && !planner && !limited && compare(trip,result)}
+-      ${!booking && services}`);
++      ${!booking && services}`}`);
+     if(view===lastView)return;
+     // The map inserts its credits after the first paint. A position in the
+     // list cannot identify which panel the visitor actually opened.
+@@ -533,7 +548,7 @@
+     // Chat reads this trip, its choices and its dated regional forecast from
+     // here, so it never reinterprets a kayak as a motorboat.
+     const snapshot={...trip,target:result.target};
+-    Object.assign(plan,{chat:{trip:snapshot,places,pack,offline,read:changes=>{
++    Object.assign(plan,{chat:reviewDay?null:{trip:snapshot,places,pack,offline,read:changes=>{
+       const saved=offline || !navigator.onLine || reading!==last;
+       const candidate=forecast(places,{...snapshot,...changes},response?.pack || pack,nowSec(),saved);
+       // Only the planner evaluates the launch, wind, dive survey and return.
+@@ -547,7 +562,7 @@
+     const map=pinLink(trip,result.target,kayak?.settings);
+     root.querySelectorAll('[data-edit-pin]').forEach(a=>a.setAttribute('href',map));
+     plan.querySelectorAll('details').forEach(d=>d.open=opened.has(key(d)));
+-    planner?.attach(plan);
++    if(!reviewDay)planner?.attach(plan);
+     const box=plan.querySelector('[data-port-access]');
+     if(box)box.parentElement.ontoggle=async()=>{
+       if(!box.parentElement.open || box.querySelector('.access'))return;
+@@ -570,7 +585,7 @@
+   // Late reasons change only the lines around the scores. Leave the forms, the
+   // map, the focus and the line someone is reading further down as they are.
+   void late?.then(()=>{
+-    if(!reasons || !active() || !plan.isConnected)return;
++    if(!scored || !reasons || !active() || !plan.isConnected)return;
+     const next=document.createElement('template'),text=next.innerHTML=String(scored.read());
+     lastView=lastView.replace(scored.text,()=>text);
+     const past=plan.querySelector('.coast-score')?.getBoundingClientRect().bottom<0,height=plan.offsetHeight;
+--- a/spanish.js
++++ b/spanish.js
+@@ -263,6 +263,7 @@
+   "Current coastal alerts": "Alertas costeras vigentes",
+   "Coastal alerts during this trip": "Alertas costeras durante esta salida",
+   "Alerts now": "Alertas en este momento",
++  "Today’s departure times have passed.": "Ya pasaron las horas de salida de hoy.",
+   "Bulletin expired": "Boletín vencido",
+   "Saved bulletin": "Boletín guardado",
+   "Warnings may be incomplete.": "Puede que falten alertas.",
