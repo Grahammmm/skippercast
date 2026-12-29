@@ -112,6 +112,8 @@ test('a saved boat trip offer stays out of a numbers-only draft', async ({page, 
 
   await form.field('travel_mode').first().check();
   await expect(card.getByRole('link')).toHaveAttribute('href', '/offer?trip=t0&lang=en');
+  await expect(form.dialog.locator('#trip-limits-note')).toBeVisible();
+  await expect(form.dialog.locator('#save-alert [name$="_limit"]')).toHaveCount(4);
 });
 
 for (const size of SIZES) for (const lang of ['en', 'es'] as const) {
