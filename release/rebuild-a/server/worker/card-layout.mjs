@@ -53,9 +53,16 @@ export function drawCard(art,d){
   label(d.date,54,367,40,sea,737);
   label(d.fish,1145,367,32,dark,335,'right');
   // Several lines of alerts take their room from the padding of the trip box. Nothing in it is dropped or shrunk.
-  const lines=d.note.split('\n'),n=lines.length,tight=n>1;
+  const trip=d.note.split('\n'),lines=d.current||trip,n=lines.length,tight=n>1;
   const [top,tall,first,second,mid]=tight?[391,98,432,471,440]:[397,135,454,500,465];
-  band(45,top,1110,tall,white,27);
+  if(d.current){
+    // Lead with the selected hours' warning, then the entrance check.
+    // Extra regional notices get their own date in the footer.
+    const [y,h,start,step]=trip.length===3?[382,141,411,33]:
+      trip.length===2?[387,120,418,37]:[top,tall,first,second-first];
+    band(45,y,1110,h,white,27);
+    [...trip,d.detail].forEach((line,i)=>label(line,59,start+i*step,32,white,1082));
+  }else band(45,top,1110,tall,white,27);
   if(d.order){
     label(d.subject,78,first,40,white,565);
     label(d.detail,79,second,32,white,570);
@@ -68,12 +75,13 @@ export function drawCard(art,d){
       band(x-99,mid-3,48,6,207,3);
       for(let j=0;j<14;j++)for(const sign of [-1,1])band(x-57-j,mid-3+sign*j,7,6,207,2);
     }
-  }else{
+  }else if(!d.current){
     label(d.subject,78,tight?first:453,40,white,1020);
     label(d.detail,79,tight?second:501,32,white,1020);
   }
-  const base=n>2?610:596;
-  lines.forEach((line,i)=>label(line,55,base-38*(n-1-i),32,d.alert?rust:dark,i<n-1?1090:tight?780:745));
+  const packed=d.current && trip.length===3 && n===3;
+  const base=packed?613:n>2?610:596;
+  lines.forEach((line,i)=>label(line,55,base-(packed?33:38)*(n-1-i),32,d.alert||d.current?rust:dark,i<n-1?1090:tight?780:745));
   label('skippercast.com',1143,base,32,sea,310,'right');
   return assemble(art,pixels);
 }

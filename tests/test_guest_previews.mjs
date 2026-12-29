@@ -287,6 +287,90 @@ const pixels=async blob=>{
   return px;
 };
 
+test('the trip picture separates current regional notices from the trip decision and keeps the bar check',async()=>{
+  const {decodeCard,details,outlook}=await import('../release/rebuild-a/server/worker/card-info.mjs');
+  const {drawCard}=await import('../release/rebuild-a/server/worker/card-layout.mjs');
+  const query='?place=morro-bay&card=Boat.2026-12-29.7.reef-fish',url=new URL(base+'share.png'+query);
+  const trip=decodeCard(url,edition.directory),now=trip.at-8*3600;
+  const event=(name,until=trip.at+3600)=>({name,from:now-60,until,expires:until});
+  const marine=[event('Marine Weather Statement',trip.at),event('Small Craft Advisory')];
+  const zone=(zone,events)=>({zone,checked:now,events});
+  const land=zone('CAZ340',[event('High Surf Advisory')]);
+  const pack={id:trip.area.region,saved:now,zones:[...trip.area.zones.map(z=>zone(z,marine)),zone('PZZ450',[event('Storm Warning')])],shore:[land]};
+  const read=(over={})=>outlook(trip,undefined,now,{...pack,...over});
+  const result=read(),current=result.current.join(' ');
+  assert.equal(result.note,'Small Craft Advisory · Recheck before leaving');
+  assert.match(current,/Dec 28.*23:00 PT.*High Surf Advisory.*Marine Weather Statement/);
+  assert.doesNotMatch(current,/Small Craft Advisory|Storm Warning/);
+  assert.deepEqual(read({zones:pack.zones.toReversed()}).current,result.current);
+  assert.ok(!read({id:'other'}).current);
+  assert.ok(!read({saved:now+1}).current);
+  assert.match(read({saved:now-1}).current.join(' '),/Recheck alerts/);
+  assert.doesNotMatch(read({saved:now-1}).current.join(' '),/High Surf Advisory|Marine Weather Statement/);
+  const guide=JSON.parse(await readFile(new URL('client'+edition.scope+'data/guide.json',kit)));
+  for(const place of edition.directory.ports)for(const mode of ['Boat','Charter']){
+    const info=details({...trip,place,mode});
+    assert.equal(info.detail.includes('Check the harbor bar before crossing.'),mode==='Boat' && guide.access[place.id]?.entrance?.caution==='bar',place.id);
+  }
+  const art=await readFile(new URL('client'+edition.scope+'art/cards/morro-bay.png',kit));
+  const assets={fetch:async()=>new Response(art)},storage={open:async()=>({match:async key=>
+    key===base+'data/'+pack.id+'.json'?Response.json(pack):undefined})};
+  const hash=async response=>createHash('sha256').update(new Uint8Array(await response.arrayBuffer())).digest('hex');
+  const image=await hash(await picture(url,edition,assets,storage,now));
+  assert.equal(image,await hash(await drawCard(art,{...details(trip),...result})));
+  assert.notEqual(image,await hash(await drawCard(art,{...details(trip),...result,current:undefined})));
+  const es=decodeCard(new URL(url.href+'&lang=es'),edition.directory);
+  assert.match(details(es).detail,/barra del puerto/);
+  assert.match(outlook(es,pack,now).current.join(' '),/oleaje alto.*Comunicado meteorológico marítimo/);
+  land.events.push(event('Unreviewed text'));
+  assert.doesNotMatch(read().current.join(' '),/Unreviewed/);
+  land.checked=null;
+  assert.match(read().current.join(' '),/Recheck/);
+  assert.doesNotMatch(read().current.join(' '),/High Surf Advisory/);
+  // Even a busy coast fits the same image. Keep the strongest alert, say
+  // when others do not fit, and do not lose a recheck after a partial read.
+  const names=['Tsunami Warning','Hurricane Force Wind Warning','Storm Warning','Gale Warning',
+    'Special Marine Warning','Hazardous Seas Warning','Tsunami Watch','Tsunami Advisory','Gale Watch',
+    'Storm Watch','Hazardous Seas Watch','Small Craft Advisory','Marine Weather Statement'];
+  const crowded=read({zones:[zone('PZZ645',names.map(n=>event(n,trip.at)))]});
+  assert.match(crowded.current.join(' '),/Tsunami Warning.*More alerts.*Recheck alerts/);
+  assert.ok(crowded.current.length<=3);
+  const {metrics}=await import('../release/rebuild-a/server/worker/card-type.mjs');
+  crowded.current.forEach((line,i)=>{
+    const width=Array.from(line,c=>metrics[32][c][5]).reduce((a,b)=>a+b);
+    assert.ok(width*30/32<=(i<crowded.current.length-1?1090:780),line);
+  });
+  assert.ok(!read({shore:[],zones:[zone('PZZ645',[event('Gale Warning',now)])]}).current);
+});
+
+test('a trip picture names a warning once when only one zone continues into the trip',async()=>{
+  const {decodeCard,outlook}=await import('../release/rebuild-a/server/worker/card-info.mjs');
+  for(const place of ['morro-bay','humboldt-bay']){
+    const trip=decodeCard(new URL(base+'share.png?place='+place+'&card=Boat.2026-12-29.7.reef-fish'),edition.directory);
+    const now=trip.at-3600,event=(name,until)=>({name,from:now,until,expires:until});
+    const pair=place==='morro-bay'?['PZZ645','PZZ670']:['PZZ450','PZZ470'];
+    assert.ok(pair.every(z=>trip.area.zones.includes(z)));
+    const zones=pair.map((zone,i)=>({zone,checked:now,events:[
+      event('Gale Warning',i?trip.at-600:trip.at+3600),event('Marine Weather Statement',trip.at)
+    ]}));
+    const coast=place==='morro-bay'?['CAZ340']:['CAZ103','CAZ104'];
+    const shore=coast.map(zone=>({zone,checked:now,events:[event('High Surf Advisory',trip.at+3600)]}));
+    const pack={id:trip.area.region,saved:now,zones,shore};
+    for(const es of [false,true])for(const mode of ['Boat','Charter','Spearfishing','Shore']){
+      const read=over=>outlook({...trip,mode,es},undefined,now,{...pack,...over});
+      const result=read(),current=result.current.join(' '),combined=result.note+' '+current;
+      const gale=es?'Aviso de galerna':'Gale Warning';
+      assert.equal(combined.split(gale).length,2,place+' '+mode+' '+combined);
+      assert.equal(current.includes(gale),mode==='Shore');
+      assert.equal(current.includes(es?'Advertencia de oleaje alto':'High Surf Advisory'),mode==='Boat'||mode==='Charter');
+      assert.ok(current.includes(es?'Comunicado meteorológico marítimo':'Marine Weather Statement'));
+      assert.deepEqual(read({zones:zones.toReversed()}),result);
+    }
+    const only=zones.map(z=>({...z,events:z.events.slice(0,1)}));
+    assert.ok(!outlook(trip,undefined,now,{...pack,zones:only,shore:[]}).current);
+  }
+});
+
 test('a shared picture names every alert it has room for, most serious first, and says when others are left out',async()=>{
   const {decodeCard,details,outlook}=await import('../release/rebuild-a/server/worker/card-info.mjs');
   const {landZones}=await import('../release/rebuild-a/server/worker/regions.mjs');
