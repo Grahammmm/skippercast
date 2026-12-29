@@ -18,7 +18,7 @@ async function menu(page: Page, name: string) {
 
 /** The alerts sheet, signed in as a made-up skipper. Each save waits for `answer`. */
 async function sheet(page: Page, v2: V2, size: typeof SIZES[number], lang: Lang, boat?: unknown) {
-  const posts: Record<string, unknown>[] = [], held: Route[] = [], list = {fails: false, held: null as Route[] | null, deletes: null as Route[] | null};
+  const posts: Record<string, unknown>[] = [], held: Route[] = [], list = {fails: false, held: null as Route[] | null, deletes: null as Route[] | null, offer: undefined as string | undefined};
   await page.setViewportSize(size);
   await page.addInitScript(saved => {
     localStorage.setItem('skippercast-profile-v1', 'boat');
@@ -27,11 +27,11 @@ async function sheet(page: Page, v2: V2, size: typeof SIZES[number], lang: Lang,
   await page.route('**/api/session', r => r.fulfill({json: {signIn: '/#account', signedIn: true, user: {display_name: 'Skipper'}, publicKey: null}}));
   await page.route('**/api/comfort', r => r.fulfill({json: {feedback: []}}));
   await page.route('**/api/catch-log**', r => r.fulfill({json: {entries: []}}));
-  await page.route('**/api/trips', r => {
+  await page.route(/\/api\/trips(?:\?.*)?$/, r => {
     if (r.request().method() === 'POST') { held.push(r); return; }
     const late = r.request().method() === 'DELETE' ? list.deletes : list.held;
     if (late) { late.push(r); return; }
-    return list.fails ? r.fulfill({status: 503, json: {error: 'No list'}}) : r.fulfill({json: {trips: posts.map((p, i) => ({id: 't' + i, ...p})), events: []}});
+    return list.fails ? r.fulfill({status: 503, json: {error: 'No list'}}) : r.fulfill({json: {trips: posts.map((p, i) => ({id: 't' + i, ...p})), events: [], offer: list.offer}});
   });
   await v2.open('app', {region: 'morro-bay', ...(lang === 'es' ? {lang} : {})});
   await menu(page, say('accountMenu.alertsAction', lang));
@@ -39,11 +39,14 @@ async function sheet(page: Page, v2: V2, size: typeof SIZES[number], lang: Lang,
   const field = (name: string) => dialog.locator(`#save-alert [name="${name}"]`), save = dialog.locator('#save-alert [type="submit"]');
   await expect(save).toBeEnabled();
   return {dialog, field, save, posts, list, status: dialog.locator('#alert-status'), problem: dialog.locator('#trip-problem'),
-    answer: async (ok: boolean) => {
+    answer: async (ok: boolean, offer?: string) => {
       await expect.poll(() => held.length).toBeGreaterThan(0);
       const r = held.shift()!;
-      if (ok) posts.push(r.request().postDataJSON() as Record<string, unknown>);
-      await r.fulfill(ok ? {status: 201, json: {id: 'new'}} : {status: 400, json: {error: REASON}});
+      if (ok) {
+        posts.push(r.request().postDataJSON() as Record<string, unknown>);
+        list.offer = offer;
+      }
+      await r.fulfill(ok ? {status: 201, json: {id: 'new', offer}} : {status: 400, json: {error: REASON}});
     }};
 }
 type Sheet = Awaited<ReturnType<typeof sheet>>;
@@ -89,6 +92,29 @@ const dayOf = (date: string, lang: Lang) => {
 };
 
 test.beforeEach(({isMobile}) => { test.skip(!isMobile, 'phone sizes, set below'); });
+
+test('a saved boat trip offer stays out of a numbers-only draft', async ({page, v2}) => {
+  const form = await sheet(page, v2, SIZES[0]!, 'en');
+  const card = form.dialog.locator('#offer-card');
+  await fill(form);
+  await form.save.click();
+  await form.answer(true, 't0');
+  await expect(card.getByRole('link')).toHaveAttribute('href', '/offer?trip=t0&lang=en');
+  await form.dialog.getByRole('button', {name: 'Use again'}).click();
+  await expect(form.dialog.locator('#trip-limits-note')).toBeVisible();
+
+  for (const mode of ['kayak', 'shore', 'dive', 'charter']) {
+    await form.dialog.locator(`[name="travel_mode"][value="${mode}"]`).check();
+    await expect(form.dialog.locator('#save-alert [name$="_limit"]')).toHaveCount(0);
+    await expect(form.dialog.locator('#trip-limits-note')).toHaveCount(0);
+    await expect(card).toHaveCount(0);
+  }
+
+  await form.field('travel_mode').first().check();
+  await expect(card.getByRole('link')).toHaveAttribute('href', '/offer?trip=t0&lang=en');
+  await expect(form.dialog.locator('#trip-limits-note')).toBeVisible();
+  await expect(form.dialog.locator('#save-alert [name$="_limit"]')).toHaveCount(4);
+});
 
 for (const size of SIZES) for (const lang of ['en', 'es'] as const) {
   const at = `${size.width} px, ${lang}`;

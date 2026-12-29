@@ -1,0 +1,1 @@
+- Kayak, shore, dive and charter trip forms hide offers and copied limits from an earlier boat trip.
