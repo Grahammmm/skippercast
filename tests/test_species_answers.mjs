@@ -16,7 +16,7 @@ globalThis.DEPLOYMENT = read('../deployments/production.json');
 globalThis.SHELLS = {'/': '/index.0123456789.html', '/coast-readable.html': '/coast-readable.0123456789.html'};
 globalThis.BUILD_ID = 'build-test';
 const {default: worker} = await import('../server/index.ts');
-const {ANSWER_SPECIES, ANSWER_PATHS, answerPage, seasonWords} = await import('../server/species-answers.ts');
+const {ANSWER_SPECIES, ANSWER_PATHS, answerPage, plainRuleNote, seasonWords} = await import('../server/species-answers.ts');
 const {pagesDeps} = await import('../server/routes/advisor.ts');
 
 const shell = readFileSync(new URL('../dist/coast-readable.html', import.meta.url), 'utf8');
@@ -75,6 +75,8 @@ test('public rules keep source links and dates and collapse repeated rules', () 
     && !(row.id === 'ca-salmon-chinook-statewide-winter-closed-2026'
       && ['california-central', 'california-southern'].includes(row.jurisdiction));
   const unescape = html => html.replaceAll('&#39;', "'").replaceAll('&quot;', '"').replaceAll('&amp;', '&');
+  const winterZones = {'california-northern': 'California Klamath Management Zone (KMZ)',
+    'california-mendocino': 'Fort Bragg', 'california-san-francisco': 'San Francisco'};
   for (const fish of ANSWER_SPECIES) {
     const page = answerPage(fish.slug, globalThis.REGIONS), rows = rules.filter(r => display(r) && (fish.keys.includes(r.species_key)
       || (fish.slug === 'lingcod' && r.species_key === 'rockfish' && /\blingcod\b/i.test(r.species_label))));
@@ -85,10 +87,22 @@ test('public rules keep source links and dates and collapse repeated rules', () 
       // The calico gear cell refers readers to the shared shark notice. Striped bass methods are cited separately.
       const gear = row.species_key === 'striped-bass' ? null : row.gear_notes?.split(' South of Pigeon Point,')[0]
         .replace('(federal Section 2 C)', '(federal §C.2.b)');
+      let area = row.area_notes;
+      // Striped bass and these halibut rows use the management-area heading for the boundary.
+      if (row.species_key === 'striped-bass' || row.id === 'ca-halibut-california-halibut-north-of-point-arena-all-2026') area = null;
+      if (row.species_key === 'halibut') area = area?.replace(/This row covers waters (?:north|south) of Point Sur\. /, '');
+      if (row.id === 'ca-salmon-chinook-statewide-winter-closed-2026') area = area?.replace('Statewide ocean waters', winterZones[row.jurisdiction]);
+      const areaText = area && plainRuleNote(area).trim();
+      // The species-specific cells are checked separately against the public rule.
+      const customBag = ['white-seabass', 'kelp-bass', 'yellowtail'].includes(row.species_key)
+        || (fish.slug === 'lingcod' && row.species_key === 'rockfish' && row.bag_limit === 10);
+      const bag = customBag ? null : [row.bag_limit, row.bag_notes && plainRuleNote(row.bag_notes)].filter(value => value !== null && value !== '').join(' — ');
       const at = remaining.findIndex(html => html.startsWith(`<tr><td>${row.species_label}`)
         && html.includes(`href="${new URL(row.source_url).href}"`)
-        && html.includes(`</a> (${row.checked})</td>`) && (!gear || html.includes(gear)));
-      assert.notEqual(at, -1, `${fish.slug} ${row.jurisdiction}: ${row.id} keeps its source, date and applicable gear`);
+        && html.includes(`</a> (${row.checked})</td>`)
+        && (!gear || html.includes(gear)) && (!areaText || html.includes(areaText))
+        && (!bag || html.includes(`<td>${bag}</td>`)));
+      assert.notEqual(at, -1, `${fish.slug} ${row.jurisdiction}: ${row.id} keeps its source, date and applicable gear, area and bag notes`);
       remaining.splice(at, 1);
     }
   }
@@ -124,7 +138,9 @@ test('groundfish keep their Southern inshore boundary and restrict the fall boat
     assert.match(inshore[0], /Southern Groundfish Management Area/);
     assert.match(inshore[0], /Inshore only: fishing allowed only shoreward of the 50 fm \(300 ft\) line\..*not the depth under the boat/, slug);
     assert.equal(rows.filter(row => /Inshore only:/.test(row)).length, 1, `${slug}: only the row with a depth limit`);
-    assert.ok(rows.some(row => /closes boat take and possession of nearshore rockfish, cabezon and greenlings in all waters.*shore angling and diving exemptions/.test(row)), slug);
+    assert.equal(rows.filter(row => /Not settled in this table for shore angling and diving.*boat closure.*covers all waters.*Ask CDFW before keeping one/.test(row)).length,
+      slug === 'rockfish' ? 3 : 2, slug);
+    assert.match(page, /CDFW lists shore angling and diving exemptions in footnote 2/, slug);
     assert.doesNotMatch(rows.join(''), /Cabezon and greenlings in 2027: closed to boats inside 3 nm only/, slug);
     const winterContexts = rows.filter(row => /2027 outlook \(read 2026-12-20\).*closed to boats in state and federal waters.*inside 3 nm.*conformance rule.*pending at OAL/.test(row));
     assert.equal(winterContexts.length, 5, `${slug}: every management area keeps the federal and state winter context`);
@@ -173,6 +189,7 @@ test('guide measurements name the correct length and effective date', async () =
   assert.match(white, /3 except south of Point Conception, March 15 through June 15/);
   const calico = await (await get('/species/calico-bass')).text();
   assert.match(calico, /14 inches total length or 10 inches alternate length\. From January 1, 2027, the minimum is 14 inches total length only/);
+  assert.match(calico, /5 combined kelp, barred sand and spotted sand bass/);
   const yellowtail = await (await get('/species/yellowtail')).text();
   assert.match(yellowtail, /24 inches fork length, with the exception shown/);
   assert.match(yellowtail, /spearfishing and bow-and-arrow permitted/);

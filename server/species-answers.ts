@@ -51,6 +51,8 @@ const PLACE_RULES: readonly Also[] = [
     url: BOOKLET.url, source: 'California ocean booklet, §§27.25–27.45', checked: CHECKED},
   {applies: groundfish, text: 'CDFW confirms the boat closure for January through March 2027. Shore anglers and divers are exempt from that closure. When taking or possessing those fish while diving during the closure, only spearfishing gear may be aboard.',
     url: 'https://wildlife.ca.gov/News/Archive/january-2027-california-department-of-fish-and-wildlife-calendar', source: 'CDFW January 2027 fishing calendar', checked: CHECKED},
+  {applies: groundfish, text: 'For the Southern October–December 2026 nearshore closure, CDFW lists shore angling and diving exemptions in footnote 2. Local restrictions and protected-species rules still apply.',
+    url: GROUND_FISH, source: 'CDFW groundfish summary, footnote 2', checked: CHECKED},
   {applies: () => true, text: 'Marine protected areas can restrict or close local take. Check the rules for the exact location before fishing.',
     url: 'https://wildlife.ca.gov/Conservation/Marine/MPAs', source: 'CDFW marine protected areas', checked: CHECKED},
   {applies: keys => keys.includes('salmon'), text: 'Some river mouths are closed to salmon: the Smith River mouth and the Klamath River mouth all year, with a larger Klamath closure in August, and the Eel River mouth in August and September (14 CCR 27.75).',
@@ -128,12 +130,12 @@ const TABLE_WORDS: readonly (readonly [RegExp, string])[] = [
   [/North of 40°10′ N\. lat\. the 2027 opening date is May 1 \(14 CCR 27\.80\(f\)\(1\)\(A\)\)\./g,
     'The published May 1, 2027 opener north of 40°10′ N and in Humboldt Bay is subject to in-season change (§27.80(f)(1)(A)).'],
   [/Not settled for Oct 1 to Dec 31, 2026: 14 CCR 27\.45 closes nearshore rockfish, cabezon and greenlings in all waters here\. Ask CDFW before keeping one\./g,
-    'From October through December 2026, §27.45 closes boat take and possession of nearshore rockfish, cabezon and greenlings in all waters of the Southern management area. CDFW lists shore angling and diving exemptions under §27.20(b)(1)(C)–(D). Check CDFW for local closures and species restrictions before retaining fish.'],
+    'Not settled in this table for shore angling and diving from October through December 2026. Under §27.45 the boat closure for nearshore rockfish, cabezon and greenlings covers all waters of the Southern management area. CDFW lists exemptions for shore anglers and divers under §27.20(b)(1)(C)–(D). Ask CDFW before keeping one.'],
   [/\(federal Section 2 C\)/g, '(federal §C.2.b)'],
   [/ ?South of Pigeon Point, when angling from shore or within 1,000 yards of the mean high tide line: no wire or metallic lines or leaders, and no hooks over 1\.5 in at the widest inside measurement \(28\.65\(c\), white shark emergency rule eff\. 2026-07-03\)\./g, ''],
   [/Mode: all\./g, ''],
 ];
-const plain = (note: string): string => TABLE_WORDS.reduce((text, [from, to]) => text.replace(from, to), note);
+export const plainRuleNote = (note: string): string => TABLE_WORDS.reduce((text, [from, to]) => text.replace(from, to), note);
 /** The groundfish depth limit: an inshore-only boundary. The offshore-only one is in area_notes, with depth_limit_ft null. */
 function depthWords(feet: number): string {
   return `Inshore only: fishing allowed only shoreward of the ${feet / 6} fm (${feet} ft) line. That line is a set of mapped waypoints, not the depth under the boat: ${
@@ -146,8 +148,8 @@ function notes(row: Row): string {
     : row.species_key === 'striped-bass' ? null
     : row.id === 'ca-halibut-california-halibut-north-of-point-arena-all-2026' ? null
     : row.area_notes?.replace('This row covers waters north of Point Sur. ', '').replace('This row covers waters south of Point Sur. ', '');
-  const gear = row.gear_notes && row.species_key !== 'striped-bass' ? esc(plain(row.gear_notes).trim()) : '';
-  return [esc(row.species_label), row.depth_limit_ft === null ? '' : `<strong>${depthWords(row.depth_limit_ft)}</strong>`, area ? esc(plain(area).trim()) : '',
+  const gear = row.gear_notes && row.species_key !== 'striped-bass' ? esc(plainRuleNote(row.gear_notes).trim()) : '';
+  return [esc(row.species_label), row.depth_limit_ft === null ? '' : `<strong>${depthWords(row.depth_limit_ft)}</strong>`, area ? esc(plainRuleNote(area).trim()) : '',
     gear.length > 300 ? `<details><summary>Gear rules</summary>${gear}</details>` : gear && `Gear: ${gear}`].filter(Boolean).join('<br>');
 }
 function limit(row: Row, slug: AnswerSpecies['slug']): string {
@@ -157,7 +159,7 @@ function limit(row: Row, slug: AnswerSpecies['slug']): string {
   if (row.species_key === 'kelp-bass') return '5 combined kelp, barred sand and spotted sand bass';
   if (row.species_key === 'yellowtail') return '10, including at most 5 under 24 inches fork length';
   if (slug === 'lingcod' && row.species_key === 'rockfish' && row.bag_limit === 10) return 'See the statewide lingcod limit below';
-  return [row.bag_limit, row.bag_notes && plain(row.bag_notes)].filter(value => value !== null && value !== '').join(' — ') || 'See the source';
+  return [row.bag_limit, row.bag_notes && plainRuleNote(row.bag_notes)].filter(value => value !== null && value !== '').join(' — ') || 'See the source';
 }
 function minimumSize(row: Row): string {
   if (row.species_key === 'white-seabass' || row.species_key === 'kelp-bass') return 'See the dated length rule above';
@@ -206,7 +208,7 @@ export function answerPage(slug: string, regions: Readonly<Record<string, Region
   const title = `${name}: California Seasons and Rules`;
   const description = `${name}: California seasons, limits and sizes by area, with official sources and a planner link. Check current CDFW regulations.`;
   const table = groups.map(g => `<h3>${esc(g.heading)}</h3>${g.boundary ? `<p>${esc(g.boundary)}</p>` : ''}<div class="forecast-table-wrap" role="region" tabindex="0" aria-label="${esc(g.name)} rules for ${esc(lower)}"><table><thead><tr><th scope="col">Rule, area and gear notes</th><th scope="col">Season</th><th scope="col">Daily limit and notes</th><th scope="col">Minimum size</th><th scope="col">Source (checked)</th></tr></thead><tbody>${
-    g.rows.map(r => `<tr><td>${notes(r)}</td><td>${esc(seasonWords(r))}</td><td>${esc(limit(r, fish.slug))}</td><td>${esc(minimumSize(r))}</td><td>${sourceLink(r.source_url, plain(r.source_name))} (${esc(r.checked)})</td></tr>`).join('')}</tbody></table></div>`).join('');
+    g.rows.map(r => `<tr><td>${notes(r)}</td><td>${esc(seasonWords(r))}</td><td>${esc(limit(r, fish.slug))}</td><td>${esc(minimumSize(r))}</td><td>${sourceLink(r.source_url, plainRuleNote(r.source_name))} (${esc(r.checked)})</td></tr>`).join('')}</tbody></table></div>`).join('');
   const extraRules = [...PLACE_RULES, ...DATED].filter(a => a.applies(fish.keys, rows));
   const also = extraRules.map(a => `<li>${esc(a.text)} ${sourceLink(a.url, a.source)} (${esc(a.checked)})</li>`).join('');
   const guideNotes = guide.notes.map(([text, id]) => {
@@ -230,7 +232,7 @@ export function answerPage(slug: string, regions: Readonly<Record<string, Region
 ${salmon ? '<p>The tables include past 2026 dates and the winter closures. For 2027 openings, use the current CDFW ocean salmon regulations.</p>'
   : groundfish(fish.keys) ? '<p>The tables show California’s 2026 groundfish rules by area. Before a 2027 trip check the current state and federal rules for the exact location.</p>' : ''}
 ${table}
-<p>Table sources: ${sources.map(([url, label]) => sourceLink(url, plain(label))).join(' · ')}</p>
+<p>Table sources: ${sources.map(([url, label]) => sourceLink(url, plainRuleNote(label))).join(' · ')}</p>
 ${portLinks.length ? `<p><strong>General port conditions:</strong> ${portLinks.join(' · ')}</p>` : ''}
 <p><strong>Map coverage:</strong> ${covered.length ? `SkipperCast has a ${esc(lower)} planner target in ${covered.length} region${covered.length === 1 ? '' : 's'}: ${esc(covered.map(r => (r.name ?? r.id) + (r.status === 'active' ? '' : ' (preview)')).join(', '))}.` : `SkipperCast has no map target for ${esc(lower)} yet.`}</p>`;
   return {heading: name, title, description, canonical: `${origin}/species/${fish.slug}`, updated, content};
