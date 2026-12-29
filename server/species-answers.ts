@@ -117,7 +117,7 @@ function salmonZone(row: Row): string {
 // The table's notes sometimes name its own files and fields. A reader has neither, so say what the note means.
 const TABLE_WORDS: readonly (readonly [RegExp, string])[] = [
   [/ ?\bdepth_limit_ft left null because [^.]*\./g, ''],
-  [/ ?2027 \(Duet QA, read \d{4}-\d{2}-\d{2}\): this Jan 1 - Mar 31 boat closure recurs\..*$/g, ''],
+  [/2027 \(Duet QA, read \d{4}-\d{2}-\d{2}\): this Jan 1 - Mar 31 boat closure recurs\./g, '2027 outlook checked December 28, 2026.'],
   [/\(Duet QA, read (\d{4}-\d{2}-\d{2})\)/g, '(read $1)'],
   [/\(separate objects\)/g, '(see their own rows)'],
   [/\bsee federal object for this area\b/g, 'check the federal rules for this area'],

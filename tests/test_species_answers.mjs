@@ -109,7 +109,9 @@ test('groundfish keep their Southern inshore boundary and restrict the fall boat
     assert.match(inshore[0], /Inshore only: fishing allowed only shoreward of the 50 fm \(300 ft\) line\..*not the depth under the boat/, slug);
     assert.equal(rows.filter(row => /Inshore only:/.test(row)).length, 1, `${slug}: only the row with a depth limit`);
     assert.ok(rows.some(row => row.includes('boat closure for nearshore rockfish, cabezon and greenlings exempts shore anglers and divers')), slug);
-    assert.doesNotMatch(rows.join(''), /closed to boats inside 3 nm only|pending at OAL/, slug);
+    assert.doesNotMatch(rows.join(''), /Cabezon and greenlings in 2027: closed to boats inside 3 nm only/, slug);
+    const winterContexts = rows.filter(row => /closed to boats in state and federal waters.*inside 3 nm.*conformance rule.*pending at OAL/.test(row));
+    assert.equal(winterContexts.length, 5, `${slug}: every management area keeps the federal and state winter context`);
     assert.match(page, /In California state waters, the published January 1 through March 31 boat closure .* recurs annually.*winter provisions have no sunset year.*check current California season, depth and area rules/, slug);
   }
 });
