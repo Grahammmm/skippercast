@@ -345,12 +345,23 @@ test('a shared Trip has the same dated notices and bar reminder in the picture a
   const other=await page(query);
   assert.match(other,/property="og:image:alt" content="[^"]*Marine alert/);
   assert.doesNotMatch(other,/Unlisted|<markup>/);
+  const {drawCard}=await import('../release/rebuild-a/server/worker/card-layout.mjs');
+  const art=await readFile(new URL('client'+edition.scope+'art/cards/morro-bay.png',kit));
+  const assets={fetch:async()=>new Response(art)};
+  const digest=async blob=>createHash('sha256').update(new Uint8Array(await blob.arrayBuffer())).digest('hex');
+  const checkPicture=async summary=>{
+    const png=await picture(new URL(base+'share.png'+query),edition,assets,globalThis.caches,now);
+    const expected=await drawCard(art,{...details(trip),...summary});
+    assert.equal(await digest(png),await digest(expected));
+  };
   // Broken hourly rows must not break the shared page or hide unrelated verified surf.
   for(const z of pack.zones)z.events=[];
   pack.points={[trip.place.point]:{windAt:now,seaAt:now,hours:[null]}};
   const damaged=await page(query);
   assert.match(damaged,/property="og:image:alt" content="[^"]*Check weather and marine alerts[^"]*High Surf Advisory/);
+  await checkPicture(outlook(trip,undefined,now,pack));
   unavailable=true;
+  await checkPicture(outlook(trip,undefined,now));
   const fallback=await page(query);
   assert.match(fallback,/property="og:image:alt" content="[^"]*Check weather and marine alerts/);
   assert.doesNotMatch(fallback,/High Surf Advisory|Small Craft Advisory/);
