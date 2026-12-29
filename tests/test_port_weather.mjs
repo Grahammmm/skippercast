@@ -421,6 +421,37 @@ test('the alert clock separates bulletin expiry from the expected end of the haz
   assert.equal((await current(deps)).checked, false);
 });
 
+test('guide weather promotes a renewal only in the verified zone, with the new bulletin deadline', async () => {
+  const {sources, deps} = planningWeather(NOW);
+  const hour = 3600000, deadline = NOW + 15 * 60000;
+  const active = {event: 'Small Craft Advisory', onset: iso(NOW - hour), ends: iso(NOW + 8 * hour), expires: iso(NOW)};
+  const later = {event: 'Gale Watch', onset: iso(NOW + 8 * hour), ends: iso(NOW + 22 * hour), expires: iso(NOW)};
+  sources['alerts-PZZ645'].data.alerts = [active, later];
+  sources['alerts-PZZ670'].data.alerts = [active];
+  const updated = [active, later].map(notice => ({properties: {...notice, status: 'Actual', messageType: 'Update',
+    expires: iso(deadline), geocode: {UGC: ['PZZ645']}}}));
+  const read = async features => current({...deps, feeds: async url => {
+    if (url.endsWith('zone=PZZ645')) return {type: 'FeatureCollection', features};
+    if (url.endsWith('zone=PZZ670')) throw Error('Source unavailable');
+    return deps.feeds(url);
+  }});
+
+  const fresh = await read(updated);
+  assert.deepEqual(fresh.warnings.map(w => [w.event, w.zone, w.expiredAt]), [
+    ['Small Craft Advisory', 'PZZ645', null], ['Small Craft Advisory', 'PZZ670', NOW],
+  ]);
+  assert.deepEqual(fresh.later.map(w => [w.event, w.expiredAt]), [['Gale Watch', null]]);
+  assert.equal(fresh.validUntil, deadline);
+  assert.equal(fresh.checkedAt, null);
+  assert.equal(fresh.feels, 'rough');
+
+  const missing = await read([]);
+  assert.deepEqual(missing.warnings.map(w => w.expiredAt), [NOW, NOW]);
+  assert.deepEqual(missing.later.map(w => [w.event, w.expiredAt]), [['Gale Watch', NOW]]);
+  assert.equal(missing.checkedAt, null);
+  assert.equal(missing.feels, 'rough');
+});
+
 test('a wrong-shaped series cannot invent a second hour and an advisory still wins', async () => {
   const {air, wave, deps, sources} = planningWeather(NOW);
   air.hourly.wind_speed_10m = {0: 0, 1: 0};

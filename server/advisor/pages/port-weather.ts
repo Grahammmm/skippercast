@@ -46,8 +46,8 @@ type Bulletin = {event: string; zone: string; start: number; end: number; expire
 const bulletinTime = (value: unknown): number => typeof value === 'string' ? Date.parse(value) : NaN;
 
 async function renewals(zones: readonly string[], now: number, read: FeedReader): Promise<Bulletin[]> {
-  // Use the existing anonymous NWS feed cache and transport checks. A slow
-  // upstream must not delay the known warning while the page is opening.
+  // Use the existing anonymous NWS feed cache and transport checks. Wait
+  // at most 2.5 seconds before falling back to the known warning.
   const checks = Promise.all(zones.filter(zone => /^PZZ\d{3}$/.test(zone)).map(async zone => {
     const feed = await read('https://api.weather.gov/alerts/active?zone=' + zone).catch(() => null);
     if (feed?.type !== 'FeatureCollection' || !Array.isArray(feed.features) || feed.pagination?.next != null) return [];
