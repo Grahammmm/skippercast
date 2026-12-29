@@ -329,7 +329,8 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
   const [next, setNext] = useState<NextTrip | null>(null), [offer, setOffer] = useState<string | null>(null), savedOffer = useRef(''), typingIn = useRef(''), [Card, setCard] = useState<{c: typeof import('./OfferCard.tsx').OfferCard} | null>(null);
   useEffect(() => { if (offer && !Card) void import('./OfferCard.tsx').then(m => setCard({c: m.OfferCard}), () => {}); }, [offer]);
   // Where the region isn't active yet a trip keeps the free alerts, and there is nothing to say (server/cover.ts).
-  const judged = region.status === 'active' && draft.travel_mode === 'boat' && !numbersOnly({travel_mode: 'boat', wind_limit: typedLimit(draft, 'wind_limit'), gust_limit: typedLimit(draft, 'gust_limit'), sea_limit: typedLimit(draft, 'sea_limit')});
+  const boatDraft = draft.travel_mode === 'boat';
+  const judged = region.status === 'active' && boatDraft && !numbersOnly({travel_mode: 'boat', wind_limit: typedLimit(draft, 'wind_limit'), gust_limit: typedLimit(draft, 'gust_limit'), sea_limit: typedLimit(draft, 'sea_limit')});
   const cover = judged ? next : null, warned = cover?.cover === 'free', inTheWay = warned ? cover.in_the_way : [];
   // An edit or a fresh list invalidates the question: no confirmation carries over to another trip.
   const [replacing, setReplacing] = useState<{draft: TripDraft; next: NextTrip | null} | null>(null);
@@ -625,10 +626,10 @@ function SignedIn({session, region, target, seed}: {session: SessionAnswer; regi
         {askingToReplace ? <ConfirmTrip yes={COVER_COPY[lang].replace} disabled={unavailable} onConfirm={() => void save(true)}
           onCancel={() => { setReplacing(null); formRef.current?.querySelector<HTMLButtonElement>('[type="submit"]')?.focus(); }} /> : null}
         {planned ? <p class="small" id="trip-planned">{COVER_COPY[lang].planned}</p> : null}
-        {offer && Card ? <Card.c trip={offer} /> : null}
+        {offer && Card && (boatDraft || !draft.travel_mode) ? <Card.c trip={offer} /> : null}
         {seed ? <p class="small" role="status">{prefillNotes.map(id => t(id, lang)).join(' ')}</p> : null}
         <p id="reuse-status" role="status" class="small">{reuse ? reuseStatus(reuse.omitted, lang) : ''}</p>
-        {reuse?.copied ? <p class="small" id="trip-limits-note">{reuseLimitsNote(readableDate(reuse.date, lang, region.timezone), lang)}</p> : null}
+        {boatDraft && reuse?.copied ? <p class="small" id="trip-limits-note">{reuseLimitsNote(readableDate(reuse.date, lang, region.timezone), lang)}</p> : null}
         {warned ? null : <p class="small">{t('alerts.purpose', lang)}</p>}
         <div class="inavx-actions">
           <TestNotification device={device} stopping={stopping} say={tell} refresh={() => { setDevice(null); checkDevice(); }} />
