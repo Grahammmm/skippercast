@@ -138,8 +138,9 @@ test('groundfish keep their Southern inshore boundary and restrict the fall boat
     assert.match(inshore[0], /Southern Groundfish Management Area/);
     assert.match(inshore[0], /Inshore only: fishing allowed only shoreward of the 50 fm \(300 ft\) line\..*not the depth under the boat/, slug);
     assert.equal(rows.filter(row => /Inshore only:/.test(row)).length, 1, `${slug}: only the row with a depth limit`);
-    assert.match(rows.join(''), /Not settled for Oct 1 to Dec 31, 2026: 14 CCR 27\.45 closes nearshore rockfish, cabezon and greenlings in all waters here\. Ask CDFW before keeping one\./, slug);
-    assert.match(page, /CDFW lists the boat closure throughout the Southern management area and details the shore angling and diving exemptions in footnote 2/, slug);
+    const southernCautions = rows.filter(row => /Not settled for Oct 1 to Dec 31, 2026: 14 CCR 27\.45 closes nearshore rockfish, cabezon and greenlings in all waters here\. Ask CDFW before keeping one\./.test(row));
+    assert.equal(southernCautions.length, slug === 'rockfish' ? 3 : 2, slug);
+    assert.match(page, /For shore angling and diving rules, read footnote 2 in the CDFW groundfish summary/, slug);
     assert.doesNotMatch(rows.join(''), /Cabezon and greenlings in 2027: closed to boats inside 3 nm only/, slug);
     const winterContexts = rows.filter(row => /2027 outlook \(read 2026-12-20\).*closed to boats in state and federal waters.*inside 3 nm.*conformance rule.*pending at OAL/.test(row));
     assert.equal(winterContexts.length, 5, `${slug}: every management area keeps the federal and state winter context`);

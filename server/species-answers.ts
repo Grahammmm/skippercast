@@ -51,7 +51,7 @@ const PLACE_RULES: readonly Also[] = [
     url: BOOKLET.url, source: 'California ocean booklet, §§27.25–27.45', checked: CHECKED},
   {applies: groundfish, text: 'CDFW confirms the boat closure for January through March 2027. Shore anglers and divers are exempt from that closure. When taking or possessing those fish while diving during the closure, only spearfishing gear may be aboard.',
     url: 'https://wildlife.ca.gov/News/Archive/january-2027-california-department-of-fish-and-wildlife-calendar', source: 'CDFW January 2027 fishing calendar', checked: CHECKED},
-  {applies: groundfish, text: 'The tables carry a review note for the Southern October–December 2026 nearshore closure. CDFW lists the boat closure throughout the Southern management area and details the shore angling and diving exemptions in footnote 2. Local restrictions and protected-species rules still apply.',
+  {applies: groundfish, text: 'For shore angling and diving rules, read footnote 2 in the CDFW groundfish summary.',
     url: GROUND_FISH, source: 'CDFW groundfish summary, footnote 2', checked: CHECKED},
   {applies: () => true, text: 'Marine protected areas can restrict or close local take. Check the rules for the exact location before fishing.',
     url: 'https://wildlife.ca.gov/Conservation/Marine/MPAs', source: 'CDFW marine protected areas', checked: CHECKED},
