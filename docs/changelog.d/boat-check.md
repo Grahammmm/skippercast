@@ -1,0 +1,1 @@
+- A missing marine warning check stays visible in the boat planner, on the map and alongside a draft’s other cautions.
