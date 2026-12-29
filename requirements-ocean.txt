@@ -2,4 +2,4 @@
 numpy==2.5.3
 netCDF4==1.7.6
 scipy==1.17.1
-eccodes==2.50.1
+eccodes==2.51.0
