@@ -1,0 +1,1 @@
+- For about a minute after a release, a page could ask for a script that was not there yet and stop at "Coast unavailable". It now waits for the script and opens by itself, with one reload at most.

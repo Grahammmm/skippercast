@@ -1,0 +1,23 @@
+--- a/app.js
++++ b/app.js
+@@ -627,3 +627,3 @@
+       if(page===generation)render(reset);
+-    }).catch(()=>{if(page===generation)fail();});
++    }).catch(error=>{if(page===generation)fail(error);});
+     return;
+@@ -769,3 +769,3 @@
+ }
+-function fail() {
++function fail(error) {
+   if(reopening)return;
+@@ -775,2 +775,3 @@
+   root.innerHTML=String(html`<main class="splash"><h1>${tr(coast?.[1]?'Map unavailable':'Coast unavailable')}</h1><p>${tr(navigator.onLine?'The connection is too slow or keeps dropping. Try again in a moment.':coast?'Reconnect to open this stretch of coast.':'Reconnect to load your saved places.')}</p><button class="primary" data-do="reload">${tr('Try again')}</button>${coast && html`<a class="guide-link" href="${path()}">${tr('All places')}</a>`}</main>`);
++  globalThis.guestReload?.(error); // Once, if a script was lost (scripts/guest/slow-start.js).
+ }
+@@ -1037,4 +1038,4 @@
+         }
+-      }catch{
+-        if(active())fail();
++      }catch(error){
++        if(active())fail(error);
+       }
