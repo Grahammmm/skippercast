@@ -66,6 +66,14 @@ test('Hourly names a swell gap beside the chosen hours and links those waters', 
     assert.ok(panel.indexOf(gap) >= 0 && panel.indexOf(gap) < panel.indexOf('class="hourly-table"'));
     assert.match(panel, /Current marine forecast.*mz=pzz645.*mz=pzz670/s);
   }
+  // Before the coastal module arrives the default table can still open.
+  // A missing offshore reading must not describe a Shore or dive forecast.
+  for (const mode of ['Shore', 'Spearfishing']) {
+    const pending = trip([{}, {swell: null}, {}], {mode, styleGuide: undefined});
+    const panel = show(pending);
+    assert.ok(!panel.includes(gap));
+    assert.doesNotMatch(panel, /Current marine forecast.*mz=pzz645/s);
+  }
   // A real zero, a gap after return and the source used for a saved table.
   const complete = trip(all({swell: 0}));
   assert.ok(!show(complete).includes(gap));

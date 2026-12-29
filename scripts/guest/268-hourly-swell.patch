@@ -32,15 +32,16 @@
 -}
 
  export const tripSummary=(name,start,slot,mode,card,back)=>html`<h3>${name} · ${shortDay(start)}</h3>
-@@ -797,7 +795,18 @@
+@@ -797,7 +795,19 @@
        if(r.style && ctx.mode!=='Charter')return sheet('Hourly coast forecast',ctx.styleGuide.hourly(ctx,timeline(ctx),ctx.offline && snapshot(ctx)));
        const notice=marine(ctx),{label,until}=selectedHours(ctx,notice);
 +      // Check exactly the rows shown, including a saved table or a planned return.
-+      let gap=false;
++      let gap;
 +      const rows=timeline(ctx).map(h=>{
 +        const chosen=h.t>=r.start && h.t<until;
 +        const row=r.previous?tripRows(r.previous.hours,h.t)[0]:h.row;
-+        if(chosen && !(row?.[6]>=0 && row[7]>0 && [row[6],row[7]].every(Number.isFinite)))gap=true;
++        if(chosen && !ashore(ctx.mode) &&
++           !(row?.[6]>=0 && row[7]>0 && [row[6],row[7]].every(Number.isFinite)))gap=true;
 +        return html`<tr class="${chosen?'chosen':''}">
 +          <th scope="row">${format(h.t,{hour:'numeric',timeZoneName:'short'}).replace(' ','').replace('AM','am').replace('PM','pm')}</th>
 +          ${[1,4,6].map(i=>html`<td>${decimal(row?.[i])}<br>${decimal(row?.[i+1])}</td>`)}
@@ -52,7 +53,7 @@
 +      <div class="selected-hours">${shortDay(r.start)} · ${label} PT${gap && ' · '+tr('Missing swell data.')}</div>
        ${r.backup && html`<p>${tr('The hourly table below shows only the main forecast.')}</p>`}
        ${r.previous && html`<p><strong>${tr('Forecast update failed.')}</strong> ${tr('Wind and waves saved {0}.',stamp(r.previous.saved))}
-@@ -805,12 +814,9 @@
+@@ -805,12 +815,9 @@
        <div class="hourly-table" tabindex="0" role="region" aria-label="${tr('Hourly readings in Pacific time. Scroll for other hours and scores.')}">
          <table><thead><tr><th scope="col">PT</th><th scope="col">${tr('Wind')}<br>${tr('Gust · kt')}</th><th scope="col">${tr('Sea')}<br>ft / s</th><th scope="col">${tr('Swell')}<br>ft / s</th><th scope="col">${tr('Comfort')}<br>/10</th><th scope="col">${tr('Fishing')}<br>/10</th></tr></thead>
 -        <tbody>${timeline(ctx).map(h=>html`<tr class="${h.t>=r.start && h.t<until?'chosen':''}">
@@ -65,7 +66,7 @@
          ${snapshot(ctx)}${forecastReference(ctx,notice)}${extremes(r)}
 -        <p><strong>—</strong> ${tr('Missing reading or no Comfort rating. A zero shows as 0.')}</p>
 -        <p>${tr('Pacific time. Wind in knots (1 kt ≈ 1.15 mph). Seas and swell in feet, then seconds between wave crests.')}</p>
-+        <p>${tr('— Missing or unrated. Zero shows as 0. 1 kt ≈ 1.15 mph. Waves in feet / seconds.')}</p>
++        <p>${tr('— Missing or unrated. 0 is a reading. 1 kt ≈ 1.15 mph. Waves in feet / seconds.')}</p>
          ${row('scores','info','How scores work')}</section>`);
      }
 --- a/reasons.js
@@ -105,7 +106,7 @@
    "Offline forecast": "Pronóstico sin conexión",
    "Current marine forecast": "Pronóstico marino actual",
 +  "Missing swell data.": "Faltan datos del mar de fondo.",
-+  "— Missing or unrated. Zero shows as 0. 1 kt ≈ 1.15 mph. Waves in feet / seconds.": "— Sin dato o calificación. El cero se muestra como 0. 1 kt ≈ 1.15 mph. Olas en pies / segundos.",
++  "— Missing or unrated. 0 is a reading. 1 kt ≈ 1.15 mph. Waves in feet / seconds.": "— Sin dato o calificación. 0 es una lectura. 1 kt ≈ 1.15 mph. Olas en pies / segundos.",
 +  "Wind or waves can endanger small boats even below gale force.": "El viento o las olas pueden poner en peligro a las embarcaciones pequeñas incluso sin alcanzar la fuerza de una galerna.",
 +  "A gale means sustained winds or frequent gusts of 34–47 kt.": "Una galerna implica vientos sostenidos o ráfagas frecuentes de 34 a 47 nudos.",
 +  "Breaking waves near shore can be dangerous.": "Las olas que rompen cerca de la costa pueden ser peligrosas.",
