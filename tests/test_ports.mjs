@@ -216,7 +216,7 @@ test('SC-B05: URL helpers retain only the exact explicit account fragment', () =
   const helpers = [
     href => portURL(href, sanDiego, 'shore'), exploreURL, landingURL,
     href => homeURL(href, {port: sanDiego}),
-    href => homeURL(href, native), href => homeURL(href, null),
+    href => homeURL(href, native),
   ];
   for (const helper of helpers) {
     const ordinary = helper(HREF);
@@ -225,6 +225,9 @@ test('SC-B05: URL helpers retain only the exact explicit account fragment', () =
     }
     assert.equal(helper(HREF.replace('#x', '#account')), ordinary + '#account', 'only exact #account survives');
   }
+  // Without a home the sign-in opens over the coast: the guest home has none (AGE-10133 C-0-15). Anything else is the landing.
+  assert.equal(homeURL(HREF.replace('#x', '#account'), null), exploreURL(HREF) + '#account');
+  for (const fragment of ['', '#', '#x', '#Account', '#account/extra', '#account?next=x', '#%61ccount']) assert.equal(homeURL(HREF.replace('#x', fragment), null), landingURL(HREF), fragment);
 });
 
 test('SC-B05: regionless home resolution preserves explicit account intent across storage outcomes', async () => {
@@ -244,7 +247,8 @@ test('SC-B05: regionless home resolution preserves explicit account intent acros
       let loads = 0;
       const load = async () => { loads++; if (ports === null) throw Error('offline'); return ports; };
       const result = await savedHomeURL('https://s.test/map' + fragment, storage(), cookies(), load);
-      assert.equal(result, 'https://s.test' + destination + (fragment === '#account' ? '#account' : ''), `${name}: ${fragment}`);
+      const expected = fragment !== '#account' ? destination : (destination === '/' ? '/map?coast=central' : destination) + '#account';
+      assert.equal(result, 'https://s.test' + expected, `${name}: ${fragment}`);
       assert.equal(loads, expectedLoads, `${name}: directory demand unchanged`);
     }
   }
@@ -279,7 +283,7 @@ test('saved_home_preserves_only_shortcut_intents: #export and view=conditions re
     [savedPort(), jar(), async () => { throw Error('offline'); }]];
   for (const [storage, cookies, directory] of landing) {
     assert.equal(await savedHomeURL('https://s.test/map?view=conditions#export', storage, cookies, directory), 'https://s.test/');
-    assert.equal(await savedHomeURL('https://s.test/map?ui=v2#account', storage, cookies, directory), 'https://s.test/?ui=v2#account', 'the account intent still survives');
+    assert.equal(await savedHomeURL('https://s.test/map?ui=v2#account', storage, cookies, directory), 'https://s.test/map?ui=v2&coast=central#account', 'the account intent opens the sign-in');
   }
   assert.equal(landingURL('https://s.test/map?view=conditions#export'), 'https://s.test/');
 });
