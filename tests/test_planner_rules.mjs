@@ -179,7 +179,7 @@ test('plan_rules_es_check_fail_closed: every unconfirmed reading says check the 
 
 test('plan_rules_official_english_and_escape: official wording and links stay English and marked; translated words are not; English bytes keep no new markup', () => {
   const out = esHtml(data(), 'lingcod'), en = html(data(), 'lingcod');
-  assert.match(out, /<p lang="en">2 per person daily<\/p>/); assert.match(out, /<p lang="en">22 in min total length<\/p>/);
+  assert.match(out, /<p lang="en">2 per person daily; 2 in possession\. Separate from the 10-fish RCG limit\.<\/p>/); assert.match(out, /<p lang="en">22 in minimum total length\.<\/p>/);
   assert.match(out, /<p>Todas las profundidades<\/p>/, 'the app-written depth line is Spanish and not marked English');
   assert.match(out, /<p class="export-note">El texto de las reglas se muestra tal como se publica, en inglés\.<\/p>/);
   assert.match(out, /Siguen vigentes los cierres locales, las áreas marinas protegidas y las restricciones de artes\./); assert.doesNotMatch(out, /Local closures/);

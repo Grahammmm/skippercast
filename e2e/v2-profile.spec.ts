@@ -70,6 +70,31 @@ test('linked unresearched target shows the region reason and rules without a sea
   await v2.a11y('unresearched-target-plan');
 });
 
+for (const lang of ['en', 'es']) test(`AGE-9231: complete guest Plan limits fit a phone (${lang})`, async ({page, v2}) => {
+  await page.clock.setFixedTime(new Date('2026-12-26T20:00:00Z'));
+  for (const [region, target, area] of [['monterey-point-sur', 'halibut', 'Central'], ['san-diego', 'sand-bass', 'Southern']]) {
+    const {species} = JSON.parse(readFileSync(new URL(`../dist/regions/${region}/regulations-startup.json`, import.meta.url), 'utf8'));
+    await v2.open('app', {region, profile: 'boat', target, view: 'plan', lang}, 'phone');
+    const rules = page.locator('.app-plan-rules');
+    for (const text of [species[target].bag, species[target].size]) {
+      const line = rules.getByText(text, {exact: true});
+      await expect(line).toBeVisible();
+      await line.scrollIntoViewIfNeeded();
+      await expect(line).toBeInViewport({ratio: 1});
+      expect(await line.evaluate(e => {
+        const range = document.createRange();
+        range.selectNodeContents(e);
+        const box = e.getBoundingClientRect();
+        return [...range.getClientRects()].every(r => r.left >= 0 && r.right <= innerWidth && r.bottom <= box.bottom + 1);
+      })).toBe(true);
+      if (lang === 'es') await expect(line).toHaveAttribute('lang', 'en');
+    }
+    if (lang === 'es') await expect(rules.getByText('El texto de las reglas se muestra tal como se publica, en inglés.')).toBeVisible();
+    await expect(rules).not.toContainText('exceptions below');
+    await expect(rules.getByRole('link')).toHaveAttribute('href', `https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/${area}`);
+  }
+});
+
 test('AGE-9362: the December SF boat plans link to the official conflict source at phone width', async ({page, v2}) => {
   await page.clock.setFixedTime(new Date('2026-12-26T20:05:32Z'));
   for (const region of ['bodega-point-reyes', 'point-arena-bodega', 'point-reyes-pigeon']) {

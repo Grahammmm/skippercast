@@ -32,9 +32,12 @@ export function TargetRules({now = new Date()}: {now?: Date}) {
   useEffect(() => { if (rules) void loadRegs(rules); }, [rules?.id]);
   const {state, summary: s, freshness} = targetRules(now);
   const name = targetLabel(profile.value, region.value, species.value), lang = language.value;
+  const official = [...s.bag, ...s.size], english = lang === 'es' ? 'en' : undefined;
   return <div class="app-plan-rules" data-status={s.status}>
     <p><span class="app-mark-regs-badge" data-status={s.status}>{s.label}</span> {name}. <RuleReason reason={ruleReason(state, lang)} lang={lang} marked={false} /></p>
-    {[...s.bag, ...s.size, ...(s.depth ? [s.depth] : [])].map((line, i) => <p key={i}>{line}</p>)}
+    {official.map((line, i) => <p key={i} lang={english}>{line}</p>)}
+    {s.depth ? <p>{s.depth}</p> : null}
+    {english && official.length ? <p>{t('rules.english', lang)}</p> : null}
     {state.publicReview ? null : <><p>{verifiedText(s, lang)}</p>
       <p class="app-plan-rules-fresh" data-state={freshness.state}>{freshness.text}</p></>}
     <a href={s.link} target="_blank" rel="noopener" aria-label={t('plan.rulesNewTab', lang, {link: s.linkLabel, name})}>{s.linkLabel}</a>

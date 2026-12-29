@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { regulationState, validRegulations, officialURL, ruleProfile, ruleSummary, firstClause, depthLimit } from "../web/regs.ts";
+import { regulationState, validRegulations, officialURL, ruleProfile, ruleSummary, depthLimit } from "../web/regs.ts";
 const now = Date.parse("2026-09-21T18:00:00Z");
 const read = path => JSON.parse(readFileSync(new URL(`../dist/${path}`, import.meta.url), "utf8"));
 const original = read("data/regulations.json");
@@ -110,8 +110,8 @@ test("summary leads with status, bag, size, depth, verified date and one link", 
   const d = data();
   const s = summary(d, "halibut");
   assert.equal(s.label, "Open");
-  assert.deepEqual(s.bag, ["5 per person daily south of Point Sur (exceptions below)"]);
-  assert.deepEqual(s.size, ["22 in min total length"]);
+  assert.deepEqual(s.bag, ["5 per person daily south of Point Sur; 5 in possession there. Except north of Point Sur (Monterey County): 2 per person daily and 2 in possession."]);
+  assert.deepEqual(s.size, ["22 in minimum total length."]);
   assert.equal(s.verified, "Sep 21");
   assert.match(s.link, /^https:\/\/wildlife\.ca\.gov\//);
   assert.equal(summary(d, "lingcod").depth, "All depths");
@@ -136,12 +136,13 @@ test("summary keeps the fail-closed status and never claims verification", () =>
   const unreviewed = data(); unreviewed.rules_review_status = "content-needs-review";
   assert.equal(summary(unreviewed, "halibut").verified, null);
 });
-test("summary text is cut from the reviewed wording, never rewritten, and depth comes from structured access", () => {
-  assert.equal(firstClause("2 per person daily; 2 in possession."), "2 per person daily");
-  assert.equal(firstClause("22 in minimum total length."), "22 in min total length");
-  assert.match(firstClause("5 total kelp, barred sand and spotted sand bass combined, with no more than 4 barred sand bass."), /…$|exceptions below/);
-  assert.match(firstClause("14 in minimum total length (or the regulation's defined 10 in alternate length)."), /^14 in min total length \(exceptions below\)$/);
-  assert.equal(firstClause(""), null);
+test("summary preserves alternate measurements and omits a blank limit; depth comes from structured access", () => {
+  const d = data();
+  d.species.halibut.bag = "  ";
+  d.species.halibut.size = "14 in minimum total length (or the regulation's defined 10 in alternate length).";
+  const s = summary(d, "halibut");
+  assert.deepEqual(s.bag, []);
+  assert.deepEqual(s.size, [d.species.halibut.size]);
   const southern = read("regions/southern-california/regulations.json");
   assert.equal(depthLimit(southern.species.lingcod, "2026-08-01"), "Inside 50-fm line");
   assert.equal(depthLimit(southern.species.lingcod, "2026-11-01"), "Outside 50-fm line");

@@ -1,13 +1,13 @@
 // The mark card's regulations line (FE-54, design § 6 and § 9): v1's
 // "rules at a glance" row (dist/regulations.js `ruleSummary` over
 // `regulationState`) for the selected target in the current region. The rule
-// text is the reviewed registry's own, cut to its first clause exactly as v1
-// cuts it and never rewritten; every line links the official CDFW page.
+// limits are the reviewed registry's full text, never shortened or rewritten;
+// every line links the official rules.
 //
 // dist/regulations.js reads v1's active region (dist/region.js) when it loads,
 // which v2 never sets, so its pure functions are restated here with the region
 // passed in (timezone, required species, authority hosts). tests/test_regs_wrapper.mjs
-// pins each to v1's output over the committed registry, including #396's guard:
+// pins the state and summary metadata, including #396's guard:
 // a target resolves only through the registry's own keys, never an inherited
 // one (`constructor`, `__proto__`). No fishing location is passed: a season that
 // applies within a geographic band reads "Choose fishing location", as v1's
@@ -187,14 +187,6 @@ export function openingAt(data: Data, species: string, region: RulesRegion, date
 /** The card's status labels, as catalogue ids (catalog/app/strings.json rules.status.*). */
 const SUMMARY_STATUS: Readonly<Record<string, StringId>> = {open: 'rules.status.open', restricted: 'rules.status.restricted', closed: 'rules.status.closed', scheduled: 'rules.status.scheduled',
   excluded: 'rules.status.excluded', unknown: 'rules.status.unknown'};
-/** dist/regulations.js `firstClause`: the rule's own first clause, cut, never rewritten. */
-export function firstClause(text: unknown, max = 48): string | null {
-  const t = String(text ?? '').trim();
-  if (!t) return null;
-  let clause = t.split(/;|\.(?:\s|$)|\s\((?=or\b)/)[0]!.trim().replace(/\bminimum\b/, 'min');
-  if (clause.length > max) clause = clause.slice(0, max).replace(/\s+\S*$/, '') + '…';
-  return /\bexcept\b|\bno more than\b|\bwith an allowance\b|\balternat/i.test(t.slice(clause.length)) ? `${clause} (exceptions below)` : clause;
-}
 /** dist/regulations.js `depthLimit`. */
 export function depthLimit(profile: Data, today: string, lang: Language = 'en'): string | null {
   const w = profile?.windows?.find((x: Data) => today >= x.start && today <= x.end);
@@ -230,7 +222,7 @@ export function freshnessLabel(data: Data, species: string, state: RuleState, re
   if (state.status === 'unknown') return {text: t('rules.fresh.unknown', lang), state: 'unknown'};
   return dayIn(tz, Date.parse(at!)) === dayIn(tz, now) ? {text: t('rules.fresh.today', lang), state: 'checked-today'} : {text: t('rules.fresh.on', lang, {date: shortDay(at, tz, lang)!}), state: 'checked-earlier'};
 }
-/** dist/regulations.js `ruleSummary`: status, bag, size, depth, the verified date and one official link. */
+/** Status, complete reviewed bag and size, depth, the verified date and one official link. */
 export function ruleSummary(data: Data, species: string, state: RuleState, region: RulesRegion, lang: Language = 'en'): RuleSummary {
   const tz = zoneOf(region), ids = species === 'reef' ? ['lingcod', 'rockfish'] : [species];
   const profiles = validRegulations(data, region) ? ids.map(id => ruleProfile(data, id, region)).filter(Boolean) : [];
@@ -244,9 +236,8 @@ export function ruleSummary(data: Data, species: string, state: RuleState, regio
   if (profiles.length !== ids.length) return summary;
   const named = profiles.length > 1;
   for (const p of profiles) {
-    const bag = firstClause(p.bag), size = firstClause(p.size);
-    if (bag) summary.bag.push(named ? `${p.name}: ${bag}` : bag);
-    if (size) summary.size.push(named ? `${p.name}: ${size}` : size);
+    if (p.bag.trim()) summary.bag.push(named ? `${p.name}: ${p.bag}` : p.bag);
+    if (p.size.trim()) summary.size.push(named ? `${p.name}: ${p.size}` : p.size);
   }
   if (['open', 'restricted'].includes(status)) {
     const depths = [...new Set(profiles.map(p => depthLimit(p, state.today, lang)))];

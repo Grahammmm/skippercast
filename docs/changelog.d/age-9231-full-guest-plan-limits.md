@@ -1,0 +1,1 @@
+- Guest plans show the full published bag and size limits, including exceptions, in both English and Spanish views.
