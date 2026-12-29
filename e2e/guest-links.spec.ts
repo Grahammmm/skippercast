@@ -3,6 +3,7 @@
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {test, expect} from './fixtures.ts';
+import type {Page} from '@playwright/test';
 import {GUEST_START, guestEdition, serveDraftBoats, serveGuest, sharedGuestURL} from './guest-edition.ts';
 
 const SIZES: Record<string, {width: number; height: number}> = {phone: {width: 390, height: 844}, laptop: {width: 1440, height: 900}};
@@ -16,9 +17,24 @@ test.describe('guest links', () => {
     scope = await serveGuest(page);
   });
 
+  // Keep the map still while the real log controls arrive after first paint.
+  async function openRegion(page: Page,id: string) {
+    const held=Promise.withResolvers<void>();
+    await page.route('**/trip-log.*.js',async route=>{await held.promise;await route.fallback();});
+    await page.goto(scope+'?place=area-'+id+'&view=map',{waitUntil:'domcontentloaded'});
+    const chart=page.locator('#chart'),panel=page.locator('#key-panel'),log=panel.locator('#log-bar');
+    await expect(chart).toHaveAttribute('data-span',/^\d+$/);
+    await expect(log).toHaveCount(0);
+    const first=await chart.getAttribute('data-focus'),height=await panel.evaluate(el=>el.clientHeight);
+    held.resolve();
+    await expect(log).toBeVisible();
+    await expect.poll(()=>panel.evaluate(el=>el.clientHeight)).toBeGreaterThan(height);
+    return first!;
+  }
+
   for (const id of ['san-diego', 'point-reyes-pigeon']) test(`the ${id} region map opens on the whole region`, async ({page}) => {
     const {frame} = JSON.parse(await readFile(join(import.meta.dirname, '..', 'dist/client', scope, 'maps', id + '.json'), 'utf8'));
-    await page.goto(scope + '?place=area-' + id + '&view=map');
+    await openRegion(page,id);
     const chart = page.locator('#chart');
     await expect(chart).toHaveAttribute('data-focus', [frame[2] / 2, frame[3] / 2].map(n => n.toFixed(2)).join(','));
     // The same view "Fit region" gives, and it stays put when the window changes size.
@@ -30,7 +46,7 @@ test.describe('guest links', () => {
   for (const id of ['channel-islands-north','cambria-san-simeon','santa-barbara-channel','south-big-sur-san-simeon']) {
     test(`the wide ${id} chart opens legibly and can still fit the region`,async ({page},info)=>{
       const {frame}=JSON.parse(await readFile(join(import.meta.dirname,'..','dist/client',scope,'maps',id+'.json'),'utf8'));
-      await page.goto(scope+'?place=area-'+id+'&view=map');
+      await openRegion(page,id);
       const chart=page.locator('#chart');
       await expect(chart).toHaveAttribute('data-span',/^\d+$/);
       const opening=Number(await chart.getAttribute('data-span'));
@@ -57,18 +73,20 @@ test.describe('guest links', () => {
     const id='south-big-sur-san-simeon',root=join(import.meta.dirname,'..','dist/client',scope,'maps');
     const {frame}=JSON.parse(await readFile(join(root,id+'.json'),'utf8'));
     const {exclusions}=JSON.parse(await readFile(join(root,id+'.closed.json'),'utf8'));
-    const south=Math.max(...exclusions.rings.flatMap((ring:number[])=>ring.filter((_,i)=>i%2===1)));
+    const axis=(n:number)=>exclusions.rings.flatMap((ring:number[])=>ring.filter((_,i)=>i%2===n));
+    const endpoints={west:Math.min(...axis(0)),east:Math.max(...axis(0)),south:Math.max(...axis(1))};
     await page.setViewportSize({width:320,height:568});
-    await page.goto(scope+'?place=area-'+id+'&view=map');
+    const first=await openRegion(page,id);
     const chart=page.locator('#chart');
-    await expect(page.locator('#key-panel #log-bar')).toBeVisible();
-    await expect.poll(()=>chart.evaluate((canvas,{origin,south})=>{
-      const y=Number(canvas.dataset.focus!.split(',')[1]);
+    await expect(chart).not.toHaveAttribute('data-focus',first);
+    await expect.poll(()=>chart.evaluate((canvas,{origin,west,east,south})=>{
+      const [x,y]=canvas.dataset.focus!.split(',').map(Number);
       const mpp=40075016.686/524288/Math.cosh(Math.PI*(1-2*(origin+y)/524288));
       const scale=canvas.clientWidth*mpp/Number(canvas.dataset.span);
       const bottom=canvas.getBoundingClientRect().top+canvas.clientHeight/2+(south-y)*scale;
-      return document.querySelector('#key-panel')!.getBoundingClientRect().top-bottom;
-    },{origin:frame[1],south}),{timeout:3000}).toBeGreaterThan(2);
+      return Math.min(document.querySelector('#key-panel')!.getBoundingClientRect().top-bottom,
+        canvas.clientWidth/2+(west-x)*scale,canvas.clientWidth/2-(east-x)*scale);
+    },{origin:frame[1],...endpoints}),{timeout:3000}).toBeGreaterThan(2);
     const focus=await chart.getAttribute('data-focus');
     await chart.press('ArrowRight');
     await expect(chart).not.toHaveAttribute('data-focus',focus!);
