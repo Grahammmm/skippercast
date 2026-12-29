@@ -1,0 +1,1 @@
+- Shared trip pictures keep the trip warning, date any additional current regional notices and remind boaters to check the harbor bar at Humboldt Bay, Noyo Harbor and Morro Bay.

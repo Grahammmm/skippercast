@@ -1,0 +1,63 @@
+--- a/share-image.js
++++ b/share-image.js
+@@ -1,3 +1,3 @@
+-import {clock,dateKey,shortDay,format,hourLabel,nowSec,outlook,windowLabel,windowStart} from './day.js';
++import {clock,currentWeather,dateKey,shortDay,format,hourLabel,nowSec,outlook,windowLabel,windowStart} from './day.js';
+ import {nice,fishName,tr,hazard,guestOnly,decimal,inches} from './ui.js';
+ import {paintDepth} from './depth.js';
+@@ -29,4 +29,22 @@
+   const lead=[!stopped && warnings.length>0 && tr('{0} · no dive recommendation.',hazard(warnings[0].name)),...said?[]:facts].filter(Boolean);
+   return [...lead.map(text=>({text,bold:true})),{text:[message,...said?facts.map(line=>line+'.'):[]].join(' '),message:true},{text:before}].filter(n=>n.text);
++}
++
++// Keep the trip decision first. Give additional current regional notices their
++// own Pacific timestamp, even if a notice ends before the selected window.
++function tripNotes(ctx,guidance,notes){
++  if(ctx.view!=='trip' || !ctx.area)return notes;
++  const extra=[];
++  if(ctx.mode==='Boat' && ctx.guide?.access?.[ctx.place.id]?.entrance?.caution==='bar')
++    extra.push({text:tr('Check the harbor bar before crossing.'),bold:true});
++  const {names,partial}=currentWeather(ctx);
++  const selected=new Set((ctx.r.warnings||[]).map(e=>hazard(e.name)).filter(name=>guidance.includes(name)));
++  const other=names.split(' · ').filter(name=>name && !selected.has(name));
++  if(other.length){
++    const time=tr('{0} at {1} PT',shortDay(ctx.now),clock(ctx.now));
++    extra.push({text:[tr('Alerts now'),time,...other].join(' · '),regional:true});
++    if(partial)extra.push({text:tr('Warnings may be incomplete.')});
++  }
++  return extra.length?[...(notes||[{text:guidance,message:true}]),...extra]:notes;
+ }
+
+@@ -76,4 +94,5 @@
+     notice?.crossings?.length && tr('Check entry, traffic and fishing rules')+'.',
+     ...(notice?.crossings || []).map(line=>line+'.'),plan && tr('No harbor route. Check traffic and current rules.')].filter(Boolean).join(' ');
++  const notes=mode==='Spearfishing' && !plan && !annual && r.style && diveNotes(r,guidance,restriction);
+   return {port:nice(place),date,label,detail,fish,estimate,visits,flags:flags.join(' · '),message:guidance,map,
+     guide:!annual && ctx.target==='dungeness' && (!map || ctx.heat) && tr('The dated guide lists a health closure. Check CDFW notices.'),
+@@ -91,5 +110,5 @@
+     comfortLabel:tr(r.estimate && r.comfortScore==null?'Est. comfort':r.style?.label||'Comfort'),
+     catchTotal:annual?annual.kept.toLocaleString('en-US'):null,
+-    notes:mode==='Spearfishing' && !plan && !annual && r.style && diveNotes(r,guidance,restriction),
++    notes:plan?notes:tripNotes(ctx,guidance,notes),
+     chart:map && mode!=='Shore',sample:ctx.pack?.saved?tr('Forecast saved {0} at {1} PT',format(ctx.pack.saved,{month:'short',day:'numeric'}),clock(ctx.pack.saved)):tr('Check the latest forecast')};
+ }
+@@ -300,4 +319,12 @@
+     let size=36,rows=noteRows(size);
+     while(size>24 && !fits(rows,y))rows=noteRows(size-=2);
++    // A very long regional list must not crowd out the trip warning, the
++    // entrance check or any of the dive facts. Leave a visible recheck cue.
++    while(!fits(rows,y)){
++      const last=rows.findLastIndex(r=>r.regional);
++      if(!rows[last-1]?.regional)break;
++      rows.splice(last,1);
++      rows[last-1].row=rows[last-1].row.replace(/….*$/,'')+'… '+tr('Check alerts');
++    }
+     // The message names the worst notice first. Only its last names can go, as in every picture.
+     while(!fits(rows,y)){
+@@ -318,5 +345,5 @@
+   const roomy={port:99,date:165,detail:225,titleSize:83,dateSize:43,detailSize:40,
+     y:273,height:194,name:63,score:153,size:83,inset:36,condition:story?290:258,message:52};
+-  // Longer dive notes take their space from the headings and the scores, never from the chart.
++  // Longer notes take their space from the headings and scores, never from the chart.
+   const long=d.notes && !fits(noteRows(36),base+roomy.y+roomy.condition+roomy.message);
+   const panel=long && story && !terrain?

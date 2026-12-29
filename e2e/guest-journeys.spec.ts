@@ -538,6 +538,17 @@ test.describe('guest AAA journeys', () => {
       Object.assign(window, {drawnOn: (canvas: HTMLCanvasElement) => (drawn.get(canvas) ?? []).join(' ')});
     });
     scope = await serveGuest(page, {warning: 'Gale Warning'});
+    // The statement ends before departure. The surf advisory is regional, outside the Boat rating.
+    await page.route('**' + scope + 'data/morro-bay.json', route => {
+      const checked = GUEST_START - 3600, event = (name: string, until: number) => ({name, from: checked, until, expires: until});
+      const zones = ['PZZ645', 'PZZ670'].map(zone => ({zone, checked, events: [
+        event('Gale Warning', GUEST_START + 3600), event('Marine Weather Statement', GUEST_START)
+      ]}));
+      const shore = [{zone: 'CAZ340', checked, events: [event('High Surf Advisory', GUEST_START + 3600)]}];
+      const point = {seaAt: checked, windAt: checked, second: {seaAt: checked, windAt: checked, missing: []},
+        hours: Array.from({length: 12}, (_, i) => [GUEST_START + i * 3600, 4, 6, 90, 2, 10, 2, 9, 9000])};
+      return route.fulfill({json: {id: 'morro-bay', saved: checked, points: {central: point}, zones, shore, buoys: [], tides: {}}});
+    });
     const caution = 'The Gale Warning makes this a poor time to head out by boat.';
     await page.goto(scope + `?place=morro-bay#seeDay:trip:Boat:${DAY}:7:reef-fish`);
     await expect(page.getByRole('main')).toContainText(caution);
@@ -552,6 +563,11 @@ test.describe('guest AAA journeys', () => {
       const words = await picture.evaluate(canvas => (window as unknown as {drawnOn(c: Element): string}).drawnOn(canvas));
       expect(words, format).toContain('Marine alert');
       expect(words, format).toContain(caution);
+      for (const text of ['Alerts now', 'Dec 18 at 6:00 am PT', 'High Surf Advisory', 'Marine Weather Statement', 'Check the harbor bar before crossing.']) {
+        expect(words, format).toContain(text);
+        await expect(picture).toHaveAccessibleName(new RegExp(text));
+      }
+      expect(words.match(/Gale Warning/g), format).toHaveLength(1);
     }
   });
 });

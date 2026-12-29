@@ -31,6 +31,7 @@ const spanish={
   'Coastal Flood Advisory':'Advertencia de inundación costera', 'Coastal Flood Watch':'Vigilancia de inundación costera',
   'Coastal Flood Warning':'Aviso de inundación costera', 'High Surf Advisory':'Advertencia de oleaje alto',
   'High Surf Watch':'Vigilancia de oleaje alto', 'High Surf Warning':'Aviso de oleaje alto',
+  'Marine Weather Statement':'Comunicado meteorológico marítimo',
 };
 const localName=(es,key)=>es && Object.hasOwn(spanish,key)?spanish[key]:key;
 let local;
@@ -94,6 +95,8 @@ export function decodeCard(url,directory){
 
 export function details(input){
   const {view,fish,mode,name,date,order,ramp,speed,mark,base,place}=input;
+  // The public guide marks exactly these entrances. A test compares every port.
+  const bar=view==='trip' && mode==='Boat' && ['morro-bay','humboldt-bay','noyo-harbor'].includes(place.id);
   const fleet=view==='port' && totals.find(([id])=>id===place.id);
   // The badge names the spot and the date row already names the species.
   const guide=mark && !order && input.target==='dungeness' && localName(input.es,
@@ -104,7 +107,7 @@ export function details(input){
     const label=mark?'Punto '+mark:order?'Ruta en lancha':view==='port'?'Datos del puerto':view==='map'?'Mapa de la costa':'Salida · '+style;
     const badge=mark?'PUNTO '+mark:order?'RUTA':view==='port'?'PUERTO':view==='map'?'MAPA':style.toUpperCase();
     let subject=base?'Fondo marino y batimetría':'Pronóstico de pesca · '+style;
-    let detail='Compara horarios y revisa las condiciones actuales.';
+    let detail=bar?'Comprueba las condiciones de la barra del puerto antes de cruzarla.':'Compara horarios y revisa las condiciones actuales.';
     if(order){
       subject=ramp;detail=speed+' kt · Ida y vuelta · No usar para navegar';
     }else if(fleet){
@@ -123,7 +126,7 @@ export function details(input){
   const badge=mark?'SPOT '+mark:order?'BOAT PLAN':view==='port'?'PORT GUIDE':view==='map'?'COAST MAP':mode.toUpperCase();
   const label=mark?'Spot '+mark:order?'Boat plan':view==='port'?'Port highlights':view==='map'?'Coast map':mode+' trip';
   let subject=base?'Seafloor and survey detail':mode+' fishing outlook';
-  let detail='Compare windows and check current conditions.';
+  let detail=bar?'Check the harbor bar before crossing.':'Compare windows and check current conditions.';
   if(order){
     subject=ramp;detail=speed+' kt · Round trip · Not for navigation';
   }else if(fleet){
@@ -145,7 +148,7 @@ export function details(input){
 const serious=['Tsunami Warning','Hurricane Force Wind Warning','Special Marine Warning','Storm Warning','Tsunami Advisory',
   'Tsunami Watch','Gale Warning','Hazardous Seas Warning','Coastal Flood Warning','High Surf Warning',
   'Small Craft Advisory','Coastal Flood Advisory','High Surf Advisory','Hurricane Force Wind Watch','Storm Watch','Gale Watch',
-  'Hazardous Seas Watch','High Wind Watch','Coastal Flood Watch','High Surf Watch','Beach Hazards Statement'];
+  'Hazardous Seas Watch','High Wind Watch','Coastal Flood Watch','High Surf Watch','Beach Hazards Statement','Marine Weather Statement'];
 // Another name is shown only as "Marine alert" or "Coastal alert". It may be the worst one, so only a Tsunami Warning leads it.
 const rank=name=>name==='Tsunami Warning'?-2:serious.indexOf(name);
 
@@ -167,10 +170,52 @@ function wrap(parts){
 const recent=(at,now,h)=>Number.isFinite(at) && at<=now && now-at<=h*hour;
 const number=(n,max)=>Number.isFinite(n) && n>=0 && n<=max;
 
+// A regional notice can apply now without being a warning for the selected
+// hours or fishing style. Only use the same read-only snapshot as the trip.
+function alsoNow({area,mode,at,es},pack,now){
+  const coast=landZones.get(area.region)||[], names=new Set();
+  let recheck=false;
+  for(const z of [...pack.zones||[],...pack.shore||[]]){
+    const land=coast.includes(z.zone);
+    if(!land && !area.zones.includes(z.zone))continue;
+    const selected=land?mode==='Shore'||mode==='Spearfishing':mode!=='Shore';
+    for(const e of z.events||[]){
+      if(!Number.isFinite(e.from)||!Number.isFinite(e.until)||e.from>now||e.until<=now||selected && e.until>at)continue;
+      if(!recent(z.checked,now,1/6)||z.checked>pack.saved||!Number.isFinite(e.expires)||e.expires<=now){recheck=true;continue;}
+      const known=serious.includes(e.name) && (land || !/^(Coastal Flood|High Surf|High Wind|Beach Hazards) /.test(e.name));
+      names.add(known && (!es||Object.hasOwn(spanish,e.name))?e.name:land?'Coastal alert':'Marine alert');
+    }
+  }
+  if(!names.size && !recheck)return;
+  const stamp=new Intl.DateTimeFormat(es?'es-US':'en-US',{timeZone:'America/Los_Angeles',
+    month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(now*1000).replace(/\s+/g,' ');
+  const heading=(es?'Ahora · ':'Now · ')+stamp+' PT';
+  const list=[...names].sort((a,b)=>rank(a)-rank(b)).map(n=>localName(es,n));
+  // Use the existing footer layout below the trip. Keep the most serious
+  // names, flag stale checks, and say when the full list is longer.
+  for(let n=list.length;n>=0;n--){
+    const parts=[heading,...list.slice(0,n)];
+    if(n<list.length)parts.push(es?'Más alertas':'More alerts');
+    if(recheck)parts.push(es?'Revisa las alertas':'Recheck alerts');
+    const text=wrap(parts);
+    if(text)return text.split('\n');
+  }
+}
+
+export function outlook(input,pack,now,verified=pack){
+  const result=tripOutlook(input,pack,now,verified);
+  if(input.view==='trip' && now<=input.at && verified?.id===input.area.region &&
+     Number.isFinite(verified.saved) && verified.saved<=now){
+    const current=alsoNow(input,verified,now);
+    if(current)result.current=current;
+  }
+  return result;
+}
+
 // Use the selected public reference only. Never rate or clear the route.
 // Shore inputs exclude offshore seas and marine advisories. Shore and
 // spearfishing trips read the coastal land zones.
-export function outlook(input,pack,now,verified=pack){
+function tripOutlook(input,pack,now,verified){
   const {area,place,mode,at,duration,es}=input;
   const shore=mode==='Shore',end=at+duration*hour;
   // A plan promises to check the return hour too. Standard forecast cards
