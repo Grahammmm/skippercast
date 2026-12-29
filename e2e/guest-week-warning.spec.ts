@@ -45,6 +45,55 @@ async function fits(page: Page): Promise<void> {
 }
 
 const sizes = [[320, 568], [390, 844], [1280, 800]] as const;
+test('Trip settings and About open the public cost answer in one tap', async ({page}) => {
+  const scope = await serve(page, {events: []});
+  await page.goto(scope + trip('Boat'));
+  await page.locator('.top [data-do=settings]').click();
+  const sheet = page.getByRole('dialog'), cost = sheet.getByRole('link', {name: 'Cost and accounts'});
+  await expect(cost).toHaveAttribute('href', '/about#cost');
+  await sheet.locator('[data-do=sources]').click();
+  await expect(cost).toHaveAttribute('href', '/about#cost');
+  await expect(sheet.getByRole('link', {name: 'how the scores work'})).toBeVisible();
+});
+
+test('a late explanation of the bar never delays or replaces the advisory', async ({page}) => {
+  const scope = await serve(page, {events: [[GUEST_START, SAT]]});
+  const held = Promise.withResolvers<void>();
+  await page.route('**/reasons.*.js', async route => { await held.promise; await route.fallback(); });
+  await page.goto(scope + trip('Boat'), {waitUntil: 'domcontentloaded'});
+  await page.locator('.decision .why').press('Enter');
+  const sheet = page.getByRole('dialog');
+  await expect(sheet).toContainText('Small Craft Advisory');
+  await expect(sheet).not.toContainText('shallow water');
+  held.resolve();
+  await expect(sheet).toContainText('The harbor bar is shallow water');
+  await expect(sheet).toContainText('PZZ670 covers 10 to 60 nautical miles offshore.');
+  await expect(sheet).toContainText('Small Craft Advisory');
+  expect(await sheet.evaluate(el => el.contains(document.activeElement))).toBe(true);
+});
+
+test('a Shore score opened before coastal readings arrive keeps its warning without offering boat limits', async ({page}) => {
+  const scope = await serve(page, {events: [], coast: [[GUEST_START, SAT]]});
+  const held = Promise.withResolvers<void>();
+  await page.route('**/conditions.*.js', async route => { await held.promise; await route.fallback(); });
+  const score = page.locator('.decision [data-do=scores]'), sheet = page.getByRole('dialog');
+  try {
+    await page.goto(scope + trip('Shore'), {waitUntil: 'domcontentloaded'});
+    await score.click();
+    await expect(sheet.locator('[data-why]').first()).toBeVisible();
+    await sheet.locator('details.spot-score summary').click();
+    await expect(sheet).toContainText('Coastal Flood Advisory');
+    await expect(sheet).not.toContainText('our reference boat scores');
+    await expect(sheet).toContainText('details for this fishing style');
+  } finally { held.resolve(); }
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.decision [data-do=comfort]')).toContainText('Shore comfort');
+  await score.click();
+  await expect(sheet).toContainText('Coastal Flood Advisory');
+  await expect(sheet).not.toContainText('details for this fishing style');
+  await expect(sheet).not.toContainText('our reference boat scores');
+});
+
 test('the weather link keeps words together at double text size with several notices', async ({page}) => {
   await page.setViewportSize({width: 320, height: 650});
   const scope = await serve(page, {events: [[now - HOUR, now + DAY]], coast: [[now - HOUR, now + HOUR]]});
@@ -75,6 +124,8 @@ for (const mode of ['Charter', 'Boat']) for (const [width, height] of sizes) tes
   const shot = (name: string) => page.screenshot({path: info.outputPath(name + '.png'), animations: 'disabled'});
   await open(trip(mode));
   await expect(sat).not.toHaveAccessibleDescription(/Small Craft/);
+  const key = page.locator('.trip-head .week-label span').filter({hasText: 'Alert'});
+  await expect(key).toBeHidden();
   expect(await marked(page)).toBe('');
   const [height0, name, score] = [(await sat.boundingBox())!.height, await sat.getAttribute('aria-label'), await sat.locator('strong').textContent()];
   await shot('friday-clear');
@@ -85,12 +136,16 @@ for (const mode of ['Charter', 'Boat']) for (const [width, height] of sizes) tes
   await expect(sat).toHaveAttribute('aria-pressed', 'false');
   await expect(sat).toHaveAccessibleName(name!);
   await expect(sat).toHaveAccessibleDescription(/^December 19, 2026 · 10 am – 1 pm PT · .*Small Craft Advisory/);
+  await expect(key).toBeVisible();
+  await expect(sat.locator('strong')).toHaveCSS('background-color', 'rgb(243, 246, 242)');
   expect([await marked(page), await sat.locator('strong').textContent(), (await sat.boundingBox())!.height]).toEqual(['19', score, height0]);
   await fits(page);
   await shot('friday-warned');
   await sat.focus();
   await page.keyboard.press('Enter');
   await expect(sat).toHaveAttribute('aria-pressed', 'true');
+  await expect(sat.locator('strong')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(sat.locator('b svg')).toHaveCSS('color', 'rgb(255, 207, 117)');
   await expect(sat).toBeFocused();
   await expect(page.locator('.decision')).toContainText('Small Craft Advisory');
   await expect(page.locator('.decision [data-do=comfort] .number')).toHaveText('1/10');

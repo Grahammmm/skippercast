@@ -56,6 +56,41 @@ function trip(hours = [{}, {}, {}], {models = 'both', waves = 300, alerts = [], 
 const comfort = ctx => why.comfortWhy(ctx.r, ctx), fishing = ctx => why.fishingWhy(ctx.r, ctx);
 const all = v => [v, v, v], rough = [{wind: 9, gust: 14, from: 310, seas: 6.1, period: 12}, {wind: 10, gust: 16, from: 310, seas: 6.6, period: 12}, {wind: 11, gust: 18, from: 310, seas: 6.4, period: 11}];
 
+test('the guest explains the entrance, nearby waters and which checks limit the selected fishing score', () => {
+  const read = (ctx, key = 'scores') => text(views.panel(key, ctx));
+  const ctx = trip(rough, {alerts: ['Small Craft Advisory']});
+  const warning = read(ctx, 'warnings');
+  assert.match(warning, /harbor bar is shallow water at the entrance where waves can break/);
+  assert.match(warning, /Point Piedras Blancas to Point Sal.*PZZ645.*10 nautical miles.*PZZ670.*10 to 60/);
+  const other = {...ctx, area: {...ctx.area, zones: ['PZZ450']}};
+  assert.doesNotMatch(read(other, 'warnings'), /Point Sal|PZZ670 covers/);
+  assert.doesNotMatch(read(trip(rough, {mode: 'Shore'}), 'warnings'), /harbor bar/);
+  assert.match(read(ctx), /23 ft.*deep-V/);
+  assert.match(read(ctx), /~.*incomplete.*that date/);
+  assert.doesNotMatch(read(ctx), /Missing or out of date/);
+  for (const [sample, name] of [
+    [{vis: null}, 'visibility'], [{gust: null}, 'Gusts'], [{wind: null}, 'Wind'],
+    [{period: null}, 'Seas'], [{swell: null}, 'Swell'], [{swellPeriod: 0}, 'Swell']
+  ]) {
+    for (const hours of [[sample, {}, {}], [{}, {}, sample]]) {
+      const limited = trip(hours);
+      assert.equal(limited.r.fishing.partial, true);
+      assert.ok(read(limited).includes('Missing or out of date · ' + name), JSON.stringify(sample));
+    }
+  }
+  assert.doesNotMatch(read(trip(all({vis: 300}))), /Missing or out of date/);
+  assert.match(read(trip(all({}), {models: 'NOAA'})), /Missing or out of date · comparison between forecasts/);
+  assert.match(read(trip(all({}), {checked: null})), /Missing or out of date · alert check/);
+  assert.match(read(trip(all({}), {change: (pack, p) => {p.seaAt -= 18 * HOUR;}})), /Missing or out of date · hourly forecast/);
+  assert.match(read(trip([{}, null, {}])), /Missing or out of date · hourly forecast/);
+  for (const [mode, target] of [['Shore', 'surfperch'], ['Spearfishing', 'halibut']]) {
+    const coast = trip(all({}), {mode, target});
+    assert.equal(coast.r.fishing.partial, true);
+    assert.match(read(coast), /Missing or out of date · nearshore waves/);
+    assert.doesNotMatch(read(coast), /23 ft powerboat|Missing or out of date · Rain/);
+  }
+});
+
 test('the reported morning: comfort 2 and fishing 1.6 now say why, with the rules one tap away', async () => {
   const ctx = trip(rough), {r} = ctx;
   assert.deepEqual([r.comfortScore, r.fishing.score], [2, 1.6]);
@@ -226,6 +261,7 @@ test('shore, dive and charter reasons use their own readings and limits', async 
   // The highest wave and the longest gap come from different hours, so each is its own "up to".
   assert.equal(comfort(shore), 'Wind of 12 kt and waves up to 4 ft, up to 15 seconds apart. Expect it to feel uncomfortable.');
   assert.match(fishing(shore), /minus [\d.]+ for waves and wind\.$/);
+  assert.doesNotMatch(text(views.panel('scores', shore)), /Missing or out of date/);
   const dive = options => comfort(trip(all({}), {mode: 'Spearfishing', target: 'halibut', ...options}));
   assert.equal(dive({alerts: ['Gale Warning']}), 'A marine alert (Gale Warning) sets this to 1/10. Check the Gale Warning and watch the entry with your buddy.');
   assert.match(dive({}), /^Waves up to 4 ft, up to 15 seconds apart\. Expect it to feel uncomfortable\.$/);

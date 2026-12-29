@@ -1,0 +1,160 @@
+--- a/app.js
++++ b/app.js
+@@ -460,5 +460,5 @@
+   if (!dialog.open) dialog.showModal();
+   dialog.scrollTop=0;
+-  if(/^(scores|comfort|spotlight:.*)$/.test(key))void loadReasons()?.then(()=>{
++  if(/^(scores|comfort|warnings|spotlight:.*)$/.test(key))void loadReasons()?.then(()=>{
+     // Someone already reading further down keeps their place.
+     if(!c.why || !dialog.open || activePanel!==key || dialog.scrollTop>0)return;
+--- a/places.js
++++ b/places.js
+@@ -140,5 +140,6 @@
+
+ export const thumbnail=p=>postcard('ivory-'+p.id,true);
+-export const legalLinks=()=>html`<p class="legal-links"><a href="/privacy">${tr('Privacy')}</a> · <a href="/terms.html">${tr('Terms')}</a> · <a href="/licenses.html">${tr('Licenses')}</a> · <a href="/sources">${tr('Sources')}</a></p>`;
++export const costLink=()=>html`<a href="/about#cost">${tr('Cost and accounts')}</a>`;
++export const legalLinks=()=>html`<p class="legal-links">${costLink()} · <a href="/privacy">${tr('Privacy')}</a> · <a href="/terms.html">${tr('Terms')}</a> · <a href="/licenses.html">${tr('Licenses')}</a> · <a href="/sources">${tr('Sources')}</a></p>`;
+ export function coastArt(ctx,id=''){
+   const coast=guestOnly?'ivory-'+(ctx.coast==='North'?'crescent-city':ctx.coast==='South'?'san-diego':'area-monterey-point-sur'):'pacific';
+--- a/reasons.js
++++ b/reasons.js
+@@ -2,6 +2,7 @@
+ // finished rating and name only what set it. They never change a number, call
+ // a trip safe or promise fish. The app loads them after the first screen.
+-import {html,icon,external,spanish,tr,hazard,decimal,inches,mapName} from './ui.js';
++import {html,icon,external,spanish,tr,hazard,decimal,inches,mapName,guestOnly} from './ui.js';
+ import {format,fresh,hour,hourLabel,inSentence,ashoreNotice,lowMiles} from './day.js';
++import {alone} from './outlook.js';
+ import {weights} from './catalog/fishing-v1.js';
+ export {studio} from './catalog/art.js';
+@@ -14,4 +15,44 @@
+ const capital=text=>text[0].toUpperCase()+text.slice(1);
+ const listed=parts=>parts.length>1?parts.slice(0,-1).join(', ')+' '+tr('and')+' '+parts.at(-1):parts[0];
++
++// NWS marine zones PZZ645 and PZZ670. Other coasts keep their own zone links.
++export function waters({area,guide,place,mode}){
++  const bar=mode==='Boat' && guide?.access?.[place.id]?.entrance?.caution==='bar';
++  const pair=area.zones.includes('PZZ645') && area.zones.includes('PZZ670');
++  return html`${bar && html`<p>${tr('The harbor bar is shallow water at the entrance where waves can break.')}</p>`}
++    ${area.zones.some(z=>z.startsWith('PZZ')) && html`<p class="caption">${tr(pair?
++      'From Point Piedras Blancas to Point Sal, PZZ645 covers the coast out to 10 nautical miles. PZZ670 covers 10 to 60 nautical miles offshore.':
++      'PZZ codes identify marine areas. Check which waters your route crosses.')}</p>`}`;
++}
++
++export const key=({mode})=>html`<p>${mode==='Boat' && tr('The reference boat is a 23 ft powerboat with a deep-V hull. Your boat may handle these conditions differently.')}
++  ${tr('A score marked ~ has an incomplete forecast or alert check. Choose that date and open the fishing score to see what’s missing.')}</p>`;
++
++// Only explain limits the selected score actually has. A low reading is
++// different from an absent reading. Use the same interval rows as the score.
++export function limits({r,now,mode}){
++  const gaps=[],d=r.style;
++  if(!r.checked)gaps.push('alert check');
++  if(guestOnly && mode!=='Boat' && !d)gaps.push('details for this fishing style. Reopen the score to check again.');
++  else if(r.fishing.partial){
++    if(d && (mode==='Shore'||mode==='Spearfishing')){
++      if(!valid(d.wind))gaps.push('Wind');
++      if(!valid(d.rain))gaps.push('Rain');
++      if(!valid(d.feet))gaps.push('nearshore waves');
++      if(!d.compared)gaps.push('comparison between forecasts');
++    }else if(!r.recent || r.rows.length!==3 || r.rows.some((h,i)=>h[0]!==r.start+i*3600))gaps.push('hourly forecast');
++    else{
++      const missing=i=>r.rows.some(h=>!valid(h[i]));
++      if(missing(1))gaps.push('Wind');
++      if(missing(2))gaps.push('Gusts');
++      if(missing(8))gaps.push('visibility');
++      if(missing(4)||missing(5)||r.rows.some(h=>!h[5]))gaps.push('Seas');
++      if(missing(6)||missing(7)||r.rows.some(h=>!h[7]))gaps.push('Swell');
++      if(r.rows.some(h=>alone(r.point,h[0],now,r.back)))gaps.push('comparison between forecasts');
++    }
++  }
++  return gaps.length>0 && html`<p>${tr('Missing or out of date')} · ${gaps.map(s=>tr(s)).join(' · ')}</p>`;
++}
++
+ const heading=from=>valid(from)?tr(' from the {0}',tr(compass[Math.round(from/45)%8])):'';
+ const apart=seconds=>seconds>0?tr(' every {0} seconds',decimal(seconds)):'';
+--- a/spanish.js
++++ b/spanish.js
+@@ -32,4 +32,17 @@
+ // Placeholders are values, never HTML. Keep identifiers and times intact.
+ export const copy={
++  "Cost and accounts": "Precio y cuentas",
++  "Alert": "Alerta",
++  "The harbor bar is shallow water at the entrance where waves can break.": "La barra del puerto es una zona poco profunda a la entrada donde pueden romper las olas.",
++  "From Point Piedras Blancas to Point Sal, PZZ645 covers the coast out to 10 nautical miles. PZZ670 covers 10 to 60 nautical miles offshore.": "De Point Piedras Blancas a Point Sal, PZZ645 cubre desde la costa hasta las 10 millas náuticas. PZZ670 cubre de 10 a 60 millas náuticas mar adentro.",
++  "PZZ codes identify marine areas. Check which waters your route crosses.": "Los códigos PZZ identifican zonas marinas. Revisa qué aguas atraviesa tu ruta.",
++  "The reference boat is a 23 ft powerboat with a deep-V hull. Your boat may handle these conditions differently.": "La embarcación de referencia es una lancha de 23 pies con casco en V profunda. Tu embarcación puede responder de otra manera a estas condiciones.",
++  "A score marked ~ has an incomplete forecast or alert check. Choose that date and open the fishing score to see what’s missing.": "El signo ~ junto a la puntuación indica que faltan datos del pronóstico o de las alertas. Elige esa fecha y abre la puntuación de pesca para ver qué falta.",
++  "Missing or out of date": "Falta información actualizada",
++  "alert check": "revisión de alertas",
++  "hourly forecast": "pronóstico por hora",
++  "nearshore waves": "oleaje cerca de la costa",
++  "details for this fishing style. Reopen the score to check again.": "datos de esta modalidad de pesca. Vuelve a abrir la puntuación para comprobarlos.",
++  "comparison between forecasts": "comparación entre pronósticos",
+   // Language and the place picker
+   "Skip to content": "Saltar al contenido",
+--- a/style.css
++++ b/style.css
+@@ -287,4 +287,11 @@
+ .days button[aria-pressed=true]{background:var(--deep);color:#fff}
+ .days button[aria-pressed=true] span{color:var(--mint)}
++/* The dark button selects a date. Keep the fishing number neutral on alert days. */
++.week-label span{display:none}
++.week-label:has(+.days b .icon) span{display:inline}
++.week-label .icon,.days b .icon{color:#994122}
++.days b:has(.icon)+strong{background:var(--fog);color:var(--ink)}
++.days [aria-pressed=true] b:has(.icon)+strong{background:var(--paper)}
++.days [aria-pressed=true] b .icon{color:var(--sun)}
+ .chips{display:flex;flex-wrap:wrap;gap:7px;margin:0 0 13px}
+ .chips button{flex:1 0 max-content;border:1px solid #ceddd6;background:white;color:var(--ink);border-radius:24px;min-height:44px;padding:4px 10px;gap:5px;font-size:14px;font-weight:700}
+--- a/views.js
++++ b/views.js
+@@ -1,4 +1,4 @@
+ import { html, tr, hazard, spanish, screens, guestOnly, icon, button, external, nice, fishName, postcard, fishArt, decimal, row } from './ui.js';
+-import {modes,reef,targetOptions,languageSwitch} from './places.js';
++import {modes,reef,targetOptions,languageSwitch,costLink} from './places.js';
+ import { shift, dateKey, shortDay, windowLabel, weekday, hourLabel, dayStamp, fresh, slots,
+   nowSec, clock, format, outlook, timeline, tripRows, mapChoices, ashore, ashoreNotice, currentWeather, alertNames } from './day.js';
+@@ -53,5 +53,5 @@
+   const note=r=>(r.fishing.partial?' · '+tr('Limited data'):'')+(r.checked?'':' · '+tr('Check alerts'));
+   return html`<div class="week-label">${ctx.offline || !ctx.pack?tr(scoreBasis(ctx,ctx.r))+' · ':''}${tr('Fishing')} /10 · ${window} PT
+-    ${ctx.pack && !ctx.offline && week.some(note) && '~ '+tr('Limited data')}${best && html`<b>${tr('Highest · {0}',weekday(best.start))}</b>`}</div>
++    ${ctx.pack && !ctx.offline && week.some(note) && '~ '+tr('Limited data')}<span>${icon('warning',12)} ${tr('Alert')}</span>${best && html`<b>${tr('Highest · {0}',weekday(best.start))}</b>`}</div>
+   <div class="days" role="group" aria-label="${tr('Departure date')}">${week.map((r,i)=>{
+     const day=r.day,t=dayStamp(day),score=r.fishing.score;
+@@ -582,4 +582,5 @@
+     ${r.tripHours && row('window','clock','Change departure')}
+     <div class="marine-check">${tr('Current marine forecast')}${zoneLinks(ctx.area)}</div>
++    ${ctx.why?.waters?.(ctx)}
+     ${listed.length>0 && html`<p>${tr('When the bulletin expires, check for an update. The event times show when the hazard is expected. The hazard may continue longer.')}</p>`}
+     ${!r.checked && html`<p><strong>${tr('Marine bulletins need a fresh check.')}</strong></p>`}
+@@ -607,5 +608,5 @@
+     `;
+   return html`${guestOnly && html`<p class="about-lead">${tr('SkipperCast helps you plan a fishing trip on the California coast. It brings forecasts, tides, catch history and fishing rules for each port into one place.')}</p>
+-    <p>${tr('Help:')} <a href="/rebuild-a/9ba2424af790d98fda2a/how-we-score">${tr('how the scores work')}</a> · ${external('https://wildlife.ca.gov/Fishing/Ocean',tr('current CDFW rules'))}</p>`}
++    <p>${tr('Help:')} <a href="/rebuild-a/9ba2424af790d98fda2a/how-we-score">${tr('how the scores work')}</a> · ${external('https://wildlife.ca.gov/Fishing/Ocean',tr('current CDFW rules'))} · ${costLink()}</p>`}
+     <h3>${ctx.area.name}</h3><p>${tr('All times are Pacific.')} ${ctx.pack ? tr(r.forecastGap?'Last check ':ctx.offline?'Saved ':forecastIssue(ctx)?'Last check ':'Forecast ·')+' '+stamp(ctx.pack.saved)+'.' : tr('No saved data.')}</p>
+     <p>${ctx.whole || (ctx.regionReady?html`<b lang="en">Forecast &amp; map downloaded. Trip not saved.</b>`:tr('The trip and map are not yet saved together on this device.'))}</p>
+@@ -764,5 +765,5 @@
+         ${row('account','phone',ctx.member?'My SkipperCast':'Sign in by text',ctx.member?'Saved trips, sign out or delete my data':'Sync trips, chat and notifications')}
+       </div><p>${tr('This browser remembers the place, style and target you choose. Opening a link keeps your usual place.')} ${guestOnly?tr('Saved trips stay on this device.'): ctx.member?'We save up to 12 questions and replies across app and text.':'Guest chats disappear when you close the page.'}</p>
+-      ${guestOnly && html`<p><a href="/privacy">${tr('Privacy')}</a> · <a href="/terms.html">${tr('Terms')}</a> · <a href="/licenses.html">${tr('Licenses')}</a></p>`}
++      ${guestOnly && html`<p>${costLink()} · <a href="/privacy">${tr('Privacy')}</a> · <a href="/terms.html">${tr('Terms')}</a> · <a href="/licenses.html">${tr('Licenses')}</a></p>`}
+       <p>${tr('To install, use Add to Home Screen or Install in your browser menu.')}</p>`);
+     case 'diveDepth': return sheet('My maximum depth',ctx.styleGuide?.depthChoices(ctx));
+@@ -813,5 +814,5 @@
+       const fish=fishingDetails(ctx);
+       const value=r.comfortScore??r.estimate?.score,why=ctx.why,note=text=>why && html`<p data-why>${text(r,ctx)}</p>`;
+-      const comfort=r.style?ctx.styleGuide.explain(ctx):html`<p>${r.reason}</p>${estimateNote(r,false)}
++      const comfort=r.style?ctx.styleGuide.explain(ctx):guestOnly && ctx.mode!=='Boat'?html`<p>${r.reason}</p>`:html`<p>${r.reason}</p>${estimateNote(r,false)}
+       <p>${tr('At {0}, our reference boat scores 10 up to 7 kt wind, 11 kt gusts and 2.5 ft seas and swell. Within 10 kt, 15 kt and 4 ft it scores 5.',place.station)}</p>
+       <p>${tr('A current marine alert scores 1. Rougher conditions, visibility below 1.9 mi or seas or swell of 2.5 ft or more at 15 seconds or longer score 2. Neither qualifies for a suggested departure. Check the launch, bar, route and return.')}</p>
+@@ -821,6 +822,6 @@
+         <p class="caption">${shortDay(r.start)} · ${windowLabel(r.slot)} PT</p>${unfit(ctx)}${note(why?.comfortWhy)}
+         ${why && (r.comfort || r.estimate) && html`<p class="caption">${r.comfort?r.reason:tr('Some checks are missing. Confirm current marine alerts, the entrance and your return.')}</p>`}
+-        ${fishingTop(ctx)}${note(why?.fishingWhy)}
+-        <details class="spot-score" ${!why && html`open`}><summary>${tr('How scores work')}</summary><h3>${name}</h3>${comfort}${fish}</details>
++        ${fishingTop(ctx)}${note(why?.fishingWhy)}${why?.limits?.(ctx)}
++        <details class="spot-score" ${!why && html`open`}><summary>${tr('How scores work')}</summary><h3>${name}</h3>${why?.key?.(ctx)}${comfort}${fish}</details>
+         ${row('warnings','warning','Marine bulletins')}${!r.style && row('sources','book',guestOnly?'About SkipperCast':'Sources & limits')}`);
+     }
