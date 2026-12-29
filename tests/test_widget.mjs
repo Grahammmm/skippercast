@@ -112,6 +112,39 @@ test('an active alert leads', async () => {
   assert.match(page, /<strong>Gale Warning<\/strong> in effect or expected/);
 });
 
+test('the widget reads a renewal for an expired bulletin and retains an unconfirmed caution', async () => {
+  const at = hours => new Date(now + hours * HOUR).toISOString();
+  const advisory = {event: 'Small Craft Advisory', onset: at(-6), ends: at(14), expires: at(-1)};
+  const watch = {event: 'Gale Watch', onset: at(14), ends: at(32), expires: at(-1)};
+  use(w => { w.sources['alerts-PZZ645'].data.alerts = [advisory, watch]; });
+  const daily = widgetDeps.feeds;
+  const url645 = 'https://api.weather.gov/alerts/active?zone=PZZ645';
+  const feature = (record, zone = 'PZZ645') => ({properties: {...record, status: 'Actual', messageType: 'Update',
+    expires: at(6), geocode: {UGC: [zone]}}});
+  const response = features => ({type: 'FeatureCollection', features});
+  const renewed = response([null, feature({...advisory, onset: at(-2)}), feature(watch)]);
+  const requests = [];
+  widgetDeps.feeds = async url => {
+    if (!url.startsWith('https://api.weather.gov')) return daily(url);
+    requests.push(url);
+    return renewed;
+  };
+  const page = await (await get('/widget/morro-bay')).text();
+  assert.deepEqual(requests, [url645], 'read once for both notices in the affected zone');
+  assert.match(page, /<strong>Small Craft Advisory<\/strong> in effect or expected/);
+  assert.match(page, /<strong>Gale Watch<\/strong> from 8:00 PM/);
+  assert.doesNotMatch(page, /expired bulletin|now expired|No marine alerts listed/);
+
+  for (const feed of [null, response([]), response([feature(advisory, 'PZZ670')]),
+    response([feature({...advisory, onset: at(2)})]), {...renewed, pagination: {next: 'another page'}}]) {
+    widgetDeps.feeds = async url => url === url645 ? feed : daily(url);
+    const fallback = await (await get('/widget/morro-bay')).text();
+    assert.match(fallback, /Small Craft Advisory<\/strong> was in the last bulletin, now expired/);
+    assert.match(fallback, /The expired bulletin listed <strong>Gale Watch/);
+    assert.doesNotMatch(fallback, /No marine alerts listed/);
+  }
+});
+
 test('“none listed” is never said while a later or lapsed alert is known', async () => {
   const at = hours => new Date(now + hours * HOUR).toISOString();
   const page = async alert => { use(w => { w.sources['alerts-PZZ645'].data.alerts = alert ? [alert] : []; }); return (await get('/widget/morro-bay')).text(); };
