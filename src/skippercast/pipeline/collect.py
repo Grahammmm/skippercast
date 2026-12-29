@@ -587,7 +587,7 @@ def model_loader(model, points=None):
         initialized = meta.get("last_run_initialisation_time")
         if not isinstance(initialized, (float, int)):
             raise ValueError("Model initialization timestamp absent")
-        data = forecast_local.sample(model, params, client)
+        data = forecast_local.sample(model, params, client, expected_cycle=initialized)
         data = data if isinstance(data, list) else [data]
         if len(data) != len(points):
             raise ValueError("Forecast point count changed")
