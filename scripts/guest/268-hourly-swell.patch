@@ -66,7 +66,7 @@
          ${snapshot(ctx)}${forecastReference(ctx,notice)}${extremes(r)}
 -        <p><strong>—</strong> ${tr('Missing reading or no Comfort rating. A zero shows as 0.')}</p>
 -        <p>${tr('Pacific time. Wind in knots (1 kt ≈ 1.15 mph). Seas and swell in feet, then seconds between wave crests.')}</p>
-+        <p>${tr('— Missing or unrated. 0 is a reading. 1 kt ≈ 1.15 mph. Waves in feet / seconds.')}</p>
++        <p>${tr('— No data or rating. 0 ft is valid. A period must exceed 0 s. 1 kt ≈ 1.15 mph.')}</p>
          ${row('scores','info','How scores work')}</section>`);
      }
 --- a/reasons.js
@@ -106,7 +106,7 @@
    "Offline forecast": "Pronóstico sin conexión",
    "Current marine forecast": "Pronóstico marino actual",
 +  "Missing swell data.": "Faltan datos del mar de fondo.",
-+  "— Missing or unrated. 0 is a reading. 1 kt ≈ 1.15 mph. Waves in feet / seconds.": "— Sin dato o calificación. 0 es una lectura. 1 kt ≈ 1.15 mph. Olas en pies / segundos.",
++  "— No data or rating. 0 ft is valid. A period must exceed 0 s. 1 kt ≈ 1.15 mph.": "— Sin dato o calificación. 0 pies es válido. El período debe superar 0 s. 1 kt ≈ 1.15 mph.",
 +  "Wind or waves can endanger small boats even below gale force.": "El viento o las olas pueden poner en peligro a las embarcaciones pequeñas incluso sin alcanzar la fuerza de una galerna.",
 +  "A gale means sustained winds or frequent gusts of 34–47 kt.": "Una galerna implica vientos sostenidos o ráfagas frecuentes de 34 a 47 nudos.",
 +  "Breaking waves near shore can be dangerous.": "Las olas que rompen cerca de la costa pueden ser peligrosas.",

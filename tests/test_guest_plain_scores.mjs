@@ -77,6 +77,8 @@ test('Hourly names a swell gap beside the chosen hours and links those waters', 
   // A real zero, a gap after return and the source used for a saved table.
   const complete = trip(all({swell: 0}));
   assert.ok(!show(complete).includes(gap));
+  assert.match(show(complete), /0 ft is valid/);
+  assert.match(show(trip(all({swellPeriod: 0}))), /A period must exceed 0 s/);
   const saved = (ctx, other) => ({...ctx, r: {...ctx.r, previous: {...other.r.point, saved: other.pack.saved}}});
   assert.ok(!show(saved(first, complete)).includes(gap));
   assert.ok(show(saved(complete, first)).includes(gap));
@@ -89,6 +91,7 @@ test('Hourly names a swell gap beside the chosen hours and links those waters', 
   try {
     ui.useSpanish(spanish);
     assert.match(show(first), /Faltan datos del mar de fondo.*Pronóstico marino actual/s);
+    assert.match(show(first), /El período debe superar 0 s/);
     assert.match(text(views.panel('scores', first)), /El oleaje combina.*Una ráfaga/);
     assert.match(text(views.panel('warnings', trip(rough, {alerts: ['Gale Warning']}))), /ráfagas frecuentes de 34 a 47 nudos/);
   } finally { ui.useSpanish(undefined); }
