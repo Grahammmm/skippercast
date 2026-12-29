@@ -343,6 +343,34 @@ test('the trip picture separates current regional notices from the trip decision
   assert.ok(!read({shore:[],zones:[zone('PZZ645',[event('Gale Warning',now)])]}).current);
 });
 
+test('a trip picture names a warning once when only one zone continues into the trip',async()=>{
+  const {decodeCard,outlook}=await import('../release/rebuild-a/server/worker/card-info.mjs');
+  for(const place of ['morro-bay','humboldt-bay']){
+    const trip=decodeCard(new URL(base+'share.png?place='+place+'&card=Boat.2026-12-29.7.reef-fish'),edition.directory);
+    const now=trip.at-3600,event=(name,until)=>({name,from:now,until,expires:until});
+    const pair=place==='morro-bay'?['PZZ645','PZZ670']:['PZZ450','PZZ470'];
+    assert.ok(pair.every(z=>trip.area.zones.includes(z)));
+    const zones=pair.map((zone,i)=>({zone,checked:now,events:[
+      event('Gale Warning',i?trip.at-600:trip.at+3600),event('Marine Weather Statement',trip.at)
+    ]}));
+    const coast=place==='morro-bay'?['CAZ340']:['CAZ103','CAZ104'];
+    const shore=coast.map(zone=>({zone,checked:now,events:[event('High Surf Advisory',trip.at+3600)]}));
+    const pack={id:trip.area.region,saved:now,zones,shore};
+    for(const es of [false,true])for(const mode of ['Boat','Charter','Spearfishing','Shore']){
+      const read=over=>outlook({...trip,mode,es},undefined,now,{...pack,...over});
+      const result=read(),current=result.current.join(' '),combined=result.note+' '+current;
+      const gale=es?'Aviso de galerna':'Gale Warning';
+      assert.equal(combined.split(gale).length,2,place+' '+mode+' '+combined);
+      assert.equal(current.includes(gale),mode==='Shore');
+      assert.equal(current.includes(es?'Advertencia de oleaje alto':'High Surf Advisory'),mode==='Boat'||mode==='Charter');
+      assert.ok(current.includes(es?'Comunicado meteorológico marítimo':'Marine Weather Statement'));
+      assert.deepEqual(read({zones:zones.toReversed()}),result);
+    }
+    const only=zones.map(z=>({...z,events:z.events.slice(0,1)}));
+    assert.ok(!outlook(trip,undefined,now,{...pack,zones:only,shore:[]}).current);
+  }
+});
+
 test('a shared picture names every alert it has room for, most serious first, and says when others are left out',async()=>{
   const {decodeCard,details,outlook}=await import('../release/rebuild-a/server/worker/card-info.mjs');
   const {landZones}=await import('../release/rebuild-a/server/worker/regions.mjs');

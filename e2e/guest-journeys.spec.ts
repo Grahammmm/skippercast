@@ -538,11 +538,12 @@ test.describe('guest AAA journeys', () => {
       Object.assign(window, {drawnOn: (canvas: HTMLCanvasElement) => (drawn.get(canvas) ?? []).join(' ')});
     });
     scope = await serveGuest(page, {warning: 'Gale Warning'});
-    // The statement ends before departure. The surf advisory is regional, outside the Boat rating.
+    // Only the inner Gale Warning continues into the trip. The statement ends
+    // at departure and the surf advisory is regional, outside the Boat rating.
     await page.route('**' + scope + 'data/morro-bay.json', route => {
       const checked = GUEST_START - 3600, event = (name: string, until: number) => ({name, from: checked, until, expires: until});
       const zones = ['PZZ645', 'PZZ670'].map(zone => ({zone, checked, events: [
-        event('Gale Warning', GUEST_START + 3600), event('Marine Weather Statement', GUEST_START)
+        event('Gale Warning', GUEST_START + (zone === 'PZZ645' ? 3600 : -600)), event('Marine Weather Statement', GUEST_START)
       ]}));
       const shore = [{zone: 'CAZ340', checked, events: [event('High Surf Advisory', GUEST_START + 3600)]}];
       const point = {seaAt: checked, windAt: checked, second: {seaAt: checked, windAt: checked, missing: []},
@@ -568,6 +569,7 @@ test.describe('guest AAA journeys', () => {
         await expect(picture).toHaveAccessibleName(new RegExp(text));
       }
       expect(words.match(/Gale Warning/g), format).toHaveLength(1);
+      await expect(picture).not.toHaveAccessibleName(/Gale Warning.*Gale Warning/);
     }
   });
 });

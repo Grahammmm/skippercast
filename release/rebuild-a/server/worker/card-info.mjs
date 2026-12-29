@@ -172,8 +172,11 @@ const number=(n,max)=>Number.isFinite(n) && n>=0 && n<=max;
 
 // A regional notice can apply now without being a warning for the selected
 // hours or fishing style. Only use the same read-only snapshot as the trip.
-function alsoNow({area,mode,at,es},pack,now){
+function alsoNow({area,mode,at,es},pack,now,note){
   const coast=landZones.get(area.region)||[], names=new Set();
+  // The same warning can end before departure in just one of two zones.
+  // Skip names already printed for the trip, including on a wrapped line.
+  const shown=new Set(note.split(/ · |\n/));
   let recheck=false;
   for(const z of [...pack.zones||[],...pack.shore||[]]){
     const land=coast.includes(z.zone);
@@ -183,7 +186,8 @@ function alsoNow({area,mode,at,es},pack,now){
       if(!Number.isFinite(e.from)||!Number.isFinite(e.until)||e.from>now||e.until<=now||selected && e.until>at)continue;
       if(!recent(z.checked,now,1/6)||z.checked>pack.saved||!Number.isFinite(e.expires)||e.expires<=now){recheck=true;continue;}
       const known=serious.includes(e.name) && (land || !/^(Coastal Flood|High Surf|High Wind|Beach Hazards) /.test(e.name));
-      names.add(known && (!es||Object.hasOwn(spanish,e.name))?e.name:land?'Coastal alert':'Marine alert');
+      const name=known && (!es||Object.hasOwn(spanish,e.name))?e.name:land?'Coastal alert':'Marine alert';
+      if(!shown.has(localName(es,name)))names.add(name);
     }
   }
   if(!names.size && !recheck)return;
@@ -206,7 +210,7 @@ export function outlook(input,pack,now,verified=pack){
   const result=tripOutlook(input,pack,now,verified);
   if(input.view==='trip' && now<=input.at && verified?.id===input.area.region &&
      Number.isFinite(verified.saved) && verified.saved<=now){
-    const current=alsoNow(input,verified,now);
+    const current=alsoNow(input,verified,now,result.note);
     if(current)result.current=current;
   }
   return result;
