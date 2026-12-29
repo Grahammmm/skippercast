@@ -49,6 +49,7 @@ editions.push('253-trip-warning-times.patch');
 editions.push('254-picture-notices.patch');
 editions.push('255-portrait-coast.patch');
 editions.push('260-score-help.patch');
+editions.push('252-forecast-points.patch');
 export const guestEditionOrder = Object.freeze(editions);
 // These were published before 124-lovers-point took its place ahead of them. Tabs opened
 // then ask for modules without its text, so these editions are also built without it.

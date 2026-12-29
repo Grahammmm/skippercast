@@ -273,7 +273,10 @@ function tripOutlook(input,pack,now,verified){
   for(let t=at;included(t);t+=hour){
     const coast=near && p.coast?.filter(r=>r[0]===t);
     const found=coast?.length?coast:p.hours?.filter(r=>r[0]===t);
-    if(found?.length!==1 || !number(found[0][1],250) || !number(found[0][2],250) ||
+    // Coast rows are already aligned. In a point file the gust is dated
+    // at the end of the hour. A planned return keeps its arriving gust.
+    const gust=t===end?p.hours?.filter(r=>r[0]===end):coast?.length?found:p.hours?.filter(r=>r[0]===t+hour);
+    if(found?.length!==1 || !number(found[0][1],250) || gust?.length!==1 || !number(gust[0][2],250) ||
       !near && !number(found[0][4],160))return unknown;
     wind=Math.max(wind,found[0][1]);
     if(!near)sea=Math.max(sea,found[0][4]);

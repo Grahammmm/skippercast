@@ -288,7 +288,10 @@ test('a shared picture shows a warning known only from a partly unreadable feed,
   await v.visit(() => v.feed([flood, bad]), () => v.feed([]));
   const at = now + 60, art = name => readFile(new URL('../release/rebuild-a/client' + edition.scope + 'art/cards/' + name + '.png', import.meta.url));
   const card = async (place, extra) => { const url = new URL(base + `share.png?place=${place}&card=Shore.2026-12-24.7.surfperch`), file = await art(place), trip = decodeCard(url, edition.directory);
-    const point = {windAt: now, seaAt: now, hours: [0, 1, 2].map(i => [trip.at + 3600 * i, 6, 8, 90, 3, 9])}, region = trip.area.region;
+    // The last row supplies the gust ending the third hour, not wind or seas for a fourth interval.
+    const hours = [0, 1, 2].map(i => [trip.at + 3600 * i, 6, 8, 90, 3, 9]);
+    hours.push([trip.at + 3 * 3600, null, 8, null, null, null]);
+    const point = {windAt: now, seaAt: now, hours}, region = trip.area.region;
     if (extra) v.storage.rows.set(base + 'data/' + region + '.json', Response.json({id: region, saved: now, points: {[trip.place.point]: point}, zones: [], shore: []}));
     const png = await picture(url, edition, {fetch: async () => new Response(file)}, v.storage, at), hash = async b => createHash('sha256').update(new Uint8Array(await b.arrayBuffer())).digest('hex');
     return {got: await hash(png), want: async (note, alert) => hash(await drawCard(file, {...details(trip), note, ...alert ? {alert} : {}}))}; };

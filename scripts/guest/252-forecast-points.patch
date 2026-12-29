@@ -1,0 +1,100 @@
+--- a/coast-dive.js
++++ b/coast-dive.js
+@@ -93,3 +93,3 @@
+       decimal(buoy.fahrenheit),buoy.station,shortDay(buoy.time),clock(buoy.time)):tr('No recent regional reading.')}</p>
+-    <p>${m?tr('Offshore swell')+' '+decimal(m.swell)+' ft · '+decimal(m.swellPeriod)+' s.':tr('Swell unknown.')}
++    <p>${m?tr('Offshore swell')+' · NOAA · '+tr('Peak swell {0} ft · up to {1} s',decimal(m.swell),decimal(m.swellPeriod))+'.':tr('Swell unknown.')}
+       ${tr('Check surge and an exit with a trained buddy.')}</p>
+--- a/coast.js
++++ b/coast.js
+@@ -361 +361 @@
+-    <p class="caption">${tr('Marine point ·')} ${distance(away)} ${tr('from your destination')}</p>
++    <p class="caption">${tr('Marine point ·')} ${distance(away)} ${tr('from your destination')} ${m && !r.previous && tr('· NOAA: swell height and period can peak apart.')}</p>
+--- a/itinerary.js
++++ b/itinerary.js
+@@ -62,3 +62,3 @@
+   return (destination,t,back)=>{
+-    const place=destination.rating?.context?.place || ctx.place, key=[place.point,...ctx.area.zones,back].join('/');
++    const place=destination.rating?.context?.place || ctx.place, key=[place.region,place.point,...ctx.area.zones,back].join('/');
+     if(!cache.has(key)){
+@@ -111,3 +111,3 @@
+       const [,wind,gust,,sea]=row.reading.rows[0],strain=Math.max(wind/10,gust/15,sea/4);
+-      if(!rough || strain>rough.strain)rough={...row.reading,strain,at:row.at};
++      if(!rough || strain>rough.strain)rough={...row.reading,strain,at:row.at,returnGust:row.at===back && valid(gust)};
+     }
+@@ -336,3 +336,4 @@
+     limits && tr('Conditions exceed the reference boat’s limits. Compare another day.'),
+     limits && rough && why?.hourWhy(rough),
++    limits && rough?.returnGust && tr('The return gust covers the hour ending at {0} PT. Hourly shows the hour starting then.',clock(rough.at)),
+     dark && tr('Part of this window is outside daylight.'),
+--- a/paddle.js
++++ b/paddle.js
+@@ -126,6 +126,6 @@
+       <strong>${tr(note)}</strong>
+-      ${peak && html`<br>${tr('{0} kt from {1} at {2} PT.',decimal(peak.kt),tr(compass(peak.from)),clock(peak.at))} `}
++      ${peak && html`<br>${tr('{0} kt at {2} PT · NOAA direction from {1}.',decimal(peak.kt),tr(compass(peak.from)),clock(peak.at))} `}
+       ${!wind.complete && html`<br>${tr(plan.heading==='auto'?'Set the direction toward open water.':'Wind direction missing for part of this outing.')}`}
+     </div>
+-    ${usable?html`<p>${tr('Peak wind {0} kt · gusts {1} kt. Swell {2} ft · up to {3} s.',
++    ${usable?html`<p>${tr('Peak wind {0} kt · gusts {1} kt. NOAA peak swell {2} ft · up to {3} s.',
+       decimal(r.metrics.wind),decimal(r.metrics.gust<r.metrics.wind?null:r.metrics.gust),decimal(r.metrics.swell),decimal(r.metrics.swellPeriod))}</p>`:
+@@ -171,3 +171,3 @@
+     <p>${wave && html`<strong>${decimal(wave.feet)} ft · ${decimal(wave.period)} s</strong>
+-      ${tr('near')} ${wave.name}${tr('. CDIP model, about 1.1 mi from the beach.')} `}
++      ${tr('near')} ${wave.name}${tr('. CDIP model, about 1.1 mi from the beach.')} ${tr('CDIP · Peak height and longest period may occur at different hours.')} `}
+       ${recent?tr('You saw {0} ft at {1} PT. This is your observation, not a forecast.',recent.value,clock(recent.at)):
+--- a/spanish.js
++++ b/spanish.js
+@@ -1131,2 +1131,7 @@
+   "Offshore swell": "Mar de fondo mar adentro",
++  "The return gust covers the hour ending at {0} PT. Hourly shows the hour starting then.": "La ráfaga de regreso corresponde a la hora que termina a las {0} PT. El pronóstico por hora muestra la hora que empieza entonces.",
++  "· NOAA: swell height and period can peak apart.": "· NOAA: la altura y el período del mar de fondo pueden alcanzar sus máximos en distintas horas.",
++  "CDIP · Peak height and longest period may occur at different hours.": "CDIP · La altura máxima y el período más largo pueden ocurrir a distintas horas.",
++  "{0} kt at {2} PT · NOAA direction from {1}.": "{0} kt a las {2} PT · Dirección según NOAA del {1}.",
++  "Peak wind {0} kt · gusts {1} kt. NOAA peak swell {2} ft · up to {3} s.": "Viento máximo de {0} kt · ráfagas de {1} kt. Mar de fondo máximo según NOAA de {2} ft · hasta {3} s.",
+   "Swell unknown.": "Se desconoce el mar de fondo.",
+--- a/transit.js
++++ b/transit.js
+@@ -119,9 +119,9 @@
+
+-function closest(cells,x,y,sx,t){
++function closest(cells,x,y,sx){
+   let best=30**2,pick;
+-  for(const c of cells){
++  for(const [i,c] of cells.entries()){
+     const d=((c.lon-x)*sx)**2+((c.lat-y)*111.32)**2;
+-    if(d<best){best=d;pick=c;}
+-  }
+-  return pick?.hours.get(t);
++    if(d<best){best=d;pick=i;}
++  }
++  return pick;
+ }
+@@ -159,3 +159,7 @@
+     const sx=111.32*Math.cos(y*rad);
+-    const w=closest(air,x,y,sx,t),s=closest(water,x,y,sx,t);
++    // The grids can snap the same request to different coordinates. Both
++    // nearest cells must answer the same requested point, including on a seam.
++    const i=closest(air,x,y,sx);
++    if(i===undefined || i!==closest(water,x,y,sx))return null;
++    const w=air[i].hours.get(t),s=water[i].hours.get(t);
+     if(!w?.every(valid) || !s?.every(valid) || s[1]<=0 || s[4]<=0)return null;
+--- a/trip-pack.js
++++ b/trip-pack.js
+@@ -8,3 +8,3 @@
+ import {fishingStyle} from './places.js';
+-import {nowSec,shortDay,clock,format,dateKey,dayStamp,shift,fresh,checkZones,bulletinPriority,windowLabel} from './day.js';
++import {nowSec,shortDay,clock,format,dateKey,dayStamp,shift,fresh,checkZones,bulletinPriority,windowLabel,tripRows} from './day.js';
+
+@@ -186,3 +186,5 @@
+   const {saved:at,tides}=weather,point=weather.points?.[trip.point],all=(Array.isArray(point?.hours)?point.hours:[]).filter(r=>known(r?.[0]));
+-  const span=windowLabel(trip.slot),day=shortDay(trip.start),rows=all.filter(r=>r[0]>=trip.start && r[0]<trip.start+3*hours);
++  const span=windowLabel(trip.slot),day=shortDay(trip.start);
++  const aligned=tripRows(all,trip.start,Infinity,undefined,point?.second?.seas);
++  const rows=aligned.filter(r=>r[0]<trip.start+3*hours);
+   const steady=rows.length===3 && rows.every((r,i)=>r[0]===trip.start+i*hours && complete(r)),whole=steady && rows.every(r=>reading(r[8]));
+@@ -201,3 +203,3 @@
+       !old && !fresh(tides.checked,now,36) && ['old',tr('Tide times need a new check.'),tr('tide times')])],
+-    facts:[whole && tr('Forecast runs through {0}',shortDay(Math.max(...all.filter(r=>complete(r) && reading(r[8])).map(r=>r[0])))),saved(at)],
++    facts:[whole && tr('Forecast runs through {0}',shortDay(Math.max(...aligned.filter(r=>complete(r) && reading(r[8])).map(r=>r[0])))),saved(at)],
+     expires:known(at)?Math.min(...ends):null};
