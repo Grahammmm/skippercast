@@ -3,11 +3,13 @@
 // has not started, it fetches the page's files one at a time until each has arrived, then opens the page again. The
 // browser keeps those files, so the second opening needs little from the network. Three reopenings at most; the app
 // clears the count once a trip is on screen.
+// AGE-5128: for about a minute after a release, a place that still has the old one answers 404 for a new file. So a
+// missing file is asked for again too, for half a minute. A missing file gets one reload in a tab and release, no more.
 // AGE-5688: when the signal is gone, the screen says so, and offers the earlier copy if this device can open all of it.
 (()=>{
   const slow='Slow connection. Still trying…', lost='Reconnect to open your coast.';
   const find=tag=>document.querySelector(tag);
-  let busy=false, checks=0, retryWait;
+  let busy=false, checks=0, retryWait, patience=0;
   const retry=document.createElement('button');
   retry.type='button';
   retry.textContent=document.documentElement.lang==='es'?'Volver a intentar':'Try again';
@@ -19,18 +21,27 @@
     line.textContent=text;
     line.after(button);
   };
+  const count='rebuild-a-slow-start', key='rebuild-a-missing-file', release=()=>find('[type=module]').src;
+  const reloaded=()=>sessionStorage.getItem(key) || '', spent=()=>sessionStorage.getItem(count)>2 || reloaded().includes(release());
+  /** The one reload for a missing file. Without a place to note it, there is none. */
+  const reloadOnce=()=>{
+    sessionStorage.setItem(key,reloaded()+' '+release());
+    location.reload();
+  };
   /** Ask once. */
-  const read=async(url,cache='no-store')=>{
+  const ask=async(url,cache='no-store')=>{
     const response=await fetch(url,{cache,signal:AbortSignal.timeout(30000)}), text=await response.text();
-    if(response.status<500)return text; // A missing file will not appear by asking again.
+    if(response.status<500)return {text,missing:response.status===404};
     throw 0;
   };
-  /** Ask until it arrives. */
+  const read=async url=>(await ask(url)).text;
+  /** Ask until it arrives. All missing files together get half a minute: a page of another release may not need them. */
   const get=async(url,cache='default')=>{
     for(let wait=300;;wait=Math.min(wait*1.5,10000)){
       try{
-        const text=await read(url,cache);
-        if(navigator.onLine)return text; // A worker answers without a signal too. Never reopen by itself then.
+        const {text,missing}=await ask(url,cache);
+        if(missing)patience||=Date.now()+30000;
+        if(navigator.onLine && !(missing && Date.now()<patience))return text; // A worker answers without a signal too. Never reopen by itself then.
       }catch{ /* Not yet. */ }
       await new Promise(resolve=>{
         // A tap skips this wait, not the file check. Keep the tab here until the files and page are back.
@@ -74,19 +85,31 @@
   /** True when it will reopen the page. The app calls this when a later module fails. */
   const reopen=()=>{
     if(!busy)try{
-      const key='rebuild-a-slow-start', n=sessionStorage.getItem(key)|0;
-      if(n<3 && navigator.onLine){
-        sessionStorage.setItem(key,n+1);
+      if(navigator.onLine && !spent()){
+        sessionStorage.setItem(count,(sessionStorage.getItem(count)|0)+1);
         busy=true;
         tell();
         // The page itself comes last: never trade this screen for the browser's own error page.
         walk(new Set([...document.querySelectorAll('[rel=modulepreload],[rel=stylesheet],[type=module]')].map(tag=>tag.href || tag.src)),get)
-          .then(()=>get(location.href,'no-store')).then(()=>{retry.remove();location.reload();});
+          .then(()=>get(location.href,'no-store')).then(()=>{retry.remove();patience?reloadOnce():location.reload();});
       }
     }catch{ /* Nowhere to count the reopenings. */ }
     return busy;
   };
   window.guestReopen=reopen;
+  /** The app calls this when its failure is on screen. After a lost script the message stays until every script is there,
+   *  then the page opens again, unless the visitor has moved on. WebKit does not say which script it lost, so ask for all. */
+  window.guestReload=async error=>{
+    const shown=find('.splash [data-do=reload]');
+    try{
+      if(!shown || !navigator.onLine || !/module/.test(error?.message) || spent())return;
+      await new Promise(done=>setTimeout(done,2000));
+      for(const {name} of performance.getEntriesByType('resource'))
+        if(name.startsWith(new URL('.',release())) && name.endsWith('.js'))await get(name);
+      await get(location.href,'no-store');
+      if(shown.isConnected)reloadOnce();
+    }catch{ /* Nowhere to note the reload. */ }
+  };
   setTimeout(()=>find('[data-started]') || window.ononline || say(slow),10000);
   // The app can start and then lose a later module before this file arrives. Its own screen stays up if the reopenings
   // are used up.
