@@ -24,6 +24,8 @@ export function coverageModel(index) {
     return {rows: [], error: 'unreadable'};
   }
   const rows = [];
+  const firstById = new Map();
+  const conflictingIds = new Set();
   let skipped = 0;
   for (const region of index.regions) {
     const b = region?.fishing_bounds;
@@ -34,10 +36,20 @@ export function coverageModel(index) {
       skipped++;
       continue;
     }
-    rows.push({id: region.id, name: region.name, status: region.status, bounds: [...b]});
+    const row = {id: region.id, name: region.name, status: region.status, bounds: [...b]};
+    const first = firstById.get(row.id);
+    if (!first) firstById.set(row.id, row);
+    else if (first.name !== row.name || first.status !== row.status ||
+        row.bounds.some((value, i) => value !== first.bounds[i])) {
+      conflictingIds.add(row.id);
+    }
+    rows.push(row);
   }
-  rows.sort((a, b) => b.bounds[3] - a.bounds[3]);
-  return {rows, skipped};
+  // A conflict invalidates every row for that ID, including earlier matches.
+  // Identical duplicates for all other IDs keep their existing behavior.
+  const visible = rows.filter(row => !conflictingIds.has(row.id));
+  visible.sort((a, b) => b.bounds[3] - a.bounds[3]);
+  return {rows: visible, skipped: skipped + (rows.length - visible.length)};
 }
 
 export function renderMap(model, {width = 360, lang = 'en'} = {}) {

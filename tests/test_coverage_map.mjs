@@ -198,6 +198,45 @@ test('only a failed index keeps the labelled build links, never a prior depth cl
   }
 });
 
+test('conflicting IDs are omitted from saved and refreshed coverage before any depth lookup', async ({mock}) => {
+  const morro = index.regions.find(r => r.id === 'morro-bay');
+  const crescent = index.regions.find(r => r.id === 'crescent-city');
+  const sanDiego = index.regions.find(r => r.id === 'san-diego');
+  for (const [kind, conflict] of Object.entries({
+    status: {...morro, status: 'preview'},
+    bounds: {...morro, fishing_bounds: sanDiego.fishing_bounds},
+    name: {...morro, name: sanDiego.name},
+  })) {
+    for (const [order, duplicates] of [[morro, conflict, morro], [conflict, morro, conflict]].entries()) {
+      const fixture = {regions: [duplicates[0], crescent, ...duplicates.slice(1)]};
+      const saved = renderList(coverageModel(fixture), 'en', {checkDepth: false});
+      const crescentLink = '/?place=area-crescent-city&view=map&lang=en';
+      assert.deepEqual(hrefs(saved), [crescentLink]);
+      assert.match(saved, /3 regions could not be drawn/);
+      assert.doesNotMatch(saved, /data-depth-region|Morro Bay|San Diego/);
+
+      const requests = [];
+      const {svg, list} = await loadPage(mock, `conflict-${kind}-${order}`, async url => {
+        requests.push(url);
+        if (url === '/regions/index.json') return json(fixture);
+        return json(pointer(url.split('/').at(-1).replace('.json', '')));
+      }, {list: listHost('v1:morro-bay,crescent-city')});
+      assert.deepEqual(requests, ['/regions/index.json', '/catalog/relief/crescent-city.json']);
+      assert.equal(svg, renderMap(coverageModel({regions: [crescent]})));
+      assert.deepEqual(hrefs(list.innerHTML), [crescentLink, '/sources#region-crescent-city']);
+      assert.match(list.innerHTML, /3 regions could not be drawn/);
+      assert.doesNotMatch(list.innerHTML, /morro-bay|Morro Bay|San Diego/);
+    }
+  }
+});
+
+test('malformed duplicates count as skipped but do not make a valid row ambiguous', () => {
+  const good = region('port', bounds);
+  const model = coverageModel({regions: [{...good, name: 'Other coast', fishing_bounds: null}, good]});
+  assert.equal(model.skipped, 1);
+  assert.deepEqual(model.rows.map(r => r.name), [good.name]);
+});
+
 test('a stalled depth response settles independently and cannot later show a live map', async ({mock}) => {
   mock.timers.enable({apis: ['setTimeout']});
   const late = Promise.withResolvers();

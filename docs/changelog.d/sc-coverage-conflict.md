@@ -1,0 +1,1 @@
+- Coverage omits regions whose entries share an ID but disagree on the name, review status, or fishing bounds, so a link or depth credit cannot point to the wrong coast.
