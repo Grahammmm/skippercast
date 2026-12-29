@@ -1,0 +1,61 @@
+--- a/style.css
++++ b/style.css
+@@ -436,4 +436,12 @@
+ .hourly-table td:nth-last-child(2){color:#006d66;font-weight:700}
+ .hourly-table td:last-child{color:#a94315;font-weight:700}
++/* The sheet title, table and source notes must not scroll over one another. */
++dialog[open]:has(.hourly-table+section){display:flex;flex-direction:column;overflow:clip}
++dialog:has(.hourly-table+section) .sheet-top{flex:none}
++dialog:has(.hourly-table+section) .sheet-content{display:flex;flex-direction:column;min-height:0}
++.hourly-table:has(+section){flex:0 1 auto;min-height:min(7rem,28dvh)}
++.hourly-table+section{flex:1 0 min(9rem,25dvh);overflow:auto}
++.hourly-table+section:focus-visible{outline:3px solid #de8722;outline-offset:-3px}
++.hourly-table+section :focus-visible{scroll-margin-block:4px}
+ .catch p,.inset p{margin-bottom:8px}
+ .health-check{background:#fff1d6;color:#7b470d;border-radius:12px;margin:12px 0;padding:12px 14px 4px}
+--- a/views.js
++++ b/views.js
+@@ -795,9 +795,7 @@
+       <h3>${place.station}</h3>
+       <div class="selected-hours">${shortDay(r.start)} · ${label} PT</div>
+-      ${forecastReference(ctx)}
+       ${r.backup && html`<p>${tr('The hourly table below shows only the main forecast.')}</p>`}
+       ${r.previous && html`<p><strong>${tr('Forecast update failed.')}</strong> ${tr('Wind and waves saved {0}.',stamp(r.previous.saved))}
+         ${tr('For reference only. These readings don’t count toward either score.')}</p>`}
+-      ${extremes(r)}
+       <div class="hourly-table" tabindex="0" role="region" aria-label="${tr('Hourly readings in Pacific time. Scroll for other hours and scores.')}">
+         <table><thead><tr><th scope="col">PT</th><th scope="col">${tr('Wind')}<br>${tr('Gust · kt')}</th><th scope="col">${tr('Sea')}<br>ft / s</th><th scope="col">${tr('Swell')}<br>ft / s</th><th scope="col">${tr('Comfort')}<br>/10</th><th scope="col">${tr('Fishing')}<br>/10</th></tr></thead>
+@@ -806,7 +804,9 @@
+           ${hourCells(r.previous?tripRows(r.previous.hours,h.t)[0]:h.row)}
+           <td>${r.previous?'—':h.comfort ?? '—'}</td><td>${r.previous?'—':h.fishing}</td></tr>`)}</tbody></table></div>
+-      <p><strong>—</strong> ${tr('Missing reading or no Comfort rating. A zero shows as 0.')}</p>
+-      <p>${tr('Pacific time. Wind in knots (1 kt ≈ 1.15 mph). Seas and swell in feet, then seconds between wave crests.')}</p>
+-      ${snapshot(ctx)}${row('scores','info','How scores work')}`);
++      <section tabindex="0" aria-label="${tr('Sources & limits')}">
++        ${snapshot(ctx)}${forecastReference(ctx)}${extremes(r)}
++        <p><strong>—</strong> ${tr('Missing reading or no Comfort rating. A zero shows as 0.')}</p>
++        <p>${tr('Pacific time. Wind in knots (1 kt ≈ 1.15 mph). Seas and swell in feet, then seconds between wave crests.')}</p>
++        ${row('scores','info','How scores work')}</section>`);
+     }
+     case 'comfort':
+--- a/conditions.js
++++ b/conditions.js
+@@ -402,6 +402,4 @@
+   const f=n=>Number.isFinite(n)?decimal(n):'—';
+   return html`<h3>${ctx.place.station} · ${shortDay(r.start)}</h3>
+-    <p>${tr('Pacific time · wind at the start of each hour, peak gust during that hour (kt). A gust estimate can be lower than the starting wind.')}</p>
+-    <p>${tr('Rain in inches · nearshore waves in feet. Gaps mean missing readings.')}</p>
+     <div class="hourly-table" tabindex="0" role="region" aria-label="${tr('Hourly coast conditions and ratings')}">
+     <table><thead><tr><th scope="col">PT</th><th scope="col">${tr('Wind')}<br>${tr('Gust')}</th><th scope="col">${tr('Rain')}</th>
+@@ -411,5 +409,9 @@
+         <td>${inches(h.style?.rain)}</td><td>${f(h.style?.feet)}</td><td>${f(h.comfort)}</td><td>${f(h.fishing)}</td>
+       </tr>`)}</tbody></table></div>
++    <section tabindex="0" aria-label="${tr('Sources & limits')}">
+       ${trip && html`<h3>${tr('Trip')}</h3>${trip}`}
+-      ${row('scores','info','How scores work')}`;
+-}
++      <p>${tr('Pacific time · wind at the start of each hour, peak gust during that hour (kt). A gust estimate can be lower than the starting wind.')}</p>
++      <p>${tr('Rain in inches · nearshore waves in feet. Gaps mean missing readings.')}</p>
++      ${row('scores','info','How scores work')}
++    </section>`;
++}

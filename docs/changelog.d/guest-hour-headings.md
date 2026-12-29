@@ -1,0 +1,1 @@
+- Keep the Hourly forecast column headings readable while scrolling the hours or checking the forecast source and saved time.
