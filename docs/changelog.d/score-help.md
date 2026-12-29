@@ -1,0 +1,1 @@
+- Guest trip dates separate fishing scores from alerts. The score and warning details explain missing checks, the reference boat, harbor bars and the waters off Morro Bay. About and Trip settings link to the existing cost information.
