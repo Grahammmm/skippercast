@@ -45,6 +45,26 @@ const scores = (page: Page) => page.locator('.scores').evaluate(row => {
   return {words: row.textContent!.replace(/\s+/g, ' ').trim(), cut: Math.max(...cut), sideBySide: pair[0]!.getBoundingClientRect().top === pair[1]!.getBoundingClientRect().top};
 });
 
+test('a doubled Trip warning can scroll fully above the fixed tabs', async ({page}) => {
+  await enlarge(page, 200);
+  const scope = await serveGuest(page, {warning: 'Small Craft Advisory'});
+  await page.goto(`${scope}?place=morro-bay#seeDay:trip:Boat:2026-12-18:7:reef-fish`);
+  const warning = page.locator('.decision .why');
+  await expect(warning).toContainText('Check the harbor bar before crossing.');
+  await page.evaluate(() => document.fonts.ready);
+  await expect(async () => {
+    const result = await warning.evaluate(node => {
+      node.scrollIntoView({block: 'end'});
+      const box = node.getBoundingClientRect();
+      const nav = document.querySelector('.tabs')!.getBoundingClientRect();
+      return {top: box.top, clearance: nav.top - box.bottom, hit: node.contains(document.elementFromPoint(box.left + box.width/2, box.bottom-4))};
+    });
+    expect(result.top).toBeGreaterThanOrEqual(0);
+    expect(result.clearance).toBeGreaterThanOrEqual(5);
+    expect(result.hit).toBe(true);
+  }).toPass();
+});
+
 for (const width of [320, 360, 393, 412]) for (const percent of [100, 200])
   test(`the Shore scores fit at ${width} px with ${percent}% text while a coastal alert is on`, async ({page}) => {
     await page.setViewportSize({width, height: 800});
