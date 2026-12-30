@@ -2,7 +2,7 @@
   "schema_version": 1,
   "jurisdiction_id": "california-mendocino",
   "revision": "2026-12-29-california-mendocino-age-7408",
-  "reviewed_at": "2026-12-29T20:57:42Z",
+  "reviewed_at": "2026-12-30T05:44:27Z",
   "record_path": "jurisdictions/reviews/2026-12-29-california-mendocino.json",
   "reviewed_by": "Claude Sonnet 5.6, AGE-7408; second reader of the changed page: GPT-6.2 Sol",
   "authority": "Graham, 2026-12-22 08:49 PST, decision card 1, verbatim: \"YES: rules lane approves after reading each official page; changed meaning held; separate reviewer\".",
@@ -80,11 +80,15 @@
     "rules-crab": {
       "decision": "approve",
       "content_sha256": "39fb76482c1b89081c84cd6771bec870a387b66ad732dad1321717b3658a3837",
-      "note": "Read 2026-12-29 against the approved copy, word by word: every change is in the Director declarations list (2025-2026 replaced by 2026-2027: DocumentID 247860, 247903, 247966, 249547, 249589, 249612); the words before and after that list are identical. 249547 and 249589 were read and match the cards. Second reader, first answer: \"meaning changed\", to the question whether any card text needs correction; it said the new declarations confirm the cards and listed (1) Southern window ends 2027-03-31, (2) San Francisco window omits July north of the county line and the text omits the bays exclusion, (3) Mendocino window starts December 14, (4) Central card lacks the no-crab-traps-south-of-Point-Arguello limit, (5) charter and shore or pier gear exceptions are not spelled out. Second answer, asked whether the page change altered a rule, with that list shown to it: \"same meaning\", all five already there before. Resolved by the lane as same meaning: the card text is unchanged from the approved copy and none of the five comes from a changed word on the page. Items 4 and 5 stay open as card gaps.",
+      "note": "Read 2026-12-29 against the approved copy, word by word: every change is in the Director declarations list (2025-2026 replaced by 2026-2027: DocumentID 247860, 247903, 247966, 249547, 249589, 249612); the words before and after that list are identical. 249547 and 249589 were read and match the cards. Second reader, first answer: \"meaning changed\", to the question whether any card text needs correction; it said the new declarations confirm the cards and listed (1) Southern window ends 2027-03-31, (2) San Francisco window omits July north of the county line and the text omits the bays exclusion, (3) Mendocino window starts December 14, (4) Central card lacks the no-crab-traps-south-of-Point-Arguello limit, (5) charter and shore or pier gear exceptions are not spelled out. Second answer, asked whether the page change altered a rule, with that list shown to it: \"same meaning\", all five already there before. The two answers disagree, so the lane did not settle it: recorded as \"meaning changed\" and put to Graham, who answered on 2026-12-29 at 21:36 PT, \"A\" (publish and fix the mistake; decision SC-CRABS-1229, AGE-11048): publish, and add to the Central card that crab traps, including loop traps and snares, may be used only north of Point Arguello (item 4). Item 5 stays open as a card gap.",
       "read_by": "Claude Sonnet 5.6, lane sc-rules (AGE-7408)",
       "checked_by": "GPT-6.2 Sol, separate second reader (AGE-7408)",
       "page_date": "the page gives no date",
-      "meaning": "same meaning"
+      "meaning": "meaning changed",
+      "graham_yes": {
+        "card": "SC-CRABS-1229 card 3",
+        "date": "2026-12-29"
+      }
     },
     "rules-book": {
       "decision": "approve",
