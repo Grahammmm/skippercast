@@ -252,13 +252,13 @@ function tripOutlook(input,pack,now,verified){
     const rows=[...verified.zones||[],...verified.shore||[]];
     const partial=mode==='Boat' && codes.some(code=>!rows.some(z=>z.zone===code && fresh(z) && Array.isArray(z.events)));
     const recheck=expired || partial && names.length>1;
-    // A name already in effect earlier in the trip did not start at return.
-    const named=name=>localName(es,name)+(alerts.find(e=>e.name===name).from===end?(es?' al regreso':' at return'):'');
+    // Like the Trip, list a name in effect earlier and the same name starting at return in another zone separately.
+    const labels=[...new Set(alerts.map(e=>localName(es,e.name)+(e.from===end?(es?' al regreso':' at return'):'')))];
     if(es){
       // The return warning and the preceding advisory can need separate rows.
       if(alerts.some(e=>e.from===end)){
         const cue=recheck?['Revisa las alertas']:names.length===1?['Vuelve a revisar antes de salir']:[];
-        const note=wrap([...names.map(named),...cue]);
+        const note=wrap([...labels,...cue]);
         if(note)return {alert:true,note};
       }
       const note=names.map(name=>localName(true,name)).join(' · ')+
@@ -268,10 +268,10 @@ function tripOutlook(input,pack,now,verified){
     // No room for every name: keep the most serious and say there are more. The trip lists them all.
     // An expired bulletin or an incomplete check always leaves a recheck cue. It gets shorter before a name gives way, but never goes.
     const cues=recheck?[['Recheck alerts'],['Recheck']]:[names.length===1?['Recheck before leaving']:[]];
-    for(let n=names.length;n;n--){
-      const more=n<names.length?['More alerts']:[];
+    for(let n=labels.length;n;n--){
+      const more=n<labels.length?['More alerts']:[];
       for(const cue of cues){
-        const note=wrap([...names.slice(0,n).map(named),...more,...cue]);
+        const note=wrap([...labels.slice(0,n),...more,...cue]);
         if(note)return {alert:true,note};
       }
     }

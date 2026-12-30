@@ -572,7 +572,19 @@ test('a shared picture names every alert it has room for, most serious first, an
       const exact=read(['Small Craft Advisory',gale]);
       assert.deepEqual(exact.parts,['Gale Warning at return','Small Craft Advisory']);
       assert.deepEqual(read(['Small Craft Advisory',gale],'&lang=es').parts,['Aviso de galerna al regreso','Advertencia para embarcaciones pequeñas']);
-      assert.deepEqual(read(['Gale Warning',gale]).parts,['Gale Warning','Recheck before leaving']);
+      // One zone's gale is in effect earlier and another's starts at return. Like the Trip, say both.
+      for(const [lang,during,cue] of [['','Gale Warning','Recheck before leaving'],['&lang=es','Aviso de galerna','Vuelve a revisar antes de salir']]){
+        const both=[during,during+(lang?' al regreso':' at return'),cue];
+        const {trip,now,pack,parts}=read(['Gale Warning',gale],lang);
+        assert.deepEqual(parts,both);
+        const [first,second]=pack.zones,[early,late]=first.events;
+        for(const [a,b] of [[early,late],[late,early]]){
+          first.events=[a];second.events=[b];
+          assert.deepEqual(outlook(trip,pack,now).note.split(/ · |\n/),both);
+        }
+        first.events=[late];second.events=[late];
+        assert.deepEqual(outlook(trip,pack,now).note.split(/ · |\n/),both.slice(1));
+      }
       assert.match(read([{...gale,expires:now}]).note,/Recheck.*marine alert/);
       exact.pack.zones[0].checked=now-7*3600;
       assert.match(outlook(exact.trip,exact.pack,now).note,/Recheck.*marine alert/);
