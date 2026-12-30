@@ -9,7 +9,10 @@
  import {alone} from './outlook.js';
 +import {winterClosure} from './source-links.js';
  import {weights} from './catalog/fishing-v1.js';
-@@ -252,11 +253,19 @@
+@@ -239,1 +240,1 @@
+-const ended=({expires:t})=>tr('Bulletin expired {0}.',tr('{0} at {1} PT',format(t,{month:'short',day:'numeric'}),format(t,{hour:'numeric',minute:'2-digit'}).toLowerCase()));
++const ended=({expires:t},words='Bulletin expired {0}.')=>tr(words,tr('{0} at {1} PT',format(t,{month:'short',day:'numeric'}),format(t,{hour:'numeric',minute:'2-digit'}).toLowerCase()));
+@@ -252,11 +253,20 @@
 
 -/** The fishing outlook in plain words: the limit that decides it, or the season and what these hours add and take away. */
 -export function fishingWhy(r,{mode,pack=true}) {
@@ -24,7 +27,8 @@
 -      tr(r.checked?'Missing readings limit fishing to {0}/10.':'A pending alert check limits fishing to {0}/10.',f.cap);
 -  }
 +    if(alert)return tr('This marine alert limits the fishing outlook: {0}.',hazard(alert.name))+
-+      (alert.stale?' '+tr('Check for updates before leaving.'):'');
++      (alert.expired?' '+ended(alert,'Bulletin expired {0}; check for updates before leaving.'):
++        alert.stale?' '+tr(unchecked):'');
 +  }
 +  if(day && winterClosure(card?.id,day,mode))return tr('Season rules limit what you can keep. Check the rules for this trip.');
 +  const fish=card?mapName(card).replace('dungeness','Dungeness'):tr('this fish');
@@ -36,7 +40,7 @@
 +  if(!r.checked)return tr('Marine alerts still need a fresh check.');
 +  if(f.partial)return tr('Some forecast readings are missing or old.')+' '+seasonal;
    const m=weights.modes[mode] || weights.modes.Boat,[ft,seconds]=weights.longSwell;
-@@ -265,25 +274,19 @@
+@@ -265,25 +275,19 @@
    const causes=[seas && 'Seas',d?.waves && (d.feet>=(mode==='Shore'?3:2) || !windy && !d.rainCost) && 'Waves',windy && 'Wind',d?.rainCost && 'Rain',
 -    f.fog && 'low visibility',f.partial && 'missing or old readings',f.reports<0 && 'Recent reports'];
 -  const gains=[f.tide>0 && 'tide timing',f.light>0 && (hour(r.start)<12?'morning light':'late daylight'),f.reports>0 && 'Recent reports'];
@@ -82,7 +86,7 @@
 @@ -1862,2 +1862,18 @@
    "Missing readings limit fishing to {0}/10.": "Faltan datos y eso limita la pesca a {0}/10.",
 +  "This marine alert limits the fishing outlook: {0}.": "Este aviso marítimo limita las posibilidades de pesca: {0}.",
-+  "Check for updates before leaving.": "Revisa las actualizaciones antes de salir.",
++  "Bulletin expired {0}; check for updates before leaving.": "El boletín venció el {0}; vuelve a consultar antes de salir.",
 +  "Season rules limit what you can keep. Check the rules for this trip.": "Las reglas de temporada limitan lo que puedes llevarte. Consulta las reglas de esta salida.",
 +  "There is little seasonal information for {0}.": "Hay poca información de temporada sobre {0}.",
 +  "{0} is usually slow for {1} here.": "En {0} suele haber poca pesca de {1} aquí.",

@@ -15,7 +15,7 @@ import {landZones} from '../release/rebuild-a/server/worker/regions.mjs';
 const kit = new URL('../release/rebuild-a/', import.meta.url), {scope, directory} = original;
 const now = Date.parse('2026-12-23T07:00:00-08:00') / 1000, date = '2026-12-23', slot = 10;
 const place = directory.ports.find(p => p.id === 'newport-beach'), area = directory.areas.find(a => a.region === place.region), codes = landZones.get(place.region);
-let dist, root, files, guide, day, views, styleGuide, ui, spanish, why, was, wasViews, wasGuide, firstViews, firstGuide;
+let dist, root, files, guide, day, views, styleGuide, ui, spanish, why, was, wasViews, wasGuide, firstWhy, firstViews, firstGuide;
 const open = name => import(pathToFileURL(join(root, name))), all = id => files.filter(f => f.startsWith(id + '.') && f.endsWith('.js'));
 const load = id => open(all(id).at(-1));
 
@@ -39,6 +39,7 @@ before(async () => {
   };
   // Only the editions on each side of this change can share the entire layout.
   [firstViews, firstGuide] = await Promise.all([earlier('views', 'limitWhy', 0), earlier('conditions', 'Bulletin expired', 0)]);
+  firstWhy = await earlier('reasons', 'Bulletin expired', 0);
   [was, wasViews, wasGuide] = await Promise.all([earlier('reasons', 'Bulletin expired'), earlier('views', 'limitWhy'), earlier('conditions', 'Bulletin expired')]);
   guide = JSON.parse(await readFile(new URL('client' + scope + 'data/guide.json', kit)));
   guide.species = (await load('places')).tripCatalog(guide.species, true);
@@ -57,15 +58,17 @@ function trip({land = [], sea = [], checked = [], mode = 'Spearfishing', target 
   ctx.r = day.outlook(ctx);
   return ctx;
 }
-const said = (ctx, by = why) => by.fishingWhy(ctx.r, ctx), limit = (name, cap = 1) => `A marine alert (${name}) limits fishing to ${cap}/10.`;
+const said = (ctx, by = why) => by.fishingWhy(ctx.r, ctx), limit = name => `This marine alert limits the fishing outlook: ${name}.`;
+const oldLimit = name => `A marine alert (${name}) limits fishing to 1/10.`;
 const ENDED = ' Bulletin expired Dec 23 at 6:30 am PT. Recheck.', UNCHECKED = ' Marine alerts need a fresh check.';
+const EXPIRED_REASON = ' Bulletin expired Dec 23 at 6:30 am PT; check for updates before leaving.';
 
 test('only an old bulletin behind the limit is called old, in any order of the zones', () => {
   assert.ok(codes.length > 1);
   const old = now - 7 * 3600, both = lists => [lists, lists.toReversed()], cases = {
-    'expired beside a current Advisory': [both([[notice(ADVISORY)], [expired(WARNING)]]), limit(WARNING) + ENDED],
-    'expired in the same zone as a current Advisory': [[[[notice(ADVISORY), expired(WARNING)]], [[expired(WARNING), notice(ADVISORY)]]], limit(WARNING) + ENDED],
-    'expired alone': [both([[expired(WARNING)], []]), limit(WARNING) + ENDED],
+    'expired beside a current Advisory': [both([[notice(ADVISORY)], [expired(WARNING)]]), limit(WARNING) + EXPIRED_REASON],
+    'expired in the same zone as a current Advisory': [[[[notice(ADVISORY), expired(WARNING)]], [[expired(WARNING), notice(ADVISORY)]]], limit(WARNING) + EXPIRED_REASON],
+    'expired alone': [both([[expired(WARNING)], []]), limit(WARNING) + EXPIRED_REASON],
     current: [both([[notice(WARNING)], []]), limit(WARNING)],
     'current beside an Advisory': [both([[notice(ADVISORY)], [notice(WARNING)]]), limit(WARNING)],
     'current beside the same one expired': [both([[expired(WARNING)], [notice(WARNING)]]), limit(WARNING)],
@@ -75,7 +78,7 @@ test('only an old bulletin behind the limit is called old, in any order of the z
     const ctx = trip({land});
     assert.deepEqual([ctx.r.fishing.score, ctx.r.fishing.cap, said(ctx)], [1, 1, words], name);
     // The sentence before named the same notice and nothing more.
-    assert.equal(said(ctx, was), limit(WARNING), name);
+    assert.equal(said(ctx, was), oldLimit(WARNING), name);
   }
   // Checked too long ago, but not expired: the bulletin gets no end it does not have. A checked one goes first.
   for (const [checked, words] of [[[old, now - 600], UNCHECKED], [[null, now - 600], UNCHECKED]]) assert.equal(said(trip({land: [[notice(WARNING)]], checked})), limit(WARNING) + words);
@@ -87,12 +90,12 @@ test('only an old bulletin behind the limit is called old, in any order of the z
 test('the same holds for a marine warning by boat, and for an advisory with its own limit', () => {
   const boat = sea => trip({mode: 'Boat', target: 'yellowtail', sea});
   assert.equal(said(boat([[notice('Gale Warning')]])), limit('Gale Warning'));
-  for (const sea of [[[notice('Small Craft Advisory')], [expired('Gale Warning')]], [[expired('Gale Warning')], [notice('Small Craft Advisory')]]]) assert.equal(said(boat(sea)), limit('Gale Warning') + ENDED);
+  for (const sea of [[[notice('Small Craft Advisory')], [expired('Gale Warning')]], [[expired('Gale Warning')], [notice('Small Craft Advisory')]]]) assert.equal(said(boat(sea)), limit('Gale Warning') + EXPIRED_REASON);
   // An advisory reaches its own limit only with a better season than this one.
   const top = ctx => ({...ctx, r: {...ctx.r, fishing: {...ctx.r.fishing, score: ctx.r.fishing.cap}}}), SCA = 'Small Craft Advisory';
   assert.equal(boat([[notice(SCA)]]).r.fishing.cap, 3);
-  assert.equal(said(top(boat([[notice(SCA)]]))), limit(SCA, 3));
-  const pending = 'A pending alert check limits fishing to 1/10.';
+  assert.equal(said(top(boat([[notice(SCA)]]))), limit(SCA));
+  const pending = 'Marine alerts still need a fresh check.';
   for (const sea of [[[expired(SCA)]], [[expired('Gale Watch')], [notice(SCA)]], [[notice(SCA)], [expired('Gale Watch')]]]) {
     const ctx = boat(sea);
     assert.equal(said(ctx), pending);
@@ -106,14 +109,14 @@ test('nothing else in the scores sheet, the trip or the alert list changes', () 
   const lift = ctx => ({...ctx, r: {...ctx.r, fishing: {...ctx.r.fishing, score: ctx.r.fishing.cap}}});
   const same = [trip(), trip({land: [[notice(WARNING)]]}), trip({land: [[notice(ADVISORY)]]}), trip({land: [[expired(ADVISORY)]]}), trip({checked: [null]}), lift(trip({checked: [null]})), lift(trip({change: pack => { pack.points = {}; }})),
     trip({pack: null}), trip({offline: true}), trip({land: [[expired(WARNING, {until: now + 3 * 3600})]]}), trip({mode: 'Shore', target: 'surfperch'}), trip({mode: 'Boat', target: 'reef-fish'})];
-  for (const ctx of same) assert.equal(said(ctx), said(ctx, was));
-  assert.match(said(same[5]), /^A pending alert check limits fishing to 4\/10\.$/);
+  for (const ctx of same) assert.equal(said(ctx, firstWhy), said(ctx, was));
+  assert.match(said(same[5], firstWhy), /^A pending alert check limits fishing to 4\/10\.$/);
   // Only three sentences in the scores sheet change, and reading them changes no number.
   const ctx = trip({land: [[notice(ADVISORY)], [expired(WARNING)]]}), held = JSON.stringify(ctx.r);
   const page = (by, c) => [String(by.trip(c)), ...['scores', 'comfort', 'warnings', 'window'].map(key => String(by.panel(key, c)))];
-  const edits = [[`(${ADVISORY} and ${WARNING}) sets this`, `(${ADVISORY}) sets this`], [limit(WARNING), limit(WARNING) + ENDED],
+  const edits = [[`(${ADVISORY} and ${WARNING}) sets this`, `(${ADVISORY}) sets this`], [oldLimit(WARNING), oldLimit(WARNING) + ENDED],
     [`<p class="score-cap">Check the ${ADVISORY} and watch the entry with your buddy. Limit`, `<p class="score-cap">${WARNING}.${ENDED} Limit`]];
-  const shown = page(firstViews, ctx), before = page(wasViews, {...ctx, why: was});
+  const shown = page(firstViews, {...ctx, why: firstWhy}), before = page(wasViews, {...ctx, why: was});
   for (const i of [1, 2]) for (const [old, next] of edits) {
     assert.equal(before[i].split(old).length, 2, old);
     before[i] = before[i].replace(old, next);
@@ -122,7 +125,7 @@ test('nothing else in the scores sheet, the trip or the alert list changes', () 
   assert.ok(shown[3].includes('Bulletin expired Dec 23 at 6:30 am PT.'), 'the alert list has the same words');
   assert.equal(JSON.stringify(ctx.r), held);
   // With no notice every sheet is the same, with a limit or without one.
-  for (const quiet of [trip(), trip({checked: [null]}), trip({pack: null}), trip({mode: 'Boat', target: 'reef-fish'})]) assert.deepEqual(page(firstViews, quiet), page(wasViews, {...quiet, why: was}));
+  for (const quiet of [trip(), trip({checked: [null]}), trip({pack: null}), trip({mode: 'Boat', target: 'reef-fish'})]) assert.deepEqual(page(firstViews, {...quiet, why: firstWhy}), page(wasViews, {...quiet, why: was}));
 });
 
 /** The line under "How scores work" that gives the fishing limit. */
@@ -147,7 +150,8 @@ test('How scores work names the notice that sets the fishing limit, as the sente
     const ctx = trip({land: [[event]]});
     assert.ok(ctx.r.fishing.score < ctx.r.fishing.cap);
     assert.equal(detail(ctx), `${ADVISORY}.${more} Limit 3/10.`);
-    assert.equal(said(ctx), said(ctx, was));
+    assert.equal(said(ctx, firstWhy), said(ctx, was));
+    assert.doesNotMatch(said(ctx), /Coastal Flood|Bulletin expired/);
   }
   // Two fish share the limit.
   const both = trip({land: [[notice(ADVISORY)], [expired(WARNING)]], target: 'halibut', fishChoices: {previous: 'kelp-bass'}});
@@ -233,8 +237,8 @@ test('Spanish uses the words of its alert list', () => {
   try {
     ui.useSpanish({copy: spanish.copy, hazards: spanish.hazards});
     const [ended, unread] = [trip({land: [[expired(WARNING)]]}), trip({land: [[notice(WARNING)]], checked: [null]})].map(ctx => said(ctx));
-    assert.match(ended, /^Una alerta marina \([^)]+\) limita la pesca a 1\/10\. El boletín venció el 23 dic a las 06:30 PT\. Vuelve a consultar\.$/);
-    assert.match(unread, / limita la pesca a 1\/10\. Vuelve a consultar las alertas marinas\.$/);
+    assert.match(ended, /^Este aviso marítimo limita las posibilidades de pesca: [^.]+\. El boletín venció el 23 dic a las 06:30 PT; vuelve a consultar antes de salir\.$/);
+    assert.match(unread, /^Este aviso marítimo limita las posibilidades de pesca: [^.]+\. Vuelve a consultar las alertas marinas\.$/);
     assert.doesNotMatch(ended + unread, /Coastal|Flood/);
     const ctx = trip({land: [[notice(ADVISORY)], [expired(WARNING)]]}), words = [detail(ctx), detail({...ctx, why: undefined}), why.comfortWhy(ctx.r, ctx), detail({...ctx, r: trip({land: [[expired(WARNING)]]}).r})];
     assert.match(words[0], /^[^.]+\. El boletín venció el 23 dic a las 06:30 PT\. Vuelve a consultar\. [^.]*1\/10\.$/);
