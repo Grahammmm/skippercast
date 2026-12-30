@@ -132,12 +132,13 @@ test('the pinned #260 release adds only a lazy public log, with both files avail
   assert.throws(()=>applyTripLog(sources,patch,merge),/Guest source does not match/);
   assert.deepEqual(sources,{'map.js':'wrong','sharing.js':'wrong'});
   const log=file('trip-log'), css=edition.staticFiles.filter(name=>/^trip-log\.[a-f0-9]{16}\.css$/.test(name));
-  // Editions 242, 245, 249, 269 and 279 changed dependencies. Each older reader keeps
-  // its exact log. Only the dependency addresses may change.
+  // Edition 286 changes the day reader for coastal surf. Keep the exact
+  // log and dependency addresses from 242, 245, 249, 269 and 279 too.
   const firstLog='trip-log.04072b6fa812b1c9.js', seaLog='trip-log.8db5470fdc74ecaf.js', warningLog='trip-log.6881e6715562ce1c.js';
   // Changing depth changes spots, which changes the address in the log.
   const beforeRetry='trip-log.9ffca61ae6d346f1.js', beforeReturn='trip-log.668dcae32f900b8a.js';
-  assert.deepEqual(edition.staticFiles.filter(name=>/^trip-log\.[a-f0-9]{16}\.js$/.test(name)),[firstLog,seaLog,warningLog,beforeRetry,beforeReturn,log]);
+  const afterReturn='trip-log.af6cc8236953774a.js';
+  assert.deepEqual(edition.staticFiles.filter(name=>/^trip-log\.[a-f0-9]{16}\.js$/.test(name)),[firstLog,seaLog,warningLog,beforeRetry,beforeReturn,afterReturn,log]);
   assert.equal(css.length,1);
   const shell=edition.sw.match(/^const shell = \[[^\]]*\];/m)[0];
   const body=await read(join(root,log));
@@ -151,6 +152,8 @@ test('the pinned #260 release adds only a lazy public log, with both files avail
   assert.equal(await read(join(root,beforeRetry)),importsFor(...beforeDeps));
   const beforeReturnDeps=['ui.48180c48433576ac.js','day.e4c0f3885e74e881.js','spots.1623023ff6c0fc7c.js'];
   assert.equal(await read(join(root,beforeReturn)),importsFor(...beforeReturnDeps));
+  const afterReturnDeps=['ui.48180c48433576ac.js','day.1c21a9ec1e8c886e.js','spots.672b6f31bcd4cc77.js'];
+  assert.equal(await read(join(root,afterReturn)),importsFor(...afterReturnDeps));
   assert.notEqual(file('day'),beforeReturnDeps[1]);
   assert.equal(body,importsFor(file('ui'),file('day'),file('spots')));
   assert.ok((await read(join(root,file('day')))).includes('./'+file('outlook')));
@@ -170,15 +173,17 @@ test('the pinned #260 release adds only a lazy public log, with both files avail
     const start=readers.indexOf(first);
     assert.ok(start>0,first);
     const sea=readers.indexOf(seaReaders[name]), third=readers.indexOf(thirdReaders[name]);
-    const fourth=readers.indexOf(fourthReaders[name]);
-    const fifth=texts.findIndex(text=>text.includes('./'+beforeReturn)), sixth=texts.findIndex(text=>text.includes('./'+log));
-    assert.ok(sea>start && third>sea && fourth>third && fifth>fourth && sixth>fifth, name);
+    const fourth=readers.indexOf(fourthReaders[name]), fifth=texts.findIndex(text=>text.includes('./'+beforeReturn));
+    const sixth=texts.findIndex(text=>text.includes('./'+afterReturn)), seventh=texts.findIndex(text=>text.includes('./'+log));
+    const cutovers=[start,sea,third,fourth,fifth,sixth,seventh];
+    assert.ok(cutovers.every((at,i)=>at>(cutovers[i-1]??0)),name);
     for(const [index,reader] of readers.entries()) {
       const text=texts[index];
       if(index<start) assert.doesNotMatch(text,/import\(["']\.\/trip-log\./,reader);
       else {
         const imports=[...text.matchAll(/import\(["']\.\/(trip-log\.[a-f0-9]{16}\.js)["']\)/g)].map(m=>m[1]);
-        assert.deepEqual([...new Set(imports)],[index<sea?firstLog:index<third?seaLog:index<fourth?warningLog:index<fifth?beforeRetry:index<sixth?beforeReturn:log],reader);
+        const expected=[firstLog,seaLog,warningLog,beforeRetry,beforeReturn,afterReturn,log][cutovers.findLastIndex(at=>at<=index)];
+        assert.deepEqual([...new Set(imports)],[expected],reader);
         assert.doesNotMatch(text,/['"]\.\/(?:position|member|dock)\.js/,reader);
       }
     }
@@ -186,7 +191,8 @@ test('the pinned #260 release adds only a lazy public log, with both files avail
   // A previously opened chart can still use its cached log and pinned imports
   // after the current worker has taken over, with no connection.
   const origin='https://skippercast.com', events={};
-  const oldFiles=[warningLog,...oldDeps,css[0],beforeRetry,...beforeDeps,'depth.161a609f5acd14c5.js',beforeReturn,beforeReturnDeps[2]];
+  const oldFiles=[warningLog,...oldDeps,css[0],beforeRetry,...beforeDeps,'depth.161a609f5acd14c5.js',
+    beforeReturn,beforeReturnDeps[2],afterReturn,...afterReturnDeps];
   const saved=new Map(await Promise.all(oldFiles.map(async name=>[scope+name,await read(join(root,name))])));
   const cache={match:async path=>saved.has(path)?new Response(saved.get(path)):undefined};
   const self={location:{origin},registration:{scope:origin+scope},addEventListener:(key,fn)=>{events[key]=fn;}};
@@ -1981,7 +1987,7 @@ test('the guest uses browser order only when the link and device give no languag
 
 test('a look kept by an earlier release still compares, and the signed-in app needs no style rating for one',async()=>{
   // Outside a guest page nothing waits for the style module, which only a guest page loads.
-  const {lastLook,tripFor}=await load('connect'),{comparison}=await load('views');
+  const {lastLook,tripFor}=await load('connect'),{comparison}=await load('reasons');
   const key='rebuild-a-look-v1',now=1798048800,saved=new Map(),node={isConnected:true};
   const globals=['document','localStorage','navigator'].map(name=>[name,Object.getOwnPropertyDescriptor(globalThis,name)]);
   const stub=(name,value)=>Object.defineProperty(globalThis,name,{value,writable:true,configurable:true});
@@ -2166,6 +2172,37 @@ test('Boat shows a bar check beside the departure warning only at the three mark
     }
     assert.ok(!String(warnings({...ctx,mode:'Shore'})).includes(bar));
     assert.ok(!String(warnings({...ctx,guide:{missing:true}})).includes(bar));
+  }
+});
+
+test('guest trips surface the matching NWS breaker range at a bar and before a shore trip',async()=>{
+  const {trip,warnings}=await load('views'),{outlook,windowStart}=await load('day');
+  const [places,guide,coast]=await Promise.all([data('places'),data('guide'),load('conditions')]);
+  const day='2026-12-29',slot=7,start=windowStart(day,slot),now=start-3600;
+  for(const [id,mode,zone,range] of [['morro-bay','Boat','CAZ340','10 to 16'],['monterey','Shore','CAZ530','20 to 25']]){
+    const place=places.ports.find(p=>p.id===id),area=places.areas.find(a=>a.region===place.region);
+    const event={name:'High Surf Advisory',from:now,until:start+10800,expires:start+10800,
+      office:id==='morro-bay'?'LOX':'MTR',surf:`Breaking waves of ${range} ft.`};
+    const pack={id:area.region,saved:now,points:{},zones:area.zones.map(zone=>({zone,checked:now,events:[]})),
+      shore:[{zone,checked:now,events:[event]}]};
+    const context={place,places,guide,area,pack,mode,view:'trip',now,day,slot,target:'reef-fish',styleGuide:mode==='Shore'?coast:undefined};
+    const render=(ctx=context)=>{
+      const rated={...ctx,r:outlook(ctx)};
+      return [String(trip(rated)).split('class="scores"')[0],String(warnings(rated))];
+    };
+    const [decision,sheet]=render();
+    assert.match(decision,mode==='Shore'?/Stay back from the surf/:/Marine alert.*harbor bar/s);
+    assert.ok(decision.includes(event.surf));
+    assert.match(sheet,/NWS beach bulletin/);
+    assert.ok(sheet.includes(event.surf));
+    if(mode==='Boat') assert.doesNotMatch(render({...context,guide:{...guide,access:{}}})[1],/High Surf Advisory/);
+    const surf=event.surf;
+    delete event.surf;
+    assert.match(render()[0],/High Surf Advisory/);
+    assert.ok(!render()[0].includes(surf));
+    event.from=start+10801;
+    event.until=event.from+3600;
+    assert.doesNotMatch(render()[0],/Stay back from the surf|High Surf Advisory/);
   }
 });
 
@@ -4104,7 +4141,7 @@ test('Port San Luis rounds the point on both the map and the share course, inclu
 test('a forecast that only gets older never raises the fishing score, in any style', async t => {
   const styleGuide=await load('conditions');
   const {outlook,timeline,windowStart}=await load('day');
-  const {trip,comparison}=await load('views');
+  const {trip}=await load('views'),{comparison}=await load('reasons');
   const [places,guide]=await Promise.all(['places','guide'].map(data));
   const place=places.ports.find(p=>p.id==='morro-bay'),area=places.areas.find(a=>a.region===place.region);
   // A trip far enough ahead that the clock can pass every age limit first.
