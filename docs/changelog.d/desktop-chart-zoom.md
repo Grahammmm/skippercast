@@ -1,0 +1,1 @@
+- Desktop chart notices no longer cover the zoom buttons, so the full buttons stay clickable while chart messages are visible.
