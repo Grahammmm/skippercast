@@ -233,16 +233,20 @@ function tripOutlook(input,pack,now,verified){
   let expired=false;
   const land=shore || mode==='Spearfishing'?landZones.get(area.region)||[]:[];
   const codes=[...shore?[]:area.zones,...land];
+  // Boat previews can add a verified surf warning without requiring a land-zone check.
+  const boatLand=mode==='Boat' && input.view==='trip'?landZones.get(area.region)||[]:[];
   const fresh=z=>recent(z.checked,now,6) && z.checked<=verified.saved;
   if(valid(verified))for(const z of [...verified.zones||[],...verified.shore||[]]){
-    if(!codes.includes(z.zone))continue;
+    const surfOnly=boatLand.includes(z.zone);
+    if(!surfOnly && !codes.includes(z.zone))continue;
     for(const e of z.events||[]){
+      if(surfOnly && e.name!=='High Surf Warning')continue;
       const startsInTime=e.from<end || mode==='Boat' && e.from===end;
       if(!(Number.isFinite(e.from) && Number.isFinite(e.until) && startsInTime && e.until>at && e.from<e.until))continue;
       const live=fresh(z) && Number.isFinite(e.expires) && e.expires>now;
-      if(!live){expired=true;continue;}
+      if(!live){if(!surfOnly)expired=true;continue;}
       // Coastal names belong to trips that read land zones. In Spanish, a name missing from the table above stays general.
-      const named=serious.includes(e.name) && (land.length || !/^(Coastal Flood|High Surf|High Wind|Beach Hazards) /.test(e.name)) && (!es || Object.hasOwn(spanish,e.name));
+      const named=serious.includes(e.name) && (surfOnly || land.length || !/^(Coastal Flood|High Surf|High Wind|Beach Hazards) /.test(e.name)) && (!es || Object.hasOwn(spanish,e.name));
       alerts.push({from:e.from,name:named?e.name:land.includes(z.zone)?'Coastal alert':'Marine alert'});
     }
   }

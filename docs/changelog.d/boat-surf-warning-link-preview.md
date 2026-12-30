@@ -1,0 +1,1 @@
+- Shared Boat trip previews name a High Surf Warning that overlaps the trip, in English and Spanish.

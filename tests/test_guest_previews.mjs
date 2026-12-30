@@ -397,6 +397,57 @@ test('a shared Trip has the same dated notices and bar reminder in the picture a
   assert.deepEqual(writes,[]);
 });
 
+test('Boat link previews name a land-zone High Surf Warning in the trip window',async t=>{
+  const {decodeCard}=await import('../release/rebuild-a/server/worker/card-info.mjs');
+  const site=worker('candidate'),at=Date.parse('2026-12-31T18:00:00Z')/1000,now=at-3600,end=at+3*3600;
+  t.mock.timers.enable({apis:['Date'],now:now*1000});
+  let pack;
+  const original=Object.getOwnPropertyDescriptor(globalThis,'caches');
+  t.after(()=>{if(original)Object.defineProperty(globalThis,'caches',original);else delete globalThis.caches;});
+  globalThis.caches={open:async()=>({match:async key=>
+    key===base+'data/'+pack.id+'.json'?Response.json(pack):undefined})};
+  const warning={name:'High Surf Warning',from:now,until:end+3600,expires:end+3600};
+  for(const [place,zone] of [['bodega-bay','CAZ505'],['pillar-point','CAZ505'],['santa-cruz','CAZ529'],
+    ['monterey','CAZ530'],['port-san-luis','CAZ340'],['morro-bay','CAZ340']]){
+    const url=new URL(base+'?place='+place+'&card=Boat.2026-12-31.10.reef-fish');
+    const trip=decodeCard(url,edition.directory);
+    assert.equal(trip.at,at);
+    const row={zone,checked:now,events:[warning]};
+    pack={id:trip.area.region,saved:now,zones:trip.area.zones.map(zone=>({zone,checked:now,events:[]})),
+      shore:[row],points:{[trip.place.point]:{windAt:now,seaAt:now,hours:[0,1,2,3].map(i=>[at+i*3600,7,9,0,2])}}};
+    const preview=async (lang,shore)=>{
+      pack.shore=shore;
+      url.searchParams.set('lang',lang);
+      const response=await site.fetch(new Request(url,{headers:{Accept:'*/*'}}),{ASSETS:silent});
+      assert.equal(response.status,200);
+      const html=await response.text();
+      const alts=[...html.matchAll(/(?:property="og:image:alt"|name="twitter:image:alt") content="([^"]+)"/g)];
+      assert.equal(alts.length,2);
+      assert.equal(alts[0][1],alts[1][1]);
+      return alts[0][1].split(/ · (?:Now|Ahora) · /);
+    };
+    for(const [lang,name,advisory,weather] of [
+      ['en','High Surf Warning','High Surf Advisory','Seas to 2 ft · Check alerts'],
+      ['es','Aviso de oleaje alto','Advertencia de oleaje alto','Olas de hasta 2 ft · Revisa las alertas']]){
+      const [note,...current]=await preview(lang,[row]);
+      assert.ok(note.includes(name),place+' '+lang+': '+note);
+      assert.deepEqual(current,[],'an active trip warning is not repeated under Now');
+      if(place!=='monterey')continue;
+      const [clear]=await preview(lang,[]);
+      assert.ok(clear.includes(weather),clear);
+      const [before,footer]=await preview(lang,[{...row,events:[{...warning,until:at}]}]);
+      assert.equal(before,clear);
+      assert.ok(footer?.includes(name),'warning ending at departure remains a current notice');
+      const later={...warning,from:end+1};
+      assert.deepEqual(await preview(lang,[{...row,events:[later]}]),[clear]);
+      assert.deepEqual(await preview(lang,[{...row,checked:undefined,events:[{...warning,from:at}]}]),[clear]);
+      const [unchanged,advice]=await preview(lang,[{...row,events:[{...warning,name:'High Surf Advisory'}]}]);
+      assert.equal(unchanged,clear);
+      assert.ok(advice?.includes(advisory),'an advisory remains a current notice, not a trip warning');
+    }
+  }
+});
+
 test('the trip picture separates current regional notices from the trip decision and keeps the bar check',async()=>{
   const {decodeCard,details,outlook}=await import('../release/rebuild-a/server/worker/card-info.mjs');
   const {drawCard}=await import('../release/rebuild-a/server/worker/card-layout.mjs');
