@@ -245,7 +245,7 @@ export function regionalReads({areas,ports},request=fetch,clock=()=>Math.floor(D
   const last=new Map(), pending=new Map();
   const alerts=bulletins(areas.flatMap(a=>a.zones),request,clock);
   const ashore=bulletins(areas.flatMap(a=>landZones.get(a.region)||[]),request,clock,notCoastal);
-  async function update(area,prior) {
+  async function update(area,reference) {
     const id=area.region;
     const deadline=AbortSignal.timeout(8400);
     const [forecast,raw,conditions,marine,land]=await Promise.all([
@@ -255,6 +255,8 @@ export function regionalReads({areas,ports},request=fetch,clock=()=>Math.floor(D
     const active=marine||land?new Map([...marine||[],...land||[]]):undefined;
     const bulletin=zone=>{const {at:_at,...rest}=active?.get(zone)??{};return rest.zone?rest:undefined;};
     const now=clock(),daily=valid(raw,now) && raw.part==='brief' ? raw.sources : {};
+    // The Worker can defer its saved weather lookup until it has checked the bulletins.
+    const prior=typeof reference==='function'?await reference(active,now):reference;
     const sources=observations(conditions,id,now);
     sources.chlorophyll=daily.chlorophyll;
     if(stations.get(id)?.includes(daily.tides?.data?.station))sources.tides=daily.tides;
