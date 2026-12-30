@@ -152,7 +152,7 @@ const serious=['Tsunami Warning','Hurricane Force Wind Warning','Special Marine 
 // Another name is shown only as "Marine alert" or "Coastal alert". It may be the worst one, so only a Tsunami Warning leads it.
 const rank=name=>name==='Tsunami Warning'?-2:serious.indexOf(name);
 
-// Break an English alert list between names. Type is 32 px and a full line may shrink to 30 px, never less.
+// Break an alert list between names. Type is 32 px and a full line may shrink to 30 px, never less.
 // A longer list fills up to three lines from the last, which shares its row with skippercast.com.
 const fits=(s,px)=>Array.from(s,c=>metrics[32][c][5]).reduce((a,b)=>a+b,0)*30/32<=px;
 function wrap(parts){
@@ -222,9 +222,9 @@ export function outlook(input,pack,now,verified=pack){
 function tripOutlook(input,pack,now,verified){
   const {area,place,mode,at,duration,es}=input;
   const shore=mode==='Shore',end=at+duration*hour;
-  // A plan promises to check the return hour too. Standard forecast cards
-  // describe just the three hourly intervals starting at the chosen time.
-  const included=t=>input.order?t<=end:t<end;
+  // A Boat warning can begin at the return instant without adding a weather
+  // sample. Only the ordered plan reads the return-hour weather as before.
+  const samples=t=>input.order?t<=end:t<end;
   const unknown={note:es?(shore?'Revisa el viento, el oleaje y el acceso local':'Revisa el tiempo y las alertas marinas'):shore?'Check wind, surf and local access':'Check weather and marine alerts'};
   if(now>=end)return {note:es?'Salida pasada · Elige otra hora':'Past departure · Choose a new time',alert:true};
   if(now>at)return {note:es?'Ya empezó · Revisa las condiciones actuales':'Already started · Check the latest conditions',alert:true};
@@ -233,11 +233,13 @@ function tripOutlook(input,pack,now,verified){
   let expired=false;
   const land=shore || mode==='Spearfishing'?landZones.get(area.region)||[]:[];
   const codes=[...shore?[]:area.zones,...land];
+  const fresh=z=>recent(z.checked,now,6) && z.checked<=verified.saved;
   if(valid(verified))for(const z of [...verified.zones||[],...verified.shore||[]]){
     if(!codes.includes(z.zone))continue;
     for(const e of z.events||[]){
-      if(!(Number.isFinite(e.from) && Number.isFinite(e.until) && included(e.from) && e.until>at && e.from<e.until))continue;
-      const live=recent(z.checked,now,6) && z.checked<=verified.saved && Number.isFinite(e.expires) && e.expires>now;
+      const startsInTime=e.from<end || mode==='Boat' && e.from===end;
+      if(!(Number.isFinite(e.from) && Number.isFinite(e.until) && startsInTime && e.until>at && e.from<e.until))continue;
+      const live=fresh(z) && Number.isFinite(e.expires) && e.expires>now;
       if(!live){expired=true;continue;}
       // Coastal names belong to trips that read land zones. In Spanish, a name missing from the table above stays general.
       const named=serious.includes(e.name) && (land.length || !/^(Coastal Flood|High Surf|High Wind|Beach Hazards) /.test(e.name)) && (!es || Object.hasOwn(spanish,e.name));
@@ -246,18 +248,30 @@ function tripOutlook(input,pack,now,verified){
   }
   if(alerts.length){
     const names=[...new Set(alerts.sort((a,b)=>rank(a.name)-rank(b.name) || a.from-b.from).map(e=>e.name))];
+    // On a Boat trip a zone without a current check can hold another alert, however many names are listed.
+    const rows=[...verified.zones||[],...verified.shore||[]];
+    const partial=mode==='Boat' && codes.some(code=>!rows.some(z=>z.zone===code && fresh(z) && Array.isArray(z.events)));
+    const recheck=expired || partial && names.length>1;
+    // Like the Trip, list a name in effect earlier and the same name starting at return in another zone separately.
+    const labels=[...new Set(alerts.map(e=>localName(es,e.name)+(e.from===end?(es?' al regreso':' at return'):'')))];
     if(es){
+      // The return warning and the preceding advisory can need separate rows.
+      if(alerts.some(e=>e.from===end)){
+        const cue=recheck?['Revisa las alertas']:names.length===1?['Vuelve a revisar antes de salir']:[];
+        const note=wrap([...labels,...cue]);
+        if(note)return {alert:true,note};
+      }
       const note=names.map(name=>localName(true,name)).join(' · ')+
-        (expired?' · Revisa las alertas':names.length===1?' · Vuelve a revisar antes de salir':'');
+        (recheck?' · Revisa las alertas':names.length===1?' · Vuelve a revisar antes de salir':'');
       return {alert:true,note:note.length>85?shore?'Varias alertas costeras · Revisa todas las horas':'Varias alertas marinas · Revisa todas las horas':note};
     }
     // No room for every name: keep the most serious and say there are more. The trip lists them all.
-    // An expired bulletin always leaves a recheck cue. It gets shorter before a name gives way, but never goes.
-    const cues=expired?[['Recheck alerts'],['Recheck']]:[names.length===1?['Recheck before leaving']:[]];
-    for(let n=names.length;n;n--){
-      const more=n<names.length?['More alerts']:[];
+    // An expired bulletin or an incomplete check always leaves a recheck cue. It gets shorter before a name gives way, but never goes.
+    const cues=recheck?[['Recheck alerts'],['Recheck']]:[names.length===1?['Recheck before leaving']:[]];
+    for(let n=labels.length;n;n--){
+      const more=n<labels.length?['More alerts']:[];
       for(const cue of cues){
-        const note=wrap([...names.slice(0,n),...more,...cue]);
+        const note=wrap([...labels.slice(0,n),...more,...cue]);
         if(note)return {alert:true,note};
       }
     }
@@ -270,7 +284,7 @@ function tripOutlook(input,pack,now,verified){
   if(!p || !recent(p.windAt,now,18) || p.windAt>pack.saved ||
     !near && (!recent(p.seaAt,now,18) || p.seaAt>pack.saved))return unknown;
   let wind=0,sea=0;
-  for(let t=at;included(t);t+=hour){
+  for(let t=at;samples(t);t+=hour){
     const coast=near && p.coast?.filter(r=>r[0]===t);
     const found=coast?.length?coast:p.hours?.filter(r=>r[0]===t);
     // Coast rows are already aligned. In a point file the gust is dated

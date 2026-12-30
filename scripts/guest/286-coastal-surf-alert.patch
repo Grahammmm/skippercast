@@ -1,0 +1,180 @@
+--- a/day.js
++++ b/day.js
+@@ -179,11 +179,13 @@
+ // from shore needs both lists. A missing land list is never an all-clear.
+ export const ashore=mode=>mode==='Shore' || mode==='Spearfishing';
++export const highSurf=e=>e.land && /^High Surf (Advisory|Warning)$/.test(e.name);
++export const barEntry=({mode,guide,place})=>mode==='Boat' && guide?.access?.[place?.id]?.entrance?.caution==='bar';
+ /** @param {import('../types/model.js').Area} area @param {import('../types/model.js').Pack | null} pack */
+-export function checkZones(area, pack, start, now, duration=3, mode='', scope, maxAge=6) {
++export function checkZones(area, pack, start, now, duration=3, mode='', scope, maxAge=6, bar=false) {
+   // A Boat return is inclusive; one-hour forecast intervals are not.
+   const end=start+duration*3600;
+   const warnings=[],shore=ashore(mode),codes=scope?.land,marine=scope?.marine??area.zones;
+   const waters=Array.isArray(pack?.zones)?pack.zones.filter(z=>marine.includes(z?.zone)):[];
+-  const rows=shore && Array.isArray(pack?.shore)?pack.shore.filter(z=>!codes || codes.includes(z?.zone)):[];
++  const rows=(shore || bar) && Array.isArray(pack?.shore)?pack.shore.filter(z=>!codes || codes.includes(z?.zone)):[];
+   let landChecked=covers(rows,pack?.id,codes);
+   let checked=marine.length>0 && waters.length===marine.length && marine.every(code=>waters.some(z=>z.zone===code));
+@@ -193,4 +195,5 @@
+     for(const e of events || []){
+       if(!readable(e)){complete=false;continue;}
++      if(land && !shore && !highSurf({name:e.name,land}))continue;
+       const expired=e.expires<=now;
+       if(expired && e.until>now)complete=false;
+@@ -262,8 +265,8 @@
+ // A point forecast cannot clear a passage.
+ /** @param {import('../types/model.js').Selection} selection */
+-export function assess({area, place, pack, mode, now, back, alertScope, offline = false}, start, duration) {
++export function assess({area, place, pack, mode, now, back, alertScope, guide, offline = false}, start, duration) {
+   const matching = matchingPack(area,place,pack);
+   const point = matching?.points?.[place.point];
+-  const bulletin = checkZones(area,matching,start,now,duration,mode,alertScope);
++  const bulletin = checkZones(area,matching,start,now,duration,mode,alertScope,6,barEntry({mode,guide,place}));
+   const {warnings} = bulletin, checked = !offline && bulletin.checked;
+   const verified = checked && !warnings.some(w => w.stale);
+--- a/conditions.js
++++ b/conditions.js
+@@ -2,5 +2,5 @@
+ // preference lives in this tab only. It is not an assessment of ability.
+ import {html,decimal,mi,inches,icon,row,external,tr,hazard} from './ui.js';
+-import {fresh,shortDay,clock,ashoreNotice,inSentence,nowSec} from './day.js';
++import {fresh,shortDay,clock,ashoreNotice,inSentence,nowSec,highSurf} from './day.js';
+ import {parkingNote} from './highlights.js';
+ 
+@@ -294,5 +294,6 @@
+   // A notice for this dive holds the score at 1 until a full check lifts it. Age alone never raises it.
+   const comfortScore=!active || land || unread?null:dive && state.warnings.some(w=>!w.stale)?1:base!==null && dive?Math.min(base,bulletin?1:check?3:7):base;
+-  const title=comfortScore==null?'Check the coast':dive && bulletin?'Recheck the entry':
++  const surfAlert=shore && state.warnings.some(highSurf);
++  const title=surfAlert?'Stay back from the surf':comfortScore==null?'Check the coast':dive && bulletin?'Recheck the entry':
+     strong?'Strong coastal wind':feet>=5?'Big sets near shore':long?'Long sets near shore':dive?'Check the entry':
+     rain>=.5?'Rain at the coast':breezy?'Breezy on shore':!surf?'Check the breakers':'A look at the beach';
+--- a/views.js
++++ b/views.js
+@@ -2,5 +2,5 @@
+ import {modes,reef,targetOptions,languageSwitch,costLink} from './places.js';
+ import { shift, dateKey, shortDay, windowLabel, weekday, hourLabel, dayStamp, fresh, slots,
+-  nowSec, clock, format, outlook, timeline, tripRows, mapChoices, ashore, ashoreNotice, currentWeather, alertNames } from './day.js';
++  nowSec, clock, format, outlook, timeline, tripRows, mapChoices, ashore, ashoreNotice, currentWeather, alertNames, barEntry, highSurf } from './day.js';
+ import {ruleText,ruleURL,tideReference,winterClosure,diveTarget} from './source-links.js';
+ import {highlights,spotlight,parkingNote} from './highlights.js';
+@@ -157,6 +157,10 @@
+   return text && html`<p class="${style}">${tr(text)}</p>`;
+ }
+-const barReminder=ctx=>ctx.mode==='Boat' && ctx.guide?.access?.[ctx.place?.id]?.entrance?.caution==='bar' &&
++const barReminder=ctx=>barEntry(ctx) &&
+   html` <strong>${tr('Check the harbor bar before crossing.')}</strong>`;
++function surfReading({warnings}) {
++  const details=[...new Set(warnings.filter(highSurf).map(e=>e.surf).filter(Boolean))];
++  return details.length?html` <span lang="en">NWS · ${details.join(' · ')}</span>`:'';
++}
+ function decision(ctx,notice) {
+   const {r}=ctx, hours=notice.tripHours;
+@@ -172,5 +176,5 @@
+     <h1>${tr(title)}</h1>
+     ${winterClosure(ctx.target,ctx.day,ctx.mode) && html`<p class="data-warning"><strong>${tr(closed)}</strong></p>`}
+-    <button class="why ${hazard?'warn':''}" data-do="warnings">${icon(hazard?'warning':'info',19)}<span>${notice.draft && html`<strong>${tr('Draft only.')} </strong>`}${hours?notice.reason:readings(r,ctx.mode)}${barReminder(ctx)}</span>${icon('next',15)}</button>
++    <button class="why ${hazard?'warn':''}" data-do="warnings">${icon(hazard?'warning':'info',19)}<span>${notice.draft && html`<strong>${tr('Draft only.')} </strong>`}${hours?notice.reason:readings(r,ctx.mode)}${barReminder(ctx)}${surfReading(notice)}</span>${icon('next',15)}</button>
+     ${hours && html`<div class="hero-top"><strong>${tr('Departure window')}</strong><span>${windowLabel(r.slot)} PT</span></div>
+       ${notice.departureWarning &&
+@@ -307,24 +311,4 @@
+     ${external(rulesURL,'Current ocean rules')} · ${external(mpa,'Protected areas')}</section>`;
+ }
+-export function comparison({before,check}){
+-  const same=before.file===check.file;
+-  const unchanged=before.wind===check.wind && before.sea===check.sea;
+-  const newer=check.file>before.file;
+-  const notes=[];
+-  if(check.gap){
+-    const file=same?'This file':newer?'The newer file':'This older file';
+-    notes.push(tr(file+' has no wind and sea forecast for this point.'));
+-  }else{
+-    notes.push(same?'Same forecast time.':newer?'Newer forecast file.':'This forecast file is older.');
+-    if(!same && unchanged && check.wind && check.sea)notes.push('Wind and sea times are unchanged.');
+-    else if(!unchanged)notes.push('Wind or sea times changed.');
+-  }
+-  if(check.offline)notes.push('Offline. Check again when connected.');
+-  else if(before.checked && !check.checked)notes.push('The marine check needs an update.');
+-  else if(!before.checked && check.checked)notes.push('The marine check is available again.');
+-  else if(before.recent && !check.recent && !check.gap)notes.push('The forecast is now out of date.');
+-  if(check.score!==before.score)notes.push(tr('Fishing outlook changed from {0} to {1}/10.',before.score,check.score));
+-  return html`<strong>${tr('Since your last look · {0}',stamp(before.at))}</strong><p>${notes.map(n=>tr(n)).join(' ')}</p>`;
+-}
+ const age=(at,now)=>now-at<3600?tr('under 1h old'):tr('{0}h old',Math.floor((now-at)/3600));
+ // A retained blend is not necessarily as recent as its NOAA components.
+@@ -568,7 +552,8 @@
+ export function warnings(ctx,r=marine(ctx)) {
+   const phase=windowPhase(r,ctx.now);
+-  const zones=[...ctx.pack?.zones||[],...ashore(ctx.mode) && ctx.pack?.shore || []];
++  const waters=ctx.pack?.zones||[], shore=ashore(ctx.mode);
++  const zones=[...waters,...(shore || barEntry(ctx)) && ctx.pack?.shore || []];
+   const selected=r.warnings || [];
+-  const listed=zones.flatMap(z=>z.events.map(e=>({...e,zone:z.zone})));
++  const listed=(shore?zones:waters).flatMap(z=>z.events.map(e=>({...e,zone:z.zone})));
+   // Show alerts for the displayed hours first.
+   const other=listed.filter(e=>!selected.some(a=>a.zone===e.zone && a.from===e.from &&
+--- a/spanish.js
++++ b/spanish.js
+@@ -907,4 +907,5 @@
+   "Ride comfort": "Comodidad a bordo",
+   "Check the coast": "Revisa la costa",
++  "Stay back from the surf": "Aléjate del oleaje",
+   "Recheck the entry": "Vuelve a revisar la entrada al agua",
+   "Strong coastal wind": "Viento fuerte en la costa",
+--- a/app.js
++++ b/app.js
+@@ -310,5 +310,5 @@
+     <button class="link" lang="en" data-do="english">Continue in English</button></main>`);
+ }).catch(fail);
+-const [{features,freshForecast,tripFor,lastLook},{shell,panel,planPath,activePlan,shownPlan,friendStamp,comparison,forecastResult,forecastClock,mapClock,linkLabel},
++const [{features,freshForecast,tripFor,lastLook},{shell,panel,planPath,activePlan,shownPlan,friendStamp,forecastResult,forecastClock,mapClock,linkLabel},
+   {nowSec,keepWarnings,firstWindow,outlook,mapChoices,substrate,watchKey,validRule,defaultRule,dateKey,shift,hour,slots,windowStart}]
+   =await planner;
+@@ -650,7 +650,9 @@
+   if(c.view==='trip'){
+     const node=root.querySelector('.since-look');
+-    if(node instanceof HTMLElement)void lastLook(c,node).then(change=>{
++    if(node instanceof HTMLElement)void lastLook(c,node).then(async change=>{
+       if(!change || !node.isConnected)return;
+-      node.innerHTML=String(comparison(change));
++      await loadReasons();
++      if(!c.why || !node.isConnected)return;
++      node.innerHTML=String(c.why.comparison(change));
+       node.hidden=false;
+     });
+--- a/reasons.js
++++ b/reasons.js
+@@ -3,9 +3,31 @@
+ // a trip safe or promise fish. The app loads them after the first screen.
+ import {html,icon,external,spanish,tr,hazard,decimal,inches,mapName,guestOnly} from './ui.js';
+-import {format,fresh,hour,hourLabel,inSentence,ashoreNotice,lowMiles} from './day.js';
++import {format,fresh,hour,hourLabel,inSentence,ashoreNotice,lowMiles,shortDay,clock} from './day.js';
+ import {alone} from './outlook.js';
+ import {weights} from './catalog/fishing-v1.js';
+ export {studio} from './catalog/art.js';
+ 
++export function comparison({before,check}){
++  const same=before.file===check.file;
++  const unchanged=before.wind===check.wind && before.sea===check.sea;
++  const newer=check.file>before.file;
++  const notes=[];
++  if(check.gap){
++    const file=same?'This file':newer?'The newer file':'This older file';
++    notes.push(tr(file+' has no wind and sea forecast for this point.'));
++  }else{
++    notes.push(same?'Same forecast time.':newer?'Newer forecast file.':'This forecast file is older.');
++    if(!same && unchanged && check.wind && check.sea)notes.push('Wind and sea times are unchanged.');
++    else if(!unchanged)notes.push('Wind or sea times changed.');
++  }
++  if(check.offline)notes.push('Offline. Check again when connected.');
++  else if(before.checked && !check.checked)notes.push('The marine check needs an update.');
++  else if(!before.checked && check.checked)notes.push('The marine check is available again.');
++  else if(before.recent && !check.recent && !check.gap)notes.push('The forecast is now out of date.');
++  if(check.score!==before.score)notes.push(tr('Fishing outlook changed from {0} to {1}/10.',before.score,check.score));
++  const stamp=tr('{0} at {1} PT',shortDay(before.at),clock(before.at));
++  return html`<strong>${tr('Since your last look · {0}',stamp)}</strong><p>${notes.map(n=>tr(n)).join(' ')}</p>`;
++}
++
+ const valid=v=>Number.isFinite(v) && v>=0;
+ // The limits of assess() and of the Charter rating: peak wind, gusts, seas and

@@ -92,8 +92,14 @@ test('the same holds for a marine warning by boat, and for an advisory with its 
   const top = ctx => ({...ctx, r: {...ctx.r, fishing: {...ctx.r.fishing, score: ctx.r.fishing.cap}}}), SCA = 'Small Craft Advisory';
   assert.equal(boat([[notice(SCA)]]).r.fishing.cap, 3);
   assert.equal(said(top(boat([[notice(SCA)]]))), limit(SCA, 3));
-  assert.equal(said(top(boat([[expired(SCA)]]))), limit(SCA, 3) + ENDED);
-  for (const sea of [[[expired('Gale Watch')], [notice(SCA)]], [[notice(SCA)], [expired('Gale Watch')]]]) assert.equal(said(top(boat(sea))), limit(SCA, 3));
+  const pending = 'A pending alert check limits fishing to 1/10.';
+  for (const sea of [[[expired(SCA)]], [[expired('Gale Watch')], [notice(SCA)]], [[notice(SCA)], [expired('Gale Watch')]]]) {
+    const ctx = boat(sea);
+    assert.equal(said(ctx), pending);
+    assert.equal(why.limitWhy(ctx.r), 'Check for new marine alerts.');
+    assert.match(String(views.warnings(ctx)), /Bulletin expired Dec 23 at 6:30 am PT/);
+    assert.match(String(views.warnings(ctx)), /Small Craft Advisory/);
+  }
 });
 
 test('nothing else in the scores sheet, the trip or the alert list changes', () => {

@@ -57,6 +57,9 @@ editions.push('269-depth-retry.patch');
 editions.push('268-hourly-swell.patch');
 editions.push('258-first-forecast.patch');
 editions.push('274-return-gust.patch');
+editions.push('279-boat-return-alert.patch');
+editions.push('286-coastal-surf-alert.patch');
+editions.push('287-bulletin-safety.patch');
 export const guestEditionOrder = Object.freeze(editions);
 // These were published before 124-lovers-point took its place ahead of them. Tabs opened
 // then ask for modules without its text, so these editions are also built without it.
@@ -261,6 +264,8 @@ const isShort = delta => editions.indexOf(delta) >= editions.indexOf('086-higher
 // From this edition on the entry gets shorter syntax and lists the earlier charts by their ui module,
 // and the season and rating tables are sent minified too.
 const isPacked = delta => editions.indexOf(delta) >= editions.indexOf('094-early-reply.patch');
+// From this edition on the view and forecast modules are packed closer. Later editions can have lower numbers.
+const isCompact = delta => editions.indexOf(delta) >= editions.indexOf('279-boat-return-alert.patch');
 
 // slow-start.js finds the planner's files after "planner=" in the served
 // entry, so that name has to stay. esbuild keeps the name of an export if it is
@@ -491,6 +496,10 @@ export async function addGuestEditions(dist) {
       // Drop template indentation, keeping newlines and all older modules intact.
       if ((id === 'views' || id === 'day') && editions.indexOf(delta) >= editions.indexOf('242-sea-period.patch'))
         body = body.replace(/\n +/g, '\n');
+      // Keep structural template whitespace out of new view payloads. A paragraph keeps
+      // the break after it, so its text does not run into the next one.
+      if (id === 'views' && isCompact(delta))
+        body = body.replace(/(<\/(?:div|section|h[1-4]|ul|li|details|dl|dt|thead)>|<(?:div|section|ul|details|header|tr|button)\b[^<>]*>)\n(?=<)/g, '$1');
       for (const [dep, name] of Object.entries(names)) {
         body = body.replaceAll("'./" + dep + ".js'", "'./" + name + "'");
         // Files in catalog/ name each other without the folder.
@@ -515,6 +524,10 @@ export async function addGuestEditions(dist) {
         body = (await transform(body, {format:'esm',target:'es2022',charset:'utf8',legalComments:'inline',
           minifyWhitespace:true,minifySyntax:id === 'depth',minifyIdentifiers:id === 'depth'})).code;
       }
+      // Compact the alert and forecast modules at the new release boundary.
+      // The second pass can fold expressions once their names are shortened.
+      if (isCompact(delta) && ['day','outlook','highlights'].includes(id))
+        body = (await transform(body, {format:'esm',target:'es2022',minify:true,treeShaking:true,legalComments:'inline'})).code;
       if (isShort(delta) && id === 'app') body = await shortEntry(line.entryText = body, isPacked(delta));
       const name = names[id] = id + '.' + hash(body) + '.js';
       if (id === 'map') templates.set(name, names.ui);
