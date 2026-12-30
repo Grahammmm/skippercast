@@ -1,1 +1,1 @@
-- Show same-day gale and storm alerts after the selected trip, keep missing marine checks from raising Boat ratings, and keep the warning and harbor entrance reminder readable.
+- Show same-day gale and storm alerts on Boat and Charter warning sheets, guard ratings when bulletins are missing and keep the Boat entrance reminder readable.

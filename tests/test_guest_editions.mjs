@@ -2238,19 +2238,22 @@ test('the first warning sheet separates same-day gales and storms from the selec
   const pack={id:region,zones:[{zone:'PZZ645',checked:now,events:[craft,gale]},
     {zone:'PZZ670',checked:now,events:[storm,tomorrow]},
     {zone:'PZZ655',checked:now,events:[storm]}]};
-  const ctx={now,area,mode:'Boat',place:{region},slot,pack};
-  const r={...assess(ctx,start,3),slot};
-  const [during,after,other]=String(warnings({...ctx,r})).split(/<h3>After this trip<\/h3>|<details class="other-alerts">/);
-  assert.match(during,/During this trip.*Small Craft Advisory/s);
-  assert.doesNotMatch(during,/Gale Watch|Storm Warning/);
-  assert.match(after,/Gale Watch.*4:00 pm/s);
-  assert.match(after,/Storm Warning.*3:00 pm/s);
-  assert.doesNotMatch(after,/Gale Warning|<strong>PZZ655<\/strong>/);
-  assert.match(other,/Gale Warning.*PZZ655.*Storm Warning/s);
+  for(const mode of ['Boat','Charter']){
+    const ctx={now,area,mode,place:{region},slot,pack};
+    const r={...assess(ctx,start,3),slot};
+    const [during,after,other]=String(warnings({...ctx,r})).split(/<h3>After this trip<\/h3>|<details class="other-alerts">/);
+    assert.match(during,/During this trip.*Small Craft Advisory/s);
+    assert.doesNotMatch(during,/Gale Watch|Storm Warning/);
+    assert.match(after,/Gale Watch.*4:00 pm/s);
+    assert.match(after,/Storm Warning.*3:00 pm/s);
+    assert.doesNotMatch(after,/Gale Warning|<strong>PZZ655<\/strong>/);
+    assert.match(other,/Gale Warning.*PZZ655.*Storm Warning/s);
+  }
 });
 
-test('losing Boat bulletins cannot raise the trip or hourly ratings',async()=>{
+test('losing Boat or Charter bulletins cannot raise the trip or hourly ratings',async()=>{
   const {outlook,timeline,windowStart}=await load('day');
+  const styleGuide=await load('conditions');
   const [places,guide]=await Promise.all([data('places'),data('guide')]);
   const place=places.ports.find(p=>p.id==='morro-bay'),area=places.areas.find(a=>a.region===place.region);
   const day='2026-12-29',slot=7,start=windowStart(day,slot),now=start-3600;
@@ -2270,6 +2273,12 @@ test('losing Boat bulletins cannot raise the trip or hourly ratings',async()=>{
     assert.equal(r.comfortScore,null);
     assert.equal(r.estimate.score,1);
     assert.ok(timeline(missing).filter(h=>h.t>=start && h.t<start+10800).every(h=>h.fishing===1 && h.comfort===null));
+    const charter={...missing,mode:'Charter',styleGuide};
+    assert.equal(outlook({...charter,pack}).fishing.score,1);
+    const charterMissing=outlook(charter);
+    assert.equal(charterMissing.fishing.score,1);
+    assert.equal(charterMissing.comfortScore,null);
+    assert.ok(timeline(charter).filter(h=>h.t>=start && h.t<start+10800).every(h=>h.fishing===1));
   }
   const clear=outlook({...context,pack:{...pack,zones:zones.map(z=>({...z,events:[]}))}});
   assert.equal(clear.checked,true);

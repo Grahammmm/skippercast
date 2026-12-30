@@ -64,7 +64,7 @@
 +  const later=[],other=[];
 +  for(const e of listed){
 +    if(selected.some(a=>a.zone===e.zone && a.from===e.from && a.until===e.until && a.expires===e.expires && a.name===e.name))continue;
-+    const sameDay=ctx.mode==='Boat' && e.from>=(r.returnAt??r.start+10800) && e.until>ctx.now && dateKey(e.from)===dateKey(r.start) &&
++    const sameDay=!shore && e.from>=(r.returnAt??r.start+10800) && e.until>ctx.now && dateKey(e.from)===dateKey(r.start) &&
 +      /^(Gale|Storm) (Watch|Warning)$/.test(e.name) && (ctx.alertScope?.marine??ctx.area.zones).includes(e.zone);
 +    (sameDay?later:other).push(e);
 +  }
@@ -119,7 +119,7 @@
    const checked = state.checked === true && !input.offline && Array.isArray(state.warnings);
 -  let cap = partial || !checked ? fishing_weights_default.unknownCap : 10;
 +  // A loaded forecast without a marine check cannot rule out a warning.
-+  let cap = !checked && input.mode === 'Boat' && input.loaded ? fishing_weights_default.warningCap :
++  let cap = !checked && input.loaded && (key === 'Boat' || key === 'Charter') ? fishing_weights_default.warningCap :
 +    partial || !checked ? fishing_weights_default.unknownCap : 10;
    const alert = Array.isArray(state.warnings) && state.warnings.length > 0;
    if (alert) {
