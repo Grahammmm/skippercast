@@ -218,7 +218,7 @@ test('a missing reading, check or forecast never sounds calm', () => {
   const cases = {
     'one model only': [trip(all({}), {models: 'NOAA'}), 5, /^Some hours or readings are missing\. Even with seas of 2 ft and wind of 4 kt, the estimate stops at 5\/10, so don’t count on calm\.$/],
     'no gust': [trip([{}, {gust: null}, {}]), 5, /^Some hours or readings are missing\./],
-    'alerts not checked': [trip(all({}), {checked: null}), 3, /^Marine alerts need a fresh check\. Even with seas of 2 ft and wind of 4 kt, the estimate stops at 3\/10/],
+    'alerts not checked': [trip(all({}), {checked: null}), 1, /^Marine alerts need a fresh check\. Even with seas of 2 ft and wind of 4 kt, the estimate stops at 1\/10/],
     'a missing hour': [trip([{}, null, {}]), null, /^No comfort score doesn’t mean calm water\. Some hours or readings are missing\.$/],
     'no seas': [trip(all({seas: null, period: null})), null, /^No comfort score doesn’t mean calm water\. Some hours/],
     'no forecast': [trip(all({}), {pack: null}), null, /^No comfort score doesn’t mean calm water\. A fresh wind and wave forecast is needed\.$/],

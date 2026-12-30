@@ -134,3 +134,33 @@
 +}
  .why.warn{color:#ffe2a3}
  .why.warn .icon:first-child{color:var(--sun)}
+--- a/reasons.js
++++ b/reasons.js
+@@ -240,20 +240,21 @@
+ const old=w=>!w.stale?'':' '+(w.expired?ended(w)+' '+tr('Recheck.'):tr(unchecked));
+ // A warning sets a lower limit than an advisory, whatever its age. Of those that set it, name a current one.
+-function limiting(warnings) {
++function limiting({warnings,checked,fishing}) {
+   const severe=warnings.filter(w=>/warning|emergency/i.test(w.name)),own=severe.length?severe:warnings;
++  if(!checked && fishing?.cap===1 && !severe.length)return;
+   return own.find(w=>!w.stale) || own[0];
+ }
+ /** The notice behind the fishing limit, for the line that ends in that limit. The score itself can be lower. */
+-export function limitWhy({warnings}) {
+-  const alert=limiting(warnings);
+-  return hazard(alert.name)+'.'+old(alert);
++export function limitWhy(r) {
++  const alert=limiting(r);
++  return alert?hazard(alert.name)+'.'+old(alert):'Check for new marine alerts.';
+ }
+
+ /** The fishing outlook in plain words: the limit that decides it, or the season and what these hours add and take away. */
+ export function fishingWhy(r,{mode,pack=true}) {
+-  const {fishing:f,warnings,card,rows}=r,d=mode==='Charter'?null:r.style;
++  const {fishing:f,card,rows}=r,d=mode==='Charter'?null:r.style;
+   if(!pack)return tr('Without a forecast, only the season, tides and light count toward this score.');
+   if(f.score===f.cap && f.cap<10){
+-    const alert=f.cap<4 && limiting(warnings);
++    const alert=f.cap<4 && limiting(r);
+     return alert?tr('A marine alert ({0}) limits fishing to {1}/10.',hazard(alert.name),f.cap)+old(alert):
+       tr(r.checked?'Missing readings limit fishing to {0}/10.':'A pending alert check limits fishing to {0}/10.',f.cap);
