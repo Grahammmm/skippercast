@@ -10,13 +10,14 @@ type Row = [wind: number, gust: number | null, seas: number];
 const ROUGH: Row[] = [[9, 14, 6.1], [10, 16, 6.6], [11, 18, 6.4]], QUIET: Row[] = [[4, 6, 2], [4, 6, 2], [4, 6, 2]];
 
 /** Serve the edition with these three hours, both zones checked, and `models` read. */
-async function serve(page: Page, rows: Row[], models: 'both' | 'NOAA' = 'both', warning: string | null = null): Promise<string> {
-  const scope = await serveGuest(page, {warning}), read = GUEST_START - 3600;
+async function serve(page: Page, rows: Row[], models: 'both' | 'NOAA' = 'both', warning: string | null = null, start = GUEST_START, read = start - 3600): Promise<string> {
+  const scope = await serveGuest(page, {warning});
+  if (start !== GUEST_START) await page.clock.setFixedTime(new Date(read * 1000));
   // The file dates the peak gust of an hour at its end. A last row holds the gust of the last hour, and nothing else.
-  const hours = [...rows, [null, null, null]].map(([wind, , seas], i) => [GUEST_START + i * 3600, wind, rows[i - 1]?.[1] ?? null, 310, seas, 12, 1, 9, 20000]), at = rows.map((_, i) => GUEST_START + i * 3600);
+  const hours = [...rows, [null, null, null]].map(([wind, , seas], i) => [start + i * 3600, wind, rows[i - 1]?.[1] ?? null, 310, seas, 12, 1, 9, 20000]), at = rows.map((_, i) => start + i * 3600);
   const point = {seaAt: read, windAt: read, hours, waveFrom: at.map(t => [t, 300]),
     second: models === 'both' ? {seaAt: read, windAt: read, missing: [], coast: []} : {seaAt: null, windAt: null, missing: at, coast: at}};
-  const events = warning ? [{name: warning, from: read - 3600, until: GUEST_START + 43200, expires: GUEST_START + 43200}] : [];
+  const events = warning ? [{name: warning, from: read - 3600, until: start + 43200, expires: start + 43200}] : [];
   await page.route('**/data/morro-bay.json', route => route.fulfill({json: {id: 'morro-bay', saved: read, points: {central: point, north: point, south: point}, buoys: [], tides: {},
     zones: ['PZZ645', 'PZZ670'].map(zone => ({zone, checked: read, events})), shore: [{zone: 'CAZ340', checked: read, events: []}]}}));
   return scope;
@@ -126,6 +127,21 @@ const SHORE = '#coast:g1872399:Shore:2026-12-18:7:surfperch', BOAT = '#coast:g27
 const FALLBACK = 'Without wave and rain readings, shore comfort is limited to 5/10.';
 /** Shore comfort reads the gust at the end of each hour, so three hours need a fourth row. */
 const CALM: Row[] = [...QUIET, [4, 6, 2]];
+
+test('the coast kayak fishing reason uses the selected winter trip date', async ({page}) => {
+  const selected = '2027-01-01';
+  const scope = await serve(page, CALM, 'both', null, Date.parse(`${selected}T15:00:00Z`) / 1000, Date.parse('2027-01-01T07:00:00Z') / 1000);
+  for (const [lang, words] of [
+    ['en', 'Season rules limit what you can keep. Check the rules for this trip.'],
+    ['es', 'Las reglas de temporada limitan lo que puedes llevarte. Consulta las reglas de esta salida.'],
+  ]) {
+    await page.goto(`${scope}?lang=${lang}#coast:g271081:Kayak:${selected}:7:reef-fish:k1.own.2.9.W`);
+    await expect(page.getByRole('heading', {level: 1, name: 'Estero Bay'})).toBeVisible();
+    await expect(page.locator('.coast-score')).toBeVisible();
+    await expect(page.locator('[data-why]').last()).toHaveText(words);
+  }
+});
+
 /** Open the list of places, then a coast page in the same document, with the reasons file held or lost. */
 async function openCoast(page: Page, lost = false) {
   const scope = await serve(page, CALM);
