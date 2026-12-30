@@ -1981,7 +1981,7 @@ test('the guest uses browser order only when the link and device give no languag
 
 test('a look kept by an earlier release still compares, and the signed-in app needs no style rating for one',async()=>{
   // Outside a guest page nothing waits for the style module, which only a guest page loads.
-  const {lastLook,tripFor}=await load('connect'),{comparison}=await load('views');
+  const {lastLook,tripFor}=await load('connect'),{comparison}=await load('reasons');
   const key='rebuild-a-look-v1',now=1798048800,saved=new Map(),node={isConnected:true};
   const globals=['document','localStorage','navigator'].map(name=>[name,Object.getOwnPropertyDescriptor(globalThis,name)]);
   const stub=(name,value)=>Object.defineProperty(globalThis,name,{value,writable:true,configurable:true});
@@ -2166,6 +2166,37 @@ test('Boat shows a bar check beside the departure warning only at the three mark
     }
     assert.ok(!String(warnings({...ctx,mode:'Shore'})).includes(bar));
     assert.ok(!String(warnings({...ctx,guide:{missing:true}})).includes(bar));
+  }
+});
+
+test('guest trips surface the matching NWS breaker range at a bar and before a shore trip',async()=>{
+  const {trip,warnings}=await load('views'),{outlook,windowStart}=await load('day');
+  const [places,guide,coast]=await Promise.all([data('places'),data('guide'),load('conditions')]);
+  const day='2026-12-29',slot=7,start=windowStart(day,slot),now=start-3600;
+  for(const [id,mode,zone,range] of [['morro-bay','Boat','CAZ340','10 to 16'],['monterey','Shore','CAZ530','20 to 25']]){
+    const place=places.ports.find(p=>p.id===id),area=places.areas.find(a=>a.region===place.region);
+    const event={name:'High Surf Advisory',from:now,until:start+10800,expires:start+10800,
+      office:id==='morro-bay'?'LOX':'MTR',surf:`Breaking waves of ${range} ft.`};
+    const pack={id:area.region,saved:now,points:{},zones:area.zones.map(zone=>({zone,checked:now,events:[]})),
+      shore:[{zone,checked:now,events:[event]}]};
+    const context={place,places,guide,area,pack,mode,view:'trip',now,day,slot,target:'reef-fish',styleGuide:mode==='Shore'?coast:undefined};
+    const render=(ctx=context)=>{
+      const rated={...ctx,r:outlook(ctx)};
+      return [String(trip(rated)).split('class="scores"')[0],String(warnings(rated))];
+    };
+    const [decision,sheet]=render();
+    assert.match(decision,mode==='Shore'?/Stay back from the surf/:/Marine alert.*harbor bar/s);
+    assert.ok(decision.includes(event.surf));
+    assert.match(sheet,/NWS beach bulletin/);
+    assert.ok(sheet.includes(event.surf));
+    if(mode==='Boat') assert.doesNotMatch(render({...context,guide:{...guide,access:{}}})[1],/High Surf Advisory/);
+    const surf=event.surf;
+    delete event.surf;
+    assert.match(render()[0],/High Surf Advisory/);
+    assert.ok(!render()[0].includes(surf));
+    event.from=start+10801;
+    event.until=event.from+3600;
+    assert.doesNotMatch(render()[0],/Stay back from the surf|High Surf Advisory/);
   }
 });
 
@@ -4104,7 +4135,7 @@ test('Port San Luis rounds the point on both the map and the share course, inclu
 test('a forecast that only gets older never raises the fishing score, in any style', async t => {
   const styleGuide=await load('conditions');
   const {outlook,timeline,windowStart}=await load('day');
-  const {trip,comparison}=await load('views');
+  const {trip}=await load('views'),{comparison}=await load('reasons');
   const [places,guide]=await Promise.all(['places','guide'].map(data));
   const place=places.ports.find(p=>p.id==='morro-bay'),area=places.areas.find(a=>a.region===place.region);
   // A trip far enough ahead that the clock can pass every age limit first.
