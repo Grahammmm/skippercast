@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto';
 import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {transform} from 'esbuild';
-import {parseSync} from 'vite';
+import {minifySync, parseSync} from 'vite';
 import {quickWorker} from './guest-worker.mjs';
 import {landZones} from '../release/rebuild-a/server/worker/regions.mjs';
 
@@ -60,6 +60,8 @@ editions.push('274-return-gust.patch');
 editions.push('279-boat-return-alert.patch');
 editions.push('286-coastal-surf-alert.patch');
 editions.push('287-bulletin-safety.patch');
+const boatSurfWarning = '288-boat-surf-warning.patch';
+editions.push(boatSurfWarning);
 export const guestEditionOrder = Object.freeze(editions);
 // These were published before 124-lovers-point took its place ahead of them. Tabs opened
 // then ask for modules without its text, so these editions are also built without it.
@@ -266,6 +268,7 @@ const isShort = delta => editions.indexOf(delta) >= editions.indexOf('086-higher
 const isPacked = delta => editions.indexOf(delta) >= editions.indexOf('094-early-reply.patch');
 // From this edition on the view and forecast modules are packed closer. Later editions can have lower numbers.
 const isCompact = delta => editions.indexOf(delta) >= editions.indexOf('279-boat-return-alert.patch');
+const packsSurfDay = delta => editions.indexOf(delta) >= editions.indexOf(boatSurfWarning);
 
 // slow-start.js finds the planner's files after "planner=" in the served
 // entry, so that name has to stay. esbuild keeps the name of an export if it is
@@ -526,7 +529,12 @@ export async function addGuestEditions(dist) {
       }
       // Compact the alert and forecast modules at the new release boundary.
       // The second pass can fold expressions once their names are shortened.
-      if (isCompact(delta) && ['day','outlook','highlights'].includes(id))
+      // Keep the larger day reader within the existing Trip budget without rewriting older URLs.
+      if (id === 'day' && packsSurfDay(delta)) {
+        const {code,errors} = minifySync('day.js', body, {module:true,compress:{target:'es2022'},codegen:{legalComments:'inline'}});
+        if (errors.length) throw Error('Invalid packed guest day reader');
+        body = code;
+      } else if (isCompact(delta) && ['day','outlook','highlights'].includes(id))
         body = (await transform(body, {format:'esm',target:'es2022',minify:true,treeShaking:true,legalComments:'inline'})).code;
       if (isShort(delta) && id === 'app') body = await shortEntry(line.entryText = body, isPacked(delta));
       const name = names[id] = id + '.' + hash(body) + '.js';

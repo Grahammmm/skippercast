@@ -13,14 +13,27 @@
 //      its departure has passed; a withheld boat profile, served as a private draft, keeps the party and rental gear;
 //   6. Spanish first screen (?lang=es);
 //   7. no boat is named and every earlier boat address is gone, until its owner approves in writing;
-//   8. the share picture carries the day's warnings: the unchecked-alerts line, and an active Gale Warning.
+//   8. the share picture carries the day's warnings, including a land-zone High Surf Warning at a harbor without a bar.
 // Assertions name what a person sees (roles and visible words), not layout, so restyling does not break them.
+import type {Page} from '@playwright/test';
 import {test, expect} from './fixtures.ts';
 import {GUEST_START, serveBoatRouting, serveDraftBoats, serveGuest, sharedGuestURL, sideScroll, withheldBoats} from './guest-edition.ts';
 import type {GuestBulletins} from './guest-edition.ts';
 
 const SIZES: Record<string, {width: number; height: number}> = {phone: {width: 390, height: 844}, laptop: {width: 1440, height: 900}};
 const DAY = '2026-12-18';
+
+async function recordPicture(page: Page) {
+  // The accessible name is written separately; capture what the canvas actually draws too.
+  await page.addInitScript(() => {
+    const drawn = new WeakMap<HTMLCanvasElement, string[]>(), draw = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (...args) {
+      drawn.set(this.canvas, [...drawn.get(this.canvas) ?? [], args[0]]);
+      return draw.apply(this, args);
+    };
+    Object.assign(window, {drawnOn: (canvas: HTMLCanvasElement) => (drawn.get(canvas) ?? []).join(' ')});
+  });
+}
 
 test.describe('guest AAA journeys', () => {
   let scope = '';
@@ -528,15 +541,7 @@ test.describe('guest AAA journeys', () => {
   });
 
   test('an active Gale Warning is on a shared trip and drawn on its picture', async ({page}) => {
-    // Keep what is drawn on each canvas: the text alternative is written separately, so it cannot vouch for the picture.
-    await page.addInitScript(() => {
-      const drawn = new WeakMap<HTMLCanvasElement, string[]>(), draw = CanvasRenderingContext2D.prototype.fillText;
-      CanvasRenderingContext2D.prototype.fillText = function (...args) {
-        drawn.set(this.canvas, [...drawn.get(this.canvas) ?? [], args[0]]);
-        return draw.apply(this, args);
-      };
-      Object.assign(window, {drawnOn: (canvas: HTMLCanvasElement) => (drawn.get(canvas) ?? []).join(' ')});
-    });
+    await recordPicture(page);
     scope = await serveGuest(page, {warning: 'Gale Warning'});
     // The inner Gale Warning and the beach advisory overlap the harbor trip.
     // The outer gale ends before departure and the statement ends at departure.
@@ -570,6 +575,40 @@ test.describe('guest AAA journeys', () => {
       }
       expect(words.match(/Gale Warning/g), format).toHaveLength(1);
       await expect(picture).not.toHaveAccessibleName(/Gale Warning.*Gale Warning/);
+    }
+  });
+
+  test('Monterey Boat shows its High Surf Warning on Trip, in the alert sheet, and on the picture', async ({page}) => {
+    await recordPicture(page);
+    await page.route('**' + scope + 'data/monterey-point-sur.json', route => {
+      const checked = GUEST_START - 3600, until = GUEST_START + 4 * 3600;
+      const zones = ['PZZ565', 'PZZ576', 'PZZ535'].map(zone => ({zone, checked, events: []}));
+      const shore = [{zone: 'CAZ530', checked, events: [{name: 'High Surf Warning', from: GUEST_START, until, expires: until,
+        office: 'MTR', surf: 'Breaking waves of 25 to 30 ft.'}]}];
+      return route.fulfill({json: {id: 'monterey-point-sur', saved: checked, points: {}, zones, shore, buoys: [], tides: {}}});
+    });
+    for (const [lang, warning, during, noAlert, close, share, summary] of [
+      ['en', 'High Surf Warning', 'During this trip', 'No listed alert overlaps this window.', 'Close', 'Share or save trip', 'Share an image'],
+      ['es', 'Aviso de fuerte oleaje', 'Durante esta salida', 'Ninguna alerta de la lista coincide con este horario.', 'Cerrar', 'Compartir o guardar la salida', 'Compartir una imagen'],
+    ]) {
+      await page.goto(scope + `?place=monterey&lang=${lang}#seeDay:trip:Boat:${DAY}:7:reef-fish`);
+      const line = page.getByRole('button', {name: new RegExp(warning)}).and(page.locator('.decision .why'));
+      await expect(line).toBeVisible();
+      await line.click();
+      const alerts = page.getByRole('dialog');
+      await expect(alerts.getByRole('heading', {name: during})).toBeVisible();
+      await expect(alerts.getByText(warning, {exact: true})).toBeVisible();
+      await expect(alerts.getByText(noAlert, {exact: true})).toHaveCount(0);
+      await alerts.getByRole('button', {name: close, exact: true}).click();
+      await page.getByRole('button', {name: share}).click();
+      const sheet = page.getByRole('dialog');
+      await sheet.locator('summary').filter({hasText: summary}).click();
+      await expect(sheet.getByRole('status').filter({hasText: /1080 × 1350 · PNG/})).toBeVisible();
+      const picture = sheet.getByRole('img', {name: /^Monterey\. /});
+      await expect(picture).toHaveAccessibleName(new RegExp(warning));
+      const words = await picture.evaluate(canvas => (window as unknown as {drawnOn(c: Element): string}).drawnOn(canvas));
+      expect(words).toContain(warning);
+      expect(await sideScroll(page)).toBe(false);
     }
   });
 });
