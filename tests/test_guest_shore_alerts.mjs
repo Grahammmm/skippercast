@@ -215,6 +215,36 @@ function visits(t, storage = edge()) {
 const seen = zones => zones.flatMap(z => z.events.map(e => e.name));
 const bad = {...flood, onset: 'soon'}, gale = {...flood, event: 'Gale Warning', geocode: {UGC: ['PZZ565']}}, badSea = {...bad, geocode: gale.geocode};
 
+test('a saved region keeps its check after a newer complete shared bulletin, but not an unfinished one', async t => {
+  const santaCruz = 'santa-cruz-monterey-bay', morro = 'morro-bay', zone = 'PZZ560';
+  const old = {...gale, geocode: {UGC: [zone]}}, latest = {...old, event: 'Small Craft Advisory'};
+  for (const complete of [true, false]) {
+    const storage = edge(), down = async () => new Response(null, {status: 503});
+    let clock = now;
+    const feed = features => new Response(JSON.stringify({type: 'FeatureCollection', updated: iso(clock), features: features.map(properties => ({properties}))}),
+      {headers: {'Content-Type': 'application/geo+json', Date: new Date(clock * 1000).toUTCString()}});
+    const source = upstream(() => feed([]), () => feed(clock === now ? [old] : complete ? [latest] : [latest, {...latest, onset: 'soon'}]));
+    t.mock.method(globalThis, 'fetch', source.request);
+    const visit = async (id, seconds) => {
+      clock = now + seconds;
+      return regionPack(id, edition, down, storage, () => clock);
+    };
+    await visit(morro, 0);
+    const first = await visit(santaCruz, 50);
+    assert.equal(first.saved, now + 50);
+    assert.ok(first.zones.every(z => z.checked === now));
+    for (const k of storage.rows.keys()) if (k.includes('alerts')) storage.rows.delete(k); // after the first bulletin's 60s cache expires
+    await visit(morro, 61);
+    const next = await visit(santaCruz, 101);
+    assert.equal(source.urls.length, 4, 'only the two ordinary pairs of alert requests');
+    assert.equal(next.saved, first.saved, 'weather was not re-dated');
+    assert.deepEqual(next.zones.map(z => z.checked), first.zones.map(z => !complete && z.zone === zone ? null : z.checked));
+    assert.deepEqual(next.zones.find(z => z.zone === zone).events.map(e => [e.name, e.lastSeen]),
+      [['Gale Warning', now], ['Small Craft Advisory', now + 61]]);
+    assert.ok(next.shore.every(z => z.checked && z.name && !('unread' in z)));
+  }
+});
+
 test('a warning from a partly unreadable feed outlives failed reads, and only a later full check ends it', async t => {
   for (const [list, warned, other, name] of [
     ['shore', v => v.visit(() => v.feed([flood, bad]), () => v.feed([])), v => v.visit(() => v.feed([]), () => v.feed([])), 'Coastal Flood Warning'],

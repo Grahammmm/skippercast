@@ -1,0 +1,1 @@
+- Keep the saved marine warning check when another region reads a newer complete bulletin, while still flagging incomplete checks and showing their warnings.
