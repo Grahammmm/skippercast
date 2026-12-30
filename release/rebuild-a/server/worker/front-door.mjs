@@ -413,7 +413,7 @@ export function picture(url,edition,assets,storage=globalThis.caches,now=Math.fl
 // An incomplete feed may keep warnings but can never clear another zone.
 function zoneHistory(cache,scope,clock,regionalRead,fromPack){
   let writing;
-  const resolve=async (zone,previous,now,active,daily)=>{
+  const check=(active,now)=>{
     if(!writing){
       const rows=regionalRead && active?[...active.values()].filter(z=>z.checked || z.at && z.events.length):[];
       const age=Math.max(129600,...rows.flatMap(z=>z.events.map(e=>Math.ceil(e.until-now))));
@@ -422,7 +422,10 @@ function zoneHistory(cache,scope,clock,regionalRead,fromPack){
       writing=cache?history(cache,origin+scope+'verified/all/',clock,combine,{update:rows.length?rows:undefined,age,progress})
         .catch(()=>({state:progress.state,incomplete:true})):Promise.resolve({incomplete:true});
     }
-    const result=await writing,cached=result.state?.[zone.zone];
+    return writing;
+  };
+  const resolve=async (zone,previous,now,active,daily)=>{
+    const result=await check(active,now),cached=result.state?.[zone.zone];
     if(!regionalRead || result.incomplete){
       // Keep every available positive warning. A partial history cannot certify
       // an all-clear, replace the verified pack, or enable a watch.
@@ -451,7 +454,7 @@ function zoneHistory(cache,scope,clock,regionalRead,fromPack){
     }
     return zone;
   };
-  return async (zone,previous,now,active,daily)=>{
+  const resolveZone=async (zone,previous,now,active,daily)=>{
     const answer=await resolve(zone,previous,now,active,daily);
     const shared=(await writing).state?.[zone.zone];
     const result=withUnread(answer,shared,now);
@@ -466,6 +469,7 @@ function zoneHistory(cache,scope,clock,regionalRead,fromPack){
     for(const e of shared?.unread||[])if(e.until>now)seen=Math.max(seen,e.at);
     return seen?{...result,seen}:result;
   };
+  return {check,resolveZone};
 }
 
 export async function regionPack(id,{scope,directory},readLocal,storage=globalThis.caches,now=()=>Math.floor(Date.now()/1000)){
@@ -478,7 +482,7 @@ export async function regionPack(id,{scope,directory},readLocal,storage=globalTh
   }catch{ /* The public local feeds can still provide dated weather. */ }
   const prior=held?.id===id && held.saved<=now() ? held : undefined;
   const fromPack=prior && now()-prior.saved<60;
-  const resolveZone=zoneHistory(cache,scope,now,regionalRead,fromPack);
+  const {check,resolveZone}=zoneHistory(cache,scope,now,regionalRead,fromPack);
   if(fromPack){
     // Another supported region may already have observed a later bulletin.
     const zones=await Promise.all(prior.zones.map(z=>resolveZone(z,undefined,now())));
@@ -488,18 +492,25 @@ export async function regionPack(id,{scope,directory},readLocal,storage=globalTh
   // regionalReads creates new anonymous GETs from the reviewed directory. No recursion
   // through the public host, no visitor credentials, no shared pending requests.
   const modelKey=key+'/weather',fullKey=modelKey+'/full/';
-  const progress={};
-  const cursor=cache && await history(cache,fullKey,now,saveEdition,{progress}).catch(()=>null);
-  const saved=cursor?.state??progress.state;
+  let cursor,saved;
+  const loadWeather=async (active,at)=>{
+    // A lost weather shortcut can consume the allowance needed to commit the
+    // alert check. Finish the shared history before optional weather cache work.
+    await check(active,at);
+    const progress={};
+    cursor=cache && await history(cache,fullKey,now,saveEdition,{progress}).catch(()=>null);
+    saved=cursor?.state??progress.state;
+    let weather;
+    try{weather=await (await cache?.match(modelKey))?.json();}catch{ /* Optional reference only. */ }
+    const recent=weather?.id===id && weather.saved<=now() && weather.saved>(prior?.saved??0);
+    const base=recent?{...weather,zones:prior?.zones,shore:prior?.shore}:prior;
+    const full=fullEdition(saved,id,now());
+    return full?keepEdition(base,full):base;
+  };
   // Without the shared cache, do not send one external request per visitor.
   const read=regionalReads(directory,req=>new URL(req.url).origin===origin?readLocal(req):cache && nws(req,cache),
     now,resolveZone,async()=>saved?.coastal);
-  let weather;
-  try{weather=await (await cache?.match(modelKey))?.json();}catch{ /* Optional reference only. */ }
-  const recent=weather?.id===id && weather.saved<=now() && weather.saved>(prior?.saved??0);
-  const base=recent?{...weather,zones:prior?.zones,shore:prior?.shore}:prior;
-  const full=fullEdition(saved,id,now());
-  const pack=await read(id,full?keepEdition(base,full):base);
+  const pack=await read(id,loadWeather);
   if(!pack || !cache)return pack;
   const text=pack.coastal;
   const fresh=text && !text.heldAt && text.issued<=pack.saved;

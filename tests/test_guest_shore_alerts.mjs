@@ -215,6 +215,41 @@ function visits(t, storage = edge()) {
 const seen = zones => zones.flatMap(z => z.events.map(e => e.name));
 const bad = {...flood, onset: 'soon'}, gale = {...flood, event: 'Gale Warning', geocode: {UGC: ['PZZ565']}}, badSea = {...bad, geocode: gale.geocode};
 
+test('the first Santa Cruz renewal checks all six zones even with a saved weather backlog', async t => {
+  const id = 'santa-cruz-monterey-bay', storage = edge(), packKey = base + `data/${id}.json`;
+  const full = packKey + '/weather/full/';
+  let clock = now;
+  const warning = {...flood, event: 'High Surf Warning'};
+  const feed = features => Response.json({type: 'FeatureCollection', updated: iso(clock), features},
+    {headers: {'Content-Type': 'application/geo+json', Date: new Date(clock * 1000).toUTCString()}});
+  const source = upstream(() => feed(clock === now ? [] : [{properties: warning}]), () => feed([]));
+  t.mock.method(globalThis, 'fetch', source.request);
+  const visit = () => regionPack(id, edition, async () => new Response(null, {status: 503}), storage, () => clock);
+  assert.equal((await visit()).saved, now);
+  // A weather shortcut can be evicted while its committed slots survive.
+  // Rebuilding this optional prefix and trying coastal text uses the budget
+  // that a lone visit needs to finish the shared check on two NWS cache misses.
+  for (let slot = 0; slot < 4; slot++) {
+    const saved = now - (4 - slot) * 75;
+    storage.rows.set(full + `${slot}/closed`, Response.json(saved));
+    storage.rows.set(full + `${slot}/body`, Response.json({saved, coastal: {
+      zone: 'PZZ560', issued: saved - 60, periods: [{name: 'Today', text: 'West wind.'}]
+    }}));
+  }
+  clock += 75;
+  for (const k of storage.rows.keys()) if (!k.startsWith(base)) storage.rows.delete(k); // the NWS minute has expired
+  const first = await visit();
+  const warned = first.shore.find(z => z.zone === 'CAZ529');
+  assert.deepEqual(warned.events.map(e => [e.name, e.from, e.until, e.lastSeen]),
+    [['High Surf Warning', from, until, now + 75]], 'the new NWS bulletin arrived intact');
+  clock++;
+  const checks = pack => [...pack.zones, ...pack.shore].map(z => z.checked);
+  const checked = Array(6).fill(now + 75);
+  assert.deepEqual(checks(await visit()), checked, 'the next visit sees the completed check');
+  assert.equal(source.urls.length, 4, 'only the two ordinary pairs of alert requests');
+  assert.deepEqual(checks(first), checked, 'the first visitor must not need a second visit');
+});
+
 test('a saved region keeps its check after a newer complete shared bulletin, but not an unfinished one', async t => {
   const santaCruz = 'santa-cruz-monterey-bay', morro = 'morro-bay', zone = 'PZZ560';
   const old = {...gale, geocode: {UGC: [zone]}}, latest = {...old, event: 'Small Craft Advisory'};

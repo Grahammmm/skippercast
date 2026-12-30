@@ -1,0 +1,1 @@
+- Check marine and shoreline warnings before recovering optional saved weather, so the first trip-page visit after a regional refresh can show a verified warning.
