@@ -129,6 +129,19 @@ test('the mark card renders the label beside an official link in every case', as
   assert.doesNotMatch(text(await card(data(now - 40 * HOUR))), /Checked today|Verified/);
 });
 
+// The page's lead line says the open season's limit; the selected spot's card is where a visitor looks next.
+test('the mark card says the open season\'s own limit in the registry\'s words, and nothing when there is none', async t => {
+  await load();
+  t.mock.timers.enable({apis: ['Date'], now: NOW});
+  const line = 'Traps may be used only north of the point.', limited = data(NOW - HOUR), plain = data(NOW - HOUR);
+  for (const w of limited.species.halibut.windows) w.restriction = line;
+  const shown = await card(limited, 'halibut');
+  assert.match(text(shown), new RegExp(line));
+  assert.doesNotMatch(await card(plain, 'halibut'), /Local closures, MPAs/, 'no window limit, no extra line');
+  limited.rules_review_status = 'pending';
+  assert.doesNotMatch(await card(limited, 'halibut'), new RegExp(line), 'an unknown state does not repeat saved limits');
+});
+
 test('a link label with markup renders as text', async () => {
   const d = data(Date.now() - HOUR); d.species.salmon.name = '<img src=x onerror=alert(1)>';
   const html = await card(d, 'salmon');

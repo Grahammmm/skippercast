@@ -32,6 +32,8 @@ export function RulesLine({mark}: {mark: Mark}) {
   return (
     <div class="app-mark-regs" role="group" aria-label={t('rules.glance', lang, {name})}>
       <p><span class="app-mark-regs-badge" data-status={s.status}>{s.label}</span> {state.publicReview ? <RuleReason reason={ruleReason(state, lang)} lang={lang} /> : <span class="ui-mono">{verifiedText(s, lang)}</span>}</p>
+      {/* No reasonId: the reason is the open season's own limit in the registry's words, which the badge alone does not say. */}
+      {!state.publicReview && !state.reasonId && <p><RuleReason reason={ruleReason(state, lang)} lang={lang} /></p>}
       {!state.publicReview && <p class="app-mark-regs-fresh ui-mono" data-state={fresh.state}>{fresh.text}</p>}
       <dl>{cell(t('rules.bag', lang), s.bag)}{cell(t('rules.size', lang), s.size)}{cell(t('rules.depth', lang), s.depth ? [s.depth] : [])}</dl>
       {page && <a href={page.href} target="_blank" rel="noopener" aria-label={t('rules.link.page', lang, {label: page.label})}>{page.label}</a>}

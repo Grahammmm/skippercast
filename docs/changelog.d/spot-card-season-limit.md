@@ -1,0 +1,1 @@
+- A selected spot's rules card now says the open season's own limit (for example where crab traps may not be used), as the trip line already did.
