@@ -132,12 +132,13 @@ test('the pinned #260 release adds only a lazy public log, with both files avail
   assert.throws(()=>applyTripLog(sources,patch,merge),/Guest source does not match/);
   assert.deepEqual(sources,{'map.js':'wrong','sharing.js':'wrong'});
   const log=file('trip-log'), css=edition.staticFiles.filter(name=>/^trip-log\.[a-f0-9]{16}\.css$/.test(name));
-  // Editions 242, 245, 249, 269 and 279 changed dependencies. Each older reader keeps
-  // its exact log. Only the dependency addresses may change.
+  // Edition 286 changes the day reader for coastal surf. Keep the exact
+  // log and dependency addresses from 242, 245, 249, 269 and 279 too.
   const firstLog='trip-log.04072b6fa812b1c9.js', seaLog='trip-log.8db5470fdc74ecaf.js', warningLog='trip-log.6881e6715562ce1c.js';
   // Changing depth changes spots, which changes the address in the log.
   const beforeRetry='trip-log.9ffca61ae6d346f1.js', beforeReturn='trip-log.668dcae32f900b8a.js';
-  assert.deepEqual(edition.staticFiles.filter(name=>/^trip-log\.[a-f0-9]{16}\.js$/.test(name)),[firstLog,seaLog,warningLog,beforeRetry,beforeReturn,log]);
+  const afterReturn='trip-log.af6cc8236953774a.js';
+  assert.deepEqual(edition.staticFiles.filter(name=>/^trip-log\.[a-f0-9]{16}\.js$/.test(name)),[firstLog,seaLog,warningLog,beforeRetry,beforeReturn,afterReturn,log]);
   assert.equal(css.length,1);
   const shell=edition.sw.match(/^const shell = \[[^\]]*\];/m)[0];
   const body=await read(join(root,log));
@@ -151,6 +152,8 @@ test('the pinned #260 release adds only a lazy public log, with both files avail
   assert.equal(await read(join(root,beforeRetry)),importsFor(...beforeDeps));
   const beforeReturnDeps=['ui.48180c48433576ac.js','day.e4c0f3885e74e881.js','spots.1623023ff6c0fc7c.js'];
   assert.equal(await read(join(root,beforeReturn)),importsFor(...beforeReturnDeps));
+  const afterReturnDeps=['ui.48180c48433576ac.js','day.1c21a9ec1e8c886e.js','spots.672b6f31bcd4cc77.js'];
+  assert.equal(await read(join(root,afterReturn)),importsFor(...afterReturnDeps));
   assert.notEqual(file('day'),beforeReturnDeps[1]);
   assert.equal(body,importsFor(file('ui'),file('day'),file('spots')));
   assert.ok((await read(join(root,file('day')))).includes('./'+file('outlook')));
@@ -170,15 +173,17 @@ test('the pinned #260 release adds only a lazy public log, with both files avail
     const start=readers.indexOf(first);
     assert.ok(start>0,first);
     const sea=readers.indexOf(seaReaders[name]), third=readers.indexOf(thirdReaders[name]);
-    const fourth=readers.indexOf(fourthReaders[name]);
-    const fifth=texts.findIndex(text=>text.includes('./'+beforeReturn)), sixth=texts.findIndex(text=>text.includes('./'+log));
-    assert.ok(sea>start && third>sea && fourth>third && fifth>fourth && sixth>fifth, name);
+    const fourth=readers.indexOf(fourthReaders[name]), fifth=texts.findIndex(text=>text.includes('./'+beforeReturn));
+    const sixth=texts.findIndex(text=>text.includes('./'+afterReturn)), seventh=texts.findIndex(text=>text.includes('./'+log));
+    const cutovers=[start,sea,third,fourth,fifth,sixth,seventh];
+    assert.ok(cutovers.every((at,i)=>at>(cutovers[i-1]??0)),name);
     for(const [index,reader] of readers.entries()) {
       const text=texts[index];
       if(index<start) assert.doesNotMatch(text,/import\(["']\.\/trip-log\./,reader);
       else {
         const imports=[...text.matchAll(/import\(["']\.\/(trip-log\.[a-f0-9]{16}\.js)["']\)/g)].map(m=>m[1]);
-        assert.deepEqual([...new Set(imports)],[index<sea?firstLog:index<third?seaLog:index<fourth?warningLog:index<fifth?beforeRetry:index<sixth?beforeReturn:log],reader);
+        const expected=[firstLog,seaLog,warningLog,beforeRetry,beforeReturn,afterReturn,log][cutovers.findLastIndex(at=>at<=index)];
+        assert.deepEqual([...new Set(imports)],[expected],reader);
         assert.doesNotMatch(text,/['"]\.\/(?:position|member|dock)\.js/,reader);
       }
     }
@@ -186,7 +191,8 @@ test('the pinned #260 release adds only a lazy public log, with both files avail
   // A previously opened chart can still use its cached log and pinned imports
   // after the current worker has taken over, with no connection.
   const origin='https://skippercast.com', events={};
-  const oldFiles=[warningLog,...oldDeps,css[0],beforeRetry,...beforeDeps,'depth.161a609f5acd14c5.js',beforeReturn,beforeReturnDeps[2]];
+  const oldFiles=[warningLog,...oldDeps,css[0],beforeRetry,...beforeDeps,'depth.161a609f5acd14c5.js',
+    beforeReturn,beforeReturnDeps[2],afterReturn,...afterReturnDeps];
   const saved=new Map(await Promise.all(oldFiles.map(async name=>[scope+name,await read(join(root,name))])));
   const cache={match:async path=>saved.has(path)?new Response(saved.get(path)):undefined};
   const self={location:{origin},registration:{scope:origin+scope},addEventListener:(key,fn)=>{events[key]=fn;}};
