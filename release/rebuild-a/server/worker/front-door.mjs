@@ -411,7 +411,7 @@ export function picture(url,edition,assets,storage=globalThis.caches,now=Math.fl
 
 // One NWS response covers all regions. Merge each verified zone independently.
 // An incomplete feed may keep warnings but can never clear another zone.
-function zoneHistory(cache,scope,clock,regionalRead){
+function zoneHistory(cache,scope,clock,regionalRead,fromPack){
   let writing;
   const resolve=async (zone,previous,now,active,daily)=>{
     if(!writing){
@@ -435,8 +435,16 @@ function zoneHistory(cache,scope,clock,regionalRead){
     if(!cached || previous?.checked>cached.checked)known=previous;
     else if(previous?.checked===cached.checked)known=sameSecond(cached,previous,now);
     if(!zone.checked)return preserveWarnings(zone,known,now);
-    if(known?.checked>zone.checked)
+    if(known?.checked>zone.checked){
+      if(fromPack){
+        const pending=preserveWarnings({...zone,checked:null},known,now);
+        // A newer complete reading can add warnings without invalidating the
+        // pack's own check. Keep its timestamp with the saved weather. With a
+        // gap in the history the newer reading cannot be vouched for.
+        return !result.gap && Number.isFinite(known.checked) && known.checked<=now?{...pending,checked:zone.checked}:pending;
+      }
       return preserveWarnings({zone:zone.zone,checked:null,events:[]},known,now);
+    }
     if(known?.checked===zone.checked){
       const merged=sameSecond(zone,known,now);
       if(merged!==zone)return {...merged,checked:null};
@@ -469,8 +477,9 @@ export async function regionPack(id,{scope,directory},readLocal,storage=globalTh
     regionalRead=true;
   }catch{ /* The public local feeds can still provide dated weather. */ }
   const prior=held?.id===id && held.saved<=now() ? held : undefined;
-  const resolveZone=zoneHistory(cache,scope,now,regionalRead);
-  if(prior && now()-prior.saved<60){
+  const fromPack=prior && now()-prior.saved<60;
+  const resolveZone=zoneHistory(cache,scope,now,regionalRead,fromPack);
+  if(fromPack){
     // Another supported region may already have observed a later bulletin.
     const zones=await Promise.all(prior.zones.map(z=>resolveZone(z,undefined,now())));
     const shore=prior.shore && await Promise.all(prior.shore.map(async z=>({...await resolveZone(z,undefined,now()),name:z.name})));
