@@ -158,7 +158,7 @@ dbTest('one rule read per port preserves group, own, expired and missing season 
 dbTest('Fishing counts a missing reading against the day while Comfort requires local, current inputs', async () => {
   const {db, sql} = seed();
   const {sources, air, wave, intel, deps} = planningWeather(NOW);
-  const page = async () => (await portPage({DB: db, PUBLIC_PAGES_ENABLED: 'true'}, 'morro-bay', 'en', {publicBase: ORIGIN, number: null, enabled: true}, deps)).body;
+  const page = async (lang = 'en') => (await portPage({DB: db, PUBLIC_PAGES_ENABLED: 'true'}, 'morro-bay', lang, {publicBase: ORIGIN, number: null, enabled: true}, deps)).body;
   const scores = async () => [...(await page()).split('class="adv-port-ratings">')[1].split('</dl>')[0].replaceAll(/<div [^>]* hidden>.*?<\/div>/g, '').matchAll(/<dd>(\d+|–)<small>\/10<\/small>/g)].map(m => m[1]).reverse();
   const reasons = async () => [...(await page()).matchAll(/<p [^>]*data-score-reason="[^>]*>[^]*?<\/p>/g)]
     .filter(m => !m[0].split('>')[0].includes(' hidden')).map(m => visible(m[0]).trim());
@@ -182,7 +182,8 @@ dbTest('Fishing counts a missing reading against the day while Comfort requires 
   Object.assign(wave.hourly, calm);
   assert.deepEqual(await scores(), ['6', '10']);
   assert.match((await reasons())[0], /^Comfort: At 12 PM, with 1 ft seas every 10 seconds and 4 kt winds gusting to 6 kt[^,]*, the ride should feel calm\.$/);
-  assert.match((await reasons())[1], /^Fishing: The seasonal starting score for lingcod is .*recent verified reports\.$/);
+  assert.equal((await reasons())[1], 'Fishing: September is usually a good month for lingcod here. Recent verified reports make the outlook more promising.');
+  assert.match(visible(await page('es')), /En septiembre suele haber buena pesca de lingcod aquí\. Los reportes recientes verificados mejoran las perspectivas de pesca\./);
   assert.match(await page(), /href="#score-basis">How scores work<\/a>/);
   assert.match(await page(), /<details class="adv-card adv-evidence">/);
   const fishBadge = async key => (await page()).split('href="/species/' + key + '#rules">')[1].split('</li>')[0];
@@ -210,7 +211,7 @@ dbTest('Fishing counts a missing reading against the day while Comfort requires 
   air.hourly.weather_code[1] = 97;
   assert.deepEqual(await scores(), ['1', '1']);
   assert.match((await reasons())[0], /Thunderstorms limit comfort/);
-  assert.match((await reasons())[1], /limited to 1\/10 because of thunderstorms/);
+  assert.equal((await reasons())[1], 'Fishing: Thunderstorms limit the fishing outlook.');
   assert.doesNotMatch((await page()).split('class="adv-seasons">')[1].split('</ul>')[0], /(?:[2-9]|10)\/10/);
   assert.match(visible(await page()), /Skip Thunderstorms.*Take another look on Tuesday/);
   assert.match(await watch(), /Tue · 2026-09-29/);
@@ -236,7 +237,7 @@ dbTest('Fishing counts a missing reading against the day while Comfort requires 
   air.hourly_units.temperature_2m = '°F';
   wave.hourly.swell_wave_period[1] = null;
   assert.deepEqual(await scores(), ['2', '–'], 'a missing swell period counts as a long swell');
-  assert.match((await reasons())[1], /missing readings/);
+  assert.match((await reasons())[1], /Missing or older readings/);
   assert.equal((await series())[4][7], '', 'a gap in comfort stays empty');
   assert.equal(await slots('hours'), 6, 'keep a partial timeline with the missing slot marked');
   assert.match(await facts(), /Wind 4 kt Swell –/, 'the two-hour summary requires the second sample');
@@ -253,6 +254,7 @@ dbTest('Fishing counts a missing reading against the day while Comfort requires 
   sources['alerts-PZZ670'].checked_at = iso(NOW - 48 * 3600000);
   assert.deepEqual(await scores(), ['4', '–']);
   assert.match((await reasons())[0], /No comfort score until marine alerts can be checked/);
+  assert.equal((await reasons())[1], 'Fishing: Marine alerts still need a fresh check.');
   const month = visible(await page()).match(/(\d+)\/10 · Seasonal reference/);
   assert.ok(month && Number(month[1]) <= 4, `the seasonal reference keeps the limit for unchecked alerts: ${month?.[0]}`);
   assert.match(visible(await page()), /Should I go\? Can’t tell yet/);

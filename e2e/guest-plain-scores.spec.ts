@@ -10,13 +10,14 @@ type Row = [wind: number, gust: number | null, seas: number];
 const ROUGH: Row[] = [[9, 14, 6.1], [10, 16, 6.6], [11, 18, 6.4]], QUIET: Row[] = [[4, 6, 2], [4, 6, 2], [4, 6, 2]];
 
 /** Serve the edition with these three hours, both zones checked, and `models` read. */
-async function serve(page: Page, rows: Row[], models: 'both' | 'NOAA' = 'both', warning: string | null = null): Promise<string> {
-  const scope = await serveGuest(page, {warning}), read = GUEST_START - 3600;
+async function serve(page: Page, rows: Row[], models: 'both' | 'NOAA' = 'both', warning: string | null = null, start = GUEST_START, read = start - 3600): Promise<string> {
+  const scope = await serveGuest(page, {warning});
+  if (start !== GUEST_START) await page.clock.setFixedTime(new Date(read * 1000));
   // The file dates the peak gust of an hour at its end. A last row holds the gust of the last hour, and nothing else.
-  const hours = [...rows, [null, null, null]].map(([wind, , seas], i) => [GUEST_START + i * 3600, wind, rows[i - 1]?.[1] ?? null, 310, seas, 12, 1, 9, 20000]), at = rows.map((_, i) => GUEST_START + i * 3600);
+  const hours = [...rows, [null, null, null]].map(([wind, , seas], i) => [start + i * 3600, wind, rows[i - 1]?.[1] ?? null, 310, seas, 12, 1, 9, 20000]), at = rows.map((_, i) => start + i * 3600);
   const point = {seaAt: read, windAt: read, hours, waveFrom: at.map(t => [t, 300]),
     second: models === 'both' ? {seaAt: read, windAt: read, missing: [], coast: []} : {seaAt: null, windAt: null, missing: at, coast: at}};
-  const events = warning ? [{name: warning, from: read - 3600, until: GUEST_START + 43200, expires: GUEST_START + 43200}] : [];
+  const events = warning ? [{name: warning, from: read - 3600, until: start + 43200, expires: start + 43200}] : [];
   await page.route('**/data/morro-bay.json', route => route.fulfill({json: {id: 'morro-bay', saved: read, points: {central: point, north: point, south: point}, buoys: [], tides: {},
     zones: ['PZZ645', 'PZZ670'].map(zone => ({zone, checked: read, events})), shore: [{zone: 'CAZ340', checked: read, events: []}]}}));
   return scope;
@@ -64,8 +65,9 @@ test('each score opens on its own reason, and the keyboard opens the rules', asy
   for (const i of [0, 1]) {
     await page.locator('.decision .score').nth(i).focus();
     await page.keyboard.press('Enter');
-    await expect(reasons).toHaveText([COMFORT, /^For reef fish in December, the starting score is 3\.7, .*minus [\d.]+ for seas and wind\.$/]);
+    await expect(reasons).toHaveText([COMFORT, 'Fishing looks less promising with seas and wind. December is usually just fair for reef fish here.']);
     await expect(dialog.locator('h3').first()).toContainText('Comfort 2/10');
+    await expect(dialog.locator('.outlook-top').last()).toContainText('1.6/10');
     await expect(rules).not.toHaveAttribute('open');
     await expect(dialog.getByText('our reference boat scores 10')).toBeHidden();
     // Both reasons and the way to the rules fit without scrolling.
@@ -78,6 +80,7 @@ test('each score opens on its own reason, and the keyboard opens the rules', asy
     await page.keyboard.press('Enter');
     await expect(dialog.getByText('our reference boat scores 10')).toBeVisible();
     await expect(dialog.getByText('We average three hourly scores')).toBeVisible();
+    await expect(rules.locator('.factors')).toContainText('−2.3');
     expect(await dialog.evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
@@ -93,7 +96,7 @@ test('one model or an alert never reads as a calm trip', async ({page}) => {
   scope = await serve(page, QUIET, 'both', 'Gale Warning');
   await page.reload();
   await page.locator('.decision .score').nth(1).click();
-  await expect(reasons).toHaveText(['The Gale Warning makes this a poor time to head out by boat.', 'A marine alert (Gale Warning) limits fishing to 1/10.']);
+  await expect(reasons).toHaveText(['The Gale Warning makes this a poor time to head out by boat.', 'This marine alert limits the fishing outlook: Gale Warning.']);
 });
 
 test('a slow or lost reasons file leaves the rules open, and the reasons follow when it arrives', async ({page}) => {
@@ -124,6 +127,21 @@ const SHORE = '#coast:g1872399:Shore:2026-12-18:7:surfperch', BOAT = '#coast:g27
 const FALLBACK = 'Without wave and rain readings, shore comfort is limited to 5/10.';
 /** Shore comfort reads the gust at the end of each hour, so three hours need a fourth row. */
 const CALM: Row[] = [...QUIET, [4, 6, 2]];
+
+test('the coast kayak fishing reason uses the selected winter trip date', async ({page}) => {
+  const selected = '2027-01-01';
+  const scope = await serve(page, CALM, 'both', null, Date.parse(`${selected}T15:00:00Z`) / 1000, Date.parse('2027-01-01T07:00:00Z') / 1000);
+  for (const [lang, words] of [
+    ['en', 'Season rules limit what you can keep. Check the rules for this trip.'],
+    ['es', 'Las reglas de temporada limitan lo que puedes llevarte. Consulta las reglas de esta salida.'],
+  ]) {
+    await page.goto(`${scope}?lang=${lang}#coast:g271081:Kayak:${selected}:7:reef-fish:k1.own.2.9.W`);
+    await expect(page.getByRole('heading', {level: 1, name: 'Estero Bay'})).toBeVisible();
+    await expect(page.locator('.coast-score')).toBeVisible();
+    await expect(page.locator('[data-why]').last()).toHaveText(words);
+  }
+});
+
 /** Open the list of places, then a coast page in the same document, with the reasons file held or lost. */
 async function openCoast(page: Page, lost = false) {
   const scope = await serve(page, CALM);
@@ -155,7 +173,7 @@ test('a coast page opens without the reasons file, and late reasons join it in p
   const place = () => page.evaluate(() => [location.href, history.length, Math.round(document.activeElement!.getBoundingClientRect().top)]);
   const before = await place();
   await release();
-  await expect(page.locator('[data-why]')).toHaveText([/hold this to 5\/10/, /^For surfperch in December/i]);
+  await expect(page.locator('[data-why]')).toHaveText([/hold this to 5\/10/, /^Some forecast readings are missing or old\..*surfperch/i]);
   await expect(page.getByText(FALLBACK)).toHaveCount(0);
   await expect(page.locator('.coast-score')).toHaveText(scores!);
   await expect(services).toBeFocused();
@@ -195,7 +213,7 @@ test('a second coast page gets only its own reasons, and the first has them on r
   await expect(page.locator('.coast-score')).toContainText('Boat comfort 10/10');
   const main = await page.locator('main').elementHandle();
   await release();
-  await expect(why).toHaveText([/^For reef fish in December/]);
+  await expect(why).toHaveText([/December is usually .* for reef fish here\./]);
   await expect(title).toHaveText('Estero Bay');
   await expect(page.locator('.coast-score')).toContainText('Boat comfort 10/10');
   expect(await main!.evaluate(e => e.isConnected), 'the screen is not drawn again').toBe(true);

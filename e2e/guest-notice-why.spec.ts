@@ -7,7 +7,8 @@ import {GUEST_START, guestEdition, serveGuest, sideScroll} from './guest-edition
 const REGION = 'san-pedro-orange-county', ZONES = ['CAZ366', 'CAZ552', 'CAZ043'], READ = GUEST_START - 3600;
 const notice = (name: string, expires = READ + 18 * 3600) => ({name, from: READ - 10800, until: READ + 32 * 3600, expires});
 const WARNING = notice('Coastal Flood Warning'), ADVISORY = notice('Coastal Flood Advisory'), EXPIRED = {...WARNING, expires: READ - 1800};
-const LIMIT = 'A marine alert (Coastal Flood Warning) limits fishing to 1/10.', ENDED = 'Bulletin expired Dec 18 at 5:30 am PT.';
+const LIMIT = 'This marine alert limits the fishing outlook: Coastal Flood Warning.', ENDED = 'Bulletin expired Dec 18 at 5:30 am PT.';
+const OLD_REASON = `${LIMIT} Bulletin expired Dec 18 at 5:30 am PT; check for updates before leaving.`;
 const SETS = (kind: string) => `A marine alert (Coastal Flood ${kind}) sets this to 1/10.`, CHECK = ' Marine alerts need a fresh check.';
 
 test('the fishing reason says when the bulletin behind its limit has expired', async ({page}, info) => {
@@ -21,9 +22,9 @@ test('the fishing reason says when the bulletin behind its limit has expired', a
     points: Object.fromEntries([area, ...directory.ports.filter(p => p.region === REGION)].map(p => [p.point, point])), zones: area.zones.map(zone => ({zone, checked: READ, events: []}))}}));
   const decision = page.locator('.decision').first(), sheet = page.getByRole('dialog');
   const cases = [
-    {name: 'expired', shore: [[ADVISORY], [EXPIRED]], trip: 'Check the Coastal Flood Advisory', why: `${LIMIT} ${ENDED} Recheck.`, comfort: SETS('Advisory') + CHECK, detail: `Coastal Flood Warning. ${ENDED} Recheck. Limit 1/10.`},
+    {name: 'expired', shore: [[ADVISORY], [EXPIRED]], trip: 'Check the Coastal Flood Advisory', why: OLD_REASON, comfort: SETS('Advisory') + CHECK, detail: `Coastal Flood Warning. ${ENDED} Recheck. Limit 1/10.`},
     {name: 'current', shore: [[EXPIRED], [WARNING]], trip: 'Check the Coastal Flood Warning', why: LIMIT, comfort: SETS('Warning') + CHECK, detail: 'Coastal Flood Warning. Limit 1/10.'},
-    {name: 'alone', shore: [[], [EXPIRED]], trip: 'Check the Coastal Flood Warning', why: `${LIMIT} ${ENDED} Recheck.`, comfort: `${SETS('Warning')} ${ENDED}${CHECK}`, detail: `Coastal Flood Warning. ${ENDED} Recheck. Limit 1/10.`},
+    {name: 'alone', shore: [[], [EXPIRED]], trip: 'Check the Coastal Flood Warning', why: OLD_REASON, comfort: `${SETS('Warning')} ${ENDED}${CHECK}`, detail: `Coastal Flood Warning. ${ENDED} Recheck. Limit 1/10.`},
     // The Warning still runs, but its zone was last checked over 6 hours ago. The current Advisory is enough for dive comfort.
     {name: 'stale', shore: [[ADVISORY], [WARNING]], late: true, trip: 'Check the Coastal Flood Warning', why: LIMIT + CHECK, comfort: SETS('Advisory') + CHECK + ' Check the Coastal Flood Warning', detail: `Coastal Flood Warning.${CHECK} Limit 1/10.`},
     {name: 'recheck', shore: [[], [WARNING]], late: true, trip: 'Check the Coastal Flood Warning', why: LIMIT + CHECK, comfort: SETS('Warning') + CHECK, detail: `Coastal Flood Warning.${CHECK} Limit 1/10.`},

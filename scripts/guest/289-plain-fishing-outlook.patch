@@ -1,0 +1,104 @@
+--- a/coast.js
++++ b/coast.js
+@@ -355,1 +355,1 @@
+-      ${reasons && html`${limited && html`<p data-why>${reasons.comfortWhy(r,{mode})}</p>`}<p data-why>${reasons.fishingWhy(r,{mode})}</p>`}
++      ${reasons && html`${limited && html`<p data-why>${reasons.comfortWhy(r,{mode})}</p>`}<p data-why>${reasons.fishingWhy(r,{mode,day:trip.day})}</p>`}
+--- a/reasons.js
++++ b/reasons.js
+@@ -6,2 +6,3 @@
+ import {alone} from './outlook.js';
++import {winterClosure} from './source-links.js';
+ import {weights} from './catalog/fishing-v1.js';
+@@ -239,1 +240,1 @@
+-const ended=({expires:t})=>tr('Bulletin expired {0}.',tr('{0} at {1} PT',format(t,{month:'short',day:'numeric'}),format(t,{hour:'numeric',minute:'2-digit'}).toLowerCase()));
++const ended=({expires:t},words='Bulletin expired {0}.')=>tr(words,tr('{0} at {1} PT',format(t,{month:'short',day:'numeric'}),format(t,{hour:'numeric',minute:'2-digit'}).toLowerCase()));
+@@ -252,11 +253,20 @@
+
+-/** The fishing outlook in plain words: the limit that decides it, or the season and what these hours add and take away. */
+-export function fishingWhy(r,{mode,pack=true}) {
++/** Explain the strongest factors without redoing the score or promising a catch. */
++export function fishingWhy(r,{mode,pack=true,day}) {
+   const {fishing:f,card,rows}=r,d=mode==='Charter'?null:r.style;
+-  if(!pack)return tr('Without a forecast, only the season, tides and light count toward this score.');
+-  if(f.score===f.cap && f.cap<10){
++  if(pack && f.score===f.cap && f.cap<10){
+     const alert=f.cap<4 && limiting(r);
+-    return alert?tr('A marine alert ({0}) limits fishing to {1}/10.',hazard(alert.name),f.cap)+old(alert):
+-      tr(r.checked?'Missing readings limit fishing to {0}/10.':'A pending alert check limits fishing to {0}/10.',f.cap);
+-  }
++    if(alert)return tr('This marine alert limits the fishing outlook: {0}.',hazard(alert.name))+
++      (alert.expired?' '+ended(alert,'Bulletin expired {0}; check for updates before leaving.'):
++        alert.stale?' '+tr(unchecked):'');
++  }
++  if(day && winterClosure(card?.id,day,mode))return tr('Season rules limit what you can keep. Check the rules for this trip.');
++  const fish=card?mapName(card).replace('dungeness','Dungeness'):tr('this fish');
++  const month=format(r.start,{month:'long'});
++  const thin=f.kind==='neutral' || f.kind==='calendar';
++  const seasonal=thin?tr('There is little seasonal information for {0}.',fish):
++    tr(f.base<3?'{0} is usually slow for {1} here.':f.base<5?'{0} is usually just fair for {1} here.':'{0} is usually a good month for {1} here.',month,fish);
++  if(!pack)return tr('There is no forecast for this trip yet.')+' '+seasonal;
++  if(!r.checked)return tr('Marine alerts still need a fresh check.');
++  if(f.partial)return tr('Some forecast readings are missing or old.')+' '+seasonal;
+   const m=weights.modes[mode] || weights.modes.Boat,[ft,seconds]=weights.longSwell;
+@@ -265,25 +275,19 @@
+   const causes=[seas && 'Seas',d?.waves && (d.feet>=(mode==='Shore'?3:2) || !windy && !d.rainCost) && 'Waves',windy && 'Wind',d?.rainCost && 'Rain',
+-    f.fog && 'low visibility',f.partial && 'missing or old readings',f.reports<0 && 'Recent reports'];
+-  const gains=[f.tide>0 && 'tide timing',f.light>0 && (hour(r.start)<12?'morning light':'late daylight'),f.reports>0 && 'Recent reports'];
+-  const fish=card?mapName(card).replace('dungeness','Dungeness'):tr('this fish');
+-  const month=format(r.start,{month:'long'});
++    f.fog && 'low visibility'];
++  const gains=[f.tide>0 && 'tide timing',f.light>0 && (hour(r.start)<12?'morning light':'late daylight')];
+   const names=words=>listed(words.filter(Boolean).map(w=>tr(w).toLowerCase()));
+   const more=names(gains),less=names(causes);
+-  // The three hourly scores are rounded and capped before the window is
+-  // averaged. Explain effects in words if the displayed tenths don't add up.
+-  const plus=Math.round(10*(f.tide+f.light+Math.max(0,f.reports)));
+-  const minus=Math.round(10*(f.deduction-Math.min(0,f.reports)));
+-  const sum=Math.round(f.base*10)+plus-minus;
+-  if(Math.max(10,sum)!==Math.round(f.score*10) || (plus && !more) || (minus && !less)){
+-    if(plus && more && minus && less)return tr('For {1} in {0}, the outlook improves with {2} but drops with {3}.',month,fish,more,less);
+-    if(minus && less)return tr('For {1} in {0}, the outlook drops with {2}.',month,fish,less);
+-    if(plus && more)return tr('For {1} in {0}, the outlook improves with {2}.',month,fish,more);
+-    return tr('The outlook for {0} averages the three hourly scores.',fish);
+-  }
+-  return tr(f.kind==='neutral'?'With little seasonal data for {1}, the starting score is {2}':
+-    'For {1} in {0}, the starting score is {2}',month,fish,decimal(f.base))+
+-    (plus?tr(', plus {0} for {1}',decimal(plus/10),more):'')+
+-    (minus?tr(', minus {0} for {1}',decimal(minus/10),less):'')+
+-    (sum<10?tr(', with a minimum score of 1.'):'.');
+-}
++  // Compare the season with the neutral baseline, and use the existing
++  // combined weather deduction rather than inventing a rank within it.
++  const factors=[[thin?Infinity:Math.abs(f.base-weights.neutral),seasonal],
++    [f.deduction,less && tr('Fishing looks less promising with {0}.',less)],
++    [f.tide+f.light,more && tr('Fishing may be better with {0}.',more)],
++    [Math.abs(f.reports),tr(f.reports<0?'Recent reports have been slow.':'Recent reports make the outlook more promising.')]];
++  if(f.score>=7 && !r.warnings.length)factors.push([Infinity,tr('This looks like a good time to try fishing.')]);
++  if(!less && r.comfortScore===10 && levelSeas(rows) && !r.warnings.length)
++    factors.push([Number.EPSILON,tr('The forecast shows light seas.')]);
++  return factors.filter(([weight,words])=>weight>0 && words).sort((a,b)=>b[0]-a[0]).slice(0,2).map(([,words])=>words).join(' ') || seasonal;
++}
++
++const levelSeas=rows=>rows.length>0 && rows.every(h=>Number.isFinite(h[4]) && h[4]<=weights.modes.Boat.height[0]);
+
+--- a/spanish.js
++++ b/spanish.js
+@@ -1862,2 +1862,18 @@
+   "Missing readings limit fishing to {0}/10.": "Faltan datos y eso limita la pesca a {0}/10.",
++  "This marine alert limits the fishing outlook: {0}.": "Este aviso marítimo limita las posibilidades de pesca: {0}.",
++  "Bulletin expired {0}; check for updates before leaving.": "El boletín venció el {0}; vuelve a consultar antes de salir.",
++  "Season rules limit what you can keep. Check the rules for this trip.": "Las reglas de temporada limitan lo que puedes llevarte. Consulta las reglas de esta salida.",
++  "There is little seasonal information for {0}.": "Hay poca información de temporada sobre {0}.",
++  "{0} is usually slow for {1} here.": "En {0} suele haber poca pesca de {1} aquí.",
++  "{0} is usually just fair for {1} here.": "En {0} la pesca de {1} aquí suele ser regular.",
++  "{0} is usually a good month for {1} here.": "En {0} suele haber buena pesca de {1} aquí.",
++  "There is no forecast for this trip yet.": "Aún no hay pronóstico para esta salida.",
++  "Marine alerts still need a fresh check.": "Falta consultar los avisos marítimos vigentes.",
++  "Some forecast readings are missing or old.": "Faltan datos del pronóstico o algunos son antiguos.",
++  "Fishing looks less promising with {0}.": "La pesca pinta peor con {0}.",
++  "Fishing may be better with {0}.": "La pesca podría mejorar con {0}.",
++  "Recent reports have been slow.": "Los reportes recientes indican poca pesca.",
++  "Recent reports make the outlook more promising.": "Los reportes recientes mejoran las perspectivas de pesca.",
++  "This looks like a good time to try fishing.": "Parece un buen momento para intentar pescar.",
++  "The forecast shows light seas.": "El pronóstico indica poco oleaje.",
+   "A pending alert check limits fishing to {0}/10.": "La revisión de alertas pendiente limita la pesca a {0}/10.",
