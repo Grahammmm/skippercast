@@ -1,0 +1,58 @@
+--- a/day.js
++++ b/day.js
+@@ -180,3 +180,3 @@
+ export const ashore=mode=>mode==='Shore' || mode==='Spearfishing';
+ export const highSurf=e=>e.land && /^High Surf (Advisory|Warning)$/.test(e.name);
+-const barEntry=({mode,guide,place})=>mode==='Boat' && guide?.access?.[place?.id]?.entrance?.caution==='bar';
++export const barEntry=({mode,guide,place})=>mode==='Boat' && guide?.access?.[place?.id]?.entrance?.caution==='bar';
+@@ -187,5 +187,9 @@
+   const warnings=[],shore=ashore(mode),codes=scope?.land,marine=scope?.marine??area.zones;
+   const waters=Array.isArray(pack?.zones)?pack.zones.filter(z=>marine.includes(z?.zone)):[];
+-  const rows=(shore || bar) && Array.isArray(pack?.shore)?pack.shore.filter(z=>!codes || codes.includes(z?.zone)):[];
+-  let landChecked=covers(rows,pack?.id,codes);
++  // At a non-bar harbor, look for a listed surf warning without adding a land check.
++  const warningOnly=mode==='Boat' && !bar;
++  const landCodes=warningOnly?(codes ?? coastal[pack?.id?.slice(0,9)]?.match(/.../g)?.map(n=>'CAZ'+n) ?? []):codes;
++  const rows=(shore || bar || warningOnly) && Array.isArray(pack?.shore)?
++    pack.shore.filter(z=>!landCodes || landCodes.includes(z?.zone)):[];
++  let landChecked=covers(warningOnly?[]:rows,pack?.id,codes);
+   let checked=marine.length>0 && waters.length===marine.length && marine.every(code=>waters.some(z=>z.zone===code));
+@@ -195,5 +199,5 @@
+     for(const e of events || []){
+       if(!readable(e)){complete=false;continue;}
+-      if(land && !shore && !highSurf({name:e.name,land}))continue;
++      if(land && !shore && !(warningOnly?e.name==='High Surf Warning':highSurf({name:e.name,land})))continue;
+       const expired=e.expires<=now;
+       if(expired && e.until>now)complete=false;
+--- a/itinerary.js
++++ b/itinerary.js
+@@ -1,3 +1,3 @@
+-import {timeline,tripRows,assess,clock,checkZones,bulletinPriority,worstFirst,nowSec,shortDay,hourLabel,windowLabel,windowStart,dateKey,boatLimits,fresh} from './day.js';
++import {timeline,tripRows,assess,clock,checkZones,bulletinPriority,worstFirst,nowSec,shortDay,hourLabel,windowLabel,windowStart,dateKey,boatLimits,fresh,barEntry} from './day.js';
+ import {daylight} from './outlook.js';
+ import {html,icon,external,fishName,tr,hazard,decimal} from './ui.js';
+@@ -284,5 +284,5 @@
+   const {area={zones:[]},place,pack,slot,r}=ctx;
+   const matching=area.region===place.region && pack?.id===place.region?pack:null;
+-  // Include the return second, just as the boat planner does.
+-  const alerts=checkZones(area,matching,r.start,ctx.now,plan.back-slot+1/3600);
++  // Follow the trip's own surf rule through the plan. checkZones counts the return second of a Boat trip.
++  const alerts=checkZones(area,matching,r.start,ctx.now,plan.back-slot,ctx.mode,{land:ctx.alertScope?.land},6,barEntry(ctx));
+   const expired=!!plan.route?.expires && plan.route.expires<=ctx.now;
+--- a/views.js
++++ b/views.js
+@@ -3,3 +3,3 @@
+ import { shift, dateKey, shortDay, windowLabel, weekday, hourLabel, dayStamp, fresh, slots,
+-  nowSec, clock, format, outlook, timeline, tripRows, mapChoices, ashore, ashoreNotice, currentWeather, alertNames, highSurf } from './day.js';
++  nowSec, clock, format, outlook, timeline, tripRows, mapChoices, ashore, ashoreNotice, currentWeather, alertNames, highSurf, barEntry } from './day.js';
+ import {ruleText,ruleURL,tideReference,winterClosure,diveTarget} from './source-links.js';
+@@ -555,5 +555,7 @@
+   const selected=r.warnings || [];
+-  const waters=ctx.pack?.zones||[], shore=ashore(ctx.mode);
+-  const zones=[...waters,...(shore || selected.some(highSurf)) && ctx.pack?.shore || []];
++  const waters=ctx.pack?.zones||[], shore=ashore(ctx.mode);
++  const land=Array.isArray(ctx.pack?.shore)?ctx.pack.shore:[];
++  const coast=shore || barEntry(ctx) && selected.some(highSurf)?land:land.filter(z=>selected.some(e=>highSurf(e) && e.zone===z?.zone));
++  const zones=[...waters,...coast];
+   const listed=(shore?zones:waters).flatMap(z=>z.events.map(e=>({...e,zone:z.zone})));
+   // Show alerts for the displayed hours first.

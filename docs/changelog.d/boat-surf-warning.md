@@ -1,0 +1,1 @@
+- Boat trips now show overlapping High Surf Warnings at every covered harbor. High Surf Advisories still apply to Boat trips only at marked bar crossings.
