@@ -275,19 +275,20 @@ test('a trip with no plan is saved and shared with no choice to make', async ({p
 });
 
 // An advisory that begins after the departure forecast but before the planned return
+// (one second after the 1 pm return of the three-hour trip, whose own instant is included)
 // belongs on the local comparison. It must never unlock a schedule, copy, or share.
 for (const sample of ['en', 'es', 'another zone missing', 'after return'] as const) test(`J426: download the warning for the entire boat day (${sample})`, async ({page}, info) => {
   const es = sample === 'es', partial = sample === 'another zone missing', later = sample === 'after return';
   const scope = await serveGuest(page, {warning: null}), saved = GUEST_START - 3600;
   await serveBoatRouting(page);
   const advisory = es ? 'Advertencia para embarcaciones pequeñas' : 'Small Craft Advisory';
-  const from = GUEST_START + (later ? 7 * 3600 + 1 : 6 * 3600), until = from + 7200;
+  const from = GUEST_START + (later ? 7 : 6) * 3600 + 1, until = from + 7200;
   await page.route('**' + scope + 'data/morro-bay.json', route => {
     // The late event must not produce a picture even when rough seas at the return keep this a draft.
     const hours = Array.from({length: 12}, (_, i) => [GUEST_START + i * 3600, 4, 6, 90, later && i === 7 ? 4.2 : 2, 10, 2, 9, 20000]);
     const point = {windAt: saved, seaAt: saved, second: {windAt: saved, seaAt: saved, missing: []}, hours};
     const events = [{name: 'Small Craft Advisory', from, until, expires: until}];
-    if (partial) events.push({name: 'Gale Warning', from: from + 3600, until, expires: until});
+    if (partial) events.push({name: 'Gale Warning', from: from + 3599, until, expires: until});
     return route.fulfill({json: {id: 'morro-bay', saved, points: {central: point, north: point, south: point}, buoys: [], tides: {},
       zones: (partial ? ['PZZ645'] : ['PZZ645', 'PZZ670']).map(zone => ({zone, checked: saved, events})), shore: [{zone: 'CAZ340', checked: saved, events: []}]}});
   });

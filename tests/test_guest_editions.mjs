@@ -132,12 +132,12 @@ test('the pinned #260 release adds only a lazy public log, with both files avail
   assert.throws(()=>applyTripLog(sources,patch,merge),/Guest source does not match/);
   assert.deepEqual(sources,{'map.js':'wrong','sharing.js':'wrong'});
   const log=file('trip-log'), css=edition.staticFiles.filter(name=>/^trip-log\.[a-f0-9]{16}\.css$/.test(name));
-  // Editions 242, 245, 249 and 269 changed dependencies. Each older reader keeps
+  // Editions 242, 245, 249, 269 and 279 changed dependencies. Each older reader keeps
   // its exact log. Only the dependency addresses may change.
   const firstLog='trip-log.04072b6fa812b1c9.js', seaLog='trip-log.8db5470fdc74ecaf.js', warningLog='trip-log.6881e6715562ce1c.js';
   // Changing depth changes spots, which changes the address in the log.
-  const beforeRetry='trip-log.9ffca61ae6d346f1.js';
-  assert.deepEqual(edition.staticFiles.filter(name=>/^trip-log\.[a-f0-9]{16}\.js$/.test(name)),[firstLog,seaLog,warningLog,beforeRetry,log]);
+  const beforeRetry='trip-log.9ffca61ae6d346f1.js', beforeReturn='trip-log.668dcae32f900b8a.js';
+  assert.deepEqual(edition.staticFiles.filter(name=>/^trip-log\.[a-f0-9]{16}\.js$/.test(name)),[firstLog,seaLog,warningLog,beforeRetry,beforeReturn,log]);
   assert.equal(css.length,1);
   const shell=edition.sw.match(/^const shell = \[[^\]]*\];/m)[0];
   const body=await read(join(root,log));
@@ -149,7 +149,11 @@ test('the pinned #260 release adds only a lazy public log, with both files avail
   assert.equal(await read(join(root,warningLog)),importsFor(...oldDeps));
   const beforeDeps=['ui.48180c48433576ac.js','day.e4c0f3885e74e881.js','spots.5debcd8f08147172.js'];
   assert.equal(await read(join(root,beforeRetry)),importsFor(...beforeDeps));
+  const beforeReturnDeps=['ui.48180c48433576ac.js','day.e4c0f3885e74e881.js','spots.1623023ff6c0fc7c.js'];
+  assert.equal(await read(join(root,beforeReturn)),importsFor(...beforeReturnDeps));
+  assert.notEqual(file('day'),beforeReturnDeps[1]);
   assert.equal(body,importsFor(file('ui'),file('day'),file('spots')));
+  assert.ok((await read(join(root,file('day')))).includes('./'+file('outlook')));
   assert.equal(css[0],`trip-log.${createHash('sha256').update(await read(join(root,css[0]))).digest('hex').slice(0,16)}.css`);
   for(const name of [log,css[0]]) {
     assert.ok(shell.includes(`'/${name}'`),name);
@@ -167,14 +171,14 @@ test('the pinned #260 release adds only a lazy public log, with both files avail
     assert.ok(start>0,first);
     const sea=readers.indexOf(seaReaders[name]), third=readers.indexOf(thirdReaders[name]);
     const fourth=readers.indexOf(fourthReaders[name]);
-    const fifth=texts.findIndex(text=>text.includes('./'+log));
-    assert.ok(sea>start && third>sea && fourth>third && fifth>fourth, name);
+    const fifth=texts.findIndex(text=>text.includes('./'+beforeReturn)), sixth=texts.findIndex(text=>text.includes('./'+log));
+    assert.ok(sea>start && third>sea && fourth>third && fifth>fourth && sixth>fifth, name);
     for(const [index,reader] of readers.entries()) {
       const text=texts[index];
       if(index<start) assert.doesNotMatch(text,/import\(["']\.\/trip-log\./,reader);
       else {
         const imports=[...text.matchAll(/import\(["']\.\/(trip-log\.[a-f0-9]{16}\.js)["']\)/g)].map(m=>m[1]);
-        assert.deepEqual([...new Set(imports)],[index<sea?firstLog:index<third?seaLog:index<fourth?warningLog:index<fifth?beforeRetry:log],reader);
+        assert.deepEqual([...new Set(imports)],[index<sea?firstLog:index<third?seaLog:index<fourth?warningLog:index<fifth?beforeRetry:index<sixth?beforeReturn:log],reader);
         assert.doesNotMatch(text,/['"]\.\/(?:position|member|dock)\.js/,reader);
       }
     }
@@ -182,7 +186,7 @@ test('the pinned #260 release adds only a lazy public log, with both files avail
   // A previously opened chart can still use its cached log and pinned imports
   // after the current worker has taken over, with no connection.
   const origin='https://skippercast.com', events={};
-  const oldFiles=[warningLog,...oldDeps,css[0],beforeRetry,...beforeDeps,'depth.161a609f5acd14c5.js'];
+  const oldFiles=[warningLog,...oldDeps,css[0],beforeRetry,...beforeDeps,'depth.161a609f5acd14c5.js',beforeReturn,beforeReturnDeps[2]];
   const saved=new Map(await Promise.all(oldFiles.map(async name=>[scope+name,await read(join(root,name))])));
   const cache={match:async path=>saved.has(path)?new Response(saved.get(path)):undefined};
   const self={location:{origin},registration:{scope:origin+scope},addEventListener:(key,fn)=>{events[key]=fn;}};
@@ -1889,7 +1893,7 @@ test('select alerts for the chosen hours before showing regional notices or expi
   const {assess}=await load('day');
   const start=1797606000,now=start-3600,area={name:'Morro Bay',zones:['Outer','Inner'],region:'coast'};
   const event={from:start,until:start+1,expires:start+3600,name:'Small Craft Advisory'};
-  const other={name:'Gale Watch',from:start+10800,until:start+14400,expires:start+14400};
+  const other={name:'Gale Watch',from:start+10801,until:start+14400,expires:start+14400};
   const zones=[{zone:'Outer',checked:now,events:[other]},{zone:'Inner',checked:now,events:[event]}];
   const ctx={now,area,mode:'Boat',place:{region:'coast'},pack:{id:'coast',zones}};
   const draw=()=>String(warnings({...ctx,r:{...assess(ctx,start,3),slot:7}}));
@@ -1900,7 +1904,7 @@ test('select alerts for the chosen hours before showing regional notices or expi
   }
   event.until=start;event.from=start-60;
   assert.match(draw(),/No listed alert overlaps/);
-  other.from--;
+  other.from--; // The exact return is selected; one second after is not.
   assert.match(draw(),/During this trip.*Gale Watch.*Other times.*Small Craft Advisory/s);
   other.expires=now;
   assert.match(draw(),/During this trip.*Gale Watch.*Bulletin expired/s);
@@ -2229,6 +2233,41 @@ test('Trip leads with the selected warning and dates the separate notices in eff
     assert.match(strip(),/07:00|7:00/);
     assert.match(strip(),/Alertas en este momento.*23:00/s);
   } finally {useSpanish(undefined);}
+});
+
+test('a Boat warning includes the exact return without changing hourly weather or clearing incomplete checks',async()=>{
+  const {evaluate,assess,windowStart}=await load('day');
+  const day='2026-12-29',slot=13,start=windowStart(day,slot),end=start+10800,now=start-3600;
+  const area={region:'morro-bay',zones:['PZZ645','PZZ670']},place={region:area.region,point:'central'};
+  const point={windAt:now,seaAt:now,second:{windAt:now,seaAt:now,missing:[]},
+    hours:[0,1,2,3].map(i=>[start+i*3600,i===3?30:4,6,90,2,10,2,9,9000])};
+  const endsAtDeparture={name:'Small Craft Advisory',from:now,until:start,expires:end};
+  const gale={name:'Gale Warning',from:end,until:end+3600,expires:end};
+  const zones=area.zones.map(zone=>({zone,checked:now,events:[endsAtDeparture,gale]}));
+  const pack={id:area.region,saved:now,points:{central:point},zones};
+  const ctx={day,slot,now,area,place,mode:'Boat',pack};
+  for(const delta of [-1,0,1]){
+    gale.from=end+delta;
+    const r=evaluate(ctx);
+    assert.deepEqual(r.warnings.map(e=>e.name),delta<=0?['Gale Warning','Gale Warning']:[]);
+    assert.equal(r.comfortScore,delta<=0?1:10);
+    assert.equal(r.reason.includes('Gale Warning from 4:00 pm'),delta===0);
+    assert.equal(r.metrics.wind,4,'return-hour wind is not a trip sample');
+    assert.deepEqual(r.rows.map(row=>row[0]),point.hours.slice(0,3).map(row=>row[0]));
+  }
+  gale.from=end;
+  assert.deepEqual(assess(ctx,end-3600,1).warnings,[],'the preceding hourly assessment stays half-open');
+  assert.deepEqual(evaluate({...ctx,mode:'Charter'}).warnings,[]);
+  for(const incomplete of [[{...zones[0],checked:null},zones[1]],zones.slice(0,1),[]]){
+    const r=evaluate({...ctx,pack:{...pack,zones:incomplete}});
+    assert.equal(r.checked,false);
+    assert.notEqual(r.title,'Calmer at this point');
+    assert.equal(r.comfortScore,null);
+  }
+  gale.expires=now;
+  const expired=evaluate(ctx);
+  assert.equal(expired.title,'Recheck the warning');
+  assert.ok(expired.warnings.every(e=>e.expired));
 });
 
 test('named forecasts use the destination zones for notices even when a nearby point serves the forecast',async()=>{
