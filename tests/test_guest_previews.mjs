@@ -377,6 +377,10 @@ test('a shared Trip has the same dated notices and bar reminder in the picture a
       }
     }
     await checkPicture(outlook(trip,undefined,now,pack));
+    // Other trip styles keep their rule: two names and no added cue.
+    for(const z of zones)for(const e of z.events||[])e.from=Math.min(e.from,end-1);
+    assert.equal(outlook({...trip,mode:'Charter'},undefined,now,pack).note,'Gale Warning · Small Craft Advisory',why);
+    first.events[1].from=end;
   }
   pack.zones=[first,second];
   // Broken hourly rows must not break the shared page or hide unrelated verified surf.

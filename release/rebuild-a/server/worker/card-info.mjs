@@ -248,9 +248,9 @@ function tripOutlook(input,pack,now,verified){
   }
   if(alerts.length){
     const names=[...new Set(alerts.sort((a,b)=>rank(a.name)-rank(b.name) || a.from-b.from).map(e=>e.name))];
-    // A zone without a current check can hold another alert, however many names are listed.
+    // On a Boat trip a zone without a current check can hold another alert, however many names are listed.
     const rows=[...verified.zones||[],...verified.shore||[]];
-    const partial=codes.some(code=>!rows.some(z=>z.zone===code && fresh(z) && Array.isArray(z.events)));
+    const partial=mode==='Boat' && codes.some(code=>!rows.some(z=>z.zone===code && fresh(z) && Array.isArray(z.events)));
     const recheck=expired || partial && names.length>1;
     // A name already in effect earlier in the trip did not start at return.
     const named=name=>localName(es,name)+(alerts.find(e=>e.name===name).from===end?(es?' al regreso':' at return'):'');
