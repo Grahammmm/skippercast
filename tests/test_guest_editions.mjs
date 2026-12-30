@@ -2277,13 +2277,20 @@ test('Boat trips and pictures name an overlapping High Surf Warning at every aff
           const unchecked={...warned,pack:{...warned.pack,zones:[]}};
           assert.equal(outlook(unchecked).checked,false,id);
           assert.equal(outlook(unchecked).warnings[0]?.name,alert.name,id);
-          const planned=rate(zoneRow([{...alert,from:start+14400}]));
-          planned.itinerary={notice:boatNotice,key:itineraryKey(planned),shown:true,back:15,ramp:{name:'Test ramp'},route:{}};
-          assert.equal(planned.r.warnings.length,0,id);
-          assert.match(boatNotice(planned).reason,name,id);
-          assert.match(String(warnings(planned)),name,id);
-          assert.match(copy(planned,planned.itinerary).message,name,id);
         }
+        // A plan follows the same rule through its return, bar or no bar. The return second counts; the next does not.
+        const plan=(event,back)=>{
+          const c=rate(zoneRow([event]));
+          c.itinerary={notice:boatNotice,key:itineraryKey(c),shown:true,back,ramp:{name:'Test ramp'},route:{}};
+          return {c,says:[boatNotice(c).reason,String(warnings(c)).split('<details')[0],copy(c,c.itinerary).message]};
+        };
+        // Two hours is the shortest plan the planner makes or a shared link restores.
+        for(const [from,back,named] of [[14400,15,true],[18000,15,true],[18001,15,false],[7200,12,true],[7201,12,false]]){
+          const {c,says}=plan({...alert,from:start+from,until:start+from+3600,expires:start+from+3600},back);
+          if(back===15)assert.equal(c.r.warnings.length,0,id); // Only the plan reaches these hours.
+          assert.deepEqual(says.map(text=>name.test(text)),[named,named,named],`${id}, warning at +${from}, back at ${back}`);
+        }
+        assert.equal(boatNotice(plan(advisory,15).c).warnings.length,bar?1:0,id);
       } finally {useSpanish(undefined);}
     }
   }

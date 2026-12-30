@@ -31,15 +31,13 @@
 +import {timeline,tripRows,assess,clock,checkZones,bulletinPriority,worstFirst,nowSec,shortDay,hourLabel,windowLabel,windowStart,dateKey,boatLimits,fresh,barEntry} from './day.js';
  import {daylight} from './outlook.js';
  import {html,icon,external,fishName,tr,hazard,decimal} from './ui.js';
-@@ -284,5 +284,7 @@
+@@ -284,5 +284,5 @@
    const {area={zones:[]},place,pack,slot,r}=ctx;
    const matching=area.region===place.region && pack?.id===place.region?pack:null;
 -  // Include the return second, just as the boat planner does.
 -  const alerts=checkZones(area,matching,r.start,ctx.now,plan.back-slot+1/3600);
-+  // Use the same surf-warning rule through return at a non-bar harbor.
-+  const surf=ctx.mode==='Boat' && !barEntry(ctx),duration=plan.back-slot;
-+  const alerts=surf?checkZones(area,matching,r.start,ctx.now,duration,'Boat',{land:ctx.alertScope?.land}):
-+    checkZones(area,matching,r.start,ctx.now,duration+1/3600);
++  // Follow the trip's own surf rule through the plan. checkZones counts the return second of a Boat trip.
++  const alerts=checkZones(area,matching,r.start,ctx.now,plan.back-slot,ctx.mode,{land:ctx.alertScope?.land},6,barEntry(ctx));
    const expired=!!plan.route?.expires && plan.route.expires<=ctx.now;
 --- a/views.js
 +++ b/views.js
