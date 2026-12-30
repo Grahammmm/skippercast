@@ -538,8 +538,8 @@ test.describe('guest AAA journeys', () => {
       Object.assign(window, {drawnOn: (canvas: HTMLCanvasElement) => (drawn.get(canvas) ?? []).join(' ')});
     });
     scope = await serveGuest(page, {warning: 'Gale Warning'});
-    // Only the inner Gale Warning continues into the trip. The statement ends
-    // at departure and the surf advisory is regional, outside the Boat rating.
+    // The inner Gale Warning and the beach advisory overlap the harbor trip.
+    // The outer gale ends before departure and the statement ends at departure.
     await page.route('**' + scope + 'data/morro-bay.json', route => {
       const checked = GUEST_START - 3600, event = (name: string, until: number) => ({name, from: checked, until, expires: until});
       const zones = ['PZZ645', 'PZZ670'].map(zone => ({zone, checked, events: [
@@ -550,7 +550,7 @@ test.describe('guest AAA journeys', () => {
         hours: Array.from({length: 12}, (_, i) => [GUEST_START + i * 3600, 4, 6, 90, 2, 10, 2, 9, 9000])};
       return route.fulfill({json: {id: 'morro-bay', saved: checked, points: {central: point}, zones, shore, buoys: [], tides: {}}});
     });
-    const caution = 'The Gale Warning makes this a poor time to head out by boat.';
+    const caution = 'The Gale Warning and High Surf Advisory make this a poor time to head out by boat.';
     await page.goto(scope + `?place=morro-bay#seeDay:trip:Boat:${DAY}:7:reef-fish`);
     await expect(page.getByRole('main')).toContainText(caution);
     await page.getByRole('button', {name: 'Share or save trip'}).click();
