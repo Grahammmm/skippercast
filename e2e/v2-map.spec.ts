@@ -194,6 +194,17 @@ const notice = (page: Page) => page.getByRole('status').filter({hasText: GRAPHIC
 const overlap = (a: {x: number; y: number; width: number; height: number}, b: {x: number; y: number; width: number; height: number}) =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
+async function zoomClearOf(page: Page, status: Locator, label = 'Zoom in') {
+  const zoom = page.locator('.app-chart').getByRole('button', {name: label, exact: true});
+  await expect(status).toBeVisible();
+  await expect(zoom).toBeEnabled();
+  const box = (await zoom.boundingBox())!;
+  expect(box.width).toBeGreaterThanOrEqual(44);
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  expect(overlap((await status.boundingBox())!, box), 'the notice does not cover any part of Zoom in').toBe(false);
+  return zoom;
+}
+
 test('Try again reloads the same address once by keyboard and the Chart recovers when graphics return', async ({page, v2, isMobile}) => {
   await blockWebgl(page, 1);
   await holdCoastData(page);
@@ -267,19 +278,55 @@ test('the failed-map notice sits clear of the dock on a laptop', async ({page, v
 test('unavailable terrain data returns the stage to Chart with v1\'s message', async ({page, v2}) => {
   await failCoastData(page);
   await v2.open('app', {...PLACE, presentation: '2d'});
-  await expect(page.getByRole('status').filter({hasText: UNAVAILABLE})).toBeVisible();
+  await zoomClearOf(page, page.getByRole('status').filter({hasText: UNAVAILABLE}));
   await expect(page.locator('.app-map')).toBeVisible();
   await expect(toggle(page, '2D')).toBeDisabled();
 });
 
-test('a region without terrain offers Chart only and says why', async ({page, v2}) => {
-  await v2.open('app', {region: 'santa-cruz-monterey-bay', presentation: '3d'});
-  await expect(page.locator('#app-stage-note')).toHaveText('No reviewed coastal terrain covers this region yet.');
+test('a region without terrain offers Chart only, says why, and leaves all of Zoom in usable', async ({page, v2, isMobile}) => {
+  await page.setViewportSize(isMobile ? {width: 320, height: 844} : {width: 1440, height: 900});
+  const day = new Intl.DateTimeFormat('en-CA', {timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit'}).format(new Date());
+  const place = {region: 'santa-cruz-monterey-bay', port: 'santa-cruz'};
+  await v2.open('app', {...place, day, presentation: '3d', view: '36.95000,-122.02000,11'});
+  const status = page.locator('#app-stage-note');
+  await expect(status).toHaveText('No reviewed coastal terrain covers this region yet.');
   await expect(toggle(page, 'Chart')).toHaveAttribute('aria-pressed', 'true');
   for (const name of ['2D', '3D']) {
     await expect(toggle(page, name)).toBeDisabled();
     await expect(toggle(page, name)).toHaveAttribute('aria-describedby', 'app-stage-note');
   }
+  const chart = page.locator('.app-chart');
+  await expect(chart).toHaveAttribute('aria-busy', 'false');
+  const zoom = await zoomClearOf(page, status);
+  const canvas = chart.locator('canvas.maplibregl-canvas');
+  const before = await canvas.screenshot();
+  const {width, height} = (await zoom.boundingBox())!;
+  const zoomLevel = () => viewOf(new URL(page.url()).searchParams.get('view')).zoom;
+  for (const y of [5, height / 2, height - 5]) {
+    const previous = zoomLevel();
+    await zoom.click({position: {x: width / 2, y}, timeout: 5000});
+    await expect.poll(zoomLevel).toBeGreaterThan(previous);
+  }
+  expect((await canvas.screenshot()).equals(before), 'the chart draws the changed view').toBe(false);
+  expect(params(page)).toMatchObject({...place, day});
+  await expect(status).toBeVisible();
+});
+
+test('at the desktop breakpoint the Spanish chart notice wraps at 200% without covering the controls', async ({page, v2, isMobile}) => {
+  test.skip(isMobile, 'the desktop layout');
+  await page.setViewportSize({width: 1024, height: 900});
+  await page.route('**/chart-notice-text-size.css', route => route.fulfill({contentType: 'text/css', body: 'html { font-size: 200%; }'}));
+  await v2.open('app', {region: 'santa-cruz-monterey-bay', presentation: 'chart', lang: 'es'});
+  await page.addStyleTag({url: '/chart-notice-text-size.css'});
+  const status = page.locator('#app-stage-note');
+  await expect(status).toHaveText('Aún no hay terreno costero revisado que cubra esta región.');
+  await expect(status).toHaveCSS('font-size', '26px');
+  const zoom = await zoomClearOf(page, status, 'Acercar');
+  await page.locator(SOURCES_LINK).click({trial: true});
+  const before = new URL(page.url()).searchParams.get('view');
+  await zoom.focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => new URL(page.url()).searchParams.get('view')).not.toBe(before);
 });
 
 // The time dock (FE-12): the horizon is the 169 whole hours from now; the dock's hour reaches the renderer.
@@ -458,6 +505,7 @@ test('the first Chart says "Loading the map…" and is busy until its basemap is
   await expect(page.locator('[data-chart-loading-status]')).toHaveCount(1);
   // SCB-11: the Chart's downloads wait for the first verdict, at most MAP_WAIT_MAX_MS (6 s) when the coast report never answers.
   await expect.poll(() => asked.length, {message: 'the held basemap was asked for', timeout: 12_000}).toBeGreaterThan(0);
+  await zoomClearOf(page, status);
   release();
   await expect(chart.locator('canvas.maplibregl-canvas')).toBeVisible();
   await expect(status).toHaveText('');
