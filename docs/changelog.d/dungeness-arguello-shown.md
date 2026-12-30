@@ -1,0 +1,1 @@
+- The Central Coast Dungeness card now says in its season text, not only in its details, that crab traps, including loop traps and snares, may be used only north of Point Arguello.
