@@ -148,7 +148,7 @@ test('the reported morning: comfort 2 and fishing 1.6 now say why, with the rule
   assert.deepEqual([r.comfortScore, r.fishing.score], [2, 1.6]);
   const said = 'At 8 am, NOAA forecasts waves from the northwest every 12 seconds. With seas of 6.6 ft and gusts of 18 kt, the ride should feel rough.';
   assert.equal(comfort(ctx), said);
-  assert.equal(fishing(ctx), 'For reef fish in December, the starting score is 3.7, plus 0.2 for morning light, minus 2.3 for seas and wind.');
+  assert.equal(fishing(ctx), 'Fishing looks less promising with seas and wind. December is usually just fair for reef fish here.');
   // Before: both sheets led with limits, and named no reading at all.
   const earlier = await open(named((await around())[0], 'views')), was = text(earlier.panel('comfort', {...ctx, why: undefined}));
   assert.match(was, /Wind, gusts or seas exceed the reference boat limits\./);
@@ -160,6 +160,8 @@ test('the reported morning: comfort 2 and fishing 1.6 now say why, with the rule
     assert.doesNotMatch(shown, /our reference boat scores|We average three hourly scores|A current marine alert scores 1/);
     assert.equal(html.match(/<details/g).length, 1, 'one disclosure, closed');
     assert.match(below, /^How scores work/);
+    assert.match(below, /Season.*3\.7.*First and last light.*\+0\.2.*Conditions.*−2\.3/);
+    assert.doesNotMatch(shown, /starting score|\b(?:plus|minus|points)\b|3\.7|2\.3/);
     // Every sentence and number the sheet had is still there to read. Only its headings moved.
     for (const part of was.replace('Reading the scores Comfort 2/10 Dec 23 · 7 am – 10 am PT', '').replace('Fishing outlook 1.6/10', '|').split('|')) assert.ok(below.includes(part.trim()), part);
   }
@@ -245,46 +247,49 @@ test('a missed shore warning check and an old watch keep the instructions in two
   assert.ok(comfort(watch).split(/\s+/).length <= 35);
 });
 
-test('when rounded points would explain a different number, name the drivers without adding them up', () => {
+test('rounding differences do not leak the arithmetic into the outlook', () => {
   const ctx = trip([{wind: 6, gust: 9, seas: 3, period: 10}, {wind: 7, gust: 11, seas: 3, period: 10}, {wind: 7, gust: 11, seas: 3.1, period: 10}]);
   const {score, base, tide, light, deduction} = ctx.r.fishing;
   assert.equal(score, 3.4);
   assert.equal(Math.round((base + tide + light - deduction) * 10), 35);
-  assert.equal(fishing(ctx), 'For reef fish in December, the outlook improves with morning light but drops with seas and wind.');
+  assert.match(fishing(ctx), /^Fishing looks less promising with seas and wind\./);
+  assert.doesNotMatch(fishing(ctx), /\d|starting score|\b(?:plus|minus|points)\b/);
 });
 
 test('fishing names the limit that decides it, or what these hours take away', () => {
   const said = (hours, options) => fishing(trip(hours, options));
-  assert.equal(said(all({}), {alerts: ['Gale Warning']}), 'A marine alert (Gale Warning) limits fishing to 1/10.');
-  assert.equal(said(all({}), {alerts: ['Small Craft Advisory'], target: 'yellowtail'}).includes('limits fishing to'), trip(all({}), {alerts: ['Small Craft Advisory'], target: 'yellowtail'}).r.fishing.score === 3);
-  assert.equal(said(all({}), {pack: null}), 'Without a forecast, only the season, tides and light count toward this score.');
-  assert.match(said(all({seas: 6})), /, minus [\d.]+ for seas\.$/);
-  assert.match(said(all({wind: 14, gust: 16})), /, minus [\d.]+ for wind\.$/);
-  assert.match(said(all({vis: 900})), /, minus [\d.]+ for low visibility\.$/);
-  assert.match(said(all({seas: null, period: null})), /, minus [\d.]+ for missing or old readings\.$/);
-  assert.doesNotMatch(said(all({})), /minus/, 'a quiet day takes nothing away');
-  // A season with no points still scores 1, and too little data says so.
-  const none = trip(all({}), {target: 'dungeness', change: () => {}});
-  assert.match(fishing({...none, r: {...none.r, fishing: {...none.r.fishing, base: 0, light: 0, tide: 0, score: 1}}}), /^For Dungeness crab in December, the starting score is 0, with a minimum score of 1\.$/);
-  assert.match(said(all({}), {target: 'bluefin'}), /^With little seasonal data for bluefin tuna, the starting score is 3\.5/);
+  assert.equal(said(all({}), {alerts: ['Gale Warning']}), 'This marine alert limits the fishing outlook: Gale Warning.');
+  assert.equal(said(all({}), {alerts: ['Small Craft Advisory'], target: 'yellowtail'}).includes('Small Craft Advisory'), trip(all({}), {alerts: ['Small Craft Advisory'], target: 'yellowtail'}).r.fishing.score === 3);
+  assert.match(said(all({}), {pack: null}), /^There is no forecast for this trip yet\. December/);
+  assert.match(said(all({seas: 6})), /Fishing looks less promising with seas\./);
+  assert.match(said(all({wind: 14, gust: 16})), /Fishing looks less promising with wind\./);
+  assert.match(said(all({vis: 900})), /Fishing looks less promising with low visibility\./);
+  assert.match(said(all({seas: null, period: null})), /^Some forecast readings are missing or old\./);
+  assert.equal(said(all({}), {checked: null}), 'Marine alerts still need a fresh check.');
+  assert.doesNotMatch(said(all({})), /less promising/, 'a quiet day takes nothing away');
+  assert.match(said(all({}), {target: 'bluefin'}), /^There is little seasonal information for bluefin tuna\./);
+  assert.equal(fishing({...trip(), day: '2027-01-01'}), 'Season rules limit what you can keep. Check the rules for this trip.');
   // A limit that is not what holds the score down is not named as its reason.
   const low = trip(all({seas: 9, wind: 25, gust: 32}), {alerts: ['Small Craft Advisory']});
   assert.ok(low.r.fishing.cap === 3 && low.r.fishing.score < 3);
-  assert.match(fishing(low), /minus [\d.]+ for seas and wind\.$/);
+  assert.match(fishing(low), /Fishing looks less promising with seas and wind\./);
+  assert.doesNotMatch(fishing(low), /Small Craft Advisory/);
   for (const mode of ['Boat', 'Charter']) for (const target of ['reef-fish', 'halibut', 'lingcod', 'dungeness']) {
-    const ctx = trip(rough, {mode, target}), f = ctx.r.fishing;
-    const projected = Math.round(f.base * 10) + Math.round((f.tide + f.light) * 10) - Math.round(f.deduction * 10);
-    if (projected !== Math.round(f.score * 10)) {
-      const effect = f.light > 0 ? 'improves with morning light but drops' : 'drops';
-      assert.ok(fishing(ctx).endsWith('the outlook ' + effect + ' with seas and wind.'), fishing(ctx));
-      continue;
-    }
-    // The numbers in the sentence are the factors of this score, and add up to it.
-    const [, base, plus = 0, minus = 0] = fishing(ctx).match(/starting score is ([\d.]+)(?:, plus ([\d.]+) for [^,]+)?(?:, minus ([\d.]+) for .+)?\.$/);
-    assert.equal(Math.round((+base + +plus - minus) * 10), Math.round(f.score * 10), fishing(ctx));
-    assert.equal(+(fishing(ctx).match(/minus ([\d.]+)/)?.[1] ?? 0), f.deduction, mode + ' ' + target);
-    assert.equal(+(fishing(ctx).match(/plus ([\d.]+)/)?.[1] ?? 0), Math.round((f.tide + f.light) * 10) / 10);
+    const outlook = said(rough, {mode, target});
+    assert.doesNotMatch(outlook, /\d|starting score|\b(?:plus|minus|points)\b/);
+    assert.ok(outlook.split(/\. /).length <= 2, outlook);
   }
+});
+
+test('fishing leads with the stronger seasonal or weather factor, or a promising window without a guarantee', () => {
+  const copy = (ctx, values) => fishing({...ctx, r: {...ctx.r, fishing: {...ctx.r.fishing, ...values}}});
+  const quiet = trip(), waves = trip(all({seas: 3.1}));
+  assert.equal(copy(waves, {base: 2.1, deduction: 0.4, light: 0, score: 1.9}),
+    'December is usually slow for reef fish here. Fishing looks less promising with seas.');
+  assert.equal(copy(quiet, {base: 2.1, light: 0, score: 2.1}),
+    'December is usually slow for reef fish here. The forecast shows light seas.');
+  assert.equal(copy(quiet, {base: 3.5, tide: 0.8, light: 0.2, score: 4.5}).split('. ')[0], 'Fishing may be better with tide timing and morning light');
+  assert.match(copy(quiet, {base: 7, score: 7.2}), /^This looks like a good time to try fishing\./);
 });
 
 test('the named limits are the ones that set the score, on and beside every threshold', () => {
@@ -312,7 +317,7 @@ test('shore, dive and charter reasons use their own readings and limits', async 
   const shore = trip(all({wind: 12, gust: 14}), {mode: 'Shore', target: 'surfperch'});
   // The highest wave and the longest gap come from different hours, so each is its own "up to".
   assert.equal(comfort(shore), 'Wind of 12 kt and waves up to 4 ft, up to 15 seconds apart. Expect it to feel uncomfortable.');
-  assert.match(fishing(shore), /minus [\d.]+ for waves and wind\.$/);
+  assert.match(fishing(shore), /Fishing looks less promising with waves and wind\./);
   assert.doesNotMatch(text(views.panel('scores', shore)), /Missing or out of date/);
   const dive = options => comfort(trip(all({}), {mode: 'Spearfishing', target: 'halibut', ...options}));
   assert.equal(dive({alerts: ['Gale Warning']}), 'A marine alert (Gale Warning) sets this to 1/10. Check the Gale Warning and watch the entry with your buddy.');
@@ -461,7 +466,7 @@ test('the same reasons explain a spot, a port highlight and a boat plan over the
   const list = text(options(ctx, {picks: [{...spot, distance: 5000}], name: () => 'Reef'}, [0, 0, 1, 1]));
   assert.match(list, /With seas of 6\.6 ft and gusts of 18 kt, the ride should feel rough\./);
   const id = leaders(ctx)[0].id, sheet = text(spotlight(ctx, id));
-  assert.match(sheet, /Fishing outlook 1\.6\/10 For rockfish in December, the outlook improves with morning light but drops with seas and wind\./);
+  assert.match(sheet, /Fishing outlook 1\.6\/10 Fishing looks less promising with seas and wind\./);
   assert.match(sheet, /With seas of 6\.6 ft and gusts of 18 kt, the ride should feel rough\./);
   // The boat day reads each hour on its own.
   const {tripHours} = await load('itinerary'), hour = tripHours(ctx)({...ctx.place, rating: null}, ctx.r.start + HOUR);
@@ -480,9 +485,9 @@ test('every reason has its Spanish, and says the same', () => {
     ui.useSpanish({copy, hazards: spanish.hazards});
     samples.push(trip([{wind: 6, gust: 9, seas: 3, period: 10}, {wind: 7, gust: 11, seas: 3, period: 10}, {wind: 7, gust: 11, seas: 3.1, period: 10}]));
     const read = samples.map(ctx => { const es = {...ctx, r: day.outlook(ctx)}; missed.clear(); return [comfort(es), fishing(es), [...missed]]; });
-    assert.equal(read.at(-1)[1], 'Para peces de arrecife en diciembre, el pronóstico mejora con la luz de la mañana pero empeora con oleaje y viento.');
+    assert.match(read.at(-1)[1], /^La pesca pinta peor con oleaje y viento\./);
     assert.equal(read[0][0], 'A las 8:00, la NOAA prevé olas del noroeste cada 12 segundos. Con oleaje de 6.6 ft y ráfagas de 18 kt, el viaje se sentirá agitado.');
-    assert.equal(read[0][1], 'Para peces de arrecife en diciembre, la puntuación inicial es 3.7, más 0.2 por la luz de la mañana, menos 2.3 por oleaje y viento.');
+    assert.equal(read[0][1], 'La pesca pinta peor con oleaje y viento. En diciembre la pesca de peces de arrecife aquí suele ser regular.');
     for (const [a, b, gaps] of read) {
       // A finished Spanish sentence can pass through the catalog again. An English key cannot.
       assert.deepEqual(gaps.filter(key => /\b(the|of|is|for|from|not|this|and|every)\b/i.test(key)), []);
@@ -496,6 +501,12 @@ test('the scoring files are the ones served before, and a rating is the same wit
   const [was, now] = await around();
   for (const id of ['day', 'outlook']) { assert.ok(named(was, id), id); assert.equal(named(now, id), named(was, id)); }
   const ctx = trip(rough), before = JSON.stringify(ctx.r);
+  const versions = files('reasons'), oldReason = versions.at(-2), newReason = versions.at(-1);
+  const apps = await Promise.all(files('app').map(f => readFile(join(root, f), 'utf8')));
+  const priorApp = apps.findLast(app => named(app, 'reasons') === oldReason);
+  assert.equal(named(apps.at(-1), 'reasons'), newReason);
+  for (const id of ['day', 'outlook']) assert.equal(named(priorApp, id), named(apps.at(-1), id));
+  assert.match((await open(oldReason)).fishingWhy(ctx.r, ctx), /starting score/);
   comfort(ctx); fishing(ctx); why.tripLine(ctx.r, ctx); views.panel('comfort', ctx);
   assert.equal(JSON.stringify(ctx.r), before);
 });

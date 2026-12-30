@@ -1,4 +1,5 @@
 import {FISHING_COPY} from '../../../web/advisor/fishing-copy.ts';
+import {weights} from '../../../web/fishing-score.ts';
 import {PORT_PLAN_COPY} from '../../../web/advisor/port-plan-copy.ts';
 import {PORT_SCORE_COPY} from '../../../web/advisor/port-score-copy.ts';
 import {chargedCosts, longPeriodEvidence, periodAtHeight, splitWind, THRESHOLDS} from '../../../web/score.ts';
@@ -57,14 +58,24 @@ function comfortReason(weather: Weather, language: PageLanguage, hour: Intl.Date
   return [note, t.feel(at, list.format(main.length ? main.slice(0, 2) : [seas, wind]), t.ride[feel])].filter(Boolean).join(' ');
 }
 
-function fishingReason(result: ReturnType<typeof fishingOutlook>, fish: string, alert: string, t: Reasons, fmt: Intl.NumberFormat, list: Intl.ListFormat) {
+function fishingReason(result: ReturnType<typeof fishingOutlook>, fish: string, month: string, weather: Weather, alert: string, t: Reasons, list: Intl.ListFormat) {
   const {season, used} = result;
-  if (used.limit === 'alert') return t.alertCap(alert, used.cap);
-  if (used.limit) return t.cap(t.fishLimits[used.limit], used.cap);
-  const helps = [used.water > 0 && t.tide, used.light > 0 && t.light, used.recent > 0 && t.reports].filter(x => x !== false);
-  const costs = (Object.keys(used.drivers) as (keyof typeof used.drivers)[]).filter(k => used.drivers[k]).map(k => t.fishCosts[k]);
-  return t.season(fmt.format(season.points), fish.toLocaleLowerCase(fmt.resolvedOptions().locale)) +
-    (helps.length ? t.helps(list.format(helps)) : '') + (costs.length ? t.hurts(list.format(costs)) : '') + '.';
+  if (used.limit === 'alert' || used.drivers.warning) return t.alertLimit(alert);
+  if (used.limit) return used.limit === 'readings' && !weather.checked ? t.fishUnchecked : t.fishLimits[used.limit];
+  if (!weather.next) return t.fishLast;
+  if (!weather.checked) return t.fishUnchecked;
+  const base = season.points, level = base < 3 ? 'slow' : base < 5 ? 'fair' : 'good';
+  const seasonal = t.season[level](month, fish);
+  if (used.partial || used.drivers.readings) return `${t.fishLimits.readings} ${seasonal}`;
+  const costs = (['waves', 'wind', 'visibility'] as const).filter(k => used.drivers[k]).map(k => t.fishCosts[k]);
+  // Weather costs are available only as a total. Keep them together rather
+  // than claiming a more precise rank for each kind of weather.
+  const factors: [number, string][] = [[Math.abs(base - weights.neutral), seasonal],
+    [used.penalty, costs.length ? t.hurts(list.format(costs)) : ''],
+    [used.water, t.tide], [used.light, t.light], [used.recent, t.reports]];
+  if (result.value >= 7) factors.push([Infinity, t.promising]);
+  return factors.filter(([weight, words]) => weight > 0 && words).sort((a, b) => b[0] - a[0])
+    .slice(0, 2).map(([, words]) => words).join(' ') || seasonal;
 }
 
 /** The cache sees a single page. The existing mode picker on this device
@@ -75,6 +86,7 @@ export function portRatings(ctx: Context, language: PageLanguage, hour: Intl.Dat
   const block = weather.next ?? weather.blocks.at(-1)!;
   const window = `${hour.format(block.from)}–${hour.format(block.to + 1)}`;
   const fmt = new Intl.NumberFormat(language, {maximumFractionDigits: 1}), list = new Intl.ListFormat(language);
+  const monthName = new Intl.DateTimeFormat(language, {month: 'long', timeZone: 'UTC'}).format(new Date(ctx.date));
   const alert = alertName(weather, language);
   const marks = FISHING_MODES.map(mode => {
     const shore = mode === 'shore' || mode === 'pier';
@@ -90,7 +102,7 @@ export function portRatings(ctx: Context, language: PageLanguage, hour: Intl.Dat
     return {result, match, hide,
       rating: html`<div class="${color(value)}" data-trip-for="${match}"${hide}><dt>${copy.ratings[0]}</dt><dd>${value}<small>/10</small></dd></div>`,
       label: html`<span data-trip-for="${match}"${hide}>${labels[mode]} · ${weather.next ? window : t.finished}</span>`,
-      reason: html`<p class="adv-note" data-score-reason="fishing" data-trip-for="${match}"${hide}><strong>${copy.ratings[0]}:</strong> ${fishingReason(result, fish, alert, why, fmt, list)}</p>`,
+      reason: html`<p class="adv-note" data-score-reason="fishing" data-trip-for="${match}"${hide}><strong>${copy.ratings[0]}:</strong> ${fishingReason(result, fish.toLocaleLowerCase(language), monthName, weather, alert, why, list)}</p>`,
       basis: html`<p data-trip-for="${match}"${hide}><strong>${labels[mode]} · ${fish} · ${zone}</strong><br>
 ${season.district ? '' : t.regional} ${shore ? t.shore : t.boats}
 ${recent ? t.evidence : t.noEvidence} ${measured.comfort === null || used.partial ? t.weatherGap : ''} ${used.tide ? '' : t.noTide}<br>

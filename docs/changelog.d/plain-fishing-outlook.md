@@ -1,0 +1,1 @@
+- The fishing outlook now explains the season, conditions and timing in plain English or Spanish. The rating is unchanged, and the numbers behind it are still under “How scores work.”

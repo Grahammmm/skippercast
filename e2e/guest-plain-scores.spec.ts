@@ -64,8 +64,9 @@ test('each score opens on its own reason, and the keyboard opens the rules', asy
   for (const i of [0, 1]) {
     await page.locator('.decision .score').nth(i).focus();
     await page.keyboard.press('Enter');
-    await expect(reasons).toHaveText([COMFORT, /^For reef fish in December, the starting score is 3\.7, .*minus [\d.]+ for seas and wind\.$/]);
+    await expect(reasons).toHaveText([COMFORT, 'Fishing looks less promising with seas and wind. December is usually just fair for reef fish here.']);
     await expect(dialog.locator('h3').first()).toContainText('Comfort 2/10');
+    await expect(dialog.locator('.outlook-top').last()).toContainText('1.6/10');
     await expect(rules).not.toHaveAttribute('open');
     await expect(dialog.getByText('our reference boat scores 10')).toBeHidden();
     // Both reasons and the way to the rules fit without scrolling.
@@ -78,6 +79,7 @@ test('each score opens on its own reason, and the keyboard opens the rules', asy
     await page.keyboard.press('Enter');
     await expect(dialog.getByText('our reference boat scores 10')).toBeVisible();
     await expect(dialog.getByText('We average three hourly scores')).toBeVisible();
+    await expect(rules.locator('.factors')).toContainText('−2.3');
     expect(await dialog.evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
@@ -93,7 +95,7 @@ test('one model or an alert never reads as a calm trip', async ({page}) => {
   scope = await serve(page, QUIET, 'both', 'Gale Warning');
   await page.reload();
   await page.locator('.decision .score').nth(1).click();
-  await expect(reasons).toHaveText(['The Gale Warning makes this a poor time to head out by boat.', 'A marine alert (Gale Warning) limits fishing to 1/10.']);
+  await expect(reasons).toHaveText(['The Gale Warning makes this a poor time to head out by boat.', 'This marine alert limits the fishing outlook: Gale Warning.']);
 });
 
 test('a slow or lost reasons file leaves the rules open, and the reasons follow when it arrives', async ({page}) => {
@@ -155,7 +157,7 @@ test('a coast page opens without the reasons file, and late reasons join it in p
   const place = () => page.evaluate(() => [location.href, history.length, Math.round(document.activeElement!.getBoundingClientRect().top)]);
   const before = await place();
   await release();
-  await expect(page.locator('[data-why]')).toHaveText([/hold this to 5\/10/, /^For surfperch in December/i]);
+  await expect(page.locator('[data-why]')).toHaveText([/hold this to 5\/10/, /^Some forecast readings are missing or old\..*surfperch/i]);
   await expect(page.getByText(FALLBACK)).toHaveCount(0);
   await expect(page.locator('.coast-score')).toHaveText(scores!);
   await expect(services).toBeFocused();
@@ -195,7 +197,7 @@ test('a second coast page gets only its own reasons, and the first has them on r
   await expect(page.locator('.coast-score')).toContainText('Boat comfort 10/10');
   const main = await page.locator('main').elementHandle();
   await release();
-  await expect(why).toHaveText([/^For reef fish in December/]);
+  await expect(why).toHaveText([/December is usually .* for reef fish here\./]);
   await expect(title).toHaveText('Estero Bay');
   await expect(page.locator('.coast-score')).toContainText('Boat comfort 10/10');
   expect(await main!.evaluate(e => e.isConnected), 'the screen is not drawn again').toBe(true);
