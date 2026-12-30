@@ -245,6 +245,32 @@ test('a saved region keeps its check after a newer complete shared bulletin, but
   }
 });
 
+test('a gap in the shared history clears a saved check only beside a newer bulletin', async t => {
+  const santaCruz = 'santa-cruz-monterey-bay', morro = 'morro-bay', shared = base + 'verified/all/';
+  for (const newer of [false, true]) {
+    const storage = edge(), down = async () => new Response(null, {status: 503});
+    let clock = now;
+    const feed = () => Response.json({type: 'FeatureCollection', updated: iso(clock), features: []},
+      {headers: {'Content-Type': 'application/geo+json', Date: new Date(clock * 1000).toUTCString()}});
+    t.mock.method(globalThis, 'fetch', upstream(feed, feed).request);
+    const visit = async (id, seconds) => {
+      clock = now + seconds;
+      return regionPack(id, edition, down, storage, () => clock);
+    };
+    await visit(morro, 0);
+    const first = await visit(santaCruz, 50);
+    const {next} = await storage.rows.get(shared + 'confirmed').clone().json();
+    storage.rows.set(shared + next + '/closed', Response.json(now + 50)); // another writer is mid-write
+    if (newer) {
+      for (const k of storage.rows.keys()) if (k.includes('alerts')) storage.rows.delete(k);
+      await visit(morro, 61);
+    }
+    const read = await visit(santaCruz, 70);
+    assert.equal(read.saved, first.saved);
+    assert.deepEqual(read.zones.map(z => z.checked), first.zones.map(z => newer ? null : z.checked));
+  }
+});
+
 test('a warning from a partly unreadable feed outlives failed reads, and only a later full check ends it', async t => {
   for (const [list, warned, other, name] of [
     ['shore', v => v.visit(() => v.feed([flood, bad]), () => v.feed([])), v => v.visit(() => v.feed([]), () => v.feed([])), 'Coastal Flood Warning'],

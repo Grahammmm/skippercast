@@ -423,7 +423,7 @@ function zoneHistory(cache,scope,clock,regionalRead,fromPack){
         .catch(()=>({state:progress.state,incomplete:true})):Promise.resolve({incomplete:true});
     }
     const result=await writing,cached=result.state?.[zone.zone];
-    if(!regionalRead || result.incomplete || fromPack && result.gap){
+    if(!regionalRead || result.incomplete){
       // Keep every available positive warning. A partial history cannot certify
       // an all-clear, replace the verified pack, or enable a watch.
       let pending={...zone,checked:null};
@@ -439,8 +439,9 @@ function zoneHistory(cache,scope,clock,regionalRead,fromPack){
       if(fromPack){
         const pending=preserveWarnings({...zone,checked:null},known,now);
         // A newer complete reading can add warnings without invalidating the
-        // pack's own check. Keep its timestamp with the saved weather.
-        return Number.isFinite(known.checked) && known.checked<=now?{...pending,checked:zone.checked}:pending;
+        // pack's own check. Keep its timestamp with the saved weather. With a
+        // gap in the history the newer reading cannot be vouched for.
+        return !result.gap && Number.isFinite(known.checked) && known.checked<=now?{...pending,checked:zone.checked}:pending;
       }
       return preserveWarnings({zone:zone.zone,checked:null,events:[]},known,now);
     }
