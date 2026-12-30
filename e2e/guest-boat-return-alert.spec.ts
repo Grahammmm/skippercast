@@ -49,7 +49,15 @@ for (const {place, region, language, width} of [
   await expect(decision).not.toContainText(/Calmer at this point|Mar más tranquilo en este punto/);
   await page.locator('.decision .why').click();
   const sheet = page.getByRole('dialog');
-  const selectedGales = sheet.locator('.zone:visible').filter({hasText: gale});
+  const namedGales = sheet.locator('.zone:visible').filter({hasText: gale});
+  const laterGales = sheet.locator(es ? 'h3:text-is("Después de este viaje") ~ .zone:visible' : 'h3:text-is("After this trip") ~ .zone:visible').filter({hasText: gale});
+  await expect(namedGales).toHaveCount(es ? 3 : 2);
+  await expect(laterGales).toHaveCount(es ? 1 : 0);
+  if (es) {
+    await expect(laterGales).toContainText('PZZ673');
+    await expect(laterGales).toContainText('22:00');
+  }
+  const selectedGales = namedGales.filter({hasNotText: 'PZZ673'});
   await expect(selectedGales).toHaveCount(2);
   await expect(selectedGales.nth(0)).toContainText('PZZ645');
   await expect(selectedGales.nth(1)).toContainText('PZZ670');

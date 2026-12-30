@@ -1,0 +1,1 @@
+- Show same-day gale and storm alerts on Boat and Charter warning sheets, guard ratings when bulletins are missing and keep the Boat entrance reminder readable.

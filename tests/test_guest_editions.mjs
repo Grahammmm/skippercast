@@ -132,13 +132,15 @@ test('the pinned #260 release adds only a lazy public log, with both files avail
   assert.throws(()=>applyTripLog(sources,patch,merge),/Guest source does not match/);
   assert.deepEqual(sources,{'map.js':'wrong','sharing.js':'wrong'});
   const log=file('trip-log'), css=edition.staticFiles.filter(name=>/^trip-log\.[a-f0-9]{16}\.css$/.test(name));
-  // Edition 286 changes the day reader for coastal surf. Keep the exact
-  // log and dependency addresses from 242, 245, 249, 269 and 279 too.
+  // Each warning or map dependency change keeps the older log reader and
+  // its exact imports. Edition 287 changes the reader for missing checks.
   const firstLog='trip-log.04072b6fa812b1c9.js', seaLog='trip-log.8db5470fdc74ecaf.js', warningLog='trip-log.6881e6715562ce1c.js';
   // Changing depth changes spots, which changes the address in the log.
   const beforeRetry='trip-log.9ffca61ae6d346f1.js', beforeReturn='trip-log.668dcae32f900b8a.js';
   const afterReturn='trip-log.af6cc8236953774a.js';
-  assert.deepEqual(edition.staticFiles.filter(name=>/^trip-log\.[a-f0-9]{16}\.js$/.test(name)),[firstLog,seaLog,warningLog,beforeRetry,beforeReturn,afterReturn,log]);
+  const afterSurf='trip-log.c5e2c5acc9eb78fa.js';
+  const logHistory=[firstLog,seaLog,warningLog,beforeRetry,beforeReturn,afterReturn,afterSurf,log];
+  assert.deepEqual(edition.staticFiles.filter(name=>/^trip-log\.[a-f0-9]{16}\.js$/.test(name)),logHistory);
   assert.equal(css.length,1);
   const shell=edition.sw.match(/^const shell = \[[^\]]*\];/m)[0];
   const body=await read(join(root,log));
@@ -154,6 +156,8 @@ test('the pinned #260 release adds only a lazy public log, with both files avail
   assert.equal(await read(join(root,beforeReturn)),importsFor(...beforeReturnDeps));
   const afterReturnDeps=['ui.48180c48433576ac.js','day.1c21a9ec1e8c886e.js','spots.672b6f31bcd4cc77.js'];
   assert.equal(await read(join(root,afterReturn)),importsFor(...afterReturnDeps));
+  const afterSurfDeps=['ui.48180c48433576ac.js','day.fe8f289b2eb737e0.js','spots.c867d3020ca46720.js'];
+  assert.equal(await read(join(root,afterSurf)),importsFor(...afterSurfDeps));
   assert.notEqual(file('day'),beforeReturnDeps[1]);
   assert.equal(body,importsFor(file('ui'),file('day'),file('spots')));
   assert.ok((await read(join(root,file('day')))).includes('./'+file('outlook')));
@@ -174,15 +178,14 @@ test('the pinned #260 release adds only a lazy public log, with both files avail
     assert.ok(start>0,first);
     const sea=readers.indexOf(seaReaders[name]), third=readers.indexOf(thirdReaders[name]);
     const fourth=readers.indexOf(fourthReaders[name]), fifth=texts.findIndex(text=>text.includes('./'+beforeReturn));
-    const sixth=texts.findIndex(text=>text.includes('./'+afterReturn)), seventh=texts.findIndex(text=>text.includes('./'+log));
-    const cutovers=[start,sea,third,fourth,fifth,sixth,seventh];
+    const cutovers=[start,sea,third,fourth,fifth,...[afterReturn,afterSurf,log].map(file=>texts.findIndex(text=>text.includes('./'+file)))];
     assert.ok(cutovers.every((at,i)=>at>(cutovers[i-1]??0)),name);
     for(const [index,reader] of readers.entries()) {
       const text=texts[index];
       if(index<start) assert.doesNotMatch(text,/import\(["']\.\/trip-log\./,reader);
       else {
         const imports=[...text.matchAll(/import\(["']\.\/(trip-log\.[a-f0-9]{16}\.js)["']\)/g)].map(m=>m[1]);
-        const expected=[firstLog,seaLog,warningLog,beforeRetry,beforeReturn,afterReturn,log][cutovers.findLastIndex(at=>at<=index)];
+        const expected=logHistory[cutovers.findLastIndex(at=>at<=index)];
         assert.deepEqual([...new Set(imports)],[expected],reader);
         assert.doesNotMatch(text,/['"]\.\/(?:position|member|dock)\.js/,reader);
       }
@@ -192,7 +195,7 @@ test('the pinned #260 release adds only a lazy public log, with both files avail
   // after the current worker has taken over, with no connection.
   const origin='https://skippercast.com', events={};
   const oldFiles=[warningLog,...oldDeps,css[0],beforeRetry,...beforeDeps,'depth.161a609f5acd14c5.js',
-    beforeReturn,beforeReturnDeps[2],afterReturn,...afterReturnDeps];
+    beforeReturn,beforeReturnDeps[2],afterReturn,...afterReturnDeps,afterSurf,...afterSurfDeps];
   const saved=new Map(await Promise.all(oldFiles.map(async name=>[scope+name,await read(join(root,name))])));
   const cache={match:async path=>saved.has(path)?new Response(saved.get(path)):undefined};
   const self={location:{origin},registration:{scope:origin+scope},addEventListener:(key,fn)=>{events[key]=fn;}};
@@ -1905,8 +1908,8 @@ test('select alerts for the chosen hours before showing regional notices or expi
   const draw=()=>String(warnings({...ctx,r:{...assess(ctx,start,3),slot:7}}));
   for(const listed of [zones,[...zones].reverse()]){
     ctx.pack.zones=listed;
-    assert.match(draw(),/During this trip.*Small Craft Advisory.*Other times.*Gale Watch/s);
-    assert.doesNotMatch(draw().split('Other times')[0],/Gale Watch/);
+    assert.match(draw(),/During this trip.*Small Craft Advisory.*After this trip.*Gale Watch/s);
+    assert.doesNotMatch(draw().split('After this trip')[0],/Gale Watch/);
   }
   event.until=start;event.from=start-60;
   assert.match(draw(),/No listed alert overlaps/);
@@ -2175,6 +2178,23 @@ test('Boat shows a bar check beside the departure warning only at the three mark
   }
 });
 
+test('Bodega Bay puts the Boat entrance reminder above the Port facilities',async()=>{
+  const {port}=await load('views'),{outlook,windowStart}=await load('day');
+  const [places,guide]=await Promise.all(['places','guide'].map(data));
+  const place=places.ports.find(p=>p.id==='bodega-bay'),area=places.areas.find(a=>a.region===place.region);
+  const day='2026-12-29',slot=7,start=windowStart(day,slot),now=start-3600;
+  const event={name:'Gale Warning',from:now,until:start+10800,expires:start+10800};
+  const pack={id:area.region,saved:now,points:{},zones:area.zones.map(zone=>({zone,checked:now,events:[event]}))};
+  for(const mode of ['Boat','Shore']){
+    const ctx={place,places,guide,area,pack,mode,view:'port',now,day,slot,target:'reef-fish'};
+    const screen=String(port({...ctx,r:outlook(ctx)})).split('class="access-row"');
+    const caution=/Check the entrance with the harbor/;
+    assert.equal(caution.test(screen[0]),mode==='Boat');
+    assert.match(screen.at(-1),caution);
+    assert.match(screen[0],/Gale Warning/);
+  }
+});
+
 test('guest trips surface the matching NWS breaker range at a bar and before a shore trip',async()=>{
   const {trip,warnings}=await load('views'),{outlook,windowStart}=await load('day');
   const [places,guide,coast]=await Promise.all([data('places'),data('guide'),load('conditions')]);
@@ -2204,6 +2224,65 @@ test('guest trips surface the matching NWS breaker range at a bar and before a s
     event.until=event.from+3600;
     assert.doesNotMatch(render()[0],/Stay back from the surf|High Surf Advisory/);
   }
+});
+
+test('the first warning sheet separates same-day gales and storms from the selected trip',async()=>{
+  const {warnings}=await load('views'),{assess,windowStart}=await load('day');
+  const day='2026-12-29',slot=7,start=windowStart(day,slot),now=start-3600;
+  const region='morro-bay',area={name:'Morro Bay',region,zones:['PZZ645','PZZ670']};
+  const event=(name,from,until)=>({name,from,until,expires:start+7200});
+  const craft=event('Small Craft Advisory',now,start+9*3600);
+  const gale=event('Gale Watch',start+9*3600,start+30*3600);
+  const storm=event('Storm Warning',start+8*3600,start+18*3600);
+  const tomorrow=event('Gale Warning',start+24*3600,start+32*3600);
+  const pack={id:region,zones:[{zone:'PZZ645',checked:now,events:[craft,gale]},
+    {zone:'PZZ670',checked:now,events:[storm,tomorrow]},
+    {zone:'PZZ655',checked:now,events:[storm]}]};
+  for(const mode of ['Boat','Charter']){
+    const ctx={now,area,mode,place:{region},slot,pack};
+    const r={...assess(ctx,start,3),slot};
+    const [during,after,other]=String(warnings({...ctx,r})).split(/<h3>After this trip<\/h3>|<details class="other-alerts">/);
+    assert.match(during,/During this trip.*Small Craft Advisory/s);
+    assert.doesNotMatch(during,/Gale Watch|Storm Warning/);
+    assert.match(after,/Gale Watch.*4:00 pm/s);
+    assert.match(after,/Storm Warning.*3:00 pm/s);
+    assert.doesNotMatch(after,/Gale Warning|<strong>PZZ655<\/strong>/);
+    assert.match(other,/Gale Warning.*PZZ655.*Storm Warning/s);
+  }
+});
+
+test('losing Boat or Charter bulletins cannot raise the trip or hourly ratings',async()=>{
+  const {outlook,timeline,windowStart}=await load('day');
+  const styleGuide=await load('conditions');
+  const [places,guide]=await Promise.all([data('places'),data('guide')]);
+  const place=places.ports.find(p=>p.id==='morro-bay'),area=places.areas.find(a=>a.region===place.region);
+  const day='2026-12-29',slot=7,start=windowStart(day,slot),now=start-3600;
+  const point={windAt:now,seaAt:now,second:{windAt:now,seaAt:now,missing:[]},
+    hours:[0,1,2,3].map(i=>[start+i*3600,14,18,90,6,10,4,9,9000])};
+  const event={name:'Storm Warning',from:now,until:start+36000,expires:start+10800};
+  const zones=area.zones.map(zone=>({zone,checked:now,events:[event]}));
+  const pack={id:area.region,saved:now,points:{[place.point]:point},zones};
+  const context={place,places,guide,area,pack,mode:'Boat',now,day,slot,target:'reef-fish'};
+  const present=outlook(context);
+  assert.equal(present.fishing.score,1);
+  assert.equal(present.comfortScore,1);
+  for(const lost of [[],zones.slice(0,1).map(z=>({...z,events:[]})),zones.map(z=>({...z,checked:null,events:[]}))]){
+    const missing={...context,pack:{...pack,zones:lost}},r=outlook(missing);
+    assert.equal(r.checked,false);
+    assert.equal(r.fishing.score,1);
+    assert.equal(r.comfortScore,null);
+    assert.equal(r.estimate.score,1);
+    assert.ok(timeline(missing).filter(h=>h.t>=start && h.t<start+10800).every(h=>h.fishing===1 && h.comfort===null));
+    const charter={...missing,mode:'Charter',styleGuide};
+    assert.equal(outlook({...charter,pack}).fishing.score,1);
+    const charterMissing=outlook(charter);
+    assert.equal(charterMissing.fishing.score,1);
+    assert.equal(charterMissing.comfortScore,null);
+    assert.ok(timeline(charter).filter(h=>h.t>=start && h.t<start+10800).every(h=>h.fishing===1));
+  }
+  const clear=outlook({...context,pack:{...pack,zones:zones.map(z=>({...z,events:[]}))}});
+  assert.equal(clear.checked,true);
+  assert.equal(clear.comfortScore,2);
 });
 
 test('current surf and small craft notices stay visible on an elapsed Today trip',async()=>{
@@ -2582,7 +2661,7 @@ test('plan and downloadable image retain the alert covering the return',async()=
           {itinerary:{...tab.itinerary,shown:false}},{itinerary:undefined}]){
           const other={...tab,...mismatch};
           assert.equal(String(warnings(other)),String(warnings({...other,itinerary:undefined})));
-          assert.doesNotMatch(String(warnings(other)).split('<details')[0],/Gale Watch|Storm Watch/);
+          assert.doesNotMatch(String(warnings(other)).split(/<h3>(?:After this trip|Después de este viaje)|<details/)[0],/Gale Watch|Storm Watch/);
         }
       }
     }
@@ -2594,8 +2673,9 @@ test('plan and downloadable image retain the alert covering the return',async()=
   events[1].expires=now;
   assert.match(notice()[0],/fresh check.*Gale Watch.*Bulletin expired/s);
   chart.itinerary.shown=false;
-  assert.doesNotMatch(notice()[0],/Gale Watch|Storm Watch|Draft/);
-  assert.match(notice()[1],/Gale Watch/);
+  const [during,after]=String(warnings(chart)).split('<h3>After this trip');
+  assert.doesNotMatch(during,/Gale Watch|Storm Watch|Draft/);
+  assert.match(after,/Gale Watch.*Storm Watch/s);
   assert.match(String(mapClock(chart)),/data-do="window" aria-description="7 am – 10 am PT".*data-map-period>7–10 am</s);
   chart.now=start+3600;
   Object.assign(chart.pack.zones[0],{events:[],checked:chart.now});
@@ -3791,7 +3871,7 @@ test('an interrupted check displays the distance and estimate without rating or 
     const r=outlook(ctx);
     assert.equal(r.comfortScore,null);
     assert.equal(matches(r,{target:ctx.target,wind:12,wave:4,comfort:1,fishing:1},ctx.mode),false);
-    assert.equal(r.estimate?.score,events.length?1:3);
+    assert.equal(r.estimate?.score,1);
     const html=String(trip({...ctx,r}));
     assert.match(html,/Estimated/);
     assert.match(html,/GFS · 0 mi.*GFS-Wave · 5 mi/);
