@@ -85,7 +85,7 @@ const aria = html => [...html.matchAll(/aria-label="([^"]*)"/g)].map(m => m[1]);
 const hrefs = html => [...html.matchAll(/href="([^"]*)"/g)].map(m => m[1]);
 const surveyDate = '2026-12-26';
 const surveyNow = Date.parse(`${surveyDate}T20:00:00Z`);
-function ruleCards(lang, mode, id, date = surveyDate) {
+function ruleCards(lang, mode, id, date = surveyDate, target = 'reef') {
   const read = path => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.url)));
   const region = read(`regions/${id}/region.json`), data = read(`dist/regions/${id}/regulations-startup.json`);
   data.reviewed_at = new Date(surveyNow).toISOString();
@@ -98,13 +98,57 @@ function ruleCards(lang, mode, id, date = surveyDate) {
   m.language.value = lang;
   m.region.value = id;
   m.profile.value = mode;
-  m.species.value = 'reef';
+  m.species.value = target;
   m.regionInfo.value = {...region, rules: region};
   m.markData.value = {region};
   m.regsData.value = {region: id, data};
-  return [m.render(m.h(m.PlanRules, {date, now: surveyNow, species: 'reef', region})),
+  return [m.render(m.h(m.PlanRules, {date, now: surveyNow, species: target, region})),
     m.render(m.h(m.RulesLine, {mark: {id: 'spot:fixture'}}))];
 }
+
+test('AGE-11169: mark card and brief show every saved detail in registry order', t => {
+  t.mock.timers.enable({apis: ['Date'], now: surveyNow});
+  for (const [id, target, example] of [
+    ['point-arguello-conception', 'rockfish', /1 copper, 2 canary, and 2 vermilion\/sunset/],
+    ['point-arguello-conception', 'dungeness', /Crab loop traps or snares may have no more than six loops/],
+    ['fort-bragg-point-arena', 'reef', /Rockfish \/ rock cod: Within the 10: at most 1 copper, 2 canary, and 2 vermilion\/sunset/],
+  ]) {
+    const [, card] = ruleCards('es', 'boat', id, surveyDate, target);
+    const lead = m.render(m.h(m.LeadRules, {date: surveyDate, now: new Date(surveyNow)}));
+    const profiles = m.regsData.value.data.species;
+    const details = target === 'reef' ? ['lingcod', 'rockfish'].flatMap(id =>
+      profiles[id].details.map(line => `${profiles[id].name}: ${line}`)) : profiles[target].details;
+    assert.ok(details.some(line => example.test(line)), `${id}: registry still has the example`);
+    for (const html of [card, lead]) {
+      const list = /<ul lang="en">(.*?)<\/ul>/.exec(html)?.[1];
+      assert.ok(list, `${id} ${target}: missing English rule details`);
+      assert.equal(list, details.map(line => m.render(m.h('li', null, line))).join(''));
+    }
+  }
+});
+
+test('AGE-11169: details do not override closed, stale or unavailable rule states', t => {
+  t.mock.timers.enable({apis: ['Date'], now: surveyNow});
+  ruleCards('en', 'boat', 'point-arguello-conception', surveyDate, 'rockfish');
+  const card = () => m.render(m.h(m.RulesLine, {mark: {id: 'spot:fixture'}}));
+  const lead = date => m.render(m.h(m.LeadRules, {date, now: new Date(surveyNow)}));
+  const detail = /1 copper, 2 canary, and 2 vermilion\/sunset/;
+  const closed = lead('2027-01-01');
+  assert.match(closed, /data-status="closed"/);
+  assert.match(closed, /Outside the reviewed local season/);
+  assert.match(closed, detail);
+  m.regsData.value.data.checks = {};
+  for (const html of [card(), lead(surveyDate)]) {
+    assert.match(html, /data-status="unknown"/);
+    assert.doesNotMatch(html, /data-status="open"|Verified/);
+    assert.match(html, detail);
+  }
+  m.regsData.value = null;
+  for (const html of [card(), lead(surveyDate)]) {
+    assert.match(html, /data-status="unknown"/);
+    assert.doesNotMatch(html, /<ul|1 copper/);
+  }
+});
 
 for (const [lang, badge, conflict, method, allDepths, outside, limited] of [
   ['en', 'Check rules', /California and federal guidance differ/, /not spearfishing/, 'All depths', 'Outside 50-fm line', 'Open · limits'],
@@ -116,7 +160,7 @@ for (const [lang, badge, conflict, method, allDepths, outside, limited] of [
     assert.match(html, new RegExp(`data-status="unknown">${badge}<`), mode);
     assert.match(html, reason, mode);
     assert.ok(hrefs(html).includes(source), mode);
-    assert.doesNotMatch(html, /data-status="(?:open|closed|restricted)"|Verified|Verificado/, mode);
+    assert.doesNotMatch(html, /data-status="(?:open|closed|restricted)"|Verified|Verificado|<ul/, mode);
     assert.ok(!html.includes(allDepths) && !html.includes(outside), mode);
   }
   test(`AGE-9362 ${lang}: planner and selected mark apply the SF boat conflict`, t => {

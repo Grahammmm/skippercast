@@ -222,6 +222,14 @@ export function freshnessLabel(data: Data, species: string, state: RuleState, re
   if (state.status === 'unknown') return {text: t('rules.fresh.unknown', lang), state: 'unknown'};
   return dayIn(tz, Date.parse(at!)) === dayIn(tz, now) ? {text: t('rules.fresh.today', lang), state: 'checked-today'} : {text: t('rules.fresh.on', lang, {date: shortDay(at, tz, lang)!}), state: 'checked-earlier'};
 }
+/** Saved details for a card, from the same validated profile(s) that supplied its state. */
+export function ruleDetails(state: RuleState): string[] {
+  const profiles = (state.members ?? [state]).map(member => member.profile);
+  if (state.publicReview || profiles.some(p => !p)) return [];
+  return profiles.flatMap(p => (p.details as string[]).filter(detail => detail.trim())
+    .map(detail => profiles.length > 1 ? `${p.name}: ${detail}` : detail));
+}
+
 /** Status, complete reviewed bag and size, depth, the verified date and one official link. */
 export function ruleSummary(data: Data, species: string, state: RuleState, region: RulesRegion, lang: Language = 'en'): RuleSummary {
   const tz = zoneOf(region), ids = species === 'reef' ? ['lingcod', 'rockfish'] : [species];
