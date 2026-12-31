@@ -69,6 +69,7 @@ const selectedScore = '291-selected-score.patch';
 editions.push(selectedScore);
 const halibutGuide = '292-halibut-guide.patch';
 editions.push(halibutGuide);
+editions.push('293-crab-gear-guide.patch');
 export const guestEditionOrder = Object.freeze(editions);
 // These were published before 124-lovers-point took its place ahead of them. Tabs opened
 // then ask for modules without its text, so these editions are also built without it.

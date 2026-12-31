@@ -1,0 +1,12 @@
+--- a/views.js
++++ b/views.js
+@@ -306,2 +306,3 @@
+       ${ctx.view==='trip' && ctx.target==='halibut' && html`<a class="rule-lookup" href="/rebuild-a/9ba2424af790d98fda2a/species/halibut">${tr('California halibut guide')}</a>`}
++      ${ctx.view==='trip' && ctx.target==='dungeness' && html`<a class="rule-lookup" href="/rebuild-a/9ba2424af790d98fda2a/species/dungeness#question-3">${tr('Dungeness crab traps and hoop nets')}</a>`}
+       ${area && html`<p>${external(rulesURL+'/Regulations/Fishing-Map/'+area,tr('CDFW · {0} rules near {1}',tr(area.replace('-',' ')),nice(ctx.place)))}</p>`}
+--- a/spanish.js
++++ b/spanish.js
+@@ -402,2 +402,3 @@
+   "California halibut guide": "Guía del lenguado de California (en inglés)",
++  "Dungeness crab traps and hoop nets": "Trampas y redes de aro para cangrejo Dungeness (en inglés)",
+   "Health closure in the dated guide": "Cierre por motivos de salud en la guía fechada",
