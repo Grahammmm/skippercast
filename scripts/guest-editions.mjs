@@ -65,6 +65,8 @@ editions.push(boatSurfWarning);
 editions.push('289-plain-fishing-outlook.patch');
 editions.push('290-shore-county-notices.patch');
 editions.push('273-map-notice-name.patch');
+const selectedScore = '291-selected-score.patch';
+editions.push(selectedScore);
 export const guestEditionOrder = Object.freeze(editions);
 // These were published before 124-lovers-point took its place ahead of them. Tabs opened
 // then ask for modules without its text, so these editions are also built without it.
@@ -272,6 +274,7 @@ const isPacked = delta => editions.indexOf(delta) >= editions.indexOf('094-early
 // From this edition on the view and forecast modules are packed closer. Later editions can have lower numbers.
 const isCompact = delta => editions.indexOf(delta) >= editions.indexOf('279-boat-return-alert.patch');
 const packsSurfDay = delta => editions.indexOf(delta) >= editions.indexOf(boatSurfWarning);
+const trimsScoreViews = delta => editions.indexOf(delta) >= editions.indexOf(selectedScore);
 
 // slow-start.js finds the planner's files after "planner=" in the served
 // entry, so that name has to stay. esbuild keeps the name of an export if it is
@@ -506,6 +509,11 @@ export async function addGuestEditions(dist) {
       // the break after it, so its text does not run into the next one.
       if (id === 'views' && isCompact(delta))
         body = body.replace(/(<\/(?:div|section|h[1-4]|ul|li|details|dl|dt|thead)>|<(?:div|section|ul|details|header|tr|button)\b[^<>]*>)\n(?=<)/g, '$1');
+      // Make room for the score by dropping more newlines at block boundaries.
+      // Older views retain their bytes; keep whitespace between inline words.
+      if (id === 'views' && trimsScoreViews(delta))
+        body = body.replace(/\n(?=<\/?(?:div|section|header|ul|ol|dl|details|table|tbody|thead|tr|h[1-6]|nav|article|form|fieldset)\b)/g, '')
+          .replace(/(<\/(?:div|section|header|ul|ol|dl|details|table|tbody|thead|tr|h[1-6]|nav|article|form|fieldset)>)\n(?=\$\{)/g, '$1');
       for (const [dep, name] of Object.entries(names)) {
         body = body.replaceAll("'./" + dep + ".js'", "'./" + name + "'");
         // Files in catalog/ name each other without the folder.
