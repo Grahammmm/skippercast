@@ -1,0 +1,1 @@
+- The Shore warning sheet now says in English and Spanish that county flood and flash flood notices are not listed and directs readers to weather.gov.

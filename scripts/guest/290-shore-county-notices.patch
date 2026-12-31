@@ -1,0 +1,10 @@
+--- a/views.js
++++ b/views.js
+@@ -590 +590 @@
+-    ${ashore(ctx.mode) && html`<p class="caption">${tr(r.landChecked?'Coastal land zones included. Heat, cold and air quality notices are not listed.':'Coastal land alerts not checked. See weather.gov for flood and surf notices.')}</p>`}
++    ${ashore(ctx.mode) && html`<p class="caption">${tr(r.landChecked?'Coastal land zones included. County flood and flash flood notices are not listed, nor are heat, cold or air quality notices. See weather.gov.':'Coastal land alerts not checked. See weather.gov for flood and surf notices.')}</p>`}
+--- a/spanish.js
++++ b/spanish.js
+@@ -179 +179 @@
+-  "Coastal land zones included. Heat, cold and air quality notices are not listed.": "Incluye las zonas costeras en tierra. No se muestran avisos de calor, frío ni calidad del aire.",
++  "Coastal land zones included. County flood and flash flood notices are not listed, nor are heat, cold or air quality notices. See weather.gov.": "Incluye las zonas costeras en tierra. No se muestran avisos de inundación ni de inundación repentina del condado, ni avisos de calor, frío o calidad del aire. Consulta weather.gov.",

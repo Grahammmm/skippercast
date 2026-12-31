@@ -3,7 +3,7 @@
 // On the built edition with invented answers and a fixed clock. No network.
 import type {Locator, Page, TestInfo} from '@playwright/test';
 import {test, expect} from './fixtures.ts';
-import {GUEST_START, guestEdition, serveGuest, sideScroll} from './guest-edition.ts';
+import {GUEST_START, guestEdition, guestOrigin, serveGuest, sideScroll} from './guest-edition.ts';
 
 const REGION = 'santa-cruz-monterey-bay', ZONES = ['CAZ509', 'CAZ529', 'CAZ530'], READ = GUEST_START - 3600;
 const FLOOD = {name: 'Coastal Flood Warning', from: READ, until: READ + 3 * 86400, expires: READ + 86400};
@@ -34,6 +34,33 @@ async function alerts(page: Page): Promise<Locator> {
   await expect(sheet).toContainText('During this trip');
   return sheet;
 }
+
+test('Morro Bay Shore discloses unlisted county flood notices in both languages', async ({page}) => {
+  // AGE-11304 replay: the checked CAZ340 High Surf Warning is in the Dec 30 forecast pack;
+  // the CAC079 Flood Advisory is not. Use the 1 pm Shore slot, still during both notices.
+  const t = (iso: string) => Date.parse(iso) / 1000;
+  const beforeTrip = t('2026-12-30T19:55:00Z');
+  const site = await guestOrigin(beforeTrip * 1000);
+  try {
+    site.forecast = pack => ({...pack, shore: [{zone: 'CAZ340', checked: pack.saved, events: [{
+      name: 'High Surf Warning', from: t('2026-12-30T11:00:00Z'), until: t('2027-01-02T22:00:00Z'), expires: t('2027-01-02T22:00:00Z'),
+    }]}]});
+    await page.route(site.origin + '/**', route => route.continue());
+    await page.clock.setFixedTime(new Date(beforeTrip * 1000));
+    for (const [lang, prefix, disclosure] of [
+      ['en', 'Coastal land zones included.', 'Coastal land zones included. County flood and flash flood notices are not listed, nor are heat, cold or air quality notices. See weather.gov.'],
+      ['es', 'Incluye las zonas costeras en tierra.', 'Incluye las zonas costeras en tierra. No se muestran avisos de inundación ni de inundación repentina del condado, ni avisos de calor, frío o calidad del aire. Consulta weather.gov.'],
+    ]) {
+      await page.goto(`${site.origin}${site.scope}?place=morro-bay&lang=${lang}#seeDay:trip:Shore:2026-12-30:13:surfperch`);
+      await page.locator('[data-style="Shore"] [data-do="warnings"]').click();
+      const sheet = page.getByRole('dialog');
+      await expect(sheet).toContainText('CAZ340');
+      await expect(sheet).not.toContainText('CAC079');
+      if (lang === 'en') await expect(sheet).toContainText('High Surf Warning');
+      await expect(sheet.locator('.caption').filter({hasText: prefix})).toHaveText(disclosure);
+    }
+  } finally { await site.close(); }
+});
 
 test('Dive comfort stays at 1/10 with its reason when only the check of a named notice lapses', async ({page}, info) => {
   const ADVISORY = {...FLOOD, name: 'Coastal Flood Advisory'}, unchecked = (list: Row[]) => list.map(z => z && {...z, checked: null});
