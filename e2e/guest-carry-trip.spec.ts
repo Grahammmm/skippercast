@@ -7,6 +7,7 @@ import {guestOrigin, sideScroll, type GuestOrigin} from './guest-edition.ts';
 
 const SIZES: Record<string, {width: number; height: number}> = {phone: {width: 390, height: 844}, laptop: {width: 1440, height: 900}};
 const NOW = '2026-12-23T17:45:00Z';
+const PIER_LINK = 'https://www.parks.ca.gov/?page_id=600';
 const test = base.extend<{site: GuestOrigin}>({
   site: async ({}, use) => { const site = await guestOrigin(); await use(site); await site.close(); },
   baseURL: async ({site}, use) => { await use(site.origin); },
@@ -28,6 +29,24 @@ const pressed = (page: Page) => page.locator('.coast-picker button[aria-pressed=
 const changed = (page: Page) => page.getByText('Target changed to');
 const hash = (page: Page) => new URL(page.url()).hash;
 
+async function pierNotice(page: Page, forecast: boolean, lang = 'en') {
+  const card = page.locator('[data-shore-check]');
+  const link = page.locator(`a[href="${PIER_LINK}"]:visible`);
+  const note = page.locator('p:visible').filter({hasText: 'Beach House Fish'});
+  if (forecast) await expect(card).toBeVisible();
+  else await expect(card).toHaveCount(0);
+  await expect(note).toHaveCount(1);
+  await expect(link).toHaveCount(1);
+  await expect(note.locator('a')).toHaveAccessibleName(lang === 'es' ? 'Parques Estatales' : 'State Parks');
+  await expect(note.locator('a')).toHaveAttribute('href', PIER_LINK);
+  if (forecast) {
+    await expect(card.locator('p').filter({has: link})).toContainText('Beach House Fish');
+    await expect(card.locator(`p:has(a[href="${PIER_LINK}"]) ~ p.adverse`).filter({hasText: lang === 'es' ?
+      'Vuelve a revisar las alertas marinas antes de pescar.' : 'Recheck marine alerts before fishing.'})).toBeVisible();
+  }
+  expect(await sideScroll(page)).toBe(false);
+}
+
 /** Open a port trip, as a sent link does, and choose Change place. */
 async function plan(page: Page, site: GuestOrigin, port: string, trip: string, lang = 'en') {
   await page.goto(`${site.scope}?place=${port}&lang=${lang}#seeDay:trip:${trip}`);
@@ -46,6 +65,7 @@ async function open(page: Page, name: string, words = name) {
 }
 
 test('J251: Change place to a pier keeps the day, hour, style and fish', async ({page, site, context}, info) => {
+  site.forecast = pack => ({...pack, zones: [], shore: []});
   let asked = 0;
   await page.exposeFunction('asked', () => { asked++; });
   await page.addInitScript(() => Object.defineProperty(navigator, 'geolocation', {value: {getCurrentPosition: () => (window as unknown as {asked(): void}).asked()}}));
@@ -57,6 +77,7 @@ test('J251: Change place to a pier keeps the day, hour, style and fish', async (
   await expect(changed(page)).toHaveCount(0);
   await expect(style(page, 'Shore')).toHaveAttribute('aria-current', 'true');
   await expect(page.getByText('Ventura Pier is closed beyond Beach House Fish.')).toBeVisible();
+  await pierNotice(page, false);
   expect(hash(page)).toBe('#coast:p86:choose:Shore:2026-12-26:7:surfperch');
   expect((await style(page, 'Shore').boundingBox())!.height).toBeGreaterThanOrEqual(44);
   expect(await sideScroll(page)).toBe(false);
@@ -64,6 +85,7 @@ test('J251: Change place to a pier keeps the day, hour, style and fish', async (
   // Reloading that page, as a phone does with a tab it dropped, still has the trip.
   await page.reload();
   await expect(planned(page)).toHaveText('Dec 26 · 7 am PT · Surfperch');
+  await pierNotice(page, false);
 
   await style(page, 'Shore').click();
   await expect(target(page)).toHaveText('Target · Surfperch');
@@ -72,6 +94,7 @@ test('J251: Change place to a pier keeps the day, hour, style and fish', async (
   expect(await pressed(page)).toEqual([link, link]);
   await expect(page.locator('[data-shore-check]')).toContainText('7 am');
   await expect(page.locator('[data-shore-check]')).toContainText('Ventura Pier is closed beyond Beach House Fish.');
+  await pierNotice(page, true);
   expect(await sideScroll(page)).toBe(false);
   await page.screenshot({path: info.outputPath('pier.png'), animations: 'disabled'});
 
@@ -84,10 +107,26 @@ test('J251: Change place to a pier keeps the day, hour, style and fish', async (
   await friend.goto(page.url());
   await expect(target(friend)).toHaveText('Target · Surfperch');
   expect(await pressed(friend)).toEqual([link, link]);
+  await pierNotice(friend, true);
+  await friend.reload();
+  await pierNotice(friend, true);
+  expect(await pressed(friend)).toEqual([link, link]);
+  // The current-alert view replaces the forecast after today's last departure.
+  await friend.clock.setFixedTime(new Date('2026-12-24T03:31:23Z'));
+  await friend.reload();
+  await pierNotice(friend, true);
+  const days = friend.locator('.coast-picker .days');
+  await days.locator('[data-review-today]').click();
+  await expect(friend.locator('[data-today-summary]')).toBeVisible();
+  await pierNotice(friend, false);
+  await days.getByRole('button', {name: /Sat/}).click();
+  await pierNotice(friend, true);
+  expect(await pressed(friend)).toEqual([link, link]);
   await friend.close();
 
   await page.goBack();
   await expect(planned(page)).toHaveText('Dec 26 · 7 am PT · Surfperch');
+  await pierNotice(page, false);
   expect(await page.evaluate(() => history.length)).toBe(trip + 2);
 });
 
@@ -234,6 +273,7 @@ async function plain(page: Page) {
   await expect(changed(page)).toHaveCount(0);
   expect(hash(page)).toBe('#coast:p86');
   await expect(style(page, 'Shore')).toHaveAttribute('href', '#coast:p86:Shore:2026-12-23:10');
+  await pierNotice(page, false);
 }
 test('J251: without an open trip, a place still asks and starts with the next departure', async ({page, site}) => {
   // A sent address, then a new search from the home address.
@@ -262,6 +302,23 @@ test('J251: an address put in by hand over a carried trip is opened as written',
 
 test.describe('in Spanish', () => {
   test.use({locale: 'es-MX'});
+  test('J404: the carried Shore forecast shows one linked closure before the marine recheck', async ({page, site}) => {
+    site.forecast = pack => ({...pack, zones: [], shore: []});
+    const departure = 'Shore:2026-12-26:7:surfperch';
+    await plan(page, site, 'santa-barbara', departure, 'es');
+    await open(page, 'Ventura Pier');
+    expect(hash(page)).toBe('#coast:p86:choose:' + departure);
+    await pierNotice(page, false, 'es');
+    await style(page, 'Shore').click();
+    const link = '#coast:p86:' + departure;
+    await expect(target(page)).toContainText('Perca de superficie');
+    expect(await pressed(page)).toEqual([link, link]);
+    await pierNotice(page, true, 'es');
+    await page.reload();
+    await pierNotice(page, true, 'es');
+    expect(await pressed(page)).toEqual([link, link]);
+  });
+
   test('J251: the pier keeps the departure and names a fish it does not list', async ({page, site}) => {
     await plan(page, site, 'humboldt-bay', 'Shore:2026-12-27:7:dungeness', 'es');
     await open(page, 'Ventura Pier');

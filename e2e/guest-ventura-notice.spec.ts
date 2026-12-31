@@ -54,7 +54,10 @@ for (const lang of ['en', 'es'] as const) {
     const scope = await serve(page);
     await page.goto(scope + '?lang=' + lang + '#coast:p86:Shore:' + DAY + 'surfperch');
     await expect(page.locator('.coast-picker')).toBeVisible();
-    const pier = (await page.locator('p.adverse:visible').filter({has: page.locator(`a[href="${VENTURA}"]`)}).first().textContent() ?? '').replace(/\s+/g, ' ').trim();
+    const link = `a[href="${VENTURA}"]`;
+    await expect(page.locator(`[data-shore-check] ${link}`)).toBeVisible();
+    await expect(page.locator(`${link}:visible`)).toHaveCount(1);
+    const pier = await line(page, VENTURA);
     expect(pier).toMatch(WORDS[lang]);
     for (const style of STYLES) expect(await screens(page, scope, 'ventura', lang, style, VENTURA), style[0]).toEqual([pier, pier, pier]);
   });
