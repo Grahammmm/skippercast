@@ -45,6 +45,8 @@ export const LIMITS = {windows: 50, trips: 200, segments: 4000, events: 2000, ce
 export const STALE_HOURS = 3;
 export const STALE_S = STALE_HOURS * 3600;
 export const AIS_MESSAGE_STALE_S = 2 * 3600;
+/** While the feed is paused on purpose no position can be lost, so a late processor run is no alarm before a day has passed. */
+export const PAUSED_STALE_S = 24 * 3600;
 export const BASIS = 'inferred-from-movement';
 export const heartbeatKey = (region: string): string => `fleet.ais.${region}.heartbeat`;
 export const processedKey = (region: string): string => `fleet.ais.${region}.processed`;
@@ -352,9 +354,9 @@ export function aisLastMessageCheck(at: unknown, now: number): Check {
   return checkAge(at, now, AIS_MESSAGE_STALE_S, true);
 }
 
-/** A pause is authoritative only while the listener clock is current and not in the future. */
+/** A pause is authoritative only while the listener clock is less than a day old and not in the future. */
 export function listenerPaused(beat: Record<string, unknown>, now: number): boolean {
-  return beat.paused === true && !checkAge(beat.written_at, now, STALE_S, true).stale;
+  return beat.paused === true && !checkAge(beat.written_at, now, PAUSED_STALE_S, true).stale;
 }
 
 /** GET /api/fleet/jobs/health: staleness booleans and ages, nothing else. */
@@ -365,9 +367,10 @@ export async function health(db: D1Database, region: string | undefined): Promis
   const read = (key: string): Record<string, unknown> => { try { return JSON.parse(rows.find(r => r.key === key)?.value ?? '{}') ?? {}; } catch { return {}; } };
   const beat = read(heartbeatKey(region)), done = read(processedKey(region)), now = activityDeps.now(), time = now.getTime();
   const paused = listenerPaused(beat, time), lastMessage = aisLastMessageCheck(beat.last_message_at, time);
-  const checks = {heartbeat: checkAge(beat.written_at, time), last_message: {...lastMessage, stale: paused ? false : lastMessage.stale}, processed: checkAge(done.at, time)};
+  const limit = paused ? PAUSED_STALE_S : STALE_S;
+  const checks = {heartbeat: checkAge(beat.written_at, time, limit), last_message: {...lastMessage, stale: paused ? false : lastMessage.stale}, processed: checkAge(done.at, time, limit)};
   const cause = paused && checks.processed.stale ? (checks.processed.age_s === null ? 'no-data' : 'processor-not-delivered') : staleCause(checks, beat);
-  return {status: 200, body: {region, checked_at: now.toISOString(), stale_after_s: STALE_S,
+  return {status: 200, body: {region, checked_at: now.toISOString(), stale_after_s: limit,
     last_message_stale_after_s: AIS_MESSAGE_STALE_S, paused, stale: Object.values(checks).some(c => c.stale), checks, cause}};
 }
 

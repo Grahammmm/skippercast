@@ -1,0 +1,1 @@
+- The fleet AIS health check no longer raises an alarm for a late processor run while the feed is paused on purpose; after 24 hours without one it still does.
