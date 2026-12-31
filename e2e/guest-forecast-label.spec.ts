@@ -337,19 +337,23 @@ function gate() {
   return {wait, release};
 }
 
+function nearshore() {
+  const iso = (t: number) => new Date(t * 1000).toISOString(), issuedAt = iso(RUN), first = GUEST_START - 3 * HOUR;
+  return {schema_version: 1, region_id: 'morro-bay', source_id: 'cdip-mop', generated_at: iso(READ),
+    sources: [{id: 'cdip-SL345', kind: 'forecast', outcome: 'ok', issuedAt}], nearshore: [{id: 'SL345', sourceId: 'cdip-SL345',
+      name: 'Morro Rock', lat: 35.36503, lon: -120.87659, issuedAt, fetchedAt: iso(READ),
+      hours: Array.from({length: 8}, (_, i) => ({at: iso(first + i * 3 * HOUR), waveFt: 1, periodS: 8, qualityFlag: 1, secondaryFlag: 0}))}]};
+}
+
 for (const lang of ['en', 'es']) {
   test(`J435: the first Shore Hourly tap waits for the same rows and scores (${lang})`, async ({page}) => {
     const es = lang === 'es';
     const feed: Feed = {list: false, asked: 0, rain: 2.54};
     const scope = await serve(page, feed, 'morro-bay'), rater = gate(), waves = gate();
-    const iso = (t: number) => new Date(t * 1000).toISOString(), issuedAt = iso(RUN), first = GUEST_START - 3 * HOUR;
     await page.route(shoreRater, async route => { await rater.wait; await route.fallback(); });
     await page.route(shoreWaves, async route => {
       await waves.wait;
-      await route.fulfill({json: {schema_version: 1, region_id: 'morro-bay', source_id: 'cdip-mop', generated_at: iso(READ),
-        sources: [{id: 'cdip-SL345', kind: 'forecast', outcome: 'ok', issuedAt}], nearshore: [{id: 'SL345', sourceId: 'cdip-SL345',
-          name: 'Morro Rock', lat: 35.36503, lon: -120.87659, issuedAt, fetchedAt: iso(READ),
-          hours: Array.from({length: 8}, (_, i) => ({at: iso(first + i * 3 * HOUR), waveFt: 1, periodS: 8, qualityFlag: 1, secondaryFlag: 0}))}]}});
+      await route.fulfill({json: nearshore()});
     });
     await page.goto(scope + shoreTrip(lang));
     const dialog = page.getByRole('dialog'), table = hourlyTable(page);
@@ -378,6 +382,42 @@ for (const lang of ['en', 'es']) {
     await expect(table.locator('tbody tr')).toHaveText(rows, {useInnerText: true});
     expect(await sideScroll(page)).toBe(false);
   });
+
+  test(`J435: a held coastal reader keeps the last Shore departure and its scores (${lang})`, async ({page}) => {
+    const es = lang === 'es', rater = gate();
+    const scope = await serve(page, {list: false, asked: 0, rain: 2.54}, 'morro-bay');
+    await page.route(shoreRater, async route => { await rater.wait; await route.fallback(); });
+    await page.route(shoreWaves, route => route.fulfill({json: nearshore()}));
+    const dialog = page.getByRole('dialog'), table = hourlyTable(page);
+    const waiting = es ? 'Consultando el pronóstico…' : 'Checking the forecast…';
+    try {
+      await page.goto(scope + shoreTrip(lang));
+      await hourlyButton(page).click();
+      await expect(dialog.getByRole('status')).toHaveText(waiting);
+      await expect(table).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await page.locator('.chips [data-do=window]').click();
+      await dialog.locator('[data-do="slot:13"]').click();
+      await hourlyButton(page).click();
+      await expect(dialog.getByRole('status')).toHaveText(waiting);
+      await expect(table).toHaveCount(0);
+    } finally { rater.release(); }
+
+    await expect(table.locator('thead')).toContainText(es ? 'Lluvia' : 'Rain');
+    await expect(table.locator('thead')).not.toContainText(/Swell|Mar de fondo/);
+    const chosen = table.locator('tr.chosen');
+    await expect(chosen.locator('th')).toHaveText(es ? ['13:00', '14:00', '15:00'] : ['1:00 pm', '2:00 pm', '3:00 pm']);
+    await expect(chosen.locator('td:nth-child(3)')).toHaveText(['0.1', '0.1', '0.1']);
+    await expect(chosen.locator('td:nth-child(4)')).toHaveText(['1', '1', '1']);
+    const scores = await chosen.locator('td:nth-child(n+5)').allInnerTexts();
+    expect(scores).toHaveLength(6);
+    expect(scores.every(score => /^\d+(\.\d+)?$/.test(score))).toBe(true);
+    const rows = await chosen.allInnerTexts();
+    await page.keyboard.press('Escape');
+    await hourlyButton(page).click();
+    await expect(chosen).toHaveText(rows, {useInnerText: true});
+  });
+
   test(`J435: a failed wave reading does not replace the latest Shore time with offshore Hourly (${lang})`, async ({page}) => {
     const es = lang === 'es';
     const scope = await serve(page, {list: false, asked: 0, rain: 2.54}, 'morro-bay'), waves = gate();
