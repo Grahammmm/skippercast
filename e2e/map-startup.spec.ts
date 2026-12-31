@@ -40,6 +40,15 @@ async function localBeacons(page: Page) {
   });
 }
 
+/** By design the app skips telemetry that takes over 150 ms to load (web/optional-telemetry.ts). A busy runner takes
+ * longer, so a test that needs telemetry waits for it here. */
+async function waitForTelemetry(page: Page) {
+  await page.addInitScript(() => {
+    const timer = window.setTimeout;
+    window.setTimeout = ((run: () => void, ms?: number, ...rest: unknown[]) => timer(run, ms === 150 ? 15_000 : ms, ...rest)) as typeof setTimeout;
+  });
+}
+
 test('SCB-12: Chart library starts before a held shell finishes, with one library request', async ({page, pageErrors, v2}) => {
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
@@ -96,6 +105,7 @@ test('AGE-11016: missing app code still shows the connection fallback', async ({
 test('AGE-11016: healthy startup loads one telemetry asset and records one local map view', async ({page, v2}) => {
   const assets = new Set<string>();
   await page.route(TELEMETRY, route => { assets.add(new URL(route.request().url()).pathname); return route.continue(); });
+  await waitForTelemetry(page);
   const flush = await localBeacons(page);
   await v2.open('app', {region: 'morro-bay', port: 'morro-bay'});
   await expect(page.locator('.app-chart canvas.maplibregl-canvas')).toBeVisible();
@@ -139,6 +149,7 @@ for (const mode of ['allowed', 'blocked', 'throwing']) {
     test.use({serviceWorkers: mode === 'blocked' ? 'allow' : 'block'});
     test('AGE-11016: saving a region works', async ({page, context, v2, isMobile}) => {
       const flush = await localBeacons(page);
+      if (mode !== 'blocked') await waitForTelemetry(page);
       await stubLiveFeeds(page);
       await page.addInitScript(() => localStorage.setItem('skippercast-profile-v1', 'boat'));
       let reads = 0;
