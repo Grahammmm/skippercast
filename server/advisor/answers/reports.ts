@@ -79,8 +79,8 @@ export interface DailyInputs {
   rules: DailyRule[];
 }
 
-/** One feed of the two, or neither but an alert that NWS gave now. */
-const mixedDailyFeeds = ({feeds, conditions}: DailyInputs): boolean => feeds.daily !== feeds.intelligence || (!feeds.daily && conditions.advisories.length > 0);
+/** Some of today's sources: one feed of the two, or neither while NWS did answer about the alerts. */
+const mixedDailyFeeds = ({feeds, conditions}: DailyInputs): boolean => feeds.daily !== feeds.intelligence || (!feeds.daily && !conditions.alerts_unchecked);
 const staleLandingFeed = ({landing}: DailyInputs): boolean => landing.stale === true;
 
 /** A surviving feed is new evidence, not a reason to replay cached hazard prose. */

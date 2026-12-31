@@ -209,6 +209,7 @@ test('a warning posted after the daily feed was made reaches every text answer; 
     assert.deepEqual(await say([], 3, () => list(posted, {event: null})), [['Small Craft Advisory'], false, SCA_LINE], 'a notice nobody can read');
     assert.deepEqual(await say([gale], 3, async () => { throw Object.assign(Error('more pages'), {partial: list(posted).features}); }),
       [['Gale Warning', 'Small Craft Advisory'], false, `${GALE_LINE} ${SCA_LINE}`], 'NWS says its list goes on');
+    assert.deepEqual(await say([], 1, async () => { throw Object.assign(Error('more pages'), {partial: []}); }), [[], false, null], 'then no older check stands in for the rest');
     const began = Date.now();
     assert.deepEqual(await say([], 3, () => new Promise(() => {})), [[], false, null], 'NWS never answers');
     assert.ok(Date.now() - began < 15000, 'each answer waits 2.5 seconds at most');

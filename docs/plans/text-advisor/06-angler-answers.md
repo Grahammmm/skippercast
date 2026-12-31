@@ -179,10 +179,12 @@ TA-A1, TA-A2 and TA-I3. Where the code differs from the text above:
   `available: false` / `advisories_checked: false`, never a guess.
 - **Marine alerts.** The daily feed is made once a day, so `data/alerts.ts`
   asks NWS for the port's zones at every answer (`readFeed` keeps a reply for
-  five minutes; an answer waits 2.5 seconds at most). For a zone that gave no
-  whole reply the notices of the feed stay, and `advisories_checked` is false
-  unless the feed's own check is at most an hour old. A bulletin of the feed
-  that ran out before its hazard ends stays until NWS lists a newer one.
+  five minutes; an answer waits 2.5 seconds at most). For a zone without a
+  reply the notices of the feed stay, and `advisories_checked` is false
+  unless the feed's own check is at most an hour old. A reply that says its
+  list goes on adds its notices to the feed's and is never a check. A bulletin
+  of the feed that ran out before its hazard ends stays until NWS lists a
+  newer one.
 - **Confidence ladder.** The Insufficient/Low/Moderate rule lives in
   `dist/bite-evidence.js` (`reportEvidence`), not in `web/confidence.ts` (that
   file holds the map's depth, terrain and fish badges). `answers/confidence.ts`

@@ -26,7 +26,7 @@ async function zoneNow(zone: string, read: FeedReader): Promise<{alerts: Externa
 /**
  * The daily feed's `alerts-<zone>` sources, read now, for advisoriesFrom and advisoryCheckTime. A zone NWS did not answer
  * for keeps the notices the feed knew (a warning is never dropped), but counts as checked only while the feed's own check
- * is at most FEED_CHECK_MAX_MS old. A bulletin of the feed that ran out before its hazard ends (NWS can be late with the
+ * is at most FEED_CHECK_MAX_MS old, and never when NWS says that its own list goes on. A bulletin of the feed that ran out before its hazard ends (NWS can be late with the
  * next one) stays too, until NWS lists a newer one for the zone.
  */
 export async function currentAlerts(daily: ExternalJSON, zones: readonly string[], now: number, read: FeedReader): Promise<{sources: Record<string, unknown>}> {
