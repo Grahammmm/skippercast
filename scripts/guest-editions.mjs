@@ -65,7 +65,7 @@ editions.push(boatSurfWarning);
 editions.push('289-plain-fishing-outlook.patch');
 editions.push('290-shore-county-notices.patch');
 editions.push('273-map-notice-name.patch');
-const selectedScore = '277-selected-score.patch';
+const selectedScore = '291-selected-score.patch';
 editions.push(selectedScore);
 export const guestEditionOrder = Object.freeze(editions);
 // These were published before 124-lovers-point took its place ahead of them. Tabs opened
