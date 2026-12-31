@@ -32,6 +32,10 @@ test('port and projects stay unchanged; ordinary tests never retry', async () =>
   assert.equal((await load({})).use.baseURL, 'http://localhost:8787');
 });
 
+test('built output is imported as built, never through the test transform', async () => {
+  assert.deepEqual((await load({CI: '1'})).build, {external: ['**/dist/**']});
+});
+
 test('only E2E_OLD_APP=false leaves out specs, and only the listed ones', async () => {
   const listed = JSON.parse(readFileSync(new URL('../e2e/old-app.json', import.meta.url), 'utf8'));
   assert.deepEqual((await load({E2E_OLD_APP: 'false'})).testIgnore, listed.map(name => `**/e2e/${name}`));
