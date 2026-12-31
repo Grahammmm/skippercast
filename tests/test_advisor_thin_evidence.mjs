@@ -214,9 +214,9 @@ test('thin_all_advisor_paths: get_conditions with and without a species, custom 
   assert.deepEqual([late.days[0].comfort, HELD in late.days[0]], ['comfortable', false], 'the unrated hour is outside this window');
   // Two dates: only the date with the gap is held, and the daily feed is read once.
   const times = Array.from({length: 24 * 8}, (_, i) => Date.parse('2026-10-01T00:00:00Z') / 1000 + i * 3600);
-  const weekend = feed({times, by: only([9], NO_WIND, '2026-10-04')}), when = Date.parse('2026-10-01T17:00:00Z'), reads = {};
+  const weekend = feed({times, by: only([9], NO_WIND, '2026-10-04')}), when = Date.parse('2026-10-01T17:00:00Z'), reads = {}, then = {checked_at: new Date(when).toISOString()};
   const intel = {...weekend, forecast: {...weekend.forecast, models: Object.fromEntries(Object.entries(weekend.forecast.models).map(([id, m]) => [id, {...m, meta: {last_run_initialisation_time: when / 1000 - 4 * 3600}}]))}};
-  const two = (await get.run({port: 'morro-bay', date: 'this weekend'}, {...ctx(intel, daily(), {reads}), now: when})).result;
+  const two = (await get.run({port: 'morro-bay', date: 'this weekend'}, {...ctx(intel, daily({over: {PZZ645: then, PZZ670: then}}), {reads}), now: when})).result;
   assert.deepEqual(two.days.map(d => [d.date, d.comfort, d[HELD]]), [['2026-10-03', 'comfortable', undefined], ['2026-10-04', 'bumpy', '1 of 9 hours have no forecast']]);
   assert.equal(Object.entries(reads).filter(([u]) => /latest\.json$/.test(u)).reduce((n, [, c]) => n + c, 0), 1, 'no extra daily feed read');
 });

@@ -25,6 +25,7 @@ import {landingNames, resolvePort, resolveSpecies} from './resolve.ts';
 import {regionConfig} from '../data/regions.ts';
 import {dailyFeed, intelligenceFeed, feedReader} from '../data/feeds.ts';
 import type {FeedReader} from '../data/feeds.ts';
+import {currentAlerts} from '../data/alerts.ts';
 import {advisoriesFrom, advisoryCheckTime, parseTripDate, pointZones, requestBoat, windowConditions, windowEpochs, withForecastClock, WINDOW, HORIZON_DAYS} from './conditions.ts';
 import {forecastClock} from './forecast-clock.ts';
 import {advisorBarCheck, withBarHold} from './bar.ts';
@@ -114,26 +115,27 @@ export async function tripConditions(input: ConditionsInput, opts: PlanningOptio
   const pointId = FORECAST_POINT.get(port) ?? region.forecast_points[0]?.id ?? '';
   const clock = forecastClock(intel, opts.now), boat = requestBoat(input.boat);
   const zones = pointZones(region, pointId);
-  const advisoriesAsOf = advisoryCheckTime(daily?.sources, zones);
-  const byDay = when.dates.map(date => { const [from, to] = windowEpochs(date, tz, window); return {date, advisories: daily ? advisoriesFrom(daily, zones, from, to) : []}; });
+  const notices = await currentAlerts(daily, zones, opts.now, read);
+  const advisoriesAsOf = advisoryCheckTime(notices.sources, zones);
+  const byDay = when.dates.map(date => { const [from, to] = windowEpochs(date, tz, window); return {date, advisories: advisoriesFrom(notices, zones, from, to)}; });
   // SC0022-08: the brief's harbour-bar hold (bar.ts), once per day, before the clock; an unusable run is read as no forecast, so its bar is unjudged.
   const bars = byDay.map(d => advisorBarCheck({intel: clock.state === 'unusable' ? null : intel, daily, region, port, pointId, date: d.date, window}));
   const days: DayConditions[] = byDay.map((d, i) => withForecastClock(withBarHold(windowConditions(intel, region, pointId, d.date, window, boat, d.advisories, advisoriesAsOf !== null, clock.stale), bars[i], tz), clock));
   const [from] = windowEpochs(when.dates[0]!, tz, window), [, to] = windowEpochs(when.dates.at(-1)!, tz, window);
-  const alerts = daily ? advisoriesFrom(daily, zones, from, to) : null;
-  const line = alerts?.length ? advisoryLine(byDay, today, language) : null;
+  const alerts = advisoriesFrom(notices, zones, from, to);
+  const line = alerts.length ? advisoryLine(byDay, today, language) : null;
   return {
     ...head, beyond_horizon: false,
-    advisories: alerts ?? [],
+    advisories: alerts,
     advisories_checked: advisoriesAsOf !== null,
     advisories_as_of: advisoriesAsOf,
-    lead_with_advisory: Boolean(alerts?.length),
+    lead_with_advisory: alerts.length > 0,
     ...(line ? {advisory_line: line} : {}),
     days,
     ...(bars.some(Boolean) ? {bar_checks: bars} : {}),
     forecast_issued: intel?.completed_at ?? null,
     forecast_age_hours: clock.ageHours,
-    note: [alerts?.length ? `Start the reply with advisory_line (the word in capitals, SMALL CRAFT ADVISORY), and end with "${t(language, 'nws_closer')}"` : null,
+    note: [alerts.length ? `Start the reply with advisory_line (the word in capitals, SMALL CRAFT ADVISORY), and end with "${t(language, 'nws_closer')}"` : null,
       advisoriesAsOf === null ? 'NWS advisories could not be checked: say so and point to the NWS forecast.' : null,
       bars.some(Boolean) ? 'Use bar_checks to name a hazardous hour or say the bar was not judged; it is not an official bar report.' : null,
       'Comfort is for a mid-size center console; the person\'s own boat may differ. Never say the harbor bar is open or closed. Never give a percentage or a catch number.'].filter(Boolean).join(' '),

@@ -23,6 +23,7 @@ import {resolvePort, landingNames, exactPort, fold} from './resolve.ts';
 import {regionConfig} from '../data/regions.ts';
 import {dailyFeed, intelligenceFeed, feedReader} from '../data/feeds.ts';
 import type {FeedReader} from '../data/feeds.ts';
+import {currentAlerts} from '../data/alerts.ts';
 import {publishedReports} from '../data/records.ts';
 import {closedBoats} from '../../fleet/closed.ts';
 import {coversLanding, isFreshDailyFeed, reportEvidence, targetSpecies} from './confidence.ts';
@@ -78,7 +79,8 @@ export interface DailyInputs {
   rules: DailyRule[];
 }
 
-const mixedDailyFeeds = ({feeds}: DailyInputs): boolean => feeds.daily !== feeds.intelligence;
+/** One feed of the two, or neither but an alert that NWS gave now. */
+const mixedDailyFeeds = ({feeds, conditions}: DailyInputs): boolean => feeds.daily !== feeds.intelligence || (!feeds.daily && conditions.advisories.length > 0);
 const staleLandingFeed = ({landing}: DailyInputs): boolean => landing.stale === true;
 
 /** A surviving feed is new evidence, not a reason to replay cached hazard prose. */
@@ -135,8 +137,8 @@ export async function dailyInputs(env: Env, port: string, date: string, deps: Da
   if (region) {
     const [from, to] = windowEpochs(date, region.timezone, WINDOW);
     const pointId = FORECAST_POINT.get(port) ?? region.forecast_points[0]?.id ?? '';
-    const zones = pointZones(region, pointId), found = daily ? advisoriesFrom(daily, zones, from, to) : [];
-    const advisories = found.map(a => a.event), checked = advisoryCheckTime(daily?.sources, zones) !== null;
+    const zones = pointZones(region, pointId), notices = await currentAlerts(daily, zones, now, read), found = advisoriesFrom(notices, zones, from, to);
+    const advisories = found.map(a => a.event), checked = advisoryCheckTime(notices.sources, zones) !== null;
     const clock = intel ? forecastClock(intel, now) : null;
     const day = intel && clock ? withForecastClock(windowConditions(intel, region, pointId, date, WINDOW, null, found, checked, clock.stale), clock) : null;
     conditions = {available: Boolean(day?.available), advisories: [...new Set(advisories)], ...(checked || advisories.length ? {} : {alerts_unchecked: true as const}),

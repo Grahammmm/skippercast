@@ -113,8 +113,10 @@ if (!BASELINE) {
   });
 
   test('A1 get_conditions answers a malformed feed with an unavailable forecast and keeps the daily advisories', async () => {
+    const daily = fixture('daily.json');
+    for (const s of Object.values(daily.sources)) s.checked_at = new Date(NOW).toISOString();
     for (const c of CASES) {
-      const out = await conditionsFor(applyCase(c));
+      const out = await conditionsFor(applyCase(c), daily);
       assert.equal(out.error, undefined, `${c.id}: no error result`);
       assert.deepEqual(out.dates, [DATE], c.id);
       const day = out.days[0];

@@ -22,8 +22,9 @@ import {BAR_CHECK} from '../../../packages/coast/src/bar-conditions.ts';
 import {exactPort} from '../answers/resolve.ts';
 import {regionConfig} from '../data/regions.ts';
 import {dailyFeed, feedReader, intelligenceFeed} from '../data/feeds.ts';
+import {currentAlerts} from '../data/alerts.ts';
 import {reefLegal} from '../answers/rules.ts';
-import {HORIZON_DAYS, parseTripDate, singleDay} from '../answers/conditions.ts';
+import {HORIZON_DAYS, parseTripDate, regionZones, singleDay} from '../answers/conditions.ts';
 import {forecastClock} from '../answers/forecast-clock.ts';
 import {dayWord} from '../answers/planning.ts';
 import {addDays, localDate} from '../answers/time.ts';
@@ -86,7 +87,7 @@ export const getBestBets: AdvisorTool = {
     const legal = reef?.legal ?? null;
     if (!intel || forecastClock(intel, ctx.now).state === 'unusable') return {result: {...head, error: 'forecast not usable',
       note: 'Make no call: say the forecast is not fresh enough to pick a day and point to the NWS forecast.'}};
-    const file = scoresFromCatalog({region, intel, daily, grounds, dates, now: ctx.now});
+    const file = scoresFromCatalog({region, intel, daily: await currentAlerts(daily, regionZones(region), ctx.now, read), grounds, dates, now: ctx.now});
     // Slice 8: a call for one day the person named is the trip "how'd it go?" asks about after that day (consumer applies it).
     // Only an unambiguous single day (singleDay, a fail-closed whole-text allowlist): a weekend on its Sunday, "Monday or Tuesday"
     // or "tomorrow through next week" parse to one date but are not one trip.

@@ -269,7 +269,7 @@ export async function briefs(db: D1Database, contact: AdvisorContactRow, setting
     'SITUATION BRIEF',
     `- today: ${WEEKDAYS[local.weekday] ?? local.weekday} ${local.date}, ${local.time} Pacific time`,
     `- region: ${region}`,
-    daily ? `- today's answer for ${portName(briefPort)}: ${language === 'es' ? daily.text_es : daily.text_en}` : "- today's port answer: not generated yet (use get_port_report)",
+    daily ? `- today's answer for ${portName(briefPort)} (made earlier; get_conditions has the weather and marine alerts of now): ${language === 'es' ? daily.text_es : daily.text_en}` : "- today's port answer: not generated yet (use get_port_report)",
   ].join('\n');
 }
 

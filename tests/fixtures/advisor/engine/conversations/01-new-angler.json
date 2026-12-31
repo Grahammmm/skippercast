@@ -119,7 +119,7 @@
         "intent": "profile",
         "brief_contains": [
           "- home port: not given yet",
-          "- today's answer for Morro Bay: Morro Bay, Sat Oct 3: SMALL CRAFT ADVISORY posted for today."
+          "- today's answer for Morro Bay (made earlier; get_conditions has the weather and marine alerts of now): Morro Bay, Sat Oct 3: SMALL CRAFT ADVISORY posted for today."
         ],
         "reply_contains": [
           "Got it, Port San Luis."

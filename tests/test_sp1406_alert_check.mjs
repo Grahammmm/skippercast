@@ -9,6 +9,7 @@ const descriptors = ['REGIONS', 'DEPLOYMENT'].map(k => [k, Object.getOwnProperty
 globalThis.REGIONS = {'morro-bay': structuredClone(FIXTURE.region)};
 globalThis.DEPLOYMENT = {default_region: 'morro-bay'};
 const {tripConditions, planningBrief} = await import('../server/advisor/answers/planning.ts');
+const {advisoryCheckTime} = await import('../server/advisor/answers/conditions.ts');
 const {advisorDatabase, sqliteUnavailable} = await import('./_advisor_d1.mjs');
 const BASELINE = process.env.SP1406_ALERT_CHECK_SUITE === 'baseline';
 const MISSING = 'NWS advisories could not be checked: say so and point to the NWS forecast.';
@@ -113,33 +114,33 @@ if (!BASELINE) {
   test('A2 oldest required check independent of source insertion and unrelated zones', async () => {
     const sources = healthy();
     sources['alerts-UNRELATED'] = {status: 'ok', checked_at: '2001-01-01T00:00:00Z', data: {alerts: []}};
+    sources['alerts-PZZ670'].checked_at = '2026-09-28T18:30:00Z';
     for (const entries of [Object.entries(sources), Object.entries(sources).reverse()]) {
       const out = await run(Object.fromEntries(entries));
       assert.equal(out.advisories_checked, true);
-      assert.equal(out.advisories_as_of, '2026-09-28T17:00:00Z');
+      assert.equal(out.advisories_as_of, '2026-09-28T18:00:00Z');
       assert.deepEqual(out.advisories, []);
       assert.ok(!out.note.includes(MISSING));
     }
   });
-  test('A2 compare timestamp instants not lexicographic strings; no new elapsed-age threshold', async () => {
+  test('A2 compare timestamp instants not lexicographic strings; an answer needs one from the last hour (AGE-6621)', async () => {
     const sources = healthy();
     sources['alerts-PZZ645'].checked_at = '2000-01-01T12:00:00+10:00';
     sources['alerts-PZZ670'].checked_at = '2000-01-01T03:00:00Z';
-    const out = await run(sources);
-    assert.equal(out.advisories_checked, true);
-    assert.equal(Date.parse(out.advisories_as_of), Date.parse('2000-01-01T02:00:00Z'));
-    assert.ok(!out.note.includes(MISSING));
+    assert.equal(Date.parse(advisoryCheckTime(sources, ['PZZ645', 'PZZ670'])), Date.parse('2000-01-01T02:00:00Z'));
+    incomplete(await run(sources));
   });
   test('A2 no configured required zones is not a complete check', async () => { incomplete(await run(healthy(), {zones: {}})); });
   for (const language of ['en', 'es']) test(`A3 warning survives missing evidence and complete check in ${language}`, async () => {
     const sources = healthy();
     sources['alerts-PZZ645'].data.alerts = [FIXTURE.small_craft, FIXTURE.gale];
+    sources['alerts-PZZ670'].checked_at = '2026-09-28T18:30:00Z';
     const complete = await run(sources, {language, brief: true});
     const partialSources = structuredClone(sources); delete partialSources['alerts-PZZ670'];
     const partial = await run(partialSources, {language, brief: true});
     incomplete(partial);
     assert.equal(complete.advisories_checked, true);
-    assert.equal(complete.advisories_as_of, '2026-09-28T17:00:00Z');
+    assert.equal(complete.advisories_as_of, '2026-09-28T18:00:00Z');
     assert.ok(!complete.note.includes(MISSING));
     const expectedLine = language === 'en' ? 'GALE WARNING posted for today. SMALL CRAFT ADVISORY posted for today.'
       : 'GALE WARNING (aviso del NWS) para hoy. SMALL CRAFT ADVISORY (aviso del NWS) para hoy.';

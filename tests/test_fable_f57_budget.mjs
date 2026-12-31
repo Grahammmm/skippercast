@@ -57,16 +57,16 @@ function feed({by = () => ({}), ageH = 4, days = 8} = {}) {
     ecmwf_ifs025: model([['wind_speed_10m', 'ecmwf_wind'], ['wind_gusts_10m', 'ecmwf_gust']]), ecmwf_wam: model([['wave_height', 'wam']]),
   }}};
 }
-const daily = () => ({sources: Object.fromEntries(Object.values(REGION.marine_zones).map(z =>
-  [`alerts-${z}`, {status: 'ok', checked_at: new Date(NOW - 1800000).toISOString(), data: {alerts: []}}]))});
+const daily = now => ({sources: Object.fromEntries(Object.values(REGION.marine_zones).map(z =>
+  [`alerts-${z}`, {status: 'ok', checked_at: new Date(now - 1800000).toISOString(), data: {alerts: []}}]))});
 const person = () => ({id: 'c1', phone_hash: 'h', phone_enc: 'ENC', web_session: null, channel: 'imessage', role: 'angler', language: 'en', status: 'active', home_port: null});
 const valid = d => ({schema_version: 1, region_id: 'morro-bay', generated_at: new Date(NOW - 1800000).toISOString(), reports: [], health: {}, catch_probability: null, bite_score: null, ...d});
-const feeds = intel => async url => /intelligence\.json$/.test(url) ? intel : /latest\.json$/.test(url) ? valid(daily()) : Promise.reject(Error('no feed'));
+const feeds = (intel, now) => async url => /intelligence\.json$/.test(url) ? intel : /latest\.json$/.test(url) ? valid(daily(now)) : Promise.reject(Error('no feed'));
 
 const MUTATE = Number(process.env.F57_MUTATE || 0);        // mutation hook: pretend someone added N unconditional note chars
 async function ask(input, {now = NOW, intel = feed()} = {}) {
   const r = await TOOL_BY_NAME.get('get_best_bets').run(input, {env: {}, contact: person(), message: {id: 'in1'}, db: null,
-    deps: {feeds: feeds(intel)}, language: 'en', settings: ON, now}).then(o => o.result);
+    deps: {feeds: feeds(intel, now)}, language: 'en', settings: ON, now}).then(o => o.result);
   if (MUTATE && typeof r.note === 'string') {
     // The mutation must act where fitBets acts: re-fit the padded result with the real function and the real budget.
     const {fitBets} = await import('../server/advisor/tools/get_best_bets.ts');

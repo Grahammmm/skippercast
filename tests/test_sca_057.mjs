@@ -37,6 +37,7 @@ for (const mode of ['current', 'warning with forecast down', 'alerts down', 'ina
     const inputs = (alerts, down) => ({clock: () => now, fetcher: rejectModel, feeds: async url => {
       if (url === down || url === regionFixture.conditions_feed) throw Error('Synthetic outage');
       if (url === regionFixture.daily_feed) return daily(alerts);
+      if (url.startsWith('https://api.weather.gov/')) throw Error('Synthetic outage');
       if (url === regionFixture.intelligence_feed) return forecast;
       return rejectModel(url);
     }});

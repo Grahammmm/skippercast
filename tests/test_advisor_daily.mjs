@@ -320,6 +320,12 @@ dbTest('one failed feed composes without replacing the stored answer; total outa
   // AGE-5157: the stored answer is from before the outage, so the reader is told that nobody could check the alerts or the forecast since.
   assert.deepEqual([kept.source, kept.text], ['cache', `${UNREAD_EN} ${good.text_en.replace(' Full picture:', '')}`], 'capped at 480, with its link');
   assert.ok(kept.text_es.startsWith(UNREAD_ES), kept.text_es);
+  // AGE-6621: a warning NWS gives now leads, and the stored answer of before is not repeated.
+  const gale = {type: 'FeatureCollection', features: [{properties: {event: 'Gale Warning', onset: iso(NOW - 3600000), ends: iso(NOW + 20 * 3600000)}}]};
+  const warned = await dailyAnswer(env, 'morro-bay', DATE, 'en', {feeds: async url => { if (url.startsWith('https://api.weather.gov/')) return gale; throw Error('down'); }, fetcher: noModel, clock: () => NOW});
+  assert.equal(warned.source, 'composed');
+  assert.match(warned.text_en, /^GALE WARNING posted for today\. .*Today's forecast isn't in yet\./);
+  assert.deepEqual(stored(sql), before, 'and it is not stored');
   // Two writers can finish in reverse order: a row from an older forecast may replace the newer one. The outage answer is safe over that row too.
   sql.prepare('UPDATE advisor_daily_answers SET text_en=?,text_es=?,inputs_hash=?,generated_at=?').run(before.text_en.replace(/^/, 'Older. '), before.text_es.replace(/^/, 'Antes. '), 'older', iso(NOW - 20 * 3600000));
   const late = await dailyAnswer(env, 'morro-bay', DATE, 'en', {feeds: feeds({fail: 'both'}), fetcher: noModel, clock: () => NOW});
