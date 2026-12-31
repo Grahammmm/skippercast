@@ -274,7 +274,7 @@ test('C1: Spanish Coverage distinguishes 404 from unreadable evidence and locali
   assert.match(list.innerHTML, /Regiones que no se pudieron dibujar: 1/);
   assert.match(renderList(coverageModel(null), 'es'), /No se pudo leer la lista de regiones/);
   assert.deepEqual(list.states(), [
-    ['point-reyes', 'Mapa de profundidad: disponible — Fuentes'],
+    ['point-reyes', 'Mapa de profundidad: disponible — Fuentes (en inglés)'],
     ['missing', 'Mapa de profundidad: aún no disponible'],
     ['wrong', 'No se puede leer'],
   ]);

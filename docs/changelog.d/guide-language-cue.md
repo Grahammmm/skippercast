@@ -1,0 +1,1 @@
+- Spanish navigation on Coverage, Data status and Forecast skill now says when Sources, Methods or About opens an English page.
