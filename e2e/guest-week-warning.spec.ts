@@ -86,6 +86,29 @@ for (const width of [390, 1440]) for (const lang of ['en', 'es']) test(`selected
   await match(await selected.innerText(), morning);
 });
 
+for (const lang of ['en', 'es']) test(`the Trip summary omits an absent score in ${lang}`, async ({page}) => {
+  const scope = await serve(page, {events: [], missing: true});
+  // Missing weather still gives a season-guide score. Inject a genuinely absent
+  // value at the built renderer boundary without changing its template.
+  await page.route(url => url.pathname.startsWith(scope) && /\/views\.[a-f0-9]+\.js$/.test(url.pathname) && !url.search, route => {
+    const original = JSON.stringify(route.request().url() + '?unmodified');
+    return route.fulfill({contentType: 'text/javascript', body: `
+      export * from ${original};
+      import {shell as render} from ${original};
+      export function shell(ctx, ...rest) {
+        return render(ctx.view === 'trip' ? {...ctx, r: {...ctx.r, fishing: {...ctx.r.fishing, score: null}}} : ctx, ...rest);
+      }`});
+  });
+  await page.goto(scope + trip('Boat', '2026-12-18', lang));
+  const english = lang === 'en';
+  await expect(page.locator('.decision [data-do=scores] .number')).toHaveText(english ? 'Unavailable' : 'Sin datos');
+  const label = page.locator('.trip-head .week-label');
+  await expect(label).toHaveText(english ? 'No forecast · season guide · 10 am – 1 pm PT' :
+    'Sin pronóstico · guía de temporada · 10:00 – 13:00 PT', {useInnerText: true});
+  await expect(label).not.toContainText(/\/10|\b(?:Fishing|Pesca)\b/);
+  await expect(week(page)).toHaveCount(7);
+});
+
 /** Each mark lies inside its own button, clear of the date and the score, and the week needs no scrolling. */
 async function fits(page: Page): Promise<void> {
   const rows = await week(page).evaluateAll(all => all.map(b => {
