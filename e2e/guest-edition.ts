@@ -124,13 +124,13 @@ export interface GuestOrigin {origin: string; scope: string; requests: string[];
 
 /**
  * The site's own front door on a loopback port, for the home address and the guest service worker, which routes cannot
- * serve. Forecasts are synthetic: a light, steady week from now. Set `down` to refuse everything; `hold` delays an address
+ * serve. Forecasts are synthetic: a light, steady week from `now`, the real time unless given. Set `down` to refuse everything; `hold` delays an address
  * and `lose` drops its connection. `worker` changes the service worker's source, to serve one from another release.
  * `launch` does the same for the launch page.
  * With `next` it is the next release: a page and a worker that name the same app `NEXT_APP`.
  * `forecast` changes the forecast of a region. A `warning` is in every zone, checked half a minute later. Without `locks` the worker runs as in a browser without Web Locks.
  */
-export async function guestOrigin(): Promise<GuestOrigin> {
+export async function guestOrigin(now = Date.now()): Promise<GuestOrigin> {
   const edition = await guestEdition(), {scope} = edition, site = 'https://skippercast.com';
   const {frontDoor} = await import(pathToFileURL(join(dist, 'server/worker/front-door.mjs')).href);
   const older = {fetch: async () => new Response('<h1>The older site</h1>', {status: 202, headers: {'Content-Type': 'text/html'}})};
@@ -143,7 +143,7 @@ export async function guestOrigin(): Promise<GuestOrigin> {
     return new Response(body && new Uint8Array(body), {status: body ? 200 : 404, headers: {'Content-Type': types[type] ?? 'text/html; charset=utf-8'}});
   }};
   const regions = new Map(edition.directory.areas.map(area => [scope + 'data/' + area.region + '.json', area]));
-  const saved = Math.floor(Date.now() / 1000) - 60, first = Math.floor(saved / 3600) * 3600;
+  const saved = Math.floor(now / 1000) - 60, first = Math.floor(saved / 3600) * 3600;
   const point = {windAt: saved, seaAt: saved, second: {windAt: saved, seaAt: saved, missing: []}, hours: Array.from({length: 192}, (_, i) => [first + i * 3600, 4, 6, 90, 2, 10, 2, 9, 15000])};
   const app = edition.staticFiles.findLast(file => /^app\.\w{16}\.js$/.test(file))!;
   const state: GuestOrigin = {origin: '', scope, requests: [], down: false, warning: null, locks: true, hold: null, lose: null, worker: null, launch: null, next: false, forecast: null,
