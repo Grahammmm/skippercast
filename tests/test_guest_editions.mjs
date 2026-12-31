@@ -2802,6 +2802,8 @@ test('opening from a Spot keeps a same-trip shared return over an earlier editor
   assert.equal(ctx.itinerary.back,17);
   assert.equal(selected(false),'17');
   assert.equal(selected(true),'17');
+  ctx.itinerary.shown=false;
+  assert.equal(selected(true),'17');
 });
 
 test('plan and downloadable image retain the alert covering the return',async()=>{

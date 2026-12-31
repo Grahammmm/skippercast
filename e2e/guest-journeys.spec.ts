@@ -530,6 +530,54 @@ test.describe('guest AAA journeys', () => {
     await expect(page.getByRole('group', {name: 'Ranked fishing spots'}).getByRole('button')).toHaveCount(0);
   });
 
+  test('hiding a restored boat route keeps its return when reopening from Spot A', async ({page, context}) => {
+    scope = await serveGuest(page, {warning: null});
+    await serveBoatRouting(page);
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const day = new Intl.DateTimeFormat('sv-SE', {timeZone: 'America/Los_Angeles', dateStyle: 'short'}).format(GUEST_START * 1000);
+    await page.goto(scope + `?place=morro-bay&lang=en#seeDay:trip:Boat:${day}:10:reef-fish`);
+    const planner = page.getByRole('dialog', {name: 'Plan a boat day'});
+    const back = planner.getByRole('combobox', {name: 'Back by'});
+    await page.getByRole('button', {name: /^Plan a boat day/}).click();
+    await back.selectOption('16');
+    await planner.getByRole('button', {name: 'Share this plan'}).click();
+    const sheet = page.getByRole('dialog', {name: 'Share this boat plan'});
+    await sheet.getByRole('button', {name: 'Copy link'}).click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(/plan=v1-\d+-16-/);
+    const shared = await sharedGuestURL(new URL(await page.evaluate(() => navigator.clipboard.readText())));
+    await page.keyboard.press('Escape');
+    const edit = page.getByRole('button', {name: /^Edit stop order/});
+    await edit.click();
+    await back.selectOption('14');
+    await expect(back).toHaveValue('14');
+    await page.keyboard.press('Escape');
+
+    // A history traversal restores the shared course in the same document,
+    // so the earlier in-memory choice would still exist without this fix.
+    await page.evaluate(address => {
+      history.pushState(null, '', address);
+      dispatchEvent(new PopStateEvent('popstate'));
+    }, shared);
+    await expect(edit).toBeVisible();
+    await edit.click();
+    await expect(back).toHaveValue('16');
+    await planner.getByRole('button', {name: 'Hide route'}).click();
+    await expect(edit).toHaveCount(0);
+    const openSpotPlan = async () => {
+      await page.locator('#spots [data-do="pin:A"]').first().click();
+      await page.getByRole('dialog', {name: 'Spot A'}).getByRole('button', {name: /^Plan a boat day/}).click();
+    };
+    await openSpotPlan();
+    await expect(back).toHaveValue('16');
+    await page.keyboard.press('Escape');
+    await openSpotPlan();
+    await expect(back).toHaveValue('16');
+    await back.selectOption('15');
+    await page.keyboard.press('Escape');
+    await openSpotPlan();
+    await expect(back).toHaveValue('15');
+  });
+
   test('Spanish first screen (?lang=es)', async ({page}) => {
     await page.goto(scope + '?lang=es');
     await expect(page.locator('html')).toHaveAttribute('lang', 'es');
