@@ -490,10 +490,6 @@ body { background: var(--bg); color: var(--text); font: var(--weight-regular) va
    unknown is muted, never mint. It wraps from a 320 px available width; no height, clamp or ellipsis. The ghost Button keeps its ui.css
    target, focus ring and hover. */
 .app-first-answer { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); min-width: 0; box-sizing: border-box; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); background: var(--panel); color: var(--text); overflow-wrap: anywhere; }
-/* While the forecast is read, the "Updating" line stands in the answer's row, and both are at least the height of a
-   loaded answer, so the map below does not drop when the answer arrives. */
-.app > .app-hour-guard > .app-hour-updating, .app > .app-hour-guard > .app-hour-settled > .app-first-answer { box-sizing: border-box; min-height: 12.8125rem; align-content: start; }
-.app > .app-hour-guard > .app-hour-updating { padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); background: var(--panel); }
 .app-first-answer > * { min-width: 0; }
 .app-first-answer-line { margin: 0; color: var(--text); font: var(--weight-semibold) var(--text-28) / var(--leading-heading) var(--font-sans); }
 .app-first-answer[data-fishable="yes"] .app-first-answer-line { color: var(--mint); }
@@ -651,3 +647,7 @@ p.app-forecast-failed-head { font-size: var(--text-15); }
 /* K-23: a posted surf or beach notice, or a check that failed, is read before the verdict; the phone sheet opens tall enough for both. */
 .app-beach-notice { margin: 0; color: var(--coral); font-size: var(--text-13); font-weight: var(--weight-semibold); line-height: var(--leading-body); }
 .app-sheet:has(.app-beach-notice) { --sheet-peek: 220px; }
+/* While the forecast is read, the "Updating" line stands in the answer's row, and both are at least the height of a
+   loaded answer, so the map below does not drop when the answer arrives. */
+.app > .app-hour-guard > .app-hour-updating, .app > .app-hour-guard > .app-hour-settled > .app-first-answer { box-sizing: border-box; min-height: 12.8125rem; align-content: start; }
+.app > .app-hour-guard > .app-hour-updating { padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); background: var(--panel); }
