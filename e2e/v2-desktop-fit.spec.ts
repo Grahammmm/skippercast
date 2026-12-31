@@ -106,3 +106,45 @@ test('a day chosen below the fold reveals its chip in the strip and moves no anc
   expect(after.y, 'document scrollY unchanged').toBe(before.y);
   expect(after.stage, 'stage scrollTop unchanged').toBe(before.stage);
 });
+
+test('the chosen day is inside the strip on the first mutation with verdict words', async ({page, v2}, info) => {
+  test.skip(notDesktop(info.project.name), 'the desktop layout only');
+  await setSize(page, {width: 1024, height: 768});
+  const forecast = Promise.withResolvers<void>();
+  await page.route('**/api/forecast?*', async route => { await forecast.promise; await route.fallback(); });
+  try {
+    await v2.open('app', {region: 'morro-bay'});
+    const strip = page.locator('.app-dock .ui-dock > .ui-segmented');
+    await strip.evaluate(el => { el.style.maxWidth = '300px'; });
+    const last = strip.locator('.ui-chip').nth(7);
+    await last.click();
+    await expect(last).toHaveAttribute('aria-pressed', 'true');
+    // Capture the first widened layout before paint. A later Playwright read can miss a clipped chip.
+    const sample = await last.evaluateHandle(chip => {
+      const row = chip.parentElement!, stage = document.querySelector('.app-stage')!;
+      const measure = () => {
+        const c = chip.getBoundingClientRect(), r = row.getBoundingClientRect();
+        return {label: chip.textContent, pressed: chip.getAttribute('aria-pressed'), strip: row.scrollLeft,
+          left: c.left - r.left, right: c.right - r.right, y: window.scrollY, stage: stage.scrollTop};
+      };
+      const before = measure();
+      const first = new Promise<typeof before>(resolve => {
+        const observer = new MutationObserver(() => {
+          if (!chip.textContent?.includes(' · ')) return;
+          observer.disconnect();
+          resolve(measure());
+        });
+        observer.observe(chip, {subtree: true, childList: true, characterData: true});
+      });
+      return {before, first};
+    });
+    forecast.resolve();
+    const {before, first} = await sample.evaluate(async s => ({before: s.before, first: await s.first}));
+    expect(before.label).not.toContain(' · ');
+    expect(before.left >= -1 && before.right <= 1).toBe(true);
+    expect(first.pressed).toBe('true');
+    expect(first.left >= -1 && first.right <= 1, JSON.stringify({before, first})).toBe(true);
+    expect(first.y).toBe(before.y);
+    expect(first.stage).toBe(before.stage);
+  } finally { forecast.resolve(); }
+});
