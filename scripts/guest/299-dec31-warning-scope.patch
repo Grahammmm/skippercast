@@ -21,25 +21,28 @@
  import {brand,icon,tr,hazard,spanish,html,external,decimal,inches,nice,fishName,reef} from './ui.js';
  import {winterClosure} from './source-links.js';
 -import {dateKey,shift,shortDay,weekday,clock,slots,hourLabel,firstWindow,windowStart,windowLabel,nowSec,outlook,keepWarnings,ashore,checkZones,currentWeather,alertNames} from './day.js';
-+import {dateKey,shift,shortDay,weekday,clock,slots,hourLabel,firstWindow,windowStart,windowLabel,nowSec,outlook,keepWarnings,ashore,currentWeather,alertNames} from './day.js';
++import {dateKey,shift,shortDay,weekday,clock,slots,hourLabel,firstWindow,windowStart,windowLabel,nowSec,outlook,keepWarnings,ashore,checkZones,currentWeather,alertNames,warningScope} from './day.js';
  import {coastArt,languageSwitch} from './places.js';
  import * as styleGuide from './conditions.js';
-@@ -118,6 +118,5 @@
+@@ -118,6 +118,8 @@
      state.reason='Check breakers at the entry and wind on the way back.';
    }
 -  const upcoming=state.start>now && pack?.id===area.region?checkZones(area,pack,state.start,now,paddle?.duration ?? 3,'Shore',alertScope,offline?-1:1/6)
 -    .warnings.filter(e=>e.land && e.from>now):[];
-+  const upcoming=state.start+(paddle?.duration ?? 3)*3600>now?state.warnings.filter(e=>e.land):[];
++  const duration=paddle?.duration ?? 3;
++  const upcoming=mode==='Boat'?state.warnings.filter(e=>e.land && state.start+duration*3600>now):
++    state.start>now && pack?.id===area.region?checkZones(area,pack,state.start,now,duration,'Shore',
++      warningScope(place,alertScope),offline?-1:1/6).warnings.filter(e=>e.land && e.from>now):[];
    const {names,partial}=currentWeather(context);
    const current=(names || partial) && html`<p class="strip" data-current-alerts>${tr('Alerts now')} · ${names}
-@@ -407,5 +406,5 @@
+@@ -407,5 +409,5 @@
    pack=keepWarnings(pack,null,nowSec());
    // A marine row without a zone counts against its own answer only. No later one can check it.
 -  const held=regions.get(region)||{id:region,zones:[],shore:[]},named=list=>list.filter(z=>z.zone);
 +  const held=regions.get(region)||{id:region,zones:[],shore:[],county:[]},named=list=>list.filter(z=>z.zone);
    const old={...held,zones:named(held.zones)};
    const mark=(list,when)=>list.map(z=>when(z)?{...z,checked:null,seen:z.checked||z.seen}:z);
-@@ -414,6 +413,7 @@
+@@ -414,6 +416,7 @@
    const key=e=>[e.name,e.from,e.until,e.expires].join(),more=(z,o)=>z.events.some(e=>!o.events.some(n=>key(n)===key(e)));
    const next=(list,before)=>mark(rows(list),z=>missed || before.some(o=>o.zone===z.zone && (o.checked?z.checked===o.checked && more(z,o):z.checked<=o.seen)));
 -  known=keepWarnings({...pack||held,id:region,zones:next(pack?.zones,old.zones),shore:next(pack?.shore,old.shore)},old,nowSec());
@@ -49,20 +52,20 @@
 +  if(missed)for(const key of keys)known[key]=mark(known[key],()=>true);
    regions.set(region,known);
  }
-@@ -506,4 +506,5 @@
+@@ -506,4 +509,5 @@
    // Shore and dive plans count the marine zones as part of the same check.
    const unread=()=>!known?.shore.length || known.shore.some(z=>!z.checked) ||
 +    !known?.county.length || known.county.some(z=>!z.checked) ||
      ashore(mode) && area.zones.some(code=>!known.zones.find(z=>z.zone===code)?.checked);
    response=hold(response);
-@@ -517,5 +518,5 @@
+@@ -517,5 +521,5 @@
      if(windowStart(trip.day,trip.slot)<now)Object.assign(trip,firstWindow(now),{changed:true});
      // Without a forecast these plans still name the notices last known.
 -    const pack=response?.pack || {id:known.id,zones:known.zones,shore:known.shore};
 +    const pack=response?.pack || {id:known.id,zones:known.zones,shore:known.shore,county:known.county};
      const result=forecast(places,trip,pack,now,offline);
      const booking=mode==='Charter';
-@@ -617,5 +618,5 @@
+@@ -617,5 +621,5 @@
      else{
        // The numbers stay those of the last reading.
 -      keepPack(spot.region,{...known,zones:answer?.pack.zones,shore:answer?.pack.shore},true);

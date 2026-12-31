@@ -62,7 +62,7 @@ test('county flood polygons travel separately from forecast zones and survive a 
     return new Response(JSON.stringify({type:'FeatureCollection',updated:iso(clock),features}),
       {headers:{'Content-Type':'application/geo+json',Date:new Date(clock*1000).toUTCString()}});
   });
-  const visit=read(source,()=>clock);
+  const visit=regionalReads({...edition.directory,countyNotices:true},source.request,()=>clock);
   const first=await visit('santa-barbara-channel');
   const county=pack=>pack.county.find(row=>row.zone==='CAC111');
   assert.equal(source.urls.length,2,'the county feed shares the coastal request');

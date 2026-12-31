@@ -147,8 +147,9 @@ function bulletins(list,request,clock,skip=undefined) {
         // An unreadable row could belong to any zone. Nothing is checked then,
         // but the warnings that can be read still count.
         if(p?.status!=='Actual' || !['Alert','Update'].includes(p.messageType) ||
-            !Array.isArray(codes) || !codes.length || codes.some(z=>typeof z!=='string' || !/^[A-Z]{2}[CZ]\d{3}$/.test(z)) ||
-            !withCounties && !codes.some(z=>byZone.has(z))){
+            !Array.isArray(codes) || (withCounties
+              ? !codes.length || codes.some(z=>typeof z!=='string' || !/^[A-Z]{2}[CZ]\d{3}$/.test(z))
+              : !codes.some(z=>byZone.has(z)))){
           unread=true;continue;
         }
         if(typeof p.event==='string' && skip?.test(p.event))continue;
@@ -275,11 +276,11 @@ export function preserveWarnings(zone,earlier,now,_active=undefined,_daily=undef
 // Create per preview server or per Worker request. Never share a pending edge request across visitors.
 // held(id) may return coastal text another writer saved at the edge, with
 // its own heldAt. It is validated like the pack's own saved text.
-export function regionalReads({areas,ports},request=fetch,clock=()=>Math.floor(Date.now()/1000),resolveZone=preserveWarnings,
+export function regionalReads({areas,ports,countyNotices=false},request=fetch,clock=()=>Math.floor(Date.now()/1000),resolveZone=preserveWarnings,
   held=async(_id)=>undefined) {
   const last=new Map(), pending=new Map();
   const alerts=bulletins(areas.flatMap(a=>a.zones),request,clock);
-  const ashore=bulletins(areas.flatMap(a=>[...landZones.get(a.region)||[],...countyZones(a.region)]),request,clock,notCoastal);
+  const ashore=bulletins(areas.flatMap(a=>[...landZones.get(a.region)||[],...countyNotices?countyZones(a.region):[]]),request,clock,notCoastal);
   async function update(area,reference) {
     const id=area.region;
     const deadline=AbortSignal.timeout(8400);
@@ -317,14 +318,14 @@ export function regionalReads({areas,ports},request=fetch,clock=()=>Math.floor(D
       const earlier=previous?.shore?.find(old=>old.zone===zone);
       return {...await resolveZone(current?.checked || current?.events.length?current:empty,earlier,now,active),name:landNames[zone]};
     }));
-    pack.county=countyZones(id).map(zone=>{
+    if(countyNotices)pack.county=countyZones(id).map(zone=>{
       const {at:_at,...current}=land?.get(zone)||{zone,checked:null,events:[]};
       return preserveWarnings(current,previous?.county?.find(row=>row.zone===zone),now);
     });
     const fallback=text && (await text || await kept(area.zones[0],previous,held(id),clock()));
     const weather=fallback || Object.values(pack.points).some(p=>p.previous || p.lastBackup || p.backup ||
       p.hours.some(h=>h[1]!=null && h[4]!=null));
-    if (!weather && !pack.tides && !pack.buoys.length && ![...pack.zones,...pack.shore,...pack.county].some(z=>z.checked || z.events.length)) return null;
+    if (!weather && !pack.tides && !pack.buoys.length && ![...pack.zones,...pack.shore,...pack.county||[]].some(z=>z.checked || z.events.length)) return null;
     // Never re-date older weather. A newer brief may carry a new warning.
     const current=fallback?{...pack,coastal:fallback}:pack;
     last.set(id,current);

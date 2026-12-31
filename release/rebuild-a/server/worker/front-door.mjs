@@ -206,7 +206,7 @@ export function frontDoor(legacy,edition,entry='bridge'){
     const id=key.match(/^data\/([a-z-]+)\.json$/)?.[1];
     if(regions.has(id)){
       if(url.search)return send(null,404);
-      const pack=await regionPack(id,edition,req=>legacy.fetch(req,env,ctx)).catch(()=>null);
+      const pack=await regionPack(id,{scope,directory,countyNotices:true},req=>legacy.fetch(req,env,ctx)).catch(()=>null);
       return pack?send(JSON.stringify(pack),200,{'Content-Type':'application/json'}):send(null,503);
     }
     if(!allowed.has(key))return missing();
@@ -472,7 +472,7 @@ function zoneHistory(cache,scope,clock,regionalRead,fromPack){
   return {check,resolveZone};
 }
 
-export async function regionPack(id,{scope,directory},readLocal,storage=globalThis.caches,now=()=>Math.floor(Date.now()/1000)){
+export async function regionPack(id,{scope,directory,countyNotices=false},readLocal,storage=globalThis.caches,now=()=>Math.floor(Date.now()/1000)){
   const key=origin+scope+'data/'+id+'.json';
   let cache,held,regionalRead=false;
   try{
@@ -508,7 +508,7 @@ export async function regionPack(id,{scope,directory},readLocal,storage=globalTh
     return full?keepEdition(base,full):base;
   };
   // Without the shared cache, do not send one external request per visitor.
-  const read=regionalReads(directory,req=>new URL(req.url).origin===origin?readLocal(req):cache && nws(req,cache),
+  const read=regionalReads({...directory,countyNotices},req=>new URL(req.url).origin===origin?readLocal(req):cache && nws(req,cache),
     now,resolveZone,async()=>saved?.coastal);
   const pack=await read(id,loadWeather);
   if(!pack || !cache)return pack;
