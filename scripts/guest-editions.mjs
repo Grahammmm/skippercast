@@ -73,6 +73,7 @@ editions.push('293-crab-gear-guide.patch');
 editions.push('299-dec31-warning-scope.patch');
 editions.push('259-shore-hours.patch');
 editions.push('263-ventura-pier.patch');
+editions.push('283-spot-plan-window.patch');
 export const guestEditionOrder = Object.freeze(editions);
 // These were published before 124-lovers-point took its place ahead of them. Tabs opened
 // then ask for modules without its text, so these editions are also built without it.

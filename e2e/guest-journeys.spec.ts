@@ -103,6 +103,59 @@ test.describe('guest AAA journeys', () => {
     await expect(blocked.getByRole('button', {name: 'Choose a new departure'})).toBeVisible();
   });
 
+  test('a new plan from Spot A keeps the comparison window and then an explicit return', async ({page}, info) => {
+    const es = info.project.name === 'laptop';
+    const day = new Intl.DateTimeFormat('sv-SE', {timeZone: 'America/Los_Angeles', dateStyle: 'short'}).format(GUEST_START * 1000);
+    scope = await serveGuest(page, {warning: null});
+    await page.goto(scope + `?place=morro-bay&lang=${es ? 'es' : 'en'}&view=map&layer=species#seeDay:map:Boat:${day}:13:halibut`);
+    const dialog = page.getByRole('dialog');
+    const spot = page.locator('#spots [data-do="pin:A"]').first();
+    const open = async () => {
+      await spot.click();
+      await expect(dialog).toContainText(es ? '13:00 – 16:00 PT' : '1 pm – 4 pm PT');
+      await dialog.getByRole('button', {name: es ? /^Planea un día en lancha/ : /^Plan a boat day/}).click();
+    };
+    const back = dialog.getByRole('combobox', {name: es ? 'Límite de regreso' : 'Back by'});
+    const period = dialog.locator('[data-day-period]');
+    const decision = dialog.locator('[data-day-output] .score-cap').first();
+    const daylight = es ? 'Parte de este horario queda fuera de las horas de luz.' : 'Part of this window is outside daylight.';
+    await open();
+    await expect(back).toHaveValue('16');
+    await expect(period).toHaveText(es ? '13:00–16:00' : '1 pm–4 pm');
+    await expect(decision).toContainText(es ? 'Solo para comparar. Sin horario ni opción de compartir.' : 'Comparison only. No schedule or sharing.');
+    await expect(decision).toContainText(es ? 'No hay datos para ajustar la ruta al tiempo a esta hora.' : 'Weather routing unavailable for this hour.');
+    await expect(decision).not.toContainText(daylight);
+    await expect(dialog.locator('[data-share-route]')).toHaveCount(0);
+    const initial = await decision.innerText();
+    await back.selectOption('18');
+    await expect(decision).toContainText(daylight);
+    await back.selectOption('16');
+    await expect(decision).toHaveText(initial);
+    await back.selectOption('18');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await open();
+    await expect(back).toHaveValue('18');
+    await expect(decision).toContainText(daylight);
+    await expect(dialog.locator('[data-share-route]')).toHaveCount(0);
+  });
+
+  test('a Spot A plan still warns about a gale starting exactly at return', async ({page}) => {
+    const day = new Intl.DateTimeFormat('sv-SE', {timeZone: 'America/Los_Angeles', dateStyle: 'short'}).format(GUEST_START * 1000);
+    const saved = GUEST_START - 3600, returnAt = GUEST_START + 9 * 3600;
+    const point = {seaAt:saved, windAt:saved, hours:Array.from({length:12}, (_, i) => [GUEST_START + i * 3600, 4, 6, 90, 2, 10, 2, 9, 9000])};
+    await page.route('**' + scope + 'data/morro-bay.json*', route => route.fulfill({json:{id:'morro-bay', saved,
+      points:{central:point, north:point, south:point}, buoys:[], tides:{}, zones:['PZZ645','PZZ670'].map(zone => ({zone, checked:saved,
+        events:[{name:'Gale Warning', from:returnAt, until:returnAt + 7200, expires:returnAt + 7200}]}))}}));
+    await page.goto(scope + `?place=morro-bay&lang=en&view=map&layer=species#seeDay:map:Boat:${day}:13:halibut`);
+    await page.locator('#spots [data-do="pin:A"]').first().click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', {name: /^Plan a boat day/}).click();
+    await expect(dialog.getByRole('combobox', {name: 'Back by'})).toHaveValue('16');
+    await expect(dialog.locator('[data-day-output] .score-cap').first()).toContainText('Gale Warning from 4:00 pm');
+    await expect(dialog.locator('[data-share-route]')).toHaveCount(0);
+  });
+
   test('plan a charter: ask the landing, then find local charters and come back to the same day', async ({page}) => {
     await page.goto(scope);
     await page.getByRole('group', {name: 'Fishing from'}).getByRole('button', {name: 'Charter', exact: true}).click();
@@ -475,6 +528,54 @@ test.describe('guest AAA journeys', () => {
     await expect(recheck).toContainText('This plan has expired or the stops are no longer available. Choose a new plan for the current conditions.');
     await expect(route).toHaveCount(0);
     await expect(page.getByRole('group', {name: 'Ranked fishing spots'}).getByRole('button')).toHaveCount(0);
+  });
+
+  test('hiding a restored boat route keeps its return when reopening from Spot A', async ({page, context}) => {
+    scope = await serveGuest(page, {warning: null});
+    await serveBoatRouting(page);
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const day = new Intl.DateTimeFormat('sv-SE', {timeZone: 'America/Los_Angeles', dateStyle: 'short'}).format(GUEST_START * 1000);
+    await page.goto(scope + `?place=morro-bay&lang=en#seeDay:trip:Boat:${day}:10:reef-fish`);
+    const planner = page.getByRole('dialog', {name: 'Plan a boat day'});
+    const back = planner.getByRole('combobox', {name: 'Back by'});
+    await page.getByRole('button', {name: /^Plan a boat day/}).click();
+    await back.selectOption('16');
+    await planner.getByRole('button', {name: 'Share this plan'}).click();
+    const sheet = page.getByRole('dialog', {name: 'Share this boat plan'});
+    await sheet.getByRole('button', {name: 'Copy link'}).click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(/plan=v1-\d+-16-/);
+    const shared = await sharedGuestURL(new URL(await page.evaluate(() => navigator.clipboard.readText())));
+    await page.keyboard.press('Escape');
+    const edit = page.getByRole('button', {name: /^Edit stop order/});
+    await edit.click();
+    await back.selectOption('14');
+    await expect(back).toHaveValue('14');
+    await page.keyboard.press('Escape');
+
+    // A history traversal restores the shared course in the same document,
+    // so the earlier in-memory choice would still exist without this fix.
+    await page.evaluate(address => {
+      history.pushState(null, '', address);
+      dispatchEvent(new PopStateEvent('popstate'));
+    }, shared);
+    await expect(edit).toBeVisible();
+    await edit.click();
+    await expect(back).toHaveValue('16');
+    await planner.getByRole('button', {name: 'Hide route'}).click();
+    await expect(edit).toHaveCount(0);
+    const openSpotPlan = async () => {
+      await page.locator('#spots [data-do="pin:A"]').first().click();
+      await page.getByRole('dialog', {name: 'Spot A'}).getByRole('button', {name: /^Plan a boat day/}).click();
+    };
+    await openSpotPlan();
+    await expect(back).toHaveValue('16');
+    await page.keyboard.press('Escape');
+    await openSpotPlan();
+    await expect(back).toHaveValue('16');
+    await back.selectOption('15');
+    await page.keyboard.press('Escape');
+    await openSpotPlan();
+    await expect(back).toHaveValue('15');
   });
 
   test('Spanish first screen (?lang=es)', async ({page}) => {

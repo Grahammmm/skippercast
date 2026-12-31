@@ -1,0 +1,76 @@
+--- a/app.js
++++ b/app.js
+@@ -114 +114 @@
+-  if (action && !placing) handle(action);
++  if (action && !placing) handle(action==='pin:plan' && e.target.closest('[data-spot-plan]')?'pin:planSpot':action);
+@@ -1375 +1375 @@
+-      if(!pick || value==='plan')tapped={value,request};
++      if(!pick || value==='plan' || value==='planSpot')tapped={value,request};
+--- a/map.js
++++ b/map.js
+@@ -270,5 +270,9 @@
+-    if(key==='plan' && ctx.mode==='Boat' && picks && place.center){
+-      planner??=await import('./itinerary.js');
+-      await planner.loadDay(ctx,picks);
+-      if(isCurrent() && !stale())return planner.designer(ctx,picks,manifest.frame,toFrame,trace);
+-      return;
++    const fromSpot=key==='planSpot';
++    if(key==='plan' || fromSpot){
++      if(ctx.mode==='Boat' && picks && place.center){
++        planner??=await import('./itinerary.js');
++        await planner.loadDay(ctx,picks);
++        if(isCurrent() && !stale())return planner.designer(ctx,picks,manifest.frame,toFrame,trace,fromSpot);
++        return;
++      }
++      key='plan';
+--- a/spot-info.js
++++ b/spot-info.js
+@@ -358 +358 @@
+-    ${boat && spot.letter && ctx.place.center && html`<button class="link" data-do="pin:plan">${tr(stop?'Back to plan':'Plan a boat day')} ${icon('next',16)}</button>`}
++    ${boat && spot.letter && ctx.place.center && html`<button class="link" data-do="pin:plan" ${!stop && 'data-spot-plan'}>${tr(stop?'Back to plan':'Plan a boat day')} ${icon('next',16)}</button>`}
+--- a/itinerary.js
++++ b/itinerary.js
+@@ -319 +319 @@
+-  <select name="${name}">${rows.map(([id,text])=>html`<option value="${id}" ${id===value?'selected':''}>${text}</option>`)}</select>
++  <select name="${name}">${rows.map(([id,text,disabled])=>html`<option value="${id}" ${id===value?'selected':''}${disabled?' disabled':''}>${text}</option>`)}</select>
+@@ -570 +570 @@
+-  return {key,notice:boatNotice,visit:scheduledStop,offerBoat,ramp,back,speed,route,shown:true,code,picks,preferred,
++  return {key,notice:boatNotice,visit:scheduledStop,offerBoat,ramp,back,speed,route,shown:true,fixedReturn:true,code,picks,preferred,
+@@ -586 +586,4 @@
+-export function designer(ctx,picks,frame,project,trace){
++// Keep a chosen deadline in memory if no itinerary can carry it.
++// A calculated default alone is not a choice.
++const returnChoice=new WeakMap();
++export function designer(ctx,picks,frame,project,trace,fromSpot=false){
+@@ -600 +603,8 @@
+   const choices=hours.filter(h=>h>=slot+2);
++  const choice=returnChoice.get(ctx);
++  const chosen=fromSpot && choice?.key===key && choices.includes(choice.back)?choice.back:undefined;
++  // Hiding the chart line does not unset a plotted or restored deadline.
++  const back=fromSpot && !old?.fixedReturn?chosen ?? slot+3:old?.back ?? slot+5;
++  const unavailable=fromSpot && !choices.includes(back);
++  const returns=choices.map(h=>[h,hourLabel(h)]);
++  if(unavailable)returns.unshift(['',hourLabel(back)+' · '+tr('Unavailable'),true]);
+@@ -604 +614 @@
+-    <h3>${shortDay(r.start)} · <span data-day-period></span> PT · ${fishName(r.card)}</h3>
++    <h3>${shortDay(r.start)} · <span data-day-period>${unavailable?windowLabel(slot):''}</span> PT · ${fishName(r.card)}</h3>
+@@ -608 +618 @@
+-      ${field('Back by','back',choices.map(h=>[h,hourLabel(h)]),old?.back || slot+5)}
++      ${field('Back by','back',returns,unavailable?'':back)}
+@@ -627 +637,2 @@
+     let preferred=old?.preferred;
++    let fixedReturn=!!old?.fixedReturn || chosen!=null;
+@@ -630 +641,2 @@
+       if(!ramp || !choices.includes(back))return;
++      if(fixedReturn)returnChoice.set(ctx,{key,back});
+@@ -658 +670,2 @@
+-      ctx.itinerary={key,notice:boatNotice,visit:scheduledStop,offerBoat,ramp,back,speed,route,shown,preferred,
++      if(fixedReturn)returnChoice.delete(ctx);
++      ctx.itinerary={key,notice:boatNotice,visit:scheduledStop,offerBoat,ramp,back,speed,route,shown,fixedReturn,preferred,
+@@ -674 +687,2 @@
+-        ctx.itinerary.shown=true;
++        ctx.itinerary.shown=ctx.itinerary.fixedReturn=fixedReturn=true;
++        returnChoice.delete(ctx);
+@@ -682 +696,2 @@
+     editor.onchange=e=>{
++      if(e.target.name==='back' && choices.includes(read('back')))fixedReturn=true;
