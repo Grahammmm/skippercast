@@ -33,7 +33,7 @@ installDegradedWatch();
 configureStore({v2: true});
 loadCoordinateFormat();
 // SC1407-09: the language now; a Spanish page's table loads meanwhile, and the first render below waits for it.
-const languageReady = initReadyLanguage();
+const ready = initReadyLanguage();
 startURLSync();
 const telemetryReady = startOptionalTelemetry();
 // #542: the user's own comfort limits, and the cruise speed for run times, kept on this device.
@@ -61,7 +61,8 @@ width.addEventListener('change', event => { narrow.value = event.matches; });
 
 /** The first render (in the page language, its table ready) and what follows it. initReadyLanguage never rejects. */
 async function start(): Promise<void> {
-  await Promise.all([languageReady, telemetryReady]);
+  await ready;
+  await telemetryReady;
   bindShellTitle(document);   // SC2052-05: the tab title in the page language, from here on
   effect(() => beginVerdictRegion(region.value));
   const host = document.getElementById('app');

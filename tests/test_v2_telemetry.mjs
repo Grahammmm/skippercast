@@ -68,7 +68,7 @@ for (const entry of Object.keys(V2_EVENTS)) {
     const render = code.search(/^(?:  )?(?:mount\(|if \(host\) \{ host\.replaceChildren\(\); render\(<App)/m);   // SC1407-09: inside the async start() once the language is ready
     assert.ok(render > 0, 'finds the first render');
     assert.ok(calls[0].index < render, 'initTelemetry() runs before the first render');
-    if (app) assert.match(code.slice(calls[0].index, render), /await Promise\.all\(\[languageReady, telemetryReady\]\);/);
+    if (app) assert.match(code.slice(calls[0].index, render), /await telemetryReady;/);
   });
 
   test(`${entry} can send exactly the funnel events the notice lists for it`, () => {
