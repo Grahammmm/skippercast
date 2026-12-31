@@ -1077,8 +1077,11 @@ dbTest('the hard-stop signal aborts the model call', async () => {
 
 test('rules guard: numbers next to inch, ", limit, bag, season, closed, open', () => {
   const fire = ['Keep them over 14 inch minimum.', 'Lingcod need to be 22 inches.', 'It has to be 22" long.', 'The bag limit is 10.', 'Limit of 2 per person.', '10 fish limit.',
-    'The season opens April 1.', 'Closed until May 15.', 'It is open through Dec 31 this year.', 'La temporada abre el 1 de abril.', 'Mínimo 35 pulgadas.', '5 fish bag.'];
-  const pass = ['Seas 5 ft at 9 s.', 'NW wind 10-15 kt.', '18 anglers had limits of rockfish Fri.', 'We had 9 lingcod.', 'Open water is calm.', 'Fish 40-120 ft.', 'Is Saturday worth it?'];
+    'The season opens April 1.', 'Closed until May 15.', 'It is open through Dec 31 this year.', 'La temporada abre el 1 de abril.', 'Mínimo 35 pulgadas.', '5 fish bag.',
+    'At least 20½ inches alternate length.', 'Keep lings over 22 in the Central Area.', 'Minimum:22 in. for lingcod.', 'Crab traps are closed until 8:01 in the morning on January 2.'];
+  // "In" after a time or before a part of the day is no inch sign: tide, sunrise and wind answers keep their numbers.
+  const pass = ['High tide is 5.2 ft at 4:17 in the morning.', 'Sunrise is 7:11 in the morning.', 'High water at 10:05 in Morro Bay.', 'Gusts 23 in the afternoon.', 'Seas drop to 5 in the late evening.',
+    'Seas 5 ft at 9 s.', 'NW wind 10-15 kt.', '18 anglers had limits of rockfish Fri.', 'We had 9 lingcod.', 'Open water is calm.', 'Fish 40-120 ft.', 'Is Saturday worth it?'];
   for (const s of fire) assert.ok(statesRuleNumber(s), s);
   for (const s of pass) assert.ok(!statesRuleNumber(s), s);
   const guarded = rulesGuard('Lingcod run big this week. They must be 22 inches, 2 fish limit. Good luck!', 'en');

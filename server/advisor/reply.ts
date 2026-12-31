@@ -26,11 +26,12 @@ export function capReply(text: string, links: readonly string[], max = REPLY_MAX
 
 
 // A number next to a rule word (04 § rules guard). Three shapes:
-//   a length:   "14 inch", "14-inch", '14"', "14 in.", "35 pulgadas"
+//   a length:   "14 inch", "14-inch", '14"', "14 in.", "20½ inches", "35 pulgadas"; not "4:17 in the morning" or "gusts 23 in the afternoon"
 //   a limit:    "10 fish limit", "a bag of 5", "limit is 2", "bag limit: 10", "límite de 10"
 //   a season:   "season opens April 1", "closed until May 15", "open through Dec 31", "temporada abre el 1"
 const RULE_NUMBER = new RegExp([
-  String.raw`\d+(?:\.\d+)?\s*(?:-\s*)?(?:inch(?:es)?\b|in\b\.?|["”″]|pulgadas?\b)`,
+  String.raw`\d+(?:\.\d+)?[¼½¾]?\s*(?:-\s*)?(?:inch(?:es)?\b|["”″]|pulgadas?\b)`,
+  String.raw`(?<!\d|\d:)\d+(?:\.\d+)?[¼½¾]?\s*(?:-\s*)?in\b(?!\s+the\s+(?:early\s+|late\s+)?(?:morning|afternoon|evening)\b)`,
   String.raw`\d+\s*(?:-\s*)?(?:fish\s+|per\s+person\s+|a\s+day\s+)?(?:bag|limits?|límites?)\b`,
   String.raw`\b(?:bag|limit|limits|límite)\s*(?:limit\s*)?(?:is|of|de|es|:|=)?\s*(?:only\s+|up\s+to\s+)?\d`,
   String.raw`\b(?:season|seasons|closed|closes|closure|closing|open|opens|opening|temporada|cerrad[ao]s?|cierra|abiert[ao]s?|abre)\b[^.!?\n\d]{0,24}\d`,
