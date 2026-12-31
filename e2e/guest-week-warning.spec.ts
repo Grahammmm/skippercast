@@ -14,7 +14,9 @@ async function serve(page: Page, feed: Feed): Promise<string> {
     if (feed.missing) return route.fulfill({status: 503});
     const {events, hours = 200, checked = now} = feed;
     const point = {seaAt: now, windAt: now, second: {seaAt: now, windAt: now, missing: []}, hours: Array.from({length: hours}, (_, i) => [GUEST_START + i * HOUR, 10, 15, 90, 4, 10, 2, 9, 9000])};
-    return route.fulfill({json: {id: 'morro-bay', saved: now, points: {central: point, north: point, south: point, avila: point}, buoys: [], tides: {}, shore: feed.coast ? [{zone: 'CAZ340', checked, events: feed.coast.map(([from, until]) => ({name: 'Coastal Flood Advisory', from, until, expires: until}))}] : [], zones: ['PZZ645', 'PZZ670'].map((zone, i) =>
+    return route.fulfill({json: {id: 'morro-bay', saved: now, points: {central: point, north: point, south: point, avila: point}, buoys: [], tides: {},
+      county: [{zone: 'CAC079', checked, events: []}],
+      shore: feed.coast ? [{zone: 'CAZ340', checked, events: feed.coast.map(([from, until]) => ({name: 'Coastal Flood Advisory', from, until, expires: until}))}] : [], zones: ['PZZ645', 'PZZ670'].map((zone, i) =>
       ({zone, checked, events: i ? [] : events.map(([from, until]) => ({name: feed.notice ?? 'Small Craft Advisory', from, until, expires: until}))}))}});
   });
   return scope;

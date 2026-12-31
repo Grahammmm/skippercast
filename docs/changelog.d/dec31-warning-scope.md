@@ -1,0 +1,1 @@
+- Trip shows the coastal warnings that cover the selected hours, draws flood notices from NWS county polygons, and keeps bulletin expiry separate from the hazard end.

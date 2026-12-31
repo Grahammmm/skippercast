@@ -35,21 +35,23 @@ async function alerts(page: Page): Promise<Locator> {
   return sheet;
 }
 
-test('Morro Bay Shore discloses unlisted county flood notices in both languages', async ({page}) => {
-  // AGE-11304 replay: the checked CAZ340 High Surf Warning is in the Dec 30 forecast pack;
-  // the CAC079 Flood Advisory is not. Use the 1 pm Shore slot, still during both notices.
+test('Morro Bay Shore names a matching county flood advisory and shows uncertainty in an older pack', async ({page}) => {
   const t = (iso: string) => Date.parse(iso) / 1000;
   const beforeTrip = t('2026-12-30T19:55:00Z');
   const site = await guestOrigin(beforeTrip * 1000);
   try {
+    let county=false;
     site.forecast = pack => ({...pack, shore: [{zone: 'CAZ340', checked: pack.saved, events: [{
       name: 'High Surf Warning', from: t('2026-12-30T11:00:00Z'), until: t('2027-01-02T22:00:00Z'), expires: t('2027-01-02T22:00:00Z'),
-    }]}]});
+    }]}], county:county?[{zone:'CAC079',checked:pack.saved,events:[{
+      name:'Flood Advisory',from:beforeTrip-3600,until:beforeTrip+8*3600,expires:beforeTrip+8*3600,
+      shape:[[[[-121,35],[-120,35],[-120,36],[-121,36],[-121,35]]]],
+    }]}]:undefined});
     await page.route(site.origin + '/**', route => route.continue());
     await page.clock.setFixedTime(new Date(beforeTrip * 1000));
-    for (const [lang, prefix, disclosure] of [
-      ['en', 'Coastal land zones included.', 'Coastal land zones included. County flood and flash flood notices are not listed, nor are heat, cold or air quality notices. See weather.gov.'],
-      ['es', 'Incluye las zonas costeras en tierra.', 'Incluye las zonas costeras en tierra. No se muestran avisos de inundación ni de inundación repentina del condado, ni avisos de calor, frío o calidad del aire. Consulta weather.gov.'],
+    for (const [lang, prefix, incomplete] of [
+      ['en', 'Coastal land zones included.', 'Warnings may be incomplete.'],
+      ['es', 'Incluye las zonas costeras en tierra.', 'Puede que falten alertas.'],
     ]) {
       await page.goto(`${site.origin}${site.scope}?place=morro-bay&lang=${lang}#seeDay:trip:Shore:2026-12-30:13:surfperch`);
       await page.locator('[data-style="Shore"] [data-do="warnings"]').click();
@@ -57,8 +59,16 @@ test('Morro Bay Shore discloses unlisted county flood notices in both languages'
       await expect(sheet).toContainText('CAZ340');
       await expect(sheet).not.toContainText('CAC079');
       if (lang === 'en') await expect(sheet).toContainText('High Surf Warning');
-      await expect(sheet.locator('.caption').filter({hasText: prefix})).toHaveText(disclosure);
+      await expect(sheet.locator('.caption').filter({hasText: prefix})).toBeVisible();
+      await expect(sheet).toContainText(incomplete);
     }
+    county=true;
+    await page.goto('about:blank');
+    await page.goto(`${site.origin}${site.scope}?place=morro-bay&lang=en#seeDay:trip:Shore:2026-12-30:13:surfperch`);
+    await page.locator('[data-style="Shore"] [data-do="warnings"]').click();
+    const sheet=page.getByRole('dialog');
+    await expect(sheet.getByText('Flood Advisory',{exact:true})).toBeVisible();
+    await expect(sheet).toContainText('CAC079');
   } finally { await site.close(); }
 });
 
