@@ -22,7 +22,8 @@ const daily = await import('../server/advisor/answers/reports.ts');
 const {portForQuestion, currentInputsHash, dailyInputs, dailyAnswer, composeDaily, acceptable, plainDailyQuestion, activePorts, pregenerateDaily, DAILY_MAX} = daily;
 const {DAILY_TOOL, dailyPrompt, DAILY_BODY_MAX} = await import('../server/advisor/prompts/daily.ts');
 const {SLOTS, advisorCron, SLOT_PREFIX} = await import('../server/advisor/cron.ts');
-const {runTurn} = await import('../server/advisor/engine.ts');
+const {briefs, runTurn} = await import('../server/advisor/engine.ts');
+const {advisorSettings} = await import('../server/advisor/settings.ts');
 const {publishReport} = await import('../server/advisor/intake/reports.ts');
 const {t} = await import('../server/advisor/strings.ts');
 const {forgetContact} = await import('../server/advisor/contacts.ts');
@@ -531,6 +532,19 @@ dbTest('pre-router: a plain "what\'s biting" with a stored answer makes no model
   assert.deepEqual(texts(gen.value), ['Port San Luis, Mon Sep 28: No skipper reports from the last three days. The landing reports Example Day on Sun with rockcod; recent reported activity: Low. Full picture: https://skippercast.com/ports/port-san-luis?s=txt']);
   const cached = await turn(e2, r2(), inbound(s2, "how's the fishing"), {fetcher: noModel});
   assert.equal(cached.intent, 'reports.daily.cache');
+});
+
+dbTest('the model\'s brief never carries the stored answer: its marine alert can be cancelled since (AGE-6621)', async () => {
+  const {sql, db, env} = setup();
+  twoReports(sql);
+  await quiet(() => dailyAnswer(env, 'morro-bay', DATE, 'en', {feeds: feeds(), fetcher: fakeApi([fixture('generate-skipper-reports')]).fetcher, clock: () => NOW}));
+  assert.match(stored(sql).text_en, /SMALL CRAFT ADVISORY/);
+  const row = contact(sql, {home_port: 'morro-bay'});
+  for (const language of ['en', 'es']) {
+    const brief = await briefs(db, row(), advisorSettings(env), language, false, NOW);
+    assert.doesNotMatch(brief, /ADVISORY|Example Boat One/, language);
+    assert.match(brief, /today's port answer: get_port_report has it/, language);
+  }
 });
 
 dbTest('pre-router: anything more than the plain question, or a preview region\'s port, goes on to the model', async () => {
