@@ -86,7 +86,7 @@ test('end to end: unparseable times are no-data; the body contains only health m
   } finally { activityDeps.now = saved; sql.close(); }
 });
 
-test('pause suppresses silence only with a fresh heartbeat and preserves history and processor faults', {skip: sqliteUnavailable ?? false}, async () => {
+test('a pause allows a day without a processor run, no longer, and preserves history and processor faults', {skip: sqliteUnavailable ?? false}, async () => {
   const {sql, db} = advisorDatabase(), saved = activityDeps.now;
   const now = '2026-10-05T12:00:00.000Z';
   const put = (key, value, at = now) => sql.prepare('INSERT OR REPLACE INTO job_state(key,value,updated_at) VALUES(?,?,?)').run(key, JSON.stringify(value), at);
@@ -104,12 +104,22 @@ test('pause suppresses silence only with a fresh heartbeat and preserves history
     let admin = (await aisHealth(db, 'CA', new Date(now))).regions[0];
     assert.equal(admin.paused, true); assert.equal(admin.stale, false); assert.equal(admin.last_message_at, beat.last_message_at);
     assert.equal(admin.hours_24.length, 24); assert.ok(admin.outages.length);
+    // The hosted schedule often leaves the processor 5 to 20 h behind: no alarm while nothing can be lost.
+    put('fleet.ais.CA.heartbeat', {...beat, written_at: '2026-10-04T12:00:00Z'});
+    put('fleet.ais.CA.processed', {at: '2026-10-04T12:00:00Z'}, '2026-10-04T12:00:00Z');
+    result = (await health(db, 'CA')).body;
+    assert.equal(result.paused, true); assert.equal(result.stale, false); assert.equal(result.cause, 'none'); assert.equal(result.stale_after_s, 86400);
+    put('fleet.ais.CA.heartbeat', {...beat, paused: false, last_message_at: '2026-10-05T11:59:00Z'});
     put('fleet.ais.CA.processed', {at: '2026-10-05T08:00:00Z'}, '2026-10-05T08:00:00Z');
+    result = (await health(db, 'CA')).body;
+    assert.equal(result.stale, true, 'a feed that runs keeps the 3 h limit'); assert.equal(result.stale_after_s, LIMIT);
+    put('fleet.ais.CA.heartbeat', beat);
+    put('fleet.ais.CA.processed', {at: '2026-10-04T11:59:59Z'}, '2026-10-04T11:59:59Z');
     result = (await health(db, 'CA')).body;
     assert.equal(result.stale, true); assert.equal(result.checks.processed.stale, true); assert.equal(result.cause, 'processor-not-delivered');
     admin = (await aisHealth(db, 'CA', new Date(now))).regions[0];
     assert.ok(admin.processor.age_s > LIMIT);
-    for (const written_at of ['2026-10-05T08:00:00Z', '2026-10-05T12:00:01Z', 'invalid']) {
+    for (const written_at of ['2026-10-04T11:59:59Z', '2026-10-05T12:00:01Z', 'invalid']) {
       put('fleet.ais.CA.heartbeat', {...beat, written_at});
       result = (await health(db, 'CA')).body;
       admin = (await aisHealth(db, 'CA', new Date(now))).regions[0];

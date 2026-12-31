@@ -4,10 +4,13 @@ import {createServer} from 'node:http';
 import type {AddressInfo} from 'node:net';
 import type {Page} from '@playwright/test';
 import {test as base, expect} from './fixtures.ts';
-import {guestOrigin, type GuestOrigin} from './guest-edition.ts';
+import {GUEST_START, guestOrigin, type GuestOrigin} from './guest-edition.ts';
 
+// A fixed clock. The score never goes below 1, so in a slow month (January: surfperch and reef fish) a trip with no wave
+// reading scores the same as one with it, and a test on the real clock fails from December 31.
+const NOW = GUEST_START * 1000;
 const HOUR = 3600, FEED = '/feeds/conditions/regions/morro-bay/nearshore.json', KEY = 'rebuild-a-waves-v1', ALERT = 'High Surf Advisory';
-const iso = (t: number) => new Date(t * 1000).toISOString(), day = new Intl.DateTimeFormat('en-CA', {timeZone: 'America/Los_Angeles'}).format(Date.now() + 86400e3);
+const iso = (t: number) => new Date(t * 1000).toISOString(), day = new Intl.DateTimeFormat('en-CA', {timeZone: 'America/Los_Angeles'}).format(NOW + 86400e3);
 interface Point {hours: number[][]; coast?: number[][]; second: {coast?: number[]}}
 interface Pack {points: Record<string, Point>; shore: object[]}
 /** `feet` is the wave height the feed gives, or null for a failed feed. `down` drops every connection. */
@@ -15,8 +18,8 @@ interface Sea {origin: string; scope: string; feet: number | null; down: boolean
 
 /** The guest site with invented weather: a dry, light wind, 8 ft seas offshore, an advisory for the shore, and the wave feed. */
 async function serve(site: GuestOrigin): Promise<Sea & {close(): Promise<void>}> {
-  const now = Math.floor(Date.now() / 1000), first = Date.parse(day + 'T00:00:00Z') / 1000;
-  const waves = (feet: number) => ({schema_version: 1, region_id: 'morro-bay', source_id: 'cdip-mop', generated_at: iso(Math.floor(Date.now() / 1000)),
+  const now = GUEST_START, first = Date.parse(day + 'T00:00:00Z') / 1000;
+  const waves = (feet: number) => ({schema_version: 1, region_id: 'morro-bay', source_id: 'cdip-mop', generated_at: iso(GUEST_START),
     sources: [{id: 'cdip-SL165', issuedAt: iso(now - 1200), kind: 'forecast', outcome: 'ok'}], nearshore: [{id: 'SL165', name: 'Port San Luis', lat: 35.16219, lon: -120.74368, sourceId: 'cdip-SL165',
       issuedAt: iso(now - 1200), fetchedAt: iso(now - 80), hours: Array.from({length: 18}, (_, i) => ({at: iso(first + i * 3 * HOUR), waveFt: feet, periodS: 10, directionDeg: 225, qualityFlag: 1, secondaryFlag: 0}))}]});
   const sea = {origin: '', scope: site.scope, feet: 2.9 as number | null, down: false, asked: 0,
@@ -50,7 +53,7 @@ async function serve(site: GuestOrigin): Promise<Sea & {close(): Promise<void>}>
 }
 
 const test = base.extend<{sea: Sea}>({
-  sea: async ({}, use) => { const site = await guestOrigin(), sea = await serve(site); await use(sea); await sea.close(); await site.close(); },
+  sea: async ({}, use) => { const site = await guestOrigin(NOW), sea = await serve(site); await use(sea); await sea.close(); await site.close(); },
   baseURL: async ({sea}, use) => { await use(sea.origin); },
 });
 test.use({serviceWorkers: 'allow'});
@@ -59,6 +62,7 @@ const waves = (page: Page, feet: string) => expect(page.locator('.card[data-styl
 
 /** Open the trip, save it with its map and return its address and fishing score. */
 async function save(page: Page, sea: Sea, mode: string, fish: string) {
+  await page.clock.setFixedTime(new Date(NOW));
   await page.goto(sea.scope + `?place=port-san-luis&lang=en#seeDay:trip:${mode}:${day}:10:${fish}`);
   await waves(page, '2.9');
   await expect(page.locator('.snapshot[data-saved=true]').first()).toBeVisible();
@@ -108,7 +112,7 @@ for (const [mode, fish] of [['Shore', 'surfperch'], ['Spearfishing', 'reef-fish'
     const copy = await page.evaluate(key => localStorage.getItem(key)!, KEY);
     sea.down = true;
     await context.setOffline(true);
-    const old = copy.replace(/"generated_at":"[^"]+"/, `"generated_at":"${iso(Date.now() / 1000 - 12 * HOUR - 60)}"`);
+    const old = copy.replace(/"generated_at":"[^"]+"/, `"generated_at":"${iso(GUEST_START - 12 * HOUR - 60)}"`);
     for (const text of [null, old, copy.slice(0, 200)]) {
       await page.evaluate(([key, text]) => { if (text) localStorage.setItem(key!, text); else localStorage.removeItem(key!); }, [KEY, text]);
       await page.goto('about:blank');
