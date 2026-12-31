@@ -1,0 +1,27 @@
+--- a/views.js
++++ b/views.js
+@@ -476,4 +476,8 @@
+     html`<span class="departure"><span>${shortDay(r.start)}</span> <span data-map-period>${hours}</span></span>`;
++  // The ordinary Boat clock leads with the same first notice as the departure sheet.
++  const notice=ctx.mode==='Boat' && !r.tripHours && !r.draft && r.warnings[0]?.name && alertNames(r.warnings.slice(0,1),true);
+   const face=html`${!phase&&warning}${r.draft?html`<span>${when}<strong>${tr('Draft ·')} ${r.hazard||tr(r.draft)}</strong></span>`:when}
+-    ${warning && html`<span class="sr">${tr(missing?'Warnings may be incomplete.':'Check marine notice')}</span>`}${icon('down',14)}`;
++    ${notice?html`<span class="map-notice-row"><span class="map-notice">${notice}</span>
++      ${missing?html` · <span>${tr('Warnings may be incomplete.')}</span>`:html` <span class="sr">${tr('Check marine notice')}</span>`}</span>`:
++      warning && html`<span class="sr">${tr(missing?'Warnings may be incomplete.':'Check marine notice')}</span>`}${icon('down',14)}`;
+   if(button){
+--- a/style.css
++++ b/style.css
+@@ -484,4 +484,5 @@
+ .map-clock .departure{display:flex;flex-wrap:wrap;gap:0 8px;justify-content:center}
+-[data-guest-only] .map-clock:has(>.sr){flex-wrap:wrap;align-content:center;row-gap:0;padding-block:2px}
+-[data-guest-only] .map-clock>.sr{position:static;order:1;width:100%;height:auto;color:var(--sun)}
++[data-guest-only] .map-clock:has(>:is(.sr,.map-notice-row)){flex-wrap:wrap;align-content:center;row-gap:0;padding-block:2px}
++[data-guest-only] .map-clock>:is(.sr,.map-notice-row){position:static;order:1;width:100%;height:auto;color:var(--sun)}
++[data-guest-only] .map-clock:has(>.map-notice-row){min-width:0;white-space:normal;overflow-wrap:anywhere}
+ .departure span:first-child{white-space:nowrap}
+@@ -912,2 +913,2 @@
+-  [data-guest-only] .map-clock:has(>.sr){padding-inline:3px;font-size:12px;line-height:1.15}
+-  [data-guest-only] .map-clock:has(>.sr)>.icon:last-child{display:none}
++  [data-guest-only] .map-clock:has(>:is(.sr,.map-notice-row)){padding-inline:3px;font-size:12px;line-height:1.15}
++  [data-guest-only] .map-clock:has(>:is(.sr,.map-notice-row))>.icon:last-child{display:none}

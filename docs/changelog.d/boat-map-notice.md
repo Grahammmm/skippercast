@@ -1,0 +1,1 @@
+- The Boat map names the leading marine notice for the selected trip before you open the departure details, and still says when warning checks are incomplete.
