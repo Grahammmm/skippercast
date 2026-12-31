@@ -1,0 +1,1 @@
+- The selected day stays in view when the forecast adds verdicts to the day strip.

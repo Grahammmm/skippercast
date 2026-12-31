@@ -7,7 +7,7 @@
 // hidden; under prefers-reduced-motion it never auto-plays and the button
 // steps one hour per press. A ?hour= outside the horizon is kept, never reset
 // (v1's coastal-clock.js rule): the slider is off and the readout says so.
-import {useEffect, useRef, useState} from 'preact/hooks';
+import {useEffect, useLayoutEffect, useRef, useState} from 'preact/hooks';
 import {Dock, type DockLabels} from '../ui/Dock.tsx';
 import {dockTime, horizonDays, localParts, nearestHour, nextHour, play, type DockTime} from '../hour.ts';
 import {day, hour} from '../state.ts';
@@ -144,8 +144,8 @@ export function TimeDock({now = new Date()}: {now?: Date} = {}) {
   }, [playing, tz]);
   // The day strip scrolls sideways on narrow stages: keep the chosen chip in view, in the strip only (SC1722-19).
   const dock = useRef<HTMLDivElement>(null);
-  // Async verdict words change chip widths even when the selected day stays the same.
-  useEffect(() => {
+  // Verdict words can widen the chips without changing the day. Reveal the selection before that layout paints.
+  useLayoutEffect(() => {
     const strip = dock.current?.querySelector<HTMLElement>('.ui-segmented') ?? null;
     revealDockDay(strip, strip?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? null);
   }, [state.day, lang, answers]);
