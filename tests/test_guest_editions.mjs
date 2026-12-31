@@ -2776,6 +2776,34 @@ test('the Spot return stays unselected when unavailable; direct entry keeps its 
   assert.match(unavailable,/<div data-day-output aria-live="polite"><\/div>/);
 });
 
+test('opening from a Spot keeps a same-trip shared return over an earlier editor choice', async t => {
+  const [{designer,launches,restoreCourse,routeCode},{windowStart},{shortlist}]=await Promise.all(['itinerary','day','spots'].map(id=>load(id)));
+  const day='2026-12-18',slot=10,start=windowStart(day,slot),now=start-3600;
+  t.mock.timers.enable({apis:['Date'],now:now*1000});
+  const place={id:'morro-bay',region:'local',center:[-120.85,35.36]},frame=[85800,206500,2200,3200];
+  const ctx={place,day,slot,mode:'Boat',view:'map',heat:true,target:'halibut',r:{start,card:{id:'halibut',name:'California halibut'}}};
+  const cells=[[265,581],[311,519],[209,625]].map(([x,y])=>({x,y,distance:5200}));
+  const picks=shortlist(cells,frame[1]),ramp=launches(place.id)[0];
+  const editor=(fromSpot=true)=>designer(ctx,picks,frame,()=>[0,0],()=>{},fromSpot);
+  const selected=fromSpot=>String(editor(fromSpot).content).match(/<select name="back">.*?<option value="(\d+)" selected[^>]*>/s)?.[1];
+  const fields={'[name=launch]':{value:ramp.id},'[name=back]':{value:13,name:'back'},'[name=speed]':{value:12},
+    '[data-day-output]':{},'[data-day-period]':{}};
+  const form={querySelector:selector=>fields[selector]};
+  globalThis.document={querySelector:()=>null};
+  t.after(()=>{delete globalThis.document;});
+  editor().mount({querySelector:()=>form});
+  fields['[name=back]'].value=14;
+  form.onchange({target:fields['[name=back]']});
+  assert.equal(selected(true),'14');
+
+  const code=routeCode(ramp,17,18,'CBA',picks,frame);
+  ctx.itinerary=restoreCourse(ctx,code,cells,frame,now,()=>null);
+  assert.ok(ctx.itinerary?.shown);
+  assert.equal(ctx.itinerary.back,17);
+  assert.equal(selected(false),'17');
+  assert.equal(selected(true),'17');
+});
+
 test('plan and downloadable image retain the alert covering the return',async()=>{
   const {orderDay,launches}=await load('itinerary');
   const {windowStart}=await load('day');

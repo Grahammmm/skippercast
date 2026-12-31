@@ -43,8 +43,8 @@
    const choices=hours.filter(h=>h>=slot+2);
 +  const choice=returnChoice.get(ctx);
 +  const chosen=fromSpot && choice?.key===key && choices.includes(choice.back)?choice.back:undefined;
-+  const spotBack=slot+3;
-+  const back=chosen ?? (fromSpot && !old?.shown?spotBack:old?.back ?? slot+5);
++  // A plotted or restored course owns its deadline, not a prior draft.
++  const back=fromSpot && !old?.shown?chosen ?? slot+3:old?.back ?? slot+5;
 +  const unavailable=fromSpot && !choices.includes(back);
 +  const returns=choices.map(h=>[h,hourLabel(h)]);
 +  if(unavailable)returns.unshift(['',hourLabel(back)+' · '+tr('Unavailable'),true]);
