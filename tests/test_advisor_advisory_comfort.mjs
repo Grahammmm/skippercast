@@ -174,12 +174,14 @@ test('a warning posted after the daily feed was made reaches every text answer; 
   const {sql, db} = advisorDatabase(), now = Date.parse('2026-09-28T15:00:00Z'), day = ['2026-09-28T06:00:00-07:00', '2026-09-28T20:00:00-07:00'];
   const gale = alert('Gale Warning', ...day), posted = alert('Small Craft Advisory', ...day);
   const list = (...properties) => ({type: 'FeatureCollection', features: properties.map(p => ({properties: p}))});
+  let cancelled = [];
   /** What the answers say with `held` in the feed, checked `hours` ago, when NWS gives `answer` for the coastal zone and nothing for the other. */
   const say = async (held, hours, answer) => {
     const daily = dailyWith(...held), checked_at = new Date(now - hours * 3600000).toISOString();
     daily.sources['alerts-PZZ645'].checked_at = checked_at;
     daily.sources['alerts-PZZ670'] = {status: 'ok', checked_at, data: {alerts: []}};
     const deps = {feeds: async url => /intelligence\.json$/.test(url) ? calmIntel([at('2026-09-28T14:00:00Z')], at('2026-09-28T12:00:00Z')) : /latest\.json$/.test(url) ? daily
+      : /message_type=cancel/.test(url) ? {...list(.../zone=PZZ645$/.test(url) ? cancelled : []), pagination: {next: 'https://api.weather.gov/alerts?cursor=x'}}
       : /zone=PZZ645$/.test(url) ? answer() : answer === down ? down() : list()};
     const trip = await tripConditions({port: 'morro-bay', date: 'today'}, {now, language: 'en', contact: null, settings: advisorSettings({}), deps});
     const {advisories, alerts_unchecked} = (await dailyInputs({DB: db}, 'morro-bay', '2026-09-28', deps, now)).conditions;
@@ -200,6 +202,12 @@ test('a warning posted after the daily feed was made reaches every text answer; 
     assert.deepEqual(await say([gale], 3, () => list()), [[], true, null], 'cancelled since');
     const ranOut = {...gale, expires: '2026-09-28T07:00:00-07:00'}, late = {...posted, sent: '2026-09-28T07:30:00-07:00'};
     assert.deepEqual(await say([ranOut], 3, () => list()), [['Gale Warning'], true, GALE_LINE], 'its bulletin ran out and NWS is late with the next');
+    // A cancellation expires after about 15 minutes, so only the list of the last week still tells it from a late bulletin.
+    for (const [change, events] of [[{}, []], [{ends: '2026-09-28T23:00:00-07:00'}, ['Gale Warning']], [{sent: '2026-09-28T04:00:00-07:00'}, ['Gale Warning']], [{status: 'Test'}, ['Gale Warning']]]) {
+      cancelled = [{...ranOut, sent: '2026-09-28T06:30:00-07:00', status: 'Actual', messageType: 'Cancel', ...change}];
+      assert.deepEqual((await say([ranOut], 3, () => list()))[0], events, `cancelled before it ran out: ${JSON.stringify(change)}`);
+    }
+    cancelled = [];
     assert.deepEqual(await say([ranOut], 3, () => list(late)), [['Small Craft Advisory'], true, SCA_LINE], 'the next bulletin replaced it');
     assert.deepEqual((await say([ranOut], 3, () => list({...late, event: 'Special Marine Warning'})))[0].sort(), ['Gale Warning', 'Special Marine Warning'], 'a thunderstorm warning does not');
     assert.deepEqual(await say([], 3, () => list({...gale, status: 'Test'}, {...gale, messageType: 'Cancel'})), [[], true, null], 'a drill or a cancellation is no warning');

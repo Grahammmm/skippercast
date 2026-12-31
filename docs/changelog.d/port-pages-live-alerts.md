@@ -1,0 +1,1 @@
+- Port, place and charter boat pages and the conditions widget read marine alerts from the Weather Service when they are made, so a warning posted or cancelled after the morning update shows within minutes.

@@ -427,9 +427,9 @@ test('guide weather promotes a renewal only in the verified zone, with the new b
   const active = {event: 'Small Craft Advisory', onset: iso(NOW - hour), ends: iso(NOW + 8 * hour), expires: iso(NOW)};
   const later = {event: 'Gale Watch', onset: iso(NOW + 8 * hour), ends: iso(NOW + 22 * hour), expires: iso(NOW)};
   const storm = {event: 'Storm Warning', onset: iso(NOW + 22 * hour), ends: iso(NOW + 29 * hour)};
-  sources['alerts-PZZ645'].data.alerts = [active, later];
+  Object.assign(sources['alerts-PZZ645'], {checked_at: iso(NOW - 2 * hour), data: {alerts: [active, later]}});
   sources['alerts-PZZ670'].data.alerts = [active];
-  const updated = [active, later, storm].map(notice => ({properties: {...notice, status: 'Actual', messageType: 'Update',
+  const updated = [active, later, storm].map(notice => ({properties: {...notice, sent: iso(NOW - hour), status: 'Actual', messageType: 'Update',
     expires: iso(deadline), geocode: {UGC: ['PZZ645']}}}));
   const read = async features => current({...deps, feeds: async url => {
     if (url.endsWith('zone=PZZ645')) return {type: 'FeatureCollection', features};
@@ -452,6 +452,28 @@ test('guide weather promotes a renewal only in the verified zone, with the new b
   assert.deepEqual(missing.later.map(w => [w.event, w.expiredAt]), [['Gale Watch', NOW]]);
   assert.equal(missing.checkedAt, null);
   assert.equal(missing.feels, 'rough');
+});
+
+// AGE-6621: on December 30 NWS replaced the warnings of the morning feed at 2:12 pm. The page kept the old ones until 11 am the next day.
+test('the outlook follows what NWS lists now, and the daily feed only for a zone without an answer', async () => {
+  const {sources, deps} = planningWeather(NOW), hour = 3600000, morning = iso(NOW - 5 * hour);
+  const notice = (event, sent) => ({event, sent, onset: iso(NOW - hour), ends: iso(NOW + 8 * hour), expires: iso(NOW + 4 * hour)});
+  const gale = notice('Gale Warning', iso(NOW - 6 * hour)), posted = notice('Small Craft Advisory', iso(NOW - hour));
+  const view = async (feed, nws) => {
+    for (const zone of ['PZZ645', 'PZZ670']) sources['alerts-' + zone] = {status: 'ok', checked_at: morning, data: {alerts: zone === 'PZZ645' ? feed : []}};
+    const w = await current({...deps, feeds: async url => {
+      const zone = /weather\.gov.*zone=(\w+)$/.exec(url)?.[1];
+      if (!zone) return deps.feeds(url);
+      if (!nws) throw Error('NWS did not answer');
+      return {type: 'FeatureCollection', features: (zone === 'PZZ645' ? nws : []).map(p => ({properties: {...p, geocode: {UGC: [zone]}}}))};
+    }});
+    return [w.warnings.map(a => a.event), w.feels, w.checkedAt];
+  };
+  assert.deepEqual(await view([], [posted]), [['Small Craft Advisory'], 'rough', iso(NOW)], 'posted after the feed');
+  assert.deepEqual(await view([gale], [posted]), [['Small Craft Advisory'], 'rough', iso(NOW)], 'it replaced the one in the feed');
+  assert.deepEqual(await view([gale], []), [[], 'nice', iso(NOW)], 'cancelled since');
+  assert.deepEqual(await view([gale], null), [['Gale Warning'], 'rough', morning], 'no answer: the feed, with the time of its check');
+  assert.deepEqual(await view([], null), [[], 'nice', morning]);
 });
 
 test('a wrong-shaped series cannot invent a second hour and an advisory still wins', async () => {

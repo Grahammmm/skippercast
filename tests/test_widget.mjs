@@ -117,28 +117,34 @@ test('the widget reads a renewal for an expired bulletin and retains an unconfir
   const advisory = {event: 'Small Craft Advisory', onset: at(-6), ends: at(14), expires: at(-1)};
   const watch = {event: 'Gale Watch', onset: at(14), ends: at(32), expires: at(-1)};
   const storm = {event: 'Storm Warning', onset: at(20), ends: at(32)};
-  use(w => { w.sources['alerts-PZZ645'].data.alerts = [advisory, watch]; });
+  use(w => { Object.assign(w.sources['alerts-PZZ645'], {checked_at: at(-3), data: {alerts: [advisory, watch]}}); });
   const daily = widgetDeps.feeds;
   const url645 = 'https://api.weather.gov/alerts/active?zone=PZZ645';
   const feature = (record, zone = 'PZZ645') => ({properties: {...record, status: 'Actual', messageType: 'Update',
     expires: at(6), geocode: {UGC: [zone]}}});
   const response = features => ({type: 'FeatureCollection', features});
-  const renewed = response([null, feature({...advisory, onset: at(-2)}), feature(watch), feature(storm)]);
+  const renewed = response([null, ...[{...advisory, onset: at(-2)}, watch, storm].map(notice => feature({...notice, sent: at(-2)}))]);
   const requests = [];
   widgetDeps.feeds = async url => {
     if (!url.startsWith('https://api.weather.gov')) return daily(url);
     requests.push(url);
-    return renewed;
+    return url === url645 ? renewed : response([]);
   };
   const page = await (await get('/widget/morro-bay')).text();
-  assert.deepEqual(requests, [url645], 'read once for both notices in the affected zone');
+  assert.deepEqual(requests, [url645, url645.replace('645', '670')], 'each zone is read once');
   assert.match(page, /<strong>Small Craft Advisory<\/strong> in effect or expected/);
   assert.match(page, /<strong>Gale Watch<\/strong> from 8:00 PM/);
   assert.match(page, /<strong>Storm Warning<\/strong> from Tue 2:00 AM/);
   assert.doesNotMatch(page, /expired bulletin|now expired|No marine alerts listed/);
 
-  for (const feed of [null, response([]), response([feature(advisory, 'PZZ670')]),
-    {...renewed, pagination: {next: 'another page'}}]) {
+  // A list that goes on still shows what it names. It cannot clear the rest.
+  widgetDeps.feeds = async url => url === url645 ? {...renewed, pagination: {next: 'another page'}} : daily(url);
+  const partial = await (await get('/widget/morro-bay')).text();
+  assert.match(partial, /<strong>Small Craft Advisory<\/strong> in effect or expected/);
+  assert.match(partial, /<strong>Storm Warning<\/strong> from Tue 2:00 AM/);
+  assert.doesNotMatch(partial, /No marine alerts listed/);
+
+  for (const feed of [null, response([]), response([feature(advisory, 'PZZ670')])]) {
     widgetDeps.feeds = async url => url === url645 ? feed : daily(url);
     const fallback = await (await get('/widget/morro-bay')).text();
     assert.match(fallback, /Small Craft Advisory<\/strong> was in the last bulletin, now expired/);
@@ -368,7 +374,7 @@ test('one read fills every look in the edge cache, and no browser keeps a copy',
     // Reopened from a browser's own store, a copy would start its countdown again.
     assert.equal(first.headers.get('Cache-Control'), 'no-store');
     const once = reads;
-    assert.ok(once <= 3, `${once} feed reads`);
+    assert.ok(once <= 5, `${once} reads: three feeds and NWS for two zones`);
     for (const size of ['compact', 'wide']) for (const theme of ['auto', 'light', 'dark']) {
       const hit = await get(`/widget/morro-bay?size=${size}&theme=${theme}&utm=x`);
       assert.equal(hit.headers.get('X-SC-Cache'), 'hit');
