@@ -12,16 +12,16 @@
    if(button){
 --- a/style.css
 +++ b/style.css
-@@ -484,4 +484,5 @@
+@@ -484,4 +484,6 @@
  .map-clock .departure{display:flex;flex-wrap:wrap;gap:0 8px;justify-content:center}
--[data-guest-only] .map-clock:has(>.sr){flex-wrap:wrap;align-content:center;row-gap:0;padding-block:2px}
--[data-guest-only] .map-clock>.sr{position:static;order:1;width:100%;height:auto;color:var(--sun)}
-+[data-guest-only] .map-clock:has(>:is(.sr,.map-notice-row)){flex-wrap:wrap;align-content:center;row-gap:0;padding-block:2px}
-+[data-guest-only] .map-clock>:is(.sr,.map-notice-row){position:static;order:1;width:100%;height:auto;color:var(--sun)}
-+[data-guest-only] .map-clock:has(>.map-notice-row){min-width:0;white-space:normal;overflow-wrap:anywhere}
+ [data-guest-only] .map-clock:has(>.sr){flex-wrap:wrap;align-content:center;row-gap:0;padding-block:2px}
+ [data-guest-only] .map-clock>.sr{position:static;order:1;width:100%;height:auto;color:var(--sun)}
++[data-guest-only] .map-clock:has(>.map-notice-row){flex-wrap:wrap;align-content:center;row-gap:0;padding-block:2px;min-width:0;white-space:normal;overflow-wrap:anywhere}
++[data-guest-only] .map-clock>.map-notice-row{order:1;width:100%;color:var(--sun)}
  .departure span:first-child{white-space:nowrap}
-@@ -912,2 +913,2 @@
--  [data-guest-only] .map-clock:has(>.sr){padding-inline:3px;font-size:12px;line-height:1.15}
--  [data-guest-only] .map-clock:has(>.sr)>.icon:last-child{display:none}
-+  [data-guest-only] .map-clock:has(>:is(.sr,.map-notice-row)){padding-inline:3px;font-size:12px;line-height:1.15}
-+  [data-guest-only] .map-clock:has(>:is(.sr,.map-notice-row))>.icon:last-child{display:none}
+@@ -912,3 +914,5 @@
+   [data-guest-only] .map-clock:has(>.sr){padding-inline:3px;font-size:12px;line-height:1.15}
+   [data-guest-only] .map-clock:has(>.sr)>.icon:last-child{display:none}
++  [data-guest-only] .map-clock:has(>.map-notice-row){padding-inline:3px;font-size:12px;line-height:1.15}
++  [data-guest-only] .map-clock:has(>.map-notice-row)>.icon:last-child{display:none}
+   .screen-map:has(.map-time) .place svg{display:none}
