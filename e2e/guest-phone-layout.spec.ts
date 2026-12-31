@@ -31,6 +31,60 @@ test('a tap anywhere on "Harbor guide" opens the harbor guide, at every port', a
   expect(seen).toBeGreaterThanOrEqual(17);
 });
 
+const harborGuide = (page: Page) => page.locator('.access').getByRole('link', {name: 'Harbor guide', exact: true});
+const pierDirectory = (page: Page) => page.locator('.access').getByRole('link', {name: 'CDFW pier and jetty directory', exact: true});
+
+async function expectGuideTarget(link: ReturnType<typeof harborGuide>, href: string) {
+  await expect(link).toHaveAttribute('href', href);
+  const target = await link.evaluate(a => {
+    a.scrollIntoView({block: 'center'});
+    const box = a.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2;
+    return {height: box.height, misses: [-12, 0, 12].filter(offset => document.elementFromPoint(x, y + offset)?.closest('a') !== a)};
+  });
+  expect(target.misses).toEqual([]);
+  expect(target.height).toBeGreaterThanOrEqual(44);
+}
+
+for (const [width, text] of [[320, 100], [390, 100], [768, 100], [1440, 100], [320, 200]]) {
+  test(`the fishing guide separates Harbor guide and the pier directory at ${width} px, ${text}% text`, async ({page}) => {
+    await page.setViewportSize({width, height: 844});
+    const scope = await serveGuest(page);
+    expect((await page.goto(`${scope}ports/morro-bay#questions`))?.status()).toBe(200);
+    await page.locator('.reader .access').evaluate(async (access, percent) => {
+      await document.fonts.ready;
+      // Change just the font sizes; browser text inflation may ignore text-size-adjust.
+      if (percent !== 100) {
+        const sizes = [...access.querySelectorAll<HTMLElement>('a, p')].map(e => [e, parseFloat(getComputedStyle(e).fontSize)] as const);
+        for (const [e, px] of sizes) e.style.fontSize = `${px * percent / 100}px`;
+      }
+    }, text);
+    const harbor = harborGuide(page), pier = pierDirectory(page);
+    await expectGuideTarget(harbor, 'https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C06_WEB.pdf#page=5');
+    await expectGuideTarget(pier, 'https://wildlife.ca.gov/Fishing/Ocean/Beach-Fishing#freefishing');
+    const first = (await harbor.boundingBox())!, second = (await pier.boundingBox())!;
+    expect(first.y + first.height).toBeLessThanOrEqual(second.y);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+
+    if (text === 200) {
+      await page.locator('.reader header a').first().focus();
+      for (let step = 0; step < 15 && !await harbor.evaluate(a => document.activeElement === a); step++) await page.keyboard.press('Tab');
+      await expect(harbor).toBeFocused();
+      await expect(harbor).toHaveCSS('outline-style', 'solid');
+      await page.keyboard.press('Tab');
+      await expect(pier).toBeFocused();
+      await expect(pier).toHaveCSS('outline-style', 'solid');
+    }
+  });
+}
+
+test('the Shelter Cove fishing guide keeps its Harbor guide without a pier directory', async ({page}) => {
+  const scope = await serveGuest(page);
+  expect((await page.goto(`${scope}ports/shelter-cove`))?.status()).toBe(200);
+  await page.evaluate(() => document.fonts.ready);
+  await expect(pierDirectory(page)).toHaveCount(0);
+  await expectGuideTarget(harborGuide(page), 'https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C08_WEB.pdf#page=9');
+});
+
 /** Text alone at `percent`, as a phone's own text size setting draws it. Layout units such as em do not change. */
 const enlarge = (page: Page, percent: number) => page.addInitScript(p => {
   const sheet = new CSSStyleSheet();

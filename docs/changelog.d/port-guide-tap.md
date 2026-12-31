@@ -1,0 +1,1 @@
+- On fishing guides, Harbor guide and the pier directory have separate, larger tap targets so a tap opens the link you meant to use.
