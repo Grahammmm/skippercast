@@ -39,6 +39,8 @@ const list = (page: Page) => page.evaluate(() => ({
   label: document.querySelector('#directory [data-do="choose:dana-point"] small')?.textContent,
   focus: document.activeElement?.getAttribute('data-do') ?? null, ring: !!document.activeElement?.matches('button:focus-visible'), down: Math.round(scrollY),
 }));
+/** Back at once, without a wait for the next page. From a timer, so the call has answered before Back takes its page away. */
+const leave = (page: Page) => page.evaluate(() => { setTimeout(() => history.back()); });
 /** The words are in the state of this one entry, or nowhere. */
 async function words(page: Page, kept: boolean) {
   const [state, rest] = await page.evaluate(() => [JSON.stringify(history.state), JSON.stringify([location.href, document.referrer, {...localStorage}, {...sessionStorage}, window.name])]);
@@ -192,7 +194,7 @@ test('J326: letters typed just before leaving stay with their list', async ({pag
   await expect(search(page)).toHaveValue('');
   // Leave by Back at the last letter. The timer then fires on the trip.
   await search(page).pressSequentially('Santa Cruz', {delay: 15});
-  await page.evaluate(() => history.back());
+  await leave(page);
   await expect(chips(page)).toBeVisible();
   await page.waitForTimeout(600);
   await words(page, false);
@@ -210,7 +212,7 @@ for (const [name, delay] of [['Santa Cruz', 15], ['Pillar Point Harbor Fishing P
     await press(page, page.getByRole('link', {name: 'All places'}));
     await expect(page.locator('#directory')).toBeVisible();
     await search(page).pressSequentially(name, {delay});
-    await page.evaluate(() => history.back());
+    await leave(page);
     await expect(page.locator('#directory')).toHaveCount(0);
     await expect(page.getByRole('link', {name: 'All places'})).toBeVisible();
     await words(page, false);
@@ -224,7 +226,7 @@ test('J326: a long name, its deletion and a second name typed in one go stay wit
   await press(page, page.getByRole('link', {name: 'All places'}));
   await expect(page.locator('#directory')).toBeVisible();
   const back = async () => {
-    await page.evaluate(() => history.back());
+    await leave(page);
     await expect(page.locator('#directory')).toHaveCount(0);
     await expect(page.getByRole('link', {name: 'All places'})).toBeVisible();
     await words(page, false);
