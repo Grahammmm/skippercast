@@ -184,7 +184,11 @@ TA-A1, TA-A2 and TA-I3. Where the code differs from the text above:
   unless the feed's own check is at most an hour old. A reply that says its
   list goes on adds its notices to the feed's and is never a check. A bulletin
   of the feed that ran out before its hazard ends stays until NWS lists a
-  newer one.
+  newer one of its kind (wind and sea bulletins replace each other, fog does
+  not) or has cancelled it (one more question, only then). The port, place
+  and charter boat pages and the widget read them the same way
+  (`pages/port-weather.ts`), but there the feed's own check counts for
+  `ALERT_CHECK_MAX_HOURS`, because the page shows its time.
 - **Confidence ladder.** The Insufficient/Low/Moderate rule lives in
   `dist/bite-evidence.js` (`reportEvidence`), not in `web/confidence.ts` (that
   file holds the map's depth, terrain and fish badges). `answers/confidence.ts`
