@@ -14,6 +14,7 @@ test('AGE-11016: landing and advisor retain the shared telemetry preload', async
   const manifest = JSON.parse(await built('.vite/manifest.json'));
   const optional = manifest['../web/telemetry.ts?app'].file;
   expect(`/${optional}`).toMatch(TELEMETRY);
+  expect(manifest['../web/app/main.tsx'].imports.filter((key: string) => manifest[key].dynamicImports?.includes('../web/telemetry.ts?app'))).toEqual([expect.stringMatching(/^_day-verdicts\.[0-9a-f]{10}\.js$/)]);
   const shared = (name: string) => (manifest[`${name}.html`].imports as string[])
     .map(key => manifest[key].file).filter(file => TELEMETRY.test(`/${file}`));
   const landing = shared('landing');
@@ -71,6 +72,18 @@ test('AGE-11016: missing telemetry still opens the chart', async ({page, v2}) =>
   await v2.open('app', {region: 'morro-bay', port: 'morro-bay'});
   await expect(page.locator('.app-chart canvas.maplibregl-canvas')).toBeVisible();
   expect(reads).toBe(1);
+});
+
+test('AGE-11016: blocking every first-party telemetry or analytics path still opens the chart', async ({page, v2, baseURL}) => {
+  const origin = new URL(baseURL!).origin;
+  const blocked: string[] = [];
+  await page.route(u => u.origin === origin && /telemetry|analytics/i.test(u.pathname), route => {
+    blocked.push(new URL(route.request().url()).pathname);
+    return route.abort('blockedbyclient');
+  });
+  await v2.open('app', {region: 'morro-bay', port: 'morro-bay'});
+  await expect(page.locator('.app-chart canvas.maplibregl-canvas')).toBeVisible();
+  expect(blocked).toEqual([expect.stringMatching(TELEMETRY)]);
 });
 
 test('AGE-11016: missing app code still shows the connection fallback', async ({page, v2}) => {
