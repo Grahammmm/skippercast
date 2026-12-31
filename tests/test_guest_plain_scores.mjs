@@ -501,11 +501,15 @@ test('the scoring files are the ones served before, and a rating is the same wit
   const [was, now] = await around();
   for (const id of ['day', 'outlook']) { assert.ok(named(was, id), id); assert.equal(named(now, id), named(was, id)); }
   const ctx = trip(rough), before = JSON.stringify(ctx.r);
-  const versions = files('reasons'), oldReason = versions.at(-2), newReason = versions.at(-1);
+  const [oldReason, plainReason, warningReason] = files('reasons').slice(-3);
   const apps = await Promise.all(files('app').map(f => readFile(join(root, f), 'utf8')));
   const priorApp = apps.findLast(app => named(app, 'reasons') === oldReason);
-  assert.equal(named(apps.at(-1), 'reasons'), newReason);
-  for (const id of ['day', 'outlook']) assert.equal(named(priorApp, id), named(apps.at(-1), id));
+  const plainApp = apps.findLast(app => named(app, 'reasons') === plainReason);
+  for (const id of ['day', 'outlook']) assert.equal(named(priorApp, id), named(plainApp, id));
+  const currentApp = apps.at(-1);
+  assert.equal(named(currentApp, 'reasons'), warningReason);
+  assert.equal(named(currentApp, 'outlook'), named(plainApp, 'outlook'));
+  assert.notEqual(named(currentApp, 'day'), named(plainApp, 'day'));
   assert.match((await open(oldReason)).fishingWhy(ctx.r, ctx), /starting score/);
   comfort(ctx); fishing(ctx); why.tripLine(ctx.r, ctx); views.panel('comfort', ctx);
   assert.equal(JSON.stringify(ctx.r), before);

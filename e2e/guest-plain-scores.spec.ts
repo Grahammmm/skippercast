@@ -19,7 +19,8 @@ async function serve(page: Page, rows: Row[], models: 'both' | 'NOAA' = 'both', 
     second: models === 'both' ? {seaAt: read, windAt: read, missing: [], coast: []} : {seaAt: null, windAt: null, missing: at, coast: at}};
   const events = warning ? [{name: warning, from: read - 3600, until: start + 43200, expires: start + 43200}] : [];
   await page.route('**/data/morro-bay.json', route => route.fulfill({json: {id: 'morro-bay', saved: read, points: {central: point, north: point, south: point}, buoys: [], tides: {},
-    zones: ['PZZ645', 'PZZ670'].map(zone => ({zone, checked: read, events})), shore: [{zone: 'CAZ340', checked: read, events: []}]}}));
+    zones: ['PZZ645', 'PZZ670'].map(zone => ({zone, checked: read, events})), shore: [{zone: 'CAZ340', checked: read, events: []}],
+    county: [{zone: 'CAC079', checked: read, events: []}]}}));
   return scope;
 }
 const sizes = {phone: {width: 390, height: 844}, laptop: {width: 1440, height: 900}} as const;

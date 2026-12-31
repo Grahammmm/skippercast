@@ -36,7 +36,7 @@
  }
 --- a/views.js
 +++ b/views.js
-@@ -795,2 +795,6 @@
+@@ -765,2 +765,6 @@
      case 'hours': {
 +      if(ctx.mode==='Shore' && (!r.style || !ctx.offline && ctx.styleGuide.checking(place))){
 +        const wait=ctx.stylePending?'Checking the forecast…':r.style?'Checking the nearshore wave model…':null;

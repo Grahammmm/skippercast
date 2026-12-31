@@ -93,16 +93,30 @@ test('the page before this one took a missing or a replaced zone for a full chec
   assert.deepEqual(wrong, {missing: [114, 0], replaced: [150, 0]});
 });
 
-test('Boat, Charter and the marine check do not read the land list', async () => {
+test('the marine check stays independent while Boat includes notices at its entry', async () => {
   const [old, day] = await Promise.all([load('day', unlisted), load('day')]), gale = {...flood, name: 'Gale Warning'};
+  const names = (result, land) => result.warnings.filter(w => w.land === land).map(w => [w.name, w.zone, w.stale]);
   for (const place of spots) {
     const area = areaOf(place), codes = landZones.get(place.region), full = listOf(codes)(), seas = [area.zones.map(zone => row(zone)), area.zones.map(zone => row(zone, [gale])),
       area.zones.slice(1).map(zone => row(zone)), area.zones.map((zone, i) => row(zone, [], i ? now : null)), area.zones.map(zone => row(zone, [{...gale, expires: now - 60}])), [...area.zones, area.zones[0]].map(zone => row(zone)), []];
     for (const zones of seas) for (const duration of [3, 9]) {
-      for (const mode of ['Boat', 'Charter', '']) for (const [, shore] of [['full', full], ...short(codes, listOf(codes))])
-        assert.deepEqual(day.checkZones(area, packOf(place, shore, zones), start, now, duration, mode), old.checkZones(area, packOf(place, [], zones), start, now, duration, mode), place.id + mode);
+      for (const mode of ['Boat', 'Charter', '']) for (const [which, shore] of [['full', full], ...short(codes, listOf(codes))]) {
+        const previous = old.checkZones(area, packOf(place, [], zones), start, now, duration, mode);
+        const current = day.checkZones(area, packOf(place, shore, zones), start, now, duration, mode);
+        assert.deepEqual([current.checked, names(current, false)], [previous.checked, names(previous, false)], place.id + mode);
+        if (mode !== 'Boat') assert.deepEqual(names(current, true), [], place.id + mode);
+        else {
+          assert.ok(names(current, true).every(([, zone]) => codes.includes(zone)), place.id + which);
+          if (which === 'full') assert.deepEqual(names(current, true), [[flood.name, codes[0], false]], place.id);
+        }
+      }
       // With the whole land list, the coastal modes read as before too.
-      for (const mode of coastal) assert.deepEqual(day.checkZones(area, packOf(place, full, zones), start, now, duration, mode), old.checkZones(area, packOf(place, full, zones), start, now, duration, mode), place.id + mode);
+      for (const mode of coastal) {
+        const previous = old.checkZones(area, packOf(place, full, zones), start, now, duration, mode);
+        const current = day.checkZones(area, packOf(place, full, zones), start, now, duration, mode);
+        assert.deepEqual([current.checked, current.landChecked, names(current, false), names(current, true)],
+          [previous.checked, previous.landChecked, names(previous, false), names(previous, true)], place.id + mode);
+      }
     }
     // Kayak asks for the land list alone.
     const beach = shore => day.checkZones({zones: []}, packOf(place, shore), start, now, 9, 'Shore').landChecked;
@@ -111,19 +125,41 @@ test('Boat, Charter and the marine check do not read the land list', async () =>
   }
 });
 
+test('Charter, Kayak and Pier alert sheets use their marine check', async () => {
+  const [{outlook}, {panel}, styleGuide, {warningDetails}] = await Promise.all(['day', 'views', 'conditions', 'reasons'].map(id => load(id)));
+  const place = directory.ports.find(p => p.id === 'morro-bay'), area = areaOf(place);
+  for (const mode of ['Charter', 'Kayak', 'Pier']) for (const why of [undefined, {warningDetails}]) {
+    const show = pack => {
+      const ctx = {places: directory, area, place, guide, mode, pack, day: date, slot, now, styleGuide, why};
+      return String(panel('warnings', {...ctx, r: outlook(ctx)}));
+    };
+    const clear = show(packOf(place));
+    assert.match(clear, /No listed alert overlaps/, mode);
+    assert.doesNotMatch(clear, /Warnings may be incomplete|need a fresh check/, mode);
+    const incomplete = show(packOf(place, [], []));
+    assert.match(incomplete, /need a fresh check/, mode);
+    assert.doesNotMatch(incomplete, /No listed alert overlaps/, mode);
+  }
+});
+
 test('Trip, its alert sheet and the picture say what was not checked, keep the warning, and recover with a full answer', async () => {
-  const [{outlook, keepWarnings}, {trip, port, panel}, styleGuide, {copy}, {tripCatalog}] = await Promise.all(['day', 'views', 'conditions', 'share-image', 'places'].map(id => load(id)));
+  const [{outlook, keepWarnings}, {trip, port, panel}, styleGuide, {copy}, {tripCatalog}, {warningDetails}]
+    = await Promise.all(['day', 'views', 'conditions', 'share-image', 'places', 'reasons'].map(id => load(id)));
   const species = tripCatalog(guide.species, true);
   for (const id of ['santa-cruz', 'monterey', 'morro-bay']) for (const mode of coastal) {
     const place = directory.ports.find(p => p.id === id), codes = landZones.get(place.region), rows = listOf(codes);
     // As the app does: each answer goes through keepWarnings, with the one on the page.
     const show = (answer, held = null, at = now) => {
-      const pack = keepWarnings(answer, held, at), ctx = {places: directory, place, area: areaOf(place), guide: {...guide, species}, day: date, slot, now: at, pack, styleGuide, target: mode === 'Shore' ? 'surfperch' : 'reef-fish', mode, view: 'trip', heat: true};
+      const pack = keepWarnings(answer, held, at), ctx = {places: directory, place, area: areaOf(place), guide: {...guide, species}, day: date, slot, now: at, pack, styleGuide, why:{warningDetails}, target: mode === 'Shore' ? 'surfperch' : 'reef-fish', mode, view: 'trip', heat: true};
       ctx.r = outlook(ctx);
       const sheet = String(panel('warnings', ctx));
       return {pack, r: ctx.r, sheet, page: String(trip(ctx)), all: [trip(ctx), port({...ctx, view: 'port'}), sheet, JSON.stringify(copy(ctx))].join('\n')};
     };
-    const quiet = show(packOf(place, codes.map(code => row(code))));
+    const withCounties = pack => ({...pack,county:[row('CAC079')]});
+    const old = show(packOf(place, codes.map(code => row(code))));
+    assert.match(old.sheet, /Warnings may be incomplete/);
+    assert.doesNotMatch(old.sheet, /No listed alert overlaps/);
+    const quiet = show(withCounties(packOf(place, codes.map(code => row(code)))));
     assert.equal(quiet.r.checked, true);
     assert.match(quiet.sheet, /No listed alert overlaps.*Coastal land zones included/s); assert.doesNotMatch(quiet.sheet, /not checked|fresh check/);
     const warned = show(packOf(place, rows()));

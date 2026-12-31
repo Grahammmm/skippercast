@@ -70,8 +70,8 @@ editions.push(selectedScore);
 const halibutGuide = '292-halibut-guide.patch';
 editions.push(halibutGuide);
 editions.push('293-crab-gear-guide.patch');
-const shoreHours = '259-shore-hours.patch';
-editions.push(shoreHours);
+editions.push('299-dec31-warning-scope.patch');
+editions.push('259-shore-hours.patch');
 export const guestEditionOrder = Object.freeze(editions);
 // These were published before 124-lovers-point took its place ahead of them. Tabs opened
 // then ask for modules without its text, so these editions are also built without it.
@@ -519,9 +519,6 @@ export async function addGuestEditions(dist) {
       if (id === 'views' && trimsScoreViews(delta))
         body = body.replace(/\n(?=<\/?(?:div|section|header|ul|ol|dl|details|table|tbody|thead|tr|h[1-6]|nav|article|form|fieldset)\b)/g, '')
           .replace(/(<\/(?:div|section|header|ul|ol|dl|details|table|tbody|thead|tr|h[1-6]|nav|article|form|fieldset)>)\n(?=\$\{)/g, '$1');
-      const packShoreHours = editions.indexOf(delta) >= editions.indexOf(shoreHours);
-      if (id === 'views' && packShoreHours)
-        body = body.replace(/\n(?=<\/?(?:li|th|td|main|aside|figure|figcaption|summary)\b)/g, '');
       for (const [dep, name] of Object.entries(names)) {
         body = body.replaceAll("'./" + dep + ".js'", "'./" + name + "'");
         // Files in catalog/ name each other without the folder.
@@ -534,13 +531,7 @@ export async function addGuestEditions(dist) {
       // minification to the outlook only from the new edition onward.
       // Only compact the additional boat modules from this release onward.
       // Older saved plans must still resolve their original script URLs.
-      // Pack the views and their guest helpers directly. Keep the short entry
-      // and the forecast modules shared with older charts and Trip Log intact.
-      if (packShoreHours && ['views','connect','source-links'].includes(id)) {
-        const {code,errors} = minifySync(id+'.js', body, {module:true,compress:{target:'es2022'},codegen:{legalComments:'inline'}});
-        if (errors.length) throw Error('Invalid packed guest '+id);
-        body = code;
-      } else if ((['itinerary','transit','plotter'].includes(id) && editions.indexOf(delta) >= editions.indexOf('222-boat-files.patch')) ||
+      if ((['itinerary','transit','plotter'].includes(id) && editions.indexOf(delta) >= editions.indexOf('222-boat-files.patch')) ||
           (id === 'reads' && editions.indexOf(delta) >= editions.indexOf('216-first-screen.patch')) ||
           (delta >= '053-' && id === 'outlook') || (isPacked(delta) && id.startsWith('catalog/')) ||
           (delta >= '051-' && ['source-links','ui','highlights','connect','spanish','reasons'].includes(id))) {
