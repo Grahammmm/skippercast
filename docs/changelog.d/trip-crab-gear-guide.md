@@ -1,0 +1,1 @@
+- Open the Dungeness crab trap and hoop net question directly from the Trip rules card, alongside the existing health links.
