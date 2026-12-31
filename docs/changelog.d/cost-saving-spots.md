@@ -1,0 +1,1 @@
+- The About page explains that you can save fishing spots at no extra cost with a free account.
