@@ -647,3 +647,9 @@ p.app-forecast-failed-head { font-size: var(--text-15); }
 /* K-23: a posted surf or beach notice, or a check that failed, is read before the verdict; the phone sheet opens tall enough for both. */
 .app-beach-notice { margin: 0; color: var(--coral); font-size: var(--text-13); font-weight: var(--weight-semibold); line-height: var(--leading-body); }
 .app-sheet:has(.app-beach-notice) { --sheet-peek: 220px; }
+/* While the forecast is read, the "Updating" line stands in the answer's row at the height of a loaded answer at the
+   common laptop width, so the map below does not drop when the answer arrives. The loaded answer keeps its own height. */
+.app > .app-hour-guard > .app-hour-updating { box-sizing: border-box; min-height: 12.8125rem; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); background: var(--panel); }
+/* The failed-map notice is centred in the map, which on a short laptop runs under the window: lift it clear of the
+   time dock. */
+@media (min-width: 1024px) { .app-map > .app-stage-failed { translate: 0 calc(-1 * var(--space-4)); } }

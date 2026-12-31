@@ -690,7 +690,10 @@ export const SURFACE_SOURCE_SHA256 = {
   // #4899 removes fleet link layout and two decorative swatches, not the legend text roles or glass.
   // AGE-9026: app.css only lets the phone profile row (.app-profile) wrap and keeps it one row in landscape, on the same lines;
   // no colour, opacity, backing or legend rule changes, and no cited line moves.
-  "appCss": "351ccc0f00c8e356e36e4cc43749f4beeaffce23fbe4a333aae20f1d2cf06171",
+  // AGE-11343: app.css appends, at its end, a minimum height and the panel background for the Updating line above the
+  // desktop map (muted on --panel, a pair already held) and a desktop offset for the failed-map notice; no cited line
+  // moves and the Reports catch sheet mounts neither. check_contrast.mjs changes only the app.css hash and its comment.
+  "appCss": "935d200a35ce48fd75fbaeff6e40244545740c3d367e92cf940c81df57709833",
   // SCA-479: app.css drops only the earlier of two byte-identical phone account-trigger blocks (five lines, after the skip-link rules); the cited legend lines and every contrast role are unchanged. Rebound from the final bytes.
   // SC1407-15: one decorative dashed route swatch; existing text roles/backing unchanged. Later citations shift by one.
   // UXFIX-10 only appends a scoped .app-account[data-top] block at the end of app.css (the phone top-card account button: icon size, hidden label, open-state text/panel colour, z-index);
