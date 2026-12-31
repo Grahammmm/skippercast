@@ -25,17 +25,19 @@ export const pages = root => readdirSync(root).filter(name => name.endsWith('.ht
 // scripts/check_client.mjs requires.
 const output = {
   entryFileNames: 'assets/[name].[hash:10].js',
-  // Name only the static map adapter, which does not collect or send telemetry.
-  // The optional collector retains its independently blockable name.
-  chunkFileNames: ({name}) => name === 'optional-telemetry'
-    ? 'assets/app-loader.[hash:10].js' : 'assets/[name].[hash:10].js',
+  chunkFileNames: 'assets/[name].[hash:10].js',
   assetFileNames: 'assets/[name].[hash:10][extname]',
   hashCharacters: 'hex',
   // FE-61: MapLibre GL and PMTiles get a chunk of their own. Without the v1
   // pages' shared chunks, Rolldown put its runtime helpers in the MapLibre
   // chunk (the libraries are CommonJS), so the app's and the landing's first
   // paint statically imported MapLibre (about 290 KB gzipped).
-  codeSplitting: {groups: [{name: 'maplibre-gl', test: /[\\/]node_modules[\\/].*(?:maplibre-gl|pmtiles)[\\/]/}]},
+  codeSplitting: {groups: [
+    {name: 'maplibre-gl', test: /[\\/]node_modules[\\/].*(?:maplibre-gl|pmtiles)[\\/]/},
+    // Fold the non-collecting adapter into an existing map-only boot chunk.
+    // Keep the verdict chunk's own helper with it; the collector stays dynamic.
+    {name: 'day-verdicts', test: /[\\/]web[\\/](?:app[\\/](?:day-verdicts|next-home)|optional-telemetry)\.ts$/, includeDependenciesRecursively: false},
+  ]},
 };
 
 // Tags Vite must leave alone: vendor/ files, the web manifest and image icons.
@@ -218,7 +220,7 @@ export function clientConfig({root = resolve(import.meta.dirname, 'dist'), outDi
         polyfill: false,
         // Only the map adapter's lazy import should make the sole request. Keep other pages' preload hints.
         resolveDependencies: (file, deps, {hostId, hostType}) => hostType === 'js' &&
-          /^assets\/app-loader\.[0-9a-f]{10}\.js$/.test(hostId) &&
+          /^assets\/day-verdicts\.[0-9a-f]{10}\.js$/.test(hostId) &&
           /^assets\/telemetry\.[0-9a-f]{10}\.js$/.test(file) ? [] : deps,
       },
       // FE-61: minified. It stayed off while the v1 shell's ~20 sheets were
