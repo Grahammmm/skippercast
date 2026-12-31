@@ -1,0 +1,1 @@
+- Open the California halibut guide directly from Rules & closures on a trip with halibut selected, then use Back to return to the same trip.
