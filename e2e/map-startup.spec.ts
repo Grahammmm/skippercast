@@ -14,6 +14,7 @@ test('AGE-11016: landing and advisor retain the shared telemetry preload', async
   const manifest = JSON.parse(await built('.vite/manifest.json'));
   const optional = manifest['../web/telemetry.ts?app'].file;
   expect(`/${optional}`).toMatch(TELEMETRY);
+  expect(manifest['../web/app/main.tsx'].imports.filter((key: string) => manifest[key].dynamicImports?.includes('../web/telemetry.ts?app'))).toEqual([expect.stringMatching(/^_day-verdicts\.[0-9a-f]{10}\.js$/)]);
   const shared = (name: string) => (manifest[`${name}.html`].imports as string[])
     .map(key => manifest[key].file).filter(file => TELEMETRY.test(`/${file}`));
   const landing = shared('landing');
