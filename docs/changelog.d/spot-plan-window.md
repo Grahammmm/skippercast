@@ -1,0 +1,1 @@
+- Opening a new boat plan from a spot starts with the return time shown on that spot. An explicit return choice still takes precedence; if the spot’s return isn’t offered, the planner waits for you to choose one.

@@ -2757,6 +2757,25 @@ test('edge marks stay on the chart side of the key at different aspect ratios',a
   }
 });
 
+test('the Spot return stays unselected when unavailable; direct entry keeps its default', async t => {
+  const [{designer}, {windowStart}]=await Promise.all(['itinerary','day'].map(id=>load(id)));
+  t.mock.timers.enable({apis:['Date'],now:new Date('2026-12-18T14:00:00Z')});
+  const depart=(id,day,slot)=>({place:{id},day,slot,r:{start:windowStart(day,slot),card:{id:'halibut',name:'California halibut'}}});
+  const render=(ctx,spot)=>String(designer(ctx,[],[0,0],null,null,spot).content);
+  const selected=markup=>markup.match(/<select name="back">(.*?)<\/select>/s)[1].match(/<option value="([^"]*)" selected[^>]*>(.*?)<\/option>/)?.slice(1);
+  const morro=depart('morro-bay','2026-12-18',13);
+  assert.equal(selected(render(morro,false))[0],'18');
+  assert.equal(selected(render(morro,true))[0],'16');
+  const other=depart('port-san-luis','2026-12-19',8);
+  assert.equal(selected(render(other,true))[0],'11');
+  const late=depart('morro-bay','2026-12-18',17), unavailable=render(late,true);
+  assert.deepEqual(selected(unavailable),['','8 pm · Unavailable']);
+  assert.match(unavailable,/<option value="" selected disabled>/);
+  assert.match(unavailable,/<span data-day-period>5 pm – 8 pm<\/span>/);
+  assert.match(unavailable,/<option value="19"/); // 7 pm is offered, but not chosen.
+  assert.match(unavailable,/<div data-day-output aria-live="polite"><\/div>/);
+});
+
 test('plan and downloadable image retain the alert covering the return',async()=>{
   const {orderDay,launches}=await load('itinerary');
   const {windowStart}=await load('day');

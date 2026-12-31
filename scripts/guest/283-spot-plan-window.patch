@@ -1,0 +1,59 @@
+--- a/app.js
++++ b/app.js
+@@ -114 +114 @@
+-  if (action && !placing) handle(action);
++  if (action && !placing) handle(action==='pin:plan' && e.target.closest('[data-spot-plan]')?'pin:planSpot':action);
+@@ -1375 +1375 @@
+-      if(!pick || value==='plan')tapped={value,request};
++      if(!pick || value==='plan' || value==='planSpot')tapped={value,request};
+--- a/map.js
++++ b/map.js
+@@ -270,5 +270,9 @@
+-    if(key==='plan' && ctx.mode==='Boat' && picks && place.center){
+-      planner??=await import('./itinerary.js');
+-      await planner.loadDay(ctx,picks);
+-      if(isCurrent() && !stale())return planner.designer(ctx,picks,manifest.frame,toFrame,trace);
+-      return;
++    const fromSpot=key==='planSpot';
++    if(key==='plan' || fromSpot){
++      if(ctx.mode==='Boat' && picks && place.center){
++        planner??=await import('./itinerary.js');
++        await planner.loadDay(ctx,picks);
++        if(isCurrent() && !stale())return planner.designer(ctx,picks,manifest.frame,toFrame,trace,fromSpot);
++        return;
++      }
++      key='plan';
+--- a/spot-info.js
++++ b/spot-info.js
+@@ -358 +358 @@
+-    ${boat && spot.letter && ctx.place.center && html`<button class="link" data-do="pin:plan">${tr(stop?'Back to plan':'Plan a boat day')} ${icon('next',16)}</button>`}
++    ${boat && spot.letter && ctx.place.center && html`<button class="link" data-do="pin:plan" ${!stop && 'data-spot-plan'}>${tr(stop?'Back to plan':'Plan a boat day')} ${icon('next',16)}</button>`}
+--- a/itinerary.js
++++ b/itinerary.js
+@@ -319 +319 @@
+-  <select name="${name}">${rows.map(([id,text])=>html`<option value="${id}" ${id===value?'selected':''}>${text}</option>`)}</select>
++  <select name="${name}">${rows.map(([id,text,disabled])=>html`<option value="${id}" ${id===value?'selected':''}${disabled?' disabled':''}>${text}</option>`)}</select>
+@@ -586 +586,4 @@
+-export function designer(ctx,picks,frame,project,trace){
++// A selected deadline is a choice even if no route fits. Keep it only in
++// the current session and separate from a route calculated from a default.
++const returnChoice=new WeakMap();
++export function designer(ctx,picks,frame,project,trace,fromSpot=false){
+@@ -600 +603,8 @@
+   const choices=hours.filter(h=>h>=slot+2);
++  const choice=returnChoice.get(ctx);
++  const chosen=fromSpot && choice?.key===key && choices.includes(choice.back)?choice.back:undefined;
++  const spotBack=slot+3;
++  const back=chosen ?? (fromSpot && !old?.shown?spotBack:old?.back ?? slot+5);
++  const unavailable=fromSpot && !choices.includes(back);
++  const returns=choices.map(h=>[h,hourLabel(h)]);
++  if(unavailable)returns.unshift(['',hourLabel(back)+' · '+tr('Unavailable'),true]);
+@@ -604 +614 @@
+-    <h3>${shortDay(r.start)} · <span data-day-period></span> PT · ${fishName(r.card)}</h3>
++    <h3>${shortDay(r.start)} · <span data-day-period>${unavailable?windowLabel(slot):''}</span> PT · ${fishName(r.card)}</h3>
+@@ -608 +618 @@
+-      ${field('Back by','back',choices.map(h=>[h,hourLabel(h)]),old?.back || slot+5)}
++      ${field('Back by','back',returns,unavailable?'':back)}
+@@ -682 +692,2 @@
+     editor.onchange=e=>{
++      if(e.target.name==='back' && choices.includes(read('back')))returnChoice.set(ctx,{key,back:read('back')});
