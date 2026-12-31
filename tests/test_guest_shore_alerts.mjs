@@ -49,6 +49,41 @@ test('a land warning reaches Monterey with the hazard end, not the bulletin expi
   assert.ok(pack.zones.every(z => z.checked === now && !z.events.length));
 });
 
+test('county flood polygons travel separately from forecast zones and survive a failed check', async () => {
+  const polygon={type:'Polygon',coordinates:[[[-120,34],[-119,34],[-119,35],[-120,35],[-120,34]]]};
+  const notice=name=>({status:'Actual',messageType:'Alert',event:name,effective:iso(now-3600),
+    ends:iso(now+3600),expires:iso(now+1800),geocode:{UGC:['CAC111']}});
+  let clock=now,malformed=false;
+  const source=upstream(()=>{
+    if(clock>now && !malformed)return new Response(null,{status:503});
+    const features=['Flash Flood Warning','Flood Advisory'].map(event=>({
+      properties:notice(event),geometry:malformed?null:polygon,
+    }));
+    return new Response(JSON.stringify({type:'FeatureCollection',updated:iso(clock),features}),
+      {headers:{'Content-Type':'application/geo+json',Date:new Date(clock*1000).toUTCString()}});
+  });
+  const visit=read(source,()=>clock);
+  const first=await visit('santa-barbara-channel');
+  const county=pack=>pack.county.find(row=>row.zone==='CAC111');
+  assert.equal(source.urls.length,2,'the county feed shares the coastal request');
+  assert.ok(new URL(source.urls[1]).searchParams.get('zone').includes('CAC111'));
+  assert.equal(county(first).checked,now);
+  assert.deepEqual(county(first).events.map(e=>[e.name,e.shape]),[
+    ['Flash Flood Warning',[polygon.coordinates]],['Flood Advisory',[polygon.coordinates]],
+  ]);
+  assert.ok(first.shore.every(row=>!row.events.length));
+  clock+=120;
+  const saved=county(await visit('santa-barbara-channel'));
+  assert.equal(saved.checked,null);
+  assert.deepEqual(saved.events,county(first).events);
+  malformed=true;
+  clock+=120;
+  const incomplete=county(await visit('santa-barbara-channel'));
+  assert.equal(incomplete.checked,null);
+  assert.ok(incomplete.events.some(e=>e.name==='Flash Flood Warning' && e.shape));
+  assert.ok(incomplete.events.some(e=>e.name==='Flash Flood Warning' && !e.shape));
+});
+
 test('mixed surf bulletins keep the matching WHAT, NWS office and original observation time when saved', async () => {
   const parameters = {VTEC: ['/O.EXT.KLOX.SU.W.0006.261230T1100Z-270102T2200Z/']};
   const description = '* WHAT...For the High Surf Advisory, breaking waves of 10\nto 16 feet. For the High Surf\n' +

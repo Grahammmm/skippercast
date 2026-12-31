@@ -65,6 +65,29 @@ export const landZones=new Map([
 // Air temperature and air quality do not change the water at the entry.
 // Every other product stays, including names this file has never seen.
 const notCoastal=/^(?:Frost|(?:Hard )?Freeze|(?:Extreme )?Cold(?: Weather)?|(?:Extreme |Excessive )?Heat|Air Quality|Air Stagnation) (?:Advisory|Watch|Warning|Alert)$/;
+const countyFlood=/^(?:Flash Flood Warning|Flood Advisory)$/;
+// County UGCs supplement, rather than replace, the forecast zones. The
+// polygon is what places a county bulletin at a particular harbor or beach.
+const countiesByLand={
+  CAZ006:[75],CAZ043:[73],CAZ087:[37],CAZ101:[15],CAZ103:[23],CAZ104:[23],CAZ109:[45],
+  CAZ340:[79],CAZ346:[83],CAZ349:[83],CAZ350:[83],CAZ354:[111],CAZ362:[37],CAZ366:[37],
+  CAZ505:[41,97],CAZ508:[1,13,41,75,81,85,95,97],CAZ509:[81],CAZ529:[87],CAZ530:[53,87],
+  CAZ549:[83],CAZ550:[83,111],CAZ552:[59],
+};
+const countyZones=id=>[...new Set((landZones.get(id)||[]).flatMap(code=>countiesByLand[code]||[])
+  .map(number=>'CAC'+String(number).padStart(3,'0')))];
+
+function floodShape(geometry){
+  const coordinates=geometry?.coordinates;
+  const shapes=geometry?.type==='Polygon'?[coordinates]:geometry?.type==='MultiPolygon'?coordinates:null;
+  if(!Array.isArray(shapes) || !shapes.length || shapes.length>24)return;
+  const ring=points=>Array.isArray(points) && points.length>=4 && points.length<=1200 &&
+    points.every(p=>Array.isArray(p) && p.length===2 && p.every(Number.isFinite) &&
+      Math.abs(p[0])<=180 && Math.abs(p[1])<=90) &&
+    points[0].every((n,i)=>n===points.at(-1)[i]);
+  if(shapes.every(shape=>Array.isArray(shape) && shape.length>0 && shape.length<=12 && shape.every(ring)) &&
+      shapes.flat().reduce((size,ring)=>size+ring.length,0)<=1500)return shapes;
+}
 
 async function read(request,path,id) {
   try {
@@ -107,6 +130,7 @@ function beachDetails({event,parameters,description}) {
 // zones, so either can fail alone. Never poll separately per visitor or port.
 function bulletins(list,request,clock,skip=undefined) {
   const zones=[...new Set(list)].sort();
+  const withCounties=zones.some(code=>code.startsWith('CAC'));
   const url='https://api.weather.gov/alerts/active?zone='+zones.join(',');
   async function load() {
     try {
@@ -123,20 +147,30 @@ function bulletins(list,request,clock,skip=undefined) {
         // An unreadable row could belong to any zone. Nothing is checked then,
         // but the warnings that can be read still count.
         if(p?.status!=='Actual' || !['Alert','Update'].includes(p.messageType) ||
-            !Array.isArray(codes) || !codes.some(z=>byZone.has(z))){unread=true;continue;}
+            !Array.isArray(codes) || !codes.length || codes.some(z=>typeof z!=='string' || !/^[A-Z]{2}[CZ]\d{3}$/.test(z)) ||
+            !withCounties && !codes.some(z=>byZone.has(z))){
+          unread=true;continue;
+        }
         if(typeof p.event==='string' && skip?.test(p.event))continue;
-        for(const code of codes)byZone.get(code)?.push(p);
+        for(const code of codes)if(byZone.has(code) &&
+          (!code.startsWith('CAC') || typeof p.event!=='string' || countyFlood.test(p.event)))
+          byZone.get(code).push({properties:p,geometry:row.geometry});
       }
       // Read each notice alone. One bad notice leaves its zone unchecked and
       // cannot hide a valid warning beside it.
       const checked_at=new Date(at*1000).toISOString();
       const one=(zone,alerts)=>advisories({id:'alerts-'+zone,status:'ok',kind:'advisory',checked_at,data:{alerts}},zone,now);
       const result=new Map(zones.map(zone=>{
-        const rows=(byZone.get(zone)||[]).map(p=>{
+        const rows=(byZone.get(zone)||[]).map(({properties:p,geometry})=>{
           const row=one(zone,[p]);
           // A partial feed can still supply a real notice. Its own date
           // survives a later failed read without certifying the whole zone.
           for(const e of row.events)Object.assign(e,{lastSeen:at},zone.startsWith('CAZ') && beachDetails(p));
+          if(zone.startsWith('CAC')){
+            const shape=floodShape(geometry);
+            if(!shape)row.checked=null;
+            for(const e of row.events)if(shape)e.shape=shape;
+          }
           return row;
         });
         return [zone,{...one(zone,[]),...unread || rows.some(r=>!r.checked)?{checked:null}:{},events:rows.flatMap(r=>r.events)}];
@@ -230,7 +264,8 @@ export function preserveWarnings(zone,earlier,now,_active=undefined,_daily=undef
   const seen=e=>Number.isFinite(e.lastSeen) && e.lastSeen>0 && e.lastSeen<=now?e.lastSeen:0;
   const events=[...zone.events];
   if(earlier?.zone===zone.zone)for(const e of earlier.events)if(e.until>now){
-    const i=events.findIndex(a=>a.name===e.name && a.from===e.from && a.until===e.until);
+    const i=events.findIndex(a=>a.name===e.name && a.from===e.from && a.until===e.until &&
+      (!zone.zone.startsWith('CAC') || JSON.stringify(a.shape)===JSON.stringify(e.shape)));
     if(i<0)events.push(e);
     else if(seen(e)>seen(events[i]))events[i]=e;
   }
@@ -244,7 +279,7 @@ export function regionalReads({areas,ports},request=fetch,clock=()=>Math.floor(D
   held=async(_id)=>undefined) {
   const last=new Map(), pending=new Map();
   const alerts=bulletins(areas.flatMap(a=>a.zones),request,clock);
-  const ashore=bulletins(areas.flatMap(a=>landZones.get(a.region)||[]),request,clock,notCoastal);
+  const ashore=bulletins(areas.flatMap(a=>[...landZones.get(a.region)||[],...countyZones(a.region)]),request,clock,notCoastal);
   async function update(area,reference) {
     const id=area.region;
     const deadline=AbortSignal.timeout(8400);
@@ -252,7 +287,7 @@ export function regionalReads({areas,ports},request=fetch,clock=()=>Math.floor(D
       read(request,'/api/forecast?region='+id,id),read(request,'/api/daily?region='+id+'&part=brief',id),
       read(request,'/feeds/conditions/regions/'+id+'/latest.json',id),alerts(),ashore()
     ]);
-    const active=marine||land?new Map([...marine||[],...land||[]]):undefined;
+    const active=marine||land?new Map([...marine||[],...[...land||[]].filter(([code])=>code.startsWith('CAZ'))]):undefined;
     const bulletin=zone=>{const {at:_at,...rest}=active?.get(zone)??{};return rest.zone?rest:undefined;};
     const now=clock(),daily=valid(raw,now) && raw.part==='brief' ? raw.sources : {};
     // The Worker can defer its saved weather lookup until it has checked the bulletins.
@@ -282,10 +317,14 @@ export function regionalReads({areas,ports},request=fetch,clock=()=>Math.floor(D
       const earlier=previous?.shore?.find(old=>old.zone===zone);
       return {...await resolveZone(current?.checked || current?.events.length?current:empty,earlier,now,active),name:landNames[zone]};
     }));
+    pack.county=countyZones(id).map(zone=>{
+      const {at:_at,...current}=land?.get(zone)||{zone,checked:null,events:[]};
+      return preserveWarnings(current,previous?.county?.find(row=>row.zone===zone),now);
+    });
     const fallback=text && (await text || await kept(area.zones[0],previous,held(id),clock()));
     const weather=fallback || Object.values(pack.points).some(p=>p.previous || p.lastBackup || p.backup ||
       p.hours.some(h=>h[1]!=null && h[4]!=null));
-    if (!weather && !pack.tides && !pack.buoys.length && ![...pack.zones,...pack.shore].some(z=>z.checked || z.events.length)) return null;
+    if (!weather && !pack.tides && !pack.buoys.length && ![...pack.zones,...pack.shore,...pack.county].some(z=>z.checked || z.events.length)) return null;
     // Never re-date older weather. A newer brief may carry a new warning.
     const current=fallback?{...pack,coastal:fallback}:pack;
     last.set(id,current);
