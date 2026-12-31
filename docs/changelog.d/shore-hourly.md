@@ -1,0 +1,1 @@
+- Shore trips keep the coastal forecast on the first Hourly tap and say when nearshore wave readings are unavailable.

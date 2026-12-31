@@ -70,6 +70,8 @@ editions.push(selectedScore);
 const halibutGuide = '292-halibut-guide.patch';
 editions.push(halibutGuide);
 editions.push('293-crab-gear-guide.patch');
+const shoreHours = '294-shore-hours.patch';
+editions.push(shoreHours);
 export const guestEditionOrder = Object.freeze(editions);
 // These were published before 124-lovers-point took its place ahead of them. Tabs opened
 // then ask for modules without its text, so these editions are also built without it.
@@ -546,8 +548,10 @@ export async function addGuestEditions(dist) {
       // Keep the larger day reader within the existing Trip budget without rewriting older URLs.
       // The halibut link fits the same budget by packing the place reader too,
       // only in new editions; older tabs retain the files they already know.
+      // Pack the views from Shore Hourly onward to keep the same Trip budget.
       if ((id === 'day' && packsSurfDay(delta)) ||
-          (id === 'places' && editions.indexOf(delta) >= editions.indexOf(halibutGuide))) {
+          (id === 'places' && editions.indexOf(delta) >= editions.indexOf(halibutGuide)) ||
+          (id === 'views' && editions.indexOf(delta) >= editions.indexOf(shoreHours))) {
         const {code,errors} = minifySync(id+'.js', body, {module:true,compress:{target:'es2022'},codegen:{legalComments:'inline'}});
         if (errors.length) throw Error('Invalid packed guest '+id);
         body = code;

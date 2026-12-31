@@ -1,0 +1,55 @@
+--- a/app.js
++++ b/app.js
+@@ -589,3 +589,3 @@
+ // Opening a sheet can call current() without repainting the underlying trip.
+-let paintedForecast='',paintedAt=0,stylePending=false;
++let paintedForecast='',paintedAt=0;
+ // render() can open the directory before the planner imports resolve.
+@@ -605,12 +605,26 @@
+ }
++function refreshShoreHours(){
++  if(dialog.open && dialog.querySelector('[data-shore-wait]') && c.mode==='Shore' && styleView()){
++    current();
++    show('hours');
++    dialog.querySelector('button')?.focus({preventScroll:true});
++  }
++}
++function styleReady(){
++  if(c.mode==='Boat')return;
++  refreshShoreHours();
++  moreDetails();
++}
+ function loadStyle(){
+   const {place,mode,styleGuide}=c;
+-  if(!guestOnly || !place || mode==='Boat' || stylePending)return;
+-  const ready=()=>{if(c.mode!=='Boat')moreDetails();};
++  if(!guestOnly || !place || mode==='Boat' || c.stylePending)return;
+   if(!styleGuide){
+-    stylePending=true;
++    c.stylePending=true;
+     import('./conditions.js').then(mod=>{
+-      c.styleGuide=mod;stylePending=false;ready();
+-    }).catch(()=>{stylePending=false;});
+-  }else if(!c.offline)styleGuide.load(place,mode,c.now,ready);
++      c.styleGuide=mod;c.stylePending=false;
++      // Start the nearshore read before repainting an open waiting sheet.
++      if(styleView() && c.mode==='Shore' && !c.offline)mod.load(c.place,c.mode,c.now,styleReady);
++      styleReady();
++    },()=>{c.stylePending=false;refreshShoreHours();});
++  }else if(!c.offline)styleGuide.load(place,mode,c.now,styleReady);
+ }
+--- a/views.js
++++ b/views.js
+@@ -795,2 +795,6 @@
+     case 'hours': {
++      if(ctx.mode==='Shore' && (!r.style || !ctx.offline && ctx.styleGuide.checking(place))){
++        const wait=ctx.stylePending?'Checking the forecast…':r.style?'Checking the nearshore wave model…':null;
++        return sheet('Hourly coast forecast',html`<p role="status" data-shore-wait>${tr(wait||'Forecast unavailable.')}</p>`);
++      }
+       if(r.style && ctx.mode!=='Charter')return sheet('Hourly coast forecast',ctx.styleGuide.hourly(ctx,timeline(ctx),ctx.offline && snapshot(ctx)));
+--- a/conditions.js
++++ b/conditions.js
+@@ -404,2 +404,3 @@
+   return html`<h3>${ctx.place.station} · ${shortDay(r.start)}</h3>
++    ${ctx.mode==='Shore' && !r.style.grid && html`<p>${tr('Nearshore waves unavailable')}</p>`}
+     <div class="hourly-table" tabindex="0" role="region" aria-label="${tr('Hourly coast conditions and ratings')}">
