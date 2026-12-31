@@ -1,11 +1,31 @@
 // SCB-12: prove the real built bootstrap downloads independently, without timing sleeps.
 import {test, expect} from './fixtures.ts';
+import {readFile} from 'node:fs/promises';
 import type {Page} from '@playwright/test';
 import {stubLiveFeeds} from '../scripts/measure_startup.mjs';
 
 const MAIN = /\/assets\/main\.[0-9a-f]{10}\.js$/;
 const LIBRARY = /\/assets\/maplibre-gl\.[0-9a-f]{10}\.js$/;
 const TELEMETRY = /\/assets\/telemetry\.[0-9a-f]{10}\.js$/;
+
+test('AGE-11016: landing and advisor retain the shared telemetry preload', async () => {
+  const built = (file: string) => readFile(new URL(`../dist/client/${file}`, import.meta.url), 'utf8');
+  const {build} = JSON.parse(await built('precache.json'));
+  const manifest = JSON.parse(await built('.vite/manifest.json'));
+  const optional = manifest['../web/telemetry.ts?app'].file;
+  expect(`/${optional}`).toMatch(TELEMETRY);
+  const shared = (name: string) => (manifest[`${name}.html`].imports as string[])
+    .map(key => manifest[key].file).filter(file => TELEMETRY.test(`/${file}`));
+  const landing = shared('landing');
+  expect(landing).toHaveLength(1);
+  expect(landing[0]).not.toBe(optional);
+  expect(shared('chat')).toEqual(landing);
+  for (const page of ['landing', 'chat']) {
+    const html = await built(`${page}.${build}.html`);
+    expect(html).toContain(`<link rel="modulepreload" crossorigin href="./${landing[0]}">`);
+    expect(html).not.toContain(optional);
+  }
+});
 
 async function localBeacons(page: Page) {
   await page.addInitScript(() => {

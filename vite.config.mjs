@@ -213,8 +213,10 @@ export function clientConfig({root = resolve(import.meta.dirname, 'dist'), outDi
       // Every supported browser has native modulepreload; skip the polyfill.
       modulePreload: {
         polyfill: false,
-        // Let import() make the sole request; a failed hint must not cause a second fetch.
-        resolveDependencies: (file, deps, {hostType}) => hostType === 'js' && /^assets\/telemetry\.[0-9a-f]{10}\.js$/.test(file) ? [] : deps,
+        // Only the map adapter's lazy import should make the sole request. Keep other pages' preload hints.
+        resolveDependencies: (file, deps, {hostId, hostType}) => hostType === 'js' &&
+          /^assets\/optional-telemetry\.[0-9a-f]{10}\.js$/.test(hostId) &&
+          /^assets\/telemetry\.[0-9a-f]{10}\.js$/.test(file) ? [] : deps,
       },
       // FE-61: minified. It stayed off while the v1 shell's ~20 sheets were
       // built: merging their repeated selectors dropped a later !important
