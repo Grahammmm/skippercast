@@ -1,0 +1,1 @@
+- Show the selected departure’s fishing score in the quick Trip summary, matching the selected day and Fishing outlook.

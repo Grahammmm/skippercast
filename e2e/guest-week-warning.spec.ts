@@ -5,22 +5,109 @@ import {test, expect} from './fixtures.ts';
 import {GUEST_START, serveGuest, sideScroll} from './guest-edition.ts';
 
 const HOUR = 3600, SAT = GUEST_START + 27 * HOUR, DAY = 24 * HOUR, now = GUEST_START - HOUR;   // Saturday, Dec 19, 10 am
-interface Feed {events: [from: number, until: number][]; coast?: [from: number, until: number][]; hours?: number; checked?: number | null}
+interface Feed {events: [from: number, until: number][]; coast?: [from: number, until: number][]; hours?: number; checked?: number | null; missing?: boolean; notice?: string}
 
 async function serve(page: Page, feed: Feed): Promise<string> {
   await page.route('**/*', route => route.abort('blockedbyclient'));
   const scope = await serveGuest(page);
   await page.route('**' + scope + 'data/morro-bay.json', route => {
+    if (feed.missing) return route.fulfill({status: 503});
     const {events, hours = 200, checked = now} = feed;
     const point = {seaAt: now, windAt: now, second: {seaAt: now, windAt: now, missing: []}, hours: Array.from({length: hours}, (_, i) => [GUEST_START + i * HOUR, 10, 15, 90, 4, 10, 2, 9, 9000])};
-    return route.fulfill({json: {id: 'morro-bay', saved: now, points: {central: point, north: point, south: point}, buoys: [], tides: {}, shore: feed.coast ? [{zone: 'CAZ340', checked, events: feed.coast.map(([from, until]) => ({name: 'Coastal Flood Advisory', from, until, expires: until}))}] : [], zones: ['PZZ645', 'PZZ670'].map((zone, i) =>
-      ({zone, checked, events: i ? [] : events.map(([from, until]) => ({name: 'Small Craft Advisory', from, until, expires: until}))}))}});
+    return route.fulfill({json: {id: 'morro-bay', saved: now, points: {central: point, north: point, south: point, avila: point}, buoys: [], tides: {}, shore: feed.coast ? [{zone: 'CAZ340', checked, events: feed.coast.map(([from, until]) => ({name: 'Coastal Flood Advisory', from, until, expires: until}))}] : [], zones: ['PZZ645', 'PZZ670'].map((zone, i) =>
+      ({zone, checked, events: i ? [] : events.map(([from, until]) => ({name: feed.notice ?? 'Small Craft Advisory', from, until, expires: until}))}))}});
   });
   return scope;
 }
 const trip = (mode: string, day = '2026-12-18', lang = 'en') => `?place=morro-bay&lang=${lang}#seeDay:trip:${mode}:${day}:10:reef-fish`;
 const week = (page: Page) => page.locator('.trip-head .days button');
 const marked = (page: Page) => page.locator('.trip-head .days button:has(svg)').evaluateAll(all => all.map(b => b.getAttribute('data-do')!.slice(-2)).join(' '));
+
+for (const width of [390, 1440]) for (const lang of ['en', 'es']) test(`selected fishing score follows the Trip at ${width} px in ${lang}`, async ({page, context}) => {
+  await page.setViewportSize({width, height: 844});
+  const feed: Feed = {events: [[SAT, SAT + 3 * HOUR]], hours: 60, notice: 'Gale Warning'}, scope = await serve(page, feed);
+  const label = page.locator('.trip-head .week-label'), selected = page.locator('.trip-head .days [aria-pressed=true] strong');
+  const outlook = page.locator('.decision [data-do=scores] .number');
+  const fishing = lang === 'es' ? 'Pesca' : 'Fishing';
+  const match = async (value: string, window: string) => {
+    await expect(selected).toHaveText(value);
+    await expect(outlook).toHaveText(value + '/10');
+    await expect(label).toContainText(`${fishing} ${value}/10 · ${window} PT`);
+    await expect(label).not.toContainText(`${fishing} /10`);
+    await expect(week(page)).toHaveCount(7);
+  };
+  const morning = lang === 'es' ? '10:00 – 13:00' : '10 am – 1 pm';
+  const afternoon = lang === 'es' ? '13:00 – 16:00' : '1 pm – 4 pm';
+  await page.goto(scope + trip('Boat', '2026-12-18', lang));
+  await expect(selected).toHaveText(/^\d+\.\d$/);
+  const friday = await selected.innerText();
+  await match(friday, morning);
+  await expect(label).toContainText(lang === 'es' ? 'Datos limitados' : 'Limited data');
+  const saturday = week(page).nth(1);
+  await saturday.press('Enter');
+  await match('1', morning);
+  await expect(saturday).toBeFocused();
+  await expect(saturday.locator('svg')).toBeVisible();
+  await page.locator('.chips [data-do=window]').click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.locator('.week-label')).toContainText(`${fishing} 1/10 · ${morning} PT`);
+  await sheet.locator('[data-do="slot:13"]').click();
+  await expect(selected).not.toHaveText('1');
+  await match(await selected.innerText(), afternoon);
+
+  const avila = scope + trip('Boat', '2026-12-19', lang).replace('place=morro-bay', 'place=port-san-luis');
+  await page.goto(avila);
+  await expect(page).toHaveURL(/place=port-san-luis/);
+  await match('1', morning);
+  await label.evaluate(el => { (el as HTMLElement).style.fontSize = `${parseFloat(getComputedStyle(el).fontSize) * 2}px`; });
+  expect(await sideScroll(page)).toBe(false);
+
+  // The comparison remembers scores the visitor actually opened.
+  await outlook.click();
+  const fishingHeading = page.getByRole('heading', {name: lang === 'es' ? 'Pronóstico de pesca' : 'Fishing outlook', exact: true});
+  await expect(sheet.locator('.outlook-top').filter({has: fishingHeading}).locator('b')).toHaveText('1/10');
+  await page.keyboard.press('Escape');
+  await page.locator('.chips [data-do=target]').click();
+  await sheet.locator('[data-do="setTarget:halibut"]').click();
+  await match('1', morning);
+  await outlook.click();
+  await expect(sheet.locator('.fish-pair dd')).toHaveText(['1/10', '1/10']);
+  await page.keyboard.press('Escape');
+  await context.setOffline(true);
+  await expect(label).toContainText(lang === 'es' ? 'Guía sin conexión' : 'Offline guide');
+  await match('1', morning);
+  await context.setOffline(false);
+
+  feed.missing = true;
+  await page.goto('about:blank');
+  await page.goto(avila);
+  await expect(label).toContainText(lang === 'es' ? 'Sin pronóstico · guía de temporada' : 'No forecast · season guide');
+  await expect(selected).toHaveText(/^[1-9]\d?(?:\.\d)?$/);
+  await match(await selected.innerText(), morning);
+});
+
+for (const lang of ['en', 'es']) test(`the Trip summary omits an absent score in ${lang}`, async ({page}) => {
+  const scope = await serve(page, {events: [], missing: true});
+  // Missing weather still gives a season-guide score. Inject a genuinely absent
+  // value at the built renderer boundary without changing its template.
+  await page.route(url => url.pathname.startsWith(scope) && /\/views\.[a-f0-9]+\.js$/.test(url.pathname) && !url.search, route => {
+    const original = JSON.stringify(route.request().url() + '?unmodified');
+    return route.fulfill({contentType: 'text/javascript', body: `
+      export * from ${original};
+      import {shell as render} from ${original};
+      export function shell(ctx, ...rest) {
+        return render(ctx.view === 'trip' ? {...ctx, r: {...ctx.r, fishing: {...ctx.r.fishing, score: null}}} : ctx, ...rest);
+      }`});
+  });
+  await page.goto(scope + trip('Boat', '2026-12-18', lang));
+  const english = lang === 'en';
+  await expect(page.locator('.decision [data-do=scores] .number')).toHaveText(english ? 'Unavailable' : 'Sin datos');
+  const label = page.locator('.trip-head .week-label');
+  await expect(label).toHaveText(english ? 'No forecast · season guide · 10 am – 1 pm PT' :
+    'Sin pronóstico · guía de temporada · 10:00 – 13:00 PT', {useInnerText: true});
+  await expect(label).not.toContainText(/\/10|\b(?:Fishing|Pesca)\b/);
+  await expect(week(page)).toHaveCount(7);
+});
 
 /** Each mark lies inside its own button, clear of the date and the score, and the week needs no scrolling. */
 async function fits(page: Page): Promise<void> {
