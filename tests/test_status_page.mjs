@@ -5,6 +5,7 @@ import test from 'node:test';
 import {shellFor} from '../server/routes/assets.ts';
 import {coverageGroups, coverageOf, DOCUMENTED_EXTRA, renderCoverage, renderRows, statusRows, SOURCE_COVERAGE} from '../dist/status-page.js';
 import {SOURCE_NAMES} from '../dist/status-names.js';
+import {publicPageText} from '../dist/public-page-language.js';
 
 const NOW = Date.parse('2026-11-01T20:30:00Z');
 const hoursAgo = h => new Date(NOW - h * 3_600_000).toISOString().replace('.000', '');
@@ -271,6 +272,19 @@ test('status_page_spanish: remembered choice and browser fallback translate stat
     if (lang === 'es') assert.equal(hosts.find(h => h.id === 'status.heading').textContent, 'Estado de los datos');
   }
   assert.match(html, /<noscript>[\s\S]*lang="es"/, 'Spanish explanation is available even without JavaScript');
+});
+
+test('public information names disclose English destinations only in Spanish', async () => {
+  await statusPage.initStatusPage({querySelectorAll: () => []}, {search: '?lang=es', storage: null});
+  for (const [id, en, es] of [
+    ['sources', 'Sources', 'Fuentes (en inglés)'],
+    ['methods', 'Methods', 'Métodos (en inglés)'],
+    ['about', 'About', 'Acerca de (en inglés)'],
+    ['coverage', 'Coverage map', 'Mapa de cobertura'],
+  ]) {
+    assert.equal(publicPageText(`status.nav.${id}`, 'en'), en);
+    assert.equal(publicPageText(`status.nav.${id}`, 'es'), es);
+  }
 });
 
 test('status_page_names_as_published: Spanish wrappers never translate source values or expand markup', async () => {
