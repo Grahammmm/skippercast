@@ -1,1 +1,0 @@
-- The desktop map no longer drops down the page when the day's answer above it finishes loading.

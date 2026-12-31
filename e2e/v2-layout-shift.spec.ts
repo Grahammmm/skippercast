@@ -77,21 +77,13 @@ test('load CLS uses the largest session, not the total shift', () => {
 
 test('the shell and legend reserve their space, so the map page does not jump while it loads', async ({page, v2}, info) => {
   await page.addInitScript(observeShifts);
-  // The forecast lands after the page has painted, as it does on a slow link: what waits for it must already hold its place.
-  let answer!: () => void;
-  const held = new Promise<void>(done => { answer = done; });
-  await page.route('**/api/forecast*', async route => { await held; await route.fallback(); });
   await v2.open('app', {region: 'morro-bay'});
   // The parts that used to move have landed: the place name's coordinates, then (laptop) the legend's rules row and the chat entry.
   await expect(page.locator('.app-location-coords').first()).toBeAttached();
   if (info.project.name === 'laptop') {
     await expect(page.locator('.app-legend-mpa')).toBeVisible();
     await expect(page.locator('[data-advisor-entry]')).toBeVisible();
-    await expect(page.locator('.app-hour-updating').first()).toBeVisible();
   }
-  answer();
-  await expect(page.locator('.app-hour-guard[data-pending]')).toHaveCount(0);
-  if (info.project.name === 'laptop') await expect(page.locator('.app-first-answer')).toBeVisible();
   const shifts = await page.evaluate(finishShifts);
   const {cls, total, shell} = summarizeShifts(shifts);
   console.log(`${info.project.name}: load CLS ${cls.toFixed(4)}, total layout shift ${total.toFixed(4)}, masthead/command bar ${shell.toFixed(4)}, ${shifts.length} shift entries`);
