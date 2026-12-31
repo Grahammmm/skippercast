@@ -1,13 +1,13 @@
 # Runbook: the fleet AIS listener is down or silent
 
-**Symptom:** `<FLEET_VAR>/CA/ais/heartbeat.json` on the data runner box is older than a few minutes, or its `last_message_at` stops moving; the *Fleet AIS listener* workflow (`fleet-ais-listener.yml`, in the private `Grahammmm/skippercast-ops`) failed with "shows no aisstream messages"; or the `fleet-ais-stale` issue is open in this repository (more than 2 hours without a message or 3 hours without a heartbeat or processor run).
+**Symptom:** `<FLEET_VAR>/CA/ais/heartbeat.json` on the data runner box is older than a few minutes, or its `last_message_at` stops moving; the *Fleet AIS listener* workflow (`fleet-ais-listener.yml`, in the private `Grahammmm/skippercast-ops`) failed with "shows no aisstream messages"; or the `fleet-ais-stale` issue is open in this repository (more than 2 hours without a message or 3 hours without a heartbeat or processor run; during a pause, only 24 hours without a heartbeat or processor run).
 **Severity:** SEV3. AIS data is internal only (D8) and nothing user-facing depends on it in real time, but aisstream has no replay: every minute the listener is down is lost from the raw store (MarineCadastre backfill, CF-47, can fill a gap months later, for planning use only).
 **Owner:** repository owner (the box, the aisstream account and the key). An agent can read the heartbeat and logs on the box when given a shell, and opens fix PRs.
 **Setup reference:** [design.md § 10](../../plans/charter-fleet/design.md#10-ais-listener), [runners](../runners.md#the-fleet-ais-listener).
 
 ## Planned aisstream pause
 
-The listener continues using its existing feed until 2026-12-31 00:00 UTC, or until two hours of consecutive connection failures. It then stays running with a paused heartbeat, does not reconnect, and the processor retains the existing raw and backfill history rather than running retention during the pause. A prolonged early stop leaves `aisstream-paused.json` in the region's AIS directory so restarts stay paused. The admin AIS health view says "Live boat positions paused"; a genuinely stale heartbeat or processor remains an alert. No replacement provider is selected by this change.
+The listener continues using its existing feed until 2026-12-31 00:00 UTC, or until two hours of consecutive connection failures. It then stays running with a paused heartbeat, does not reconnect, and the processor retains the existing raw and backfill history rather than running retention during the pause. A prolonged early stop leaves `aisstream-paused.json` in the region's AIS directory so restarts stay paused. The admin AIS health view says "Live boat positions paused"; a heartbeat or processor run more than 24 hours old remains an alert. The limit is a day instead of 3 hours because GitHub often starts the scheduled processor hours late and a paused feed has nothing to lose. No replacement provider is selected by this change.
 
 When a later feed is actually available and an operator has approval to resume, run the installer once with `SKIPPERCAST_AIS_RESUME=1` in its environment (for example `SKIPPERCAST_AIS_RESUME=1 bash scripts/fleet/install_listener.sh --region CA` through the approved deployment path). The installer writes the switch into `fleet-ais.env`, which the unit reads, and later installs and rollbacks keep it. To return to the automatic pause, run the installer once with `SKIPPERCAST_AIS_RESUME=0`; it removes the switch from `fleet-ais.env`. Hand edits to `fleet-ais.env` are lost on the next install. Normal configured retention resumes along with the listener; do not remove the pause marker or existing history to resume.
 
@@ -105,7 +105,8 @@ event with `kind=normal`, successful heartbeat/trip/aggregate processing and
 publication, then later scheduled runs, before declaring cadence recovered.
 A manual normal run proves processing; a historical backfill proves its window.
 Neither proves scheduled delivery. The three-hour Worker health threshold is a
-staleness alert for the heartbeat and processor, not a half-hour cadence check.
+staleness alert for the heartbeat and processor, not a half-hour cadence check;
+during a pause it is 24 hours.
 The message-silence threshold is two hours; the hosted job surfaces it on its next run.
 
 The health answer and the `fleet-ais-stale` issue name a likely `cause`
