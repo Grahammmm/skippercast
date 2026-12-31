@@ -12,8 +12,9 @@ const WAIT_MS = 2500;
 /** How old the feed's own check may be and still count as one when NWS does not answer. */
 export const FEED_CHECK_MAX_MS = 3600000;
 
-/** These come beside the zone's warnings and advisories, so a new one does not replace them. */
-const BESIDE = /special marine|statement/i;
+/** The wind and sea bulletins of a zone replace each other (a Small Craft Advisory after a Gale Warning). Fog, a thunderstorm or surf comes beside them. */
+const WIND = /small craft|gale|storm (?:warning|watch)|hurricane|hazardous seas|brisk wind/i;
+const replaces = (next: ExternalJSON, prior: ExternalJSON) => next.event === prior.event || (WIND.test(next.event) && WIND.test(prior.event));
 
 /** One zone now. `whole` is false when NWS says that its list goes on (readFeed throws then, with what there was as `partial`). Null: no answer. */
 async function zoneNow(zone: string, read: FeedReader): Promise<{alerts: ExternalJSON[]; whole: boolean} | null> {
@@ -38,7 +39,7 @@ async function notCancelled(overdue: ExternalJSON[], zone: string, checked: stri
  * The daily feed's `alerts-<zone>` sources, read now, for advisoriesFrom and advisoryCheckTime. A zone NWS did not answer
  * for keeps the notices the feed knew (a warning is never dropped), but counts as checked only while the feed's own check
  * is at most `maxAge` old, and never when NWS says that its own list goes on. A bulletin of the feed that ran out before its hazard ends (NWS can be late with the
- * next one) stays too, until NWS lists a newer one for the zone or has cancelled it.
+ * next one) stays too, until NWS lists a newer one of its kind for the zone or has cancelled it.
  */
 export async function currentAlerts(daily: ExternalJSON, zones: readonly string[], now: number, read: FeedReader, maxAge = FEED_CHECK_MAX_MS): Promise<{sources: Record<string, unknown>}> {
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -48,8 +49,8 @@ export async function currentAlerts(daily: ExternalJSON, zones: readonly string[
       const key = `alerts-${zone}`, held = daily?.sources?.[key], live = await Promise.race([zoneNow(zone, read), late]);
       const known: ExternalJSON[] = Array.isArray(held?.data?.alerts) ? held.data.alerts : [];
       if (live?.whole) {
-        const renewed = live.alerts.some(a => Date.parse(a.sent ?? a.effective) > Date.parse(held?.checked_at) && !BESIDE.test(a.event));
-        const overdue = renewed ? [] : known.filter(a => Date.parse(a?.expires) <= now && Date.parse(a?.ends) > now);
+        const newer = live.alerts.filter(a => Date.parse(a.sent ?? a.effective) > Date.parse(held?.checked_at));
+        const overdue = known.filter(a => Date.parse(a?.expires) <= now && Date.parse(a?.ends) > now && !newer.some(next => replaces(next, a)));
         const kept = overdue.length ? await Promise.race([notCancelled(overdue, zone, held.checked_at, read), late]) ?? overdue : [];
         return [key, {status: 'ok', checked_at: new Date(now).toISOString(), data: {alerts: [...live.alerts, ...kept]}}];
       }

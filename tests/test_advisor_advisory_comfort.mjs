@@ -210,6 +210,7 @@ test('a warning posted after the daily feed was made reaches every text answer; 
     cancelled = [];
     assert.deepEqual(await say([ranOut], 3, () => list(late)), [['Small Craft Advisory'], true, SCA_LINE], 'the next bulletin replaced it');
     assert.deepEqual((await say([ranOut], 3, () => list({...late, event: 'Special Marine Warning'})))[0].sort(), ['Gale Warning', 'Special Marine Warning'], 'a thunderstorm warning does not');
+    assert.deepEqual(await say([ranOut], 3, () => list({...late, event: 'Dense Fog Advisory'})), [['Gale Warning'], true, GALE_LINE], 'nor does fog');
     assert.deepEqual(await say([], 3, () => list({...gale, status: 'Test'}, {...gale, messageType: 'Cancel'})), [[], true, null], 'a drill or a cancellation is no warning');
     assert.deepEqual(await say([], 3, down), [[], false, null], 'an old check is no check');
     assert.deepEqual(await say([gale], 3, down), [['Gale Warning'], false, GALE_LINE], 'a known warning stays');

@@ -30,7 +30,9 @@ test('the port page shows aggregate species and seasons without trip details, wi
   await expect(ratings.first()).toHaveText(/Comfort–\/10/);
   await expect(ratings.last()).toHaveText(/Fishing\d+\/10/);
   const reasons = page.locator('[data-score-reason]:visible');
-  await expect(reasons).toHaveText([/^Comfort: No comfort score/, 'Fishing: Marine alerts still need a fresh check.']);
+  // The Worker runs on the real clock: from 6 pm no window is left today, and the page says that instead.
+  await expect(reasons).toHaveText([/^Comfort: No comfort score/,
+    /^Fishing: (?:Marine alerts still need a fresh check|This outlook describes the last window, not the next trip)\.$/]);
   await expect(page.locator('#score-basis')).toBeHidden();
   await expect(page.locator('[data-chart] [data-points]:visible')).toHaveCount(1);
   const hour = page.getByRole('slider', {name: 'Check an hour'});

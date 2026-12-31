@@ -11,8 +11,7 @@
 // regulations part, /api/daily?part=regulations) answers from a fixed copy. Any
 // other feed key is absent: a /feeds/ request gets 404, a feed-backed /api/ route
 // 503. Browser fixtures intercept forecast feeds and /api/om before the Worker
-// receives them. Other Worker-side reads (api.weather.gov) are not blocked by
-// blocking browser origins.
+// receives them. Worker-side reads of api.weather.gov get a 503 (e2e/worker.mjs).
 import {spawn, spawnSync} from 'node:child_process';
 import {existsSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {delimiter, resolve} from 'node:path';
