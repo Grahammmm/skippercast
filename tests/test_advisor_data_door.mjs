@@ -58,6 +58,7 @@ test('the brain reads catalogs, feeds and region manifests only through server/a
 });
 
 const DOORS = {
+  '### Marine alerts (`server/advisor/data/alerts.ts`)': 'server/advisor/data/alerts.ts',
   '### Catalogs (`server/advisor/data/catalog.ts`)': 'server/advisor/data/catalog.ts',
   '### Feeds (`server/advisor/data/feeds.ts`)': 'server/advisor/data/feeds.ts',
   '### Regions (`server/advisor/data/regions.ts`)': 'server/advisor/data/regions.ts',

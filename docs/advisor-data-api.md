@@ -57,6 +57,13 @@ only the private preview's tools can call, never shared or public LLM traffic.
 | `dailyFeed` | a region's daily feed (landing reports, NWS alerts, tides, SST), or null when it fails the app's checks |
 | `intelligenceFeed` | a region's intelligence feed (forecast models), or null when malformed |
 
+### Marine alerts (`server/advisor/data/alerts.ts`)
+
+| Endpoint | What it returns |
+|---|---|
+| `currentAlerts` | the NWS alerts of a trip's marine zones, read now; for a zone without an answer, the daily feed's copy |
+| `FEED_CHECK_MAX_MS` | how old that copy may be and still count as a check (one hour) |
+
 ### Regions (`server/advisor/data/regions.ts`)
 
 | Endpoint | What it returns |
@@ -118,9 +125,9 @@ SkipperCast data; an `action` tool changes the contact's own records or sends so
 | Tool | Kind | Reads |
 |---|---|---|
 | `update_profile` | action | `homePorts`, `speciesCatalog`, `speciesExtra`, `targets` (to check keys) |
-| `get_port_report` | data | `publishedReports`, `rulesFor`, `dailyFeed`, `intelligenceFeed`, `regionConfig`, `homePorts` |
-| `get_conditions` | data | `dailyFeed`, `intelligenceFeed`, `regionConfig`, `homePorts`, `rulesFor`, `publishedReports` |
-| `get_best_bets` | data | `dailyFeed`, `intelligenceFeed`, `bestBetGrounds`, `regionConfig`, `homePorts`, `rulesFor` |
+| `get_port_report` | data | `publishedReports`, `rulesFor`, `dailyFeed`, `currentAlerts`, `intelligenceFeed`, `regionConfig`, `homePorts` |
+| `get_conditions` | data | `dailyFeed`, `currentAlerts`, `intelligenceFeed`, `regionConfig`, `homePorts`, `rulesFor`, `publishedReports` |
+| `get_best_bets` | data | `dailyFeed`, `currentAlerts`, `intelligenceFeed`, `bestBetGrounds`, `regionConfig`, `homePorts`, `rulesFor` |
 | `get_approach` | data | `audiencePlaybook`, `speciesDrivers`, `speciesExtra`, `publicPiers`, `dailyFeed`, `regionConfig`, `homePorts` |
 | `get_rules` | data | `datedRules`, `mpaNotice`, `protectedAreas`, `regionConfig`, `rulesFor`, species catalogs |
 | `get_species` | data | `speciesCatalog`, `speciesExtra`, `lookalikes`, `protectedSpecies`, `speciesKb` |

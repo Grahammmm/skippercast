@@ -2,7 +2,7 @@
 // planning; FR-2, AD-4): the fishing window's wind, gusts, seas, swell period
 // and direction for a port on a date, the comfort word for a mid-size center
 // console, and any small craft advisory, gale warning or hazardous seas
-// statement the daily feed recorded for the region's marine zones, listed
+// statement NWS has now for the region's marine zones, listed
 // first with `advisory_line` written in the reply language. Dates in the
 // person's words; beyond seven days → beyond_horizon. With `species` (TA-A2)
 // the result carries the planning brief (answers/planning.ts): the season

@@ -101,6 +101,7 @@ function intelAt(ageS, {values = CALM, ages = {}, completed = A_NOW, edit = () =
 const quietDaily = () => {
   const d = read('./fixtures/feeds/daily-latest.json'), first = d.sources['alerts-PZZ645'];
   first.data.alerts = [];
+  first.checked_at = new Date(A_NOW).toISOString();
   // SC0237-01: a complete empty check for both configured zones, so the missing-alert-check hold does not show.
   d.sources['alerts-PZZ670'] = {...first, id: 'alerts-PZZ670', name: 'NWS PZZ670 advisories', url: first.url.replace('PZZ645', 'PZZ670')};
   return d;

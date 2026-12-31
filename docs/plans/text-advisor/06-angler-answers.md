@@ -61,7 +61,7 @@ plus the raw latest reports for a nuanced question.
    person's own
    boat is unknown by text; say "for a mid-size center console"). Never a
    catch number.
-3. Advisories: NWS alerts for the port's zones from the daily feed; a Small
+3. Advisories: NWS alerts for the port's zones, read when asked; a Small
    Craft Advisory, Gale, or hazardous seas statement is the first sentence
    of the reply, in capitals on the word only ("SMALL CRAFT ADVISORY posted
    for Sat…"), and the reply ends with "Check the latest NWS forecast before
@@ -177,6 +177,14 @@ TA-A1, TA-A2 and TA-I3. Where the code differs from the text above:
   applies; `EngineDeps.feeds` replaces the reader in tests (the engine and tool
   tests serve `tests/fixtures/feeds/`). A feed that fails to load is
   `available: false` / `advisories_checked: false`, never a guess.
+- **Marine alerts.** The daily feed is made once a day, so `data/alerts.ts`
+  asks NWS for the port's zones at every answer (`readFeed` keeps a reply for
+  five minutes; an answer waits 2.5 seconds at most). For a zone without a
+  reply the notices of the feed stay, and `advisories_checked` is false
+  unless the feed's own check is at most an hour old. A reply that says its
+  list goes on adds its notices to the feed's and is never a check. A bulletin
+  of the feed that ran out before its hazard ends stays until NWS lists a
+  newer one.
 - **Confidence ladder.** The Insufficient/Low/Moderate rule lives in
   `dist/bite-evidence.js` (`reportEvidence`), not in `web/confidence.ts` (that
   file holds the map's depth, terrain and fish badges). `answers/confidence.ts`
@@ -201,7 +209,7 @@ TA-A1, TA-A2 and TA-I3. Where the code differs from the text above:
   point is the port's `forecast_point` in `catalog/home-ports.json`; wind and
   gusts from GFS, seas as the higher of GFS-Wave and ECMWF WAM, swell from
   GFS-Wave; `advisories` (small craft, gale, storm, hazardous seas, high surf,
-  special marine) from `sources['alerts-<zone>']` for every zone in the
+  special marine) from the alerts read now for every zone in the
   region's `marine_zones` that overlaps the window, gale first, listed before
   the numbers with `lead_with_advisory`. Date words: English and Spanish
   weekdays, today/hoy, tomorrow/mañana, pasado mañana, this weekend/fin de
@@ -393,8 +401,7 @@ from the text above:
 - **Elsewhere.** `get_port_report` returns `daily: {text, source:
   'stored'|'composed', note}`: the stored answer when current, else the
   composed one without a second model call and without storing it. The
-  situation brief carries today's stored answer for the home port (else the
-  region default's first port) when one exists. `rulesGuard`,
+  situation brief points to this tool and carries no stored answer. `rulesGuard`,
   `statesRuleNumber` and `stripMarkdown` moved to `reply.ts` (re-exported by
   `engine.ts`).
 - **Cost note.** The hash includes the window's wind and seas, so a forecast

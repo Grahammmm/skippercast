@@ -88,8 +88,8 @@ headers and `pause_turn` handling as `lookupBoat`):
 - `system`: `prompts/system.ts` (below) + the **contact brief** (role, boat,
   language, home port, targets, display name, whether a report is pending,
   whether they are a new contact) + the **situation brief** (today's date and
-  weekday in America/Los_Angeles, the region, the port's daily answer if
-  generated, active advisories headline, relay channel capabilities).
+  weekday in America/Los_Angeles, the region, where today's port answer
+  comes from, relay channel capabilities).
 - `messages`: the last 12 turns or 48 hours of this contact's conversation,
   whichever is smaller, as alternating user/assistant text; images are not
   replayed (vision results are summarized as text in the user turn: "[photo:
@@ -137,7 +137,7 @@ it may not do without it.
 | --- | --- | --- |
 | `update_profile` | all | `{display_name?, home_port?, targets?, language?}` → `contact.update` action. The model is told to ask for home port and targets *once*, naturally, on the first substantive question (FC-2). |
 | `get_port_report` | all | `{port}` → daily answer text (FR-1), latest 5 skipper reports (date, boat, counts, verified), landing-report confidence from the daily feed (`landing-reports`, labelled as such), freshness. Never a catch probability (FR-4). |
-| `get_conditions` | all | `{port, date}` → wind, gust, seas, period, swell direction for the trip window from the regional forecast feed (`readFeed` of `forecast`/`intelligence` as `server/trips.ts` does), plus the small-craft/gale status from NWS alerts in the daily feed (AD-4). |
+| `get_conditions` | all | `{port, date}` → wind, gust, seas, period, swell direction for the trip window from the regional forecast feed (`readFeed` of `forecast`/`intelligence` as `server/trips.ts` does), plus the small-craft/gale status from the NWS alerts of that minute (`data/alerts.ts`, AD-4). |
 | `get_best_bets` | all, only with `ADVISOR_BEST_BETS` | `{port?, date?}` → fishing friend: the top 3 reef ground x day x 3-hour block calls by boat (`server/advisor/score/best-bets.ts` over the same feeds, H from `catalog/advisor/best-bet-grounds.json`), with reasons, `confidence_words`, closed days; no call on a stale forecast or an incomplete alert check. Never a percentage or coordinate. |
 | `get_rules` | all | `{species_key, region}` → active `advisor_rules` rows with source and reviewed date; rows in `review` state come back flagged `stale: true` and the model must say "double-check" (ID-2, OP-6). |
 | `get_species` | all | `{species_key}` → `catalog/species.json` claims (habitat, depth, season notes, look-alikes from `catalog/advisor/lookalikes.json`). |
@@ -496,8 +496,9 @@ and the web chat route). Where the code differs from the text above:
   `advisor_daily_answers` with no chat model call (one shared generation call
   when today's answer is missing or stale), then the home-port question once.
   Intents `reports.daily.cache|model|composed`.
-- The situation brief's "today's port answer" line carries the stored answer
-  for the home port (else the region default's first port) when one exists.
+- The situation brief's "today's port answer" line points to
+  `get_port_report`. It carried the stored answer until December 30, 2026; the
+  marine alerts in that text can be hours old (AGE-6621).
 - `get_port_report` returns `daily` (`{text, source, note}`), never starting a
   second model call inside a turn.
 - `rulesGuard`, `statesRuleNumber` and `stripMarkdown` live in `reply.ts`.

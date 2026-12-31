@@ -22,7 +22,8 @@ const daily = await import('../server/advisor/answers/reports.ts');
 const {portForQuestion, currentInputsHash, dailyInputs, dailyAnswer, composeDaily, acceptable, plainDailyQuestion, activePorts, pregenerateDaily, DAILY_MAX} = daily;
 const {DAILY_TOOL, dailyPrompt, DAILY_BODY_MAX} = await import('../server/advisor/prompts/daily.ts');
 const {SLOTS, advisorCron, SLOT_PREFIX} = await import('../server/advisor/cron.ts');
-const {runTurn} = await import('../server/advisor/engine.ts');
+const {briefs, runTurn} = await import('../server/advisor/engine.ts');
+const {advisorSettings} = await import('../server/advisor/settings.ts');
 const {publishReport} = await import('../server/advisor/intake/reports.ts');
 const {t} = await import('../server/advisor/strings.ts');
 const {forgetContact} = await import('../server/advisor/contacts.ts');
@@ -212,11 +213,10 @@ dbTest('the link of a stored answer follows the pages that are open when it is r
     for (const said of [read.text_en, read.text_es]) assert.ok(said.endsWith(link) && said.length <= DAILY_MAX, said);
   }
   assert.deepEqual(stored(sql), before);
-  // An address written out would outlive its page. A row with one, in either language, counts as none for the reader and for the model's brief.
+  // An address written out would outlive its page. A row with one, in either language, counts as none.
   const down = {feeds: feeds({fail: 'both'}), fetcher: noModel, clock: () => NOW};
   for (const lang of ['text_en', 'text_es']) {
     sql.prepare(`UPDATE advisor_daily_answers SET text_en=?,text_es=?,${lang}=?`).run(before.text_en, before.text_es, shown(before)[lang]);
-    assert.equal(await daily.storedDaily(db, 'morro-bay', NOW), null, lang);
     const read = await dailyAnswer(texting, 'morro-bay', DATE, 'en', down, {generate: false});
     assert.equal(read.source, 'composed'); assert.ok(!`${read.text_en} ${read.text_es}`.includes('/ports/'), lang);
   }
@@ -320,6 +320,17 @@ dbTest('one failed feed composes without replacing the stored answer; total outa
   // AGE-5157: the stored answer is from before the outage, so the reader is told that nobody could check the alerts or the forecast since.
   assert.deepEqual([kept.source, kept.text], ['cache', `${UNREAD_EN} ${good.text_en.replace(' Full picture:', '')}`], 'capped at 480, with its link');
   assert.ok(kept.text_es.startsWith(UNREAD_ES), kept.text_es);
+  // AGE-6621: once NWS answers, the stored one is not repeated: a warning given now leads, and one cancelled since is gone.
+  const gale = {type: 'FeatureCollection', features: [{properties: {event: 'Gale Warning', onset: iso(NOW - 3600000), ends: iso(NOW + 20 * 3600000)}}]};
+  const nwsOnly = answer => dailyAnswer(env, 'morro-bay', DATE, 'en', {feeds: async url => { if (url.startsWith('https://api.weather.gov/')) return answer; throw Error('down'); }, fetcher: noModel, clock: () => NOW});
+  assert.match(before.text_en, /SMALL CRAFT ADVISORY/);
+  const over = await nwsOnly({type: 'FeatureCollection', features: []}), warned = await nwsOnly(gale);
+  assert.equal(over.source, 'composed');
+  assert.doesNotMatch(`${over.text_en} ${over.text_es}`, /ADVISORY|WARNING|couldn't check/);
+  assert.match(over.text_en, /Example Boat One reported yesterday.*Today's forecast isn't in yet\./);
+  assert.equal(warned.source, 'composed');
+  assert.match(warned.text_en, /^GALE WARNING posted for today\. .*Today's forecast isn't in yet\./);
+  assert.deepEqual(stored(sql), before, 'and neither is stored');
   // Two writers can finish in reverse order: a row from an older forecast may replace the newer one. The outage answer is safe over that row too.
   sql.prepare('UPDATE advisor_daily_answers SET text_en=?,text_es=?,inputs_hash=?,generated_at=?').run(before.text_en.replace(/^/, 'Older. '), before.text_es.replace(/^/, 'Antes. '), 'older', iso(NOW - 20 * 3600000));
   const late = await dailyAnswer(env, 'morro-bay', DATE, 'en', {feeds: feeds({fail: 'both'}), fetcher: noModel, clock: () => NOW});
@@ -521,6 +532,19 @@ dbTest('pre-router: a plain "what\'s biting" with a stored answer makes no model
   assert.deepEqual(texts(gen.value), ['Port San Luis, Mon Sep 28: No skipper reports from the last three days. The landing reports Example Day on Sun with rockcod; recent reported activity: Low. Full picture: https://skippercast.com/ports/port-san-luis?s=txt']);
   const cached = await turn(e2, r2(), inbound(s2, "how's the fishing"), {fetcher: noModel});
   assert.equal(cached.intent, 'reports.daily.cache');
+});
+
+dbTest('the model\'s brief never carries the stored answer: its marine alert can be cancelled since (AGE-6621)', async () => {
+  const {sql, db, env} = setup();
+  twoReports(sql);
+  await quiet(() => dailyAnswer(env, 'morro-bay', DATE, 'en', {feeds: feeds(), fetcher: fakeApi([fixture('generate-skipper-reports')]).fetcher, clock: () => NOW}));
+  assert.match(stored(sql).text_en, /SMALL CRAFT ADVISORY/);
+  const row = contact(sql, {home_port: 'morro-bay'});
+  for (const language of ['en', 'es']) {
+    const brief = await briefs(db, row(), advisorSettings(env), language, false, NOW);
+    assert.doesNotMatch(brief, /ADVISORY|Example Boat One/, language);
+    assert.match(brief, /today's port answer: get_port_report has it/, language);
+  }
 });
 
 dbTest('pre-router: anything more than the plain question, or a preview region\'s port, goes on to the model', async () => {

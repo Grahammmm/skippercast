@@ -487,8 +487,15 @@ dbTest('a boat that is hidden or removed is not named in answers or in the daily
   for (const state of ['hidden by hand', 'removed by a tap', 'removed by the admin', 'a legal demand']) await check(state, STATES[state], false);
 });
 
+/** The day's saved answer as a reader gets it while the feeds are down; null when it may not be used. */
+const savedAnswer = async (s, day) => {
+  const {dailyAnswer} = await import('../server/advisor/answers/reports.ts');
+  const {source, text_en} = await dailyAnswer(s.env, 'morro-bay', day, 'en', {feeds: async () => null, clock: () => NOW}, {generate: false});
+  return source === 'cache' ? text_en : null;
+};
+
 dbTest('a post and a saved answer from before a boat was hidden or removed do not go out with its name', async t => {
-  const {closedPosts} = await import('../server/fleet/erase.ts'), {storedDaily, dailyAnswer} = await import('../server/advisor/answers/reports.ts'), {publish} = await import('../server/advisor/social/publish.ts');
+  const {closedPosts} = await import('../server/fleet/erase.ts'), {publish} = await import('../server/advisor/social/publish.ts');
   const day = new Date(NOW - 7 * 3600000).toISOString().slice(0, 10), later = new Date(NOW + 60000).toISOString();
   const check = (state, bring, out) => t.test(state, async t => {
     const s = setup(t); everywhere(s); const name = s.sql.prepare("SELECT name FROM advisor_boats WHERE id='adv-1'").get().name;
@@ -501,17 +508,16 @@ dbTest('a post and a saved answer from before a boat was hidden or removed do no
     assert.equal((await s.get('/media/post/daily-names-it/roundup.jpg')).status, out ? 200 : 404, 'its picture');
     const sent = await publish({...s.env, ADVISOR_SOCIAL_ENABLED: 'true', META_APP_SECRET: 'placeholder', META_PAGE_TOKEN: 'placeholder', META_PAGE_ID: '1', META_IG_USER_ID: '2'}, 'daily-names-it', {sleep: async () => {}, fetcher: async () => { throw new Error('nothing goes out in a test'); }});
     assert.equal(sent.outcome === 'refused', !out, 'the publisher: ' + JSON.stringify(sent));
-    assert.equal(Boolean(await storedDaily(s.db, 'morro-bay', NOW)), out, 'the saved answer');
-    assert.equal((await dailyAnswer(s.env, 'morro-bay', day, 'en', {feeds: async () => null, clock: () => NOW}, {generate: false})).source === 'cache', out, 'the saved answer while the feeds are down');
+    assert.equal(Boolean(await savedAnswer(s, day)), out, 'the saved answer while the feeds are down');
     answer(T0);
-    if (!out) { answer(later); assert.ok(await storedDaily(s.db, 'morro-bay', NOW), 'one made after it was hidden stands'); }
+    if (!out) { answer(later); assert.ok(await savedAnswer(s, day), 'one made after it was hidden stands'); }
   });
   await check('it has a page', () => {}, true); await check('he said no', STATES['he said no'], true); await check('not reviewed yet', STATES['not reviewed yet'], true);
   for (const state of ['hidden by hand', 'removed by a tap', 'removed by the admin', 'a legal demand']) await check(state, STATES[state], false);
 });
 
 dbTest('a closed boat is found by its name in capitals, with accents, and in the words of the picture; a part of a word is no name', async t => {
-  const {closedPosts} = await import('../server/fleet/erase.ts'), {storedDaily} = await import('../server/advisor/answers/reports.ts');
+  const {closedPosts} = await import('../server/fleet/erase.ts');
   const s = setup(t), day = new Date(NOW - 7 * 3600000).toISOString().slice(0, 10); everywhere(s); s.sql.prepare("UPDATE advisor_boats SET name='Ñandú' WHERE id='adv-1'").run();
   const post = (id, caption, lines) => { insert(s.sql, 'advisor_posts', {id, kind: 'daily', region: 'morro-bay', media_json: '[]', caption, targets_json: '[]', status: 'approved', created_by: 'x', created_at: T0, updated_at: T0});
     if (lines) insert(s.sql, 'job_state', {key: `advisor.graphic.${id}`, value: JSON.stringify({kind: 'daily', status: 'done', lines, keys: {}}), updated_at: T0}); };
@@ -520,11 +526,11 @@ dbTest('a closed boat is found by its name in capitals, with accents, and in the
   await STATES['removed by a tap'](s);
   assert.deepEqual((await closedPosts(s.db)).filter(id => ['capitals', 'plain', 'picture', 'part'].includes(id)).sort(), ['capitals', 'picture', 'plain']);
   assert.deepEqual([(await closedPosts(s.db, 'picture')).includes('picture'), (await closedPosts(s.db, 'part')).includes('part')], [true, false]);
-  answer('ÑANDÚ: 3 lingcod.'); assert.equal(await storedDaily(s.db, 'morro-bay', NOW), null); answer('Ñandúes: 3 lingcod.'); assert.deepEqual(Object.keys(await storedDaily(s.db, 'morro-bay', NOW)), ['text_en', 'text_es']);
+  answer('ÑANDÚ: 3 lingcod.'); assert.equal(await savedAnswer(s, day), null); answer('Ñandúes: 3 lingcod.'); assert.ok(await savedAnswer(s, day));
 });
 
 dbTest('a landing\'s own report does not name a boat that is hidden by hand or removed, also one that never texted us; what was caught still counts', async t => {
-  const {dailyInputs, storedDaily} = await import('../server/advisor/answers/reports.ts'), feed = JSON.parse(readFileSync(new URL('./fixtures/feeds/daily-latest.json', import.meta.url), 'utf8')), feeds = async url => { if (/latest\.json$/.test(url)) return {...feed, generated_at: '2026-09-28T11:17:00Z'}; throw Error('no feed'); };
+  const {dailyInputs} = await import('../server/advisor/answers/reports.ts'), feed = JSON.parse(readFileSync(new URL('./fixtures/feeds/daily-latest.json', import.meta.url), 'utf8')), feeds = async url => { if (/latest\.json$/.test(url)) return {...feed, generated_at: '2026-09-28T11:17:00Z'}; throw Error('no feed'); };
   const NAME = 'Example Star', STAR = {...A, id: 'c'.repeat(32), slug: 'example-star', name: NAME, name_norm: 'EXAMPLESTAR'}, day = '2026-09-28';
   const check = (state, bring, named) => t.test(state, async t => {
     const s = setup(t); everywhere(s); boat(s.sql, STAR); s.sql.prepare("UPDATE fleet_vessels SET name=?,name_norm='EXAMPLESTAR',port_id='morro-bay',mmsi=NULL WHERE id=?").run(NAME, STAR.id);
@@ -535,7 +541,7 @@ dbTest('a landing\'s own report does not name a boat that is hidden by hand or r
     s.sql.prepare("INSERT INTO advisor_daily_answers(key,text_en,text_es,inputs_hash,generated_at) VALUES(?,?,'x','h',?)").run(`morro-bay:${day}`, `The landing reports ${NAME}.`, T0);
     await bring(s); const after = await all();
     assert.deepEqual(after.names, [named, named]); assert.deepEqual([after.inputs.landing.activity, after.tool.landing.recent_activity], [before.inputs.landing.activity, before.tool.landing.recent_activity]);
-    assert.equal(Boolean(await storedDaily(s.db, 'morro-bay', NOW)), named, 'the saved answer');
+    assert.equal(Boolean(await savedAnswer(s, day)), named, 'the saved answer');
   });
   const hide = s => s.admin('POST', `vessels/${STAR.id}`, {fields: {profile_status: 'hidden'}}), again = "UPDATE fleet_vessels SET profile_status='hidden' WHERE id=?";
   await check('not reviewed yet', s => { s.sql.prepare(again).run(STAR.id); }, true); await check('hidden by hand', hide, false);

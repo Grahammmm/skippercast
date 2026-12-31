@@ -13,6 +13,7 @@ globalThis.DEPLOYMENT = read('../deployments/production.json');
 const conditions = await import('../server/advisor/answers/conditions.ts');
 const {tripConditions} = await import('../server/advisor/answers/planning.ts');
 const {dailyInputs} = await import('../server/advisor/answers/reports.ts');
+const {TOOL_BY_NAME} = await import('../server/advisor/tools/index.ts');
 const {advisorSettings} = await import('../server/advisor/settings.ts');
 
 const REGION = REGIONS['morro-bay'], ZONES = conditions.regionZones(REGION);
@@ -147,7 +148,7 @@ test('daily report inputs: an advisory in the window makes conditions.day.comfor
     const socal = 'southern-california', gale = alert('Gale Warning', '2026-09-28T06:00:00-07:00', '2026-09-28T20:00:00-07:00');
     const zones = async (port, windy, unread) => {
       const sources = Object.fromEntries(Object.values(REGIONS[socal].marine_zones).filter(z => z !== unread)
-        .map(z => [`alerts-${z}`, {status: 'ok', checked_at: '2026-09-28T14:00:00Z', data: {alerts: z === windy ? [gale] : []}}]));
+        .map(z => [`alerts-${z}`, {status: 'ok', checked_at: new Date(NOW).toISOString(), data: {alerts: z === windy ? [gale] : []}}]));
       const feeds = async url => /latest\.json$/.test(url) ? {...DAILY(), region_id: socal, sources} : Promise.reject(Error('no feed'));
       const {advisories, alerts_unchecked} = (await dailyInputs({DB: db}, port, '2026-09-28', {feeds}, NOW)).conditions;
       return [advisories, Boolean(alerts_unchecked)];
@@ -165,4 +166,52 @@ test('an old (held) model run keeps the advisory rough word and its name; withou
   assert.deepEqual([rough.comfort, rough.advisory, 'comfort_held' in rough], ['rough', 'Small Craft Advisory', false]);
   const calm = conditions.withForecastClock(conditions.windowConditions(SEP28(), REGION, 'central', '2026-09-28'), held);
   assert.deepEqual([calm.comfort, 'advisory' in calm], ['unknown', false]);
+});
+
+// AGE-6621: on December 30 the feed of 11:35 am had a Gale Warning that NWS replaced at 2:12 pm. Every text answer still
+// read the feed, so it named the old warning, or none, and said that the alerts were checked.
+test('a warning posted after the daily feed was made reaches every text answer; without NWS the answer says it was not checked', {skip: sqliteUnavailable || false}, async () => {
+  const {sql, db} = advisorDatabase(), now = Date.parse('2026-09-28T15:00:00Z'), day = ['2026-09-28T06:00:00-07:00', '2026-09-28T20:00:00-07:00'];
+  const gale = alert('Gale Warning', ...day), posted = alert('Small Craft Advisory', ...day);
+  const list = (...properties) => ({type: 'FeatureCollection', features: properties.map(p => ({properties: p}))});
+  /** What the answers say with `held` in the feed, checked `hours` ago, when NWS gives `answer` for the coastal zone and nothing for the other. */
+  const say = async (held, hours, answer) => {
+    const daily = dailyWith(...held), checked_at = new Date(now - hours * 3600000).toISOString();
+    daily.sources['alerts-PZZ645'].checked_at = checked_at;
+    daily.sources['alerts-PZZ670'] = {status: 'ok', checked_at, data: {alerts: []}};
+    const deps = {feeds: async url => /intelligence\.json$/.test(url) ? calmIntel([at('2026-09-28T14:00:00Z')], at('2026-09-28T12:00:00Z')) : /latest\.json$/.test(url) ? daily
+      : /zone=PZZ645$/.test(url) ? answer() : answer === down ? down() : list()};
+    const trip = await tripConditions({port: 'morro-bay', date: 'today'}, {now, language: 'en', contact: null, settings: advisorSettings({}), deps});
+    const {advisories, alerts_unchecked} = (await dailyInputs({DB: db}, 'morro-bay', '2026-09-28', deps, now)).conditions;
+    const bets = (await TOOL_BY_NAME.get('get_best_bets').run({port: 'morro-bay', date: 'today'},
+      {env: {}, contact: null, message: {id: 'in1'}, db: null, deps, language: 'en', settings: advisorSettings({ADVISOR_BEST_BETS: 'true'}), now})).result;
+    const events = trip.advisories.map(a => a.event);
+    assert.deepEqual(advisories, events, "what's biting names what get_conditions names");
+    assert.equal(bets.advisories_checked, trip.advisories_checked);
+    assert.equal(Boolean(alerts_unchecked), !trip.advisories_checked && !events.length);
+    assert.equal(JSON.stringify(bets.go_no_go).includes(events[0] ?? 'no-go'), events.length > 0, 'the go or no-go gives the same alert');
+    return [events, trip.advisories_checked, trip.advisory_line ?? null];
+  };
+  const down = async () => { throw Error('NWS did not answer'); };
+  const SCA_LINE = 'SMALL CRAFT ADVISORY posted for today.', GALE_LINE = 'GALE WARNING posted for today.';
+  try {
+    assert.deepEqual(await say([], 3, () => list(posted)), [['Small Craft Advisory'], true, SCA_LINE], 'posted after the feed');
+    assert.deepEqual(await say([gale], 3, () => list(posted)), [['Small Craft Advisory'], true, SCA_LINE], 'it replaced the one in the feed');
+    assert.deepEqual(await say([gale], 3, () => list()), [[], true, null], 'cancelled since');
+    const ranOut = {...gale, expires: '2026-09-28T07:00:00-07:00'}, late = {...posted, sent: '2026-09-28T07:30:00-07:00'};
+    assert.deepEqual(await say([ranOut], 3, () => list()), [['Gale Warning'], true, GALE_LINE], 'its bulletin ran out and NWS is late with the next');
+    assert.deepEqual(await say([ranOut], 3, () => list(late)), [['Small Craft Advisory'], true, SCA_LINE], 'the next bulletin replaced it');
+    assert.deepEqual((await say([ranOut], 3, () => list({...late, event: 'Special Marine Warning'})))[0].sort(), ['Gale Warning', 'Special Marine Warning'], 'a thunderstorm warning does not');
+    assert.deepEqual(await say([], 3, () => list({...gale, status: 'Test'}, {...gale, messageType: 'Cancel'})), [[], true, null], 'a drill or a cancellation is no warning');
+    assert.deepEqual(await say([], 3, down), [[], false, null], 'an old check is no check');
+    assert.deepEqual(await say([gale], 3, down), [['Gale Warning'], false, GALE_LINE], 'a known warning stays');
+    assert.deepEqual(await say([], 1, down), [[], true, null], 'the feed was made within the hour');
+    assert.deepEqual(await say([], 3, () => list(posted, {event: null})), [['Small Craft Advisory'], false, SCA_LINE], 'a notice nobody can read');
+    assert.deepEqual(await say([gale], 3, async () => { throw Object.assign(Error('more pages'), {partial: list(posted).features}); }),
+      [['Gale Warning', 'Small Craft Advisory'], false, `${GALE_LINE} ${SCA_LINE}`], 'NWS says its list goes on');
+    assert.deepEqual(await say([], 1, async () => { throw Object.assign(Error('more pages'), {partial: []}); }), [[], false, null], 'then no older check stands in for the rest');
+    const began = Date.now();
+    assert.deepEqual(await say([], 3, () => new Promise(() => {})), [[], false, null], 'NWS never answers');
+    assert.ok(Date.now() - began < 15000, 'each answer waits 2.5 seconds at most');
+  } finally { sql.close(); }
 });

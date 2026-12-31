@@ -223,14 +223,14 @@ test('the text agrees with the brief\'s own longPeriodHour on the same hours', (
 // ---- the public tool: both branches, and a two-day ask --------------------------------------------------
 
 // A complete, empty alert check for both configured zones (SC0237-01): without it the advisor holds a Comfortable word for the missing check.
-const quietDaily = () => {
-  const d = read('./fixtures/feeds/daily-latest.json'), first = d.sources['alerts-PZZ645'];
+const quietDaily = now => {
+  const d = read('./fixtures/feeds/daily-latest.json'), first = Object.assign(d.sources['alerts-PZZ645'], {checked_at: new Date(now).toISOString()});
   first.data.alerts = [];
   d.sources['alerts-PZZ670'] = {...first, id: 'alerts-PZZ670', name: 'NWS PZZ670 advisories', url: first.url.replace('PZZ645', 'PZZ670')};
   return d;
 };
 const ctx = (intel, over = {}) => ({env: {}, contact: {id: 'c1', role: 'angler', home_port: 'morro-bay'}, message: {id: 'in1'},
-  deps: {feeds: async url => /intelligence\.json$/.test(url) ? intel : /latest\.json$/.test(url) ? quietDaily() : Promise.reject(Error('no feed'))}, db: null, language: 'en', settings: advisorSettings({}), now: NOW, ...over});
+  deps: {feeds: async url => /intelligence\.json$/.test(url) ? intel : /latest\.json$/.test(url) ? quietDaily(over.now ?? NOW) : Promise.reject(Error('no feed'))}, db: null, language: 'en', settings: advisorSettings({}), now: NOW, ...over});
 
 test('get_conditions without species exposes the Bumpy word and the hour; a two-day ask holds only the matching day', async () => {
   const sat = '2026-10-03', sun = '2026-10-04';

@@ -5,7 +5,7 @@
 // reads through server/trips.ts; its parser is private, so this is a small one
 // of our own, tested on tests/fixtures/feeds/intelligence.json), the comfort
 // word for the reference boat (answers/comfort.ts), and the NWS small craft /
-// gale / hazardous seas alerts the daily feed recorded for the region's zones.
+// gale / hazardous seas alerts for the region's zones (read now: data/alerts.ts).
 // Never a catch number, never a clearance.
 import {bySeriousness} from '../../../packages/coast/src/alert-order.ts';
 import {addDays, daysBetween, localParts, PACIFIC, realDate} from './time.ts';
@@ -380,8 +380,8 @@ export function marineNotices(daily: Feed, zones: readonly string[], additional?
 }
 
 /**
- * NWS alerts the daily feed recorded for the region's marine zones
- * (sources['alerts-<zone>'].data.alerts), keeping the boating ones that overlap
+ * NWS alerts for the region's marine zones, from the daily feed or read now (data/alerts.ts):
+ * sources['alerts-<zone>'].data.alerts, keeping the boating ones that overlap
  * [from, to] (epoch ms). The most serious comes first: day.advisory names it.
  */
 export function advisoriesFrom(daily: Feed, zones: readonly string[], from: number, to: number): Advisory[] {
