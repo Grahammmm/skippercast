@@ -548,16 +548,23 @@ export async function addGuestEditions(dist) {
       // Keep the larger day reader within the existing Trip budget without rewriting older URLs.
       // The halibut link fits the same budget by packing the place reader too,
       // only in new editions; older tabs retain the files they already know.
-      // Pack the views from Shore Hourly onward to keep the same Trip budget.
       if ((id === 'day' && packsSurfDay(delta)) ||
-          (id === 'places' && editions.indexOf(delta) >= editions.indexOf(halibutGuide)) ||
-          (id === 'views' && editions.indexOf(delta) >= editions.indexOf(shoreHours))) {
+          (id === 'places' && editions.indexOf(delta) >= editions.indexOf(halibutGuide))) {
         const {code,errors} = minifySync(id+'.js', body, {module:true,compress:{target:'es2022'},codegen:{legalComments:'inline'}});
         if (errors.length) throw Error('Invalid packed guest '+id);
         body = code;
       } else if (isCompact(delta) && ['day','outlook','highlights'].includes(id))
         body = (await transform(body, {format:'esm',target:'es2022',minify:true,treeShaking:true,legalComments:'inline'})).code;
       if (isShort(delta) && id === 'app') body = await shortEntry(line.entryText = body, isPacked(delta));
+      // Keep the first Trip within budget without changing older entry files.
+      if (id === 'app' && editions.indexOf(delta) >= editions.indexOf(shoreHours)) {
+        const {code,errors} = minifySync('app.js', body, {module:true,compress:{target:'es2022'},codegen:{legalComments:'inline'}});
+        // The loading screen follows the planner's literal imports before the entry runs.
+        const planner = text => text.match(/planner=[^;]+/s)?.[0];
+        const priorPlanner = planner(body), packedPlanner = planner(code);
+        if (errors.length || !priorPlanner || packedPlanner?.replaceAll('`', '"') !== priorPlanner) throw Error('Recheck guest planner imports');
+        body = replace(code, packedPlanner, priorPlanner);
+      }
       const name = names[id] = id + '.' + hash(body) + '.js';
       if (id === 'map') templates.set(name, names.ui);
       if (name === previous) continue;
