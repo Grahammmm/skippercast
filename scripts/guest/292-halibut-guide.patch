@@ -1,0 +1,12 @@
+--- a/views.js
++++ b/views.js
+@@ -305,2 +305,3 @@
+     ${guest?html`<p>${shortDay(ctx.r.start)} · ${tr(ctx.mode)} · ${ctx.target==='reef-fish'?(spanish()?tr('Rockfish, lingcod, cabezon'):reef.join(', ')):fishName(ctx.r.card)}</p>
++      ${ctx.view==='trip' && ctx.target==='halibut' && html`<a class="rule-lookup" href="/rebuild-a/9ba2424af790d98fda2a/species/halibut">${tr('California halibut guide')}</a>`}
+       ${area && html`<p>${external(rulesURL+'/Regulations/Fishing-Map/'+area,tr('CDFW · {0} rules near {1}',tr(area.replace('-',' ')),nice(ctx.place)))}</p>`}
+--- a/spanish.js
++++ b/spanish.js
+@@ -401,2 +401,3 @@
+   "Rules & closures": "Reglas y cierres",
++  "California halibut guide": "Guía del lenguado de California (en inglés)",
+   "Health closure in the dated guide": "Cierre por motivos de salud en la guía fechada",

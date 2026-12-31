@@ -67,6 +67,8 @@ editions.push('290-shore-county-notices.patch');
 editions.push('273-map-notice-name.patch');
 const selectedScore = '291-selected-score.patch';
 editions.push(selectedScore);
+const halibutGuide = '292-halibut-guide.patch';
+editions.push(halibutGuide);
 export const guestEditionOrder = Object.freeze(editions);
 // These were published before 124-lovers-point took its place ahead of them. Tabs opened
 // then ask for modules without its text, so these editions are also built without it.
@@ -541,9 +543,12 @@ export async function addGuestEditions(dist) {
       // Compact the alert and forecast modules at the new release boundary.
       // The second pass can fold expressions once their names are shortened.
       // Keep the larger day reader within the existing Trip budget without rewriting older URLs.
-      if (id === 'day' && packsSurfDay(delta)) {
-        const {code,errors} = minifySync('day.js', body, {module:true,compress:{target:'es2022'},codegen:{legalComments:'inline'}});
-        if (errors.length) throw Error('Invalid packed guest day reader');
+      // The halibut link fits the same budget by packing the place reader too,
+      // only in new editions; older tabs retain the files they already know.
+      if ((id === 'day' && packsSurfDay(delta)) ||
+          (id === 'places' && editions.indexOf(delta) >= editions.indexOf(halibutGuide))) {
+        const {code,errors} = minifySync(id+'.js', body, {module:true,compress:{target:'es2022'},codegen:{legalComments:'inline'}});
+        if (errors.length) throw Error('Invalid packed guest '+id);
         body = code;
       } else if (isCompact(delta) && ['day','outlook','highlights'].includes(id))
         body = (await transform(body, {format:'esm',target:'es2022',minify:true,treeShaking:true,legalComments:'inline'})).code;
