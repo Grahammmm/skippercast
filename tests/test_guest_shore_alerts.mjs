@@ -231,6 +231,53 @@ const notice = {name: 'Coastal Flood Warning', from, until, expires: now + 7200}
 const land = (events, checked = now) => [{zone: 'CAZ530', name: 'Southern Monterey Bay and Big Sur Coast', checked, events}];
 const marine = ['PZZ565', 'PZZ576', 'PZZ535'].map(zone => ({zone, checked: now, events: []}));
 
+test('a slow county all-clear cannot replace a newer flood notice in the regional pack', {timeout: 3000}, async t => {
+  const id = 'monterey-point-sur', enabled = {...edition, countyNotices: true};
+  const down = async () => new Response(null, {status: 503});
+  const reachedPack = Promise.withResolvers(), releasePack = Promise.withResolvers(), storage = edge();
+  const shape = [[[-122, 36], [-121, 36], [-121, 37], [-122, 37], [-122, 36]]];
+  const warning = {...flood, event: 'Flood Advisory', geocode: {UGC: ['CAC053']}};
+  const source = (at, features = []) => new Response(JSON.stringify({type: 'FeatureCollection', updated: iso(at), features}),
+    {headers: {'Content-Type': 'application/geo+json', Date: new Date(at * 1000).toUTCString()}});
+  const county = pack => pack.county.find(z => z.zone === 'CAC053');
+  const slow = {open: async () => {
+    const cache = await storage.open();
+    return {...cache, put: async (k, value) => {
+      if (String(k) === key) {
+        reachedPack.resolve();
+        await releasePack.promise;
+      }
+      await cache.put(k, value);
+    }};
+  }};
+  t.mock.method(globalThis, 'fetch', upstream(() => source(now)).request);
+  const older = regionPack(id, enabled, down, slow, () => now);
+  await reachedPack.promise;
+  const fresh = now + 15;
+  for (const k of storage.rows.keys()) if (k.includes('alerts')) storage.rows.delete(k);
+  t.mock.method(globalThis, 'fetch', upstream(() => source(fresh, [{properties: warning, geometry: {type: 'Polygon', coordinates: shape}}]),
+    () => source(fresh)).request);
+  try {
+    const newer = await regionPack(id, enabled, down, storage, () => fresh);
+    assert.deepEqual(seen([county(newer)]), ['Flood Advisory']);
+  } finally {
+    releasePack.resolve();
+    await older;
+  }
+  assert.deepEqual(seen([county(await storage.rows.get(key).clone().json())]), [], 'the older pack really was stored last');
+  t.mock.method(globalThis, 'fetch', down);
+  const reread = county(await regionPack(id, enabled, down, storage, () => now + 30));
+  assert.deepEqual(reread.events.map(e => [e.name, e.shape]), [['Flood Advisory', [shape]]]);
+  assert.equal(reread.checked, fresh, 'the saved shortcut uses the newer check');
+  const later = now + 120;
+  const retained = county(await regionPack(id, enabled, down, storage, () => later));
+  assert.deepEqual(seen([retained]), ['Flood Advisory']);
+  for (const k of storage.rows.keys()) if (k.includes('alerts')) storage.rows.delete(k);
+  t.mock.method(globalThis, 'fetch', upstream(() => source(later + 120), () => source(later + 120)).request);
+  const cleared = county(await regionPack(id, enabled, down, storage, () => later + 120));
+  assert.deepEqual([cleared.checked, cleared.events], [later + 120, []]);
+});
+
 test('newer saved weather cannot drop the land notice', async t => {
   const missing = async () => new Response(null, {status: 503});
   t.mock.method(globalThis, 'fetch', missing);

@@ -288,7 +288,7 @@ export function regionalReads({areas,ports,countyNotices=false},request=fetch,cl
       read(request,'/api/forecast?region='+id,id),read(request,'/api/daily?region='+id+'&part=brief',id),
       read(request,'/feeds/conditions/regions/'+id+'/latest.json',id),alerts(),ashore()
     ]);
-    const active=marine||land?new Map([...marine||[],...[...land||[]].filter(([code])=>code.startsWith('CAZ'))]):undefined;
+    const active=marine||land?new Map([...marine||[],...land||[]]):undefined;
     const bulletin=zone=>{const {at:_at,...rest}=active?.get(zone)??{};return rest.zone?rest:undefined;};
     const now=clock(),daily=valid(raw,now) && raw.part==='brief' ? raw.sources : {};
     // The Worker can defer its saved weather lookup until it has checked the bulletins.
@@ -318,10 +318,10 @@ export function regionalReads({areas,ports,countyNotices=false},request=fetch,cl
       const earlier=previous?.shore?.find(old=>old.zone===zone);
       return {...await resolveZone(current?.checked || current?.events.length?current:empty,earlier,now,active),name:landNames[zone]};
     }));
-    if(countyNotices)pack.county=countyZones(id).map(zone=>{
-      const {at:_at,...current}=land?.get(zone)||{zone,checked:null,events:[]};
-      return preserveWarnings(current,previous?.county?.find(row=>row.zone===zone),now);
-    });
+    if(countyNotices)pack.county=await Promise.all(countyZones(id).map(zone=>{
+      const current=bulletin(zone)??{zone,checked:null,events:[]};
+      return resolveZone(current,previous?.county?.find(row=>row.zone===zone),now,active);
+    }));
     const fallback=text && (await text || await kept(area.zones[0],previous,held(id),clock()));
     const weather=fallback || Object.values(pack.points).some(p=>p.previous || p.lastBackup || p.backup ||
       p.hours.some(h=>h[1]!=null && h[4]!=null));

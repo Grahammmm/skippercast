@@ -83,7 +83,7 @@
 +          (key!=='county' || JSON.stringify(o.shape)===JSON.stringify(e.shape)));
          if(i<0)events.push(e);
          else if(time(e.lastSeen)>time(events[i].lastSeen))events[i]=e;
-@@ -172,7 +173,41 @@
+@@ -172,50 +173,94 @@
  export const inSentence=names=>spanish()?names:names.replace(/ · ([^·]*)$/,' and $1').replaceAll(' · ',', ');
 
 -export const alertNames=(warnings,mark)=>[...new Set(warnings.map(e=>hazard(e.name)+
@@ -128,7 +128,11 @@
 +}
 
  // Flood, surf and wind notices for the beach use NWS land zones. A trip
-@@ -182,40 +217,48 @@
+ // from shore needs both lists. A missing land list is never an all-clear.
+ export const ashore=mode=>mode==='Shore' || mode==='Spearfishing';
++const warningEntry=mode=>ashore(mode) || mode==='Boat';
++export const warningsComplete=(r,mode)=>r.checked && (!warningEntry(mode) || r.landChecked && r.countyChecked);
+ export const highSurf=e=>e.land && /^High Surf (Advisory|Warning)$/.test(e.name);
  export const barEntry=({mode,guide,place})=>mode==='Boat' && guide?.access?.[place?.id]?.entrance?.caution==='bar';
  /** @param {import('../types/model.js').Area} area @param {import('../types/model.js').Pack | null} pack */
 -export function checkZones(area, pack, start, now, duration=3, mode='', scope, maxAge=6, bar=false) {
@@ -143,7 +147,7 @@
 -  const rows=(shore || bar || warningOnly) && Array.isArray(pack?.shore)?
 -    pack.shore.filter(z=>!landCodes || landCodes.includes(z?.zone)):[];
 -  let landChecked=covers(warningOnly?[]:rows,pack?.id,codes);
-+  const entry=shore || mode==='Boat';
++  const entry=warningEntry(mode);
 +  const coast=coastal[area.region?.slice(0,9)]?.match(/.../g);
 +  const rows=entry && Array.isArray(pack?.shore)?pack.shore.filter(z=>codes?codes.includes(z?.zone):
 +    shore || coast?.includes(z?.zone?.slice(3))):[];
@@ -194,7 +198,7 @@
 +  return {names:alertNames(warnings,true),partial:!checked || !countyChecked};
  }
 
-@@ -269,8 +312,8 @@
+@@ -269,8 +314,8 @@
  // A point forecast cannot clear a passage.
  /** @param {import('../types/model.js').Selection} selection */
 -export function assess({area, place, pack, mode, now, back, alertScope, guide, offline = false}, start, duration) {
@@ -205,7 +209,7 @@
 +  const bulletin = checkZones(area,matching,start,now,duration,mode,warningScope(place,alertScope,mode==='Boat'),6);
    const {warnings} = bulletin, checked = !offline && bulletin.checked;
    const verified = checked && !warnings.some(w => w.stale);
-@@ -325,5 +368,6 @@
+@@ -325,5 +370,6 @@
      ? warnings.length ? 1 : recent && metrics && over ? 2 : comfort
      : null;
 -  return {start,back,warnings,checked,landChecked:bulletin.landChecked,metrics,compared,comfort,comfortScore:score,title,reason:tr(reason),recent,point,rows:usable?rows:[],matching};
@@ -236,7 +240,7 @@
  // a trip safe or promise fish. The app loads them after the first screen.
  import {html,icon,external,spanish,tr,hazard,decimal,inches,mapName,guestOnly} from './ui.js';
 -import {format,fresh,hour,hourLabel,inSentence,ashoreNotice,lowMiles,shortDay,clock} from './day.js';
-+import {format,fresh,hour,hourLabel,inSentence,ashore,ashoreNotice,lowMiles,shortDay,clock,dateKey,warningScope} from './day.js';
++import {format,fresh,hour,hourLabel,inSentence,ashore,ashoreNotice,lowMiles,shortDay,clock,dateKey,warningScope,warningsComplete} from './day.js';
  import {alone} from './outlook.js';
  import {winterClosure} from './source-links.js';
  import {weights} from './catalog/fishing-v1.js';
@@ -248,7 +252,7 @@
 +  const zones=[...waters,...land,...ctx.pack?.county||[]];
 +  const listed=[...waters,...land].flatMap(z=>(z.events||[]).map(e=>({...e,zone:z.zone})));
 +  const scope=warningScope(ctx.place,ctx.alertScope);
-+  const complete=r.checked && r.landChecked && r.countyChecked;
++  const complete=warningsComplete(r,ctx.mode);
 +  const later=[],other=[];
 +  for(const e of listed){
 +    if(selected.some(a=>a.zone===e.zone && a.from===e.from && a.until===e.until && a.expires===e.expires && a.name===e.name))continue;
@@ -301,12 +305,13 @@
  import {modes,reef,targetOptions,languageSwitch,costLink} from './places.js';
  import { shift, dateKey, shortDay, windowLabel, weekday, hourLabel, dayStamp, fresh, slots,
 -  nowSec, clock, format, outlook, timeline, tripRows, mapChoices, ashore, ashoreNotice, currentWeather, alertNames, highSurf, barEntry } from './day.js';
-+  nowSec, clock, format, outlook, timeline, tripRows, mapChoices, ashore, ashoreNotice, currentWeather, alertNames, highSurf } from './day.js';
++  nowSec, clock, format, outlook, timeline, tripRows, mapChoices, ashore, ashoreNotice, currentWeather, alertNames, highSurf, warningsComplete } from './day.js';
  import {ruleText,ruleURL,tideReference,winterClosure,diveTarget} from './source-links.js';
  import {highlights,spotlight,parkingNote} from './highlights.js';
-@@ -560,27 +560,4 @@
+@@ -559,28 +559,5 @@
+ }
  export function warnings(ctx,r=marine(ctx)) {
-   const phase=windowPhase(r,ctx.now);
+-  const phase=windowPhase(r,ctx.now);
 -  const selected=r.warnings || [];
 -  const waters=ctx.pack?.zones||[], shore=ashore(ctx.mode);
 -  const land=Array.isArray(ctx.pack?.shore)?ctx.pack.shore:[];
@@ -330,9 +335,10 @@
 -    ${e.expires<=ctx.now?html`<strong>${tr('Bulletin expired {0}.',stamp(e.expires))}</strong> ${tr('Recheck.')}`:tr('Bulletin expires {0}.',stamp(e.expires))}
 -    ${!zones.find(z=>z.zone===e.zone)?.checked && html`<br>${fresh(e.lastSeen,ctx.now,Infinity)?tr('Last seen {0}',stamp(e.lastSeen)):tr('Last check unknown')}`}
 -    ${beach(e)}${ctx.why?.meaning?.(e,events)}</p></div>`;
++  const phase=windowPhase(r,ctx.now),complete=warningsComplete(r,ctx.mode);
    return html`<h3>${ctx.area.name}</h3><p>${shortDay(r.start)} · ${r.tripHours || windowLabel(r.slot)} PT${phase && html` · <strong>${tr(phase)}</strong>`}</p>
      <p class="${r.draft?'score-cap':''}">${r.draft && html`<strong>${tr('Draft only.')} </strong>`}${r.reason}${barReminder(ctx)}</p>
-@@ -588,14 +565,6 @@
+@@ -588,14 +565,7 @@
      ${r.tripHours && row('window','clock','Change departure')}
      ${marineCheck(ctx.area)}
 -    ${ctx.why?.waters?.(ctx)}
@@ -346,6 +352,7 @@
 -    ${other.length>0 && html`<details class="other-alerts"><summary>${tr('Other times & regional notices ({0})',other.length)}</summary>${other.map(entry)}</details>`}
 -    <p>${tr('Check the harbor, access and return. Regional readings are not clearance to leave.')}</p>`;
 +    ${ctx.why?.warningDetails?.(ctx,r,stamp) ?? html`<h3>${tr('During this trip')}</h3>
-+      <p>${alertNames(r.warnings||[],true)} ${tr(r.checked?'Warnings may be incomplete.':'Marine bulletins need a fresh check.')}</p>`}`;
++      <p>${alertNames(r.warnings||[],true) || (complete && r.draft!=='Marine alert' && tr('No listed alert overlaps this window.'))}
++      ${!complete && tr(r.checked?'Warnings may be incomplete.':'Marine bulletins need a fresh check.')}</p>`}`;
  }
  function sources(ctx) {

@@ -125,6 +125,23 @@ test('the marine check stays independent while Boat includes notices at its entr
   }
 });
 
+test('Charter, Kayak and Pier alert sheets use their marine check', async () => {
+  const [{outlook}, {panel}, styleGuide, {warningDetails}] = await Promise.all(['day', 'views', 'conditions', 'reasons'].map(id => load(id)));
+  const place = directory.ports.find(p => p.id === 'morro-bay'), area = areaOf(place);
+  for (const mode of ['Charter', 'Kayak', 'Pier']) for (const why of [undefined, {warningDetails}]) {
+    const show = pack => {
+      const ctx = {places: directory, area, place, guide, mode, pack, day: date, slot, now, styleGuide, why};
+      return String(panel('warnings', {...ctx, r: outlook(ctx)}));
+    };
+    const clear = show(packOf(place));
+    assert.match(clear, /No listed alert overlaps/, mode);
+    assert.doesNotMatch(clear, /Warnings may be incomplete|need a fresh check/, mode);
+    const incomplete = show(packOf(place, [], []));
+    assert.match(incomplete, /need a fresh check/, mode);
+    assert.doesNotMatch(incomplete, /No listed alert overlaps/, mode);
+  }
+});
+
 test('Trip, its alert sheet and the picture say what was not checked, keep the warning, and recover with a full answer', async () => {
   const [{outlook, keepWarnings}, {trip, port, panel}, styleGuide, {copy}, {tripCatalog}, {warningDetails}]
     = await Promise.all(['day', 'views', 'conditions', 'share-image', 'places', 'reasons'].map(id => load(id)));

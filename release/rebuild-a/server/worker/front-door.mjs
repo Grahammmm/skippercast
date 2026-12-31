@@ -343,7 +343,7 @@ function keepUnread(held,z,now){
   let changed=false;
   for(const event of z.events){
     if(event.until<=now || held?.checked>z.at)continue;
-    const i=rows.findIndex(e=>alike(e,event));
+    const i=rows.findIndex(e=>alike(e,event) && (!z.zone.startsWith('CAC') || JSON.stringify(e.shape)===JSON.stringify(event.shape)));
     if(i>=0 && rows[i].at>=z.at)continue;
     rows.splice(i<0?rows.length:i,1,{...event,at:z.at});
     changed=true;
@@ -397,11 +397,12 @@ async function snapshot(trip,scope,now,storage){
   const result=await history(cache,origin+scope+'verified/all/',()=>now,combine,{readOnly:true,progress})
     .catch(()=>({gap:true,state:progress.state}));
   const port=[...held?.zones||[],...held?.shore||[]].map(z=>z.checked<=held.saved?z:{...z,checked:null});
-  const shared=Object.values(result.state||{});
+  const forecastZones=Object.fromEntries(Object.entries(result.state||{}).filter(([code])=>!code.startsWith('CAC')));
+  const shared=Object.values(forecastZones);
   // A zone known only from an unfinished feed does not put other coasts in doubt.
   const partial=failed || result.gap || shared.some(z=>!(z.unread && z.checked===null) && (!Number.isFinite(z.checked) || z.checked>now));
   // An incomplete read must not clear a known warning or advertise good weather.
-  const zones=(partial?[...port,...shared]:Object.values(combine(result.state,port)||{})).map(z=>withUnread(z,z,now));
+  const zones=(partial?[...port,...shared]:Object.values(combine(forecastZones,port)||{})).map(z=>withUnread(z,z,now));
   return {weather:partial?undefined:weather,verified:{id,saved:now,zones}};
 }
 
@@ -425,8 +426,8 @@ function zoneHistory(cache,scope,clock,regionalRead,fromPack){
     return writing;
   };
   const resolve=async (zone,previous,now,active,daily)=>{
-    const result=await check(active,now),cached=result.state?.[zone.zone];
-    if(!regionalRead || result.incomplete){
+    const result=await check(active,now),cached=result.state?.[zone.zone],county=zone.zone.startsWith('CAC');
+    if(!regionalRead || result.incomplete || county && result.gap){
       // Keep every available positive warning. A partial history cannot certify
       // an all-clear, replace the verified pack, or enable a watch.
       let pending={...zone,checked:null};
@@ -440,6 +441,7 @@ function zoneHistory(cache,scope,clock,regionalRead,fromPack){
     if(!zone.checked)return preserveWarnings(zone,known,now);
     if(known?.checked>zone.checked){
       if(fromPack){
+        if(county && Number.isFinite(known.checked) && known.checked<=now)return known;
         const pending=preserveWarnings({...zone,checked:null},known,now);
         // A newer complete reading can add warnings without invalidating the
         // pack's own check. Keep its timestamp with the saved weather. With a
@@ -487,7 +489,8 @@ export async function regionPack(id,{scope,directory,countyNotices=false},readLo
     // Another supported region may already have observed a later bulletin.
     const zones=await Promise.all(prior.zones.map(z=>resolveZone(z,undefined,now())));
     const shore=prior.shore && await Promise.all(prior.shore.map(async z=>({...await resolveZone(z,undefined,now()),name:z.name})));
-    return {...prior,zones,shore};
+    const county=countyNotices && prior.county && await Promise.all(prior.county.map(z=>resolveZone(z,undefined,now())));
+    return {...prior,zones,shore,...county && {county}};
   }
   // regionalReads creates new anonymous GETs from the reviewed directory. No recursion
   // through the public host, no visitor credentials, no shared pending requests.
