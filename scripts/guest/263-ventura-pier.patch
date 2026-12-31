@@ -1,0 +1,25 @@
+--- a/coast.js
++++ b/coast.js
+@@ -445,4 +445,5 @@
+   trip.replaced=carried?.replaced;
+   const {spot,mode}=trip;
+   const area=places.areas.find(a=>a.region===spot.region);
++  const forecastNotice=area && mode==='Shore' && !trip.choosing && spot.caution==='ventura' && warning(spot);
+   const scene=coastArt({coast:area?.group||'Central'},area?.id);
+@@ -457,6 +458,7 @@
+       <h1>${spot.name}</h1>
+-      ${accessNotices(spot)}
++      ${accessNotices(spot,forecastNotice?'':undefined)}
+       ${pin && html`<p>${tr('Approximate destination.')}${spot.caution?tr(' Check access and private property.'):''}</p>`}
+       <div id="water-plan">${!area?elsewhere(places,trip):
+-        !mode || trip.choosing?choose(places,trip):html`<p role="status">${tr('Checking {0}…',area.station)}</p>`}</div>
++        !mode || trip.choosing?choose(places,trip):html`${forecastNotice}
++          <p role="status">${tr('Checking {0}…',area.station)}</p>`}</div>
+       ${credits}
+@@ -530,5 +532,5 @@
+     const read=()=>readings(trip,result,offline,!response,entry),cards=reviewDay?'':read();
+     scored=reviewDay?null:{read,text:String(cards)};
+-    const review=html`<section class="card inset" data-today-summary><h2>${tr('Today')}</h2>
++    const review=html`${forecastNotice}<section class="card inset" data-today-summary><h2>${tr('Today')}</h2>
+       <p>${tr('Today’s departure times have passed.')}</p>${result.current}</section>`;
+     const view=String(html`${selector(trip,now,result,reviewDay)}${reviewDay?review:html`${result.alerts}

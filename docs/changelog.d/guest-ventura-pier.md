@@ -1,0 +1,1 @@
+- The Ventura Pier Shore forecast shows the linked access notice once and still shows marine alerts or a reminder to recheck them. The place chooser still shows the access notice before a forecast opens.
