@@ -21,6 +21,8 @@ async function openSignedOut(page: Page, width: number, height: number): Promise
   await page.goto(SHELL);
   await expect(page.locator('.ui-sheet')).toHaveAttribute('data-detent', 'peek');
   await expect(signIn(page)).toHaveText(/Sign in/);
+  // The brief has loaded. Content that lands after a test has scrolled the body moves its scroll position, to keep what is read in place.
+  await expect(page.locator('.ui-sheet [data-pending]')).toHaveCount(0);
 }
 
 const signIn = (page: Page): Locator => page.locator('.ui-sheet-body .app-brief-footer .app-account-trigger');
