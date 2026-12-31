@@ -378,43 +378,44 @@ for (const lang of ['en', 'es']) {
     await expect(table.locator('tbody tr')).toHaveText(rows, {useInnerText: true});
     expect(await sideScroll(page)).toBe(false);
   });
-}
-
-test('J435: a failed wave reading does not replace the latest Shore time with offshore Hourly', async ({page}) => {
-  const scope = await serve(page, {list: false, asked: 0, rain: 2.54}, 'morro-bay'), waves = gate();
-  await page.route(shoreWaves, async route => { await waves.wait; await route.fulfill({status: 503}); });
-  await page.goto(scope + shoreTrip('en'));
-  const dialog = page.getByRole('dialog'), table = hourlyTable(page);
-  try {
-    await hourlyButton(page).click();
-    await expect(dialog.getByRole('status')).toHaveText('Checking the nearshore wave model…');
+  test(`J435: a failed wave reading does not replace the latest Shore time with offshore Hourly (${lang})`, async ({page}) => {
+    const es = lang === 'es';
+    const scope = await serve(page, {list: false, asked: 0, rain: 2.54}, 'morro-bay'), waves = gate();
+    await page.route(shoreWaves, async route => { await waves.wait; await route.fulfill({status: 503}); });
+    await page.goto(scope + shoreTrip(lang));
+    const dialog = page.getByRole('dialog'), table = hourlyTable(page);
+    try {
+      await hourlyButton(page).click();
+      await expect(dialog.getByRole('status')).toHaveText(es ? 'Consultando el modelo de oleaje costero…' : 'Checking the nearshore wave model…');
+      await page.keyboard.press('Escape');
+      await page.locator('.chips [data-do=window]').click();
+      await dialog.locator('[data-do="slot:13"]').click();
+      await hourlyButton(page).click();
+      await expect(table).toHaveCount(0);
+    } finally { waves.release(); }
+    await expect(dialog).toContainText(es ? 'Sin datos de oleaje costero' : 'Nearshore waves unavailable');
+    await expect(table.locator('thead')).toContainText(es ? 'Lluvia' : 'Rain');
+    await expect(table.locator('tr.chosen').first().locator('th')).toHaveText(es ? '13:00' : '1:00 pm');
+    await expect(table.locator('tr.chosen td:nth-child(4)')).toHaveText(['—', '—', '—']);
     await page.keyboard.press('Escape');
-    await page.locator('.chips [data-do=window]').click();
-    await dialog.locator('[data-do="slot:13"]').click();
-    await hourlyButton(page).click();
-    await expect(table).toHaveCount(0);
-  } finally { waves.release(); }
-  await expect(dialog).toContainText('Nearshore waves unavailable');
-  await expect(table.locator('thead')).toContainText('Rain');
-  await expect(table.locator('tr.chosen').first().locator('th')).toHaveText('1:00 pm');
-  await expect(table.locator('tr.chosen td:nth-child(4)')).toHaveText(['—', '—', '—']);
-  await page.keyboard.press('Escape');
-  await expect(page.locator('[data-style=Shore]')).toContainText('Check breaking waves, access and the tide at your spot.');
-});
+    await expect(page.locator('[data-style=Shore]')).toContainText(es ? 'Comprueba la rompiente, el acceso y la marea en el lugar.' : 'Check breaking waves, access and the tide at your spot.');
+  });
 
-test('J435: when the coastal reader fails, the open Shore sheet says unavailable', async ({page}) => {
-  const scope = await serve(page, {list: false, asked: 0, rain: 2.54}, 'morro-bay'), rater = gate();
-  await page.route(shoreRater, async route => { await rater.wait; await route.fulfill({status: 503}); });
-  await page.goto(scope + shoreTrip('es'));
-  const dialog = page.getByRole('dialog');
-  try {
-    await hourlyButton(page).click();
-    await expect(dialog.getByRole('status')).toHaveText('Consultando el pronóstico…');
-  } finally { rater.release(); }
-  await expect(dialog.getByRole('heading')).toHaveText('Pronóstico costero por hora');
-  await expect(dialog.getByRole('status')).toHaveText('Pronóstico no disponible.');
-  await expect(hourlyTable(page)).toHaveCount(0);
-});
+  test(`J435: when the coastal reader fails, the open Shore sheet says unavailable (${lang})`, async ({page}) => {
+    const es = lang === 'es';
+    const scope = await serve(page, {list: false, asked: 0, rain: 2.54}, 'morro-bay'), rater = gate();
+    await page.route(shoreRater, async route => { await rater.wait; await route.fulfill({status: 503}); });
+    await page.goto(scope + shoreTrip(lang));
+    const dialog = page.getByRole('dialog');
+    try {
+      await hourlyButton(page).click();
+      await expect(dialog.getByRole('status')).toHaveText(es ? 'Consultando el pronóstico…' : 'Checking the forecast…');
+    } finally { rater.release(); }
+    await expect(dialog.getByRole('heading')).toHaveText(es ? 'Pronóstico costero por hora' : 'Hourly coast forecast');
+    await expect(dialog.getByRole('status')).toHaveText(es ? 'Pronóstico no disponible.' : 'Forecast unavailable.');
+    await expect(hourlyTable(page)).toHaveCount(0);
+  });
+}
 
 // Intersection alone reports headings behind the sticky sheet title as visible.
 const unreadableHeadings = (page: Page, columns?: number[]) => page.locator('dialog[open] .hourly-table thead th').evaluateAll((headers, columns) =>

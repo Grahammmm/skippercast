@@ -70,7 +70,7 @@ editions.push(selectedScore);
 const halibutGuide = '292-halibut-guide.patch';
 editions.push(halibutGuide);
 editions.push('293-crab-gear-guide.patch');
-const shoreHours = '294-shore-hours.patch';
+const shoreHours = '259-shore-hours.patch';
 editions.push(shoreHours);
 export const guestEditionOrder = Object.freeze(editions);
 // These were published before 124-lovers-point took its place ahead of them. Tabs opened
@@ -519,6 +519,9 @@ export async function addGuestEditions(dist) {
       if (id === 'views' && trimsScoreViews(delta))
         body = body.replace(/\n(?=<\/?(?:div|section|header|ul|ol|dl|details|table|tbody|thead|tr|h[1-6]|nav|article|form|fieldset)\b)/g, '')
           .replace(/(<\/(?:div|section|header|ul|ol|dl|details|table|tbody|thead|tr|h[1-6]|nav|article|form|fieldset)>)\n(?=\$\{)/g, '$1');
+      const packShoreHours = editions.indexOf(delta) >= editions.indexOf(shoreHours);
+      if (id === 'views' && packShoreHours)
+        body = body.replace(/\n(?=<\/?(?:li|th|td|main|aside|figure|figcaption|summary)\b)/g, '');
       for (const [dep, name] of Object.entries(names)) {
         body = body.replaceAll("'./" + dep + ".js'", "'./" + name + "'");
         // Files in catalog/ name each other without the folder.
@@ -531,7 +534,13 @@ export async function addGuestEditions(dist) {
       // minification to the outlook only from the new edition onward.
       // Only compact the additional boat modules from this release onward.
       // Older saved plans must still resolve their original script URLs.
-      if ((['itinerary','transit','plotter'].includes(id) && editions.indexOf(delta) >= editions.indexOf('222-boat-files.patch')) ||
+      // Pack the views and their guest helpers directly. Keep the short entry
+      // and the forecast modules shared with older charts and Trip Log intact.
+      if (packShoreHours && ['views','connect','source-links'].includes(id)) {
+        const {code,errors} = minifySync(id+'.js', body, {module:true,compress:{target:'es2022'},codegen:{legalComments:'inline'}});
+        if (errors.length) throw Error('Invalid packed guest '+id);
+        body = code;
+      } else if ((['itinerary','transit','plotter'].includes(id) && editions.indexOf(delta) >= editions.indexOf('222-boat-files.patch')) ||
           (id === 'reads' && editions.indexOf(delta) >= editions.indexOf('216-first-screen.patch')) ||
           (delta >= '053-' && id === 'outlook') || (isPacked(delta) && id.startsWith('catalog/')) ||
           (delta >= '051-' && ['source-links','ui','highlights','connect','spanish','reasons'].includes(id))) {
@@ -556,15 +565,6 @@ export async function addGuestEditions(dist) {
       } else if (isCompact(delta) && ['day','outlook','highlights'].includes(id))
         body = (await transform(body, {format:'esm',target:'es2022',minify:true,treeShaking:true,legalComments:'inline'})).code;
       if (isShort(delta) && id === 'app') body = await shortEntry(line.entryText = body, isPacked(delta));
-      // Keep the first Trip within budget without changing older entry files.
-      if (id === 'app' && editions.indexOf(delta) >= editions.indexOf(shoreHours)) {
-        const {code,errors} = minifySync('app.js', body, {module:true,compress:{target:'es2022'},codegen:{legalComments:'inline'}});
-        // The loading screen follows the planner's literal imports before the entry runs.
-        const planner = text => text.match(/planner=[^;]+/s)?.[0];
-        const priorPlanner = planner(body), packedPlanner = planner(code);
-        if (errors.length || !priorPlanner || packedPlanner?.replaceAll('`', '"') !== priorPlanner) throw Error('Recheck guest planner imports');
-        body = replace(code, packedPlanner, priorPlanner);
-      }
       const name = names[id] = id + '.' + hash(body) + '.js';
       if (id === 'map') templates.set(name, names.ui);
       if (name === previous) continue;

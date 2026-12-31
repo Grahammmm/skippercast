@@ -5,25 +5,21 @@
 -let paintedForecast='',paintedAt=0,stylePending=false;
 +let paintedForecast='',paintedAt=0;
  // render() can open the directory before the planner imports resolve.
-@@ -605,12 +605,26 @@
+@@ -605,12 +605,22 @@
  }
-+function refreshShoreHours(){
-+  if(dialog.open && dialog.querySelector('[data-shore-wait]') && c.mode==='Shore' && styleView()){
-+    current();
-+    show('hours');
-+    dialog.querySelector('button')?.focus({preventScroll:true});
-+  }
-+}
-+function styleReady(){
-+  if(c.mode==='Boat')return;
-+  refreshShoreHours();
-+  moreDetails();
-+}
  function loadStyle(){
    const {place,mode,styleGuide}=c;
 -  if(!guestOnly || !place || mode==='Boat' || stylePending)return;
 -  const ready=()=>{if(c.mode!=='Boat')moreDetails();};
 +  if(!guestOnly || !place || mode==='Boat' || c.stylePending)return;
++  const ready=(failed=false)=>{
++    if(c.mode==='Boat')return;
++    if(c.mode==='Shore' && dialog.open && dialog.querySelector('[data-shore-wait]')){
++      current();show('hours');
++      dialog.querySelector('button')?.focus();
++    }
++    if(!failed)moreDetails();
++  };
    if(!styleGuide){
 -    stylePending=true;
 +    c.stylePending=true;
@@ -32,11 +28,11 @@
 -    }).catch(()=>{stylePending=false;});
 -  }else if(!c.offline)styleGuide.load(place,mode,c.now,ready);
 +      c.styleGuide=mod;c.stylePending=false;
-+      // Start the nearshore read before repainting an open waiting sheet.
-+      if(styleView() && c.mode==='Shore' && !c.offline)mod.load(c.place,c.mode,c.now,styleReady);
-+      styleReady();
-+    },()=>{c.stylePending=false;refreshShoreHours();});
-+  }else if(!c.offline)styleGuide.load(place,mode,c.now,styleReady);
++      // Use the current choice, not the one from when the module was requested.
++      if(styleView() && c.mode==='Shore' && !c.offline)mod.load(c.place,'Shore',c.now,ready);
++      ready();
++    },()=>{c.stylePending=false;ready(true);});
++  }else if(!c.offline)styleGuide.load(place,mode,c.now,ready);
  }
 --- a/views.js
 +++ b/views.js
