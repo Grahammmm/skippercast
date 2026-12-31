@@ -41,6 +41,9 @@ export default defineConfig({
   timeout: 60_000,
   expect: {timeout: 15_000},
   forbidOnly: !!process.env.CI,
+  // Built output is loaded as built. Playwright would otherwise put each file a test imports through Babel, and the
+  // generated card-type.mjs (200 kB, imported by the guest front door) overflows the stack there at random (J251).
+  build: {external: ['**/dist/**']},
   reporter: process.env.CI ? [['list'], ['github'], ['json', {outputFile: 'test-results/e2e-run.json'}]] : [['list'], ['json', {outputFile: 'test-results/e2e-run.json'}]],
   globalTeardown: './e2e/axe-summary.ts',
   use: {
