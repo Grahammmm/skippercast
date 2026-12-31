@@ -1,0 +1,1 @@
+- Returning to the map from Coverage now keeps your chosen language in the map picker when you have no saved home.

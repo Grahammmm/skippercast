@@ -11,6 +11,7 @@
 // Erasable syntax only: Node tests import this file by type stripping.
 import {forgetPreferenceHeader, HOME_PLACE_KEY, readPreferences, validPreferences, type HomePreferences} from '../packages/coast/src/coast3d/preferences.ts';
 import {signal} from '@preact/signals';
+import {LANGUAGE_KEY, supported} from './i18n-core.ts';
 import {isProfile, type Profile} from './profile.ts';
 import type {Origin} from './ranking.ts';
 import {STORAGE_KEYS, type StoreStorage} from './state.ts';
@@ -204,12 +205,18 @@ export function resolveHome(ports: readonly Port[], storage: HomeStorage | null 
   return {native: current(legacy)};
 }
 /** Open the saved home first. Without one only an explicit chart, alert or sign-in link skips the landing (the guest home has no sign-in). */
-export function homeURL(href: string, home: Home | null): string {
+export function homeURL(href: string, home: Home | null, storage: HomeStorage | null = null): string {
   if (!home) {
     const {hash} = new URL(href);
     // Public information pages promise a chart. Open the same regional
     // picker as “Drop a pin” without choosing or saving a port.
-    if (hash === '#return-map') return new URL('/#coast:map:morro-bay', href).href;
+    if (hash === '#return-map') {
+      const picker = new URL('/#coast:map:morro-bay', href);
+      // The coast picker uses the URL language, not the public pages' remembered choice.
+      const lang = supported(read(storage, LANGUAGE_KEY));
+      if (lang) picker.searchParams.set('lang', lang);
+      return picker.href;
+    }
     return hash === '#alerts' || hash === '#account' ? exploreURL(href) : landingURL(href);
   }
   if ('port' in home) return portURL(href, home.port);
@@ -223,7 +230,7 @@ export function homeURL(href: string, home: Home | null): string {
 export async function savedHomeURL(href: string, storage: HomeStorage | null = browserStorage(), jar: CookieJar | null = browserCookies(), load: () => Promise<readonly Port[]> = loadPorts): Promise<string> {
   const id = savedPortId(storage);
   const ports = id ? await load().catch(() => [] as Port[]) : [];
-  return homeURL(href, resolveHome(ports, storage, ports.some(port => port.id === id) ? '' : cookieText(jar)));
+  return homeURL(href, resolveHome(ports, storage, ports.some(port => port.id === id) ? '' : cookieText(jar)), storage);
 }
 
 const filled = (v: unknown): boolean => typeof v === 'string' && v.trim() !== '';

@@ -24,6 +24,7 @@ import {
   landingURL, listPorts, locatePort, loadPorts, matchPorts, portURL, resolveHome, savedHomeMode, savedHomeURL, savePort, savedPortId,
 } from '../web/ports.ts';
 import {fishLink} from '../web/fish-links.ts';
+import {LANGUAGE_KEY} from '../web/i18n-core.ts';
 import {STORAGE_KEYS} from '../web/state.ts';
 
 const ROOT = new URL('..', import.meta.url).pathname;
@@ -203,11 +204,22 @@ test('/map with no area loads the directory only for a saved port and reads the 
 
 test('an explicit map return keeps saved homes and uses the guest coast chart only without one', async () => {
   const back='https://skippercast.com/map#return-map';
+  const picker=lang => `https://skippercast.com/${lang ? `?lang=${lang}` : ''}#coast:map:morro-bay`;
   const saved=memory();
   saved.setItem(HOME_PORT_KEY,'san-diego');
+  saved.setItem(LANGUAGE_KEY,'es');
   assert.equal(await savedHomeURL(back,saved,deniedJar,async()=>PORTS),portURL(back,sanDiego));
-  assert.equal(await savedHomeURL(back,denied,deniedJar),'https://skippercast.com/#coast:map:morro-bay');
-  assert.equal(await savedHomeURL(back+'-extra',null,null),'https://skippercast.com/');
+  assert.equal(await savedHomeURL(back,memory(),jar(legacyCookie('avila','shore'))),'https://skippercast.com/map?place=avila&profile=shore');
+  const guest=memory();
+  assert.equal(await savedHomeURL(back,guest,null),picker());
+  for (const [preference, lang] of [['es','es'], ['en','en'], ['fr',null]]) {
+    guest.setItem(LANGUAGE_KEY,preference);
+    assert.equal(await savedHomeURL(back,guest,null),picker(lang),preference);
+    assert.deepEqual([...guest.map],[[LANGUAGE_KEY,preference]],'the return does not write a preference or choose a home');
+  }
+  assert.equal(await savedHomeURL(back,denied,deniedJar),picker());
+  guest.setItem(LANGUAGE_KEY,'es');
+  assert.equal(await savedHomeURL(back+'-extra',guest,null),'https://skippercast.com/');
 });
 
 // Pure URL acceptance only: opening/closing the account dialog remains browser acceptance.
