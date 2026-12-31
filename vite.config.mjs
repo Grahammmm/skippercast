@@ -25,7 +25,10 @@ export const pages = root => readdirSync(root).filter(name => name.endsWith('.ht
 // scripts/check_client.mjs requires.
 const output = {
   entryFileNames: 'assets/[name].[hash:10].js',
-  chunkFileNames: 'assets/[name].[hash:10].js',
+  // Name only the static map adapter, which does not collect or send telemetry.
+  // The optional collector retains its independently blockable name.
+  chunkFileNames: ({name}) => name === 'optional-telemetry'
+    ? 'assets/app-loader.[hash:10].js' : 'assets/[name].[hash:10].js',
   assetFileNames: 'assets/[name].[hash:10][extname]',
   hashCharacters: 'hex',
   // FE-61: MapLibre GL and PMTiles get a chunk of their own. Without the v1
@@ -215,7 +218,7 @@ export function clientConfig({root = resolve(import.meta.dirname, 'dist'), outDi
         polyfill: false,
         // Only the map adapter's lazy import should make the sole request. Keep other pages' preload hints.
         resolveDependencies: (file, deps, {hostId, hostType}) => hostType === 'js' &&
-          /^assets\/optional-telemetry\.[0-9a-f]{10}\.js$/.test(hostId) &&
+          /^assets\/app-loader\.[0-9a-f]{10}\.js$/.test(hostId) &&
           /^assets\/telemetry\.[0-9a-f]{10}\.js$/.test(file) ? [] : deps,
       },
       // FE-61: minified. It stayed off while the v1 shell's ~20 sheets were

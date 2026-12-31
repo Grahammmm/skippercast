@@ -73,6 +73,18 @@ test('AGE-11016: missing telemetry still opens the chart', async ({page, v2}) =>
   expect(reads).toBe(1);
 });
 
+test('AGE-11016: blocking every first-party telemetry or analytics path still opens the chart', async ({page, v2, baseURL}) => {
+  const origin = new URL(baseURL!).origin;
+  const blocked: string[] = [];
+  await page.route(u => u.origin === origin && /telemetry|analytics/i.test(u.pathname), route => {
+    blocked.push(new URL(route.request().url()).pathname);
+    return route.abort('blockedbyclient');
+  });
+  await v2.open('app', {region: 'morro-bay', port: 'morro-bay'});
+  await expect(page.locator('.app-chart canvas.maplibregl-canvas')).toBeVisible();
+  expect(blocked).toEqual([expect.stringMatching(TELEMETRY)]);
+});
+
 test('AGE-11016: missing app code still shows the connection fallback', async ({page, v2}) => {
   await page.route(MAIN, route => route.abort('failed'));
   await v2.open('app', {region: 'morro-bay', port: 'morro-bay'});
