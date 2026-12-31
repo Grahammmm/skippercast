@@ -39,8 +39,9 @@ const list = (page: Page) => page.evaluate(() => ({
   label: document.querySelector('#directory [data-do="choose:dana-point"] small')?.textContent,
   focus: document.activeElement?.getAttribute('data-do') ?? null, ring: !!document.activeElement?.matches('button:focus-visible'), down: Math.round(scrollY),
 }));
-/** Back at once, without a wait for the next page. From a timer, so the call has answered before Back takes its page away. */
-const leave = (page: Page) => page.evaluate(() => { setTimeout(() => history.back()); });
+/** Back (or `steps` through the history) at once, without a wait for the next page. From a timer, so the call has answered
+ *  before its page goes away. */
+const leave = (page: Page, steps = -1) => page.evaluate(n => { setTimeout(() => history.go(n)); }, steps);
 /** The words are in the state of this one entry, or nowhere. */
 async function words(page: Page, kept: boolean) {
   const [state, rest] = await page.evaluate(() => [JSON.stringify(history.state), JSON.stringify([location.href, document.referrer, {...localStorage}, {...sessionStorage}, window.name])]);
@@ -202,7 +203,7 @@ test('J326: letters typed just before leaving stay with their list', async ({pag
   await expect.poll(() => list(page)).toMatchObject({words: 'Dana Point', results: 6, focus: 'choose:dana-point'});
   await page.waitForTimeout(600);
   await expect(search(page)).toHaveValue('Dana Point');
-  await page.evaluate(() => history.go(2));
+  await leave(page, 2);
   await expect(search(page)).toHaveValue('Santa Cruz');
 });
 
@@ -313,7 +314,7 @@ test('J326: typing while a trip loads leaves no words on that trip', async ({pag
   let go = () => {};
   const wait = new Promise<void>(done => { go = done; });
   site.hold = address => /\/data\/[a-z-]+\.json/.test(address) ? wait : undefined;
-  await page.evaluate(() => history.forward());
+  await leave(page, 1);
   await expect.poll(() => new URL(page.url()).searchParams.get('place')).toBe('dana-point');
   await search(page).fill('Malibu');
   await words(page, false);
