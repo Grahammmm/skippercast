@@ -1937,20 +1937,26 @@ dbTest('a held text whose last look came too late waits for the next tick; a sen
 
 // The wait can only delay a STOP, never lose it, and nothing new is handed over during it.
 dbTest('a STOP waits only for a text that may still be handed over, and is stored in the end whatever the mark says', async ctx => {
-  // Time passes only for the database, whose clock judges the wait: every mark and note gets older by the time slept. The real
-  // time a try took is taken off again, so a busy machine does not end the wait early.
-  const real = globalThis.setTimeout, stamp = "'%Y-%m-%dT%H:%M:%fZ'";
-  let slept = 0, current = null, meanwhile = null, last = 0;
-  const pass = seconds => { for (const [table, column] of [['advisor_messages', 'sent_at'], ['job_state', 'value'], ['job_state', 'updated_at']])
-    current.sql.prepare(`UPDATE ${table} SET ${column}=strftime(${stamp},${column},'${(-seconds).toFixed(3)} seconds') WHERE ${table === 'job_state' ? "key LIKE 'advisor.stopwait.%'" : 'send_until IS NOT NULL'}`).run(); };
-  globalThis.setTimeout = (fn, ms, ...rest) => ms === 100 ? real(async () => { if (++slept > 200) throw Error('the STOP waits for ever'); const at = performance.now(); pass((ms - at + last) / 1000); last = at; await meanwhile?.(); fn(); }, 0) : real(fn, ms, ...rest);
+  // The database's clock judges the wait. Here it moves only by the time slept and by what a case adds, never by the real time
+  // a step took, so a busy machine can neither end the wait early nor keep a note counting.
+  const real = globalThis.setTimeout, UNITS = {second: 1000, hour: 3600000};
+  let slept = 0, meanwhile = null, time = T0;
+  const clocked = l => {
+    l.sql.function('strftime', {varargs: true}, (format, at, ...shifts) => {
+      if (at === null) return null;
+      assert.deepEqual([format, at], ['%Y-%m-%dT%H:%M:%fZ', 'now']);
+      return iso(shifts.reduce((ms, shift) => { const [, n, unit] = /^([+-]\d+) (second|hour)s?$/.exec(shift); return ms + n * UNITS[unit]; }, time));
+    });
+    return l;
+  };
+  globalThis.setTimeout = (fn, ms, ...rest) => ms === 100 ? real(async () => { if (++slept > 200) throw Error('the STOP waits for ever'); time += ms; await meanwhile?.(); fn(); }, 0) : real(fn, ms, ...rest);
   ctx.after(() => { globalThis.setTimeout = real; });
   const marked = async (sentAt, {status = 'sending', until = iso(T0)} = {}) => {
-    const l = line();
+    const l = clocked(line());
     await l.known();
     l.sql.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,created_at,send_until,sent_at) VALUES('m1',?,'out','sms','On its way.',?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ',${sentAt}))`)
       .run(l.contact().id, status, iso(T0), until);
-    slept = 0; meanwhile = null; current = l; last = performance.now();
+    slept = 0; meanwhile = null;
     return l;
   };
   const stops = l => l.sql.prepare("SELECT COUNT(*) n FROM advisor_messages WHERE body='STOP'").get().n;
@@ -2012,7 +2018,7 @@ dbTest('a STOP waits only for a text that may still be handed over, and is store
   late.twilio = async form => { if (stops(late)) crossed.push(form.get('Body')); return null; };
   meanwhile = async () => {
     if (slept === 1) {
-      pass(15);
+      time += 15000;
       late.after = async q => { if (mark.test(q)) { late.after = null; ready.open(); await go.wait; } };
       sending = late.run(before);
       await ready.wait;
@@ -2024,7 +2030,7 @@ dbTest('a STOP waits only for a text that may still be handed over, and is store
   assert.deepEqual([crossed, late.handset, late.contact().status, stops(late), notes(late)], [[], [t('en', 'help')], 'stopped', 1, 0]);
   // A webhook that died while it waited holds the person's texts up for 15 s, and nobody else's.
   for (const [age, who, outcome] of [[14, 'them', 'retry'], [15, 'them', 'ack'], [0, 'somebody else', 'ack']]) {
-    const l = line();
+    const l = clocked(line());
     await l.known();
     const id = await l.text('HELP'), key = stopWaitKey(who === 'them' ? l.contact().id : `${l.contact().id}0`, sid(77));
     l.sql.prepare("INSERT INTO job_state(key,value,updated_at) VALUES(?,'',strftime('%Y-%m-%dT%H:%M:%fZ','now',?))").run(key, `-${age} seconds`);
