@@ -1,0 +1,8 @@
+--- a/views.js
++++ b/views.js
+@@ -54,3 +54,4 @@
+   const note=r=>(r.fishing.partial?' · '+tr('Limited data'):'')+(r.checked?'':' · '+tr('Check alerts'));
+-  return html`<div class="week-label">${ctx.offline || !ctx.pack?tr(scoreBasis(ctx,ctx.r))+' · ':''}${tr('Fishing')} /10 · ${window} PT
++  const score=ctx.r.fishing.score;
++  return html`<div class="week-label">${ctx.offline || !ctx.pack?tr(scoreBasis(ctx,ctx.r))+' · ':''}${Number.isFinite(score)?tr('Fishing')+' '+score+'/10 · ':''}${window} PT
+     ${ctx.pack && !ctx.offline && week.some(note) && '~ '+tr('Limited data')}<span>${icon('warning',12)} ${tr('Alert')}</span>${best && html`<b>${tr('Highest · {0}',weekday(best.start))}</b>`}</div>
