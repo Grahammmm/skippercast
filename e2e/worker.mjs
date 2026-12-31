@@ -47,7 +47,9 @@ const worker = await wrangler.unstable_startWorker({
   bindings,
   // No watching: the built bundle, assets and config never change during a test run, and a reload would drop
   // requests in flight and replace the runtime the SQL endpoint uses.
-  dev: {server: {hostname: '127.0.0.1', port: Number(port)}, persist, watch: false, inspector: false, remote: false, liveReload: false, logLevel: 'warn'},
+  dev: {server: {hostname: '127.0.0.1', port: Number(port)}, persist, watch: false, inspector: false, remote: false, liveReload: false, logLevel: 'warn',
+    // Port pages ask the Weather Service each time. Here it never answers: a real warning of the day would change what the tests see.
+    outboundService: request => new URL(request.url).hostname === 'api.weather.gov' ? new Response(null, {status: 503}) : fetch(request.url, request)},
 });
 // `ready` is the proxy; a first request through it waits for the Worker's own runtime (Miniflare) to load.
 await worker.ready;

@@ -58,6 +58,8 @@ const hasFreshForecast = (weather: Awaited<ReturnType<typeof portWeather>>): boo
 export async function indexablePortIds(deps: PageDeps): Promise<string[]> {
   const now = (deps.clock ?? Date.now)(), read = feedReader(deps), feedsByUrl = new Map<string, ReturnType<typeof read>>();
   function feeds(url: string) {
+    // Marine alerts do not decide this, so NWS is not asked about every coast.
+    if (url.startsWith('https://api.weather.gov/')) return Promise.reject(Error('not needed'));
     const pending = feedsByUrl.get(url) ?? read(url);
     feedsByUrl.set(url, pending);
     return pending;
