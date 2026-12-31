@@ -24,7 +24,7 @@ import {loadReefTrip} from '../dist/reef-trip-data.js';
 import {bestSpots, distanceNm, waypointTitle} from '../dist/spot-ranking.js';
 import {HOME_PORT_KEY} from '../dist/home-port.js';
 import {browserStorage} from '../dist/browser-storage.js';
-import {track} from './telemetry.ts';
+import {track} from './optional-telemetry.ts';
 import {ensureLandWater, landWater as landWaterState, loadLandWaterLines, withheldNote, type LandWaterLines, type LandWaterModel, type Place} from './land-water.ts';
 import {ROUTE_BUDGET, type RouteFn} from './ranking.ts';
 import {waterRoute, type RouteFailure} from './route.ts';

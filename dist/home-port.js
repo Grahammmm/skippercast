@@ -2,7 +2,7 @@
 import {navigate} from '../web/state.ts';
 import {fishEntry} from '../web/fish-entry.ts';
 import {readPreferences,validPreferences,forgetPreferenceHeader,HOME_PLACE_KEY} from '../packages/coast/src/coast3d/preferences.ts';
-import {track} from '../web/telemetry.ts';
+import {track} from '../web/optional-telemetry.ts';
 export {HOME_PLACE_KEY} from '../packages/coast/src/coast3d/preferences.ts';
 export const HOME_PORT_KEY = 'skippercast-home-port-v1';
 // Must equal FIRST_RUN_KEY in first-run.js (not imported: that module needs the region loaded).

@@ -5,7 +5,7 @@
 // service worker marks anything it answers from here as offline data.
 import {getRegion, getRegionDirectory, localContext} from './region.js';
 import {chartLayers} from './chart-map.js';
-import {track} from '../web/telemetry.ts';
+import {track} from '../web/optional-telemetry.ts';
 import {WITHHELD_BOAT_ASSETS} from '../server/catch-boundary.ts';
 import {PACK_PREFIX, PACK_META, SHARED_FILES, planTiles, tileURL, tileKey, packRequests, stampedHeaders, isOceanKey} from './offline-core.js';
 
