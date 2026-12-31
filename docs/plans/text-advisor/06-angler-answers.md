@@ -181,7 +181,8 @@ TA-A1, TA-A2 and TA-I3. Where the code differs from the text above:
   asks NWS for the port's zones at every answer (`readFeed` keeps a reply for
   five minutes; an answer waits 2.5 seconds at most). For a zone that gave no
   whole reply the notices of the feed stay, and `advisories_checked` is false
-  unless the feed's own check is at most an hour old.
+  unless the feed's own check is at most an hour old. A bulletin of the feed
+  that ran out before its hazard ends stays until NWS lists a newer one.
 - **Confidence ladder.** The Insufficient/Low/Moderate rule lives in
   `dist/bite-evidence.js` (`reportEvidence`), not in `web/confidence.ts` (that
   file holds the map's depth, terrain and fish badges). `answers/confidence.ts`
