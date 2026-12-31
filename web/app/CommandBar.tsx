@@ -26,7 +26,7 @@ import {optionText, regionMenu, regionTargets, type TargetOption} from '../speci
 import {currentPort, exploreURL, linkedPort, loadPorts, portURL, savedPortId, savePort, type Port} from '../ports.ts';
 import {shareLink, shareOrCopy} from '../share-link.ts';
 import {area, navigate, port, profile, profilePatch, region, setParams, species} from '../state.ts';
-import {track} from '../telemetry.ts';
+import {track} from '../optional-telemetry.ts';
 import {zone} from './App.tsx';
 import {dayOptions, dockState, readout} from './TimeDock.tsx';
 import {titleCase} from './Masthead.tsx';

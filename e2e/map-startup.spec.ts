@@ -1,8 +1,23 @@
 // SCB-12: prove the real built bootstrap downloads independently, without timing sleeps.
 import {test, expect} from './fixtures.ts';
+import type {Page} from '@playwright/test';
+import {stubLiveFeeds} from '../scripts/measure_startup.mjs';
 
 const MAIN = /\/assets\/main\.[0-9a-f]{10}\.js$/;
 const LIBRARY = /\/assets\/maplibre-gl\.[0-9a-f]{10}\.js$/;
+const TELEMETRY = /\/assets\/telemetry\.[0-9a-f]{10}\.js$/;
+
+async function localBeacons(page: Page) {
+  await page.addInitScript(() => {
+    const batches: string[] = [];
+    Object.defineProperty(window, 'testBeaconBodies', {value: batches});
+    Object.defineProperty(navigator, 'sendBeacon', {value: (_url: string, body: string) => { batches.push(body); return true; }});
+  });
+  return () => page.evaluate(() => {
+    dispatchEvent(new PageTransitionEvent('pagehide'));
+    return (window as Window & {testBeaconBodies: string[]}).testBeaconBodies.flatMap(body => JSON.parse(body).events);
+  });
+}
 
 test('SCB-12: Chart library starts before a held shell finishes, with one library request', async ({page, pageErrors, v2}) => {
   let release!: () => void;
@@ -29,3 +44,115 @@ test('SCB-12: a failed early library still opens the shell and the normal map fa
   await expect(page.locator('.app-stage-failed button')).toBeVisible();
   expect(pageErrors).toEqual([]);
 });
+
+test('AGE-11016: missing telemetry still opens the chart', async ({page, v2}) => {
+  let reads = 0;
+  await page.route(TELEMETRY, route => { reads++; return route.abort('blockedbyclient'); });
+  await v2.open('app', {region: 'morro-bay', port: 'morro-bay'});
+  await expect(page.locator('.app-chart canvas.maplibregl-canvas')).toBeVisible();
+  expect(reads).toBe(1);
+});
+
+test('AGE-11016: missing app code still shows the connection fallback', async ({page, v2}) => {
+  await page.route(MAIN, route => route.abort('failed'));
+  await v2.open('app', {region: 'morro-bay', port: 'morro-bay'});
+  await expect(page.locator('#map-start')).toContainText('The map could not open. Check your connection');
+  await expect(page.locator('.app-chart')).toHaveCount(0);
+});
+
+test('AGE-11016: healthy startup loads one telemetry asset and records one local map view', async ({page, v2}) => {
+  const assets = new Set<string>();
+  await page.route(TELEMETRY, route => { assets.add(new URL(route.request().url()).pathname); return route.continue(); });
+  const flush = await localBeacons(page);
+  await v2.open('app', {region: 'morro-bay', port: 'morro-bay'});
+  await expect(page.locator('.app-chart canvas.maplibregl-canvas')).toBeVisible();
+  const views = (await flush()).filter(event => event.name === 'map_viewed');
+  expect([...assets]).toEqual([expect.stringMatching(TELEMETRY)]);
+  expect(views).toEqual([{type: 'funnel', name: 'map_viewed', region: 'morro-bay'}]);
+});
+
+test('AGE-11016: the chart opens before stalled telemetry and does not send late events', async ({page, v2}) => {
+  const flush = await localBeacons(page);
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let reads = 0;
+  await page.route(TELEMETRY, async route => { reads++; await held; await route.continue(); });
+  const requested = page.waitForRequest(TELEMETRY);
+  try {
+    await page.goto(v2.url('app', {region: 'morro-bay'}), {waitUntil: 'commit'});
+    await requested;
+    await expect(page.locator('.app-chart canvas.maplibregl-canvas')).toBeVisible();
+  } finally { release(); }
+  await page.waitForLoadState('networkidle');
+  expect(await flush()).toEqual([]);
+  expect(reads).toBe(1);
+});
+
+for (const [signal, value] of [['globalPrivacyControl', true], ['doNotTrack', '1']] as const) {
+  test(`AGE-11016: ${signal} opt-out opens the chart without downloading telemetry`, async ({page, v2}) => {
+    const flush = await localBeacons(page);
+    await page.addInitScript(([key, setting]) => Object.defineProperty(navigator, key, {value: setting}), [signal, value] as const);
+    let reads = 0;
+    await page.route(TELEMETRY, route => { reads++; return route.abort('blockedbyclient'); });
+    await v2.open('app', {region: 'morro-bay'});
+    await expect(page.locator('.app-chart canvas.maplibregl-canvas')).toBeVisible();
+    expect(reads).toBe(0);
+    expect(await flush()).toEqual([]);
+  });
+}
+
+for (const mode of ['allowed', 'blocked', 'throwing']) {
+  test.describe(`telemetry ${mode}`, () => {
+    test.use({serviceWorkers: mode === 'blocked' ? 'allow' : 'block'});
+    test('AGE-11016: saving a region works', async ({page, context, v2, isMobile}) => {
+      const flush = await localBeacons(page);
+      await stubLiveFeeds(page);
+      await page.addInitScript(() => localStorage.setItem('skippercast-profile-v1', 'boat'));
+      let reads = 0;
+      await page.route(TELEMETRY, route => {
+        reads++;
+        if (mode === 'blocked') return route.abort('blockedbyclient');
+        if (mode === 'throwing') return route.fulfill({contentType: 'text/javascript', body: `
+          export function initTelemetry() { return {track(name) {
+            if (name === 'offline_saved') {
+              document.documentElement.dataset.testTrackThrew = name;
+              throw new Error('synthetic analytics failure after committing the save');
+            }
+          }}; }
+        `});
+        return route.continue();
+      });
+      const map = {region: 'morro-bay', presentation: 'chart'};
+      await v2.open('app', map);
+      if (isMobile) await page.locator('.ui-sheet-handle').press('End');
+      await page.locator('.app-account-trigger').click();
+      await page.locator('.app-account-panel').getByRole('button', {name: 'Save for offline'}).click();
+      const dialog = page.getByRole('dialog', {name: 'Save for offline'});
+      await dialog.getByRole('button', {name: 'Save Morro Bay & Avila for offline'}).click();
+      // Wait for a terminal outcome so a failed save reports its reason immediately.
+      const result = dialog.getByRole('status').first();
+      await expect(result).toContainText(/Saved Morro Bay & Avila ·|[Ss]aved regions are unchanged/, {timeout: 45_000});
+      await expect(result).toContainText('Saved Morro Bay & Avila ·');
+      const events = (await flush()).filter(event => event.name === 'offline_saved');
+      expect(events).toEqual(mode === 'allowed' ? [{type: 'funnel', name: 'offline_saved', region: 'morro-bay'}] : []);
+      expect(reads).toBe(1);
+      if (mode === 'throwing') await expect(page.locator('html')).toHaveAttribute('data-test-track-threw', 'offline_saved');
+      const pack = await page.evaluate(async () => {
+        const name = (await caches.keys()).find(key => key.startsWith('sc-pack-v2:morro-bay:'));
+        if (!name) throw new Error('No saved region pack');
+        return (await (await caches.open(name)).keys()).map(request => new URL(request.url).pathname);
+      });
+      expect(pack.some(path => MAIN.test(path))).toBe(true);
+      expect(pack.some(path => TELEMETRY.test(path))).toBe(false);
+      if (mode === 'blocked') {
+        await page.waitForFunction(() => !!navigator.serviceWorker?.controller, null, {timeout: 30_000});
+        await page.close();
+        await context.setOffline(true);
+        const fresh = await context.newPage();
+        const response = await fresh.goto(v2.url('app', map));
+        expect(response?.fromServiceWorker()).toBe(true);
+        await expect(fresh.locator('.app-chart canvas.maplibregl-canvas')).toBeVisible();
+      }
+    });
+  });
+}

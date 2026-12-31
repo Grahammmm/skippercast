@@ -21,7 +21,7 @@ import {failVerdictMetadata, beginVerdictRegion, bindBriefReport, currentBrief, 
 import {bindLandAlerts} from '../land-alerts.ts';
 import {regionPlace} from '../map/currents.ts';
 import {shownPresentation} from '../map/stage.ts';
-import {initTelemetry} from '../telemetry.ts';
+import {startOptionalTelemetry} from '../optional-telemetry.ts';
 import {installDegradedWatch} from '../degraded.ts';
 import {holdMap, MAP_WAIT_MAX_MS, releaseMap, whenMapMayLoad} from '../map-ready.ts';
 
@@ -33,10 +33,9 @@ installDegradedWatch();
 configureStore({v2: true});
 loadCoordinateFormat();
 // SC1407-09: the language now; a Spanish page's table loads meanwhile, and the first render below waits for it.
-const ready = initReadyLanguage();
+const languageReady = initReadyLanguage();
 startURLSync();
-// Cookie-less funnel and error reporting, as v1's dist/boot.js; nothing is sent under Do Not Track or GPC (web/telemetry.ts).
-initTelemetry({views: true});
+const telemetryReady = startOptionalTelemetry();
 // #542: the user's own comfort limits, and the cruise speed for run times, kept on this device.
 enableSavedBrief();
 loadLimits();
@@ -62,7 +61,7 @@ width.addEventListener('change', event => { narrow.value = event.matches; });
 
 /** The first render (in the page language, its table ready) and what follows it. initReadyLanguage never rejects. */
 async function start(): Promise<void> {
-  await ready;
+  await Promise.all([languageReady, telemetryReady]);
   bindShellTitle(document);   // SC2052-05: the tab title in the page language, from here on
   effect(() => beginVerdictRegion(region.value));
   const host = document.getElementById('app');

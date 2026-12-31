@@ -11,8 +11,8 @@
 // FE-51: hashed files that only the v2 pages load (MapLibre and its worker, the
 // app and landing chunks, about 1.9 MB) are left out of the install list, so the
 // worker's install no longer stores them for every visitor. `v2` lists what the
-// app needs to open offline (its page graph without the terrain renderer, which
-// streams online only, and the basemap glyphs); web/trip.ts stores those files
+// app needs to open offline (its page graph without online-only terrain or
+// optional app telemetry, plus the basemap glyphs); web/trip.ts stores those files
 // inside a trip pack when someone saves a region for offline from the v2 app.
 // A v2 page the worker controls (after such a save, or because a classic-map
 // visit registered it) still adds each hashed file it loads to the build's
@@ -44,7 +44,7 @@ export const APP_EARLY = '../web/app/early.ts';
 export const PORT_ENTRY = '../web/advisor/port.ts';
 const APP = ['app.html', APP_EARLY];
 export const SHELLS = ['/'];
-const OFFLINE_SKIP = new Set(['../web/map/terrain.js']);
+const OFFLINE_SKIP = new Set(['../web/map/terrain.js', '../web/telemetry.ts?app']);
 
 /** /assets/ paths of the hashed files `roots` load, statically or (unless `dynamic` is false) by dynamic import, skipping `skip`'s subtrees. */
 export function reachable(manifest, roots, skip = new Set(), dynamic = true) {
