@@ -147,11 +147,11 @@ function bulletins(list,request,clock,skip=undefined) {
         // An unreadable row could belong to any zone. Nothing is checked then,
         // but the warnings that can be read still count.
         if(p?.status!=='Actual' || !['Alert','Update'].includes(p.messageType) ||
-            !Array.isArray(codes) || (withCounties
-              ? !codes.length || codes.some(z=>typeof z!=='string' || !/^[A-Z]{2}[CZ]\d{3}$/.test(z))
-              : !codes.some(z=>byZone.has(z)))){
+            !Array.isArray(codes) || !codes.length){
           unread=true;continue;
         }
+        if(codes.some(z=>typeof z!=='string' || !/^[A-Z]{2}[CZ]\d{3}$/.test(z)) ||
+            !withCounties && !codes.some(z=>byZone.has(z)))unread=true;
         if(typeof p.event==='string' && skip?.test(p.event))continue;
         for(const code of codes)if(byZone.has(code) &&
           (!code.startsWith('CAC') || typeof p.event!=='string' || countyFlood.test(p.event)))

@@ -10,7 +10,7 @@
     "server/candidate.mjs": "c37037630faa889bd83fed1ffc774a987aa83e108aaa1677fad9980a6ee41d93",
     "server/edition.mjs": "c658346553ce9c9397459930fad9f65ce04aaa0a1e1bee72af37dfec2be8a5cb",
     "server/worker/front-door.mjs": "bc1df16be051147a4a741e55c92fb0f3728664111952c1785a36d758d3aeae33",
-    "server/worker/regions.mjs": "3a23dfc0c6ce441787362836b4abb244205cca5cc164615f74c205a7d8bb3d63",
+    "server/worker/regions.mjs": "8eadf5d7d0190229b1082a9369fdb99c5f65263848bd2e6e41acdf9daf2ba198",
     "server/tools/feeds.mjs": "fa3573fad4cdec02ef80afe0f60c51401ee4e59b1590ef0da46ee0ee3219f092",
     "client/rebuild-a/9ba2424af790d98fda2a/app.js": "cb40a8ce4aedcddd5f01d560d26874bbc5c775a2b0a321f1d69838683fb71173",
     "client/rebuild-a/9ba2424af790d98fda2a/app.webmanifest": "ac988c03955cbd46a79b3565b5639bba0b952acbefc694927ceb5ab625da8835",

@@ -156,6 +156,16 @@ test('a failed or malformed land check leaves the land zones unchecked and the m
   assert.ok(other.zones.every(z => z.checked === null));
 });
 
+test('a malformed code beside a valid zone retains the warning without certifying a clear zone', async () => {
+  const coast = {...flood, geocode: {UGC: ['CAZ354', 'bogus']}};
+  const gale = {...flood, event: 'Gale Warning', geocode: {UGC: ['PZZ650', 'bogus']}};
+  const pack = await read(upstream(() => ok([coast]), () => ok([gale])))('santa-barbara-channel');
+  assert.ok(pack.shore.every(z => z.checked === null));
+  assert.ok(pack.zones.every(z => z.checked === null));
+  assert.deepEqual(pack.shore.find(z => z.zone === 'CAZ354').events.map(e => e.name), [coast.event]);
+  assert.deepEqual(pack.zones.find(z => z.zone === 'PZZ650').events.map(e => e.name), [gale.event]);
+});
+
 test('one unreadable notice leaves the area unchecked but never hides a valid warning beside it', async () => {
   const names = zone => zone.events.map(e => e.name);
   const gale = {...flood, event: 'Gale Warning', geocode: {UGC: ['PZZ565']}};
