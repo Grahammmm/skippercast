@@ -88,8 +88,8 @@ headers and `pause_turn` handling as `lookupBoat`):
 - `system`: `prompts/system.ts` (below) + the **contact brief** (role, boat,
   language, home port, targets, display name, whether a report is pending,
   whether they are a new contact) + the **situation brief** (today's date and
-  weekday in America/Los_Angeles, the region, the port's daily answer if
-  generated, active advisories headline, relay channel capabilities).
+  weekday in America/Los_Angeles, the region, where today's port answer
+  comes from, relay channel capabilities).
 - `messages`: the last 12 turns or 48 hours of this contact's conversation,
   whichever is smaller, as alternating user/assistant text; images are not
   replayed (vision results are summarized as text in the user turn: "[photo:
@@ -496,8 +496,9 @@ and the web chat route). Where the code differs from the text above:
   `advisor_daily_answers` with no chat model call (one shared generation call
   when today's answer is missing or stale), then the home-port question once.
   Intents `reports.daily.cache|model|composed`.
-- The situation brief's "today's port answer" line carries the stored answer
-  for the home port (else the region default's first port) when one exists.
+- The situation brief's "today's port answer" line points to
+  `get_port_report`. It carried the stored answer until December 30, 2026; the
+  marine alerts in that text can be hours old (AGE-6621).
 - `get_port_report` returns `daily` (`{text, source, note}`), never starting a
   second model call inside a turn.
 - `rulesGuard`, `statesRuleNumber` and `stripMarkdown` live in `reply.ts`.

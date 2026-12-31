@@ -212,11 +212,10 @@ dbTest('the link of a stored answer follows the pages that are open when it is r
     for (const said of [read.text_en, read.text_es]) assert.ok(said.endsWith(link) && said.length <= DAILY_MAX, said);
   }
   assert.deepEqual(stored(sql), before);
-  // An address written out would outlive its page. A row with one, in either language, counts as none for the reader and for the model's brief.
+  // An address written out would outlive its page. A row with one, in either language, counts as none.
   const down = {feeds: feeds({fail: 'both'}), fetcher: noModel, clock: () => NOW};
   for (const lang of ['text_en', 'text_es']) {
     sql.prepare(`UPDATE advisor_daily_answers SET text_en=?,text_es=?,${lang}=?`).run(before.text_en, before.text_es, shown(before)[lang]);
-    assert.equal(await daily.storedDaily(db, 'morro-bay', NOW), null, lang);
     const read = await dailyAnswer(texting, 'morro-bay', DATE, 'en', down, {generate: false});
     assert.equal(read.source, 'composed'); assert.ok(!`${read.text_en} ${read.text_es}`.includes('/ports/'), lang);
   }

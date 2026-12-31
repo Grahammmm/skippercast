@@ -42,7 +42,6 @@ import {t, both, noAnswer} from './strings.ts';
 import type {StringKey} from './strings.ts';
 import {resolveLinks, portRegion, portName} from './links.ts';
 import {openBoatLinks} from '../fleet/published.ts';
-import {resolvePort} from './answers/resolve.ts';
 import {modeLabel} from './answers/audience.ts';
 import {systemPrompt, REFUSAL_EN, ABUSE_EN} from './prompts/system.ts';
 import {toolsForRole, claudeTools, dispatchTool, isWebOnly} from './tools/index.ts';
@@ -61,7 +60,7 @@ import {REPORT_FLOWS, reportBrief} from './intake/reports.ts';
 // TA-I3: an angler's photos (fish ID, the AC-1 share offer and credit).
 import {ANGLER_FLOWS, readShare} from './intake/anglers.ts';
 // TA-A1: the plain "what's biting" pre-router and the day's answer in the situation brief.
-import {DAILY_FLOWS, storedDaily} from './answers/reports.ts';
+import {DAILY_FLOWS} from './answers/reports.ts';
 import {capReply, rulesGuard, stripMarkdown} from './reply.ts';
 import {besidesEmergency, claimedAction, emergency, emergencyDuringReview, emergencyFor, previewReference, protectiveAction, sendsForHelp} from './safety.ts';
 import {mayBeDanger} from './danger.ts';
@@ -249,9 +248,6 @@ export async function briefs(db: D1Database, contact: AdvisorContactRow, setting
   try { const v = contact.targets_json ? JSON.parse(contact.targets_json) : []; if (Array.isArray(v)) targets = v.filter((x): x is string => typeof x === 'string'); } catch { targets = []; }
   const local = localClock(now, DEFAULT_TZ);
   const region = portRegion(contact.home_port) ?? settings.regionDefault;
-  // TA-A1 (04 § stage 3): the home port's (else the region's first port's) answer for today, when one is stored.
-  const briefPort = contact.home_port && portRegion(contact.home_port) ? contact.home_port : resolvePort(null, null, settings)?.port ?? null;
-  const daily = briefPort ? await storedDaily(db, briefPort, now) : null;
   return [
     'CONTACT BRIEF',
     `- role: ${contact.role}`,
@@ -269,7 +265,8 @@ export async function briefs(db: D1Database, contact: AdvisorContactRow, setting
     'SITUATION BRIEF',
     `- today: ${WEEKDAYS[local.weekday] ?? local.weekday} ${local.date}, ${local.time} Pacific time`,
     `- region: ${region}`,
-    daily ? `- today's answer for ${portName(briefPort)} (made earlier; get_conditions has the weather and marine alerts of now): ${language === 'es' ? daily.text_es : daily.text_en}` : "- today's port answer: not generated yet (use get_port_report)",
+    // Not the answer stored in the morning: a marine alert in it can be cancelled, or a new one missing (AGE-6621).
+    "- today's port answer: get_port_report has it, with the marine alerts of now",
   ].join('\n');
 }
 

@@ -452,10 +452,3 @@ export async function dailyFlow(f: FlowContext): Promise<EngineResult | null> {
 
 /** The flow engine.ts registers in STAGE_TWO_FLOWS, after TA-I3's. */
 export const DAILY_FLOWS: readonly Flow[] = [{name: 'daily', run: dailyFlow}];
-
-/** The day's stored answer for a port, if one exists (the situation brief; no regeneration). */
-export async function storedDaily(db: D1Database, port: string, now: number): Promise<{text_en: string; text_es: string} | null> {
-  const tz = regionConfig(portRegion(port))?.timezone ?? PACIFIC;
-  const row = await savedAnswer(db, port, localDate(now, tz));
-  return row && {text_en: row.text_en, text_es: row.text_es};
-}

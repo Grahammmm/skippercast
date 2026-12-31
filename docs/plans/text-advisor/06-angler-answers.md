@@ -401,8 +401,7 @@ from the text above:
 - **Elsewhere.** `get_port_report` returns `daily: {text, source:
   'stored'|'composed', note}`: the stored answer when current, else the
   composed one without a second model call and without storing it. The
-  situation brief carries today's stored answer for the home port (else the
-  region default's first port) when one exists. `rulesGuard`,
+  situation brief points to this tool and carries no stored answer. `rulesGuard`,
   `statesRuleNumber` and `stripMarkdown` moved to `reply.ts` (re-exported by
   `engine.ts`).
 - **Cost note.** The hash includes the window's wind and seas, so a forecast
