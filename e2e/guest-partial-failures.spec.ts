@@ -492,8 +492,10 @@ for (const [lang, words] of Object.entries(copy)) {
   });
 }
 
+// The app ranks no reef spot after 2026-12-31 (spots.js holdReef), so the real clock would offer no Spot B.
+const spotClock = GUEST_START * 1000;
 const offlineTest = test.extend<{site: GuestOrigin}>({
-  site: async ({}, use) => { const site = await guestOrigin(); try { await use(site); } finally { await site.close(); } },
+  site: async ({}, use) => { const site = await guestOrigin(spotClock); try { await use(site); } finally { await site.close(); } },
   baseURL: async ({site}, use) => { await use(site.origin); },
 });
 
@@ -503,7 +505,7 @@ offlineTest.describe('Santa Cruz Spot B with a downloaded forecast', () => {
     for (const advisory of [false, true]) {
       offlineTest(`Santa Cruz Spot B keeps a real offline forecast ${advisory ? 'with' : 'without'} an advisory (${lang})`, async ({page, context, site}, info) => {
         if (info.project.name === 'laptop') await page.setViewportSize({width: 1440, height: 900});
-        const now = Date.now(), day = new Intl.DateTimeFormat('en-CA', {timeZone: 'America/Los_Angeles'}).format(now + 36 * 3600_000);
+        const now = spotClock, day = new Intl.DateTimeFormat('en-CA', {timeZone: 'America/Los_Angeles'}).format(now + 36 * 3600_000);
         await page.clock.setFixedTime(new Date(now));
         const address = site.scope + santaCruz(lang, day);
         if (advisory) {
