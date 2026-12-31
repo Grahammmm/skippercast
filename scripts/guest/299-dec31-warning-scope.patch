@@ -52,20 +52,14 @@
 +  if(missed)for(const key of keys)known[key]=mark(known[key],()=>true);
    regions.set(region,known);
  }
-@@ -506,4 +509,5 @@
-   // Shore and dive plans count the marine zones as part of the same check.
-   const unread=()=>!known?.shore.length || known.shore.some(z=>!z.checked) ||
-+    !known?.county.length || known.county.some(z=>!z.checked) ||
-     ashore(mode) && area.zones.some(code=>!known.zones.find(z=>z.zone===code)?.checked);
-   response=hold(response);
-@@ -517,5 +521,5 @@
+@@ -517,5 +520,5 @@
      if(windowStart(trip.day,trip.slot)<now)Object.assign(trip,firstWindow(now),{changed:true});
      // Without a forecast these plans still name the notices last known.
 -    const pack=response?.pack || {id:known.id,zones:known.zones,shore:known.shore};
 +    const pack=response?.pack || {id:known.id,zones:known.zones,shore:known.shore,county:known.county};
      const result=forecast(places,trip,pack,now,offline);
      const booking=mode==='Charter';
-@@ -617,5 +621,5 @@
+@@ -617,5 +620,5 @@
      else{
        // The numbers stay those of the last reading.
 -      keepPack(spot.region,{...known,zones:answer?.pack.zones,shore:answer?.pack.shore},true);
@@ -352,6 +346,6 @@
 -    ${other.length>0 && html`<details class="other-alerts"><summary>${tr('Other times & regional notices ({0})',other.length)}</summary>${other.map(entry)}</details>`}
 -    <p>${tr('Check the harbor, access and return. Regional readings are not clearance to leave.')}</p>`;
 +    ${ctx.why?.warningDetails?.(ctx,r,stamp) ?? html`<h3>${tr('During this trip')}</h3>
-+      <p>${alertNames(r.warnings||[],true)} ${tr('Warnings may be incomplete.')}</p>`}`;
++      <p>${alertNames(r.warnings||[],true)} ${tr(r.checked?'Warnings may be incomplete.':'Marine bulletins need a fresh check.')}</p>`}`;
  }
  function sources(ctx) {
