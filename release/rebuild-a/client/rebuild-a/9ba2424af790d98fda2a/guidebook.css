@@ -1,6 +1,8 @@
 .reader{grid-template-columns:minmax(0,1fr);max-width:720px}
 .reader header{padding-bottom:12px;border-bottom:1px solid var(--edge)}
 .reader header a{display:flex;align-items:center}
+/* Give the standalone harbor and pier references their own tap boxes, not the inline advice links. */
+.reader .access>a.external,.reader .access>p>a.external[href$="#freefishing"]{display:inline-flex;align-items:center;gap:4px;min-height:44px;max-width:100%;overflow-wrap:anywhere}
 .reader-links{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between}
 .species-links{gap:0 14px}
 .species-links a{display:flex;align-items:center;min-height:44px;gap:4px;font-size:15px}
