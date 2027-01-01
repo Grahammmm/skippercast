@@ -39,8 +39,21 @@ const RULE_NUMBER = new RegExp([
   String.raw`\d[^.!?\n\d]{0,12}\b(?:season|temporada)\b`,
 ].join('|'), 'i');
 
-/** True when a sentence states a rule-like number. */
-export const statesRuleNumber = (sentence: string): boolean => RULE_NUMBER.test(sentence);
+// Opening hours of a ramp, gate, park or office are no season (AGE-6621): "The ramp is open 6 am to 10 pm", "La rampa abre a las 6 am".
+// Only this closed form is let through: the place, "open" or "closes", a clock time, and then nothing that could name a fishery or a date.
+// "Closed until 8:01 a.m." stays caught, and so do a harbor or a bay, which fishing rules name too.
+const CLOCK = String.raw`(?:\d{1,2}(?::\d\d)?(?:\s?[AaPp]\.?\s?[Mm]\b\.?|\s(?:in the (?:morning|afternoon|evening)|de la (?:mañana|tarde|noche))\b)|\d{1,2}:\d\d\b)`;
+const DAY = String.raw`(?:(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)days?|lunes|martes|miércoles|jueves|viernes|sábados?|domingos?|daily|every day|weekdays|weekends|(?:7|seven) days(?: a week)?|todos los días|year-round|todo el año)`;
+const HOURS = String.raw`(?:(?:,?\s(?:from|at|until|till|to|through|on|between|de|desde|a|hasta|las?|${DAY}))*,?\s(?:24 (?:hours|horas)(?: a day| al día)?|24/7|(?:7|seven) days a week|(?:\d{1,2}(?::\d\d)?\s?(?:to|a|-|–)\s?)?${CLOCK}(?:\s?(?:to|and|until|till|a|hasta|-|–)\s?(?:las?\s)?(?:${CLOCK}|sunset|dusk|midnight|medianoche))?))`;
+const OPENING_HOURS = new RegExp([
+  String.raw`\b(?:[Rr]amps?|[Ll]aunch|[Hh]oists?|[Gg]ates?|[Pp]arks?|[Ll]ots?|[Pp]arking|[Pp]iers?|[Oo]ffice|[Ss]hop|[Ss]tore|[Rr]ampas?|[Gg]rúa|[Pp]uertas?|[Pp]arque|[Ee]stacionamiento|[Mm]uelle|[Oo]ficina(?: del puerto)?|[Tt]ienda)`,
+  String.raw`(?:\s(?:at|in|on|de|del|en)(?:\s[A-ZÁ-Ú][\wá-ú'’-]*){1,4})?(?:\s(?:is|are|stays?|está|están))?`,
+  String.raw`\s(?:opens?|closes?|abren?|abiert[ao]s?|cierran?)${HOURS}(?:,?\s(?:and|y)\s(?:it\s)?(?:opens?|closes?|abren?|cierran?)${HOURS})*`,
+  String.raw`(?=\s*(?:$|[.,;:!?)]|(?:on\s)?${DAY}|(?:and|but|so|y|pero)\b))`,
+].join(''), 'g');
+
+/** True when a sentence states a rule-like number. Opening hours of a place do not count; the rest of the sentence still does. */
+export const statesRuleNumber = (sentence: string): boolean => RULE_NUMBER.test(sentence) && RULE_NUMBER.test(sentence.replace(OPENING_HOURS, ' '));
 
 /**
  * The rules guard (04 § stage 3, principle 4): when the turn has no usable
