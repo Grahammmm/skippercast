@@ -34,11 +34,17 @@ const PRICE = /[$€£]|\b(?:usd|dollars?|d[oó]lares|pesos|free|gratis|gratuit[
 const EN_CLEARANCE = /(?:\b(?:is|are|be|was|were|look(?:s|ed)?|seem(?:s|ed)?|appear(?:s|ed)?)\b|['’](?:s|re))\s+(?:(?:very|quite|pretty|perfectly|completely|totally|generally|probably|mostly|reasonably|still|now)\s+)*(?:safe|good to go|all[- ]clear|clear to)\b|\b(?:can|could)\s+safely\b|\bno danger\b/i;
 const ES_CLEARANCE = /\b(?:es|son|est[aá]n?|ser[ií]a|parecen?)\s+(?:(?:muy|bastante|probablemente|perfectamente|completamente|totalmente|ya)\s+)*(?:segur[oa]s?|sin peligro)\b|\b(?:hay luz verde|no hay (?:ning[uú]n )?peligro|puedes? (?:ir|salir|cruzar|navegar) sin peligro)\b/i;
 const BARE_CLEARANCE = /^\s*(?:(?:yes|s[ií])[, ]+)?(?:all[- ]clear|good to go|safe(?:\s+to\b.*)?|segur[oa](?:\s+para\b.*)?)(?:\s+(?:today|now|hoy|ahora))?\s*[.!]*\s*$/i;
-const WITHHELD_CLEARANCE = /\b(?:cannot|can['’]t|don['’]t)\s+(?:say|guarantee|assume|confirm)\s+(?:that\s+)?(?:it\s+is|it['’]s)\s+safe\b|\bno\s+(?:es|son|est[aá]n?|ser[ií]a|parecen?)\s+(?:(?:muy|del todo|completamente|totalmente)\s+)*segur[oa]s?\b|\bno hay luz verde\b/gi;
+const NEGATED_VERDICT = /\bno\s+(?:es|son|est[aá]n?|ser[ií]a|parecen?)\s+(?:(?:muy|del todo|completamente|totalmente)\s+)*segur[oa]s?\b|\bno hay luz verde\b/gi;
+const WITHHOLDING_CUE = /\b(?:never|cannot|can['’]t|don['’]t|do not|must not|should not|shouldn['’]t)\s+(?:assume|presume|say|guarantee|confirm|promise|conclude)\b|\b(?:no|nunca|jam[aá]s)\s+(?:pued(?:o|es?|en)\s+)?(?:asum(?:as?|an|ir)|supong(?:as?|an)|suponer|dig(?:as?|an)|decir|garantiz(?:ar|o|as?)|confirm(?:ar|o|es?)|promet(?:er|o|as?))\b/i;
 
 function assertsClearance(part: string): boolean {
-  const claim = part.replace(WITHHELD_CLEARANCE, '');
-  return BARE_CLEARANCE.test(claim) || EN_CLEARANCE.test(claim) || ES_CLEARANCE.test(claim);
+  // A negated assumption withholds the following verdict, whatever its subject.
+  // It does not exempt an independent assertion before it or after a contrast.
+  return part.split(/;|,?\s+(?:but|however|pero|sin embargo)\b\s*,?\s*/i).some(clause => {
+    const withheld = clause.search(WITHHOLDING_CUE);
+    const claim = (withheld < 0 ? clause : clause.slice(0, withheld)).replace(NEGATED_VERDICT, '');
+    return BARE_CLEARANCE.test(claim) || EN_CLEARANCE.test(claim) || ES_CLEARANCE.test(claim);
+  });
 }
 
 function chatGuard(text: string, language: Language, policy: NonNullable<ReplyPolicy['chat']>) {

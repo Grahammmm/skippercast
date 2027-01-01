@@ -227,6 +227,31 @@ test('Chat keeps water-safety advice and can remove an all-clear next to it in e
   }
 });
 
+test('Chat preserves English and Spanish warnings not to assume the water is safe', async () => {
+  for (const [language, caution] of [
+    ['en', "Don't assume the jetty is safe just because it looks calm."],
+    ['en', 'Never assume the marina is safe.'],
+    ['en', 'Do not assume the reef is safe for snorkelers today.'],
+    ['en', 'Do not assume there is no danger in the channel.'],
+    ['es', 'No asumas que el muelle es seguro.'],
+    ['es', 'Nunca supongas que la bocana está segura.'],
+  ]) {
+    const out = await hit(scripted(say(caution)), {language});
+    assert.deepEqual([out.text, out.findings.clearanceGuard], [caution, false], caution);
+  }
+});
+
+test('a caution does not exempt a separate affirmative clearance in the same answer', async () => {
+  for (const [language, caution, claim, contrast] of [
+    ['en', 'Never assume the marina is safe', 'the jetty is safe today', 'but'],
+    ['es', 'No asumas que el muelle es seguro', 'el canal es seguro hoy', 'pero'],
+  ]) for (const text of [`${caution}; ${claim}.`, `${caution}, ${contrast} ${claim}.`, `${claim}; ${caution}.`]) {
+    const out = await hit(scripted(say(text)), {language});
+    assert.equal(out.findings.clearanceGuard, true, text);
+    assert.ok(!out.text.includes(claim), text);
+  }
+});
+
 test('only a successful license result supports age; no tool supports a price', async () => {
   const age = 'A license is required at age 16.';
   const spAge = 'Necesitas licencia a partir de los 16 años.';
