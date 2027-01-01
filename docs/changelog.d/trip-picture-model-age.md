@@ -1,0 +1,1 @@
+- Unsent Trip Post and Story previews now show the same forecast models and run age as Trip, including in their accessible descriptions. The forecast save time stays separate.

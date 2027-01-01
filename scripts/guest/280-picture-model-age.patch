@@ -1,0 +1,49 @@
+--- a/views.js
++++ b/views.js
+@@ -90,2 +90,11 @@
+ const standIn=({r,now})=>r.recent && r.metrics && mainAge(r.point,now)?null:r.backup;
++export function forecastRuns(ctx) {
++  const {pack,r:{point},now}=ctx;
++  if(!pack)return [];
++  const backup=standIn(ctx);
++  if(backup)return backup.runs.filter(({name,issued})=>name && issued>0 && issued<=now)
++    .map(({name,issued})=>name+' · '+age(issued,now));
++  const main=mainAge(point,now);
++  return main?['NOAA GFS'+(point.second?.windAt || point.second?.seaAt?' + ECMWF':'')+' · '+tr('oldest run {0}',main)]:[];
++}
+ function forecastIssue(ctx) {
+@@ -115,3 +124,2 @@
+   const issue = forecastIssue(ctx), held = !!issue;
+-  const main=mainAge(r.point,ctx.now), backup=standIn(ctx);
+   const showIssue = held && !inDecision && !(ctx.view==='port' && issue===r.title);
+@@ -122,4 +130,3 @@
+         ${tr(pack.recovery&&!ctx.offline?'Backup ·':r.forecastGap?'Checked':ctx.offline?'Saved':held?'Checked':'Forecast ·')} ${shortDay(pack.saved)} <time>${clock(pack.saved)} PT</time>
+-        ${backup?backup.runs.map(run=>html`<br>${run.name} · ${age(run.issued,ctx.now)}`):
+-          main && html`<br>NOAA GFS${(r.point.second?.windAt || r.point.second?.seaAt) && ' + ECMWF'} · ${tr('oldest run {0}',main)}`}
++        ${forecastRuns(ctx).map(run=>html`<br>${run}`)}
+         ${saving(ctx)}${ctx.view==='trip' && html`<b class="reopen" lang="en">Bookmark this page to reopen offline.</b>`}<b class="ready-note" lang="en">Forecast &amp; map downloaded</b></span></span>
+--- a/share-image.js
++++ b/share-image.js
+@@ -4,2 +4,2 @@
+ import {diveTarget,winterClosure} from './source-links.js';
+-import {closed} from './views.js';
++import {closed,forecastRuns} from './views.js';
+@@ -118,2 +118,3 @@
+     notes:plan?notes:tripNotes(ctx,guidance,notes),
++    runs:ctx.view==='trip' && !plan?forecastRuns(ctx):[],
+     chart:map && mode!=='Shore',sample:ctx.pack?.saved?tr('Forecast saved {0} at {1} PT',format(ctx.pack.saved,{month:'short',day:'numeric'}),clock(ctx.pack.saved)):tr('Check the latest forecast')};
+@@ -453,5 +454,7 @@
+   label('skippercast.com',1016,foot+28,30,ink,770,290,true);
++  // Keep the run line separate from the saved time, below the warning panel.
++  if(d.runs.length)label(d.runs.join(' · '),64,foot+56,26,teal,630,946);
+   const caution=tr(route?'No harbor route. No depth, bar or reef clearance.':
+     d.chart?'Not for navigation. Check conditions and current rules.':'Check local conditions and current rules.');
+-  label(caution,64,foot+69,25,ink,550,d.map?620:944);
++  label(caution,64,foot+(d.runs.length?86:69),25,ink,550,d.map?620:944);
+   if(d.map)label('USGS · NOAA · CDFW CC BY 4.0',1016,foot+69,21,teal,610,314,true);
+@@ -466,3 +469,4 @@
+     d.condition?.replace(/\.$/,''),d.flags,...(d.notes || [{text:d.message}]).map(note=>note.text.replace(/\.$/,'')),route && tr('Planning estimate · Not for navigation'),
+-    d.approach && d.approach+' · '+tr('not assessed'),caution].filter(Boolean).join('. '));
++    d.approach && d.approach+' · '+tr('not assessed'),caution,
++    ctx.view==='trip' && !plan && d.sample,...d.runs].filter(Boolean).join('. '));
+   return canvas;
