@@ -1,0 +1,1 @@
+- Prepare a photo fish ID tool for Chat that reuses the existing confidence wording, protected-fish warnings and dated rules. The tool is not yet available in Chat or texting.
