@@ -1,0 +1,30 @@
+--- a/views.js
++++ b/views.js
+@@ -44,2 +44,3 @@
+   r.fishing.partial || !r.checked?'Limited data':otherwise;
+-function dates(ctx) {
++const fishingRating=score=>score<4?'Poor':score<7?'Fair':'Promising';
++function dates(ctx,strip='trip') {
+@@ -63,4 +64,5 @@
+     const name=tr(phase?phase==='Window ended'?'Past':'Began':i===0?'Today':weekday(t)),limit=!ctx.pack?' · '+tr('No forecast · season guide'):ctx.offline?' · '+tr('Offline'):note(r);
+-    return html`<button data-do="day:${day}" aria-label="${tr('{0} {1} · Fishing {2} out of 10',name,Number(day.slice(-2)),score)}" aria-description="${format(t,{month:'long',day:'numeric',year:'numeric'})} · ${window} PT${phase?' · '+tr(phase):''}${r===best?' · '+tr('highest'):limit}${alert&&' · '+alert}"
+-      aria-pressed="${String(day===ctx.day)}" ${phase&&html`data-past `}${r===best&&html`data-top `}${limit&&!ctx.offline&&html`data-limited`}><span>${name}</span> <b>${Number(day.slice(-2))}${alert&&icon('warning',12)}</b>
++    const poor=Number.isFinite(score) && fishingRating(score)==='Poor',id=strip+'-date-'+day;
++    return html`<button data-do="day:${day}" aria-label="${tr('{0} {1} · Fishing {2} out of 10',name,Number(day.slice(-2)),score)}" aria-description="${format(t,{month:'long',day:'numeric',year:'numeric'})} · ${window} PT${phase?' · '+tr(phase):''}${r===best?' · '+tr('highest'):limit}${alert&&' · '+alert}"
++      aria-pressed="${String(day===ctx.day)}" ${phase&&html`data-past `}${r===best&&html`data-top `}${limit&&!ctx.offline&&html`data-limited `}${poor&&html`data-poor id="${id}" aria-labelledby="${id} ${id}-rating"`}>${poor&&html`<small id="${id}-rating">${tr('Poor')}</small>`}<span>${name}</span> <b>${Number(day.slice(-2))}${alert&&icon('warning',12)}</b>
+       <strong aria-hidden="true">${score}</strong></button>`;
+@@ -195,1 +197,1 @@
+-      ${score('scores','Fishing outlook',fish,scoreBasis(ctx,r,fish<4?'Poor':fish<7?'Fair':'Promising'))}
++      ${score('scores','Fishing outlook',fish,scoreBasis(ctx,r,fishingRating(fish)))}
+@@ -748,1 +750,1 @@
+-      ${dates(ctx)}
++      ${dates(ctx,'window')}
+--- a/style.css
++++ b/style.css
+@@ -293,2 +293,4 @@
+-.days b:has(.icon)+strong{background:var(--fog);color:var(--ink)}
+-.days [aria-pressed=true] b:has(.icon)+strong{background:var(--paper)}
++.days [data-poor]:not([data-past]) strong,.days b:has(.icon)+strong{background:var(--fog);color:var(--ink)}
++.days [aria-pressed=true][data-poor]:not([data-past]) strong,.days [aria-pressed=true] b:has(.icon)+strong{background:var(--paper)}
++.days:has([data-poor]) button{align-content:start}
++.days [data-poor] small{order:1;font-size:11px;line-height:1.2}
