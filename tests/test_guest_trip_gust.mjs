@@ -138,8 +138,17 @@ test('an interior NOAA wind gap keeps the known rough ECMWF return gust', () => 
   const end = start + 3 * HOUR, point = pointOf(pack);
   assert.equal(point.hours.find(row => row[0] === end)[2], PEAK);
   assert.ok(point.second.missing.includes(end));
-  const {r, hours} = look(pack);
+  const {r, hours, ...ctx} = look(pack);
   assert.deepEqual([r.title, r.comfortScore, hours[2].row[2]], ['Above comfort limits', null, PEAK]);
+  assert.equal(point.origins[end][1], 2);
+  const credits = ctx => text(views.panel('sources', ctx));
+  assert.match(credits({...ctx, r}), /Available readings only.*Gusts 37\.2 kt — ECMWF IFS · .*9:00 am PT – .*10:00 am PT/);
+  assert.doesNotMatch(credits({...ctx, r}), /Gusts 37\.2 kt — NOAA/);
+  const legacy = look(changed(p => { delete p.origins; }, pack));
+  assert.match(credits(legacy), /Gusts 37\.2 kt — Source unknown/);
+  assert.deepEqual([legacy.r.title, legacy.r.comfortScore, legacy.hours[2].row[2]], [r.title, r.comfortScore, PEAK]);
+  const unverified = packOf(put => { put(GFS, 'wind_speed_10m', 2, null); put(GFS, GUST, 3, PEAK); });
+  assert.equal(pointOf(unverified).origins[end][1], 0, 'no source is inferred for an unverifiable interval');
 });
 
 test('the row after the trip is read for its gust alone', () => {

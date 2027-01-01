@@ -1,0 +1,1 @@
+- Trip’s Forecast credits show the public forecast point, model and Pacific hour behind wind, gusts, seas and the shortest period. Gusts show the hour they cover. Older forecasts can still say the source is unknown. Readings, scores and warnings are unchanged.
