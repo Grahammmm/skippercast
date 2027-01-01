@@ -65,6 +65,41 @@ test.describe('guest AAA journeys', () => {
     expect(await sideScroll(page)).toBe(false);
   });
 
+  test('a town boat card shows only a current saved forecast time', async ({page}, info) => {
+    const es = info.project.name === 'laptop';
+    const now = new Date(GUEST_START * 1000);
+    await page.clock.setFixedTime(now);
+    const day = new Intl.DateTimeFormat('sv-SE', {timeZone: 'America/Los_Angeles', dateStyle: 'short'}).format(now);
+    const saved = GUEST_START - 9 * 60;
+    const region = 'santa-cruz-monterey-bay';
+    const url = scope + `?view=places&lang=${es ? 'es' : 'en'}#coast:g1659184:Boat:${day}:10`;
+    let state: 'fresh' | 'stale' | 'missing' = 'fresh';
+    await page.route('**' + scope + `data/${region}.json*`, route => {
+      if (state === 'missing') return route.fulfill({status: 503});
+      const time = state === 'stale' ? saved - 48 * 3600 : saved;
+      const point = {seaAt: time, windAt: time, hours: Array.from({length: 12}, (_, i) =>
+        [GUEST_START + i * 3600, 4, 6, 90, 2, 10, 2, 9, 9000])};
+      return route.fulfill({json: {id: region, saved: time,
+        points: {'santa-cruz-outer': point}, zones: [], shore: [], buoys: [], tides: {}}});
+    });
+    await page.goto(url);
+    await expect(page.getByRole('heading', {level: 1, name: 'Moss Landing'})).toBeVisible();
+    const card = page.locator('[data-forecast]'), stamp = card.locator('[data-forecast-saved]');
+    await expect(stamp).toBeVisible();
+    await expect(stamp).toHaveText(es ? 'Pronóstico · 18 dic 06:51 PT' : 'Forecast · Dec 18 6:51 am PT');
+    expect(await sideScroll(page)).toBe(false);
+
+    state = 'stale';
+    await page.reload();
+    await expect(card).toContainText(es ? 'Se necesita un pronóstico actualizado.' : 'A fresh forecast is needed.');
+    await expect(stamp).toHaveCount(0);
+
+    state = 'missing';
+    await page.reload();
+    await expect(card).toContainText(es ? 'Pronóstico no disponible.' : 'Forecast unavailable.');
+    await expect(stamp).toHaveCount(0);
+  });
+
   test('plan a shore trip', async ({page}) => {
     scope = await serveGuest(page, {warning: null});
     await page.goto(scope);

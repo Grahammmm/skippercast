@@ -1,0 +1,1 @@
+- My boat forecast cards on town pages show when the forecast was saved, in Pacific time.

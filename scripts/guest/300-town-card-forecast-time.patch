@@ -1,0 +1,18 @@
+--- a/coast.js
++++ b/coast.js
+@@ -338,3 +338,3 @@
+-function readings(trip,result,offline,missing,entry){
++function readings(trip,result,offline,missing,entry,saved){
+   const {mode,slot}=trip;
+   const {state:r,place,miles:away}=result;
+@@ -362,3 +362,5 @@
+     <h2>${place.station}</h2>
++    ${mode==='Boat' && recent && saved>0 && html`<p class="caption" data-forecast-saved>
++      ${tr('Forecast ·')} ${shortDay(saved)} <time>${clock(saved)} PT</time></p>`}
+     <p class="caption">${tr('Marine point ·')} ${distance(away)} ${tr('from your destination')} ${m && !r.previous && tr('· NOAA: swell height and period can peak apart.')}</p>
+     ${mode!=='Shore' && alerts.length>0 && html`<p class="adverse">${alerts.map(hazard).join(' · ')}${!r.checked || r.warnings.some(w=>w.stale)?tr(' on file. Recheck for updates.'):''}</p>`}
+@@ -531,3 +533,3 @@
+     const planned=!reviewDay && planner?.render(result,now,offline,pack);
+-    const read=()=>readings(trip,result,offline,!response,entry),cards=reviewDay?'':read();
++    const read=()=>readings(trip,result,offline,!response,entry,pack.saved),cards=reviewDay?'':read();
+     scored=reviewDay?null:{read,text:String(cards)};

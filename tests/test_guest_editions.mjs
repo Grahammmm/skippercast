@@ -530,6 +530,15 @@ test('every decorative thumbnail keeps its file and the deferred fish descriptio
   assert.match(String(fishArt('other')),/\/fish\/other\.svg/);
 });
 
+test('the town forecast time is in the current on-demand coast reader, not the previous one',async()=>{
+  const coast=file('coast');
+  const readers=edition.staticFiles.filter(name=>/^coast\.[a-f0-9]{16}\.js$/.test(name));
+  assert.match(await read(join(root,coast)),/data-forecast-saved/);
+  assert.doesNotMatch(await read(join(root,readers.at(-2))),/data-forecast-saved/);
+  assert.ok((await read(join(root,file('app')))).includes(`import("./${coast}")`));
+  assert.ok(!edition.html.includes(coast));
+});
+
 test('the packaged Trip and chart still fit the guest JavaScript budgets',async t=>{
   // Include the chart fallback, scoped imports and the actual preloads.
   // Measure original responses, using esbuild only to follow static imports.
