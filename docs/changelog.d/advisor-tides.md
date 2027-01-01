@@ -1,0 +1,1 @@
+- The Fishing Friend can look up local tide predictions, sunrise and sunset for a port and date.

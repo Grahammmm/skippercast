@@ -127,6 +127,7 @@ SkipperCast data; an `action` tool changes the contact's own records or sends so
 | `update_profile` | action | `homePorts`, `speciesCatalog`, `speciesExtra`, `targets` (to check keys) |
 | `get_port_report` | data | `publishedReports`, `rulesFor`, `dailyFeed`, `currentAlerts`, `intelligenceFeed`, `regionConfig`, `homePorts` |
 | `get_conditions` | data | `dailyFeed`, `currentAlerts`, `intelligenceFeed`, `regionConfig`, `homePorts`, `rulesFor`, `publishedReports` |
+| `get_tides` | data | `dailyFeed`, `tideRegionFor`, `regionConfig`, `homePorts` |
 | `get_best_bets` | data | `dailyFeed`, `currentAlerts`, `intelligenceFeed`, `bestBetGrounds`, `regionConfig`, `homePorts`, `rulesFor` |
 | `get_approach` | data | `audiencePlaybook`, `speciesDrivers`, `speciesExtra`, `publicPiers`, `dailyFeed`, `regionConfig`, `homePorts` |
 | `get_rules` | data | `datedRules`, `mpaNotice`, `protectedAreas`, `regionConfig`, `rulesFor`, species catalogs |
