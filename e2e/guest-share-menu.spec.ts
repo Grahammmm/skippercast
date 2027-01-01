@@ -426,18 +426,23 @@ for (const lang of ['en', 'es'] as const) test(`J434: both unsent pictures carry
   await page.clock.setFixedTime(new Date(saved * 1000));
   await page.route('**' + scope + 'data/morro-bay.json', route => {
     const hours = Array.from({length: 12}, (_, i) => [start + i * 3600, 4, 6, 90, 2, 10, 2, 9, 20000]);
-    const point = {windAt: saved, seaAt: saved, second: {windAt: saved, seaAt: saved, missing: []}, hours};
+    const second = saved - (es ? 19 : 20) * 3600;
+    const point = {windAt: saved - 3600, seaAt: saved - 3600, second: {windAt: second, seaAt: second, missing: []}, hours};
     // A current marine advisory that ends before the selected 1 pm departure.
     const event = {name: 'Small Craft Advisory', from: saved - 60, until: start + 3600, expires: start + 3600};
     return route.fulfill({json: {id: 'morro-bay', saved, points: {central: point, north: point, south: point}, buoys: [], tides: {},
       zones: ['PZZ645', 'PZZ670'].map(zone => ({zone, checked: saved, events: [event]})), shore: [{zone: 'CAZ340', checked: saved, events: []}]}});
   });
-  type Preview = HTMLCanvasElement & {lines?: string[]};
+  type Preview = HTMLCanvasElement & {lines?: {text: string; top: number; bottom: number; fits: boolean}[]};
   await page.addInitScript(() => {
     const draw = CanvasRenderingContext2D.prototype.fillText;
-    CanvasRenderingContext2D.prototype.fillText = function (text, ...args) {
-      if (this.canvas.width === 1080) ((this.canvas as Preview).lines ??= []).push(text);
-      return draw.call(this, text, ...args);
+    CanvasRenderingContext2D.prototype.fillText = function (text, x, y, maxWidth) {
+      if (this.canvas.width === 1080) {
+        const m = this.measureText(text);
+        ((this.canvas as Preview).lines ??= []).push({text, top: y - m.actualBoundingBoxAscent,
+          bottom: y + m.actualBoundingBoxDescent, fits: m.width <= (maxWidth ?? Infinity) && x + m.width <= this.canvas.width});
+      }
+      return maxWidth === undefined ? draw.call(this, text, x, y) : draw.call(this, text, x, y, maxWidth);
     };
   });
 
@@ -447,6 +452,8 @@ for (const lang of ['en', 'es'] as const) test(`J434: both unsent pictures carry
   await expect(warning).toContainText(es ? 'Cerrado para la pesca desde embarcación' : 'Closed to boats through March 31');
   const caution = await warning.innerText();
   const name = new RegExp(caution.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const run = es ? 'NOAA GFS + ECMWF · el modelo más antiguo es de hace 19 h' : 'NOAA GFS + ECMWF · oldest run 20h old';
+  await expect(page.locator('.trip-head .snapshot [data-do="sources"]').first()).toContainText(run);
   await info.attach('trip', {body: await page.screenshot(), contentType: 'image/png'});
   await page.locator('[data-do="saveTrip"]:visible').first().click();
   const picture = page.getByRole('dialog').locator('[data-picture]');
@@ -455,17 +462,28 @@ for (const lang of ['en', 'es'] as const) test(`J434: both unsent pictures carry
     await picture.locator(`[data-height="${height}"]`).click();
     await expect(picture.locator('[role=status]').filter({hasText: `1080 × ${height} · PNG`}).first()).toBeVisible();
     const canvas = picture.locator(`canvas[role=img][height="${height}"][width="1080"]`);
-    const {lines, png} = await canvas.evaluate((art: Preview) => ({lines: art.lines!.join(' '), png: art.toDataURL().split(',')[1]!}));
+    const {drawn, png} = await canvas.evaluate((art: Preview) => ({drawn: art.lines!, png: art.toDataURL().split(',')[1]!}));
+    const lines = drawn.map(line => line.text).join(' ');
     await info.attach(format, {body: Buffer.from(png, 'base64'), contentType: 'image/png'});
     await expect.soft(canvas).toHaveAccessibleName(name, {timeout: 1000});
     expect.soft(lines).toContain(caution);
     const alt = await canvas.getAttribute('aria-label');
+    expect(alt).toContain(run);
     for (const text of [es ? 'Advertencia para embarcaciones pequeñas' : 'Small Craft Advisory',
       es ? 'barra del puerto' : 'harbor bar']) {
       expect(alt).toContain(text);
       expect(lines).toContain(text);
     }
-    expect(lines).toMatch(es ? /Pronóstico guardado el .* a las 0?6:00 PT/ : /Forecast saved Jan 1 at 6:00 am PT/);
+    const savedTime = es ? /Pronóstico guardado el .* a las 0?6:00 PT/ : /Forecast saved Jan 1 at 6:00 am PT/;
+    expect(lines).toMatch(savedTime);
+    expect(alt).toMatch(savedTime);
+    const stamp = drawn.find(line => savedTime.test(line.text))!;
+    const provenance = drawn.find(line => line.text === run)!;
+    const recheck = drawn.at(-1)!; // Final local-conditions caution, below the models.
+    expect(provenance.fits).toBe(true);
+    expect(stamp.bottom).toBeLessThan(provenance.top);
+    expect(provenance.bottom).toBeLessThan(recheck.top);
+    expect(recheck.bottom).toBeLessThan(height);
     expect(lines).not.toContain(privateNote);
     expect(alt).not.toContain(privateNote);
   }

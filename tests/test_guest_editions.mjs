@@ -2242,6 +2242,36 @@ test('a picture keeps the same seasonal caution as Trip, only for eligible selec
   } finally {useSpanish(undefined);}
 });
 
+test('unsent Trip pictures use the selected forecast runs, not the save time or a previous trip',async()=>{
+  const {trip}=await load('views'),{outlook,windowStart}=await load('day'),{copy}=await load('share-image');
+  const [places,guide]=await Promise.all(['places','guide'].map(data));
+  const day='2026-12-29',slot=13,start=windowStart(day,slot),now=start-57*60;
+  const saved=now-120,at=h=>now-h*3600;
+  for(const [id,offset,run,second,packSaved,want] of [
+    ['morro-bay',0,14,20,saved,'NOAA GFS + ECMWF · oldest run 20h old'],
+    ['area-point-arguello-conception',0,12,21,saved,'NOAA GFS + ECMWF · oldest run 21h old'],
+    ['morro-bay',1,14,null,saved,'NOAA GFS · oldest run 14h old'],
+    ['morro-bay',0,14,32,at(31),'NOAA GFS + ECMWF · oldest run 32h old'],
+    ['morro-bay',0,null,20,saved,''],
+    ['morro-bay',0,-1,null,saved,'']]){
+    const place=[...places.ports,...places.areas].find(p=>p.id===id),area=places.areas.find(a=>a.region===place.region);
+    const point={windAt:run==null?undefined:at(run),seaAt:at(12),second:second==null?undefined:{windAt:at(second),seaAt:at(second),missing:[]},
+      hours:Array.from({length:6},(_,i)=>[start+i*3600,4,6,90,2,10,2,9,20000])};
+    const pack={id:area.region,saved:packSaved,points:Object.fromEntries(['central','north','south',place.point].map(p=>[p,point])),
+      zones:area.zones.map(zone=>({zone,checked:now,events:[]})),buoys:[],tides:{}};
+    const ctx={place,places,area,guide,pack,day,slot:slot+offset,mode:'Boat',target:'reef-fish',now,view:'trip'};
+    const rated={...ctx,r:outlook(ctx)},art=copy(rated);
+    const stamp=String(trip(rated)).match(/<span class="stamp">([\s\S]*?)<\/span>/)[1];
+    assert.deepEqual(art.runs,want?[want]:[],id);
+    assert.equal(stamp.match(/<br>(NOAA [^<]+)/)?.[1].trim()??'',want,id);
+    assert.match(art.sample,/^Forecast saved /);
+    assert.doesNotMatch(art.sample,/oldest run|NOAA|ECMWF/);
+    assert.match(art.date,offset?/2 pm.*5 pm PT/:/1 pm.*4 pm PT/);
+    assert.deepEqual(copy({...rated,view:'map'}).runs,[]);
+    assert.deepEqual(copy({...rated,pack:null}).runs,[]);
+  }
+});
+
 test('Bodega Bay puts the Boat entrance reminder above the Port facilities',async()=>{
   const {port}=await load('views'),{outlook,windowStart}=await load('day');
   const [places,guide]=await Promise.all(['places','guide'].map(data));
