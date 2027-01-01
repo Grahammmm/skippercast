@@ -16,6 +16,98 @@ const wharf = (page: Page) => page.getByRole('heading', {level: 1, name: 'Santa 
 /** The count a screen reader hears, once the coastal names have arrived. */
 const count = (page: Page, n: number) => expect(page.locator('.directory-head [role="status"]')).toHaveText('Results · ' + n);
 
+test.describe('AGE-11028: a coastal search keeps its port choice', () => {
+  const names = /\/coast-names\.[0-9a-f]{16}\.js$/;
+  const port = (page: Page, id: string) => page.locator(`#directory [data-do="choose:${id}"]`);
+  const wait = (page: Page) => page.getByText(/^(Looking along the coast|Buscando en la costa)…$/);
+  const open = async (page: Page, site: GuestOrigin, list: string, lang: string) => {
+    await page.setViewportSize(SIZES.phone!);
+    await page.goto(list === 'home' ? '/?lang=' + lang : site.scope + '?view=places&lang=' + lang);
+  };
+  const hold = async (page: Page) => {
+    let release!: () => void;
+    const ready = new Promise<void>(resolve => { release = resolve; });
+    await page.route(names, async route => { await ready; await route.fallback(); });
+    return release;
+  };
+  const aim = async (choice: Locator) => {
+    await expect(choice).toBeEnabled();
+    await expect(choice).toBeInViewport();
+    const {x, y, width, height} = (await choice.boundingBox())!;
+    return {x: Math.round(x + width / 2), y: Math.round(y + height * 0.65)};
+  };
+  const under = (page: Page, at: {x: number; y: number}) => page.evaluate(({x, y}) => {
+    const control = document.elementFromPoint(x, y)?.closest('button, a');
+    return control?.getAttribute('data-do') ?? control?.getAttribute('href');
+  }, at);
+
+  for (const list of ['home', 'places']) for (const lang of ['en', 'es']) {
+    test(`${list} ${lang}: the aimed-at Santa Barbara port still opens after names arrive`, async ({page, site}, info) => {
+      test.skip(info.project.name !== 'phone', 'The reported pointer race uses the 390 px phone');
+      const release = await hold(page);
+      await open(page, site, list, lang);
+      await page.locator('#search').fill('Santa Barbara');
+      await expect(wait(page)).toBeVisible();
+      const choice = port(page, 'santa-barbara'), at = await aim(choice);
+      expect(await under(page, at)).toBe('choose:santa-barbara');
+      await expect(rows(page)).toHaveCount(1);
+      await page.mouse.move(at.x, at.y);
+      release();
+      await expect(wait(page)).toHaveCount(0);
+      await expect(page.locator('.directory-head [role="status"]')).toHaveText(`${lang === 'es' ? 'Resultados' : 'Results'} · 15`);
+      await expect(page.locator('#directory .coast-results .row, #directory .port-grid .port-button')).toHaveCount(15);
+      await expect(rows(page).filter({hasText: 'Santa Barbara Point'})).toBeVisible();
+      expect(await under(page, at)).toBe('choose:santa-barbara');
+      await page.touchscreen.tap(at.x, at.y);
+      await expect(page).toHaveURL(/place=santa-barbara(?:[&#]|$)/);
+      await expect(page).not.toHaveURL(/#coast:/);
+    });
+
+    test(`${list} ${lang}: a newer Morro Bay query keeps its position and keyboard focus`, async ({page, site}, info) => {
+      test.skip(info.project.name !== 'phone', 'Keep the same 390 px viewport');
+      const release = await hold(page);
+      await open(page, site, list, lang);
+      const search = page.locator('#search');
+      await search.fill('Santa Barbara');
+      await expect(wait(page)).toBeVisible();
+      await search.fill('Morro Bay');
+      await page.keyboard.press('Tab'); // Clear search.
+      await page.keyboard.press('Tab'); // The leading port.
+      const choice = port(page, 'morro-bay'), at = await aim(choice);
+      await expect(choice).toBeFocused();
+      release();
+      await expect(wait(page)).toHaveCount(0);
+      await expect(search).toHaveValue('Morro Bay');
+      await expect(page.locator('#directory')).not.toContainText('Santa Barbara');
+      await expect(choice).toBeFocused();
+      expect(await under(page, at)).toBe('choose:morro-bay');
+      await page.keyboard.press('Enter');
+      await expect(page).toHaveURL(/place=morro-bay(?:[&#]|$)/);
+    });
+  }
+
+  for (const delivery of ['fast', 'late', 'missing']) test(`coastal names ${delivery}: a partial query settles and the port opens`, async ({page, site}, info) => {
+    test.skip(info.project.name !== 'phone', 'Keep the same 390 px viewport');
+    const release = delivery === 'late' ? await hold(page) : undefined;
+    if (delivery === 'missing') await page.route(names, route => route.abort());
+    await open(page, site, 'places', 'en');
+    await page.locator('#search').fill('Santa Bar');
+    if (release) {
+      await expect(wait(page)).toBeVisible();
+      await expect(page.locator('#directory [data-do^="choose:"], #directory a.row')).toHaveCount(0);
+      release();
+    }
+    await expect(wait(page)).toHaveCount(0);
+    const point = rows(page).filter({hasText: 'Santa Barbara Point'});
+    if (delivery === 'missing') {
+      await expect(page.getByText('Reconnect and reload for beaches and islands.')).toBeVisible();
+      await expect(point).toHaveCount(0);
+    } else await expect(point).toBeVisible();
+    await port(page, 'santa-barbara').tap();
+    await expect(page).toHaveURL(/place=santa-barbara(?:[&#]|$)/);
+  });
+});
+
 // Arm the action before pressing a key; navigation can destroy an in-flight evaluate.
 // The input events and navigation still run together, before any debounce timer can fire.
 async function typeAndLeave(page: Page, search: Locator, words: readonly string[], way: 'forward' | 'back' | 'coverage') {
