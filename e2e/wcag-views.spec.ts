@@ -21,7 +21,7 @@ const HEADINGS: Record<string, string> = {coast: 'Where to look', conditions: 'C
 /** Views whose heading text is the selected target (PlanView.tsx), so they wait for the heading's id instead. */
 const HEADING_IDS: Record<string, string> = {plan: '#app-plan-title'};
 /** Views whose content arrives after the heading (History's record mounts in CoastMarkup's shadow root once loaded). */
-const READY: Record<string, string> = {history: '#history-station'};
+const READY: Record<string, string> = {history: '#history-station', reports: '.app-reports-catches'};
 
 /** Problems with the known list itself: every field present, a known kind, `view` and `project` cases this run executes (so
  *  a waiver for a removed view or project fails instead of never being checked), and `ref` an open PR or issue as `#<n>`. */
