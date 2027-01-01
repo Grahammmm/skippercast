@@ -1,14 +1,14 @@
 --- a/views.js
 +++ b/views.js
-@@ -129,6 +129,7 @@
+@@ -129,6 +129,6 @@
          ${showIssue && html`<strong>${tr(issue)}</strong>`}
          ${tr(pack.recovery&&!ctx.offline?'Backup ·':r.forecastGap?'Checked':ctx.offline?'Saved':held?'Checked':'Forecast ·')} ${shortDay(pack.saved)} <time>${clock(pack.saved)} PT</time>
-         ${forecastRuns(ctx).map(run=>html`<br>${run}`)}
-+        ${ctx.view==='trip' && html`<br>${tr('Forecast credits')}`}
+-        ${forecastRuns(ctx).map(run=>html`<br>${run}`)}
++        ${forecastRuns(ctx).map(run=>html`<br>${run}`)}${inDecision && ctx.view==='trip' && html`<br>${tr('Forecast credits')}`}
          ${saving(ctx)}${ctx.view==='trip' && html`<b class="reopen" lang="en">Bookmark this page to reopen offline.</b>`}<b class="ready-note" lang="en">Forecast &amp; map downloaded</b></span></span>
        ${icon('info',16)}
      </button>
-@@ -588,9 +589,32 @@
+@@ -588,9 +588,32 @@
        <p>${alertNames(r.warnings||[],true) || (complete && r.draft!=='Marine alert' && tr('No listed alert overlaps this window.'))}
        ${!complete && tr(r.checked?'Warnings may be incomplete.':'Marine bulletins need a fresh check.')}</p>`}`;
  }
