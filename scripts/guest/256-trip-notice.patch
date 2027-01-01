@@ -1,0 +1,42 @@
+--- a/views.js
++++ b/views.js
+@@ -151 +151 @@
+-const closed='Closed to boats through March 31: rockfish and lingcod. Check CDFW for cabezon and greenlings.';
++export const closed='Closed to boats through March 31: rockfish and lingcod. Check CDFW for cabezon and greenlings.';
+--- a/share-image.js
++++ b/share-image.js
+@@ -4 +4,2 @@
+-import {diveTarget} from './source-links.js';
++import {diveTarget,winterClosure} from './source-links.js';
++import {closed} from './views.js';
+@@ -101,2 +102,3 @@
+   return {port:nice(place),date,label,detail,fish,estimate,visits,flags:flags.join(' · '),message:guidance,map,
++    season:ctx.view==='trip' && !plan && winterClosure(ctx.target,ctx.day,mode) && tr(closed),
+     guide:!annual && ctx.target==='dungeness' && (!map || ctx.heat) && tr('The dated guide lists a health closure. Check CDFW notices.'),
+@@ -346,2 +348,5 @@
+   const top=story?150:0;
++  // Make room in the coast art, not in the score, weather or forecast panels.
++  const seasonal=d.season?wrap(d.season,'740 36'):[];
++  const extra=Math.max(0,seasonal.length-1)*44;
+   const artHeight=story?(terrain?666:560):(terrain?592:410);
+@@ -360,6 +365,10 @@
+-  band(0,0,width,top+122,ink);
++  band(0,0,width,top+122+extra,ink);
+   // Leave the chart, score and warning areas intact in both formats.
+-  const header=d.guide?top-23:top,logo=d.guide?58:80;
+-  if(icon?.naturalWidth)g.drawImage(icon,52,d.guide?top+8:top+21,logo,logo);
++  const guide=d.season||d.guide;
++  const header=guide?top-23:top,logo=guide?58:80;
++  if(icon?.naturalWidth)g.drawImage(icon,52,guide?top+8:top+21,logo,logo);
+   label('SkipperCast',icon?.naturalWidth?68+logo:52,header+78,48,paper,780);
+-  if(d.guide){
++  if(d.season){
++    band(0,top+74,width,48+extra,gold);
++    seasonal.forEach((line,i)=>label(line,64,top+108+i*44,36,ink,740,946));
++  }else if(d.guide){
+@@ -384 +393 @@
+-    !route && drawMedia(g,source,122+top,artHeight-strip,!!chart,ctx.closeUp?.letter,terrain);
++    !route && drawMedia(g,source,122+top+extra,artHeight-strip-extra,!!chart,ctx.closeUp?.letter,terrain);
+@@ -456 +465 @@
+-  canvas.setAttribute('aria-label',[d.port,d.date,subject,example,d.draft,d.guide && d.guide.replace(/\.$/,''),...checks.map(text=>text.replace(/\.$/,'')),d.detail,marks,facts,
++  canvas.setAttribute('aria-label',[d.port,d.date,subject,example,d.draft,guide && guide.replace(/\.$/,''),...checks.map(text=>text.replace(/\.$/,'')),d.detail,marks,facts,

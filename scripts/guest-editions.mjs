@@ -81,6 +81,7 @@ editions.push('264-return-comparison.patch');
 const windLimitReason = '301-wind-limit-reason.patch';
 editions.push(windLimitReason);
 editions.push('302-picker-result-stability.patch');
+editions.push('256-trip-notice.patch');
 export const guestEditionOrder = Object.freeze(editions);
 // These were published before 124-lovers-point took its place ahead of them. Tabs opened
 // then ask for modules without its text, so these editions are also built without it.

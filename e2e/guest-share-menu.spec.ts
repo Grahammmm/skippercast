@@ -419,6 +419,59 @@ for (const lang of ['en', 'es'] as const) test(`a later return comparison stays 
   await expect(dialog.getByText(local, {exact: true})).toHaveCount(0);
 });
 
+for (const lang of ['en', 'es'] as const) test(`J434: both unsent pictures carry Trip’s seasonal caution (${lang})`, async ({page}, info) => {
+  const es = lang === 'es', scope = await serveGuest(page);
+  const start = Date.parse('2027-01-01T15:00:00Z') / 1000, saved = start - 3600;
+  const day = new Date(start * 1000).toLocaleDateString('sv-SE', {timeZone: 'America/Los_Angeles'});
+  await page.clock.setFixedTime(new Date(saved * 1000));
+  await page.route('**' + scope + 'data/morro-bay.json', route => {
+    const hours = Array.from({length: 12}, (_, i) => [start + i * 3600, 4, 6, 90, 2, 10, 2, 9, 20000]);
+    const point = {windAt: saved, seaAt: saved, second: {windAt: saved, seaAt: saved, missing: []}, hours};
+    // A current marine advisory that ends before the selected 1 pm departure.
+    const event = {name: 'Small Craft Advisory', from: saved - 60, until: start + 3600, expires: start + 3600};
+    return route.fulfill({json: {id: 'morro-bay', saved, points: {central: point, north: point, south: point}, buoys: [], tides: {},
+      zones: ['PZZ645', 'PZZ670'].map(zone => ({zone, checked: saved, events: [event]})), shore: [{zone: 'CAZ340', checked: saved, events: []}]}});
+  });
+  type Preview = HTMLCanvasElement & {lines?: string[]};
+  await page.addInitScript(() => {
+    const draw = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text, ...args) {
+      if (this.canvas.width === 1080) ((this.canvas as Preview).lines ??= []).push(text);
+      return draw.call(this, text, ...args);
+    };
+  });
+
+  const privateNote = 'Private boat note, not for pictures';
+  await page.goto(scope + `?place=morro-bay&lang=${lang}&note=${encodeURIComponent(privateNote)}#seeDay:trip:Boat:${day}:13:reef-fish`);
+  const warning = page.locator('.decision p.data-warning strong');
+  await expect(warning).toContainText(es ? 'Cerrado para la pesca desde embarcación' : 'Closed to boats through March 31');
+  const caution = await warning.innerText();
+  const name = new RegExp(caution.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  await info.attach('trip', {body: await page.screenshot(), contentType: 'image/png'});
+  await page.locator('[data-do="saveTrip"]:visible').first().click();
+  const picture = page.getByRole('dialog').locator('[data-picture]');
+  await picture.locator('summary').click();
+  for (const [height, format] of [[1350, 'post'], [1920, 'story']] as const) {
+    await picture.locator(`[data-height="${height}"]`).click();
+    await expect(picture.locator('[role=status]').filter({hasText: `1080 × ${height} · PNG`}).first()).toBeVisible();
+    const canvas = picture.locator(`canvas[role=img][height="${height}"][width="1080"]`);
+    const {lines, png} = await canvas.evaluate((art: Preview) => ({lines: art.lines!.join(' '), png: art.toDataURL().split(',')[1]!}));
+    await info.attach(format, {body: Buffer.from(png, 'base64'), contentType: 'image/png'});
+    await expect.soft(canvas).toHaveAccessibleName(name, {timeout: 1000});
+    expect.soft(lines).toContain(caution);
+    const alt = await canvas.getAttribute('aria-label');
+    for (const text of [es ? 'Advertencia para embarcaciones pequeñas' : 'Small Craft Advisory',
+      es ? 'barra del puerto' : 'harbor bar']) {
+      expect(alt).toContain(text);
+      expect(lines).toContain(text);
+    }
+    expect(lines).toMatch(es ? /Pronóstico guardado el .* a las 0?6:00 PT/ : /Forecast saved Jan 1 at 6:00 am PT/);
+    expect(lines).not.toContain(privateNote);
+    expect(alt).not.toContain(privateNote);
+  }
+  expect(await copied(page)).toBe('');
+});
+
 test('without the menu’s file, Share opens nothing and says to reconnect', async ({page}) => {
   const scope = await serveGuest(page, {warning: null});
   let down = true;
