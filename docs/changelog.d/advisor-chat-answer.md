@@ -1,0 +1,1 @@
+- Prepare Chat to use the Text Advisor's checks and read-only fishing tools without saving the conversation. Chat and texting stay switched off.

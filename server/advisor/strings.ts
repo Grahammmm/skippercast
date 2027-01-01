@@ -34,3 +34,13 @@ export const both = (key: StringKey): string[] => LANGUAGES.map(l => STRINGS[key
 
 /** The `{name}` variables a string uses, sorted (the strings test compares en and es). */
 export const variablesOf = (text: string): string[] => [...new Set([...text.matchAll(/\{(\w+)\}/g)].map(m => m[1]!))].sort();
+
+// These lines are returned to the page, not sent or written to a contact.
+export const chatStrings = {
+  no_receipt: {en: "I can't confirm an internal review.", es: 'No puedo confirmar una revisión interna.'},
+  could_not_check: {en: "I couldn't check that just now. Try asking again.", es: 'No pude comprobarlo ahora. Intenta preguntar de nuevo.'},
+  fishing_only: {en: 'I only answer questions about fishing, boats and the coast.', es: 'Solo respondo preguntas sobre pesca, embarcaciones y la costa.'},
+  choose_port: {en: 'Which harbor are you fishing from?', es: '¿Desde qué puerto vas a pescar?'},
+  license_cdfw: {en: 'Check CDFW for current sport fishing license requirements and fees.', es: 'Consulta a CDFW para conocer los requisitos y costos actuales de la licencia de pesca deportiva.'},
+  no_clearance: {en: "I can't clear a trip. Check current official conditions and leave the decision to the captain.", es: 'No puedo dar luz verde a una salida. Consulta las condiciones oficiales actuales y deja la decisión al capitán.'},
+} satisfies Record<string, Record<Language, string>>;

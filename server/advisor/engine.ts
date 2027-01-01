@@ -41,7 +41,6 @@ import {agrees, nearlyAgrees} from './terms.ts';
 import {t, both, noAnswer} from './strings.ts';
 import type {StringKey} from './strings.ts';
 import {resolveLinks, portRegion, portName} from './links.ts';
-import {openBoatLinks} from '../fleet/published.ts';
 import {modeLabel} from './answers/audience.ts';
 import {systemPrompt, REFUSAL_EN, ABUSE_EN} from './prompts/system.ts';
 import {toolsForRole, claudeTools, dispatchTool, isWebOnly} from './tools/index.ts';
@@ -61,11 +60,9 @@ import {REPORT_FLOWS, reportBrief} from './intake/reports.ts';
 import {ANGLER_FLOWS, readShare} from './intake/anglers.ts';
 // TA-A1: the plain "what's biting" pre-router and the day's answer in the situation brief.
 import {DAILY_FLOWS} from './answers/reports.ts';
-import {capReply, rulesGuard, stripMarkdown} from './reply.ts';
-import {besidesEmergency, claimedAction, emergency, emergencyDuringReview, emergencyFor, previewReference, protectiveAction, sendsForHelp} from './safety.ts';
+import {checkReply, type ReplyDraft} from './reply-checks.ts';
+import {emergencyFor, previewReference, protectiveAction, sendsForHelp} from './safety.ts';
 import {mayBeDanger} from './danger.ts';
-// TA-A2: the advisory backstop on planning turns.
-import {leadsWithAdvisory} from './answers/planning.ts';
 // TA-S6: Instagram comments (a keyword's private reply, a question's public reply) and the DM "continue by text" line.
 import {classifyComment, keywordReply} from './social/inbox.ts';
 
@@ -270,8 +267,6 @@ export async function briefs(db: D1Database, contact: AdvisorContactRow, setting
   ].join('\n');
 }
 
-// ---- reply post-processing ---------------------------------------------------------------
-
 // ---- the Messages API loop --------------------------------------------------------------
 
 interface ContentBlock {type: string; text?: string; id?: string; name?: string; input?: unknown}
@@ -280,17 +275,32 @@ interface ApiResponse {content?: ContentBlock[]; stop_reason?: string; usage?: R
 const count = (v: unknown): number => typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0;
 class BudgetSpent extends Error { constructor() { super('advisor turn budget spent'); this.name = 'BudgetSpent'; } }
 
-export interface ModelTurn {
-  text: string; toolsCalled: string[]; usableRules: boolean; actions: Action[]; outcome: 'ok' | 'tool_loop' | 'budget' | 'cut_off';
-  /** TA-A2: the first get_conditions result with an advisory: its line (reply language) and events, for the advisory backstop. */
-  advisory?: {line: string; events: string[]} | null;
+export interface ModelTurn extends ReplyDraft {
+  toolsCalled: string[]; actions: Action[]; usableLicense?: boolean;
   /** The model called stop_texts: the person asked for the texts to end (AGE-6621). */
   stop?: boolean;
-  /** A step sent the person to 911, or said help was called, and `text` may not say so: it is only a finished last step's (AGE-6621). */
-  sentForHelp?: boolean;
 }
 // A reply the model finished, or a step it goes on from. Anything else (max_tokens, refusal, a full context window) is cut off.
 const FINISHED = new Set(['end_turn', 'stop_sequence', 'tool_use', 'pause_turn']);
+
+/** For Chat, a successful call with no actual rule is not evidence. SMS keeps its existing guard semantics. */
+function rulesIn(result: unknown, chat: boolean | undefined): boolean {
+  const r = result as {unavailable?: boolean; rules?: unknown[]; dated_rules?: unknown[]; protected_area?: {checked?: string}} | null;
+  return !r?.unavailable && (!chat || Boolean(r?.rules?.length || r?.dated_rules?.length || r?.protected_area?.checked));
+}
+
+/** Stop waiting even if a data binding or a scripted fetch does not take a signal. */
+export async function abortable<T>(signal: AbortSignal | undefined, run: () => Promise<T>): Promise<T> {
+  if (!signal) return run();
+  signal.throwIfAborted();
+  let abort!: () => void;
+  const stopped = new Promise<never>((_, reject) => {
+    abort = () => reject(signal.reason);
+    signal.addEventListener('abort', abort, {once: true});
+  });
+  try { return await Promise.race([stopped, Promise.resolve().then(() => { signal.throwIfAborted(); return run(); })]); }
+  finally { signal.removeEventListener('abort', abort); }
+}
 
 /**
  * Claude with tools: at most MAX_TOOL_ROUNDS executed tool rounds; a fifth
@@ -303,8 +313,9 @@ const FINISHED = new Set(['end_turn', 'stop_sequence', 'tool_use', 'pause_turn']
  * consumer's hard-stop signal aborts it with an error.
  */
 export async function modelTurn(args: {env: Env; settings: AdvisorSettings; system: unknown[]; messages: ApiMessage[]; tools: readonly AdvisorTool[];
-  ctx: ToolContext; deps: EngineDeps; signal?: AbortSignal; usage: LlmUsage}): Promise<ModelTurn> {
-  const {env, settings, tools, ctx, deps, signal, usage} = args;
+  ctx: ToolContext; deps: EngineDeps; signal?: AbortSignal; usage: LlmUsage; chat?: boolean}): Promise<ModelTurn> {
+  const {env, settings, tools, ctx, deps, signal, usage, chat} = args;
+  const wait = <T>(run: () => Promise<T>): Promise<T> => chat ? abortable(signal, run) : run();
   const fetcher = deps.fetcher ?? ((url: string, init: RequestInit) => fetch(url, init));
   const clock = deps.clock ?? Date.now;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
@@ -313,28 +324,31 @@ export async function modelTurn(args: {env: Env; settings: AdvisorSettings; syst
   // No temperature, top_p or top_k: the default model returns a 400 for them.
   const request = {model: settings.model, max_tokens: MAX_TOKENS, system: args.system, tools: claudeTools(tools), messages};
   const toolsCalled: string[] = [], actions: Action[] = [];
-  let usableRules = false, rounds = 0, pauses = 0, lastText = '', carry = '', sentForHelp = false;
+  let usableRules = false, usableLicense = false, rounds = 0, pauses = 0, lastText = '', carry = '', sentForHelp = false;
   let advisory: ModelTurn['advisory'] = null;
-  const end = (outcome: ModelTurn['outcome']): ModelTurn => ({text: outcome === 'ok' ? lastText : '', toolsCalled, usableRules, actions, outcome, advisory, sentForHelp});
+  const end = (outcome: ModelTurn['outcome']): ModelTurn => ({text: outcome === 'ok' ? lastText : '', toolsCalled, usableRules, actions, outcome, advisory, sentForHelp, ...(chat ? {usableLicense} : {})});
 
   async function call(): Promise<ApiResponse> {
     for (let attempt = 0; attempt < 2; attempt++) {
       const left = TURN_BUDGET_MS - (clock() - started);
       if (left <= 0) throw new BudgetSpent();
       signal?.throwIfAborted();
-      if (attempt) await sleep(RETRY_DELAY_MS);
+      if (attempt) await wait(() => sleep(RETRY_DELAY_MS));
       const timeout = AbortSignal.timeout(Math.max(1, left));
-      const response = await fetcher(API, {method: 'POST', signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-        headers: {'x-api-key': env.ANTHROPIC_API_KEY!, 'anthropic-version': '2023-06-01', 'content-type': 'application/json'},
-        body: JSON.stringify(request)}).catch((error: unknown) => {
+      const response = await wait(() => {
+        if (chat) usage.turns = (usage.turns ?? 0) + 1;   // an attempt may have reached the provider even if fetch rejects
+        return fetcher(API, {method: 'POST', signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+          headers: {'x-api-key': env.ANTHROPIC_API_KEY!, 'anthropic-version': '2023-06-01', 'content-type': 'application/json'},
+          body: JSON.stringify(request)});
+      }).catch((error: unknown) => {
         if (signal?.aborted) throw error;
         if ((error as Error)?.name === 'TimeoutError') throw new BudgetSpent();
         throw error;
       });
-      usage.turns = (usage.turns ?? 0) + 1;
+      if (!chat) usage.turns = (usage.turns ?? 0) + 1;
       if ((response.status === 429 || response.status === 529) && attempt === 0) continue;
       if (!response.ok) throw Error(`advisor model HTTP ${response.status}`);
-      const data = await response.json() as ApiResponse;
+      const data = await wait(() => response.json()) as ApiResponse;
       usage.input_tokens = (usage.input_tokens ?? 0) + count(data.usage?.input_tokens) + count(data.usage?.cache_creation_input_tokens) + count(data.usage?.cache_read_input_tokens);
       usage.output_tokens = (usage.output_tokens ?? 0) + count(data.usage?.output_tokens);
       return data;
@@ -351,13 +365,13 @@ export async function modelTurn(args: {env: Env; settings: AdvisorSettings; syst
       carry = '';
       const uses = content.filter(b => b.type === 'tool_use' && typeof b.id === 'string' && typeof b.name === 'string');
       // An opt-out ends the turn here, whatever else the model called or wrote and however often: a later call could fail and lose it.
-      const optOut = uses.find(use => use.name === 'stop_texts');
+      const optOut = !chat && uses.find(use => use.name === 'stop_texts');
       if (optOut && !(await dispatchTool(optOut.name!, optOut.input, ctx, tools)).isError) return {text: '', toolsCalled: [...toolsCalled, optOut.name!], usableRules, actions: [], outcome: 'ok', stop: true};
       // An answer cut off at the limit: its text may stop mid-sentence and its tool call may be incomplete, so runTurn sends neither.
       const answered = data.stop_reason !== 'pause_turn' && (data.stop_reason !== 'tool_use' || !uses.length) && FINISHED.has(data.stop_reason ?? 'end_turn');
       if (!answered) sentForHelp ||= sendsForHelp(raw);
       if (!FINISHED.has(data.stop_reason ?? 'end_turn')) return end('cut_off');
-      if (raw.trim()) lastText = raw.trim();
+      if (raw.trim() || (chat && answered)) lastText = raw.trim();
       if (data.stop_reason === 'pause_turn' && pauses < MAX_PAUSES) {
         pauses++; carry = raw;
         messages.push({role: 'assistant', content});
@@ -369,9 +383,11 @@ export async function modelTurn(args: {env: Env; settings: AdvisorSettings; syst
       rounds++;
       const results: unknown[] = [];
       for (const use of uses) {
-        const out = await dispatchTool(use.name!, use.input, ctx, tools);
+        const out = await wait(() => dispatchTool(use.name!, use.input, ctx, tools));
         toolsCalled.push(use.name!);
-        if (use.name === 'get_rules' && !out.isError && !(out.result as {unavailable?: unknown})?.unavailable) usableRules = true;
+        if (use.name === 'get_rules' && !out.isError && rulesIn(out.result, chat)) usableRules = true;
+        if (chat && use.name === 'get_access' && !out.isError && (use.input as {topic?: unknown})?.topic === 'license'
+            && (out.result as {license?: unknown})?.license) usableLicense = true;
         // TA-I3: identify_fish quotes the rules table too (06 § fish ID step 3); a current row counts, a stale one does not.
         if (use.name === 'identify_fish' && !out.isError && (out.result as {rules?: {stale?: boolean} | null})?.rules?.stale === false) usableRules = true;
         // TA-A2: a planning turn whose conditions carry an advisory must lead with it (AD-4); runTurn checks the reply.
@@ -382,7 +398,8 @@ export async function modelTurn(args: {env: Env; settings: AdvisorSettings; syst
       messages.push({role: 'assistant', content}, {role: 'user', content: results});
     }
   } catch (error) {
-    if (error instanceof BudgetSpent) return end('budget');
+    if (error instanceof BudgetSpent || (chat && signal?.aborted && signal.reason?.name === 'TimeoutError')) return end('budget');
+    if (chat) return end('error');
     if (sentForHelp && !signal?.aborted) return end('cut_off');   // the 911 text now, not another try in 20 s
     throw error;
   }
@@ -712,59 +729,36 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   if (turn.stop) return stop({usage, model: settings.model});
   const actions: Action[] = [...welcomeFirst(), ...languageUpdate];
   let intent = intentOf(turn, tools);
-  let reply = stripMarkdown(turn.text);
-  // Half an answer can lose its warning (AGE-6621): modelTurn gives none of it, first aid included. If it was sending the person to 911, or
-  // said help was called, they get the fixed text; if not, the check-back line below, also when the model had asked for a review.
-  const finished = turn.outcome === 'ok';
-  // The model cannot issue receipts, even after a successful dispatchTool:
-  // the consumer hasn't written the review yet. Never acknowledge a fallback
-  // review (timeout, rule guard), a failed call, or an unrelated action.
-  const claim = claimedAction(reply);
-  const reviewing = finished && (claim === 'review' || turn.toolsCalled.includes('escalate'));
-  const urgent = claim === 'dispatch' ? emergency[language] : reviewing && (emergencyDuringReview(reply, language) ?? (turn.sentForHelp ? emergency[language] : null));
-  if (urgent) {
-    reply = urgent;
-  } else if (reviewing) {
-    const review = turn.actions.find(a => a.type === 'review_open' && a.kind === 'conversation' && a.refId === message.id);
-    const reason = review?.type === 'review_open' ? review.reason : null;
-    if (!comment && !turn.advisory && turn.outcome === 'ok' && review?.type === 'review_open'
-        && (reason === 'complaint' || reason === 'needs_human')) {
-      review.acknowledge = language;
-      return done([...actions, ...turn.actions], intent, {usage, model: settings.model});
-    }
-    // Do not trust a paraphrased receipt after a failed call, either.
-    if (reason === 'abuse') reply = t(language, 'abuse_stop');
-    else if (reason === 'prompt_injection' || reason === 'refused') reply = t(language, 'refusal');
-    else reply = language === 'es' ? 'No puedo confirmar una revisión interna.' : "I can't confirm an internal review.";
+  const review = turn.actions.find(a => a.type === 'review_open' && a.kind === 'conversation' && a.refId === message.id);
+  const reason = review?.type === 'review_open' ? review.reason : null;
+  const toolTexted = !comment && turn.outcome === 'ok' && turn.actions.some(a => a.type === 'send_text');
+  const {text: reply, besides, findings} = await checkReply(env, settings, turn, {
+    language, channel: message.channel, max: LIST_INTENTS.has(intent) ? 'list' : undefined,
+    review: {requested: turn.toolsCalled.includes('escalate'), reason, canAcknowledge: !comment && (reason === 'complaint' || reason === 'needs_human')},
+    delegateEmpty: comment || toolTexted,
+  });
+  if (findings.acknowledgeReview && review?.type === 'review_open') {
+    review.acknowledge = language;
+    return done([...actions, ...turn.actions], intent, {usage, model: settings.model});
   }
-  if (!finished) {
-    // A fifth tool_use, the 30 s budget or a cut-off answer: "let me check" and a review (04), unless they are sent to 911 below.
-    if (!turn.sentForHelp) reply = noAnswer(language, 'tool_loop', message.channel);
+  if (findings.incomplete) {
     actions.push({type: 'review_open', kind: 'conversation', refId: message.id, reason: turn.outcome === 'budget' ? 'model_timeout' : turn.outcome});
   }
   // TA-I1: a tool that texted for itself (register_boat's question) needs no filler when the model added nothing.
-  if (!reply && !comment && turn.outcome === 'ok' && turn.actions.some(a => a.type === 'send_text')) {
+  if (findings.empty && toolTexted) {
     actions.push(...turn.actions);
     return done(actions, intent, {usage, model: settings.model});
   }
-  if (!reply && comment) return done(actions.filter(a => a.type === 'review_open' || a.type === 'contact_update'), 'comment.unanswered', {usage, model: settings.model});
-  if (!reply && !turn.sentForHelp) reply = noAnswer(language, 'not_understood', message.channel);
-  if (!turn.usableRules) {
-    const guarded = rulesGuard(reply, language);
-    if (guarded.fired) {
-      reply = guarded.text;
-      actions.push({type: 'review_open', kind: 'conversation', refId: message.id, reason: 'rules_without_tool'});
-      advisorLog('warn', 'advisor_rules_guard', {intent});
-    }
+  if (findings.empty && comment) return done(actions.filter(a => a.type === 'review_open' || a.type === 'contact_update'), 'comment.unanswered', {usage, model: settings.model});
+  if (findings.rulesGuard) {
+    actions.push({type: 'review_open', kind: 'conversation', refId: message.id, reason: 'rules_without_tool'});
+    advisorLog('warn', 'advisor_rules_guard', {intent});
   }
   // TA-A2 (AD-4): a deterministic backstop like the rules guard: when the turn's conditions had an advisory and the
   // reply does not lead with it, the advisory line goes first.
-  if (turn.advisory && reply && !leadsWithAdvisory(reply, turn.advisory.events)) {
-    reply = `${turn.advisory.line} ${reply}`;
+  if (findings.advisoryBackstop && turn.advisory) {
     advisorLog('warn', 'advisor_advisory_backstop', {intent, events: turn.advisory.events.length});
   }
-  const whole = reply, resolved = resolveLinks(await openBoatLinks(env, reply, db), settings);   // K-26: no link to a boat without a page
-  reply = LIST_INTENTS.has(intent) ? resolved.text : capReply(resolved.text, resolved.links);
   if ([REFUSAL_EN, ABUSE_EN, ...both('refusal'), ...both('abuse_stop')].some(line => reply.startsWith(line))) intent = 'refused';
   // TA-S6: a comment's answer is one public reply; only reviews and the stored language go with it.
   // A refusal, or a turn that ran out of tools or time, is not posted under the comment: nothing public, the review stays.
@@ -776,8 +770,7 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   // The model sends them to 911 (AGE-6621): an earlier step, the start of the answer, or a part of it that the length limit took off. The fixed
   // text then goes out on its own, before the answer (consumer.ts sayDanger), so nothing that happens to the answer loses it. It stands
   // last here, and an answer that said nothing else keeps its place, so a retry finds every text under the same id.
-  const besides = besidesEmergency(reply), opening = reply.split(/(?<=[.!?])\s/)[0]!;
-  const help = turn.sentForHelp || besides !== reply.trim() || sendsForHelp(opening) || (sendsForHelp(whole) && !sendsForHelp(reply));
+  const help = findings.help;
   actions.push({type: 'send_text', text: help ? besides : reply}, ...turn.actions, ...(help ? [{...textAction(settings, emergencyFor(text, language)), key: 'danger'} as Action] : []));
   return done(actions, intent, {usage, model: settings.model});
 }
