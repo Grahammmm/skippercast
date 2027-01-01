@@ -1083,8 +1083,17 @@ test('rules guard: numbers next to inch, ", limit, bag, season, closed, open', (
   // "In" after a time or before a part of the day is no inch sign: tide, sunrise and wind answers keep their numbers.
   const pass = ['High tide is 5.2 ft at 4:17 in the morning.', 'Sunrise is 7:11 in the morning.', 'High water at 10:05 in Morro Bay.', 'Gusts 23 in the afternoon.', 'Seas drop to 5 in the late evening.', 'Seas ease to 3 ½ in the evening.',
     'Seas 5 ft at 9 s.', 'NW wind 10-15 kt.', '18 anglers had limits of rockfish Fri.', 'We had 9 lingcod.', 'Open water is calm.', 'Fish 40-120 ft.', 'Is Saturday worth it?'];
+  // Opening hours of a place are no season. A season, a closure, a date or a size in the same sentence is still caught.
+  pass.push('The ramp is open 6 am to 10 pm.', 'The park closes at 10 pm.', 'La rampa abre a las 6 am.', 'The gate opens at 5 am and closes at 10 pm.', 'The Embarcadero ramp is open 24 hours.',
+    'The ramp at Morro Bay is open from 5:30 a.m. to sunset.', 'The harbor office is open Monday to Friday, 8 am to 5 pm.', 'The lot is open 6-10 pm, $5 a day.', 'The pier is open from 4 a.m. to 10 p.m. every day.',
+    'La rampa está abierta de 5 am a 10 pm.', 'El parque cierra a las 10 de la noche.');
+  fire.push('Lobster opens at 6 pm.', 'The season opens at 12:01 am.', 'Crab is closed until 8:01 a.m.', 'The pier is closed until 8:01 am January 2.', 'The harbor opens at 8:01 am.', 'The pier opens at 6 pm for lobster.',
+    'The pier opens at 8:01 am January 2.', 'At the pier, lobster opens at 6 pm.', 'The pier in Avila lobster opens at 6 pm.', 'The park is closed from 5:00 p.m. to 9:00 a.m. on other days.', 'The ramp opens at 5 am and lobster opens at 6 pm.',
+    'The ramp opens at 5 am, and lingcod must be 22 inches.', 'The ramp opens May 15.', 'The park is open through Dec 31.', 'El muelle abre a las 6 pm para langosta.', 'La langosta abre a las 6 pm.');
   for (const s of fire) assert.ok(statesRuleNumber(s), s);
   for (const s of pass) assert.ok(!statesRuleNumber(s), s);
+  const hours = 'The ramp is open from 8 a.m. to 10 p.m. every day. Launching is free.';
+  assert.deepEqual(rulesGuard(hours, 'en'), {text: hours, fired: false});
   const guarded = rulesGuard('Lingcod run big this week. They must be 22 inches, 2 fish limit. Good luck!', 'en');
   assert.deepEqual(guarded, {text: 'Lingcod run big this week. Check the current CDFW rules for that: {{link:rules}} Good luck!', fired: true});
   assert.equal(rulesGuard('Seas 5 ft.', 'en').fired, false);

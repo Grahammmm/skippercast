@@ -502,6 +502,8 @@ and the web chat route). Where the code differs from the text above:
 - `get_port_report` returns `daily` (`{text, source, note}`), never starting a
   second model call inside a turn.
 - `rulesGuard`, `statesRuleNumber` and `stripMarkdown` live in `reply.ts`.
+  Opening hours of a ramp, gate, park, pier or office pass the guard; any
+  other number next to "open" or "closed" is still replaced (AGE-6621).
 - The `whats-biting` engine fixture now asks a nuanced question ("any
   lingcod?"), since the plain one never reaches the model; the stage 3 caps
   test does the same.
