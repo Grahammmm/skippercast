@@ -88,7 +88,7 @@ test('Boat Trip explains the sustained wind limit before opening Comfort', async
   await expect(sheet).toContainText(es ? /barra del puerto/ : /harbor bar/);
   await page.keyboard.press('Escape');
   await comfort.click();
-  await expect(sheet.locator('[data-why]').first()).toContainText(reason);
+  await expect(sheet.locator('[data-why]').first()).toContainText(es ? /viento de 10[.,]1 kt/ : /wind of 10\.1 kt/);
   await page.keyboard.press('Escape');
   await expect(sheet).not.toBeVisible();
 });
