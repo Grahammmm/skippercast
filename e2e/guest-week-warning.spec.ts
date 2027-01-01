@@ -193,6 +193,108 @@ test('a late explanation of the bar never delays or replaces the advisory', asyn
   expect(await sheet.evaluate(el => el.contains(document.activeElement))).toBe(true);
 });
 
+// AGE-10947: replay the Dec 30 Ventura 7 am case with the reported peaks and
+// an equivalent Gale Warning. All dates and checks use the same fixed clock.
+async function roughWarning(page: Page, place: string, lang: string, weather = 'rough') {
+  await page.route('**/*', route => route.abort('blockedbyclient'));
+  const scope = await serveGuest(page), region = place === 'ventura' ? 'santa-barbara-channel' : 'morro-bay';
+  const start = GUEST_START + 12 * DAY, read = start - HOUR;
+  const day = (offset: number) => new Intl.DateTimeFormat('sv-SE', {timeZone: 'America/Los_Angeles'}).format((start + offset * DAY) * 1000);
+  await page.clock.setFixedTime(new Date(read * 1000));
+  const run = weather === 'old' ? read - DAY : read;
+  const point = {seaAt: run, windAt: run, second: {seaAt: run, windAt: run, missing: []},
+    hours: Array.from({length: 33}, (_, i) => [start + i * HOUR, weather === 'calm' ? 4 : 11,
+      weather === 'calm' ? 6 : i < 24 ? 22.8 : 19, 90, weather === 'calm' ? 2 : weather === 'incomplete' && i === 1 ? null : i < 24 ? 8.3 : 6.1,
+      10, 2, 9, weather === 'fog' ? 900 : 9000])};
+  const zones = place === 'ventura' ? ['PZZ650', 'PZZ673'] : ['PZZ645', 'PZZ670'];
+  await page.route(`**/data/${region}.json`, route => route.fulfill({json: {
+    id: region, saved: read, points: {ventura: point, central: point, north: point, south: point}, buoys: [], tides: {},
+    zones: zones.map((zone, i) => ({zone, checked: read, events: i ? [] : [{name: 'Gale Warning', from: start, until: start + 2 * DAY, expires: start + 2 * DAY}]})),
+  }}));
+  return {url: scope + `?place=${place}&lang=${lang}#seeDay:trip:Boat:${day(0)}:7:reef-fish`, next: week(page).and(page.locator(`[data-do="day:${day(1)}"]`)), zones};
+}
+
+const roughReason = (es: boolean, next = false) => es
+  ? 'Oleaje de 8.3 ft y ráfagas de 22.8 kt también harán que se sienta agitado.'
+  : `Seas of ${next ? '6.1' : '8.3'} ft and gusts of ${next ? '19' : '22.8'} kt will feel rough too.`;
+
+for (const place of ['ventura', 'morro-bay']) test(`the main Boat warning shares the existing rough-seas reason in ${place}`, async ({page}, info) => {
+  const es = info.project.name === 'laptop', {url, zones} = await roughWarning(page, place, es ? 'es' : 'en');
+  await page.setViewportSize({width: 320, height: 700});
+  const held = Promise.withResolvers<void>();
+  await page.route('**/reasons.*.js', async route => { await held.promise; await route.fallback(); });
+  const decision = page.locator('.decision'), warning = decision.locator('[data-do=warnings]'), sheet = page.getByRole('dialog');
+  const gale = es ? 'Aviso de galerna' : 'Gale Warning', hours = es ? '7:00 – 10:00 PT' : '7 am – 10 am PT';
+  const reason = roughReason(es);
+  try {
+    await page.goto(url, {waitUntil: 'domcontentloaded'});
+    await expect(warning).toContainText(gale);
+    await expect(decision.locator('.when')).toContainText(hours);
+    await expect(decision.locator('[data-do=comfort] .number')).toHaveText('1/10');
+    await expect(warning).not.toContainText(reason);
+    await expect(sheet).not.toBeVisible();
+    await warning.focus();
+  } finally { held.resolve(); }
+  await expect(warning).toContainText(reason);
+  await expect(warning).toBeFocused();
+  expect((await warning.innerText()).split(gale)).toHaveLength(2);
+  await enlarge(decision, 2);
+  expect(await sideScroll(page)).toBe(false);
+  expect(await warning.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await warning.press('Enter');
+  await expect(sheet.locator('.zone').first()).toContainText(gale);
+  await expect(sheet).toContainText(es ? 'Consultado el' : 'Checked');
+  for (const zone of zones) await expect(sheet.getByRole('link', {name: zone, exact: true}))
+    .toHaveAttribute('href', `https://forecast.weather.gov/shmrn.php?mz=${zone.toLowerCase()}`);
+  await page.keyboard.press('Escape');
+  await decision.locator('[data-do=scores]').click();
+  await expect(sheet.locator('[data-why]').first()).toContainText(reason);
+});
+
+test('a late rough-seas reason follows the new day and never changes the warning', async ({page}) => {
+  const {url, next} = await roughWarning(page, 'ventura', 'en');
+  const held = Promise.withResolvers<void>();
+  await page.route('**/reasons.*.js', async route => { await held.promise; await route.fallback(); });
+  const warning = page.locator('.decision [data-do=warnings]');
+  try {
+    await page.goto(url, {waitUntil: 'domcontentloaded'});
+    await expect(warning).toContainText('Gale Warning');
+    await next.press('Enter');
+    await expect(next).toHaveAttribute('aria-pressed', 'true');
+    await expect(warning).toContainText('Gale Warning');
+    await expect(warning).not.toContainText(/will feel rough/);
+  } finally { held.resolve(); }
+  await expect(warning).toContainText(roughReason(false, true));
+  await expect(warning).not.toContainText(roughReason(false));
+  await expect(next).toBeFocused();
+});
+
+for (const weather of ['unavailable', 'calm', 'old', 'incomplete', 'offline', 'fog']) test(`the main Boat warning stands alone with ${weather} explanation inputs`, async ({page, context}) => {
+  const {url} = await roughWarning(page, 'ventura', 'en', weather);
+  if (weather === 'unavailable') await page.route('**/reasons.*.js', route => route.abort());
+  const requested = weather === 'unavailable' ? page.waitForEvent('requestfailed', {predicate: request => /\/reasons\./.test(request.url())}) :
+    page.waitForResponse(response => /\/reasons\./.test(response.url()) && response.ok());
+  const decision = page.locator('.decision'), warning = decision.locator('[data-do=warnings]');
+  await page.goto(url);
+  await requested;
+  await expect(warning).toContainText('Gale Warning');
+  if (weather === 'offline') {
+    await expect(warning).toContainText(roughReason(false));
+    await context.setOffline(true);
+    await expect(decision.locator('h1')).toHaveText('Recheck the warning');
+  }
+  await expect(warning).toContainText('Gale Warning');
+  await expect(warning).not.toContainText(/will feel rough/);
+  if (weather === 'fog') {
+    await expect(warning).not.toContainText(/visibility down/i);
+    await decision.locator('[data-do=scores]').click();
+    await expect(page.getByRole('dialog').locator('[data-why]').first()).toContainText('Visibility down');
+    await page.keyboard.press('Escape');
+  }
+  await warning.click();
+  await expect(page.getByRole('dialog')).toContainText('Gale Warning');
+});
+
 test('a Shore score opened before coastal readings arrive keeps its warning without offering boat limits', async ({page}) => {
   const scope = await serve(page, {events: [], coast: [[GUEST_START, SAT]]});
   const held = Promise.withResolvers<void>();

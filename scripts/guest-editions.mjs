@@ -86,6 +86,7 @@ editions.push('265-dive-gaps.patch');
 editions.push('303-plan-source.patch');
 editions.push('304-trip-room.patch');
 editions.push('305-week-rating.patch');
+editions.push('306-warning-reason.patch');
 export const guestEditionOrder = Object.freeze(editions);
 // These were published before 124-lovers-point took its place ahead of them. Tabs opened
 // then ask for modules without its text, so these editions are also built without it.

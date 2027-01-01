@@ -1,0 +1,30 @@
+--- a/app.js
++++ b/app.js
+@@ -682,5 +682,17 @@
+   if(reset)picker?.returnToList(c,root);
+   restoreFocus?.();
+-  if(c.r)void loadReasons();
++  if(c.r){
++    const node=root.querySelector('[data-rough-reason]'),r=c.r;
++    const explain=()=>{
++      // A different day or forecast replaces the node. Never update that newer warning here.
++      if(!node?.isConnected || !c.why)return;
++      const detail=c.why.comfortWhy(r,c), lead=r.reason+' ';
++      // The score help also has non-roughness notes. Keep only its existing rough sentence.
++      if(typeof detail==='string' && detail.startsWith(lead) && detail.endsWith(tr('{0} will feel rough too.','')))
++        node.textContent=detail.slice(r.reason.length);
++    };
++    if(c.why)explain();
++    else void loadReasons()?.then(explain);
++  }
+   if (c.view==='map') {
+     const warn=key=>{
+--- a/views.js
++++ b/views.js
+@@ -188,5 +188,5 @@
+     <h1>${tr(title)}</h1>
+     ${winterClosure(ctx.target,ctx.day,ctx.mode) && html`<p class="data-warning"><strong>${tr(closed)}</strong></p>`}
+-    <button class="why ${hazard?'warn':''}" data-do="warnings">${icon(hazard?'warning':'info',19)}<span>${notice.draft && html`<strong>${tr('Draft only.')} </strong>`}${hours?notice.reason:readings(r,ctx.mode)}${barReminder(ctx)}${surf && html` <span lang="en">NWS · ${surf}</span>`}</span>${icon('next',15)}</button>
++    <button class="why ${hazard?'warn':''}" data-do="warnings">${icon(hazard?'warning':'info',19)}<span>${notice.draft && html`<strong>${tr('Draft only.')} </strong>`}${hours?notice.reason:readings(r,ctx.mode)}${!hours && ctx.mode==='Boat' && r.recent && r.metrics && r.comfortScore!=null && r.warnings.length && html`<span data-rough-reason></span>`}${barReminder(ctx)}${surf && html` <span lang="en">NWS · ${surf}</span>`}</span>${icon('next',15)}</button>
+     ${hours && html`<div class="hero-top"><strong>${tr('Departure window')}</strong><span>${windowLabel(r.slot)} PT</span></div>
+       ${notice.departureWarning &&

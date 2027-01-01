@@ -1,0 +1,1 @@
+- The main Boat Trip warning now shows the same rough-seas explanation as Reading the scores when those readings are available.
