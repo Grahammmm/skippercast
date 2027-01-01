@@ -25,6 +25,6 @@
      <h1>${tr(title)}</h1>
      ${winterClosure(ctx.target,ctx.day,ctx.mode) && html`<p class="data-warning"><strong>${tr(closed)}</strong></p>`}
 -    <button class="why ${hazard?'warn':''}" data-do="warnings">${icon(hazard?'warning':'info',19)}<span>${notice.draft && html`<strong>${tr('Draft only.')} </strong>`}${hours?notice.reason:readings(r,ctx.mode)}${barReminder(ctx)}${surf && html` <span lang="en">NWS · ${surf}</span>`}</span>${icon('next',15)}</button>
-+    <button class="why ${hazard?'warn':''}" data-do="warnings">${icon(hazard?'warning':'info',19)}<span>${notice.draft && html`<strong>${tr('Draft only.')} </strong>`}${hours?notice.reason:readings(r,ctx.mode)}${!hours && ctx.mode==='Boat' && r.recent && r.metrics && r.comfortScore!=null && r.warnings.length && html`<span data-rough-reason></span>`}${barReminder(ctx)}${surf && html` <span lang="en">NWS · ${surf}</span>`}</span>${icon('next',15)}</button>
++    <button class="why ${hazard?'warn':''}" data-do="warnings">${icon(hazard?'warning':'info',19)}<span>${notice.draft && html`<strong>${tr('Draft only.')} </strong>`}${hours?notice.reason:readings(r,ctx.mode)}${!hours && ctx.mode==='Boat' && r.recent && r.metrics && r.comfortScore!=null && r.warnings.length>0 && html`<span data-rough-reason></span>`}${barReminder(ctx)}${surf && html` <span lang="en">NWS · ${surf}</span>`}</span>${icon('next',15)}</button>
      ${hours && html`<div class="hero-top"><strong>${tr('Departure window')}</strong><span>${windowLabel(r.slot)} PT</span></div>
        ${notice.departureWarning &&
