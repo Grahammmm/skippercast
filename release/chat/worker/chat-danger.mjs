@@ -150,10 +150,5 @@ export const dangerous=(text,names=[])=>sum(text,names)>=-60;
 // "Sinking line for perch" and "my hat went overboard" also hit the lists in
 // chat-policy.mjs. Only a message further below the bar may overrule them.
 export const figureOfSpeech=(text,names=[])=>sum(text,names)<-80;
-// The word rule and the reader in chat-reader.mjs together. p: how likely the
-// reader thinks danger is, 0 to 1. listed: the word lists in chat-policy.mjs hit.
-// The reader only adds the 911 line: everyday() asks the word rule first.
-export const doubtful=(text,names,p,listed)=>
-  Math.max(sum(text,names),listed?-80:-Infinity)+100*Math.log((p+1e-4)/(1-p+1e-4))>=-250;
 // Clear enough for "Call 911 now" in place of any answer.
 export const certain=(text,names=[])=>sum(text,names)>=-20;

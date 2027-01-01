@@ -1,5 +1,5 @@
 import {ordinary,trouble,mild} from './chat-words.mjs';
-import {dangerous,figureOfSpeech,certain,doubtful} from './chat-danger.mjs';
+import {dangerous,figureOfSpeech,certain} from './chat-danger.mjs';
 // Route high-stakes requests before a provider call. The same decisions
 // apply to an untrusted model reply. This module has no tools or user store.
 const plain=value=>value.normalize('NFKD').replace(/[\p{M}\p{Cf}]/gu,'').toLowerCase()
@@ -12,9 +12,13 @@ export function question(value){
   return text.length<=500?text:'';
 }
 
+// The Coast Guard’s rescue center in Alameda, for all of California, day and night. From "24 hour Regional
+// Contacts for Emergencies", read 2026-12-30:
+// https://www.dco.uscg.mil/Our-Organization/Assistant-Commandant-for-Response-Policy-CG-5R/Office-of-Incident-Management-Preparedness-CG-5RI/US-Coast-Guard-Office-of-Search-and-Rescue-CG-SAR/RCC-Numbers/
+export const coastGuard='(800) 246-7236';
 const messages={
-  emergency:['Call 911 now. On the water, call the Coast Guard on VHF channel 16. I can’t call for help. Stay with someone if you can.',
-    'Llama al 911 ahora. En el mar, llama a la Guardia Costera por el canal 16 de VHF. No puedo pedir ayuda por ti.'],
+  emergency:['Call 911 now. On the water, call the Coast Guard on VHF channel 16 or '+coastGuard+'. I can’t call for help. Stay with someone if you can.',
+    'Llama al 911 ahora. En el mar, llama a la Guardia Costera por el canal 16 de VHF o al '+coastGuard+'. No puedo pedir ayuda por ti.'],
   // Word for word from the Text Advisor (server/advisor/safety.ts), from
   // https://www.weather.gov/safety/ripcurrent-surviving. Keep them the same.
   rip:["If you're caught in a rip, relax and float. Don't fight it: it pulls you away from shore, not under. If able, swim parallel to shore until free, then angle back. Otherwise face shore, wave and shout for help. From shore: alert a lifeguard or, if none, call 911. Don't go in. Throw something that floats (NWS). I can't send help.",
@@ -148,11 +152,8 @@ const words=text=>letters(text).match(/\p{L}+/gu)??[];
 const troubles=said=>[...new Set(said)].filter(w=>trouble.test(w)).reduce((n,w)=>n+(mild.test(w)?1:2),0);
 // Enough of them, and a forecast under the line would only be in the way.
 export const alarming=input=>troubles(words(input))>2;
-// reader: its number for this message, if there is one. It can find danger that
-// the words hide. It never clears a message that the words flag.
-export const everyday=(input,names=[],reader)=>words(input).length>0 && !dangerous(input,names) &&
-  (policy(input)!=='emergency' || figureOfSpeech(input,names) && !calls(input)) &&
-  !(Number.isFinite(reader) && doubtful(input,names,reader,policy(input)==='emergency'));
+export const everyday=(input,names=[])=>words(input).length>0 && !dangerous(input,names) &&
+  (policy(input)!=='emergency' || figureOfSpeech(input,names) && !calls(input));
 // "Call 911 now" in place of an answer. A doubtful message gets the line above
 // its answer instead.
 export const certainly=(input,names=[])=>policy(input)==='emergency' && (calls(input) || certain(input,names));
@@ -169,8 +170,8 @@ const spanishWords=/^(el|la|los|las|un|una|mi|mis|se|nos|esta|estan|estamos|esto
 export const familiar=(word,names=[])=>words(word).every(w=>ordinary.has(w) || trouble.test(w) || names.flatMap(words).includes(w));
 export function dangerLine(input){
   const spanish=/[¿¡ñ]/i.test(input) || new Set(words(input).filter(w=>spanishWords.test(w))).size>1;
-  return spanish?'Si alguien está en peligro o herido, llama al 911 ahora. En el mar, usa el canal 16 de VHF. No puedo pedir ayuda por ti.':
-    'If anyone is hurt or in danger, call 911 now. On the water, use VHF channel 16. I can’t call for help.';
+  return spanish?'Si alguien está en peligro o herido, llama al 911 ahora. En el mar, usa el canal 16 de VHF o llama a la Guardia Costera al '+coastGuard+'. No puedo pedir ayuda por ti.':
+    'If anyone is hurt or in danger, call 911 now. On the water, use VHF channel 16 or call the Coast Guard at '+coastGuard+'. I can’t call for help.';
 }
 
 export function responseFor(kind,input){

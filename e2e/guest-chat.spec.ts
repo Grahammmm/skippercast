@@ -100,7 +100,7 @@ test.describe('guest app and the switch of Chat', () => {
     const given = await turnOn(page);
     await page.goto(site.scope + TRIP);
     await tab(page).click();
-    await expect(room(page)).toContainText('Call 911 or VHF channel 16.');
+    await expect(room(page).locator('.buddy-emergency')).toHaveText('Emergency: call 911. On the water: VHF channel 16. Coast Guard, 24 hours: (800) 246-7236.');
     await room(page).locator('[data-buddy="rate"]').click();
     await expect(room(page).locator('.reply').last()).toContainText(/Fishing [\d.]+\/10/);
     expect(new Set(given)).toEqual(new Set(['status', 'rules']));

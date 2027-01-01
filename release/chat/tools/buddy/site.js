@@ -11,7 +11,7 @@ export async function request(op,headers={},body){
   try{
     return await fetch(path+op,{method:op==='status'?'GET':'POST',headers,body,
       credentials:'same-origin',referrerPolicy:'origin',mode:'same-origin',cache:'no-store',
-      redirect:'error',signal:AbortSignal.timeout({ask:26000,read:3500}[op]??5500)});
+      redirect:'error',signal:AbortSignal.timeout(op==='ask'?26000:5500)});
   }catch{ /* The trip remains usable during a Chat outage. */ }
 }
 
@@ -82,39 +82,19 @@ export function coastContext(plan,changes={}){
     now:nowSec(),guide:{species,history:{},rules:[],access:{}},coastalPlan:plan};
 }
 
-// The danger reader (worker/chat-reader.mjs). No number means no opinion.
-export function dangerReader(ask){
-  let on=false,until=0;
-  return {
-    on:()=>on,
-    status(response){
-      if(response)on=response.status===204 && response.headers.get('X-Chat-Reader')==='available' &&
-        globalThis.navigator?.globalPrivacyControl!==true;
-    },
-    async read(text){
-      if(!on || Date.now()<until)return;
-      const response=await ask('read',{'Content-Type':'application/json'},JSON.stringify({text}));
-      const danger=response?.status===200 && (await response.json().catch(()=>null))?.danger;
-      if(typeof danger==='number' && danger>=0 && danger<=1)return danger;
-      // Don't make everybody wait for a reader that is down.
-      until=Date.now()+60000;
-    }
-  };
-}
-
 export function connect(api){
-  const ai=answers(request,challenge),reader=dangerReader(request);
+  const ai=answers(request,challenge);
   const guard=chatGuard(async method=>{
     if(method==='POST')return request('rules');
     const response=await request('status');
-    ai.status(response);reader.status(response);
+    ai.status(response);
     return response;
   },challenge);
   const urgent=(text,names)=>certainly(text,names)?responseFor('emergency',text).text:null;
   const caution=text=>policy(text)==='safety'?responseFor('safety',text).text:null;
   const refuse=text=>responseFor('safety',text).text;
   // Nothing for an ordinary question. The line for everything else.
-  const danger=(text,names,seen)=>everyday(text,names,seen)?null:dangerLine(text);
+  const danger=(text,names)=>everyday(text,names)?null:dangerLine(text);
   const spanish=text=>dangerLine(text).startsWith('Si ');
-  startBuddy({...api,guard,reader,coastContext,ai,urgent,caution,refuse,danger,spanish,alarming,wantsVerdict,familiar});
+  startBuddy({...api,guard,coastContext,ai,urgent,caution,refuse,danger,spanish,alarming,wantsVerdict,familiar});
 }

@@ -4,7 +4,6 @@ export {ChatRoom} from './chat-room.mjs';
 export {ChatInbox} from './chat-inbox.mjs';
 export {ChatConsent} from './chat-consent.mjs';
 import {aiEnabled,ask} from './chat-ai.mjs';
-import {readerEnabled,read} from './chat-reader.mjs';
 import {jsonBody,emptyBody} from './chat-body.mjs';
 import {accepting,inbox,submit} from './chat-share.mjs';
 import {review} from './chat-review.mjs';
@@ -83,12 +82,12 @@ export function withChat(guest,fetcher=fetch,edition){
     const closed=url.origin===origin && !url.search && op==='status' && req.method==='GET'?200:404;
     if(url.origin!==origin || url.search || env.CHAT_ENABLED!=='1' || !env.CHAT_ROOM ||
       !strong(env.CHAT_SIGNING_KEY))return respond(closed);
-    if(!['status','rules','challenge','widget','owner','pause','resume','report','ask','submit','agree','read'].includes(op))return respond(404);
+    if(!['status','rules','challenge','widget','owner','pause','resume','report','ask','submit','agree'].includes(op))return respond(404);
     if(req.method!==(['status','widget'].includes(op)?'GET':'POST'))return respond(405);
     if((req.method==='POST' && req.headers.get('Origin')!==origin) ||
       ![null,'same-origin'].includes(req.headers.get('Sec-Fetch-Site')))return respond(403);
     try{
-      if(!['ask','submit','agree','read'].includes(op) && !await emptyBody(req))return respond(400);
+      if(!['ask','submit','agree'].includes(op) && !await emptyBody(req))return respond(400);
       const admin=['owner','pause','resume','report'].includes(op);
       if(admin && !await authorized(req,env.CHAT_OWNER_KEY))return respond(403);
       const visit=await visitor(req,env,op==='owner');
@@ -119,10 +118,6 @@ export function withChat(guest,fetcher=fetch,edition){
         if(result.cookie)response.headers.append('Set-Cookie',result.cookie);
         return response;
       }
-      if(op==='read'){
-        const result=await read({req,env,send});
-        return respond(result.status,headers,result.data);
-      }
       if(op==='submit'){
         if(!aiEnabled(env,edition,req) || !accepting(env) || !visit.invited)return respond(404);
         const result=await submit(env,visit,await jsonBody(req,maxPhoto+2048),send);
@@ -144,7 +139,6 @@ export function withChat(guest,fetcher=fetch,edition){
         if(await agreed(req,env))headers['X-Chat-Agreed']='1';
         if(accepting(env) && !visit.invited)headers['X-Chat-Feature']='available';
       }
-      if(op==='status' && result.status===204 && readerEnabled(env,req))headers['X-Chat-Reader']='available';
       if(result.wait)headers['Retry-After']=String(result.wait);
       if(result.textWait!==undefined)headers['X-Chat-Text-Wait']=String(result.textWait);
       if(result.challenge){
