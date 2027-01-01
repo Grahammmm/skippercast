@@ -47,6 +47,16 @@ test('wrapped D1 errors retain a known cause without copying any raw fields', ()
   assert.equal(sqlFailureKind(cyclic), 'other (Error)');
 });
 
+test('SQLite reasons in error names still classify without revealing arbitrary names', () => {
+  const sample = 'angler-4471@example.test';
+  const busy = Object.assign(new Error(sample), {name: 'SQLITE_BUSY'});
+  const constraint = Object.assign(new Error(sample), {name: 'SQLITE_CONSTRAINT'});
+  assert.equal(sqlFailureKind(busy), 'database busy');
+  assert.equal(sqlFailureKind(constraint), 'constraint');
+  assert.equal(sqlFailureKind(new Error('D1_ERROR', {cause: busy})), 'database busy');
+  assert.equal(sqlFailureKind(Object.assign(new Error('failed'), {name: sample})), 'other (unnamed)');
+});
+
 test('fleet SQL labels identify the operation and only a known table', () => {
   assert.equal(sqlStatementLabel("UPDATE users SET role='admin' WHERE id='synthetic-id';"), 'UPDATE users');
   assert.equal(sqlStatementLabel("SELECT json_type(pinned_json,'$.passengers_max')\n FROM fleet_vessels WHERE id='synthetic-id'"), 'SELECT fleet_vessels');

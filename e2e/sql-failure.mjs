@@ -39,7 +39,7 @@ export function sqlFailureKind(error) {
     // Inspect the fields independently, including nested causes, but never log any of them verbatim.
     let d1Error = false;
     for (let part = error, depth = 0; part != null && depth < 4; part = part.cause, depth++) {
-      for (const text of [part, part.message, part.code]) {
+      for (const text of [part, part.name, part.message, part.code]) {
         if (typeof text !== 'string') continue;
         const known = KINDS.find(([, pattern]) => pattern.test(text));
         if (known) return known[0];
