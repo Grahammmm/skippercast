@@ -1,0 +1,11 @@
+--- a/style.css
++++ b/style.css
+@@ -532,5 +532,8 @@
+ .map-sheet .strip>span{flex:1}
+ .map-sheet .strip :is(button,svg){flex:none}
+ .map-actions{display:flex;align-items:center;gap:2px}
++/* Let map actions move to the next line before an enlarged label gets clipped. */
++.map-sheet :is(.map-actions,.log-row){flex-wrap:wrap}
++.map-sheet :is(.map-actions,.log-row)>:is(button,a){max-width:100%;white-space:normal;overflow-wrap:anywhere}
+ .beach-access{width:100%;border-top:1px solid var(--edge);margin-top:5px;gap:4px;font-size:14px;color:var(--sea)}
+ .beach-access span{flex:1;text-align:left;font-weight:600;color:var(--ink);text-wrap:balance}
