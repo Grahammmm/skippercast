@@ -13,6 +13,11 @@ import {d1} from './d1.ts';
 const word = (s: string): string => s.replace(/[^\w-]/g, '');
 const hex = (s: string): string => createHash('sha256').update(s).digest('hex').slice(0, 32);
 
+test('a real fleet SQL error is not turned into an empty result', async () => {
+  await expect(d1('SELECT e2e_missing_column FROM fleet_vessels')).rejects.toThrow('D1 query failed (HTTP 500)');
+  expect(await d1('SELECT 1 AS ok')).toEqual([{ok: 1}]);
+});
+
 /** Create a passkey account (the virtual authenticator e2e/admin.spec.ts uses) and make it an admin; its user id. */
 async function signInAsAdmin(page: Page): Promise<string> {
   const cdp = await page.context().newCDPSession(page);

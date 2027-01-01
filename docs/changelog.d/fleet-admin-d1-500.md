@@ -1,0 +1,1 @@
+- Fleet admin browser tests now log the failed D1 operation and a safe error category without printing fixture values or retrying a failed query.

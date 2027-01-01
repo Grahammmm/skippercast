@@ -3,7 +3,7 @@
 // Bug this catches: a kind that returns part of the message, or copies an error name that holds data.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {sqlFailureKind} from '../e2e/sql-failure.mjs';
+import {sqlFailureKind, sqlStatementLabel} from '../e2e/sql-failure.mjs';
 
 test('a failed SQL call is named by kind, never by its text', () => {
   const secret = "angler-4471@example.test";
@@ -34,4 +34,23 @@ test('a failed SQL call is named by kind, never by its text', () => {
   const symbolic = Error('x'); symbolic.name = Symbol('name');
   assert.equal(sqlFailureKind(symbolic), 'other (unnamed)');
   assert.equal(sqlFailureKind(Object.create(null)), 'other (unnamed)');
+});
+
+test('wrapped D1 errors retain a known cause without copying any raw fields', () => {
+  const sample = 'angler-4471@example.test';
+  const inner = {code: 'SQLITE_LOCKED_SHAREDCACHE', message: sample};
+  assert.equal(sqlFailureKind(new Error(`D1_ERROR: ${sample}`, {cause: inner})), 'database busy');
+  assert.equal(sqlFailureKind({name: sample, message: `no such column: ${sample}`}), 'missing table or column');
+  assert.equal(sqlFailureKind(new Error(`D1_ERROR: ${sample}`)), 'D1 error (unclassified)');
+  assert.equal(sqlFailureKind(new Error(`internal error; reference = ${sample}`)), 'runtime internal error');
+  const cyclic = new Error(sample); cyclic.cause = cyclic;
+  assert.equal(sqlFailureKind(cyclic), 'other (Error)');
+});
+
+test('fleet SQL labels identify the operation and only a known table', () => {
+  assert.equal(sqlStatementLabel("UPDATE users SET role='admin' WHERE id='synthetic-id';"), 'UPDATE users');
+  assert.equal(sqlStatementLabel("SELECT json_type(pinned_json,'$.passengers_max')\n FROM fleet_vessels WHERE id='synthetic-id'"), 'SELECT fleet_vessels');
+  assert.equal(sqlStatementLabel("INSERT INTO fleet_segment_labels (labeller) VALUES ('synthetic-id')"), 'INSERT fleet_segment_labels');
+  assert.equal(sqlStatementLabel('SELECT note FROM synthetic_person'), 'unlabelled SQL');
+  assert.equal(sqlStatementLabel('SELECT note FROM users_private'), 'unlabelled SQL');
 });
