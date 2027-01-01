@@ -11,7 +11,7 @@ const dist = join(import.meta.dirname, '..', 'dist');
 const start = Date.parse('2026-12-18T15:00:00Z') / 1000;
 
 /** Serve the built guest edition with a synthetic saved forecast (values invented). */
-async function guest(page: Page) {
+async function guest(page: Page, withCredits = false) {
   const source = await readFile(join(dist, 'server/edition.mjs'), 'utf8');
   const {scope, staticFiles, html} = JSON.parse(source.slice('export default '.length).trim().slice(0, -1));
   await page.clock.setFixedTime(new Date((start - 3600) * 1000));
@@ -21,7 +21,16 @@ async function guest(page: Page) {
     const region = key.match(/^data\/([a-z-]+)\.json$/);
     if (region && !staticFiles.includes(key)) {
       const point = {seaAt: start - 3600, windAt: start - 3600, second: {seaAt: start - 3600, windAt: start - 3600, missing: []}, hours: [0, 1, 2, 3, 4, 5].map(i => [start + i * 3600, 4, 6, 90, 2, 10, 2, 9, 9000])};
-      return route.fulfill({json: {id: region[1], saved: start - 3600, points: {central: point, north: point, south: point}, buoys: [], zones: [], tides: {}}});
+      if (withCredits) {
+        point.hours[0][1] = 7;
+        point.hours[3][2] = 14;
+        point.hours[1][4] = 5;
+        point.hours[2][5] = 8;
+      }
+      const origins = withCredits ? {[start]: [2, 0, 1, 1], [start + 3600]: [1, 1, 1, 1],
+        [start + 7200]: [1, 1, 1, 2], [start + 10800]: [1, 3, 1, 1]} : undefined;
+      const forecast = {...point, origins};
+      return route.fulfill({json: {id: region[1], saved: start - 3600, points: {central: forecast, north: forecast, south: forecast}, buoys: [], zones: [], tides: {}}});
     }
     if (!staticFiles.includes(key)) return route.fulfill({status: 404});
     return route.fulfill({path: join(dist, 'client', scope, key)});
@@ -30,6 +39,26 @@ async function guest(page: Page) {
 }
 
 const SIZES: Record<string, {width: number; height: number}> = {phone: {width: 390, height: 844}, laptop: {width: 1440, height: 900}};
+
+for (const es of [false, true]) test(`Trip forecast credits trace each reading in ${es ? 'Spanish' : 'English'}`, async ({page}, info) => {
+  const size = SIZES[info.project.name];
+  test.skip(!size, 'Phone and desktop widths only');
+  await page.setViewportSize(size);
+  const scope = await guest(page, true);
+  await page.goto(scope + `?view=trip&place=morro-bay&lang=${es ? 'es' : 'en'}`);
+  await page.getByRole('button', {name: es ? /Fuentes del pronóstico/ : /Forecast credits/}).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText(es ? 'Tiempo, agua y mareas' : 'Weather, water & tides', {exact: true}).click();
+  const credits = dialog.getByRole('region', {name: es ? 'Fuentes de las lecturas de la salida' : 'Sources for trip readings'});
+  await expect(credits).toContainText('Estero Bay');
+  const rows = credits.getByRole('listitem');
+  await expect(rows).toHaveCount(4);
+  await expect(rows.nth(0)).toContainText(es ? /Viento 7 kt.*ECMWF IFS.*07:00 PT/ : /Wind 7 kt.*ECMWF IFS.*7:00 am PT/);
+  await expect(rows.nth(1)).toContainText(es ? /Ráfagas 14 kt.*NOAA GFS \+ ECMWF IFS.*09:00 PT.*10:00 PT/ : /Gusts 14 kt.*NOAA GFS \+ ECMWF IFS.*9:00 am PT.*10:00 am PT/);
+  await expect(rows.nth(2)).toContainText(es ? /Oleaje 5 ft.*NOAA GFS-Wave.*08:00 PT/ : /Seas 5 ft.*NOAA GFS-Wave.*8:00 am PT/);
+  await expect(rows.nth(3)).toContainText(es ? /Periodo más corto 8 s.*ECMWF WAM.*09:00 PT/ : /Shortest period 8 s.*ECMWF WAM.*9:00 am PT/);
+  await expect(dialog.locator('a[href="https://www.weather.gov/marine/"]')).toBeVisible();
+});
 
 test('English rule titles on a Spanish trip are marked lang="en"', async ({page}, info) => {
   const size = SIZES[info.project.name];

@@ -72,6 +72,9 @@ export function selectSeries(region,variable,candidates,now,rank=option=>option.
 // Do the same here, once, for every reader of these rows. The second model
 // can raise wind or height and shorten period. A NOAA gap stays missing.
 const higher=(first,second)=>first===null?null:Math.max(first,second??0);
+// Attribution is independent of ratings and of the direction column.
+// 0 = unknown, 1 = NOAA, 2 = ECMWF, 3 = both at the unrounded value.
+const fromModels=(value,first,second)=>value==null?0:(value===first?1:0)|(value===second?2:0);
 // Gusts are dated at the end of their hour. The wind at that timestamp
 // belongs to the next hour and cannot validate or reject this gust.
 function gustAt(run,end){
@@ -139,7 +142,7 @@ function models(feed, place, now) {
   const times = new Set([...(wind?.values.keys() || []), ...(sea?.values.keys() || [])]);
   // Already-open tabs use the same column for the shortest period and
   // the long-wave limit. They cannot express both when these disagree.
-  const missing=[],seas={},blocked=new Set();
+  const missing=[],seas={},origins={},blocked=new Set();
   const hours = Array.from(times).sort((a, b) => a - b).map(t => {
     const [speed,gust,direction,visibility]=wind?.values.get(t) || [null,null,null,null];
     const [height,period,swell,spacing]=sea?.values.get(t) || [null,null,null,null];
@@ -159,10 +162,15 @@ function models(feed, place, now) {
     // A gust before the NOAA coverage starts must not gain an ECMWF
     // comparison just because that run happens to start earlier. Inside
     // coverage, keep known peaks even when the NOAA interval has a gap.
-    const otherGust=t>windStart?gustAt(otherWind,t):null;
+    const ownGust=gustAt(wind,t),otherGust=t>windStart?gustAt(otherWind,t):null;
     // Older readers use this list for both the start row and the end gust.
-    if([speed,air?.[0]??null,gustAt(wind,t),otherGust,water,shortest].includes(null))missing.push(t);
-    return [t,higher(speed,air?.[0]),higher(gust,otherGust),direction,hide?null:combined,hide?null:shortest,swell,spacing,visibility];
+    if([speed,air?.[0]??null,ownGust,otherGust,water,shortest].includes(null))missing.push(t);
+    const windPeak=higher(speed,air?.[0]),gustPeak=higher(gust,otherGust);
+    // Keep the legacy numeric gust even if its interval cannot be verified.
+    // It only earns a source label if that model has a valid ending gust.
+    origins[t]=[fromModels(windPeak,speed,air?.[0]),fromModels(gustPeak,ownGust,otherGust),
+      fromModels(combined,height,water),fromModels(shortest,period,water===null?null:seconds)];
+    return [t,windPeak,gustPeak,direction,hide?null:combined,hide?null:shortest,swell,spacing,visibility];
   });
   // Precipitation and peak gust at the *end* cover the preceding hour.
   // https://open-meteo.com/en/docs (hourly variable definitions)
@@ -179,7 +187,7 @@ function models(feed, place, now) {
   // older tab, even when its primary combined-sea row is unavailable.
   if(blocked.size)for(const run of spare||[])if(run.key==='seas')
     run.values=run.values.filter(([t])=>!blocked.has(t));
-  return {waveFrom:waveFrom?.length?waveFrom:undefined,coast:coast?.length?coast:undefined,windKm:wind?.km,seaKm:sea?.km,windAt: wind?.issue ?? null, seaAt: sea?.issue ?? null, hours, second:hours.length?second:undefined, backup:spare };
+  return {waveFrom:waveFrom?.length?waveFrom:undefined,coast:coast?.length?coast:undefined,windKm:wind?.km,seaKm:sea?.km,windAt: wind?.issue ?? null, seaAt: sea?.issue ?? null, hours, origins:hours.length?origins:undefined, second:hours.length?second:undefined, backup:spare };
 }
 
 export function advisories(source, zone, now) {

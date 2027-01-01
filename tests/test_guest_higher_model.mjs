@@ -93,6 +93,22 @@ test('the higher model is taken hour by hour for wind, gusts and seas, in either
   assert.deepEqual(packOf(feed({...CALM, ecmwf_ifs025: {wind_speed_10m: 18, wind_gusts_10m: 24}})).points[place.point].coast.find(r => r[0] === start), [start, 18, 24, 0]);
 });
 
+test('credits bind the unrounded wind and gust winners independently of direction and of each other', () => {
+  const forecast = feed(CALM, m => {
+    at(m, 'ecmwf_ifs025', 'wind_speed_10m', 0, 8.04);
+    at(m, 'gfs_global', 'wind_speed_10m', 0, 8.03);
+    at(m, 'gfs_global', 'wind_gusts_10m', 1, 11);
+    at(m, 'ecmwf_ifs025', 'wind_speed_10m', 1, 4);
+    at(m, 'ecmwf_ifs025', 'wind_gusts_10m', 2, 11);
+    at(m, 'gfs_global', 'wind_speed_10m', 2, 4.1);
+    at(m, 'ecmwf_ifs025', 'wind_speed_10m', 2, 4.1);
+    at(m, 'ecmwf_ifs025', 'wind_gusts_10m', 3, 6);
+  });
+  const {r} = visit(forecast), {origins} = r.point;
+  assert.deepEqual(r.rows.map(row => row.slice(1, 4)), [[8.04, 11, 90], [4, 11, 90], [4.1, 6, 90]]);
+  assert.deepEqual([0, 1, 2].map(i => [origins[start + i * HOUR][0], origins[start + (i + 1) * HOUR][1]]), [[2, 1], [3, 2], [3, 3]]);
+});
+
 const seaRun = (height, period, otherHeight, otherPeriod, home = place) => feed(CALM, models => {
   for (const [id, h, p] of [['ncep_gfswave016', height, period], ['ecmwf_wam', otherHeight, otherPeriod]]) {
     const {hourly} = models[id].data[0];
@@ -100,6 +116,24 @@ const seaRun = (height, period, otherHeight, otherPeriod, home = place) => feed(
     hourly.wave_period.fill(p);
   }
 }, {}, home);
+
+test('Humboldt Bay credits name each 9 am model, and can show peaks from separate hours', () => {
+  const home = directory.ports.find(p => p.id === 'humboldt-bay');
+  const replay = seaRun(12.77, 13.74, 11.01, 12.88, home);
+  for (const [id, h1, h2, p1, p2] of [['ncep_gfswave016', 12.79, 13, 13.61, 13.57], ['ecmwf_wam', 11.11, 11.2, 12.7, 12.5]]) {
+    at(replay.models, id, 'wave_height', 1, h1);
+    at(replay.models, id, 'wave_height', 2, h2);
+    at(replay.models, id, 'wave_period', 1, p1);
+    at(replay.models, id, 'wave_period', 2, p2);
+  }
+  const credits = () => text(views.panel('sources', visit(replay, 'Boat', [], {}, home)));
+  assert.match(credits(), /Departure window · Outside Humboldt Bay/);
+  assert.match(credits(), /Seas 13 ft — NOAA GFS-Wave · .*9:00 am PT Shortest period 12\.5 s — ECMWF WAM · .*9:00 am PT/);
+  at(replay.models, 'ncep_gfswave016', 'wave_height', 0, 13.25);
+  assert.match(credits(), /Seas 13\.3 ft — NOAA GFS-Wave · .*7:00 am PT Shortest period 12\.5 s — ECMWF WAM · .*9:00 am PT/);
+  at(replay.models, 'ecmwf_wam', 'wave_height', 0, 13.25);
+  assert.match(credits(), /Seas 13\.3 ft — NOAA GFS-Wave \+ ECMWF WAM/);
+});
 
 test('Morro Bay on December 28 and every regional card name the extremes beside the readings', () => {
   for (const home of [directory.ports.find(p => p.id === 'morro-bay'), ...directory.areas]) {

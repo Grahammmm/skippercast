@@ -89,6 +89,7 @@ editions.push('305-week-rating.patch');
 editions.push('306-warning-reason.patch');
 editions.push('262-low-chart.patch');
 editions.push('280-picture-model-age.patch');
+editions.push('261-forecast-credits.patch');
 export const guestEditionOrder = Object.freeze(editions);
 // These were published before 124-lovers-point took its place ahead of them. Tabs opened
 // then ask for modules without its text, so these editions are also built without it.

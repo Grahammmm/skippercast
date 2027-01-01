@@ -1,0 +1,55 @@
+--- a/views.js
++++ b/views.js
+@@ -129,6 +129,6 @@
+         ${showIssue && html`<strong>${tr(issue)}</strong>`}
+         ${tr(pack.recovery&&!ctx.offline?'Backup ·':r.forecastGap?'Checked':ctx.offline?'Saved':held?'Checked':'Forecast ·')} ${shortDay(pack.saved)} <time>${clock(pack.saved)} PT</time>
+-        ${forecastRuns(ctx).map(run=>html`<br>${run}`)}
++        ${forecastRuns(ctx).map(run=>html`<br>${run}`)}${inDecision && ctx.view==='trip' && html`<br>${tr('Forecast credits')}`}
+         ${saving(ctx)}${ctx.view==='trip' && html`<b class="reopen" lang="en">Bookmark this page to reopen offline.</b>`}<b class="ready-note" lang="en">Forecast &amp; map downloaded</b></span></span>
+       ${icon('info',16)}
+     </button>
+@@ -588,9 +588,32 @@
+       <p>${alertNames(r.warnings||[],true) || (complete && r.draft!=='Marine alert' && tr('No listed alert overlaps this window.'))}
+       ${!complete && tr(r.checked?'Warnings may be incomplete.':'Marine bulletins need a fresh check.')}</p>`}`;
+ }
++// These are the departure readings, not a forecast for every leg of a plan.
++function readingCredits(r,place) {
++  const fields=[['Wind',1,'kt'],['Gusts',2,'kt'],['Seas',4,'ft'],['Shortest period',5,'s']];
++  return html`<section aria-label="${tr('Sources for trip readings')}">
++    <h3>${tr('Sources for trip readings')}</h3>
++    <p>${tr('Departure window')} · ${place.station}</p>
++    ${!r.metrics && html`<p>${tr('Available readings only')}</p>`}
++    <ul>${fields.map(([label,column,unit],i)=>{
++      const rows=(r.rows||[]).filter(row=>Number.isFinite(row[column]));
++      const value=(i===3?Math.min:Math.max)(...rows.map(row=>row[column]));
++      const notes=rows.filter(row=>row[column]===value).map(([t])=>{
++        // Use the same ending row as tripRows; wind direction is not a speed source.
++        const end=i===1?t===r.back?t:t+3600:t;
++        const bits=r.point?.origins?.[end]?.[i];
++        const models=[i<2?'NOAA GFS':'NOAA GFS-Wave',i<2?'ECMWF IFS':'ECMWF WAM'];
++        const model=Number.isInteger(bits) && bits>=1 && bits<=3?models.filter((_,j)=>bits & (1<<j)).join(' + '):tr('Source unknown');
++        const from=i===1?end-3600:t;
++        return model+' · '+(i===1?stamp(from)+' – '+stamp(end):stamp(t));
++      });
++      return html`<li><strong>${tr(label)}</strong> ${rows.length?decimal(value)+' '+unit+' — '+notes.join('; '):tr('unavailable')}</li>`;
++    })}</ul></section>`;
++}
+ function sources(ctx) {
+   const r = ctx.r, ref=tideReference(ctx);
+   const weather=html`
++    ${ctx.view==='trip' && readingCredits(r,ctx.place)}
+     <h3>${tr('Wind and seas')}</h3><p>${ctx.place.station} ${tr('· NOAA NCEP GFS wind')} ${r.point?.windAt?stamp(r.point.windAt):tr('unavailable')} ${tr('and GFS-Wave')} ${r.point?.seaAt?stamp(r.point.seaAt):tr('unavailable')}.</p>
+     <p lang="en">ECMWF wind ${r.point?.second?.windAt?stamp(r.point.second.windAt):'unavailable'} and waves ${r.point?.second?.seaAt?stamp(r.point.second.seaAt):'unavailable'}.
+       Wind, gusts and seas show the higher of the NOAA and ECMWF readings each hour. Only NOAA supplies swell and directions.
+--- a/spanish.js
++++ b/spanish.js
+@@ -1309,4 +1309,9 @@
+   "The trip and map are not yet saved together on this device.": "La salida y el mapa aún no se han guardado juntos en este dispositivo.",
+   "We combine public and partner data to help you plan. Check current rules, local conditions and access before you go.": "Combinamos datos públicos y de colaboradores para ayudarte a planear tu salida. Antes de salir, revisa las normas vigentes, las condiciones locales y el acceso.",
+   "Weather, water & tides": "Tiempo, agua y mareas",
++  "Forecast credits": "Fuentes del pronóstico",
++  "Sources for trip readings": "Fuentes de las lecturas de la salida",
++  "Shortest period": "Periodo más corto",
++  "Source unknown": "Fuente desconocida",
++  "Available readings only": "Solo las lecturas disponibles",
+   "Loading credits…": "Cargando los créditos…",
