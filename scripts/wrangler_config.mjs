@@ -161,7 +161,7 @@ export function visitVars(environ = {}) { return pickVars(VISIT_VARS, environ); 
 // SkipperCast Chat's plain settings (release/chat), by name. All unset means Chat is off. Its keys
 // are Worker secrets and never pass through here.
 export const CHAT_VARS = ['CHAT_ENABLED', 'CHAT_DEVICE_TOOLS', 'CHAT_TURNSTILE_SITE', 'CHAT_AI_ENABLED',
-  'CHAT_PRIVACY_APPROVED', 'CHAT_AI_FUNDING', 'CHAT_FEATURE_CATCH', 'CHAT_READER_ENABLED'];
+  'CHAT_PRIVACY_APPROVED', 'CHAT_AI_FUNDING', 'CHAT_FEATURE_CATCH'];
 
 /** Chat's plain vars from an environment: CHAT_VARS only, non-empty only. */
 export function chatVars(environ = {}) { return pickVars(CHAT_VARS, environ); }
@@ -178,7 +178,7 @@ export const DEPLOY_PUBLIC_VARS = Object.freeze([
   'COAST_FEEDS', 'ENABLE_QUEUES', 'ENABLE_ANALYTICS', 'ENABLE_ADVISOR',
   'TEXT_ADVISOR_ENABLED', 'ADVISOR_REPLIES_ENABLED', 'ADVISOR_SOCIAL_ENABLED', 'ADVISOR_INBOX_ENABLED',
   'FLEET_ENABLED', 'FLEET_MAP_ENABLED', 'CUSTOM_DOMAINS', 'WORKERS_INVOCATION_LOGS',
-  'CHAT_ENABLED', 'CHAT_AI_ENABLED', 'CHAT_FEATURE_CATCH', 'CHAT_READER_ENABLED',
+  'CHAT_ENABLED', 'CHAT_AI_ENABLED', 'CHAT_FEATURE_CATCH',
 ]);
 
 // A name that looks like a credential can never be in the public receipt, whoever edits the list.
@@ -238,8 +238,6 @@ export function deployConfig(text, databaseId, bucket, domains = '', {queues = f
   }
   const chat = chatVars(environ);
   if (Object.keys(chat).length) config.durable_objects = structuredClone(CHAT_STORE);
-  // Cloudflare's AI, for Chat's danger reader (release/chat/worker/chat-reader.mjs) and nothing else.
-  if (chat.CHAT_READER_ENABLED === '1') config.ai = {binding: 'AI'};
   const switches = {...fleetVars(environ), ...coastVars(environ), ...tripVars(environ), ...visitVars(environ), ...pickVars(['PUBLIC_PAGES_ENABLED'], environ), ...chat};
   if (Object.keys(switches).length) config.vars = {...config.vars, ...switches};
   return config;

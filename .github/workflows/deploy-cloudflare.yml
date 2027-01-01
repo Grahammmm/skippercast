@@ -432,7 +432,6 @@ jobs:
           CHAT_PRIVACY_APPROVED: ${{ vars.CHAT_PRIVACY_APPROVED }}
           CHAT_AI_FUNDING: ${{ vars.CHAT_AI_FUNDING }}
           CHAT_FEATURE_CATCH: ${{ vars.CHAT_FEATURE_CATCH }}
-          CHAT_READER_ENABLED: ${{ vars.CHAT_READER_ENABLED }}
           # FE-84: coast snapshot sources served from SkipperCast's feeds (nearshore, water-quality, ocean, history),
           # copied whenever set; unset keeps all of them on the Fish Worker bridge. docs/coastal-service.md.
           COAST_FEEDS: ${{ vars.COAST_FEEDS }}

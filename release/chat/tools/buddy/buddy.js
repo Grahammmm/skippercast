@@ -4,6 +4,7 @@ import {clock,dateKey,dayStamp,hourLabel,shortDay,slots,windowStart,outlook} fro
 import {reply,requestedWindow} from './questions.js';
 import {conversation,resolveOption,departure,englishDays,askedWindow,farOff,otherPlace,placeNote,timeNote,noGo} from './model.mjs';
 import {chatGuard,cleanQuestion,scopeReply} from './guard.js';
+import {coastGuard} from '../../worker/chat-policy.mjs';
 import {topic,fits,asked,asksPlainly,wantsPlan,wantsYes,short} from './topics.js';
 
 const quick=(key,title)=>html`<button type="button" data-buddy="${key}">${title}</button>`;
@@ -20,6 +21,13 @@ const notYes='This is not a go-ahead for any trip.';
 const verdict=/\b(can|could|should|shall|may|would|ok|okay|fine|right|yes|good|enough|safe|quick|just)\b/i;
 const own=new Set([...unclear,...calm]);
 const emergency=/\b(emergency|overboard|distress|sinking|rescue|mayday|call for help|call the coast guard)\b/i;
+
+const call911=html`<a href="tel:911">911</a>`;
+const callCoastGuard=html`<a href="${'tel:+1'+coastGuard.replace(/\D/g,'')}">${coastGuard}</a>`;
+const emergencyCopy=[
+  html`Emergency: call ${call911}. On the water: VHF channel 16. Coast Guard, 24 hours: ${callCoastGuard}.`,
+  html`Emergencia: llama al ${call911}. En el mar: canal 16 de VHF. Guardia Costera, 24 horas: ${callCoastGuard}.`
+];
 
 // Use the normal map editor. It decides whether a shortlist and reserve
 // are possible. A different navigation cancels the handoff.
@@ -90,6 +98,20 @@ export function startBuddy(api){
   }
   const read=choices=>c.coastalPlan?api.coastContext(c.coastalPlan,choices).r:outlook({...c,...choices});
   let open=false,draft=null,thread=[],key='',entry='',screen,tab,aiMode='off',image,share;
+  let spanishContact=false;
+  const contactInSpanish=()=>spanishContact ||
+    [navigator.language,document.documentElement.lang].some(lang=>/^es(?:-|$)/i.test(lang));
+  function syncContact(){
+    const contact=screen.querySelector('.buddy-emergency'),es=contactInSpanish(),lang=es?'es':'en';
+    if(contact.lang===lang)return;
+    contact.lang=lang;
+    contact.innerHTML=String(emergencyCopy[Number(es)]);
+  }
+  const viewport=window.visualViewport;
+  function sizeRoom(){
+    if(open)screen.style.setProperty('--buddy-viewport',viewport?.scale===1?viewport.height+'px':'');
+  }
+  viewport?.addEventListener('resize',sizeRoom);
   const guard=api.guard??chatGuard();
   let present=false,seen=false,serial=0,pending=false,offered,talked,waiting;
   // Ends a wait for the server. A photo stays attached, also one that the
@@ -109,7 +131,7 @@ export function startBuddy(api){
   // Names on this page are ordinary words here: ports, beaches and fish.
   const names=()=>[...c.places.ports,...c.places.areas,c.place,...c.coastalPlan?[c.coastalPlan.trip.spot]:[]].map(p=>p.name)
     .concat(c.guide.species.map(s=>s.name));
-  const reset=()=>{cancel();thread=[];draft=null;entry='';aiMode='off';talked=null;say(start);};
+  const reset=()=>{cancel();thread=[];draft=null;entry='';aiMode='off';talked=null;spanishContact=false;say(start);};
   const close=()=>{
     cancel();
     open=false;
@@ -152,11 +174,15 @@ export function startBuddy(api){
     }
     return true;
   }
+  function draw(content){
+    screen.innerHTML=String(html`<p class="buddy-emergency"></p>${content}`);
+    syncContact();
+  }
   function panel(focus=false){
     current();
     screen.classList.toggle('buddy-confirm',!!share?.editing);
     if(share?.editing){
-      screen.innerHTML=String(api.ai.permission(share.jpeg,share.grant));
+      draw(api.ai.permission(share.jpeg,share.grant));
       const form=screen.querySelector('form');
       form.querySelector('h2').focus({preventScroll:true});
       screen.scrollTop=0;
@@ -178,7 +204,7 @@ export function startBuddy(api){
       return;
     }
     if(!c){
-      screen.innerHTML=String(html`<div class="buddy-title"><h1>Fishing Friend</h1></div>
+      draw(html`<div class="buddy-title"><h1>Fishing Friend</h1></div>
         <div class="buddy-log"><p class="bubble">Choose a place and fishing style first. I’ll use the forecast for that trip.</p>
         <div class="buddy-actions">${quick('places','Choose a place')}</div></div>`);
       screen.onclick=e=>{if(e.target.closest('[data-buddy=places]'))close();};
@@ -186,8 +212,6 @@ export function startBuddy(api){
     }
     const ask=draft && conversation(c,draft);
     offered=api.ai?.ready();
-    // Send nothing to the reader before the line below the box says so.
-    const told=!!api.reader?.on();
     const ai=!ask && aiMode==='on';
     if(!ai){giveUp();share=undefined;}
     const notice=!ask && aiMode==='notice';
@@ -196,7 +220,7 @@ export function startBuddy(api){
     const description=ask?.destination==='coast'?'Review '+c.mode.toLowerCase()+' plan':
       ask?.destination==='plan'?'Draw my route':ask?.destination==='port'?'Compare boats':'Find a spot';
     const next=ask?.destination && read(draft);
-    screen.innerHTML=String(html`
+    draw(html`
       <header class="buddy-title">
         <span>${icon('chat',24)}</span>
         <div><h1>Fishing Friend</h1><small>${ai?'AI answers · OpenAI':api.guard?'Plan a California fishing trip':'Free private preview · SMS off'}</small></div>
@@ -225,9 +249,7 @@ export function startBuddy(api){
         <div><input type="text" aria-label="Ask Fishing Friend" maxlength="${maximum}" autocomplete="off"
           placeholder="${image?'Optional fish question':ai?'Ask AI about this trip':ask?.options?'Type or choose a reply':'Ask about '+nice(c.place)}" value="${entry}">
           <button type="submit" aria-label="${image?'Identify fish':'Ask'}">${image?'Identify fish':icon('next',22)}</button></div>
-        <b>In danger? Call 911 or VHF channel 16.</b><br>
-        <small>${ai?'OpenAI may keep and train on what you send. '+(told?'Cloudflare’s AI also checks each message for danger. ':'')+'AI can be wrong. No safety or navigation advice.':
-          told?'Built-in answers · Cloudflare’s AI checks each message for danger. We don’t save it · No safety or navigation advice':
+        <small>${ai?'OpenAI may keep and train on what you send. AI can be wrong. No safety or navigation advice.':
           'Rules only · No messages saved or sent · No safety or navigation advice'} ·
           ${api.guard && !ai?'A device cookie limits spam · ':''}
           <a href="https://skippercast.com/privacy" target="_blank" rel="noreferrer">Privacy</a></small>
@@ -259,6 +281,10 @@ export function startBuddy(api){
       e.preventDefault();e.stopPropagation();
       if(notice)return;
       const submitted=input.value;
+      if(submitted.trim()){
+        spanishContact=!!api.spanish?.(submitted);
+        syncContact();
+      }
       const question=image && !submitted.trim()?'What fish is this?':cleanQuestion(submitted,maximum);
       const urgent=api.urgent?.(submitted,names()) || api.urgent?.(question,names());
       if(urgent || !api.urgent && (emergency.test(submitted) || emergency.test(question))){
@@ -269,27 +295,17 @@ export function startBuddy(api){
       // above any answer, a limit or a failed connection.
       const picked=resolveOption(ask,question);
       // A photo sent without words has nothing to weigh.
-      const weigh=odds=>picked || !submitted.trim()?null:api.danger?.(submitted,names(),odds);
-      const flagged=weigh();
+      const line=picked || !submitted.trim()?null:api.danger?.(submitted,names());
       // One message at a time, and the next stays in the box. But a message
       // that may mean danger never waits behind an earlier question. It gets
       // the line at once, and a photo stays attached for another try.
       if(pending){
-        if(!flagged || waiting?.submitted===submitted)return;
+        if(!line || waiting?.submitted===submitted)return;
         halt();
-        entry='';draft=null;warn({question,line:flagged});
+        entry='';draft=null;warn({question,line});
         panel(true);return;
       }
-      waiting=picked?undefined:{submitted,question,line:flagged};
-      let odds;
-      if(told && !picked && submitted.trim()){
-        const result=await run(async()=>({danger:await api.reader.read(submitted)}));
-        if(!result)return;
-        odds=result.danger;
-      }
-      const line=weigh(odds);
-      // The reader may have added it. A redraw from here on must keep it.
-      if(waiting)waiting.line=line;
+      waiting=picked?undefined:{submitted,question,line};
       const lead=line?line+'\n':'';
       // Somebody in trouble must not be asked "Which day?" below the call.
       if(lead)draft=share=null;
@@ -558,6 +574,7 @@ export function startBuddy(api){
       (nav.closest('.shell')??root).setAttribute('data-buddy-open','');
       window.scrollTo(0,0);
       nav.before(screen);
+      sizeRoom();
       for(const b of nav.children)b.setAttribute('aria-current',b===tab?'page':'false');
       panel();
     };

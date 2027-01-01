@@ -10,7 +10,7 @@ import {stripJsonComments, deployConfig, customDomains, features, advisorVars, f
 const PUBLIC_SWITCHES = ['COAST_FEEDS', 'ENABLE_QUEUES', 'ENABLE_ANALYTICS', 'ENABLE_ADVISOR',
   'TEXT_ADVISOR_ENABLED', 'ADVISOR_REPLIES_ENABLED', 'ADVISOR_SOCIAL_ENABLED', 'ADVISOR_INBOX_ENABLED',
   'FLEET_ENABLED', 'FLEET_MAP_ENABLED', 'CUSTOM_DOMAINS', 'WORKERS_INVOCATION_LOGS',
-  'CHAT_ENABLED', 'CHAT_AI_ENABLED', 'CHAT_FEATURE_CATCH', 'CHAT_READER_ENABLED'];
+  'CHAT_ENABLED', 'CHAT_AI_ENABLED', 'CHAT_FEATURE_CATCH'];
 const PRIVATE_VARS = Object.fromEntries([...ADVISOR_SECRETS, 'ADVISOR_NUMBER', 'ADVISOR_ADMIN_CONTACT_ID',
   'ADVISOR_MODEL', 'ADVISOR_FUTURE_ENABLED', 'FLEET_FUTURE_ENABLED', 'CLOUDFLARE_API_TOKEN', 'UNRELATED']
   .map(name => [name, 'private-value']));
@@ -323,10 +323,10 @@ test("Chat's settings reach the Worker only from the deploy, and its keys never 
   assert.deepEqual(deployConfig(committed(), ID, 'skippercast-feeds', '', {environ: {CHAT_ENABLED: ' ', CHAT_AI_ENABLED: ''}}), base);
   const on = deployConfig(committed(), ID, 'skippercast-feeds', '', {environ: {CHAT_ENABLED: ' 1 ', CHAT_AI_FUNDING: '2027-01:100'}});
   assert.deepEqual(on.vars, {...base.vars, CHAT_ENABLED: '1', CHAT_AI_FUNDING: '2027-01:100'});
-  // No AI binding for anybody but the danger reader, and only while its own switch is on.
-  for (const environ of [{CHAT_ENABLED: '1', CHAT_AI_ENABLED: '1'}, {CHAT_READER_ENABLED: 'true'}, {CHAT_READER_ENABLED: '0'}])
-    assert.ok(!('ai' in deployConfig(committed(), ID, 'skippercast-feeds', '', {environ})));
-  assert.deepEqual(deployConfig(committed(), ID, 'skippercast-feeds', '', {environ: {CHAT_READER_ENABLED: '1'}}).ai, {binding: 'AI'});
+  // No setting of Chat reaches Cloudflare's AI.
+  const all = Object.fromEntries([...CHAT_VARS, 'CHAT_READER_ENABLED'].map(name => [name, '1']));
+  const full = deployConfig(committed(), ID, 'skippercast-feeds', '', {environ: all});
+  assert.ok(!('ai' in full) && !('CHAT_READER_ENABLED' in full.vars));
   // The site owns no storage class. It points at the ones Chat's own Worker has released.
   const store = JSON.parse(readFileSync(new URL('../release/chat/store.json', import.meta.url), 'utf8'));
   const {bindings} = on.durable_objects;
