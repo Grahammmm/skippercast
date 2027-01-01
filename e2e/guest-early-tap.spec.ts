@@ -2,10 +2,72 @@
 // time was lost. On the built edition, with the map file held back until the test lets it go.
 import type {Page} from '@playwright/test';
 import {test, expect} from './fixtures.ts';
-import {guestEdition, serveGuest} from './guest-edition.ts';
+import {GUEST_START, guestEdition, guestOrigin, serveGuest} from './guest-edition.ts';
 
 const SIZES: Record<string, {width: number; height: number}> = {phone: {width: 390, height: 844}, laptop: {width: 1440, height: 900}};
 const MAP = '?place=morro-bay&view=map';
+
+test.describe('linked Trip before choice sheets', () => {
+  for (const lang of ['en', 'es']) for (const outcome of ['slow', 'failed']) {
+    test(`${lang} keeps first-screen evidence with a ${outcome} choices script`, async ({page}, info) => {
+      const size = SIZES[info.project.name];
+      test.skip(!size, 'Phone and desktop widths only');
+      await page.setViewportSize(size);
+      const now = new Date(GUEST_START * 1000);
+      const day = new Intl.DateTimeFormat('sv-SE', {timeZone: 'America/Los_Angeles', dateStyle: 'short'}).format(now);
+      await page.clock.setFixedTime(now);
+      const site = await guestOrigin(+now);
+      let release = () => {}, requested = false;
+      const waiting = new Promise<void>(done => { release = done; });
+      const script = /\/trip-choices\.[a-f0-9]{16}\.js$/;
+      const es = lang === 'es';
+      const assertTrip = async () => {
+        await expect(page.locator('html')).toHaveAttribute('lang', lang);
+        await expect(page.locator('.decision h1')).toBeVisible();
+        await expect(page.locator('.decision h1')).toHaveText(es ? 'Alerta marina' : 'Marine alert');
+        await expect(page.locator('.decision .when')).toContainText(es ? '10:00 – 13:00 PT' : '10 am – 1 pm PT');
+        await expect(page.locator('.decision .why')).toContainText(es ? 'Advertencia para embarcaciones pequeñas' : 'Small Craft Advisory');
+        await expect(page.locator('.decision .why')).toContainText(es ? 'Comprueba las condiciones de la barra del puerto antes de cruzarla.' : 'Check the harbor bar before crossing.');
+        const current = page.locator('[data-current-alerts]');
+        await expect(current).toContainText(es ? 'Durante esta salida' : 'During this trip');
+        await expect(current).toContainText(es ? 'Alertas en este momento' : 'Alerts now');
+        await expect(current.locator('a[href*="weather.gov"]').first()).toBeVisible();
+        await expect(page.locator('.snapshot .stamp')).toContainText('NOAA GFS + ECMWF');
+        await expect(page.locator('.snapshot .stamp')).toContainText(es ? 'el modelo más antiguo es de' : 'oldest run');
+        await expect(page.locator('.snapshot .stamp time')).toHaveText(/6:59.*PT/);
+      };
+      try {
+        site.warning = 'Small Craft Advisory';
+        // This case serves the packaged front door from its own loopback origin.
+        await page.route(url => url.origin === site.origin && url.pathname.startsWith(site.scope), route => route.continue());
+        await page.route(script, async route => {
+          requested = true;
+          await waiting;
+          if (outcome === 'failed') await route.abort();
+          else await route.continue();
+        });
+        await page.goto(`${site.origin}${site.scope}?place=morro-bay&lang=${lang}#seeDay:trip:Boat:${day}:10:reef-fish`);
+        await assertTrip();
+        expect(requested).toBe(false);
+        await page.locator('[data-do="settings"]').click();
+        await expect.poll(() => requested).toBe(true);
+        await expect(page.locator('#sheet')).toBeHidden();
+        await assertTrip();
+        release();
+        if (outcome === 'failed') {
+          await expect(page.locator('#status')).toContainText(es ? 'Vuelve a conectarte' : 'Reconnect and reload');
+          await expect(page.locator('#sheet')).toBeHidden();
+          await assertTrip();
+        } else {
+          await expect(page.locator('#sheet-title')).toHaveText(es ? 'Ajustes de la salida' : 'Trip settings');
+          await expect(page.locator('#sheet [data-do="mode"]')).toBeVisible();
+          await page.locator('#sheet [data-do="target"]').click();
+          await expect(page.locator('#sheet [data-do="setTarget:reef-fish"]')).toHaveAttribute('aria-pressed', 'true');
+        }
+      } finally { release(); await site.close(); }
+    });
+  }
+});
 
 test.describe('guest early tap', () => {
   let scope = '';

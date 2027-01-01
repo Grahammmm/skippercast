@@ -1,0 +1,152 @@
+--- a/app.js
++++ b/app.js
+@@ -431,7 +431,18 @@
+   c.fishChoices={place:c.place.id,mode:c.mode,start:c.r.start,selected,previous:c.fishChoices?.selected};
+ }
+ let sharing=c;
++let tripChoices;
+ function show(key,keepDate=false,rules=false) {
++  const choice=key==='settings' || key==='mode' || key==='target' || key==='habitat';
++  if(choice && !tripChoices){
++    const request=actionId, address=path(), from=activePanel;
++    const active=()=>request===actionId && address===path() && from===activePanel;
++    import('./trip-choices.js').then(mod=>{
++      tripChoices=mod.choicePanel;
++      if(active())show(key,keepDate,rules);
++    },()=>{if(active())message(spanish()?'Vuelve a conectarte y recarga la página.':'Reconnect and reload.');});
++    return;
++  }
+   if(c.closeUp && !['spot','saveTrip','tripLink'].includes(key))c.closeUp=c.turn=undefined;
+   if(guestOnly && ['saveTrip','tripLink','savedLink'].includes(key) && !c.sharing){
+     // A forecast or a lost signal can redraw this same trip meanwhile. The tap still counts, until another
+@@ -452,7 +463,7 @@
+   activePanel=key;
+   const paint=selection=>{
+     sharing=selection;
+-    dialog.innerHTML=String(panel(key,sharing));
++    dialog.innerHTML=String((choice?tripChoices:panel)(key,sharing));
+     if(save)c.sharing?.mount(dialog,sharing,rules);
+   };
+   if(save)c.sharing.offerTrip(c,dialog,paint);
+--- a/views.js
++++ b/views.js
+@@ -1,5 +1,5 @@
+ import { html, tr, hazard, spanish, screens, guestOnly, icon, button, external, nice, fishName, postcard, fishArt, decimal, row } from './ui.js';
+-import {modes,reef,targetOptions,languageSwitch,costLink} from './places.js';
++import {reef,languageSwitch,costLink} from './places.js';
+ import { shift, dateKey, shortDay, windowLabel, weekday, hourLabel, dayStamp, fresh, slots,
+   nowSec, clock, format, outlook, timeline, tripRows, mapChoices, ashore, ashoreNotice, currentWeather, alertNames, highSurf, warningsComplete, boatLimits } from './day.js';
+ import {ruleText,ruleURL,tideReference,winterClosure,diveTarget} from './source-links.js';
+@@ -564,7 +564,7 @@
+     ${button('dismiss','Close','close','bare')}</div>
+     <div class="sheet-content">${content}</div>`;
+ }
+-function options(rows,key,current) {
++export function options(rows,key,current) {
+   return rows.map(([value,label,note])=>html`<button class="option" data-do="${key}:${value}" aria-pressed="${String(value===current)}">
+     ${key==='setTarget' && fishArt(value)}${key==='setMode' && icon(value,23)}<span>${tr(label)}${note && html`<small>${tr(note)}</small>`}</span>${value===current && icon('check')}</button>`);
+ }
+@@ -739,28 +739,7 @@
+     case 'linkMissing': return sheet('Check the trip link',html`
+       <p>${tr('We couldn’t match all the choices in this link. Check the departure and species before planning.')}</p>
+       ${row('dismiss','bookmark','Review this trip')}`);
+-    case 'settings': return sheet('Trip settings',html`<div class="card">
+-        ${row('places','pin',place.name,'Starting place')}
+-        ${row('mode',ctx.mode,ctx.mode,'Fishing from')}
+-        ${row('target','fish',fishName(r.card),'Target species')}
+-        ${row('window','clock',shortDay(r.start)+' · '+windowLabel(ctx.slot),'California time')}
+-        ${!ctx.member && (!guestOnly || !expiredPlan(ctx,nowSec())) && row('tripLink','link','Get trip link','Place, date, time, style and species')}
+-        ${row('sources','book',guestOnly?'About SkipperCast':'Sources & limits')}
+-        ${row('refresh','refresh','Check for new data','Keep this departure and check the forecast')}
+-        ${row('account','phone',ctx.member?'My SkipperCast':'Sign in by text',ctx.member?'Saved trips, sign out or delete my data':'Sync trips, chat and notifications')}
+-      </div><p>${tr('This browser remembers the place, style and target you choose. Opening a link keeps your usual place.')} ${guestOnly?tr('Saved trips stay on this device.'): ctx.member?'We save up to 12 questions and replies across app and text.':'Guest chats disappear when you close the page.'}</p>
+-      ${guestOnly && html`<p>${costLink()} · <a href="/privacy">${tr('Privacy')}</a> · <a href="/terms.html">${tr('Terms')}</a> · <a href="/licenses.html">${tr('Licenses')}</a></p>`}
+-      <p>${tr('To install, use Add to Home Screen or Install in your browser menu.')}</p>`);
+     case 'diveDepth': return sheet('My maximum depth',ctx.styleGuide?.depthChoices(ctx));
+-    case 'mode': return sheet('Fishing from',html`${options(modes.map(mode=>[mode,mode]),'setMode',ctx.mode)}
+-      <p>${tr('Choose Shore for beaches and piers. Check dive conditions at the entry. For charters, confirm the trip with your captain.')}</p>`);
+-    case 'target': return sheet('Target species',html`<p>${tr('Trips near {0}',nice(place))}</p>
+-      ${guestOnly && ctx.view==='map' && row('layer:base','layers','No species','Show the seafloor only')}
+-      ${guestOnly && reef.includes(ctx.target) && (ctx.view!=='map'||ctx.heat) && html`<p class="current-fish">${icon('check',18)}
+-        <span><strong>${tr('{0} only',fishName(r.card))}</strong><br>${tr('Choose Reef fish to include all three.')}</span></p>`}
+-      ${options(targetOptions(guide.species,place).map(s=>s.id==='reef-fish'?
+-        [s.id,'Reef fish','Rockfish, lingcod, cabezon']:[s.id,s.name,diveTarget(s.id,ctx.mode) || (s.id==='bluefin'?'Offshore · usually May–Oct':s.habitat?.group==='open'?'Open water':'')]),'setTarget',ctx.view==='map'&&!ctx.heat?'':ctx.target)}
+-      ${guestOnly && external(rulesURL+'/Regulations/Salmon','Chinook salmon · 2026 season ended. Check dates.') }`);
+     case 'window': {
+       const alerts=marine(ctx);
+       return sheet('Departure window',html`
+@@ -833,21 +812,6 @@
+     case 'spot': return sheet(ctx.spot.title,ctx.spot.content,guestOnly && !!ctx.closeUp && !ctx.spot.held);
+     case 'pointMissing': return sheet('Check this map',html`<p>${tr('The shared view is unavailable or the spots have changed. Choose a new spot on this map.')}</p>${row('dismiss','map','See current map')}`);
+     case 'layers': return sheet('Choose a habitat',html`<div data-about>${tr('Loading habitats…')}</div>`);
+-    case 'habitat': return sheet('About this map',html`
+-      <div class="map-limits">
+-        <p>${ctx.mode!=='Shore' && html`<strong>${tr('Not for navigation.')}</strong> ${ctx.mode==='Boat'?tr('This includes route lines, drift examples and GPX exports.')+' ':''}`}${tr(!guestOnly?'Check shore access or dive conditions in person.':
+-          ctx.mode==='Shore'?'Check beach access, surf and tides at the water.':
+-          ctx.mode==='Spearfishing'?'Check entry, visibility and swell in person.':
+-          ctx.mode==='Charter'?'Confirm the sailing with your operator.':'Check the entrance and your return route.')}</p>
+-        <p><strong>${tr('Blank water')}</strong> ${tr('can lack survey data. It doesn’t mean fishing is allowed.')}</p>
+-        <p><strong class="boundary-key">${tr('Red outlines')}</strong> ${tr('show historical restrictions. Some protections or changes may be missing.')}</p>
+-        <div>${external(mpa,'Check marine protected areas')}${external(rulesURL,'Current CDFW rules')}</div>
+-      </div>
+-      ${guestOnly ? html`
+-        ${['Boat','Charter'].includes(ctx.mode) && ctx.pins?.some(pin=>/^[ABC]$/.test(pin().letter)) && html`<p>${tr('Letters A, B and C mark suggested spots. Gold marks A until you plan a route, then the first stop. Dark teal marks the others.')}</p>`}
+-        <p>${tr('Light blue shows shallower water. Darker blue means deeper water. The shade stops changing at 900 ft. Stripes mark gaps in depth data. Lines show estimated depths in feet without tide correction.')}</p>
+-        ${ctx.mapData?.bed && html`<p>${tr('Orange shows surveyed rock. Violet outlines suggest possible rock.')}</p>`}
+-        ${row('sources','info','Data & credits')}` : html`<div data-about>${tr('Loading map details…')}</div>`}`);
+     default: throw Error('Unknown panel');
+   }
+ }
+--- a/trip-choices.js
++++ b/trip-choices.js
+@@ -1 +1,50 @@
++import {html,tr,guestOnly,icon,nice,fishName,external,row} from './ui.js';
++import {modes,reef,targetOptions,costLink} from './places.js';
++import {shortDay,windowLabel,nowSec} from './day.js';
++import {diveTarget} from './source-links.js';
++import {sheet,options,expiredPlan} from './views.js';
+
++// These sheets open only in response to a tap, not when a Trip first opens.
++export function choicePanel(key,ctx) {
++  const {r,guide,place}=ctx;
++  const rulesURL='https://wildlife.ca.gov/Fishing/Ocean';
++  switch(key) {
++    case 'settings': return sheet('Trip settings',html`<div class="card">
++        ${row('places','pin',place.name,'Starting place')}
++        ${row('mode',ctx.mode,ctx.mode,'Fishing from')}
++        ${row('target','fish',fishName(r.card),'Target species')}
++        ${row('window','clock',shortDay(r.start)+' · '+windowLabel(ctx.slot),'California time')}
++        ${!ctx.member && (!guestOnly || !expiredPlan(ctx,nowSec())) && row('tripLink','link','Get trip link','Place, date, time, style and species')}
++        ${row('sources','book',guestOnly?'About SkipperCast':'Sources & limits')}
++        ${row('refresh','refresh','Check for new data','Keep this departure and check the forecast')}
++        ${row('account','phone',ctx.member?'My SkipperCast':'Sign in by text',ctx.member?'Saved trips, sign out or delete my data':'Sync trips, chat and notifications')}
++      </div><p>${tr('This browser remembers the place, style and target you choose. Opening a link keeps your usual place.')} ${guestOnly?tr('Saved trips stay on this device.'): ctx.member?'We save up to 12 questions and replies across app and text.':'Guest chats disappear when you close the page.'}</p>
++      ${guestOnly && html`<p>${costLink()} · <a href="/privacy">${tr('Privacy')}</a> · <a href="/terms.html">${tr('Terms')}</a> · <a href="/licenses.html">${tr('Licenses')}</a></p>`}
++      <p>${tr('To install, use Add to Home Screen or Install in your browser menu.')}</p>`);
++    case 'mode': return sheet('Fishing from',html`${options(modes.map(mode=>[mode,mode]),'setMode',ctx.mode)}
++      <p>${tr('Choose Shore for beaches and piers. Check dive conditions at the entry. For charters, confirm the trip with your captain.')}</p>`);
++    case 'target': return sheet('Target species',html`<p>${tr('Trips near {0}',nice(place))}</p>
++      ${guestOnly && ctx.view==='map' && row('layer:base','layers','No species','Show the seafloor only')}
++      ${guestOnly && reef.includes(ctx.target) && (ctx.view!=='map'||ctx.heat) && html`<p class="current-fish">${icon('check',18)}
++        <span><strong>${tr('{0} only',fishName(r.card))}</strong><br>${tr('Choose Reef fish to include all three.')}</span></p>`}
++      ${options(targetOptions(guide.species,place).map(s=>s.id==='reef-fish'?
++        [s.id,'Reef fish','Rockfish, lingcod, cabezon']:[s.id,s.name,diveTarget(s.id,ctx.mode) || (s.id==='bluefin'?'Offshore · usually May–Oct':s.habitat?.group==='open'?'Open water':'')]),'setTarget',ctx.view==='map'&&!ctx.heat?'':ctx.target)}
++      ${guestOnly && external(rulesURL+'/Regulations/Salmon','Chinook salmon · 2026 season ended. Check dates.') }`);
++    case 'habitat': return sheet('About this map',html`
++      <div class="map-limits">
++        <p>${ctx.mode!=='Shore' && html`<strong>${tr('Not for navigation.')}</strong> ${ctx.mode==='Boat'?tr('This includes route lines, drift examples and GPX exports.')+' ':''}`}${tr(!guestOnly?'Check shore access or dive conditions in person.':
++          ctx.mode==='Shore'?'Check beach access, surf and tides at the water.':
++          ctx.mode==='Spearfishing'?'Check entry, visibility and swell in person.':
++          ctx.mode==='Charter'?'Confirm the sailing with your operator.':'Check the entrance and your return route.')}</p>
++        <p><strong>${tr('Blank water')}</strong> ${tr('can lack survey data. It doesn’t mean fishing is allowed.')}</p>
++        <p><strong class="boundary-key">${tr('Red outlines')}</strong> ${tr('show historical restrictions. Some protections or changes may be missing.')}</p>
++        <div>${external('https://wildlife.ca.gov/Conservation/Marine/MPAs/','Check marine protected areas')}${external(rulesURL,'Current CDFW rules')}</div>
++      </div>
++      ${guestOnly ? html`
++        ${['Boat','Charter'].includes(ctx.mode) && ctx.pins?.some(pin=>/^[ABC]$/.test(pin().letter)) && html`<p>${tr('Letters A, B and C mark suggested spots. Gold marks A until you plan a route, then the first stop. Dark teal marks the others.')}</p>`}
++        <p>${tr('Light blue shows shallower water. Darker blue means deeper water. The shade stops changing at 900 ft. Stripes mark gaps in depth data. Lines show estimated depths in feet without tide correction.')}</p>
++        ${ctx.mapData?.bed && html`<p>${tr('Orange shows surveyed rock. Violet outlines suggest possible rock.')}</p>`}
++        ${row('sources','info','Data & credits')}` : html`<div data-about>${tr('Loading map details…')}</div>`}`);
++    default: throw Error('Unknown choice panel');
++  }
++}
