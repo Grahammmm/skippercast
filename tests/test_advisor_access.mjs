@@ -48,10 +48,50 @@ test('a Morro Bay port lookup uses public sources and cannot leak text from with
   assert.equal((await named('Embarcadero')).result.launches[0].id, ramp.id);
 });
 
+test('withheld guide text cannot influence port, named launch or license results in either language', async () => {
+  const withheld = placeData.pages.filter(p => !publicPlacePage(p.id));
+  assert.ok(withheld.some(p => p.id === 'morro-bay-launch-ramp' && p.facts.some(([label]) => label === 'Parking')));
+  const launchNames = new Set([
+    ...launchCatalog.launch_points.flatMap(p => [p.id, p.name]),
+    ...Object.values(portAccessCatalog.ports).map(p => p.launch.name),
+    ...placeData.pages.flatMap(p => [p.id, p.name]),
+  ]);
+  const inputs = [
+    ...[...PORT_IDS].map(port => ({topic: 'launch', port})),
+    ...[...launchNames].map(launch => ({topic: 'launch', launch})),
+    {topic: 'license'},
+    ...placeData.pages.filter(p => p.kind === 'pier').flatMap(p => [p.id, p.name].map(pier => ({topic: 'license', pier}))),
+  ];
+  const readBothLanguages = () => Promise.all(['en', 'es'].flatMap(language => inputs.map(async input =>
+    JSON.stringify(await query(input, language)))));
+  const originals = withheld.map(guide => ({...guide}));
+  const baseline = await readBothLanguages();
+  try {
+    // Change only the withheld copy in memory. Shared names, numbers and words may still come
+    // from DBW, port-page copy or a served guide; they must not depend on the withheld records.
+    for (const [i, guide] of withheld.entries()) {
+      const marker = `withheld-test-${i}`;
+      Object.assign(guide, {name: `${marker}-name`, title: `${marker}-title`, description: `${marker}-description`,
+        answer: `${marker}-answer`, facts: guide.facts.map(([label, , source], j) => [label, `${marker}-fact-${j}`, source]),
+        qa: guide.qa.map(([, , source], j) => [`${marker}-question-${j}`, `${marker}-reply-${j}`, source]),
+        ...(guide.water ? {water: {...guide.water, words: `${marker}-notice`, link: `${marker}-link`}} : {})});
+    }
+    const changed = await readBothLanguages();
+    for (const [i, result] of changed.entries()) {
+      const input = inputs[i % inputs.length];
+      const label = `${i < inputs.length ? 'en' : 'es'} ${input.topic} query ${i % inputs.length}`;
+      assert.ok(result === baseline[i], `withheld guide changed ${label}`);
+    }
+  } finally {
+    for (const [i, guide] of withheld.entries()) Object.assign(guide, originals[i]);
+  }
+});
+
 test('known alternatives stay in the correct harbor and unknown inputs do not fall back to a home port', async () => {
   assert.equal(COMMENT_TOOLS.has('get_access'), false);
   for (const args of [{}, {topic: 'launch', port: 'unknown morro-bay'}, {topic: 'launch', port: 'constructor'},
     {topic: 'launch', launch: 'unknown morro-bay'}, {topic: 'launch', launch: 'morro-bay-ramp'},
+    {topic: 'launch', launch: 'morro-bay-launch-ramp'},
     {topic: 'launch', port: 'morro-bay', launch: 'Olde Port Beach'}]) {
     const out = await query(args);
     assert.equal(out.isError, true);
