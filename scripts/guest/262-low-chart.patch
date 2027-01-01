@@ -27,7 +27,7 @@
 +    openingLetters=false;
      clear();
      adjusted=true;
-@@ -634,4 +646,52 @@
+@@ -634,4 +646,59 @@
      else setScale(key==='in'?2:.5);
    }
 +  const letterMargin=()=>shore?sheet.offsetHeight+218:190;
@@ -49,11 +49,18 @@
 +    frameLetters(height-sheet.offsetHeight-56,true,clamp(local*.4,fit,scale));
 +    // Use the same collision checks as the painted markers. Try nearby views
 +    // first; if none fits the whole set, keep the most reachable letters.
++    const pinWidth=holder.clientWidth,pinHeight=holder.clientHeight;
 +    const moves=[];
 +    for(let x=-27;x<=27;x++)for(let y=-18;y<=18;y++)moves.push([x*8,y*8]);
++    // With less than two rows, the slot beside the scale can be narrower
++    // than a coarse step. Refine only the central part of the search.
++    if(height-sheet.offsetHeight<pinHeight*2+12){
++      for(let x=-64;x<=64;x+=2)for(let y=-32;y<=32;y+=4)
++        if(x%8||y%8)moves.push([x,y]);
++    }
 +    moves.sort((a,b)=>Math.hypot(...a)-Math.hypot(...b));
 +    let best=[centerX,centerY,scale],score=-1,spread=-1,finish=-1;
-+    const min=Math.max(fit,start*.18),pinWidth=holder.clientWidth,pinHeight=holder.clientHeight;
++    const min=Math.max(fit,start*.18);
 +    const name=nice(place);
 +    const bar=occupied[panels.indexOf(el('scale').closest('.scale'))];
 +    const spare=bar && {...bar,w:bar.w+4};
@@ -80,7 +87,7 @@
 +  }
    function resize() {
      el('ocean').style.setProperty('--key-space',sheet.offsetHeight+24+'px');
-@@ -715,12 +775,5 @@
+@@ -715,12 +782,5 @@
        }
      }
 -    if(!remembered && picks?.length){
@@ -94,7 +101,7 @@
 +    if(!remembered && picks?.length && !(openingLetters && shortChart()))frameLetters(height-letterMargin());
      // The log buttons can arrive after the first paint. Allow just this
      // opening to fit the taller panel until the visitor moves the chart.
-@@ -825,5 +878,12 @@
+@@ -825,5 +885,12 @@
      e.preventDefault();
    };
 -  const observer=new ResizeObserver(resize);
@@ -108,7 +115,7 @@
    for(const node of [canvas,sheet,holder])observer.observe(node);
 +  if(openingLetters)observer.observe(el('scale').closest('.scale') || el('scale'));
    // On a direct map visit the desktop launcher can arrive after the chart.
-@@ -868,4 +928,5 @@
+@@ -868,4 +935,5 @@
    return {zoom,picks,center,dispose(keepPosition=false){
      disposed=true;observer.disconnect();pending.disconnect();cancelAnimationFrame(frame);
 +    cancelAnimationFrame(resizeFrame);

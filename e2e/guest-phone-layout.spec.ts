@@ -168,16 +168,18 @@ for (const [width, height] of [[480, 320], [568, 320], [640, 360], [667, 375], [
 
 // Read inherited sizes before changing any of them. Desktop WebKit can ignore
 // text-size-adjust, but this doubles text without doubling layout units.
-const enlargeMap = (page: Page) => page.locator('.top .place span').evaluate(async name => {
+const enlargeMap = (page: Page, wideScale = false) => page.locator('.top .place span').evaluate(async (name, wide) => {
   await document.fonts.ready;
   const nodes = document.querySelectorAll<HTMLElement>('.top *, .map-page *, .tabs *');
   const sizes = Array.from(nodes, el => [el, parseFloat(getComputedStyle(el).fontSize)] as const);
   const before = parseFloat(getComputedStyle(name).fontSize);
   for (const [el, px] of sizes) el.style.setProperty('font-size', px * 2 + 'px', 'important');
+  // Reproduce the smaller gap next to CI's wider scale font.
+  if (wide) document.querySelector<HTMLElement>('.scale')!.style.minWidth = '102px';
   // The chart's ResizeObserver schedules a draw after these layout writes.
   await new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())));
   return before;
-});
+}, wideScale);
 
 // At double text size the port was cut off after a turn. Giving it a fixed
 // extra width alone squeezed Lancha and Spearfishing out of their buttons.
@@ -218,9 +220,9 @@ const reachablePins = (page: Page) => page.locator('#spots button').evaluateAll(
   return width >= 44 && height >= 44 && button.contains(document.elementFromPoint(left + width / 2, top + height / 2));
 }).map(button => button.getAttribute('data-do')));
 
-for (const [width, lang, mode, fish, letters] of [[480, 'en', 'Boat', 'reef-fish', ['A', 'C']],
-  [568, 'es', 'Shore', 'surfperch', ['S', 'P']]] as const)
-  for (const early of [true, false]) test(`J421 ${mode}: ranked targets after turning ${early ? 'before' : 'after'} map.js`, async ({page}) => {
+for (const [width, lang, mode, fish, letters, wideScale] of [[480, 'en', 'Boat', 'reef-fish', ['A', 'C'], false],
+  [568, 'es', 'Shore', 'surfperch', ['S', 'P'], false], [480, 'en', 'Boat', 'reef-fish', ['A', 'C'], true]] as const)
+  for (const early of [true, false]) test(`J421 ${mode}: ranked targets after turning ${early ? 'before' : 'after'} map.js${wideScale ? ' with a wider scale' : ''}`, async ({page}) => {
     const scope = await serveGuest(page);
     const chart = page.locator('#chart'), title = page.locator('#sheet-title');
     const ready = () => expect(chart).toHaveAttribute('data-tiles', /^(overview|detail)$/);
@@ -248,7 +250,7 @@ for (const [width, lang, mode, fish, letters] of [[480, 'en', 'Boat', 'reef-fish
       await ready();
       if (early) await page.unroute(mapModule);
       await expect(page.locator('#legend')).toBeVisible();
-      await enlargeMap(page);
+      await enlargeMap(page, wideScale);
       await expect.poll(() => reachablePins(page)).toEqual(expect.arrayContaining(letters.map(key => `pin:${key}`)));
       const opening = await mapFrame();
       expect(opening.span).toBeGreaterThan(0);
