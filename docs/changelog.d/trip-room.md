@@ -1,0 +1,1 @@
+- Trip links download less JavaScript before showing the decision, warnings, forecast sources and times. The choice sheets still work on a saved Trip.

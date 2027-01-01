@@ -571,6 +571,11 @@ test('the packaged Trip and chart still fit the guest JavaScript budgets',async 
   const html=guestDocument(edition.html,explicit,edition.directory,undefined,edition.staticFiles,edition.tripReader);
   const page=await size(scripts(html));
   assert.ok(!page.entries.includes(file('reads')));
+  const choices=file('trip-choices');
+  assert.match(choices,/^trip-choices\.[a-f0-9]{16}\.js$/);
+  assert.ok(!trip.entries.includes(choices) && !linked.entries.includes(choices) && !page.entries.includes(choices));
+  assert.ok((await read(join(root,file('app')))).includes(`import("./${choices}")`));
+  assert.ok(edition.sw.match(/^const shell = \[[^\]]*\];/m)?.[0].includes(`'/${choices}'`), 'choices still work offline');
   const inline=html.match(/<script data-reads="[^"]+">([^<]*)<\/script>/)?.[1];
   assert.equal(inline,edition.tripReader.code);
   const total=page.bytes+brotliCompressSync(inline,{params:{[constants.BROTLI_PARAM_QUALITY]:5}}).length;
@@ -3147,6 +3152,7 @@ test('a crab spot keeps the guide in the sheet, the share menu and the picture',
 test('the dive map, the species picker, Trip and the picture give one target check, and it never hides a warning',async()=>{
   const {diveTarget}=await load('source-links'),{cards,screenDive}=await load('dive'),{copy}=await load('share-image');
   const {panel,trip,tripSummary}=await load('views'),{outlook,windowStart}=await load('day'),{tripCatalog}=await load('places');
+  const {choicePanel}=await load('trip-choices');
   const styleGuide=await load('conditions'),[places,guide]=await Promise.all(['places','guide'].map(data));
   guide.species=tripCatalog(guide.species,true);
   const day='2026-12-27',slot=10,now=windowStart(day,slot)-4*86400,words='Choose another target for spearfishing.';
@@ -3166,7 +3172,7 @@ test('the dive map, the species picker, Trip and the picture give one target che
   for(const [target,mode] of [['dungeness','Spearfishing'],['halibut','Spearfishing'],['dungeness','Boat'],['dungeness','Shore']])for(const events of [[],[gale]]){
     const ctx=read(target,mode,'santa-cruz',events),shown=target==='dungeness' && mode==='Spearfishing',label=[target,mode,events.length].join(' ');
     for(const sheet of [trip(ctx),tripSummary('Santa Cruz',ctx.r.start,slot,mode,ctx.r.card),panel('scores',ctx)])assert.equal(count(sheet,words),+shown,label);
-    const options=String(panel('target',ctx)).match(/<button class="option"[\s\S]*?<\/button>/g);
+    const options=String(choicePanel('target',ctx)).match(/<button class="option"[\s\S]*?<\/button>/g);
     for(const option of options)assert.equal(option.includes(words),mode==='Spearfishing' && /setTarget:(dungeness|salmon|lobster)"/.test(option),label);
     const picture=copy(ctx);
     assert.equal(picture.unfit||'',shown?words:'',label);
@@ -3663,8 +3669,8 @@ test('old modules survive and every active import is in the same offline shell',
       assert.ok(edition.staticFiles.includes(dep), dep);
       assert.ok(edition.sw.includes("'/" + dep + "'"), dep);
     }
-    if (['chart-frame','chart-frame-north','chart-frame-central','plotter','transit','planned-stops','trip-log','position'].includes(id)) {
-      assert.ok(!edition.html.includes(scope + entry), 'Keep optional chart tools out of the first Trip download');
+    if (['chart-frame','chart-frame-north','chart-frame-central','plotter','transit','planned-stops','trip-log','position','trip-choices'].includes(id)) {
+      assert.ok(!edition.html.includes(scope + entry), 'Keep optional tools out of the first Trip download');
       continue;
     }
     if (id === 'trip-pack') {
@@ -4020,7 +4026,7 @@ test('a returned plan uses the chosen port, species, day, hour, view and layer o
 });
 
 test('compiled guest combines the reef target and keeps lobster in the Southern picker only', async () => {
-  const {panel} = await load('views');
+  const {choicePanel} = await load('trip-choices');
   const {outlook,windowStart} = await load('day');
   const {tripCatalog} = await load('places');
   const [places,guide] = await Promise.all(['places','guide'].map(data));
@@ -4029,7 +4035,7 @@ test('compiled guest combines the reef target and keeps lobster in the Southern 
     const place=places.ports.find(p=>p.id===port), area=places.areas.find(a=>a.region===place.region);
     const day='2026-12-18',slot=7,now=windowStart(day,slot)-3600;
     const ctx={mode:'Boat',target:'reef-fish',place,places,guide,area,pack:null,day,slot,now};
-    const content=String(panel('target',ctx));
+    const content=String(choicePanel('target',ctx));
     assert.equal((content.match(/setTarget:reef-fish"/g)||[]).length,1);
     assert.match(content,/Rockfish, lingcod, cabezon/i);
     assert.doesNotMatch(content,/setTarget:(rockfish|lingcod|cabezon)"/);
@@ -4417,7 +4423,8 @@ test('the packaged guest picker can hide habitat without changing the fish or de
   try{
     globalThis.document={documentElement:{hasAttribute:name=>name==='data-guest-only'}};
     const take=id=>import(pathToFileURL(join(guest,file(id))));
-    const {mapView,panel,planPath}=await take('views');
+    const {mapView,planPath}=await take('views');
+    const {choicePanel}=await take('trip-choices');
     const {mapChoices,outlook,windowStart}=await take('day');
     const {tripCatalog}=await take('places');
     const [places,guide]=await Promise.all(['places','guide'].map(data));
@@ -4440,11 +4447,11 @@ test('the packaged guest picker can hide habitat without changing the fish or de
         assert.match(map,/aria-label="[^"]*Tap to inspect and center\. Use arrow keys to pan/);
         assert.match(map,/class="departure"[\s\S]*?data-map-period/);
         assert.doesNotMatch(map,/class="base-choice"|Not for navigation|Red · check restrictions/);
-        const picker=String(panel('target',full));
+        const picker=String(choicePanel('target',full));
         assert.match(picker,/data-do="layer:base"/);
         assert.doesNotMatch(picker,/setTarget:lobster/);
         assert.equal(picker.includes('setTarget:'+target+'" aria-pressed="true"'),heat);
-        assert.match(String(panel('habitat',full)),/protected areas/);
+        assert.match(String(choicePanel('habitat',full)),/protected areas/);
         assert.ok(planPath(full).endsWith('layer='+(heat?'species':'base')+'&lang=en#seeDay:map:Shore:2026-12-18:10:'+target));
       }
     }

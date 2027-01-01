@@ -84,6 +84,7 @@ editions.push('302-picker-result-stability.patch');
 editions.push('256-trip-notice.patch');
 editions.push('265-dive-gaps.patch');
 editions.push('303-plan-source.patch');
+editions.push('304-trip-room.patch');
 export const guestEditionOrder = Object.freeze(editions);
 // These were published before 124-lovers-point took its place ahead of them. Tabs opened
 // then ask for modules without its text, so these editions are also built without it.
@@ -94,6 +95,10 @@ const additions = new Set(['reads', 'reasons', 'picker', 'spanish', 'coast-names
 // Emit the reviewed reader before resolving the dynamic import in sharing.
 modules.splice(modules.indexOf('sharing'), 0, 'trip-pack');
 additions.add('trip-pack');
+// Loaded by a settings, style or species tap. Pin it in the offline shell
+// so those controls also work on a saved trip that has never opened them.
+modules.splice(modules.indexOf('views') + 1, 0, 'trip-choices');
+additions.add('trip-choices');
 // Only the approved edition can supply this reader. After its dependencies,
 // before the chart that imports it on a tap. Keep earlier builds untouched.
 const withPosition = [...modules];
@@ -546,7 +551,7 @@ export async function addGuestEditions(dist) {
       // minification to the outlook only from the new edition onward.
       // Only compact the additional boat modules from this release onward.
       // Older saved plans must still resolve their original script URLs.
-      const packSource = directPack && ['views','places','connect'].includes(id);
+      const packSource = directPack && ['views','places','connect','trip-choices'].includes(id);
       if (!packSource && ((['itinerary','transit','plotter'].includes(id) && editions.indexOf(delta) >= editions.indexOf('222-boat-files.patch')) ||
           (id === 'reads' && editions.indexOf(delta) >= editions.indexOf('216-first-screen.patch')) ||
           (delta >= '053-' && id === 'outlook') || (isPacked(delta) && id.startsWith('catalog/')) ||
