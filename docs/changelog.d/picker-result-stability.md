@@ -1,0 +1,1 @@
+- Keep an exact port choice in place while the coastal search finishes, so a tap still opens the intended port.

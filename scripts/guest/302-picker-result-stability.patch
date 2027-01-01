@@ -1,0 +1,33 @@
+--- a/picker.js
++++ b/picker.js
+@@ -85,23 +85,26 @@
+   const hits=(q && !group && find && find(q,offered)) || [];
+   // By boat or charter a port also leads for the whole second place in its name.
+   const lead=name=>places.ports.find(p=>name(p).toLowerCase()===q);
+-  const port=q && hits.length && (lead(nice) || ['Boat','Charter'].includes(ctx.mode) && lead(second));
++  const exact=q && !group && (lead(nice) || ['Boat','Charter'].includes(ctx.mode) && lead(second));
++  // Give a known leading port its settled position from the first paint.
++  // Other matches wait: the coastal list could otherwise replace an enabled tile.
++  const port=hits.length || guestOnly && items.includes(exact) ? exact : false;
+   const first=port?html`<button class="row port-button" data-do="choose:${port.id}">
+     <span class="symbol">${icon('port')}</span><span><strong>${nice(port)}</strong><small>${tr('Port')}${nice(port).toLowerCase()!==q && ' · '+second(port)} · ${tr(ctx.mode)}</small></span>${icon('next',17)}</button>`:'';
+   const close=(q && !items.length && !hits.length &&
+     closeNames?.(q,[...places.ports.map(p=>({...p,name:nice(p)})),...places.areas],offered)) || [];
+   return html`${!q && filters}<div class="directory-head">
+-    <span role="status">${tr(waiting || partial?'Ports and regions':q?'Results':ports?coast+' coast':'All regions')} · ${items.length+hits.length}</span>
++    <span role="status">${tr(waiting || partial?'Ports and regions':q?'Results':ports?coast+' coast':'All regions')} · ${waiting?Number(!!port):items.length+hits.length}</span>
+     ${q?html`<button class="link" data-do="clearSearch">${tr('Clear search')}</button>`:
+       html`<button class="link" data-do="list:${ports?'areas':'ports'}">${ports?html`${tr('All {0} regions',places.areas.length)} ${icon('next',15)}`:html`${icon('back',15)} ${tr('Back to ports')}`}</button>`}
+     </div>
+     ${guestOnly && !planTarget && !q && ctx.coast==='South' && ports && html`<div class="islands">
+       ${icon('port',17)} Catalina <a href="#coast:avalon${trip}">Avalon</a><a href="#coast:two-harbors${trip}">Two Harbors</a></div>`}
++    ${(port || hits.length>0) && html`<div class="card port-stack coast-results">${first}${hits.map(p=>siteRow(p,trip))}</div>`}
+     ${waiting && html`<small role="status">${tr('Looking along the coast…')}</small>`}
+     ${partial && items.length>0 && html`<small role="status">${tr('Reconnect and reload for beaches and islands.')}</small>`}
+-    ${hits.length>0 && html`<div class="card port-stack coast-results">${first}${hits.map(p=>siteRow(p,trip))}</div>`}
+     ${q && filters}
+-    <div class="port-grid">${items.filter(p=>p!==port).map(p=>{
++    <div class="port-grid">${!waiting && items.filter(p=>p!==port).map(p=>{
+       const port=places.ports.includes(p);
+       const near=q && !matches(p.name) && access(p);
+       const name=port?nice(p):p.name;

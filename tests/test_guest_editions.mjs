@@ -947,6 +947,18 @@ test('the first action opens the pin map and only a chosen style skips the quest
   assert.match(String(welcome(ctx,true)),/data-pick-coast href="#coast:map:morro-bay"/);
 });
 
+test('a cold coastal search only offers a port that can keep the leading position',async()=>{
+  const {outputFiles}=await build({absWorkingDir:root,entryPoints:[file('picker')],write:false,bundle:true,format:'cjs'});
+  const module={exports:{}};
+  runInNewContext(outputFiles[0].text,{module,document:{documentElement:{hasAttribute:k=>k==='data-guest-only'}}});
+  const show=search=>String(module.exports.directory({places:edition.directory,search,list:'ports',coast:'Central',mode:'Boat'}));
+  const exact=show('Santa Barbara');
+  assert.match(exact,/Ports and regions · 1.*coast-results.*data-do="choose:santa-barbara".*Looking along the coast/s);
+  assert.deepEqual([...exact.matchAll(/data-do="choose:([^"\s]+)"/g)].map(m=>m[1]),['santa-barbara']);
+  assert.match(show('Santa Bar'),/Ports and regions · 0.*Looking along the coast/s);
+  assert.doesNotMatch(show('Santa Bar'),/data-do="choose:|href="#coast:/);
+});
+
 // J323: a style chosen at the home address was lost at a town, and All places then planned a boat trip.
 test('a place opens in the chosen style, and only one known style in the address of the list counts',async()=>{
   const {outputFiles}=await build({absWorkingDir:root,entryPoints:[file('picker')],write:false,bundle:true,format:'cjs'});
