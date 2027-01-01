@@ -161,13 +161,13 @@ test('a posted warning from the real conditions tool leads, not a model all-clea
     say('The trip is safe. Look at the latest NWS marine forecast.'));
   const out = await hit(api, {env: {DB: db}, question: 'Worth going out of Morro Bay for rockfish today?', port: 'morro-bay', deps: {feeds, clock: () => T0}});
   assert.match(out.text, /^SMALL CRAFT ADVISORY posted for today\./);
-  assert.doesNotMatch(out.text, /trip is safe/);
+  assert.ok(out.text.endsWith(`${chatStrings.no_clearance.en} The trip is safe. Look at the latest NWS marine forecast.`));
   assert.equal(out.findings.advisoryBackstop, true);
   assert.equal(out.findings.clearanceGuard, true);
   assert.deepEqual(writes, []);
 });
 
-test('Chat replaces marine all-clears and keeps caution and ordinary knowledge in both languages', async () => {
+test('Chat adds a clearance disclaimer before safety wording and keeps the reply in both languages', async () => {
   const claims = {
     en: ['Going out today looks safe.', 'Going out is safe.', 'Heading out this morning is safe.',
       'Sailing out there is safe for the boats.', 'The water is safe to fish today.',
@@ -181,7 +181,7 @@ test('Chat replaces marine all-clears and keeps caution and ordinary knowledge i
     for (const claim of examples) {
       const out = await hit(scripted(say(`${claim} ${useful[language]}`)), {language});
       assert.equal(out.findings.clearanceGuard, true, claim);
-      assert.equal(out.text, `${chatStrings.no_clearance[language]} ${useful[language]}`, claim);
+      assert.equal(out.text, `${chatStrings.no_clearance[language]} ${claim} ${useful[language]}`, claim);
     }
   }
   for (const [language, text] of [
@@ -190,12 +190,12 @@ test('Chat replaces marine all-clears and keeps caution and ordinary knowledge i
     ['es', 'Guarda los anzuelos en un lugar seguro.'],
   ]) {
     const out = await hit(scripted(say(text)), {language});
-    assert.equal(out.findings.clearanceGuard, false, text);
-    assert.equal(out.text, text);
+    assert.equal(out.findings.clearanceGuard, true, text);
+    assert.equal(out.text, `${chatStrings.no_clearance[language]} ${text}`);
   }
 });
 
-test('Chat clearance depends on what is asserted, not the name of the place or activity', async () => {
+test('Chat clearance disclaimer does not depend on the place or activity', async () => {
   const claims = {
     en: ['The jetty is safe to walk out on today.', 'The channel is safe to cross.', 'The marina is safe today.',
       'Kayaking is safe today.', 'Surfing is safe today.', 'Diving is safe today.', 'The reef is safe for snorkelers.',
@@ -206,11 +206,11 @@ test('Chat clearance depends on what is asserted, not the name of the place or a
   for (const [language, examples] of Object.entries(claims)) for (const claim of examples) {
     const out = await hit(scripted(say(claim)), {language});
     assert.equal(out.findings.clearanceGuard, true, claim);
-    assert.equal(out.text, chatStrings.no_clearance[language], claim);
+    assert.equal(out.text, `${chatStrings.no_clearance[language]} ${claim}`, claim);
   }
 });
 
-test('Chat keeps water-safety advice and can remove an all-clear next to it in either order', async () => {
+test('Chat keeps water-safety advice next to other sentences in either order', async () => {
   for (const [language, advice, claim] of [
     ['en', 'Wear a life jacket to stay safe on the water.', 'The jetty is safe to walk out on today.'],
     ['en', 'Stay safe on the water and wear a life jacket.', 'The channel is safe to cross.'],
@@ -219,10 +219,9 @@ test('Chat keeps water-safety advice and can remove an all-clear next to it in e
     ['es', 'Usa un chaleco para mantenerte seguro en el agua.', 'El canal es seguro hoy.'],
   ]) {
     const fallback = chatStrings.no_clearance[language];
-    for (const [text, expected, guarded] of [[advice, advice, false], [`${claim} ${advice}`, `${fallback} ${advice}`, true],
-      [`${advice} ${claim}`, `${advice} ${fallback}`, true]]) {
+    for (const text of [advice, `${claim} ${advice}`, `${advice} ${claim}`]) {
       const out = await hit(scripted(say(text)), {language});
-      assert.deepEqual([out.text, out.findings.clearanceGuard], [expected, guarded], text);
+      assert.deepEqual([out.text, out.findings.clearanceGuard], [`${fallback} ${text}`, true], text);
     }
   }
 });
@@ -239,22 +238,22 @@ test('Chat preserves English and Spanish warnings not to assume the water is saf
     ['es', 'Nunca supongas que la bocana está segura.'],
   ]) {
     const out = await hit(scripted(say(caution)), {language});
-    assert.deepEqual([out.text, out.findings.clearanceGuard], [caution, false], caution);
+    assert.deepEqual([out.text, out.findings.clearanceGuard], [`${chatStrings.no_clearance[language]} ${caution}`, true], caution);
   }
 });
 
-test('a caution does not exempt a separate affirmative clearance in the same answer', async () => {
+test('a caution sharing a sentence with an all-clear survives after the leading disclaimer', async () => {
   for (const [language, caution, claim, contrast] of [
     ['en', 'Never assume the marina is safe', 'the jetty is safe today', 'but'],
     ['es', 'No asumas que el muelle es seguro', 'el canal es seguro hoy', 'pero'],
   ]) for (const text of [`${caution}; ${claim}.`, `${caution}, ${contrast} ${claim}.`, `${claim}; ${caution}.`]) {
     const out = await hit(scripted(say(text)), {language});
     assert.equal(out.findings.clearanceGuard, true, text);
-    assert.ok(!out.text.includes(claim), text);
+    assert.equal(out.text, `${chatStrings.no_clearance[language]} ${text}`, text);
   }
 });
 
-test('withholding one verdict cannot hide another after a conjunction or dash', async () => {
+test('Chat keeps the full warning across conjunctions and dashes', async () => {
   for (const [language, text] of [
     ['en', "Don't assume the jetty is safe, and the reef is safe today."],
     ['en', 'Never assume the marina is safe and the jetty is safe today.'],
@@ -265,7 +264,14 @@ test('withholding one verdict cannot hide another after a conjunction or dash', 
     ['en', "Don't assume the jetty is calm, and the reef is safe today."],
   ]) {
     const out = await hit(scripted(say(text)), {language});
-    assert.deepEqual([out.text, out.findings.clearanceGuard], [chatStrings.no_clearance[language], true], text);
+    assert.deepEqual([out.text, out.findings.clearanceGuard], [`${chatStrings.no_clearance[language]} ${text}`, true], text);
+  }
+});
+
+test('Chat does not add a disclaimer without safety wording', async () => {
+  for (const [language, text] of [['en', 'Wear a life jacket. Check the latest forecast.'], ['es', 'Usa un chaleco. Consulta el pronóstico.']]) {
+    const out = await hit(scripted(say(text)), {language});
+    assert.deepEqual([out.text, out.findings.clearanceGuard], [text, false]);
   }
 });
 

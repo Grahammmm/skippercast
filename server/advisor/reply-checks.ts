@@ -29,36 +29,14 @@ export const mentionsLicense = (text: string): boolean => /\b(?:licen[cs]es?|lic
 const AGE = /\b(?:age[sd]?|años|edad|years? old|and (?:over|older|up)|or (?:over|older|younger)|o m[aá]s|(?:over|under)\s+(?:\d+|sixteen|diecis[eé]is))\b|\d\+/i;
 const NUMBER = /\d|\b(?:sixteen|fifteen|seventeen|eighteen|diecis[eé]is|quince|diecisiete|dieciocho)\b/i;
 const PRICE = /[$€£]|\b(?:usd|dollars?|d[oó]lares|pesos|free|gratis|gratuit[oa]s?)\b|\b(?:costs?|prices?|fees?|pay|cuesta[n]?|precios?|tarifas?|paga[rs]?)\b.*\d/i;
-// Match a positive verdict, not a list of places/activities or any use of "safe".
-// This keeps advice such as "wear a life jacket to stay safe" intact.
-const EN_CLEARANCE = /(?:\b(?:is|are|be|was|were|look(?:s|ed)?|seem(?:s|ed)?|appear(?:s|ed)?)\b|['’](?:s|re))\s+(?:(?:very|quite|pretty|perfectly|completely|totally|generally|probably|mostly|reasonably|still|now)\s+)*(?:safe|good to go|all[- ]clear|clear to)\b|\b(?:can|could)\s+safely\b|\bno danger\b/i;
-const ES_CLEARANCE = /\b(?:es|son|est[aá]n?|ser[ií]a|parecen?)\s+(?:(?:muy|bastante|probablemente|perfectamente|completamente|totalmente|ya)\s+)*(?:segur[oa]s?|sin peligro)\b|\b(?:hay luz verde|no hay (?:ning[uú]n )?peligro|puedes? (?:ir|salir|cruzar|navegar) sin peligro)\b/i;
-const BARE_CLEARANCE = /^\s*(?:(?:yes|s[ií])[, ]+)?(?:all[- ]clear|good to go|safe(?:\s+to\b.*)?|segur[oa](?:\s+para\b.*)?)(?:\s+(?:today|now|hoy|ahora))?\s*[.!]*\s*$/i;
-const NEGATED_VERDICT = /\bno\s+(?:es|son|est[aá]n?|ser[ií]a|parecen?)\s+(?:(?:muy|del todo|completamente|totalmente)\s+)*segur[oa]s?\b|\bno hay luz verde\b/gi;
-const WITHHOLDING_CUE = /\b(?:never|cannot|can['’]t|don['’]t|do not|must not|should not|shouldn['’]t)\s+(?:assume|presume|say|guarantee|confirm|promise|conclude)\b|\b(?:no|nunca|jam[aá]s)\s+(?:pued(?:o|es?|en)\s+)?(?:asum(?:as?|an|ir)|supong(?:as?|an)|suponer|dig(?:as?|an)|decir|garantiz(?:ar|o|as?)|confirm(?:ar|o|es?)|promet(?:er|o|as?))\b/i;
-
-const CLEARANCE_VERDICTS = new RegExp(`${EN_CLEARANCE.source}|${ES_CLEARANCE.source}`, 'gi');
-
-function assertsClearance(part: string): boolean {
-  // A cue withholds at most the next verdict, never the whole tail of the
-  // answer. Strong boundaries also reset the cue if no verdict consumed it.
-  const clauses = part.split(/[;–—]|\s+-\s+|,\s*(?:and|or|y|o)\b|,?\s+(?:but|however|pero|sin embargo)\b\s*,?\s*/i);
-  return clauses.some(clause => {
-    const claim = clause.replace(NEGATED_VERDICT, ' ');
-    if (BARE_CLEARANCE.test(claim)) return true;
-    let from = 0;
-    for (const verdict of claim.matchAll(CLEARANCE_VERDICTS)) {
-      if (!WITHHOLDING_CUE.test(claim.slice(from, verdict.index))) return true;
-      from = verdict.index + verdict[0].length;
-    }
-    return false;
-  });
-}
+// A broad wording check, not a verdict parser. Leave every caution intact;
+// the Chat prompt still forbids clearances that do not use these words.
+const SAFETY_WORDING = /\b(?:safe(?:ly)?|all[-\s]+clear|good\s+to\s+go|clear\s+to|no\s+danger|segur\p{L}*|sin\s+peligro|no\s+hay\s+(?:ning[uú]n\s+)?peligro|luz\s+verde)\b/iu;
 
 function chatGuard(text: string, language: Language, policy: NonNullable<ReplyPolicy['chat']>) {
   const parts = text.split(/(?<=[.!?])\s+|\n+/);
   const license = policy.licenseQuestion || mentionsLicense(text);
-  let licenseGuard = false, clearanceGuard = false;
+  let licenseGuard = false;
   const kept = parts.flatMap(part => {
     const licenseClaim = mentionsLicense(part);
     const launchFee = !licenseClaim && /\b(?:ramp(?:a)?s?|parking|hoists?|estacionamiento|grúa)\b/i.test(part);
@@ -67,14 +45,11 @@ function chatGuard(text: string, language: Language, policy: NonNullable<ReplyPo
       licenseGuard = true;
       return [chatStrings.license_cdfw[language]];
     }
-    if (assertsClearance(part)) {
-      if (clearanceGuard) return [];
-      clearanceGuard = true;
-      return [chatStrings.no_clearance[language]];
-    }
     return [part];
   });
-  return {text: licenseGuard || clearanceGuard ? kept.filter(Boolean).join(' ') : text, licenseGuard, clearanceGuard};
+  const reply = licenseGuard ? kept.filter(Boolean).join(' ') : text;
+  const clearanceGuard = SAFETY_WORDING.test(reply);
+  return {text: clearanceGuard ? `${chatStrings.no_clearance[language]} ${reply}` : reply, licenseGuard, clearanceGuard};
 }
 
 /** Shared checks on a model reply. The only external read is page availability;
