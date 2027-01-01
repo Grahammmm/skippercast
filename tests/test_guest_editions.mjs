@@ -147,7 +147,8 @@ test('the pinned #260 release adds only a lazy public log, with both files avail
   const afterSurf='trip-log.c5e2c5acc9eb78fa.js';
   const afterSafety='trip-log.bd733373906ecc14.js';
   const beforeDec31='trip-log.ffd873585c59a5c6.js';
-  const logHistory=[firstLog,seaLog,warningLog,beforeRetry,beforeReturn,afterReturn,afterSurf,afterSafety,beforeDec31,log];
+  const beforeWind='trip-log.b75b141fa77d774b.js';
+  const logHistory=[firstLog,seaLog,warningLog,beforeRetry,beforeReturn,afterReturn,afterSurf,afterSafety,beforeDec31,beforeWind,log];
   assert.deepEqual(edition.staticFiles.filter(name=>/^trip-log\.[a-f0-9]{16}\.js$/.test(name)),logHistory);
   assert.equal(css.length,1);
   const shell=edition.sw.match(/^const shell = \[[^\]]*\];/m)[0];
@@ -188,7 +189,7 @@ test('the pinned #260 release adds only a lazy public log, with both files avail
     assert.ok(start>0,first);
     const sea=readers.indexOf(seaReaders[name]), third=readers.indexOf(thirdReaders[name]);
     const fourth=readers.indexOf(fourthReaders[name]), fifth=texts.findIndex(text=>text.includes('./'+beforeReturn));
-    const cutovers=[start,sea,third,fourth,fifth,...[afterReturn,afterSurf,afterSafety,beforeDec31,log].map(file=>texts.findIndex(text=>text.includes('./'+file)))];
+    const cutovers=[start,sea,third,fourth,fifth,...[afterReturn,afterSurf,afterSafety,beforeDec31,beforeWind,log].map(file=>texts.findIndex(text=>text.includes('./'+file)))];
     assert.ok(cutovers.every((at,i)=>at>(cutovers[i-1]??0)),name);
     for(const [index,reader] of readers.entries()) {
       const text=texts[index];
@@ -2544,6 +2545,44 @@ test('a Boat warning includes the exact return without changing hourly weather o
   assert.ok(expired.warnings.every(e=>e.expired));
 });
 
+test('Trip and Comfort name the sustained wind limit only when it explains a rated Boat window',async()=>{
+  const {trip}=await load('views'),{comfortWhy}=await load('reasons'),{outlook,windowStart}=await load('day');
+  const [places,guide]=await Promise.all(['places','guide'].map(data));
+  const place=places.ports.find(p=>p.id==='morro-bay'),area=places.areas.find(a=>a.region===place.region);
+  const day='2026-12-18',slot=7,start=windowStart(day,slot),end=start+10800,now=start-3600;
+  const reason=/Sustained wind reaches ([\d.]+) kt, above the reference boat’s 10 kt comfort limit/;
+  const render=(wind,gust=11,swell=2,events=[])=>{
+    const point={windAt:now,seaAt:now,second:{windAt:now,seaAt:now,missing:[]},
+      hours:[0,1,2,3].map(i=>[start+i*3600,i===3?null:wind,i?gust:null,90,2,10,swell,9,9000])};
+    const pack={id:area.region,saved:now,points:{[place.point]:point},zones:area.zones.map(zone=>({zone,checked:now,events}))};
+    const ctx={day,slot,now,area,place,places,guide,mode:'Boat',view:'trip',target:'reef-fish',pack};
+    const r=outlook(ctx);
+    const why=String(trip({...ctx,r})).match(/<button class="why [^"]*"[^>]*>.*?<\/button>/s)[0];
+    return {score:r.comfortScore,why,detail:String(comfortWhy(r,ctx))};
+  };
+  for(const [wind,expected] of [[10.1,'10.1'],[10.01,'10.01']]){
+    const {score,why,detail}=render(wind);
+    assert.equal(score,2);
+    assert.equal(why.match(reason)?.[1],expected);
+    assert.equal(detail.match(reason)?.[1],expected);
+    assert.match(why,/data-do="warnings".*Check the harbor bar before crossing\./s);
+  }
+  for(const [wind,gust,swell,expected] of [[10,11,2,5],[null,11,2,null],[10.1,null,2,null],[6,11,4.1,2],[10.1,16,2,2]]){
+    const {score,why,detail}=render(wind,gust,swell);
+    assert.equal(score,expected);
+    assert.doesNotMatch(why,reason);
+    assert.doesNotMatch(detail,reason);
+    if(swell>4)assert.match(detail,/swell of 4\.1 ft/);
+  }
+  const gale={name:'Gale Warning',from:end,until:end+3600,expires:end+3600};
+  const {score,why,detail}=render(10.1,11,2,[gale]);
+  assert.equal(score,1);
+  assert.match(why,/Gale Warning from 10:00 am.*Check the harbor bar before crossing\./s);
+  assert.doesNotMatch(why,reason);
+  assert.match(detail,/Gale Warning/);
+  assert.doesNotMatch(detail,reason);
+});
+
 test('named forecasts use the destination zones for notices even when a nearby point serves the forecast',async()=>{
   const {forecast}=await load('coast'), {lookup}=await load('coast-names'), {windowStart}=await load('day');
   const places=await data('places'),day='2026-12-29',slot=7,start=windowStart(day,slot),now=start-13*3600;
@@ -2627,7 +2666,8 @@ test('Trip readings use the same selected swell pairs and local forecast links a
   const date = '2027-01-02', start = day.windowStart(date, 13), now = start - 24 * 3600;
   const gap = /Missing swell data\./, links = html => [...html.matchAll(/href="(https:\/\/forecast\.weather\.gov\/shmrn\.php\?mz=[^"]+)"/g)].map(m => m[1]);
   const readings = (view, ctx) => String(view.trip(ctx)).match(/<section class="card readings">[\s\S]*?<\/section>/)[0];
-  const earlier = await import(pathToFileURL(join(root, edition.staticFiles.filter(f => /^views\.[a-f0-9]{16}\.js$/.test(f)).at(-2))));
+  // The fixed reader from before the Trip swell link, not the penultimate edition.
+  const earlier = await import(pathToFileURL(join(root, 'views.4aeca9b5f6e8ce56.js')));
   const expected = ['pzz645', 'pzz670'].map(z => `https://forecast.weather.gov/shmrn.php?mz=${z}`);
   for (const [absent, missingZones] of [[[13, 14, 15], false], [[14], false], [[14], true], [[16], false], [[], false]]) {
     const selected = absent.some(h => h < 16);

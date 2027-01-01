@@ -78,6 +78,8 @@ editions.push('282-readings-wave-links.patch');
 editions.push('285-map-panel-large-text.patch');
 editions.push('300-town-card-forecast-time.patch');
 editions.push('264-return-comparison.patch');
+const windLimitReason = '301-wind-limit-reason.patch';
+editions.push(windLimitReason);
 export const guestEditionOrder = Object.freeze(editions);
 // These were published before 124-lovers-point took its place ahead of them. Tabs opened
 // then ask for modules without its text, so these editions are also built without it.
@@ -483,6 +485,8 @@ export async function addGuestEditions(dist) {
       line.position = applyLivePosition(source,patch,livePosition.merge);
     } else applyGuestDiff(source, patch);
     const names = {}, app = chartLoader(source['app.js'], edition, delta >= '051-' ? templates : null, isPacked(delta));
+    // From 301, the day packer uses the source directly to fit the Trip budget.
+    const directDay = editions.indexOf(delta) >= editions.indexOf(windLimitReason);
     for (const id of line.position ? withPosition : modules) {
       if (id === 'sharing' && line.tripLog) {
         const {js} = line.tripLog;
@@ -542,7 +546,8 @@ export async function addGuestEditions(dist) {
           (delta >= '053-' && id === 'outlook') || (isPacked(delta) && id.startsWith('catalog/')) ||
           (delta >= '051-' && ['source-links','ui','highlights','connect','spanish','reasons'].includes(id))) {
         body = (await transform(body, {format:'esm',target:'es2022',charset:'utf8',minify:true,legalComments:'inline'})).code;
-      } else if ((delta >= '019-' && id === 'day') || (delta >= '033-' && ['views','places'].includes(id))) {
+      } else if ((delta >= '019-' && id === 'day' && !directDay) ||
+          (delta >= '033-' && ['views','places'].includes(id))) {
         body = (await transform(body, {format:'esm',target:'es2022',minify:true,legalComments:'inline'})).code;
       }
       if ((isTight(delta) && ['app','depth'].includes(id)) || (isShort(delta) && id === 'map')) {

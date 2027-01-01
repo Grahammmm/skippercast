@@ -1,0 +1,1 @@
+- Boat Trip explains when sustained wind alone crosses the reference boat’s comfort limit, without changing the score or replacing marine warnings.

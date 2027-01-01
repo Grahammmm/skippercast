@@ -1,0 +1,55 @@
+--- a/day.js
++++ b/day.js
+@@ -289,9 +289,10 @@
+ }
++const boatRough=[10,15,4,4];
+ export function boatLimits(rows){
+   const lowVisibility=rows.some(lowReading);
+-  const rough=rows.some(r=>[1,2,4,6].some((i,n)=>valid(r[i]) && r[i]>[10,15,4,4][n]));
++  const rough=rows.some(r=>[1,2,4,6].some((i,n)=>valid(r[i]) && r[i]>boatRough[n]));
+   const swell=rows.some(r=>r.longSea || [4,6].some(i=>valid(r[i]) && r[i]>=2.5 && valid(r[i+1]) && r[i+1]>=15));
+   return {lowVisibility,rough,swell,over:lowVisibility || rough || swell};
+ }
+
+ // The gust of a saved row is the peak of the hour that ends there. Give each hour
+@@ -369,6 +370,14 @@
+   const score=mode==='Boat' && verified && start+duration*3600>now
+     ? warnings.length ? 1 : recent && metrics && over ? 2 : comfort
+     : null;
++  const [wind,gust,sea,swellLimit]=boatRough;
++  // Only explain an exceedance caused by wind alone, with a complete rating.
++  let windReason;
++  if(score===2 && title==='Above comfort limits' && !swell && metrics.wind>wind &&
++    metrics.gust<=gust && metrics.wave<=sea && metrics.swell<=swellLimit){
++    const rounded=decimal(metrics.wind), reading=+rounded>wind?rounded:String(metrics.wind);
++    windReason=tr('Sustained wind reaches {0} kt, above the reference boat’s {1} kt comfort limit.',spanish()?reading.replace('.',','):reading,wind);
++  }
+   return {start,back,warnings,checked,landChecked:bulletin.landChecked,countyChecked:bulletin.countyChecked,
+-    metrics,compared,comfort,comfortScore:score,title,reason:tr(reason),recent,point,rows:usable?rows:[],matching};
++    metrics,compared,comfort,comfortScore:score,title,reason:tr(reason),windReason,recent,point,rows:usable?rows:[],matching};
+ }
+--- a/reasons.js
++++ b/reasons.js
+@@ -217,4 +217,5 @@
+     return r.reason+' '+tr('{0} will feel rough too.',capital(listed(bad.parts)));
+   }
++  if(boat && r.windReason)return (!brief && bad.note?bad.note+'. ':'')+r.windReason;
+   if(some)return poor();
+   if(e){
+--- a/spanish.js
++++ b/spanish.js
+@@ -189,4 +189,5 @@
+   "Above comfort limits": "Se superan los límites de comodidad",
+   "Long-period seas reach the reference boat limit.": "El oleaje de periodo largo alcanza el límite de la lancha de referencia.",
+   "Wind, gusts or seas exceed the reference boat limits.": "El viento, las ráfagas o el oleaje superan los límites de la lancha de referencia.",
++  "Sustained wind reaches {0} kt, above the reference boat’s {1} kt comfort limit.": "El viento sostenido alcanza {0} kt, por encima del límite de comodidad de {1} kt de la lancha de referencia.",
+   "Check when online": "Revisa al conectarte",
+--- a/views.js
++++ b/views.js
+@@ -152,4 +152,5 @@
+-// Readings, not the limits they passed, under a rated Boat headline.
++// Under a rated Boat headline, show the specific limit when wind alone set it.
+ function readings(r,mode) {
++  if(mode==='Boat' && r.windReason)return r.windReason;
+   const m=r.metrics,rough=r.reason===tr('Wind, gusts or seas exceed the reference boat limits.');
+   return mode==='Boat' && m && m.gust>=m.wind && (rough || r.comfort)?tr('Seas peak at {0} ft and gusts at {1} kt.',decimal(m.wave),decimal(m.gust))+' '+
