@@ -3,15 +3,15 @@
 import {alertOrder} from '../../../packages/coast/src/alert-order.ts';
 import {marineNotices, advisoryCheckTime, forecastPointsMatch, forecastSample, readHour, windowsAt, windowEpochs, withForecastClock} from '../answers/conditions.ts';
 import {COMFORT_WORD} from '../answers/comfort.ts';
-import {advisorBarWindow, BAR_PORTS, tideEvents} from '../answers/bar.ts';
+import {advisorBarWindow, BAR_PORTS} from '../answers/bar.ts';
 import {forecastClock, forecastDeadline} from '../answers/forecast-clock.ts';
 import {ALERT_CHECK_MAX_HOURS, alertCheckCurrent} from '../score/best-bets.ts';
 import {dailyFeed, intelligenceFeed, feedReader, type FeedReader} from '../data/feeds.ts';
 import {currentAlerts} from '../data/alerts.ts';
-import {tideRegionFor} from '../data/regions.ts';
+import {freshForPage, tidePrediction, tideTurnSeries} from '../answers/tide-predictions.ts';
 import {addDays} from '../answers/time.ts';
 import {portForecastPoint} from '../links.ts';
-import {readingState, sourceStation, stationClock, STATION_OBSERVATION_STALE_HOURS, STATION_PREDICTION_STALE_HOURS} from '../../../web/station-label.ts';
+import {sourceStation, stationClock, STATION_OBSERVATION_STALE_HOURS} from '../../../web/station-label.ts';
 import {longPeriodEvidence, periodAtHeight, rateComfort, THRESHOLDS} from '../../../web/score.ts';
 import {weights} from '../../../web/fishing-score.ts';
 import type {ExternalJSON, ForecastPoint, Region, RegionStations} from '../../types.ts';
@@ -77,11 +77,6 @@ async function portAlerts(daily: ExternalJSON, zones: string[], now: number, rea
   return {validUntil, checked, checkedAt: checked ? stamp : null, expiredAt, unconfirmed, during, mentions, after};
 }
 
-// Use the same exclusive deadline as the open page. Keep the shared
-// station check for unreadable and future timestamps.
-const freshForPage = (at: unknown, now: number, limit: number) =>
-  readingState(at, now, limit) === 'fresh' && stationClock(at) + limit > now;
-
 /** Don't turn the region default into a reading for another coast or a failover station. */
 function waterAt(obs: ExternalJSON, stations: RegionStations | undefined, now: number) {
   const buoy = stations?.nearshore_buoy;
@@ -97,16 +92,9 @@ function waterAt(obs: ExternalJSON, stations: RegionStations | undefined, now: n
   return water;
 }
 
-/** A height no California tide reaches means the series is broken, so its times are not used either (the guest app's rule). */
-const plausibleTides = (rows: unknown): boolean => Array.isArray(rows) && rows.every(row => !(Math.abs(row?.height_ft) >= 30));
-
 async function readings(feed: ExternalJSON, stations: RegionStations | undefined, region: Region, point: ForecastPoint | undefined, now: number, read: FeedReader) {
-  const buoy = stations?.nearshore_buoy, tide = stations?.tide, primary = feed?.sources?.tides;
-  // Southern California's daily feed covers San Diego tides. For other
-  // references use only the tide from the matching local daily package.
-  const local = point && tide && tide !== region.stations?.tide && primary?.data?.station !== tide
-    ? tideRegionFor(point, tide) : null;
-  const prediction = local && dailyFeed(local, read);
+  const buoy = stations?.nearshore_buoy, tide = stations?.tide;
+  const prediction = tidePrediction(feed, tide, region, point, now, read);
   let water = waterAt(buoy && feed?.sources?.[`buoy-${buoy}`], stations, now);
   let snapshot = Infinity;
   // The daily collector uses the region's default buoy. The existing live
@@ -121,14 +109,8 @@ async function readings(feed: ExternalJSON, stations: RegionStations | undefined
   }
   let nextLowAt: number | undefined;
   let lowClashes = false;
-  const extra = await prediction;
-  const limit = STATION_PREDICTION_STALE_HOURS * HOUR;
-  const tides = !local ? primary : freshForPage(extra?.generated_at, now, limit) ? extra?.sources?.tides : null;
-  const retrieved = tides?.data_retrieved_at ?? tides?.checked_at;
-  const matched = tide && tides?.status === 'ok' && tides.kind === 'prediction' && tides.data?.station === tide &&
-      sourceStation(tides, tides.data.station)?.id === tide && tides.data.timezone === 'UTC' && plausibleTides(tides.data.predictions)
-      && freshForPage(retrieved, now, limit);
-  if (tide && matched) {
+  const {tides, retrieved, validUntil} = await prediction;
+  if (tides) {
     const predictions: ({type?: unknown; time?: unknown} | null)[] = tides.data.predictions;
     for (const row of predictions) {
       const at = stationClock(row?.time);
@@ -139,12 +121,12 @@ async function readings(feed: ExternalJSON, stations: RegionStations | undefined
     // A time-only high can contradict the first low too. Keep that low as the cutoff for gap checks and expiry.
     lowClashes = nextLowAt !== undefined && predictions.some(row => row?.type === 'H' && stationClock(row.time) === nextLowAt);
   }
-  const low = tide && nextLowAt !== undefined && !lowClashes
-    ? {at: nextLowAt, retrieved: stationClock(retrieved), id: tide, name: stations?.tide_name ?? ''} : null;
-  return {water, low, nextLowAt, tides: matched ? tides : null, validUntil: Math.min(
+  const low = tide && retrieved !== null && nextLowAt !== undefined && !lowClashes
+    ? {at: nextLowAt, retrieved, id: tide, name: stations?.tide_name ?? ''} : null;
+  return {water, low, nextLowAt, tides, validUntil: Math.min(
     lowClashes ? nextLowAt ?? Infinity : Infinity,
     water ? Math.min(snapshot, water.at) + STATION_OBSERVATION_STALE_HOURS * HOUR : Infinity,
-    matched ? Math.min(stationClock(retrieved), extra ? stationClock(extra.generated_at) : Infinity) + limit : Infinity)};
+    validUntil)};
 }
 
 function dailyRide(rides: Ride[]): Ride {
@@ -267,15 +249,7 @@ export async function portWeather(region: Region, port: string, date: string, no
   const thunder = remaining.some(b => b.thunder);
   // Keep conflicting turns as unknown boundaries. Dropping one could
   // make the turns either side look like one long rising or falling tide.
-  const extrema = new Map<number, [number, 'H' | 'L', number]>();
-  for (const {at, type, heightFt} of tideEvents({sources: {tides: observations.tides}})) {
-    const when = stationClock(at) / 1000;
-    if (!Number.isFinite(when)) continue;
-    const prior = extrema.get(when);
-    const conflict = prior && (prior[1] !== type || prior[2] !== heightFt);
-    extrema.set(when, [when, type, conflict ? NaN : heightFt]);
-  }
-  const turns = [...extrema.values()].sort((a, b) => a[0] - b[0]);
+  const {turns} = tideTurnSeries(observations.tides);
   // The next low tide is only the next one if no turn before it is lost.
   const holed = tideHole(turns, now / 1000, (observations.nextLowAt ?? now + 24 * HOUR) / 1000, area?.stations?.tide);
   const ratedHours = blocks.flatMap(block => [0, 1].map(i => {
