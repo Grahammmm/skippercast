@@ -532,9 +532,9 @@ test('every decorative thumbnail keeps its file and the deferred fish descriptio
 
 test('the town forecast time is in the current on-demand coast reader, not the previous one',async()=>{
   const coast=file('coast');
-  const readers=edition.staticFiles.filter(name=>/^coast\.[a-f0-9]{16}\.js$/.test(name));
+  const beforeForecastTime='coast.b382d26b70368256.js'; // The reader just before edition 300.
   assert.match(await read(join(root,coast)),/data-forecast-saved/);
-  assert.doesNotMatch(await read(join(root,readers.at(-2))),/data-forecast-saved/);
+  assert.doesNotMatch(await read(join(root,beforeForecastTime)),/data-forecast-saved/);
   assert.ok((await read(join(root,file('app')))).includes(`import("./${coast}")`));
   assert.ok(!edition.html.includes(coast));
 });
