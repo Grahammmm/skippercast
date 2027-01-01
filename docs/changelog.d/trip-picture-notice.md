@@ -1,0 +1,1 @@
+- Trip’s seasonal caution now appears in both unsent picture formats and their accessible descriptions when it applies to the selected outing.

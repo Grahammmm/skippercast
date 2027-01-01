@@ -2212,6 +2212,31 @@ test('Boat shows a bar check beside the departure warning only at the three mark
   }
 });
 
+test('a picture keeps the same seasonal caution as Trip, only for eligible selections',async()=>{
+  const {trip}=await load('views'),{outlook,windowStart}=await load('day');
+  const {copy}=await load('share-image'),{useSpanish}=await load('ui');
+  const [places,guide,es]=await Promise.all([data('places'),data('guide'),load('spanish')]);
+  const place=places.ports.find(p=>p.id==='morro-bay'),area=places.areas.find(a=>a.region===place.region);
+  const tripDay='2027-01-01',slot=13;
+  try {
+    for(const lang of [undefined,es]){
+      useSpanish(lang);
+      for(const [day,mode,target,eligible] of [
+        [tripDay,'Boat','reef-fish',true],['2026-12-31','Boat','reef-fish',false],
+        ['2027-04-01','Boat','reef-fish',false],[tripDay,'Shore','reef-fish',false],[tripDay,'Boat','halibut',false]]){
+        const now=windowStart(day,slot)-3600;
+        const pack={id:area.region,saved:now,points:{},zones:area.zones.map(zone=>({zone,checked:now,events:[]}))};
+        const ctx={place,places,area,guide,pack,day,slot,mode,target,now,view:'trip'};
+        const rated={...ctx,r:outlook(ctx)},art=copy(rated);
+        const text=String(trip(rated)).match(/<p class="data-warning"><strong>((?:Closed to boats|Cerrado para la pesca)[^<]+)<\/strong><\/p>/)?.[1];
+        assert.equal(Boolean(text),eligible,`${day} ${mode} ${target}`);
+        assert.equal(art.season,text||false);
+        assert.equal(copy({...rated,view:'map'}).season,false);
+      }
+    }
+  } finally {useSpanish(undefined);}
+});
+
 test('Bodega Bay puts the Boat entrance reminder above the Port facilities',async()=>{
   const {port}=await load('views'),{outlook,windowStart}=await load('day');
   const [places,guide]=await Promise.all(['places','guide'].map(data));
