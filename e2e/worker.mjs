@@ -18,7 +18,7 @@ import {existsSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {createServer} from 'node:http';
 import {delimiter, join, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {sqlFailureKind} from './sql-failure.mjs';
+import {sqlFailureKind, sqlStatementShape} from './sql-failure.mjs';
 
 const PIN = '4.173.1';   // same version as scripts/deploy-tools/package.json (tests/test_deploy_tools_lock.mjs)
 const [config, persist, port, ...vars] = process.argv.slice(2);
@@ -70,20 +70,27 @@ const sqlServer = createServer(async (req, res) => {
   const reply = (status, body) => { res.writeHead(status, {'content-type': 'application/json'}); res.end(JSON.stringify(body)); };
   if (req.method !== 'POST' || req.url !== '/sql' || req.headers.authorization !== `Bearer ${token}`) return reply(404, {error: 'Not found'});
   let step = 'reading the request';
+  let statements = [], preparing;
   try {
     let body = '';
     for await (const chunk of req) body += chunk;
-    const statements = wrangler.unstable_splitSqlQuery(String(JSON.parse(body).sql ?? '')).filter(s => s.trim());
+    step = 'splitting SQL';
+    statements = wrangler.unstable_splitSqlQuery(String(JSON.parse(body).sql ?? '')).filter(s => s.trim());
     if (!statements.length) return reply(400, {error: 'no SQL'});
     step = 'finding the running D1';
     const db = await database();
-    step = `running ${statements.length} statement(s)`;
-    const results = await db.batch(statements.map(s => db.prepare(s)));
+    step = 'preparing SQL';
+    const prepared = statements.map((sql, index) => { preparing = index; return db.prepare(sql); });
+    preparing = undefined;
+    step = 'running the D1 batch';
+    const results = await db.batch(prepared);
     reply(200, {results: results.at(-1)?.results ?? []});
   } catch (e) {
-    // The step and a fixed word, for the CI log: the caller only sees "HTTP 500" (e2e/d1.ts).
-    console.error(`e2e/worker.mjs: the SQL endpoint failed while ${step}: ${sqlFailureKind(e)}`);
-    reply(500, {error: e instanceof Error ? e.message : String(e)});
+    // D1 does not always return a failing batch index. Show the ordered candidates without replaying writes.
+    const error = sqlFailureKind(e);
+    const shapes = statements.flatMap((sql, i) => preparing === undefined || preparing === i ? [`${i + 1}: ${sqlStatementShape(sql)}`] : []);
+    console.error(`e2e/worker.mjs: the SQL endpoint failed while ${step}: ${error}${shapes.length ? ` [${shapes.join('; ')}]` : ''}`);
+    reply(500, {error});
   }
 });
 await new Promise(ok => sqlServer.listen(0, '127.0.0.1', ok));

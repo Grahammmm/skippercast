@@ -280,3 +280,11 @@ test('a captain sees his draft, asks to remove it, says yes in writing, and a st
   await visitor.close();
   expect(pageErrors).toEqual([]);
 });
+
+test('a real SQL error rejects the fleet fixture batch without keeping its first write', async ({}, info) => {
+  const table = `e2e_rollback_${word(info.project.name).replaceAll('-', '_')}_${info.repeatEachIndex}_${info.retry}`;
+  await expect(d1(`CREATE TABLE ${table}(id INTEGER); SELECT * FROM e2e_missing_fleet_sql_table;`))
+    .rejects.toThrow('D1 query failed (HTTP 500): missing table or column');
+  expect(await d1(`SELECT name FROM sqlite_master WHERE name='${table}'`)).toEqual([]);
+  expect(await d1('SELECT 1 AS ready')).toEqual([{ready: 1}]);
+});

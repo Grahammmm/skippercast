@@ -8,6 +8,7 @@
 import {existsSync, readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
+import {isSqlFailureKind} from './sql-failure.mjs';
 
 const SQL_FILE = resolve(import.meta.dirname, '..', '.wrangler/e2e-sql.json');
 const WAIT_MS = 30_000;
@@ -26,6 +27,7 @@ async function endpoint(): Promise<{url: string; token: string}> {
 export async function d1(sql: string): Promise<Record<string, unknown>[]> {
   const {url, token} = await endpoint();
   let status: number | undefined;
+  let detail = '';
   try {
     const res = await fetch(url, {method: 'POST', headers: {authorization: `Bearer ${token}`, 'content-type': 'application/json'}, body: JSON.stringify({sql})});
     status = res.status;
@@ -33,8 +35,12 @@ export async function d1(sql: string): Promise<Record<string, unknown>[]> {
       const body: {results?: Record<string, unknown>[]} = await res.json();
       return body.results ?? [];
     }
+    if (status === 500) {
+      const body: {error?: unknown} = await res.json();
+      if (typeof body.error === 'string' && isSqlFailureKind(body.error)) detail = `: ${body.error}`;
+    }
   } catch {
     // Transport and parser errors can contain request or response data, too.
   }
-  throw Error(`D1 query failed (${status === undefined ? 'no HTTP status' : `HTTP ${status}`})`);
+  throw Error(`D1 query failed (${status === undefined ? 'no HTTP status' : `HTTP ${status}`})${detail}`);
 }

@@ -3,7 +3,7 @@
 // Bug this catches: a kind that returns part of the message, or copies an error name that holds data.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {sqlFailureKind} from '../e2e/sql-failure.mjs';
+import {isSqlFailureKind, sqlFailureKind, sqlStatementShape} from '../e2e/sql-failure.mjs';
 
 test('a failed SQL call is named by kind, never by its text', () => {
   const secret = "angler-4471@example.test";
@@ -19,6 +19,8 @@ test('a failed SQL call is named by kind, never by its text', () => {
     const got = sqlFailureKind(Error(message));
     assert.equal(got, kind, message);
     assert.ok(!got.includes(secret));
+    assert.equal(isSqlFailureKind(got), true);
+    assert.equal(isSqlFailureKind(message), false);
   }
   assert.equal(sqlFailureKind(new TypeError(`cannot read ${secret}`)), 'other (TypeError)');
   assert.equal(sqlFailureKind(secret), 'other (string)');
@@ -34,4 +36,25 @@ test('a failed SQL call is named by kind, never by its text', () => {
   const symbolic = Error('x'); symbolic.name = Symbol('name');
   assert.equal(sqlFailureKind(symbolic), 'other (unnamed)');
   assert.equal(sqlFailureKind(Object.create(null)), 'other (unnamed)');
+});
+
+test('finds allowlisted runtime failures even when the binding wraps them', () => {
+  const value = 'private fixture value';
+  const assertion = new assert.AssertionError({message: value});
+  assert.equal(sqlFailureKind(Error('wrapper', {cause: assertion})), 'runtime assertion');
+  const socket = Object.assign(Error(value), {code: 'UND_ERR_SOCKET'});
+  assert.equal(sqlFailureKind(new TypeError('fetch failed', {cause: socket})), 'connection lost');
+  assert.equal(sqlFailureKind(Error('D1_ERROR', {cause: {message: `no such table: ${value}`}})), 'missing table or column');
+  const cycle = Error(value); cycle.cause = cycle;
+  assert.equal(sqlFailureKind(cycle), 'other (Error)');
+});
+
+test('statement shapes identify fleet SQL without copying values or arbitrary identifiers', () => {
+  assert.equal(sqlStatementShape("UPDATE users SET role='new ''secret'' role' WHERE id='users'"),
+    'UPDATE users SET role = ? WHERE id = ?');
+  assert.equal(sqlStatementShape('SELECT passengers_max,json_type(pinned_json,\'$.passengers_max\') AS pin FROM fleet_vessels WHERE id=1234'),
+    'SELECT passengers_max , json_type ( pinned_json , ? ) AS pin FROM fleet_vessels WHERE id = ?');
+  assert.equal(sqlStatementShape('/* SELECT secret */ INSERT INTO `private-name` VALUES ("private id", [private text], X\'abcdef\') -- private'),
+    'INSERT INTO ? VALUES ( ? , ? , ? )');
+  assert.equal(sqlStatementShape("SELECT 'unterminated private users SET role"), 'SELECT ?');
 });
