@@ -1,0 +1,1 @@
+- Trip readings now flag missing swell data and link to the local marine forecast without replacing the missing measurements.

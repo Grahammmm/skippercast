@@ -2611,6 +2611,37 @@ test('the port and named place distinguish current, expired and saved bulletins 
   assert.match(result,/Coastal alerts during this trip.*High Surf Warning \(Bulletin expired\).*Check for updates/s);
 });
 
+test('Trip readings use the same selected swell pairs and local forecast links as Hourly', async () => {
+  const [views, day, places, guide] = await Promise.all([load('views'), load('day'), data('places'), data('guide')]);
+  guide.species = (await load('places')).tripCatalog(guide.species, true);
+  const place = places.ports.find(p => p.id === 'morro-bay'), area = places.areas.find(a => a.region === place.region);
+  const date = '2027-01-02', start = day.windowStart(date, 13), now = start - 24 * 3600;
+  const gap = /Missing swell data\./, links = html => [...html.matchAll(/href="(https:\/\/forecast\.weather\.gov\/shmrn\.php\?mz=[^"]+)"/g)].map(m => m[1]);
+  const readings = (view, ctx) => String(view.trip(ctx)).match(/<section class="card readings">[\s\S]*?<\/section>/)[0];
+  const earlier = await import(pathToFileURL(join(root, edition.staticFiles.filter(f => /^views\.[a-f0-9]{16}\.js$/.test(f)).at(-2))));
+  const expected = ['pzz645', 'pzz670'].map(z => `https://forecast.weather.gov/shmrn.php?mz=${z}`);
+  for (const [absent, missingZones] of [[[13, 14, 15], false], [[14], false], [[14], true], [[16], false], [[], false]]) {
+    const selected = absent.some(h => h < 16);
+    const hours = Array.from({length: 24}, (_, h) => [start + (h - 13) * 3600, 4, 6, 90, 2, 10, ...(absent.includes(h) ? [null, null] : [0, 9]), 20000]);
+    const point = {hours, windAt: now - 3600, seaAt: now - 3600, second: {windAt: now - 3600, seaAt: now - 3600, missing: []}};
+    const waters = missingZones ? {...area, zones: []} : area;
+    const pack = {id: area.region, saved: now, buoys: [], tides: {}, shore: [],
+      zones: waters.zones.map(zone => ({zone, checked: now - 60, events: []})), points: {[place.point]: point}};
+    const input = {place, places, area: waters, guide, view: 'trip', mode: 'Boat', target: 'reef-fish', day: date, slot: 13, now, pack};
+    const ctx = {...input, r: day.outlook(input)};
+    const saved = structuredClone(hours), trip = readings(views, ctx), hourly = String(views.panel('hours', ctx));
+    assert.equal(gap.test(trip), selected);
+    assert.equal(gap.test(hourly), selected);
+    assert.deepEqual(links(trip), selected && !missingZones ? expected : []);
+    assert.deepEqual(links(trip), links(hourly));
+    assert.equal((hourly.match(/class="chosen"/g) || []).length, 3);
+    assert.equal((hourly.match(/<tbody>[\s\S]*?<\/tbody>/)[0].match(/<tr\b/g) || []).length, 24);
+    assert.deepEqual(hours, saved);
+    assert.doesNotMatch(readings(earlier, ctx), gap);
+    assert.equal(hourly, String(earlier.panel('hours', ctx)));
+  }
+});
+
 test('changing language keeps the hours, zone and official name of a marine warning and a copied trip',async()=>{
   const {hazard,tr,useSpanish}=await load('ui');
   const {warnings,planPath}=await withBulletins();
