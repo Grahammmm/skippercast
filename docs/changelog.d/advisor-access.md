@@ -1,0 +1,1 @@
+- Text Advisor: look up public launches, checked fees and parking, and CDFW fishing license requirements. Unknown prices and hours stay unknown; the Advisor remains switched off.

@@ -36,6 +36,7 @@ const ctx = (over = {}, env = {}) => ({env: {ADVISOR_NUMBER: '+15555550199', ...
 const STUBS = [];   // TA-S1 built propose_post, the last stub (tests/test_advisor_social_drafts.mjs)
 const BUILT = ['update_profile', 'escalate', 'send_upload_link', 'send_contact_card', 'offer_text_link', 'get_rules',   // get_rules: TA-A0 (tests/test_advisor_rules.mjs)
   'get_port_report', 'get_conditions', 'get_tides', 'get_species', 'get_strategy', 'get_trips',                         // TA-E2, below
+  'get_access',                                                                                                         // AGE-11441 (tests/test_advisor_access.mjs)
   'register_boat', 'add_crew', 'remove_crew',                                                                           // TA-I1 (tests/test_advisor_skippers.mjs)
   'read_count_board', 'propose_report', 'edit_report',                                                                  // TA-I2 (tests/test_advisor_reports.mjs)
   'identify_fish', 'share_angler_photo',                                                                                // TA-I3 (tests/test_advisor_fishid.mjs)

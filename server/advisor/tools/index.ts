@@ -26,6 +26,7 @@ import {offerTextLink} from './offer_text_link.ts';
 import {getPortReport} from './get_port_report.ts';
 import {getConditions} from './get_conditions.ts';
 import {getTides} from './get_tides.ts';
+import {getAccess} from './get_access.ts';
 import {getRules} from './get_rules.ts';
 import {getSpecies} from './get_species.ts';
 import {getStrategy} from './get_strategy.ts';
@@ -47,7 +48,7 @@ export const ANYONE = ALL;
 
 /** Every tool, in the order the model sees them. */
 export const TOOLS: readonly AdvisorTool[] = [
-  updateProfile, getPortReport, getConditions, getTides, getBestBets, getApproach, getRules, getSpecies, getStrategy, getTrips, identifyFish,
+  updateProfile, getPortReport, getConditions, getTides, getAccess, getBestBets, getApproach, getRules, getSpecies, getStrategy, getTrips, identifyFish,
   readCountBoard, proposeReport, editReport, proposePost, registerBoat, addCrew, removeCrew, shareAnglerPhoto,
   sendUploadLink, sendContactCard, offerTextLink, stopTexts, escalate,
 ];

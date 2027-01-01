@@ -48,6 +48,15 @@ only the private preview's tools can call, never shared or public LLM traffic.
 | `datedRules` | `catalog/advisor/dated-rules.json` | dated rule changes |
 | `protectedSpecies` | `catalog/advisor/protected.json` | must-release species |
 | `speciesKb` | `catalog/advisor/species-kb.json` | species knowledge base |
+| `launchCatalog` | `catalog/launch-points.json` | public DBW launch facts and source dates |
+| `portAccessCatalog` | `catalog/advisor/port-access.json` | checked port-page launch and parking references |
+
+### Access (`server/advisor/data/access.ts`)
+
+| Endpoint | What it returns |
+|---|---|
+| `accessLaunches` | public launch references, joining specific facilities (not neighboring harbors), using port-page copy and only access facts from currently served guides as worded by `placeAt` |
+| `accessLicense` | CDFW license references and a conditional pier exemption only for a named, served pier guide; never reads the CDFW pier directory as evidence of an exemption |
 
 ### Feeds (`server/advisor/data/feeds.ts`)
 
@@ -128,6 +137,7 @@ SkipperCast data; an `action` tool changes the contact's own records or sends so
 | `get_port_report` | data | `publishedReports`, `rulesFor`, `dailyFeed`, `currentAlerts`, `intelligenceFeed`, `regionConfig`, `homePorts` |
 | `get_conditions` | data | `dailyFeed`, `currentAlerts`, `intelligenceFeed`, `regionConfig`, `homePorts`, `rulesFor`, `publishedReports` |
 | `get_tides` | data | `dailyFeed`, `tideRegionFor`, `regionConfig`, `homePorts` |
+| `get_access` | data | `accessLaunches`, `accessLicense` |
 | `get_best_bets` | data | `dailyFeed`, `currentAlerts`, `intelligenceFeed`, `bestBetGrounds`, `regionConfig`, `homePorts`, `rulesFor` |
 | `get_approach` | data | `audiencePlaybook`, `speciesDrivers`, `speciesExtra`, `publicPiers`, `dailyFeed`, `regionConfig`, `homePorts` |
 | `get_rules` | data | `datedRules`, `mpaNotice`, `protectedAreas`, `regionConfig`, `rulesFor`, species catalogs |
