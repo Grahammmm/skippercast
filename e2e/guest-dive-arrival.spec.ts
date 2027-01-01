@@ -1,6 +1,7 @@
 // AGE-5688 (J229): a friend who opens a shared Spearfishing spot sees every notice for those hours on its card, and one tap
 // opens their times there. Before, the card named the first one and the others were behind the map's date. On the built
 // edition with invented bulletins and no network. Newport Beach's region reads three land zones, so each notice says whose it is.
+import {readFile} from 'node:fs/promises';
 import type {Page} from '@playwright/test';
 import {test, expect, checkA11y} from './fixtures.ts';
 import {GUEST_START, serveGuest, sideScroll} from './guest-edition.ts';
@@ -8,6 +9,7 @@ import {GUEST_START, serveGuest, sideScroll} from './guest-edition.ts';
 const SIZES: Record<string, {width: number; height: number}> = {narrow: {width: 320, height: 568}, phone: {width: 390, height: 844}, laptop: {width: 1440, height: 900}};
 /** The shared trip: Dec 18, 10 am to 1 pm PT. The page's clock starts at 6 am. */
 const TEN = GUEST_START + 3 * 3600, NOON = TEN + 7200, OPENED = GUEST_START - 3600;
+const TRIP_DAY = new Date(GUEST_START * 1000).toLocaleDateString('sv-SE', {timeZone: 'America/Los_Angeles'});
 const MONTEREY = {port: 'monterey', region: 'monterey-point-sur', sea: ['PZZ565', 'PZZ576', 'PZZ535'], title: '1 · Monterey State Beach',
   land: {CAZ530: 'Southern Monterey Bay and Big Sur Coast'}, fish: 'kelp-greenling', spot: '~s1-1-71665-2376-x'};
 /** Its first entry is inside a mapped restriction. */
@@ -207,4 +209,59 @@ test.describe('arriving at a shared Spearfishing spot', () => {
     await expect(row(page).locator('[lang="en"]').first()).toHaveText(COAST);
     await page.screenshot({path: info.outputPath('spanish.png')});
   });
+
+  for (const lang of ['en', 'es'] as const) {
+    const words = lang === 'en' ? {
+      unknown: 'Visibility unknown.', noMatch: 'No verified bottom match at this depth point.',
+      chart: 'Port forecast; pins show chart details only.', match: 'A survey shows matching bottom at this contour point.',
+      rocky: 'Rocky coast', depth: 'Set your maximum depth to filter chart readings.', warning: 'Coastal Flood Warning' + STOP,
+    } : {
+      unknown: 'Visibilidad desconocida.', noMatch: 'No se ha verificado el tipo de fondo buscado a esta profundidad.',
+      chart: 'El pronóstico es del puerto; los puntos solo muestran datos de la carta.', match: 'Un levantamiento confirma el tipo de fondo buscado en este punto de la curva.',
+      rocky: 'Costa rocosa', depth: 'Fija tu profundidad máxima para filtrar las mediciones del mapa.',
+      warning: 'Aviso de inundación costera · no se da ninguna recomendación de buceo.',
+    };
+    for (const state of ['no match', 'known match', 'active warning'] as const) {
+      test(`dive comparison opening: ${lang}, ${state}`, async ({page}, info) => {
+        const warning = state === 'active warning';
+        const scope = await serve(page, MONTEREY, warning ? {CAZ530: [notice('Coastal Flood Warning')]} : {});
+        const map = (name: string) => new URL(`../dist/client${scope}maps/${MONTEREY.region}${name}.json`, import.meta.url);
+        const survey = JSON.parse(await readFile(map('.habitat'), 'utf8'));
+        // Keep the actual chart, contours and restrictions; vary only the synthetic rock evidence.
+        const {frame: [, , width, height]} = JSON.parse(await readFile(map(''), 'utf8'));
+        survey.rock = state === 'known match' ? Array.from({length: Math.ceil(height / 2)}, (_, i) =>
+          [0, i * 2, Math.ceil(width / 2), 0]).flat() : [];
+        await page.route(`**${scope}maps/${MONTEREY.region}.habitat.json`, route => route.fulfill({json: survey}));
+        await page.goto(`${scope}?place=monterey&view=map&layer=species&lang=${lang}#seeDay:map:Spearfishing:${TRIP_DAY}:7:reef-fish`);
+        await expect(page.locator('#spots .spot-pin').first()).toBeVisible();
+        await page.locator('[data-do="pin:list"]:visible').first().click();
+        const cap = card(page).locator('.score-cap');
+        if (!warning) await expect(cap.first()).toHaveText(words.depth);
+        await card(page).locator('[data-do="diveDepth"]').click();
+        await card(page).locator('[data-do="diveLimit:20"]').click();
+        const rocky = card(page).locator('[data-do="pin:X"]');
+        await expect(rocky).toContainText(words.rocky);
+        await page.screenshot({path: info.outputPath('dive-list.png')});
+        if (warning) {
+          await expect(row(page).locator('strong').first()).toHaveText(words.warning);
+          await expect(cap).toHaveCount(0);
+        } else {
+          await expect.soft(cap.first()).toHaveText(`${words.unknown} ${words.chart}`, {timeout: 1000});
+        }
+        await rocky.click();
+        await expect(card(page).getByRole('heading', {name: new RegExp(`X · ${words.rocky}`)})).toBeVisible();
+        await page.screenshot({path: info.outputPath('dive-pin.png')});
+        if (warning) {
+          await expect(row(page).locator('strong').first()).toHaveText(words.warning);
+          await expect(cap).toHaveCount(0);
+        } else {
+          const missing = state === 'no match';
+          await expect(card(page).getByText(missing ? words.noMatch : words.match, {exact: false}).last()).toBeVisible();
+          if (!missing) await expect(card(page)).not.toContainText(words.noMatch);
+          await expect.soft(cap.first()).toHaveText(`${words.unknown} ${missing ? words.noMatch + ' ' : ''}${words.chart}`, {timeout: 1000});
+        }
+        expect(await sideScroll(page)).toBe(false);
+      });
+    }
+  }
 });

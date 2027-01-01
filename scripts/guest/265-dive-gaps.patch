@@ -1,0 +1,28 @@
+--- a/dive.js
++++ b/dive.js
+@@ -145,1 +145,3 @@
++const incomplete='Local conditions incomplete. Compare chart details only.';
++const noMatch='No verified bottom match at this depth point.';
+ // What the bulletins, the hour and the water say, whatever the target.
+@@ -153,1 +155,1 @@
+-  if(!r.recent || !d?.grid || d.partial)return 'Local conditions incomplete. Compare chart details only.';
++  if(!r.recent || !d?.grid || d.partial)return incomplete;
+@@ -182,1 +184,2 @@
+   const active=items.find(p=>p.letter===key);
++  const missingBottom=headline===incomplete && active?.sample && !active.sample.match;
+@@ -187,1 +190,3 @@
+-    html`<p class="score-cap">${tr(line)}</p>`)}${crabGuide(ctx.target,true)}${!known && limit}`;
++    html`<p class="score-cap">${line===headline && headline===incomplete
++      ? [tr('Visibility unknown.'),missingBottom && tr(noMatch),tr('Port forecast; pins show chart details only.')].filter(Boolean).join(' ')
++      : tr(line)}</p>`)}${crabGuide(ctx.target,true)}${!known && limit}`;
+@@ -202,1 +207,2 @@
+   const p=active,s=p.sample;
++  const bottom=s?.match?'A survey shows matching bottom at this contour point.':ctx.habitat?.missing?'Bottom survey didn’t load.':!missingBottom && noMatch;
+@@ -205,1 +211,1 @@
+-    ${s && html`<p>${tr(s.match?'A survey shows matching bottom at this contour point.':ctx.habitat?.missing?'Bottom survey didn’t load.':'No verified bottom match at this depth point.')} ${tr(p.reading?'The pin marks the chart reading, measured from a historical shoreline. This coast may be inaccessible. Keep clear of channels, piers and boats.':'The pin marks the beach reference.')}</p>
++    ${s && html`<p>${bottom ? tr(bottom)+' ' : ''}${tr(p.reading?'The pin marks the chart reading, measured from a historical shoreline. This coast may be inaccessible. Keep clear of channels, piers and boats.':'The pin marks the beach reference.')}</p>
+--- a/spanish.js
++++ b/spanish.js
+@@ -1195,1 +1195,2 @@
+   "Local conditions incomplete. Compare chart details only.": "Faltan datos de las condiciones locales. Compara solo los datos del mapa.",
++  "Port forecast; pins show chart details only.": "El pronóstico es del puerto; los puntos solo muestran datos de la carta.",
