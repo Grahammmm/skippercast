@@ -8,7 +8,7 @@ const HOUR = 3600, READ = GUEST_START - HOUR, RUN = READ - 13 * HOUR; // Read at
 const MAIN = 'NOAA GFS + ECMWF · oldest run 13h old', ROUGHER = 'Backup wind or seas exceed the reference boat limits. Check marine bulletins.';
 const dated = (word: string, line = 'NOAA GFS \\+ ECMWF · oldest run 13h old') => new RegExp(`^\\s*${word} Dec 18 6:00 am PT\\s+${line}`);
 const STANDS_IN = 'NOAA GFS · 13h old\\s*ECMWF WAM · 13h old';
-interface Feed {list: boolean; gap?: boolean; readings?: number[]; visibility?: (number | null)[]; rain?: number; old?: boolean; noSeaTime?: boolean; single?: boolean; seas?: number; unread?: boolean; warning?: string; down?: boolean; recovery?: boolean; asked: number}
+interface Feed {list: boolean; gap?: boolean; swellGaps?: number[]; readings?: number[]; visibility?: (number | null)[]; rain?: number; old?: boolean; noSeaTime?: boolean; single?: boolean; seas?: number; unread?: boolean; warning?: string; down?: boolean; recovery?: boolean; asked: number}
 
 /** Serve a synthetic region from `feed`, which a test can change between answers. */
 async function serve(page: Page, feed: Feed, region = 'san-diego'): Promise<string> {
@@ -21,7 +21,8 @@ async function serve(page: Page, feed: Feed, region = 'san-diego'): Promise<stri
     const point = {seaAt: feed.noSeaTime ? null : main, windAt: main, second: single ? {seaAt: null, windAt: null, missing: []} : {seaAt: RUN, windAt: RUN, missing: []},
       ...feed.rain != null ? {coast: times.map(t => [t, 4, 6, feed.rain])} : {},
       hours: times.map((t, i) => feed.readings ? [t, ...feed.readings] :
-        [t, 4, 6, 90, gap && t === GUEST_START + 4 * HOUR ? null : 2, 10, 2, 9, feed.visibility && i < feed.visibility.length ? feed.visibility[i] : 9000]),
+        [t, 4, 6, 90, gap && t === GUEST_START + 4 * HOUR ? null : 2, 10,
+          ...(feed.swellGaps?.includes(i) ? [null, null] : [2, 9]), feed.visibility && i < feed.visibility.length ? feed.visibility[i] : 9000]),
       ...list ? {backup: [run('wind', 'NOAA GFS', 4), run('seas', 'ECMWF WAM', seas, true)]} : {}};
     const events = warning ? [{name: warning, from: READ, until: GUEST_START + 12 * HOUR, expires: GUEST_START + 12 * HOUR}] : [];
     return {id: region, saved: READ, buoys: [], tides: {}, shore: feed.rain != null ? [{zone: region === 'morro-bay' ? 'CAZ340' : 'CAZ043', checked: READ, events: []}] : [],
@@ -266,6 +267,50 @@ test('the Spanish hourly heading for seas matches the summary and stays distinct
     expect(await sideScroll(page)).toBe(false);
   }
 });
+
+for (const lang of ['en', 'es']) {
+  test(`Trip readings keep the missing swell and local marine links in reach (${lang})`, async ({page}) => {
+    const es = lang === 'es', missing = es ? 'Faltan datos del mar de fondo.' : 'Missing swell data.';
+    const feed: Feed = {list: false, asked: 0, swellGaps: es ? [4] : [3, 4, 5], warning: es ? 'Gale Warning' : undefined};
+    const scope = await serve(page, feed, 'morro-bay');
+    const readings = page.locator('.readings'), check = readings.locator('.marine-check');
+    const url = (zone: string) => `https://forecast.weather.gov/shmrn.php?mz=${zone.toLowerCase()}`;
+    const checkLinks = async (parent: typeof readings, zones: string[]) => {
+      await expect(parent.getByRole('link')).toHaveCount(zones.length);
+      for (const zone of zones) await expect(parent.getByRole('link', {name: zone, exact: true})).toHaveAttribute('href', url(zone));
+    };
+    await page.goto(scope + trip('Boat', lang).replace('san-diego', 'morro-bay'));
+    await expect(readings.getByText(missing, {exact: true})).toBeVisible();
+    await expect(check).toContainText(es ? 'Pronóstico marino actual' : 'Current marine forecast');
+    await checkLinks(check, ['PZZ645', 'PZZ670']);
+    if (es) await expect(page.locator('[data-current-alerts]')).toContainText(/galerna/i);
+    else await expect(page.locator('[data-current-alerts] strong')).toHaveCount(0);
+    await expect(readings).not.toContainText(/Gale Warning|galerna/i);
+    await check.getByRole('link', {name: 'PZZ645', exact: true}).focus();
+    await page.keyboard.press('Tab');
+    await expect(check.getByRole('link', {name: 'PZZ670', exact: true})).toBeFocused();
+    await readings.locator('[data-do=hours]').click();
+    const dialog = page.getByRole('dialog'), table = dialog.locator('.hourly-table');
+    await expect(table.locator('tbody tr')).toHaveCount(24);
+    await expect(table.locator('tr.chosen')).toHaveCount(3);
+    await expect(table.locator('tr.chosen td:nth-child(4)')).toHaveText(es ? ['2 9', '— —', '2 9'] : ['— —', '— —', '— —'], {useInnerText: true});
+    await expect(dialog.locator('.selected-hours')).toContainText(missing);
+    await checkLinks(dialog.locator('.marine-check'), ['PZZ645', 'PZZ670']);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    expect(await sideScroll(page)).toBe(false);
+
+    // Go to a second port with a gap as well. The new links must not use the previous port's zones.
+    await serve(page, feed);
+    await page.goto(scope + trip('Boat', lang));
+    const {directory} = await guestEdition();
+    const zones = directory.areas.find(a => a.region === 'san-diego')!.zones;
+    await expect(readings.getByText(missing, {exact: true})).toBeVisible();
+    await checkLinks(check, zones);
+    await expect(check.getByRole('link', {name: 'PZZ645', exact: true})).toHaveCount(0);
+    await expect(check.getByRole('link', {name: 'PZZ670', exact: true})).toHaveCount(0);
+  });
+}
 
 test('the Boat visibility minimum agrees with Comfort and keeps the threshold and advice', async ({page}) => {
   // The zeroes are at 9 am and 1 pm, just outside this three-hour window.

@@ -1,0 +1,35 @@
+--- a/views.js
++++ b/views.js
+@@ -10,5 +10,8 @@
+ const zoneLinks = area => area.zones.filter(z=>!['PZZ410','PZZ415'].includes(z)).map(z=>
+   html` ${external('https://forecast.weather.gov/shmrn.php?mz='+z.toLowerCase(),z)}`);
+ const marineCheck=area=>html`<div class="marine-check">${tr('Current marine forecast')}${zoneLinks(area)}</div>`;
++const hourRow=(r,h)=>r.previous?tripRows(r.previous.hours,h.t)[0]:h.row;
++const missingSwell=row=>!(row?.[6]>=0 && row[7]>0 && [row[6],row[7]].every(Number.isFinite));
++
+ const rulesURL = 'https://wildlife.ca.gov/Fishing/Ocean';
+ const mpa = 'https://wildlife.ca.gov/Conservation/Marine/MPAs/';
+@@ -213,5 +216,7 @@
+   const day=timeline(ctx);
+   const x=i=>+(29+i*274/day.length).toFixed(1), y=n=>+(99-n*8.7).toFixed(1);
+   const highlight=day.findIndex(h=>h.t===r.start);
+   const end=day.filter(h=>h.t<until).length;
++  const gap=!ashore(ctx.mode) && (!r.style || ctx.mode==='Charter') && day
++    .some(h=>h.t>=r.start && h.t<until && missingSwell(hourRow(r,h)));
+   const noRating=day.every(h=>h.comfort===null);
+@@ -233,5 +238,6 @@
+     ${standIn(ctx) ? html`<p>${tr('See the backup forecast for this window. The chart uses the main forecast only.')}</p>` : r.metrics ? html`${metrics(r)}
+       <p class="caption">NOAA · ${tr('Peak swell {0} ft · up to {1} s',decimal(r.metrics.swell),decimal(r.metrics.swellPeriod))}</p>`:
+       html`<p>${tr(r.rows.length?'Incomplete forecast checks. See Hourly for available readings.':'No complete wind and sea readings for these hours.')}
+         ${r.previous?tr('See Hourly for the earlier forecast.'):''}</p>`}`}
++    ${gap && html`<p>${tr('Missing swell data.')}</p>${marineCheck(ctx.area)}`}
+   </section>`;
+@@ -774,6 +780,5 @@
+       const rows=timeline(ctx).map(h=>{
+         const chosen=h.t>=r.start && h.t<until;
+-        const row=r.previous?tripRows(r.previous.hours,h.t)[0]:h.row;
+-        if(chosen && !ashore(ctx.mode) &&
+-           !(row?.[6]>=0 && row[7]>0 && [row[6],row[7]].every(Number.isFinite)))gap=true;
++        const row=hourRow(r,h);
++        if(chosen && !ashore(ctx.mode) && missingSwell(row))gap=true;
+         return html`<tr class="${chosen?'chosen':''}">
