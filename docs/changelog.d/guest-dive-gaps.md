@@ -1,0 +1,1 @@
+- Dive comparisons now name unknown visibility and distinguish the port forecast from chart readings. A pin without a verified bottom match says so up front when local conditions are incomplete.
