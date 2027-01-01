@@ -205,3 +205,57 @@ for (const width of [480, 568]) test(`turning a large-text map keeps the place, 
     expect(zoom!.y + zoom!.height).toBeLessThanOrEqual(key!.y);
   }
 });
+
+for (const [width, height] of [[390, 844], [412, 839], [460, 844]] as const)
+  for (const lang of ['en', 'es']) test(`Morro Bay map actions fit at ${width} px in ${lang} at 100% and 200% text`, async ({page}) => {
+    await page.setViewportSize({width, height});
+    const scope = await serveGuest(page, {warning: 'Small Craft Advisory'});
+    await page.goto(`${scope}?place=area-morro-bay&view=map&lang=${lang}`);
+    await expect(page.locator('html')).toHaveAttribute('lang', lang);
+    await expect(page.locator('#chart')).toHaveAttribute('data-span', /^\d+$/);
+    const place = page.locator('button.place');
+    await expect(place).toBeVisible();
+    await expect(place).toContainText('Morro Bay & Avila');
+    const warning = page.locator('.map-clock .map-notice');
+    await expect(warning).toHaveText(lang === 'en' ? 'Small Craft Advisory' : 'Advertencia para embarcaciones pequeñas');
+    const panel = page.locator('.map-sheet');
+    const logActions = panel.locator('.log-row button');
+    await expect(logActions).toHaveText(['Catch', 'Blank trip', 'My log']);
+    await page.evaluate(() => document.fonts.ready);
+
+    const actions = panel.locator('button:visible, a[href]:visible');
+    for (const percent of [100, 200]) {
+      if (percent === 200) await panel.evaluate(sheet => {
+        // Read all sizes first to double inherited sizes only once, without zooming the layout.
+        const nodes = [sheet, ...sheet.querySelectorAll('*')].filter(el => el instanceof HTMLElement);
+        const before = nodes.map(el => parseFloat(getComputedStyle(el).fontSize));
+        nodes.forEach((el, i) => { el.style.fontSize = `${2 * before[i]}px`; });
+      });
+      else expect(await logActions.evaluateAll(buttons => new Set(buttons.map(el => el.getBoundingClientRect().top)).size)).toBe(1);
+
+      await expect.poll(() => panel.evaluate(sheet => sheet.scrollWidth - sheet.clientWidth)).toBeLessThanOrEqual(1);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+      await expect(warning).toBeInViewport({ratio: 1});
+      await actions.first().focus();
+      const count = await actions.count();
+      expect(count).toBeGreaterThan(3);
+      for (let i = 0; i < count; i++) {
+        if (i) await page.keyboard.press('Tab');
+        const action = actions.nth(i);
+        // Tab through the existing controls without activating any of them.
+        await expect(action).toBeFocused();
+        const fit = await action.evaluate(el => {
+          el.scrollIntoView({block: 'nearest'});
+          const panel = el.closest('.map-sheet')!.getBoundingClientRect(), box = el.getBoundingClientRect();
+          const label = document.createRange(); label.selectNodeContents(el);
+          const left = Math.max(panel.left, 0), right = Math.min(panel.right, innerWidth);
+          const top = Math.max(panel.top, 0), bottom = Math.min(panel.bottom, innerHeight);
+          const outside = (r: DOMRect) => Math.max(left - r.left, r.right - right, top - r.top, r.bottom - bottom);
+          return {label: el.textContent!.trim(), overshoot: Math.max(outside(box), ...Array.from(label.getClientRects(), outside)),
+            hit: el.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))};
+        });
+        expect(fit.overshoot, `${percent}%: ${fit.label}`).toBeLessThanOrEqual(1);
+        expect(fit.hit, `${percent}%: ${fit.label}`).toBe(true);
+      }
+    }
+  });

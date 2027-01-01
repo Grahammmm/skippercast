@@ -3664,6 +3664,13 @@ test('the new app loads its own stylesheet online and offline while guides keep 
   // The marine alert must have a visible label beside the map time.
   // A warning icon with a one-pixel label was easy to miss.
   assert.match(css,/\.map-clock>\.sr\{position:static;[^}]*width:100%;height:auto/);
+  const wrap = '.map-sheet :is(.map-actions,.log-row){flex-wrap:wrap}';
+  assert.ok(css.includes(wrap));
+  const priorWrap = 'style.cad914dde1178a77.css';
+  assert.ok(edition.staticFiles.includes(priorWrap));
+  const beforeWrap = await read(join(root,priorWrap));
+  assert.equal(priorWrap,'style.'+createHash('sha256').update(beforeWrap).digest('hex').slice(0,16)+'.css');
+  assert.ok(!beforeWrap.includes(wrap));
   const chart=await read(join(root,file('map')));
   assert.ok(chart.includes('Orange · surveyed rock') && chart.includes('Violet · estimated rock'));
   assert.match(css,/\.heat-key i\.estimated\{background:#c294fb\}/);

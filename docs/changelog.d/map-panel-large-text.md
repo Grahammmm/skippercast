@@ -1,0 +1,1 @@
+- Guest map buttons and their labels wrap instead of getting cut off when you enlarge text on a phone.
