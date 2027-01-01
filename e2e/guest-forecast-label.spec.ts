@@ -251,6 +251,7 @@ test('the Spanish page names the forecast and its age', async ({page}) => {
 });
 
 const planRuns: {age: number; single?: boolean; unread?: boolean; warning?: string}[] = [
+  {age: 0.5}, // Both models have run within the last hour.
   {age: 3, warning: 'Small Craft Advisory'},
   {age: 65, unread: true, warning: 'Gale Warning'},
   {age: 1, single: true},
@@ -259,12 +260,14 @@ const planRuns: {age: number; single?: boolean; unread?: boolean; warning?: stri
 for (const {age, single, unread, warning} of planRuns) {
   test(`AGE-10939: Morro Bay boat plan source (${age}h case)`, async ({page}, info) => {
     const phone = info.project.name === 'phone', lang = phone ? 'en' : 'es';
+    const fresh = age > 0 && age < 1;
     const feed: Feed = {list: false, asked: 0, single, unread, warning,
-      primaryAt: READ - HOUR, secondaryAt: READ - age * HOUR, readings: [21, 38, 90, 15.6, 16, 2, 9, 20000]};
+      primaryAt: READ - (fresh ? HOUR / 4 : HOUR), secondaryAt: READ - age * HOUR, readings: [21, 38, 90, 15.6, 16, 2, 9, 20000]};
     const day = new Date(GUEST_START * 1000).toLocaleDateString('sv-SE', {timeZone: 'America/Los_Angeles'});
     const scope = await serve(page, feed, 'morro-bay');
     await page.goto(scope + `?place=morro-bay&lang=${lang}#seeDay:trip:Boat:${day}:10:halibut`);
-    const source = `NOAA GFS${single ? '' : ' + ECMWF'} · ${phone ? `oldest run ${age}h old` : `el modelo más antiguo es de hace ${age} h`}`;
+    const runAge = phone ? (fresh ? 'under 1h old' : `${age}h old`) : (fresh ? 'hace menos de 1 h' : `hace ${age} h`);
+    const source = `NOAA GFS${single ? '' : ' + ECMWF'} · ${phone ? 'oldest run' : 'el modelo más antiguo es de'} ${runAge}`;
     const anyAge = /NOAA GFS|ECMWF|oldest run|modelo más antiguo/;
     if (age > 0) await expect(stamp(page)).toContainText(source);
     else {
