@@ -1,0 +1,1 @@
+- Trip dates show which fishing scores are poor before you select a day. Marine alerts and forecast limitations remain separate.

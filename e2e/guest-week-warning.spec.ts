@@ -110,6 +110,7 @@ for (const lang of ['en', 'es']) test(`the Trip summary omits an absent score in
     'Sin pronóstico · guía de temporada · 10:00 – 13:00 PT', {useInnerText: true});
   await expect(label).not.toContainText(/\/10|\b(?:Fishing|Pesca)\b/);
   await expect(week(page)).toHaveCount(7);
+  await expect(week(page).and(page.locator('[aria-pressed=true]')).locator('small')).toHaveCount(0);
 });
 
 /** Each mark lies inside its own button, clear of the date and the score, and the week needs no scrolling. */
@@ -248,13 +249,14 @@ for (const mode of ['Charter', 'Boat']) for (const [width, height] of sizes) tes
   await expect(key).toBeHidden();
   expect(await marked(page)).toBe('');
   const [height0, name, score] = [(await sat.boundingBox())!.height, await sat.getAttribute('aria-label'), await sat.locator('strong').textContent()];
+  await expect(sat).toHaveAccessibleName(`${name} Poor`);
   await shot('friday-clear');
 
   // The same fishing number, and now a mark on Saturday alone.
   feed.events = [[SAT, SAT + 3 * HOUR]];
   await open(trip(mode));
   await expect(sat).toHaveAttribute('aria-pressed', 'false');
-  await expect(sat).toHaveAccessibleName(name!);
+  await expect(sat).toHaveAccessibleName(`${name} Poor`);
   await expect(sat).toHaveAccessibleDescription(/^December 19, 2026 · 10 am – 1 pm PT · .*Small Craft Advisory/);
   await expect(key).toBeVisible();
   await expect(sat.locator('strong')).toHaveCSS('background-color', 'rgb(243, 246, 242)');
@@ -300,10 +302,69 @@ for (const mode of ['Charter', 'Boat']) for (const [width, height] of sizes) tes
 
 /** Larger text alone, from each element's own size. The icons keep theirs. */
 const enlarge = (days: Locator, scale: number) => days.evaluate((strip, by) => {
-  const all = [...strip.querySelectorAll<HTMLElement>('button, button :is(span, b, strong)')];
+  const all = [...strip.querySelectorAll<HTMLElement>('button, button :is(span, b, strong, small)')];
   const sizes = all.map(e => Number(e.dataset.size ??= String(parseFloat(getComputedStyle(e).fontSize))));
   all.forEach((e, i) => e.style.setProperty('font-size', sizes[i] * by + 'px', 'important'));
 }, scale);
+
+for (const [width, height] of sizes) for (const lang of ['en', 'es']) test(`poor ratings are visible before a tap at ${width} px in ${lang}`, async ({page}) => {
+  await page.setViewportSize({width, height});
+  await page.route('**/*', route => route.abort('blockedbyclient'));
+  const scope = await serveGuest(page), region = 'santa-barbara-channel';
+  const point = {seaAt: now, windAt: now, second: {seaAt: now, windAt: now, missing: []}, hours: Array.from({length: 54}, (_, i) => [
+    GUEST_START + i * HOUR, i < 24 ? 4 : 28, i < 24 ? 6 : 32, 90, i < 24 ? 2 : 8, 10, 2, 9, 9000])};
+  const sunday = GUEST_START + 2 * DAY, advisory = 'Gale Warning';
+  await page.route('**' + scope + 'data/' + region + '.json', route => route.fulfill({json: {
+    id: region, saved: now, points: {ventura: point, 'santa-barbara': point}, buoys: [],
+    tides: {checked: now, turns: [[now, 'L', 1], [GUEST_START + 4 * HOUR, 'H', 5]]},
+    zones: ['PZZ650', 'PZZ673'].map((zone, i) => ({zone, checked: now,
+      events: i ? [] : [{name: advisory, from: sunday, until: sunday + 3 * HOUR, expires: sunday + 3 * HOUR}]})),
+  }}));
+
+  const poor = lang === 'es' ? 'Malo' : 'Poor', word = new RegExp(` ${poor}$`);
+  const day = new Intl.DateTimeFormat('sv-SE', {timeZone: 'America/Los_Angeles'}).format(GUEST_START * 1000);
+  for (const place of ['ventura', 'santa-barbara']) {
+    await page.goto(scope + `?place=${place}&lang=${lang}#seeDay:trip:Boat:${day}:7:halibut`);
+    const days = week(page), [today, rough, warned, missing] = [0, 1, 2, 3].map(i => days.nth(i));
+    await expect(today).toHaveAttribute('aria-pressed', 'true');
+    await expect(rough.locator('strong')).toHaveText('1.5');
+    await expect(rough.locator('small')).toHaveText(poor);
+    await expect(rough.locator('small')).toBeVisible();
+    await expect(rough).toHaveAccessibleName(word);
+    await expect(rough).not.toHaveAttribute('data-limited', '');
+    await expect(rough.locator('strong')).toHaveCSS('background-color', 'rgb(243, 246, 242)');
+    await expect(rough.locator('svg')).toHaveCount(0);
+    await expect(today.locator('strong')).toHaveText('4.8');
+    await expect(today.locator('small')).toHaveCount(0);
+    await expect(days.locator('small')).toHaveCount(6);
+    await expect(warned.locator('svg')).toBeVisible();
+    await expect(warned.locator('small')).toHaveText(poor);
+    await expect(warned).toHaveAccessibleDescription(lang === 'es' ? /Aviso de galerna/ : /Gale Warning/);
+    await expect(missing).toHaveAttribute('data-limited', '');
+    await expect(missing).toHaveAccessibleDescription(lang === 'es' ? /Datos limitados/ : /Limited data/);
+    await expect(missing.locator('svg')).toHaveCount(0);
+    await fits(page);
+
+    await enlarge(page.locator('.trip-head .days'), 2);
+    expect(await sideScroll(page)).toBe(false);
+    for (const button of await days.all()) {
+      await button.scrollIntoViewIfNeeded();
+      await button.focus();
+      await expect(button).toBeFocused();
+      await expect(button).toBeInViewport({ratio: .99});
+      const label = button.locator('small');
+      if (await label.count()) expect(await label.evaluate(el => {
+        const word = el.getBoundingClientRect(), box = el.closest('button')!.getBoundingClientRect();
+        return word.left >= box.left && word.right <= box.right && word.bottom <= box.bottom;
+      })).toBe(true);
+    }
+    await rough.press('Enter');
+    await expect(rough).toHaveAttribute('aria-pressed', 'true');
+    await expect(rough).toBeFocused();
+    await expect(today).toHaveAttribute('aria-pressed', 'false');
+    await expect(warned.locator('svg')).toBeVisible();
+  }
+});
 
 // Bug caught: with larger text the marks left their own buttons, by up to 10 px, and stood at the next date.
 for (const width of [320, 390]) for (const lang of ['en', 'es']) test(`larger text at ${width} px in ${lang}: each mark stays in its own day`, async ({page}, info) => {
