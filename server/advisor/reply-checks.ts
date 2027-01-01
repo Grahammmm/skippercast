@@ -37,13 +37,21 @@ const BARE_CLEARANCE = /^\s*(?:(?:yes|s[ií])[, ]+)?(?:all[- ]clear|good to go|s
 const NEGATED_VERDICT = /\bno\s+(?:es|son|est[aá]n?|ser[ií]a|parecen?)\s+(?:(?:muy|del todo|completamente|totalmente)\s+)*segur[oa]s?\b|\bno hay luz verde\b/gi;
 const WITHHOLDING_CUE = /\b(?:never|cannot|can['’]t|don['’]t|do not|must not|should not|shouldn['’]t)\s+(?:assume|presume|say|guarantee|confirm|promise|conclude)\b|\b(?:no|nunca|jam[aá]s)\s+(?:pued(?:o|es?|en)\s+)?(?:asum(?:as?|an|ir)|supong(?:as?|an)|suponer|dig(?:as?|an)|decir|garantiz(?:ar|o|as?)|confirm(?:ar|o|es?)|promet(?:er|o|as?))\b/i;
 
+const CLEARANCE_VERDICTS = new RegExp(`${EN_CLEARANCE.source}|${ES_CLEARANCE.source}`, 'gi');
+
 function assertsClearance(part: string): boolean {
-  // A negated assumption withholds the following verdict, whatever its subject.
-  // It does not exempt an independent assertion before it or after a contrast.
-  return part.split(/;|,?\s+(?:but|however|pero|sin embargo)\b\s*,?\s*/i).some(clause => {
-    const withheld = clause.search(WITHHOLDING_CUE);
-    const claim = (withheld < 0 ? clause : clause.slice(0, withheld)).replace(NEGATED_VERDICT, '');
-    return BARE_CLEARANCE.test(claim) || EN_CLEARANCE.test(claim) || ES_CLEARANCE.test(claim);
+  // A cue withholds at most the next verdict, never the whole tail of the
+  // answer. Strong boundaries also reset the cue if no verdict consumed it.
+  const clauses = part.split(/[;–—]|\s+-\s+|,\s*(?:and|or|y|o)\b|,?\s+(?:but|however|pero|sin embargo)\b\s*,?\s*/i);
+  return clauses.some(clause => {
+    const claim = clause.replace(NEGATED_VERDICT, ' ');
+    if (BARE_CLEARANCE.test(claim)) return true;
+    let from = 0;
+    for (const verdict of claim.matchAll(CLEARANCE_VERDICTS)) {
+      if (!WITHHOLDING_CUE.test(claim.slice(from, verdict.index))) return true;
+      from = verdict.index + verdict[0].length;
+    }
+    return false;
   });
 }
 

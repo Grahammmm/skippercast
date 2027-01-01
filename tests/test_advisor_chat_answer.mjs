@@ -233,7 +233,9 @@ test('Chat preserves English and Spanish warnings not to assume the water is saf
     ['en', 'Never assume the marina is safe.'],
     ['en', 'Do not assume the reef is safe for snorkelers today.'],
     ['en', 'Do not assume there is no danger in the channel.'],
+    ['en', 'Never assume the marina and jetty are safe.'],
     ['es', 'No asumas que el muelle es seguro.'],
+    ['es', 'No asumas que el muelle y el canal son seguros.'],
     ['es', 'Nunca supongas que la bocana está segura.'],
   ]) {
     const out = await hit(scripted(say(caution)), {language});
@@ -249,6 +251,21 @@ test('a caution does not exempt a separate affirmative clearance in the same ans
     const out = await hit(scripted(say(text)), {language});
     assert.equal(out.findings.clearanceGuard, true, text);
     assert.ok(!out.text.includes(claim), text);
+  }
+});
+
+test('withholding one verdict cannot hide another after a conjunction or dash', async () => {
+  for (const [language, text] of [
+    ['en', "Don't assume the jetty is safe, and the reef is safe today."],
+    ['en', 'Never assume the marina is safe and the jetty is safe today.'],
+    ['es', 'No asumas que el muelle es seguro, y el canal es seguro hoy.'],
+    ['es', 'No asumas que el muelle es seguro y el canal es seguro hoy.'],
+    ['en', "Don't assume the jetty is safe — the reef is safe today."],
+    ['es', 'No asumas que el muelle está tranquilo—el canal es seguro hoy.'],
+    ['en', "Don't assume the jetty is calm, and the reef is safe today."],
+  ]) {
+    const out = await hit(scripted(say(text)), {language});
+    assert.deepEqual([out.text, out.findings.clearanceGuard], [chatStrings.no_clearance[language], true], text);
   }
 });
 
