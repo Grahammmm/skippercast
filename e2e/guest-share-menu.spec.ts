@@ -365,6 +365,60 @@ for (const sample of ['en', 'es', 'another zone missing', 'after return'] as con
   await blocked();
 });
 
+for (const lang of ['en', 'es'] as const) test(`a later return comparison stays out of the forecast link (${lang})`, async ({page}) => {
+  const es = lang === 'es', scope = await serveGuest(page, {warning: null}), saved = GUEST_START - 3600;
+  const day = new Date(GUEST_START * 1000).toLocaleDateString('sv-SE', {timeZone: 'America/Los_Angeles'});
+  const hash = `#seeDay:trip:Boat:${day}:10:halibut`;
+  await page.route('**' + scope + 'data/morro-bay.json', route => {
+    const hours = Array.from({length: 12}, (_, i) => [GUEST_START + i * 3600, 4, 6, 90, 12, 16, 2, 9, 20000]);
+    const point = {windAt: saved, seaAt: saved, second: {windAt: saved, seaAt: saved, missing: []}, hours};
+    return route.fulfill({json: {id: 'morro-bay', saved, points: {central: point, north: point, south: point}, buoys: [], tides: {},
+      zones: ['PZZ645', 'PZZ670'].map(zone => ({zone, checked: saved, events: []})), shore: [{zone: 'CAZ340', checked: saved, events: []}]}});
+  });
+
+  const dialog = page.getByRole('dialog'), share = page.getByRole('button', {name: es ? 'Compartir o guardar la salida' : 'Share or save trip'});
+  const forecast = es ? '10:00 – 13:00 PT' : '10 am – 1 pm PT';
+  const local = es ? 'El enlace solo incluye el pronóstico de tres horas, hasta las 13:00. La comparación con regreso a las 14:00 se queda en este dispositivo.'
+    : 'The link only includes the three-hour forecast, through 1 pm. The 2 pm return comparison stays on this device.';
+  const open = async () => {
+    await share.click();
+    await expect(dialog.getByRole('heading', {name: es ? 'Compartir esta salida' : 'Share this trip'})).toBeVisible();
+    await expect(dialog).toContainText(forecast);
+    await expect(dialog.locator('[data-switch-share]')).toHaveCount(0);
+  };
+  const copy = async (count: number) => {
+    await dialog.locator('[data-do="copyPlan"]').click();
+    await expect.poll(() => page.evaluate(() => (window as unknown as Kept).kept.links.length)).toBe(count);
+    return new URL(await copied(page));
+  };
+
+  await page.goto(scope + `?place=morro-bay&lang=${lang}` + hash);
+  await open();
+  await expect(dialog.getByText(local, {exact: true})).toHaveCount(0);
+  const plain = await copy(1);
+  await page.keyboard.press('Escape');
+
+  await page.locator('[data-do="dayPlan"]:visible').first().click();
+  await dialog.getByRole('combobox', {name: es ? 'Límite de regreso' : 'Back by'}).selectOption('14');
+  await expect(dialog.locator('[data-day-period]')).toHaveText(es ? '10:00–14:00' : '10 am–2 pm');
+  await expect(dialog).toContainText(es ? 'Solo para comparar. Sin horario ni opción de compartir.' : 'Comparison only. No schedule or sharing.');
+  await expect(dialog.locator('[data-share-route]')).toHaveCount(0);
+  await page.keyboard.press('Escape'); // The planner opened on Map; leave the comparison unplotted.
+  await page.locator('.tabs [data-do="view:trip"]:visible').first().click();
+  await open();
+  await expect(dialog.getByText(local, {exact: true})).toBeVisible();
+  expect(await sideScroll(page)).toBe(false);
+  const link = await copy(2);
+  expect(link.href).toBe(plain.href);
+  expect(link.searchParams.has('plan')).toBe(false);
+  expect(link.hash).toBe(hash);
+
+  // Follow the real public link parser in memory. A fresh document sees only the original forecast.
+  await page.goto(await sharedGuestURL(link));
+  await open();
+  await expect(dialog.getByText(local, {exact: true})).toHaveCount(0);
+});
+
 test('without the menu’s file, Share opens nothing and says to reconnect', async ({page}) => {
   const scope = await serveGuest(page, {warning: null});
   let down = true;
