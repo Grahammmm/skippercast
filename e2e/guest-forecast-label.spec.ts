@@ -8,17 +8,18 @@ const HOUR = 3600, READ = GUEST_START - HOUR, RUN = READ - 13 * HOUR; // Read at
 const MAIN = 'NOAA GFS + ECMWF · oldest run 13h old', ROUGHER = 'Backup wind or seas exceed the reference boat limits. Check marine bulletins.';
 const dated = (word: string, line = 'NOAA GFS \\+ ECMWF · oldest run 13h old') => new RegExp(`^\\s*${word} Dec 18 6:00 am PT\\s+${line}`);
 const STANDS_IN = 'NOAA GFS · 13h old\\s*ECMWF WAM · 13h old';
-interface Feed {list: boolean; gap?: boolean; swellGaps?: number[]; readings?: number[]; visibility?: (number | null)[]; rain?: number; old?: boolean; noSeaTime?: boolean; single?: boolean; seas?: number; unread?: boolean; warning?: string; down?: boolean; recovery?: boolean; asked: number}
+interface Feed {list: boolean; gap?: boolean; swellGaps?: number[]; readings?: number[]; visibility?: (number | null)[]; rain?: number; old?: boolean; noSeaTime?: boolean; single?: boolean; primaryAt?: number; secondaryAt?: number; seas?: number; unread?: boolean; warning?: string; down?: boolean; recovery?: boolean; asked: number}
 
 /** Serve a synthetic region from `feed`, which a test can change between answers. */
 async function serve(page: Page, feed: Feed, region = 'san-diego'): Promise<string> {
   await page.route('**/*', route => route.fulfill({status: 404}));
   const scope = await serveGuest(page), {directory} = await guestEdition(), area = directory.areas.find(a => a.region === region)!;
   const pack = (recovery = false) => {
-    const {list, gap, old, single, seas = 2, unread, warning} = feed, times = Array.from({length: 12}, (_, i) => GUEST_START + i * HOUR), main = old ? READ - 19 * HOUR : RUN;
+    const {list, gap, old, single, primaryAt, secondaryAt = RUN, seas = 2, unread, warning} = feed;
+    const times = Array.from({length: 12}, (_, i) => GUEST_START + i * HOUR), main = primaryAt ?? (old ? READ - 19 * HOUR : RUN);
     const run = (key: string, name: string, value: number, alternate = false) => ({key, name, issued: RUN, alternate, values: times.map(t => [t, value])});
     // The gap is 11 am, inside the 10 am trip.
-    const point = {seaAt: feed.noSeaTime ? null : main, windAt: main, second: single ? {seaAt: null, windAt: null, missing: []} : {seaAt: RUN, windAt: RUN, missing: []},
+    const point = {seaAt: feed.noSeaTime ? null : main, windAt: main, second: single ? {seaAt: null, windAt: null, missing: []} : {seaAt: secondaryAt, windAt: secondaryAt, missing: []},
       ...feed.rain != null ? {coast: times.map(t => [t, 4, 6, feed.rain])} : {},
       hours: times.map((t, i) => feed.readings ? [t, ...feed.readings] :
         [t, 4, 6, 90, gap && t === GUEST_START + 4 * HOUR ? null : 2, 10,
@@ -248,6 +249,46 @@ test('the Spanish page names the forecast and its age', async ({page}) => {
   await expect(heading(page)).not.toContainText('alternativo');
   await expect(stamp(page)).not.toContainText('Guardado');
 });
+
+const planRuns: {age: number; single?: boolean; unread?: boolean; warning?: string}[] = [
+  {age: 3, warning: 'Small Craft Advisory'},
+  {age: 65, unread: true, warning: 'Gale Warning'},
+  {age: 1, single: true},
+  {age: -1}, // A future model timestamp cannot supply a run age.
+];
+for (const {age, single, unread, warning} of planRuns) {
+  test(`AGE-10939: Morro Bay boat plan source (${age}h case)`, async ({page}, info) => {
+    const phone = info.project.name === 'phone', lang = phone ? 'en' : 'es';
+    const feed: Feed = {list: false, asked: 0, single, unread, warning,
+      primaryAt: READ - HOUR, secondaryAt: READ - age * HOUR, readings: [21, 38, 90, 15.6, 16, 2, 9, 20000]};
+    const day = new Date(GUEST_START * 1000).toLocaleDateString('sv-SE', {timeZone: 'America/Los_Angeles'});
+    const scope = await serve(page, feed, 'morro-bay');
+    await page.goto(scope + `?place=morro-bay&lang=${lang}#seeDay:trip:Boat:${day}:10:halibut`);
+    const source = `NOAA GFS${single ? '' : ' + ECMWF'} · ${phone ? `oldest run ${age}h old` : `el modelo más antiguo es de hace ${age} h`}`;
+    const anyAge = /NOAA GFS|ECMWF|oldest run|modelo más antiguo/;
+    if (age > 0) await expect(stamp(page)).toContainText(source);
+    else {
+      await expect(stamp(page)).toBeVisible();
+      await expect(stamp(page)).not.toContainText(anyAge);
+    }
+    const open = page.getByRole('button', {name: phone ? /^Plan a boat day/ : /^Planea un día en lancha/});
+    if (phone) await open.tap();
+    else await open.press('Enter');
+    const plan = page.getByRole('dialog'), decision = plan.locator('[data-day-output] .score-cap');
+    await expect(plan.getByRole('combobox', {name: phone ? 'Launch' : 'Rampa'}).locator('option:checked')).toContainText(/Morro Bay/);
+    await expect(decision).toContainText(phone ? 'Comparison only. No schedule or sharing.' : 'Solo para comparar. Sin horario ni opción de compartir.');
+    await expect(decision).toContainText(phone ? 'gusts of 38 kt' : 'ráfagas de 38 kt');
+    await expect(decision).toContainText('15.6 ft');
+    if (age > 0) await expect(decision).toContainText(source);
+    else await expect(decision).not.toContainText(anyAge);
+    await expect(decision).not.toContainText(/6:00 am|06:00|downloaded|descargad/i);
+    if (warning) await expect(decision).toContainText(phone ? warning : age === 65 ? /galerna/i : /embarcaciones pequeñas/i);
+    if (unread) await expect(plan).toContainText(phone ? 'Marine bulletins need a fresh check.' : 'Vuelve a consultar los boletines marinos.');
+    await expect(plan.locator('[data-share-route]')).toHaveCount(0);
+    expect(feed.asked).toBe(1);
+    expect(await sideScroll(page)).toBe(false);
+  });
+}
 
 test('the Spanish hourly heading for seas matches the summary and stays distinct from swell', async ({page}) => {
   const scope = await serve(page, {list: false, asked: 0, readings: [9.4, 12.6, 310, 3.7, 12, 2.3, 9, 20000]});

@@ -1,0 +1,34 @@
+--- a/itinerary.js
++++ b/itinerary.js
+@@ -7,2 +7,10 @@
+ import {readWeather,weatherField} from './transit.js';
++
++// The run line Trip shows (views.js). Kept here: the linked Trip files have no room for a shared copy.
++function runLine(p,now) {
++  const runs=[p?.windAt,p?.seaAt,...[p?.second?.windAt,p?.second?.seaAt].filter(t=>t>0)];
++  if(!runs.every(t=>t>0 && t<=now))return '';
++  const at=Math.min(...runs), old=now-at<3600?tr('under 1h old'):tr('{0}h old',Math.floor((now-at)/3600));
++  return 'NOAA GFS'+(p.second?.windAt || p.second?.seaAt?' + ECMWF':'')+' · '+tr('oldest run {0}',old);
++}
+ export {chartGrid} from './planned-stops.js';
+@@ -364,7 +372,8 @@
+ 
+-function planCaution({warning,bulletin,complete,worst,over,missingWeather,dark,rough},why){
++function planCaution({warning,bulletin,complete,worst,over,missingWeather,dark,rough},why,now){
+   const limits=over || !warning && worst<=2;
++  const figures=limits && rough && why?.hourWhy(rough), source=figures && runLine(rough.point,now);
+   return [warning && (bulletin||warning.split(' · ').map(hazard).join(' · '))+tr('. Recheck before heading out.'),
+     limits && tr('Conditions exceed the reference boat’s limits. Compare another day.'),
+-    limits && rough && why?.hourWhy(rough),
++    source?figures+' · '+source:figures,
+     limits && rough?.returnGust && returnNote(rough),
+@@ -406,3 +415,3 @@
+   return {...route.stops[i],number:i+1,ramp:ramp.name,speed,minutes:route.stay,leg:legSummary(leg),
+-    from:i?tr('Spot {0}',leg.from.letter):ramp.name,caution:planCaution(route,ctx.why)};
++    from:i?tr('Spot {0}',leg.from.letter):ramp.name,caution:planCaution(route,ctx.why,ctx.now)};
+ }
+@@ -675,3 +684,3 @@
+       if(shown)highlight(false);
+-      const caution=planCaution(route,ctx.why);
++      const caution=planCaution(route,ctx.why,ctx.now);
+       output.innerHTML=String(html`${route.comparison && html`<p class="score-cap"><strong>${tr('Comparison only. No schedule or sharing.')}</strong> ${caution}${plan.backup && !backupKnown(ctx.r,route) && ' '+backupText()}</p>`}
