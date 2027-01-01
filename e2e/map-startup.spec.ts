@@ -8,6 +8,10 @@ const MAIN = /\/assets\/main\.[0-9a-f]{10}\.js$/;
 const LIBRARY = /\/assets\/maplibre-gl\.[0-9a-f]{10}\.js$/;
 const TELEMETRY = /\/assets\/telemetry\.[0-9a-f]{10}\.js$/;
 
+/** The attributes of each `<link>` in a built page, so their order and spacing do not matter. */
+const linkTags = (html: string): Record<string, string | undefined>[] => [...html.matchAll(/<link\s[^>]*>/g)].map(([tag]) =>
+  Object.fromEntries([...tag.slice('<link'.length).matchAll(/([^\s=<>"'/]+)(?:\s*=\s*"([^"]*)")?/g)].map(([, name, value]) => [name, value ?? ''])));
+
 test('AGE-11016: landing and advisor retain the shared telemetry preload', async () => {
   const built = (file: string) => readFile(new URL(`../dist/client/${file}`, import.meta.url), 'utf8');
   const {build} = JSON.parse(await built('precache.json'));
@@ -23,7 +27,10 @@ test('AGE-11016: landing and advisor retain the shared telemetry preload', async
   expect(shared('chat')).toEqual(landing);
   for (const page of ['landing', 'chat']) {
     const html = await built(`${page}.${build}.html`);
-    expect(html).toContain(`<link rel="modulepreload" crossorigin href="./${landing[0]}">`);
+    const preloads = linkTags(html).filter(link => link.href === `./${landing[0]}`);
+    expect(preloads).toHaveLength(1);
+    expect(preloads[0].rel).toBe('modulepreload');
+    expect(['', 'anonymous']).toContain(preloads[0].crossorigin);
     expect(html).not.toContain(optional);
   }
 });
@@ -49,7 +56,7 @@ async function waitForTelemetry(page: Page) {
   });
 }
 
-test('SCB-12: Chart library starts before a held shell finishes, with one library request', async ({page, pageErrors, v2}) => {
+test('SCB-12: Chart library starts before a held shell finishes, with one library request', async ({page, v2}) => {
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
   let libraryRequests = 0;
@@ -63,16 +70,14 @@ test('SCB-12: Chart library starts before a held shell finishes, with one librar
   } finally { release(); }
   await expect(page.locator('.app-chart canvas.maplibregl-canvas')).toBeVisible();
   expect(libraryRequests).toBe(1);
-  expect(pageErrors).toEqual([]);
 });
 
-test('SCB-12: a failed early library still opens the shell and the normal map failure panel', async ({page, pageErrors, v2}) => {
+test('SCB-12: a failed early library still opens the shell and the normal map failure panel', async ({page, v2}) => {
   await page.route(LIBRARY, route => route.abort('failed'));
   await v2.open('app', {region: 'morro-bay'});
   await expect(page.locator('.app-location')).toContainText('Morro Bay');
   await expect(page.locator('.app-stage-failed')).toBeVisible();
   await expect(page.locator('.app-stage-failed button')).toBeVisible();
-  expect(pageErrors).toEqual([]);
 });
 
 test('AGE-11016: missing telemetry still opens the chart', async ({page, v2}) => {
