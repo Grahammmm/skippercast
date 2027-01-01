@@ -21,9 +21,11 @@ import publicGrounds from '../../../catalog/advisor/public-grounds.json' with {t
 import datedRules from '../../../catalog/advisor/dated-rules.json' with {type: 'json'};
 import protectedSpecies from '../../../catalog/advisor/protected.json' with {type: 'json'};
 import speciesKb from '../../../catalog/advisor/species-kb.json' with {type: 'json'};
+import launchCatalog from '../../../catalog/launch-points.json' with {type: 'json'};
+import portAccessCatalog from '../../../catalog/advisor/port-access.json' with {type: 'json'};
 
 export {
   homePorts, speciesCatalog, targets, primaryStrategies, searchMethods, bestBetGrounds, speciesExtra,
   lookalikes, audiencePlaybook, speciesDrivers, portAliases, speciesSynonyms, mpaNotice, protectedAreas, publicPiers, publicGrounds,
-  datedRules, protectedSpecies, speciesKb,
+  datedRules, protectedSpecies, speciesKb, launchCatalog, portAccessCatalog,
 };

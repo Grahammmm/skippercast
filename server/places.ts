@@ -54,6 +54,7 @@ export const PLACES_INDEX_UPDATED = planning.checked > PLACES_UPDATED ? planning
 export const PLACE_PATHS: readonly string[] = ['/places', ...[...PUBLIC_PAGES.keys()].map(id => `/places/${id}`)];
 export const placePage = (id: string): Page | null => ALL_PAGES.find(p => p.id === id) ?? null;
 export const publicPlacePage = (id: string): Page | null => PUBLIC_PAGES.get(id) ?? null;
+export const placeSource = (key: SourceKey) => places.sources[key];
 
 /** The page as it reads at `now`: every dated line past its moment has its later words, wherever the page shows it. */
 export function placeAt(p: Page, now: number): Page {
