@@ -1,0 +1,19 @@
+--- a/sharing.js
++++ b/sharing.js
+@@ -382,3 +382,8 @@
+   const motion=plan && !ctx.closeUp && globalThis.MediaRecorder && globalThis.HTMLCanvasElement?.prototype.captureStream;
+   const label=ctx.closeUp?'spot':plan?'boat plan':ctx.view==='port'?'port':ctx.view==='map'?'map':'trip';
++  const {itinerary,slot}=ctx;
++  // Explain only a later return the visitor picked for this comparison, not the planner's default.
++  const localReturn=!ended && label==='trip' && ctx.mode==='Boat' && itinerary?.fixedReturn && itinerary.route.comparison &&
++    itinerary.key===[ctx.place.id,ctx.day,slot,ctx.target].join(':') && itinerary.back>slot+3;
++
+   const pack=html`<section data-pack></section>`,kept=pin && html`<div class="card inset">
+@@ -390,3 +395,7 @@
+   return sheet(saved && !ctx.closeUp && !plan && !spanish()?'Share and offline rules':'Share this '+label,html`
+     ${tripSummary(nice(ctx.place),r.start,ctx.slot,ctx.mode,r.card,plan?.back)}
++    ${localReturn && html`<p class="caption">${spanish()
++      ? `El enlace solo incluye el pronóstico de tres horas, hasta las ${hourLabel(slot+3)}. La comparación con regreso a las ${hourLabel(itinerary.back)} se queda en este dispositivo.`
++      : `The link only includes the three-hour forecast, through ${hourLabel(slot+3)}. The ${hourLabel(itinerary.back)} return comparison stays on this device.`}</p>`}
++
+     ${ctx.closeUp && html`<p><strong>${ctx.spot.title}</strong> ${tr('· Includes this public map point.')}</p>`}

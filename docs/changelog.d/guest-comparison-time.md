@@ -1,0 +1,1 @@
+- When a later boat return is only a comparison, the Trip share sheet says when the three-hour forecast in the link ends and which return time stays on this device.

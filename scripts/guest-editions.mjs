@@ -77,6 +77,7 @@ editions.push('283-spot-plan-window.patch');
 editions.push('282-readings-wave-links.patch');
 editions.push('285-map-panel-large-text.patch');
 editions.push('300-town-card-forecast-time.patch');
+editions.push('264-return-comparison.patch');
 export const guestEditionOrder = Object.freeze(editions);
 // These were published before 124-lovers-point took its place ahead of them. Tabs opened
 // then ask for modules without its text, so these editions are also built without it.
