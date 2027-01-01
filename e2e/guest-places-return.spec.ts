@@ -268,11 +268,11 @@ for (const [what, last] of [['changed', 'Dana Point'], ['cleared', '']] as const
       Object.assign(window, {writes: 0});
       history.replaceState = (...all) => { (window as unknown as {writes: number}).writes++; change(...all); };
     });
-    // The edits and the way out are one task, so no timer can run between them.
-    const leave = (way: 'forward' | 'back') => search(page).evaluate((input: HTMLInputElement, [end, go]) => {
+    // The edits and the way out are one task, so no timer can run between them. From a timer, as in `leave` above.
+    const leave = (way: 'forward' | 'back') => search(page).evaluate((input: HTMLInputElement, [end, go]) => { setTimeout(() => {
       for (const value of [...Array.from({length: 135}, (_, n) => 'Malibu ' + n), end]) { input.value = value; input.dispatchEvent(new Event('input', {bubbles: true})); }
       history[go]();
-    }, [last, way] as const);
+    }); }, [last, way] as const);
     const kept = async () => {
       await expect(search(page)).toHaveValue(last);
       if (last) await expect(count(page)).toHaveText('Results · 6');
