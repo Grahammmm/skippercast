@@ -133,12 +133,21 @@ test('fees and listed hours come from the public guide as worded on the query da
   assertSource(fee(later).source);
 });
 
+function assertPublicPierRule({license_required, qualifying_public_pier_only, open_fishing_sections_only, rules_still_apply}) {
+  assert.equal(license_required, false);
+  assert.equal(qualifying_public_pier_only, true);
+  assert.equal(open_fishing_sections_only, true);
+  assert.deepEqual(rules_still_apply, ['size', 'bag', 'gear']);
+}
+
 test('CDFW license facts are dated; a named exemption requires a served guide, not the pier list', async () => {
   const {result} = await license();
-  assert.match(result.license.text, /from age 16/);
-  assert.match(result.public_pier_rule.text, /qualifying public pier.*open for fishing.*Size, bag and gear/);
-  assert.match(result.ocean_enhancement.text, /south of Point Arguello with an annual.*not required with a one-day or two-day/);
-  assert.match(result.license_price.text, /Unknown.*CDFW/);
+  assert.equal(result.license.required_from_age, 16);
+  assertPublicPierRule(result.public_pier_rule);
+  const {source: enhancementSource, ...enhancement} = result.ocean_enhancement;
+  assert.deepEqual(enhancement, {waters: 'ocean', south_of: 'Point Arguello', required_with: 'annual', not_required_with: ['one-day', 'two-day']});
+  assert.deepEqual(enhancementSource, result.license.source);
+  assert.equal(result.license_price.status, 'unknown');
   assert.equal(result.license_price.source.url, 'https://wildlife.ca.gov/Licensing/Fishing');
   for (const {source} of Object.values(result)) {
     assert.match(source.name, /CDFW/);
@@ -146,13 +155,17 @@ test('CDFW license facts are dated; a named exemption requires a served guide, n
   }
   const supported = (await license('Morro Bay North T-Pier')).result.named_pier;
   assert.equal(supported.guide, '/places/morro-bay-north-t-pier');
-  assert.match(supported.text, /only on public pier sections open for fishing/);
+  assert.equal(supported.exemption, 'open_fishing_sections_only');
+  assert.equal(supported.verify_current_access_with_operator, true);
+  assert.deepEqual(supported.source, result.public_pier_rule.source);
   assert.match(JSON.stringify(publicPiers), /Santa Monica Pier/);
   for (const pier of ['Santa Monica Pier', 'Cayucos Pier', 'Unrecorded Pier']) {
     const {named_pier: unsupported, public_pier_rule: general} = (await license(pier)).result;
     assert.equal(general, undefined);
     assert.equal(unsupported.guide, undefined);
-    assert.match(unsupported.text, /^Unknown:.*the pier list alone does not confirm an exemption/);
+    assert.equal(unsupported.exemption, 'unknown');
+    assert.equal(unsupported.reason, 'no_served_guide_confirms_exemption');
+    assert.deepEqual(unsupported.source, result.public_pier_rule.source);
   }
 });
 
@@ -203,6 +216,8 @@ for (const [language, question, input, expected] of [
         const req = JSON.parse(init.body);
         const tool = req.tools.find(t => t.name === 'get_access');
         assert.match(tool.description, /source for who needs a license \(not get_rules\); never give a license age or price from memory/);
+        assert.match(tool.description, /the pier list alone is not confirmation/);
+        assert.match(tool.description, /unknown pier exemption or license price, say it is unknown and point to the CDFW source/);
         if (rounds++ === 0) {
           assert.ok(JSON.stringify(req.messages.at(-1)).includes(question));
           return Response.json({stop_reason: 'tool_use', content: [{type: 'tool_use', id: 'access', name: 'get_access', input}]});
@@ -212,7 +227,14 @@ for (const [language, question, input, expected] of [
         assert.equal(block.is_error, undefined);
         assert.equal(req.messages.at(-1).content.length, 1, 'no other tool was needed');
         const result = JSON.parse(block.content);
-        const fact = input.topic === 'license' ? result.public_pier_rule : parking(result.launches[0]);
+        let fact;
+        if (input.topic === 'license') {
+          const rule = result.public_pier_rule;
+          assertPublicPierRule(rule);
+          fact = {source: rule.source, text: 'No license is required on parts of a qualifying public pier that are open for fishing. Size, bag and gear rules still apply.'};
+        } else {
+          fact = parking(result.launches[0]);
+        }
         assert.match(fact.text, expected);
         assertSource(fact.source);
         reply = `${fact.text} ${fact.source.name} (${fact.source.checked}).`;

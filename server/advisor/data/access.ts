@@ -95,12 +95,17 @@ export function accessLicense(pier: string | undefined, now: number) {
   });
   const guide = matches.length === 1 ? matches[0] : undefined;
   return {
-    license: {text: 'A California sport fishing license is required from age 16, subject to the public-pier exception.', source: cdfw},
-    ...(pier === undefined || guide ? {public_pier_rule: {text: 'No license is required on parts of a qualifying public pier that are open for fishing. Size, bag and gear rules still apply.', source: pierRule}} : {}),
+    license: {required_from_age: 16, source: cdfw},
+    ...(pier === undefined || guide ? {public_pier_rule: {
+      license_required: false, qualifying_public_pier_only: true, open_fishing_sections_only: true,
+      rules_still_apply: ['size', 'bag', 'gear'], source: pierRule,
+    }} : {}),
     ...(pier !== undefined ? {named_pier: guide ? {name: guide.name, guide: `/places/${guide.id}`,
-      text: 'The public guide says the license exception applies only on public pier sections open for fishing. Confirm which sections are open with the operator.', source: pierRule}
-      : {text: 'Unknown: we have no served guide confirming a license exemption at that named pier. Check with CDFW; the pier list alone does not confirm an exemption.', source: pierRule}} : {}),
-    ocean_enhancement: {text: 'The Ocean Enhancement Validation is required to fish in ocean waters south of Point Arguello with an annual sport fishing license. It is not required with a one-day or two-day sport fishing license.', source: cdfw},
-    license_price: {text: 'Unknown: we have no checked license price. Check current prices with CDFW.', source: cdfw},
+      exemption: 'open_fishing_sections_only', verify_current_access_with_operator: true, source: pierRule}
+      : {exemption: 'unknown', reason: 'no_served_guide_confirms_exemption', source: pierRule}} : {}),
+    ocean_enhancement: {
+      waters: 'ocean', south_of: 'Point Arguello', required_with: 'annual', not_required_with: ['one-day', 'two-day'], source: cdfw,
+    },
+    license_price: {status: 'unknown', source: cdfw},
   };
 }

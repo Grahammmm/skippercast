@@ -56,7 +56,7 @@ only the private preview's tools can call, never shared or public LLM traffic.
 | Endpoint | What it returns |
 |---|---|
 | `accessLaunches` | public launch references, joining specific facilities (not neighboring harbors), using port-page copy and only access facts from currently served guides as worded by `placeAt` |
-| `accessLicense` | CDFW license references and a conditional pier exemption only for a named, served pier guide; never reads the CDFW pier directory as evidence of an exemption |
+| `accessLicense` | Structured, sourced CDFW license facts and a conditional pier exemption only for a named, served pier guide; never reads the CDFW pier directory as evidence of an exemption |
 
 ### Feeds (`server/advisor/data/feeds.ts`)
 
