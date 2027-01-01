@@ -166,6 +166,19 @@ for (const [width, height] of [[480, 320], [568, 320], [640, 360], [667, 375], [
     }
   });
 
+// Read inherited sizes before changing any of them. Desktop WebKit can ignore
+// text-size-adjust, but this doubles text without doubling layout units.
+const enlargeMap = (page: Page) => page.locator('.top .place span').evaluate(async name => {
+  await document.fonts.ready;
+  const nodes = document.querySelectorAll<HTMLElement>('.top *, .map-page *, .tabs *');
+  const sizes = Array.from(nodes, el => [el, parseFloat(getComputedStyle(el).fontSize)] as const);
+  const before = parseFloat(getComputedStyle(name).fontSize);
+  for (const [el, px] of sizes) el.style.setProperty('font-size', px * 2 + 'px', 'important');
+  // The chart's ResizeObserver schedules a draw after these layout writes.
+  await new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+  return before;
+});
+
 // At double text size the port was cut off after a turn. Giving it a fixed
 // extra width alone squeezed Lancha and Spearfishing out of their buttons.
 for (const width of [480, 568]) test(`turning a large-text map keeps the place, time and zoom controls at ${width} px`, async ({page}) => {
@@ -179,16 +192,7 @@ for (const width of [480, 568]) test(`turning a large-text map keeps the place, 
     const place = page.locator('.top .place span');
     await expect(place).toHaveText('Morro Bay');
     await expect(page.locator('#legend')).toBeVisible();
-    // Desktop WebKit can ignore text-size-adjust. Read all sizes first so a
-    // child's inherited font is doubled exactly once. Leave layout units alone.
-    const size = await place.evaluate(async name => {
-      await document.fonts.ready;
-      const nodes = document.querySelectorAll<HTMLElement>('.top *, .map-page *, .tabs *');
-      const sizes = Array.from(nodes, el => [el, parseFloat(getComputedStyle(el).fontSize)] as const);
-      const before = parseFloat(getComputedStyle(name).fontSize);
-      for (const [el, px] of sizes) el.style.setProperty('font-size', px * 2 + 'px', 'important');
-      return before;
-    });
+    const size = await enlargeMap(page);
     await expect(place).toHaveCSS('font-size', `${2 * size}px`);
     const cut = await page.locator('.top .place span, .map-tools button, .tabs button').evaluateAll(nodes =>
       nodes.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.textContent!.trim()));
@@ -204,6 +208,99 @@ for (const width of [480, 568]) test(`turning a large-text map keeps the place, 
     const zoom = await page.locator('.map-buttons').boundingBox(), key = await page.locator('#key-panel').boundingBox();
     expect(zoom!.y + zoom!.height).toBeLessThanOrEqual(key!.y);
   }
+});
+
+const tripDay = new Date(GUEST_START * 1000).toLocaleDateString('sv-SE', {timeZone: 'America/Los_Angeles'});
+const j421Address = (scope: string, mode: string, lang: string, fish: string) =>
+  `${scope}?place=morro-bay&view=map&lang=${lang}#seeDay:map:${mode}:${tripDay}:10:${fish}`;
+const reachablePins = (page: Page) => page.locator('#spots button').evaluateAll(buttons => buttons.filter(button => {
+  const {left, top, width, height} = button.getBoundingClientRect();
+  return width >= 44 && height >= 44 && button.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+}).map(button => button.getAttribute('data-do')));
+
+for (const [width, lang, mode, fish, letters] of [[480, 'en', 'Boat', 'reef-fish', ['A', 'C']],
+  [568, 'es', 'Shore', 'surfperch', ['S', 'P']]] as const)
+  for (const early of [true, false]) test(`J421 ${mode}: ranked targets after turning ${early ? 'before' : 'after'} map.js`, async ({page}) => {
+    const scope = await serveGuest(page);
+    const chart = page.locator('#chart'), title = page.locator('#sheet-title');
+    const ready = () => expect(chart).toHaveAttribute('data-tiles', /^(overview|detail)$/);
+    const address = j421Address(scope, mode, lang, fish);
+    const portrait = {width: 320, height: width}, landscape = {width, height: 320};
+    const mapFrame = () => chart.evaluate(el => ({span: Number(el.dataset.span), center: el.dataset.focus}));
+    const drawnWidth = () => chart.evaluate(el => (el as HTMLCanvasElement).width);
+
+    for (const letter of letters) {
+      await page.setViewportSize(portrait);
+      let release!: () => void, requested = false;
+      const pending = new Promise<void>(resolve => { release = resolve; });
+      const mapModule = /\/map\.[a-f0-9]{16}\.js$/;
+      if (early) await page.route(mapModule, async route => {
+        requested = true;
+        await pending;
+        await route.fallback();
+      });
+      try {
+        await page.goto(address, {waitUntil: 'domcontentloaded'});
+        if (early) await expect.poll(() => requested).toBe(true);
+        else await ready();
+        await page.setViewportSize(landscape);
+      } finally { release(); }
+      await ready();
+      if (early) await page.unroute(mapModule);
+      await expect(page.locator('#legend')).toBeVisible();
+      await enlargeMap(page);
+      await expect.poll(() => reachablePins(page)).toEqual(expect.arrayContaining(letters.map(key => `pin:${key}`)));
+      const opening = await mapFrame();
+      expect(opening.span).toBeGreaterThan(0);
+      expect(opening.span).toBeLessThan(50000);
+      await expect(page.locator('.top .place span')).toHaveText('Morro Bay');
+      await expect(page.locator('#scale')).toHaveText(/^≈ /);
+
+      // Tap the measured center without scrolling or moving the target first.
+      const box = (await page.locator(`#spots [data-do="pin:${letter}"]`).boundingBox())!;
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+      await expect(title).toHaveText(mode === 'Boat' ? `Spot ${letter}` : new RegExp(`^${letter} · `));
+      await page.keyboard.press('Escape');
+      await expect(page.locator('#sheet')).toBeHidden();
+      if (letter !== letters.at(-1)) {
+        // Let the first card's local depth requests finish before replacing its page.
+        await page.waitForLoadState('networkidle');
+        continue;
+      }
+
+      await page.locator('#key-panel [data-do="pin:list"]').tap();
+      await expect(title).toHaveText(mode === 'Boat' ? 'Find a spot' : 'Lugares de orilla');
+      for (const key of mode === 'Boat' ? ['A', 'B', 'C'] : letters)
+        await expect(page.locator(`#sheet [data-do="pin:${key}"]`)).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.locator('#sheet')).toBeHidden();
+
+      const selected = await mapFrame();
+      await page.locator('[data-do="zoom:in"]').tap();
+      await expect.poll(async () => (await mapFrame()).span).toBeLessThan(selected.span);
+      // Deliberately move away from the letters. Rotation must not restore them.
+      for (let i = 0; i < 8; i++) await chart.press('ArrowRight');
+      await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+      await expect.poll(async () => (await mapFrame()).center).not.toBe(selected.center);
+      await expect.poll(() => reachablePins(page)).toEqual([]);
+      const chosen = await mapFrame(), across = await drawnWidth();
+      await page.setViewportSize(portrait);
+      await expect.poll(drawnWidth).toBeLessThan(across);
+      await expect.poll(mapFrame).toEqual(chosen);
+      await page.setViewportSize(landscape);
+      await expect.poll(drawnWidth).toBe(across);
+      await expect.poll(mapFrame).toEqual(chosen);
+      await expect.poll(() => reachablePins(page)).toEqual([]);
+    }
+  });
+
+for (const [width, height] of [[390, 844], [1440, 900]]) test(`J421 keeps ordinary Boat pins at ${width} px`, async ({page}) => {
+  const scope = await serveGuest(page);
+  await page.setViewportSize({width, height});
+  await page.goto(j421Address(scope, 'Boat', 'en', 'reef-fish'));
+  await expect.poll(() => reachablePins(page)).toEqual(expect.arrayContaining(['pin:A', 'pin:B', 'pin:C']));
+  await expect(page.locator('#scale')).toHaveText(/^≈ /);
+  await expect(page.locator('#key-panel [data-do="pin:list"]')).toBeVisible();
 });
 
 for (const [width, height] of [[390, 844], [412, 839], [460, 844]] as const)

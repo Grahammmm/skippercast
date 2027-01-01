@@ -1,0 +1,116 @@
+--- a/map.js
++++ b/map.js
+@@ -213,4 +213,7 @@
+   ctx.pins=[];
+   const picks=spots?.picks;
++  let openingLetters=guestOnly && code==null && place.center && !ctx.mapCamera &&
++    picks?.length && (ctx.mode==='Shore' || (ctx.mode==='Boat' && !shore));
++  let shortLayout='',wasShort=false;
+   const pier=ctx.mode==='Shore' && shore?.picks.find(p=>p.letter==='P');
+   if(pier){
+@@ -509,4 +512,12 @@
+       aim=null;
+     }
++    if(openingLetters && !adjusted && !course && !privateView && !pointers.size){
++      if(shortChart())fitShortChart();
++      else if(wasShort){
++        scale=clamp(width*mpp(anchor[1])/6000,fit,2**(manifest.max-10));
++        frameLetters(height-letterMargin());
++        shortLayout='';wasShort=false;
++      }
++    }
+     const dpr=canvas.width/width;
+     const left=centerX-width/(2*scale),top=centerY-height/(2*scale);
+@@ -593,4 +604,5 @@
+   function position(x,y) {
+     aim=null;
++    openingLetters=false;
+     clear();
+     adjusted=true;
+@@ -634,4 +646,52 @@
+     else setScale(key==='in'?2:.5);
+   }
++  const letterMargin=()=>shore?sheet.offsetHeight+218:190;
++  const shortChart=()=>width>height && height-letterMargin()<74;
++  function frameLetters(room,shift=shore,floor=fit){
++    const xs=[anchor[0],...picks.map(c=>c.x)],ys=[anchor[1],...picks.map(c=>c.y)];
++    centerX=(Math.max(...xs)+Math.min(...xs))/2;
++    centerY=(Math.max(...ys)+Math.min(...ys))/2;
++    scale=clamp(Math.min((width-128)/(Math.max(...xs)-Math.min(...xs)),Math.max(1,room)/(Math.max(...ys)-Math.min(...ys))),floor,scale);
++    if(shift)centerY+=(sheet.offsetHeight+10)/2/scale;
++  }
++  function fitShortChart(){
++    const {occupied}=measure(),key=JSON.stringify([width,height,occupied]);
++    if(key===shortLayout)return;
++    shortLayout=key;wasShort=true;
++    const local=width*mpp(anchor[1])/6000;
++    scale=clamp(local,fit,2**(manifest.max-10));
++    const start=scale;
++    frameLetters(height-sheet.offsetHeight-56,true,clamp(local*.4,fit,scale));
++    // Use the same collision checks as the painted markers. Try nearby views
++    // first; if none fits the whole set, keep the most reachable letters.
++    const moves=[];
++    for(let x=-27;x<=27;x++)for(let y=-18;y<=18;y++)moves.push([x*8,y*8]);
++    moves.sort((a,b)=>Math.hypot(...a)-Math.hypot(...b));
++    let best=[centerX,centerY,scale],score=-1,spread=-1,finish=-1;
++    const min=Math.max(fit,start*.18),pinWidth=holder.clientWidth,pinHeight=holder.clientHeight;
++    const name=nice(place);
++    const bar=occupied[panels.indexOf(el('scale').closest('.scale'))];
++    const spare=bar && {...bar,w:bar.w+4};
++    for(let zoom=start;zoom>=min;zoom*=.9)for(const [dx,dy] of moves){
++      const x=centerX+dx/zoom,y=centerY+dy/zoom;
++      const left=x-width/(2*zoom),top=y-height/(2*zoom);
++      const boxes=[...occupied];
++      const pins=placePins(spots,{width,height,left,top,scale:zoom,occupied:boxes},pinWidth,pinHeight);
++      // Keep the first choice when possible and leave a distinct alternative
++      // reachable when the short chart cannot show the whole set.
++      const rank=pins.length*2+Number(pins.some(pin=>pin.cell===picks[0]));
++      if(rank<score)continue;
++      const distance=pins.length===2?(pins[0].cell.x-pins[1].cell.x)**2+(pins[0].cell.y-pins[1].cell.y)**2:0;
++      if(rank===score && distance<spread)continue;
++      const stable=!spare || pins.every(pin=>!overlap(pin.rect,spare));
++      if(rank===score && distance===spread && 2*stable+1<=finish)continue;
++      const a=(anchor[0]-left)*zoom,b=(anchor[1]-top)*zoom;
++      const named=a>0 && a<width && b>0 && b<height && label(g,a,b,name,true,boxes,true);
++      const clean=2*stable+Number(!!named);
++      if(rank>score || distance>spread || clean>finish){best=[x,y,zoom];score=rank;spread=distance;finish=clean;}
++      if(pins.length===picks.length && stable && named){[centerX,centerY,scale]=best;return;}
++    }
++    [centerX,centerY,scale]=best;
++  }
+   function resize() {
+     el('ocean').style.setProperty('--key-space',sheet.offsetHeight+24+'px');
+@@ -715,12 +775,5 @@
+       }
+     }
+-    if(!remembered && picks?.length){
+-      const xs=[anchor[0],...picks.map(c=>c.x)],ys=[anchor[1],...picks.map(c=>c.y)];
+-      centerX=(Math.max(...xs)+Math.min(...xs))/2;
+-      centerY=(Math.max(...ys)+Math.min(...ys))/2;
+-      const reserve=shore?sheet.offsetHeight+218:190;
+-      scale=clamp(Math.min((width-128)/(Math.max(...xs)-Math.min(...xs)),Math.max(1,height-reserve)/(Math.max(...ys)-Math.min(...ys))),fit,scale);
+-      if(shore)centerY+=(sheet.offsetHeight+10)/2/scale;
+-    }
++    if(!remembered && picks?.length && !(openingLetters && shortChart()))frameLetters(height-letterMargin());
+     // The log buttons can arrive after the first paint. Allow just this
+     // opening to fit the taller panel until the visitor moves the chart.
+@@ -825,5 +878,12 @@
+     e.preventDefault();
+   };
+-  const observer=new ResizeObserver(resize);
++  let resizeFrame;
++  const observer=new ResizeObserver(()=>{
++    if(!openingLetters && !wasShort && !(innerWidth>innerHeight && innerHeight<=400))return resize();
++    // Fitting can change the scale text and the chart's measured space.
++    // Apply those writes outside the observer's own layout pass.
++    if(resizeFrame==null)resizeFrame=requestAnimationFrame(()=>{resizeFrame=null;resize();});
++  });
+   for(const node of [canvas,sheet,holder])observer.observe(node);
++  if(openingLetters)observer.observe(el('scale').closest('.scale') || el('scale'));
+   // On a direct map visit the desktop launcher can arrive after the chart.
+@@ -868,4 +928,5 @@
+   return {zoom,picks,center,dispose(keepPosition=false){
+     disposed=true;observer.disconnect();pending.disconnect();cancelAnimationFrame(frame);
++    cancelAnimationFrame(resizeFrame);
+     positionWatch?.leave(keepPosition && ctx.place===place);
+     shore?.stop?.();
