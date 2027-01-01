@@ -25,7 +25,9 @@ test('BF-season-calendar: reviewed strip or failed registry keeps Conditions and
   const failure = page.waitForResponse(r => r.status() === 500 && r.url().includes('part=regulations'));
   await page.reload(); await failure;
   await expect(view.getByRole('heading', {name: 'Conditions', exact: true})).toBeVisible();
-  await expect(strip).toHaveCount(0);
+  // A bundled rule warning (web/rule-reviews.ts) may keep the strip up, but without the registry no month claims a season.
+  await expect(strip.locator('li:not([data-state="not-reviewed"])')).toHaveCount(0);
+  await expect(strip.getByText('From the reviewed rules')).toHaveCount(0);
   await expect(view.getByRole('link', {name: 'Current CDFW ocean fishing rules'})).toHaveAttribute('href', 'https://wildlife.ca.gov/Fishing/Ocean/Regulations');
   expect(pageErrors).toEqual([]);
 });
