@@ -1,0 +1,1 @@
+- Turning a small phone sideways as the fishing map opens keeps nearby spots in reach above the key. If you zoom or pan first, turning the phone keeps your view.
