@@ -195,6 +195,38 @@ test('Chat replaces marine all-clears and keeps caution and ordinary knowledge i
   }
 });
 
+test('Chat clearance depends on what is asserted, not the name of the place or activity', async () => {
+  const claims = {
+    en: ['The jetty is safe to walk out on today.', 'The channel is safe to cross.', 'The marina is safe today.',
+      'Kayaking is safe today.', 'Surfing is safe today.', 'Diving is safe today.', 'The reef is safe for snorkelers.',
+      'Paddling is safe this morning.', 'The jetty is good to go.', 'You can safely cross the channel.',
+      'The pass appears perfectly safe.'],
+    es: ['El canal es seguro hoy.', 'No hay peligro en el estuario.', 'La escollera parece totalmente segura.'],
+  };
+  for (const [language, examples] of Object.entries(claims)) for (const claim of examples) {
+    const out = await hit(scripted(say(claim)), {language});
+    assert.equal(out.findings.clearanceGuard, true, claim);
+    assert.equal(out.text, chatStrings.no_clearance[language], claim);
+  }
+});
+
+test('Chat keeps water-safety advice and can remove an all-clear next to it in either order', async () => {
+  for (const [language, advice, claim] of [
+    ['en', 'Wear a life jacket to stay safe on the water.', 'The jetty is safe to walk out on today.'],
+    ['en', 'Stay safe on the water and wear a life jacket.', 'The channel is safe to cross.'],
+    ['en', 'Keep kids safe while fishing and keep a PFD on the boat.', 'The reef is safe for snorkelers.'],
+    ['en', 'Always launch with a buddy to stay safe.', 'The marina is safe today.'],
+    ['es', 'Usa un chaleco para mantenerte seguro en el agua.', 'El canal es seguro hoy.'],
+  ]) {
+    const fallback = chatStrings.no_clearance[language];
+    for (const [text, expected, guarded] of [[advice, advice, false], [`${claim} ${advice}`, `${fallback} ${advice}`, true],
+      [`${advice} ${claim}`, `${advice} ${fallback}`, true]]) {
+      const out = await hit(scripted(say(text)), {language});
+      assert.deepEqual([out.text, out.findings.clearanceGuard], [expected, guarded], text);
+    }
+  }
+});
+
 test('only a successful license result supports age; no tool supports a price', async () => {
   const age = 'A license is required at age 16.';
   const spAge = 'Necesitas licencia a partir de los 16 años.';

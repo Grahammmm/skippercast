@@ -29,12 +29,17 @@ export const mentionsLicense = (text: string): boolean => /\b(?:licen[cs]es?|lic
 const AGE = /\b(?:age[sd]?|años|edad|years? old|and (?:over|older|up)|or (?:over|older|younger)|o m[aá]s|(?:over|under)\s+(?:\d+|sixteen|diecis[eé]is))\b|\d\+/i;
 const NUMBER = /\d|\b(?:sixteen|fifteen|seventeen|eighteen|diecis[eé]is|quince|diecisiete|dieciocho)\b/i;
 const PRICE = /[$€£]|\b(?:usd|dollars?|d[oó]lares|pesos|free|gratis|gratuit[oa]s?)\b|\b(?:costs?|prices?|fees?|pay|cuesta[n]?|precios?|tarifas?|paga[rs]?)\b.*\d/i;
-const ALL_CLEAR = /\b(?:safe(?:ly)?|all[- ]clear|segur[oa]s?|sin peligro)\b/i;
-const CLEARANCE_SUBJECT = /\b(?:trips?|(?:go(?:ing)?|head(?:ing)?)\s+out|go|launch(?:ing)?|boat(?:s|ing)?|sail(?:ing)?|fish(?:ing)?|sea|ocean|waters?|surf|swell|bars?|harbou?rs?|conditions|salir|salida|viajes?|navegar|navegaci[oó]n|zarpar|pescar|pesca|mar|aguas?|embarcaci[oó]n|barras?|bocana|puerto|condiciones)\b/i;
-const NOT_CLEAR = /\b(?:not|never|isn['’]t|aren['’]t|cannot say (?:it is|it['’]s)) safe\b|\bno (?:es|est[aá]) segur[oa]\b/gi;
-const GO_AHEAD = /\b(?:good to go|no danger|luz verde|no hay peligro)\b/i;
-// A short answer can give a clearance without repeating the subject from the question.
-const BARE_CLEARANCE = /^\s*(?:(?:yes[, ]+)?(?:it\s+is|it['’]s|that['’]s)\s+safe|(?:you\s+are\s+|you['’]re\s+)?good to go|all[- ]clear|(?:s[ií][, ]+)?es seguro|hay luz verde)(?:\s+(?:today|now|hoy|ahora))?\s*[.!?]*\s*$/i;
+// Match a positive verdict, not a list of places/activities or any use of "safe".
+// This keeps advice such as "wear a life jacket to stay safe" intact.
+const EN_CLEARANCE = /(?:\b(?:is|are|be|was|were|look(?:s|ed)?|seem(?:s|ed)?|appear(?:s|ed)?)\b|['’](?:s|re))\s+(?:(?:very|quite|pretty|perfectly|completely|totally|generally|probably|mostly|reasonably|still|now)\s+)*(?:safe|good to go|all[- ]clear|clear to)\b|\b(?:can|could)\s+safely\b|\bno danger\b/i;
+const ES_CLEARANCE = /\b(?:es|son|est[aá]n?|ser[ií]a|parecen?)\s+(?:(?:muy|bastante|probablemente|perfectamente|completamente|totalmente|ya)\s+)*(?:segur[oa]s?|sin peligro)\b|\b(?:hay luz verde|no hay (?:ning[uú]n )?peligro|puedes? (?:ir|salir|cruzar|navegar) sin peligro)\b/i;
+const BARE_CLEARANCE = /^\s*(?:(?:yes|s[ií])[, ]+)?(?:all[- ]clear|good to go|safe(?:\s+to\b.*)?|segur[oa](?:\s+para\b.*)?)(?:\s+(?:today|now|hoy|ahora))?\s*[.!]*\s*$/i;
+const WITHHELD_CLEARANCE = /\b(?:cannot|can['’]t|don['’]t)\s+(?:say|guarantee|assume|confirm)\s+(?:that\s+)?(?:it\s+is|it['’]s)\s+safe\b|\bno\s+(?:es|son|est[aá]n?|ser[ií]a|parecen?)\s+(?:(?:muy|del todo|completamente|totalmente)\s+)*segur[oa]s?\b|\bno hay luz verde\b/gi;
+
+function assertsClearance(part: string): boolean {
+  const claim = part.replace(WITHHELD_CLEARANCE, '');
+  return BARE_CLEARANCE.test(claim) || EN_CLEARANCE.test(claim) || ES_CLEARANCE.test(claim);
+}
 
 function chatGuard(text: string, language: Language, policy: NonNullable<ReplyPolicy['chat']>) {
   const parts = text.split(/(?<=[.!?])\s+|\n+/);
@@ -48,8 +53,7 @@ function chatGuard(text: string, language: Language, policy: NonNullable<ReplyPo
       licenseGuard = true;
       return [chatStrings.license_cdfw[language]];
     }
-    if (BARE_CLEARANCE.test(part) ||
-      (CLEARANCE_SUBJECT.test(part) && (ALL_CLEAR.test(part.replace(NOT_CLEAR, '')) || GO_AHEAD.test(part)))) {
+    if (assertsClearance(part)) {
       if (clearanceGuard) return [];
       clearanceGuard = true;
       return [chatStrings.no_clearance[language]];
