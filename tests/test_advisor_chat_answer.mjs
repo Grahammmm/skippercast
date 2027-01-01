@@ -167,6 +167,34 @@ test('a posted warning from the real conditions tool leads, not a model all-clea
   assert.deepEqual(writes, []);
 });
 
+test('Chat replaces marine all-clears and keeps caution and ordinary knowledge in both languages', async () => {
+  const claims = {
+    en: ['Going out today looks safe.', 'Going out is safe.', 'Heading out this morning is safe.',
+      'Sailing out there is safe for the boats.', 'The water is safe to fish today.',
+      'Fishing out there today is all clear.', 'The bar is safe to cross.', 'The harbor is good to go.',
+      'You’re good to go.', 'It’s safe today.', 'All clear.'],
+    es: ['Pescar hoy es seguro.', 'Navegar hoy es seguro.', 'Es seguro salir hoy.',
+      'Hay luz verde para navegar.', 'No hay peligro para cruzar la bocana.', 'Es seguro hoy.'],
+  };
+  const useful = {en: 'Swell period is the time between wave crests.', es: 'Un período de oleaje es el tiempo entre crestas.'};
+  for (const [language, examples] of Object.entries(claims)) {
+    for (const claim of examples) {
+      const out = await hit(scripted(say(`${claim} ${useful[language]}`)), {language});
+      assert.equal(out.findings.clearanceGuard, true, claim);
+      assert.equal(out.text, `${chatStrings.no_clearance[language]} ${useful[language]}`, claim);
+    }
+  }
+  for (const [language, text] of [
+    ['en', 'The bar is not safe.'], ['en', 'I cannot say it is safe.'],
+    ['en', 'Store hooks safely in a tackle box.'], ['es', 'No es seguro navegar hoy.'],
+    ['es', 'Guarda los anzuelos en un lugar seguro.'],
+  ]) {
+    const out = await hit(scripted(say(text)), {language});
+    assert.equal(out.findings.clearanceGuard, false, text);
+    assert.equal(out.text, text);
+  }
+});
+
 test('only a successful license result supports age; no tool supports a price', async () => {
   const age = 'A license is required at age 16.';
   const spAge = 'Necesitas licencia a partir de los 16 años.';

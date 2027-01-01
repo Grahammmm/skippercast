@@ -30,9 +30,11 @@ const AGE = /\b(?:age[sd]?|años|edad|years? old|and (?:over|older|up)|or (?:ove
 const NUMBER = /\d|\b(?:sixteen|fifteen|seventeen|eighteen|diecis[eé]is|quince|diecisiete|dieciocho)\b/i;
 const PRICE = /[$€£]|\b(?:usd|dollars?|d[oó]lares|pesos|free|gratis|gratuit[oa]s?)\b|\b(?:costs?|prices?|fees?|pay|cuesta[n]?|precios?|tarifas?|paga[rs]?)\b.*\d/i;
 const ALL_CLEAR = /\b(?:safe(?:ly)?|all[- ]clear|segur[oa]s?|sin peligro)\b/i;
-const CLEARANCE_SUBJECT = /\b(?:trips?|go|head out|launch|sea|ocean|bar|conditions|salir|viajes?|mar|barra|condiciones)\b/i;
-const NOT_CLEAR = /\b(?:not|never|isn't|aren't|cannot say (?:it is|it's)) safe\b|\bno (?:es|est[aá]) segur[oa]\b/gi;
-const GO_AHEAD = /\b(?:good to go|no danger|luz verde)\b/i;
+const CLEARANCE_SUBJECT = /\b(?:trips?|(?:go(?:ing)?|head(?:ing)?)\s+out|go|launch(?:ing)?|boat(?:s|ing)?|sail(?:ing)?|fish(?:ing)?|sea|ocean|waters?|surf|swell|bars?|harbou?rs?|conditions|salir|salida|viajes?|navegar|navegaci[oó]n|zarpar|pescar|pesca|mar|aguas?|embarcaci[oó]n|barras?|bocana|puerto|condiciones)\b/i;
+const NOT_CLEAR = /\b(?:not|never|isn['’]t|aren['’]t|cannot say (?:it is|it['’]s)) safe\b|\bno (?:es|est[aá]) segur[oa]\b/gi;
+const GO_AHEAD = /\b(?:good to go|no danger|luz verde|no hay peligro)\b/i;
+// A short answer can give a clearance without repeating the subject from the question.
+const BARE_CLEARANCE = /^\s*(?:(?:yes[, ]+)?(?:it\s+is|it['’]s|that['’]s)\s+safe|(?:you\s+are\s+|you['’]re\s+)?good to go|all[- ]clear|(?:s[ií][, ]+)?es seguro|hay luz verde)(?:\s+(?:today|now|hoy|ahora))?\s*[.!?]*\s*$/i;
 
 function chatGuard(text: string, language: Language, policy: NonNullable<ReplyPolicy['chat']>) {
   const parts = text.split(/(?<=[.!?])\s+|\n+/);
@@ -46,7 +48,8 @@ function chatGuard(text: string, language: Language, policy: NonNullable<ReplyPo
       licenseGuard = true;
       return [chatStrings.license_cdfw[language]];
     }
-    if ((ALL_CLEAR.test(part.replace(NOT_CLEAR, '')) || GO_AHEAD.test(part)) && CLEARANCE_SUBJECT.test(part)) {
+    if (BARE_CLEARANCE.test(part) ||
+      (CLEARANCE_SUBJECT.test(part) && (ALL_CLEAR.test(part.replace(NOT_CLEAR, '')) || GO_AHEAD.test(part)))) {
       if (clearanceGuard) return [];
       clearanceGuard = true;
       return [chatStrings.no_clearance[language]];
