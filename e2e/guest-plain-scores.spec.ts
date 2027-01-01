@@ -58,6 +58,41 @@ test('a noon return labels a stronger following hour without counting it in the 
   }
 });
 
+test('Boat Trip explains the sustained wind limit before opening Comfort', async ({page}, info) => {
+  const es = info.project.name === 'laptop', lang = es ? 'es' : 'en';
+  const visit = async (wind: number) => {
+    const scope = await serve(page, [[wind, 11, 2], [wind, 11, 2], [wind, 11, 2]]);
+    await page.goto(scope + TRIP.replace('#', `&lang=${lang}#`));
+  };
+  const why = page.locator('.decision [data-do=warnings]'), comfort = page.locator('.decision [data-do=comfort]');
+  const sheet = page.getByRole('dialog');
+  const reason = es ? 'El viento sostenido alcanza 10,1 kt, por encima del límite de comodidad de 10 kt de la lancha de referencia.'
+    : 'Sustained wind reaches 10.1 kt, above the reference boat’s 10 kt comfort limit.';
+  await visit(10);
+  await expect(comfort.locator('.number')).toHaveText('5/10');
+  await expect(why).not.toContainText(/above the reference boat|por encima del límite/);
+  await page.unroute('**/data/morro-bay.json');
+  await visit(10.1);
+  await expect(comfort.locator('.number')).toHaveText('2/10');
+  await expect(why).toContainText(reason);
+  await expect(sheet).not.toBeVisible();
+  await expect(why.locator('strong')).toContainText(es ? /barra del puerto/ : /harbor bar/);
+  await why.locator('span').first().evaluate(span => {
+    const els = [span, ...span.querySelectorAll('strong')] as HTMLElement[];
+    const sizes = els.map(el => parseFloat(getComputedStyle(el).fontSize));
+    els.forEach((el, i) => el.style.setProperty('font-size', 2 * sizes[i] + 'px', 'important'));
+  });
+  expect(await sideScroll(page)).toBe(false);
+  expect(await why.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await why.click();
+  await expect(sheet).toContainText(es ? /barra del puerto/ : /harbor bar/);
+  await page.keyboard.press('Escape');
+  await comfort.click();
+  await expect(sheet.locator('[data-why]').first()).toContainText(es ? /viento de 10[.,]1 kt/ : /wind of 10\.1 kt/);
+  await page.keyboard.press('Escape');
+  await expect(sheet).not.toBeVisible();
+});
+
 test('each score opens on its own reason, and the keyboard opens the rules', async ({page, v2}) => {
   const scope = await serve(page, ROUGH);
   await page.goto(scope + TRIP);

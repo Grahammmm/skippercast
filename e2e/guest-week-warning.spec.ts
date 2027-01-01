@@ -5,7 +5,7 @@ import {test, expect} from './fixtures.ts';
 import {GUEST_START, serveGuest, sideScroll} from './guest-edition.ts';
 
 const HOUR = 3600, SAT = GUEST_START + 27 * HOUR, DAY = 24 * HOUR, now = GUEST_START - HOUR;   // Saturday, Dec 19, 10 am
-interface Feed {events: [from: number, until: number][]; coast?: [from: number, until: number][]; hours?: number; checked?: number | null; missing?: boolean; notice?: string}
+interface Feed {events: [from: number, until: number][]; coast?: [from: number, until: number][]; hours?: number; checked?: number | null; missing?: boolean; notice?: string; windLimit?: boolean}
 
 async function serve(page: Page, feed: Feed): Promise<string> {
   await page.route('**/*', route => route.abort('blockedbyclient'));
@@ -13,7 +13,8 @@ async function serve(page: Page, feed: Feed): Promise<string> {
   await page.route('**' + scope + 'data/morro-bay.json', route => {
     if (feed.missing) return route.fulfill({status: 503});
     const {events, hours = 200, checked = now} = feed;
-    const point = {seaAt: now, windAt: now, second: {seaAt: now, windAt: now, missing: []}, hours: Array.from({length: hours}, (_, i) => [GUEST_START + i * HOUR, 10, 15, 90, 4, 10, 2, 9, 9000])};
+    const point = {seaAt: now, windAt: now, second: {seaAt: now, windAt: now, missing: []}, hours: Array.from({length: hours}, (_, i) => [
+      GUEST_START + i * HOUR, feed.windLimit && i < 24 ? 10.1 : 10, feed.windLimit ? 11 : 15, 90, feed.windLimit ? 2 : 4, 10, 2, 9, 9000])};
     return route.fulfill({json: {id: 'morro-bay', saved: now, points: {central: point, north: point, south: point, avila: point}, buoys: [], tides: {},
       county: [{zone: 'CAC079', checked, events: []}],
       shore: feed.coast ? [{zone: 'CAZ340', checked, events: feed.coast.map(([from, until]) => ({name: 'Coastal Flood Advisory', from, until, expires: until}))}] : [], zones: ['PZZ645', 'PZZ670'].map((zone, i) =>
@@ -143,6 +144,36 @@ test('Trip settings and About open the public cost answer in one tap', async ({p
   await sheet.locator('[data-do=sources]').click();
   await expect(cost).toHaveAttribute('href', '/about#cost');
   await expect(sheet.getByRole('link', {name: 'how the scores work'})).toBeVisible();
+});
+
+test('the sustained wind reason follows the selected day and yields to a Gale Warning at return', async ({page}, info) => {
+  const es = info.project.name === 'laptop', lang = es ? 'es' : 'en';
+  const day = (t: number) => new Intl.DateTimeFormat('en-CA', {timeZone: 'America/Los_Angeles', dateStyle: 'short'}).format(t * 1000);
+  const friday = day(GUEST_START), saturday = day(SAT), back = GUEST_START + 6 * HOUR;
+  const feed: Feed = {events: [], notice: 'Gale Warning', windLimit: true}, scope = await serve(page, feed);
+  const why = page.locator('.decision [data-do=warnings]'), score = page.locator('.decision [data-do=comfort] .number');
+  const wind = es ? /viento sostenido alcanza 10,1 kt/ : /Sustained wind reaches 10\.1 kt/;
+  const bar = es ? /barra del puerto/ : /harbor bar/;
+  const gale = es ? /Aviso de galerna.*13:00/ : /Gale Warning from 1:00 pm/;
+  await page.goto(scope + trip('Boat', friday, lang));
+  await expect(score).toHaveText('2/10');
+  await expect(why).toContainText(wind);
+  const sat = week(page).and(page.locator(`[data-do="day:${saturday}"]`));
+  await sat.click();
+  await expect(sat).toHaveAttribute('aria-pressed', 'true');
+  await expect(score).toHaveText('5/10');
+  await expect(why).not.toContainText(wind);
+  feed.events = [[back, back + HOUR]];
+  await page.goto('about:blank');
+  await page.goto(scope + trip('Boat', friday, lang));
+  await expect(score).toHaveText('1/10');
+  await expect(why).toContainText(gale);
+  await expect(why).toContainText(bar);
+  await expect(why).not.toContainText(wind);
+  await why.press('Enter');
+  const sheet = page.getByRole('dialog');
+  await expect(sheet).toContainText(gale);
+  await expect(sheet).toContainText(bar);
 });
 
 test('a late explanation of the bar never delays or replaces the advisory', async ({page}) => {

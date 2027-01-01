@@ -1,0 +1,28 @@
+--- a/spanish.js
++++ b/spanish.js
+@@ -189,4 +189,5 @@
+   "Above comfort limits": "Se superan los límites de comodidad",
+   "Long-period seas reach the reference boat limit.": "El oleaje de periodo largo alcanza el límite de la lancha de referencia.",
+   "Wind, gusts or seas exceed the reference boat limits.": "El viento, las ráfagas o el oleaje superan los límites de la lancha de referencia.",
++  "Sustained wind reaches {0} kt, above the reference boat’s {1} kt comfort limit.": "El viento sostenido alcanza {0} kt, por encima del límite de comodidad de {1} kt de la lancha de referencia.",
+   "Check when online": "Revisa al conectarte",
+--- a/views.js
++++ b/views.js
+@@ -3,3 +3,3 @@
+ import { shift, dateKey, shortDay, windowLabel, weekday, hourLabel, dayStamp, fresh, slots,
+-  nowSec, clock, format, outlook, timeline, tripRows, mapChoices, ashore, ashoreNotice, currentWeather, alertNames, highSurf, warningsComplete } from './day.js';
++  nowSec, clock, format, outlook, timeline, tripRows, mapChoices, ashore, ashoreNotice, currentWeather, alertNames, highSurf, warningsComplete, boatLimits } from './day.js';
+ import {ruleText,ruleURL,tideReference,winterClosure,diveTarget} from './source-links.js';
+@@ -152,5 +152,11 @@
+-// Readings, not the limits they passed, under a rated Boat headline.
++// Name the sustained wind limit when no other reading would make the ride rough.
+ function readings(r,mode) {
+   const m=r.metrics,rough=r.reason===tr('Wind, gusts or seas exceed the reference boat limits.');
++  if(mode==='Boat' && rough && r.comfortScore===2 && m?.wind>10 &&
++     !boatLimits([[0,0,m.gust,0,m.wave,0,m.swell]]).rough){
++    const shown=decimal(m.wind), reading=+shown>10?shown:String(m.wind);
++    return tr('Sustained wind reaches {0} kt, above the reference boat’s {1} kt comfort limit.',
++      spanish()?reading.replace('.',','):reading,10);
++  }
+   return mode==='Boat' && m && m.gust>=m.wind && (rough || r.comfort)?tr('Seas peak at {0} ft and gusts at {1} kt.',decimal(m.wave),decimal(m.gust))+' '+
+     (rough?tr('Expect it to feel {0}.',tr('rough')):r.reason):r.reason;
