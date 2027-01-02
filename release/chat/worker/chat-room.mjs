@@ -60,7 +60,7 @@ export class ChatRoom {
       return {status:200,counts};
     }
     // A pending call can settle even if the operator has since paused.
-    if(op==='settle' || op==='credit')return budget(this,now)[op](input);
+    if(op==='settle')return budget(this,now).settle(input);
     if(this.read('paused'))return {status:404};
     if(op==='status')return {status:204,pauseCount:this.read('pauses')??0,funded:funding(now,input.funding)>0};
     if(op==='invite'){
@@ -128,7 +128,7 @@ export class ChatRoom {
       }
     }else{
       if(ai){
-        result=budget(this,now,input.funding).reserve(photo);
+        result=budget(this,now,input.funding).reserve(input.hold,photo);
         if(result.status!==204)return result;
       }
       for(const {id,times,span} of rows)this.write(id,[...times,now],now+span);

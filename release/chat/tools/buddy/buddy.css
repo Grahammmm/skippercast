@@ -40,8 +40,6 @@
 .buddy-notice p{margin:8px 0 12px}
 .buddy-answer{margin:0 0 16px}
 .buddy-answer .bubble{margin-bottom:4px}
-.buddy-station{display:grid;gap:5px;font-size:13px;background:#fff7df;padding:12px 16px;border-radius:16px;margin-top:7px}
-.buddy-station b{color:#8b371a}
 .buddy-references{display:flex;gap:2px 12px;flex-wrap:wrap;font-size:14px}
 .buddy-references a{color:var(--sea);padding:5px 0;text-underline-offset:3px}
 .buddy-room[aria-busy=true] .buddy-input::before{content:"Checking…";display:block;color:var(--sea);margin-bottom:5px}

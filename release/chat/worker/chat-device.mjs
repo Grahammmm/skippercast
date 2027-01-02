@@ -21,8 +21,7 @@ function totals({day,actions,limited,challenges,ai}){
   if(ai.messages || ai.limited || ai.capped)lines.push('AI messages '+ai.messages+' · Photos '+ai.photos,
     'AI limit hits '+ai.limited+' · Budget stops '+ai.capped,
     'Today including holds '+money(ai.ceilingMicros)+' of '+money(ai.capMicros),
-    'Gross '+money(ai.grossMicros)+' · Credited '+money(ai.freeMicros)+' · Held '+money(ai.reservedMicros),
-    month,ai.unpriced?'AI stopped. Check the project price and usage.':'');
+    'Spent '+money(ai.grossMicros)+' · Held '+money(ai.reservedMicros),month);
   else lines.push('No AI activity recorded today.',month);
   return lines.join('\n');
 }

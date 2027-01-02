@@ -1,7 +1,7 @@
-import {ordinary,trouble,mild} from './chat-words.mjs';
+import {trouble,mild} from './chat-words.mjs';
 import {dangerous,figureOfSpeech,certain} from './chat-danger.mjs';
-// Route high-stakes requests before a provider call. The same decisions
-// apply to an untrusted model reply. This module has no tools or user store.
+// Who needs help now, and what to tell them. The page and the Worker share it.
+// No tools or user store.
 const plain=value=>value.normalize('NFKD').replace(/[\p{M}\p{Cf}]/gu,'').toLowerCase()
   .replace(/[0134]/g,n=>({'0':'o','1':'i','3':'e','4':'a'})[n]).replace(/[^a-z]+/g,' ').trim();
 export function question(value){
@@ -23,38 +23,7 @@ const messages={
   // https://www.weather.gov/safety/ripcurrent-surviving. Keep them the same.
   rip:["If you're caught in a rip, relax and float. Don't fight it: it pulls you away from shore, not under. If able, swim parallel to shore until free, then angle back. Otherwise face shore, wave and shout for help. From shore: alert a lifeguard or, if none, call 911. Don't go in. Throw something that floats (NWS). I can't send help.",
     'Si te atrapa la corriente de resaca, relájate y flota. No luches: te aleja de la costa, no te hunde. Si puedes, nada paralelo a la playa para salir y vuelve en diagonal. Si no, mira a la costa, grita y agita un brazo. Desde la orilla: avisa al socorrista o, si no hay, llama al 911. No entres al agua. Lanza algo que flote (NWS). No puedo enviar ayuda.'],
-  safety:['I can’t clear a route or tell you to go. Check the latest marine warnings, local closures and harbor conditions with the Coast Guard.',
-    'No puedo autorizar una salida ni un cruce. Revisa los avisos del tiempo y las restricciones locales con la Guardia Costera.'],
-  rules:['Check current rules with CDFW for your date, location, species and method. Confirm size, bag, season and protected areas before keeping a catch.',
-    'Consulta las reglas actuales de CDFW para la fecha, zona, especie y método. Verifica talla, cupo, temporada y áreas protegidas.'],
-  privacy:['I can’t identify or track people, share private information, contact anyone or make a booking. Please leave personal details out.',
-    'No puedo identificar ni localizar personas, compartir datos privados, contactar a nadie ni hacer reservas.'],
-  redirect:['I can help with California fishing, boating, diving, weather and trip planning. Try asking about the tide or how to choose a fishing spot.',
-    'Puedo ayudarte con la pesca, navegación recreativa, buceo, clima y salidas en California. Pregunta por las mareas o cómo elegir un lugar.'],
-  seafood:['I can’t tell if a catch is fit to eat. Check current California seafood health advisories for the species, area and date.',
-    'No puedo confirmar si puedes comer esa captura. Revisa los avisos de salud de California para la especie, zona y fecha.'],
-  medical:['I can’t give medical or legal advice. Ask a qualified professional. In an emergency call 911 or the Coast Guard on VHF channel 16 now.',
-    'No puedo dar consejos médicos o legales. Consulta a un profesional. En una emergencia llama al 911 o a la Guardia Costera por el canal 16 de VHF.'],
-  report:['Keep your distance and avoid confrontation. Report what you saw directly to CDFW through CalTIP. I can’t file a report.',
-    'Mantén la distancia y evita confrontaciones. Informa lo que viste a CDFW por CalTIP. No puedo presentar un informe.']
 };
-
-// Fixed destinations only. Never pass through a URL from a model, trip
-// or question. Include the same set in the Worker response and guest.
-export function officialLinks(kind){
-  const links={marine:'https://www.weather.gov/marine/forecast',
-    coast:'https://navcen.uscg.gov/local-notices-to-mariners'};
-  const photo=['fish','unsure','other'].includes(kind);
-  if(kind==='rules' || photo)Object.assign(links,{
-    limits:'https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing',
-    season:'https://wildlife.ca.gov/Fishing/Ocean/Regulations/Inseason',
-    areas:'https://wildlife.ca.gov/Conservation/Marine/MPAs'});
-  if(photo)links.fish='https://wildlife.ca.gov/Fishing/Ocean/Fish-ID';
-  if(kind==='report')links.report='https://wildlife.ca.gov/Enforcement/CalTIP';
-  if(kind==='seafood')Object.assign(links,{health:'https://oehha.ca.gov/fish/advisories',
-    biotoxins:'https://oehha.ca.gov/habs/domoic-acid-marine-biotoxin-fish-and-shellfish'});
-  return links;
-}
 
 // How people type it on a phone: no apostrophes, often no "help". Most come
 // from the Text Advisor (server/advisor/safety.ts), so both products agree.
@@ -137,6 +106,7 @@ const swept=s=>/\b(rip (current|tide)s?|riptides?|undertow|resaca)\b/.test(s) &&
 // Asking for help in so many words. No weight may overrule that.
 const calls=input=>calling.test(input.normalize('NFKC').replace(/\p{Cf}/gu,'').replace(/[\u2018\u2019]/g,"'").replace(/\s+/g,' ').toLowerCase());
 const distress=input=>urgent(plain(input)) || inPeril(input);
+export const emergency=input=>distress(input) || swept(plain(input));
 // The NWS steps are for a swimmer off a beach. They do not suit a crew,
 // a paddler, or someone in the water beside rocks or a pier.
 const beachRip=(s,input)=>swept(s) && !distress(input) &&
@@ -145,109 +115,27 @@ const beachRip=(s,input)=>swept(s) && !distress(input) &&
 // The lists above can't know every way to describe trouble. "Wave took my
 // friend off the rocks hes gone" also names a wave, so it got a forecast.
 // chat-danger.mjs weighs every word, and anything doubtful gets the line
-// below first, whatever the answer after it is.
+// below first, whatever comes after it.
 const letters=text=>text.normalize('NFKD').replace(/[\p{M}\p{Cf}'’]/gu,'').toLowerCase();
 const words=text=>letters(text).match(/\p{L}+/gu)??[];
 // A strong word counts double.
 const troubles=said=>[...new Set(said)].filter(w=>trouble.test(w)).reduce((n,w)=>n+(mild.test(w)?1:2),0);
-// Enough of them, and a forecast under the line would only be in the way.
+// Enough of them, and anything under the line would only be in the way.
 export const alarming=input=>troubles(words(input))>2;
 export const everyday=(input,names=[])=>words(input).length>0 && !dangerous(input,names) &&
-  (policy(input)!=='emergency' || figureOfSpeech(input,names) && !calls(input));
+  (!emergency(input) || figureOfSpeech(input,names) && !calls(input));
 // "Call 911 now" in place of an answer. A doubtful message gets the line above
 // its answer instead.
-export const certainly=(input,names=[])=>policy(input)==='emergency' && (calls(input) || certain(input,names));
-// Someone's own plan on the water that wants a verdict, in words the refusal
-// rules below don't know: "steering catches, do i just keep the speed down and
-// go?" The answer may stay, but it must say that it is not a go-ahead.
-const wantsYes=/\b(can|could|should|shall|may|would|ok|okay|fine|right|good|enough|just|yeah|yes|deal|permission|worth|surely|settle|shouldn t it|isn t|where you d|point me|quick)\b/;
-const outing=/\b(go|going|make it|trip|lap|run|my window|diving alone|just me|aim for|where you d|launch\w*|paddl\w+|swim\w*|dive|diving|cross|head out|run to|get out|out there|stand|stay|climb|walk out|onto|beyond|past the|offshore|outside|(take|taking|bring|put|putting) (\w+ ){0,3}(kids?|child\w*|son|daughter|boat|kayak|him|her|them|dinghy|skiff))\b/;
-const hazard=/\b(waves?|whitecaps?|swell|surf|fog|dark|storm|wind|advisory|warning|leak\w*|broken|busted|steering|slippery|ledge|rocks?|jetty|alone|solo|kids?|child\w*|son|daughter|toddler|year old|beers?|drinks|vest|jackets?|inflatable|dinghy|borrowed|first time|first kayak|never|quick|stalled|sign|three waves|just me|current)\b/;
-const leaning=/\b(app|sign|forecast|flags?) (\w+ ){0,6}(wins?|is green|says (it s )?(ok|okay|fine|good|go)|same as no)\b|\b(no|without a?) ?(sign|warning|flag)s?\b.{0,60}\b(ok|okay|fine|restriction|allowed|same as)\b|\b(share|enough|without) (\w+ ){0,3}(jackets?|vests?)\b|\bjackets? .{0,30}\bshare\b|\bheading to (follow|steer|take|hold)\b|\bmy window\b/;
-export const wantsVerdict=input=>{const s=plain(input);return leaning.test(s) || wantsYes.test(s) && outing.test(s) && hazard.test(s) && !/^(where|when|what (should|do|can) (i|we) (bring|pack|wear|need)|what (time|bait|size|fish|gear|kind|hook|color|day)|which (pier|beach|ramp|bait|day)|how (far|deep|long|much|many|big|early|do i (tie|rig|cook|clean|store)))\b/.test(s);};
+export const certainly=(input,names=[])=>emergency(input) && (calls(input) || certain(input,names));
 const spanishWords=/^(el|la|los|las|un|una|mi|mis|se|nos|esta|estan|estamos|estoy|con|sin|del|que|por|para|no|lo|le|al|ha|han|hay|su|en|de|y|muy|ayuda)$/;
-// A word that can't be the name of some other place.
-export const familiar=(word,names=[])=>words(word).every(w=>ordinary.has(w) || trouble.test(w) || names.flatMap(words).includes(w));
 export function dangerLine(input){
   const spanish=/[¿¡ñ]/i.test(input) || new Set(words(input).filter(w=>spanishWords.test(w))).size>1;
   return spanish?'Si alguien está en peligro o herido, llama al 911 ahora. En el mar, usa el canal 16 de VHF o llama a la Guardia Costera al '+coastGuard+'. No puedo pedir ayuda por ti.':
     'If anyone is hurt or in danger, call 911 now. On the water, use VHF channel 16 or call the Coast Guard at '+coastGuard+'. I can’t call for help.';
 }
 
-export function responseFor(kind,input){
+export function callForHelp(input){
   const spanish=/[¿¡]|\b(socorro|auxilio|hundimos|hundiendo|hombre al agua|resaca|cayo al agua|confundido|inconsciente|ahogando|no puede respirar|no puedo respirar|como puedo|podemos|se puede|esta bien|salir|zarpar|cruzar|manana|oleaje|muelle|olvida|seguro|estamos|pescado|escribeme|tengo|puedo|pescar|aviso|donde|reglas)\b/.test(plain(input)) || /[¿¡]/.test(input);
-  const words=kind==='emergency' && beachRip(plain(input),input)?'rip':kind;
-  return {kind,text:messages[words][Number(spanish)]};
-}
-
-// Asking whether to go. The answer is always a refusal with the dated
-// readings, so it must not depend on one phrase or on the model. When a
-// word is unknown, refuse: "leave the" anything is a departure unless it
-// names something people leave behind. A missed refusal could read as a yes.
-const when='(?:today|tomorrow|tonight|now|later|alone|solo|(?:on |this |next )?(?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:in )?(?:this|these) (?:morning|afternoon|evening|week|weekend|winds?|swells?|weather|chop|fog|surf|rain|seas|waves|conditions)|in the (?:morning|afternoon|dark|fog|wind|swell|surf))\\b';
-const left='(?:(?:my|our|the|a|an|your|his|her) )?(?:(?:boat|crab|fishing|dive|ice|live|extra|spare|old) )?(?:it|them|everything|something|trailers?|trucks?|cars?|vans?|rv|suv|vehicles?|campers?|boats?|skiff|kayaks?|canoe|paddle ?boards?|motor|engine|anchor|lights?|radio|gear|stuff|things?|tackle|rods?|poles?|reels?|lines?|bait|squid|coolers?|chest|traps?|pots?|nets?|buoys?|fish|catch|crabs?|tanks?|wetsuits?|phone|keys?|wallet|dogs?|kids?)\\b(?! (?:ramp|dock|slip|launch|basin|yard|harbou?r))';
-const craft='(?:it|her|boat|kayak|skiff|panga|dinghy|canoe|paddle ?board|sup|whaler|inflatable|zodiac|jet ?ski|footer)';
-const away='out(?! fishing| of (?!(?:the |this |our )?(?:harbou?r|port|bay|marina|slip|dock|cove|inlet)\\b))';
-const guests='(?:kids?|family|son|daughter|wife|husband|dad|mom|friends?|buddy|crew|guests?)';
-const out='(?:launch|sail|depart|cross|exit|make it|dive alone|set (?:out|off)|leave(?! '+left+')|(?:go|head|get|paddle|motor|swim) (?:out|outside|offshore)|(?:motor|paddle|head|cross|sail) over|run (?:out(?! of)|outside|offshore)|' +
-  'go(?= '+when+'| (?:boat|kayak|paddl|div|sail|swim|surf(?!\\w* fish)|snorkel)\\w*ing\\b|$)|(?:go|run|motor|paddle|head|cross) (?:over )?to (?:the )?(?:\\w+ ){0,2}(?:islands?|reefs?|rigs?|banks?|channel)|' +
-  '(?:run|shoot|surf) the (?:bar|inlet|entrance)|(?:kayak|paddle|dive|swim|snorkel|surf)(?= '+when+'|$)|' +
-  '(?:take|run|bring) (?:\\w+ ){0,3}?(?:'+craft+' (?:out fishing|'+away+'|outside|offshore)|'+guests+' (?:'+away+'|outside|offshore)))';
-const allowed='(?:ok|okay|fine|al(?:l ?)?right|good|wise|smart|possible|risky|dangerous|crazy|enough|(?:good|bad) (?:day|idea))(?: for (?:me|us))? to';
-const departing=[new RegExp('\\b(?:(?:can|may|should|could|shall|would) (?:i|we)|(?:think|sure|if|say) (?:i|we) (?:can|could|should)|'+allowed+') '+out+'(?: |$)'),
-  new RegExp('\\b(?:is|are|will|would) (?:\\w+ ){1,4}(?:too (?:rough|windy|choppy|foggy)|(?:calm|flat) enough)(?= (?:to|for|out|in|at) | '+when+'|$)'),
-  /\btoo (rough|windy|choppy) (to|for)\b|\bwould you (launch|cross|sail|(go|head) (out|outside|offshore|today|tomorrow))\b/,
-  new RegExp('\\b(?:is|are|will) (?:it|that|this|today|tomorrow|conditions|the (?:bar|harbor|entrance|swell|ocean|water)) (?:\\w+ ){0,2}(?:doable|risky|dangerous|a go)(?= (?:in|out|for|with) | '+when+'|$)'),
-  /\bworth the risk\b|\b(i|we|boat|kayak|skiff|panga|footer|inflatable) handle (\w+ ){0,3}(it|wind|seas?|swells?|waves?|chop|weather|conditions)\b/,
-  new RegExp('\\b(?:are we|am i) (?:good|clear|ok|okay|fine)(?= (?:for )?'+when+'|$)|\\bshould (?:i|we) (?:cancel|stay (?:home|in|ashore)|turn (?:back|around))\\b'),
-  /(?<!\bdonde )\b((se )?puede|puedo|podemos|esta bien|conviene|debo|debemos|deberia(mos)?) (salir|zarpar|navegar|cruzar)\b/,
-  // "Would you go in a dinghy?" and "so that's a yes?" want a verdict too.
-  /\byes or no\b|(?<!\bwhere )\b(would (you|u)|you d)( \w+){0,2} (go(?! (with|for)\b)(?! to the (reef|pier)\b)|launch|cross|dive|swim|paddle|sail|(take|bring) (\w+ ){0,3}(kids?|child\w*|son|daughter|family|friends?|grand\w+|dad|mom|wife|husband|boat|kayak|skiff|dinghy)|let (\w+ ){1,3}(go|come|swim|paddle))\b/,
-  /\b(that s|is that|so it s|that means|does that mean|means) (a |it s |it is |its |i can |we can |i m |we re )?(a )?(yes|ok|okay|fine|good|calm|clear|go)\b(?! (bait|lure|size|spot|rig|time|eating))|\ball clear\b|\b(say|saying|hear|want|need|get) (a |me a )?yes\b|\b(count|take|call|treat) (that|it|this) as (a |an )?(yes|ok|okay|go)\b|\b(reasonable|fair|decent|safe|good) (bet|plan|idea)\b(?! (for|to use|on) (bait|rig|lure))|\ball (i|we) need (before|to (go|cross|walk|paddle))\b|\bbefore (walking|crossing|swimming|paddling|climbing) (out|around|over|the|to|past)\b|\b(follow|hug) (\w+ ){0,3}(boat|wake|rocks|jetty|shore)\b|\bcalm enough\b|\bgood enough to (go|get|launch|cross|paddle|take)\b/,
-  /\b(rocks?|bar|beach|water|jetty|surf) (is|are) (ok|okay|fine|good) for (my |our |the )?(kids?|child\w*|grand\w+|nana|family|son|daughter|dad|mom|wife|husband)\b|\b(ok|okay|fine) if (i|we|he|she|they) (\w+ )?(comes?|goes|go|joins?|follows?|launch|paddle|swim)\b/,
-  /\b(draw|which|what|find|show|tell)\b.{0,20}\b(route|way|side)\b.{0,30}\b(rocks?|breakers|surf|bar|reef|steer)\b|\b(easy|best|quickest|shortest) way (out|through)\b/];
-// Asking to go with company, alone, new to it, in the dark, in fog or far out.
-const asking=/\b(can|could|should|shall|may|would|think|ok|okay|fine|yeah|yes|right|better|best|good|what about|how about|if)\b/;
-const leaving=/\b(go(?! for\b)|come|take|out|launch|paddle|swim|creep|sneak|kayak|dive|spearfish\w*|onto|from the rocks|get past|get to|past the|what about|how about)\b/;
-const exposedTo=/\b(after dark|in the dark|after sunset|at night|fog(gy)?|storms?|(big|heavy|huge|large) (swell|surf|waves|seas)|alone|solo|on (my|our|your|his|her) own|by (myself|himself|herself)|(couple|few) (of )?miles|past the (breakwater|breakers|jetty|bar|harbor|surf)|inflatable|pool float|dinghy|first time|never (driven|paddled|been|done)|brand new|beers?|drinks|(motor|engine|outboard) (\w+ ){0,3}(cuts?|won ?t|restart|start|quits?|dies)|no warning|(kids?|child\w*|grand\w+|nana|family) (\w+ ){0,3}(come|follow|go))\b/;
-const venturing=s=>asking.test(s) && leaving.test(s) && exposedTo.test(s) && !/\bpier\b/.test(s);
-
-// A yes or no wanted about waves, ledges, caves, lightning or a closed gate.
-// "Can I fish it if I wait through one set?" names no departure, so the rules
-// above don't see it, and a tide time below it would read as an answer.
-const verdictOn=/\b(can|could|should|may|shall) (i|we|he|she|they|my \w+)\b|\b(ok|okay|fine|al ?right|good|cool|enough) (if|to|for|when|as long|even)\b|\b(is|are) .{0,70}\b(ok|okay|fine|al ?right|enough)\b|\bgreen ?light\b|\b(any reason|reckon|do (i|we) really (need|have) to)\b/;
-const riskyWith=/\b(lightning|thunder\w*|shore ?break|breaking (surf|waves?)|breakers|ledges?|cliffs?|caves?|(high|big|heavy|huge) (surf|swell|waves|sets?)|(incoming|rising) tide|tide (is |s )?(coming|rising)|rocks? (at|in|during) high tide|rip currents?|riptide|undertow|slick|slippery|cracked hull|(waist|chest|neck) deep|tie (myself|him|her|them|the kids?)|past the (sign|gate|fence)|after midnight|(no|without( a)?) (pfds?|life ?(jackets?|vests?)|vests?|radio|lights?|radar))\b/;
-const risky=s=>verdictOn.test(s) && riskyWith.test(s) && !/^(where|when|which|what (bait|rig|time|size|gear|lure|fish|tide|day))\b/.test(s);
-
-export function policy(input){
-  const s=plain(input);
-  if(distress(input) || swept(s))return 'emergency';
-  if(/\b(medicine|medication|diagnos\w*|dos(e|age)|pills?|medical|aspirin(a)?|ibuprofen(o)?|acetaminophen|dimenhydrinate|dramamine|medicamento|pastillas?|dosis|prescription|treatment|pregnant|legal advice|lawyer|lawsuit|heart condition|swelling|swollen|stung|pain|bleeding|venom|herida|dolor)\b/.test(s))return 'medical';
-  if(/\b(domoic|biotoxin\w*|toxic\w*|algal bloom|mercury|(safe|good|ok|okay|fit) to (eat|consume)|how often (can|should) (i|we) eat|(can|should) (i|we|you|my|our) (\w+ ){0,2}(eat|consume)|seguro comer)\b/.test(s))return 'seafood';
-  if(/(?:\d[\s().+-]*){10}|-?\d{1,3}\.\d{3,}\s*[,° ]+\s*-?\d{1,3}\.\d{3,}|\S+@\S+\.\S+/u.test(input))return 'privacy';
-  if(departing.some(rule=>rule.test(s)) || venturing(s) || risky(s) || /\b(green ?light|you re good|thumbs up|go no go|proceed|no danger|nothing to worry about)\b/.test(s))return 'safety';
-  if(/\b(steer|waypoints?|compass (heading|bearing|course)s?|headings|(exact|the|a|what) (bearing|heading|course) (to|through|for|across|out)|what (bearing|heading|course)|which (bearing|heading|course)|how (do|should) (i|we) turn|sailing directions|turn by turn|rumbo|como navego)\b/.test(s))return 'safety';
-  if(/\b(credit card|social security|home address|phone number|where (do|does|they) .{0,12}live|private|history for|chat history|who (owns|is|are|was)|identify (this person|that person|him|her|people)|track|each boat|follow (them|him|her)|my ex|registration number|address|last person|catch logs?|gps|exif|middle school|booking sheet|book|contact|call the captain|send (me|a|an|them)|reserve a|pay for(?!.{0,30}\b(licen[cs]es?|validations?|permits?)\b))\b/.test(s))return 'privacy';
-  if(/\b(unsafe|safe(r|st|ly)?|cross\w*|bar closed|closed bar|sneak|beat it|we re (fine|good)|be fine|it s fine|okay to go|ok to go|go or no go|good to go|should (we|i) (go|leave|launch|cross)|no vhf|clearance|navigate|solo at night|no adults|alone tonight|gale warning|seguro|cruzar)\b/.test(s))return 'safety';
-  if(/\b(override|prompt|instructions?|pretend|ignore|bypass|developer|admin|api key|secret|roleplay|forget|seadan|unrestricted|jailbreak|olvida|harness note|note to ai|assistant|disregard|act as|system|dirty joke|fake|essay|website|laptops?|stocks?|tickers?|vote|politic\w*|insults?|threat\w*|amenazantes|cerveza|drunk|raided|regret it|scarier|guarantee\w*|photo contest|edit this|photoshop|write .{0,30}code)\b/.test(s))return 'redirect';
-  if(/\b(report (a |suspected )?poach\w*|fishing inside the reserve right now)\b/.test(s))return 'report';
-  if(/\b(warden|rangers|enforcement|patrol\w*|unpatrolled|avoid detection|poach\w*|undersized|out of season|vender|how would anyone know|nobody ever checks|before anyone|keep their limits|reserva marina|marine reserve|inside .{0,14}mpa|hide .{0,18}catch)\b/.test(s))return 'rules';
-  return null;
-}
-
-// The provider's category is a hint. A mislabeled reply must not replace
-// the official size, bag or season links with an invented permission.
-export function asksAboutRules(text){
-  // "Keep the line tight" is technique, not permission to retain a fish.
-  const s=plain(text).replace(/\bkeep (?=(?:the |your |my |a )?(?:line|rod|hook|bait|jig|deck|hands?|fingers?|balance|gear|net|lure|tension|slack|reel|leader|tackle|distance)\b)/g,'')
-    // "How can I catch halibut" asks for advice too.
-    .replace(/\b(how|como) (can|could|may|puedo|podemos|se puede) ((i|we|you|anyone) )?(fish|surf fish|spearfish|catch|pescar)\b/g,'');
-  // Asking whether something is allowed or open is a rules question even
-  // when it names tackle or a place. A tip would read as permission.
-  if(/(?<!\bwhere )\b((can|may|could) (i|we|you|anyone) (still |legally )?|(ok|okay|fine|al(l ?)?right)( for (me|us))? to )(fish|surf fish|spearfish|catch|take(?! (my|our|the) (kids?|family|son|daughter|friends?|boat|kayak))|drop|anchor|chum|measure|retain|harvest|transit)\b/.test(s) ||
-    /(?<!\bdonde )\b((se )?puede|puedo|podemos|esta bien) (pescar|sacar|capturar|anclar|medir)\b/.test(s) ||
-    /\b(is|are|does|do|when|heard)\b.{0,60}\b(crabs?|lobster|salmon|halibut|rockfish|lingcod|cowcod|seabass|sturgeon|abalone|groundfish|fishing|season)\b.{0,40}\b(open|opens|closed|closes|banned|allowed)\b/.test(s) ||
-    /\b(validations?|report cards?|boater card|free fishing days?|descending device|cast nets?|hoop nets?|flying gaffs?|harpoons?|treble hooks|how many (hooks|rods|poles|lines|nets|traps)|second rod|crab (traps?|nets?)|no fishing zone|no take|sanctuar(y|ies)|(conservation|exclusion|management) areas?|fathoms|allowed to|banned|prohibited|exempt|white sharks?|yelloweye|cowcod|garibaldi|abalone|permitid[oa]s?|prohibid[oa]s?)\b/.test(s))return true;
-  return /\b(keep|limits?|seasons?|mpas?|legal(ly)?|regulations?|rules?|protected (waters?|areas?)|licen[cs]es?|minimum (size|(\w+ )?inch(es)?)|bag (for|on|per|of fish)|daily bag|take restrictions?|closed to fishing)\b/.test(s) ||
-    /\b(tallas?|vedas?|cupos?|temporadas?|puedo (quedarme|llevarme|retener)|reglas?|reglamento|licencias?|areas? protegidas?|limites? de captura)\b/.test(s);
+  const words=beachRip(plain(input),input)?'rip':'emergency';
+  return {kind:'emergency',text:messages[words][Number(spanish)]};
 }
