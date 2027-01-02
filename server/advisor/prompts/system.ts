@@ -114,6 +114,11 @@ export function systemPrompt(language: Language, opts: {bestBets?: boolean; text
 
 export const CHAT_REPLY_MAX = 1200;
 
+/** Model input for a photo without a question; never displayed to the visitor. */
+export const CHAT_PHOTO_QUESTION: Readonly<Record<Language, string>> = {
+  en: 'What fish is this?', es: '¿Qué pez es este?',
+};
+
 const CHAT_PHOTO_RULE = `
 
 PHOTO IN THIS QUESTION

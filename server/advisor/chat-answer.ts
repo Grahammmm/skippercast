@@ -6,7 +6,7 @@ import {mayBeDanger} from './danger.ts';
 import {abortable, modelTurn, TURN_BUDGET_MS} from './engine.ts';
 import {PORT_IDS, portName, portRegion} from './links.ts';
 import {photoReply} from './photo-reply.ts';
-import {CHAT_REPLY_MAX, chatSystemPrompt} from './prompts/system.ts';
+import {CHAT_PHOTO_QUESTION, CHAT_REPLY_MAX, chatSystemPrompt} from './prompts/system.ts';
 import {capReply} from './reply.ts';
 import {checkReply, mentionsLicense} from './reply-checks.ts';
 import {emergencyFor, protectiveAction} from './safety.ts';
@@ -122,7 +122,7 @@ export async function answerChat({env, question, photo, history = [], language, 
       system: [{type: 'text', text: chatSystemPrompt(language, Boolean(picture)), cache_control: {type: 'ephemeral'}}],
       messages: [{role: 'user', content: [{type: 'text', text: brief},
         ...(jpeg ? [{type: 'image', source: {type: 'base64', media_type: 'image/jpeg', data: jpeg}}] : []),
-        {type: 'text', text: text || (language === 'es' ? '¿Qué pez es este?' : 'What fish is this?')}]}],
+        {type: 'text', text: text || CHAT_PHOTO_QUESTION[language]}]}],
     }) : {text: '', usableRules: false, usableLicense: false, outcome: text || photo !== undefined ? 'error' as const : 'ok' as const};
   const {draft, replaced, nameFishWording} = picture ? await picture.select(turn)
     : {draft: turn, replaced: false, nameFishWording: false};
