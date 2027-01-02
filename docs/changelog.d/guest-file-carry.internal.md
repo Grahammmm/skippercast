@@ -1,0 +1,1 @@
+- Keep previously published guest assets at their old URLs for fourteen UTC days after they leave a build, with their original bytes and no changes to cache rules.

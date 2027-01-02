@@ -132,6 +132,29 @@ def step(name):
     return textwrap.dedent('\n'.join(lines))
 
 
+class GuestCarryBuildStep(unittest.TestCase):
+    def test_public_carry_is_build_only_and_failed_build_stops_before_post_build_checks(self):
+        name = 'Build Worker and fingerprinted site'
+        script = step(name)
+        self.assertLess(DEPLOY_JOB.index('Check deployment source-use policy'), DEPLOY_JOB.index(name))
+        self.assertLess(DEPLOY_JOB.index(name), DEPLOY_JOB.index('Install locked Wrangler'))
+        with tempfile.TemporaryDirectory(prefix='guest-carry-build-') as temp:
+            pnpm, node = (Path(temp) / command for command in ('pnpm', 'node'))
+            pnpm.write_text('#!/bin/sh\nprintf "build %s %s\\n" "$1" "$SKIPPERCAST_GUEST_CARRY"\nexit "$FAKE_BUILD_EXIT"\n')
+            node.write_text('#!/bin/sh\nprintf "check %s %s\\n" "$1" "${SKIPPERCAST_GUEST_CARRY-unset}"\n')
+            for tool in (pnpm, node):
+                tool.chmod(0o700)
+            env = {**os.environ, 'PATH': temp + os.pathsep + os.defpath}
+            env.pop('SKIPPERCAST_GUEST_CARRY', None)
+            for code, lines in [(0, ['build build 1', 'check scripts/check_client.mjs unset']),
+                                (42, ['build build 1'])]:
+                with self.subTest(build_exit=code):
+                    run = subprocess.run(['bash', '-e', '-s'], input=script, text=True,
+                                         capture_output=True, env={**env, 'FAKE_BUILD_EXIT': str(code)})
+                    self.assertEqual(run.returncode, code, run.stderr)
+                    self.assertEqual(run.stdout.splitlines(), lines)
+
+
 def code(version_id, at, sha, trigger='version_upload'):
     # Cloudflare annotates the pipeline's own `wrangler deploy --message "<sha> run <id>"`
     # as "version_upload", not "upload" (the value offline fixtures used to assume). The
