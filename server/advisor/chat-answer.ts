@@ -1,9 +1,11 @@
 import type {Env} from '../env.ts';
+import {photoBytes} from '../../release/chat/worker/chat-jpeg.mjs';
 import {openBoatLinks} from '../fleet/published.ts';
 import {localDate} from './answers/time.ts';
 import {mayBeDanger} from './danger.ts';
 import {abortable, modelTurn, TURN_BUDGET_MS} from './engine.ts';
 import {PORT_IDS, portName, portRegion} from './links.ts';
+import {photoReply} from './photo-reply.ts';
 import {CHAT_REPLY_MAX, chatSystemPrompt} from './prompts/system.ts';
 import {capReply} from './reply.ts';
 import {checkReply, mentionsLicense} from './reply-checks.ts';
@@ -20,6 +22,8 @@ interface ChatMessage {role: 'user' | 'assistant'; text: string}
 export interface ChatAnswerInput {
   env: Env;
   question: string;
+  /** One base64 JPEG from Chat's photoBytes, not a data URL or stored photo ID. */
+  photo?: string;
   history?: readonly ChatMessage[];
   language: Language;
   port?: string | null;
@@ -33,6 +37,7 @@ export interface ChatAnswer {
   text: string;
   outcome: 'safety' | 'ok' | 'tool_loop' | 'budget' | 'cut_off' | 'error';
   findings: Findings;
+  photoReplyReplaced: boolean;
   inputTokens: number;
   outputTokens: number;
   modelCalls: number;
@@ -86,11 +91,11 @@ function chatDb(db: D1Database | undefined): D1Database {
 
 /** No route calls this yet. The caller owns access and rate limits; this does not
  * keep a conversation, apply actions, record analytics, or log input/output. */
-export async function answerChat({env, question, history = [], language, port, signal, now = Date.now(), deps = {}}: ChatAnswerInput): Promise<ChatAnswer> {
+export async function answerChat({env, question, photo, history = [], language, port, signal, now = Date.now(), deps = {}}: ChatAnswerInput): Promise<ChatAnswer> {
   const text = question.trim();
   const protective = protectiveAction(text, language);
   const danger = protective ?? (mayBeDanger(text) ? emergencyFor(text, language) : null);
-  if (danger) return {text: danger, outcome: 'safety', inputTokens: 0, outputTokens: 0, modelCalls: 0,
+  if (danger) return {text: danger, outcome: 'safety', photoReplyReplaced: false, inputTokens: 0, outputTokens: 0, modelCalls: 0,
     findings: {claim: null, acknowledgeReview: false, incomplete: false, empty: false, rulesGuard: false,
       licenseGuard: false, clearanceGuard: false, advisoryBackstop: false, help: danger.includes('911')}};
 
@@ -105,28 +110,36 @@ export async function answerChat({env, question, history = [], language, port, s
     body: null, media_json: null, intent: null, status: 'processing', error: null, in_reply_to: null,
     tokens_in: null, tokens_out: null, created_by: null, created_at: new Date(now).toISOString(), sent_at: null};
   const ctx: ToolContext = {env: readEnv, db, contact, message, deps, language, settings, now};
+  const jpeg = photoBytes(photo);
+  const picture = jpeg ? photoReply(ctx) : null;
   const earlier = boundedHistory(history);
   const brief = JSON.stringify({date: localDate(now), harbor: home_port ? {id: home_port, name: portName(home_port)} : null, earlier});
   const deadline = AbortSignal.timeout(TURN_BUDGET_MS);
   const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
   const usage = {model: settings.model, input_tokens: 0, output_tokens: 0, turns: 0};
-  const turn = text && (deps.fetcher || env.ANTHROPIC_API_KEY) ? await modelTurn({env, settings, ctx, tools: CHAT_TOOLS, deps, signal: stop, usage, chat: true,
-    system: [{type: 'text', text: chatSystemPrompt(language), cache_control: {type: 'ephemeral'}}],
-    messages: [{role: 'user', content: [{type: 'text', text: brief}, {type: 'text', text}]}],
-  }) : {text: '', usableRules: false, usableLicense: false, outcome: text ? 'error' as const : 'ok' as const};
+  const turn = (photo === undefined ? Boolean(text) : Boolean(jpeg)) && (deps.fetcher || env.ANTHROPIC_API_KEY)
+    ? await modelTurn({env, settings, ctx, tools: picture ? [...CHAT_TOOLS, picture.tool] : CHAT_TOOLS, deps, signal: stop, usage, chat: true,
+      system: [{type: 'text', text: chatSystemPrompt(language, Boolean(picture)), cache_control: {type: 'ephemeral'}}],
+      messages: [{role: 'user', content: [{type: 'text', text: brief},
+        ...(jpeg ? [{type: 'image', source: {type: 'base64', media_type: 'image/jpeg', data: jpeg}}] : []),
+        {type: 'text', text: text || (language === 'es' ? '¿Qué pez es este?' : 'What fish is this?')}]}],
+    }) : {text: '', usableRules: false, usableLicense: false, outcome: text || photo !== undefined ? 'error' as const : 'ok' as const};
+  const {draft, replaced, recordedFishWording} = picture ? await picture.select(turn)
+    : {draft: turn, replaced: false, recordedFishWording: false};
   const policy = {language, channel: 'web', max: CHAT_REPLY_MAX,
-    chat: {licenseEvidence: Boolean(turn.usableLicense), licenseQuestion: mentionsLicense(text) || earlier.some(row => mentionsLicense(row.text))},
+    chat: {licenseEvidence: Boolean(turn.usableLicense), licenseQuestion: mentionsLicense(text) || earlier.some(row => mentionsLicense(row.text)),
+      recordedFishWording},
     async readBoatLinks(reply: string) {
       try { return await abortable(stop, () => openBoatLinks(readEnv, reply, db)); }
       catch { return reply.replace(/\{\{\s*link:boat:[a-z0-9-]{1,80}\s*\}\}/gi, '{{link:none}}'); }
     },
   };
-  const checked = await checkReply(readEnv, settings, turn, policy);
+  const checked = await checkReply(readEnv, settings, draft, policy);
   const alarm = emergencyFor(text, language);
   // The same 911 text SMS would send separately must fit in the single Chat reply.
   // Cap the remaining text with room reserved; keep any resolved link whole.
   const reply = !checked.findings.help ? checked.text : checked.besides
     ? `${alarm} ${capReply(checked.besides, checked.links, CHAT_REPLY_MAX - alarm.length - 1)}` : alarm;
-  return {text: reply, findings: checked.findings, outcome: turn.outcome,
+  return {text: reply, findings: checked.findings, outcome: turn.outcome, photoReplyReplaced: replaced,
     inputTokens: usage.input_tokens, outputTokens: usage.output_tokens, modelCalls: usage.turns};
 }

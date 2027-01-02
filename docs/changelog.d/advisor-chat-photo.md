@@ -1,0 +1,1 @@
+- Prepare the switched-off Chat engine to use one photo and show the existing cautious fish ID wording, without storing the photo.
