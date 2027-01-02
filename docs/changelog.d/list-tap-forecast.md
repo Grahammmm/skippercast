@@ -1,0 +1,1 @@
+- A port opened from the home list starts fetching its forecast as soon as the trip page arrives, without waiting for a separate script.

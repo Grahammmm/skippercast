@@ -51,7 +51,9 @@ test('a dated Trip can request the forecast before its scripts arrive, with only
     [copied + '&card=Boat.2026-12-18.10.reef-fish', false], [copied + '&place=morro-bay', false],
     [copied + '&lang=en', false], [copied + '&unexpected=1', false], [copied + '&view=', false],
     [copied + '&view=map&layer=species', false], [copied + '&view=port', false],
-    ['?place=san-diego&view=trip', true], ['?place=morro-bay', false],
+    ['?place=san-diego&view=trip', true], ['?place=morro-bay', true],
+    ['?place=morro-bay&lang=en', true], ['?place=morro-bay&lang=es', true],
+    ['?place=morro-bay&view=', false], ['?place=morro-bay&card=', false], ['?place=unknown', false],
     ['?place=morro-bay&view=map', false], ['?place=morro-bay&view=port', false],
     ['?place=unknown&view=trip', false], ['', false]]) {
     const response = await site.fetch(new Request(home + scope + query, {headers: {Accept: 'text/html'}}), {});
