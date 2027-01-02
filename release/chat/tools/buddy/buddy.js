@@ -1,25 +1,21 @@
 // Both private editions keep the conversation in this page's memory.
 import {html,icon,nice,fishName} from '../../public/ui.js';
-import {clock,dateKey,dayStamp,hourLabel,shortDay,slots,windowStart,outlook} from '../../public/day.js';
-import {reply,requestedWindow} from './questions.js';
-import {conversation,resolveOption,departure,englishDays,askedWindow,farOff,otherPlace,placeNote,timeNote,noGo} from './model.mjs';
-import {chatGuard,cleanQuestion,scopeReply} from './guard.js';
+import {clock,dateKey,hourLabel,shortDay,outlook} from '../../public/day.js';
+import {reply} from './questions.js';
+import {conversation,resolveOption,noGo} from './model.mjs';
+import {chatGuard,cleanQuestion} from './guard.js';
 import {coastGuard} from '../../worker/chat-policy.mjs';
-import {topic,fits,asked,asksPlainly,wantsPlan,wantsYes,short} from './topics.js';
 
 const quick=(key,title)=>html`<button type="button" data-buddy="${key}">${title}</button>`;
 const start='Want me to plan your fishing day? I can also check your selected time, the tide or the bottom.';
-// In English and in Spanish.
-const unclear=['I didn’t understand that, and I can’t tell you whether to go. Ask about wind, tides, access, habitat or rules, for example “How windy will it be tomorrow morning?”',
-  'No entendí, y no puedo decirte si salir. Pregunta en pocas palabras, por ejemplo “viento mañana”.'];
+// In English and in Spanish. A typed question is for the AI.
+const typed=['I can’t answer typed questions without AI. Use This trip for the forecast or Tide times below. Check the fishing rules with CDFW.',
+  'No puedo responder preguntas escritas sin la IA. Usa los botones This trip para el pronóstico o Tide times para las mareas. Consulta las reglas de pesca con CDFW.'];
+const sources=html`<div class="buddy-references"><a target="_blank" rel="noreferrer" href="https://www.weather.gov/marine/forecast">NWS marine forecast</a>
+  <a target="_blank" rel="noreferrer" href="https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing">CDFW ocean rules</a></div>`;
+// For a message that lost its AI answer to the call for help.
 const calm=['If everyone is fine, ask again in a few words, like “wind tomorrow morning”. I can’t tell you whether to go.',
   'Si todos están bien, pregunta otra vez en pocas palabras, por ejemplo “viento mañana”. No puedo decirte si salir.'];
-// The danger rule misses some. Whoever tells a story instead of asking a plain
-// question, or isn't understood, reads this too.
-const inTrouble=['If anyone is in trouble, call 911 or use VHF channel 16.','Si alguien está en problemas, llama al 911 o usa el canal 16 de VHF.'];
-const notYes='This is not a go-ahead for any trip.';
-const verdict=/\b(can|could|should|shall|may|would|ok|okay|fine|right|yes|good|enough|safe|quick|just)\b/i;
-const own=new Set([...unclear,...calm]);
 const emergency=/\b(emergency|overboard|distress|sinking|rescue|mayday|call for help|call the coast guard)\b/i;
 
 const call911=html`<a href="tel:911">911</a>`;
@@ -97,7 +93,7 @@ export function startBuddy(api){
     else if(c)api.current();
   }
   const read=choices=>c.coastalPlan?api.coastContext(c.coastalPlan,choices).r:outlook({...c,...choices});
-  let open=false,draft=null,thread=[],key='',entry='',screen,tab,aiMode='off',image,share;
+  let open=false,draft=null,thread=[],key='',entry='',screen,tab,aiMode='off',image,talk=[];
   let spanishContact=false;
   const contactInSpanish=()=>spanishContact ||
     [navigator.language,document.documentElement.lang].some(lang=>/^es(?:-|$)/i.test(lang));
@@ -113,25 +109,23 @@ export function startBuddy(api){
   }
   viewport?.addEventListener('resize',sizeRoom);
   const guard=api.guard??chatGuard();
-  let present=false,seen=false,serial=0,pending=false,offered,talked,waiting;
+  let present=false,seen=false,serial=0,pending=false,offered,waiting;
   // Ends a wait for the server. A photo stays attached, also one that the
-  // browser is still preparing. Only `giveUp` drops it. The offer to share
-  // an earlier photo ends here: it would stand below a call for help, and its
-  // form must not be sent twice.
+  // browser is still preparing. Only `giveUp` drops it.
   // `photos` goes up with every choice and whenever a photo is given up. Only
   // the newest choice may still be attached when the browser has prepared it.
   let photos=0;
-  const halt=()=>{serial++;pending=false;share=undefined;screen?.removeAttribute('aria-busy');};
+  const halt=()=>{serial++;pending=false;screen?.removeAttribute('aria-busy');};
   const giveUp=()=>{photos++;image=undefined;};
   const cancel=()=>{halt();giveUp();};
   const add=(who,text,answer)=>{thread=[...thread.slice(-15),{who,text,answer}];};
   const say=text=>add('reply',noGo(text));
   // The call for help without an answer below it.
-  const warn=({question,line})=>{if(question)add('me',question);say(line+'\n'+calm[Number(!!api.spanish?.(question))]);};
+  const warn=({question,line})=>{if(question)add('me',question);say(line+(aiMode==='on'?'\n'+calm[Number(!!api.spanish?.(question))]:''));};
   // Names on this page are ordinary words here: ports, beaches and fish.
   const names=()=>[...c.places.ports,...c.places.areas,c.place,...c.coastalPlan?[c.coastalPlan.trip.spot]:[]].map(p=>p.name)
     .concat(c.guide.species.map(s=>s.name));
-  const reset=()=>{cancel();thread=[];draft=null;entry='';aiMode='off';talked=null;spanishContact=false;say(start);};
+  const reset=()=>{cancel();thread=[];talk=[];draft=null;entry='';aiMode='off';spanishContact=false;say(start);};
   const close=()=>{
     cancel();
     open=false;
@@ -180,29 +174,6 @@ export function startBuddy(api){
   }
   function panel(focus=false){
     current();
-    screen.classList.toggle('buddy-confirm',!!share?.editing);
-    if(share?.editing){
-      draw(api.ai.permission(share.jpeg,share.grant));
-      const form=screen.querySelector('form');
-      form.querySelector('h2').focus({preventScroll:true});
-      screen.scrollTop=0;
-      screen.onclick=e=>{
-        if(!pending && e.target.closest('[data-buddy=no]')){share=undefined;panel();}
-      };
-      form.onsubmit=async e=>{
-        e.preventDefault();e.stopPropagation();
-        if(pending)return;
-        // Leaving the form can't recall a photo already on its way. Keep
-        // its removal number in the conversation for the next visit.
-        const sent=api.ai.confirm(form,share);
-        const shown=await run(()=>sent),result=await sent;
-        if(result.retry)return;
-        if(shown)share=undefined;
-        say(result.note);
-        if(open && screen.isConnected && !pending)panel();
-      };
-      return;
-    }
     if(!c){
       draw(html`<div class="buddy-title"><h1>Fishing Friend</h1></div>
         <div class="buddy-log"><p class="bubble">Choose a place and fishing style first. I’ll use the forecast for that trip.</p>
@@ -213,7 +184,9 @@ export function startBuddy(api){
     const ask=draft && conversation(c,draft);
     offered=api.ai?.ready();
     const ai=!ask && aiMode==='on';
-    if(!ai){giveUp();share=undefined;}
+    // `talk` holds what was asked and answered with AI on, and nothing else. It
+    // goes along with the next question, so leaving AI forgets it.
+    if(!ai){giveUp();talk=[];}
     const notice=!ask && aiMode==='notice';
     const maximum=ai?500:240;
     const controls=ask?.options?.map((o,i)=>quick('pick:'+i,o.label));
@@ -223,20 +196,19 @@ export function startBuddy(api){
     draw(html`
       <header class="buddy-title">
         <span>${icon('chat',24)}</span>
-        <div><h1>Fishing Friend</h1><small>${ai?'AI answers · OpenAI':api.guard?'Plan a California fishing trip':'Free private preview · SMS off'}</small></div>
+        <div><h1>Fishing Friend</h1><small>${ai?'AI answers · Anthropic':api.guard?'Plan a California fishing trip':'Free private preview · SMS off'}</small></div>
         ${quick('reset','Clear')}
       </header>
       <button class="buddy-context" data-buddy="trip">${c.mode} · ${fishName(c.r.card)} · ${shortDay(c.r.start)}, ${hourLabel(c.slot)} PT ${icon('next',15)}</button>
       <div class="buddy-log" role="log" aria-label="Conversation">
         ${thread.length===1 && !ask && html`<img class="buddy-coast" src="${new URL('./art/coasts/small/'+(c.coastalPlan?c.area.id:c.place.id)+'.webp',import.meta.url).pathname}" width="616" height="160" alt="">`}
-        ${thread.map(m=>m.answer?api.ai.render(m.answer):html`<p class="bubble ${m.who}">${m.text}</p>`)}
-        ${share && api.ai.invite()}
+        ${thread.map(m=>m.answer?.kind==='typed'?html`<article class="buddy-answer"><p class="bubble">${m.text}</p>${sources}</article>`:m.answer?api.ai.render(m.answer):html`<p class="bubble ${m.who}">${m.text}</p>`)}
         ${ask && html`<p class="bubble">${ask.text}</p>`}
         ${next && html`<p class="bubble forecast">${recap(c,next)}</p>`}
         ${notice?api.ai.notice():html`<div class="buddy-actions">
           ${ask?html`${controls}${ask.destination && quick('make',description)}${quick('restart','Start over')}`:
             html`${quick('plan','Plan my day')}${quick('rate','This trip')}${quick('tide','Tide times')}${c.mode!=='Kayak' && quick('reef','Habitat')}${!api.guard && quick('sms','Texting')}
-              ${ai?html`${!image && quick('photo','Add fish photo')}${quick('local','Use rules')}`:api.ai?.ready() && quick('ai','Ask with AI')}`}
+              ${ai?html`${!image && quick('photo','Add fish photo')}${quick('local','Turn AI off')}`:api.ai?.ready() && quick('ai','Ask with AI')}`}
         </div>`}
       </div>
       <form class="buddy-input">
@@ -245,12 +217,11 @@ export function startBuddy(api){
           <img alt="Photo ready for identification" src="data:image/jpeg;base64,${image.jpeg}">
           <span>Location metadata removed. Keep people and private details out of the picture.</span>
           ${quick('remove','Remove')}</section>`}
-        ${image && api.ai.check(c)}
         <div><input type="text" aria-label="Ask Fishing Friend" maxlength="${maximum}" autocomplete="off"
-          placeholder="${image?'Optional fish question':ai?'Ask AI about this trip':ask?.options?'Type or choose a reply':'Ask about '+nice(c.place)}" value="${entry}">
+          placeholder="${image?'Optional fish question':ai?'Ask AI about this trip':ask?.options?'Type or choose a reply':'Use the buttons above'}" value="${entry}">
           <button type="submit" aria-label="${image?'Identify fish':'Ask'}">${image?'Identify fish':icon('next',22)}</button></div>
-        <small>${ai?'OpenAI may keep and train on what you send. AI can be wrong. No safety or navigation advice.':
-          'Rules only · No messages saved or sent · No safety or navigation advice'} ·
+        <small>${ai?'Your question goes to Anthropic. AI can be wrong. No safety or navigation advice.':
+          'AI off · No messages saved or sent · No safety or navigation advice'} ·
           ${api.guard && !ai?'A device cookie limits spam · ':''}
           <a href="https://skippercast.com/privacy" target="_blank" rel="noreferrer">Privacy</a></small>
       </form>`);
@@ -285,7 +256,7 @@ export function startBuddy(api){
         spanishContact=!!api.spanish?.(submitted);
         syncContact();
       }
-      const question=image && !submitted.trim()?'What fish is this?':cleanQuestion(submitted,maximum);
+      const question=image && !submitted.trim()?contactInSpanish()?'¿Qué pez es este?':'What fish is this?':cleanQuestion(submitted,maximum);
       const urgent=api.urgent?.(submitted,names()) || api.urgent?.(question,names());
       if(urgent || !api.urgent && (emergency.test(submitted) || emergency.test(question))){
         halt();entry='';draft=null;say(urgent || 'I can’t call for help. Contact local emergency services or the Coast Guard immediately. Call 911 or use VHF channel 16 on the water.');
@@ -308,41 +279,24 @@ export function startBuddy(api){
       waiting=picked?undefined:{submitted,question,line};
       const lead=line?line+'\n':'';
       // Somebody in trouble must not be asked "Which day?" below the call.
-      if(lead)draft=share=null;
+      if(lead)draft=null;
       const alarm=!!lead && api.alarming(submitted),es=Number(!!api.spanish?.(submitted));
-      const call=lead?'':'\n'+inTrouble[es],aid=picked || asksPlainly(question)?'':call;
       // Removing a tag or pasted comment can silently change the question.
       // Ask for a plain version before sending anything to AI.
       if(!question || ai && submitted.normalize('NFKC').includes('<')){
         entry='';say(lead+'Use plain text up to '+maximum+' characters. Leave out links and HTML.');panel(true);return;
       }
       if(/^(clear|forget|stop)$/i.test(question)){reset();panel();return;}
-      // One refusal for both modes, before AI. The Worker only knows the
-      // selected trip, so it can't tell when a guest means another port or
-      // time. A photo waiting to be sent stays on this page.
-      const caution=api.caution?.(question);
-      if(caution){
-        if(!await ready(lead))return;
-        if(input.value===submitted)entry='';
-        share=undefined;
-        // Somebody in trouble needs the call, not a forecast below it.
-        const text=lead+(alarm?calm[es]:noGo(goOrNot(caution+call,question)));
-        add('me',question);add('reply',text,{kind:'safety',text});
-        panel(true);return;
-      }
       if(ai){
         const attached=image;
-        // A caption can look like the default ID question after a URL
-        // is stripped. Only a genuinely blank field is photo-only.
-        const verified=!submitted.trim() && !!screen.querySelector('[name=eligible]:checked');
-        const result=await run(()=>api.ai.ask(c,question,attached,verified));
+        const result=await run(()=>api.ai.ask(c,question,attached,talk));
         if(!result)return;
         if(image===attached)image=undefined;
-        share=result.share;
         if(input.value===submitted)entry='';
         if(result.answer){
           const answer={...result.answer,text:lead+result.answer.text};
           add('me',question);add('reply',answer.text,answer);
+          if(answer.kind==='ai')talk=[...talk,{role:'user',text:question},{role:'assistant',text:result.answer.text}].slice(-6);
         }else{
           aiMode='off';say(lead+result.note);
         }
@@ -351,28 +305,12 @@ export function startBuddy(api){
       }
       if(!await ready(lead))return;
       if(input.value===submitted)entry='';
-      const handy=alarm?undefined:topic(question),refusal=!handy && scopeReply(question);
-      if(refusal){say(lead+(alarm?calm[es]:refusal+aid));panel(true);return;}
-      const answer=resolveOption(ask,question);
-      if(answer)return choose(ask,answer);
-      if(!lead && wantsPlan(question))return plan();
+      if(picked)return choose(ask,picked);
       add('me',question);
-      if(!lead && /\b(sms|texting)\b|\btext (you|me)\b/i.test(question))sms();
-      else if(ask && draft)say((aid?notYes+'\n':'')+'Please choose one of the replies below. I haven’t changed your trip.'+aid);
-      else if(/^(this trip|outlook|comfort|score|weather|conditions)\??$/i.test(question))say(recap(c,c.r));
-      else{
-        // Somebody in trouble needs the call, not a forecast below it. Anyone
-        // else gets the answer, but never as a reply to "so can I?".
-        const before=talked,text=alarm?calm[es]:explain(question,handy,es);
-        // "Can we squeeze in a dive at dawn?" must not get a kelp card.
-        if(!alarm && !handy && api.refuse && !own.has(text) && !/^Switch to /.test(text) && !asksPlainly(question)){
-          talked=before;
-          const refused=lead+noGo(goOrNot(api.refuse(question)+call,question));
-          add('reply',refused,{kind:'safety',text:refused});
-          panel(true);return;
-        }
-        say(lead+(!own.has(text) && (lead && verdict.test(submitted) || api.wantsVerdict?.(submitted) || handy && wantsYes(question) || !handy && !short(question) && !/^Switch to |(^|\n)Pick a day |confirm it’s legal|No verified access/.test(text))?notYes+'\n':'')+text+(own.has(text)?call:aid));
-      }
+      if(ask && draft)say('Please choose one of the replies below. I haven’t changed your trip.');
+      // Somebody in trouble needs the call and nothing below it.
+      else if(alarm)say(line);
+      else{const text=lead+typed[es];add('reply',text,{kind:'typed',text});}
       panel(true);
     };
     screen.onclick=async e=>{
@@ -382,9 +320,6 @@ export function startBuddy(api){
       if(action==='reset' || action==='restart'){reset();panel();return;}
       if(pending)return;
       waiting=undefined;
-      if(action==='yes' && share){share.editing=true;panel();return;}
-      if(action==='no' && share){share=undefined;say('Of course. No photo was saved for sharing.');panel();return;}
-      if(share){share=undefined;screen.querySelector('.buddy-invitation')?.remove();}
       if(action==='photo' && file && !pending){
         const wait=api.ai.photoWait();
         if(wait){say(wait);panel();return;}
@@ -412,7 +347,7 @@ export function startBuddy(api){
       }else if(action.startsWith('pick:'))return choose(ask,ask.options[Number(action.split(':')[1])]);
       else if(action==='rate'){add('me','This trip');say(recap(c,c.r));}
       else if(action==='sms'){add('me','Can I text you?');sms();}
-      else{const question=action==='tide'?'Tide times':'Habitat';add('me',question);say(explain(question));}
+      else{const question=action==='tide'?'Tide times':'Habitat';add('me',question);say(facts(question));}
       panel();
     };
     const log=screen.querySelector('[role=log]');
@@ -425,78 +360,16 @@ export function startBuddy(api){
     log.scrollTop=top?top.getBoundingClientRect().top-log.getBoundingClientRect().top-8:log.scrollHeight;
     if(focus)input.focus({preventScroll:true});
   }
-  // The window an answer speaks for, and what to say first when that isn't
-  // the time or place in the question.
-  function asksFor(question){
-    const dated=englishDays(question),wanted=requestedWindow(dated,c),asked=askedWindow(dated,wanted,c.now);
-    const {day,slot}=asked ?? wanted ?? c,moved=!!talked && (talked.day!==c.day || talked.slot!==c.slot);
-    const place=placeNote(question,c,word=>!api.familiar || api.familiar(word,names()));
-    const time=wanted && timeNote(asked,wanted,shortDay(dayStamp(day))+' at '+hourLabel(slot)+' PT',moved && day===c.day && slot===c.slot);
-    talked=wanted?.dated || wanted?.timed?{day,slot}:null;
-    return {dated,asked,day,slot,place,time};
-  }
-  function explain(question,handy,es=0){
-    // The existing deterministic reference helper has no network access.
+  // The guest's own reference helper, for the two buttons. No network access.
+  function facts(question){
     current();
-    try{
-      const {dated,day,slot,place,time}=asksFor(question),text=handy ?? sunTimes(dated) ?? stationed(answerFor(dated,{...c,day:nextTide(dated) ?? day,slot}),dated,nextTide(dated) ?? day);
-      if(!handy && (/^Try asking “How windy/.test(text) || !fits(dated,text)))return unclear[es];
-      if(/^Switch to /.test(text))return text;
-      // Tides cover the whole day. Other dated answers cover one window.
-      const lines=[place,/\b[A-Z][a-z]{2} \d{1,2}\b/.test(text) && (farOff(dated) || !/\btide\b|^Sunrise/i.test(text)) && time,text];
-      return lines.filter(Boolean).join('\n');
-    }
+    try{return c.coastalPlan?reply(question,c):stationed(passed(reply(question,c),question,c));}
     catch{return 'I can’t check that here. Try This trip or open the map.';}
   }
-  function answerFor(sentence,trip){
-    // One word in passing must not choose the answer.
-    const {q:question,pier}=asked(sentence,trip.places),c=pier?{...trip,mode:'Pier'}:trip;
-    if(c.coastalPlan){
-      const coastScore=choices=>recap(c,read(choices))+
-        (c.mode==='Kayak'?'\nCheck your launch and return in the kayak planner.':'');
-      return reply(question,{...c,coastScore});
-    }
-    if(/\b(best|compare|which time|when to fish)\b/i.test(question)){
-      const choice=requestedWindow(question,c);
-      if(!choice)return 'Choose a day in the next week. For example, try “Best time tomorrow”.';
-      const date=shortDay(dayStamp(choice.day));
-      const future=slots.filter(slot=>windowStart(choice.day,slot)>=c.now &&
-        (!choice.timed || slot===choice.slot) && (!choice.morning || slot<12) && (!choice.afternoon || slot>=12));
-      if(!future.length)return date+' · No later departure in that window. Pick another day.';
-      const rows=future.map(slot=>read({day:choice.day,slot}));
-      const rated=rows.filter(r=>Number.isFinite(r.fishing?.score) && Number.isFinite(r.comfortScore))
-        .sort((a,b)=>b.fishing.score-a.fishing.score || b.comfortScore-a.comfortScore);
-      const label=nice(c.place)+' · '+c.mode+' · '+fishName(c.r.card)+'. ';
-      const preface=!rated.length?'I can’t rank these times. Here’s the first remaining departure.':
-        rated.length===1?'Only one rated window remains.':'Highest fishing score among remaining rated departures.';
-      return label+preface+'\n'+recap(c,rated[0] || rows[0]);
-    }
-    return passed(reply(question,c),question,c);
-  }
-  // From now on, not from the selected trip.
-  function nextTide(dated){
-    const kind=dated.match(/\bnext (?:(high|low) )?(?:tides?|water)\b/);
-    if(!kind || /\btrip\b/.test(dated) || requestedWindow(dated,c)?.dated!==false)return;
-    const today=dateKey(c.now),left=(read({day:today,slot:c.slot}).turns??[]).some(([t,type])=>t>=c.now && (!kind[1] || type===(kind[1]==='high'?'H':'L')));
-    return left?today:dateKey(c.now+86400);
-  }
   // Many ports share a tide station of another name.
-  function stationed(text,dated,day){
-    // "After work" or "at night" has no hours of its own, so list the day.
-    if(typeof text==='string' && /\b(after (work|school|lunch|dinner|hours)|(to)?night|evening|dark|dusk|dawn|sunset|sunrise|early|late|later|first (thing|light))\b/.test(dated) && / PT · (high|low) .* at /.test(text)){
-      const kind=/\blow\b/.test(dated)===/\bhigh\b/.test(dated)?null:/\blow\b/.test(dated)?'L':'H';
-      const turns=(read({day,slot:c.slot}).turns??[]).filter(([t,type])=>t>=c.now && (!kind || type===kind));
-      if(turns.length)text=text.replace(/ PT · .* at .*?(?=\. )/,()=>' PT · '+turns.map(([t,type,h])=>(type==='H'?'high ':'low ')+h+' ft at '+clock(t)).join(', '));
-    }
+  function stationed(text){
     const name=c.pack?.tides?.name?.replace(/^NOAA | reference tide predictions$/g,'');
     return name && typeof text==='string' && text.startsWith(name+' · ') && !c.place.name.includes(name.split(',')[0]) && !name.includes(nice(c.place))?'Tides for '+nice(c.place)+' come from the '+name+' station. '+text.slice(name.length+3):text;
-  }
-  function sunTimes(dated){
-    if(!/\b(sunrise|sunup|sunset|sundown|amanece|amanecer|atardecer|anochece)\b/.test(dated) || !/\b(times?|when|whens|hora|cu[aá]ndo)\b/.test(dated) && dated.split(' ').length>3 || otherPlace(dated,c) || farOff(dated))return;
-    const wanted=requestedWindow(dated.replace(/\btonight\b/g,'today').replace(/\b(morning|afternoon)\b/g,' '),c);
-    if(!wanted)return;
-    const day=wanted.dated?wanted.day:dateKey(c.now),sun=read({day,slot:c.slot}).fishing?.sun;
-    return sun?.every(Number.isFinite)?'Sunrise about '+clock(sun[0])+', sunset '+clock(sun[1])+' PT on '+shortDay(sun[0])+' at '+nice(c.place)+'.':undefined;
   }
   // The helper lists only tides still ahead. Late in the day "no matching
   // high tide" sounds as if there was none.
@@ -507,22 +380,6 @@ export function startBuddy(api){
     if(!gone.length)return text;
     return c.pack.tides.name.replace(/^NOAA | reference tide predictions$/g,'')+' · '+shortDay(gone[0][0])+' PT · '+gone.map(([t,type,h])=>(type==='H'?'high ':'low ')+h+' ft at '+clock(t)).join(', ')+
       '. '+(gone.length>1?'Each ':'This ')+(kind==='tide'?'':kind+' ')+'tide listed here has passed. Ask about tomorrow for the next one.';
-  }
-  function goOrNot(refusal,question){
-    current();
-    try{
-      // The helper knows every port and ramp. Never answer for another
-      // port or an unlisted time with the readings on this screen.
-      const {dated,asked:choice,place,time}=asksFor(question),other=reply(dated,c);
-      if(/^Switch to /.test(other))return refusal+'\n'+other;
-      const away=otherPlace(question,c);
-      if(away)return refusal+'\nSwitch to '+away.name+' in Places first. I only have '+nice(c.place)+' open.';
-      if(place)refusal+='\n'+place;
-      if(!choice)return refusal+'\nAsk about 7 am, 10 am or 1 pm on a day in the next week to see its forecast.';
-      if(time)refusal+='\n'+time;
-      const ramp=fits(dated,other) && other.match(/ PT\. (.+ Check the operator for current hours.*)$/)?.[1];
-      return departure(refusal,{place:nice(c.place),mode:c.mode},read({day:choice.day,slot:choice.slot}))+(ramp?'\n'+ramp:'');
-    }catch{return refusal;}
   }
   function sms(){say('Text me here for free. Phone texts aren’t enabled, so I won’t ask for a number or send a message.');}
   function plan(){
@@ -592,7 +449,7 @@ export function startBuddy(api){
     if(token!==check || visible===undefined)return;
     if(visible===present){
       if(open && visible && !pending && c && offered!==api.ai?.ready()){
-        if(!api.ai.ready()){aiMode='off';entry='';share=undefined;}
+        if(!api.ai.ready()){aiMode='off';entry='';}
         panel();
       }
       return;

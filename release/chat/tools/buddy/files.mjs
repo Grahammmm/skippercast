@@ -8,7 +8,6 @@ export const sources={
   'tools/buddy/start.js':'start.js','tools/buddy/site.js':'site.js','tools/buddy/buddy.js':'buddy.js',
   'tools/buddy/buddy.css':'buddy.css','tools/buddy/model.mjs':'model.js','tools/buddy/guard.js':'guard.js',
   'tools/buddy/answers.js':'answers.js','tools/buddy/catch.js':'catch.js','worker/chat-policy.mjs':'urgent.js','worker/chat-danger.mjs':'danger.js','worker/chat-words.mjs':'words.js',
-  'tools/buddy/topics.js':'topics.js','worker/chat-tips.mjs':'tips.js',
   'worker/chat-jpeg.mjs':'photo.js','worker/chat-permission.mjs':'permission.js','public/friend.js':'questions.js'
 };
 const names={...sources,'tools/buddy/questions.js':'questions.js','tools/buddy/facts.js':'facts.js'};
@@ -36,13 +35,6 @@ export function chatFiles({folder,read,guest,module,loaded,species,art=''}){
   }
   const edit=(name,from,to)=>files.set(name,once(files.get(name),from,to));
   edit('buddy.js',"'./art/coasts/small/'","'../art/coasts/small/"+art+"'");
-  // Keep the guest's intent order for regulations, tides, access and
-  // species. Only intercept the two branches which rate or rank a trip.
-  const jump="const jump=(response,slot,view='trip')=>";
-  edit('questions.js',jump,"if(fishing && ctx.coastScore)return ctx.coastScore({day,slot,target});\n  "+jump);
-  const compare='const open = slots.map(h => outlook(';
-  edit('questions.js',compare,"if(ctx.coastScore)return ctx.coastScore({day,slot,target});\n    "+compare);
-  files.set('questions.js',files.get('questions.js')+'\nexport {requestedWindow};\n');
   // The public species facts from the port guide, for the Habitat button.
   files.set('facts.js','export const facts='+JSON.stringify(Object.fromEntries(
     species.map(({id,habitat,depth,bait})=>[id,{habitat,depth,bait}])))+';\n');

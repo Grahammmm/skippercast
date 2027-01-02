@@ -5,17 +5,15 @@ export {ChatInbox} from './chat-inbox.mjs';
 export {ChatConsent} from './chat-consent.mjs';
 import {aiEnabled,ask} from './chat-ai.mjs';
 import {jsonBody,emptyBody} from './chat-body.mjs';
-import {accepting,inbox,submit} from './chat-share.mjs';
+import {inbox} from './chat-share.mjs';
 import {review} from './chat-review.mjs';
 import {devicePage} from './chat-device.mjs';
 import {agree,agreed} from './chat-agreement.mjs';
-import {maxPhoto} from './chat-jpeg.mjs';
 export const chatPath='/rebuild-a/chat/';
 import {widget} from './chat-widget.mjs';
 const origin='https://skippercast.com';
 const day=86400000;
 const cookie='__Host-sc_chat';
-const asked='__Host-sc_asked=1';
 const cookieOptions='; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Strict';
 import {strong,signKey,sign,verify,authorized} from './chat-sign.mjs';
 export function respond(status,headers={},data){
@@ -42,15 +40,12 @@ async function visitor(req,env,enroll){
   const owner=enroll || !!valid && match[4]==='o';
   const id=valid?match[1]:crypto.randomUUID();
   const days=valid?Math.min(3,+match[3]+Number(today>+match[2])):1;
-  // A day refresh must never overwrite an invitation from another tab.
-  // This separate bit can suppress a prompt but grants no permission.
-  const invited=jar.includes(asked);
   const value=[id,today,days,owner?'o':'g'].join('.');
   const signed=value+'.'+await sign(owner?ownerKey:key,'visit:'+value);
   // Without a valid cookie, direct POSTs share one tight device bucket.
   const device=await sign(key,owner?'owner':valid?'device:'+id:'unknown:'+network);
   return {actor:{network,device,tier:owner?'owner':days===3?'returning':'fresh'},
-    id:valid?id:null,invited,headers:signed===raw?{}:{'Set-Cookie':cookie+'='+signed+cookieOptions}};
+    headers:signed===raw?{}:{'Set-Cookie':cookie+'='+signed+cookieOptions}};
 }
 
 export {authorized} from './chat-sign.mjs';
@@ -69,7 +64,7 @@ async function check(req,env,send,fetcher){
   return respond((await send({op:'passed',challenge})).status);
 }
 
-export function withChat(guest,fetcher=fetch,edition){
+export function withChat(guest,fetcher=fetch,edition,engine){
   return {...guest,async fetch(req,env,ctx){
     const url=new URL(req.url);
     if(!url.pathname.startsWith(chatPath))return guest.fetch(req,env,ctx);
@@ -82,16 +77,16 @@ export function withChat(guest,fetcher=fetch,edition){
     const closed=url.origin===origin && !url.search && op==='status' && req.method==='GET'?200:404;
     if(url.origin!==origin || url.search || env.CHAT_ENABLED!=='1' || !env.CHAT_ROOM ||
       !strong(env.CHAT_SIGNING_KEY))return respond(closed);
-    if(!['status','rules','challenge','widget','owner','pause','resume','report','ask','submit','agree'].includes(op))return respond(404);
+    // No address takes a shared photo while nothing looks for people and children in it.
+    if(!['status','rules','challenge','widget','owner','pause','resume','report','ask','agree'].includes(op))return respond(404);
     if(req.method!==(['status','widget'].includes(op)?'GET':'POST'))return respond(405);
     if((req.method==='POST' && req.headers.get('Origin')!==origin) ||
       ![null,'same-origin'].includes(req.headers.get('Sec-Fetch-Site')))return respond(403);
     try{
-      if(!['ask','submit','agree'].includes(op) && !await emptyBody(req))return respond(400);
+      if(!['ask','agree'].includes(op) && !await emptyBody(req))return respond(400);
       const admin=['owner','pause','resume','report'].includes(op);
       if(admin && !await authorized(req,env.CHAT_OWNER_KEY))return respond(403);
-      const visit=await visitor(req,env,op==='owner');
-      const {actor,headers}=visit;
+      const {actor,headers}=await visitor(req,env,op==='owner');
       const room=env.CHAT_ROOM.get(env.CHAT_ROOM.idFromName('site'));
       const send=async data=>{
         const res=await room.fetch('https://internal.invalid/limit',{method:'POST',
@@ -108,7 +103,7 @@ export function withChat(guest,fetcher=fetch,edition){
       }
       if(op==='challenge')return turnstile?await check(req,env,send,fetcher):respond(404);
       if(op==='agree'){
-        if(!aiEnabled(env,edition,req))return respond(404);
+        if(!aiEnabled(env,edition,req,engine))return respond(404);
         const input=await jsonBody(req,256);
         // One ordinary Chat action, so a script can't fill the record store.
         const admitted=await send({op:'rules',turnstile:false});
@@ -118,12 +113,7 @@ export function withChat(guest,fetcher=fetch,edition){
         if(result.cookie)response.headers.append('Set-Cookie',result.cookie);
         return response;
       }
-      if(op==='submit'){
-        if(!aiEnabled(env,edition,req) || !accepting(env) || !visit.invited)return respond(404);
-        const result=await submit(env,visit,await jsonBody(req,maxPhoto+2048),send);
-        return respond(result.status,headers,result.data);
-      }
-      const result=op==='ask'?await ask({req,env,ctx,guest,edition,fetcher,send,turnstile,visit}):await send({op,turnstile});
+      const result=op==='ask'?await ask({req,env,edition,engine,send,turnstile}):await send({op,turnstile});
       // While paused, nobody new gets a cookie.
       if(result.status===404)return respond(closed);
       // Do not acknowledge a pause until the inbox also rejects every
@@ -134,10 +124,9 @@ export function withChat(guest,fetcher=fetch,edition){
       }
       // Without an approved month every question would be refused, so do
       // not ask anyone to accept the AI notice.
-      if(op==='status' && result.status===204 && result.funded && aiEnabled(env,edition,req)){
+      if(op==='status' && result.status===204 && result.funded && aiEnabled(env,edition,req,engine)){
         headers['X-Chat-AI']='available';
         if(await agreed(req,env))headers['X-Chat-Agreed']='1';
-        if(accepting(env) && !visit.invited)headers['X-Chat-Feature']='available';
       }
       if(result.wait)headers['Retry-After']=String(result.wait);
       if(result.textWait!==undefined)headers['X-Chat-Text-Wait']=String(result.textWait);
@@ -148,10 +137,7 @@ export function withChat(guest,fetcher=fetch,edition){
       // Name the file that starts this Chat release. Guest files are cached
       // for a year, so a fixed name would keep serving the first one.
       if(op==='status' && result.status===204 && edition?.chatStart)headers['X-Chat-Start']=edition.chatStart;
-      const response=respond(result.status,headers,result.data??result.counts);
-      if(result.data?.offer || visit.invited && headers['Set-Cookie'])
-        response.headers.append('Set-Cookie',asked+cookieOptions);
-      return response;
+      return respond(result.status,headers,result.data??result.counts);
     }catch{return respond(503);}
   }};
 }

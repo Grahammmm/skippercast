@@ -4,14 +4,14 @@ import {coastalRating} from './model.mjs';
 import {nowSec} from '../../public/day.js';
 import {answers} from './answers.js';
 import {facts} from './facts.js';
-import {policy,responseFor,certainly,wantsVerdict,everyday,alarming,dangerLine,familiar} from '../../worker/chat-policy.mjs';
+import {callForHelp,certainly,everyday,alarming,dangerLine} from '../../worker/chat-policy.mjs';
 
 const path='/rebuild-a/chat/';
 export async function request(op,headers={},body){
   try{
     return await fetch(path+op,{method:op==='status'?'GET':'POST',headers,body,
       credentials:'same-origin',referrerPolicy:'origin',mode:'same-origin',cache:'no-store',
-      redirect:'error',signal:AbortSignal.timeout(op==='ask'?26000:5500)});
+      redirect:'error',signal:AbortSignal.timeout(op==='ask'?40000:5500)});
   }catch{ /* The trip remains usable during a Chat outage. */ }
 }
 
@@ -90,11 +90,9 @@ export function connect(api){
     ai.status(response);
     return response;
   },challenge);
-  const urgent=(text,names)=>certainly(text,names)?responseFor('emergency',text).text:null;
-  const caution=text=>policy(text)==='safety'?responseFor('safety',text).text:null;
-  const refuse=text=>responseFor('safety',text).text;
+  const urgent=(text,names)=>certainly(text,names)?callForHelp(text).text:null;
   // Nothing for an ordinary question. The line for everything else.
   const danger=(text,names)=>everyday(text,names)?null:dangerLine(text);
   const spanish=text=>dangerLine(text).startsWith('Si ');
-  startBuddy({...api,guard,coastContext,ai,urgent,caution,refuse,danger,spanish,alarming,wantsVerdict,familiar});
+  startBuddy({...api,guard,coastContext,ai,urgent,danger,spanish,alarming});
 }

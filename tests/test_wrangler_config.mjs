@@ -338,9 +338,9 @@ test("Chat's settings reach the Worker only from the deploy, and its keys never 
   // Every setting Chat's code reads is a listed variable, a binding or a secret.
   const worker = new URL('../release/chat/worker/', import.meta.url);
   const read = new Set(readdirSync(worker).flatMap(name => [...readFileSync(new URL(name, worker), 'utf8').matchAll(/env\.(CHAT_[A-Z_]+)/g)].map(m => m[1])));
-  const secrets = ['CHAT_OPENAI_KEY', 'CHAT_OWNER_KEY', 'CHAT_REVIEW_OWNER', 'CHAT_REVIEW_PARTNER', 'CHAT_SIGNING_KEY', 'CHAT_TURNSTILE_SECRET'];
-  // CHAT_CREDITS is an optional link to a spending ledger that this site does not have.
-  assert.deepEqual([...read].sort(), [...CHAT_VARS, ...secrets, ...bindings.map(b => b.name), 'CHAT_CREDITS'].sort());
+  const secrets = ['CHAT_OWNER_KEY', 'CHAT_REVIEW_OWNER', 'CHAT_REVIEW_PARTNER', 'CHAT_SIGNING_KEY', 'CHAT_TURNSTILE_SECRET'];
+  assert.deepEqual([...read].sort(), [...CHAT_VARS, ...secrets, ...bindings.map(b => b.name)].sort());
+  secrets.push('CHAT_ANTHROPIC_KEY'); // Read by the site's engine (server/advisor/chat-engine.ts), not by Chat's own code.
   assert.deepEqual(chatVars(Object.fromEntries(secrets.map(name => [name, 'leak-me']))), {});
   const workflow = readFileSync(new URL('../.github/workflows/deploy-cloudflare.yml', import.meta.url), 'utf8');
   for (const name of CHAT_VARS) assert.match(workflow, new RegExp(`^ {10}${name}: \\$\\{\\{ vars\\.${name} \\}\\}$`, 'm'), name);
