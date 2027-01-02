@@ -1,0 +1,1 @@
+{"schema_version":1,"region_id":"cambria-san-simeon","layer_id":"sst-analysis","bounds":[-121.0,35.0,-120.5,35.5],"resolution_degrees":[0.01,0.01],"fields":["latitude","longitude","temperature_c","analysis_error_c","temperature_gradient_c_per_km","thermal_contrast_supported"],"frames":[{"time":1798707600,"cells":[[35.45,-120.99,18.372,0.4,null,null]],"valid_cells":1}]}
