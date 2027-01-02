@@ -20,6 +20,10 @@ export {ClientError, RateLimited} from './errors.ts';
 export {validateSubscription, validateTrip, validateTripBoat, validateTripPlan, PLAN_LIMITS, prune, checkTrips, checkOwnerTrips} from './trips.ts';
 export {scheduleTripChecks, consumeTripChecks, consumeDeadLetters} from './trip-queue.ts';
 export {canonicalRedirect} from './middleware/canonical.ts';
+// For the staging wrapper only (server/staging-door.ts): the live Worker has no path that reaches them but /api/fleet/jobs/*.
+export {listForJobs} from './fleet/do-not-collect.ts';
+export {boxReceipts} from './fleet/erase.ts';
+export {registry} from './fleet/jobs.ts';
 export {app};
 
 // Cron (every 15 minutes): restart a stalled live refresh, start the hourly feed check, apply retention and,

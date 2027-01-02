@@ -5,10 +5,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {existsSync, readFileSync, readdirSync, mkdtempSync, rmSync} from 'node:fs';
-import {createHash} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {advisorDatabase, sqliteUnavailable, WRITTEN_YES} from './_advisor_d1.mjs';
+import {fillBoat, fillOperator, id32, sha} from './fixtures/fleet-boats.mjs';
 import {withSessions} from './fixtures/test-sessions.mjs';
 import {TRIP_TERMS} from '../web/trip-page-terms.ts';
 
@@ -27,55 +27,17 @@ const worker = withSessions(deployed);
 const skip = sqliteUnavailable ?? false;
 
 const ORIGIN = 'https://skippercast.com', ADMIN = 'admin-fleet-1', T0 = '2026-10-01T09:00:00.000Z', NOW = '2026-10-05T09:00:00.000Z', LATER = '2026-10-05T10:01:00.000Z';
-const sha = s => createHash('sha256').update(s, 'utf8').digest('hex'), id32 = s => sha(s).slice(0, 32);
-const A = {id: id32('CA:uscg:9900001'), name: 'Sea Example', slug: 'sea-example', norm: 'SEAEXAMPLE', doc: '9900001', reg: 'CF1234ZZ', hin: 'ZZZ00001A123', cs: 'WZZ9901', mmsi: '366999001', alias: 'Old Lantern', boat: 'advisor-boat-aaaa', trip: id32('trip-a')};
-const B = {id: id32('CA:uscg:9900002'), name: 'Sea Example II', slug: 'sea-example-ii', norm: 'SEAEXAMPLE2', doc: '9900002', reg: 'CF5678ZZ', hin: 'ZZZ00002B123', cs: 'WZZ9902', mmsi: '366999002', alias: 'New Lantern', boat: 'advisor-boat-bbbb', trip: id32('trip-b')};
-const OP = 'operator-example-0001';
+const OP = 'operator-example-0001', BOTH = {op: OP, at: T0, crew: 'contact-1', posted: true};
+const A = {id: id32('CA:uscg:9900001'), name: 'Sea Example', slug: 'sea-example', norm: 'SEAEXAMPLE', doc: '9900001', reg: 'CF1234ZZ', hin: 'ZZZ00001A123', cs: 'WZZ9901', mmsi: '366999001', alias: 'Old Lantern', boat: 'advisor-boat-aaaa', trip: id32('trip-a'), n: 'a', season: '2026', port: 'morro-bay', ...BOTH};
+const B = {id: id32('CA:uscg:9900002'), name: 'Sea Example II', slug: 'sea-example-ii', norm: 'SEAEXAMPLE2', doc: '9900002', reg: 'CF5678ZZ', hin: 'ZZZ00002B123', cs: 'WZZ9902', mmsi: '366999002', alias: 'New Lantern', boat: 'advisor-boat-bbbb', trip: id32('trip-b'), n: 'b', season: '2025', port: 'avila', ...BOTH};
 const insert = (sql, table, row) => sql.prepare(`INSERT INTO ${table}(${Object.keys(row).join(',')}) VALUES(${Object.keys(row).map(() => '?').join(',')})`).run(...Object.values(row));
 
-/** One row at least in every table for a boat, the way its writer stores it. */
-function fill(sql, b) {
-  const n = b === A ? 'a' : 'b', times = {created_at: T0, updated_at: T0}, seen = {first_seen_at: T0, last_seen_at: T0}, season = b === A ? '2026' : '2025';
-  insert(sql, 'fleet_vessels', {id: b.id, region: 'CA', slug: b.slug, name: b.name, name_norm: b.norm, operator_id: OP, page_yes_operator_id: OP, port_id: 'morro-bay', vessel_class: 'six-pack', uscg_doc: b.doc, state_reg: b.reg, hull_id: b.hin,
-    call_sign: b.cs, mmsi: b.mmsi, website: `https://${b.slug}.example.com/`, profile_status: 'listed', ...seen, ...times});
-  insert(sql, 'fleet_vessel_facts', {id: id32('fact' + n), vessel_id: b.id, field: 'mmsi', value_json: JSON.stringify(b.mmsi), value_key: 'k', source_id: 'operator-site', source_url: `https://example.com/${b.slug}.html`, method: 'page', confidence: 1, rights: 'facts-only', retrieved_at: T0, ...seen});
-  insert(sql, 'fleet_aliases', {vessel_id: b.id, alias_norm: b.alias.replace(' ', '').toUpperCase(), alias: b.alias, kind: 'former-name', ...seen});
-  insert(sql, 'fleet_offerings', {id: id32('offer' + n), vessel_id: b.id, name: 'Full day', trip_type: 'full-day', updated_at: T0});
-  insert(sql, 'fleet_departures', {id: id32('dep' + n), offering_id: id32('offer' + n), vessel_id: b.id, date: '2026-10-09', source_url: 'https://example.com/s', retrieved_at: T0});
-  insert(sql, 'fleet_reviews', {id: id32('review' + n), region: 'CA', kind: 'class', subject_id: b.id, candidate_json: JSON.stringify({name: b.name}), opened_at: T0});
-  insert(sql, 'fleet_changes', {id: id32('change' + n), vessel_id: b.id, kind: 'renamed', before_json: JSON.stringify(b.alias), after_json: JSON.stringify(b.name), detected_at: T0});
-  insert(sql, 'fleet_link_clicks', {vessel_id: b.id, target: 'website', placement: 'profile', day: '2026-10-01', count: 3});
-  insert(sql, 'fleet_page_requests', {id: id32('request' + n), vessel_id: b.id, kind: 'fix', what: `${b.name} carries six`, reach: 'owner@example.com', source: 'page', created_at: T0, due_at: NOW});
-  insert(sql, 'fleet_ais_watch', {region: 'CA', mmsi: b.mmsi, vessel_id: b.id, match_method: 'fcc-uls', confidence: 1, status: 'watched', ais_name: b.name.toUpperCase(), ais_call_sign: b.cs, ...seen, updated_at: T0});
-  insert(sql, 'fleet_trips', {id: b.trip, region: 'CA', vessel_id: b.id, mmsi: b.mmsi, departed_at: T0, local_date: '2026-10-01', season, source: 'aisstream', rights: 'internal-only', classifier_version: '1', computed_at: T0});
-  insert(sql, 'fleet_segments', {id: id32('seg' + n), trip_id: b.trip, seq: 1, kind: 'drift-anchor', started_at: T0, ended_at: NOW});
-  insert(sql, 'fleet_events', {id: id32('event' + n), trip_id: b.trip, segment_id: id32('seg' + n), vessel_id: b.id, region: 'CA', kind: 'drift-anchor', lat: 35, lon: -121, started_at: T0, ended_at: NOW, dwell_min: 60, season, source: 'aisstream', rights: 'internal-only', classifier_version: '1'});
-  insert(sql, 'fleet_aggregates', {id: id32('cell' + n), region: 'CA', module: 'grid', params_json: '{}', cell_id: 'c' + n, lat: 35, lon: -121, season, kind: 'drift-anchor', vessels_n: 1, rights: 'internal-only', computed_at: T0});
-  insert(sql, 'fleet_segment_labels', {id: 'label-' + n, trip_id: b.trip, started_at: T0, ended_at: NOW, label: 'fishing', labeller: 'agent:x', created_at: T0});
-  insert(sql, 'fleet_trip_reports', {trip_id: b.trip, report_kind: 'advisor', report_ref: 'report-' + n, match: 'boat-date', confidence: 0.9, created_at: T0});
-  insert(sql, 'advisor_boats', {id: b.boat, slug: b.slug + '-text', name: b.name, port: b === A ? 'morro-bay' : 'avila', region: 'morro-bay', status: 'verified', fleet_vessel_id: b.id, ...times});
-  insert(sql, 'advisor_contacts', {id: 'contact-' + n, channel: 'web', boat_id: b.boat, last_seen_at: T0, ...times});
-  insert(sql, 'advisor_crew', {boat_id: b.boat, contact_id: 'contact-1', added_by: 'x', added_at: T0});
-  insert(sql, 'advisor_media', {id: 'media-' + n, contact_id: 'contact-1', boat_id: b.boat, kind: 'image', mime: 'image/jpeg', bytes: 1, r2_key: `advisor/media/contact-1/media-${n}.jpg`, sha256: 'x', created_at: T0});
-  insert(sql, 'advisor_reports', {id: 'report-' + n, boat_id: b.boat, region: 'morro-bay', port: 'morro-bay', report_date: '2026-10-01', counts_json: '[]', source: 'text', status: 'published', ...times});
-  insert(sql, 'advisor_report_edits', {id: 'edit-' + n, report_id: 'report-' + n, patch_json: '[]', created_at: T0});
-  insert(sql, 'advisor_posts', {id: 'post-' + n, kind: 'photo', region: 'morro-bay', boat_id: b.boat, media_json: '[]', caption: `Aboard ${b.name}`, targets_json: '[]', ig_media_id: 'ig-' + n, created_by: 'x', ...times});
-  insert(sql, 'advisor_post_stats', {post_id: 'post-' + n, platform: 'instagram', day: '2026-10-02', raw_json: '{}', fetched_at: T0});
-  insert(sql, 'advisor_reviews', {id: 'areview-' + n, kind: 'report', ref_id: 'report-' + n, reason: 'x', opened_at: T0});
-  insert(sql, 'advisor_review_events', {id: 'aevent-' + n, review_id: 'areview-' + n, kind: 'report', decision: 'approve', actor: 'x'});
-  insert(sql, 'advisor_daily_answers', {key: `${b === A ? 'morro-bay' : 'avila'}:2026-10-01`, text_en: `${b.name} did well`, text_es: b.name, inputs_hash: 'x', generated_at: T0});
-  insert(sql, 'job_state', {key: 'advisor.boat-note.' + b.boat, value: `"${b.name}"`, updated_at: T0});
-}
+const fill = (sql, b) => fillBoat((table, row) => insert(sql, table, row), b);
 function setup({both = true} = {}) {
   const {sql, db} = advisorDatabase();
   insert(sql, 'users', {id: ADMIN, created_at: T0, role: 'admin'});
-  insert(sql, 'fleet_operators', {id: OP, region: 'CA', slug: 'sea-example-sportfishing', name: 'Sea Example Sportfishing', lead_score_json: JSON.stringify({why: [{boat: A.name}]}),
-    consent_status: 'content-sharing', consent_scope_json: WRITTEN_YES, consent_recorded_by: ADMIN, consent_recorded_at: T0, created_at: T0, updated_at: T0});
-  insert(sql, 'fleet_outreach', {id: 'out-1', operator_id: OP, kind: 'note', body: `Spoke about ${A.name}`, created_by: ADMIN, created_at: T0});
-  insert(sql, 'fleet_runs', {id: 'run-1:ingest', region: 'CA', step: 'ingest', sink: 'worker', started_at: T0, counts_json: JSON.stringify({renamed: [A.name]}), error: `slug: ${A.slug} already taken`});
-  insert(sql, 'fleet_runs', {id: 'run-2:ingest', region: 'CA', step: 'ingest', sink: 'worker', started_at: T0, counts_json: JSON.stringify({renamed: [B.name]}), error: `slug: ${B.slug} already taken`});
+  fillOperator((table, row) => insert(sql, table, row), A, B, {admin: ADMIN, yes: WRITTEN_YES});
   insert(sql, 'fleet_ais_hours', {region: 'CA', hour: T0, messages: 5});
-  insert(sql, 'advisor_messages', {id: 'message-1', contact_id: 'contact-9', direction: 'in', channel: 'web', status: 'done', body: `Is ${A.name} going out?`, created_at: T0});
   fill(sql, A);
   if (both) fill(sql, B);
   return {sql, db, bucket: fakeBucket(['advisor/media/contact-1/media-a.jpg', 'advisor/derived/media-a/s.webp', 'advisor/media/contact-1/media-b.jpg', 'advisor/derived/media-b/s.webp', 'advisor/exports/contact-a/2026-10-02.json', 'advisor/exports/contact-b/2026-10-02.json'])};
