@@ -4,4 +4,4 @@ scipy==1.17.1
 # NOAA-21 West Coast chlorophyll granules are NetCDF4, not NetCDF classic subsets.
 netCDF4==1.7.6
 # GRIB2 decoder for the daily NOAA HRRR wind read (pipeline/collect.py hrrr-wind); same pin as requirements-ocean.txt.
-eccodes==2.50.1
+eccodes==2.51.0
