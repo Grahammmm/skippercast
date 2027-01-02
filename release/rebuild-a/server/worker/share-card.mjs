@@ -69,8 +69,8 @@ export function guestDocument(html,url,directory,base=site+url.pathname,files=[]
   }
   let opening=named(page,url.pathname,files,first,list);
   if(place && view!=='places'){
-    // Copy link leaves out view. Only a card the preview accepts can imply Trip.
-    const trip=view==='trip' || view===null && p.has('card') && decodeCard(url,directory)?.view==='trip';
+    // The home list leaves out view for Trip. A copied card still has to pass the preview's checks.
+    const trip=view==='trip' || view===null && (!p.has('card') || decodeCard(url,directory)?.view==='trip');
     opening=reads(opening,url.pathname,files,place.region,trip && tripReader?.code);
   }
   if(!es)return opening;

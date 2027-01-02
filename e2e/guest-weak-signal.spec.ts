@@ -3,7 +3,7 @@
 // policy are the real ones.
 import type {Page} from '@playwright/test';
 import {test, expect} from './fixtures.ts';
-import {guestEdition, serveBoatRouting, serveGuest, sharedGuestURL} from './guest-edition.ts';
+import {GUEST_START, guestEdition, guestOrigin, serveBoatRouting, serveGuest, sharedGuestURL} from './guest-edition.ts';
 
 const active = async (id: string): Promise<string> => (await guestEdition()).staticFiles.findLast(f => new RegExp(`^${id}\\.[0-9a-f]{16}\\.js$`).test(f))!;
 async function serveOpening(page: Page, scope: string, render: (html: string) => string) {
@@ -131,6 +131,47 @@ test.describe('guest app on a weak signal', () => {
     expect(files).not.toContain(await active('reads'));
   });
 
+  for (const early of [true, false]) test(`home list tap opens Trip with the first reader ${early ? 'present' : 'missing'}`, async ({page}, info) => {
+    const now = new Date((GUEST_START - 3600) * 1000);
+    const day = new Intl.DateTimeFormat('sv-SE', {timeZone: 'America/Los_Angeles'}).format(now);
+    const site = await guestOrigin(+now), {scope} = site;
+    const forecast = scope + 'data/morro-bay.json', guide = scope + 'data/guide.json';
+    const reads = () => [forecast, guide].map(file => site.requests.filter(name => name === file).length);
+    let release = () => {};
+    const held = new Promise<void>(done => { release = done; });
+    try {
+      site.warning = 'Small Craft Advisory';
+      await page.clock.setFixedTime(now);
+      await page.route(site.origin + '/**', route => route.continue()); // Count requests without browser cache hits.
+      await page.goto(site.origin + '/');
+      const port = page.getByRole('button', {name: /^Morro Bay/}).first();
+      await expect(port).toBeVisible();
+      site.requests.length = 0;
+      const app = scope + await active('app');
+      site.hold = address => address === app ? held : undefined;
+      if (!early) site.launch = html => html.replace(/<script data-reads="[^"]+">[^<]*<\/script>/, '');
+      await (info.project.name === 'phone' ? port.tap() : port.click());
+      await page.waitForURL(site.origin + scope + '?place=morro-bay&lang=en#seeDay:trip:Boat:' + day + ':7:reef-fish', {waitUntil: 'commit'});
+      await expect.poll(() => site.requests.includes(app)).toBe(true);
+      if (early) await expect.poll(reads).toEqual([1, 1]);
+      else expect(reads()).toEqual([0, 0]);
+      await expect(page.locator('.decision')).toHaveCount(0);
+      release();
+      await expect(page.locator('.decision .why')).toContainText('Small Craft Advisory');
+      await expect(page.locator('.decision .when')).toContainText('7 am – 10 am');
+      await expect(page.locator('[data-do="day:' + day + '"]')).toHaveAttribute('aria-pressed', 'true');
+      expect(reads()).toEqual([1, 1]);
+      expect(site.requests).not.toContain(scope + await active('reads'));
+    } finally { release(); await site.close(); }
+  });
+
+  test('an old map fragment still opens its map on a bare place link', async ({page}) => {
+    const scope = await serveGuest(page);
+    await serveOpening(page, scope, html => html);
+    await page.goto(scope + '?place=morro-bay#seeDay:map:Boat:2026-12-18:7:reef-fish');
+    await expect(page.locator('#chart[data-tiles]')).toBeVisible();
+  });
+
   test('Copy link starts the forecast without a second reader, even if the fragment is lost', async ({page, browser}) => {
     const bulletin = {warning: 'Small Craft Advisory'};
     await page.route('**/*', route => route.abort());
@@ -199,7 +240,7 @@ test.describe('guest app on a weak signal', () => {
   }
 
   test('the external reader on an old port link can be lost without blocking the trip', async ({page, pageErrors}) => {
-    const seen = await weak(page, '?place=morro-bay', 'reads', () => true);
+    const seen = await weak(page, '?place=morro-bay&view=port', 'reads', () => true);
     await expect(page.getByRole('main')).toContainText('Fishing outlook');
     expect(seen.drops).toBeGreaterThan(0);
     expect(seen.loads).toHaveLength(1);
