@@ -127,11 +127,15 @@ test('a chosen harbor permits checked rules, but a lookup with no rule is not ev
 
 test('Chat instructions are not texting instructions or examples', () => {
   for (const language of ['en', 'es']) {
-    const prompt = chatSystemPrompt(language);
+    const prompt = chatSystemPrompt(language, false, true);
     assert.match(prompt, /official source and its checked date/);
     assert.match(prompt, /1,200 characters/);
     assert.match(prompt, /dive flag or swell period/);
     assert.match(prompt, /Never say a trip, the sea or a harbor bar is safe/);
+    assert.match(prompt, /the place and trip shown on the page/);
+    assert.match(prompt, /A day, place or fish named in the current question comes first/);
+    assert.match(prompt, /trip is not evidence of where or when a fish was caught/);
+    assert.match(prompt, /A selected coast is enough for regional rules and strategy/);
     assert.doesNotMatch(prompt, /opt-out|text it to|update_profile|escalate|texting from the dock|Central Coast|480 characters|EXAMPLES/i);
   }
 });

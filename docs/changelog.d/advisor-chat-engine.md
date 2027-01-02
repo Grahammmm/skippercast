@@ -1,0 +1,1 @@
+- The site now bundles a shared Advisor engine for SkipperCast Chat with its own model key, conservative per-answer cost accounting, and context from the page's selected place and trip. Chat, its AI answers and photos remain switched off.

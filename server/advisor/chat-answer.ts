@@ -1,8 +1,9 @@
 import type {Env} from '../env.ts';
 import {photoBytes} from '../../release/chat/worker/chat-jpeg.mjs';
 import {openBoatLinks} from '../fleet/published.ts';
-import {localDate} from './answers/time.ts';
+import {localDate, realDate} from './answers/time.ts';
 import {mayBeDanger} from './danger.ts';
+import {regionConfig} from './data/regions.ts';
 import {abortable, modelTurn, TURN_BUDGET_MS} from './engine.ts';
 import {PORT_IDS, portName, portRegion} from './links.ts';
 import {photoReply} from './photo-reply.ts';
@@ -19,6 +20,9 @@ const CHAT_TOOL_NAMES = ['get_conditions', 'get_tides', 'get_access', 'get_rules
 const HISTORY_MAX = 6, HISTORY_CHARS = 500;
 
 interface ChatMessage {role: 'user' | 'assistant'; text: string}
+const TRIP_MODES = ['Boat', 'Kayak', 'Shore', 'Spearfishing', 'Charter'] as const;
+interface ChatPlace {id: string; region: string}
+interface ChatTrip {day: string; hour: number; mode: typeof TRIP_MODES[number]; target: string}
 export interface ChatAnswerInput {
   env: Env;
   question: string;
@@ -27,6 +31,9 @@ export interface ChatAnswerInput {
   history?: readonly ChatMessage[];
   language: Language;
   port?: string | null;
+  place?: ChatPlace | null;
+  trip?: ChatTrip | null;
+  model?: {id: string; key: string; fetcher: NonNullable<EngineDeps['fetcher']>};
   signal?: AbortSignal;
   now?: number;
   deps?: Pick<EngineDeps, 'fetcher' | 'clock' | 'sleep' | 'feeds'>;
@@ -53,23 +60,43 @@ function boundedHistory(rows: readonly ChatMessage[]): ChatMessage[] {
 
 const portTools = new Set(['get_conditions', 'get_tides', 'get_port_report', 'get_trips']);
 const regionTools = new Set(['get_rules', 'get_strategy']);
-const CHAT_TOOLS: readonly AdvisorTool[] = CHAT_TOOL_NAMES.map(name => {
-  const tool = TOOL_BY_NAME.get(name)!;
-  return {...tool, async run(input, ctx) {
-    if (regionTools.has(name)) {
-      const region = portRegion(ctx.contact.home_port);
-      if (!region) throw Error(chatStrings.choose_port[ctx.language]);
-      // A model guess is not a chosen port. Use the chosen port's region, not an argument from page history.
-      input = {...input, region};
-    }
-    if (portTools.has(name)) {
-      const port = input.port ?? ctx.contact.home_port;
-      if (typeof port !== 'string' || !PORT_IDS.has(port)) throw Error(chatStrings.choose_port[ctx.language]);
-      input = {...input, port};
-    }
-    return tool.run(input, ctx);
-  }};
-});
+function chatPlace(place?: ChatPlace | null): ChatPlace | null {
+  if (!place || typeof place.id !== 'string' || typeof place.region !== 'string') return null;
+  const {id, region} = place;
+  const harborRegion = portRegion(id);
+  if (harborRegion) return {id, region: regionConfig(region) ? region : harborRegion};
+  return id === `area-${region}` && regionConfig(region) ? {id, region} : null;
+}
+
+function chatTrip(trip?: ChatTrip | null): ChatTrip | undefined {
+  if (!trip) return undefined;
+  const {day, hour, mode, target} = trip;
+  if (realDate(day) && Number.isInteger(hour) && hour >= 0 && hour <= 23 && TRIP_MODES.includes(mode)
+      && typeof target === 'string' && target.length > 0 && target.length <= 40 && !/[^a-z0-9-]/.test(target)) {
+    return {day, hour, mode, target};
+  }
+  return undefined;
+}
+
+function chatTools(coast: string | null): readonly AdvisorTool[] {
+  return CHAT_TOOL_NAMES.map(name => {
+    const tool = TOOL_BY_NAME.get(name)!;
+    return {...tool, async run(input, ctx) {
+      if (regionTools.has(name)) {
+        const region = coast ?? portRegion(ctx.contact.home_port);
+        if (!region) throw Error(chatStrings.choose_port[ctx.language]);
+        // The page's selection, not the model's region or an earlier message.
+        input = {...input, region};
+      }
+      if (portTools.has(name)) {
+        const port = input.port ?? ctx.contact.home_port;
+        if (coast || typeof port !== 'string' || !PORT_IDS.has(port)) throw Error(chatStrings.choose_port[ctx.language]);
+        input = {...input, port};
+      }
+      return tool.run(input, ctx);
+    }};
+  });
+}
 
 /** Give the existing data tools a read-only D1 view. Strategy's first-time
  * check has no stored conversation in Chat, so don't query the message table. */
@@ -91,7 +118,8 @@ function chatDb(db: D1Database | undefined): D1Database {
 
 /** No route calls this yet. The caller owns access and rate limits; this does not
  * keep a conversation, apply actions, record analytics, or log input/output. */
-export async function answerChat({env, question, photo, history = [], language, port, signal, now = Date.now(), deps = {}}: ChatAnswerInput): Promise<ChatAnswer> {
+export async function answerChat({env, question, photo, history = [], language, port, place, trip, model,
+  signal, now = Date.now(), deps = {}}: ChatAnswerInput): Promise<ChatAnswer> {
   const text = question.trim();
   const protective = protectiveAction(text, language);
   const danger = protective ?? (mayBeDanger(text) ? emergencyFor(text, language) : null);
@@ -99,9 +127,12 @@ export async function answerChat({env, question, photo, history = [], language, 
     findings: {claim: null, acknowledgeReview: false, incomplete: false, empty: false, rulesGuard: false,
       licenseGuard: false, clearanceGuard: false, advisoryBackstop: false, help: danger.includes('911')}};
 
-  const home_port = port && PORT_IDS.has(port) ? port : null;
+  const chosen = chatPlace(place), harbor = chosen?.id ?? port;
+  const home_port = harbor && PORT_IDS.has(harbor) ? harbor : null;
+  const coast = chosen && !home_port ? chosen.region : null;
   const db = chatDb(env.DB), readEnv = {...env, DB: db};
   const settings = advisorSettings(env);
+  if (model) settings.model = model.id;
   // This is a transient adapter for the tools' existing input types, not a record or identity.
   const contact: AdvisorContactRow = {id: '', phone_hash: null, phone_enc: null, web_session: null,
     channel: 'web', role: 'angler', boat_id: null, display_name: null, language, home_port, targets_json: null,
@@ -113,13 +144,17 @@ export async function answerChat({env, question, photo, history = [], language, 
   const jpeg = photoBytes(photo);
   const picture = jpeg ? photoReply(ctx) : null;
   const earlier = boundedHistory(history);
-  const brief = JSON.stringify({date: localDate(now), harbor: home_port ? {id: home_port, name: portName(home_port)} : null, earlier});
+  const pageContext = Boolean(model || place || trip);
+  const brief = JSON.stringify({date: localDate(now), harbor: home_port ? {id: home_port, name: portName(home_port)} : null,
+    ...(pageContext ? {place: chosen, trip: chatTrip(trip)} : {}), earlier});
   const deadline = AbortSignal.timeout(TURN_BUDGET_MS);
   const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
   const usage = {model: settings.model, input_tokens: 0, output_tokens: 0, turns: 0};
-  const turn = (photo === undefined ? Boolean(text) : Boolean(jpeg)) && (deps.fetcher || env.ANTHROPIC_API_KEY)
-    ? await modelTurn({env, settings, ctx, tools: picture ? [...CHAT_TOOLS, picture.tool] : CHAT_TOOLS, deps, signal: stop, usage, chat: true,
-      system: [{type: 'text', text: chatSystemPrompt(language, Boolean(picture)), cache_control: {type: 'ephemeral'}}],
+  const tools = chatTools(coast);
+  const turn = (photo === undefined ? Boolean(text) : Boolean(jpeg)) && (deps.fetcher || model)
+    ? await modelTurn({env: {ANTHROPIC_API_KEY: model?.key}, settings, ctx, tools: picture ? [...tools, picture.tool] : tools,
+      deps: model ? {...deps, fetcher: model.fetcher} : deps, signal: stop, usage, chat: true,
+      system: [{type: 'text', text: chatSystemPrompt(language, Boolean(picture), pageContext), cache_control: {type: 'ephemeral'}}],
       messages: [{role: 'user', content: [{type: 'text', text: brief},
         ...(jpeg ? [{type: 'image', source: {type: 'base64', media_type: 'image/jpeg', data: jpeg}}] : []),
         {type: 'text', text: text || CHAT_PHOTO_QUESTION[language]}]}],

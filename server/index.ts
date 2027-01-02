@@ -93,3 +93,4 @@ async function queue(batch: MessageBatch<TripCheckMessage | AdvisorMessage>, env
 }
 
 export default {fetch: app.fetch, scheduled, queue} satisfies ExportedHandler<Env, TripCheckMessage | AdvisorMessage>;
+export {chatEngine} from './advisor/chat-engine.ts';

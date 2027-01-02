@@ -92,6 +92,7 @@ export interface Env {
   STRIPE_LIVE?: string;              // 'true': real money. Only on a database that never had a row from test mode; then STRIPE_SECRET_KEY has to be a live key
   STRIPE_WEBHOOK_SECRET?: string;    // the signing secret of this Worker's own Stripe endpoint, /api/stripe/webhook
   ANTHROPIC_API_KEY?: string;
+  CHAT_ANTHROPIC_KEY?: string;        // SkipperCast Chat only
   GITHUB_TOKEN?: string;             // cron watchdog and the advisor-media dispatch (TA-M1): Actions read and write
   // Text Advisor secrets: declared now, uploaded by the task that first needs each
   // (01 secrets table); a missing one disables only the feature that needs it.
