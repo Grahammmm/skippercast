@@ -1,0 +1,1 @@
+{"region_id":"point-reyes-pigeon","generated_at":"2027-01-02T11:01:53Z","status":"degraded","critical_available":true,"sources_ok":46,"sources_total":52,"issues":["sst","buoy-46012","buoy-46012-swell","mur-sst","goes-sst","mur-fronts","sardine-habitat","gliders"]}

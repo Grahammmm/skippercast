@@ -1,0 +1,1 @@
+{"region_id":"santa-cruz-monterey-bay","generated_at":"2027-01-02T11:01:53Z","status":"degraded","critical_available":true,"sources_ok":45,"sources_total":52,"issues":["sst","chlorophyll","ifcb-imaging","mur-sst","goes-sst","mur-fronts","sardine-habitat"]}

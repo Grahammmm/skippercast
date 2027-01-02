@@ -1,0 +1,1 @@
+{"region_id":"humboldt-bay-cape-mendocino","generated_at":"2027-01-02T11:01:53Z","status":"degraded","critical_available":true,"sources_ok":50,"sources_total":55,"issues":["sst","mur-sst","goes-sst","mur-fronts","sardine-habitat"]}

@@ -1,0 +1,1 @@
+{"region_id":"trinidad-klamath","generated_at":"2027-01-02T11:01:53Z","status":"degraded","critical_available":true,"sources_ok":40,"sources_total":48,"issues":["sst","currents","mur-sst","goes-sst","mur-fronts","sardine-habitat","chl-anomaly","gliders"]}

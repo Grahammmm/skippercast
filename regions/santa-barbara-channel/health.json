@@ -1,0 +1,1 @@
+{"region_id":"santa-barbara-channel","generated_at":"2027-01-02T11:01:53Z","status":"degraded","critical_available":true,"sources_ok":38,"sources_total":45,"issues":["sst","chlorophyll","mur-sst","goes-sst","mur-fronts","sardine-habitat","gliders"]}

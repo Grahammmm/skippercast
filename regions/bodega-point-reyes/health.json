@@ -1,0 +1,1 @@
+{"region_id":"bodega-point-reyes","generated_at":"2027-01-02T11:01:53Z","status":"degraded","critical_available":true,"sources_ok":43,"sources_total":50,"issues":["sst","mur-sst","goes-sst","mur-fronts","sardine-habitat","mooring-bml","gliders"]}

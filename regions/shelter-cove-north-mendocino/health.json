@@ -1,0 +1,1 @@
+{"region_id":"shelter-cove-north-mendocino","generated_at":"2027-01-02T11:01:53Z","status":"degraded","critical_available":true,"sources_ok":45,"sources_total":51,"issues":["sst","buoy-46213","buoy-46213-swell","mur-sst","goes-sst","mur-fronts","sardine-habitat","gliders"]}

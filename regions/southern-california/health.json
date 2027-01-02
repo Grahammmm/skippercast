@@ -1,0 +1,1 @@
+{"region_id":"southern-california","generated_at":"2027-01-02T11:01:53Z","status":"degraded","critical_available":true,"sources_ok":53,"sources_total":58,"issues":["sst","mur-sst","goes-sst","mur-fronts","sardine-habitat"]}
