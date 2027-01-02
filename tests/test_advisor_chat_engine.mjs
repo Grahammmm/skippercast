@@ -159,6 +159,23 @@ test('meter totals every input category and applies the upper tier to aggregate 
   assert.equal(requests.length, 7);
 });
 
+test('cache counts cannot substitute for ordinary input usage in any call', async t => {
+  const {queue, requests} = scripted(t);
+  const ask = () => chatEngine.answer({env: defaultEnv, ...input});
+  const cached = {cache_read_input_tokens: 16, output_tokens: 4};
+  const step = tools(use('get_species', {species_key: 'vermilion'}));
+  for (const [steps, costMicros] of [
+    [[say('Use a dive flag.', cached)], null],
+    [[step, say('Use a dive flag.', cached)], null],
+    [[{...step, usage: cached}, say()], null],
+    [[say('Use a dive flag.', {...cached, input_tokens: 0})], 4],
+  ]) {
+    queue.push(...steps);
+    assert.deepEqual(await ask(), {text: 'Use a dive flag.', outcome: 'ok', costMicros});
+  }
+  assert.equal(requests.length, 6);
+});
+
 test('danger is free, metered refusal costs money, and failed or unmetered calls are unknown', async t => {
   const {queue, requests} = scripted(t);
   const ask = extra => chatEngine.answer({env: defaultEnv, ...input, ...extra});

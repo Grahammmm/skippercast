@@ -9,9 +9,10 @@ const configured = (key: unknown): key is string => typeof key === 'string' && k
 const nonnegativeCount = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
 
 function completeUsage(usage?: Record<string, unknown>): boolean {
-  if (!usage || !nonnegativeCount(usage.output_tokens)) return false;
-  const inputs = [usage.input_tokens, usage.cache_creation_input_tokens, usage.cache_read_input_tokens];
-  return inputs.every(n => n === undefined || nonnegativeCount(n)) && inputs.some(n => nonnegativeCount(n) && n > 0);
+  if (!usage || !nonnegativeCount(usage.input_tokens) || !nonnegativeCount(usage.output_tokens)) return false;
+  const cached = [usage.cache_creation_input_tokens, usage.cache_read_input_tokens];
+  return cached.every(n => n === undefined || nonnegativeCount(n))
+    && (usage.input_tokens > 0 || cached.some(n => nonnegativeCount(n) && n > 0));
 }
 
 /** Site-owned entrance. The Chat worker still owns switches, access and budget reservations. */
