@@ -124,11 +124,11 @@ export async function answerChat({env, question, photo, history = [], language, 
         ...(jpeg ? [{type: 'image', source: {type: 'base64', media_type: 'image/jpeg', data: jpeg}}] : []),
         {type: 'text', text: text || (language === 'es' ? '¿Qué pez es este?' : 'What fish is this?')}]}],
     }) : {text: '', usableRules: false, usableLicense: false, outcome: text || photo !== undefined ? 'error' as const : 'ok' as const};
-  const {draft, replaced, recordedFishWording} = picture ? await picture.select(turn)
-    : {draft: turn, replaced: false, recordedFishWording: false};
+  const {draft, replaced, nameFishWording} = picture ? await picture.select(turn)
+    : {draft: turn, replaced: false, nameFishWording: false};
   const policy = {language, channel: 'web', max: CHAT_REPLY_MAX,
     chat: {licenseEvidence: Boolean(turn.usableLicense), licenseQuestion: mentionsLicense(text) || earlier.some(row => mentionsLicense(row.text)),
-      recordedFishWording},
+      nameFishWording},
     async readBoatLinks(reply: string) {
       try { return await abortable(stop, () => openBoatLinks(readEnv, reply, db)); }
       catch { return reply.replace(/\{\{\s*link:boat:[a-z0-9-]{1,80}\s*\}\}/gi, '{{link:none}}'); }

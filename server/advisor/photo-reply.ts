@@ -19,7 +19,9 @@ export function photoReply(ctx: ToolContext) {
   };
   let recorded: FishWording | undefined;
   const tool: AdvisorTool = {...nameFish, async run(input) {
-    if (recorded) throw Error('Fish observations already recorded for this photo');
+    // An empty observation can supply the final wording, but only a fish
+    // record locks the turn. This includes low-confidence fish candidates.
+    if (recorded?.top) throw Error('Fish observations already recorded for this photo');
     const {out, wording} = await observe(input);
     recorded = wording;
     return out;
@@ -27,10 +29,10 @@ export function photoReply(ctx: ToolContext) {
 
   return {tool, async select<T extends ReplyDraft>(draft: T) {
     if (draft.outcome !== 'ok' || draft.sentForHelp || sendsForHelp(stripMarkdown(draft.text))) {
-      return {draft, replaced: false, recordedFishWording: false};
+      return {draft, replaced: false, nameFishWording: false};
     }
     if (recorded && !recorded.top && recorded.reason === 'no_fish' && draft.text.trim()) {
-      return {draft, replaced: false, recordedFishWording: false};
+      return {draft, replaced: false, nameFishWording: false};
     }
     // Without observations, don't trust the dropped answer as a fish ID; a
     // recognized protected name only makes the ask-for-a-better-photo safer.
@@ -38,7 +40,7 @@ export function photoReply(ctx: ToolContext) {
     const {reply} = recorded ?? (await observe({reason: 'other', needs_better_photo: true,
       candidates: key && protectedKeys.has(key) ? [{species_key: key, confidence: 0.3}] : [],
     })).wording;
-    return {draft: {...draft, text: reply, usableRules: true}, replaced: reply !== draft.text,
-      recordedFishWording: recorded !== undefined};
+    // Only selected name_fish text (including the server-made fallback) gets the marker.
+    return {draft: {...draft, text: reply, usableRules: true}, replaced: reply !== draft.text, nameFishWording: true};
   }};
 }

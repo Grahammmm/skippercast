@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {advisorDatabase} from './_advisor_d1.mjs';
 
@@ -60,14 +61,14 @@ async function run(env, steps, {deps, ...input} = {}) {
   const calls = [];
   const out = await answerChat({env, photo: JPEG, question: 'What fish is this?', language: 'en', port: 'morro-bay', now: NOW,
     ...input, deps: {feeds: async () => null, ...deps, async fetcher(url, init) {
-      calls.push({url, request: JSON.parse(init.body)});
+      calls.push({url, request: JSON.parse(init.body), wire: init.body});
       const step = steps[calls.length - 1];
       if (!step) throw Error('Unscripted model call');
       return Response.json(typeof step === 'function' ? await step() : step);
     }}});
   assert.deepEqual(calls.map(call => call.url), steps.map(() => 'https://api.anthropic.com/v1/messages'));
   assert.equal(out.modelCalls, steps.length);
-  return {out, requests: calls.map(call => call.request)};
+  return {out, requests: calls.map(call => call.request), firstWire: calls[0]?.wire};
 }
 
 for (const language of ['en', 'es']) test(`uses one answering model and the high, medium and ask tool wording (${language})`, async tc => {
@@ -110,11 +111,16 @@ for (const language of ['en', 'es']) test(`uses one answering model and the high
 
 test('photo-only gets a localized question; without a photo there is no photo content, prompt or tool', async tc => {
   const {env} = fixture(tc);
+  // Raw request bytes from pre-photo main (734c2dd138c), with the same fixed
+  // time, selected harbor, question, and language as below.
+  const baseline = {en: 'a3783896b884f6dbd5ad8f6085575ebcf2987b232e670d171082c5f68a7abe92',
+    es: 'f3357e5eb1c9d79f1febfec98ab6ea24826ff496e5709cb8a3c00d7dfe2c8680'};
   for (const [language, question] of [['en', 'What fish is this?'], ['es', '¿Qué pez es este?']]) {
     const photo = await run(env, [say('')], {language, question: '  '});
     assert.deepEqual(photo.requests[0].messages[0].content.at(-1), {type: 'text', text: question});
     assert.ok(photo.requests[0].messages[0].content.every(block => block.type !== 'text' || block.text.trim()));
     const text = await run(env, [tools(observe([])), say('A flag.')], {language, question: 'What is a dive flag?', photo: undefined});
+    assert.equal(createHash('sha256').update(text.firstWire).digest('hex'), baseline[language]);
     assert.equal(text.requests[0].system[0].text, chatSystemPrompt(language));
     assert.doesNotMatch(text.requests[0].system[0].text, /name_fish|PHOTO IN THIS QUESTION/);
     assert.ok(text.requests[0].tools.every(tool => tool.name !== 'name_fish'));
@@ -138,6 +144,22 @@ test('an invalid observation can be retried; a successful one with a protected s
   assert.equal(out.text, displayed(first.value.reply));
   assert.match(out.text, /If it's a yelloweye rockfish, it must be released/);
   assert.doesNotMatch(out.text, /for sure|No need to release/);
+});
+
+test('an empty observation does not consume the first fish record or suppress its release warning', async tc => {
+  const {env} = fixture(tc);
+  for (const reason of ['no_fish', 'blurry']) {
+    const {out, requests} = await run(env, [tools(observe([], {reason})),
+      tools(observe([fish('vermilion', 0.7), fish('yelloweye', 0.3)], {}, 'fish'),
+        observe([fish('vermilion', 1)], {}, 'late')), say('It is definitely a vermilion rockfish.')]);
+    assert.equal(result(requests[1]).value.top, null);
+    const accepted = result(requests[2]);
+    assert.equal(accepted.is_error, undefined);
+    assert.deepEqual(accepted.value.must_release, ['yelloweye']);
+    assert.equal(result(requests[2], 1).is_error, true);
+    assert.equal(out.text, displayed(accepted.value.reply));
+    assert.match(out.text, /must be released/);
+  }
 });
 
 test('no harbor stays unknown even if the model provides one', async tc => {
@@ -186,11 +208,19 @@ test('no fish lets a knot answer through today’s checks; an empty or unclear t
   }
 });
 
+test('Spanish better-photo fallback is not prefixed by a boating refusal without a tool call', async tc => {
+  const {env} = fixture(tc);
+  const {out} = await run(env, [say('Es un ojo amarillo. Puedes quedártelo.')], {language: 'es'});
+  assert.match(out.text, /^No estoy seguro con esta\./);
+  assert.match(out.text, /foto de lado.*hay que liberarlo/);
+  assert.equal(out.findings.clearanceGuard, false);
+});
+
 test('a Spanish model answer after no_fish still gets the boating clearance refusal', async tc => {
   const {env} = fixture(tc);
   const modelText = 'Es seguro salir hoy.';
-  const {out} = await run(env, [tools(observe([], {reason: 'no_fish', recordedFishWording: true})),
-    {...say(modelText), recordedFishWording: true}], {language: 'es'});
+  const {out} = await run(env, [tools(observe([], {reason: 'no_fish', nameFishWording: true})),
+    {...say(modelText), nameFishWording: true}], {language: 'es'});
   assert.equal(out.photoReplyReplaced, false);
   assert.equal(out.findings.clearanceGuard, true);
   assert.equal(out.text, `${chatStrings.no_clearance.es} ${modelText}`);

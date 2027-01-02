@@ -21,7 +21,7 @@ interface ReplyPolicy {
   max?: number | 'list';
   review?: {requested: boolean; reason: string | null; canAcknowledge: boolean};
   delegateEmpty?: boolean;
-  chat?: {licenseEvidence: boolean; licenseQuestion: boolean; recordedFishWording?: boolean};
+  chat?: {licenseEvidence: boolean; licenseQuestion: boolean; nameFishWording?: boolean};
   readBoatLinks?: (text: string) => Promise<string>;
 }
 
@@ -50,7 +50,7 @@ function chatGuard(text: string, language: Language, policy: NonNullable<ReplyPo
   const reply = licenseGuard ? kept.filter(Boolean).join(' ') : text;
   // In selected name_fish wording only, this stock phrase expresses ID uncertainty.
   // Still check other wording: even a recorded ID can contain a model-supplied label.
-  const clearanceText = policy.recordedFishWording && language === 'es' ? reply.replace(/\bno estoy seguro\b/gi, '') : reply;
+  const clearanceText = policy.nameFishWording && language === 'es' ? reply.replace(/\bno estoy seguro\b/gi, '') : reply;
   const clearanceGuard = SAFETY_WORDING.test(clearanceText);
   return {text: clearanceGuard ? `${chatStrings.no_clearance[language]} ${reply}` : reply, licenseGuard, clearanceGuard};
 }
