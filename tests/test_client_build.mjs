@@ -249,11 +249,28 @@ test('a changed guest app gives the site a new build id everywhere, and the same
 test('the real guest kit gives one digest, staged or attached, and a site it was not made for gives none', async t => {
   const dist = await mkdtemp(join(tmpdir(), 'guest-real-')), client = join(dist, 'client');
   t.after(() => rm(dist, {recursive: true, force: true}));
+  const old = 'app.0123456789abcdef.js', oldBytes = 'export const departed = true;';
+  const left = '2026-12-29', live = 'https://skippercast.com', reads = [];
+  const priorFlag = process.env.SKIPPERCAST_GUEST_CARRY;
+  process.env.SKIPPERCAST_GUEST_CARRY = '1';
+  t.after(() => {
+    if (priorFlag === undefined) delete process.env.SKIPPERCAST_GUEST_CARRY;
+    else process.env.SKIPPERCAST_GUEST_CARRY = priorFlag;
+  });
+  t.mock.timers.enable({apis: ['Date'], now: new Date(`${left}T23:59:59Z`)});
+  const {scope: liveScope} = JSON.parse(await readFile(new URL('../release/rebuild-a/guest.json', import.meta.url), 'utf8'));
+  t.mock.method(globalThis, 'fetch', url => {
+    reads.push(url);
+    if (url === live + liveScope + 'files.json') return Response.json({[old]: {sha256: sha256(oldBytes)}});
+    assert.equal(url, live + liveScope + old);
+    return new Response(oldBytes);
+  });
   for (const name of ['data', 'regions', 'server']) await mkdir(join(name === 'server' ? dist : client, name), {recursive: true});
   for (const name of ['data/home-ports.json', 'regions/index.json', 'sw.js']) await copyFile(join(DIST, name), join(client, name));
   await writeFile(join(client, '_headers'), headersFile() + IMMUTABLE_ASSETS + IMMUTABLE_GLYPHS + STATIC_DATA + SAFETY_FILES);
   const staged = await stagedGuestDigest(client);
-  // The attached build has a stamped worker, a file list and a Worker. None of them is in the guest app.
+  t.mock.timers.tick(2_000);
+  // The attached build has a stamped worker, a precache list and a Worker. None is in the guest app.
   const made = {};
   for (const [name, text] of Object.entries({'client/sw.js': (await readFile(join(client, 'sw.js'), 'utf8')).replace(BUILD_PLACEHOLDER, "const BUILD = '0123456789';"),
     'client/precache.json': '{"build":"0123456789"}', 'server/index.js': '// 0123456789'})) {
@@ -262,12 +279,24 @@ test('the real guest kit gives one digest, staged or attached, and a site it was
   }
   await addGuest(dist, made);
   assert.equal(await guestDigest(dist), staged);
+  assert.deepEqual(reads, [live + liveScope + 'files.json', live + liveScope + old]);
   const {scope,staticFiles}=JSON.parse((await readFile(join(dist,'server/edition.mjs'),'utf8')).slice('export default '.length,-2));
   const files=JSON.parse(await readFile(join(client,scope,'files.json'),'utf8'));
   assert.deepEqual(Object.keys(files),staticFiles.filter(name=>name!=='files.json'));
   assert.equal(staticFiles.at(-1),'files.json');
   const app=staticFiles.findLast(name=>/^app\.[a-f0-9]{16}\.js$/.test(name));
+  assert.notEqual(app, old, 'the latest app still wins');
   assert.equal(files[app].sha256,sha256(await readFile(join(client,scope,app))));
+  assert.deepEqual(files[old],{sha256:sha256(oldBytes),left});
+  const oldPath = join(client, scope, old);
+  assert.equal(await readFile(oldPath, 'utf8'), oldBytes);
+  await rm(oldPath);
+  await assert.rejects(guestDigest(dist), {code: 'ENOENT'});
+  await writeFile(oldPath, 'changed');
+  assert.notEqual(await guestDigest(dist), staged);
+  await writeFile(oldPath, oldBytes);
+  await writeFile(join(client,scope,'files.json'),JSON.stringify({...files,[old]:{...files[old],left:'2026-12-30'}})+'\n');
+  assert.notEqual(await guestDigest(dist), staged);
   await writeFile(join(client, 'regions/index.json'), '{}');
   await assert.rejects(stagedGuestDigest(client), /Build input changed/);
 });

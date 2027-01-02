@@ -266,7 +266,9 @@ jobs:
         run: PYTHONPATH=src python3 -m skippercast.seafloor.rights
       - name: Build Worker and fingerprinted site
         run: |
-          pnpm build
+          # The build reads one anonymous snapshot of the live guest list. A
+          # failed read/verification stops here, before upload or promotion.
+          SKIPPERCAST_GUEST_CARRY=1 pnpm build
           node scripts/check_client.mjs
       - name: Install locked Wrangler
         run: bash "$CONTROLLER/scripts/deploy-tools/install.sh"
