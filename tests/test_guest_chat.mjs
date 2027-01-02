@@ -79,6 +79,21 @@ test('Chat adds its own folder, and stays shut until it is switched on', async t
     assert.match(await page.text(), /data-guest-only/);
   });
 
+  await t.test('only the candidate export is handed to withChat as its fourth argument', async () => {
+    for (const exported of [true, false]) {
+      const fixture = join(dist, exported ? 'with-engine' : 'without-engine');
+      cpSync(join(dist, 'server'), fixture, {recursive: true});
+      if (exported) writeFileSync(join(fixture, 'index.js'), 'export default {}; export const chatEngine = {hold: 50000};');
+      writeFileSync(join(fixture, 'chat/worker/chat.mjs'), 'export const withChat = (...args) => args;');
+      const {default: args, chatEngine} = await import(pathToFileURL(join(fixture, 'chat.mjs')));
+      assert.equal(args.length, 4);
+      assert.equal(args[1], fetch);
+      assert.equal(args[2].scope, scope);
+      assert.equal(args[3], chatEngine);
+      assert.equal(chatEngine?.hold, exported ? 50000 : undefined);
+    }
+  });
+
   await t.test('a second pass, or an edited copy, stops the build', async () => {
     await assert.rejects(addGuestChat(dist), /EEXIST/);
     const copy = join(dist, 'copy/');

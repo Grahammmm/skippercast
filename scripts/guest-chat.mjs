@@ -66,11 +66,11 @@ export async function addGuestChat(dist,source=reviewed()){
   for(const path of shared)write(join(server,'public',path),
     'export * from '+JSON.stringify(posix.join('../../../client',scope,module(path)))+';\n');
   const targets=tripCatalog(JSON.parse(guest('data/places.json')).targets,true);
-  write(join(dist,'server/chat.mjs'),`import site from './candidate.mjs';
+  write(join(dist,'server/chat.mjs'),`import site, * as candidate from './candidate.mjs';
 import edition from './edition.mjs';
 import {withChat} from './chat/worker/chat.mjs';
 export * from './candidate.mjs';
 const chat={chatStart:${JSON.stringify(folder+'/'+names.get('start.js'))},targets:${JSON.stringify(targets)}};
-export default withChat(site,fetch,{...edition,chatStart:chat.chatStart,directory:{...edition.directory,targets:chat.targets}});
+export default withChat(site,fetch,{...edition,chatStart:chat.chatStart,directory:{...edition.directory,targets:chat.targets}},candidate['chatEngine']);
 `);
 }
